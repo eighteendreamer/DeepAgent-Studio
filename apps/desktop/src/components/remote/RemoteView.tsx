@@ -278,7 +278,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
       <div className="min-h-0 flex-1">
         <div className="h-full" style={{ display: activeKey === "files" ? undefined : "none" }}><FileWorkspace key={connection.id} connection={connection} terminalDirectory={terminalDirectory} onOpenTerminal={(endpoint, cwd) => addTerminalTab(endpoint, cwd)} onOpenFile={openEndpointFile} onCopy={(source, destination) => setFileAction({ kind: "copy", source, destination })} onExternalEdit={(connectionId, path) => setFileAction({ kind: "editor", connectionId, path })} onExtract={(connectionId, path, directory) => setFileAction({ kind: "extract", connectionId, path, directory })} /></div>
         <div className="h-full" style={{ display: isTerminalTab(activeKey) ? undefined : "none" }}>
-          <TerminalWorkspace key={connection.id} mode="remote" highContrastText connectionId={connection.id} active={isTerminalTab(activeKey)} openIntent={terminalIntent} onDirectoryChange={(endpoint, path) => setTerminalDirectory({ endpoint, path, token: Date.now() })} />
+          <TerminalWorkspace key={connection.id} mode="remote" highContrastText connectionId={connection.id} connectionName={connection.name} active={isTerminalTab(activeKey)} openIntent={terminalIntent} onDirectoryChange={(endpoint, path) => setTerminalDirectory({ endpoint, path, token: Date.now() })} />
         </div>
         {activeTab && !isTerminalTab(activeKey) && (
           <div className="flex h-full flex-col overflow-hidden">

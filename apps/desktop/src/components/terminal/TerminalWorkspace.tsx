@@ -48,7 +48,7 @@ function geometry(layout: TerminalLayout, rect: Rect = { x: 0, y: 0, w: 100, h: 
   return { panes: new Map([...first.panes, ...second.panes]), splits: [...first.splits, ...second.splits, { id: layout.id, axis: layout.axis, ratio, rect }] };
 }
 
-type TerminalWorkspaceProps = { mode?: "local" | "remote"; connectionId?: string | null; active?: boolean; highContrastText?: boolean; openIntent?: TerminalOpenIntent; onDirectoryChange?: (endpoint: TerminalTarget, path: string) => void };
+type TerminalWorkspaceProps = { mode?: "local" | "remote"; connectionId?: string | null; connectionName?: string; active?: boolean; highContrastText?: boolean; openIntent?: TerminalOpenIntent; onDirectoryChange?: (endpoint: TerminalTarget, path: string) => void };
 
 export function TerminalWorkspace(props: TerminalWorkspaceProps) {
   const { t } = useTranslation();
@@ -58,14 +58,14 @@ export function TerminalWorkspace(props: TerminalWorkspaceProps) {
   return <TerminalWorkspaceSession key={`${props.mode ?? "local"}:${props.connectionId ?? "local"}`} {...props} />;
 }
 
-function TerminalWorkspaceSession({ mode = "local", connectionId = null, active = true, highContrastText, openIntent, onDirectoryChange }: TerminalWorkspaceProps) {
+function TerminalWorkspaceSession({ mode = "local", connectionId = null, connectionName, active = true, highContrastText, openIntent, onDirectoryChange }: TerminalWorkspaceProps) {
   const { t } = useTranslation(); const endpoint: TerminalTarget = mode === "remote" && connectionId ? { kind: "ssh", connectionId } : { kind: "local" };
   const layoutKey = `deepagent.terminal.layout.v1:${scopeOf(endpoint)}`;
   const [first] = useState(() => createTab(endpoint, t("terminalWorkbench.terminal")));
   const [tabs, setTabs] = useState<Tab[]>([first]), [layout, setLayout] = useState(() => initialLayout(first.id)), [focused, setFocused] = useState(first.id);
   const [saved, setSaved] = useState(() => readSaved(layoutKey));
   const [statuses, setStatuses] = useState<Record<string, TerminalViewStatus>>({}), [metadata, setMetadata] = useState<Record<string, Meta>>({});
-  const [endpointLabels, setEndpointLabels] = useState<Record<string, string>>({});
+  const [endpointLabels, setEndpointLabels] = useState<Record<string, { name: string; address: string }>>({});
   const [preferences, setPreferences] = useState(() => readTerminalPreferences(localStorage));
   const [dialog, setDialog] = useState<DialogMode>(null), [error, setError] = useState(""), [password, setPassword] = useState(""), [confirmation, setConfirmation] = useState("");
   const [lockAll, setLockAll] = useState(false), [hideOutput, setHideOutput] = useState(true), [shell, setShell] = useState<IntegrationShell>("bash");
@@ -74,12 +74,22 @@ function TerminalWorkspaceSession({ mode = "local", connectionId = null, active 
   const lastIntent = useRef(""), saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null), bellTimes = useRef(new Map<string, number>());
   const tab = tabs.find(row => row.id === focused) ?? tabs[0], handle = handles.current.get(tab.id), status = statuses[tab.id], meta = metadata[tab.id];
   const panes = collectPanes(layout), positions = useMemo(() => geometry(layout), [layout]);
-  const isReady = status?.state === "running", label = (row: Tab) => `${metadata[row.id]?.title || row.name} · ${endpointLabels[scopeOf(row.endpoint)] ?? scopeOf(row.endpoint)}`;
+  const isReady = status?.state === "running";
+  const shellTitle = (row: Tab) => metadata[row.id]?.title || row.name;
+  const tabTitle = (row: Tab) => {
+    if (row.endpoint.kind === "local") return shellTitle(row);
+    const selectedName = row.endpoint.connectionId === connectionId ? connectionName?.trim() : undefined;
+    return selectedName || endpointLabels[scopeOf(row.endpoint)]?.name || row.name;
+  };
+  const label = (row: Tab) => `${shellTitle(row)} · ${endpointLabels[scopeOf(row.endpoint)]?.address ?? scopeOf(row.endpoint)}`;
   const showError = (e: unknown) => setError(String(e));
   useEffect(() => {
     let current = true;
     const ids = [...new Set(tabs.flatMap(row => row.endpoint.kind === "ssh" ? [row.endpoint.connectionId] : []))];
-    void Promise.allSettled(ids.map(async id => { const value = await sshStatus(id); if (current && value) setEndpointLabels(labels => ({ ...labels, ["ssh:" + id]: `${value.username}@${value.host}:${value.port} · ${id}` })); }));
+    void Promise.allSettled(ids.map(async id => {
+      const value = await sshStatus(id);
+      if (current && value) setEndpointLabels(labels => ({ ...labels, [`ssh:${id}`]: { name: value.name.trim(), address: `${value.username}@${value.host}:${value.port} · ${id}` } }));
+    }));
     return () => { current = false; };
   }, [tabs]);
   useEffect(() => {
@@ -196,7 +206,7 @@ function TerminalWorkspaceSession({ mode = "local", connectionId = null, active 
     {error && <div role="alert" className="flex shrink-0 items-start justify-between gap-2 whitespace-pre-wrap border-b border-border-theme bg-red-500/10 px-3 py-1 text-xs text-red-500"><span>{error}</span><Button size="sm" variant="ghost" onClick={() => setError("")}>×</Button></div>}
     <div ref={surface} className="relative min-h-0 flex-1 overflow-hidden">
       {panes.map(pane => { const rect = positions.panes.get(pane.id)!; return <div key={pane.id} className="absolute z-10 flex h-8 items-center gap-1 overflow-x-auto border border-border-theme bg-elevated-bg px-1" style={{ left: `${rect.x}%`, top: `${rect.y}%`, width: `${rect.w}%` }} onDragOver={e => { if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault(); }} onDrop={e => { const id = e.dataTransfer.getData(DRAG_TYPE); if (tabs.some(row => row.id === id)) { e.preventDefault(); setLayout(current => moveTab(current, id, pane.id)); focus(id); } }}>
-        {pane.tabs.map(id => { const row = tabs.find(value => value.id === id)!; return <Button key={id} size="sm" variant={pane.active === id ? "secondary" : "ghost"} className="min-w-0 shrink-0 gap-1 px-2" draggable onDragStart={e => { e.dataTransfer.setData(DRAG_TYPE, id); e.dataTransfer.effectAllowed = "move"; }} onClick={() => focus(id, pane.id)} title={label(row)}><span className="max-w-36 truncate">{metadata[id]?.title || row.name}</span>{metadata[id]?.bell && <span aria-label={t("terminalWorkbench.bell")}>●</span>}{statuses[id]?.locked && <span aria-label={t("terminalWorkbench.locked")}>🔒</span>}{statuses[id]?.recording && <span className="text-red-500">●</span>}</Button>; })}
+        {pane.tabs.map(id => { const row = tabs.find(value => value.id === id)!; return <Button key={id} size="sm" variant={pane.active === id ? "secondary" : "ghost"} className="min-w-0 shrink-0 gap-1 px-2" draggable onDragStart={e => { e.dataTransfer.setData(DRAG_TYPE, id); e.dataTransfer.effectAllowed = "move"; }} onClick={() => focus(id, pane.id)} title={label(row)}><span className="max-w-36 truncate">{tabTitle(row)}</span>{metadata[id]?.bell && <span aria-label={t("terminalWorkbench.bell")}>●</span>}{statuses[id]?.locked && <span aria-label={t("terminalWorkbench.locked")}>🔒</span>}{statuses[id]?.recording && <span className="text-red-500">●</span>}</Button>; })}
         <Button variant="ghost" size="sm" disabled={tabs.length === 1} aria-label={t("terminalWorkbench.close")} onClick={() => { focus(pane.active); setDialog("close"); }}>×</Button>
       </div>; })}
       {/* Stable sibling roots: splitting, dragging and resizing only change geometry. */}
