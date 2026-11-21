@@ -2467,7 +2467,7 @@ export function App() {
         onForward={goForward}
       />
 
-      <div className="app-workspace" data-sidebar-open={isSidebarOpen}>
+      <div className="app-workspace" data-sidebar-open={isSidebarOpen} data-active-surface={view}>
         <AppNavigationRail activeSurface={view} sidebarOpen={isSidebarOpen} onToggleSidebar={toggleLeftSidebar}
           onHome={() => navigateFromRail("start")}
           onNewChat={() => { onNewChat(); closeCompactSidebar(); }}

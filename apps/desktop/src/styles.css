@@ -571,6 +571,37 @@ html.theme-translucent-sidebar.dark .bg-sidebar-bg {
   box-shadow: none;
 }
 
+/* Remote workspace dialogs and menus are portaled to body, so they share the
+   active surface's foreground with the sidebar and workbench. */
+body:has(.app-workspace[data-active-surface="remote"]) {
+  --remote-text: #000000;
+  --remote-text-inverse: #ffffff;
+  --theme-fg: var(--remote-text);
+  --theme-text-secondary: var(--remote-text);
+}
+html.dark body:has(.app-workspace[data-active-surface="remote"]) {
+  --remote-text: #ffffff;
+  --remote-text-inverse: #000000;
+}
+body:has(.app-workspace[data-active-surface="remote"]) ::placeholder {
+  color: var(--remote-text);
+  opacity: 1;
+}
+body:has(.app-workspace[data-active-surface="remote"]) .bg-text-base:is(.text-white, .text-bg-base) {
+  color: var(--remote-text-inverse);
+}
+body:has(.app-workspace[data-active-surface="remote"]) button.bg-text-base:not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--remote-text) 88%, var(--remote-text-inverse));
+}
+body:has(.app-workspace[data-active-surface="remote"]) :is(button, input, textarea, [role="menuitem"], [role="menuitemradio"]):is(:disabled, [data-disabled]) {
+  color: var(--remote-text);
+  opacity: 1;
+  font-weight: 400;
+}
+body:has(.app-workspace[data-active-surface="remote"]) button.bg-text-base:disabled {
+  background-color: var(--theme-hover);
+}
+
 .view-frame {
   display: flex;
   width: 100%;
