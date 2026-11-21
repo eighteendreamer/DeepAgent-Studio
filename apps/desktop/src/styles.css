@@ -135,6 +135,10 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
   outline: 2px solid var(--theme-accent);
   outline-offset: 2px;
 }
+.app-navigation-rail button[data-nav="other"]:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
 .app-content-frame {
   position: relative;
   display: flex;
