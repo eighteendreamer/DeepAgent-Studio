@@ -1,3 +1,6 @@
+import { Minus, Plus } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { Button } from "./shadcn/button";
 import { HoverInfo } from "./ui/HoverInfo";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { SurfaceVisibility } from "./ui/SurfaceVisibility";
@@ -70,7 +73,7 @@ interface Props {
   entries: KnowledgeEntry[];
   selectedId: string | null;
   search: string;
-  onSelect: (entry: KnowledgeEntry) => void;
+  onSelect?: (entry: KnowledgeEntry) => void;
 }
 
 // --- force simulation constants -------------------------------------------
@@ -90,6 +93,7 @@ const MAX_VELOCITY = 18;
  * node drag, click-to-select, and hover highlighting.
  */
 export function KnowledgeGraph({ entries, selectedId, search, onSelect }: Props) {
+  const { t } = useTranslation();
   const visible = useContext(SurfaceVisibility);
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
@@ -108,20 +112,21 @@ export function KnowledgeGraph({ entries, selectedId, search, onSelect }: Props)
   // Interaction state (refs to avoid re-renders during drag/pan).
   const dragRef = useRef<{ id: string; moved: boolean } | null>(null);
   const panRef = useRef<{ startX: number; startY: number; ox: number; oy: number } | null>(null);
-  const pointerRef = useRef<{ x: number; y: number } | null>(null);
 
   // Track container size.
   useEffect(() => {
     if (!visible) return;
     const el = containerRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => {
-      const r = el.getBoundingClientRect();
-      setSize({ w: Math.max(320, r.width), h: Math.max(240, r.height) });
-    });
+    const measure = () => {
+      const { width: w, height: h } = el.getBoundingClientRect();
+      if (w > 0 && h > 0) {
+        setSize(previous => previous.w === w && previous.h === h ? previous : { w, h });
+      }
+    };
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    const r = el.getBoundingClientRect();
-    setSize({ w: Math.max(320, r.width), h: Math.max(240, r.height) });
+    measure();
     return () => ro.disconnect();
   }, [visible]);
 
@@ -284,11 +289,11 @@ export function KnowledgeGraph({ entries, selectedId, search, onSelect }: Props)
 
   // --- pointer interaction --------------------------------------------------
   const onPointerDownNode = (e: React.PointerEvent, node: SimNode) => {
+    if (e.button !== 0 || !e.isPrimary) return;
     e.stopPropagation();
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = { id: node.id, moved: false };
     const p = localPoint(e);
-    pointerRef.current = p;
     const w = screenToWorld(p.x, p.y);
     node.fx = w.x;
     node.fy = w.y;
@@ -296,12 +301,15 @@ export function KnowledgeGraph({ entries, selectedId, search, onSelect }: Props)
   };
 
   const onPointerDownBg = (e: React.PointerEvent) => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
     const p = localPoint(e);
     const tr = transformRef.current;
     panRef.current = { startX: p.x, startY: p.y, ox: tr.x, oy: tr.y };
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
+    if (!e.isPrimary) return;
     const p = localPoint(e);
     if (dragRef.current) {
       const node = nodesRef.current.get(dragRef.current.id);
@@ -322,7 +330,7 @@ export function KnowledgeGraph({ entries, selectedId, search, onSelect }: Props)
     }
   };
 
-  const onPointerUp = (_e: React.PointerEvent) => {
+  const finishInteraction = (select: boolean) => {
     if (dragRef.current) {
       const node = nodesRef.current.get(dragRef.current.id);
       const wasClick = !dragRef.current.moved;
@@ -330,14 +338,22 @@ export function KnowledgeGraph({ entries, selectedId, search, onSelect }: Props)
         // Release the pin so the node rejoins the simulation.
         node.fx = null;
         node.fy = null;
-        if (wasClick && node.type === "entry" && node.entry) {
-          onSelect(node.entry);
+        if (select && wasClick && node.entry) {
+          onSelect?.(node.entry);
         }
       }
       dragRef.current = null;
     }
     panRef.current = null;
   };
+
+  const zoomAt = useCallback((factor: number, x: number, y: number) => {
+    const tr = transformRef.current;
+    const k = Math.max(0.25, Math.min(3, tr.k * factor));
+    const ratio = k / tr.k;
+    transformRef.current = { k, x: x - (x - tr.x) * ratio, y: y - (y - tr.y) * ratio };
+    setTick((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -346,19 +362,12 @@ export function KnowledgeGraph({ entries, selectedId, search, onSelect }: Props)
     const handleWheel = (e: WheelEvent) => {
       e.preventDefault();
       const p = localPoint(e);
-      const tr = transformRef.current;
-      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-      const k = Math.max(0.25, Math.min(3, tr.k * factor));
-      // Zoom around the cursor.
-      const wx = (p.x - tr.x) / tr.k;
-      const wy = (p.y - tr.y) / tr.k;
-      transformRef.current = { k, x: p.x - wx * k, y: p.y - wy * k };
-      setTick((n) => n + 1);
+      zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, p.x, p.y);
     };
 
     el.addEventListener("wheel", handleWheel, { passive: false });
     return () => el.removeEventListener("wheel", handleWheel);
-  }, [localPoint]);
+  }, [localPoint, zoomAt]);
 
   const resetView = () => {
     transformRef.current = { x: 0, y: 0, k: 1 };
@@ -458,25 +467,35 @@ export function KnowledgeGraph({ entries, selectedId, search, onSelect }: Props)
 
   return (
     <div ref={containerRef} className="relative w-full h-full overflow-hidden">
-      {/* Controls */}
-      <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
-        <HoverInfo content="Reset view"><button
-          onClick={resetView}
-          className="px-2.5 py-1 text-xs rounded-md bg-white/90 border border-border-theme text-text-secondary hover:text-text-base hover:bg-white transition-colors shadow-sm"
-
-        >
-          {Math.round(tr.k * 100)}%
-        </button></HoverInfo>
+      <div className="absolute right-3 top-3 z-10 flex items-center gap-0.5 rounded-lg border border-border-theme bg-elevated-bg p-0.5 shadow-sm">
+        <HoverInfo content={t("knowledgeView.zoomOut")}>
+          <Button variant="ghost" size="icon" className="size-7" aria-label={t("knowledgeView.zoomOut")}
+            disabled={tr.k <= 0.25} onClick={() => zoomAt(1 / 1.12, size.w / 2, size.h / 2)}>
+            <Minus size={14} aria-hidden="true" />
+          </Button>
+        </HoverInfo>
+        <HoverInfo content={t("knowledgeView.resetGraph")}>
+          <Button variant="ghost" size="sm" className="h-7 min-w-12 px-1.5 text-xs tabular-nums"
+            aria-label={`${t("knowledgeView.resetGraph")} (${Math.round(tr.k * 100)}%)`} onClick={resetView}>
+            {Math.round(tr.k * 100)}%
+          </Button>
+        </HoverInfo>
+        <HoverInfo content={t("knowledgeView.zoomIn")}>
+          <Button variant="ghost" size="icon" className="size-7" aria-label={t("knowledgeView.zoomIn")}
+            disabled={tr.k >= 3} onClick={() => zoomAt(1.12, size.w / 2, size.h / 2)}>
+            <Plus size={14} aria-hidden="true" />
+          </Button>
+        </HoverInfo>
       </div>
 
       <svg
-        width={size.w}
-        height={size.h}
+        width="100%"
+        height="100%"
         className="block touch-none select-none cursor-grab active:cursor-grabbing"
         onPointerDown={onPointerDownBg}
         onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerLeave={onPointerUp}
+        onPointerUp={event => { if (event.isPrimary) finishInteraction(true); }}
+        onLostPointerCapture={event => { if (event.isPrimary) finishInteraction(false); }}
       >
         <g transform={`translate(${tr.x},${tr.y}) scale(${tr.k})`}>
           {/* Links */}
@@ -509,8 +528,16 @@ export function KnowledgeGraph({ entries, selectedId, search, onSelect }: Props)
                 transform={`translate(${n.x},${n.y})`}
                 opacity={dim ? 0.28 : 1}
                 style={{ cursor: n.type === "entry" ? "pointer" : "default" }}
-                tabIndex={0}
+                role={n.entry ? "button" : undefined}
+                tabIndex={n.entry && onSelect ? 0 : undefined}
+                aria-disabled={n.entry && !onSelect ? true : undefined}
                 aria-label={n.type === "tag" ? `#${n.label}` : n.label}
+                onKeyDown={event => {
+                  if (n.entry && onSelect && (event.key === "Enter" || event.key === " ")) {
+                    event.preventDefault();
+                    onSelect(n.entry);
+                  }
+                }}
                 onPointerDown={(e) => onPointerDownNode(e, n)}
                 onPointerEnter={() => setHoverId(n.id)}
                 onPointerLeave={() => setHoverId((h) => (h === n.id ? null : h))}
