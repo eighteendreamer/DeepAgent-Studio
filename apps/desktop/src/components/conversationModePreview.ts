@@ -1,11 +1,4 @@
-import type { PlanProposal } from "../api";
-
-export type GoalPreview = {
-  runId: string;
-  text: string;
-  elapsedMs: number;
-  resumedAt: number | null;
-};
+import type { PlanProposal, SessionGoal } from "../api";
 
 export type PlanPreview = { runId: string } & (
   | { phase: "drafting" | "planning" }
@@ -13,18 +6,12 @@ export type PlanPreview = { runId: string } & (
 );
 
 export type ConversationModePreview = {
-  goal?: GoalPreview;
+  goal?: SessionGoal;
   plan?: PlanPreview;
 };
 
-export function goalElapsedMs(goal: GoalPreview, now: number): number {
+export function goalElapsedMs(goal: SessionGoal, now: number): number {
   return goal.elapsedMs + (goal.resumedAt === null ? 0 : Math.max(0, now - goal.resumedAt));
-}
-
-export function toggleGoalPreview(goal: GoalPreview, now: number): GoalPreview {
-  return goal.resumedAt === null
-    ? { ...goal, resumedAt: now }
-    : { ...goal, resumedAt: null, elapsedMs: goalElapsedMs(goal, now) };
 }
 
 export function settlePlanPreview(

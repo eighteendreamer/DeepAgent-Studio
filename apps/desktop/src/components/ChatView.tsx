@@ -17,7 +17,7 @@ import type {
 } from "../types";
 import { Composer } from "./Composer";
 import { ComposerGoalBar, PlanReviewActions } from "./ConversationModeCards";
-import type { GoalPreview } from "./conversationModePreview";
+import type { SessionGoal } from "../api";
 import { ComposerActivityBar } from "./ComposerActivityBar";
 import { collectComposerActivity, conversationTools } from "./composerActivityData";
 import { ApprovalDialog } from "./ApprovalDialog";
@@ -113,7 +113,7 @@ interface Props {
   /** Current session is in read-only Plan mode. */
   planMode?: boolean | null;
   onExitPlanMode?: () => void;
-  goalPreview?: GoalPreview;
+  goalPreview?: SessionGoal;
   onToggleGoal: () => void;
   onEditGoal: (text: string) => void;
   onRemoveGoal: () => void;
@@ -1382,7 +1382,7 @@ export function ChatView({
               onRefreshChanges={() => { void refreshGitChanges(); }}
             />}
             {goalPreview && (
-              <ComposerGoalBar key={goalPreview.runId} goal={goalPreview} onToggle={onToggleGoal} onEdit={onEditGoal} onRemove={onRemoveGoal} />
+              <ComposerGoalBar key={goalPreview.revision} goal={goalPreview} onToggle={onToggleGoal} onEdit={onEditGoal} onRemove={onRemoveGoal} />
             )}
             <Composer
               value={value}
@@ -1393,7 +1393,7 @@ export function ChatView({
               onStop={onStop}
               stopping={stopping}
               planMode={planMode}
-              goalModeActive={!!goalPreview}
+              goalModeActive={!!goalPreview && goalPreview.status !== "complete"}
               onExitPlanMode={onExitPlanMode}
               activeProjectPath={activeProjectPath}
               contextUsage={contextUsage}

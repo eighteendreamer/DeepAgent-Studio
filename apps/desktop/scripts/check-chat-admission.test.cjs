@@ -19,7 +19,7 @@ function deferred() {
 function appCallbacks() {
   const source = readFileSync(path.join(__dirname, "../src/App.tsx"), "utf8");
   const ast = ts.createSourceFile("App.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const helperNames = ["escapeXmlAttr", "escapeXmlText", "buildSkillContext",
+  const helperNames = ["escapeXmlAttr", "buildSkillContext",
     "normalizeSkillSelections", "buildSkillContexts", "buildMentionContexts",
     "buildPromptWithAttachments"];
   const helpers = new Map();
@@ -132,6 +132,7 @@ async function exerciseRun({ images = false, fresh = false, beforeAck = false, p
     STREAM_RENDER_INTERVAL_MS: 16,
     localStorage: { getItem: () => null },
     refreshSessions: () => {},
+    refreshSessionGoal: () => {},
     runUiTransition: (action) => action(),
     clearQuestionSession: (previous) => previous,
     t: (key, values) => `${key}${values ? JSON.stringify(values) : ""}`,
@@ -302,16 +303,11 @@ test("planning reviews only a durable proposal and confirms its ID without unloc
   await exerciseRun({ fresh: true, planning: true });
 });
 
-test("goal preview keeps its elapsed time while paused and moves only with its pending session", () => {
-  const { adoptConversationModePreview, goalElapsedMs, toggleGoalPreview } = loadTypeScript("../src/components/conversationModePreview.ts");
-  const paused = toggleGoalPreview({ runId: "goal-run", text: "Check the UI", elapsedMs: 0, resumedAt: 1000 }, 6000);
+test("goal time uses the saved backend clock across pauses and reloads", () => {
+  const { goalElapsedMs } = loadTypeScript("../src/components/conversationModePreview.ts");
+  const paused = { revision: "paused", objective: "Check the UI", status: "paused", elapsedMs: 5000, resumedAt: null, detail: null };
   assert.equal(goalElapsedMs(paused, 26000), 5000);
-  assert.equal(goalElapsedMs(toggleGoalPreview(paused, 26000), 28000), 7000);
-  const otherChat = { goal: { ...paused, runId: "other" } };
-  const previews = adoptConversationModePreview(new Map([["pending", { goal: paused }], ["other", otherChat]]), "pending", "created");
-  assert.equal(previews.has("pending"), false);
-  assert.equal(previews.get("created").goal, paused);
-  assert.equal(previews.get("other"), otherChat);
+  assert.equal(goalElapsedMs({ ...paused, revision: "resumed", status: "active", resumedAt: 26000 }, 28000), 7000);
 });
 
 

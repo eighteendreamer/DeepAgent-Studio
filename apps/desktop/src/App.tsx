@@ -1,7 +1,6 @@
 import {
   adoptConversationModePreview,
   settlePlanPreview,
-  toggleGoalPreview,
   updateConversationModePreview,
   type ConversationModePreview,
 } from "./components/conversationModePreview";
@@ -50,6 +49,8 @@ import {
   stopChat,
   getPlanMode,
   getPlanReview,
+  getSessionGoal,
+  controlSessionGoal,
   setPlanMode as setSessionPlanMode,
   forkSession,
   rewindSession,
@@ -59,7 +60,7 @@ import {
   renameSession,
   openStudioCanvasWindow,
 } from "./api";
-import type { PlanProposal, RuntimeEvent, SshConnection } from "./api";
+import type { GoalControl, GoalRunInput, PlanProposal, RuntimeEvent, SessionGoal, SshConnection } from "./api";
 import type {
   ApprovalRequest,
   ChatMessage,
@@ -315,13 +316,6 @@ function escapeXmlAttr(value: string): string {
     .replace(/>/g, "&gt;");
 }
 
-function escapeXmlText(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
 function buildSkillContext(skill: ComposerSkillSelection): string {
   return `<skill-context id="${escapeXmlAttr(skill.id)}" name="${escapeXmlAttr(skill.name)}">
 Please use the ${skill.name} skill.
@@ -340,10 +334,7 @@ function buildSkillContexts(skills: ComposerSkillSelection[]): string {
 }
 
 function buildMentionContexts(mentions: ComposerMention[]): string {
-  const blocks = mentions.filter((mention) => mention.kind !== "plan_mode").map((mention, index) => {
-    if (mention.kind === "goal") {
-      return `<context-item index="${index + 1}" kind="goal">${escapeXmlText(mention.text)}</context-item>`;
-    }
+  const blocks = mentions.filter((mention) => mention.kind !== "plan_mode" && mention.kind !== "goal").map((mention, index) => {
     if (mention.kind === "plugin") {
       return `<context-item index="${index + 1}" kind="plugin" id="${escapeXmlAttr(mention.id)}" name="${escapeXmlAttr(mention.name)}">Use this plugin's available capabilities when relevant to the request.</context-item>`;
     }
@@ -475,6 +466,22 @@ export function App() {
   const updateModePreview = useCallback((key: string, update: (current: ConversationModePreview) => ConversationModePreview) => {
     setModePreviews((previous) => updateConversationModePreview(previous, key, update));
   }, []);
+  const goalRequests = useRef(new Map<string, symbol>());
+  const updateSessionGoal = useCallback(async (id: string, request: () => Promise<SessionGoal | null>) => {
+    const token = Symbol();
+    goalRequests.current.set(id, token);
+    try {
+      const goal = await request();
+      if (goalRequests.current.get(id) === token) {
+        updateModePreview(id, (current) => ({ ...current, goal: goal ?? undefined }));
+      }
+    } finally {
+      if (goalRequests.current.get(id) === token) goalRequests.current.delete(id);
+    }
+  }, [updateModePreview]);
+  const refreshSessionGoal = useCallback((id: string) => {
+    void updateSessionGoal(id, () => getSessionGoal(id)).catch((error) => console.error("Cannot load session goal", error));
+  }, [updateSessionGoal]);
   // The session id of the in-flight run, set as soon as the backend announces
   // it (session_registered) — used for the manual stop button and to navigate
   // into the still-running session.
@@ -610,7 +617,6 @@ export function App() {
         if (activeRunIdsRef.current.has(sessionId)) return;
         updateModePreview(sessionId, (current) => ({
           ...current,
-          goal: next ? undefined : current.goal,
           plan: next && proposal ? {
             runId: proposal.id, phase: "review", markdown: proposal.markdown, proposalId: proposal.id,
           } : next ? current.plan : undefined,
@@ -624,6 +630,12 @@ export function App() {
       });
     return () => { cancelled = true; };
   }, [activeId, view, activePendingRunKey, updateModePreview]);
+
+  useEffect(() => {
+    if (view === "chat" && activeId && !activePendingRunKey) {
+      refreshSessionGoal(activeId);
+    }
+  }, [activeId, view, activePendingRunKey, refreshSessionGoal]);
 
   // Keep a ref mirror of `messages` for stale-closure-free reads in onSubmit.
   useEffect(() => {
@@ -802,6 +814,9 @@ export function App() {
             });
           }
           if (payload.session_id) {
+            if (visibleSessionIdRef.current === payload.session_id) {
+              refreshSessionGoal(payload.session_id);
+            }
             setQuestionsBySession((prev) =>
               clearQuestionSession(prev, payload.session_id as string)
             );
@@ -823,7 +838,7 @@ export function App() {
   useEffect(() => {
     window.addEventListener(ARCHIVE_CHANGED_EVENT, refreshSessions);
     return () => window.removeEventListener(ARCHIVE_CHANGED_EVENT, refreshSessions);
-  }, [refreshSessions]);
+  }, [refreshSessions, refreshSessionGoal]);
 
   useEffect(() => {
     let disposed = false;
@@ -1095,6 +1110,7 @@ export function App() {
       mentions: ComposerMention[] = [],
       displayText?: string,
       approvedPlan?: PlanProposal,
+      resumeGoal?: string,
     ) => {
       const trimmedText = text.trim();
       const sendAnimation = messageSendMotion.take(displayText ?? text);
@@ -1147,18 +1163,20 @@ export function App() {
           .catch((error) => message.error(`新会话归入分区失败：${String(error)}`));
       };
       const goal = mentions.find((mention) => mention.kind === "goal");
-      const requestedPlanMode = !goal && !approvedPlan && mentions.some((mention) => mention.kind === "plan_mode");
+      const goalInput: GoalRunInput | undefined = goal
+        ? { type: "start", objective: goal.text }
+        : resumeGoal ? { type: "resume", revision: resumeGoal } : undefined;
+      const requestedPlanMode = !goalInput && !approvedPlan && mentions.some((mention) => mention.kind === "plan_mode");
       const currentMode = continueId ? modePreviews.get(continueId) : undefined;
       if (goal && (currentMode?.plan || (continueId && planMode !== false)
           || mentions.some((mention) => mention.kind === "plan_mode"))) return;
-      if ((requestedPlanMode || approvedPlan) && currentMode?.goal) return;
+      if ((requestedPlanMode || approvedPlan) && currentMode?.goal && currentMode.goal.status !== "complete") return;
 
       // Wall-clock start of this run, for the "total time" footer metric.
       const runStart = Date.now();
       let modelAttemptBaseParts: MessagePart[] | null = null;
       let observedTerminal: RuntimeEvent["type"] | null = null;
       let settledErrorReported = false;
-      let completedSuccessfully = false;
 
       // The run's session key for the live transcript. Until the backend
       // announces the real id (session_registered), a new run buffers under a
@@ -1168,9 +1186,7 @@ export function App() {
         `run_${Date.now()}_${Math.random().toString(16).slice(2)}`;
       const pendingKey = `__pending__:${runId}`;
       let runKey = continueId ?? pendingKey;
-      if (goal) {
-        updateModePreview(runKey, () => ({ goal: { runId, text: goal.text, elapsedMs: 0, resumedAt: runStart } }));
-      } else if (requestedPlanMode || approvedPlan) {
+      if (requestedPlanMode || approvedPlan) {
         updateModePreview(runKey, () => ({
           plan: approvedPlan ? { runId, phase: "executing", markdown: approvedPlan.markdown, proposalId: approvedPlan.id } : { runId, phase: "drafting" },
         }));
@@ -1214,7 +1230,7 @@ export function App() {
             next.set(sid, snapshot);
             return next;
           });
-          if (goal || requestedPlanMode) {
+          if (requestedPlanMode) {
             const previousKey = runKey;
             setModePreviews((previous) => adoptConversationModePreview(previous, previousKey, sid));
           }
@@ -1647,6 +1663,9 @@ export function App() {
         console.log("[DEBUG] RuntimeEvent received:", event.type, event);
 
         switch (event.type) {
+          case "run_started":
+            if (goalInput && runKey !== pendingKey) refreshSessionGoal(runKey);
+            break;
           case "turn_started":
           case "verification":
           case "run_awaiting_approval":
@@ -1919,15 +1938,9 @@ export function App() {
       };
 
       const finishRun = () => {
-        if (goal || requestedPlanMode || approvedPlan) {
+        if (goalInput && runKey !== pendingKey) refreshSessionGoal(runKey);
+        if (requestedPlanMode || approvedPlan) {
           const finishedKey = runKey;
-          const stoppedAt = Date.now();
-          if (goal) updateModePreview(finishedKey, (current) => ({
-            ...current,
-            goal: !completedSuccessfully && current.goal?.runId === runId && current.goal.resumedAt !== null
-              ? toggleGoalPreview(current.goal, stoppedAt)
-              : current.goal,
-          }));
           if (requestedPlanMode && finishedKey === pendingKey) {
             updateModePreview(finishedKey, (current) => ({ ...current, plan: undefined }));
           } else if (requestedPlanMode || approvedPlan) {
@@ -2018,9 +2031,9 @@ export function App() {
         },
         preflightController.signal,
         approvedPlan?.id,
+        goalInput,
       )
         .then((newSessionId) => {
-          completedSuccessfully = observedTerminal !== "run_cancelled" && observedTerminal !== "run_failed";
           if (newSessionId) assignNewSessionSection(newSessionId);
           // The run created (or continued) a session under the active project;
           // refresh the sidebar lists and focus that session.
@@ -2032,9 +2045,8 @@ export function App() {
                 const running = activeRunIdsRef.current.get(newSessionId);
                 if (running && running !== runId) return;
                 setPlanMode(next);
-                updateModePreview(newSessionId, (current) => next && current.goal
-                  ? { ...current, goal: undefined }
-                  : !next && current.plan ? { ...current, plan: undefined } : current);
+                updateModePreview(newSessionId, (current) => !next && current.plan
+                  ? { ...current, plan: undefined } : current);
               })
               .catch(() => {
                 if (visibleSessionIdRef.current !== newSessionId) return;
@@ -2068,7 +2080,7 @@ export function App() {
           finishRun();
         });
     },
-    [activeId, view, refreshSessions, activePendingRunKey, messageSendMotion, chatFrameKey, modePreviews, planMode, updateModePreview, t]
+    [activeId, view, refreshSessions, activePendingRunKey, messageSendMotion, chatFrameKey, modePreviews, planMode, updateModePreview, refreshSessionGoal, t]
   );
 
   const onChatSend = useCallback(
@@ -2093,12 +2105,23 @@ export function App() {
 
   const modePreviewKey = activePendingRunKey ?? activeId;
   const modePreview = modePreviewKey ? modePreviews.get(modePreviewKey) : undefined;
-  const changeActiveGoal = (change: (goal: NonNullable<ConversationModePreview["goal"]>) => ConversationModePreview["goal"]) => {
-    if (!modePreviewKey || !modePreview?.goal) return;
-    const goalId = modePreview.goal.runId;
-    updateModePreview(modePreviewKey, (current) => current.goal?.runId === goalId
-      ? { ...current, goal: change(current.goal) }
-      : current);
+  const changeActiveGoal = (type: "pause" | "clear" | "edit", objective?: string) => {
+    if (!activeId || activePendingRunKey || !modePreview?.goal) return;
+    const { revision } = modePreview.goal;
+    const control: GoalControl = type === "edit"
+      ? { type, revision, objective: objective ?? "" }
+      : { type, revision };
+    void updateSessionGoal(activeId, () => controlSessionGoal(activeId, control)).catch((error) => {
+      message.error(t("composer.goal.changeFailed", { error: String(error) }));
+      refreshSessionGoal(activeId);
+    });
+  };
+  const toggleActiveGoal = () => {
+    const goal = modePreview?.goal;
+    if (goal?.status === "active") changeActiveGoal("pause");
+    if (goal?.status === "paused" || goal?.status === "blocked") {
+      void onSubmit(t("composer.goal.resume"), [], undefined, undefined, [], [], undefined, undefined, goal.revision);
+    }
   };
   const dismissPlanReview = () => {
     if (!modePreviewKey || modePreview?.plan?.phase !== "review") return;
@@ -2631,10 +2654,10 @@ export function App() {
                   stopping={activeRunIsStopping}
                   planMode={modePreview?.plan ? true : planMode}
                   onExitPlanMode={exitPlan}
-                  goalPreview={modePreview?.goal}
-                  onToggleGoal={() => changeActiveGoal((goal) => toggleGoalPreview(goal, Date.now()))}
-                  onEditGoal={(text) => changeActiveGoal((goal) => ({ ...goal, text }))}
-                  onRemoveGoal={() => changeActiveGoal(() => undefined)}
+                  goalPreview={planMode === true || modePreview?.plan ? undefined : modePreview?.goal}
+                  onToggleGoal={toggleActiveGoal}
+                  onEditGoal={(text) => changeActiveGoal("edit", text)}
+                  onRemoveGoal={() => changeActiveGoal("clear")}
                   showPlanReview={modePreview?.plan?.phase === "review"}
                   onConfirmPlan={confirmPlan}
                   onDismissPlanReview={dismissPlanReview}

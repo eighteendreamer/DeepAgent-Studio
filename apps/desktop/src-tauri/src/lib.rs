@@ -1933,10 +1933,21 @@ async fn start_chat_v2(
     preflight_abort_message: Option<String>,
     initial_plan_mode: Option<bool>,
     confirmed_plan_id: Option<String>,
+    goal_input: Option<deepagent_app_core::goal_mode::GoalRunInput>,
     attachments: Option<Vec<deepagent_app_core::InputAttachment>>,
 ) -> Result<StartChatV2Ack, String> {
     if confirmed_plan_id.is_some() && (session_id.is_none() || initial_plan_mode == Some(true)) {
         return Err("Plan confirmation requires an existing session in review".into());
+    }
+    if goal_input.is_some() && (confirmed_plan_id.is_some() || initial_plan_mode == Some(true)) {
+        return Err("Goal mode and Plan mode cannot be used together".into());
+    }
+    if matches!(
+        &goal_input,
+        Some(deepagent_app_core::goal_mode::GoalRunInput::Resume { .. })
+    ) && session_id.is_none()
+    {
+        return Err("Resuming a goal requires an existing session".into());
     }
     let run_id = run_id.unwrap_or_else(|| format!("run_{}", deepagent_core::id::EventId::new()));
     // Decide the session identity BEFORE the run is spawned. Minting it inside
@@ -2017,7 +2028,7 @@ async fn start_chat_v2(
             chat.run_prepared(prepared, &prompt, on_event, on_approval)
                 .await
         } else {
-            chat.run_in_session_with_attachments(
+            chat.run_desktop_turn(
                 &prompt,
                 session_id.as_deref(),
                 env_mode.as_deref(),
@@ -2027,6 +2038,7 @@ async fn start_chat_v2(
                 initial_plan_mode.unwrap_or(false),
                 Some(&run_id),
                 attachments,
+                goal_input,
                 on_event,
                 on_approval,
             )
@@ -3193,6 +3205,33 @@ async fn get_plan_review(
     run_blocking(move || {
         chat.plan_review(&session_id)
             .and_then(|review| serde_json::to_value(review).map_err(Into::into))
+            .map_err(|error| error.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn get_session_goal(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<Option<deepagent_core::event::SessionGoal>, String> {
+    let chat = state.chat.clone();
+    run_blocking(move || {
+        chat.session_goal(&session_id)
+            .map_err(|error| error.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn control_session_goal(
+    state: State<'_, AppState>,
+    session_id: String,
+    control: deepagent_app_core::goal_mode::GoalControl,
+) -> Result<Option<deepagent_core::event::SessionGoal>, String> {
+    let chat = state.chat.clone();
+    run_blocking(move || {
+        chat.control_session_goal(&session_id, control)
             .map_err(|error| error.to_string())
     })
     .await
@@ -8331,6 +8370,8 @@ pub fn run() {
             get_plan_mode,
             get_plan_review,
             set_plan_mode,
+            get_session_goal,
+            control_session_goal,
             get_approval_policy,
             set_approval_policy,
             get_sandbox_mode,

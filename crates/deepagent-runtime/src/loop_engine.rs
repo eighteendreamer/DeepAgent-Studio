@@ -198,6 +198,7 @@ pub struct RuntimeConfig {
     /// many refuting verdicts the completion is accepted regardless (从宽:
     /// never trap a run). Default 1.
     pub max_adversarial_retries: usize,
+    pub continuation: Option<std::sync::Arc<dyn RunContinuation>>,
 }
 
 impl Default for RuntimeConfig {
@@ -219,8 +220,15 @@ impl Default for RuntimeConfig {
             retain_raw_tool_output: false,
             tool_result_decorator: None,
             max_adversarial_retries: 1,
+            continuation: None,
         }
     }
+}
+
+/// Host-owned work that can require another model step before a successful stop.
+/// It runs only after the normal verification and Stop gates accept a response.
+pub trait RunContinuation: std::fmt::Debug + Send + Sync {
+    fn next(&self, candidate: &str) -> Result<Option<Observation>>;
 }
 
 /// The runtime engine. Borrows the collaborators it needs for one run.
@@ -942,6 +950,10 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
                         }
                     }
 
+                    if let Some(observation) = self.next_continuation(&content)? {
+                        last_observations = vec![observation];
+                        continue;
+                    }
                     let message = Message::assistant(&content);
                     if provider_items_persisted {
                         session.append_without_response_projection(
@@ -1092,6 +1104,10 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
                         }
                     }
 
+                    if let Some(observation) = self.next_continuation(&content)? {
+                        last_observations = vec![observation];
+                        continue;
+                    }
                     if provider_items_persisted {
                         session.append_without_response_projection(
                             EventPayload::MessageAppended { message },
@@ -2471,6 +2487,16 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
             // Proceed should not occur for a failing report, but treat it as
             // "accept"; GiveUp also accepts completion (best effort reached).
             NextAction::Proceed | NextAction::GiveUp => Ok(VerifyStep::GaveUp),
+        }
+    }
+
+    fn next_continuation(&self, candidate: &str) -> Result<Option<Observation>> {
+        if self.is_cancelled() {
+            return Ok(None);
+        }
+        match &self.config.continuation {
+            Some(continuation) => continuation.next(candidate),
+            None => Ok(None),
         }
     }
 

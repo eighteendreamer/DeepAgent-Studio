@@ -16,6 +16,7 @@ pub(super) struct PreparedChatEnvironment {
 pub(super) struct PreparedChatTools {
     pub(super) tools: PreparedMainRunTools,
     pub(super) plan: deepagent_builtins::PlanMode,
+    pub(super) goal: Option<Arc<crate::goal_mode::GoalRun>>,
     pub(super) discovered_before_run: HashSet<String>,
     pub(super) discovered: DiscoveredToolSet,
     pub(super) search_mode: deepagent_builtins::ToolSearchMode,
@@ -320,9 +321,20 @@ impl RunAssembler<'_> {
                 .desktop_browser_tool(session_id, accepts_tool_images)
         })
         .flatten();
+        let goal = crate::goal_mode::GoalRun::from_events(
+            self.db.clone(),
+            session_id.parse()?,
+            run_id,
+            prior_events,
+        )?;
+        let goal_tool = goal.as_ref().map(|run| {
+            Arc::new(crate::goal_mode::GoalUpdateTool(run.clone()))
+                as Arc<dyn deepagent_tools::Tool>
+        });
         let tools = self.prepare_main_run_tools(MainRunPreparationRequest {
             browser_tool,
             pet_tool,
+            goal_tool,
             base,
             sub_base,
             plugin_projection: prepared.plugin_projection.as_ref(),
@@ -403,6 +415,7 @@ impl RunAssembler<'_> {
         Ok(PreparedChatTools {
             tools,
             plan,
+            goal,
             discovered_before_run,
             discovered,
             search_mode,

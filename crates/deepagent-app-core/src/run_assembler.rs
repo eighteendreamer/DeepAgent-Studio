@@ -202,6 +202,7 @@ pub(crate) struct RunAssembler<'a> {
     pub(crate) attachments: Vec<deepagent_runtime::InputAttachment>,
     pub(crate) prepared_run: Option<PreparedChatRun>,
     pub(crate) confirmed_plan_id: Option<String>,
+    pub(crate) goal_input: Option<crate::goal_mode::GoalRunInput>,
 }
 
 // Chat and workflow share this admission boundary. Cleanup cancellation is
@@ -359,6 +360,26 @@ impl<'a> RunAssembler<'a> {
             self.coordinator.admit(&run_id, &session_id)?;
         }
         let cancellation = self.coordinator.take_admission(&run_id)?;
+        if let Some(input) = self.goal_input.take() {
+            let result = if initial_plan_mode || self.confirmed_plan_id.is_some() {
+                Err(CoreError::invalid(
+                    "Goal mode and Plan mode cannot be used together",
+                ))
+            } else if cancellation.cancellation().is_cancelled() {
+                Err(CoreError::other("cancelled before starting goal"))
+            } else {
+                crate::goal_mode::bind_run(&db, &session_id, &run_id, prompt, input)
+            };
+            if let Err(error) = result {
+                return finish_admitted_run(
+                    &db,
+                    &run_id,
+                    session_id,
+                    &cancellation.cancellation(),
+                    Err(error),
+                );
+            }
+        }
         let result = self
             .run_inner(
                 prompt,
@@ -702,6 +723,7 @@ impl<'a> RunAssembler<'a> {
             search_mode: tool_search_mode,
             search_threshold: tool_search_threshold,
             capabilities,
+            goal,
         } = prepared;
         let capabilities = Arc::new(capabilities.consume(self.db.clone())?);
 
@@ -988,6 +1010,11 @@ impl<'a> RunAssembler<'a> {
                 drop(sink);
                 let _ = pump.await;
                 return Ok(session_id);
+            }
+        }
+        if let Some(goal) = &goal {
+            if !planning && goal.is_current()? {
+                model_prompt.push_str(&goal.instruction());
             }
         }
         let prompt_for_model = model_prompt.as_str();
@@ -1382,7 +1409,9 @@ impl<'a> RunAssembler<'a> {
             )),
         })?;
         let _ = subagent_parent_checkpoint.set(kernel_runtime.checkpoint.clone());
-        let config = kernel_runtime.config;
+        let mut config = kernel_runtime.config;
+        config.continuation =
+            goal.map(|goal| goal as Arc<dyn deepagent_runtime::loop_engine::RunContinuation>);
 
         cancellation.add_alias(session_id.clone());
         let verification_commands = kernel_runtime.verification_commands;

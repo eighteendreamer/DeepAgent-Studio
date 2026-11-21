@@ -61,6 +61,28 @@ impl Event {
     }
 }
 
+/// Host-controlled status; only an active goal continues automatically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalStatus {
+    Active,
+    Paused,
+    Blocked,
+    Complete,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionGoal {
+    /// Changes on every mutation; stale controls cannot affect newer state.
+    pub revision: EventId,
+    pub objective: String,
+    pub status: GoalStatus,
+    pub elapsed_ms: i64,
+    pub resumed_at: Option<Timestamp>,
+    pub detail: Option<String>,
+}
+
 /// The typed content of an [`Event`].
 ///
 /// New variants may be added over time; persisted events are forward-compatible
@@ -71,6 +93,24 @@ impl Event {
 pub enum EventPayload {
     /// A committed collaboration-mode selection, independent of tool permissions.
     PlanModeChanged { version: u32, active: bool },
+    /// The latest durable objective, or removal of the previous objective.
+    GoalChanged {
+        version: u32,
+        owner: SessionId,
+        /// The only run allowed to drive this active revision.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<String>,
+        goal: Option<SessionGoal>,
+    },
+    /// A goal settlement candidate accepted by the verification and Stop gates.
+    /// The projection applies it only when the owning run commits success.
+    GoalSettlementProposed {
+        version: u32,
+        owner: SessionId,
+        revision: EventId,
+        status: GoalStatus,
+        detail: String,
+    },
     /// A new session was created.
     SessionStarted {
         /// Optional human-friendly title.
@@ -352,6 +392,8 @@ impl EventPayload {
     pub fn kind(&self) -> &'static str {
         match self {
             EventPayload::PlanModeChanged { .. } => "plan_mode_changed",
+            EventPayload::GoalChanged { .. } => "goal_changed",
+            EventPayload::GoalSettlementProposed { .. } => "goal_settlement_proposed",
             EventPayload::SessionStarted { .. } => "session_started",
             EventPayload::SessionEnded { .. } => "session_ended",
             EventPayload::TaskCreated { .. } => "task_created",

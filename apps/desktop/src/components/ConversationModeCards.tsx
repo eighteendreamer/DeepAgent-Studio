@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { ArrowRight, ListChecks, Pause, Pencil, Play, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { GoalTarget } from "./GoalTarget";
-import { goalElapsedMs, type GoalPreview } from "./conversationModePreview";
+import { goalElapsedMs } from "./conversationModePreview";
+import type { SessionGoal } from "../api";
 import { Button } from "./shadcn/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./shadcn/dialog";
 import { Textarea } from "./shadcn/textarea";
@@ -18,7 +19,7 @@ function elapsedLabel(ms: number) {
 }
 
 export function ComposerGoalBar({ goal, onToggle, onEdit, onRemove }: {
-  goal: GoalPreview;
+  goal: SessionGoal;
   onToggle: () => void;
   onEdit: (text: string) => void;
   onRemove: () => void;
@@ -26,19 +27,20 @@ export function ComposerGoalBar({ goal, onToggle, onEdit, onRemove }: {
   const { t } = useTranslation();
   const [now, setNow] = useState(Date.now);
   const [draft, setDraft] = useState<string | null>(null);
-  const paused = goal.resumedAt === null;
+  const canResume = goal.status === "paused" || goal.status === "blocked";
   useEffect(() => {
     if (goal.resumedAt === null) return;
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [goal.resumedAt]);
-  const pauseLabel = t(paused ? "composer.goal.resume" : "composer.goal.pause");
-  const actions = [
-    { label: t("composer.goal.remove"), icon: Trash2, run: onRemove },
-    { label: pauseLabel, icon: paused ? Play : Pause, run: onToggle },
-    { label: t("composer.goal.edit"), icon: Pencil, run: () => setDraft(goal.text) },
-  ];
+  const actions = [{ label: t("composer.goal.remove"), icon: Trash2, run: onRemove }];
+  if (goal.status !== "complete") {
+    actions.push(
+      { label: t(canResume ? "composer.goal.resume" : "composer.goal.pause"), icon: canResume ? Play : Pause, run: onToggle },
+      { label: t("composer.goal.edit"), icon: Pencil, run: () => setDraft(goal.objective) },
+    );
+  }
   const save = () => {
     const text = draft?.trim();
     if (!text) return;
@@ -49,8 +51,10 @@ export function ComposerGoalBar({ goal, onToggle, onEdit, onRemove }: {
     <>
       <div data-composer-goal className="mx-3 -mb-3 flex min-w-0 items-center gap-2 rounded-t-2xl border border-border-theme bg-hover-bg px-3 pb-4 pt-1.5 text-xs text-text-secondary">
         <GoalTarget className="size-4 shrink-0" aria-hidden="true" />
-        <span className="shrink-0 font-medium text-text-base">{t(paused ? "composer.goal.paused" : "composer.goal.active")}</span>
-        <span className="min-w-0 flex-1 truncate">{goal.text}</span>
+        <span className="shrink-0 font-medium text-text-base">{t(`composer.goal.${goal.status}`)}</span>
+        <HoverInfo content={<div className="break-words"><div>{goal.objective}</div>{goal.detail && <div className="mt-1 text-text-secondary">{goal.detail}</div>}</div>}>
+          <span className="min-w-0 flex-1 truncate" tabIndex={0}>{goal.objective}</span>
+        </HoverInfo>
         <span className="shrink-0 tabular-nums">{elapsedLabel(goalElapsedMs(goal, now))}</span>
         <div className="flex shrink-0 items-center gap-0.5">
           {actions.map(({ label, icon: Icon, run }) => (

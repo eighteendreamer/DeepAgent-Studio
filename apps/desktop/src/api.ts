@@ -1415,6 +1415,7 @@ export async function runChat(
   onSessionReady?: (sessionId: string) => void,
   abortSignal?: AbortSignal,
   confirmedPlanId?: string,
+  goalInput?: GoalRunInput,
 ): Promise<string> {
   const invoke = getInvoke();
   if (invoke) {
@@ -1496,6 +1497,7 @@ export async function runChat(
         preflightAbortMessage: preflightAbortMessage ?? null,
         initialPlanMode,
         confirmedPlanId,
+        goalInput,
         attachments,
       });
       admitted = true;
@@ -1569,6 +1571,34 @@ export async function stopChat(sessionId: string): Promise<boolean> {
   const invoke = getInvoke();
   if (invoke) return invoke<boolean>("stop_chat", { sessionId });
   return false;
+}
+
+export type SessionGoal = {
+  revision: string;
+  objective: string;
+  status: "active" | "paused" | "blocked" | "complete";
+  elapsedMs: number;
+  resumedAt: number | null;
+  detail: string | null;
+};
+
+export type GoalRunInput =
+  | { type: "start"; objective: string }
+  | { type: "resume"; revision: string };
+
+export type GoalControl =
+  | { type: "edit"; revision: string; objective: string }
+  | { type: "pause" | "clear"; revision: string };
+
+export async function getSessionGoal(sessionId: string): Promise<SessionGoal | null> {
+  const invoke = getInvoke();
+  return invoke ? invoke<SessionGoal | null>("get_session_goal", { sessionId }) : null;
+}
+
+export async function controlSessionGoal(sessionId: string, control: GoalControl): Promise<SessionGoal | null> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("Goal controls require the desktop host");
+  return invoke<SessionGoal | null>("control_session_goal", { sessionId, control });
 }
 
 /** Whether a session is currently in read-only Plan mode. */

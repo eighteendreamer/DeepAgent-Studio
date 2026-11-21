@@ -1390,6 +1390,42 @@ impl ChatService {
             .await
     }
 
+    pub fn session_goal(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<deepagent_core::event::SessionGoal>> {
+        deepagent_persistence::event_store::EventStore::new(&self.db)
+            .session_goal(session_id.parse()?)
+    }
+
+    pub fn control_session_goal(
+        &self,
+        session_id: &str,
+        control: crate::goal_mode::GoalControl,
+    ) -> Result<Option<deepagent_core::event::SessionGoal>> {
+        use crate::goal_mode::GoalControl;
+        use deepagent_core::clock::{Clock, SystemClock};
+        use deepagent_persistence::event_store::{EventStore, GoalChange};
+        let store = EventStore::new(&self.db);
+        let session = session_id.parse()?;
+        // Cancel only the run that owned the goal revision, never an unrelated
+        // turn in the same session. The mutation below verifies the revision.
+        let running = store.goal_run_id(session)?;
+        let change = match control {
+            GoalControl::Edit {
+                revision,
+                objective,
+            } => GoalChange::Edit(revision, objective),
+            GoalControl::Pause { revision } => GoalChange::Pause(revision),
+            GoalControl::Clear { revision } => GoalChange::Clear(revision),
+        };
+        let goal = store.change_session_goal(session, change, SystemClock.now())?;
+        if let Some(run_id) = running {
+            self.request_cancel(&run_id)?;
+        }
+        Ok(goal)
+    }
+
     /// Set the session's read-only Plan mode flag and return the new state.
     pub fn set_plan_mode(&self, session_id: &str, active: bool) -> Result<bool> {
         let store = deepagent_persistence::event_store::EventStore::new(&self.db);
@@ -1833,8 +1869,47 @@ impl ChatService {
         F: Fn(RuntimeEvent) + Send + 'static,
         A: Fn(ApprovalRequestDto) + Send + Sync + 'static,
     {
-        self.run_assembler()
-            .with_attachments(attachments)
+        self.run_desktop_turn(
+            prompt,
+            continue_session,
+            env_mode,
+            connection_id,
+            preflight_tools,
+            preflight_abort_message,
+            initial_plan_mode,
+            diagnostic_run_id,
+            attachments,
+            None,
+            on_event,
+            on_approval,
+        )
+        .await
+    }
+
+    /// Same admitted chat pipeline with the desktop's explicit goal action.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn run_desktop_turn<F, A>(
+        &self,
+        prompt: &str,
+        continue_session: Option<&str>,
+        env_mode: Option<&str>,
+        connection_id: Option<&str>,
+        preflight_tools: Vec<PreflightToolCallDto>,
+        preflight_abort_message: Option<String>,
+        initial_plan_mode: bool,
+        diagnostic_run_id: Option<&str>,
+        attachments: Vec<deepagent_runtime::InputAttachment>,
+        goal_input: Option<crate::goal_mode::GoalRunInput>,
+        on_event: F,
+        on_approval: A,
+    ) -> Result<String>
+    where
+        F: Fn(RuntimeEvent) + Send + 'static,
+        A: Fn(ApprovalRequestDto) + Send + Sync + 'static,
+    {
+        let mut assembler = self.run_assembler().with_attachments(attachments);
+        assembler.goal_input = goal_input;
+        assembler
             .run(
                 prompt,
                 continue_session,
@@ -1952,6 +2027,7 @@ impl ChatService {
             attachments: Vec::new(),
             prepared_run: None,
             confirmed_plan_id: None,
+            goal_input: None,
         }
     }
 }

@@ -29,6 +29,7 @@ use crate::session_files::{self, SessionFileCursor, SessionFileHeader};
 use crate::{map_sqlite, Database};
 
 mod catalog;
+mod goal;
 mod plan_mode;
 pub use catalog::{
     SessionCatalogFilter, SessionCatalogPage, SessionCatalogPosition, SessionCatalogRow,
@@ -45,6 +46,7 @@ mod search_repair_tests;
 #[cfg(test)]
 mod search_selection_tests;
 pub use crate::session_files::page::{SessionEventPage, SessionPageBudget, SessionPageCursor};
+pub use goal::{active_goal_for_run, GoalChange};
 pub use plan_mode::{PlanProposal, PlanReviewState, SessionPlanMode};
 
 /// Existing repository facade over session metadata and file-backed events.

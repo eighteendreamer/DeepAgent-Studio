@@ -175,7 +175,7 @@ function liveAccumulator() {
     asObjectRecord: value => value, summarize: (_, output) => String(output ?? ""),
   });
   const parseImages = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "toolResultImages");
-  const script = parseImages.getText(ast) + "\nlet modelAttemptBaseParts = null;\nlet observedTerminal = null;\nlet settledErrorReported = false;\n" + names.map(name => `const ${name} = ${declarations.get(name)};`).join("\n") + "\nglobalThis.dispatch = onEvent; globalThis.finish = finishRun; globalThis.appendSettledRunError = appendSettledRunError;";
+  const script = parseImages.getText(ast) + "\nlet modelAttemptBaseParts = null;\nlet observedTerminal = null;\nlet settledErrorReported = false;\nconst goalInput = undefined;\n" + names.map(name => `const ${name} = ${declarations.get(name)};`).join("\n") + "\nglobalThis.dispatch = onEvent; globalThis.finish = finishRun; globalThis.appendSettledRunError = appendSettledRunError;";
   vm.runInContext(ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText, context);
   return {
     dispatch: context.dispatch, finish: context.finish,

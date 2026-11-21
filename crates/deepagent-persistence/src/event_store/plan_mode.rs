@@ -12,7 +12,9 @@ pub struct SessionPlanMode {
     pub history_generation: u64,
 }
 
-fn project(loaded: &session_files::LoadedSessionFile) -> Result<Option<SessionPlanMode>> {
+pub(super) fn project(
+    loaded: &session_files::LoadedSessionFile,
+) -> Result<Option<SessionPlanMode>> {
     if loaded
         .header
         .plan_mode_version
@@ -197,6 +199,14 @@ impl EventStore<'_> {
             .ok_or_else(|| CoreError::not_found(format!("session {id}")))?;
         verify_contiguous(&loaded.events, id, 0)?;
         project(&loaded)?;
+        if active
+            && super::goal::project(&loaded)?
+                .is_some_and(|goal| goal.status != deepagent_core::event::GoalStatus::Complete)
+        {
+            return Err(CoreError::invalid(
+                "Clear the current goal before entering Plan mode",
+            ));
+        }
         self.append_locked(
             id,
             EventPayload::PlanModeChanged {
