@@ -1937,6 +1937,8 @@
     "autoCaptureHint": "When on, every substantive session is reviewed at end-of-run: recovery arcs auto-save, and the model decides whether anything else is worth saving (nothing is saved for trivial chatter).",
     "autoCaptureOn": "Auto-capture enabled",
     "autoCaptureOff": "Auto-capture disabled",
+    "settings": "Knowledge settings",
+    "graphLegend": "Graph legend",
     "graphView": "Graph",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",

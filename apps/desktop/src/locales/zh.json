@@ -1934,6 +1934,8 @@
     "autoCaptureHint": "开启后，每一次实质性的会话结束都会让模型判断是否有可复用经验：报错→恢复弧自动沉淀，普通会话由模型决定是否保存（无价值的不存）。",
     "autoCaptureOn": "已开启自动沉淀",
     "autoCaptureOff": "已关闭自动沉淀",
+    "settings": "知识库设置",
+    "graphLegend": "图谱图例",
     "graphView": "图谱",
     "zoomIn": "放大",
     "zoomOut": "缩小",

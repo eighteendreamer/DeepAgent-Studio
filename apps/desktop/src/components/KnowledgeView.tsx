@@ -2,7 +2,7 @@ import { HoverInfo } from "./ui/HoverInfo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { faBrain } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { Inbox, List, Network, Pencil, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
+import { Inbox, List, Network, Pencil, Plus, RotateCw, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 import type { KnowledgeEntry, KnowledgeDraft } from "../types";
@@ -24,8 +24,10 @@ import { KnowledgeGraph } from "./KnowledgeGraph";
 import { Button } from "./shadcn/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./shadcn/dialog";
 import { Input } from "./shadcn/input";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "./shadcn/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./shadcn/select";
 import { Textarea } from "./shadcn/textarea";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./shadcn/tooltip";
 import "./KnowledgeView.css";
 import { ToggleSwitchRow } from "./ui/ToggleSwitch";
 
@@ -75,6 +77,7 @@ export function KnowledgeView() {
   const [autoCapture, setAutoCapture] = useState(true);
   const [mode, setMode] = useState<ViewMode>("graph");
   const [showDrafts, setShowDrafts] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<KnowledgeEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -286,54 +289,76 @@ export function KnowledgeView() {
   return (
     <div className="knowledge-view flex h-full w-full min-w-0 flex-col overflow-hidden bg-white"
       onKeyDown={event => {
-        if (event.key === "Escape" && !event.defaultPrevented && panelOpen && !showDrafts && !deleteTarget) {
+        if (event.key === "Escape" && !event.defaultPrevented && panelOpen && !showDrafts && !showSettings && !deleteTarget) {
           event.stopPropagation();
           closePanel();
         }
       }}>
       <header className="knowledge-toolbar border-b border-border-theme">
-        <h1 className="whitespace-nowrap text-xl font-semibold leading-tight text-text-base">{t("knowledgeView.title")}</h1>
-        <div className="knowledge-search flex h-9 min-w-0 items-center rounded-lg border border-border-theme bg-ui-tint px-2 focus-within:ring-2 focus-within:ring-primary/20">
-          <Search className="ml-1 h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
+        <div className="knowledge-heading flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <h1 className="whitespace-nowrap text-lg font-semibold leading-tight text-text-base">{t("knowledgeView.title")}</h1>
+          <span className="whitespace-nowrap text-xs text-text-secondary" aria-live="polite">{t("knowledgeView.count", { count: filtered.length })}</span>
+        </div>
+        <div className="knowledge-search flex h-8 items-center rounded-lg border border-border-theme bg-ui-tint px-2 focus-within:ring-2 focus-within:ring-primary/20">
+          <Search className="ml-0.5 size-4 shrink-0 text-text-secondary" aria-hidden="true" />
           <Input type="search" value={search} onChange={event => setSearch(event.target.value)}
             aria-label={t("knowledgeView.searchPlaceholder")} placeholder={t("knowledgeView.searchPlaceholder")}
             className="h-full min-w-0 border-0 bg-transparent px-2 shadow-none focus:ring-0 [&::-webkit-search-cancel-button]:hidden" />
-          {search && <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setSearch("")} aria-label={t("knowledgeView.clearSearch")}>
+          {search && <Button variant="ghost" size="icon" className="size-6" onClick={() => setSearch("")} aria-label={t("knowledgeView.clearSearch")}>
             <X size={14} aria-hidden="true" />
           </Button>}
         </div>
-        <div className="knowledge-actions flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <div className="flex h-9 items-center rounded-lg bg-ui-tint p-0.5">
+        <div className="knowledge-controls flex flex-wrap items-center justify-between gap-2">
+          <div className="knowledge-modes flex h-8 shrink-0 items-center rounded-lg bg-ui-tint p-0.5">
             {(["graph", "list"] as const).map(view => {
               const Icon = view === "graph" ? Network : List;
-              return <Button key={view} variant="ghost" size="sm" aria-pressed={mode === view}
+              const label = t(`knowledgeView.${view}View`);
+              return <Button key={view} variant="ghost" size="sm" aria-label={label} aria-pressed={mode === view}
                 disabled={editing}
                 onClick={() => {
                   if (mode === view) return;
                   setMode(view);
                   setSelected(null);
                 }}
-                className={`h-8 whitespace-nowrap px-2.5 ${mode === view ? "bg-elevated-bg text-text-base shadow-sm" : ""}`}>
-                <Icon size={14} aria-hidden="true" />{t(`knowledgeView.${view}View`)}
+                className={`h-7 gap-1.5 whitespace-nowrap px-2 ${mode === view ? "bg-elevated-bg text-text-base shadow-sm" : ""}`}>
+                <Icon size={14} aria-hidden="true" /><span className="knowledge-mode-label">{label}</span>
               </Button>;
             })}
           </div>
-          <div className="ml-auto flex items-center gap-1.5">
-            <HoverInfo content={t("knowledgeView.draftsTitle", { count: drafts.length })}>
-              <Button ref={draftsButtonRef} variant="ghost" size="icon" className="relative h-9 w-9 bg-ui-tint"
+          <div className="knowledge-actions flex shrink-0 items-center gap-1.5">
+            <HoverInfo content={t("knowledgeView.draftsTitle", { count: drafts.length })} side="bottom">
+              <Button ref={draftsButtonRef} variant="ghost" size="icon" className="relative size-8"
                 aria-label={t("knowledgeView.draftsTitle", { count: drafts.length })} aria-haspopup="dialog" onClick={() => setShowDrafts(true)}>
                 <Inbox size={16} aria-hidden="true" />
-                {drafts.length > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-amber-500 px-1 text-[10px] leading-4 text-white" aria-hidden="true">{drafts.length}</span>}
+                {drafts.length > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-amber-500 px-1 text-[10px] leading-4 text-white" aria-hidden="true">{drafts.length}</span>}
               </Button>
             </HoverInfo>
-            <HoverInfo content={t("knowledgeView.refresh")}>
-              <Button variant="ghost" size="icon" className="h-9 w-9 bg-ui-tint" aria-label={t("knowledgeView.refresh")}
+            <HoverInfo content={t("knowledgeView.refresh")} side="bottom">
+              <Button variant="ghost" size="icon" className="size-8" aria-label={t("knowledgeView.refresh")}
                 disabled={loading} onClick={() => void refresh(true)}>
                 <RotateCw size={16} className={loading ? "animate-spin" : ""} aria-hidden="true" />
               </Button>
             </HoverInfo>
-            <HoverInfo content={t("knowledgeView.new")}>
-              <Button ref={newButtonRef} className="gap-1.5 whitespace-nowrap px-2.5" onClick={openNew}
+            <Popover morph={false} open={showSettings} onOpenChange={setShowSettings}>
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger render={<PopoverTrigger render={<Button variant="ghost" size="icon" className="size-8 aria-expanded:bg-ui-tint" />} />}
+                    aria-label={t("knowledgeView.settings")}>
+                    <SlidersHorizontal size={16} aria-hidden="true" />
+                  </TooltipTrigger>
+                  {!showSettings && <TooltipContent side="bottom">{t("knowledgeView.settings")}</TooltipContent>}
+                </Tooltip>
+              </TooltipProvider>
+              <PopoverContent align="end" className="max-h-[var(--available-height)] w-56 max-w-[calc(100vw-2rem)] overflow-y-auto p-3">
+                <PopoverTitle className="mb-3 text-sm font-medium">{t("knowledgeView.settings")}</PopoverTitle>
+                <div className="space-y-3">
+                  <ToggleSwitchRow checked={passive} onChange={onTogglePassive} label={t("knowledgeView.passive")} hint={t("knowledgeView.passiveHint")} size="sm" />
+                  <ToggleSwitchRow checked={autoCapture} onChange={onToggleAutoCapture} label={t("knowledgeView.autoCapture")} hint={t("knowledgeView.autoCaptureHint")} size="sm" />
+                </div>
+              </PopoverContent>
+            </Popover>
+            <HoverInfo content={t("knowledgeView.new")} side="bottom">
+              <Button ref={newButtonRef} size="sm" className="knowledge-new h-8 gap-1.5 whitespace-nowrap px-2.5" onClick={openNew}
                 disabled={editing || saving} aria-label={t("knowledgeView.new")}>
                 <Plus size={16} aria-hidden="true" /><span className="knowledge-new-label">{t("knowledgeView.new")}</span>
               </Button>
@@ -341,23 +366,6 @@ export function KnowledgeView() {
           </div>
         </div>
       </header>
-      <div className="knowledge-status flex shrink-0 flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-border-theme bg-hover-bg/30 py-2.5">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <ToggleSwitchRow checked={passive} onChange={onTogglePassive} label={t("knowledgeView.passive")} hint={t("knowledgeView.passiveHint")} size="sm" />
-          <ToggleSwitchRow checked={autoCapture} onChange={onToggleAutoCapture} label={t("knowledgeView.autoCapture")} hint={t("knowledgeView.autoCaptureHint")} size="sm" />
-          <span className="whitespace-nowrap text-xs text-text-secondary" aria-live="polite">{t("knowledgeView.count", { count: filtered.length })}</span>
-        </div>
-        {mode === "graph" && presentKinds.length > 0 && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-text-secondary">
-            {presentKinds.map(k => <span key={k} className="flex items-center gap-1.5 whitespace-nowrap">
-              <span className={`h-2.5 w-2.5 rounded-full ${KIND_DOT[k]}`} />{t(`knowledgeView.kind.${k}`)}
-            </span>)}
-            <span className="flex items-center gap-1.5 whitespace-nowrap">
-              <span className="h-2.5 w-2.5 rounded-full border border-slate-400" />{t("knowledgeView.tagNode")}
-            </span>
-          </div>
-        )}
-      </div>
       <div className="knowledge-body min-h-0 min-w-0 flex-1" data-panel-open={panelOpen}>
         <div className="knowledge-results min-h-0 min-w-0 overflow-hidden">
           {loading && entries.length === 0 ? (
@@ -372,7 +380,19 @@ export function KnowledgeView() {
               </Button>
             </div>
           ) : mode === "graph" ? (
-            <KnowledgeGraph entries={filtered} selectedId={selectedId ?? null} search={search} onSelect={editing ? undefined : selectEntry} />
+            <div className="flex h-full min-h-0 flex-col">
+              <div className="min-h-0 flex-1">
+                <KnowledgeGraph entries={filtered} selectedId={selectedId ?? null} search={search} onSelect={editing ? undefined : selectEntry} />
+              </div>
+              <ul aria-label={t("knowledgeView.graphLegend")} className="flex shrink-0 flex-wrap gap-x-3 gap-y-1.5 px-4 py-2 text-xs text-text-secondary">
+                {presentKinds.map(kind => <li key={kind} className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className={`size-2 rounded-full ${KIND_DOT[kind]}`} aria-hidden="true" />{t(`knowledgeView.kind.${kind}`)}
+                </li>)}
+                {filtered.some(entry => entry.tags.length > 0) && <li className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="size-2 rounded-full border border-slate-400" aria-hidden="true" />{t("knowledgeView.tagNode")}
+                </li>}
+              </ul>
+            </div>
           ) : (
             <div className="h-full overflow-y-auto p-3">
               <div className="knowledge-list mx-auto max-w-5xl">
