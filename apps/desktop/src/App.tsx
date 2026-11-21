@@ -2359,11 +2359,6 @@ export function App() {
 
   // Remote Connection State
   const [remoteConnection, setRemoteConnection] = useState<SshConnection | null>(null);
-  const [remoteOpenFile, setRemoteOpenFile] = useState<{
-    path: string;
-    name: string;
-    token: number;
-  } | null>(null);
 
   const toggleLeftSidebar = useCallback(() => {
     // SpringDisclosure owns this layout animation. View Transition snapshots
@@ -2543,9 +2538,6 @@ export function App() {
                 <RemoteSidebar
                   selected={remoteConnection}
                   onSelect={setRemoteConnection}
-                  onOpenFile={(path, name) =>
-                    setRemoteOpenFile({ path, name, token: Date.now() })
-                  }
                   onBack={goBack}
                 />
               </Suspense>
@@ -2652,7 +2644,7 @@ export function App() {
             )}
             {view === "remote" && (
               <div key={viewFrameKey} data-surface="remote" className="view-frame">
-                <RemoteView key={remoteConnection?.id ?? "unselected"} connection={remoteConnection} openFile={remoteOpenFile} />
+                <RemoteView key={remoteConnection?.id ?? "unselected"} connection={remoteConnection} />
               </div>
             )}
             {(view === "settings" || visitedViews.includes("settings")) && (

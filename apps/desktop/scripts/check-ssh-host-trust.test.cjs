@@ -1078,12 +1078,3 @@ test('settings tests only the same accepted live connection and never execute af
     assert.deepEqual(calls,accepted?[['connect','id'],['exec','id','echo ok']]:[['connect','id']]);
   }
 });
-
-test('remote directory loading reflects actual work, never an undefined tree after rejecting trust', () => {
-  for (const [connectingId, loadingDir, expected] of [[null,null,false],['id',null,true],[null,'/',true],['other',null,false]]) {
-    const pending=production('components/remote/RemoteSidebar.tsx','showDirectoryLoading',{selected:{id:'id'},connectingId,loadingDir});
-    assert.equal(pending,expected);
-  }
-  const source=readFileSync(path.join(root,'components/remote/RemoteSidebar.tsx'),'utf8');
-  assert.match(source,/showDirectoryLoading \? "settings.connections.checking" : "remote.notConnected"/);
-});

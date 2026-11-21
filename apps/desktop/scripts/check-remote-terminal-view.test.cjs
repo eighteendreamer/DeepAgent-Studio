@@ -18,27 +18,24 @@ function production(name, context) {
   return vm.runInNewContext(ts.transpileModule(`${source}\n${name};`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React } }).outputText, context);
 }
 
-test('inactive terminal tabs stay mounted even when a file preview is selected', () => {
+test('inactive terminal tabs stay mounted when a file preview is selected', () => {
   for (const active of ['terminal-1', 'terminal-2', '/fixture.txt']) {
-    for (const forwarding of [false, true]) {
     let index = 0;
-    const states = [null, undefined, forwarding, undefined, [{ id: '/fixture.txt', connectionId: 'fixture', path: '/fixture.txt', name: 'fixture.txt' }], active, { '/fixture.txt': { status: 'loaded', kind: 'text', content: 'fixture text', truncated: false } }];
+    const states = [null, undefined, undefined, [{ id: '/fixture.txt', connectionId: 'fixture', path: '/fixture.txt', name: 'fixture.txt' }], active, { '/fixture.txt': { status: 'loaded', kind: 'text', content: 'fixture text', truncated: false } }];
     const pass = ({ children }) => React.createElement('div', null, children);
     const context = {
       React, useState: () => [states[index++], () => {}], useRef: () => ({ current: 1 }), useEffect() {}, useTranslation: () => ({ t: key => key }),
       HoverInfo: pass, ContextMenu: pass, ContextMenuTrigger: pass, ContextMenuContent: pass, ContextMenuItem: pass,
-      Button: pass, SshForwardPanel: () => React.createElement('output', { 'data-forwarding': true }),
-      TerminalWorkspace: ({ connectionId, active }) => React.createElement('output', { 'data-connection': connectionId, 'data-active': active }, 'terminal fixture'),
+      Button: pass, TerminalWorkspace: ({ connectionId, active }) => React.createElement('output', { 'data-connection': connectionId, 'data-active': active }, 'terminal fixture'),
       FileWorkspace: () => null, FileOperationDialog: () => null, ExternalEditorPanel: () => null,
       FloatingChat: () => null, RemoteTransfersPanel: () => null, SyntaxHighlightedCode: () => null, PreviewBody: () => null, languageForFile: () => 'text',
     };
     for (const name of ['Server', 'Terminal', 'Plus', 'X', 'FileText', 'Loader2']) context[name] = () => null;
     const View = production('RemoteView', context);
-    const html = renderToStaticMarkup(React.createElement(View, { connection: { id: 'fixture', status: 'connected' }, openFile: null }));
+    const html = renderToStaticMarkup(React.createElement(View, { connection: { id: 'fixture', status: 'connected' } }));
     assert.equal((html.match(/data-connection="fixture"/g) ?? []).length, 1);
     assert.equal((html.match(/data-active="true"/g) ?? []).length, active.startsWith('terminal-') ? 1 : 0);
-    assert.equal((html.match(/data-forwarding="true"/g) ?? []).length, forwarding ? 1 : 0);
-    }
+    assert.doesNotMatch(html, /data-forwarding/);
   }
 });
 

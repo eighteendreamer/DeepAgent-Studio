@@ -227,7 +227,7 @@ test('legacy unknown totals stay unknown and terminal rows hide stale live speed
   assert.match(html, /averageSpeed — B\/s/);
   assert.doesNotMatch(html, /123456789|undefined|NaN|100%/);
 });
-test('native drag files are submitted by exact path through the same queue and never forced overwrite', () => { const file = readFileSync(path.join(root, 'src/components/remote/RemoteSidebar.tsx'), 'utf8'); assert.ok(!/await sshPushFile\(conn\.id/.test(file), 'drag must not use old destructive upload'); assert.ok(file.includes('remoteTransferSubmit(conn.id'), 'drag enters queue'); assert.ok(!/paths\.find\(/.test(file), 'same basename cannot select the wrong local file'); });
+test('native drag upload is removed from the sidebar while workbench operations still use the queue', () => { const sidebar = readFileSync(path.join(root, 'src/components/remote/RemoteSidebar.tsx'), 'utf8'); const operation = readFileSync(path.join(root, 'src/components/remote/FileOperationDialog.tsx'), 'utf8'); assert.doesNotMatch(sidebar, /onDragDropEvent|remoteTransferSubmit/); assert.match(operation, /remoteTransferSubmit/); });
 
 test('panel consumes the shared observer and unmount only unsubscribes', async () => {
   const file = 'src/components/remote/RemoteTransfersPanel.tsx';

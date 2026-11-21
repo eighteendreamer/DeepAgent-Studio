@@ -74,7 +74,7 @@ test('response identity validation rejects metadata for another file or an impli
   }
 });
 
-test('remote file context menu slots target native buttons, not a tooltip wrapper that discards slot events', () => {
+test('saved connection context menu slots target buttons, not a tooltip wrapper that discards slot events', () => {
   const file = 'src/components/remote/RemoteSidebar.tsx';
   const source = readFileSync(path.join(root, file), 'utf8');
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -85,12 +85,12 @@ test('remote file context menu slots target native buttons, not a tooltip wrappe
       if (child && child.openingElement.tagName.getText(ast) === 'HoverInfo') {
         assert.fail('Radix asChild cannot pass contextmenu/ref through HoverInfo: it does not forward those props');
       }
-      if (child?.openingElement.tagName.getText(ast) === 'button') found++;
+      if (child && /^(button|Button)$/.test(child.openingElement.tagName.getText(ast))) found++;
     }
     ts.forEachChild(node, visit);
   }
   visit(ast);
-  assert.ok(found >= 2, 'both file and directory rows must retain the native context-menu trigger');
+  assert.ok(found >= 1, 'saved connections must retain the shared context-menu trigger');
 });
 
 test('closing properties fences an in-flight metadata response and schedules no polling', async () => {

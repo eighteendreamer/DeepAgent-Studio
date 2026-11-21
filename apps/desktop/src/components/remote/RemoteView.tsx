@@ -2,7 +2,6 @@ import { FileWorkspace } from "./FileWorkspace";
 import { FileOperationDialog, type FileAction } from "./FileOperationDialog";
 import { ExternalEditorPanel } from "./ExternalEditorPanel";
 import type { FileEndpoint } from "./filePanelModel";
-import { SshForwardPanel } from "./SshForwardPanel";
 import { Button } from "../shadcn/button";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useEffect, useState } from "react";
@@ -23,7 +22,6 @@ import { sshReadFile, sshReadFileBase64, type SshConnection } from "../../api";
 
 interface RemoteViewProps {
   connection: SshConnection | null;
-  openFile: { path: string; name: string; token: number } | null;
 }
 
 interface FileTab {
@@ -81,11 +79,10 @@ const languageForFile = (name: string) => {
   return EXT_LANGUAGE[ext] ?? "";
 };
 
-export function RemoteView({ connection, openFile }: RemoteViewProps) {
+export function RemoteView({ connection }: RemoteViewProps) {
   const { t } = useTranslation();
   const [fileAction, setFileAction] = useState<FileAction | null>(null);
   const [terminalDirectory, setTerminalDirectory] = useState<{ endpoint: FileEndpoint; path: string; token: number }>();
-  const [showForwarding, setShowForwarding] = useState(false);
   const [terminalIntent, setTerminalIntent] = useState<TerminalOpenIntent>();
   const [fileTabs, setFileTabs] = useState<FileTab[]>([]);
   const [activeKey, setActiveKey] = useState<string>("terminal-1");
@@ -96,7 +93,6 @@ export function RemoteView({ connection, openFile }: RemoteViewProps) {
 
   useEffect(() => {
     setTerminalIntent(undefined);
-    setShowForwarding(false);
     setFileAction(null); setTerminalDirectory(undefined);
     setFileTabs([]);
     setFileStates({});
@@ -119,7 +115,6 @@ export function RemoteView({ connection, openFile }: RemoteViewProps) {
       return { ...next, [id]: prev[id] ?? { status: "loading" } };
     });
   };
-  useEffect(() => { if (connected && openFile && connectionId) openEndpointFile(connectionId, openFile.path, openFile.name); }, [openFile, connected, connectionId]);
 
   useEffect(() => {
     if (!connectionId || !connected) return;
@@ -237,7 +232,6 @@ export function RemoteView({ connection, openFile }: RemoteViewProps) {
         className="flex h-[34px] shrink-0 items-center gap-1 overflow-x-auto border-b border-border-theme bg-black/[0.03] px-1.5"
         data-custom-contextmenu="1"
       >
-        <Button type="button" variant="ghost" size="sm" aria-pressed={showForwarding} onClick={() => setShowForwarding(value => !value)}>{t("remote.forwarding.title")}</Button>
         <Button variant="ghost" size="sm" onClick={() => setActiveKey("files")}>{t("remote.files.title")}</Button>
         <Button size="sm" variant={isTerminalTab(activeKey) ? "secondary" : "ghost"} onClick={() => setActiveKey("terminal-1")}><Terminal className="h-3.5 w-3.5" />{t("remote.tabTerminal")}</Button>
         <HoverInfo content={t("remote.tabNewTerminal")}><button
@@ -281,7 +275,6 @@ export function RemoteView({ connection, openFile }: RemoteViewProps) {
           </ContextMenu>
         ))}
       </div>
-      {showForwarding && <SshForwardPanel key={connection.id} connectionId={connection.id} />}
       <div className="min-h-0 flex-1">
         <div className="h-full" style={{ display: activeKey === "files" ? undefined : "none" }}><FileWorkspace key={connection.id} connection={connection} terminalDirectory={terminalDirectory} onOpenTerminal={(endpoint, cwd) => addTerminalTab(endpoint, cwd)} onOpenFile={openEndpointFile} onCopy={(source, destination) => setFileAction({ kind: "copy", source, destination })} onExternalEdit={(connectionId, path) => setFileAction({ kind: "editor", connectionId, path })} onExtract={(connectionId, path, directory) => setFileAction({ kind: "extract", connectionId, path, directory })} /></div>
         <div className="h-full" style={{ display: isTerminalTab(activeKey) ? undefined : "none" }}>
