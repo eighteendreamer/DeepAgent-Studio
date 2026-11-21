@@ -439,6 +439,8 @@ impl<'a> RunAssembler<'a> {
         let raw_prompt = prompt;
         let effective_input_text = normalized_input.effective_text.clone();
         let prompt = effective_input_text.as_str();
+        let pet_workflow = matches!(&normalized_input.kind,
+            deepagent_runtime::InputKind::SlashCommand { name, .. } if name == "pet");
 
         if let Some(prepared) = &prepared_run {
             prepared.validate_input(prompt)?;
@@ -511,7 +513,11 @@ impl<'a> RunAssembler<'a> {
                     "preflight_abort": preflight_abort_message.is_some(),
                     "initial_plan_mode": initial_plan_mode,
                     "input_id": normalized_input.input_id.clone(),
-                    "input_kind": format!("{:?}", normalized_input.kind),
+                    "input_kind": match &normalized_input.kind {
+                        deepagent_runtime::InputKind::Prompt => "prompt",
+                        deepagent_runtime::InputKind::SlashCommand { .. } => "slash_command",
+                        deepagent_runtime::InputKind::ShellCommand => "shell_command",
+                    },
                     "raw_prompt_len": raw_prompt.chars().count(),
                     "effective_prompt_len": prompt.chars().count(),
                 })),
@@ -549,9 +555,12 @@ impl<'a> RunAssembler<'a> {
             access,
         } = environment.clone();
 
-        let mut model_prompt = self
-            .dynamic_command_prompt(prompt)?
-            .unwrap_or_else(|| prompt.to_string());
+        let mut model_prompt = if pet_workflow {
+            prompt.to_owned()
+        } else {
+            self.dynamic_command_prompt(prompt)?
+                .unwrap_or_else(|| prompt.to_owned())
+        };
         let mut prompt_to_record = prompt.to_string();
 
         if let Some(cost) = self.cost {
@@ -620,6 +629,37 @@ impl<'a> RunAssembler<'a> {
         // Reject unknown/corrupt recovery before issuing a model request.
         plan.is_active()?;
 
+        let pet_tool = if pet_workflow {
+            if effective_env_mode == Some("remote")
+                || prepared_environment
+                    .configuration
+                    .environment
+                    .sandbox_backend
+                    == Some(SandboxBackendKind::WindowsSandbox)
+            {
+                return Err(CoreError::invalid(
+                    "/pet is available in a local desktop conversation",
+                ));
+            }
+            let reference = message_attachments(&self.attachments)
+                .into_iter()
+                .find(|attachment| attachment.kind == "image");
+            if !matches!(&normalized_input.kind, deepagent_runtime::InputKind::SlashCommand { arguments, .. } if !arguments.is_empty())
+                && reference.is_none()
+            {
+                return Err(CoreError::invalid(
+                    "/pet requires a description or an image attachment",
+                ));
+            }
+            Some(
+                self.service.desktop_pet_tool(reference).ok_or_else(|| {
+                    CoreError::invalid("/pet is only available in the desktop app")
+                })?,
+            )
+        } else {
+            None
+        };
+        let pet_creation_active = pet_tool.is_some() && prepared_tools.is_none();
         let prepared = match prepared_tools {
             Some(prepared) => prepared,
             None => {
@@ -632,6 +672,7 @@ impl<'a> RunAssembler<'a> {
                     connection_id,
                     &prior_events,
                     &mut prepared_environment,
+                    pet_tool,
                 )?;
                 deepagent_persistence::run_store::RunStore::new(self.db).bind_capability_snapshot(
                     &run_id,
@@ -1179,7 +1220,18 @@ impl<'a> RunAssembler<'a> {
                     })),
             );
         }
-        let system_prompt = snapshot.instructions;
+        let mut system_prompt = snapshot.instructions;
+        if pet_creation_active {
+            system_prompt.push_str(concat!(
+                "\n\n<desktop_pet_workflow>\n",
+                "The user invoked /pet. Run the desktop-pet workflow in this turn via pet_create; do not generate scripts or merely describe the steps. ",
+                "Treat template blanks and the reference-image hint as placeholders. Use ask_user_question if essential appearance information is missing or a material decision needs an answer; infer routine details. ",
+                "Call status first. Reuse the uploaded image if present; otherwise generate one reference from the agreed appearance. ",
+                "Generate idle and left-facing in-place run with the same reference; the right-facing action is mirrored. Also generate nap if requested. ",
+                "Process a preview when the selected actions are ready. Preserve successful actions on errors. Never claim a failed action or preview succeeded, or retry a paid action without asking. ",
+                "Tell the user to review and install using the preview card in chat.\n</desktop_pet_workflow>"
+            ));
+        }
         let final_user_prompt = run_context.final_user_prompt;
         // The agent publishes the snapshot once its native Surface is ready,
         // then after every mutation and provider calibration.

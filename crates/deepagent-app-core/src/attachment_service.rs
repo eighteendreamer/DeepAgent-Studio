@@ -357,6 +357,13 @@ fn clean_file_name(value: &str) -> String {
 /// sampling. Legacy references remain deserializable but require reattachment.
 pub struct FileAttachmentResolver;
 
+impl FileAttachmentResolver {
+    /// Materialize an admitted image for a non-chat media request with the same integrity checks.
+    pub fn verified_image_data_url(attachment: &MessageAttachment) -> Result<Option<String>> {
+        Self.try_data_url(attachment)
+    }
+}
+
 const MAX_IMAGE_BYTES: u64 = deepagent_models::image_input::MAX_IMAGE_BYTES as u64;
 
 fn prepare_image(

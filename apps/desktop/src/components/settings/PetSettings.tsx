@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, MessageCircle, RotateCcw } from "lucide-react";
+import { Check, MessageCircle, Plus, RotateCcw } from "lucide-react";
 import { Button } from "../shadcn/button";
 import { Checkbox } from "../shadcn/checkbox";
 import { Input } from "../shadcn/input";
@@ -20,7 +20,7 @@ function PetPreview({ pet, root }: { pet: Character; root: string }) {
     : <img src={thumbnail} alt={pet.name} className="h-40 w-full object-contain" />;
 }
 
-export function PetSettings() {
+export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
   const { t } = useTranslation();
   const [snapshot, setSnapshot] = useState<PetSnapshot>();
   const [error, setError] = useState("");
@@ -37,10 +37,11 @@ export function PetSettings() {
       latest = preferences;
       if (active) setSnapshot(current => current && { ...current, preferences });
     });
+    const catalogListener = listenPet("catalog", () => setLoad(n => n + 1));
     void listener.then(getPet).then(value => {
       if (active) setSnapshot(latest ? { ...value, preferences: latest } : value);
     }).catch(reason => { if (active) setError(String(reason)); });
-    return () => { active = false; void listener.then(unlisten => unlisten(), () => undefined); };
+    return () => { active = false; void listener.then(unlisten => unlisten(), () => undefined); void catalogListener.then(unlisten => unlisten(), () => undefined); };
   }, [load]);
 
   const run = async (task: () => Promise<unknown>) => {
@@ -143,7 +144,12 @@ export function PetSettings() {
             </Popover>
           </div>
         </div>
-        <h2 className="mb-3 mt-6 text-sm font-semibold">{t("desktopPet.collection")}</h2>
+        <div className="mb-3 mt-6 flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">{t("desktopPet.collection")}</h2>
+          {onCreatePet && <Button variant="outline" size="sm" onClick={onCreatePet}>
+            <Plus size={16} aria-hidden="true" /> {t("desktopPet.create")}
+          </Button>}
+        </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {snapshot.catalog.characters.map(character => {
             const selected = character.id === pet.id;

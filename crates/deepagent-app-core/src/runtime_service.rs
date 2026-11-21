@@ -671,12 +671,16 @@ impl RuntimeService {
         self.installed_location(id).map(|(path, _source)| path)
     }
 
-    /// Resolve the pinned executable probe for a managed runtime entry.
+    /// Resolve the probe for the installation actually selected by the registry.
     pub fn installed_executable(&self, id: &str) -> Option<PathBuf> {
         let entry = self.registry.iter().find(|entry| entry.id == id)?;
-        let artifact = entry.artifact()?;
-        let probe = artifact.probe.as_deref().unwrap_or(&entry.probe);
-        self.installed_path(id).map(|root| root.join(probe))
+        let (root, source) = self.installed_location(id)?;
+        let probe = if source == "system" {
+            &entry.probe
+        } else {
+            entry.artifact()?.probe.as_deref().unwrap_or(&entry.probe)
+        };
+        Some(root.join(probe))
     }
 
     fn installed_location(&self, id: &str) -> Option<(PathBuf, &'static str)> {
@@ -2238,47 +2242,48 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
     ]);
     // BtbN publishes versioned LGPL archives with a per-release SHA-256
     // manifest. Pin the exact release snapshot instead of a moving "latest"
-    // URL. These archives contain both ffmpeg and ffprobe under bin/.
+    // URL. The upstream retains the last build of each month for two years.
+    // These archives contain both ffmpeg and ffprobe under bin/.
     let ffmpeg_artifacts = per_platform_pinned([
         (
             Platform::WindowsX64,
-            "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-17-20-51/ffmpeg-n9.0.2-28-g669f5ab083-win64-lgpl-9.0.zip",
+            "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n9.0.2-39-g7adfbe40dc-win64-lgpl-9.0.zip",
             &[] as &[&str],
-            "18649dd106aa12e3022c3cac9d62a84e56a7e9e9067cabd5970edfccde260cb7",
+            "9d37c564e0d01c18cde184a079fa6ef04d7d2783ada41da81d04165cc8f1a650",
             "video/ffmpeg",
             "ffmpeg-win64-lgpl.zip",
             ArchiveKind::Zip,
-            "ffmpeg-n9.0.2-28-g669f5ab083-win64-lgpl-9.0/bin/ffmpeg.exe",
+            "ffmpeg-n9.0.2-39-g7adfbe40dc-win64-lgpl-9.0/bin/ffmpeg.exe",
         ),
         (
             Platform::WindowsArm64,
-            "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-17-20-51/ffmpeg-n9.0.2-28-g669f5ab083-winarm64-lgpl-9.0.zip",
+            "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n9.0.2-39-g7adfbe40dc-winarm64-lgpl-9.0.zip",
             &[] as &[&str],
-            "5f31bf31573e24255f13d41254714c8e458dd118c8ef1afa1611a49461a9967c",
+            "d1981518b99a1c05d6b864200b1ac9459b09e2ee174feffe84b6e6bb0bfa79e2",
             "video/ffmpeg",
             "ffmpeg-winarm64-lgpl.zip",
             ArchiveKind::Zip,
-            "ffmpeg-n9.0.2-28-g669f5ab083-winarm64-lgpl-9.0/bin/ffmpeg.exe",
+            "ffmpeg-n9.0.2-39-g7adfbe40dc-winarm64-lgpl-9.0/bin/ffmpeg.exe",
         ),
         (
             Platform::LinuxX64,
-            "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-17-20-51/ffmpeg-n9.0.2-28-g669f5ab083-linux64-lgpl-9.0.tar.xz",
+            "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n9.0.2-39-g7adfbe40dc-linux64-lgpl-9.0.tar.xz",
             &[] as &[&str],
-            "a66d2e90b6493e78d5cbdebe752a6552b06b41ef9f3427cfacb18b3ca141cc7d",
+            "6046d6731b26f58887e953561551d254a6eec9fbca4100dfeab56e19af8328d5",
             "video/ffmpeg",
             "ffmpeg-linux64-lgpl.tar.xz",
             ArchiveKind::TarXz,
-            "ffmpeg-n9.0.2-28-g669f5ab083-linux64-lgpl-9.0/bin/ffmpeg",
+            "ffmpeg-n9.0.2-39-g7adfbe40dc-linux64-lgpl-9.0/bin/ffmpeg",
         ),
         (
             Platform::LinuxArm64,
-            "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-17-20-51/ffmpeg-n9.0.2-28-g669f5ab083-linuxarm64-lgpl-9.0.tar.xz",
+            "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n9.0.2-39-g7adfbe40dc-linuxarm64-lgpl-9.0.tar.xz",
             &[] as &[&str],
-            "6ff021f3aa7afce5683ad94972941af866640a76a3526b5553194a3c1d906d32",
+            "3d1f66827a73ce5a446312bc4924234dc1515726d3743e2df35c0177e1f82128",
             "video/ffmpeg",
             "ffmpeg-linuxarm64-lgpl.tar.xz",
             ArchiveKind::TarXz,
-            "ffmpeg-n9.0.2-28-g669f5ab083-linuxarm64-lgpl-9.0/bin/ffmpeg",
+            "ffmpeg-n9.0.2-39-g7adfbe40dc-linuxarm64-lgpl-9.0/bin/ffmpeg",
         ),
     ]);
 
@@ -3262,7 +3267,7 @@ fn main() {{
                 artifact.sha256.is_some(),
                 "missing pinned checksum for {platform:?}"
             );
-            assert!(artifact.url.contains("autobuild-2026-10-17-20-51"));
+            assert!(artifact.url.contains("autobuild-2026-10-31-12-59"));
             assert!(artifact.url.contains("lgpl"));
             assert!(artifact.probe.as_deref().unwrap().contains("ffmpeg"));
         }

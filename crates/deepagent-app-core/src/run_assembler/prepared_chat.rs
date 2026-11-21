@@ -195,6 +195,7 @@ impl RunAssembler<'_> {
             None,
             &prior_events,
             &mut environment,
+            None,
         )?;
         Ok(PreparedChatRun {
             run_id: run_id.to_owned(),
@@ -253,6 +254,7 @@ impl RunAssembler<'_> {
         connection_id: Option<&str>,
         prior_events: &[deepagent_core::event::Event],
         prepared: &mut PreparedChatEnvironment,
+        pet_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     ) -> Result<PreparedChatTools> {
         let mut preparation_timings_us = BTreeMap::new();
         let mut phase_started = std::time::Instant::now();
@@ -320,6 +322,7 @@ impl RunAssembler<'_> {
         .flatten();
         let tools = self.prepare_main_run_tools(MainRunPreparationRequest {
             browser_tool,
+            pet_tool,
             base,
             sub_base,
             plugin_projection: prepared.plugin_projection.as_ref(),

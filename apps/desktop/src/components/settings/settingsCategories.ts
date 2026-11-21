@@ -42,6 +42,6 @@ export function preloadSettingsCategory(id: string) {
   return request;
 }
 
-export const settingsCategories: Record<string, ComponentType> = Object.fromEntries(Object.keys(loaders).map(id => [
+export const settingsCategories: Record<string, ComponentType<{ onCreatePet?: () => void }>> = Object.fromEntries(Object.keys(loaders).map(id => [
   id, memo(lazy(() => preloadSettingsCategory(id))),
 ]));

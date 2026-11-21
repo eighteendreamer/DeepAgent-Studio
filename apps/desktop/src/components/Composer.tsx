@@ -13,6 +13,7 @@ import { useMessageSendMotion } from "./ui/MessageSendMotionContext";
 import { ComposerAttachButton } from "./ComposerAttachButton";
 import { ComposerAttachmentList } from "./ComposerAttachmentList";
 import { validateComposerImage } from "./composerImageInput";
+import { parsePetCommand } from "../pet/command";
 import { findCommittedSlash, projectSlashDraft, restoreSlashDraft, slashCommandKind, toSlashEditorOffset } from "./composerSlashToken";
 import { MorphingMenuShell } from "./ui/MorphingMenuShell";
 import { MOTION } from "./ui/motion";
@@ -930,13 +931,25 @@ export function Composer({
     if (!hasComposerContent) return;
     // A standalone slash command must still reach the dispatcher without a mode context prefix.
     // Keep unrecognized slash-prefixed text and drafts with attached context as normal input.
-    const isStandaloneSlash = slashTitles.has(draftText.split(/\s+/, 1)[0]) &&
-      selectedSkills.length === 0 && selectedMentions.length === 0 && attachments.length === 0;
-    if (!selectedModel && !(mode === null ? draftText.startsWith("/") : isStandaloneSlash)) {
+    const petDescription = parsePetCommand(draftText);
+    const readyAttachments = attachments.filter((item) => item.status === "ready");
+    if (petDescription !== null) {
+      if (attachments.some(item => item.status === "processing")) return;
+      if (attachments.length && (readyAttachments.length !== 1 || readyAttachments[0]?.kind !== "image" || !readyAttachments[0]?.originalPath)) {
+        message.warning(t("desktopPet.creation.oneImage"));
+        return;
+      }
+      if (!petDescription && !readyAttachments.length) {
+        message.warning(t("desktopPet.creation.needDescription"));
+        return;
+      }
+    }
+    const isStandaloneSlash = petDescription !== null || (slashTitles.has(draftText.split(/\s+/, 1)[0]) &&
+      selectedSkills.length === 0 && selectedMentions.length === 0 && attachments.length === 0);
+    if (!selectedModel && (petDescription !== null || !(mode === null ? draftText.startsWith("/") : isStandaloneSlash))) {
       message.warning(t(activeModelOptions.length ? "composer.chooseModelBeforeSend" : "composer.noModels"));
       return;
     }
-    const readyAttachments = attachments.filter((item) => item.status === "ready");
     const surface = composerRef.current?.querySelector<HTMLElement>("[data-message-composer-surface]");
     if (textareaRef.current && mirrorRef.current && surface) {
       messageSendMotion?.prepare(textareaRef.current, mirrorRef.current, surface, draftValue);

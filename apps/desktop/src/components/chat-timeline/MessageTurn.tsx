@@ -1,4 +1,5 @@
 import { memo, useMemo } from "react";
+import { PetPreviewCard, readPetPreview } from "../../pet/PetPreviewCard";
 import type { ComposerMention, ComposerSkillSelection } from "../../types";
 import { deriveTurnSections, groupProcessSections } from "./deriveTurnSections";
 import { turnEpoch } from "./processDisclosure";
@@ -39,6 +40,10 @@ function MessageTurnComponent({
     [turn, processing],
   );
   const sections = useMemo(() => groupProcessSections(processBlocks), [processBlocks]);
+  const petPreview = useMemo(() => turn.blocks.reduce<ReturnType<typeof readPetPreview>>(
+    (current, block) => block.kind === "tool" ? readPetPreview(block.tool) ?? current : current,
+    undefined,
+  ), [turn.blocks]);
   const phase = turn.activity?.phase ?? (processing ? "working" : "settled");
   const turnKey = turn.activity?.id ?? turn.user?.id ?? turn.blocks[0]?.id ?? "empty-turn";
   const epoch = turnEpoch(phase);
@@ -79,6 +84,7 @@ function MessageTurnComponent({
           planPhase={isPlanningTurn ? (processing ? "drafting" : "ready") : undefined}
         />
       ))}
+      {petPreview && <PetPreviewCard key={petPreview.id} preview={petPreview} />}
       {/* One metrics line per turn, rendered here rather than inside a text
           block: while the run continues, the answer text can be reclassified
           into the process timeline, and a block-level footer would blink. */}

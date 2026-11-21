@@ -306,6 +306,22 @@
     "selectAll": "全选"
   },
   "desktopPet": {
+    "create": "添加小伙伴",
+    "creation": {
+      "title": "创建桌宠",
+      "returnToChatDraft": "返回聊天草稿",
+      "oneImage": "桌宠制作只接受一张参考图。",
+      "needDescription": "请补充想创建的伙伴形象，或上传一张参考图。",
+      "idle": "待机",
+      "run": "向左跑",
+      "right": "向右跑",
+      "install": "加入我的宠物",
+      "installed": "已加入我的宠物，可在宠物设置中选用。",
+      "previewFailed": "当前窗口无法播放这段透明动画。",
+      "draft": "/pet 📎 可上传参考图\n帮我创建一个像素风桌宠。\n名字：___\n形象：___\n想要的动作：待机、左右奔跑、小憩。\n其他偏好：___",
+      "nap": "小憩",
+      "preview": "桌宠预览"
+    },
     "actions": "互动动作",
     "clickActions": "点击回应",
     "moveActions": "走动",

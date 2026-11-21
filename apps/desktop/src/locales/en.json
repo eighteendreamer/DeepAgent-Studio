@@ -306,6 +306,22 @@
     "selectAll": "Select All"
   },
   "desktopPet": {
+    "create": "Create companion",
+    "creation": {
+      "title": "Create a desktop pet",
+      "returnToChatDraft": "Return to chat draft",
+      "oneImage": "Pet creation accepts one reference image.",
+      "needDescription": "Describe your companion or attach a reference image.",
+      "idle": "Idle",
+      "run": "Run left",
+      "right": "Run right",
+      "install": "Add to My pets",
+      "installed": "Added to My pets. Select it in Pet settings.",
+      "previewFailed": "This window could not play the transparent animation.",
+      "draft": "/pet 📎 Reference image optional\nCreate a pixel-art desktop pet.\nName: ___\nAppearance: ___\nActions: Idle, run left and right, nap.\nOther preferences: ___",
+      "nap": "Nap",
+      "preview": "Pet preview"
+    },
     "actions": "Actions",
     "clickActions": "Click reactions",
     "moveActions": "Movement",

@@ -30,9 +30,9 @@ use deepagent_runtime::workflow::canvas::{CanvasUsageReport, CanvasUsageSink};
 use deepagent_runtime::workflow::{
     CanvasArtifactResponse, CanvasAudioInputPreparation, CanvasAudioRequest, CanvasAudioResponse,
     CanvasCompletionRequest, CanvasCompletionResponse, CanvasEmbeddingRequest,
-    CanvasEmbeddingResponse, CanvasImagePreparation, CanvasImageRequest, CanvasImageResponse,
-    CanvasJobPhase, CanvasJobProgress, CanvasModelBridge, CanvasPromptPolicy, CanvasRouteOutcome,
-    CanvasRouteRequest, CanvasVideoPreparation, CanvasVideoRequest, CanvasVideoResponse,
+    CanvasEmbeddingResponse, CanvasImagePreparation, CanvasImageResponse, CanvasJobPhase,
+    CanvasJobProgress, CanvasPromptPolicy, CanvasRouteOutcome, CanvasRouteRequest,
+    CanvasVideoPreparation, CanvasVideoResponse,
 };
 
 use crate::canvas_node_contract::canvas_node_contract;
@@ -51,6 +51,7 @@ use media_byte_limit::{MediaByteLimit, MediaLimitKind};
 
 mod speech_output;
 pub use crate::canvas_documents::AdmittedDocuments;
+pub use deepagent_runtime::workflow::{CanvasImageRequest, CanvasModelBridge, CanvasVideoRequest};
 use speech_output::{GatewayOutput, SpeechOutputPolicy, SpeechOutputTarget};
 
 /// Stable error codes surfaced to the UI, CLI and events.

@@ -248,6 +248,7 @@ impl RunAssembler<'_> {
             None,
             &events,
             &mut prepared,
+            None,
         )?;
         let environment = &prepared.configuration.environment;
         let (client, model, reasoning_effort) =

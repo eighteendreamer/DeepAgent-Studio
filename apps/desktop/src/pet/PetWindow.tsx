@@ -39,6 +39,9 @@ export function PetWindow() {
         newest = preferences;
         if (live) setSnapshot(current => current && { ...current, preferences });
       }),
+      listenPet("catalog", () => {
+        void getPet().then(value => { if (live) setSnapshot(value); }).catch(report);
+      }),
       listenPet<boolean>("visibility", value => { if (live) setVisible(value); }),
       listenPet<Rect | null>("menu-bounds", bounds => { if (live) setMenuBounds(bounds); }),
     ];

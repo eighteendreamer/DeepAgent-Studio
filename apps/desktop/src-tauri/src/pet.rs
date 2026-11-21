@@ -1,4 +1,4 @@
-//! Native window adapter for the built-in desktop pet. No model or chat executor.
+//! Native desktop pet window and commands. Creation uses the shared model and media services.
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -76,7 +76,7 @@ pub struct Interaction {
 }
 
 pub struct PetManager {
-    store: Mutex<PetStore>,
+    pub(crate) store: Mutex<PetStore>,
     interaction: Mutex<Interaction>,
     ready: AtomicBool,
     lifecycle: Mutex<()>,
@@ -99,8 +99,8 @@ impl PetManager {
             store.install()?;
             (
                 store.preferences()?,
-                store.catalog.clone(),
-                store.resource_root(),
+                store.snapshot_assets(),
+                store.root.clone(),
             )
         };
         Ok(PetSnapshot {
@@ -272,6 +272,50 @@ fn pet_window(window: &tauri::WebviewWindow) -> Result<(), String> {
     } else {
         Err("此操作仅允许桌宠窗口调用".into())
     }
+}
+
+fn authorize_creation(window: &tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() == WINDOW_LABEL {
+        return Err("桌宠窗口不能制作角色".into());
+    }
+    authorize(window)
+}
+
+#[tauri::command]
+pub async fn pet_install_custom(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> Result<String, String> {
+    authorize_creation(&window)?;
+    crate::run_blocking(move || {
+        let manager = app.state::<PetManager>();
+        let character = manager
+            .store
+            .lock()
+            .map_err(|e| e.to_string())?
+            .install_custom(&id)?;
+        app.emit("pet://catalog", ()).map_err(|e| e.to_string())?;
+        Ok(character.id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn pet_discard_preview(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> Result<(), String> {
+    authorize_creation(&window)?;
+    crate::run_blocking(move || {
+        app.state::<PetManager>()
+            .store
+            .lock()
+            .map_err(|e| e.to_string())?
+            .discard_preview(&id)
+    })
+    .await
 }
 
 #[tauri::command]

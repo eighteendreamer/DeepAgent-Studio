@@ -6,9 +6,10 @@ import { SurfaceVisibility } from "./ui/SurfaceVisibility";
 interface Props {
   activeCategoryId: string;
   visible?: boolean;
+  onCreatePet?: () => void;
 }
 
-export const SettingsView = memo(function SettingsView({ activeCategoryId, visible = true }: Props) {
+export const SettingsView = memo(function SettingsView({ activeCategoryId, visible = true, onCreatePet }: Props) {
   const { t } = useTranslation();
   const active = settingsCategory(activeCategoryId);
   const [visited, setVisited] = useState([active]);
@@ -40,7 +41,7 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
           return <section key={id} hidden={id !== active} className={`settings-section w-full ${id === "models" ? "h-full min-h-0" : ""}`} data-settings-category={id}>
             <SurfaceVisibility.Provider value={visible && id === active}>
               <Suspense fallback={<h1 data-category-pending className="text-2xl font-semibold">{t(`settings.tabs.${id}`)}</h1>}>
-                <Category />
+                <Category onCreatePet={id === "pet" ? onCreatePet : undefined} />
               </Suspense>
             </SurfaceVisibility.Provider>
           </section>;

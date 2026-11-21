@@ -97,6 +97,8 @@ import {
 } from "./questionQueue";
 import { CustomTitleBar } from "./components/CustomTitleBar";
 import { message } from "./components/message";
+import { parsePetCommand } from "./pet/command";
+
 import { resolveChatRepositoryPath } from "./components/composerActivityData";
 import { createSessionPrefetch } from "./sessionPrefetch";
 import { preloadMarkdownRenderers } from "./components/MarkdownText";
@@ -1069,6 +1071,12 @@ export function App() {
     }
   }, []);
 
+  const [petDraft, setPetDraft] = useState(false);
+  const openPetDraft = useCallback(() => {
+    setPetDraft(true);
+    navigateTo(null, "start");
+  }, [navigateTo]);
+
   const onSubmit = useCallback(
     async (
       text: string,
@@ -1082,16 +1090,29 @@ export function App() {
     ) => {
       const trimmedText = text.trim();
       const sendAnimation = messageSendMotion.take(displayText ?? text);
+      const petDescription = parsePetCommand(trimmedText);
+      if (petDescription !== null) {
+        const reference = attachments.find(attachment => attachment.kind === "image" && attachment.status === "ready")?.originalPath;
+        if (attachments.length && (!reference || attachments.length !== 1)) {
+          message.warning(t("desktopPet.creation.oneImage"));
+          return;
+        }
+        if (!petDescription && !reference) {
+          message.warning(t("desktopPet.creation.needDescription"));
+          return;
+        }
+        setPetDraft(false);
+      }
       const skillContext = buildSkillContexts(normalizeSkillSelections(selectedSkills));
       const mentionContext = buildMentionContexts(mentions, approvedPlan);
       const contextBlocks = [skillContext, mentionContext].filter((block) => block.trim().length > 0);
-      const promptText = [...contextBlocks, trimmedText].filter((block) => block.trim().length > 0).join("\n\n");
+      const promptText = petDescription !== null ? trimmedText : [...contextBlocks, trimmedText].filter((block) => block.trim().length > 0).join("\n\n");
       if (!promptText.trim() && attachments.length === 0) return;
       const projectSelection = projectSelectionRef.current;
       if (projectSelection && !(await projectSelection)) return;
       const storedEnvMode = localStorage.getItem("envMode");
       const effectiveEnvMode: "local" | "remote" =
-        envMode ?? (storedEnvMode === "remote" ? "remote" : "local");
+        (petDescription !== null && view === "start") ? "local" : envMode ?? (storedEnvMode === "remote" ? "remote" : "local");
       const storedConnectionId = localStorage.getItem("ssh_connection_id");
       const effectiveConnectionId =
         effectiveEnvMode === "remote"
@@ -2021,7 +2042,7 @@ export function App() {
           finishRun();
         });
     },
-    [activeId, view, refreshSessions, activePendingRunKey, messageSendMotion, chatFrameKey, updateSessionPlanMode, updateModePreview]
+    [activeId, view, refreshSessions, activePendingRunKey, messageSendMotion, chatFrameKey, updateSessionPlanMode, updateModePreview, t]
   );
 
   const onChatSend = useCallback(
@@ -2542,6 +2563,8 @@ export function App() {
             {view === "start" && (
               <div key={viewFrameKey} data-surface="start" className="view-frame">
                 <StartView 
+                  petDraft={petDraft}
+                  onCancelPetDraft={() => setPetDraft(false)}
                   projectName={activeProjectName} 
                   activeProjectPath={activeProjectPath}
                   projectMapOpenSignal={projectMapOpenSignal}
@@ -2634,7 +2657,7 @@ export function App() {
             )}
             {(view === "settings" || visitedViews.includes("settings")) && (
               <div key="settings" data-surface="settings" hidden={view !== "settings"} className={view === "settings" ? "view-frame" : "hidden"}>
-                <SettingsView activeCategoryId={activeSettingsCategory} visible={view === "settings"} />
+                <SettingsView activeCategoryId={activeSettingsCategory} visible={view === "settings"} onCreatePet={openPetDraft} />
               </div>
             )}
           </Suspense>

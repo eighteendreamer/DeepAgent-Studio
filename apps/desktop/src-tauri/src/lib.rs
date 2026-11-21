@@ -19,7 +19,9 @@ use std::sync::{Arc, Mutex};
 
 mod cron_lifecycle;
 mod pet;
+mod pet_creation;
 mod pet_store;
+mod pet_workflow;
 mod ssh_lifecycle;
 
 use async_trait::async_trait;
@@ -888,11 +890,22 @@ async fn commands(state: State<'_, AppState>, query: String) -> Result<Vec<Comma
         }
         roots.push(std::path::PathBuf::from(workspace.root_display()));
         let projection = plugins.runtime_projection().map_err(|e| e.to_string())?;
-        Ok(deepagent_app_core::commands_from_roots_and_plugins(
+        let mut commands = deepagent_app_core::commands_from_roots_and_plugins(
             &query,
             roots,
             &projection.command_roots,
-        ))
+        );
+        if "/pet".contains(&query.trim().to_ascii_lowercase()) {
+            commands.retain(|command| command.title != "/pet");
+            commands.push(CommandDto {
+                id: "slash.pet".into(),
+                title: "/pet".into(),
+                description: "Create a desktop pet".into(),
+                category: "System".into(),
+                shortcut: None,
+            });
+        }
+        Ok(commands)
     })
     .await
 }
@@ -7849,6 +7862,10 @@ pub fn run() {
                     .inner()
                     .clone();
                 let browser_app = app.handle().clone();
+                let pet_root = paths.files.join("pets");
+                let pet_runtime = runtime.clone();
+                let pet_gateway = canvas_gateway.clone();
+                let pet_artifacts = canvas_artifacts.clone();
                 let browser_attachments =
                     deepagent_app_core::AttachmentService::new(paths.attachments.clone());
                 let ssh_clone = ssh.clone();
@@ -7894,6 +7911,12 @@ pub fn run() {
                     )
                     .with_desktop_browser_tool(move |session, images| {
                         browser.tool(&browser_app, &browser_attachments, session, images)
+                    })
+                    .with_desktop_pet_tool(move |reference| {
+                        Arc::new(pet_workflow::PetWorkflow::new(
+                            pet_root.clone(), pet_runtime.clone(), pet_gateway.clone(),
+                            pet_artifacts.clone(), reference,
+                        ))
                     })
                     .with_runtime_broker(runtime_broker.clone())
                     .with_executor_factory(move |connection_id: String| {
@@ -8117,6 +8140,8 @@ pub fn run() {
         })
         .invoke_handler(pet::limit_invoke(tauri::generate_handler![
             pet::pet_get_state,
+            pet::pet_install_custom,
+            pet::pet_discard_preview,
             pet::pet_get_preferences,
             pet::pet_update_preferences,
             pet::pet_ready,

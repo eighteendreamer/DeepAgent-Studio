@@ -47,8 +47,24 @@ function appCallbacks() {
 }
 
 const callbacksCode = appCallbacks();
+const { parsePetCommand } = loadTypeScript("../src/pet/command.ts");
 
-async function exerciseRun({ images = false, fresh = false, beforeAck = false, planning = false }) {
+test("/pet without a description or reference prompts before admission", async () => {
+  const warnings = [];
+  const context = {
+    parsePetCommand,
+    messageSendMotion: { take: () => null },
+    message: { warning: (value) => warnings.push(value) },
+    t: (key) => key,
+  };
+  vm.runInNewContext(callbacksCode, context);
+  await context.auditCallbacks.onSubmit("/pet");
+  assert.deepEqual(warnings, ["desktopPet.creation.needDescription"]);
+  assert.equal(parsePetCommand("/pet-shop"), null);
+  assert.equal(parsePetCommand("use /pet"), null);
+});
+
+async function exerciseRun({ images = false, fresh = false, beforeAck = false, planning = false, pet = false }) {
   const admissionRelease = deferred();
   let startEntered = deferred();
   let settled = deferred();
@@ -87,7 +103,8 @@ async function exerciseRun({ images = false, fresh = false, beforeAck = false, p
   const { advanceTurnActivity } = loadTypeScript("../src/components/chat-timeline/processDisclosure.ts");
   const previews = loadTypeScript("../src/components/conversationModePreview.ts");
   const context = {
-    ...api, ...previews, advanceTurnActivity, console,
+    ...api, ...previews, advanceTurnActivity, console, parsePetCommand,
+    setPetDraft: () => {},
     modePreviews: new Map(),
     updateModePreview: (key, update) => {
       context.modePreviews = previews.updateConversationModePreview(context.modePreviews, key, update);
@@ -186,7 +203,7 @@ async function exerciseRun({ images = false, fresh = false, beforeAck = false, p
       }
       return;
     }
-    submission = context.auditCallbacks.onSubmit("audit image turn", images ? [1, 2].map((index) => ({
+    submission = context.auditCallbacks.onSubmit(pet ? "/pet 创建一只黑猫" : "audit image turn", images ? (pet ? [1] : [1, 2]).map((index) => ({
       id: `audit-image-${index}`, name: `fixture-${index}.png`, kind: "image", mime: "image/png",
       originalPath: `G:/audit/fixture-${index}.png`, source: "file", size: 100, status: "ready", sha256: "ab".repeat(32),
       extractedText: index === 1 ? "LEGACY_RECOGNIZED_IMAGE" : undefined,
@@ -276,4 +293,14 @@ test("goal preview keeps its elapsed time while paused and moves only with its p
   assert.equal(previews.has("pending"), false);
   assert.equal(previews.get("created").goal, paused);
   assert.equal(previews.get("other"), otherChat);
+});
+
+
+test("/pet keeps its slash prefix and sends the admitted image through the chat run", options, async () => {
+  const result = await exerciseRun({ images: true, fresh: true, pet: true });
+  assert.equal(result.submittedPrompt, "/pet 创建一只黑猫");
+  assert.equal(result.startsBeforeStop, 1);
+  assert.equal(result.attachmentsSubmitted.length, 1);
+  assert.equal(result.attachmentsSubmitted[0].type, "image");
+  assert.equal(result.attachmentsSubmitted[0].sha256, "ab".repeat(32));
 });

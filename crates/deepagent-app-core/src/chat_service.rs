@@ -99,6 +99,7 @@ use crate::tool_runtime::{
 #[derive(Clone)]
 pub struct ChatService {
     browser_tool: Option<Arc<DesktopBrowserToolFactory>>,
+    pet_tool: Option<Arc<DesktopPetToolFactory>>,
     db: Arc<Database>,
     settings: Arc<SettingsService>,
     transport: Arc<dyn HttpTransport>,
@@ -300,6 +301,10 @@ pub(crate) type InvokedSkillMap =
 /// resolution implementation.
 pub use deepagent_core::execution_config::ExecutionOverrides as HarnessRunOverrides;
 
+type DesktopPetToolFactory = dyn Fn(Option<deepagent_core::message::MessageAttachment>) -> Arc<dyn deepagent_tools::Tool>
+    + Send
+    + Sync;
+
 type DesktopBrowserToolFactory =
     dyn Fn(&str, bool) -> Option<Arc<dyn deepagent_tools::Tool>> + Send + Sync;
 
@@ -352,6 +357,7 @@ impl ChatService {
             local_command_executor: None,
             runtime_broker: None,
             browser_tool: None,
+            pet_tool: None,
             sandboxie_executor: None,
             sandbox_backend_registry: None,
             remote_context_factory: None,
@@ -860,6 +866,25 @@ impl ChatService {
         drop(sink);
         let _ = event_pump.await;
         result.map(|_| session_id.to_string())
+    }
+
+    /// Supply the host pet tool for a local turn that explicitly invokes /pet.
+    pub fn with_desktop_pet_tool(
+        mut self,
+        factory: impl Fn(Option<deepagent_core::message::MessageAttachment>) -> Arc<dyn deepagent_tools::Tool>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self {
+        self.pet_tool = Some(Arc::new(factory));
+        self
+    }
+
+    pub(crate) fn desktop_pet_tool(
+        &self,
+        attachment: Option<deepagent_core::message::MessageAttachment>,
+    ) -> Option<Arc<dyn deepagent_tools::Tool>> {
+        Some(self.pet_tool.as_ref()?(attachment))
     }
 
     /// Supply the host browser tool for an eligible local session.

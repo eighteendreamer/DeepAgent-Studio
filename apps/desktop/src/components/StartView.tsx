@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Composer } from "./Composer";
 import { BalanceChip } from "./BalanceChip";
 import { WorkbenchWindowActions } from "./WorkbenchWindowActions";
+import { PET_DRAFT_KEY, START_DRAFT_KEY } from "../pet/command";
 import type { ComposerAttachment, ComposerMention, ComposerSkillSelection, Project } from "../types";
 import { sshListConnections, type SshConnection } from "../api";
 import { ToolLauncherPanel } from "./ToolLauncherPanel";
@@ -23,6 +24,7 @@ import { MENU_LIST } from "./ui/motion";
 import { MENU_ITEM_ATTR, SlidingMenuList } from "./ui/SlidingMenuList";
 import { Panel } from "./ui/Panel";
 import { cn } from "./shadcn/utils";
+import { Button } from "./shadcn/button";
 import { MorphingToolbarMenu } from "./ui/MorphingToolbarMenu";
 
 const PROJECT_MAP_OPEN_EVENT = "deepagent:open-project-map";
@@ -48,6 +50,8 @@ const ENV_MENU = {
 } as const;
 
 interface Props {
+  petDraft?: boolean;
+  onCancelPetDraft?: () => void;
   projectName: string;
   activeProjectPath?: string | null;
   projectMapOpenSignal?: number;
@@ -65,9 +69,20 @@ interface Props {
   ) => void;
 }
 
-export function StartView({ projectName, activeProjectPath = null, projectMapOpenSignal = 0, projects, onSelectProject, onAddProject, onSubmit }: Props) {
+export function StartView({ petDraft = false, onCancelPetDraft, projectName, activeProjectPath = null, projectMapOpenSignal = 0, projects, onSelectProject, onAddProject, onSubmit }: Props) {
   const { t } = useTranslation();
-  const [value, setValue] = useState("");
+  const [chatDraft, setChatDraft] = useState(() => sessionStorage.getItem(START_DRAFT_KEY) ?? "");
+  const [creationDraft, setCreationDraft] = useState(() => sessionStorage.getItem(PET_DRAFT_KEY) ?? t("desktopPet.creation.draft"));
+  const value = petDraft ? creationDraft : chatDraft;
+  const setValue = (next: string) => {
+    if (petDraft) {
+      setCreationDraft(next);
+      sessionStorage.setItem(PET_DRAFT_KEY, next);
+    } else {
+      setChatDraft(next);
+      sessionStorage.setItem(START_DRAFT_KEY, next);
+    }
+  };
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [isGitMenuOpen, setIsGitMenuOpen] = useState(false);
@@ -326,7 +341,10 @@ export function StartView({ projectName, activeProjectPath = null, projectMapOpe
     displayText?: string,
   ) => {
     onSubmit(value.trim(), attachments, envMode, selectedConnectionId, selectedSkills, mentions, displayText);
-    setValue("");
+    if (petDraft) {
+      setCreationDraft(t("desktopPet.creation.draft"));
+      sessionStorage.removeItem(PET_DRAFT_KEY);
+    } else setValue("");
   };
   const activeBottomTab =
     bottomTabs.find((tab) => tab.id === activeBottomTabId) ?? null;
@@ -350,7 +368,11 @@ export function StartView({ projectName, activeProjectPath = null, projectMapOpe
           {projectName ? t("startView.greeting", { projectName }) : t("startView.greetingNoProject")}
         </h1>
 
-        <Composer 
+        {petDraft && <div className="mb-2 flex w-full items-center justify-between text-sm text-text-secondary">
+          <span>{t("desktopPet.creation.title")}</span>
+          <Button variant="ghost" size="sm" onClick={onCancelPetDraft}>{t("desktopPet.creation.returnToChatDraft")}</Button>
+        </div>}
+        <Composer key={petDraft ? "pet" : "chat"}
           value={value} 
           onChange={setValue} 
           onSubmit={submit} 

@@ -191,6 +191,7 @@ pub struct PetStore {
     pub catalog: Catalog,
     preferences: Option<Preferences>,
     installed: bool,
+    custom_loaded: bool,
 }
 
 impl PetStore {
@@ -201,26 +202,145 @@ impl PetStore {
             catalog: serde_json::from_str(CATALOG_JSON).expect("validated bundled pet catalog"),
             preferences: None,
             installed: false,
+            custom_loaded: false,
         }
     }
 
-    pub fn resource_root(&self) -> PathBuf {
+    #[cfg(test)]
+    fn resource_root(&self) -> PathBuf {
         self.root
             .join(&self.catalog.pack_id)
             .join(&self.catalog.resource_version)
+    }
+
+    fn load_custom(&mut self) -> Result<(), String> {
+        if self.custom_loaded {
+            return Ok(());
+        }
+        let directory = managed_path(&self.root, "custom")?;
+        let entries = match std::fs::read_dir(directory) {
+            Ok(entries) => Some(entries),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(format!("读取自定义桌宠目录失败：{error}")),
+        };
+        let mut characters = Vec::new();
+        for entry in entries.into_iter().flatten() {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let id = entry.file_name();
+            let Some(id) = id.to_str().filter(|id| valid_custom_id(id)) else {
+                continue;
+            };
+            match read_custom_character(&self.root, &format!("custom/{id}"), id) {
+                Ok(character) => characters.push(character),
+                Err(error) => eprintln!("pet_custom_pack_invalid id={id}: {error}"),
+            }
+        }
+        characters.sort_by(|a, b| a.id.cmp(&b.id));
+        self.catalog.characters.extend(characters);
+        self.custom_loaded = true;
+        Ok(())
+    }
+
+    pub fn snapshot_assets(&self) -> Catalog {
+        let mut catalog = self.catalog.clone();
+        for character in &mut catalog.characters {
+            let prefix = if valid_custom_id(&character.id) {
+                format!("custom/{}", character.id)
+            } else {
+                format!("{}/{}", catalog.pack_id, catalog.resource_version)
+            };
+            character.thumbnail = format!("{prefix}/{}", character.thumbnail);
+            for preview in character.preview.iter_mut() {
+                *preview = format!("{prefix}/{preview}");
+            }
+            for action in character.actions.values_mut() {
+                action.file = format!("{prefix}/{}", action.file);
+                for preview in action.preview.iter_mut() {
+                    *preview = format!("{prefix}/{preview}");
+                }
+            }
+        }
+        catalog
+    }
+
+    pub fn discard_preview(&self, id: &str) -> Result<(), String> {
+        if !valid_custom_id(id) {
+            return Err("桌宠制作编号无效".into());
+        }
+        let relative = format!("staging/{id}");
+        let stage = managed_path(&self.root, &relative)?;
+        if !stage.exists() {
+            return Ok(());
+        }
+        for asset in [
+            "character.json",
+            "poster.png",
+            "idle.webm",
+            "run.webm",
+            "nap.webm",
+        ] {
+            let path = managed_path(&self.root, &format!("{relative}/{asset}"))?;
+            match std::fs::remove_file(path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(format!("清理预览素材失败：{e}"))
+                }
+                _ => {}
+            }
+        }
+        std::fs::remove_dir(stage).map_err(|e| format!("清理预览目录失败：{e}"))
+    }
+
+    pub fn install_custom(&mut self, id: &str) -> Result<Character, String> {
+        self.load_custom()?;
+        if !valid_custom_id(id) {
+            return Err("桌宠制作编号无效".into());
+        }
+        let installed = managed_path(&self.root, &format!("custom/{id}"))?;
+        if self
+            .catalog
+            .characters
+            .iter()
+            .any(|character| character.id == id)
+        {
+            return Err("这个桌宠已经安装".into());
+        }
+        let stage_relative = format!("staging/{id}");
+        let stage = managed_path(&self.root, &stage_relative)?;
+        let character = read_custom_character(&self.root, &stage_relative, id)?;
+        ensure_directory(installed.parent().ok_or("桌宠安装目录无效")?)?;
+        if installed.exists() {
+            return Err("桌宠安装目录已存在".into());
+        }
+        std::fs::rename(stage, installed).map_err(|error| format!("安装桌宠失败：{error}"))?;
+        self.catalog.characters.push(character.clone());
+        Ok(character)
     }
 
     pub fn preferences(&mut self) -> Result<Preferences, String> {
         if let Some(preferences) = &self.preferences {
             return Ok(preferences.clone());
         }
-        let file = self.root.join("settings.json");
-        let preferences = match std::fs::read(&file) {
+        self.load_custom()?;
+        let file = managed_path(&self.root, "settings.json")?;
+        let mut preferences = match std::fs::read(&file) {
             Ok(bytes) => serde_json::from_slice::<Preferences>(&bytes)
                 .map_err(|error| format!("读取桌宠配置失败（{}）：{error}", file.display()))?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Preferences::default(),
             Err(error) => return Err(format!("读取桌宠配置失败：{error}")),
         };
+        if !self
+            .catalog
+            .characters
+            .iter()
+            .any(|character| character.id == preferences.character_id)
+            && valid_custom_id(&preferences.character_id)
+        {
+            eprintln!(
+                "pet_selected_custom_pack_unavailable: {}",
+                preferences.character_id
+            );
+            preferences.character_id = Preferences::default().character_id;
+        }
         preferences.validate(&self.catalog)?;
         self.preferences = Some(preferences.clone());
         Ok(preferences)
@@ -267,6 +387,124 @@ impl PetStore {
         self.installed = true;
         Ok(())
     }
+}
+
+pub const CUSTOM_WIDTH: u32 = 640;
+pub const CUSTOM_HEIGHT: u32 = 360;
+pub const RUN_ACTION: &str = "原地左转奔跑";
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CustomManifest {
+    pub version: u32,
+    pub name: String,
+    pub hit_box: Rect,
+    #[serde(default)]
+    pub nap: bool,
+}
+
+impl CustomManifest {
+    pub fn validate_name(name: &str) -> Result<(), String> {
+        if name.trim().is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control)
+        {
+            return Err("请输入 1–64 字的桌宠名称".into());
+        }
+        Ok(())
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        Self::validate_name(&self.name)?;
+        let r = self.hit_box;
+        if self.version != 1
+            || !(r.x >= 0.0
+                && r.y >= 0.0
+                && r.width >= 2.0
+                && r.height >= 2.0
+                && r.x + r.width <= f64::from(CUSTOM_WIDTH)
+                && r.y + r.height <= f64::from(CUSTOM_HEIGHT))
+        {
+            return Err("桌宠角色包版本或活动区域无效".into());
+        }
+        Ok(())
+    }
+}
+
+fn valid_custom_id(id: &str) -> bool {
+    id.strip_prefix("pet-").is_some_and(|suffix| {
+        (6..=40).contains(&suffix.len()) && suffix.bytes().all(|byte| byte.is_ascii_alphanumeric())
+    })
+}
+
+fn read_custom_character(root: &Path, dir: &str, id: &str) -> Result<Character, String> {
+    let file = managed_path(root, &format!("{dir}/character.json"))?;
+    let mut file = std::fs::File::open(file).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    use std::io::Read;
+    (&mut file)
+        .take(1025)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    let manifest: CustomManifest = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    manifest.validate()?;
+    let assets = [
+        ("poster.png", b"\x89PNG\r\n\x1a\n".as_slice()),
+        ("idle.webm", b"\x1a\x45\xdf\xa3".as_slice()),
+        ("run.webm", b"\x1a\x45\xdf\xa3".as_slice()),
+    ];
+    let nap = manifest
+        .nap
+        .then_some(("nap.webm", b"\x1a\x45\xdf\xa3".as_slice()));
+    for (asset, signature) in assets.into_iter().chain(nap) {
+        let path = managed_path(root, &format!("{dir}/{asset}"))?;
+        let metadata = path
+            .metadata()
+            .map_err(|e| format!("桌宠素材 {asset}：{e}"))?;
+        if !metadata.is_file() || metadata.len() > 32 * 1024 * 1024 {
+            return Err(format!("桌宠素材 {asset} 无效"));
+        }
+        let mut header = [0; 8];
+        std::fs::File::open(path)
+            .and_then(|mut file| file.read_exact(&mut header[..signature.len()]))
+            .map_err(|e| format!("读取桌宠素材 {asset} 失败：{e}"))?;
+        if !header.starts_with(signature) {
+            return Err(format!("桌宠素材 {asset} 格式无效"));
+        }
+    }
+    let action = |file: &str| Action {
+        file: file.into(),
+        preview: None,
+        width: CUSTOM_WIDTH,
+        height: CUSTOM_HEIGHT,
+    };
+    let mut actions = BTreeMap::from([
+        ("idle".into(), action("idle.webm")),
+        (RUN_ACTION.into(), action("run.webm")),
+    ]);
+    if manifest.nap {
+        actions.insert("原地小憩沉眠".into(), action("nap.webm"));
+    }
+    Ok(Character {
+        id: id.into(),
+        name: manifest.name,
+        thumbnail: "poster.png".into(),
+        preview: None,
+        canvas: Dimensions {
+            width: CUSTOM_WIDTH,
+            height: CUSTOM_HEIGHT,
+        },
+        hit_box: manifest.hit_box,
+        default_size: Preferences::default().size,
+        actions,
+        states: BTreeMap::from([(
+            "idle".into(),
+            ActionState {
+                actions: vec!["idle".into()],
+                r#loop: true,
+                fallback: None,
+            },
+        )]),
+        groups: vec![],
+    })
 }
 
 fn ensure_directory(directory: &Path) -> Result<(), String> {
