@@ -166,6 +166,17 @@ async fn continues_after_plain_reply_and_completes_only_with_the_goal_tool() {
     );
     let requests = f.model.requests.lock().unwrap();
     assert_eq!(requests.len(), 4);
+    for request in requests.iter() {
+        assert_eq!(request["instructions"], requests[0]["instructions"]);
+        assert!(!request["instructions"].to_string().contains(GOAL));
+        for item in request["input"].as_array().unwrap() {
+            let text = item["content"].as_str().unwrap_or_default();
+            if text.starts_with("[DeepAgent runtime context snapshot]") {
+                assert!(!text.contains(GOAL));
+                assert!(!text.contains("Continue with the next concrete step"));
+            }
+        }
+    }
     assert!(requests[0]["tools"]
         .as_array()
         .unwrap()

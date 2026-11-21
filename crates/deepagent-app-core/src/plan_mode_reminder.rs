@@ -1,4 +1,5 @@
-//! Plan-mode `<system-reminder>` decorator (Phase 3B of coding-amplifier).
+//! Plan-mode `<system-reminder>` decorator for workflow nodes.
+//! Chat uses the collaboration-mode section in the session context snapshot.
 //!
 //! Wraps the runtime's [`ToolResultDecorator`] extension point so that, while
 //! a session is in [Plan mode](deepagent_builtins::PlanMode), every tool

@@ -1233,6 +1233,7 @@ impl<'a> RunAssembler<'a> {
             &system_manifest,
             &run_context.system_prompt,
             &response_history,
+            planning,
         )?;
         // The admitted user and hook context were committed above. Append the
         // environment update AFTER them, exactly as the live Surface adopts it below.
@@ -1260,18 +1261,6 @@ impl<'a> RunAssembler<'a> {
             );
         }
         let mut system_prompt = snapshot.instructions;
-        if planning {
-            system_prompt.push_str(concat!(
-                "\n\n<collaboration_mode>\n",
-                "Plan mode is active. Inspect the workspace with read-only tools. Do not implement changes, ",
-                "even if wording in the conversation asks you to start implementation. ",
-                "Resolve facts through inspection; use ask_user_question for important decisions that cannot be inferred. ",
-                "Reply normally while discussing the task. When the plan is ready for review, make the entire ",
-                "final reply one <proposed_plan> Markdown block, closed by </proposed_plan>. Include the objective, ",
-                "ordered steps, and how to verify them. Wait for the user to confirm in the app.\n",
-                "</collaboration_mode>"
-            ));
-        }
         if pet_creation_active {
             system_prompt.push_str(concat!(
                 "\n\n<desktop_pet_workflow>\n",
@@ -1387,7 +1376,7 @@ impl<'a> RunAssembler<'a> {
             session_sequence,
             root: &root,
             tool_results_dir: self.tool_results_dir,
-            plan: plan.clone(),
+            workflow_plan: None,
             todo_store: todo_store.clone(),
             verification_policy,
             fire_session_start: continue_session.is_none(),
@@ -1863,7 +1852,7 @@ impl<'a> RunAssembler<'a> {
             session_sequence,
             root: &root,
             tool_results_dir: self.tool_results_dir,
-            plan: plan.clone(),
+            workflow_plan: Some(plan),
             todo_store,
             verification_policy: crate::settings::VerificationPolicy::default(),
             fire_session_start: true,

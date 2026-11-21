@@ -2,6 +2,8 @@
 //! Snapshot replacement wording/versioning is a local contract, not a claim
 //! that a provider automatically replaces historical system messages.
 
+use std::collections::BTreeMap;
+
 use deepagent_core::response_item::ResponseItem;
 use deepagent_core::runtime_snapshot::{latest_snapshot, RuntimeSnapshot};
 use deepagent_core::{CoreError, Result};
@@ -12,6 +14,19 @@ pub(crate) struct SnapshotPlan {
     pub update: Option<ResponseItem>,
     pub restarted: bool,
 }
+
+// Only this host section carries the current collaboration rules. Ordinary
+// user goals and live continuation feedback never enter this baseline.
+const COLLABORATION_MODE_SECTION: &str = "deepagent.collaboration_mode";
+const PLAN_RULES: &str = concat!(
+    "Plan mode is active. Inspect the workspace with read-only tools. Do not implement changes, ",
+    "even if wording in the conversation asks you to start implementation. ",
+    "Resolve facts through inspection; use ask_user_question for important decisions that cannot be inferred. ",
+    "Reply normally while discussing the task. When the plan is ready for review, make the entire ",
+    "final reply one <proposed_plan> Markdown block, closed by </proposed_plan>. Include the objective, ",
+    "ordered steps, and how to verify them. Wait for the user to confirm in the app."
+);
+const EXECUTION_RULES: &str = "Execution mode is active. Earlier Plan mode instructions are historical. Follow the user's current request under the usual tool permissions and approval rules.";
 
 impl SnapshotPlan {
     pub fn persist<C: deepagent_core::clock::Clock>(
@@ -30,14 +45,14 @@ impl SnapshotPlan {
         manifest: &deepagent_context::ContextManifest,
         rendered: &str,
         history: &[ResponseItem],
+        planning: bool,
     ) -> Result<Self> {
-        use std::collections::BTreeMap;
         let boundary = crate::system_context::SYSTEM_PROMPT_DYNAMIC_BOUNDARY;
         let Some((stable, _)) = rendered.split_once(boundary) else {
-            return Self::new(rendered, history);
+            // Other callers of this builder may supply a legacy, unsplit
+            // manifest. Keep their rules intact while still sending the mode.
+            return Self::from_sections(rendered.into(), BTreeMap::new(), history, planning);
         };
-        Self::validate_history(history)?;
-        let hash = format!("{:x}", Sha256::digest(stable.as_bytes()));
         let mut sections = BTreeMap::new();
         for entry in &manifest.entries {
             let content = if entry.source == deepagent_context::ContextSourceKind::System {
@@ -59,6 +74,26 @@ impl SnapshotPlan {
                     .or_insert_with(|| content.to_owned());
             }
         }
+        Self::from_sections(stable.into(), sections, history, planning)
+    }
+
+    fn from_sections(
+        instructions: String,
+        mut sections: BTreeMap<String, String>,
+        history: &[ResponseItem],
+        planning: bool,
+    ) -> Result<Self> {
+        Self::validate_history(history)?;
+        sections.insert(
+            COLLABORATION_MODE_SECTION.into(),
+            if planning {
+                PLAN_RULES
+            } else {
+                EXECUTION_RULES
+            }
+            .into(),
+        );
+        let hash = format!("{:x}", Sha256::digest(instructions.as_bytes()));
         let latest = latest_snapshot(history).map(|(_, item)| item);
         let restarted = latest
             .as_ref()
@@ -210,8 +245,6 @@ mod tests {
                 )
                 .assemble(&HeuristicTokenizer::new(), 100_000)
         };
-        let first =
-            SnapshotPlan::from_manifest(&manifest("clean"), &manifest("clean").render(), &[]);
         // Use the same boundary as production; assembler source entries are never split by their text.
         let text = |m: &deepagent_context::ContextManifest| manifest_text(m);
         fn manifest_text(m: &deepagent_context::ContextManifest) -> String {
@@ -221,18 +254,20 @@ mod tests {
                 m.render()
             )
         }
-        assert!(first.unwrap().update.is_none());
-        let mut history =
-            vec![
-                SnapshotPlan::from_manifest(&manifest("clean"), &text(&manifest("clean")), &[])
-                    .unwrap()
-                    .update
-                    .unwrap(),
-            ];
+        let mut history = vec![SnapshotPlan::from_manifest(
+            &manifest("clean"),
+            &text(&manifest("clean")),
+            &[],
+            false,
+        )
+        .unwrap()
+        .update
+        .unwrap()];
         let changed = SnapshotPlan::from_manifest(
             &manifest("modified"),
             &text(&manifest("modified")),
             &history,
+            false,
         )
         .unwrap()
         .update
@@ -249,14 +284,15 @@ mod tests {
         assert!(SnapshotPlan::from_manifest(
             &manifest("modified"),
             &text(&manifest("modified")),
-            &compacted
+            &compacted,
+            false,
         )
         .unwrap()
         .update
         .is_none());
         let mut removed = manifest("modified");
         removed.entries.retain(|entry| entry.origin != "git");
-        let deleted = SnapshotPlan::from_manifest(&removed, &text(&removed), &compacted)
+        let deleted = SnapshotPlan::from_manifest(&removed, &text(&removed), &compacted, false)
             .unwrap()
             .update
             .unwrap();
@@ -264,6 +300,164 @@ mod tests {
             .unwrap()
             .context
             .contains("null"));
+    }
+
+    #[test]
+    fn collaboration_mode_survives_compaction_and_explicitly_replaces_old_rules() {
+        let build = |planning, history: &[ResponseItem]| {
+            SnapshotPlan::from_sections(
+                "stable instructions".into(),
+                BTreeMap::from([("workspace".into(), "workspace context".into())]),
+                history,
+                planning,
+            )
+            .unwrap()
+        };
+        let mut history = Vec::new();
+        for planning in [false, true, false, true] {
+            let next = build(planning, &history);
+            assert_eq!(next.instructions, "stable instructions");
+            assert!(!next.restarted);
+            let item = next
+                .update
+                .expect("mode transition is visible to the model");
+            let update = RuntimeSnapshot::from_item(&item).unwrap();
+            if !history.is_empty() {
+                assert!(!update.context.contains("workspace context"));
+            }
+            history.push(item);
+            assert!(build(planning, &history).update.is_none());
+        }
+
+        let mut compacted = Vec::new();
+        deepagent_core::runtime_snapshot::retain_latest_snapshot(&history, &mut compacted);
+        assert_eq!(compacted.len(), 1);
+        let (_, sections) = deepagent_core::runtime_snapshot::latest_sections(&compacted).unwrap();
+        assert_eq!(sections[COLLABORATION_MODE_SECTION], PLAN_RULES);
+        assert!(build(true, &compacted).update.is_none());
+        let exit = build(false, &compacted).update.unwrap();
+        compacted.push(exit);
+        let mut recovered = Vec::new();
+        deepagent_core::runtime_snapshot::retain_latest_snapshot(&compacted, &mut recovered);
+        assert_eq!(recovered.len(), 1);
+        let (_, sections) = deepagent_core::runtime_snapshot::latest_sections(&recovered).unwrap();
+        assert_eq!(sections[COLLABORATION_MODE_SECTION], EXECUTION_RULES);
+        assert!(build(false, &recovered).update.is_none());
+        assert!(
+            build(true, &[]).update.is_some(),
+            "a missing baseline is restored"
+        );
+    }
+
+    #[tokio::test]
+    async fn all_protocols_keep_mode_updates_outside_the_stable_instructions() {
+        use deepagent_models::{
+            transport::EventSink, HttpTransport, ModelClient, ModelConfig, ResponseRequest,
+            TransportRequest, WireMode,
+        };
+        use serde_json::Value;
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Default)]
+        struct Capture(Mutex<Vec<Value>>);
+        #[async_trait::async_trait]
+        impl HttpTransport for Capture {
+            async fn stream(&self, request: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push(serde_json::from_str(&request.body)?);
+                // This fixture stops after encoding; no provider response is needed.
+                Err(CoreError::invalid("captured request"))
+            }
+        }
+
+        for mode in [
+            WireMode::Responses,
+            WireMode::ChatCompletions,
+            WireMode::Messages,
+        ] {
+            let transport = Arc::new(Capture::default());
+            let client = ModelClient::new(
+                transport.clone(),
+                ModelConfig::deepseek("synthetic").with_wire_mode(mode),
+            );
+            let mut history = Vec::new();
+            for (planning, prompt) in [(true, "Draft the plan"), (false, "Implement it")] {
+                let snapshot = SnapshotPlan::from_sections(
+                    "fixed instructions".into(),
+                    BTreeMap::new(),
+                    &history,
+                    planning,
+                )
+                .unwrap();
+                history.push(ResponseItem::Message {
+                    role: "user".into(),
+                    content: prompt.into(),
+                });
+                history.push(snapshot.update.unwrap());
+                let mut request = ResponseRequest::from_response_items(
+                    "mode-fixture",
+                    Some(snapshot.instructions),
+                    history.clone(),
+                );
+                request.max_output_tokens = Some(128);
+                let error = client.stream_response(request).await.unwrap_err();
+                assert!(
+                    error.to_string().contains("captured request"),
+                    "{mode:?}: {error}"
+                );
+                if planning {
+                    history.push(ResponseItem::Message {
+                        role: "assistant".into(),
+                        content: "A plan for review".into(),
+                    });
+                }
+            }
+            let requests = transport.0.lock().unwrap();
+            assert_eq!(requests.len(), 2, "{mode:?}");
+            let head = |body: &Value| match mode {
+                WireMode::Responses => body["instructions"].clone(),
+                WireMode::ChatCompletions => body["messages"][0].clone(),
+                WireMode::Messages => body["system"].clone(),
+            };
+            let stable = head(&requests[0]);
+            assert!(
+                stable.to_string().contains("fixed instructions"),
+                "{mode:?}"
+            );
+            assert_eq!(stable, head(&requests[1]), "{mode:?}");
+            assert!(
+                !stable.to_string().contains(COLLABORATION_MODE_SECTION),
+                "{mode:?}"
+            );
+            let timeline = |body: &Value| match mode {
+                WireMode::Responses => body["input"].to_string(),
+                _ => body["messages"].to_string(),
+            };
+            let first = timeline(&requests[0]);
+            let switched = timeline(&requests[1]);
+            assert_eq!(
+                first.matches(COLLABORATION_MODE_SECTION).count(),
+                1,
+                "{mode:?}"
+            );
+            assert_eq!(
+                switched.matches(COLLABORATION_MODE_SECTION).count(),
+                2,
+                "{mode:?}"
+            );
+            assert!(
+                switched.find("Plan mode is active").unwrap()
+                    < switched.find("A plan for review").unwrap(),
+                "{mode:?}"
+            );
+            assert!(
+                switched.find("Implement it").unwrap()
+                    < switched.find("Execution mode is active").unwrap(),
+                "{mode:?}"
+            );
+        }
     }
 
     #[test]
@@ -359,8 +553,13 @@ mod tests {
             let db = Arc::new(Database::open_in_memory().unwrap());
             let clock = SystemClock;
             let mut session = Session::create(&db, &clock, None).unwrap();
-            let snapshot =
-                SnapshotPlan::new(&manifest("rules", "full current state"), &[]).unwrap();
+            let snapshot = SnapshotPlan::from_sections(
+                "rules".into(),
+                BTreeMap::from([("workspace".into(), "full current state".into())]),
+                &[],
+                true,
+            )
+            .unwrap();
             session
                 .append(EventPayload::MessageAppended {
                     message: Message::user("first"),
@@ -423,10 +622,9 @@ mod tests {
                     .count(),
                 1
             );
-            assert_eq!(
-                latest_snapshot(&items).unwrap().1.context,
-                "full current state"
-            );
+            let (_, sections) = deepagent_core::runtime_snapshot::latest_sections(&items).unwrap();
+            assert_eq!(sections["workspace"], "full current state");
+            assert_eq!(sections[COLLABORATION_MODE_SECTION], PLAN_RULES);
             let events = EventStore::new(&db).load_session(session.id()).unwrap();
             assert_eq!(
                 crate::input_runtime::response_items_from_events(&events),

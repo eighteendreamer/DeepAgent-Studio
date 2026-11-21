@@ -4,7 +4,7 @@
 use super::*;
 use crate::kernel_runtime::{build_kernel_runtime_config, KernelRuntimeConfigRequest};
 use crate::settings::VerificationPolicy;
-use deepagent_builtins::{BashTool, PlanMode, SystemExecutor, TodoStore};
+use deepagent_builtins::{BashTool, SystemExecutor, TodoStore};
 use deepagent_core::clock::FixedClock;
 use deepagent_models::{ModelClient, ModelConfig};
 use deepagent_persistence::run_control::{RunActionState, RunControlStore};
@@ -69,7 +69,7 @@ async fn observe_fixture(
         session_sequence: 0,
         root: &fixture.root,
         tool_results_dir: &fixture.root.join("tool-results"),
-        plan: PlanMode::new(),
+        workflow_plan: None,
         todo_store: TodoStore::new(),
         verification_policy: VerificationPolicy::Enabled,
         fire_session_start: false,

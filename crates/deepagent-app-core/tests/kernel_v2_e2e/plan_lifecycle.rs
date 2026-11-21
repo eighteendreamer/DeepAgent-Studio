@@ -491,14 +491,48 @@ async fn plan_lifecycle_review_reopen_confirm_and_implement_in_new_workspace() {
         .is_err());
     let requests = model.0.lock().unwrap();
     assert_eq!(requests.len(), 7);
-    assert!(requests[0]["instructions"]
-        .to_string()
-        .contains("Plan mode is active"));
+    let instructions = &requests[0]["instructions"];
+    for request in requests.iter() {
+        assert!(
+            request["instructions"] == *instructions,
+            "mode must not rewrite the prefix"
+        );
+    }
+    assert!(!instructions.to_string().contains("Plan mode is active"));
+    let plan_sections = |index: usize| {
+        requests[index]["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["content"].as_str())
+            .filter(|text| {
+                text.starts_with("[DeepAgent runtime context snapshot]")
+                    && text.contains("deepagent.collaboration_mode")
+            })
+            .collect::<Vec<_>>()
+    };
+    let first = plan_sections(0);
+    assert_eq!(first.len(), 1);
+    assert!(first[0].contains("Plan mode is active"));
+    for index in 1..5 {
+        assert_eq!(
+            plan_sections(index),
+            first,
+            "reuse the same historical mode block"
+        );
+        for item in requests[index]["input"].as_array().unwrap() {
+            if item["type"] == "function_call_output" {
+                assert!(!item["output"].to_string().contains("Plan mode is active."));
+            }
+        }
+    }
     assert!(!requests[0]["tools"].to_string().contains("exit_plan_mode"));
     assert!(requests[4]["input"].to_string().contains("Which format?"));
-    assert!(!requests[5]["instructions"]
-        .to_string()
-        .contains("Plan mode is active"));
+    let after_confirm = plan_sections(5);
+    assert_eq!(after_confirm.len(), 2);
+    assert_eq!(after_confirm[0], first[0]);
+    assert!(after_confirm[1].contains("Execution mode is active"));
+    assert_eq!(plan_sections(6), after_confirm);
     assert!(requests[5]["input"]
         .to_string()
         .contains("User-confirmed plan"));

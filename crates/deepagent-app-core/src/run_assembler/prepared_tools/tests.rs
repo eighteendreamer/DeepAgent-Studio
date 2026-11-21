@@ -292,7 +292,6 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
             screen_capture: true,
             plugin_projection: None,
             plugin_registry: None,
-            plan: deepagent_builtins::PlanMode::for_session(db.clone(), &session_id).unwrap(),
             discovered: Arc::default(),
             search_mode: deepagent_builtins::ToolSearchMode::Disabled,
             search_threshold: 100,

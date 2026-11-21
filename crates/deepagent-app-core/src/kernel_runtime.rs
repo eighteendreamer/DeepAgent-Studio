@@ -15,7 +15,8 @@ pub(crate) struct KernelRuntimeConfigRequest<'a> {
     pub(crate) session_sequence: i64,
     pub(crate) root: &'a Path,
     pub(crate) tool_results_dir: &'a Path,
-    pub(crate) plan: deepagent_builtins::PlanMode,
+    /// Workflow nodes do not share the chat's session context snapshot.
+    pub(crate) workflow_plan: Option<deepagent_builtins::PlanMode>,
     pub(crate) todo_store: deepagent_builtins::TodoStore,
     pub(crate) verification_policy: VerificationPolicy,
     pub(crate) fire_session_start: bool,
@@ -94,10 +95,13 @@ pub(crate) fn build_kernel_runtime_config(
         ),
     );
     config.tool_result_decorator = Some(Arc::new({
-        let mut chain = deepagent_runtime::ChainDecorator::new()
-            .push(Arc::new(
-                crate::plan_mode_reminder::PlanModeReminderDecorator::new(request.plan),
-            ))
+        let mut chain = deepagent_runtime::ChainDecorator::new();
+        if let Some(plan) = request.workflow_plan {
+            chain = chain.push(Arc::new(
+                crate::plan_mode_reminder::PlanModeReminderDecorator::new(plan),
+            ));
+        }
+        chain = chain
             .push(Arc::new(
                 crate::todo_snapshot_reminder::TodoSnapshotReminderDecorator::new(
                     request.todo_store,
