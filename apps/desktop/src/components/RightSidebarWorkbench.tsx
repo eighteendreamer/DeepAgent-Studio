@@ -185,15 +185,10 @@ export function RightSidebarWorkbench({
     );
   }
 
-  const isOpening = presence.phase === "opening";
-
   return (
     <aside
       ref={setShellRef}
-      data-spring-panel
-      className={`right-sidebar-workbench relative flex h-full flex-shrink-0 overflow-hidden ${
-        isOpening ? "is-opening" : ""
-      } ${presence.isClosing ? "is-closing" : ""} ${isResizing ? "is-resizing" : ""}`}
+      className={`right-sidebar-workbench relative flex h-full flex-shrink-0 overflow-hidden ${isResizing ? "is-resizing" : ""}`}
       style={{ width: 0 }}
     >
       <div className="relative flex h-full shrink-0 flex-col overflow-hidden bg-bg-base" style={{ width: targetShellWidth }}>

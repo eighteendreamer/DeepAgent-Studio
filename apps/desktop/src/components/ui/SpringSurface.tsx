@@ -210,7 +210,7 @@ export const SpringSurface = forwardRef<HTMLDivElement, Props>(function SpringSu
           backgroundColor: open ? background : buttonBackground,
           boxShadow: open ? shadow : "none", borderColor: open ? borderColor : "transparent" });
         gsap.set(compact, { opacity: open ? 0 : 1 });
-        gsap.set(body, { opacity: open ? 1 : 0, filter: "blur(0px)" });
+        gsap.set(body, { opacity: open ? 1 : 0 });
         place();
         faceReady = open; enablePointer();
         if (!open) finishExit();
@@ -222,7 +222,7 @@ export const SpringSurface = forwardRef<HTMLDivElement, Props>(function SpringSu
           "--spring-corner-curvature": buttonCurvature,
           backgroundColor: buttonBackground, boxShadow: "none", borderColor: "transparent" });
         gsap.set(compact, { opacity: 1 });
-        gsap.set(body, { opacity: 0, filter: "blur(3px)" });
+        gsap.set(body, { opacity: 0 });
       }
       timeline = gsap.timeline({ onComplete: () => {
         if (!open) { finishExit(); return; }
@@ -237,8 +237,7 @@ export const SpringSurface = forwardRef<HTMLDivElement, Props>(function SpringSu
         backgroundColor: open ? background : buttonBackground, boxShadow: open ? shadow : "none",
         borderColor: open ? borderColor : "transparent", duration: 0.22, ease: "power2.out" }, 0);
       timeline.to(compact, { opacity: open ? 0 : 1, duration: 0.14, ease: "power2.out" }, open ? 0 : 0.2);
-      timeline.to(body, { opacity: open ? 1 : 0,
-        filter: open ? "blur(0px)" : "blur(3px)", duration: open ? 0.25 : 0.14, ease: "power2.out" }, open ? 0.12 : 0);
+      timeline.to(body, { opacity: open ? 1 : 0, duration: open ? 0.25 : 0.14, ease: "power2.out" }, open ? 0.12 : 0);
       if (open) timeline.call(() => { faceReady = true; enablePointer(); }, [], 0.37);
       if (open) {
         const rows = Array.from(body.querySelectorAll<HTMLElement>("[role=menuitem], [role=menuitemradio], [data-menu-item]")).slice(0, 24);

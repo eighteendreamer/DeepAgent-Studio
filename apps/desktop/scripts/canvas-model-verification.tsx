@@ -53,7 +53,7 @@ function Verification() {
         <Button variant="secondary" onClick={() => selectKind(true)}>图片节点</Button>
         <span role="status">已保存模型：{data.kind === "image-gen" ? data.imageModel : data.model}</span>
       </div>
-      <ReactFlow className="studio-infinite-canvas studio-workflow-canvas" nodes={nodes} edges={edges}
+      <ReactFlow className="studio-workflow-canvas" nodes={nodes} edges={edges}
         nodeTypes={nodeTypes} onNodesChange={onNodesChange} defaultViewport={{ x: 130, y: 100, zoom: 1 }}>
         <Background color="#333" gap={24} />
       </ReactFlow>

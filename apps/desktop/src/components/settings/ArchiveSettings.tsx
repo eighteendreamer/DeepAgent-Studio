@@ -1,5 +1,5 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { useCallback, useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 
 import { useTranslation } from "react-i18next";
 import {
@@ -11,6 +11,7 @@ import {
 } from "../../api";
 import type { ArchivedConversation } from "../../types";
 import { message } from "../message";
+import { SurfaceVisibility } from "../ui/SurfaceVisibility";
 
 function formatArchiveDate(timestamp: number): string {
   if (!timestamp) return "";
@@ -25,36 +26,36 @@ function formatArchiveDate(timestamp: number): string {
 
 export function ArchiveSettings() {
   const { t } = useTranslation();
+  const visible = useContext(SurfaceVisibility);
   const [archives, setArchives] = useState<ArchivedConversation[]>([]);
 
-  const reload = useCallback(() => {
-    listArchivedConversations()
-      .then(setArchives)
-      .catch(() => {
+  useEffect(() => {
+    if (!visible) return;
+    let request = 0;
+    const reload = () => {
+      const current = ++request;
+      listArchivedConversations().then(value => {
+        if (current === request) setArchives(value);
+      }).catch(() => {
+        if (current !== request) return;
         setArchives([]);
         message.error(t("settings.archive.loadFailed"));
       });
-  }, [t]);
-
-  useEffect(() => {
-    reload();
-  }, [reload]);
-
-  useEffect(() => {
-    const handleArchiveChanged = () => reload();
+    };
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") reload();
     };
-
-    window.addEventListener(ARCHIVE_CHANGED_EVENT, handleArchiveChanged);
-    window.addEventListener("focus", handleArchiveChanged);
+    reload();
+    window.addEventListener(ARCHIVE_CHANGED_EVENT, reload);
+    window.addEventListener("focus", reload);
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
-      window.removeEventListener(ARCHIVE_CHANGED_EVENT, handleArchiveChanged);
-      window.removeEventListener("focus", handleArchiveChanged);
+      request++;
+      window.removeEventListener(ARCHIVE_CHANGED_EVENT, reload);
+      window.removeEventListener("focus", reload);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [reload]);
+  }, [t, visible]);
 
   const handleUnarchive = (sessionId: string) => {
     unarchiveConversation(sessionId)
@@ -68,7 +69,6 @@ export function ArchiveSettings() {
   const handleDelete = (sessionId: string) => {
     deleteArchivedConversation(sessionId)
       .then(() => {
-        reload();
         message.success(t("settings.archive.archiveDeleted"));
       })
       .catch(() => message.error(t("settings.archive.actionFailed")));
@@ -77,7 +77,6 @@ export function ArchiveSettings() {
   const handleDeleteAll = () => {
     deleteAllArchivedConversations()
       .then(() => {
-        reload();
         message.success(t("settings.archive.archiveCleared"));
       })
       .catch(() => message.error(t("settings.archive.actionFailed")));

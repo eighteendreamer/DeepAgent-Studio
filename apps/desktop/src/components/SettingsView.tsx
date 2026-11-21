@@ -1,4 +1,4 @@
-import { memo, Suspense, useEffect, useState } from "react";
+import { memo, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { preloadSettingsCategory, settingsCategories, settingsCategory } from "./settings/settingsCategories";
 import { SurfaceVisibility } from "./ui/SurfaceVisibility";
@@ -17,21 +17,24 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
   useEffect(() => {
     setVisited(current => current.includes(active) ? current : [...current, active]);
   }, [active]);
+  const warmed = useRef(new Set<string>());
   useEffect(() => {
-    // Warm code only, one category at a time. Unvisited pages do not read data.
+    if (!visible) return;
+    // Pause the queue when the retained settings view is hidden. An import
+    // already in flight can finish and remains cached by the category loader.
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
-    const remaining = Object.keys(settingsCategories);
+    const remaining = Object.keys(settingsCategories).filter(id => !warmed.current.has(id));
     const next = () => {
       const id = remaining.shift();
       if (cancelled || !id) return;
-      void preloadSettingsCategory(id).catch(() => {}).finally(() => {
-        if (!cancelled) timer = setTimeout(next, 100);
+      void preloadSettingsCategory(id).then(() => { warmed.current.add(id); }, () => {}).finally(() => {
+        if (!cancelled && remaining.length) timer = setTimeout(next, 100);
       });
     };
-    timer = setTimeout(next, 500);
+    if (remaining.length) timer = setTimeout(next, 500);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, []);
+  }, [visible]);
 
   return (
     <div data-settings-viewport className={`h-full min-h-0 w-full bg-bg-base text-text-base max-[900px]:px-6 ${active === "models" ? "overflow-hidden px-10 py-6" : "stable-scrollbar-gutter overflow-y-auto px-10 pb-16 pt-10"}`}>

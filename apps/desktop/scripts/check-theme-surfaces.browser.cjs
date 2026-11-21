@@ -64,7 +64,7 @@ function Fixture(){
  <div className="app-workspace"><AppNavigationRail activeSurface={view} sidebarOpen={true} onToggleSidebar={()=>{}} onHome={()=>setView('chat')} onNewChat={()=>setView('chat')} onOpenSearch={()=>setSearch(true)} onOpenSkills={()=>setView('skills')} onOpenKnowledge={()=>setView('knowledge')} onOpenPlugins={()=>{}} onOpenAutomation={()=>{}} onOpenRemote={()=>{}} onOpenCanvas={()=>{}} onOpenSettings={()=>setView('settings')} onLogout={()=>{}}/>
  <div className="app-content-frame">
  {view==='settings'&&<div className="app-sidebar-region"><SettingsSidebar activeCategoryId={category} onSelectCategory={setCategory} onBack={()=>setView('chat')}/></div>}
- <main className="app-main-surface relative min-w-0 flex-1 overflow-hidden bg-white">
+ <main className="app-main-surface relative min-w-0 flex-1 overflow-hidden">
  {view==='chat'&&<div data-surface="chat" className="view-frame"><div className="flex h-full flex-col gap-5 overflow-y-auto p-8">
  <Button data-fixture-search variant="outline" onClick={()=>setSearch(true)}>打开搜索</Button>
  <UserMessageBubble block={block} busy={false} onResend={()=>{}}/>
@@ -88,6 +88,7 @@ createRoot(document.getElementById('root')).render(<ThemeProvider><Fixture/></Th
 async function run() {
   const { createServer } = await import('vite');
   const server = await createServer({ root, configFile: path.join(root, 'vite.config.ts'), logLevel: 'error',
+    cacheDir: path.join(output, 'vite-cache'),
     optimizeDeps: { entries: [path.join(output, 'index.html')] },
     server: { host: '127.0.0.1', port, strictPort: true, watch: null }, plugins: [{ name: 'theme-test-api', enforce: 'pre',
       resolveId(id, importer) { if (id === '@tauri-apps/api/webview' && importer?.replace(/\\/g, '/').endsWith('/src/canvas/CanvasApp.tsx')) return '\0theme-canvas-native'; },

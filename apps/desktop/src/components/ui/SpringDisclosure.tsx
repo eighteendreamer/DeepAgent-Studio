@@ -38,8 +38,7 @@ export function SpringDisclosure({ open, children, className, axis = "height", s
       } });
       tweenRef.current.to(shell, { [axis]: target, duration: reduced ? 0 : m.duration,
         ease: springEase(m.stiffness, m.damping, m.duration) }, 0);
-      tweenRef.current.to(body, { opacity: open ? 1 : 0, y: open ? 0 : -3,
-        filter: open ? "blur(0px)" : "blur(2px)", duration: reduced ? 0 : open ? 0.24 : 0.14,
+      tweenRef.current.to(body, { opacity: open ? 1 : 0, y: open ? 0 : -3, duration: reduced ? 0 : open ? 0.24 : 0.14,
         ease: "power2.out" }, 0);
     };
     animate();

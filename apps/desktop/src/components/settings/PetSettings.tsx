@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useContext, useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, MessageCircle, Plus, RotateCcw } from "lucide-react";
 import { Button } from "../shadcn/button";
@@ -7,6 +7,7 @@ import { Input } from "../shadcn/input";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "../shadcn/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../shadcn/tooltip";
 import { cn } from "../shadcn/utils";
+import { SurfaceVisibility } from "../ui/SurfaceVisibility";
 import { getPet, isPetAwake, listenPet, nativePet, petAsset, resetPet, resolveAction, updatePet,
   type Character, type PetSnapshot, type Preferences } from "../../pet/api";
 
@@ -22,6 +23,7 @@ function PetPreview({ pet, root }: { pet: Character; root: string }) {
 
 export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
   const { t } = useTranslation();
+  const visible = useContext(SurfaceVisibility);
   const [snapshot, setSnapshot] = useState<PetSnapshot>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -30,19 +32,21 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
   const [load, setLoad] = useState(0);
 
   useEffect(() => {
-    if (!nativePet) return;
+    if (!nativePet || !visible) return;
     let active = true;
     let latest: Preferences | undefined;
     const listener = listenPet<Preferences>("preferences", preferences => {
       latest = preferences;
       if (active) setSnapshot(current => current && { ...current, preferences });
     });
-    const catalogListener = listenPet("catalog", () => setLoad(n => n + 1));
+    const catalogListener = listenPet("catalog", () => { if (active) setLoad(n => n + 1); });
     void listener.then(getPet).then(value => {
       if (active) setSnapshot(latest ? { ...value, preferences: latest } : value);
     }).catch(reason => { if (active) setError(String(reason)); });
     return () => { active = false; void listener.then(unlisten => unlisten(), () => undefined); void catalogListener.then(unlisten => unlisten(), () => undefined); };
-  }, [load]);
+  }, [load, visible]);
+
+  useEffect(() => { if (!visible) setCustomize(false); }, [visible]);
 
   const run = async (task: () => Promise<unknown>) => {
     setBusy(true);
@@ -87,11 +91,11 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
       {snapshot && prefs && pet && <>
         <div className="rounded-xl border border-border-theme bg-elevated-bg px-4 pb-3 pt-4">
           <div className="mx-auto flex min-h-48 max-w-sm flex-col items-center justify-center gap-1 text-center">
-            <PetPreview key={pet.id} pet={pet} root={snapshot.resourceRoot} />
+            {visible && <PetPreview key={pet.id} pet={pet} root={snapshot.resourceRoot} />}
             <div className="text-sm font-semibold">{pet.name}</div>
           </div>
           <div className="flex justify-end">
-            <Popover morph={false} open={customize} onOpenChange={open => {
+            <Popover morph={false} open={customize && visible} onOpenChange={open => {
               if (open) { setSize(String(prefs.size)); setError(""); }
               setCustomize(open);
             }}>

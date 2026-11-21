@@ -2600,7 +2600,7 @@ export function App() {
 
         <main
           ref={mainSurfaceRef}
-          className="app-main-surface relative flex flex-1 overflow-hidden bg-white"
+          className="app-main-surface relative flex flex-1 overflow-hidden"
         >
           <MessageSendMotionContext.Provider value={messageSendMotion}>
           <Suspense fallback={<ViewLoading />}>

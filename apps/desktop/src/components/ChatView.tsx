@@ -9,7 +9,6 @@ import type {
   ComposerMention,
   ComposerSkillSelection,
   ContextUsageSnapshot,
-  ToolCall,
   TimelineEntry,
   ApprovalRequest,
   QuestionRequest,
@@ -19,12 +18,11 @@ import { Composer } from "./Composer";
 import { ComposerGoalBar, PlanReviewActions } from "./ConversationModeCards";
 import type { SessionGoal } from "../api";
 import { ComposerActivityBar } from "./ComposerActivityBar";
-import { collectComposerActivity, conversationTools } from "./composerActivityData";
+import { collectComposerActivity } from "./composerActivityData";
 import { ApprovalDialog } from "./ApprovalDialog";
 import { AskUserQuestionCard } from "./AskUserQuestionCard";
 import { RenameSessionDialog } from "./RenameSessionDialog";
 import { EnvironmentInfoMenu } from "./EnvironmentInfoMenu";
-import type { OutputItem } from "./EnvironmentInfoMenu";
 import { ProjectMapStatusBadge } from "./project-map/ProjectMapPanel";
 import { ToolLauncherPanel } from "./ToolLauncherPanel";
 import { WorkbenchWindowActions } from "./WorkbenchWindowActions";
@@ -137,194 +135,6 @@ type OfficeContextView = {
   body?: string;
   prompt: string;
 };
-
-/// Count the number of lines in `s`, treating an empty string as 0 lines and
-/// not double-counting a trailing newline (so `"a\nb\n"` -> 2, `"a"` -> 1, `""` -> 0).
-/// Used by [`computeChatChanges`] to score `edit_file` / `multi_edit` /
-/// `write_file` tool calls into a `+N -M` summary.
-function countLines(s: string): number {
-  if (!s) return 0;
-  let n = 0;
-  let lastWasNewline = true;
-  for (const ch of s) {
-    if (lastWasNewline) n++;
-    lastWasNewline = ch === "\n";
-  }
-  return n;
-}
-
-/// Aggregate `+lines / -lines` across all `write_file` / `edit_file` /
-/// `multi_edit` tool calls in the conversation.
-///
-/// This is the **agent-driven** changeset (what this conversation has
-/// actually written to disk via tool calls), not git's working-tree diff.
-/// We surface it in the env panel because:
-/// - In a freshly-opened project that isn't yet a git repo, `git diff
-///   --shortstat HEAD` returns nothing -> the panel used to show `+0 -0`
-///   regardless of how much the agent had touched the workspace.
-/// - The "what did this conversation do" framing is more directly useful
-///   for an AI-driven UX than "what's uncommitted in your filesystem"
-///   (which the user can always inspect via the terminal).
-///
-/// Mirrors `claudecode/restored-src/src/components/StructuredDiff.tsx`'s
-/// per-edit `+/-` accounting, summed across the session.
-///
-/// Tool wire-format (from `crates/deepagent-builtins/src/file_tools.rs`):
-///   - `write_file` -> `{ path, content }`
-///   - `edit_file`  -> `{ path, old, new, replace_all? }`
-///   - `multi_edit` -> `{ path, edits: [{ old, new, replace_all? }, ...] }`
-///
-/// Notes / known undercounting:
-///   - `write_file` deletions are 0 because the agent doesn't ship the prior
-///     file content; an overwrite of a long file shows only additions.
-///   - Failed (`status !== "ok"`) tool calls are skipped - they didn't
-///     materialize a change.
-function computeChatChanges(messages: ChatMessage[]): {
-  additions: number;
-  deletions: number;
-} {
-  const allTools: ToolCall[] = [];
-  for (const msg of messages) {
-    if (msg.tools) allTools.push(...msg.tools);
-    for (const part of msg.parts ?? []) {
-      if (part.kind === "tool") allTools.push(part.tool);
-    }
-  }
-
-  let additions = 0;
-  let deletions = 0;
-
-  for (const tool of allTools) {
-    if (tool.status !== "ok") continue;
-    if (!tool.args) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(tool.args);
-    } catch {
-      continue;
-    }
-    if (!parsed || typeof parsed !== "object") continue;
-    const args = parsed as { [k: string]: unknown };
-
-    if (tool.name === "write_file") {
-      const content = typeof args.content === "string" ? args.content : "";
-      additions += countLines(content);
-      // Deletions undercount: prior file content isn't carried on the wire.
-    } else if (tool.name === "edit_file") {
-      const oldStr = typeof args.old === "string" ? args.old : "";
-      const newStr = typeof args.new === "string" ? args.new : "";
-      additions += countLines(newStr);
-      deletions += countLines(oldStr);
-    } else if (tool.name === "multi_edit") {
-      const edits = Array.isArray(args.edits) ? (args.edits as unknown[]) : [];
-      for (const e of edits) {
-        if (!e || typeof e !== "object") continue;
-        const edit = e as { [k: string]: unknown };
-        const oldStr = typeof edit.old === "string" ? edit.old : "";
-        const newStr = typeof edit.new === "string" ? edit.new : "";
-        additions += countLines(newStr);
-        deletions += countLines(oldStr);
-      }
-    }
-  }
-
-  return { additions, deletions };
-}
-
-/// Image-file extension matcher: covers the formats a model can plausibly
-/// generate or reference. Anchored to the end (or to ?/# query/fragment) so
-/// it doesn't false-positive on names that happen to contain `.png` mid-path.
-const IMAGE_EXT_PATTERN = /\.(png|jpe?g|gif|webp|svg|bmp|ico|tiff?|avif)(?:[?#]|$)/i;
-
-/// Tools that materialize a file on disk. We pull the `path` field from
-/// `tool.args` (always full JSON; `tool.detail` is truncated to <=200 chars
-/// upstream and isn't reliable for parsing).
-const FILE_GENERATING_TOOLS: ReadonlySet<string> = new Set([
-  "write_file",
-  "edit_file",
-  "multi_edit",
-]);
-
-function parseFieldFromArgs(argsJson: string | undefined, field: string): string | null {
-  if (!argsJson) return null;
-  try {
-    const obj = JSON.parse(argsJson);
-    const v = obj?.[field];
-    return typeof v === "string" ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-function collectOutputItems(messages: ChatMessage[]): OutputItem[] {
-  const allTools = conversationTools(messages);
-
-  const seen = new Set<string>();
-  const items: OutputItem[] = [];
-
-  // Phase 1: generated file/image outputs. Todos live above the composer.
-  for (const tool of allTools) {
-    // Only count completed-OK tools - running calls aren't done, errored
-    // calls didn't materialize their effect.
-    if (tool.status !== "ok") continue;
-
-    if (FILE_GENERATING_TOOLS.has(tool.name)) {
-      const path = parseFieldFromArgs(tool.args, "path");
-      if (!path) continue;
-      const isImage = IMAGE_EXT_PATTERN.test(path);
-      const key = `${isImage ? "image" : "file"}:${path}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      if (isImage) {
-        items.push({ kind: "image", label: path, source: "tool" });
-      } else {
-        const action: "write" | "edit" = tool.name === "write_file" ? "write" : "edit";
-        items.push({ kind: "file", label: path, action });
-      }
-    }
-
-  }
-
-  // Phase 2: URL extraction from message text. URLs ending in image
-  // extensions get classified as images so the UI uses the picture icon.
-  const chunks: string[] = [];
-  for (const message of messages) {
-    if (message.content) chunks.push(message.content);
-    for (const part of message.parts ?? []) {
-      if (part.kind === "text" || part.kind === "reasoning") chunks.push(part.text);
-      if (part.kind === "tool") {
-        if (part.tool.detail) chunks.push(part.tool.detail);
-        if (part.tool.args) chunks.push(part.tool.args);
-      }
-    }
-    for (const tool of message.tools ?? []) {
-      if (tool.detail) chunks.push(tool.detail);
-      if (tool.args) chunks.push(tool.args);
-    }
-  }
-  const text = chunks.join("\n");
-  const urlPattern =
-    /\b(?:https?:\/\/)?(?:localhost|127\.0\.0\.1)(?::\d+)?(?:\/[^\s<>"'`)]*)?|\bhttps?:\/\/[^\s<>"'`)]+/gi;
-  for (const match of text.matchAll(urlPattern)) {
-    const cleaned = match[0].replace(/[),.;\]}"']+$/, "");
-    if (!cleaned) continue;
-    if (IMAGE_EXT_PATTERN.test(cleaned)) {
-      const key = `image:${cleaned}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      items.push({ kind: "image", label: cleaned, source: "url" });
-    } else {
-      const key = `url:${cleaned}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      items.push({ kind: "url", label: cleaned });
-    }
-  }
-
-  // Cap at 15 - enough to surface a turn's worth of output without crowding
-  // the floating panel.
-  return items.slice(0, 15);
-}
 
 const OFFICE_FIELD_LABELS = [
   "类型",
@@ -1010,7 +820,6 @@ export function ChatView({
 
   const [mapStatus, setMapStatus] = useState<ProjectMapStatus | null>(null);
 
-  const outputItems = useMemo(() => collectOutputItems(messages), [messages]);
   const activity = useMemo(() => collectComposerActivity(messages), [messages]);
   const composerChanges = useMemo(() => (gitChangesState?.files ?? []).map((file) => ({
     path: file.path, additions: file.additions, deletions: file.deletions,
@@ -1034,12 +843,6 @@ export function ChatView({
     const timer = window.setTimeout(() => { void refreshGitChanges(); }, 400);
     return () => window.clearTimeout(timer);
   }, [activity.completionKey, busy, gitProjectPath, sessionId, refreshGitChanges]);
-  // Agent-driven changeset (`write_file` / `edit_file` / `multi_edit`).
-  // Replaces the legacy `git diff --shortstat HEAD` source so the env
-  // panel's "+N -M" reflects what THIS conversation actually wrote, even
-  // when the workspace isn't a git repo. See `computeChatChanges` for
-  // wire-format + undercounting notes.
-  const chatChanges = useMemo(() => computeChatChanges(messages), [messages]);
   const gitWorkspaceAdditions = gitChangesState?.additions ?? gitStatus?.additions ?? 0;
   const gitWorkspaceDeletions = gitChangesState?.deletions ?? gitStatus?.deletions ?? 0;
   const gitWorkspaceFilesChanged =
@@ -1290,8 +1093,7 @@ export function ChatView({
                   gitWorkspaceAdditions={gitWorkspaceAdditions}
                   gitWorkspaceDeletions={gitWorkspaceDeletions}
                   gitWorkspaceFilesChanged={gitWorkspaceFilesChanged}
-                  chatChanges={chatChanges}
-                  outputItems={outputItems}
+                  messages={messages}
                   onOpenGitWorkbench={() => setIsGitWorkbenchOpen(true)}
                   onOpenUrl={openUrlInSidebarBrowser}
                   onEnvironmentChange={(mode, connectionId, connection) => {

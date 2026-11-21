@@ -12,13 +12,21 @@ export function resolveChatRepositoryPath(
   return detail.project_path?.trim() ? detail.project_path : null;
 }
 
+const messageTools = new WeakMap<ChatMessage, ToolCall[]>();
+
 /** Ordered parts are authoritative; legacy tools only fill missing call IDs. */
+function toolsForMessage(message: ChatMessage): ToolCall[] {
+  const cached = messageTools.get(message);
+  if (cached) return cached;
+  const ordered = (message.parts ?? []).flatMap(part => part.kind === "tool" ? [part.tool] : []);
+  const ids = new Set(ordered.map(tool => tool.call_id));
+  const tools = [...(message.tools ?? []).filter(tool => !ids.has(tool.call_id)), ...ordered];
+  messageTools.set(message, tools);
+  return tools;
+}
+
 export function conversationTools(messages: ChatMessage[]): ToolCall[] {
-  return messages.flatMap((message) => {
-    const ordered = (message.parts ?? []).flatMap((part) => part.kind === "tool" ? [part.tool] : []);
-    const ids = new Set(ordered.map((tool) => tool.call_id));
-    return [...(message.tools ?? []).filter((tool) => !ids.has(tool.call_id)), ...ordered];
-  });
+  return messages.flatMap(toolsForMessage);
 }
 
 function parseSnapshot(value: unknown, callId: string): ComposerTodo[] | null {
@@ -42,21 +50,49 @@ function parseSnapshot(value: unknown, callId: string): ComposerTodo[] | null {
   return items;
 }
 
-export function collectComposerActivity(messages: ChatMessage[]) {
-  const tools = conversationTools(messages);
-  let todos: ComposerTodo[] = [];
-  for (const tool of tools) {
-    if (tool.status !== "ok" || !["todo_write", "task_list"].includes(tool.name)) continue;
-    let snapshot = parseSnapshot(tool.output, tool.call_id);
+type MessageActivity = { todos: ComposerTodo[] | null; completed: string };
+const messageActivities = new WeakMap<ChatMessage, MessageActivity>();
+const completedTools = new WeakMap<ToolCall, { key: string; todos: ComposerTodo[] | null }>();
+
+function completedTool(tool: ToolCall) {
+  const cached = completedTools.get(tool);
+  if (cached) return cached;
+  let todos: ComposerTodo[] | null = null;
+  if (tool.status === "ok" && (tool.name === "todo_write" || tool.name === "task_list")) {
+    todos = parseSnapshot(tool.output, tool.call_id);
     // Older recordings kept arguments but not the successful output.
-    if (snapshot === null && tool.output == null && tool.name === "todo_write" && tool.args) {
-      try { snapshot = parseSnapshot(JSON.parse(tool.args), tool.call_id); } catch { /* malformed legacy recording */ }
+    if (todos === null && tool.output == null && tool.name === "todo_write" && tool.args) {
+      try { todos = parseSnapshot(JSON.parse(tool.args), tool.call_id); } catch { /* malformed legacy recording */ }
     }
-    if (snapshot !== null) todos = snapshot;
   }
-  return {
-    todos,
-    completionKey: JSON.stringify(tools.filter((tool) => tool.status !== "running")
-      .map((tool) => [tool.call_id, tool.status])),
-  };
+  const completed = { key: JSON.stringify([tool.call_id, tool.status]), todos };
+  completedTools.set(tool, completed);
+  return completed;
+}
+
+function activityForMessage(message: ChatMessage): MessageActivity {
+  const cached = messageActivities.get(message);
+  if (cached) return cached;
+  const keys: string[] = [];
+  let todos: ComposerTodo[] | null = null;
+  for (const tool of toolsForMessage(message)) {
+    if (tool.status === "running") continue;
+    const complete = completedTool(tool);
+    keys.push(complete.key);
+    if (complete.todos !== null) todos = complete.todos;
+  }
+  const activity = { completed: keys.join(","), todos };
+  messageActivities.set(message, activity);
+  return activity;
+}
+
+export function collectComposerActivity(messages: ChatMessage[]) {
+  let todos: ComposerTodo[] = [];
+  const completed: string[] = [];
+  for (const message of messages) {
+    const activity = activityForMessage(message);
+    if (activity.completed) completed.push(activity.completed);
+    if (activity.todos !== null) todos = activity.todos;
+  }
+  return { todos, completionKey: `[${completed.join(",")}]` };
 }

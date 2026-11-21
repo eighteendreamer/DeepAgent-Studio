@@ -149,7 +149,7 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
           backgroundColor: open ? motionColor(getComputedStyle(panel).backgroundColor) : closed.background,
           boxShadow: open ? panelShadow : CLOSED_SHADOW });
         gsap.set(compact, { opacity: open ? 0 : 1, scale: 1 });
-        gsap.set(panel, { opacity: open ? 1 : 0, filter: "blur(0px)" });
+        gsap.set(panel, { opacity: open ? 1 : 0 });
         finish(); focus();
         return;
       }
@@ -168,7 +168,7 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
       timeline.to(compact, { opacity: open ? 0 : 1, duration: 0.14, ease: "power2.out" }, open ? 0 : 0.2);
       if (!open) timeline.fromTo(compact, { scale: 0.95 }, { scale: 1, duration: 0.48,
         ease: springEase(300, 21, 0.48) }, 0.2);
-      timeline.to(panel, { opacity: open ? 1 : 0, filter: open ? "blur(0px)" : "blur(5px)",
+      timeline.to(panel, { opacity: open ? 1 : 0,
         duration: open ? 0.24 : 0.18, ease: "power2.out" }, open ? 0.12 : 0);
       if (open && staggerContent) {
         const rows = Array.from(content.querySelectorAll("[role=menuitem], [data-menu-item]")).slice(0, 24);

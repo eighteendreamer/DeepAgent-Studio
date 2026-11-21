@@ -11,13 +11,6 @@
 .usage-title-line { display: flex; align-items: center; gap: 12px; }
 .usage-heading h1 { font-size: 24px; font-weight: 600; letter-spacing: -.6px; }
 .usage-heading p { margin-top: 8px; color: var(--theme-text-secondary); font-size: 13px; }
-.usage-demo-badge {
-  padding: 3px 7px;
-  border: 1px solid var(--usage-line);
-  border-radius: 5px;
-  font-size: 10px;
-  color: var(--theme-text-secondary);
-}
 .usage-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .usage-periods { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--theme-hover); }
 .usage-periods > button { height: 29px; padding: 0 12px; color: var(--theme-text-secondary); background: transparent; }

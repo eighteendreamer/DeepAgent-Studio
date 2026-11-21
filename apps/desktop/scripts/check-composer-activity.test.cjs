@@ -110,6 +110,42 @@ test("ordered parts win over duplicate legacy cards; text streaming does not tri
   assert.deepEqual(labels(collectComposerActivity([message(tool("other-session", [item("other")]))])), [["other", "pending"]]);
 });
 
+test("streamed text reuses completed tool data; replacement and replay stay isolated", () => {
+  const parsed = [];
+  const trackedJson = { stringify: JSON.stringify, parse: text => { parsed.push(text); return JSON.parse(text); } };
+  const activity = compile("src/components/composerActivityData.ts", { JSON: trackedJson });
+  const { collectConversationMenuData } = compile("src/components/conversationMenuData.ts", {
+    JSON: trackedJson,
+    require: id => { assert.equal(id, "./composerActivityData"); return activity; },
+  });
+  const write = tool("write", [], { name: "write_file", args: JSON.stringify({ path: "diagram.png", content: "one\ntwo\n" }) });
+  const running = tool("edit", [], { name: "multi_edit", status: "running", args: JSON.stringify({ path: "note.md",
+    edits: [{ old: "old\n", new: "first\nsecond" }, { old: "", new: "last" }] }) });
+  const done = { ...running, status: "ok" };
+  const legacy = tool("tasks", [], { output: undefined, args: JSON.stringify({ todos: [item("old task")] }) });
+  const history = { ...message(write, legacy), content: "https://example.invalid/demo.png. https://example.invalid/source)" };
+  const live = message(running);
+  assert.equal(activity.collectComposerActivity([history, live]).completionKey, JSON.stringify([["write", "ok"], ["tasks", "ok"]]));
+  const { chatChanges, outputItems } = collectConversationMenuData([history, live], true);
+  assert.equal(chatChanges.additions, 2);
+  assert.equal(chatChanges.deletions, 0);
+  assert.deepEqual(Array.from(outputItems, item => item.label), ["diagram.png", "https://example.invalid/demo.png", "https://example.invalid/source"]);
+  for (let i = 0; i < 30; i++) {
+    const streamed = { ...live, content: "token ".repeat(i) };
+    activity.collectComposerActivity([history, streamed]);
+    collectConversationMenuData([history, streamed], true);
+  }
+  assert.deepEqual(parsed, [legacy.args, write.args]);
+
+  const settled = { ...message(done), tools: [running], content: "localhost:1420/test" };
+  const expected = collectConversationMenuData([history, settled], true);
+  assert.equal(expected.chatChanges.additions, 5);
+  assert.equal(expected.chatChanges.deletions, 1);
+  assert.deepEqual(Array.from(expected.outputItems, item => item.label), ["diagram.png", "note.md", "https://example.invalid/demo.png", "https://example.invalid/source", "localhost:1420/test"]);
+  assert.deepEqual(collectConversationMenuData(JSON.parse(JSON.stringify([history, settled])), true), expected);
+  assert.equal(activity.collectComposerActivity([history, settled]).completionKey, JSON.stringify([["write", "ok"], ["tasks", "ok"], ["edit", "ok"]]));
+});
+
 const tick = () => new Promise(resolve => setImmediate(resolve));
 test("session detail and plan mode loaders reject late responses after navigation", async () => {
   const source = fs.readFileSync(path.join(root, "src/App.tsx"), "utf8");

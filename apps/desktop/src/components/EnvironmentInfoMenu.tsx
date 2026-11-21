@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from "re
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 import { useTranslation } from "react-i18next";
-import type { GitProjectStatus } from "../types";
+import type { ChatMessage, GitProjectStatus } from "../types";
+import { collectConversationMenuData, type OutputItem } from "./conversationMenuData";
 import { sshListConnections, type SshConnection } from "../api";
 import {
   DropdownMenu,
@@ -17,11 +18,6 @@ import { GitBranchSubMenu } from "./git/GitBranchSubMenu";
 
 type EnvironmentMode = "local" | "remote";
 
-export type OutputItem =
-  | { kind: "url"; label: string }
-  | { kind: "file"; label: string; action: "write" | "edit" }
-  | { kind: "image"; label: string; source: "tool" | "url" };
-
 interface EnvironmentInfoMenuProps {
   onOpenChange?: (open: boolean) => void;
   children: ReactElement;
@@ -31,11 +27,7 @@ interface EnvironmentInfoMenuProps {
   gitWorkspaceAdditions: number;
   gitWorkspaceDeletions: number;
   gitWorkspaceFilesChanged: number;
-  chatChanges: {
-    additions: number;
-    deletions: number;
-  };
-  outputItems: OutputItem[];
+  messages: ChatMessage[];
   onOpenGitWorkbench: () => void;
   onOpenUrl: (url: string) => void;
   onEnvironmentChange?: (
@@ -45,23 +37,45 @@ interface EnvironmentInfoMenuProps {
   ) => void;
 }
 
-export function EnvironmentInfoMenu({
-  onOpenChange,
-  children,
+export function EnvironmentInfoMenu({ onOpenChange, children, ...content }: EnvironmentInfoMenuProps) {
+  const { t } = useTranslation();
+  return (
+    <DropdownMenu modal={false} onOpenChange={onOpenChange}>
+      {/* HoverInfo wraps the trigger (not the reverse): Radix's `asChild` slot
+          clones its child with a positioning ref and trigger props, so the
+          direct child must be a forwardRef DOM element. */}
+      <HoverInfo content={t("chatView.environmentInfo")}>
+        <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      </HoverInfo>
+      <DropdownMenuContent
+        align="end"
+        alignOffset={-128}
+        sideOffset={8}
+        collisionPadding={8}
+        className="w-[270px] p-0"
+      >
+        <EnvironmentInfoMenuContent {...content} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function EnvironmentInfoMenuContent({
   activeProjectPath,
   gitStatus,
   gitLoading,
   gitWorkspaceAdditions,
   gitWorkspaceDeletions,
   gitWorkspaceFilesChanged,
-  chatChanges,
-  outputItems,
+  messages,
   onOpenGitWorkbench,
   onOpenUrl,
   onEnvironmentChange,
-}: EnvironmentInfoMenuProps) {
+}: Omit<EnvironmentInfoMenuProps, "onOpenChange" | "children">) {
   const { t } = useTranslation();
   const hasProject = !!activeProjectPath;
+  // DropdownMenuContent mounts this body on demand and keeps it through exit.
+  const { chatChanges, outputItems } = useMemo(() => collectConversationMenuData(messages, hasProject), [messages, hasProject]);
   const isRepo = !!gitStatus?.is_repo;
   const [envMode, setEnvMode] = useState<EnvironmentMode>(() =>
     localStorage.getItem("envMode") === "remote" ? "remote" : "local",
@@ -112,124 +126,108 @@ export function EnvironmentInfoMenu({
   );
 
   return (
-    <DropdownMenu modal={false} onOpenChange={onOpenChange}>
-      {/* HoverInfo wraps the trigger (not the reverse): Radix's `asChild` slot
-          clones its child with a positioning ref and trigger props, so the
-          direct child must be a forwardRef DOM element. */}
-      <HoverInfo content={t("chatView.environmentInfo")}>
-        <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-      </HoverInfo>
-      <DropdownMenuContent
-        align="end"
-        alignOffset={-128}
-        sideOffset={8}
-        collisionPadding={8}
-        className="w-[270px] p-0"
-      >
-        <div className="flex max-h-[min(440px,calc(100vh-88px))] flex-col overflow-visible px-4 py-5">
-          <div className="mb-3 flex h-6 items-center justify-between">
-            <div className="text-[13px] font-normal text-text-secondary">{t("chatView.environmentInfo")}</div>
-            <button
-              type="button"
-              className="flex h-6 w-6 items-center justify-center rounded-md text-[16px] text-text-secondary transition-colors hover:bg-black/5 hover:text-text-base"
-              aria-label={t("chatView.environmentSettings")}
-              onClick={(event) => event.preventDefault()}
-            >
-              <FontAwesomeIcon icon={["fas", "plus"]} />
-            </button>
+    <div className="flex max-h-[min(440px,calc(100vh-88px))] flex-col overflow-visible px-4 py-5">
+      <div className="mb-3 flex h-6 items-center justify-between">
+        <div className="text-[13px] font-normal text-text-secondary">{t("chatView.environmentInfo")}</div>
+        <button
+          type="button"
+          className="flex h-6 w-6 items-center justify-center rounded-md text-[16px] text-text-secondary transition-colors hover:bg-black/5 hover:text-text-base"
+          aria-label={t("chatView.environmentSettings")}
+          onClick={(event) => event.preventDefault()}
+        >
+          <FontAwesomeIcon icon={["fas", "plus"]} />
+        </button>
+      </div>
+
+      <div className="space-y-1 text-[13px]">
+        <button
+          type="button"
+          className="flex min-h-[30px] w-full items-center justify-between gap-3 rounded-lg px-0 py-0.5 text-left transition-colors hover:text-text-base disabled:hover:text-text-base"
+          onClick={() => {
+            if (hasProject && isRepo) onOpenGitWorkbench();
+          }}
+          disabled={!hasProject || !isRepo}
+        >
+          <div className="flex min-w-0 items-center text-text-base">
+            <FontAwesomeIcon icon={["fas", "list-check"]} className="mr-3.5 w-4 text-[13px] text-text-base" />
+            <span>{t("chatView.changes")}</span>
+            {hasProject && isRepo && (
+              <FontAwesomeIcon icon={["fas", "chevron-right"]} className="ml-2 text-[11px] text-text-secondary" />
+            )}
           </div>
+          {hasProject ? (
+            <HoverInfo content={`Git workspace changes; chat changes +${chatChanges.additions} -${chatChanges.deletions}`}><div
+              className="flex items-center gap-1.5 text-[13px] font-normal tabular-nums"
 
-          <div className="space-y-1 text-[13px]">
-            <button
-              type="button"
-              className="flex min-h-[30px] w-full items-center justify-between gap-3 rounded-lg px-0 py-0.5 text-left transition-colors hover:text-text-base disabled:hover:text-text-base"
-              onClick={() => {
-                if (hasProject && isRepo) onOpenGitWorkbench();
-              }}
-              disabled={!hasProject || !isRepo}
             >
-              <div className="flex min-w-0 items-center text-text-base">
-                <FontAwesomeIcon icon={["fas", "list-check"]} className="mr-3.5 w-4 text-[13px] text-text-base" />
-                <span>{t("chatView.changes")}</span>
-                {hasProject && isRepo && (
-                  <FontAwesomeIcon icon={["fas", "chevron-right"]} className="ml-2 text-[11px] text-text-secondary" />
-                )}
-              </div>
-              {hasProject ? (
-                <HoverInfo content={`Git workspace changes; chat changes +${chatChanges.additions} -${chatChanges.deletions}`}><div
-                  className="flex items-center gap-1.5 text-[13px] font-normal tabular-nums"
-
-                >
-                  {gitLoading ? (
-                    <span className="text-[13px] text-text-secondary">{t("chatView.loading")}</span>
-                  ) : isRepo ? (
-                    <>
-                      <span className="text-green-600">+{gitWorkspaceAdditions}</span>
-                      <span className="text-red-500">-{gitWorkspaceDeletions}</span>
-                      {gitWorkspaceFilesChanged > 0 && (
-                        <span className="ml-1 text-[13px] text-text-secondary">{gitWorkspaceFilesChanged}</span>
-                      )}
-                    </>
-                  ) : (
-                    <span className="text-[13px] text-text-secondary">{t("chatView.noGitRepository")}</span>
+              {gitLoading ? (
+                <span className="text-[13px] text-text-secondary">{t("chatView.loading")}</span>
+              ) : isRepo ? (
+                <>
+                  <span className="text-green-600">+{gitWorkspaceAdditions}</span>
+                  <span className="text-red-500">-{gitWorkspaceDeletions}</span>
+                  {gitWorkspaceFilesChanged > 0 && (
+                    <span className="ml-1 text-[13px] text-text-secondary">{gitWorkspaceFilesChanged}</span>
                   )}
-                </div></HoverInfo>
+                </>
               ) : (
-                <span className="text-[13px] text-text-secondary">{t("chatView.noProject")}</span>
+                <span className="text-[13px] text-text-secondary">{t("chatView.noGitRepository")}</span>
               )}
-            </button>
+            </div></HoverInfo>
+          ) : (
+            <span className="text-[13px] text-text-secondary">{t("chatView.noProject")}</span>
+          )}
+        </button>
 
-            <EnvironmentModeMenu
-              envMode={envMode}
-              selectedConnection={selectedConnection}
-              connections={sshConnections}
-              onSelectLocal={handleSelectLocal}
-              onSelectRemoteConnection={handleSelectRemoteConnection}
-              onRefreshConnections={loadSshConnections}
-            />
-            {hasProject && isRepo && activeProjectPath && (
-              <GitBranchSubMenu projectPath={activeProjectPath} onOpenWorkbench={onOpenGitWorkbench} />
-            )}
+        <EnvironmentModeMenu
+          envMode={envMode}
+          selectedConnection={selectedConnection}
+          connections={sshConnections}
+          onSelectLocal={handleSelectLocal}
+          onSelectRemoteConnection={handleSelectRemoteConnection}
+          onRefreshConnections={loadSshConnections}
+        />
+        {hasProject && isRepo && activeProjectPath && (
+          <GitBranchSubMenu projectPath={activeProjectPath} onOpenWorkbench={onOpenGitWorkbench} />
+        )}
 
-            <EnvironmentInfoRow icon={["fas", "share-nodes"]} label={t("chatView.commitOrPush")} />
-          </div>
+        <EnvironmentInfoRow icon={["fas", "share-nodes"]} label={t("chatView.commitOrPush")} />
+      </div>
 
-          <div className="my-4 h-px w-full bg-border-theme/80" />
+      <div className="my-4 h-px w-full bg-border-theme/80" />
 
-          <div>
-            <div className="mb-2 flex h-6 items-center justify-between">
-              <div className="text-[13px] text-text-secondary">{t("chatView.sources")}</div>
-              <button
-                type="button"
-                className="flex h-6 w-6 items-center justify-center rounded-md text-[16px] text-text-secondary transition-colors hover:bg-black/5 hover:text-text-base"
-                aria-label={t("chatView.sources")}
-                onClick={(event) => event.preventDefault()}
-              >
-                <FontAwesomeIcon icon={["fas", "plus"]} />
-              </button>
-            </div>
-            {outputItems.length > 0 ? (
-              <div className="custom-scrollbar max-h-32 space-y-1 overflow-y-auto pr-1">
-                {outputItems.map((item) => (
-                  <OutputRow key={outputItemKey(item)} item={item} onOpenUrl={onOpenUrl} />
-                ))}
-              </div>
-            ) : (
-              <div className="text-[13px] text-text-secondary">{t("chatView.noSources")}</div>
-            )}
-            {outputItems.length > 0 && (
-              <button
-                type="button"
-                className="mt-1.5 flex min-h-[30px] w-full items-center rounded-lg text-left text-[13px] text-text-secondary transition-colors hover:text-text-base"
-              >
-                <FontAwesomeIcon icon={["fas", "link"]} className="mr-3.5 w-4 text-[13px] text-text-secondary" />
-                <span>{t("common.viewAll", { defaultValue: "查看全部" })}</span>
-              </button>
-            )}
-          </div>
+      <div>
+        <div className="mb-2 flex h-6 items-center justify-between">
+          <div className="text-[13px] text-text-secondary">{t("chatView.sources")}</div>
+          <button
+            type="button"
+            className="flex h-6 w-6 items-center justify-center rounded-md text-[16px] text-text-secondary transition-colors hover:bg-black/5 hover:text-text-base"
+            aria-label={t("chatView.sources")}
+            onClick={(event) => event.preventDefault()}
+          >
+            <FontAwesomeIcon icon={["fas", "plus"]} />
+          </button>
         </div>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        {outputItems.length > 0 ? (
+          <div className="custom-scrollbar max-h-32 space-y-1 overflow-y-auto pr-1">
+            {outputItems.map((item) => (
+              <OutputRow key={outputItemKey(item)} item={item} onOpenUrl={onOpenUrl} />
+            ))}
+          </div>
+        ) : (
+          <div className="text-[13px] text-text-secondary">{t("chatView.noSources")}</div>
+        )}
+        {outputItems.length > 0 && (
+          <button
+            type="button"
+            className="mt-1.5 flex min-h-[30px] w-full items-center rounded-lg text-left text-[13px] text-text-secondary transition-colors hover:text-text-base"
+          >
+            <FontAwesomeIcon icon={["fas", "link"]} className="mr-3.5 w-4 text-[13px] text-text-secondary" />
+            <span>{t("common.viewAll", { defaultValue: "查看全部" })}</span>
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 

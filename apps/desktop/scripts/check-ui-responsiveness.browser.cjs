@@ -1,6 +1,6 @@
 // Real React app and controls, isolated browser API fixtures. Never connects to a user's DB.
 // Run with Playwright available on NODE_PATH and a Vite server on UI_AUDIT_URL.
-const { chromium } = require('playwright');
+const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
 const ts = require('typescript');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const { buildAudit } = require('./ui-audit-build.cjs');
 const production = process.argv.includes('--production');
 const navigationOnly = process.argv.includes('--navigation-only');
+const hiddenSettingsOnly = process.argv.includes('--hidden-settings-only');
 const label = process.argv.find(arg => arg.startsWith('--label='))?.split('=')[1] || 'after';
 const output = path.resolve(__dirname, '../target/ui-responsiveness', label);
 fs.mkdirSync(output, { recursive: true });
@@ -65,6 +66,48 @@ async function measure(page, name, selector, ready, input = null) {
   return entry;
 }
 
+async function checkHiddenSettings(page) {
+  const goHome = async () => {
+    await page.locator('.app-navigation-home').evaluate(element => element.click());
+    await page.locator('[data-surface="start"] .composer-textarea').first().waitFor();
+  };
+  const openSettings = async () => {
+    await page.locator('.app-navigation-bottom button[aria-label="设置"]').click();
+    await page.locator('[data-menu-item="settings"]').click();
+    await page.locator('[data-settings-viewport]').waitFor();
+  };
+
+  await openSettings();
+  await goHome();
+  const hiddenLoads = [];
+  const record = request => {
+    const asset = new URL(request.url()).pathname;
+    if (/\/(?:Appearance|Pet|Config|About)Settings[-.]/.test(asset)) hiddenLoads.push(asset);
+  };
+  page.on('request', record);
+  try {
+    // The old queue would reach these unvisited categories in this interval.
+    await page.waitForTimeout(1800);
+  } finally { page.off('request', record); }
+  assert.deepEqual(hiddenLoads, [], 'hidden settings must pause the import queue');
+
+  await openSettings();
+  await page.locator('[data-cat="archive"]').click();
+  await page.locator('[data-settings-category="archive"] h1').waitFor();
+  await page.waitForFunction(() => !!window.__uiAudit.calls.listArchivedConversations);
+  await goHome();
+  const focus = await page.evaluate(() => {
+    const before = window.__uiAudit.calls.listArchivedConversations;
+    window.dispatchEvent(new Event('focus'));
+    return { before, after: window.__uiAudit.calls.listArchivedConversations };
+  });
+  assert.equal(focus.after, focus.before, 'hidden archive must not respond to window focus');
+  await openSettings();
+  await page.locator('[data-cat="archive"]').click();
+  await page.waitForFunction(before => window.__uiAudit.calls.listArchivedConversations > before, focus.before);
+  return { hiddenLoads, focus, reloadedOnReturn: true };
+}
+
 async function run(rate) {
   const executablePath = process.env.UI_AUDIT_BROWSER || [process.env['ProgramFiles(x86)'], process.env.ProgramFiles]
     .filter(Boolean).map(root => path.join(root, 'Microsoft/Edge/Application/msedge.exe')).find(file => fs.existsSync(file));
@@ -92,6 +135,7 @@ async function run(rate) {
       throw new Error(`Unexpected audit IPC: ${command}`);
     } };
     localStorage.setItem('i18nextLng', 'zh');
+    localStorage.setItem('onboarding_complete', 'true');
   }, { modelCount: Number(process.env.UI_AUDIT_MODEL_COUNT || 40) });
   if (!production) await page.route('**/src/harnessModelsApi.ts', async route => {
     const response = await route.fetch();
@@ -120,6 +164,13 @@ async function run(rate) {
     await page.locator('.app-navigation-rail').waitFor({ timeout: 120000 });
     await page.waitForTimeout(500);
     const titlebar = await page.locator('#decorum-nav-row').count();
+    if (hiddenSettingsOnly) {
+      const result = await checkHiddenSettings(page);
+      assert.deepEqual(errors, []);
+      fs.writeFileSync(path.join(output, `hidden-settings-${rate}x.json`), JSON.stringify(result, null, 2));
+      console.log(JSON.stringify(result));
+      return;
+    }
     await page.locator('.app-navigation-bottom button[aria-label="设置"]').click();
     await page.locator('[data-menu-item="settings"]').click();
     await page.locator('[data-cat="models"]').waitFor();
@@ -218,7 +269,10 @@ async function run(rate) {
       assert.equal(rows.some(row => row.emptyShell), false, 'closing dialogs must never expose an empty shell');
       const providerRows = rows.filter(row => row.name.startsWith('provider:') && Number(row.name.split(':')[2]) > 0);
       assert.ok(providerRows.every(row => !row.requests.harness_models_list), 'warm provider switches must use cached rows');
-      assert.ok(rows.filter(row => row.name.startsWith('warm:settings:')).every(row => !Object.keys(row.requests).length), 'warm settings must reuse their loaded state');
+      const warmSettings = rows.filter(row => row.name.startsWith('warm:settings:'));
+      assert.ok(warmSettings.every(row => Object.keys(row.requests).every(key =>
+        row.name === 'warm:settings:archive' && key === 'listArchivedConversations')),
+        'warm settings must reuse their loaded state; archive revalidates on becoming visible');
       assert.ok(rows.filter(row => /warm:surface:(skills|knowledge|plugins|automation)/.test(row.name)).every(row => !Object.keys(row.requests).length), 'retained pages must not reload their data');
     }
   } catch (error) {
