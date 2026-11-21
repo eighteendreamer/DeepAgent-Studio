@@ -1,5 +1,6 @@
 import { useThemeContext } from "../theme/ThemeProvider";
 import { fontStack } from "../theme/themeFonts";
+import { resolveThemeAppearance } from "../theme/themeTokens";
 import type {
   ThemeMode as NewThemeMode,
   ThemePalette,
@@ -30,15 +31,16 @@ export interface ThemeConfig {
 
 function paletteToLegacy(
   palette: ThemePalette,
-  preferences: Pick<ThemePreferences, "uiFont" | "codeFont" | "translucentSidebar">,
+  preferences: ThemePreferences,
 ): ThemeConfigDetails {
+  const appearance = resolveThemeAppearance(palette, preferences);
   return {
     accent: palette.accent,
     bg: palette.background,
     fg: palette.foreground,
-    uiFont: preferences.uiFont,
-    codeFont: preferences.codeFont,
-    translucentSidebar: preferences.translucentSidebar,
+    uiFont: appearance.uiFont,
+    codeFont: appearance.codeFont,
+    translucentSidebar: appearance.translucentSidebar,
     contrast: palette.contrast,
     cssVariables: {
       "--theme-accent": palette.accent,
@@ -48,8 +50,8 @@ function paletteToLegacy(
       "--theme-fg": palette.foreground,
       "--theme-text-secondary": palette.foregroundMuted,
       "--theme-border": palette.border,
-      "--ui-font": fontStack("ui", preferences.uiFont),
-      "--code-font": fontStack("code", preferences.codeFont),
+      "--ui-font": fontStack("ui", appearance.uiFont),
+      "--code-font": fontStack("code", appearance.codeFont),
     },
   };
 }
@@ -79,15 +81,21 @@ export function useTheme() {
     if (updates.bg !== undefined) palettePatch.background = updates.bg;
     if (updates.fg !== undefined) palettePatch.foreground = updates.fg;
     if (updates.contrast !== undefined) palettePatch.contrast = updates.contrast;
-    if (Object.keys(palettePatch).length > 0) {
-      ctx.updateWorkingPalette(variant, palettePatch);
-    }
+    const palette = ctx.state.workingPalettes[variant];
     const prefPatch: Partial<ThemePreferences> = {};
-    if (updates.uiFont !== undefined) prefPatch.uiFont = updates.uiFont;
-    if (updates.codeFont !== undefined) prefPatch.codeFont = updates.codeFont;
-    if (updates.translucentSidebar !== undefined) {
-      prefPatch.translucentSidebar = updates.translucentSidebar;
+    if (updates.uiFont !== undefined) {
+      if (palette.uiFont !== undefined) palettePatch.uiFont = updates.uiFont;
+      else prefPatch.uiFont = updates.uiFont;
     }
+    if (updates.codeFont !== undefined) {
+      if (palette.codeFont !== undefined) palettePatch.codeFont = updates.codeFont;
+      else prefPatch.codeFont = updates.codeFont;
+    }
+    if (updates.translucentSidebar !== undefined) {
+      if (palette.opaqueWindows !== undefined) palettePatch.opaqueWindows = !updates.translucentSidebar;
+      else prefPatch.translucentSidebar = updates.translucentSidebar;
+    }
+    if (Object.keys(palettePatch).length > 0) ctx.updateWorkingPalette(variant, palettePatch);
     if (Object.keys(prefPatch).length > 0) {
       ctx.updatePreferences(prefPatch);
     }

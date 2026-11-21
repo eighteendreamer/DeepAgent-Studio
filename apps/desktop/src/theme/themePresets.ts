@@ -13,32 +13,46 @@ function preset(id: string, name: string, variants: Partial<Record<ThemeVariant,
   }) as ThemePreset;
 }
 
+// Shared themes define surface, ink and accent. Intermediate surfaces are
+// local neutral steps so the shell, navigation and controls use one palette.
 const CODEX_LIGHT = palette({
   accent: "#339CFF",
-  accentHover: "#2563EB",
+  accentHover: "#147FE0",
   background: "#FFFFFF",
-  sidebar: "#F9F8F6",
+  sidebar: "#F5F5F5",
   elevated: "#FFFFFF",
-  foreground: "#1F2937",
-  foregroundMuted: "#6B7280",
-  border: "#E5E7EB",
-  hover: "#F3F4F6",
-  selection: "#DBEAFE",
+  foreground: "#1A1C1F",
+  foregroundMuted: "#626262",
+  border: "#E2E2E2",
+  hover: "#EFEFEF",
+  selection: "#DDEEFF",
   contrast: 45,
+  opaqueWindows: false,
+  codeThemeId: "codex",
+  diffAdded: "#00A240",
+  diffRemoved: "#BA2623",
+  skill: "#924FF7",
 });
 
 const CODEX_DARK = palette({
-  accent: "#339CFF",
-  accentHover: "#60A5FA",
+  accent: "#006EFE",
+  accentHover: "#348CFF",
   background: "#000000",
   sidebar: "#121212",
-  elevated: "#1A1A1A",
-  foreground: "#F9FAFB",
-  foregroundMuted: "#9CA3AF",
-  border: "#27272A",
-  hover: "#1F1F23",
-  selection: "#1E3A8A",
+  elevated: "#191919",
+  foreground: "#EDEDED",
+  foregroundMuted: "#A1A1A1",
+  border: "#292929",
+  hover: "#222222",
+  selection: "#12345D",
   contrast: 50,
+  opaqueWindows: true,
+  codeThemeId: "vercel",
+  uiFont: "geist",
+  codeFont: "geist-mono",
+  diffAdded: "#00AD3A",
+  diffRemoved: "#F13342",
+  skill: "#AD7BF9",
 });
 
 const ABSOLUTELY_LIGHT = palette({

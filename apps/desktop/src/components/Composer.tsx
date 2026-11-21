@@ -1303,6 +1303,7 @@ export function Composer({
           <span data-composer-slash-token className={cn(
             "inline-flex h-5 min-w-0 items-center gap-1 rounded-sm px-1 text-[13px] font-medium leading-none",
             selected ? "bg-primary text-white" : "bg-primary/10 text-primary",
+            !selected && committedSlash.kind === "skill" && "theme-skill-chip",
           )}>
             {committedSlash.kind === "skill" && <Layers aria-hidden="true" className="size-3 shrink-0" />}
             {committedSlash.kind === "plugin" && <Puzzle aria-hidden="true" className="size-3 shrink-0" />}
@@ -1334,7 +1335,7 @@ export function Composer({
               className={`mx-0.5 inline-flex h-[20px] max-w-[180px] items-center rounded-[3px] px-1 text-[13px] font-medium leading-none align-baseline ${
                 markerSelected
                   ? "bg-primary text-white"
-                  : "border border-primary/20 bg-primary/10 text-primary"
+                  : "theme-skill-chip border border-primary/20 bg-primary/10 text-primary"
               }`}
 
             >

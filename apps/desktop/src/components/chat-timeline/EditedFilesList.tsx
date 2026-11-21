@@ -81,8 +81,8 @@ function Counts({
 }) {
   return (
     <span className="inline-flex gap-1.5 font-mono text-[11px]">
-      <span className="text-green-600 dark:text-green-400">+{added}</span>
-      <span className="text-red-600 dark:text-red-400">-{deleted}</span>
+      <span className="theme-diff-added text-green-600 dark:text-green-400">+{added}</span>
+      <span className="theme-diff-removed text-red-600 dark:text-red-400">-{deleted}</span>
     </span>
   );
 }

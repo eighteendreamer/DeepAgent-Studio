@@ -58,8 +58,8 @@ export function CodeBlockContent({ className, children, wrap = false, lineNumber
 export function CodeBlockLine({ className, variant = "default", children, lineNumber, gutter, ...props }:
   React.ComponentProps<"span"> & { variant?: "default" | "added" | "removed" | "highlighted"; lineNumber?: number; gutter?: React.ReactNode }) {
   return <span data-slot="code-block-line" data-variant={variant}
-    className={cn("flex min-h-5 px-3", variant === "added" && "bg-emerald-500/10 text-emerald-800 dark:text-emerald-200",
-      variant === "removed" && "bg-red-500/10 text-red-800 dark:text-red-200", variant === "highlighted" && "bg-hover-bg", className)} {...props}>
+    className={cn("flex min-h-5 px-3", variant === "added" && "theme-diff-added theme-diff-row bg-emerald-500/10 text-emerald-800 dark:text-emerald-200",
+      variant === "removed" && "theme-diff-removed theme-diff-row bg-red-500/10 text-red-800 dark:text-red-200", variant === "highlighted" && "bg-hover-bg", className)} {...props}>
     {gutter ?? (lineNumber !== undefined && <span aria-hidden="true" className="mr-4 w-8 shrink-0 select-none text-right text-text-secondary/60">{lineNumber}</span>)}
     <span data-slot="code-block-line-content" className="min-w-0 flex-1">{children || "\n"}</span>
   </span>;

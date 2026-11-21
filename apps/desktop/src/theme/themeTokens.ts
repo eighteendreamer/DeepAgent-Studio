@@ -1,4 +1,4 @@
-import { mixHex } from "./colorUtils";
+import { mixHex, parseHex } from "./colorUtils";
 import { fontStack } from "./themeFonts";
 import type { ThemePalette, ThemePreferences } from "./themeTypes";
 
@@ -20,6 +20,10 @@ function contrastBlend(
     return mixHex(base, towardFg, delta * fgWeight);
   }
   return mixHex(base, towardBg, -delta * bgWeight);
+}
+
+function semanticColor(value?: string): string {
+  return value && parseHex(value) ? value : "";
 }
 
 export function paletteToTokens(palette: ThemePalette): Record<string, string> {
@@ -75,6 +79,19 @@ export function paletteToTokens(palette: ThemePalette): Record<string, string> {
     "--theme-border": border,
     "--theme-hover": hover,
     "--theme-selection": selection,
+    "--theme-diff-added": semanticColor(palette.diffAdded),
+    "--theme-diff-removed": semanticColor(palette.diffRemoved),
+    "--theme-skill": semanticColor(palette.skill),
+  };
+}
+
+export function resolveThemeAppearance(palette: ThemePalette, preferences: ThemePreferences) {
+  return {
+    uiFont: palette.uiFont ?? preferences.uiFont,
+    codeFont: palette.codeFont ?? preferences.codeFont,
+    translucentSidebar: typeof palette.opaqueWindows === "boolean"
+      ? !palette.opaqueWindows
+      : preferences.translucentSidebar,
   };
 }
 
@@ -89,9 +106,13 @@ export function applyTokens(
   }
   root.style.setProperty("--ui-font", fontStack("ui", fontTokens.uiFont));
   root.style.setProperty("--code-font", fontStack("code", fontTokens.codeFont));
-  if (isDark) {
-    root.classList.add("dark");
-  } else {
-    root.classList.remove("dark");
+  for (const [name, enabled] of Object.entries({
+    dark: isDark,
+    "theme-has-diff-added": tokens["--theme-diff-added"],
+    "theme-has-diff-removed": tokens["--theme-diff-removed"],
+    "theme-has-skill-color": tokens["--theme-skill"],
+  })) {
+    if (enabled) root.classList.add(name);
+    else root.classList.remove(name);
   }
 }

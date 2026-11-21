@@ -12,7 +12,7 @@ import { BUILTIN_PRESETS, getPresetById } from "./themePresets";
 import { loadThemeState, migrateThemeState, saveThemeState } from "./themeStorage";
 import { applyThemeBackground } from "./themeBackground";
 import "./themeBackground.css";
-import { applyTokens, paletteToTokens } from "./themeTokens";
+import { applyTokens, paletteToTokens, resolveThemeAppearance } from "./themeTokens";
 import { decodeThemeShare, encodeThemeShare } from "./themeShare";
 import { setWindowTranslucent } from "../api";
 import type {
@@ -155,24 +155,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const activePalette = state.workingPalettes[activeVariant];
 
-  useEffect(() => {
-    applyTokens(
-      paletteToTokens(activePalette),
-      { uiFont: state.preferences.uiFont, codeFont: state.preferences.codeFont },
-      activeVariant === "dark",
-    );
-  }, [
-    activePalette,
-    activeVariant,
-    state.preferences.uiFont,
-    state.preferences.codeFont,
-  ]);
+  const { uiFont, codeFont, translucentSidebar } = resolveThemeAppearance(activePalette, state.preferences);
 
   useEffect(() => {
-    const translucentWindow = applyThemeBackground(state.preferences);
+    applyTokens(paletteToTokens(activePalette), { uiFont, codeFont }, activeVariant === "dark");
+  }, [activePalette, activeVariant, uiFont, codeFont]);
+
+  useEffect(() => {
+    const translucentWindow = applyThemeBackground({ ...state.preferences, translucentSidebar });
     void setWindowTranslucent(translucentWindow);
-  }, [state.preferences.backgroundImage, state.preferences.backgroundTransparency,
-    state.preferences.translucentSidebar]);
+  }, [state.preferences.backgroundImage, state.preferences.backgroundTransparency, translucentSidebar]);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");

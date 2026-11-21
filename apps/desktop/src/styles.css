@@ -13,6 +13,21 @@
   --app-nav-gap: 10px;
 }
 
+/* Semantic colors apply only when supplied by the active palette. */
+.theme-has-diff-added .theme-diff-added { --diff-color: var(--theme-diff-added); }
+.theme-has-diff-removed .theme-diff-removed { --diff-color: var(--theme-diff-removed); }
+:is(.theme-has-diff-added .theme-diff-added, .theme-has-diff-removed .theme-diff-removed) {
+  color: color-mix(in srgb, var(--diff-color) 60%, var(--theme-fg));
+}
+:is(.theme-has-diff-added .theme-diff-added, .theme-has-diff-removed .theme-diff-removed).theme-diff-row {
+  background-color: color-mix(in srgb, var(--diff-color) 12%, transparent);
+}
+.theme-has-skill-color .theme-skill-chip {
+  color: color-mix(in srgb, var(--theme-skill) 60%, var(--theme-fg));
+  background-color: color-mix(in srgb, var(--theme-skill) 12%, transparent);
+  border-color: color-mix(in srgb, var(--theme-skill) 24%, transparent);
+}
+
 /* One policy for Tailwind, authored CSS, portal surfaces and canvas controls. */
 @continuous-corners;
 

@@ -1,5 +1,5 @@
 import { loadThemeState } from "./themeStorage";
-import { applyTokens, paletteToTokens } from "./themeTokens";
+import { applyTokens, paletteToTokens, resolveThemeAppearance } from "./themeTokens";
 import { applyThemeBackground } from "./themeBackground";
 import type { ThemeMode, ThemeVariant } from "./themeTypes";
 
@@ -16,12 +16,9 @@ export function bootstrapTheme(): void {
     const state = loadThemeState();
     const variant = resolveVariant(state.mode);
     const palette = state.workingPalettes[variant];
-    applyTokens(
-      paletteToTokens(palette),
-      { uiFont: state.preferences.uiFont, codeFont: state.preferences.codeFont },
-      variant === "dark",
-    );
-    applyThemeBackground(state.preferences);
+    const appearance = resolveThemeAppearance(palette, state.preferences);
+    applyTokens(paletteToTokens(palette), appearance, variant === "dark");
+    applyThemeBackground({ ...state.preferences, ...appearance });
   } catch {
     // startup must not fail; leave defaults
   }

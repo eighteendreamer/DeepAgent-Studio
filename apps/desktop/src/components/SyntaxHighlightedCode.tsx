@@ -47,19 +47,40 @@ Object.entries(LANGUAGES).forEach(([name, grammar]) => {
   SyntaxHighlighter.registerLanguage(name, grammar);
 });
 
-const THEMES = {
-  dark: vscDarkPlus,
-  light: vs,
-} as const;
+// Local Prism mapping based on the published Vercel Geist Code Block colors.
+const VERCEL_DARK = {
+  'code[class*="language-"]': { color: "var(--theme-fg)" },
+  'pre[class*="language-"]': { color: "var(--theme-fg)" },
+  comment: { color: "var(--theme-text-secondary)" },
+  keyword: { color: "#FF518D" },
+  string: { color: "#00CA52" },
+  "attr-value": { color: "#00CA52" },
+  boolean: { color: "#00CA52" },
+  number: { color: "#00CA52" },
+  constant: { color: "#00CA52" },
+  variable: { color: "#00CA52" },
+  tag: { color: "#00CA52" },
+  "class-name": { color: "#00CA52" },
+  selector: { color: "#00CA52" },
+  function: { color: "#C472FB" },
+  "attr-name": { color: "#C472FB" },
+  regex: { color: "#C472FB" },
+  property: { color: "#FF5E63" },
+  entity: { color: "#FF5E63" },
+  inserted: { color: "var(--theme-diff-added, #50A8FF)" },
+  deleted: { color: "var(--theme-diff-removed, #FF5E63)" },
+};
 
-export type CodeTheme = keyof typeof THEMES;
+export type CodeTheme = "light" | "dark";
 
-/** Follows the active app theme unless a caller pins an explicit theme
- *  (the remote file preview pins `light` because it renders on a white pane). */
-function useActiveCodeTheme(override?: CodeTheme): CodeTheme {
-  const { activeIsDark } = useThemeContext();
-  if (override) return override;
-  return activeIsDark ? "dark" : "light";
+// Explicit overrides still apply to surfaces that pin their own background,
+// such as the light remote file preview.
+function useActiveCodeStyle(override?: CodeTheme) {
+  const { activePalette, activeIsDark } = useThemeContext();
+  if (override) return override === "dark" ? vscDarkPlus : vs;
+  if (activePalette.codeThemeId === "vercel") return VERCEL_DARK;
+  if (activePalette.codeThemeId === "codex") return vs;
+  return activeIsDark ? vscDarkPlus : vs;
 }
 
 function ThemedCodeTag({ style, ...props }: ComponentPropsWithoutRef<"code">) {
@@ -75,10 +96,10 @@ export function SyntaxHighlightedCode({
   content: string;
   theme?: CodeTheme;
 }) {
-  const activeTheme = useActiveCodeTheme(theme);
+  const activeStyle = useActiveCodeStyle(theme);
   return (
     <SyntaxHighlighter
-      style={THEMES[activeTheme]}
+      style={activeStyle}
       language={language || "text"}
       PreTag="div"
       CodeTag={ThemedCodeTag}

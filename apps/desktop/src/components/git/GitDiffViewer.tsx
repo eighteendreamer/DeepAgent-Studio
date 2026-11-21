@@ -108,8 +108,8 @@ export function GitDiffViewer({ projectPath, file, onRefresh }: Props) {
         <div className="ml-3 flex shrink-0 items-center gap-2">
           <DiffModeToggle mode={mode} onChange={setMode} />
           <div className="flex items-center gap-1.5 text-[12px] font-medium tabular-nums">
-            <span className="text-green-600">+{file.additions}</span>
-            <span className="text-red-500">-{file.deletions}</span>
+            <span className="theme-diff-added text-green-600">+{file.additions}</span>
+            <span className="theme-diff-removed text-red-500">-{file.deletions}</span>
           </div>
         </div>
       </div>
@@ -312,8 +312,8 @@ function SplitDiffRow({
   columns: string;
   codeShiftStyle?: { transform: string };
 }) {
-  const oldCls = row.kind === "remove" || row.kind === "change" ? "bg-red-50 text-red-800" : "text-text-base";
-  const newCls = row.kind === "add" || row.kind === "change" ? "bg-green-50 text-green-800" : "text-text-base";
+  const oldCls = row.kind === "remove" || row.kind === "change" ? "theme-diff-removed theme-diff-row bg-red-50 text-red-800" : "text-text-base";
+  const newCls = row.kind === "add" || row.kind === "change" ? "theme-diff-added theme-diff-row bg-green-50 text-green-800" : "text-text-base";
   return (
     <div className="grid min-w-full whitespace-pre" style={{ gridTemplateColumns: columns }}>
       <div className={`${oldCls} select-none border-r border-black/5 px-2 text-right text-[11px] text-text-secondary`}>
@@ -453,9 +453,9 @@ function isMetaLine(line: string): boolean {
 
 function lineClass(kind: "add" | "remove" | "hunk" | "meta" | "context"): string {
   return kind === "add"
-    ? "bg-green-50 text-green-800"
+    ? "theme-diff-added theme-diff-row bg-green-50 text-green-800"
     : kind === "remove"
-      ? "bg-red-50 text-red-800"
+      ? "theme-diff-removed theme-diff-row bg-red-50 text-red-800"
       : kind === "hunk"
         ? "bg-blue-50 text-blue-700"
         : kind === "meta"

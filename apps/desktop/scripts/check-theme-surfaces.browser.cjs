@@ -9,8 +9,11 @@ const ts = require('typescript');
 delete process.env.NODE_PATH;
 
 const root = path.resolve(__dirname, '..');
-const output = path.join(root, 'target/theme-surfaces');
 const baseline = process.argv.includes('--baseline');
+const presetsOnly = process.argv.includes('--presets-only');
+const fixtureDir = presetsOnly ? 'target/theme-presets' : 'target/theme-surfaces';
+const output = path.join(root, fixtureDir);
+const port = presetsOnly ? 1433 : 1432;
 const referenceImage = process.env.THEME_TEST_WALLPAPER
   ? 'data:image/png;base64,' + fs.readFileSync(process.env.THEME_TEST_WALLPAPER).toString('base64') : null;
 fs.mkdirSync(output, { recursive: true });
@@ -33,6 +36,8 @@ import {SkillsView} from '../../src/components/SkillsView';
 import {KnowledgeView} from '../../src/components/KnowledgeView';
 import {CanvasApp} from '../../src/canvas/CanvasApp';
 import {Button} from '../../src/components/shadcn/button';
+import {CodeBlock, CodeBlockContent, CodeBlockLine} from '../../src/components/shadcn/code-block';
+import {SyntaxHighlightedCode} from '../../src/components/SyntaxHighlightedCode';
 const params = new URLSearchParams(location.search);
 const image = document.createElement('canvas'); image.width=800; image.height=500;
 const ctx=image.getContext('2d');
@@ -54,7 +59,7 @@ function Fixture(){
  const theme=useThemeContext();
  window.__themeFixture={update:theme.updatePreferences};
  if(location.hash==='#window=canvas') return <CanvasApp/>;
- return <div className="flex h-screen flex-col bg-sidebar-bg text-text-base">
+ return <div className="flex h-screen flex-col bg-sidebar-bg font-sans text-text-base">
  <div className="app-titlebar flex h-10 shrink-0 items-center gap-2 px-4"><span>背景表面验证</span>{['chat','settings','skills','knowledge'].map(v=><Button key={v} size="sm" variant="ghost" data-fixture-view={v} onClick={()=>setView(v)}>{v}</Button>)}</div>
  <div className="app-workspace"><AppNavigationRail activeSurface={view} sidebarOpen={true} onToggleSidebar={()=>{}} onHome={()=>setView('chat')} onNewChat={()=>setView('chat')} onOpenSearch={()=>setSearch(true)} onOpenSkills={()=>setView('skills')} onOpenKnowledge={()=>setView('knowledge')} onOpenPlugins={()=>{}} onOpenAutomation={()=>{}} onOpenRemote={()=>{}} onOpenCanvas={()=>{}} onOpenSettings={()=>setView('settings')} onLogout={()=>{}}/>
  <div className="app-content-frame">
@@ -65,6 +70,10 @@ function Fixture(){
  <UserMessageBubble block={block} busy={false} onResend={()=>{}}/>
  <div data-fixture-output><MarkdownText text={'\\u0060\\u0060\\u0060text\\n/plan 进入只读 Plan 模式，先规划再执行\\n/plugin 查看插件管理入口\\n/settings 查看模型与权限设置\\n\\u0060\\u0060\\u0060'}/></div>
  <MarkdownText text={'\\u0060\\u0060\\u0060slash-panel\\n'+JSON.stringify({title:'斜杠命令',sections:[{heading:'可用命令',items:[{label:'/help',value:'查看命令帮助'}]}]})+'\\n\\u0060\\u0060\\u0060'}/>
+ {params.get('presets')==='on' && <CodeBlock>
+ <div data-fixture-syntax><SyntaxHighlightedCode language="javascript" content={'const title = "DeepAgent";'}/></div>
+ <CodeBlockContent><CodeBlockLine variant="removed">- const oldTheme = true;</CodeBlockLine><CodeBlockLine variant="added">+ const codex = true;</CodeBlockLine></CodeBlockContent>
+ </CodeBlock>}
  <div className="mt-auto"><Composer value={value} onChange={setValue} onSubmit={()=>{}} placeholder="尽管问…"/></div>
  </div></div>}
  {view==='settings'&&<div data-surface="settings" className="view-frame"><SettingsView activeCategoryId={category}/></div>}
@@ -80,7 +89,7 @@ async function run() {
   const { createServer } = await import('vite');
   const server = await createServer({ root, configFile: path.join(root, 'vite.config.ts'), logLevel: 'error',
     optimizeDeps: { entries: [path.join(output, 'index.html')] },
-    server: { host: '127.0.0.1', port: 1432, strictPort: true, watch: null }, plugins: [{ name: 'theme-test-api', enforce: 'pre',
+    server: { host: '127.0.0.1', port, strictPort: true, watch: null }, plugins: [{ name: 'theme-test-api', enforce: 'pre',
       resolveId(id, importer) { if (id === '@tauri-apps/api/webview' && importer?.replace(/\\/g, '/').endsWith('/src/canvas/CanvasApp.tsx')) return '\0theme-canvas-native'; },
       load(id) { if(id === '\0theme-canvas-native') return 'export function getCurrentWebview(){return {async onDragDropEvent(){return ()=>{};}}}'; },
       transform(source, id) {
@@ -96,7 +105,7 @@ async function run() {
   const browser=await chromium.launch({headless:true,...(executablePath?{executablePath}:{})});
   const page=await browser.newPage({viewport:{width:1500,height:1000}}), errors=[], results=[];
   page.on('pageerror',error=>errors.push(error.stack || error.message));
-  const url='http://127.0.0.1:1432/target/theme-surfaces/index.html';
+  const url=`http://127.0.0.1:${port}/${fixtureDir}/index.html`;
   const sample=async(selector,label,kind='translucent')=>{
     const row=await page.locator(selector).first().evaluate((node,{label,kind})=>{
       const css=getComputedStyle(node), rgba=css.backgroundColor;
@@ -129,7 +138,74 @@ async function run() {
     results.push(row);
     if(!baseline) {assert.ok(row.contrast>=minimum,JSON.stringify(row));assert.ok(row.opacity>=.99,JSON.stringify(row));}
   };
+  const verifyPresets = async () => {
+    for (const mode of ['light', 'dark']) {
+      const dark = mode === 'dark';
+      await page.goto(url+'?wallpaper=off&presets=on&mode='+mode, {waitUntil:'networkidle', timeout:120000});
+      await page.locator('[data-fixture-syntax] code .token').first().waitFor();
+      const visual = await page.evaluate(async (dark) => {
+        const css = selector => getComputedStyle(document.querySelector(selector));
+        const root = css('html');
+        const chrome = css('#root > .bg-sidebar-bg');
+        const code = css('[data-fixture-syntax] code');
+        const diffMatches = (variant, color) => {
+          const scratch = document.createElement('span');
+          document.body.append(scratch);
+          scratch.style.backgroundColor = `color-mix(in srgb, ${color} 12%, transparent)`;
+          const expected = getComputedStyle(scratch).backgroundColor;
+          scratch.remove();
+          return css(`[data-slot="code-block-line"][data-variant="${variant}"]`).backgroundColor === expected;
+        };
+        const familyLoads = dark ? await Promise.all([
+          document.fonts.load('400 14px "DeepAgent Geist"'),
+          document.fonts.load('400 14px "DeepAgent Geist Mono"'),
+        ]) : [];
+        return {
+          mode: dark ? 'dark' : 'light',
+          translucent: document.documentElement.classList.contains('theme-translucent-sidebar'),
+          chrome: chrome.backgroundColor,
+          main: css('.app-main-surface').backgroundColor,
+          foreground: css('.app-main-surface').color,
+          accent: root.getPropertyValue('--theme-accent').trim(),
+          uiFont: chrome.fontFamily,
+          codeFont: code.fontFamily,
+          fontsLoaded: familyLoads.every(faces => faces.some(face => face.status === 'loaded')),
+          syntax: css('[data-fixture-syntax] code .token').color,
+          diffAdded: diffMatches('added', dark ? '#00AD3A' : '#00A240'),
+          diffRemoved: diffMatches('removed', dark ? '#F13342' : '#BA2623'),
+        };
+      }, dark);
+      assert.equal(visual.translucent, !dark);
+      assert.equal(visual.main, dark ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)');
+      assert.equal(visual.foreground, dark ? 'rgb(237, 237, 237)' : 'rgb(26, 28, 31)');
+      assert.equal(visual.accent, dark ? '#006EFE' : '#339CFF');
+      assert.ok(visual.diffAdded && visual.diffRemoved, JSON.stringify(visual));
+      if (dark) {
+        assert.equal(visual.chrome, 'rgb(18, 18, 18)');
+        assert.match(visual.uiFont, /DeepAgent Geist/);
+        assert.match(visual.codeFont, /DeepAgent Geist Mono/);
+        assert.equal(visual.syntax, 'rgb(255, 81, 141)');
+        assert.equal(visual.fontsLoaded, true);
+      }
+      results.push(visual);
+      await page.screenshot({path:path.join(output,'codex-'+mode+'.png')});
+      await page.locator('[data-fixture-view="settings"]').click();
+      await page.locator('[data-cat="appearance"]').click();
+      await page.locator(`input[type="text"][value="${visual.accent}"]`).waitFor();
+      if (dark) {
+        const sidebar = await page.locator('.app-sidebar-region aside').evaluate(node => getComputedStyle(node).backgroundColor);
+        assert.equal(sidebar, visual.chrome);
+      }
+      await page.screenshot({path:path.join(output,'codex-'+mode+'-appearance.png')});
+    }
+  };
   try {
+    if (!baseline) await verifyPresets();
+    if (presetsOnly) {
+      assert.deepEqual(errors, []);
+      console.log(JSON.stringify({output, results}, null, 2));
+      return;
+    }
     for(const mode of ['light','dark']) {
       await page.goto(url+'?mode='+mode,{waitUntil:'networkidle',timeout:120000});
       await page.locator('[data-message-composer-surface]').waitFor();

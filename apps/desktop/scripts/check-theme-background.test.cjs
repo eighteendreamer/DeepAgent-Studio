@@ -71,7 +71,7 @@ function host(options = {}) {
       set src(_value) { if (options.decodeFailure) this.onerror(); else this.onload(); }
     },
   };
-  const channels = [], cache = new Map();
+  const channels = [], cache = new Map(), nativeMaterial = [];
   const react = {
     createContext: () => ({ Provider: "Provider" }),
     useState(value) { return [typeof value === "function" ? value() : value, value => states.push(value)]; },
@@ -89,13 +89,13 @@ function host(options = {}) {
       if (name === "react") return react;
       if (name === "react/jsx-runtime") return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
       if (name.endsWith(".css")) return {};
-      if (name === "../api") return { setWindowTranslucent: async () => {} };
+      if (name === "../api") return { setWindowTranslucent: async enable => { nativeMaterial.push(enable); } };
       assert.ok(name.startsWith("./"), `Unexpected dependency: ${name}`);
       return load(name.replace("./", "") + ".ts");
     } }, { filename });
     return module.exports;
   }
-  return { load, values, properties, classes, dimensions, revoked, states, posted, channels, listeners,
+  return { load, values, properties, classes, dimensions, revoked, states, posted, channels, listeners, nativeMaterial,
     flushEffects: () => effects.splice(0).map(fn => fn()),
     get urls() { return urls; }, set quotaFailure(value) { quotaFailure = value; },
   };
@@ -143,21 +143,76 @@ test("saved font selections are reapplied at startup without changing the active
   assert.match(h.properties.get("--code-font"), /^"DeepAgent Cascadia Mono",/);
 });
 
-test("Codex remains the default in both modes with its existing palette intact", () => {
-  const h = host(), presets = h.load("themePresets.ts");
-  const state = h.load("themeStorage.ts").defaultV2State();
-  assert.equal(presets.BUILTIN_PRESETS[0].id, "codex");
-  assert.deepEqual(plain(state.selectedPresetIds), { light: "codex", dark: "codex" });
-  assert.deepEqual(plain(state.workingPalettes), {
-    light: { accent: "#339CFF", accentHover: "#2563EB", background: "#FFFFFF",
-      sidebar: "#F9F8F6", elevated: "#FFFFFF", foreground: "#1F2937",
-      foregroundMuted: "#6B7280", border: "#E5E7EB", hover: "#F3F4F6",
-      selection: "#DBEAFE", contrast: 45 },
-    dark: { accent: "#339CFF", accentHover: "#60A5FA", background: "#000000",
-      sidebar: "#121212", elevated: "#1A1A1A", foreground: "#F9FAFB",
-      foregroundMuted: "#9CA3AF", border: "#27272A", hover: "#1F1F23",
-      selection: "#1E3A8A", contrast: 50 },
-  });
+const oldCodexPalettes = {
+  light: { accent: "#339CFF", accentHover: "#2563EB", background: "#FFFFFF",
+    sidebar: "#F9F8F6", elevated: "#FFFFFF", foreground: "#1F2937",
+    foregroundMuted: "#6B7280", border: "#E5E7EB", hover: "#F3F4F6",
+    selection: "#DBEAFE", contrast: 45 },
+  dark: { accent: "#339CFF", accentHover: "#60A5FA", background: "#000000",
+    sidebar: "#121212", elevated: "#1A1A1A", foreground: "#F9FAFB",
+    foregroundMuted: "#9CA3AF", border: "#27272A", hover: "#1F1F23",
+    selection: "#1E3A8A", contrast: 50 },
+};
+
+const codexReference = {
+  light: { accent: "#339CFF", background: "#FFFFFF", foreground: "#1A1C1F",
+    contrast: 45, opaqueWindows: false, codeThemeId: "codex",
+    diffAdded: "#00A240", diffRemoved: "#BA2623", skill: "#924FF7" },
+  dark: { accent: "#006EFE", background: "#000000", foreground: "#EDEDED",
+    contrast: 50, opaqueWindows: true, codeThemeId: "vercel", uiFont: "geist",
+    codeFont: "geist-mono", diffAdded: "#00AD3A", diffRemoved: "#F13342", skill: "#AD7BF9" },
+};
+
+test("fresh and previously saved Codex selections use the requested colors and appearance", () => {
+  for (const variant of ["light", "dark"]) {
+    const h = host(), storage = h.load("themeStorage.ts");
+    const fresh = storage.defaultV2State();
+    assert.equal(fresh.selectedPresetIds[variant], "codex");
+    storage.saveThemeState({ ...fresh, mode: variant, workingPalettes: oldCodexPalettes });
+    const loaded = storage.loadThemeState();
+    assert.deepEqual(plain(loaded.workingPalettes), plain(fresh.workingPalettes));
+    for (const [key, value] of Object.entries(codexReference[variant])) {
+      assert.equal(loaded.workingPalettes[variant][key], value, `${variant}: ${key}`);
+    }
+    h.load("themeBootstrap.ts").bootstrapTheme();
+    assert.equal(h.classes.has("theme-translucent-sidebar"), variant === "light");
+    assert.equal(h.properties.get("--theme-bg"), codexReference[variant].background);
+    assert.equal(h.properties.get("--theme-diff-added"), codexReference[variant].diffAdded);
+    assert.equal(h.properties.get("--theme-skill"), codexReference[variant].skill);
+    if (variant === "dark") {
+      assert.match(h.properties.get("--ui-font"), /^"DeepAgent Geist", "DeepAgent Inter",/);
+      assert.match(h.properties.get("--code-font"), /^"DeepAgent Geist Mono",/);
+    } else {
+      const { fontStack } = h.load("themeFonts.ts");
+      assert.equal(h.properties.get("--ui-font"), fontStack("ui", "system"));
+      assert.equal(h.properties.get("--code-font"), fontStack("code", "system"));
+    }
+    h.load("ThemeProvider.tsx").ThemeProvider({ children: null });
+    h.flushEffects();
+    assert.deepEqual(h.nativeMaterial, [variant === "light"]);
+  }
+});
+
+test("Codex refresh preserves custom selections, font preferences and wallpaper", () => {
+  const h = host(), storage = h.load("themeStorage.ts"), old = storage.defaultV2State();
+  const custom = { ...oldCodexPalettes.dark, background: "#1F1F1F" };
+  old.workingPalettes = { ...oldCodexPalettes, dark: custom };
+  old.selectedPresetIds.dark = "custom-dark";
+  old.preferences.backgroundImage = image;
+  old.preferences.uiFont = "inter";
+  storage.saveThemeState(old);
+  const loaded = storage.loadThemeState();
+  assert.deepEqual(plain(loaded.workingPalettes.dark), custom);
+  assert.equal(loaded.selectedPresetIds.dark, "custom-dark");
+  assert.deepEqual(plain(loaded.preferences), plain(old.preferences));
+  assert.equal(loaded.workingPalettes.light.foreground, codexReference.light.foreground);
+});
+
+test("shared custom palettes retain the Codex appearance they were based on", () => {
+  const h = host(), { encodeThemeShare, decodeThemeShare } = h.load("themeShare.ts");
+  const palette = h.load("themeStorage.ts").defaultV2State().workingPalettes.dark;
+  const share = { schemaVersion: 1, name: "My dark theme", variant: "dark", palette };
+  assert.deepEqual(plain(decodeThemeShare(encodeThemeShare(share))), { ok: true, payload: plain(share) });
 });
 
 test("additional palettes have distinct surfaces and readable text after token derivation", () => {

@@ -21,6 +21,13 @@ export interface ThemePalette {
   hover: string;
   selection: string;
   contrast: number;
+  opaqueWindows?: boolean;
+  codeThemeId?: "codex" | "vercel";
+  uiFont?: FontId<"ui">;
+  codeFont?: FontId<"code">;
+  diffAdded?: string;
+  diffRemoved?: string;
+  skill?: string;
 }
 
 export interface ThemePreset {

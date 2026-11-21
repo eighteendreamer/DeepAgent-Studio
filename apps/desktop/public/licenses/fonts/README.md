@@ -4,6 +4,7 @@ DeepAgent Studio ships these upstream font files for offline use. All are licens
 
 | Family | Upstream and pinned source | License |
 | --- | --- | --- |
+| Geist / Geist Mono | [Vercel Geist 1.9.2](https://www.npmjs.com/package/geist/v/1.9.2), variable WOFF2 | [OFL](geist.txt) |
 | Inter | [Inter v4.1](https://github.com/rsms/inter/tree/v4.1/docs/font-files), variable web fonts | [OFL](inter.txt) |
 | Source Sans 3 | [Adobe Source Sans 3.052R](https://github.com/adobe-fonts/source-sans/tree/3.052R/WOFF2/VF), variable WOFF2 | [OFL](source-sans-3.txt) |
 | Carlito | [Carlito](https://github.com/googlefonts/carlito), a Calibri-compatible office typeface; [Google Fonts binaries](https://github.com/google/fonts/tree/605c9f29dd5770762bd7ee8ea8ac4ae7664b2b7b/ofl/carlito) | [OFL](carlito.txt) |

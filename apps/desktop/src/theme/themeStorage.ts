@@ -100,27 +100,22 @@ function migrateFromLegacy(): PersistedThemeStateV2 | null {
     if (typeof old.light?.translucentSidebar === "boolean") {
       state.preferences.translucentSidebar = old.light.translucentSidebar;
     }
-    if (isValidHex(old.light?.accent)) {
-      state.workingPalettes.light.accent = old.light.accent;
-      state.workingPalettes.light.accentHover = old.light.accent;
-      state.selectedPresetIds.light = "custom-migrated-light";
-    }
-    if (isValidHex(old.dark?.accent)) {
-      state.workingPalettes.dark.accent = old.dark.accent;
-      state.workingPalettes.dark.accentHover = old.dark.accent;
-      state.selectedPresetIds.dark = "custom-migrated-dark";
-    }
-    if (isValidHex(old.light?.bg)) {
-      state.workingPalettes.light.background = old.light.bg;
-    }
-    if (isValidHex(old.light?.fg)) {
-      state.workingPalettes.light.foreground = old.light.fg;
-    }
-    if (isValidHex(old.dark?.bg)) {
-      state.workingPalettes.dark.background = old.dark.bg;
-    }
-    if (isValidHex(old.dark?.fg)) {
-      state.workingPalettes.dark.foreground = old.dark.fg;
+    for (const variant of ["light", "dark"] as const) {
+      const legacy = old[variant];
+      const palette = state.workingPalettes[variant];
+      if (isValidHex(legacy?.accent) || isValidHex(legacy?.bg) || isValidHex(legacy?.fg)) {
+        state.selectedPresetIds[variant] = `custom-migrated-${variant}`;
+        delete palette.opaqueWindows;
+        delete palette.uiFont;
+        delete palette.codeFont;
+        delete palette.codeThemeId;
+        delete palette.diffAdded;
+        delete palette.diffRemoved;
+        delete palette.skill;
+      }
+      if (isValidHex(legacy?.accent)) palette.accent = palette.accentHover = legacy.accent;
+      if (isValidHex(legacy?.bg)) palette.background = legacy.bg;
+      if (isValidHex(legacy?.fg)) palette.foreground = legacy.fg;
     }
     return state;
   } catch {
@@ -131,14 +126,17 @@ function migrateFromLegacy(): PersistedThemeStateV2 | null {
 export function migrateThemeState(input: unknown): PersistedThemeStateV2 {
   if (isValidV2(input)) {
     const state = input as PersistedThemeStateV2;
-    if (!isValidPalette(state.workingPalettes.light)) {
-      state.workingPalettes.light = defaultPalette("light");
-    }
-    if (!isValidPalette(state.workingPalettes.dark)) {
-      state.workingPalettes.dark = defaultPalette("dark");
+    const workingPalettes = { ...state.workingPalettes };
+    // Stock Codex selections follow the installed preset. Edits already get a
+    // custom ID, so only obsolete snapshots of the built-in are replaced.
+    for (const variant of ["light", "dark"] as const) {
+      if (state.selectedPresetIds?.[variant] === "codex") {
+        workingPalettes[variant] = defaultPalette(variant);
+      }
     }
     return {
       ...state,
+      workingPalettes,
       preferences: {
         ...defaultPreferences(),
         ...state.preferences,

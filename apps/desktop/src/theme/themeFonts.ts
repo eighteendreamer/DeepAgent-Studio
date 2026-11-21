@@ -3,6 +3,7 @@ type FontOption = { id: string; label: string; family: string | null };
 export const FONT_OPTIONS = {
   ui: [
     { id: "system", label: "", family: null },
+    { id: "geist", label: "Geist", family: "DeepAgent Geist" },
     { id: "inter", label: "Inter", family: "DeepAgent Inter" },
     { id: "source-sans-3", label: "Source Sans 3", family: "DeepAgent Source Sans 3" },
     { id: "carlito", label: "Carlito", family: "DeepAgent Carlito" },
@@ -10,6 +11,7 @@ export const FONT_OPTIONS = {
   ],
   code: [
     { id: "system", label: "", family: null },
+    { id: "geist-mono", label: "Geist Mono", family: "DeepAgent Geist Mono" },
     { id: "cascadia-mono", label: "Cascadia Mono", family: "DeepAgent Cascadia Mono" },
     { id: "jetbrains-mono", label: "JetBrains Mono", family: "DeepAgent JetBrains Mono" },
     { id: "fira-code", label: "Fira Code", family: "DeepAgent Fira Code" },
@@ -44,6 +46,7 @@ export function resolveFont<K extends FontKind>(kind: K, value: unknown): Catalo
 }
 
 export function fontStack(kind: FontKind, value: unknown): string {
-  const { family } = resolveFont(kind, value);
-  return family === null ? DEFAULT_STACKS[kind] : `"${family}", ${DEFAULT_STACKS[kind]}`;
+  const { id, family } = resolveFont(kind, value);
+  const fallback = id === "geist" ? `"DeepAgent Inter", ${DEFAULT_STACKS.ui}` : DEFAULT_STACKS[kind];
+  return family === null ? fallback : `"${family}", ${fallback}`;
 }

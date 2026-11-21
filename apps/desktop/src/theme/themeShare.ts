@@ -1,4 +1,5 @@
 import { parseHex } from "./colorUtils";
+import { resolveFont } from "./themeFonts";
 import type { ThemePalette, ThemeVariant } from "./themeTypes";
 
 const SHARE_PREFIX = "deepagent-theme:v1:";
@@ -70,6 +71,14 @@ function validatePalette(raw: unknown): ThemePalette | null {
     return null;
   }
   result.contrast = Math.round(contrast);
+  for (const key of ["diffAdded", "diffRemoved", "skill"] as const) {
+    const value = o[key];
+    if (typeof value === "string" && parseHex(value)) result[key] = value.toUpperCase();
+  }
+  if (typeof o.opaqueWindows === "boolean") result.opaqueWindows = o.opaqueWindows;
+  if (o.codeThemeId === "codex" || o.codeThemeId === "vercel") result.codeThemeId = o.codeThemeId;
+  if (typeof o.uiFont === "string") result.uiFont = resolveFont("ui", o.uiFont).id;
+  if (typeof o.codeFont === "string") result.codeFont = resolveFont("code", o.codeFont).id;
   return result as unknown as ThemePalette;
 }
 
