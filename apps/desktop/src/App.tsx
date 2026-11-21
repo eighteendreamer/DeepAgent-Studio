@@ -49,6 +49,7 @@ import {
   respondQuestion,
   stopChat,
   getPlanMode,
+  getPlanReview,
   setPlanMode as setSessionPlanMode,
   forkSession,
   rewindSession,
@@ -58,7 +59,7 @@ import {
   renameSession,
   openStudioCanvasWindow,
 } from "./api";
-import type { RuntimeEvent, SshConnection } from "./api";
+import type { PlanProposal, RuntimeEvent, SshConnection } from "./api";
 import type {
   ApprovalRequest,
   ChatMessage,
@@ -338,11 +339,8 @@ function buildSkillContexts(skills: ComposerSkillSelection[]): string {
   return skills.map(buildSkillContext).join("\n\n");
 }
 
-function buildMentionContexts(mentions: ComposerMention[], approvedPlan?: string): string {
-  const blocks = mentions.map((mention, index) => {
-    if (mention.kind === "plan_mode") {
-      return `<context-item index="${index + 1}" kind="plan_mode">Plan mode was requested. Inspect as needed and return a concrete Markdown plan with a title, ordered implementation steps, and validation criteria. Wait for explicit confirmation before implementing or exiting plan mode.</context-item>`;
-    }
+function buildMentionContexts(mentions: ComposerMention[]): string {
+  const blocks = mentions.filter((mention) => mention.kind !== "plan_mode").map((mention, index) => {
     if (mention.kind === "goal") {
       return `<context-item index="${index + 1}" kind="goal">${escapeXmlText(mention.text)}</context-item>`;
     }
@@ -360,9 +358,7 @@ function buildMentionContexts(mentions: ComposerMention[], approvedPlan?: string
     ];
     return lines.join("\n");
   });
-  if (approvedPlan) {
-    blocks.push(`<context-item index="${blocks.length + 1}" kind="approved_plan">${escapeXmlText(approvedPlan)}</context-item>`);
-  }
+
   return blocks.length ? ["<context-items>", blocks.join("\n\n"), "</context-items>"].join("\n") : "";
 }
 
@@ -606,8 +602,20 @@ export function App() {
       })
       .catch(() => { if (!cancelled) setDetail(null); });
     setPlanMode(null);
-    getPlanMode(activeId)
-      .then((next) => { if (!cancelled) setPlanMode(next); })
+    const sessionId = activeId;
+    getPlanReview(sessionId)
+      .then(({ active: next, proposal }) => {
+        if (cancelled) return;
+        setPlanMode(next);
+        if (activeRunIdsRef.current.has(sessionId)) return;
+        updateModePreview(sessionId, (current) => ({
+          ...current,
+          goal: next ? undefined : current.goal,
+          plan: next && proposal ? {
+            runId: proposal.id, phase: "review", markdown: proposal.markdown, proposalId: proposal.id,
+          } : next ? current.plan : undefined,
+        }));
+      })
       .catch(() => {
         if (cancelled) return;
         setPlanMode(null);
@@ -615,7 +623,7 @@ export function App() {
         // is not false; the backend still checks it when a run is submitted.
       });
     return () => { cancelled = true; };
-  }, [activeId, view, activePendingRunKey]);
+  }, [activeId, view, activePendingRunKey, updateModePreview]);
 
   // Keep a ref mirror of `messages` for stale-closure-free reads in onSubmit.
   useEffect(() => {
@@ -1086,7 +1094,7 @@ export function App() {
       selectedSkills?: ComposerSkillSelection | ComposerSkillSelection[] | null,
       mentions: ComposerMention[] = [],
       displayText?: string,
-      approvedPlan?: string,
+      approvedPlan?: PlanProposal,
     ) => {
       const trimmedText = text.trim();
       const sendAnimation = messageSendMotion.take(displayText ?? text);
@@ -1104,7 +1112,7 @@ export function App() {
         setPetDraft(false);
       }
       const skillContext = buildSkillContexts(normalizeSkillSelections(selectedSkills));
-      const mentionContext = buildMentionContexts(mentions, approvedPlan);
+      const mentionContext = buildMentionContexts(mentions);
       const contextBlocks = [skillContext, mentionContext].filter((block) => block.trim().length > 0);
       const promptText = petDescription !== null ? trimmedText : [...contextBlocks, trimmedText].filter((block) => block.trim().length > 0).join("\n\n");
       if (!promptText.trim() && attachments.length === 0) return;
@@ -1140,11 +1148,10 @@ export function App() {
       };
       const goal = mentions.find((mention) => mention.kind === "goal");
       const requestedPlanMode = !goal && !approvedPlan && mentions.some((mention) => mention.kind === "plan_mode");
-      if (continueId && (goal || requestedPlanMode || approvedPlan)) {
-        if (!(await updateSessionPlanMode(continueId, requestedPlanMode))) return;
-      } else if (requestedPlanMode) {
-        setPlanMode(true);
-      }
+      const currentMode = continueId ? modePreviews.get(continueId) : undefined;
+      if (goal && (currentMode?.plan || (continueId && planMode !== false)
+          || mentions.some((mention) => mention.kind === "plan_mode"))) return;
+      if ((requestedPlanMode || approvedPlan) && currentMode?.goal) return;
 
       // Wall-clock start of this run, for the "total time" footer metric.
       const runStart = Date.now();
@@ -1165,7 +1172,7 @@ export function App() {
         updateModePreview(runKey, () => ({ goal: { runId, text: goal.text, elapsedMs: 0, resumedAt: runStart } }));
       } else if (requestedPlanMode || approvedPlan) {
         updateModePreview(runKey, () => ({
-          plan: approvedPlan ? { runId, phase: "executing", markdown: approvedPlan } : { runId, phase: "drafting" },
+          plan: approvedPlan ? { runId, phase: "executing", markdown: approvedPlan.markdown, proposalId: approvedPlan.id } : { runId, phase: "drafting" },
         }));
       }
       activeRunIdsRef.current.set(runKey, runId);
@@ -1914,19 +1921,31 @@ export function App() {
       const finishRun = () => {
         if (goal || requestedPlanMode || approvedPlan) {
           const finishedKey = runKey;
-          const transcript = liveTranscripts.current.get(finishedKey) ?? [];
-          const answer = transcript[transcript.length - 1];
-          const lastText = answer?.parts?.slice().reverse().find((part) => part.kind === "text");
-          const planText = answer?.role === "assistant" && answer.tone !== "error" && lastText?.kind === "text" && lastText.tone !== "error"
-            ? lastText.text
-            : "";
           const stoppedAt = Date.now();
-          updateModePreview(finishedKey, (current) => ({
+          if (goal) updateModePreview(finishedKey, (current) => ({
+            ...current,
             goal: !completedSuccessfully && current.goal?.runId === runId && current.goal.resumedAt !== null
               ? toggleGoalPreview(current.goal, stoppedAt)
               : current.goal,
-            plan: settlePlanPreview(current.plan, runId, completedSuccessfully, planText),
           }));
+          if (requestedPlanMode && finishedKey === pendingKey) {
+            updateModePreview(finishedKey, (current) => ({ ...current, plan: undefined }));
+          } else if (requestedPlanMode || approvedPlan) {
+            void getPlanReview(finishedKey)
+              .then(({ active, proposal }) => {
+                const running = activeRunIdsRef.current.get(finishedKey);
+                if (running && running !== runId) return;
+                if (visibleSessionIdRef.current === finishedKey) setPlanMode(active);
+                updateModePreview(finishedKey, (current) => ({
+                  ...current,
+                  plan: settlePlanPreview(current.plan, runId, active, proposal),
+                }));
+              })
+              .catch(() => updateModePreview(finishedKey, (current) => ({
+                ...current,
+                plan: settlePlanPreview(current.plan, runId, true, null),
+              })));
+          }
         }
         preflightAbortControllersRef.current.delete(runId);
         runPhaseRef.current.delete(runId);
@@ -1991,13 +2010,14 @@ export function App() {
         effectiveConnectionId,
         [],
         null,
-        !continueId && requestedPlanMode,
+        requestedPlanMode,
         runAttachments,
         (sid) => {
           runPhaseRef.current.set(runId, "admitted");
           adoptSession(sid);
         },
         preflightController.signal,
+        approvedPlan?.id,
       )
         .then((newSessionId) => {
           completedSuccessfully = observedTerminal !== "run_cancelled" && observedTerminal !== "run_failed";
@@ -2005,10 +2025,16 @@ export function App() {
           // The run created (or continued) a session under the active project;
           // refresh the sidebar lists and focus that session.
           refreshSessions();
-          if (newSessionId && visibleSessionIdRef.current === newSessionId) {
+          if (!requestedPlanMode && !approvedPlan && newSessionId && visibleSessionIdRef.current === newSessionId) {
             getPlanMode(newSessionId)
               .then((next) => {
-                if (visibleSessionIdRef.current === newSessionId) setPlanMode(next);
+                if (visibleSessionIdRef.current !== newSessionId) return;
+                const running = activeRunIdsRef.current.get(newSessionId);
+                if (running && running !== runId) return;
+                setPlanMode(next);
+                updateModePreview(newSessionId, (current) => next && current.goal
+                  ? { ...current, goal: undefined }
+                  : !next && current.plan ? { ...current, plan: undefined } : current);
               })
               .catch(() => {
                 if (visibleSessionIdRef.current !== newSessionId) return;
@@ -2042,7 +2068,7 @@ export function App() {
           finishRun();
         });
     },
-    [activeId, view, refreshSessions, activePendingRunKey, messageSendMotion, chatFrameKey, updateSessionPlanMode, updateModePreview, t]
+    [activeId, view, refreshSessions, activePendingRunKey, messageSendMotion, chatFrameKey, modePreviews, planMode, updateModePreview, t]
   );
 
   const onChatSend = useCallback(
@@ -2083,7 +2109,10 @@ export function App() {
   };
   const confirmPlan = () => {
     if (!activeId || activePendingRunKey || modePreview?.plan?.phase !== "review" || activeRunIdsRef.current.has(activeId)) return;
-    void onSubmit(t("composer.plan.executionRequest"), [], undefined, undefined, [], [], t("composer.plan.accept"), modePreview.plan.markdown);
+    void onSubmit(t("composer.plan.executionRequest"), [], undefined, undefined, [], [], t("composer.plan.accept"), {
+      id: modePreview.plan.proposalId,
+      markdown: modePreview.plan.markdown,
+    });
   };
   const exitPlan = async () => {
     if (!activeId || activePendingRunKey || activeRunIdsRef.current.has(activeId)) return;

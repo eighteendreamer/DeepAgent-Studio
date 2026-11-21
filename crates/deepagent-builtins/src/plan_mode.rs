@@ -227,7 +227,7 @@ impl Hook for PlanModeHook {
                 return Ok(HookOutcome::deny_from(
                     format!(
                         "Plan mode: write operations are disabled (tool '{name}' blocked). \
-                         Keep exploring read-only, or call exit_plan_mode to execute."
+                         Keep exploring read-only and wait for the user to confirm a plan."
                     ),
                     DecisionSource::Policy,
                 ));

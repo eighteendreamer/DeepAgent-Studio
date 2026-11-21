@@ -17,7 +17,7 @@ use std::sync::Arc;
 use deepagent_context::ContextPolicy;
 #[cfg(test)]
 use deepagent_context::{ModelCompactor, TaskSummary};
-use deepagent_core::clock::SystemClock;
+use deepagent_core::clock::{Clock, SystemClock};
 use deepagent_core::error::{CoreError, Result};
 use deepagent_core::event::EventPayload;
 use deepagent_core::id::SessionId;
@@ -201,6 +201,7 @@ pub(crate) struct RunAssembler<'a> {
     /// for runs without attachments and for the headless/test paths.
     pub(crate) attachments: Vec<deepagent_runtime::InputAttachment>,
     pub(crate) prepared_run: Option<PreparedChatRun>,
+    pub(crate) confirmed_plan_id: Option<String>,
 }
 
 // Chat and workflow share this admission boundary. Cleanup cancellation is
@@ -482,7 +483,7 @@ impl<'a> RunAssembler<'a> {
             None => None,
         };
 
-        if prepared_run.is_none() {
+        if prepared_run.is_none() && self.confirmed_plan_id.is_none() {
             if let Some(session_id) = self
                 .maybe_handle_slash_command(prompt, continue_session, &on_event)
                 .await?
@@ -626,10 +627,21 @@ impl<'a> RunAssembler<'a> {
         if initial_plan_mode {
             plan.set(true)?;
         }
+        if let Some(proposal_id) = self.confirmed_plan_id.as_deref() {
+            let approved = EventStore::new(self.db).confirm_session_plan(
+                session.id(),
+                proposal_id,
+                clock.now(),
+            )?;
+            // Keep the approved text available even after context compaction.
+            // It remains ordinary context, never a privileged system instruction.
+            model_prompt.push_str("\n\nUser-confirmed plan:\n\n");
+            model_prompt.push_str(&approved.markdown);
+        }
         // Reject unknown/corrupt recovery before issuing a model request.
-        plan.is_active()?;
+        let planning = plan.is_active()?;
 
-        let pet_tool = if pet_workflow {
+        let pet_tool = if pet_workflow && !planning {
             if effective_env_mode == Some("remote")
                 || prepared_environment
                     .configuration
@@ -1221,6 +1233,18 @@ impl<'a> RunAssembler<'a> {
             );
         }
         let mut system_prompt = snapshot.instructions;
+        if planning {
+            system_prompt.push_str(concat!(
+                "\n\n<collaboration_mode>\n",
+                "Plan mode is active. Inspect the workspace with read-only tools. Do not implement changes, ",
+                "even if wording in the conversation asks you to start implementation. ",
+                "Resolve facts through inspection; use ask_user_question for important decisions that cannot be inferred. ",
+                "Reply normally while discussing the task. When the plan is ready for review, make the entire ",
+                "final reply one <proposed_plan> Markdown block, closed by </proposed_plan>. Include the objective, ",
+                "ordered steps, and how to verify them. Wait for the user to confirm in the app.\n",
+                "</collaboration_mode>"
+            ));
+        }
         if pet_creation_active {
             system_prompt.push_str(concat!(
                 "\n\n<desktop_pet_workflow>\n",

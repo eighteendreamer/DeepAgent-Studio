@@ -74,6 +74,7 @@ async function exerciseRun({ images = false, fresh = false, beforeAck = false, p
   const notifications = [];
   const timers = new Set();
   let submitted;
+  let planReview = { active: false, proposal: null };
   let cancelAccepted;
   const api = loadTypeScript("../src/api.ts", {
     "@tauri-apps/api/core": { invoke: async (command, args) => {
@@ -92,7 +93,8 @@ async function exerciseRun({ images = false, fresh = false, beforeAck = false, p
         cancelAccepted = accepted;
         return { accepted, state: accepted ? "cancelling" : "not_found" };
       }
-      if (command === "get_plan_mode") return false;
+      if (command === "get_plan_mode") return planReview.active;
+      if (command === "get_plan_review") return planReview;
       throw new Error(`unexpected IPC: ${command}`);
     } },
     "@tauri-apps/api/event": { listen: async (name, callback) => {
@@ -105,7 +107,7 @@ async function exerciseRun({ images = false, fresh = false, beforeAck = false, p
   const context = {
     ...api, ...previews, advanceTurnActivity, console, parsePetCommand,
     setPetDraft: () => {},
-    modePreviews: new Map(),
+    modePreviews: new Map(), planMode: false,
     updateModePreview: (key, update) => {
       context.modePreviews = previews.updateConversationModePreview(context.modePreviews, key, update);
     },
@@ -178,27 +180,44 @@ async function exerciseRun({ images = false, fresh = false, beforeAck = false, p
         await settled.promise;
       };
       const markdown = "# Workspace audit\n\n1. Inspect sources.\n2. Run the validation suite.";
+      const proposal = { id: "durable-plan", markdown };
       await context.auditCallbacks.onSubmit("Plan an audit", [], undefined, undefined, [], [{ kind: "plan_mode" }]);
       await startEntered.promise;
       assert.equal(submitted.initialPlanMode, true);
-      assert.match(submitted.prompt, /Wait for explicit confirmation/);
+      assert.equal(submitted.prompt, "Plan an audit", "host owns plan instructions");
       await tick();
       assert.equal(plan()?.phase, "drafting", "the pending preview moves to the admitted session");
       assert.equal(calls.filter((call) => call.command === "start_chat_v2").length, 1, "drafting must not start execution");
-      await publishCompletion(markdown);
+      planReview = { active: true, proposal: null };
+      await publishCompletion("Ordinary assistant text");
+      await tick();
+      assert.equal(plan()?.phase, "planning");
+      await context.auditCallbacks.onSubmit("Start a goal", [], undefined, undefined, [], [{ kind: "goal", text: "goal" }]);
+      assert.equal(calls.filter((call) => call.command === "start_chat_v2").length, 1, "a goal cannot replace active planning");
+
+      startEntered = deferred(); settled = deferred();
+      await context.auditCallbacks.onSubmit("Continue", [], undefined, undefined, [], [{ kind: "plan_mode" }]);
+      await startEntered.promise;
+      planReview = { active: true, proposal };
+      await publishCompletion("Event content is not the authoritative plan text");
+      await tick();
       assert.equal(plan()?.phase, "review");
       assert.equal(plan()?.markdown, markdown);
+      assert.equal(plan()?.proposalId, proposal.id);
+
       for (const status of ["failed", "completed"]) {
-        startEntered = deferred();
-        settled = deferred();
-        await context.auditCallbacks.onSubmit("Implement the confirmed plan", [], undefined, undefined, [], [], "Implement plan", plan().markdown);
+        startEntered = deferred(); settled = deferred();
+        await context.auditCallbacks.onSubmit("Implement the confirmed plan", [], undefined, undefined, [], [], "Implement plan", proposal);
         await startEntered.promise;
         assert.equal(plan()?.phase, "executing");
         assert.equal(submitted.initialPlanMode, false);
         assert.equal(submitted.sessionId, "audit-session");
-        assert.equal(calls.filter((call) => call.command === "set_plan_mode").at(-1).args.active, false);
-        assert.ok(submitted.prompt.includes(markdown), "execute the exact plan that was shown");
-        await publishCompletion(status === "completed" ? "Implementation verified" : "Execution failed", status);
+        assert.equal(submitted.confirmedPlanId, proposal.id);
+        assert.equal(calls.filter((call) => call.command === "set_plan_mode").length, 0);
+        assert.ok(!submitted.prompt.includes(markdown), "text is resolved by the backend");
+        if (status === "completed") planReview = { active: false, proposal: null };
+        await publishCompletion(status === "completed" ? "Implementation verified" : "Rejected before consuming proposal", status);
+        await tick();
         assert.equal(plan()?.phase, status === "failed" ? "review" : undefined);
       }
       return;
@@ -279,7 +298,7 @@ for (const images of [false, true]) {
 }
 
 
-test("planning proposes a real answer, retries failed execution, and clears only on success", options, async () => {
+test("planning reviews only a durable proposal and confirms its ID without unlocking in the UI", options, async () => {
   await exerciseRun({ fresh: true, planning: true });
 });
 

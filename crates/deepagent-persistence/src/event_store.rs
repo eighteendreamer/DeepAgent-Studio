@@ -45,7 +45,7 @@ mod search_repair_tests;
 #[cfg(test)]
 mod search_selection_tests;
 pub use crate::session_files::page::{SessionEventPage, SessionPageBudget, SessionPageCursor};
-pub use plan_mode::SessionPlanMode;
+pub use plan_mode::{PlanProposal, PlanReviewState, SessionPlanMode};
 
 /// Existing repository facade over session metadata and file-backed events.
 pub struct EventStore<'db> {

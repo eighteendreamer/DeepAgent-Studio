@@ -1,3 +1,5 @@
+import type { PlanProposal } from "../api";
+
 export type GoalPreview = {
   runId: string;
   text: string;
@@ -7,7 +9,7 @@ export type GoalPreview = {
 
 export type PlanPreview = { runId: string } & (
   | { phase: "drafting" | "planning" }
-  | { phase: "review" | "executing"; markdown: string }
+  | { phase: "review" | "executing"; markdown: string; proposalId: string }
 );
 
 export type ConversationModePreview = {
@@ -28,14 +30,13 @@ export function toggleGoalPreview(goal: GoalPreview, now: number): GoalPreview {
 export function settlePlanPreview(
   plan: PlanPreview | undefined,
   runId: string,
-  succeeded: boolean,
-  answer: string,
+  active: boolean,
+  proposal: PlanProposal | null,
 ): PlanPreview | undefined {
   if (plan?.runId !== runId) return plan;
-  if (plan.phase === "executing") return succeeded ? undefined : { ...plan, phase: "review" };
-  if (plan.phase !== "drafting") return plan;
-  return succeeded && answer.trim()
-    ? { runId, phase: "review", markdown: answer }
+  if (!active) return undefined;
+  return proposal
+    ? { runId, phase: "review", markdown: proposal.markdown, proposalId: proposal.id }
     : { runId, phase: "planning" };
 }
 

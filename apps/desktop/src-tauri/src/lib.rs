@@ -1932,8 +1932,12 @@ async fn start_chat_v2(
     preflight_tools: Option<Vec<PreflightToolCallDto>>,
     preflight_abort_message: Option<String>,
     initial_plan_mode: Option<bool>,
+    confirmed_plan_id: Option<String>,
     attachments: Option<Vec<deepagent_app_core::InputAttachment>>,
 ) -> Result<StartChatV2Ack, String> {
+    if confirmed_plan_id.is_some() && (session_id.is_none() || initial_plan_mode == Some(true)) {
+        return Err("Plan confirmation requires an existing session in review".into());
+    }
     let run_id = run_id.unwrap_or_else(|| format!("run_{}", deepagent_core::id::EventId::new()));
     // Decide the session identity BEFORE the run is spawned. Minting it inside
     // the task and announcing it later through `session_registered` left the UI
@@ -1944,6 +1948,7 @@ async fn start_chat_v2(
     let admission_run_id = run_id.clone();
     let admission_mode = env_mode.clone();
     let admission_input = prompt.clone();
+    let confirming = confirmed_plan_id.is_some();
     let (session_id, prepared) = run_blocking(move || {
         let id = match session_id {
             Some(id) => id,
@@ -1951,9 +1956,16 @@ async fn start_chat_v2(
                 .create_session(admission_mode.as_deref())
                 .map_err(|error| error.to_string())?,
         };
-        let prepared = admission_chat
-            .admit_run_input(&admission_run_id, &id, &admission_input)
-            .map_err(|error| error.to_string())?;
+        let prepared = if confirming {
+            admission_chat
+                .admit_run(&admission_run_id, &id)
+                .map_err(|error| error.to_string())?;
+            None
+        } else {
+            admission_chat
+                .admit_run_input(&admission_run_id, &id, &admission_input)
+                .map_err(|error| error.to_string())?
+        };
         Ok((Some(id), prepared))
     })
     .await?;
@@ -1990,7 +2002,18 @@ async fn start_chat_v2(
                 },
             );
         };
-        let result = if let Some(prepared) = prepared {
+        let result = if let (Some(id), Some(proposal)) = (session_id.as_deref(), confirmed_plan_id)
+        {
+            chat.run_confirmed_plan(
+                id,
+                proposal,
+                &run_id,
+                connection_id.as_deref(),
+                on_event,
+                on_approval,
+            )
+            .await
+        } else if let Some(prepared) = prepared {
             chat.run_prepared(prepared, &prompt, on_event, on_approval)
                 .await
         } else {
@@ -3159,6 +3182,20 @@ fn cancel_subagent(
         accepted,
         state: if accepted { "cancelling" } else { "not_found" }.to_string(),
     })
+}
+
+#[tauri::command]
+async fn get_plan_review(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<serde_json::Value, String> {
+    let chat = state.chat.clone();
+    run_blocking(move || {
+        chat.plan_review(&session_id)
+            .and_then(|review| serde_json::to_value(review).map_err(Into::into))
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -8292,6 +8329,7 @@ pub fn run() {
             subagent_runs,
             cancel_subagent,
             get_plan_mode,
+            get_plan_review,
             set_plan_mode,
             get_approval_policy,
             set_approval_policy,

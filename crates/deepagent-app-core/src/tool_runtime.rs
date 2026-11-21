@@ -498,22 +498,6 @@ pub(crate) fn register_knowledge_write_tool(
     Ok(())
 }
 
-/// Register the `enter_plan_mode` / `exit_plan_mode` toggles over the shared
-/// [`PlanMode`](deepagent_builtins::PlanMode) flag for the current session.
-/// Main-run only — sub-agents inherit the parent's plan-mode decision.
-pub(crate) fn register_plan_mode_tools(
-    registry: &mut ToolRegistry,
-    plan: &deepagent_builtins::PlanMode,
-) -> Result<()> {
-    registry.register(Arc::new(deepagent_builtins::EnterPlanModeTool::new(
-        plan.clone(),
-    )))?;
-    registry.register(Arc::new(deepagent_builtins::ExitPlanModeTool::new(
-        plan.clone(),
-    )))?;
-    Ok(())
-}
-
 /// Everything the MAIN run needs on top of the base toolset (see
 /// [`MainRunToolsetRequest`]). Assembled by [`build_main_run_toolset`], the
 /// single entry point for main-run tool wiring.
@@ -555,7 +539,6 @@ where
     /// Cross-session memory backend for `memory_write`/`memory_recall`. `None`
     /// leaves the tools unregistered (headless/tests).
     pub(crate) memory_backend: Option<Arc<dyn deepagent_builtins::MemoryBackend>>,
-    pub(crate) plan: deepagent_builtins::PlanMode,
     #[cfg(all(
         feature = "desktop-screen",
         any(windows, target_os = "macos", target_os = "linux")
@@ -571,7 +554,7 @@ where
 
 /// Single entry point for the MAIN run's tool wiring (kernel-refactor Phase
 /// A). Fixed order — base built-ins → MCP adapters → `task` →
-/// `knowledge_write` → plan-mode toggles → `skill` → tool-search manifest
+/// `knowledge_write` → `skill` → tool-search manifest
 /// snapshot — matching the pre-consolidation `run_in_session` sequence
 /// byte-for-byte. The manifest MUST be prepared last so deferred-tool
 /// snapshots cover every registered tool.
@@ -631,7 +614,6 @@ where
         )))?;
     }
     register_cron_tools(&mut registry, cron.as_ref().cloned());
-    register_plan_mode_tools(&mut registry, &request.plan)?;
     let skills = register_skill_tool(&mut registry, request.skills)?;
     // History-snip tool (Claude Code HISTORY_SNIP): lets the model free
     // context by dropping clearly-finished earlier segments. Registered

@@ -44,16 +44,141 @@ fn project(loaded: &session_files::LoadedSessionFile) -> Result<Option<SessionPl
     Ok(state)
 }
 
+/// Reviewable output of the last completed planning task.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanProposal {
+    pub id: String,
+    pub markdown: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PlanReviewState {
+    pub active: bool,
+    pub proposal: Option<PlanProposal>,
+}
+
+fn proposal(
+    loaded: &session_files::LoadedSessionFile,
+    mode: SessionPlanMode,
+) -> Option<PlanProposal> {
+    use deepagent_core::message::Role;
+
+    if !mode.active {
+        return None;
+    }
+    let mut task = None;
+    let mut answer = None;
+    let mut succeeded = false;
+    for event in loaded.events.iter().filter(|event| {
+        mode.source_sequence
+            .is_none_or(|sequence| event.sequence > sequence)
+    }) {
+        match &event.payload {
+            EventPayload::SessionStarted { .. } | EventPayload::SessionEnded { .. } => {
+                task = None;
+                answer = None;
+                succeeded = false;
+            }
+            EventPayload::MessageAppended { message } if message.role == Role::User => {
+                task = None;
+                answer = None;
+                succeeded = false;
+            }
+            EventPayload::TaskCreated { task_id, .. } => {
+                task = Some(*task_id);
+                answer = None;
+                succeeded = false;
+            }
+            EventPayload::MessageAppended { message }
+                if task.is_some() && !succeeded && message.role == Role::Assistant =>
+            {
+                answer = Some((event.id, message.content.as_str()));
+            }
+            EventPayload::RunTerminal { task_id, kind, .. }
+                if task.is_some() && *task_id == task =>
+            {
+                succeeded = kind == "succeeded";
+            }
+            _ => {}
+        }
+    }
+    if !succeeded {
+        return None;
+    }
+    answer.and_then(|(id, text)| {
+        let markdown = text
+            .trim()
+            .strip_prefix("<proposed_plan>")?
+            .strip_suffix("</proposed_plan>")?
+            .trim();
+        if markdown.is_empty()
+            || markdown.contains("<proposed_plan>")
+            || markdown.contains("</proposed_plan>")
+        {
+            return None;
+        }
+        Some(PlanProposal {
+            id: format!("{VERSION}:{}:{id}", mode.history_generation),
+            markdown: markdown.to_owned(),
+        })
+    })
+}
+
+fn unknown_mode() -> CoreError {
+    CoreError::invalid("Plan mode state is unknown for this legacy session; explicitly select /plan or /execute before continuing")
+}
+
 impl EventStore<'_> {
+    pub fn session_plan_review(&self, id: SessionId) -> Result<PlanReviewState> {
+        let loaded = self
+            .load_session_file(id)?
+            .ok_or_else(|| CoreError::not_found(format!("session {id}")))?;
+        let mode = project(&loaded)?.ok_or_else(unknown_mode)?;
+        Ok(PlanReviewState {
+            active: mode.active,
+            proposal: proposal(&loaded, mode),
+        })
+    }
+
+    /// Consume the current proposal and leave planning in the same file-lock
+    /// scope. The caller holds the admitted run's session dispatch owner.
+    pub fn confirm_session_plan(
+        &self,
+        id: SessionId,
+        proposal_id: &str,
+        now: Timestamp,
+    ) -> Result<PlanProposal> {
+        let _activity = self.acquire_activity(id)?;
+        let _io = self.db.lock_session_io()?;
+        let _file_lock = session_files::lock_session(&self.db.session_files_root(), id)?;
+        let loaded = session_files::load(&self.db.session_files_root(), id)?
+            .ok_or_else(|| CoreError::not_found(format!("session {id}")))?;
+        verify_contiguous(&loaded.events, id, 0)?;
+        let mode = project(&loaded)?.ok_or_else(unknown_mode)?;
+        let confirmed = proposal(&loaded, mode)
+            .filter(|plan| plan.id == proposal_id)
+            .ok_or_else(|| {
+                CoreError::invalid("the plan is no longer available for confirmation")
+            })?;
+        self.append_locked(
+            id,
+            EventPayload::PlanModeChanged {
+                version: VERSION,
+                active: false,
+            },
+            now,
+        )?;
+        Ok(confirmed)
+    }
+
     /// Replay the authoritative source, including changes made by another
     /// handle or by fork/rewind. A missing legacy state is not an implicit exit.
     pub fn session_plan_mode(&self, id: SessionId) -> Result<SessionPlanMode> {
         let loaded = self
             .load_session_file(id)?
             .ok_or_else(|| CoreError::not_found(format!("session {id}")))?;
-        project(&loaded)?.ok_or_else(|| CoreError::invalid(
-            "Plan mode state is unknown for this legacy session; explicitly select /plan or /execute before continuing"
-        ))
+        project(&loaded)?.ok_or_else(unknown_mode)
     }
 
     /// Acknowledge a selection only after the original append commit succeeds.

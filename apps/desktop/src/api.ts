@@ -1414,6 +1414,7 @@ export async function runChat(
    */
   onSessionReady?: (sessionId: string) => void,
   abortSignal?: AbortSignal,
+  confirmedPlanId?: string,
 ): Promise<string> {
   const invoke = getInvoke();
   if (invoke) {
@@ -1494,6 +1495,7 @@ export async function runChat(
         preflightTools,
         preflightAbortMessage: preflightAbortMessage ?? null,
         initialPlanMode,
+        confirmedPlanId,
         attachments,
       });
       admitted = true;
@@ -1570,6 +1572,15 @@ export async function stopChat(sessionId: string): Promise<boolean> {
 }
 
 /** Whether a session is currently in read-only Plan mode. */
+export type PlanProposal = { id: string; markdown: string };
+
+type PlanReviewState = { active: boolean; proposal: PlanProposal | null };
+
+export async function getPlanReview(sessionId: string): Promise<PlanReviewState> {
+  const invoke = getInvoke();
+  return invoke ? invoke<PlanReviewState>("get_plan_review", { sessionId }) : { active: false, proposal: null };
+}
+
 export async function getPlanMode(sessionId: string): Promise<boolean> {
   const invoke = getInvoke();
   if (invoke) return invoke<boolean>("get_plan_mode", { sessionId });

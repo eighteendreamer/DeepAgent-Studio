@@ -197,6 +197,7 @@ interface Props {
   stopping?: boolean;
   /** True when the current session is in read-only Plan mode. */
   planMode?: boolean | null;
+  goalModeActive?: boolean;
   onExitPlanMode?: () => void;
   /** Active project path used for @ file/folder search. */
   activeProjectPath?: string | null;
@@ -223,6 +224,7 @@ export function Composer({
   onStop,
   stopping = false,
   planMode = false,
+  goalModeActive = false,
   onExitPlanMode,
   activeProjectPath = null,
   footer,
@@ -265,7 +267,8 @@ export function Composer({
   const [selectedSkills, setSelectedSkills] = useState<ComposerSkillSelection[]>([]);
   const [selectedMentions, setSelectedMentions] = useState<InlineMention[]>([]);
   const [draftMode, setDraftMode] = useState<"goal" | "plan" | null>(null);
-  const mode = draftMode ?? (planMode === true ? "plan" : null);
+  const mode = planMode === true ? "plan" : draftMode === "plan" && goalModeActive ? null : draftMode;
+  const canChooseGoal = mode !== "plan" && planMode !== null;
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
   const [draftValue, setDraftValue] = useState(value);
   const [cursorPos, setCursorPos] = useState(value.length);
@@ -698,7 +701,10 @@ export function Composer({
         description: t("composer.plan.description"),
       },
     ];
-    const addItems = addChoices.filter((item) => matches(item.title) || matches(item.description));
+    const addItems = addChoices.filter((item) =>
+      !(item.type === "goal" && !canChooseGoal) &&
+      !(item.type === "plan-mode" && (mode === "goal" || goalModeActive)) &&
+      (matches(item.title) || matches(item.description)));
     if (addItems.length > 0) {
       sections.push({ key: "add", label: "添加", items: addItems });
     }
@@ -770,7 +776,7 @@ export function Composer({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [activeAtToken, activeProjectPath, plugins, selectedMentions, slashOpen, t]);
+  }, [mode, canChooseGoal, goalModeActive, activeAtToken, activeProjectPath, plugins, selectedMentions, slashOpen, t]);
 
   const chooseSlash = (cmd: SlashChoice) => {
     const replaceWholeRootSlash = !activeSlashToken && draftValue.startsWith("/");
@@ -862,6 +868,8 @@ export function Composer({
     }
 
     if (choice.type === "goal" || choice.type === "plan-mode") {
+      if (choice.type === "goal" && !canChooseGoal) return;
+      if (choice.type === "plan-mode" && (mode === "goal" || goalModeActive)) return;
       const nextDraft = draftValue.slice(0, rawStart) + draftValue.slice(rawEnd);
       setDraftMode(choice.type === "goal" ? "goal" : "plan");
       setDraftValue(nextDraft);

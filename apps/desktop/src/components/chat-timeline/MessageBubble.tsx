@@ -254,22 +254,24 @@ export function UserMessageBubble({
 export function AssistantMessageBubble({
   block,
   onOpenUrl,
-  planPhase,
+  streaming,
 }: {
   block: Extract<ChatBlock, { kind: "assistant" }>;
   onOpenUrl?: (url: string) => void;
-  planPhase?: "drafting" | "ready";
+  streaming?: boolean;
 }) {
   const { t } = useTranslation();
-  if (planPhase && block.tone !== "error") {
+  const wrappedPlan = /^<proposed_plan>([\s\S]*)<\/proposed_plan>$/.exec(block.text.trim())?.[1].trim();
+  const plan = wrappedPlan && !/<\/?proposed_plan>/.test(wrappedPlan) ? wrappedPlan : null;
+  if (plan && block.tone !== "error") {
     return (
       <section data-assistant-plan className="min-w-0 rounded-xl border border-border-theme bg-elevated-bg">
         <div className="flex items-center gap-2 border-b border-border-theme px-4 py-2.5 text-xs text-text-secondary">
-          <ListChecks aria-hidden="true" className="size-4" />{t(planPhase === "drafting" ? "composer.plan.drafting" : "composer.plan.proposal")}
+          <ListChecks aria-hidden="true" className="size-4" />{t(streaming ? "composer.plan.drafting" : "composer.plan.proposal")}
         </div>
         <div className="custom-scrollbar max-h-80 overflow-y-auto px-4 py-3">
           <MarkdownText
-            text={block.text}
+            text={plan}
             onOpenUrl={onOpenUrl}
             className="[&_h1]:mb-3 [&_h1]:text-2xl [&_h1]:font-semibold [&_h2]:mb-1 [&_h2]:mt-4 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:font-semibold [&_ol]:list-decimal [&_ul]:list-disc [&_ol]:pl-6 [&_ul]:pl-6"
           />

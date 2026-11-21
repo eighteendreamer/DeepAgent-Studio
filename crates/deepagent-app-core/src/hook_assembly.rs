@@ -154,21 +154,23 @@ pub(crate) fn assemble_run_hooks(request: HookAssemblyRequest<'_>) -> Result<Hoo
         hooks.register(HookPoint::BeforeToolUse, office_skill_guard.clone());
         hooks.register(HookPoint::AfterToolUse, office_skill_guard);
     }
-    register_extension_hooks(
-        &mut hooks,
-        ExtensionHookRequest {
-            input_scope: request.input_scope,
-            settings: request.settings,
-            run_config: request.run_config,
-            project_hooks: request.project_hooks,
-            plugin_projection: request.plugin_projection,
-            root: request.root,
-            sink: request.sink,
-            project_hook_trust: request.project_hook_trust,
-            runtime_environment: request.runtime_environment,
-        },
-        &hook_action_executor,
-    )?;
+    if !request.plan.is_active()? {
+        register_extension_hooks(
+            &mut hooks,
+            ExtensionHookRequest {
+                input_scope: request.input_scope,
+                settings: request.settings,
+                run_config: request.run_config,
+                project_hooks: request.project_hooks,
+                plugin_projection: request.plugin_projection,
+                root: request.root,
+                sink: request.sink,
+                project_hook_trust: request.project_hook_trust,
+                runtime_environment: request.runtime_environment,
+            },
+            &hook_action_executor,
+        )?;
+    }
     Ok(HookAssemblyResult {
         hooks: Arc::new(hooks),
     })

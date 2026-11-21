@@ -1393,6 +1393,7 @@ export function ChatView({
               onStop={onStop}
               stopping={stopping}
               planMode={planMode}
+              goalModeActive={!!goalPreview}
               onExitPlanMode={onExitPlanMode}
               activeProjectPath={activeProjectPath}
               contextUsage={contextUsage}

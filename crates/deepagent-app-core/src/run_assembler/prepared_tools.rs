@@ -119,7 +119,6 @@ pub(super) struct MainRunPreparationRequest<'a> {
     pub(super) plugin_registry: Option<Arc<deepagent_mcp::McpRegistry>>,
     pub(super) browser_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     pub(super) pet_tool: Option<Arc<dyn deepagent_tools::Tool>>,
-    pub(super) plan: deepagent_builtins::PlanMode,
     pub(super) discovered: DiscoveredToolSet,
     pub(super) search_mode: deepagent_builtins::ToolSearchMode,
     pub(super) search_threshold: usize,
@@ -185,7 +184,6 @@ impl RunAssembler<'_> {
                 any(windows, target_os = "macos", target_os = "linux")
             ))]
             screen_capture: request.screen_capture,
-            plan: request.plan,
             skills: self.skills.as_ref(),
             tool_search_mode: request.search_mode,
             tool_search_discovered: request.discovered,

@@ -134,13 +134,13 @@ test("H215 actual archive callback changes the screen only after a successful du
 });
 
 // Execute the production session-activation effect, including its cleanup.
-function planModeEffect(getPlanMode) {
+function planModeEffect(getPlanMode, proposal = null) {
   const file = path.resolve(__dirname, "../src/App.tsx");
   const ast = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   let expression;
   function visit(node) {
     if (ts.isCallExpression(node) && node.expression.getText(ast) === "useEffect"
-      && node.arguments[0]?.getText(ast).includes("getPlanMode(activeId)")) {
+      && node.arguments[0]?.getText(ast).includes("getPlanReview(sessionId)")) {
       assert.equal(expression, undefined, "one authoritative activation effect");
       expression = node.arguments[0].getText(ast);
     }
@@ -148,12 +148,15 @@ function planModeEffect(getPlanMode) {
   }
   visit(ast);
   assert.ok(expression);
-  const state = { mode: true, errors: [] };
+  const state = { mode: true, preview: {}, errors: [] };
   const bindings = {
     activeId: "synthetic-session", activeIdRef: { current: null },
     view: "chat", activePendingRunKey: null,
     activeSessionRevision: 1,
-    sessionPrefetch: { take: async () => ({ context_usage: null }) }, getPlanMode,
+    sessionPrefetch: { take: async () => ({ context_usage: null }) },
+    getPlanReview: async () => ({ active: await getPlanMode(), proposal }),
+    activeRunIdsRef: { current: new Map() },
+    updateModePreview: (_, update) => { state.preview = update(state.preview); },
     setDetail: () => {}, setContextUsageByKey: () => {},
     setPlanMode: (value) => { state.mode = value; },
     message: { error: (error) => state.errors.push(error) },
@@ -194,4 +197,13 @@ test("a stale plan-state rejection cannot change another session or publish its 
   await new Promise(setImmediate);
   assert.equal(f.state.mode, false);
   assert.deepEqual(f.state.errors, []);
+});
+
+test("activating a reopened plan session restores the review identity", async () => {
+  const f = planModeEffect(async () => true, { id: "durable-proposal", markdown: "# A plan" });
+  await new Promise(setImmediate);
+  assert.equal(f.state.mode, true);
+  assert.deepEqual(f.state.preview.plan, {
+    runId: "durable-proposal", proposalId: "durable-proposal", phase: "review", markdown: "# A plan",
+  });
 });

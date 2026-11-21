@@ -28,7 +28,7 @@ function sessionLoader() {
       activeIdRef: { current: null },
       activeSessionRevision: 1,
       sessionPrefetch: { take: async id => { calls.push(["detail", id]); return {}; } },
-      getPlanMode: async id => { calls.push(["plan", id]); throw new Error("unknown legacy mode"); },
+      getPlanReview: async id => { calls.push(["plan", id]); throw new Error("unknown legacy mode"); },
       setDetail() {}, setContextUsageByKey() {},
       setPlanMode(value) { planMode = value; },
       message: { error(error) { errors.push(error); } },

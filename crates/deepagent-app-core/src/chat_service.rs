@@ -1348,8 +1348,53 @@ impl ChatService {
         deepagent_builtins::PlanMode::for_session(self.db.clone(), session_id)?.is_active()
     }
 
+    pub fn plan_review(
+        &self,
+        session_id: &str,
+    ) -> Result<deepagent_persistence::event_store::PlanReviewState> {
+        deepagent_persistence::event_store::EventStore::new(&self.db)
+            .session_plan_review(session_id.parse()?)
+    }
+
+    /// Continue through the normal chat pipeline. Confirming consumes the
+    /// authoritative proposal under the same session ownership as execution.
+    pub async fn run_confirmed_plan<F, A>(
+        &self,
+        session_id: &str,
+        proposal_id: String,
+        run_id: &str,
+        connection_id: Option<&str>,
+        on_event: F,
+        on_approval: A,
+    ) -> Result<String>
+    where
+        F: Fn(RuntimeEvent) + Send + 'static,
+        A: Fn(ApprovalRequestDto) + Send + Sync + 'static,
+    {
+        let mut assembler = self.run_assembler();
+        assembler.confirmed_plan_id = Some(proposal_id);
+        assembler
+            .run(
+                "Implement the plan I confirmed and verify the result.",
+                Some(session_id),
+                None,
+                connection_id,
+                Vec::new(),
+                None,
+                false,
+                Some(run_id),
+                HarnessRunOverrides::default(),
+                on_event,
+                on_approval,
+            )
+            .await
+    }
+
     /// Set the session's read-only Plan mode flag and return the new state.
     pub fn set_plan_mode(&self, session_id: &str, active: bool) -> Result<bool> {
+        let store = deepagent_persistence::event_store::EventStore::new(&self.db);
+        let _activity = store.acquire_activity(session_id.parse()?)?;
+        let _dispatch = store.acquire_dispatch(session_id.parse()?)?;
         deepagent_builtins::PlanMode::for_session(self.db.clone(), session_id)?.set(active)?;
         Ok(active)
     }
@@ -1906,6 +1951,7 @@ impl ChatService {
             remote_ops_factory: &self.remote_ops_factory,
             attachments: Vec::new(),
             prepared_run: None,
+            confirmed_plan_id: None,
         }
     }
 }

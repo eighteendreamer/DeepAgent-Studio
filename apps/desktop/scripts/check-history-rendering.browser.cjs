@@ -28,7 +28,7 @@ async function scenario(browser, math) {
     getSettings: `{ return {configured:true,available_models:["deepseek-flash"],model_capabilities:[],chat_model:"deepseek-flash",reasoning_effort:"high"}; }`,
     listSessions: `{ return [window.historyFixture.detail.summary]; }`,
     getSessionDetail: `{ window.historyFixture.reads++; return window.historyFixture.detail; }`,
-    getPlanMode: `{ window.historyFixture.planReads++; throw new Error("unknown legacy plan mode"); }`,
+    getPlanReview: `{ window.historyFixture.planReads++; throw new Error("unknown legacy plan mode"); }`,
   };
   await page.route("**/src/api.ts", async route => {
     const response = await route.fetch();

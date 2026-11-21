@@ -12,6 +12,8 @@ struct PlanModel(Mutex<Vec<Value>>, Vec<PlanOperation>);
 enum PlanOperation {
     Select(bool),
     Write(&'static str),
+    Reply(&'static str),
+    Ask,
 }
 
 #[async_trait]
@@ -39,6 +41,15 @@ impl HttpTransport for PlanModel {
                     &format!("audit-mode-{step}"),
                     "write_file",
                     json!({"path":path,"content":WRITTEN}),
+                ),
+                PlanOperation::Reply(text) => {
+                    super::responses_fixture::text(&format!("audit-plan-answer-{step}"), text)
+                }
+                PlanOperation::Ask => super::responses_fixture::call(
+                    &format!("audit-mode-{step}"),
+                    "ask_user_question",
+                    json!({"questions":[{"question":"Which format?","header":"Format",
+                        "options":[{"label":"Text"},{"label":"JSON"}]}]}),
                 ),
             }
         } else if self.1.is_empty() && step % 2 == 0 {
@@ -309,14 +320,12 @@ async fn plan_lifecycle_exit_does_not_grant_read_only_write_permissions() {
         .unwrap();
     let model = Arc::new(PlanModel(
         Mutex::new(Vec::new()),
-        vec![
-            PlanOperation::Select(false),
-            PlanOperation::Write("must-stay-absent.txt"),
-        ],
+        vec![PlanOperation::Write("must-stay-absent.txt")],
     ));
     let chat = ChatService::new(db, config, model.clone(), temp.path());
     let id = chat.create_session(None).unwrap();
     assert!(chat.set_plan_mode(&id, true).unwrap());
+    assert!(!chat.set_plan_mode(&id, false).unwrap());
     chat.run_in_session_with_overrides(
         "Execute the supplied synthetic permission control.",
         Some(&id),
@@ -338,12 +347,12 @@ async fn plan_lifecycle_exit_does_not_grant_read_only_write_permissions() {
     assert!(!chat.is_plan_mode(&id).unwrap());
     assert!(!temp.path().join("must-stay-absent.txt").exists());
     let requests = model.0.lock().unwrap();
-    assert_eq!(requests.len(), 3);
-    let outputs: Vec<_> = requests[2]["input"]
+    assert_eq!(requests.len(), 2);
+    let outputs: Vec<_> = requests[1]["input"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|item| item["type"] == "function_call_output" && item["call_id"] == "audit-mode-1")
+        .filter(|item| item["type"] == "function_call_output" && item["call_id"] == "audit-mode-0")
         .collect();
     assert_eq!(outputs.len(), 1);
     let result: Value = serde_json::from_str(outputs[0]["output"].as_str().unwrap()).unwrap();
@@ -356,63 +365,146 @@ async fn plan_lifecycle_exit_does_not_grant_read_only_write_permissions() {
 }
 
 #[tokio::test]
-async fn plan_lifecycle_model_tools_commit_before_the_next_write_gate() {
+async fn plan_lifecycle_review_reopen_confirm_and_implement_in_new_workspace() {
+    const PLAN: &str = "<proposed_plan>\n# Deliver the report\n\n1. Write result.txt.\n2. Verify its contents.\n</proposed_plan>";
     let temp = tempfile::tempdir().unwrap();
-    let db = Arc::new(Database::open(temp.path().join("state.sqlite")).unwrap());
-    let config = settings(db.clone(), Arc::new(MemorySecretStore::new()));
-    crate::registry_fixture::configure(&config, "offline-audit-placeholder")
-        .await
-        .unwrap();
+    let workspace = temp.path().join("workspace");
+    std::fs::create_dir(&workspace).unwrap();
+    let database = temp.path().join("state.sqlite");
+    let secrets = Arc::new(MemorySecretStore::new());
     let model = Arc::new(PlanModel(
         Mutex::new(Vec::new()),
         vec![
-            PlanOperation::Select(true),
-            PlanOperation::Write("while-active.txt"),
             PlanOperation::Select(false),
-            PlanOperation::Write("after-exit.txt"),
+            PlanOperation::Write("forbidden.txt"),
+            PlanOperation::Reply("I need to investigate further."),
+            PlanOperation::Ask,
+            PlanOperation::Reply(PLAN),
+            PlanOperation::Write("result.txt"),
+            PlanOperation::Reply("Verified."),
         ],
     ));
-    let chat = ChatService::new(db.clone(), config, model.clone(), temp.path());
-    let id = chat
-        .run(
-            "Execute the supplied synthetic sequence and report tool results.",
-            |_| {},
-            |_| {},
-        )
+    let (notification, mut questions) = tokio::sync::mpsc::unbounded_channel();
+    let db = Arc::new(Database::open(&database).unwrap());
+    let config = settings(db.clone(), secrets.clone());
+    crate::registry_fixture::configure(&config, "offline-audit-placeholder")
         .await
         .unwrap();
-    assert!(!chat.is_plan_mode(&id).unwrap());
-    assert!(!temp.path().join("while-active.txt").exists());
+    let chat = ChatService::new(db, config, model.clone(), &workspace).with_question_notifier(
+        move |question| {
+            notification.send(question).unwrap();
+        },
+    );
+    let id = chat.create_session(None).unwrap();
+    chat.run_in_session(
+        "Assess this workspace",
+        Some(&id),
+        None,
+        None,
+        Vec::new(),
+        None,
+        true,
+        None,
+        |_| {},
+        |_| panic!("planning should not request write approval"),
+    )
+    .await
+    .unwrap();
+    assert!(chat.is_plan_mode(&id).unwrap());
+    assert!(
+        chat.plan_review(&id).unwrap().proposal.is_none(),
+        "ordinary replies are not plans"
+    );
+    assert!(!workspace.join("forbidden.txt").exists());
+    let plan_turn = chat.run_in_session(
+        "Continue planning",
+        Some(&id),
+        None,
+        None,
+        Vec::new(),
+        None,
+        false,
+        None,
+        |_| {},
+        |_| panic!("unexpected approval"),
+    );
+    let answer = async {
+        let question = tokio::time::timeout(std::time::Duration::from_secs(15), questions.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(question.session_id, id);
+        assert!(
+            chat.set_plan_mode(&id, false).is_err(),
+            "an active plan may not be unlocked"
+        );
+        assert!(chat.resolve_question(
+            &id,
+            &question.question_id,
+            Some([("Which format?".to_owned(), "Text".to_owned())].into())
+        ));
+    };
+    let (planned, ()) = tokio::join!(plan_turn, answer);
+    planned.unwrap();
+    let plan = chat
+        .plan_review(&id)
+        .unwrap()
+        .proposal
+        .expect("a successful explicit proposal");
+    assert!(!workspace.join("result.txt").exists());
+    drop(chat);
+    let db = Arc::new(Database::open(&database).unwrap());
+    let chat = ChatService::new(db.clone(), settings(db, secrets), model.clone(), &workspace);
+    assert_eq!(chat.plan_review(&id).unwrap().proposal.unwrap(), plan);
+    assert!(chat
+        .run_confirmed_plan(
+            &id,
+            "stale".into(),
+            "stale-confirmation",
+            None,
+            |_| {},
+            |_| {}
+        )
+        .await
+        .is_err());
+    assert_eq!(chat.plan_review(&id).unwrap().proposal.unwrap(), plan);
+    assert_eq!(model.0.lock().unwrap().len(), 5);
+    chat.run_confirmed_plan(
+        &id,
+        plan.id.clone(),
+        "valid-confirmation",
+        None,
+        |_| {},
+        |_| panic!("test fixture should permit writes"),
+    )
+    .await
+    .unwrap();
     assert_eq!(
-        std::fs::read_to_string(temp.path().join("after-exit.txt")).unwrap(),
+        std::fs::read_to_string(workspace.join("result.txt")).unwrap(),
         WRITTEN
     );
+    assert!(!chat.is_plan_mode(&id).unwrap());
+    assert!(chat.plan_review(&id).unwrap().proposal.is_none());
+    assert!(chat
+        .run_confirmed_plan(&id, plan.id, "duplicate-confirmation", None, |_| {}, |_| {})
+        .await
+        .is_err());
     let requests = model.0.lock().unwrap();
-    assert_eq!(requests.len(), 5);
-    for (index, ok) in [true, false, true, true].into_iter().enumerate() {
-        let call = format!("audit-mode-{index}");
-        let outputs: Vec<_> = requests[index + 1]["input"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|item| item["type"] == "function_call_output" && item["call_id"] == call)
-            .collect();
-        assert_eq!(outputs.len(), 1);
-        let output: Value = serde_json::from_str(outputs[0]["output"].as_str().unwrap()).unwrap();
-        assert_eq!(output["status"] == "ok", ok);
-    }
-    let changes: Vec<_> = deepagent_persistence::event_store::EventStore::new(&db)
-        .load_session(id.parse().unwrap())
-        .unwrap()
-        .into_iter()
-        .filter_map(|event| match event.payload {
-            deepagent_core::event::EventPayload::PlanModeChanged { version: 1, active } => {
-                Some(active)
-            }
-            _ => None,
-        })
-        .collect();
-    assert_eq!(changes, [true, false]);
+    assert_eq!(requests.len(), 7);
+    assert!(requests[0]["instructions"]
+        .to_string()
+        .contains("Plan mode is active"));
+    assert!(!requests[0]["tools"].to_string().contains("exit_plan_mode"));
+    assert!(requests[4]["input"].to_string().contains("Which format?"));
+    assert!(!requests[5]["instructions"]
+        .to_string()
+        .contains("Plan mode is active"));
+    assert!(requests[5]["input"]
+        .to_string()
+        .contains("User-confirmed plan"));
+    assert!(requests[5]["input"]
+        .to_string()
+        .contains("# Deliver the report"));
 }
 
 #[tokio::test]

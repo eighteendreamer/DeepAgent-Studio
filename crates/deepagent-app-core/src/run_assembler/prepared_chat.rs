@@ -327,7 +327,6 @@ impl RunAssembler<'_> {
             sub_base,
             plugin_projection: prepared.plugin_projection.as_ref(),
             plugin_registry: prepared.plugin_registry.clone(),
-            plan: plan.clone(),
             discovered: discovered.clone(),
             search_mode,
             search_threshold,

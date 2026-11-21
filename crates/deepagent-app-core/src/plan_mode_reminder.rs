@@ -35,10 +35,10 @@ use deepagent_tools::ToolOutput;
 
 use crate::system_reminder::{append_to_tool_result, wrap};
 
-/// Reminder text. Aligned with the `enter_plan_mode` / `exit_plan_mode` tool
+/// Reminder text. Aligned with the host-controlled mode
 /// descriptions and with the user-facing slash-command hint so the model
 /// never sees conflicting wording.
-const PLAN_MODE_REMINDER_BODY: &str = "Plan mode is active. Read-only tools are allowed (read_file, glob, grep, code_map_*, list_dir, web_search, web_fetch, knowledge_search, todo_write, task_list). Write/execute tools (write_file, edit_file, multi_edit, bash, git_commit, ...) are disabled. Call exit_plan_mode (or run /execute) when the plan is ready.";
+const PLAN_MODE_REMINDER_BODY: &str = "Plan mode is active. Read-only tools are allowed (read_file, glob, grep, code_map_*, list_dir, web_search, web_fetch, knowledge_search, todo_write, task_list). Write/execute tools (write_file, edit_file, multi_edit, bash, git_commit, ...) are disabled. Propose a plan and wait for the user to confirm.";
 
 /// Decorator that appends the plan-mode reminder to every tool result while a
 /// session's plan-mode flag is set.
@@ -114,7 +114,7 @@ mod tests {
         let reminder = out.value["_system_reminder"].as_str().unwrap();
         assert!(reminder.starts_with("<system-reminder>"));
         assert!(reminder.contains("Plan mode is active"));
-        assert!(reminder.contains("exit_plan_mode"));
+        assert!(reminder.contains("wait for the user"));
         // Original fields preserved.
         assert!(out.value["matches"].is_array());
     }
