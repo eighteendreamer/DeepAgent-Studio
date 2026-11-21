@@ -87,7 +87,6 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [isGitMenuOpen, setIsGitMenuOpen] = useState(false);
   const [composerOverlayCloseSignal, setComposerOverlayCloseSignal] = useState(0);
-  const [isComposerOverlayOpen, setIsComposerOverlayOpen] = useState(false);
   const [isEnvDropdownOpen, setIsEnvDropdownOpen] = useState(false);
   const [envMode, setEnvMode] = useState<"local" | "remote">(() => (localStorage.getItem("envMode") as any) || "local");
   const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(
@@ -381,7 +380,6 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
           textareaMaxHeight={300}
           overlayCloseSignal={composerOverlayCloseSignal}
           onOverlayOpenChange={(open) => {
-            setIsComposerOverlayOpen(open);
             if (open) closeFooterMenus();
           }}
           footer={
@@ -664,11 +662,7 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
 
               {/* Right-aligned: live DeepSeek balance chip. */}
               <div className="ml-auto shrink-0">
-                <BalanceChip
-                  popoverSuppressed={
-                    isDropdownOpen || isEnvDropdownOpen || isGitMenuOpen || isComposerOverlayOpen
-                  }
-                />
+                <BalanceChip />
               </div>
 
             </div>
