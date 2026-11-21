@@ -25,7 +25,7 @@ export function CollapseBlurPanel({
     content.inert = !open;
   }, [open]);
   return (
-    <SpringDisclosure open={open} className={className}>
+    <SpringDisclosure open={open} className={className} unmountOnExit>
         <div
           ref={contentRef}
           aria-hidden={!open}

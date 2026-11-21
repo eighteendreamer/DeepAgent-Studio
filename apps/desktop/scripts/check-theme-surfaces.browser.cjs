@@ -57,7 +57,12 @@ const block={kind:'user',id:'fixture-user',text:'请检查这个用户消息气�
 function Fixture(){
  const [view,setView]=useState('chat'),[category,setCategory]=useState('general'),[search,setSearch]=useState(false),[value,setValue]=useState('');
  const theme=useThemeContext();
- window.__themeFixture={update:theme.updatePreferences};
+ const [suffix,setSuffix]=useState('');
+ window.__themeFixture={update:theme.updatePreferences,setSuffix};
+ if(params.has('streaming')) {
+   const prefix = params.get('streaming') === 'math' ? "Equation $x^2$.\\n\\n" : '';
+   return <div data-fixture-streaming><MarkdownText text={prefix+"\\u0060\\u0060\\u0060javascript\\nconst stable = 1;\\n\\u0060\\u0060\\u0060\\n\\n| Name | Value |\\n| --- | --- |\\n| Ready | 1 |\\n\\n\\u0060\\u0060\\u0060javascript\\nconst next = 2;"+suffix}/></div>;
+ }
  if(location.hash==='#window=canvas') return <CanvasApp/>;
  return <div className="flex h-screen flex-col bg-sidebar-bg font-sans text-text-base">
  <div className="app-titlebar flex h-10 shrink-0 items-center gap-2 px-4"><span>背景表面验证</span>{['chat','settings','skills','knowledge'].map(v=><Button key={v} size="sm" variant="ghost" data-fixture-view={v} onClick={()=>setView(v)}>{v}</Button>)}</div>
@@ -200,8 +205,29 @@ async function run() {
       await page.screenshot({path:path.join(output,'codex-'+mode+'-appearance.png')});
     }
   };
+  const verifyStreamingMarkdown = async () => {
+    for (const renderer of ['basic', 'math']) {
+      await page.goto(url+'?wallpaper=off&streaming='+renderer, {waitUntil:'networkidle', timeout:120000});
+      const output = page.locator('[data-fixture-streaming]');
+      const code = output.locator('code').filter({ has: page.locator('.token') });
+      await code.nth(1).waitFor();
+      if (renderer === 'math') await output.locator('.katex').waitFor();
+      const table = await output.locator('table').elementHandle();
+      const firstToken = await code.first().locator('.token').first().elementHandle();
+      await page.evaluate(() => window.__themeFixture.setSuffix('\nconst appended = 3;\n' + String.fromCharCode(96).repeat(3)));
+      await code.nth(1).getByText('appended', {exact:true}).waitFor();
+      assert.ok(await table.evaluate(node => node === document.querySelector('[data-fixture-streaming] table')), renderer+' should retain the existing table');
+      assert.ok(await firstToken.evaluate(node => node === document.querySelector('[data-fixture-streaming] code .token')), renderer+' should retain highlighted code that did not change');
+      await table.dispose();
+      await firstToken.dispose();
+      results.push({label:'streaming-markdown:'+renderer, retainedTable:true, retainedCode:true});
+    }
+  };
   try {
-    if (!baseline) await verifyPresets();
+    if (!baseline) {
+      await verifyPresets();
+      await verifyStreamingMarkdown();
+    }
     if (presetsOnly) {
       assert.deepEqual(errors, []);
       console.log(JSON.stringify({output, results}, null, 2));

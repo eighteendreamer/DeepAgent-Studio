@@ -2,7 +2,7 @@ import { memo, useEffect, useState } from "react";
 import { MarkdownLoading } from "./MarkdownLoading";
 
 import {
-  createMarkdownComponents,
+  useMarkdownComponents,
   markdownBodyClass,
   type MarkdownTextProps,
 } from "./MarkdownText.shared";
@@ -50,6 +50,7 @@ export const MathMarkdownText = memo(function MathMarkdownText({
   className = "",
   onOpenUrl,
 }: MarkdownTextProps) {
+  const components = useMarkdownComponents(onOpenUrl);
   const [runtime, setRuntime] = useState<MathMarkdownRuntime | null>(() => mathRuntime);
 
   useEffect(() => {
@@ -75,7 +76,7 @@ export const MathMarkdownText = memo(function MathMarkdownText({
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex]}
-        components={createMarkdownComponents(onOpenUrl)}
+        components={components}
       >
         {text}
       </ReactMarkdown>

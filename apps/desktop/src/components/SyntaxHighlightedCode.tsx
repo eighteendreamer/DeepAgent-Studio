@@ -1,4 +1,4 @@
-import type { ComponentPropsWithoutRef } from "react";
+import { memo, type ComponentPropsWithoutRef } from "react";
 import { PrismLight as SyntaxHighlighter } from "react-syntax-highlighter";
 import { vs, vscDarkPlus } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { useThemeContext } from "../theme/ThemeProvider";
@@ -87,7 +87,7 @@ function ThemedCodeTag({ style, ...props }: ComponentPropsWithoutRef<"code">) {
   return <code {...props} style={{ ...style, fontFamily: "inherit" }} />;
 }
 
-export function SyntaxHighlightedCode({
+export const SyntaxHighlightedCode = memo(function SyntaxHighlightedCode({
   language,
   content,
   theme,
@@ -108,4 +108,4 @@ export function SyntaxHighlightedCode({
       {content}
     </SyntaxHighlighter>
   );
-}
+});

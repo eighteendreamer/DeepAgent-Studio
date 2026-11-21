@@ -3,7 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import {
-  createMarkdownComponents,
+  useMarkdownComponents,
   markdownBodyClass,
   type MarkdownTextProps,
 } from "./MarkdownText.shared";
@@ -14,9 +14,10 @@ export const BasicMarkdownText = memo(function BasicMarkdownText({
   className = "",
   onOpenUrl,
 }: MarkdownTextProps) {
+  const components = useMarkdownComponents(onOpenUrl);
   return (
     <div className={markdownBodyClass(tone, className)}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={createMarkdownComponents(onOpenUrl)}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {text}
       </ReactMarkdown>
     </div>

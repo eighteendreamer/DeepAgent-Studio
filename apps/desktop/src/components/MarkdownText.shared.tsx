@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useMemo } from "react";
 
 import { SiteCardBlock } from "./SiteCardBlock";
 import { SlashPanelBlock } from "./SlashPanelBlock";
@@ -23,7 +23,13 @@ export function markdownBodyClass(tone: MarkdownTextProps["tone"], className: st
   } ${className} prose dark:prose-invert max-w-none`;
 }
 
-export function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
+export function useMarkdownComponents(onOpenUrl?: (url: string) => void) {
+  // react-markdown uses these callbacks as component types. Recreating them
+  // when text grows remounts otherwise unchanged tables, code, and widgets.
+  return useMemo(() => createMarkdownComponents(onOpenUrl), [onOpenUrl]);
+}
+
+function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
   return {
     code({ node, inline, className, children, ...props }: any) {
       const match = /language-(\w+(?:-\w+)*)/.exec(className || "");
