@@ -9,9 +9,11 @@ function production(file, name, context = {}) {
   const source = readFileSync(path.resolve(__dirname, '../src', file), 'utf8');
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   let found;
-  const visit = node => { if (ts.isFunctionDeclaration(node) && node.name?.text === name) found = node; ts.forEachChild(node, visit); };
+  const visit = node => { if ((ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) && node.name?.text === name) found = node; ts.forEachChild(node, visit); };
   visit(ast); assert.ok(found, name);
-  return vm.runInNewContext(ts.transpileModule(`${found.getText(ast).replace(/^export\s+/, '')}\n${name};`, {
+  const declaration = found.getText(ast).replace(/^export\s+/, '');
+  const statement = ts.isVariableDeclaration(found) ? `const ${declaration};` : declaration;
+  return vm.runInNewContext(ts.transpileModule(`${statement}\n${name};`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText, context);
 }
@@ -57,4 +59,37 @@ test('advanced options survive both create and update IPC', async () => {
     if(name==='sshUpdateConnection')args.unshift('id');
     await invoke(...args);assert.equal(submitted.advanced,advanced);
   }
+});
+
+
+test('forwarding poll reports an outage once, recovers, and ignores a stale failed read', async () => {
+  const details = {transport_generation: 42};
+  const messages = []; const snapshots = []; const taskGenerations = [];
+  let read = async () => details;
+  const refresh = production('components/remote/SshForwardPanel.tsx', 'refresh', {
+    connectionId: 'id', active: {current: true}, revision: {current: 0}, reportedReadFailure: {current: false},
+    sshConnectionDetails: () => read(),
+    sshListForwards: async (_, generation) => {taskGenerations.push(generation); return [];},
+    setDetails: value => snapshots.push(value), setTasks() {}, setLoading() {},
+    reportError: (kind, error) => messages.push([kind, error]),
+  });
+  read = async () => {throw 'connection lost';};
+  await refresh(); await refresh();
+  assert.deepEqual(messages, [['readFailed', 'connection lost']]);
+  assert.equal(snapshots.at(-1), null);
+
+  let rejectStale;
+  read = () => new Promise((_, reject) => {rejectStale = reject;});
+  const stale = refresh();
+  read = async () => details;
+  await refresh();
+  rejectStale('old snapshot');
+  await stale;
+  assert.equal(snapshots.at(-1), details);
+  assert.deepEqual(taskGenerations, [42]);
+  assert.equal(messages.length, 1);
+
+  read = async () => {throw 'new outage';};
+  await refresh();
+  assert.deepEqual(messages.at(-1), ['readFailed', 'new outage']);
 });

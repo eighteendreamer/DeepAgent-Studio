@@ -1078,3 +1078,50 @@ test('settings tests only the same accepted live connection and never execute af
     assert.deepEqual(calls,accepted?[['connect','id'],['exec','id','echo ok']]:[['connect','id']]);
   }
 });
+
+test('a cached connected row cannot open the workspace before SSH confirms a live transport', async () => {
+  const row = { id: 'remembered', name: 'fixture', status: 'connected' };
+  const selected = []; const requests = []; const notices = [];
+  let resolveConnection;
+  const transport = new Promise(resolve => { resolveConnection = resolve; });
+  const select = production('components/remote/RemoteSidebar.tsx', 'handleSelect', {
+    setManagerOpen() {}, setConnectingId() {}, setConnections() {}, onSelect: value => selected.push(value),
+    selectionAttempt: { current: null },
+    confirmation: { connect: id => { requests.push(id); return transport; } },
+    sshListConnections: async () => [row], normalizeSshError: String, t: translate,
+    message: { error: value => notices.push(value) },
+  });
+  const opening = select(row);
+  assert.deepEqual(requests, [row.id]);
+  assert.deepEqual(selected, [], 'the forwarding panel and terminal cannot mount before confirmation');
+  resolveConnection(true);
+  await opening;
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].id, row.id);
+  assert.equal(selected[0].status, 'connected');
+  assert.deepEqual(notices, []);
+});
+
+test('only the latest remote selection may open a workspace or report an error', async () => {
+  const selected = []; const pending = new Map(); const notices = []; const spinners = [];
+  const select = production('components/remote/RemoteSidebar.tsx', 'handleSelect', {
+    setManagerOpen() {}, setConnectingId: id => spinners.push(id), setConnections() {},
+    selectionAttempt: { current: null }, onSelect: value => selected.push(value.id),
+    confirmation: { connect: id => new Promise((resolve, reject) => pending.set(id, { resolve, reject })) },
+    normalizeSshError: String, t: translate, message: { error: value => notices.push(value) },
+  });
+  const first = select({ id: 'first', status: 'connected' });
+  const second = select({ id: 'second', status: 'disconnected' });
+  pending.get('first').reject('superseded handshake');
+  await first;
+  assert.deepEqual(spinners, ['first', 'second'], 'an old response must not clear the current spinner');
+  pending.get('second').resolve(false);
+  await second;
+  assert.deepEqual(selected, [], 'cancelling confirmation must not open the workspace');
+  assert.deepEqual(notices, [], 'superseded and cancelled attempts must be silent');
+  const failing = select({ id: 'offline', status: 'connected' });
+  pending.get('offline').reject('actual failure');
+  await failing;
+  assert.deepEqual(selected, []);
+  assert.match(notices[0], /actual failure/);
+});

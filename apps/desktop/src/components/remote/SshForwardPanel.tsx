@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, Play, Square, X } from "lucide-react";
+import { ChevronDown, Play, Square } from "lucide-react";
 import { sshConnectionDetails, sshListForwards, sshStartForward, sshStopForward, type SshConnectionDetails, type SshForwardRequest, type SshForwardTask } from "../../api";
+import { message } from "../message";
+import { normalizeSshError } from "../settings/ConnectionsSettings";
 import { Button } from "../shadcn/button";
 import { Checkbox } from "../shadcn/checkbox";
 import { Input } from "../shadcn/input";
@@ -44,24 +46,47 @@ export function SshForwardPanel({ connectionId }: { connectionId: string }) {
   const label = (key: string) => t(`remote.forwarding.${key}`);
   const [details, setDetails] = useState<SshConnectionDetails | null>(null);
   const [tasks, setTasks] = useState<SshForwardTask[]>([]);
-  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<ForwardForm>({ kind: "local", bindHost: "127.0.0.1", bindPort: "0", targetHost: "127.0.0.1", targetPort: "22", allowNonLoopback: false });
   const active = useRef(true);
   const revision = useRef(0);
+  const reportedReadFailure = useRef(false);
+  const reportError = (key: string, error: unknown) => {
+    const raw = error instanceof Error ? error.message : String(error);
+    const reason = raw === `connection lost: ${connectionId}`
+      ? label("connectionLost") : normalizeSshError(raw, t);
+    message.error(t(`remote.forwarding.${key}`, { reason }));
+  };
   const refresh = async () => {
     const round = ++revision.current;
-    const next = await sshConnectionDetails(connectionId);
-    const jobs = await sshListForwards(connectionId, next.transport_generation);
-    if (active.current && revision.current === round) { setDetails(next); setTasks(jobs); }
+    const isCurrent = () => active.current && revision.current === round;
+    try {
+      const next = await sshConnectionDetails(connectionId);
+      if (!isCurrent()) return;
+      const jobs = await sshListForwards(connectionId, next.transport_generation);
+      if (!isCurrent()) return;
+      setDetails(next);
+      setTasks(jobs);
+      reportedReadFailure.current = false;
+    } catch (error) {
+      if (!isCurrent()) return;
+      setDetails(null);
+      setTasks([]);
+      if (!reportedReadFailure.current) {
+        reportedReadFailure.current = true;
+        reportError("readFailed", error);
+      }
+    } finally {
+      if (isCurrent()) setLoading(false);
+    }
   };
   useEffect(() => {
     active.current = true;
     let cancelled = false;
     let timeout: ReturnType<typeof setTimeout>;
     const poll = async () => {
-      try { await refresh(); }
-      catch (reason) { if (!cancelled) { setDetails(null); setTasks([]); setError(String(reason)); } }
+      await refresh();
       if (!cancelled) timeout = setTimeout(() => void poll(), 2000);
     };
     void poll();
@@ -74,31 +99,28 @@ export function SshForwardPanel({ connectionId }: { connectionId: string }) {
     ["agent", label(details.agent_forwarding_enabled ? "enabled" : "disabled")],
     ["x11", label(details.x11_forwarding_enabled ? "enabled" : "disabled")],
   ] : [];
-  const stop = async (task: SshForwardTask) => {
-    if (!details) return;
-    setBusy(true); setError("");
-    try { await sshStopForward(connectionId, task.transport_generation, task.id); await refresh(); }
-    catch (reason) { if (active.current) setError(String(reason)); }
-    finally { if (active.current) setBusy(false); }
+  const mutateForward = async (errorKey: "startFailed" | "stopFailed", action: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await action();
+      if (active.current) await refresh();
+    } catch (error) {
+      if (active.current) reportError(errorKey, error);
+    } finally {
+      if (active.current) setBusy(false);
+    }
   };
-  const start = async () => {
+  const stop = (task: SshForwardTask) => {
+    if (!details) return;
+    return mutateForward("stopFailed", () => sshStopForward(connectionId, task.transport_generation, task.id));
+  };
+  const start = () => {
     if (!request || !details) return;
-    setBusy(true); setError("");
-    try { await sshStartForward(connectionId, details.transport_generation, request); await refresh(); }
-    catch (reason) { if (active.current) setError(String(reason)); }
-    finally { if (active.current) setBusy(false); }
+    return mutateForward("startFailed", () => sshStartForward(connectionId, details.transport_generation, request));
   };
   return (
     <section className="min-w-0 space-y-4 py-2 text-text-base" data-ssh-forwarding="true">
       <h2 className="text-sm font-semibold">{label("title")}</h2>
-      {error && (
-        <div role="alert" className="flex items-start gap-2 rounded-md bg-red-500/10 p-2 text-xs text-red-700 dark:text-red-400">
-          <span className="min-w-0 flex-1 break-words">{error}</span>
-          <Button type="button" size="icon" variant="ghost" className="size-6 shrink-0" onClick={() => setError("")} aria-label={label("dismiss")}>
-            <X className="size-3.5" />
-          </Button>
-        </div>
-      )}
       {details ? (
         <dl className="space-y-2 text-xs">
           {negotiation.map(([key, value]) => (
@@ -108,7 +130,7 @@ export function SshForwardPanel({ connectionId }: { connectionId: string }) {
             </div>
           ))}
         </dl>
-      ) : !error && <p role="status" className="text-xs text-text-secondary">{label("loading")}</p>}
+      ) : loading && <p role="status" className="text-xs text-text-secondary">{label("loading")}</p>}
 
       <div className="space-y-2 border-t border-border-theme pt-3">
         <h3 className="text-xs font-semibold">{label("activeForwards")}</h3>

@@ -18,7 +18,7 @@ import {
   Server,
   Trash2,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { message } from "../message";
 import {
@@ -67,6 +67,7 @@ export function RemoteSidebar({
   const { t } = useTranslation();
   const [connections, setConnections] = useState<SshConnection[]>([]);
   const [connectingId, setConnectingId] = useState<string | null>(null);
+  const selectionAttempt = useRef<{ id: string } | null>(null);
   const [managerOpen, setManagerOpen] = useState(false);
   const confirmation = useSshConnectionConfirmation();
   const [trustConnection, setTrustConnection] = useState<SshConnection | null>(null);
@@ -83,29 +84,35 @@ export function RemoteSidebar({
 
   useEffect(() => {
     loadConnections();
+    return () => { selectionAttempt.current = null; };
   }, []);
 
   const handleSelect = async (conn: SshConnection) => {
+    if (selectionAttempt.current?.id === conn.id) return;
+    const attempt = { id: conn.id };
+    selectionAttempt.current = attempt;
     setManagerOpen(false);
-    onSelect(conn);
-    if (conn.status !== "connected") {
-      setConnectingId(conn.id);
-      try {
-        if (!(await confirmation.connect(conn.id))) return;
-      } catch (error) {
-        const displayError = normalizeSshError(
-          error instanceof Error ? error.message : String(error),
-          t,
-        );
-        message.error(`${t("remote.connectFailed")}: ${displayError}`);
-      } finally {
+    setConnectingId(conn.id);
+    try {
+      // A saved row can say connected after a reachability probe or restart.
+      // Only the shared confirmation flow proves there is a live transport.
+      const connected = await confirmation.connect(conn.id);
+      if (!connected || selectionAttempt.current !== attempt) return;
+      onSelect({ ...conn, status: "connected", last_error: undefined });
+      setConnections(previous => previous.map(row => row.id === conn.id
+        ? { ...row, status: "connected", last_error: undefined } : row));
+    } catch (error) {
+      if (selectionAttempt.current !== attempt) return;
+      const displayError = normalizeSshError(
+        error instanceof Error ? error.message : String(error), t,
+      );
+      setConnections(previous => previous.map(row => row.id === conn.id
+        ? { ...row, status: "error", last_error: displayError } : row));
+      message.error(`${t("remote.connectFailed")}: ${displayError}`);
+    } finally {
+      if (selectionAttempt.current === attempt) {
+        selectionAttempt.current = null;
         setConnectingId(null);
-      }
-      const list = await sshListConnections().catch(() => []);
-      setConnections(list);
-      const refreshed = list.find((item) => item.id === conn.id);
-      if (refreshed) {
-        onSelect(refreshed);
       }
     }
   };
@@ -353,7 +360,7 @@ export function RemoteSidebar({
           <span className="min-w-0 flex-1 truncate text-left">
             {selected ? selected.name : t("remote.selectConnection")}
           </span>
-          {connectingId === selected?.id ? (
+          {connectingId !== null ? (
             <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-text-secondary" />
           ) : (
             <ChevronDown className="h-3.5 w-3.5 shrink-0 text-text-secondary" />
