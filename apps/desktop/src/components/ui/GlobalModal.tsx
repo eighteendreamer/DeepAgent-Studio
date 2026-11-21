@@ -83,7 +83,7 @@ export function GlobalModal({
   useEffect(() => {
     if (!open || !visible || !closeOnEscape) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !event.defaultPrevented) onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

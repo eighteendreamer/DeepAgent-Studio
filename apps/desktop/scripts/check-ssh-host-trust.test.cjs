@@ -144,7 +144,6 @@ for (const file of ['components/settings/ConnectionsSettings.tsx', 'components/r
     assert.equal(form.hostKeyPolicy, 'accept_new');
     edit({ id: 'legacy', name: 'fixture', host: '127.0.0.1', port: 22, username: 'fixture' });
     assert.equal(form.hostKeyPolicy, 'strict');
-    assert.match(readFileSync(path.join(root, file), 'utf8'), /policy=\{form\.hostKeyPolicy\}/);
   });
 }
 
@@ -173,7 +172,7 @@ for (const file of ['components/settings/ConnectionsSettings.tsx', 'components/r
     edit({ id: 'id', name: 'fixture', host: '127.0.0.1', port: 2222, username: 'fixture', known_hosts_path: 'C:\\fixture\\verified' });
     assert.equal(form.knownHostsPath, 'C:\\fixture\\verified');
     assert.equal(form.password, '');
-    assert.match(readFileSync(path.join(root, file), 'utf8'), /<SshHostTrustField[\s\S]*?value=\{form\.knownHostsPath\}/);
+    assert.match(readFileSync(path.join(root, file), 'utf8'), /<SshConnectionDialog[\s\S]*?value=\{form\}/);
   });
 }
 
@@ -340,12 +339,12 @@ test('inspection UI exposes failures and keeps the inputs editable while waiting
   assert.match(view.html, /fixture trust unreadable/);
   assert.match(view.html, /role="alert"/);
   assert.equal(view.button.props.disabled, false);
-  for (const file of ['components/settings/ConnectionsSettings.tsx', 'components/remote/RemoteSidebar.tsx']) {
-    const source = readFileSync(path.join(root, file), 'utf8');
-    const field = source.match(/<SshHostTrustField[\s\S]*?\/>/)?.[0] ?? '';
-    assert.match(field, /host=\{form\.host\}/, file);
-    assert.match(field, /port=\{Number\(form\.port\)\}/, file);
-  }
+  const source = readFileSync(path.join(root, 'components/remote/SshConnectionDialog.tsx'), 'utf8');
+  const field = source.match(/<SshHostTrustField[\s\S]*?\/>/)?.[0] ?? '';
+  assert.match(field, /host=\{value\.host\}/);
+  assert.match(field, /port=\{Number\(value\.port\)\}/);
+  assert.match(field, /value=\{value\.knownHostsPath\}/);
+  assert.match(field, /policy=\{value\.hostKeyPolicy\}/);
 });
 
 test('completed fingerprints disappear on the first render after editing the endpoint', async () => {

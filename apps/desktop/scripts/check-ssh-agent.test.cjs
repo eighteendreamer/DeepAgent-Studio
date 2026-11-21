@@ -319,6 +319,7 @@ test('private-key content uses the shared multiline control and switching source
   const Textarea = props => React.createElement('textarea', props);
   const Select = props => React.createElement('section', null, props.children);
   const Fields = production('components/remote/SshAuthenticationFields.tsx', 'SshAuthenticationFields', {
+    SshCertificateField: () => null,
     React, useId: () => 'fixture', useState: () => [states[index++], () => {}], useEffect() {}, useTranslation: () => ({ t: key => key }),
     Select, SelectTrigger: passthrough, SelectContent: passthrough, SelectItem: passthrough, SelectValue: passthrough,
     Label: passthrough, Button: passthrough, Input, Textarea,
@@ -370,6 +371,7 @@ test('private key fields provide a masked passphrase control and clear it on met
   const Input = props => React.createElement('input', props);
   const Select = props => React.createElement('section', null, props.children);
   const Fields = production('components/remote/SshAuthenticationFields.tsx', 'SshAuthenticationFields', {
+    SshCertificateField: () => null,
     React, useId: () => 'fixture', useState: () => [states[index++], () => {}], useEffect() {}, useTranslation: () => ({ t: key => key }),
     Select, SelectTrigger: passthrough, SelectContent: passthrough, SelectItem: passthrough, SelectValue: passthrough,
     Label: passthrough, Button: passthrough, Input,
@@ -497,6 +499,7 @@ test('default identity selection in shared fields clears credentials only when t
     const passthrough = ({ children }) => React.createElement('div', null, children);
     const Picker = () => null;
     const Fields = production('components/remote/SshAuthenticationFields.tsx', 'SshAuthenticationFields', {
+      SshCertificateField: () => null,
       React, useId: () => 'fixture', useState: initial => [initial, () => {}], useEffect() {}, useTranslation: () => ({ t: key => key }),
       SshDefaultIdentityPicker: Picker, Select: passthrough, SelectTrigger: passthrough, SelectContent: passthrough,
       SelectItem: passthrough, SelectValue: passthrough, Label: passthrough, Button: passthrough, Input: passthrough,

@@ -1,11 +1,10 @@
-import { SshAdvancedFields } from "./SshAdvancedFields";
-import type { SshAdvancedOptions } from "../../api";
-import { SshTimingFields, sshTimingFromDto, sshTimingRequest, type SshTimingForm } from "./SshTimingFields";
-import { SshConfigImporter, type SshConfigImportForm } from "./SshConfigImport";
-import { authenticationFactorRequests, authenticationFactorsFromDto, canSaveSshConnection, SshAuthenticationFields, type SshFormAuthType, type SshAuthenticationFactorForm } from "./SshAuthenticationFields";
-import { SshHostTrustField } from "./SshHostTrustField";
-import { SshProxyFields, sshProxyFromDto, sshProxyRequest, type SshProxyForm } from "./SshProxyFields";
-import { SshJumpFields, sshJumpFromDto, sshJumpRequest, type SshJumpForm } from "./SshJumpFields";
+import { sshTimingFromDto, sshTimingRequest } from "./SshTimingFields";
+import { authenticationFactorRequests, authenticationFactorsFromDto, canSaveSshConnection } from "./SshAuthenticationFields";
+import { sshProxyFromDto, sshProxyRequest } from "./SshProxyFields";
+import { sshJumpFromDto, sshJumpRequest } from "./SshJumpFields";
+import { emptySshConnectionForm as emptyForm, SshConnectionDialog, SshDialog, SshImportDialog, type SshConnectionForm } from "./SshConnectionDialog";
+import { Button } from "../shadcn/button";
+import { DialogFooter } from "../shadcn/dialog";
 import { SshHostTrustManager } from "./SshHostTrustManager";
 import { remoteTransferSubmit } from "../../remoteTransfersApi";
 import { createUploadInvalidator, observeRemoteTransfers } from "../../remoteTransferObserver";
@@ -30,7 +29,6 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { message } from "../message";
 import {
@@ -54,13 +52,10 @@ import {
   sshRenamePath,
   sshUpdateConnection,
   type SshConnection,
-  type SshHostKeyPolicy,
   type SshDirEntry,
 } from "../../api";
 
-type AuthType = SshFormAuthType;
-
-type ManagerMode = "list" | "create" | "edit";
+type ManagerMode = "list" | "create" | "edit" | "import";
 
 interface RemoteSidebarProps {
   selected: SshConnection | null;
@@ -68,47 +63,6 @@ interface RemoteSidebarProps {
   onOpenFile: (path: string, name: string) => void;
   onBack: () => void;
 }
-
-interface ConnectionForm extends SshConfigImportForm {
-  proxy: SshProxyForm;
-  jump: SshJumpForm;
-  timing: SshTimingForm;
-  advanced: SshAdvancedOptions;
-  authenticationFactors: SshAuthenticationFactorForm[];
-  name: string;
-  host: string;
-  port: string;
-  username: string;
-  authType: AuthType;
-  agentFingerprint?: string;
-  keyPath: string;
-  keyContent: string;
-  hasKeyContent: boolean;
-  certificatePath: string;
-  knownHostsPath: string;
-  hostKeyPolicy: SshHostKeyPolicy;
-  password: string;
-}
-
-const emptyForm: ConnectionForm = {
-  proxy: sshProxyFromDto(),
-  jump: sshJumpFromDto(),
-  timing: sshTimingFromDto(),
-  advanced: { forward_agent: false, agent_provider: "auto", allow_legacy_algorithms: false, x11: null },
-  authenticationFactors: [],
-  name: "",
-  host: "",
-  port: "22",
-  username: "",
-  authType: "password",
-  keyPath: "",
-  keyContent: "",
-  hasKeyContent: false,
-  certificatePath: "",
-  knownHostsPath: "",
-  hostKeyPolicy: "strict",
-  password: "",
-};
 
 const statusDotClassName = (status: SshConnection["status"]) => {
   switch (status) {
@@ -205,7 +159,7 @@ export function RemoteSidebar({
   const confirmation = useSshConnectionConfirmation();
   const [trustConnection, setTrustConnection] = useState<SshConnection | null>(null);
   const [managerMode, setManagerMode] = useState<ManagerMode>("list");
-  const [form, setForm] = useState<ConnectionForm>(emptyForm);
+  const [form, setForm] = useState<SshConnectionForm>(emptyForm);
   const [filter, setFilter] = useState("");
   const [directoryTree, setDirectoryTree] = useState<{
     connectionId?: string; entries: Record<string, SshDirEntry[]>;
@@ -1082,179 +1036,37 @@ export function RemoteSidebar({
       </div>
 
 
-      {managerOpen &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,23,42,0.16)] px-6 py-8"
-            onMouseDown={() => setManagerOpen(false)}
-          >
-            <div
-              className="flex max-h-[calc(100vh-64px)] w-full max-w-[520px] flex-col overflow-hidden rounded-[20px] bg-elevated-bg shadow-[0_6px_24px_rgba(0,0,0,0.10)]"
-              onMouseDown={(event) => event.stopPropagation()}
-            >
-              {managerMode === "list" ? (
-                <>
-                  <div className="flex items-start justify-between gap-3 border-b border-border-theme px-5 py-4">
-                    <h3 className="text-[18px] font-semibold tracking-tight text-text-base">
-                      {t("remote.selectConnection")}
-                    </h3>
-                    <button
-                      type="button"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-black/5 hover:text-text-base"
-                      onClick={() => setManagerOpen(false)}
-                    >
-                      ×
-                    </button>
-                  </div>
-                  <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
-                    {connectionRows}
-                  </div>
-                  <div className="flex justify-start border-t border-border-theme px-5 py-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForm(emptyForm);
-                        setManagerMode("create");
-                      }}
-                      className="flex items-center gap-1.5 rounded-full bg-black/5 px-4 py-1.5 text-[13px] text-text-base transition-colors hover:bg-black/10"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      {t("remote.newConnection")}
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="flex items-start justify-between gap-3 border-b border-border-theme px-5 py-4">
-                    <h3 className="text-[18px] font-semibold tracking-tight text-text-base">
-                      {t(
-                        managerMode === "edit"
-                          ? "remote.editConnection"
-                          : "remote.newConnection",
-                      )}
-                    </h3>
-                    <button
-                      type="button"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-black/5 hover:text-text-base"
-                      onClick={() => setManagerOpen(false)}
-                    >
-                      ×
-                    </button>
-                  </div>
-                  <form
-                    className="min-h-0 flex-1 overflow-y-auto"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void handleSave();
-                    }}
-                  >
-                    <div className="space-y-3 px-5 py-4">
-                      <SshConfigImporter value={form} onApply={setForm} />
-                      <div>
-                        <label className="mb-1.5 block text-[11px] font-medium text-text-base">
-                          {t("settings.connections.displayName")}
-                        </label>
-                        <input
-                          type="text"
-                          value={form.name}
-                          onChange={(event) =>
-                            setForm({ ...form, name: event.target.value })
-                          }
-                          className="h-[34px] w-full rounded-[14px] border border-border-theme bg-white px-3 text-[13px] text-text-base outline-none transition-colors focus:border-blue-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1.5 block text-[11px] font-medium text-text-base">
-                          {t("settings.connections.hostname")}
-                        </label>
-                        <input
-                          type="text"
-                          value={form.host}
-                          onChange={(event) =>
-                            setForm({ ...form, host: event.target.value })
-                          }
-                          placeholder={t("settings.connections.hostPlaceholder")}
-                          className="h-[34px] w-full rounded-[14px] border border-border-theme bg-white px-3 text-[13px] text-text-base outline-none transition-colors focus:border-blue-500"
-                        />
-                      </div>
-                      <div className="grid gap-3 sm:grid-cols-[110px_minmax(0,1fr)]">
-                        <div>
-                          <label className="mb-1.5 block text-[11px] font-medium text-text-base">
-                            {t("settings.connections.sshPort")}{" "}
-                            <span className="font-normal text-gray-400">
-                              {t("settings.connections.optional")}
-                            </span>
-                          </label>
-                          <input
-                            type="text"
-                            value={form.port}
-                            onChange={(event) =>
-                              setForm({ ...form, port: event.target.value, importPortExplicit: true })
-                            }
-                            className="h-[34px] w-full rounded-[14px] border border-border-theme bg-white px-3 text-[13px] text-text-base outline-none transition-colors focus:border-blue-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-1.5 block text-[11px] font-medium text-text-base">
-                            {t("settings.connections.username")}
-                          </label>
-                          <input
-                            type="text"
-                            value={form.username}
-                            onChange={(event) =>
-                              setForm({ ...form, username: event.target.value })
-                            }
-                            className="h-[34px] w-full rounded-[14px] border border-border-theme bg-white px-3 text-[13px] text-text-base outline-none transition-colors focus:border-blue-500"
-                          />
-                        </div>
-                      </div>
-
-                      <SshHostTrustField
-                        id="remote-known-hosts"
-                        host={form.host}
-                        port={Number(form.port)}
-                        value={form.knownHostsPath}
-                        policy={form.hostKeyPolicy}
-                        onPolicyChange={(hostKeyPolicy) => setForm({ ...form, hostKeyPolicy })}
-                        onChange={(knownHostsPath) => setForm({ ...form, knownHostsPath })}
-                      />
-                      <section className="border-t border-border-theme pt-3">
-                        <SshProxyFields value={form.proxy} onChange={(proxy) => setForm((previous) => ({ ...previous, proxy }))} />
-                      </section>
-                      <section className="border-t border-border-theme pt-3">
-                        <SshJumpFields value={form.jump} onChange={(jump) => setForm((previous) => ({ ...previous, jump, importJumpExplicit: true }))} />
-                      </section>
-                      <section className="border-t border-border-theme pt-3">
-                        <SshTimingFields value={form.timing} onChange={(timing) => setForm((previous) => ({ ...previous, timing }))} />
-                  <SshAdvancedFields value={form.advanced} onChange={(advanced) => setForm((previous) => ({ ...previous, advanced }))} />
-                      </section>
-                      <section className="border-t border-border-theme pt-3">
-                    <SshAuthenticationFields value={form} onChange={(change) => setForm((previous) => ({ ...previous, ...change, importAuthExplicit: true }))} onPickKeyFile={() => void handlePickKeyFile()} onPickCertificateFile={() => void handlePickCertificateFile()} />
-                  </section>
-                    </div>
-                    <div className="flex justify-between border-t border-border-theme px-5 py-3">
-                      <button
-                        type="button"
-                        onClick={() => setManagerMode("list")}
-                        className="rounded-full bg-black/5 px-4 py-1.5 text-[13px] text-text-base transition-colors hover:bg-black/10"
-                      >
-                        {t("remote.backToList")}
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={!canSaveSshConnection(form)}
-                        className="rounded-full bg-black px-4 py-1.5 text-[13px] text-white transition-colors hover:bg-gray-800 disabled:opacity-60"
-                      >
-                        {t("settings.connections.save")}
-                      </button>
-                    </div>
-                  </form>
-                </>
-              )}
-            </div>
-          </div>,
-          document.body,
-        )}
+      {managerOpen && managerMode === "list" && (
+        <SshDialog title={t("remote.selectConnection")} onClose={() => setManagerOpen(false)}>
+          <div className="min-h-0 overflow-y-auto px-5 py-3">{connectionRows}</div>
+          <DialogFooter className="flex-wrap justify-start border-t border-border-theme px-5 py-3">
+            <Button onClick={() => { setForm(emptyForm); setManagerMode("create"); }}>
+              <Plus size={15} aria-hidden="true" />
+              {t("settings.connections.newSsh")}
+            </Button>
+            <Button variant="ghost" onClick={() => setManagerMode("import")}>
+              {t("settings.connections.configImport.title")}
+            </Button>
+          </DialogFooter>
+        </SshDialog>
+      )}
+      {managerOpen && (managerMode === "create" || managerMode === "edit") && (
+        <SshConnectionDialog
+          value={form}
+          editing={managerMode === "edit"}
+          onChange={(change) => setForm((previous) => ({ ...previous, ...change }))}
+          onPickKeyFile={() => void handlePickKeyFile()}
+          onPickCertificateFile={() => void handlePickCertificateFile()}
+          onSave={handleSave}
+          onClose={() => { setForm(emptyForm); setEditingConn(null); setManagerMode("list"); }}
+        />
+      )}
+      {managerOpen && managerMode === "import" && (
+        <SshImportDialog
+          onApply={(value) => { setForm(value); setManagerMode("create"); }}
+          onClose={() => setManagerMode("list")}
+        />
+      )}
       {properties && <RemoteFileProperties
         key={JSON.stringify([properties.connectionId, properties.path])}
         connectionId={properties.connectionId}
