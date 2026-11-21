@@ -1,7 +1,7 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { GripVertical } from "lucide-react";
+import { ChevronDown, GripVertical } from "lucide-react";
 import { getVersion } from "@tauri-apps/api/app";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   getSettings,
@@ -32,6 +32,14 @@ import { message } from "../message";
 import { Input } from "../shadcn/input";
 import { Label } from "../shadcn/label";
 import { Button } from "../shadcn/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "../shadcn/base-dropdown-menu";
+import { SurfaceVisibility } from "../ui/SurfaceVisibility";
 import { useWebSearchSettings } from "./useWebSearchSettings";
 import {
   Select,
@@ -111,6 +119,48 @@ function ComplexDropdown({
         </div>
       )}
     </div>
+  );
+}
+
+function SkillReviewModelMenu({ value, models, disabled, onChange }: {
+  value: string | null;
+  models: string[];
+  disabled: boolean;
+  onChange: (model: string | null) => void;
+}) {
+  const visible = useContext(SurfaceVisibility);
+  const [open, setOpen] = useState(false);
+  const canOpen = visible && !disabled;
+  useEffect(() => { if (!canOpen) setOpen(false); }, [canOpen]);
+
+  const defaultLabel = "默认（跟随 chat 模型）";
+  const options = [
+    { value: SKILL_REVIEW_MODEL_DEFAULT, label: defaultLabel, description: "复审跟随当前 chat 模型" },
+    ...models.map(model => ({ value: model, label: model, description: `固定使用 ${model}` })),
+  ];
+
+  return (
+    <DropdownMenu open={open && canOpen} onOpenChange={setOpen} modal={false}>
+      <DropdownMenuTrigger disabled={disabled} aria-label={`复审使用的模型：${value ?? defaultLabel}`}
+        render={<Button variant="ghost" size="sm" className="w-[220px] justify-between bg-black/5" />}>
+        <span className="truncate text-text-base">{value ?? defaultLabel}</span>
+        <ChevronDown aria-hidden="true" className="size-3 shrink-0" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="max-h-[min(300px,var(--available-height))] w-[300px] max-w-[var(--available-width)] overscroll-contain">
+        <DropdownMenuRadioGroup value={value ?? SKILL_REVIEW_MODEL_DEFAULT} onValueChange={(next: string) => {
+          onChange(next === SKILL_REVIEW_MODEL_DEFAULT ? null : next);
+        }}>
+          {options.map(option => (
+            <DropdownMenuRadioItem key={option.value} value={option.value} label={option.label}>
+              <span className="min-w-0">
+                <span className="block truncate text-[13px] font-medium">{option.label}</span>
+                <span className="block truncate text-text-secondary">{option.description}</span>
+              </span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -683,46 +733,23 @@ export function ConfigSettings() {
                 选择默认时,AI 复审跟随当前 chat 模型;否则固定使用所选模型。
               </div>
             </div>
-            {(() => {
-              const reviewOptions: DropdownOption[] = [
-                {
-                  title: SKILL_REVIEW_MODEL_DEFAULT,
-                  description: "复审跟随当前 chat 模型",
-                  ...({ displayTitle: "默认（跟随 chat 模型）" } as object),
-                },
-                ...availableModels.map((m) => ({
-                  title: m,
-                  description: `固定使用 ${m}`,
-                  ...({ displayTitle: m } as object),
-                })),
-              ];
-              const selectedTitle =
-                skillReviewModel === null
-                  ? "默认（跟随 chat 模型）"
-                  : (reviewOptions.find(
-                      (o) => (o as { displayTitle?: string }).displayTitle === skillReviewModel
-                    ) as { displayTitle?: string } | undefined)?.displayTitle ?? skillReviewModel;
-              return (
-                <ComplexDropdown
-                  options={reviewOptions}
-                  selectedTitle={selectedTitle}
-                  onChange={async (display) => {
-                    const next: string | null =
-                      display === "默认（跟随 chat 模型）" ? null : display;
-                    const previous = skillReviewModel;
-                    setSkillReviewModelState(next);
-                    try {
-                      const persisted = await setSkillInstallAiReviewModel(next);
-                      setSkillReviewModelState(persisted);
-                    } catch (e) {
-                      setSkillReviewModelState(previous);
-                      message.error("复审模型保存失败");
-                      console.error("set_skill_install_ai_review_model failed:", e);
-                    }
-                  }}
-                />
-              );
-            })()}
+            <SkillReviewModelMenu
+              value={skillReviewModel}
+              models={availableModels}
+              disabled={!skillReviewEnabled}
+              onChange={async (next) => {
+                const previous = skillReviewModel;
+                setSkillReviewModelState(next);
+                try {
+                  const persisted = await setSkillInstallAiReviewModel(next);
+                  setSkillReviewModelState(persisted);
+                } catch (e) {
+                  setSkillReviewModelState(previous);
+                  message.error("复审模型保存失败");
+                  console.error("set_skill_install_ai_review_model failed:", e);
+                }
+              }}
+            />
           </div>
         </div>
       </div>
