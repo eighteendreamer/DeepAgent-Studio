@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeepAgent Studio · 新建 SSH 连接</title>
+<style>
+:root{color-scheme:light;--ink:#192536;--muted:#596679;--line:#dce2e8;--surface:#fff;--canvas:#f5f7f9;--soft:#edf2f6;--brand:#24435f;--focus:#527b9f;font-family:Inter,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background:#eef1f4;font-size:14px}*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit}button{cursor:pointer;color:inherit}button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--focus);outline-offset:2px}button:disabled{cursor:default}h1,h2,h3,p{margin:0}button, input, textarea, select{min-width:0}button{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 12px;white-space:nowrap}button:hover{background:var(--canvas)}.primary{background:var(--brand);color:white;border-color:var(--brand);font-weight:650}.primary:hover{background:#315571}.plain,.icon{border-color:transparent;background:transparent}.icon{font-size:22px;line-height:1;padding:4px 8px}.intro{max-width:1200px;margin:auto;padding:26px 28px 18px}.eyebrow{font-size:13px;font-weight:700;letter-spacing:.09em;color:var(--brand)}h1{font-size:30px;margin:8px 0}.intro p{color:var(--muted);line-height:1.6}.controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:18px}.choice{text-align:left;padding:12px 14px;white-space:normal}.choice strong,.choice span{display:block}.choice span{margin-top:5px;color:var(--muted);font-size:13px}.choice[aria-pressed=true]{border-color:#65839e;background:#edf4fa}.tag{display:inline-block!important;margin:0 0 0 6px!important;border-radius:5px;padding:2px 5px;background:#dce9f4;color:var(--brand)!important;font-size:12px!important}.sceneBar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:13px}.seg{display:inline-flex;gap:3px;padding:3px;border:1px solid var(--line);border-radius:9px;background:var(--soft);flex-wrap:wrap}.seg button{padding:5px 10px;border:1px solid transparent;background:transparent}.seg button[aria-pressed=true]{background:white;border-color:var(--line);font-weight:650}.demoNote{color:var(--muted);font-size:13px}.stage{position:relative;max-width:1144px;margin:0 auto 24px;background:white;border:1px solid #cfd7df;border-radius:17px;box-shadow:0 12px 28px #293c4f12;isolation:isolate;overflow:hidden}.chrome{height:42px;display:flex;align-items:center;justify-content:space-between;padding:0 17px;border-bottom:1px solid var(--line);background:#fafbfd;color:var(--muted)}.chrome strong{color:var(--ink)}.workspace{display:grid;grid-template-columns:56px 184px minmax(0,1fr);min-height:580px}.rail,.sidebar{border-right:1px solid var(--line);background:#f7f9fa;color:var(--muted)}.rail{display:flex;align-items:center;gap:20px;flex-direction:column;padding:19px 6px;font-size:20px}.rail .on{color:var(--ink);background:#e8edf1;border-radius:8px;padding:3px 8px}.sidebar{padding:16px 12px}.sidebar div{padding:10px 9px;margin-bottom:3px;border-radius:8px}.sidebar .active{background:#e8edf1;color:var(--ink);font-weight:650}.workspace main{position:relative;min-width:0;padding:30px 34px}.workHead{display:flex;align-items:center;justify-content:space-between;gap:12px}.workHead h2{font-size:23px}.empty{margin-top:24px;padding:33px 20px;text-align:center;border:1px dashed var(--line);border-radius:11px;color:var(--muted)}.empty strong{display:block;color:var(--ink);margin-bottom:5px}.editor{display:flex;flex-direction:column;margin:0;padding:0;width:min(480px,calc(100% - 30px));max-height:calc(100% - 58px);color:var(--ink);background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 40px #13263d24;position:absolute;top:50%;left:50%;transform:translate(-50%,-47%);z-index:2}.stage[data-layout=a] .editor{pointer-events:auto}.stage[data-layout=b] .editor{width:min(446px,calc(100% - 38px));height:calc(100% - 42px);max-height:none;top:42px;right:0;left:auto;transform:none;border-radius:0;border-width:0 0 0 1px;box-shadow:-8px 0 23px #13263d12}.stage[data-layout=c] .editor{position:relative;z-index:auto;top:auto;left:auto;transform:none;width:min(100%,610px);max-height:none;margin:22px 0 0;box-shadow:none}.editor[hidden],[hidden]{display:none!important}.editorHead,.editorFoot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:13px 18px}.editorHead{border-bottom:1px solid var(--line);flex-wrap:wrap}.editorHead h3{font-size:19px}.editorFoot{border-top:1px solid var(--line);flex-wrap:wrap}.actions{display:flex;gap:7px;margin-left:auto}.formBody{overflow:auto;padding:15px 18px;min-height:0;overscroll-behavior:contain}.fields{display:grid;gap:12px}.pair{display:grid;grid-template-columns:minmax(0,1fr) 88px;gap:10px}.label{display:grid;gap:6px;font-weight:620;min-width:0}.optional,.hint{font-size:13px;font-weight:400;color:var(--muted)}input:not([type=checkbox]),select,textarea{width:100%;height:36px;color:var(--ink);background:white;border:1px solid #cdd7e0;border-radius:8px;padding:6px 9px}input::placeholder,textarea::placeholder{color:#6c7788}textarea{height:72px;resize:vertical}.auth{justify-self:start}.row{display:flex;align-items:center;gap:7px}.row input{flex:1}.extras{display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px 14px;padding-top:10px}.extras>button,.editorFoot .plain{padding:4px 0;text-align:left;color:var(--brand);text-decoration:underline;text-underline-offset:3px}.extraPanel{flex:1 0 100%;border:1px solid var(--line);border-radius:9px;padding:9px 11px}.extras summary{cursor:pointer;font-weight:620}.detailsBody{display:grid;gap:11px;margin-top:10px}.detailsBody details{border:0;border-top:1px solid var(--line);border-radius:0;padding:8px 0 0}.check{display:flex;gap:8px;align-items:center}.flow{display:flex;gap:5px;margin-bottom:12px;color:var(--muted)}.flow button{padding:4px 8px}.flow button[aria-current=step]{font-weight:700;background:#e8f0f6;border-color:#a8bece}.importBanner{margin-top:11px;border-radius:8px;background:#edf4fa;padding:8px 10px;color:var(--brand)}.notice{border:1px solid var(--line);background:#f5f9fc;border-radius:8px;padding:9px 10px;margin-top:12px;line-height:1.45}.after{max-width:1144px;margin:auto;padding:0 24px 24px;color:var(--muted);line-height:1.6}.footnote{margin-top:4px}.filePick::file-selector-button{border:0;background:#edf2f6;border-radius:5px;padding:3px 8px;margin-right:8px;color:var(--ink)}@media(max-width:800px){.stage{margin-inline:12px}.workspace{grid-template-columns:42px 142px minmax(0,1fr)}.workspace main{padding:22px 16px}.intro{padding-inline:16px}}@media(max-width:580px){.sidebar,.rail{display:none}.workspace{display:block}.controls{gap:5px}.choice{padding:8px}.tag{display:none!important}.sceneBar{align-items:flex-start;flex-direction:column}.workHead{flex-wrap:wrap}.editorHead,.editorFoot,.formBody{padding-inline:12px}.stage[data-layout=b] .editor{width:min(446px,100%)}}
+</style>
+</head>
+<body>
+<header class="intro">
+ <div class="eyebrow">DEEPAGENT STUDIO / 交互原型</div>
+ <h1>新建 SSH 连接</h1>
+ <p>切换方案，试一下密码、密钥或导入已有配置。两个入口共用同一套表单。</p>
+ <div class="controls" aria-label="布局方案">
+  <button class="choice" data-layout="a" aria-pressed="true"><strong>A · 紧凑弹窗 <span class="tag">推荐</span></strong><span>一屏完成，保留原入口</span></button>
+  <button class="choice" data-layout="b" aria-pressed="false"><strong>B · 右侧编辑面板</strong><span>边看连接列表，边填写</span></button>
+  <button class="choice" data-layout="c" aria-pressed="false"><strong>C · 页内两步</strong><span>先填服务器，再选登录方式</span></button>
+ </div>
+ <div class="sceneBar"><div class="seg" aria-label="预览入口">
+  <button data-scene="remote" aria-pressed="true">远程文件</button><button data-scene="settings" aria-pressed="false">设置 · 连接</button>
+ </div><span class="demoNote">原型只演示界面，不连接服务器、不保存凭据。</span></div>
+</header>
+<section class="stage" id="stage" data-layout="a">
+ <div class="chrome" aria-hidden="true"><strong>DeepAgent Studio</strong><span>─　□　×</span></div>
+ <div class="workspace" id="workspace">
+  <div class="rail" aria-hidden="true"><span>⌂</span><span>◫</span><span>⌕</span><span class="on">⋯</span></div>
+  <aside class="sidebar" id="sidebar" aria-label="入口背景"></aside>
+  <main id="work">
+   <div id="backdropContent"><div class="workHead"><h2 id="sceneTitle">远程文件</h2><button id="openEditor">＋ 新建连接</button></div>
+   <div class="empty" id="empty"><strong>未选择连接</strong>选择连接，或新建连接开始浏览远程文件。</div></div>
+  </main>
+ </div>
+ <section class="editor" id="editor" aria-labelledby="editorTitle">
+  <div class="editorHead"><h3 id="editorTitle">新建 SSH 连接</h3><button class="icon" id="closeEditor" aria-label="关闭">×</button></div>
+  <form id="form" class="formBody" autocomplete="off" novalidate>
+   <nav class="flow" id="steps" aria-label="新建步骤" hidden><button type="button" data-step="1" aria-current="step">1 服务器</button><button type="button" data-step="2">2 登录方式</button></nav>
+   <div class="importBanner" id="imported" role="status" hidden>已带入示例配置。请检查主机、用户名和登录方式。</div>
+   <div class="fields" id="serverFields">
+    <div class="pair"><label class="label">主机地址<input id="host" placeholder="例如 server.example.com" required></label><label class="label">端口<input id="port" type="number" min="1" max="65535" value="22" required></label></div>
+    <label class="label">用户名<input id="username" placeholder="例如 deploy" required></label>
+   </div>
+   <div class="fields" id="authFields" style="margin-top:12px">
+    <div class="label">登录方式<div class="seg auth" aria-label="登录方式"><button type="button" data-auth="password" aria-pressed="true">密码</button><button type="button" data-auth="key" aria-pressed="false">密钥</button><button type="button" data-auth="other" aria-pressed="false">其他</button></div></div>
+    <label class="label" id="passwordFields">密码<input id="password" type="password" placeholder="输入 SSH 登录密码" autocomplete="new-password" required></label>
+    <div class="fields" id="keyFields" hidden><div class="row" aria-label="私钥来源"><button type="button" data-key="file" aria-pressed="true">选择私钥文件</button><button type="button" data-key="paste" aria-pressed="false">粘贴私钥</button></div>
+     <label class="label" id="keyFileFields">私钥文件<input id="keyFile" class="filePick" type="file"></label>
+     <label class="label" id="keyPasteFields" hidden>私钥内容<textarea id="keyText" placeholder="此处仅供试用，请勿粘贴真实私钥" spellcheck="false"></textarea></label>
+     <label class="label"><span>私钥口令 <span class="optional">（加密时才填）</span></span><input type="password" autocomplete="new-password"></label>
+    </div>
+    <div class="fields" id="otherFields" hidden><label class="label">认证方式<select><option>本机 SSH Agent</option><option>Pageant</option><option>自动查找本机密钥</option><option>多重认证</option></select></label><p class="hint">正式应用继续使用已有的认证配置。</p></div>
+   </div>
+   <div class="extras" id="extras">
+    <button id="advancedToggle" type="button" aria-controls="advanced" aria-expanded="false">高级设置 <span aria-hidden="true">⌄</span></button>
+    <button id="importToggle" type="button" aria-controls="importBox" aria-expanded="false">导入 OpenSSH 配置</button>
+    <div class="extraPanel" id="advanced" hidden><div class="detailsBody">
+     <label class="label"><span>显示名称 <span class="optional">（可选，默认用主机地址）</span></span><input placeholder="例如 测试服务器"></label>
+     <details><summary>主机信任</summary><div class="detailsBody"><label class="label">校验方式<select><option>严格校验（默认）</option><option>允许登记首次遇到的主机</option></select></label><label class="label">known_hosts 文件<input placeholder="留空使用应用默认文件"></label></div></details>
+     <details><summary>代理与跳板机</summary><div class="detailsBody"><label class="label">连接路由<select><option>直连</option><option>SOCKS / HTTP 代理</option><option>SSH 跳板机</option></select></label></div></details>
+     <details><summary>超时、保活与转发</summary><div class="detailsBody"><label class="label">连接超时（秒）<input type="number" placeholder="使用系统默认"></label><label class="check"><input type="checkbox">启用 Agent 转发</label><label class="check"><input type="checkbox">启用 X11 转发</label></div></details>
+    </div></div>
+    <div class="extraPanel" id="importBox" hidden><div class="detailsBody"><label class="label">配置文件<input class="filePick" type="file"></label><label class="label">Host 别名<input id="alias" placeholder="例如 staging"></label><button type="button" id="applyImport">带入示例配置</button></div></div>
+   </div>
+   <div class="notice" id="notice" role="status" hidden></div>
+  </form>
+  <div class="editorFoot"><button class="plain" id="test" type="button">测试连接</button><div class="actions"><button id="back" type="button" hidden>上一步</button><button id="cancel" type="button">取消</button><button id="submit" class="primary" type="submit" form="form">保存连接</button></div></div>
+ </section>
+</section>
+<footer class="after"><strong>共用规则：</strong>默认直连、端口 22，保留严格校验；首次遇到主机时，继续沿用现有的主机密钥核验流程。<p class="footnote">建议将测试与保存分开；正式实现继续使用已有的 SSH 与主机信任流程。</p></footer>
+<script>
+const $=id=>document.getElementById(id);
+const options=selector=>[...document.querySelectorAll(selector)];
+const editor=$('editor');
+let layout='a', scene='remote', step=1, auth='password', key='file';
+const highlight=(selector,value)=>options(selector).forEach(button=>button.setAttribute('aria-pressed',String(Object.values(button.dataset)[0]===value)));
+const message=(text='')=>{$('notice').textContent=text;$('notice').hidden=!text;};
+function update(){
+ const guided=layout==='c';
+ const modal=layout==='a';
+ $('stage').dataset.layout=layout;
+ if(guided && editor.parentElement!==$('work')) $('work').append(editor);
+ if(!guided && editor.parentElement!==$('stage')) $('stage').append(editor);
+ editor.setAttribute('role',guided?'region':'dialog');
+ if(modal && !editor.hidden) editor.setAttribute('aria-modal','true'); else editor.removeAttribute('aria-modal');
+ $('workspace').inert=modal && !editor.hidden;
+ $('steps').hidden=!guided;
+ $('serverFields').hidden=guided&&step!==1;
+ $('authFields').hidden=guided&&step!==2;
+ $('back').hidden=!guided||step!==2;
+ $('test').hidden=guided&&step!==2;
+ $('submit').textContent=guided&&step===1?'下一步':'保存连接';
+ options('[data-step]').forEach(button=>Number(button.dataset.step)===step?button.setAttribute('aria-current','step'):button.removeAttribute('aria-current'));
+ $('empty').hidden=guided&&!editor.hidden;
+ $('sceneTitle').textContent=scene==='remote'?'远程文件':'连接';
+ $('sidebar').innerHTML=scene==='remote'?'<div>← 返回主窗口</div><div class="active">▤ 选择连接</div><div>⌕ 搜索文件</div>':'<div>← 返回应用</div><div>◉ 常规</div><div>◒ 外观</div><div>◫ 模型</div><div class="active">↗ 连接</div>';
+ $('empty').innerHTML=scene==='remote'?'<strong>未选择连接</strong>选择连接，或新建连接开始浏览远程文件。':'<strong>SSH 连接</strong>已保存的连接会在这里显示。';
+}
+function setAuth(value){auth=value;highlight('[data-auth]',auth);$('passwordFields').hidden=auth!=='password';$('keyFields').hidden=auth!=='key';$('otherFields').hidden=auth!=='other';message();}
+function setKey(value){key=value;highlight('[data-key]',key);$('keyFileFields').hidden=key!=='file';$('keyPasteFields').hidden=key!=='paste';message();}
+function toggleBox(button,box,show=$(box).hidden){$(box).hidden=!show;$(button).setAttribute('aria-expanded',String(show));}
+function show(){editor.hidden=false;message();update();(layout==='c'&&step===2?$('authFields').querySelector('button'):$('host')).focus();}
+function hide(){editor.hidden=true;update();$('openEditor').focus();}
+function setStep(next){if(next===2 && !checkServer())return;step=next;message();update();if(next===2)$('authFields').querySelector('button').focus();else $('host').focus();}
+function checkServer(){for(const id of ['host','port','username']){const field=$(id);if(!field.value.trim()||!field.checkValidity()){if(layout==='c'&&step!==1){step=1;update();}field.focus();field.reportValidity();return false;}}return true;}
+function checkAuth(){const field=auth==='password'?$('password'):auth==='key'?(key==='file'?$('keyFile'):$('keyText')):null;if(field&&!field.value.trim()){field.focus();message(auth==='password'?'请输入登录密码。':'请提供私钥文件或私钥内容。');return false;}return true;}
+options('button[data-layout]').forEach(button=>button.onclick=()=>{layout=button.dataset.layout;step=1;highlight('button[data-layout]',layout);show();});
+options('[data-scene]').forEach(button=>button.onclick=()=>{scene=button.dataset.scene;highlight('[data-scene]',scene);update();});
+options('[data-auth]').forEach(button=>button.onclick=()=>setAuth(button.dataset.auth));
+options('[data-key]').forEach(button=>button.onclick=()=>setKey(button.dataset.key));
+options('[data-step]').forEach(button=>button.onclick=()=>setStep(Number(button.dataset.step)));
+$('openEditor').onclick=show;$('closeEditor').onclick=hide;$('cancel').onclick=hide;$('back').onclick=()=>setStep(1);
+$('advancedToggle').onclick=()=>toggleBox('advancedToggle','advanced');$('importToggle').onclick=()=>toggleBox('importToggle','importBox');
+$('applyImport').onclick=()=>{$('host').value='staging.example.com';$('username').value='deploy';$('port').value='22';setAuth('key');$('imported').hidden=false;toggleBox('importToggle','importBox',false);if(layout==='c')setStep(2);else $('authFields').querySelector('[data-auth=key]').focus();};
+$('test').onclick=()=>{if(checkServer()&&checkAuth())message('演示：正式应用会先完成主机核验，再测试连接。此次未发起连接。');};
+$('form').onsubmit=event=>{event.preventDefault();if(layout==='c'&&step===1){setStep(2);return;}if(checkServer()&&checkAuth())message('演示：表单已通过检查，未保存任何连接或凭据。');};
+editor.addEventListener('keydown',event=>{
+ if(event.key==='Escape'){event.preventDefault();hide();return;}
+ if(event.key!=='Tab'||layout!=='a')return;
+ const focusable=options('#editor button, #editor input, #editor textarea, #editor select, #editor summary').filter(node=>!node.disabled&&node.getClientRects().length);
+ const first=focusable[0],last=focusable.at(-1);
+ if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+ else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+});
+update();
+</script>
+</body>
+</html>
