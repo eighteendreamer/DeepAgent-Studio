@@ -2,24 +2,19 @@
 name = "deepagent-desktop"
 version = "0.0.8"
 edition = "2021"
-rust-version.workspace = true
+rust-version = "1.88"
 description = "DeepAgent Studio desktop shell (Tauri v2)."
 license = "Apache-2.0"
+authors = ["DeepAgent Studio"]
+repository = "https://github.com/eighteendreamer/DeepAgent-Studio"
 
 # This crate is intentionally NOT a member of the root workspace: Tauri apps
 # carry their own dependency tree (and a separate target dir) so the kernel
-# workspace stays lean. The empty `[workspace]` table below makes Cargo treat
+# workspace stays lean. The `[workspace]` table below makes Cargo treat
 # this manifest as its own workspace root rather than erroring that it "believes
 # it's in a workspace when it's not".
 [workspace]
 resolver = "2"
-
-[workspace.package]
-version = "0.0.8"
-edition = "2021"
-rust-version = "1.88"
-license = "Apache-2.0"
-authors = ["DeepAgent Studio"]
 
 [profile.dev]
 # Keep incremental compilation enabled for the desktop development loop. The
@@ -32,10 +27,10 @@ name = "deepagent_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "=2.7.6", features = [] }
 
 [dependencies]
-tauri = { version = "~2.12.6", features = ["protocol-asset", "unstable", "macos-private-api"] }
+tauri = { version = "=2.12.7", features = ["protocol-asset", "unstable", "macos-private-api"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
@@ -50,8 +45,8 @@ deepagent-ssh = { path = "../../../crates/deepagent-ssh" }
 deepagent-terminal = { path = "../../../crates/deepagent-terminal" }
 deepagent-models = { path = "../../../crates/deepagent-models", features = ["http"] }
 deepagent-mobile-protocol = { path = "../../../crates/deepagent-mobile-protocol" }
-tauri-plugin-dialog = "2.7.1"
-tauri-plugin-opener = "2.5.4"
+tauri-plugin-dialog = "=2.8.4"
+tauri-plugin-opener = "=2.7.3"
 zip = { version = "0.6", default-features = false, features = ["deflate"] }
 tempfile = "3.8"
 async-trait = "0.1"
@@ -81,4 +76,4 @@ webkit2gtk = "2.0.2"
 webview2-com = "0.39.1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-updater = "2"
+tauri-plugin-updater = "=2.14.1"

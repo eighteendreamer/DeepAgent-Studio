@@ -68,6 +68,7 @@ edition = "2021"
 rust-version = "1.88"
 license = "Apache-2.0"
 authors = ["DeepAgent Studio"]
+repository = "https://github.com/eighteendreamer/DeepAgent-Studio"
 
 [workspace.dependencies]
 # Internal crates
@@ -96,6 +97,7 @@ deepagent-app-core = { path = "crates/deepagent-app-core" }
 deepagent-harness-protocol = { path = "crates/deepagent-harness-protocol" }
 deepagent-mcp = { path = "crates/deepagent-mcp" }
 deepagent-codegraph = { path = "crates/deepagent-codegraph" }
+deepagent-ssh = { path = "crates/deepagent-ssh" }
 deepagent-terminal = { path = "crates/deepagent-terminal" }
 deepagent-mobile-core = { path = "crates/deepagent-mobile-core" }
 deepagent-mobile-protocol = { path = "crates/deepagent-mobile-protocol" }

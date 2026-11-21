@@ -29,7 +29,7 @@ deepagent-workspace.workspace = true
 deepagent-hooks.workspace = true
 deepagent-mcp.workspace = true
 deepagent-terminal.workspace = true
-deepagent-ssh = { path = "../deepagent-ssh" }
+deepagent-ssh.workspace = true
 deepagent-intent.workspace = true
 deepagent-memory.workspace = true
 deepagent-planner.workspace = true
