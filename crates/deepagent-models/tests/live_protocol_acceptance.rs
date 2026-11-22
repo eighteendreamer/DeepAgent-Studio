@@ -99,10 +99,7 @@ fn client(
 ) -> ModelClient {
     let mut config = ModelConfig::deepseek(key).with_wire_mode(mode);
     config.base_url = base.into();
-    // Explicit declarations isolate codec/transport acceptance from automatic
-    // catalog inference. Actual remote image recognition still has to succeed.
     let mut capability = deepagent_models::ModelCapabilityResolver::new().resolve_model_id(model);
-    capability.input_modalities = Some(vec!["text".into(), "image".into()]);
     capability.thinking = Some(
         deepagent_models::thinking::ThinkingCapabilities::from_registry_json(&json!({
             "reasoning_efforts":{"off":"none","low":"low","medium":"medium","high":"high",

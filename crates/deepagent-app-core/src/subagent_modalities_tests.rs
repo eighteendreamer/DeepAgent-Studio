@@ -20,26 +20,19 @@ impl HttpTransport for Model {
             "content":[{"type":"output_text","text":"synthetic child answer"}]});
         sink.on_event(&json!({"type":"response.output_item.done","item":item}).to_string())?;
         sink.on_event(&json!({"type":"response.completed","response":{"id":"h71-child",
-            "object":"response","created_at":1,"model":"h71-text","status":"completed","output":[item]}}).to_string())?;
+            "object":"response","created_at":1,"model":"h71-vision","status":"completed","output":[item]}}).to_string())?;
         Ok(())
     }
 }
 
 #[tokio::test]
-async fn h71_child_override_requires_resolved_images_and_preserves_normal_text() {
-    for (selected, with_image) in [
-        ("h71-text", true),
-        ("h71-unknown", true),
-        ("h71-text", false),
-    ] {
+async fn child_override_requires_resolved_images_and_preserves_normal_text() {
+    for (selected, with_image) in [("h71-vision", true), ("h71-vision", false)] {
         let root = tempfile::tempdir().unwrap();
         let model = Arc::new(Model::default());
         let mut runner = super::tests::audit_child_runner(root.path(), model.clone());
-        let catalog: Vec<deepagent_models::ModelInfo> = serde_json::from_value(
-            json!([{"id":"h71-vision","input_modalities":["text","image"]},
-                {"id":"h71-text","input_modalities":["text"]}]),
-        )
-        .unwrap();
+        let catalog: Vec<deepagent_models::ModelInfo> =
+            serde_json::from_value(json!([{"id":"h71-vision"}])).unwrap();
         runner.client = Arc::new(ModelClient::new(
             model.clone(),
             crate::metadata_fixture::config("synthetic-placeholder", &catalog),

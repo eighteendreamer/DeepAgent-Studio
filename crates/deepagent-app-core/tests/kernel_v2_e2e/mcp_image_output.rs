@@ -435,7 +435,7 @@ setTimeout(() => process.exit(2), 15000).unref();
     let settings = Arc::new(SettingsService::new(
         db.clone(),
         Arc::new(MockTransport::with_get_json(
-            r#"{"data":[{"id":"deepseek-v4-flash","object":"model","owned_by":"deepseek","input_modalities":["text","image"],"output_modalities":["text"]}]}"#,
+            r#"{"data":[{"id":"deepseek-v4-flash","object":"model","owned_by":"deepseek","output_modalities":["text"]}]}"#,
         )),
         secrets.clone(),
     ));
@@ -550,7 +550,7 @@ setTimeout(() => process.exit(2), 15000).unref();
     let resumed_settings = Arc::new(SettingsService::new(
         reopened.clone(),
         Arc::new(MockTransport::with_get_json(
-            r#"{"data":[{"id":"deepseek-v4-flash","object":"model","owned_by":"deepseek","input_modalities":["text","image"],"output_modalities":["text"]}]}"#,
+            r#"{"data":[{"id":"deepseek-v4-flash","object":"model","owned_by":"deepseek","output_modalities":["text"]}]}"#,
         )),
         secrets,
     ));

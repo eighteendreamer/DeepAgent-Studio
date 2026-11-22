@@ -38,12 +38,13 @@ pub struct ModelCapability {
     pub supports_tools: bool,
     pub supports_thinking: bool,
     pub supports_json_output: bool,
-    /// Effective input types, independently of context-capacity metadata.
-    /// None means unknown, not implicit permission to send images.
+    /// Provider-declared input types, retained for display and diagnostics.
+    /// The declaration is advisory; the selected protocol codec validates the
+    /// actual request shape and the upstream model decides whether it accepts
+    /// the media.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_modalities: Option<Vec<String>>,
     /// Raw provider declaration, retained independently of capacity provenance.
-    /// Missing means unknown; an empty or unrecognized list is not unrestricted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<ModelEffortMetadata>,
     /// Neutral harness declaration; absent on legacy standalone clients.

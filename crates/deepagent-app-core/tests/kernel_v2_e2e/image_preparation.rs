@@ -213,7 +213,7 @@ async fn image_settings_with_secrets(
     let settings = Arc::new(SettingsService::new(
         db,
         Arc::new(MockTransport::with_get_json(
-            r#"{"data":[{"id":"deepseek-flash","object":"model","owned_by":"deepseek","input_modalities":["text","image"]}]}"#,
+            r#"{"data":[{"id":"deepseek-flash","object":"model","owned_by":"deepseek"}]}"#,
         )),
         secrets,
     ));
@@ -234,7 +234,7 @@ fn reopened_image_settings(
     Arc::new(SettingsService::new(
         db,
         Arc::new(MockTransport::with_get_json(
-            r#"{"data":[{"id":"deepseek-flash","object":"model","owned_by":"deepseek","input_modalities":["text","image"]}]}"#,
+            r#"{"data":[{"id":"deepseek-flash","object":"model","owned_by":"deepseek"}]}"#,
         )),
         secrets,
     ))

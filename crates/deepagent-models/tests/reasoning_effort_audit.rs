@@ -21,7 +21,7 @@ use deepagent_models::{
 const CATALOG: &str = r#"{"object":"list","data":[{
   "id":"deepseek-effort-limited","object":"model","owned_by":"deepseek",
   "context_window":1048576,"max_output_tokens":393216,
-  "input_modalities":["text"],"output_modalities":["text"],
+  "output_modalities":["text"],
   "effort":{"supported_levels":["low"],"default_level":"low"},
   "api_capabilities":{}
 }]}"#;

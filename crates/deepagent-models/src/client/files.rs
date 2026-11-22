@@ -265,7 +265,7 @@ impl ModelClient {
         .await?;
         if let Err(error) = request
             .validate()
-            .and_then(|_| self.validate_response_input_modalities(request))
+            .and_then(|_| self.validate_response_image_contract(request))
         {
             request.image_file_ids.clear();
             return Err(error);

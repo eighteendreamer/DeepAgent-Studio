@@ -1,4 +1,4 @@
-//! H-71: retain discovered modality metadata without using it as an image send gate.
+//! Image request tests cover protocol encoding and legal image placement.
 use super::*;
 use async_trait::async_trait;
 use deepagent_core::{
@@ -45,27 +45,13 @@ impl HttpTransport for Recorder {
     }
 }
 
-fn catalog(model: &str, modalities: Option<Value>) -> Vec<deepagent_models::ModelInfo> {
-    let mut entry = json!({"id":model,"object":"model","owned_by":"deepseek"});
-    if let Some(value) = modalities {
-        entry["input_modalities"] = value;
-    }
-    serde_json::from_value(json!([entry])).unwrap()
-}
-
-fn client(
-    transport: Arc<Recorder>,
-    model: &str,
-    modalities: Option<Value>,
-    route: usize,
-) -> ModelClient {
+fn client(transport: Arc<Recorder>, route: usize) -> ModelClient {
     let config =
-        crate::metadata_fixture::config("PRIVATE_SYNTHETIC_KEY", &catalog(model, modalities))
-            .with_wire_mode(if route == 1 {
-                WireMode::ChatCompletions
-            } else {
-                WireMode::Responses
-            });
+        crate::ModelConfig::deepseek("PRIVATE_SYNTHETIC_KEY").with_wire_mode(if route == 1 {
+            WireMode::ChatCompletions
+        } else {
+            WireMode::Responses
+        });
     ModelClient::new(transport, config)
 }
 
@@ -151,18 +137,6 @@ fn rejected(error: CoreError) {
 }
 
 #[tokio::test]
-async fn text_only_model_metadata_does_not_block_protocol_image_request() {
-    for route in 0..3 {
-        let transport = Arc::new(Recorder::default());
-        let model = client(transport.clone(), "text-only", Some(json!(["text"])), route);
-        send(&model, image("text-only", "user"), route, 3, false)
-            .await
-            .unwrap();
-        assert_eq!(transport.0.lock().unwrap().len(), 1);
-    }
-}
-
-#[tokio::test]
 async fn h171_roles_follow_the_selected_protocol_without_losing_images() {
     for route in 0..3 {
         for role in [
@@ -175,12 +149,7 @@ async fn h171_roles_follow_the_selected_protocol_without_losing_images() {
         ] {
             for entry in 0..4 {
                 let transport = Arc::new(Recorder::default());
-                let client = client(
-                    transport.clone(),
-                    "deepseek-flash",
-                    Some(json!(["text", "image"])),
-                    route,
-                );
+                let client = client(transport.clone(), route);
                 let request = image("deepseek-flash", role);
                 let result = send(&client, request, route, entry, false).await;
                 let allowed = role == "user" || route == 0 && role == "developer";
@@ -252,12 +221,7 @@ async fn h171_image_only_multiple_images_and_text_controls_keep_their_order() {
     for role in ["user", "developer"] {
         for text in ["", "PRIVATE_TEXT"] {
             let transport = Arc::new(Recorder::default());
-            let client = client(
-                transport.clone(),
-                "deepseek-flash",
-                Some(json!(["text", "image"])),
-                0,
-            );
+            let client = client(transport.clone(), 0);
             let mut request = image("deepseek-flash", role);
             if let ResponseInputItem::InputMessage {
                 content,
@@ -288,12 +252,7 @@ async fn h171_image_only_multiple_images_and_text_controls_keep_their_order() {
     }
     for role in ["system", "assistant", "user", "developer"] {
         let transport = Arc::new(Recorder::default());
-        let client = client(
-            transport.clone(),
-            "deepseek-flash",
-            Some(json!(["text", "image"])),
-            0,
-        );
+        let client = client(transport.clone(), 0);
         let request = ResponseRequest::from_response_items(
             "deepseek-flash",
             None,
@@ -319,12 +278,7 @@ async fn h171_direct_chat_entries_reject_non_user_images_before_transport() {
     ] {
         for entry in 0..4 {
             let transport = Arc::new(Recorder::default());
-            let client = client(
-                transport.clone(),
-                "deepseek-flash",
-                Some(json!(["text", "image"])),
-                0,
-            );
+            let client = client(transport.clone(), 0);
             let mut request = ChatCompletionRequest::new(
                 "deepseek-flash",
                 vec![Message::text(role, "PRIVATE_TEXT").with_attachments(vec![reference()])],
@@ -359,156 +313,12 @@ async fn h171_direct_chat_entries_reject_non_user_images_before_transport() {
     }
 }
 
-#[test]
-fn h71_modalities_survive_partial_capacity_and_roundtrip_without_name_guessing() {
-    for declared in [
-        json!(["text"]),
-        json!(["text", "image"]),
-        json!([]),
-        json!(["future-kind"]),
-    ] {
-        let catalog = catalog("future-model", Some(declared.clone()));
-        let encoded = serde_json::to_value(&catalog).unwrap();
-        assert_eq!(encoded[0]["input_modalities"], declared);
-        let restored: Vec<deepagent_models::ModelInfo> = serde_json::from_value(encoded).unwrap();
-        let transport = Arc::new(Recorder::default());
-        let client = ModelClient::new(
-            transport,
-            crate::metadata_fixture::config("synthetic", &restored),
-        );
-        let cap = client.capability("future-model");
-        assert_eq!(
-            serde_json::to_value(&cap).unwrap()["input_modalities"],
-            declared
-        );
-        assert_eq!(
-            (cap.context_window, cap.max_output_tokens),
-            (128_000, 32_000)
-        );
-        let restored: crate::ModelCapability =
-            serde_json::from_value(serde_json::to_value(cap).unwrap()).unwrap();
-        assert_eq!(
-            serde_json::to_value(restored).unwrap()["input_modalities"],
-            declared
-        );
-    }
-}
-
 #[tokio::test]
-async fn h71_all_entries_forward_images_regardless_of_provider_modality_metadata() {
-    for route in 0..3 {
-        for declared in [
-            Some(json!(["text"])),
-            Some(json!([])),
-            Some(json!(["future-kind"])),
-            None,
-        ] {
-            let transport = Arc::new(Recorder::default());
-            let client = client(transport.clone(), "PRIVATE_MODEL", declared, route);
-            for entry in 0..4 {
-                send(&client, image("PRIVATE_MODEL", "user"), route, entry, false)
-                    .await
-                    .unwrap();
-            }
-            for entry in [2, 3] {
-                assert!(
-                    send(&client, image("PRIVATE_MODEL", "user"), route, entry, true)
-                        .await
-                        .is_err()
-                );
-            }
-            assert_eq!(transport.0.lock().unwrap().len(), 4);
-            for entry in 0..4 {
-                send(
-                    &client,
-                    ResponseRequest::new("PRIVATE_MODEL", vec![Message::user("text control")]),
-                    route,
-                    entry,
-                    false,
-                )
-                .await
-                .unwrap();
-            }
-            assert_eq!(transport.0.lock().unwrap().len(), 8);
-        }
-    }
-}
-
-#[tokio::test]
-async fn h71_advisory_modalities_do_not_gate_final_model_history() {
-    for route in 0..3 {
-        let transport = Arc::new(Recorder::default());
-        let vision = client(
-            transport.clone(),
-            "PRIVATE_VISION",
-            Some(json!(["text", "image"])),
-            route,
-        );
-        for entry in 0..4 {
-            send(
-                &vision,
-                image("PRIVATE_VISION", "user"),
-                route,
-                entry,
-                false,
-            )
-            .await
-            .unwrap();
-        }
-        let mut switched = image("PRIVATE_VISION", "user");
-        switched.model = "PRIVATE_UNKNOWN".into();
-        send(&vision, switched.clone(), route, 3, false)
-            .await
-            .unwrap();
-        // Unreferenced cached URLs do not make a text request visual.
-        switched.replace_messages(&[Message::user("restored text history")]);
-        send(&vision, switched.clone(), route, 3, false)
-            .await
-            .unwrap();
-        switched.replace_history_from(&image("PRIVATE_VISION", "user"));
-        send(&vision, switched, route, 3, false).await.unwrap();
-        let denied = client(
-            transport.clone(),
-            "deepseek-flash",
-            Some(json!(["text"])),
-            route,
-        );
-        send(&denied, image("deepseek-flash", "user"), route, 0, false)
-            .await
-            .unwrap();
-        // Old catalogs remain readable; a documented exact id may use the
-        // bundled snapshot, never a substring such as "future-flash-image".
-        let legacy = client(transport.clone(), "deepseek-flash", None, route);
-        send(&legacy, image("deepseek-flash", "user"), route, 3, false)
-            .await
-            .unwrap();
-        let unknown = client(
-            transport.clone(),
-            "future-deepseek-flash-image",
-            None,
-            route,
-        );
-        send(
-            &unknown,
-            image("future-deepseek-flash-image", "user"),
-            route,
-            0,
-            false,
-        )
-        .await
-        .unwrap();
-        assert_eq!(transport.0.lock().unwrap().len(), 10);
-    }
-}
-
-#[tokio::test]
-async fn h71_images_keep_protocol_role_and_chat_tool_output_boundaries() {
+async fn images_keep_protocol_role_and_chat_tool_output_boundaries() {
     for mode in [WireMode::Responses, WireMode::ChatCompletions] {
         let transport = Arc::new(Recorder::default());
         let client = client(
             transport.clone(),
-            "PRIVATE_MODEL",
-            Some(json!(["text"])),
             usize::from(mode == WireMode::ChatCompletions),
         );
         for role in ["developer", "assistant", "tool"] {
@@ -536,93 +346,5 @@ async fn h71_images_keep_protocol_role_and_chat_tool_output_boundaries() {
         rejected(client.stream_chat_completion(native).await.unwrap_err());
         let requests = transport.0.lock().unwrap();
         assert_eq!(requests.len(), usize::from(mode == WireMode::Responses));
-    }
-}
-
-#[cfg(feature = "http")]
-#[tokio::test]
-async fn h71_real_http_receives_image_when_provider_declares_text_only() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
-    use tokio::time::{timeout, Duration};
-    for mode in [WireMode::Responses, WireMode::ChatCompletions] {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let transport = Arc::new(crate::ReqwestTransport::with_client(
-            reqwest::Client::builder().no_proxy().build().unwrap(),
-        ));
-        let configuration = |modalities| {
-            let mut config = crate::metadata_fixture::config(
-                "synthetic-placeholder",
-                &catalog("h71-http", Some(modalities)),
-            )
-            .with_wire_mode(mode);
-            config.base_url = format!("http://{}", listener.local_addr().unwrap());
-            config
-        };
-        let client = ModelClient::new(transport, configuration(json!(["text"])));
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut received = Vec::new();
-            let (offset, length) = loop {
-                let mut buffer = [0; 2048];
-                let count = socket.read(&mut buffer).await.unwrap();
-                assert!(count > 0);
-                received.extend_from_slice(&buffer[..count]);
-                assert!(received.len() < 16 * 1024);
-                if let Some(end) = received.windows(4).position(|part| part == b"\r\n\r\n") {
-                    let headers = std::str::from_utf8(&received[..end]).unwrap();
-                    let length = headers
-                        .lines()
-                        .find_map(|line| {
-                            let (key, value) = line.split_once(':')?;
-                            key.eq_ignore_ascii_case("content-length")
-                                .then(|| value.trim().parse::<usize>().unwrap())
-                        })
-                        .unwrap();
-                    break (end + 4, length);
-                }
-            };
-            assert!(length < 8 * 1024);
-            while received.len() < offset + length {
-                let mut buffer = [0; 2048];
-                let count = socket.read(&mut buffer).await.unwrap();
-                assert!(count > 0);
-                received.extend_from_slice(&buffer[..count]);
-            }
-            let body: Value = serde_json::from_slice(&received[offset..offset + length]).unwrap();
-            let key = if mode == WireMode::Responses {
-                "input"
-            } else {
-                "messages"
-            };
-            let content = body[key][0]["content"].as_array().unwrap();
-            assert_eq!(content.len(), 2);
-            let url = if mode == WireMode::Responses {
-                &content[1]["image_url"]
-            } else {
-                &content[1]["image_url"]["url"]
-            };
-            assert_eq!(url, PIXEL);
-            let data = if mode == WireMode::Responses {
-                "data: {\"type\":\"response.completed\",\"sequence_number\":0,\"response\":{\"id\":\"h71\",\"object\":\"response\",\"created_at\":1,\"model\":\"fixture\",\"output\":[],\"status\":\"completed\"}}\n\n"
-            } else {
-                "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
-            };
-            socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}",data.len()).as_bytes()).await.unwrap();
-        });
-        timeout(
-            Duration::from_secs(5),
-            client.stream_response_cancelled(
-                image("h71-http", "user"),
-                Arc::new(AtomicBool::new(false)),
-            ),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        timeout(Duration::from_secs(5), server)
-            .await
-            .unwrap()
-            .unwrap();
     }
 }

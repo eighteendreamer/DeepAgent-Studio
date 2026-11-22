@@ -13,10 +13,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 #[cfg(test)]
-#[path = "model_agent_modalities_tests.rs"]
-mod modalities_tests;
-
-#[cfg(test)]
 use deepagent_models::WireMode;
 #[cfg(test)]
 #[path = "../../deepagent-models/tests/support/sse_protocol_fixture.rs"]
@@ -1094,7 +1090,7 @@ impl ModelAgent {
             request = request.with_cache_session(session);
         }
         request.reasoning_effort = self.requested_reasoning_effort;
-        self.client.validate_response_input_modalities(&request)?;
+        self.client.validate_response_image_contract(&request)?;
         if let Some(resolver) = self.attachment_resolver.as_ref() {
             let mut urls = std::collections::BTreeMap::new();
             let mut references = std::collections::BTreeMap::new();
@@ -1512,19 +1508,19 @@ impl ModelAgent {
         request.stream = true;
         request.attachment_data_urls.clear();
         request.image_file_ids.clear();
-        // A pricing-only resolver may read/encode bytes. Unsupported images
-        // must not be materialized even while estimating a doomed request;
-        // the execution preflight reports the same authoritative gate's error.
-        let images_allowed = self
+        // Resolve image bytes for pricing only when their placement is valid
+        // for this protocol. Provider capability metadata is advisory; the
+        // selected upstream route decides whether it accepts the image.
+        let image_contract_valid = self
             .client
-            .validate_response_input_modalities(&request)
+            .validate_response_image_contract(&request)
             .is_ok();
         let attachment_tokens = request
             .input
             .iter()
             .flat_map(ResponseInputItem::image_attachments)
             .filter(|attachment| {
-                images_allowed
+                image_contract_valid
                     && self
                         .attachment_resolver
                         .as_ref()

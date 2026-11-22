@@ -21,7 +21,7 @@ impl WireCodec for ResponsesCodec {
         client.prepare_response_sampling(&mut request)?;
         request.validate()?;
         client.validate_output_tokens(request.max_output_tokens)?;
-        client.validate_response_input_modalities(&request)?;
+        client.validate_response_image_contract(&request)?;
         crate::client::log_response_input_pairs(&request);
         crate::image_input::validate_response_payloads(request.clone(), cancel.clone()).await?;
         client

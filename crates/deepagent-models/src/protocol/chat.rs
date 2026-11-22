@@ -14,7 +14,7 @@ impl WireCodec for ChatCompletionsCodec {
         observer: &mut dyn DeltaObserver,
         cancel: Option<Arc<AtomicBool>>,
     ) -> Result<Response> {
-        client.validate_response_input_modalities(&request)?;
+        client.validate_response_image_contract(&request)?;
         self.stream_chat(
             client,
             response_to_chat_completion(request)?,
@@ -79,7 +79,7 @@ impl ChatCompletionsCodec {
         client.apply_chat_defaults(&mut request)?;
         request.validate()?;
         client.validate_output_tokens(request.max_tokens)?;
-        client.validate_chat_input_modalities(&request)?;
+        client.validate_chat_image_contract(&request)?;
         crate::image_input::validate_chat_payloads(request.clone(), cancel.clone()).await?;
         client
             .prepare_chat_files_for_attempt(&mut request, cancel.clone())

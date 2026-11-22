@@ -118,7 +118,7 @@ fn request_measurement_rechecks_image_availability_before_reuse() {
     }
     let (mut agent, computations) = measurement_agent();
     let model: deepagent_models::ModelInfo = serde_json::from_value(serde_json::json!({
-        "id":"third-party-model", "input_modalities":["text","image"],
+        "id":"third-party-model",
     }))
     .unwrap();
     let mut config = ModelConfig::deepseek("synthetic");

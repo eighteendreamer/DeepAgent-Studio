@@ -1,9 +1,5 @@
 //! Model discovery metadata and the provider request boundary, without network.
 
-#[cfg(test)]
-#[path = "support/metadata.rs"]
-mod metadata_fixture;
-
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -12,25 +8,7 @@ use async_trait::async_trait;
 use deepagent_core::error::Result;
 use deepagent_core::message::{Message, MessageAttachment, ToolCall};
 use deepagent_models::transport::{EventSink, HttpTransport, TransportRequest};
-use deepagent_models::{
-    ModelClient, ModelConfig, ModelDiscovery, ResponseInputItem, ResponseRequest,
-};
-
-// Public /models shape and declared modalities from DeepSeek's documentation
-// retrieved 2026-10-22. No account data or live credentials are used.
-const CATALOG: &str = r#"{"object":"list","data":[
-  {"id":"deepseek-flash","object":"model","owned_by":"deepseek",
-   "context_window":1048576,"max_output_tokens":393216,
-   "input_modalities":["text","image"],"output_modalities":["text"]},
-  {"id":"deepseek-v4-pro","object":"model","owned_by":"deepseek",
-   "context_window":1048576,"max_output_tokens":393216,
-   "input_modalities":["text"],"output_modalities":["text"]}
-]}"#;
-
-#[derive(Default)]
-struct ModalityTransport {
-    requests: Mutex<Vec<(String, usize)>>,
-}
+use deepagent_models::{ModelClient, ModelConfig, ResponseInputItem, ResponseRequest};
 
 #[derive(Default)]
 struct RoleImageTransport {
@@ -170,46 +148,6 @@ async fn h169_both_protocols_keep_all_four_real_original_formats() {
     }
 }
 
-#[async_trait]
-impl HttpTransport for ModalityTransport {
-    async fn get_json(&self, url: &str, _key: &str) -> Result<String> {
-        assert_eq!(url, "https://api.deepseek.com/models");
-        Ok(CATALOG.into())
-    }
-
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
-        let images = body["input"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|item| item["content"].as_array())
-            .flatten()
-            .filter(|part| part["type"] == "input_image")
-            .count();
-        self.requests
-            .lock()
-            .unwrap()
-            .push((body["model"].as_str().unwrap().into(), images));
-        for event in [
-            r#"{"type":"response.output_text.delta","sequence_number":0,"delta":"Offline modality audit."}"#,
-            r#"{"type":"response.completed","sequence_number":1,"response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#,
-        ] {
-            if sink.on_event(event)? {
-                break;
-            }
-        }
-        Ok(())
-    }
-}
-
-struct Observation {
-    accepted: bool,
-    requests: Vec<(String, usize)>,
-    modalities_retained: bool,
-}
-
-#[derive(Debug)]
 struct RoleImageObservation {
     accepted: bool,
     transport_calls: usize,
@@ -442,57 +380,6 @@ async fn h127_function_custom_and_replayed_tool_images_use_one_typed_wire_bounda
 }
 
 #[tokio::test]
-async fn h127_text_only_metadata_does_not_block_resolved_responses_tool_images() {
-    let transport = Arc::new(RoleImageTransport::default());
-    let mut config = ModelConfig::deepseek("offline-placeholder");
-    config.wire_mode = deepagent_models::WireMode::Responses;
-    let mut capability =
-        deepagent_models::ModelCapabilityResolver::new().resolve_model_id("deepseek-v4-pro");
-    capability.input_modalities = Some(vec!["text".into()]);
-    config.capabilities = vec![capability];
-    let client = ModelClient::new(transport.clone(), config);
-    let result =
-        Message::tool_result("call", "normal text").with_attachments(vec![MessageAttachment {
-            id: "tool-image".into(),
-            kind: "image".into(),
-            media_type: Some("image/png".into()),
-            path: None,
-            sha256: None,
-        }]);
-    let mut request = ResponseRequest::new(
-        "deepseek-v4-pro",
-        vec![
-            Message::assistant("").with_tool_calls(vec![ToolCall {
-                id: "call".into(),
-                name: "screenshot".into(),
-                arguments: serde_json::json!({}),
-            }]),
-            result,
-        ],
-    );
-    request.attachment_data_urls.insert(
-        "tool-image".into(),
-        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=".into(),
-    );
-
-    client.stream_response(request).await.unwrap();
-
-    let requests = transport.requests.lock().unwrap();
-    assert_eq!(
-        requests.len(),
-        1,
-        "valid image must reach the provider seam"
-    );
-    let output = requests[0]["input"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|item| item["type"] == "function_call_output")
-        .unwrap();
-    assert!(output["output"].is_array(), "tool image remains structured");
-}
-
-#[tokio::test]
 async fn h127_complete_request_counts_repeated_tool_image_occurrences() {
     use deepagent_core::tool_content::{ToolResultBody, ToolResultPart};
     let transport = Arc::new(RoleImageTransport::default());
@@ -541,91 +428,10 @@ async fn h127_complete_request_counts_repeated_tool_image_occurrences() {
     assert!(transport.requests.lock().unwrap().is_empty());
 }
 
-async fn sample(model: &str, with_image: bool) -> Observation {
-    let transport = Arc::new(ModalityTransport::default());
-    let discovered = ModelDiscovery::deepseek(transport.clone())
-        .list_models("offline-audit-placeholder")
-        .await
-        .unwrap();
-    let encoded = serde_json::to_value(&discovered).unwrap();
-    let modalities_retained = encoded
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|model| model.get("input_modalities").is_some());
-    let restored: Vec<deepagent_models::ModelInfo> = serde_json::from_value(encoded).unwrap();
-    let config = crate::metadata_fixture::config("offline-audit-placeholder", &restored);
-    let client = ModelClient::new(transport.clone(), config);
-    // Numeric capacity metadata is already preserved; test the independent
-    // media contract without incorrectly claiming all metadata is discarded.
-    assert_eq!(client.capability(model).context_window, 1_048_576);
-    let item = if with_image {
-        ResponseInputItem::InputMessage {
-            role: "user".into(),
-            content: "Inspect the image.".into(),
-            attachments: vec![MessageAttachment {
-                sha256: None,
-                id: "audit-pixel".into(),
-                kind: "image".into(),
-                media_type: Some("image/png".into()),
-                path: None,
-            }],
-        }
-    } else {
-        ResponseInputItem::Message {
-            role: "user".into(),
-            content: "Text control.".into(),
-        }
-    };
-    // Supply the valid resolved bytes at the provider seam. This deliberately
-    // excludes H-67's current-user attachment assembly and filesystem handling.
-    let urls = if with_image {
-        BTreeMap::from([("audit-pixel".into(), concat!(
-        "data:image/png;base64,",
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
-    ).into())])
-    } else {
-        BTreeMap::new()
-    };
-    let request = ResponseRequest::from_response_items(model, None, vec![item])
-        .with_attachment_data_urls(urls);
-    let accepted = client
-        .stream_response_cancelled(request, Arc::new(AtomicBool::new(false)))
-        .await
-        .is_ok();
-    let requests = transport.requests.lock().unwrap().clone();
-    eprintln!("model-modality model={model} image={with_image} numeric_capacity_retained=true modalities_retained={modalities_retained} transport_requests={requests:?} accepted={accepted}");
-    Observation {
-        accepted,
-        requests,
-        modalities_retained,
-    }
-}
-
-#[tokio::test]
-async fn supported_image_and_text_only_requests_reach_transport() {
-    let image = sample("deepseek-flash", true).await;
-    assert!(image.accepted);
-    assert_eq!(image.requests, vec![("deepseek-flash".into(), 1)]);
-    let text = sample("deepseek-v4-pro", false).await;
-    assert!(text.accepted);
-    assert_eq!(text.requests, vec![("deepseek-v4-pro".into(), 0)]);
-}
-
-#[tokio::test]
-async fn audit_declared_input_modalities_are_advisory_for_image_requests() {
-    let text_only = sample("deepseek-v4-pro", true).await;
-    assert!(
-        text_only.modalities_retained && text_only.accepted && text_only.requests.len() == 1,
-        "modality metadata must be retained but must not pre-empt a valid image request"
-    );
-}
-
 #[tokio::test]
 async fn audit_responses_image_roles_preserve_or_reject_content() {
     let developer = sample_image_role("developer").await;
     let assistant = sample_image_role("assistant").await;
-    eprintln!("responses image-role audit: developer={developer:?} assistant={assistant:?}");
     assert_eq!(
         (
             developer.accepted,

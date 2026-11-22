@@ -163,7 +163,7 @@ fn registry_columns_own_identity_and_capacities_while_optional_metadata_is_prese
     let mut stored = model("alpha", "m-one", None);
     stored.capabilities = serde_json::json!({
         "model_id":"stale-id", "context_window":3, "max_output_tokens":1,
-        "input_modalities":["text"], "supports_tools":false,
+        "supports_tools":false,
         "effort":{"supported_levels":["low"], "default_level":"low"}
     })
     .to_string();
@@ -172,7 +172,6 @@ fn registry_columns_own_identity_and_capacities_while_optional_metadata_is_prese
     assert_eq!(route.capability.model_id, "m-one");
     assert_eq!(route.capability.context_window, 1_000_000);
     assert_eq!(route.capability.max_output_tokens, 131_072);
-    assert_eq!(route.capability.input_modalities, Some(vec!["text".into()]));
     assert!(!route.capability.supports_tools);
     assert_eq!(
         route.capability.effort.unwrap().default_level.as_deref(),

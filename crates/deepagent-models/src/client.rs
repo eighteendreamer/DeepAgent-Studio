@@ -298,7 +298,7 @@ impl ModelClient {
     /// Validate the protocol contract without resolving attachment bytes.
     /// Optional provider modality metadata must not suppress a user image;
     /// the selected upstream route decides whether the model accepts it.
-    pub fn validate_response_input_modalities(&self, request: &ResponseRequest) -> Result<()> {
+    pub fn validate_response_image_contract(&self, request: &ResponseRequest) -> Result<()> {
         request.validate_image_roles(self.config.wire_mode)?;
         self.validate_image_input(
             request
@@ -311,7 +311,7 @@ impl ModelClient {
         Ok(())
     }
 
-    pub(crate) fn validate_chat_input_modalities(
+    pub(crate) fn validate_chat_image_contract(
         &self,
         request: &ChatCompletionRequest,
     ) -> Result<()> {
