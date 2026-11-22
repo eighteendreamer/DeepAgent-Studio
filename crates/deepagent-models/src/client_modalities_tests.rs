@@ -1,4 +1,4 @@
-//! H-71: discovered capabilities govern the effective request, not its name.
+//! H-71: retain discovered modality metadata without using it as an image send gate.
 use super::*;
 use async_trait::async_trait;
 use deepagent_core::{
@@ -151,16 +151,14 @@ fn rejected(error: CoreError) {
 }
 
 #[tokio::test]
-async fn text_only_model_reports_unsupported_vision_without_a_provider_request() {
+async fn text_only_model_metadata_does_not_block_protocol_image_request() {
     for route in 0..3 {
         let transport = Arc::new(Recorder::default());
         let model = client(transport.clone(), "text-only", Some(json!(["text"])), route);
-        let error = send(&model, image("text-only", "user"), route, 3, false)
+        send(&model, image("text-only", "user"), route, 3, false)
             .await
-            .unwrap_err();
-        assert!(error.to_string().contains("当前模型不支持视觉"), "{error}");
-        assert!(transport.0.lock().unwrap().is_empty());
-        rejected(error);
+            .unwrap();
+        assert_eq!(transport.0.lock().unwrap().len(), 1);
     }
 }
 
@@ -397,7 +395,7 @@ fn h71_modalities_survive_partial_capacity_and_roundtrip_without_name_guessing()
 }
 
 #[tokio::test]
-async fn h71_all_entries_reject_unsupported_or_unknown_images_and_keep_text_controls() {
+async fn h71_all_entries_forward_images_regardless_of_provider_modality_metadata() {
     for route in 0..3 {
         for declared in [
             Some(json!(["text"])),
@@ -408,20 +406,18 @@ async fn h71_all_entries_reject_unsupported_or_unknown_images_and_keep_text_cont
             let transport = Arc::new(Recorder::default());
             let client = client(transport.clone(), "PRIVATE_MODEL", declared, route);
             for entry in 0..4 {
-                rejected(
-                    send(&client, image("PRIVATE_MODEL", "user"), route, entry, false)
-                        .await
-                        .unwrap_err(),
-                );
+                send(&client, image("PRIVATE_MODEL", "user"), route, entry, false)
+                    .await
+                    .unwrap();
             }
             for entry in [2, 3] {
-                rejected(
+                assert!(
                     send(&client, image("PRIVATE_MODEL", "user"), route, entry, true)
                         .await
-                        .unwrap_err(),
+                        .is_err()
                 );
             }
-            assert!(transport.0.lock().unwrap().is_empty());
+            assert_eq!(transport.0.lock().unwrap().len(), 4);
             for entry in 0..4 {
                 send(
                     &client,
@@ -433,13 +429,13 @@ async fn h71_all_entries_reject_unsupported_or_unknown_images_and_keep_text_cont
                 .await
                 .unwrap();
             }
-            assert_eq!(transport.0.lock().unwrap().len(), 4);
+            assert_eq!(transport.0.lock().unwrap().len(), 8);
         }
     }
 }
 
 #[tokio::test]
-async fn h71_provider_metadata_wins_and_final_model_history_are_rechecked() {
+async fn h71_advisory_modalities_do_not_gate_final_model_history() {
     for route in 0..3 {
         let transport = Arc::new(Recorder::default());
         let vision = client(
@@ -461,29 +457,25 @@ async fn h71_provider_metadata_wins_and_final_model_history_are_rechecked() {
         }
         let mut switched = image("PRIVATE_VISION", "user");
         switched.model = "PRIVATE_UNKNOWN".into();
-        rejected(
-            send(&vision, switched.clone(), route, 3, false)
-                .await
-                .unwrap_err(),
-        );
+        send(&vision, switched.clone(), route, 3, false)
+            .await
+            .unwrap();
         // Unreferenced cached URLs do not make a text request visual.
         switched.replace_messages(&[Message::user("restored text history")]);
         send(&vision, switched.clone(), route, 3, false)
             .await
             .unwrap();
         switched.replace_history_from(&image("PRIVATE_VISION", "user"));
-        rejected(send(&vision, switched, route, 3, false).await.unwrap_err());
+        send(&vision, switched, route, 3, false).await.unwrap();
         let denied = client(
             transport.clone(),
             "deepseek-flash",
             Some(json!(["text"])),
             route,
         );
-        rejected(
-            send(&denied, image("deepseek-flash", "user"), route, 0, false)
-                .await
-                .unwrap_err(),
-        );
+        send(&denied, image("deepseek-flash", "user"), route, 0, false)
+            .await
+            .unwrap();
         // Old catalogs remain readable; a documented exact id may use the
         // bundled snapshot, never a substring such as "future-flash-image".
         let legacy = client(transport.clone(), "deepseek-flash", None, route);
@@ -496,23 +488,21 @@ async fn h71_provider_metadata_wins_and_final_model_history_are_rechecked() {
             None,
             route,
         );
-        rejected(
-            send(
-                &unknown,
-                image("future-deepseek-flash-image", "user"),
-                route,
-                0,
-                false,
-            )
-            .await
-            .unwrap_err(),
-        );
-        assert_eq!(transport.0.lock().unwrap().len(), 6);
+        send(
+            &unknown,
+            image("future-deepseek-flash-image", "user"),
+            route,
+            0,
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(transport.0.lock().unwrap().len(), 10);
     }
 }
 
 #[tokio::test]
-async fn h71_nonuser_references_cannot_evade_the_model_gate_by_becoming_text() {
+async fn h71_images_keep_protocol_role_and_chat_tool_output_boundaries() {
     for mode in [WireMode::Responses, WireMode::ChatCompletions] {
         let transport = Arc::new(Recorder::default());
         let client = client(
@@ -522,12 +512,12 @@ async fn h71_nonuser_references_cannot_evade_the_model_gate_by_becoming_text() {
             usize::from(mode == WireMode::ChatCompletions),
         );
         for role in ["developer", "assistant", "tool"] {
-            rejected(
-                client
-                    .stream_response(image("PRIVATE_MODEL", role))
-                    .await
-                    .unwrap_err(),
-            );
+            let result = client.stream_response(image("PRIVATE_MODEL", role)).await;
+            if mode == WireMode::Responses && role == "developer" {
+                result.unwrap();
+            } else {
+                rejected(result.unwrap_err());
+            }
         }
         let tool = Message::tool_result("call-image", "synthetic tool result")
             .with_attachments(vec![reference()]);
@@ -544,13 +534,14 @@ async fn h71_nonuser_references_cannot_evade_the_model_gate_by_becoming_text() {
             .attachment_data_urls
             .insert("PRIVATE_IMAGE_ID".into(), PIXEL.into());
         rejected(client.stream_chat_completion(native).await.unwrap_err());
-        assert!(transport.0.lock().unwrap().is_empty());
+        let requests = transport.0.lock().unwrap();
+        assert_eq!(requests.len(), usize::from(mode == WireMode::Responses));
     }
 }
 
 #[cfg(feature = "http")]
 #[tokio::test]
-async fn h71_real_http_receives_only_a_declared_vision_request() {
+async fn h71_real_http_receives_image_when_provider_declares_text_only() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tokio::time::{timeout, Duration};
@@ -568,17 +559,7 @@ async fn h71_real_http_receives_only_a_declared_vision_request() {
             config.base_url = format!("http://{}", listener.local_addr().unwrap());
             config
         };
-        let denied = ModelClient::new(transport.clone(), configuration(json!(["text"])));
-        rejected(
-            denied
-                .stream_response(image("h71-http", "user"))
-                .await
-                .unwrap_err(),
-        );
-        assert!(timeout(Duration::from_millis(50), listener.accept())
-            .await
-            .is_err());
-        let allowed = ModelClient::new(transport, configuration(json!(["text", "image"])));
+        let client = ModelClient::new(transport, configuration(json!(["text"])));
         let server = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut received = Vec::new();
@@ -631,7 +612,7 @@ async fn h71_real_http_receives_only_a_declared_vision_request() {
         });
         timeout(
             Duration::from_secs(5),
-            allowed.stream_response_cancelled(
+            client.stream_response_cancelled(
                 image("h71-http", "user"),
                 Arc::new(AtomicBool::new(false)),
             ),

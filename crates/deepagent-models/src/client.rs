@@ -295,13 +295,12 @@ impl ModelClient {
         Ok(())
     }
 
-    /// Check the current native Surface without resolving attachment bytes.
-    /// Runtime preparation and final provider dispatch use this same gate.
-    /// A cached URL unreferenced by the current input is not an image input.
+    /// Validate the protocol contract without resolving attachment bytes.
+    /// Optional provider modality metadata must not suppress a user image;
+    /// the selected upstream route decides whether the model accepts it.
     pub fn validate_response_input_modalities(&self, request: &ResponseRequest) -> Result<()> {
         request.validate_image_roles(self.config.wire_mode)?;
         self.validate_image_input(
-            &request.model,
             request
                 .input
                 .iter()
@@ -317,7 +316,6 @@ impl ModelClient {
         request: &ChatCompletionRequest,
     ) -> Result<()> {
         self.validate_image_input(
-            &request.model,
             request
                 .messages
                 .iter()
@@ -336,22 +334,17 @@ impl ModelClient {
         Ok(())
     }
 
-    fn validate_image_input(&self, model: &str, image_count: usize) -> Result<()> {
+    fn validate_image_input(&self, image_count: usize) -> Result<()> {
         if image_count == 0 {
             return Ok(());
         }
         if image_count > MAX_INPUT_IMAGES {
             return Err(deepagent_core::error::CoreError::invalid("image_input_count_exceeded: DeepSeek accepts at most 600 image occurrences per request"));
         }
-        match self.capability(model).input_modalities.as_deref() {
-            Some(modalities) if modalities.iter().any(|value| value == "image") => Ok(()),
-            Some(_) => Err(deepagent_core::error::CoreError::invalid(
-                "image_input_unsupported: 当前模型不支持视觉",
-            )),
-            None => Err(deepagent_core::error::CoreError::invalid(
-                "image_input_capability_unknown: effective model has no verified image capability; refresh discovery or select a declared vision model",
-            )),
-        }
+        // Modality metadata is advisory. Providers often omit it from model
+        // listings, so neither unknown nor text-only declarations pre-empt a
+        // valid image-bearing request supported by the selected wire codec.
+        Ok(())
     }
 
     /// Send a Responses request and assemble the streamed response.

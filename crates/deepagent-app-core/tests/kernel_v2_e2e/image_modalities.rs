@@ -165,7 +165,7 @@ async fn run(
 }
 
 #[tokio::test]
-async fn sqlite_reopen_model_switch_rejects_before_read_and_vision_recovers() {
+async fn sqlite_reopen_model_switch_does_not_let_text_only_metadata_block_images() {
     let root = tempfile::tempdir().unwrap();
     let dto = imported(root.path());
     let path = PathBuf::from(dto.original_path.as_ref().unwrap());
@@ -222,17 +222,18 @@ async fn sqlite_reopen_model_switch_rejects_before_read_and_vision_recovers() {
             .harness_models()
             .select_model("deepseek", "h71-text")
             .unwrap();
-        // A rejected model must not read even an unreadable retained image.
+        // Invalid image bytes still fail during image validation, independently
+        // of the selected model's advisory modality metadata.
         std::fs::write(&path, []).unwrap();
         let chat = ChatService::new(db.clone(), settings, model.clone(), root.path());
-        let error = run(&chat, Some(&session), "h71-text-image", None)
+        let error = run(&chat, Some(&session), "h71-corrupt-image", None)
             .await
             .unwrap_err();
         assert!(
-            error.to_string().contains("image_input_unsupported"),
+            error.to_string().contains("attachment_integrity"),
             "{error}"
         );
-        terminal(&db, "h71-text-image", "failed");
+        terminal(&db, "h71-corrupt-image", "failed");
         assert_eq!(read_failure::image_events(&db, &session), admitted);
         assert_eq!(model.requests.lock().unwrap().len(), 1);
     }
@@ -242,19 +243,20 @@ async fn sqlite_reopen_model_switch_rejects_before_read_and_vision_recovers() {
         let settings = Arc::new(SettingsService::new(db.clone(), model.clone(), secrets));
         settings
             .harness_models()
-            .select_model("deepseek", "h71-vision")
+            .select_model("deepseek", "h71-text")
             .unwrap();
         let chat = ChatService::new(db.clone(), settings, model.clone(), root.path());
-        run(&chat, Some(&session), "h71-recovered", None)
+        run(&chat, Some(&session), "h71-text-metadata-image", None)
             .await
             .unwrap();
-        terminal(&db, "h71-recovered", "succeeded");
+        terminal(&db, "h71-text-metadata-image", "succeeded");
         assert_eq!(read_failure::image_events(&db, &session), admitted);
     }
     let requests = model.requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0]["model"], "h71-vision");
+    assert_eq!(requests[1]["model"], "h71-text");
     for body in requests.iter() {
-        assert_eq!(body["model"], "h71-vision");
         let images: Vec<_> = body["input"]
             .as_array()
             .unwrap()

@@ -217,7 +217,7 @@ async fn image_only_messages_and_tool_results_omit_empty_text_blocks() {
 }
 
 #[tokio::test]
-async fn invalid_unresolved_unsupported_and_cancelled_images_never_reach_transport() {
+async fn invalid_unresolved_role_and_cancelled_images_never_reach_transport() {
     for url in [
         "data:image/png;base64,PHN2Zy8+",
         "data:image/svg+xml;base64,PHN2Zy8+",
@@ -259,6 +259,11 @@ async fn invalid_unresolved_unsupported_and_cancelled_images_never_reach_transpo
         let result = client(capture.clone())
             .stream_response_cancelled(request, Arc::new(AtomicBool::new(case == "cancelled")))
             .await;
+        if matches!(case, "unknown" | "text-only") {
+            result.unwrap();
+            assert_eq!(capture.0.lock().unwrap().len(), 1, "{case}");
+            continue;
+        }
         assert!(result.is_err(), "{case}");
         assert!(capture.0.lock().unwrap().is_empty());
     }

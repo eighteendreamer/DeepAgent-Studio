@@ -442,79 +442,54 @@ async fn h127_function_custom_and_replayed_tool_images_use_one_typed_wire_bounda
 }
 
 #[tokio::test]
-async fn h127_tool_image_rejections_are_explicit_before_transport_and_text_stays_compatible() {
-    use deepagent_models::WireMode;
-    for (wire_mode, model, resolved) in [
-        (WireMode::Responses, "deepseek-flash", false),
-        (WireMode::Responses, "deepseek-v4-pro", true),
-        (WireMode::ChatCompletions, "deepseek-flash", true),
-    ] {
-        let transport = Arc::new(RoleImageTransport::default());
-        let mut config = ModelConfig::deepseek("offline-placeholder");
-        config.wire_mode = wire_mode;
-        // Verified catalog metadata, not a guess based on the model id.
-        let mut capability =
-            deepagent_models::ModelCapabilityResolver::new().resolve_model_id(model);
-        capability.input_modalities = Some(if model == "deepseek-v4-pro" {
-            vec!["text".into()]
-        } else {
-            vec!["text".into(), "image".into()]
-        });
-        config.capabilities = vec![capability];
-        let client = ModelClient::new(transport.clone(), config);
-        let make = |image: bool| {
-            let result = Message::tool_result("call", "normal text");
-            let result = if image {
-                result.with_attachments(vec![MessageAttachment {
-                    id: "rejection-image".into(),
-                    kind: "image".into(),
-                    media_type: Some("image/png".into()),
-                    path: None,
-                    sha256: None,
-                }])
-            } else {
-                result
-            };
-            let mut request = ResponseRequest::new(
-                model,
-                vec![
-                    Message::assistant("").with_tool_calls(vec![ToolCall {
-                        id: "call".into(),
-                        name: "screenshot".into(),
-                        arguments: serde_json::json!({}),
-                    }]),
-                    result,
-                ],
-            );
-            if resolved {
-                request.attachment_data_urls.insert(
-                    "rejection-image".into(),
-                    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=".into(),
-                );
-            }
-            request
-        };
-        let error = client
-            .stream_response(make(true))
-            .await
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("image"), "{error}");
-        assert!(transport.requests.lock().unwrap().is_empty());
-        // The fixture returns Responses events; the no-image wire compatibility
-        // control applies to that protocol, not an invented Chat response.
-        if wire_mode == WireMode::Responses {
-            client.stream_response(make(false)).await.unwrap();
-            let requests = transport.requests.lock().unwrap();
-            let output = requests[0]["input"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|item| item["type"] == "function_call_output")
-                .unwrap();
-            assert_eq!(output["output"], "normal text");
-        }
-    }
+async fn h127_text_only_metadata_does_not_block_resolved_responses_tool_images() {
+    let transport = Arc::new(RoleImageTransport::default());
+    let mut config = ModelConfig::deepseek("offline-placeholder");
+    config.wire_mode = deepagent_models::WireMode::Responses;
+    let mut capability =
+        deepagent_models::ModelCapabilityResolver::new().resolve_model_id("deepseek-v4-pro");
+    capability.input_modalities = Some(vec!["text".into()]);
+    config.capabilities = vec![capability];
+    let client = ModelClient::new(transport.clone(), config);
+    let result =
+        Message::tool_result("call", "normal text").with_attachments(vec![MessageAttachment {
+            id: "tool-image".into(),
+            kind: "image".into(),
+            media_type: Some("image/png".into()),
+            path: None,
+            sha256: None,
+        }]);
+    let mut request = ResponseRequest::new(
+        "deepseek-v4-pro",
+        vec![
+            Message::assistant("").with_tool_calls(vec![ToolCall {
+                id: "call".into(),
+                name: "screenshot".into(),
+                arguments: serde_json::json!({}),
+            }]),
+            result,
+        ],
+    );
+    request.attachment_data_urls.insert(
+        "tool-image".into(),
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=".into(),
+    );
+
+    client.stream_response(request).await.unwrap();
+
+    let requests = transport.requests.lock().unwrap();
+    assert_eq!(
+        requests.len(),
+        1,
+        "valid image must reach the provider seam"
+    );
+    let output = requests[0]["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["type"] == "function_call_output")
+        .unwrap();
+    assert!(output["output"].is_array(), "tool image remains structured");
 }
 
 #[tokio::test]
@@ -638,11 +613,11 @@ async fn supported_image_and_text_only_requests_reach_transport() {
 }
 
 #[tokio::test]
-async fn audit_declared_input_modalities_constrain_requests() {
+async fn audit_declared_input_modalities_are_advisory_for_image_requests() {
     let text_only = sample("deepseek-v4-pro", true).await;
     assert!(
-        text_only.modalities_retained && !text_only.accepted && text_only.requests.is_empty(),
-        "declared input modalities were lost and an unsupported image request reached transport"
+        text_only.modalities_retained && text_only.accepted && text_only.requests.len() == 1,
+        "modality metadata must be retained but must not pre-empt a valid image request"
     );
 }
 

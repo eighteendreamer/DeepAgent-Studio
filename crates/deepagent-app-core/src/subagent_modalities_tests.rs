@@ -26,7 +26,7 @@ impl HttpTransport for Model {
 }
 
 #[tokio::test]
-async fn h71_child_override_checks_retained_images_and_preserves_normal_text() {
+async fn h71_child_override_requires_resolved_images_and_preserves_normal_text() {
     for (selected, with_image) in [
         ("h71-text", true),
         ("h71-unknown", true),
@@ -78,7 +78,10 @@ async fn h71_child_override_checks_retained_images_and_preserves_normal_text() {
         let store = SubagentRunStore::new(&runner.db);
         let record = store.get(&id).unwrap().unwrap();
         if with_image {
-            assert!(outcome.unwrap_err().to_string().contains("image_input_"));
+            assert!(outcome
+                .unwrap_err()
+                .to_string()
+                .contains("image_input_message_unresolved"));
             assert!(model.0.lock().unwrap().is_empty());
             assert_eq!(record.state, "failed");
             let transcript: Value =
