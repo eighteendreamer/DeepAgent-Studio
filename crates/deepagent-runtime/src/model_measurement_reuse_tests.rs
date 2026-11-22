@@ -23,6 +23,52 @@ fn measurement_agent() -> (ModelAgent, Arc<std::sync::atomic::AtomicUsize>) {
     (agent, computations)
 }
 
+#[tokio::test]
+async fn async_dispatch_preserves_budget_policy_and_shares_the_sync_measurement_cache() {
+    for model in ["third-party-model", "deepseek-v4-flash"] {
+        for budgeted in [false, true] {
+            let (mut agent, computations) = measurement_agent();
+            agent.model = model.into();
+            if budgeted {
+                let capability =
+                    deepagent_models::ModelCapabilityResolver::new().resolve_model_id(model);
+                agent =
+                    agent.with_context_policy(deepagent_context::ContextPolicy::for_capability(
+                        &capability,
+                        ReasoningEffort::None,
+                    ));
+            }
+            let mut request = agent.context_request();
+            for change in 0..2 {
+                if change == 1 {
+                    request
+                        .input
+                        .push(ResponseInputItem::from_message_content(&Message::user(
+                            "后续输入 with changed history",
+                        )));
+                }
+                let expected = if budgeted {
+                    deepagent_context::meter::measure_budgeted_response_request(
+                        &agent.client,
+                        &request,
+                        |_| 0,
+                    )
+                } else {
+                    deepagent_context::measure_response_request(&agent.client, &request, |_| 0)
+                };
+                let first = agent.measure_request_async(&request).await;
+                assert_eq!(first.1, expected, "model={model} budgeted={budgeted}");
+                assert_eq!(agent.measure_request(&request), first);
+                assert_eq!(agent.measure_request_async(&request).await, first);
+                assert_eq!(
+                    computations.load(std::sync::atomic::Ordering::SeqCst),
+                    change + 1
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn identical_pressure_usage_and_dispatch_share_request_measurement() {
     let (mut agent, computations) = measurement_agent();

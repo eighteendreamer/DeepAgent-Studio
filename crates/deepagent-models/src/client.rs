@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use deepagent_core::error::{CoreError, Result};
+use sha2::{Digest, Sha256};
 
 use crate::chat::{ReasoningEffort, Response, ResponseRequest};
 #[cfg(test)]
@@ -28,6 +29,10 @@ mod content_filter_tests;
 #[cfg(test)]
 #[path = "chat_interrupt_tests.rs"]
 mod interrupt_tests;
+
+#[cfg(test)]
+#[path = "client_prompt_count_tests.rs"]
+mod prompt_count_tests;
 
 /// Stable provider identity exposed by the Harness layer.
 // Shared Responses/Chat image occurrence limit (Vision Limits, retrieved
@@ -197,6 +202,11 @@ pub struct ModelClient {
     config: ModelConfig,
     image_file_cache: Option<crate::file_references::DeepSeekImageFileCache>,
     origin: Option<deepagent_core::event::ModelOrigin>,
+    // One recent exact-wire count per client. Per-key locks let unrelated
+    // prompt encodings proceed independently without retaining prompt text.
+    prompt_count_cache: std::sync::Mutex<Option<([u8; 32], Arc<std::sync::Mutex<Option<usize>>>)>>,
+    #[cfg(test)]
+    prompt_count_calls: std::sync::atomic::AtomicUsize,
 }
 
 impl ModelClient {
@@ -211,6 +221,9 @@ impl ModelClient {
             config,
             image_file_cache: None,
             origin: None,
+            prompt_count_cache: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            prompt_count_calls: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
@@ -479,6 +492,7 @@ impl ModelClient {
     /// Returns template/text tokens; callers add routed image reserves separately.
     /// Errors retain their cause for callers; hosts may choose a visibly
     /// uncertain byte estimate instead. No credentials or image bytes are read.
+    /// Use `count_response_prompt_async` on a Tokio worker.
     pub fn count_response_prompt(&self, request: &ResponseRequest) -> Result<Option<usize>> {
         let Some(tokenizer) = crate::tokenizer::DeepSeekTokenizer::for_model(&request.model) else {
             return Ok(None);
@@ -492,9 +506,63 @@ impl ModelClient {
             return Ok(None);
         }
         let body = self.prompt_pricing_body(request)?;
-        tokenizer
-            .count_wire(serde_json::from_str(&body)?, self.config.wire_mode)
-            .map(Some)
+        let mut digest = Sha256::new();
+        digest.update(tokenizer.source().as_bytes());
+        digest.update(
+            crate::protocol::codec_for(self.config.wire_mode)
+                .name()
+                .as_bytes(),
+        );
+        digest.update([0]);
+        digest.update(body.as_bytes());
+        let key: [u8; 32] = digest.finalize().into();
+        let count = self.cached_prompt_count(key, || {
+            tokenizer.count_wire(serde_json::from_str(&body)?, self.config.wire_mode)
+        })?;
+        Ok(Some(count))
+    }
+
+    /// Price the request without running the encoder on the async executor.
+    pub async fn count_response_prompt_async(
+        self: &Arc<Self>,
+        request: &ResponseRequest,
+    ) -> Result<Option<usize>> {
+        let client = Arc::clone(self);
+        let request = request.clone();
+        tokio::task::spawn_blocking(move || client.count_response_prompt(&request))
+            .await
+            .map_err(|error| CoreError::other(format!("prompt pricing task failed: {error}")))?
+    }
+
+    fn cached_prompt_count(
+        &self,
+        key: [u8; 32],
+        count: impl FnOnce() -> Result<usize>,
+    ) -> Result<usize> {
+        let slot = {
+            let mut cached = self
+                .prompt_count_cache
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            match cached.as_ref() {
+                Some((previous, slot)) if *previous == key => Arc::clone(slot),
+                _ => {
+                    let slot = Arc::new(std::sync::Mutex::new(None));
+                    *cached = Some((key, Arc::clone(&slot)));
+                    slot
+                }
+            }
+        };
+
+        let mut cached_count = slot.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(count) = *cached_count {
+            return Ok(count);
+        }
+        #[cfg(test)]
+        self.prompt_count_calls.fetch_add(1, Ordering::Relaxed);
+        let count = count()?;
+        *cached_count = Some(count);
+        Ok(count)
     }
 
     /// Explicitly approximate fallback, including response schemas and other

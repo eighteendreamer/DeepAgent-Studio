@@ -39,6 +39,40 @@ impl MemoryFiles {
                 language_tag: String::new(),
             })
     }
+
+    fn removal_allowed(&self, path: &str) -> Result<(), StatusCode> {
+        self.counts
+            .removal_requests
+            .write()
+            .unwrap()
+            .push(path.into());
+        if self
+            .counts
+            .reject_removal_paths
+            .read()
+            .unwrap()
+            .contains(path)
+        {
+            Err(StatusCode::PermissionDenied)
+        } else {
+            Ok(())
+        }
+    }
+
+    async fn removal_reply(&self, path: &str) {
+        let gate = self
+            .counts
+            .removal_reply_gate
+            .read()
+            .unwrap()
+            .as_ref()
+            .filter(|(selected, _)| selected == path)
+            .map(|(_, gate)| gate.clone());
+        self.counts.removal_applied.notify_one();
+        if let Some(gate) = gate {
+            gate.notified().await;
+        }
+    }
 }
 
 fn success(id: u32) -> Status {
@@ -117,32 +151,6 @@ impl russh_sftp::server::Handler for MemoryFiles {
         .await
     }
 
-    async fn realpath(&mut self, id: u32, path: String) -> Result<Name, Self::Error> {
-        if let Some(canonical) = self.counts.canonical_paths.read().unwrap().get(&path) {
-            return Ok(Name {
-                id,
-                files: vec![File::dummy(canonical)],
-            });
-        }
-        if path == "/" || self.counts.directories.read().unwrap().contains(&path) {
-            return Ok(Name {
-                id,
-                files: vec![File::dummy(path)],
-            });
-        }
-        if path != "./file.txt" {
-            return Err(StatusCode::NoSuchFile);
-        }
-        Ok(Name {
-            id,
-            files: vec![File {
-                filename: "/home/fixture/file.txt".into(),
-                longname: String::new(),
-                attrs: FileAttributes::default(),
-            }],
-        })
-    }
-
     async fn setstat(
         &mut self,
         id: u32,
@@ -173,6 +181,32 @@ impl russh_sftp::server::Handler for MemoryFiles {
             .unwrap()
             .insert(path, current);
         Ok(success(id))
+    }
+
+    async fn realpath(&mut self, id: u32, path: String) -> Result<Name, Self::Error> {
+        if let Some(canonical) = self.counts.canonical_paths.read().unwrap().get(&path) {
+            return Ok(Name {
+                id,
+                files: vec![File::dummy(canonical)],
+            });
+        }
+        if path == "/" || self.counts.directories.read().unwrap().contains(&path) {
+            return Ok(Name {
+                id,
+                files: vec![File::dummy(path)],
+            });
+        }
+        if path != "./file.txt" {
+            return Err(StatusCode::NoSuchFile);
+        }
+        Ok(Name {
+            id,
+            files: vec![File {
+                filename: "/home/fixture/file.txt".into(),
+                longname: String::new(),
+                attrs: FileAttributes::default(),
+            }],
+        })
     }
 
     async fn open(
@@ -366,6 +400,10 @@ impl russh_sftp::server::Handler for MemoryFiles {
     }
 
     async fn remove(&mut self, id: u32, path: String) -> Result<Status, Self::Error> {
+        self.removal_allowed(&path)?;
+        if let Some(rejection) = self.rejection(id, "remove") {
+            return Ok(rejection);
+        }
         if path.ends_with(".backup")
             && self
                 .counts
@@ -388,6 +426,7 @@ impl russh_sftp::server::Handler for MemoryFiles {
             .remove(&path)
             .ok_or(StatusCode::NoSuchFile)?;
         self.counts.file_attributes.write().unwrap().remove(&path);
+        self.removal_reply(&path).await;
         Ok(success(id))
     }
 
@@ -419,6 +458,7 @@ impl russh_sftp::server::Handler for MemoryFiles {
     }
 
     async fn rmdir(&mut self, id: u32, path: String) -> Result<Status, Self::Error> {
+        self.removal_allowed(&path)?;
         if path.ends_with(".directory-backup")
             && self
                 .counts
@@ -427,18 +467,21 @@ impl russh_sftp::server::Handler for MemoryFiles {
         {
             return Err(StatusCode::PermissionDenied);
         }
-        let prefix = format!("{path}/");
-        let files = self.files.read().unwrap();
-        let mut directories = self.counts.directories.write().unwrap();
-        if files.keys().any(|entry| entry.starts_with(&prefix))
-            || directories.iter().any(|entry| entry.starts_with(&prefix))
         {
-            return Err(StatusCode::Failure);
-        }
-        if !directories.remove(&path) {
-            return Err(StatusCode::NoSuchFile);
+            let prefix = format!("{path}/");
+            let files = self.files.read().unwrap();
+            let mut directories = self.counts.directories.write().unwrap();
+            if files.keys().any(|entry| entry.starts_with(&prefix))
+                || directories.iter().any(|entry| entry.starts_with(&prefix))
+            {
+                return Err(StatusCode::Failure);
+            }
+            if !directories.remove(&path) {
+                return Err(StatusCode::NoSuchFile);
+            }
         }
         self.counts.file_attributes.write().unwrap().remove(&path);
+        self.removal_reply(&path).await;
         Ok(success(id))
     }
 

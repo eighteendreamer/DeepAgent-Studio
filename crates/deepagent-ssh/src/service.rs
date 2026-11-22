@@ -28,7 +28,7 @@ use russh::keys::PublicKey;
 use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::OpenFlags;
 use sha2::Digest;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -38,6 +38,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::RwLock;
 use tokio::task::JoinSet;
 use tokio::time::{timeout, Duration};
+use tokio_util::sync::CancellationToken;
 
 const SERVICE_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const HEALTH_RECONNECT_INITIAL_SECS: u64 = 5;
@@ -1524,6 +1525,7 @@ impl SshServiceImpl {
     }
 
     pub async fn remove_path(&self, handle: &SshServiceHandle, path: &str) -> SshResult<()> {
+        let path = crate::files::removal_path(path)?;
         let session = self.connected_session_for_handle(handle).await?;
         let client = session
             .client()
@@ -3187,29 +3189,59 @@ async fn sftp_rename_path(
     result
 }
 
-/// 递归删除目录条目；symlink 一律只删链接本身，不跟随。
+fn sftp_removal_error(error: crate::FileTransferError) -> SshError {
+    if error.code == "invalid" {
+        SshError::InvalidConfig(error.message)
+    } else {
+        SshError::Internal(format!("recursive removal: {error}"))
+    }
+}
+
+/// Reuse transfer ancestor checks; SFTP path-based IO still has no atomic CAS.
 async fn sftp_remove_entry(
     sftp: &SftpSession,
     path: &str,
-    is_dir: bool,
-    is_symlink: bool,
+    cancel: &CancellationToken,
 ) -> SshResult<()> {
-    if is_dir && !is_symlink {
+    let parent = path
+        .rsplit_once('/')
+        .map(|(parent, _)| parent)
+        .filter(|parent| !parent.is_empty())
+        .unwrap_or("/");
+    crate::directory_transfer::remote_chain(sftp, parent, cancel)
+        .await
+        .map_err(sftp_removal_error)?;
+    let file_type = sftp
+        .symlink_metadata(path)
+        .await
+        .map_err(|err| SshError::Internal(err.to_string()))?
+        .file_type();
+    if file_type.is_dir() && !file_type.is_symlink() {
+        crate::directory_transfer::remote_chain(sftp, path, cancel)
+            .await
+            .map_err(sftp_removal_error)?;
+        // Validate the whole listing before mutating this directory's children.
+        let mut children = Vec::new();
+        let mut seen = HashSet::new();
         for entry in sftp
             .read_dir(path)
             .await
             .map_err(|err| SshError::Internal(err.to_string()))?
         {
-            let file_type = entry.file_type();
-            let child = join_remote_path(path, &entry.file_name());
-            Box::pin(sftp_remove_entry(
-                sftp,
-                &child,
-                file_type.is_dir(),
-                file_type.is_symlink(),
-            ))
-            .await?;
+            let child = crate::files::directory_entry_path(path, &entry.file_name())?;
+            if !seen.insert(child.clone()) {
+                return Err(SshError::InvalidConfig(
+                    "duplicate remote directory entry".into(),
+                ));
+            }
+            children.push(child);
         }
+        for child in children {
+            Box::pin(sftp_remove_entry(sftp, &child, cancel)).await?;
+        }
+        crate::directory_transfer::remote_chain(sftp, path, cancel)
+            .await
+            .map_err(sftp_removal_error)?;
         sftp.remove_dir(path)
             .await
             .map_err(|err| SshError::Internal(err.to_string()))
@@ -3220,18 +3252,10 @@ async fn sftp_remove_entry(
     }
 }
 
-/// 删除文件/符号链接/目录（目录递归删除）。顶层类型以 symlink_metadata 为准。
+/// 删除文件/符号链接/目录（目录递归删除）。每个条目都以 lstat 为准。
 async fn sftp_remove_path(connection_id: &str, client: &Client, path: &str) -> SshResult<()> {
     let sftp = sftp_open(client, None).await?;
-    let result = async {
-        let meta = sftp
-            .symlink_metadata(path)
-            .await
-            .map_err(|err| SshError::Internal(err.to_string()))?;
-        let file_type = meta.file_type();
-        sftp_remove_entry(&sftp, path, file_type.is_dir(), file_type.is_symlink()).await
-    }
-    .await;
+    let result = sftp_remove_entry(&sftp, path, &CancellationToken::new()).await;
     sftp_close_quiet(connection_id, &sftp).await;
     result
 }

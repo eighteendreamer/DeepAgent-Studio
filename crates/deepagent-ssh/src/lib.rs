@@ -96,6 +96,11 @@ pub use remote::{
     RemotePushFileResult, RemoteRequireRequest, RemoteRequireResult, RemoteRuntimeRequirement,
     RemoteVerifyMode,
 };
+pub use removal_execution::{
+    RemoteRemovalFailure, RemoteRemovalProgress, RemoteRemovalReceipt, RemoteRemovalRequest,
+    RemovalProgressCallback,
+};
+pub use removal_preview::RemoteRemovalPreview;
 pub use server_copy::{ServerCopyMethod, ServerCopyPreview, ServerCopyRequest, ServerCopySpec};
 pub use session::{
     SshDirEntry, SshDirListing, SshExecResult, SshFileBinary, SshFileContent, SshPtyHandle,
@@ -141,6 +146,8 @@ mod pty;
 mod public_key_candidates;
 mod remote;
 mod remote_file_command;
+mod removal_execution;
+mod removal_preview;
 mod server_copy;
 mod service;
 mod session;

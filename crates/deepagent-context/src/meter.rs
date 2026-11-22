@@ -74,12 +74,47 @@ pub fn measure_budgeted_response_request(
 fn measure_routed_request(
     client: &deepagent_models::ModelClient,
     request: &deepagent_models::ResponseRequest,
+    image_price: impl FnMut(&deepagent_core::message::MessageAttachment) -> usize,
+    use_tianshu_estimate: bool,
+) -> SurfaceTokenBreakdown {
+    measure_routed_request_with_count(
+        client,
+        request,
+        image_price,
+        use_tianshu_estimate,
+        client.count_response_prompt(request),
+    )
+}
+
+/// Keep exact prompt tokenization off the async executor.
+pub async fn measure_response_request_async(
+    client: &std::sync::Arc<deepagent_models::ModelClient>,
+    request: &deepagent_models::ResponseRequest,
+    image_price: impl FnMut(&deepagent_core::message::MessageAttachment) -> usize,
+) -> SurfaceTokenBreakdown {
+    let count = client.count_response_prompt_async(request).await;
+    measure_routed_request_with_count(client, request, image_price, false, count)
+}
+
+/// Async pricing with the same budget fallback as the synchronous route.
+pub async fn measure_budgeted_response_request_async(
+    client: &std::sync::Arc<deepagent_models::ModelClient>,
+    request: &deepagent_models::ResponseRequest,
+    image_price: impl FnMut(&deepagent_core::message::MessageAttachment) -> usize,
+) -> SurfaceTokenBreakdown {
+    let count = client.count_response_prompt_async(request).await;
+    measure_routed_request_with_count(client, request, image_price, true, count)
+}
+
+fn measure_routed_request_with_count(
+    client: &deepagent_models::ModelClient,
+    request: &deepagent_models::ResponseRequest,
     mut image_price: impl FnMut(&deepagent_core::message::MessageAttachment) -> usize,
     use_tianshu_estimate: bool,
+    exact: deepagent_core::error::Result<Option<usize>>,
 ) -> SurfaceTokenBreakdown {
     let original_request = request;
     let request = client.prepare_response_request(request.clone());
-    let exact = client.count_response_prompt(original_request);
     let counter: &dyn TokenCounter = if use_tianshu_estimate && matches!(exact, Ok(None)) {
         &crate::tokenizer::TianshuTokenEstimate
     } else {

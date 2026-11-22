@@ -10,7 +10,9 @@ use deepagent_ssh::{
     DirectoryConflictPolicy, DirectoryFileConflict, DirectoryFileConflictResolver,
     DirectoryRootConflict, DirectoryTransferOptions, DirectoryTransferProgress,
     DirectoryTransferReceipt, DirectoryWalkLimits, FileConflictDecision, FileConflictPolicy,
-    FileTransferError, FileTransferProgress, FileTransferReceipt, FileTransferRequest, SshService,
+    FileTransferError, FileTransferProgress, FileTransferReceipt, FileTransferRequest,
+    RemoteRemovalFailure, RemoteRemovalProgress, RemoteRemovalReceipt, RemoteRemovalRequest,
+    SshService,
 };
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
@@ -47,13 +49,21 @@ pub struct TransferRequest {
 #[serde(untagged)]
 pub enum FileOperationRequest {
     Transfer(TransferRequest),
+    Removal(RemovalOperation),
     Workbench(crate::file_operations::WorkbenchOperation),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RemovalOperation {
+    Remove { removal: RemoteRemovalRequest },
 }
 
 impl FileOperationRequest {
     pub fn connection_id(&self) -> &str {
         match self {
             Self::Transfer(request) => &request.connection_id,
+            Self::Removal(RemovalOperation::Remove { removal }) => &removal.connection_id,
             Self::Workbench(operation) => operation.connection_id(),
         }
     }
@@ -61,7 +71,14 @@ impl FileOperationRequest {
     pub fn as_transfer(&self) -> Option<&TransferRequest> {
         match self {
             Self::Transfer(request) => Some(request),
-            Self::Workbench(_) => None,
+            Self::Removal(_) | Self::Workbench(_) => None,
+        }
+    }
+
+    pub fn as_removal(&self) -> Option<&RemoteRemovalRequest> {
+        match self {
+            Self::Transfer(_) | Self::Workbench(_) => None,
+            Self::Removal(RemovalOperation::Remove { removal }) => Some(removal),
         }
     }
 
@@ -87,6 +104,7 @@ impl FileOperationRequest {
                     && left.transfer.local_path == right.transfer.local_path
                     && left.transfer.remote_path == right.transfer.remote_path
             }
+            (Self::Removal(left), Self::Removal(right)) => left == right,
             (Self::Workbench(left), Self::Workbench(right)) => left == right,
             _ => false,
         }
@@ -170,7 +188,15 @@ pub struct TransferTask {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub directory_receipt: Option<DirectoryTransferReceipt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removal_receipt: Option<RemoteRemovalReceipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operation_receipt: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed_entries: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_entries: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_path: Option<String>,
     pub error: Option<FileTransferError>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_file_conflict: Option<PendingFileConflict>,
@@ -235,6 +261,17 @@ pub trait TransferExecutor: Send + Sync {
         Err(FileTransferError::new(
             "unsupported",
             "executor does not support workbench operations",
+        ))
+    }
+    async fn execute_removal(
+        &self,
+        request: RemoteRemovalRequest,
+        _cancel: CancellationTree,
+        _progress: Arc<dyn Fn(RemoteRemovalProgress) + Send + Sync>,
+    ) -> std::result::Result<RemoteRemovalReceipt, RemoteRemovalFailure> {
+        Err(RemoteRemovalFailure::not_started(
+            &request,
+            FileTransferError::new("unsupported", "executor does not support removal"),
         ))
     }
 }
@@ -306,10 +343,26 @@ impl TransferExecutor for SshService {
         };
         value.map_err(|e| FileTransferError::new("invalid", &e.to_string()))
     }
+    async fn execute_removal(
+        &self,
+        request: RemoteRemovalRequest,
+        cancel: CancellationTree,
+        progress: Arc<dyn Fn(RemoteRemovalProgress) + Send + Sync>,
+    ) -> std::result::Result<RemoteRemovalReceipt, RemoteRemovalFailure> {
+        SshService::execute_removal(
+            self,
+            request,
+            DirectoryWalkLimits::default(),
+            cancel.token(),
+            progress,
+        )
+        .await
+    }
 }
 enum ExecutionReceipt {
     File(FileTransferReceipt),
     Directory(DirectoryTransferReceipt),
+    Removal(RemoteRemovalReceipt),
     Workbench(serde_json::Value),
 }
 
@@ -329,6 +382,7 @@ impl From<FileTransferError> for ExecutionFailure {
 enum ProgressUpdate {
     File(FileTransferProgress),
     Directory(DirectoryTransferProgress),
+    Removal(RemoteRemovalProgress),
 }
 struct State {
     document: Document,
@@ -457,9 +511,25 @@ impl TransferCoordinator {
                 return Err(invalid("multiple pending decisions for one transfer"));
             }
             let interrupted = !task.state.terminal();
+            let removal_may_have_run = matches!(
+                task.state,
+                TransferState::Running | TransferState::Cancelling
+            );
             let had_live_speed = task.speed_bps.take().is_some();
             let had_pending_file = task.clear_pending_conflict();
             if interrupted {
+                if removal_may_have_run {
+                    if let Some(removal) = task.request.as_removal() {
+                        let receipt = task
+                            .removal_receipt
+                            .get_or_insert_with(|| RemoteRemovalReceipt::interrupted(removal));
+                        receipt.uncertain_path = Some(removal.path.clone());
+                        task.removed_entries = Some(receipt.deleted_entries);
+                        task.total_entries =
+                            (receipt.total_entries != 0).then_some(receipt.total_entries);
+                        task.current_path = Some(removal.path.clone());
+                    }
+                }
                 task.state = TransferState::Failed;
                 task.error = Some(FileTransferError::new(
                     "interrupted",
@@ -605,6 +675,17 @@ impl TransferCoordinator {
         self.admit(FileOperationRequest::Transfer(request))
     }
 
+    pub async fn submit_removal(&self, mut request: RemoteRemovalRequest) -> Result<TransferTask> {
+        request.path = request
+            .validate(DirectoryWalkLimits::default())
+            .map_err(|error| invalid(&error.to_string()))?
+            .1
+            .to_owned();
+        self.admit(FileOperationRequest::Removal(RemovalOperation::Remove {
+            removal: request,
+        }))
+    }
+
     pub async fn submit_operation(
         &self,
         operation: crate::file_operations::WorkbenchOperation,
@@ -630,6 +711,7 @@ impl TransferCoordinator {
             }
             let current_file = request.initial_file();
             let total_files = current_file.as_ref().map(|_| 1);
+            let removed_entries = request.as_removal().map(|_| 0);
             let task = TransferTask {
                 id: uuid::Uuid::new_v4().to_string(),
                 request,
@@ -647,7 +729,11 @@ impl TransferCoordinator {
                 started_at: None,
                 receipt: None,
                 directory_receipt: None,
+                removal_receipt: None,
                 operation_receipt: None,
+                removed_entries,
+                total_entries: None,
+                current_path: None,
                 error: None,
                 pending_file_conflict: None,
                 last_file_conflict: None,
@@ -832,7 +918,7 @@ impl TransferCoordinator {
         self.retry_operation(id, |request| {
             let FileOperationRequest::Transfer(request) = request else {
                 return Err(invalid(
-                    "workbench retry requires a new preview and confirmation",
+                    "removal retry requires a new explicit confirmation",
                 ));
             };
             if directory_conflict.is_some() && request.kind != TransferKind::Directory {
@@ -842,6 +928,33 @@ impl TransferCoordinator {
             if let Some(policy) = directory_conflict {
                 request.directory_conflict = policy;
             }
+            Ok(())
+        })
+    }
+
+    pub async fn retry_removal(
+        &self,
+        id: &str,
+        mut confirmation: RemoteRemovalRequest,
+    ) -> Result<TransferTask> {
+        confirmation.path = confirmation
+            .validate(DirectoryWalkLimits::default())
+            .map_err(|error| invalid(&error.to_string()))?
+            .1
+            .to_owned();
+        self.retry_operation(id, |request| {
+            let FileOperationRequest::Removal(RemovalOperation::Remove { removal }) = request
+            else {
+                return Err(invalid("removal confirmation requires a removal task"));
+            };
+            if removal.connection_id != confirmation.connection_id
+                || removal.path != confirmation.path
+            {
+                return Err(invalid(
+                    "removal retry must confirm the same connection and path",
+                ));
+            }
+            *removal = confirmation;
             Ok(())
         })
     }
@@ -879,7 +992,11 @@ impl TransferCoordinator {
             task.error = None;
             task.receipt = None;
             task.directory_receipt = None;
+            task.removal_receipt = None;
             task.operation_receipt = None;
+            task.removed_entries = task.request.as_removal().map(|_| 0);
+            task.total_entries = None;
+            task.current_path = None;
             task.bytes = "0".into();
             task.total = None;
             task.completed_files = 0;
@@ -1008,6 +1125,18 @@ impl TransferCoordinator {
                     .await
                     .map(ExecutionReceipt::Directory)
                     .map_err(ExecutionFailure::from),
+                FileOperationRequest::Removal(RemovalOperation::Remove { removal }) => executor
+                    .execute_removal(
+                        removal,
+                        cancel,
+                        Arc::new(move |p| progress(ProgressUpdate::Removal(p))),
+                    )
+                    .await
+                    .map(ExecutionReceipt::Removal)
+                    .map_err(|failure| ExecutionFailure {
+                        error: failure.error,
+                        receipt: Some(ExecutionReceipt::Removal(failure.receipt)),
+                    }),
             };
             if let Some(inner) = weak.upgrade() {
                 let (state, receipt, error) = match result {
@@ -1117,6 +1246,15 @@ impl Inner {
                     task.skipped_files = p.skipped_files;
                     (p.bytes, Some(p.total))
                 }
+                ProgressUpdate::Removal(p) => {
+                    task.removed_entries = Some(p.deleted_entries);
+                    task.total_entries = Some(p.total_entries);
+                    task.current_path = p.current_path;
+                    task.revision += 1;
+                    task.updated_ms = SystemClock.now().as_millis();
+                    self.notify();
+                    return;
+                }
             };
             task.bytes = bytes.to_string();
             task.total = total.map(|v| v.to_string());
@@ -1185,6 +1323,15 @@ impl Inner {
                 task.completed_files = receipt.completed_files;
                 task.skipped_files = receipt.skipped_files;
                 task.directory_receipt = Some(receipt);
+            }
+            Some(ExecutionReceipt::Removal(receipt)) => {
+                task.removed_entries = Some(receipt.deleted_entries);
+                task.total_entries = (receipt.total_entries != 0).then_some(receipt.total_entries);
+                task.current_path = receipt
+                    .uncertain_path
+                    .clone()
+                    .or_else(|| task.current_path.take());
+                task.removal_receipt = Some(receipt);
             }
             Some(ExecutionReceipt::Workbench(receipt)) => {
                 if let Some(bytes) = receipt.get("bytes").and_then(|v| v.as_str()) {

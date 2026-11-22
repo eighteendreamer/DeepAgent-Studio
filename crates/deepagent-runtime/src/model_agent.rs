@@ -852,7 +852,8 @@ impl ModelAgent {
 
     /// Rebuild the compatibility transcript from the provider-native Surface.
     /// Runtime mutations must update the native items first; this projection is
-    /// never used as the source for a live provider request.
+    /// never used as the source for a live provider request. Meter complete
+    /// request surfaces separately, after pending tool calls have results.
     fn sync_message_projection(&mut self) {
         let visible =
             deepagent_context::memory_attachment::surfaced_memory_ids(&self.response_history.items)
@@ -871,7 +872,6 @@ impl ModelAgent {
                 message.reasoning_content = None;
             }
         }
-        self.publish_context_usage();
     }
 
     pub fn with_surface_persistence(
@@ -1128,7 +1128,7 @@ impl ModelAgent {
         Ok(request)
     }
 
-    fn push_provider_output_items(&mut self, _assistant: Message, items: &[ResponseOutputItem]) {
+    fn push_provider_output_items(&mut self, items: &[ResponseOutputItem]) {
         self.response_history.extend_output_items(items);
         self.sync_message_projection();
     }
@@ -1488,21 +1488,21 @@ impl ModelAgent {
         }
     }
 
-    fn context_measurement(&self) -> (u64, deepagent_context::SurfaceTokenBreakdown) {
+    fn context_request(&self) -> ResponseRequest {
         let mut request = self
             .response_history
             .request(self.model.clone())
             .with_tools(self.tools.clone());
         request.reasoning_effort = self.requested_reasoning_effort;
         request.max_output_tokens = self.request_max_output_override;
-        self.measure_request(&request)
+        request
     }
 
-    fn measure_request(
-        &self,
-        request: &ResponseRequest,
-    ) -> (u64, deepagent_context::SurfaceTokenBreakdown) {
-        let original_request = request;
+    fn context_measurement(&self) -> (u64, deepagent_context::SurfaceTokenBreakdown) {
+        self.measure_request(&self.context_request())
+    }
+
+    fn prepare_request_measurement(&self, request: &ResponseRequest) -> (ResponseRequest, usize) {
         let mut request = self.client.prepare_response_request(request.clone());
         // Prompt pricing always uses streaming and placeholders for images.
         // Normalize those transient transport fields before comparing snapshots.
@@ -1529,32 +1529,42 @@ impl ModelAgent {
             })
             .map(|_| self.client.image_token_reserve(&request.model))
             .sum();
-        let mut cached = self.request_measurement.lock().unwrap_or_else(|poisoned| {
+        (request, attachment_tokens)
+    }
+
+    fn request_measurement_cache(&self) -> std::sync::MutexGuard<'_, Option<RequestMeasurement>> {
+        self.request_measurement.lock().unwrap_or_else(|poisoned| {
             tracing::warn!("request measurement mutex poisoned; rebuilding local projection");
             let mut cached = poisoned.into_inner();
             *cached = None;
             self.request_measurement.clear_poison();
             cached
-        });
-        if let Some(cached) = cached.as_ref().filter(|cached| {
-            cached.request == request && cached.attachment_tokens == attachment_tokens
-        }) {
-            return (cached.fingerprint, cached.surface);
-        }
-        let measurement_started = self.start_preparation_timer();
+        })
+    }
+
+    fn cached_request_measurement(
+        cached: &Option<RequestMeasurement>,
+        request: &ResponseRequest,
+        attachment_tokens: usize,
+    ) -> Option<(u64, deepagent_context::SurfaceTokenBreakdown)> {
+        cached
+            .as_ref()
+            .filter(|cached| {
+                cached.request == *request && cached.attachment_tokens == attachment_tokens
+            })
+            .map(|cached| (cached.fingerprint, cached.surface))
+    }
+
+    fn record_request_measurement(
+        cached: &mut Option<RequestMeasurement>,
+        request: ResponseRequest,
+        attachment_tokens: usize,
+        mut surface: deepagent_context::SurfaceTokenBreakdown,
+    ) -> (u64, deepagent_context::SurfaceTokenBreakdown) {
+        surface.attachments = attachment_tokens;
         let header = serde_json::json!({"model": request.model, "max_output_tokens": request.max_output_tokens,
             "reasoning_effort": request.reasoning_effort, "tool_choice": request.tool_choice, "text": request.text,
             "temperature": request.temperature, "top_p": request.top_p, "user": request.user});
-        let mut surface = if self.context_policy.is_some() {
-            deepagent_context::meter::measure_budgeted_response_request(
-                &self.client,
-                original_request,
-                |_| 0,
-            )
-        } else {
-            deepagent_context::measure_response_request(&self.client, original_request, |_| 0)
-        };
-        surface.attachments = attachment_tokens;
         let key = deepagent_context::ContextMeter::request_fingerprint(
             &format!("{}:{}", surface.source, header),
             request.instructions.as_deref(),
@@ -1566,12 +1576,77 @@ impl ModelAgent {
             fingerprint: key,
             surface,
         });
+        (key, surface)
+    }
+
+    fn measure_request(
+        &self,
+        request: &ResponseRequest,
+    ) -> (u64, deepagent_context::SurfaceTokenBreakdown) {
+        let (prepared, attachment_tokens) = self.prepare_request_measurement(request);
+        let mut cached = self.request_measurement_cache();
+        if let Some(cached) =
+            Self::cached_request_measurement(&cached, &prepared, attachment_tokens)
+        {
+            return cached;
+        }
+        let measurement_started = self.start_preparation_timer();
+        let surface = if self.context_policy.is_some() {
+            deepagent_context::meter::measure_budgeted_response_request(
+                &self.client,
+                request,
+                |_| 0,
+            )
+        } else {
+            deepagent_context::measure_response_request(&self.client, request, |_| 0)
+        };
+        let measured =
+            Self::record_request_measurement(&mut cached, prepared, attachment_tokens, surface);
         drop(cached);
         self.report_preparation(
             "model_agent_context_measurement_computed",
             measurement_started,
         );
-        (key, surface)
+        measured
+    }
+
+    async fn measure_request_async(
+        &self,
+        request: &ResponseRequest,
+    ) -> (u64, deepagent_context::SurfaceTokenBreakdown) {
+        let (prepared, attachment_tokens) = self.prepare_request_measurement(request);
+        if let Some(cached) = Self::cached_request_measurement(
+            &self.request_measurement_cache(),
+            &prepared,
+            attachment_tokens,
+        ) {
+            return cached;
+        }
+        let measurement_started = self.start_preparation_timer();
+        let surface = if self.context_policy.is_some() {
+            deepagent_context::meter::measure_budgeted_response_request_async(
+                &self.client,
+                request,
+                |_| 0,
+            )
+            .await
+        } else {
+            deepagent_context::measure_response_request_async(&self.client, request, |_| 0).await
+        };
+        let mut cached = self.request_measurement_cache();
+        if let Some(cached) =
+            Self::cached_request_measurement(&cached, &prepared, attachment_tokens)
+        {
+            return cached;
+        }
+        let measured =
+            Self::record_request_measurement(&mut cached, prepared, attachment_tokens, surface);
+        drop(cached);
+        self.report_preparation(
+            "model_agent_context_measurement_computed",
+            measurement_started,
+        );
+        measured
     }
 
     fn estimate_context_tokens(&self) -> u64 {
@@ -1584,6 +1659,17 @@ impl ModelAgent {
             return;
         }
         let (key, surface) = self.context_measurement();
+        self.publish_measured_context_usage(key, surface);
+    }
+
+    fn publish_measured_context_usage(
+        &mut self,
+        key: u64,
+        surface: deepagent_context::SurfaceTokenBreakdown,
+    ) {
+        if self.context_snapshot.is_none() {
+            return;
+        }
         let projected = self.context_meter.projected_tokens(key, surface);
         let policy = self.current_context_policy();
         let threshold = self.pressure_threshold();
@@ -1624,7 +1710,7 @@ impl ModelAgent {
                     usage.prompt_cache_miss_tokens,
                 );
             }
-            self.publish_context_usage();
+            self.publish_measured_context_usage(fingerprint, surface);
         }
     }
 
@@ -2321,7 +2407,9 @@ impl ModelAgent {
         let items = std::mem::take(&mut self.response_history.items);
         self.response_history.replace_items(plan.apply(items));
         self.sync_message_projection();
-        let tokens_after = self.context_measurement().1.total() as u64;
+        let (key, surface_after) = self.context_measurement();
+        self.publish_measured_context_usage(key, surface_after);
+        let tokens_after = surface_after.total() as u64;
         let freed = tokens_before.saturating_sub(tokens_after);
         self.snip_tokens_freed_unreflected += freed;
         self.snip_nudge_baseline_tokens = None;
@@ -2786,15 +2874,15 @@ impl ModelAgent {
                     sampling,
                 });
             }
+            let request_measurement_started = self.start_preparation_timer();
+            let (request_fingerprint, request_surface) = self.measure_request_async(&request).await;
+            self.report_preparation("model_agent_request_measured", request_measurement_started);
             let context_usage_started = self.start_preparation_timer();
-            self.publish_context_usage();
+            self.publish_measured_context_usage(request_fingerprint, request_surface);
             self.report_preparation("model_agent_context_usage_published", context_usage_started);
             if let Some(sink) = &self.events {
                 sink.checkpoint()?;
             }
-            let request_measurement_started = self.start_preparation_timer();
-            let (request_fingerprint, request_surface) = self.measure_request(&request);
-            self.report_preparation("model_agent_request_measured", request_measurement_started);
             let tool_schema_observer_started = self.start_preparation_timer();
             if let Some(observer) = &self.tool_schema_observer {
                 let schemas = self
@@ -3132,15 +3220,8 @@ impl ModelAgent {
             self.turns_since_todo_write = 0;
         }
         self.persist_todo_reminder_progress()?;
-        let assistant = {
-            let mut message = Message::text(Role::Assistant, response.output_text_projection());
-            if !item_calls.is_empty() {
-                message.reasoning_content = response.reasoning_text_projection();
-            }
-            message
-        };
         self.request_max_output_override = None;
-        self.push_provider_output_items(assistant, &response.output_items);
+        self.push_provider_output_items(&response.output_items);
 
         // Decide the next action. The model may emit several tool calls in one
         // turn (parallel tool calling); carry all of them, each tagged with its
@@ -3171,6 +3252,13 @@ impl ModelAgent {
                 ));
             }
             return Ok(AgentDecision::CallTools(invocations));
+        }
+
+        // No tool dispatch is pending. Keep the session's final occupancy
+        // current, including the answer, without blocking the executor.
+        if self.context_snapshot.is_some() {
+            let (key, surface) = self.measure_request_async(&self.context_request()).await;
+            self.publish_measured_context_usage(key, surface);
         }
 
         match response.finish_reason {
@@ -3585,8 +3673,8 @@ mod tests {
             "model_agent_history_projected",
             "model_agent_pressure_checked",
             "model_agent_request_started_event_emitted",
-            "model_agent_context_usage_published",
             "model_agent_request_measured",
+            "model_agent_context_usage_published",
             "model_agent_tool_schema_observed",
             "model_agent_transport_invoked",
         ];
@@ -4778,9 +4866,10 @@ mod tests {
         );
         let after_call = first_snapshots.last().unwrap();
         assert_eq!(after_call.last_request_prompt_tokens, Some(10_000));
-        assert!(
-            after_call.occupancy_tokens() >= 10_300,
-            "call arguments occupy context"
+        assert_eq!(
+            after_call.occupancy_tokens(),
+            10_000,
+            "pending tool call must not trigger speculative next-request pricing before dispatch"
         );
 
         let result = "tool data ".repeat(800);
@@ -4793,14 +4882,14 @@ mod tests {
                 _ => None,
             })
             .collect();
-        // The real result replaces the request-boundary missing-result stub;
-        // its net growth is slightly less than its own ~2,000-token price.
+        // The next sampled request projects the call and result together:
+        // ~300 tokens for arguments and ~2,000 for the accompanying result.
         assert!(
             second_snapshots.iter().any(|snapshot| {
                 snapshot.last_request_prompt_tokens == Some(10_000)
-                    && snapshot.occupancy_tokens() >= after_call.occupancy_tokens() + 1_900
+                    && snapshot.occupancy_tokens() >= after_call.occupancy_tokens() + 2_200
             }),
-            "tool result is projected before the next provider measurement"
+            "paired tool call and result are projected before the next provider measurement"
         );
         let final_snapshot = second_snapshots.last().unwrap();
         assert_eq!(final_snapshot.last_request_prompt_tokens, Some(12_000));

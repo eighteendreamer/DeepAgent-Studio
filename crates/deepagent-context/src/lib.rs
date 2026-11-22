@@ -50,8 +50,9 @@ pub use config_overlay::{
     PROJECT_LOCAL_DEEPAGENT_PRECEDENCE, RUN_PRECEDENCE, USER_DEEPAGENT_PRECEDENCE,
 };
 pub use meter::{
-    measure_response_request, measure_response_surface, measure_response_surface_for_route,
-    measure_response_surface_with, ContextMeter, SurfaceTokenBreakdown,
+    measure_response_request, measure_response_request_async, measure_response_surface,
+    measure_response_surface_for_route, measure_response_surface_with, ContextMeter,
+    SurfaceTokenBreakdown,
 };
 pub use model_compactor::{ModelCompactionError, ModelCompactor};
 pub use pack::{

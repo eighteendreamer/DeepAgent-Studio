@@ -2,6 +2,8 @@
 use super::*;
 use deepagent_core::event::{Event, EventPayload};
 use deepagent_core::response_item::ResponseItem;
+#[cfg(windows)]
+use deepagent_persistence::fs_commit::access::{open_policy_source, WindowsDacl};
 use deepagent_persistence::{event_store::EventStore, run_store::RunStore};
 
 #[derive(Clone, Copy, Debug)]
@@ -271,22 +273,36 @@ if ($env:DEEPAGENT_H68_ACL_ACTION -eq 'restore') {
 }
 
 #[cfg(windows)]
-struct DeniedImage(PathBuf, String);
+struct DeniedImage {
+    path: PathBuf,
+    restore_sddl: String,
+    original_policy: WindowsDacl,
+}
 
 #[cfg(windows)]
 impl DeniedImage {
     fn new(path: &std::path::Path) -> Self {
-        Self(path.to_path_buf(), acl(path, "deny", ""))
+        let original_policy = WindowsDacl::capture(&open_policy_source(path).unwrap()).unwrap();
+        let restore_sddl = acl(path, "deny", "");
+        Self {
+            path: path.to_path_buf(),
+            restore_sddl,
+            original_policy,
+        }
     }
 }
 
 #[cfg(windows)]
 impl Drop for DeniedImage {
     fn drop(&mut self) {
-        acl(&self.0, "restore", &self.1);
+        acl(&self.path, "restore", &self.restore_sddl);
+        let restored = open_policy_source(&self.path).unwrap();
+        let parent = self.path.parent().expect("temporary image has a parent");
         assert!(
-            acl(&self.0, "capture", "") == self.1,
-            "original DACL must be restored exactly"
+            self.original_policy
+                .verify_publication(&restored, || open_policy_source(parent))
+                .unwrap(),
+            "original DACL ACEs and inherited policy must be restored"
         );
     }
 }
