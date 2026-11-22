@@ -1028,6 +1028,7 @@ impl ChatService {
                 );
             }
         }
+        knowledge.attach_personalization(self.settings.clone());
         self.knowledge = Some(knowledge);
         self
     }

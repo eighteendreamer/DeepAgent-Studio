@@ -220,6 +220,7 @@ fn project_messages(
                         id: None,
                         content: reasoning.to_string(),
                         signature: None,
+                        responses_replay: None,
                     });
                 }
                 items.extend(message.tool_calls.iter().map(&call_item));
@@ -735,6 +736,7 @@ mod tests {
                 id: Some("rs_1".into()),
                 content: "call both tools".into(),
                 signature: None,
+                responses_replay: None,
             },
             ResponseItem::FunctionCall {
                 call_id: "call-1".into(),
@@ -807,6 +809,7 @@ mod tests {
                 id: Some("r1".into()),
                 content: "thinking".into(),
                 signature: None,
+                responses_replay: None,
             },
             ResponseItem::FunctionCall {
                 call_id: "call-1".into(),

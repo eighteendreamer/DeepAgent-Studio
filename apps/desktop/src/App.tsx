@@ -29,6 +29,7 @@ import {
   listSessions,
   listActiveRuns,
   runEvents,
+  waitForRunEvents,
   listProjects,
   getActiveProject,
   setActiveProject,
@@ -107,6 +108,7 @@ import { resolveChatRepositoryPath } from "./components/composerActivityData";
 import { createSessionPrefetch } from "./sessionPrefetch";
 import { preloadMarkdownRenderers } from "./components/MarkdownText";
 import { ChatView } from "./components/ChatView";
+import { RemoteEmptyState, RemoteSidebarFallback } from "./components/remote/RemoteEmptyState";
 
 const StartView = lazy(() =>
   import("./components/StartView").then((module) => ({ default: module.StartView })),
@@ -117,6 +119,10 @@ const auxiliaryViewLoaders = {
   plugins: () => import("./components/PluginsView").then(module => ({ default: module.PluginsView })),
   automation: () => import("./components/AutomationView").then(module => ({ default: module.AutomationView })),
 };
+const remoteSidebarLoader = () =>
+  import("./components/remote/RemoteSidebar").then(module => ({ default: module.RemoteSidebar }));
+const remoteViewLoader = () =>
+  import("./components/remote/RemoteView").then(module => ({ default: module.RemoteView }));
 const SkillsView = memo(lazy(auxiliaryViewLoaders.skills));
 const KnowledgeView = memo(lazy(auxiliaryViewLoaders.knowledge));
 const PluginsView = memo(lazy(auxiliaryViewLoaders.plugins));
@@ -124,6 +130,10 @@ const AutomationView = memo(lazy(auxiliaryViewLoaders.automation));
 function preloadSurface(id: string) {
   const loader = auxiliaryViewLoaders[id as keyof typeof auxiliaryViewLoaders];
   if (loader) void loader().catch(() => {});
+  if (id === "remote") {
+    void remoteSidebarLoader().catch(() => {});
+    void remoteViewLoader().catch(() => {});
+  }
 }
 const SearchModal = lazy(() =>
   import("./components/SearchModal").then((module) => ({ default: module.SearchModal })),
@@ -131,12 +141,8 @@ const SearchModal = lazy(() =>
 const OnboardingWizard = lazy(() =>
   import("./components/OnboardingWizard").then((module) => ({ default: module.OnboardingWizard })),
 );
-const RemoteSidebar = lazy(() =>
-  import("./components/remote/RemoteSidebar").then((module) => ({ default: module.RemoteSidebar })),
-);
-const RemoteView = lazy(() =>
-  import("./components/remote/RemoteView").then((module) => ({ default: module.RemoteView })),
-);
+const RemoteSidebar = lazy(remoteSidebarLoader);
+const RemoteView = lazy(remoteViewLoader);
 
 type View = "start" | "chat" | "skills" | "knowledge" | "plugins" | "automation" | "remote" | "settings";
 
@@ -921,9 +927,10 @@ export function App() {
   }, []);
 
   // Reconcile the renderer with runs that continue in Rust after a WebView
-  // reload. Only sessions known to have an active run are polled; ordinary
-  // history browsing remains event- and navigation-driven. Two consecutive
-  // misses avoid clearing a live run during a short SQLite/event race.
+  // reload. SQLite is the durable source of truth; the backend revision wait
+  // only wakes this cursor-based replay loop. Ordinary history browsing remains
+  // event- and navigation-driven. Two consecutive misses avoid clearing a
+  // live run during a short SQLite/event race.
   useEffect(() => {
     if (runningSessionIds.size === 0) return;
     let disposed = false;
@@ -1084,11 +1091,36 @@ export function App() {
       }
     };
 
-    void pollActiveRuns();
-    const timer = window.setInterval(() => void pollActiveRuns(), 400);
+    const waitForAnyRun = async () => {
+      const runIds = [...new Set(activeRunIdsRef.current.values())];
+      if (runIds.length === 0) {
+        // A newly admitted run can be visible in React state one render before
+        // its acknowledgement has populated the ref. Give that synchronous
+        // hand-off a turn, then re-read active runs once.
+        await new Promise((resolve) => window.setTimeout(resolve, 50));
+        return;
+      }
+      await Promise.race(
+        runIds.map((runId) =>
+          waitForRunEvents(runId, activeRunEventCursorsRef.current.get(runId), 30_000),
+        ),
+      ).catch(() => {
+        // A renderer refresh can cancel an in-flight invoke. The next loop
+        // iteration will establish a fresh durable cursor.
+      });
+    };
+
+    const reconcile = async () => {
+      await pollActiveRuns();
+      while (!disposed) {
+        await waitForAnyRun();
+        if (!disposed) await pollActiveRuns();
+      }
+    };
+
+    void reconcile();
     return () => {
       disposed = true;
-      window.clearInterval(timer);
     };
   }, [runningSessionIds, refreshSessions]);
 
@@ -2883,7 +2915,7 @@ export function App() {
           )}
           {view === "remote" && (
             <div className="flex h-full w-[240px] flex-shrink-0 overflow-hidden">
-              <Suspense fallback={<div className="h-full w-[240px] bg-sidebar-bg" />}>
+              <Suspense fallback={<RemoteSidebarFallback />}>
                 <RemoteSidebar
                   selected={remoteConnection}
                   onSelect={setRemoteConnection}
@@ -2900,7 +2932,7 @@ export function App() {
           className="app-main-surface relative flex flex-1 overflow-hidden"
         >
           <MessageSendMotionContext.Provider value={messageSendMotion}>
-          <Suspense fallback={<ViewLoading />}>
+          <Suspense fallback={view === "remote" ? <RemoteEmptyState /> : <ViewLoading />}>
             {view === "start" && (
               <div key={viewFrameKey} data-surface="start" className="view-frame">
                 <StartView 

@@ -239,6 +239,7 @@ fn project_payload(
                     id: None,
                     content: reasoning.to_string(),
                     signature: None,
+                    responses_replay: None,
                 });
             }
             items.extend(

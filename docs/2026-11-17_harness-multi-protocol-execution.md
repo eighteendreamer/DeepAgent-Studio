@@ -573,6 +573,105 @@ H022 后端 `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --all
 
 本次是定向回归及提交整理，没有重新宣称完整 workspace 测试、全量 clippy 或所有真实供应商验收通过。原始本机验证日志位于忽略目录 `target/commit-audit-20261118/`。
 
+## H027：按 DeepSeek Harness 收敛思考声明（2026-11-18，验证中）
+
+用户决定以 DeepSeek Harness 为准，方案 §1.2—§1.4 已标记丢弃。参考本仓
+`借鉴/deepseek-harness/packages/llm/llm-pi-ai/src/catalog.ts`、`adapter.ts`、
+`packages/client/ui-settings-models/src/client/ModelReasoningEfforts.tsx`、
+`packages/client/ui-model-selection/src/client/ModelSelect.tsx` 及 DeepSeek 专用的
+`packages/llm/llm-deepseek/src/model-info.ts`，实施边界如下：
+
+- 中性档位保留 `off/minimal/low/medium/high/xhigh/max`；`ultra` 可声明为 wire 值。
+- `reasoning_efforts` 省略继承精确已知声明，`false` 不提供控件，map 只开放声明的键；
+  `off:null` 省略 effort，`off:"none"` 显式发送 none，Messages 关闭使用协议开关。
+- 模型、供应商及可选档位作为一次选择原子保存。换模型清除旧档位，未知模型保留供应商默认；
+  显式不支持的档位在保存及请求前拒绝，不钳制为其他档位。
+- 复用既有 bounded serializer、provider codec、registry selection document 和运行冻结快照；
+  标题、planner、hook、one-shot 不再把本地上下文预算的 high 回填为显式请求参数。
+- 旧档位字段只兼容读取，旧模型编辑时保存等效声明，避免编辑名称丢失原配置。
+
+TDD 记录：默认值回归先在 Chat Completions 因隐式 high 失败，修复后跨三协议声明测试
+5 项通过；未知模型的标题请求先因强制 none 失败，修复后 AppCore 定向集 53 项通过。
+旧设置入口的非法档位先写后报错已由回归复现，现已把校验移入发布前，等待重编译复核。
+八项思考选择（默认加七档）的真实浏览器布局测试先复现默认标签换成三行；
+将滑轨标签缩短、仅多档菜单加宽后，中英文八项均为单行，保留胶囊完整的供应商默认名称。
+用户随后要求严格核对是否存在默认项；参考 `ModelSelect.tsx` 明确仅在未声明 defaultEffort 时添加。
+补充布局失败测试后，选择器及 Slash 候选均按模型默认声明决定是否显示该选项；已有默认档位直接选中。
+
+目前已执行：桌面 `pnpm build` 通过；最终 TypeScript 检查通过；模型编辑器及 Composer
+前端回归 52 项通过；Persistence lib 226 项、Intent lib 11 项及 H55 4 项通过。
+Models lib 原始结果为 279 passed / 1 failed，失败是旧断言将 minimal 当 low，已按独立档位修正并等待复核。
+Runtime lib 为 493 passed / 1 failed / 2 ignored，失败是外部 hook 预期文件未生成；
+相同用例独立重跑通过，保留整组失败记录。Builtins lib 为 402 passed / 7 failed / 3 ignored，
+失败涉及 shell 进程时限及 Windows symlink，不在本轮顺手修改或放宽断言。
+
+全仓 `cargo fmt --all -- --check` 仍仅报告未修改的 `crates/deepagent-core/src/id.rs`
+四处宏排版；未宣称全仓门禁通过。原生构建、真实 WebView2 脚本验收及最终相关集复核进行中。
+旧十四模型五档报告属于旧程序，不作为本轮新版验收结果。
+
+验证原始文件保存在忽略目录 `target/harness-thinking-20261118/`，不提交密钥、正文、
+数据库或运行日志。空间清理按 `公告.txt` 与远程连接会话同步：用户手动清理后可用空间
+由约 14 GiB 增至约 44 GiB；工具此前删除命令被自动审批拦截，未绕过，也未声称已释放 200 GiB。
+
+## H028：可编辑的模型默认档位（2026-11-18，验证中）
+
+用户确认：在模型设置中配置档位、API 参数映射和默认档位；切换模型后，胶囊和滑轨
+自动选中具体默认档位。例如模型默认为 high，应显示“高”并选中 high，仍可改选其他档位。
+参考 Harness `ModelSelect.tsx` 的 `current.reasoningEffort ?? reasoning.defaultEffort`；
+已知默认时不再增加“供应商默认”选项。未声明默认的模型不推测 high 或其他值。
+
+补充查证锁定的 `@earendil-works/pi-ai@1.3.0`（MIT，npm 同版本发布包）：
+其能力目录按供应商和精确模型 ID 索引，同名模型在不同供应商下也可能有不同映射；
+本轮用户列表有七个第三方 ID 不在该目录。采用用户确认的声明方式，不根据名称猜家族。
+
+RED：前端测试缺少默认档位选择器；后端保存后 defaultReasoningEffort 为 null 而非 max。
+修改 `HarnessModelEditor.tsx`、`harnessModelsApi.ts`、`harness_model_service.rs`、
+`thinking.rs`、`capability.rs`：增加默认档位编辑、DTO 投影、既有 capabilities JSON
+中的 reasoning_default，以及统一默认值解析；不新增数据库表、迁移或运行链。
+未启用的默认档位在写入前拒绝，off 使用同一中性档位转换；配置的默认值和手动选择
+共用 wire 映射。模型菜单统一加宽为 352px。
+
+新增编辑器重开/非法默认值、切换 qwen-4 自动选 high 且可改 low、三协议默认 wire
+回归。前端相关集 54 passed，TypeScript 检查通过；最终 Rust 与原生验收仍在执行。
+首次空目录原生向导已通过真实 UI 填写 Key、连接和进入系统；首轮 DeepSeek 对话完成。
+这些阶段在最新 Rust 默认字段修改前的冻结程序执行，不作为 H028 最终原生验收结论。
+
+
+## H029：按最新决定转为天枢五档（2026-11-18，进行中）
+
+用户明确取代 H027/H028 的七档与供应商默认策略：五档 `off/low/medium/high/max`，
+按供应商、模型和协议能力转换，合并等价选择。旧测试结果不作为新版验收结果。
+
+本轮修改：
+- `deepagent-models/thinking.rs`：统一五档、旧选择读取兼容、能力映射与等价代表、明确应用初始档位。
+- `capability.rs`、`protocol.rs`、`messages/request.rs`：解析结果进入三协议真实序列化，保留关闭与省略的区别；Messages 分离 enabled/adaptive/budget 形态。
+- `harness_model_resolver.rs`、`harness_model_service.rs`：设置页与运行时共用路由能力解析，选择持久化为明确值；模型编辑可覆盖映射、参数格式和初始档位。
+- Composer/选择器/hook/模型编辑器及类型：移除供应商默认项、五档显示、隐藏等价重复项，沿用现有有序写入与 turn 冻结边界。
+- `run_capabilities.rs` 与 provider codec：修复真实 Messages 在请求前被工具审计阻断的问题。Messages 普通工具无 type，审计记 custom；不篡改 wire schema，不记录正文。
+
+TDD 证据：
+- `red-tianshu-five.log`：五档与等价代表两个真实断言失败，随后 `green-tianshu-five.log` 两项通过。
+- `red-tianshu-frontend.log`：旧七档／默认项／重复中档导致两个断言失败。
+- `frontend-tianshu.log`：第一轮前端相关 54 项通过；后续编辑器协议格式调整需继续回归。
+- Messages 工具审计旧失败 `red-messages-wire-kind.log`，修复后待重跑。
+- 首次并行构建遭 rustc-LLVM out of memory，已确认进程终止，改为单任务编译；不计为通过。
+
+未完成：新版三协议回归、完整前端构建、原生构建与六步脚本验收、真实模型参数矩阵、全仓门禁和选择性提交。
+
+## H030：定位 Messages 对话 400，验证缓存审计（2026-11-19）
+
+- 实测同一 Claude 路由固定 `adaptive/high`，只改 `max_tokens`：`128000` 可完成流，`128001` 返回 400。Bearer 和带版本头的基础认证对照成功；两个显式缓存断点的低上限请求亦成功。
+- `harness_model_service.rs`：仅在新发现的 Messages 模型缺少输出上限时，按 §3.2 使用 `128000`。已保存配置和供应商明确声明的值保留。`harness_model_service` 回归先红后绿，25 项通过。已提交 `0160450c`；详见 [排查报告](reports/2026-11-19-claude-messages-output-ceiling.md)。
+- 现有隔离桌面通过设置把已保存的 Claude 输出上限改为 `128000`，脚本发送后收到预期回复，后端 `run_completed`。此次桌面使用旧构建，证明实际配置与路由可用，尚需重编译确认新模型发现和新增缓存行为。
+- `messages_client` 缓存请求体测试 6 项通过，AppCore `run_capabilities` 审计测试 12 项通过，覆盖工具排序后仍按名称关联正确 schema。真实供应商合成探针有缓存用量字段，非零缓存命中和真实模型档位反馈尚未验证。
+- `sse_lifecycle.rs` 使用实际回环 HTTP 路径，验证 `adaptive/high`、原始输出上限、缓存断点和返回的读写用量都能穿过传输层。最终 `messages_client` 6 项、`sse_lifecycle` 6 项、`thinking_declaration` 11 项通过。三协议专项的旧字符串断言同步改为缓存块断言。
+- 核对四条 AppCore 历史断言：DeepSeek 中档映射高档、官方路由可以关闭、Responses 自定义值保留 `xhigh`、子代理接受工具 schema 声明的兼容值。对应测试与审计合跑 16 项通过。另将 `TEMP/TMP` 放到 D 盘仓库外，验证器两项失败均复测通过；其余全仓失败未作归因。
+- 真实 Layso Messages 使用相同合成前缀、不同用户消息连续发两次，两个请求均完成；每次报告创建缓存 21865 token、读取 0 token。因此只确认创建，尚不能宣告命中。
+- 用户将 OpenAI 协议路线改为 Layso Responses。直接接口返回 144 个模型含 `gpt-5.6-sol`；该模型使用 `high` 的精简请求完成，`131072` 输出上限同样被接受。隔离桌面的设置命令拉取并激活了该模型（915 ms），新版原生重建后再通过胶囊切换并发送。
+- 新版原生重建实际完成（8 分 58 秒），复用已登录的 D 盘隔离数据目录。`verify-layso-chat.cjs` 通过 Playwright/CDP 操作桌面胶囊，分别选择 Layso Responses `gpt-5.6-sol` 和 Messages `claude-opus-5-5`，确认余额可见、发送合成消息并收到预期回复。后端两条均为 `run_completed`；当前选择为 `high`，未取得供应商的档位回显。Claude 上限为 `128000`，报告创建缓存 25157 token、读取 0 token，不能宣称真实缓存命中。
+- 新默认上限的桌面模型发现补验未取得新增样本：该 Messages 供应商已保存接口返回的全部模型；`verify-new-messages-discovery.cjs` 明确以“没有新增模型”退出失败。已有 25 项发现服务回归仍有效，但不把这次刷新计为新增入库验收。
+- 排除首次登录及向导后，两条新版请求首次调用传输层前分别为 4998/3077 ms；其中上下文组装为 1810/1469 ms。Responses 先调用 `skill`（执行记录 2 ms）再续写，共两次请求，不能把 12.7 秒的首文本等待整体当成初始化。另完成生产 Workspace Git/扫描组件微测及 PATH 版本探测；AppCore 完整环境探针因链接失败未运行。详见 [请求准备耗时报告](reports/2026-11-19-request-preparation-latency.md)。本轮仅补诊断与验收证据，没有修改生产性能行为。
+
 ## H031：请求准备复用边界（2026-11-19）
 
 - 已提交运行环境探测持久化 `358a639e`，按用户确认跨软件重启复用，安装、卸载及路径变化后更新。

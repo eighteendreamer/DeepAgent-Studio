@@ -15,6 +15,8 @@ use crate::settings::SandboxMode;
 pub const SYSTEM_PROMPT_DYNAMIC_BOUNDARY: &str =
     deepagent_context::meter::DYNAMIC_INSTRUCTIONS_BOUNDARY;
 
+pub(crate) const CUSTOM_INSTRUCTIONS_ORIGIN: &str = "deepagent.personalization.custom_instructions";
+
 /// Build the effective system context manifest for a run: the stable,
 /// prefix-cacheable base, then the dynamic environment, permissions, and
 /// optional runtime-contributed blocks.
@@ -78,6 +80,7 @@ pub(crate) fn build_system_manifest_with_permissions(
         prompt_budget,
         user_language,
         permission_rules,
+        "",
         &mut |_| {},
     )
     .0
@@ -95,6 +98,7 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
     prompt_budget: usize,
     user_language: Option<&str>,
     permission_rules: Option<&PermissionRules>,
+    custom_instructions: &str,
     observe_phase: &mut dyn FnMut(&'static str),
 ) -> (ContextManifest, Vec<deepagent_context::LoadedInstruction>) {
     let today = current_date_string();
@@ -237,6 +241,17 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
             false,
             false,
             block,
+        );
+    }
+
+    if !custom_instructions.trim().is_empty() {
+        assembler = assembler.push(
+            ContextSourceKind::UserInstructions,
+            CUSTOM_INSTRUCTIONS_ORIGIN,
+            410,
+            true,
+            false,
+            custom_instructions,
         );
     }
 

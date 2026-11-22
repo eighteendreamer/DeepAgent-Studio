@@ -60,7 +60,10 @@ use crate::run_config::RunConfigOverlay;
 use crate::run_coordinator::RunCoordinator;
 use crate::run_environment::RunEnvironment;
 use crate::run_finalizer::{AppRunFinalizer, AppRunFinalizerRequest};
-use crate::runtime_event_log::{append_runtime_log, spawn_runtime_event_pump};
+use crate::runtime_event_log::{
+    append_run_preparation_phase, append_runtime_log, run_preparation_observer,
+    spawn_runtime_event_pump,
+};
 use crate::settings::SettingsService;
 use crate::skill_catalog_reminder::SkillCatalogSendState;
 use crate::subagent_runner::ChatSubagentRunner;
@@ -458,11 +461,11 @@ impl<'a> RunAssembler<'a> {
             InputMode::Prompt,
             self.attachments.clone(),
         )?;
+        let pet_workflow = matches!(&normalized_input.kind,
+            deepagent_runtime::InputKind::SlashCommand { name, .. } if name == "pet");
         let raw_prompt = prompt;
         let effective_input_text = normalized_input.effective_text.clone();
         let prompt = effective_input_text.as_str();
-        let pet_workflow = matches!(&normalized_input.kind,
-            deepagent_runtime::InputKind::SlashCommand { name, .. } if name == "pet");
 
         if let Some(prepared) = &prepared_run {
             prepared.validate_input(prompt)?;
@@ -627,7 +630,7 @@ impl<'a> RunAssembler<'a> {
         .await?;
         let mut session = accepted_turn.session;
         let history = accepted_turn.history;
-        let response_history = accepted_turn.response_history;
+        let mut response_history = accepted_turn.response_history;
         let prior_events = accepted_turn.prior_events;
         let session_id_str = accepted_turn.session_id;
         cancellation.add_alias(session_id_str.clone());
@@ -1046,6 +1049,7 @@ impl<'a> RunAssembler<'a> {
             return Err(CoreError::other("cancelled before persisting user input"));
         }
         let admitted_attachments = message_attachments(&self.attachments);
+        let input_persist_started = std::time::Instant::now();
         session.append_user_prompt(
             Message::user(&prompt_to_record).with_attachments(admitted_attachments.clone()),
             prompt_context.clone(),
@@ -1136,7 +1140,17 @@ impl<'a> RunAssembler<'a> {
             let _ = pump.await;
             return result.map(|_| session_id);
         }
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "user_input_persisted",
+            input_persist_started,
+        );
 
+        if let Some(knowledge) = &self.knowledge {
+            knowledge.filter_replayed_memories(&mut response_history)?;
+        }
         let run_context_request = RunContextRequest {
             root: &root,
             sandbox_mode,
@@ -1161,6 +1175,7 @@ impl<'a> RunAssembler<'a> {
             tools: &tools,
             context_compacted,
         };
+        let context_build_started = std::time::Instant::now();
         let run_context = {
             let cancel = cancellation.cancellation();
             tokio::select! {
@@ -1169,6 +1184,13 @@ impl<'a> RunAssembler<'a> {
                 result = build_run_context(run_context_request) => result?,
             }
         };
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "run_context_built",
+            context_build_started,
+        );
         append_runtime_log(
             self.runtime_logs,
             NewRuntimeLogEntry::info("performance", "run_context_profile")
@@ -1180,6 +1202,7 @@ impl<'a> RunAssembler<'a> {
                 })),
         );
         let system_manifest = run_context.system_manifest;
+        let instruction_hooks_started = std::time::Instant::now();
         // A prepared/SDK run may start in a pre-created empty session. Inspect
         // its own lifecycle rather than the caller's continuation argument.
         let has_prior_turn = prior_events
@@ -1226,9 +1249,17 @@ impl<'a> RunAssembler<'a> {
                 }
             }
         }
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "instruction_hooks_dispatched",
+            instruction_hooks_started,
+        );
         if cancellation.cancellation().is_cancelled() {
             return Err(CoreError::other("cancelled before model request"));
         }
+        let snapshot_started = std::time::Instant::now();
         let snapshot = crate::runtime_snapshot::SnapshotPlan::from_manifest(
             &system_manifest,
             &run_context.system_prompt,
@@ -1242,6 +1273,13 @@ impl<'a> RunAssembler<'a> {
             session.append_response_item(item.clone())?;
         }
         snapshot.persist(&mut session)?;
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "runtime_snapshot_persisted",
+            snapshot_started,
+        );
         if let Some(receipt) = snapshot
             .update
             .as_ref()
@@ -1291,6 +1329,7 @@ impl<'a> RunAssembler<'a> {
         );
         let model_name_for_cost = model.clone();
 
+        let agent_dependencies_started = std::time::Instant::now();
         let stall_client = client.clone();
         let stall_model = model.clone();
         let execution_features = self.settings.execution_features();
@@ -1298,6 +1337,16 @@ impl<'a> RunAssembler<'a> {
             || crate::verification_panel::adversarial_verify_enabled())
         .then(|| (client.clone(), model.clone(), prompt_for_model.to_string()));
         let main_usage = call_owner.main_loop();
+
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "model_agent_dependencies_prepared",
+            agent_dependencies_started,
+        );
+
+        let agent_constructor_started = std::time::Instant::now();
         let mut agent = ModelAgent::new_with_attachments(
             client,
             model,
@@ -1305,36 +1354,137 @@ impl<'a> RunAssembler<'a> {
             final_user_prompt,
             admitted_attachments,
             tools,
-        )
-        .with_cache_session(session.id())
-        .with_call_usage_sink(main_usage.clone())
-        .with_fallible_tool_schema_source(capabilities.clone().schema_source(
-            crate::tool_manifest::live_tool_schema_source(
-                registry.clone(),
-                granted.clone(),
-                tool_search_mode,
-                tool_search_discovered.clone(),
-                tool_search_threshold,
-            ),
-        ))
-        .with_tool_schema_observer(capabilities.wire_observer())
-        .with_reasoning_effort(effective_reasoning_effort)
-        .with_reasoning_effort_selection(requested_reasoning_effort)
-        .with_reactive_compactor(reactive_compactor)
-        .with_history(history)
-        .with_response_history(response_history)
-        .with_admitted_input_context(prompt_context)
-        .with_admitted_input_context(run_context.knowledge_attachment)
-        .with_admitted_input_context(snapshot.update)
-        .with_surface_persistence(Arc::new(crate::context_runtime::SessionSurfaceStore {
-            db: self.db.clone(),
-            session_id: session.id(),
-        }))
-        .with_context_snapshot(context_usage)
-        .with_context_policy(context_policy)
-        .with_attachment_resolver(Arc::new(crate::attachment_service::FileAttachmentResolver))
-        .with_snip_tool(deepagent_builtins::SNIP_HISTORY_TOOL_NAME);
+        );
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "model_agent_constructor",
+            agent_constructor_started,
+        );
 
+        let agent_services_started = std::time::Instant::now();
+        agent = agent
+            .with_cache_session(session.id())
+            .with_call_usage_sink(main_usage.clone())
+            .with_fallible_tool_schema_source(capabilities.clone().schema_source(
+                crate::tool_manifest::live_tool_schema_source(
+                    registry.clone(),
+                    granted.clone(),
+                    tool_search_mode,
+                    tool_search_discovered.clone(),
+                    tool_search_threshold,
+                ),
+            ))
+            .with_tool_schema_observer(capabilities.wire_observer())
+            .with_reasoning_effort(effective_reasoning_effort)
+            .with_reasoning_effort_selection(requested_reasoning_effort)
+            .with_reactive_compactor(reactive_compactor);
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "model_agent_services_attached",
+            agent_services_started,
+        );
+
+        let model_history_started = std::time::Instant::now();
+        agent = agent.with_history(history);
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "model_agent_history_attached",
+            model_history_started,
+        );
+
+        let response_history_started = std::time::Instant::now();
+        agent = agent.with_response_history(response_history);
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "model_agent_response_history_attached",
+            response_history_started,
+        );
+
+        let admitted_context_started = std::time::Instant::now();
+        agent = agent
+            .with_admitted_input_context(prompt_context)
+            .with_admitted_input_context(run_context.knowledge_attachment)
+            .with_admitted_input_context(snapshot.update);
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "model_agent_admitted_context_attached",
+            admitted_context_started,
+        );
+
+        let agent_runtime_services_started = std::time::Instant::now();
+        let surface_persistence_started = std::time::Instant::now();
+        agent =
+            agent.with_surface_persistence(Arc::new(crate::context_runtime::SessionSurfaceStore {
+                db: self.db.clone(),
+                session_id: session.id(),
+            }));
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "model_agent_surface_persistence_attached",
+            surface_persistence_started,
+        );
+
+        let context_snapshot_started = std::time::Instant::now();
+        agent = agent.with_context_snapshot(context_usage);
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "model_agent_context_snapshot_attached",
+            context_snapshot_started,
+        );
+
+        let context_policy_started = std::time::Instant::now();
+        agent = agent.with_context_policy(context_policy);
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "model_agent_context_policy_attached",
+            context_policy_started,
+        );
+
+        let attachment_resolver_started = std::time::Instant::now();
+        agent = agent
+            .with_attachment_resolver(Arc::new(crate::attachment_service::FileAttachmentResolver));
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "model_agent_attachment_resolver_attached",
+            attachment_resolver_started,
+        );
+
+        let snip_tool_started = std::time::Instant::now();
+        agent = agent.with_snip_tool(deepagent_builtins::SNIP_HISTORY_TOOL_NAME);
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "model_agent_snip_tool_attached",
+            snip_tool_started,
+        );
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "model_agent_runtime_services_attached",
+            agent_runtime_services_started,
+        );
+
+        let agent_options_started = std::time::Instant::now();
         if let Some((turns_since_todo_write, turns_since_todo_reminder)) =
             todo_reminder_progress_from_events(&prior_events)?
         {
@@ -1363,13 +1513,29 @@ impl<'a> RunAssembler<'a> {
         }
 
         let verification_policy = self.settings.verification_policy().unwrap_or_default();
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "agent_options_configured",
+            agent_options_started,
+        );
 
+        let session_events_started = std::time::Instant::now();
         let session_sequence = deepagent_persistence::event_store::EventStore::new(self.db)
             .load_session(session.id())?
             .last()
             .map(|event| event.sequence as i64)
             .unwrap_or(0);
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "session_events_reloaded",
+            session_events_started,
+        );
 
+        let kernel_runtime_started = std::time::Instant::now();
         let kernel_runtime = build_kernel_runtime_config(KernelRuntimeConfigRequest {
             db: self.db.clone(),
             run_id: &run_id,
@@ -1397,6 +1563,13 @@ impl<'a> RunAssembler<'a> {
                 ),
             )),
         })?;
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "kernel_runtime_built",
+            kernel_runtime_started,
+        );
         let _ = subagent_parent_checkpoint.set(kernel_runtime.checkpoint.clone());
         let mut config = kernel_runtime.config;
         config.continuation =
@@ -1404,11 +1577,26 @@ impl<'a> RunAssembler<'a> {
 
         cancellation.add_alias(session_id.clone());
         let verification_commands = kernel_runtime.verification_commands;
+        let verification_plan_started = std::time::Instant::now();
         let verification_plan = crate::completion_plan::discover_verification_plan(
             &root,
             verification_commands.clone(),
         );
+        append_run_preparation_phase(
+            self.runtime_logs,
+            &run_id,
+            &session_id,
+            "verification_plan_discovered",
+            verification_plan_started,
+        );
         let (run_result, run_succeeded): (Result<()>, bool) = {
+            let kernel_dispatch_started = std::time::Instant::now();
+            let preparation_observer = run_preparation_observer(
+                self.runtime_logs.as_ref().map(Arc::clone),
+                run_id.clone(),
+                session_id.clone(),
+                "deepagent-runtime::kernel",
+            );
             let mut kernel = AgentKernel::<SystemClock>::new(
                 self.db.clone(),
                 &registry,
@@ -1416,6 +1604,7 @@ impl<'a> RunAssembler<'a> {
                 config,
                 run_id.clone(),
             )
+            .with_preparation_observer(preparation_observer)
             .with_events(sink.clone())
             .with_approvals(gate)
             .with_hooks(&hooks)
@@ -1440,6 +1629,19 @@ impl<'a> RunAssembler<'a> {
                     ),
                 ));
             }
+            append_run_preparation_phase(
+                self.runtime_logs,
+                &run_id,
+                &session_id,
+                "kernel_dispatch_ready",
+                kernel_dispatch_started,
+            );
+            agent = agent.with_preparation_observer(run_preparation_observer(
+                self.runtime_logs.as_ref().map(Arc::clone),
+                run_id.clone(),
+                session_id.clone(),
+                "deepagent-runtime::model_agent",
+            ));
             match kernel
                 .start(RunRequest::new(&mut session, task, &mut agent))
                 .await

@@ -924,6 +924,25 @@ impl<'db> RunStore<'db> {
         })
     }
 
+    /// List all non-terminal runs, newest first. The desktop uses this after a
+    /// WebView reload to find work that has not reached a durable terminal state.
+    pub fn list_unfinished(&self) -> Result<Vec<RunRecord>> {
+        self.db.with_conn(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, session_id, task_id, state, terminal_kind, terminal_reason,
+                            created_at, updated_at, finished_at
+                     FROM runs
+                     WHERE finished_at IS NULL
+                     ORDER BY created_at DESC",
+                )
+                .map_err(map_sqlite)?;
+            let rows = stmt.query_map([], run_from_row).map_err(map_sqlite)?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(map_sqlite)
+        })
+    }
+
     /// List runs belonging to one persisted session, newest first.
     pub fn list_for_session(&self, session_id: &str) -> Result<Vec<RunRecord>> {
         self.db.with_conn(|conn| {
@@ -1116,6 +1135,31 @@ mod tests {
         let events = store.events_after("r", None).unwrap();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].event_type, "run_accepted");
+    }
+
+    #[test]
+    fn list_unfinished_excludes_terminal_runs() {
+        let db = Database::open_in_memory().unwrap();
+        db.with_conn(|conn| {
+            conn.execute_batch(
+                "INSERT INTO sessions (id, created_at, updated_at) VALUES ('s1', 1, 1);
+                 INSERT INTO sessions (id, created_at, updated_at) VALUES ('s2', 1, 1);",
+            )
+            .map_err(map_sqlite)?;
+            Ok(())
+        })
+        .unwrap();
+        let store = RunStore::new(&db);
+        store
+            .create("active", "s1", Some("task-active"), 1)
+            .unwrap();
+        store.create("done", "s2", Some("task-done"), 2).unwrap();
+        assert!(store.finish("done", "succeeded", None, 3).unwrap());
+
+        let unfinished = store.list_unfinished().unwrap();
+        assert_eq!(unfinished.len(), 1);
+        assert_eq!(unfinished[0].id, "active");
+        assert!(unfinished[0].finished_at.is_none());
     }
 
     #[test]

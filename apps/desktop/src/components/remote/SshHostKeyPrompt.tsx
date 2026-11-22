@@ -58,8 +58,7 @@ function SshHostKeyPrompt({ challenge, busy, onRespond, onCancel }: Props) {
         </DialogHeader>
         <div className="space-y-4 px-5 py-4 text-[12px]">
           <p className="break-all font-medium">{challenge.username}@{challenge.host}:{challenge.port}</p>
-          <p className="leading-5 text-text-secondary">{label("warning")}</p>
-          <section className="space-y-2 rounded-xl border border-border-theme bg-black/[0.02] p-3">
+          <section className="space-y-2 rounded-xl border border-border-theme bg-bg-base p-3">
             <p>{challenge.algorithm}</p><p className="break-all font-mono">{challenge.fingerprint}</p>
             <p className="text-text-secondary">{label("expires")} {new Date(challenge.expires_at_ms).toLocaleString()}</p>
           </section>
@@ -69,7 +68,6 @@ function SshHostKeyPrompt({ challenge, busy, onRespond, onCancel }: Props) {
             <Checkbox id={acknowledgementId} checked={acknowledged} disabled={busy || expired} onCheckedChange={(value) => setAcknowledged(value === true)} />
             <Label htmlFor={acknowledgementId} className="text-[12px] leading-5">{label("acknowledge")}</Label>
           </div>
-          <p className="leading-5 text-text-secondary">{label("scope")}</p>
         </div>
         <DialogFooter className="flex-wrap gap-2">
           <Button variant="outline" disabled={busy} onClick={() => void onCancel()}>{label("cancel")}</Button>

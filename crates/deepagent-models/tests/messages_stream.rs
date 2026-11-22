@@ -118,7 +118,8 @@ fn text_thinking_signature_and_parallel_tools_keep_their_order_and_identity() {
             ResponseItem::Reasoning {
                 id: None,
                 content: "检查".into(),
-                signature: Some("sig-one".into())
+                signature: Some("sig-one".into()),
+                responses_replay: None,
             },
             ResponseItem::Message {
                 role: "assistant".into(),

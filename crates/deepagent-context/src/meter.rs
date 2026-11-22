@@ -189,8 +189,18 @@ pub fn measure_response_surface_with<C: TokenCounter + ?Sized>(
                 // supplied by the request projector instead of counting paths.
                 let _ = attachments;
             }
-            ResponseInputItem::Reasoning { content, .. } => {
-                out.reasoning += counter.count(content) + 4;
+            ResponseInputItem::Reasoning {
+                content,
+                responses_replay,
+                ..
+            } => {
+                // Price the replay surface actually sent by Responses, not its
+                // derived display text. Opaque bytes are only a local budget
+                // estimate; provider usage remains the calibration authority.
+                let replay = responses_replay
+                    .as_ref()
+                    .and_then(|replay| serde_json::to_string(replay).ok());
+                out.reasoning += counter.count(replay.as_deref().unwrap_or(content)) + 4;
             }
             ResponseInputItem::FunctionCall {
                 name, arguments, ..

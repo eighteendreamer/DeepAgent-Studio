@@ -138,6 +138,7 @@ pub struct UserPaths {
     pub runtimes: PathBuf,
     pub mcp: PathBuf,
     pub cache: PathBuf,
+    /// Historical system-vision cache, retained only for data-root migration.
     pub vision_cache: PathBuf,
     pub tool_results: PathBuf,
     pub artifacts: PathBuf,

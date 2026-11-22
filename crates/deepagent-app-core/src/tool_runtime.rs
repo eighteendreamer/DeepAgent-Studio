@@ -414,18 +414,18 @@ fn truncate_tool_context(content: &str, max_chars: usize) -> String {
 pub(crate) fn register_skill_tool(
     registry: &mut ToolRegistry,
     skills: Option<&Arc<Mutex<crate::skills_service::SkillsService>>>,
-) -> Result<Option<Arc<deepagent_skills::SkillRegistry>>> {
+) -> Result<Option<crate::skills_service::SkillCatalogSnapshot>> {
     let Some(skills) = skills else {
         return Ok(None);
     };
     let registry_snapshot = {
-        let svc = skills
+        let mut svc = skills
             .lock()
             .map_err(|_| CoreError::invalid("skills service mutex poisoned"))?;
-        Arc::new(svc.manager().registry().clone())
+        svc.catalog_snapshot()?
     };
     registry.register(Arc::new(deepagent_builtins::SkillTool::new(
-        registry_snapshot.clone(),
+        registry_snapshot.registry.clone(),
     )))?;
     Ok(Some(registry_snapshot))
 }
@@ -505,6 +505,7 @@ pub(crate) struct MainRunToolset {
     pub(crate) registry: ToolRegistry,
     /// The same immutable skill generation consumed by SkillTool and context.
     pub(crate) skills: Option<Arc<deepagent_skills::SkillRegistry>>,
+    pub(crate) skill_catalog_hash: Option<String>,
     pub(crate) mcp_generation: Option<String>,
     pub(crate) todo_store: deepagent_builtins::TodoStore,
     pub(crate) manifest: ToolManifest,
@@ -571,7 +572,6 @@ where
             crate::data_root::UserPaths::under(request.base.db.data_root()).attachments,
         ),
     ));
-    let cron = request.base.cron.clone();
     #[cfg(all(
         feature = "desktop-screen",
         any(windows, target_os = "macos", target_os = "linux")
@@ -579,6 +579,7 @@ where
     let screenshot_root = request
         .screen_capture
         .then(|| crate::data_root::UserPaths::under(request.base.db.data_root()).attachments);
+    let cron = request.base.cron.clone();
     #[cfg(feature = "wasm")]
     let wasm_tools_root = request.base.root.to_path_buf();
     let (mut registry, todo_store) = build_base_tool_registry(request.base)?;
@@ -604,7 +605,6 @@ where
     {
         registry.register(tool)?;
     }
-    register_knowledge_write_tool(&mut registry, knowledge.as_ref())?;
     #[cfg(all(
         feature = "desktop-screen",
         any(windows, target_os = "macos", target_os = "linux")
@@ -614,6 +614,7 @@ where
             root,
         )))?;
     }
+    register_knowledge_write_tool(&mut registry, knowledge.as_ref())?;
     register_cron_tools(&mut registry, cron.as_ref().cloned());
     let skills = register_skill_tool(&mut registry, request.skills)?;
     // History-snip tool (Claude Code HISTORY_SNIP): lets the model free
@@ -628,7 +629,8 @@ where
     )?;
     Ok(MainRunToolset {
         registry,
-        skills,
+        skill_catalog_hash: skills.as_ref().map(|snapshot| snapshot.hash.clone()),
+        skills: skills.map(|snapshot| snapshot.registry),
         mcp_generation: mcp_runtime.generation,
         todo_store,
         manifest,

@@ -527,6 +527,7 @@ mod tests {
                     id: None,
                     content: "think".into(),
                     signature: Some("sig".into()),
+                    responses_replay: None,
                 },
                 ResponseInputItem::FunctionCall {
                     call_id: "call-1".into(),

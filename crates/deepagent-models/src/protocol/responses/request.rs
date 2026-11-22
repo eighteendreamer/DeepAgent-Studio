@@ -196,10 +196,16 @@ pub(crate) fn response_input_items_to_wire(
                 };
                 sdk_item(sdk::Item::CustomToolCallOutput(sdk::CustomToolCallOutput { call_id: call_id.clone(), output, id: None, caller: None }))?
             }
-            // DeepSeek reasoning omits the SDK-required summary. Its custom
-            // calls omit id; native search payloads retain provider extensions.
-            ResponseInputItem::Reasoning { id, content, .. } => {
-                let mut value = json!({"type":"reasoning", "content":[sdk::ReasoningItemContent::ReasoningText(sdk::ReasoningTextContent { text: content.clone() })]});
+            // Replay fields issued by the provider, including empty summary
+            // arrays and encrypted state. Legacy DeepSeek records retain their
+            // content-only contract rather than acquiring invented summaries.
+            ResponseInputItem::Reasoning { id, content, responses_replay, .. } => {
+                let mut value = if let Some(replay) = responses_replay {
+                    serde_json::to_value(replay)?
+                } else {
+                    json!({"content":[sdk::ReasoningItemContent::ReasoningText(sdk::ReasoningTextContent { text: content.clone() })]})
+                };
+                value["type"] = json!("reasoning");
                 if let Some(id) = id { value["id"] = json!(id); }
                 value
             }

@@ -723,6 +723,7 @@ fn h261_histories(
             id: Some("h261-reasoning".into()),
             content: "Reasoning.".into(),
             signature: None,
+            responses_replay: None,
         },
         ResponseInputItem::WebSearchCall {
             id: "h261-search".into(),

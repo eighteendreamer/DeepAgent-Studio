@@ -918,3 +918,115 @@ async fn three_protocols_keep_skill_and_knowledge_once_on_wire_through_replay() 
         );
     }
 }
+
+#[tokio::test]
+async fn personalization_is_restored_and_applies_to_real_requests() {
+    use deepagent_app_core::knowledge_service::{KnowledgeDraftDto, KnowledgeService};
+    use deepagent_app_core::settings::PersonalizationPatch;
+
+    const QUERY: &str = "Explain the quartz calibration procedure";
+    const CUSTOM: &str = "PERSONALIZATION-INSTRUCTION-FIXTURE";
+    const MEMORY: &str = "PERSONALIZATION-MEMORY-FIXTURE";
+    let f = Fixture::new("responses", None).await;
+    let global = f.root.path().join("global");
+    let knowledge = Arc::new(KnowledgeService::open(f.root.path(), &global).unwrap());
+    knowledge
+        .save(KnowledgeDraftDto {
+            title: "Quartz calibration procedure".into(),
+            body: format!("Quartz calibration procedure. {MEMORY}"),
+            scope: Some("global".into()),
+            source_session: Some("synthetic-previous-session".into()),
+            kind: Some("note".into()),
+            tags: vec![],
+            tier: None,
+            importance: None,
+        })
+        .unwrap();
+    knowledge.set_auto_capture(false);
+    f.settings
+        .update_personalization(PersonalizationPatch {
+            custom_instructions: Some(format!("  {CUSTOM}  ")),
+            skip_tool_memory: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+    let settings = Arc::new(SettingsService::new(
+        Arc::new(Database::open(f.root.path().join("state.sqlite")).unwrap()),
+        f.wire.clone(),
+        f.secrets.clone(),
+    ));
+    let restored = settings.personalization().unwrap();
+    assert_eq!(restored.custom_instructions, CUSTOM);
+    assert!(restored.memory_enabled && restored.skip_tool_memory);
+    let chat = ChatService::new(
+        f.db.clone(),
+        settings.clone(),
+        f.wire.clone(),
+        f.root.path(),
+    )
+    .with_knowledge(knowledge.clone());
+    let session = chat.create_session(None).unwrap();
+    let send = |id| {
+        let prepared = chat
+            .admit_prepared_input(id, &session, QUERY, selection("alpha", MODEL))
+            .unwrap();
+        chat.run_prepared(prepared, QUERY, |_| {}, |_| {})
+    };
+    let last_main = || {
+        f.wire
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|r| {
+                serde_json::from_str::<serde_json::Value>(&r.body).unwrap()["tools"]
+                    .as_array()
+                    .is_some_and(|t| !t.is_empty())
+            })
+            .unwrap()
+            .body
+            .clone()
+    };
+    send("personalization-on").await.unwrap();
+    let first = last_main();
+    assert_eq!(first.matches(CUSTOM).count(), 1);
+    assert_eq!(first.matches(MEMORY).count(), 1);
+
+    settings
+        .update_personalization(PersonalizationPatch {
+            memory_enabled: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+    send("personalization-off").await.unwrap();
+    assert!(
+        !last_main().contains(MEMORY),
+        "disabled memory must not replay from this session"
+    );
+
+    assert_eq!(knowledge.reset_conversation_memories().unwrap(), 1);
+    settings
+        .update_personalization(PersonalizationPatch {
+            custom_instructions: Some(String::new()),
+            memory_enabled: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(settings
+        .personalization()
+        .unwrap()
+        .custom_instructions
+        .is_empty());
+    send("personalization-reset").await.unwrap();
+    let last = last_main();
+    assert!(
+        !last.contains(MEMORY),
+        "reset memory must not return after re-enabling"
+    );
+    assert!(
+        !last.contains(CUSTOM),
+        "cleared instructions must not replay"
+    );
+    assert!(last.contains(QUERY), "original chat is preserved");
+}

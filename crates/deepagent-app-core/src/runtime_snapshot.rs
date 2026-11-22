@@ -53,8 +53,17 @@ impl SnapshotPlan {
             // manifest. Keep their rules intact while still sending the mode.
             return Self::from_sections(rendered.into(), BTreeMap::new(), history, planning);
         };
+        let mut instructions = stable.to_owned();
         let mut sections = BTreeMap::new();
         for entry in &manifest.entries {
+            // Preferences are current user instructions, not historical context.
+            // Keeping them out of snapshots also prevents edited text from replaying.
+            if entry.origin == crate::system_context::CUSTOM_INSTRUCTIONS_ORIGIN {
+                instructions.push_str("\n\n<user-instructions>\n");
+                instructions.push_str(entry.content.trim());
+                instructions.push_str("\n</user-instructions>");
+                continue;
+            }
             let content = if entry.source == deepagent_context::ContextSourceKind::System {
                 entry
                     .content
@@ -74,7 +83,7 @@ impl SnapshotPlan {
                     .or_insert_with(|| content.to_owned());
             }
         }
-        Self::from_sections(stable.into(), sections, history, planning)
+        Self::from_sections(instructions, sections, history, planning)
     }
 
     fn from_sections(
@@ -152,7 +161,7 @@ impl SnapshotPlan {
             None
         };
         Ok(Self {
-            instructions: stable.into(),
+            instructions,
             update,
             restarted,
         })

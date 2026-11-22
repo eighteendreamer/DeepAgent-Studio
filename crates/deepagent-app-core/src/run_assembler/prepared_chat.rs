@@ -365,20 +365,7 @@ impl RunAssembler<'_> {
         observe_phase("capability_context");
         // Hash the exact frozen inputs, never a second live service lookup.
         // Skill schemas are constant even when their bodies/enablement change.
-        context["skillCatalogHash"] = tools
-            .toolset
-            .skills
-            .as_ref()
-            .map(|registry| {
-                let skills = registry
-                    .catalog()
-                    .into_iter()
-                    .filter_map(|meta| registry.get(&meta.id))
-                    .collect::<Vec<_>>();
-                crate::run_capabilities::capability_hash(&skills)
-            })
-            .transpose()?
-            .into();
+        context["skillCatalogHash"] = tools.toolset.skill_catalog_hash.clone().into();
         context["pluginProjectionHash"] = prepared
             .plugin_projection
             .as_ref()

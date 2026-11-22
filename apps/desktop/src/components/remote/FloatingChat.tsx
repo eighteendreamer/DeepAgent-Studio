@@ -1,4 +1,6 @@
 import { HoverInfo } from "../ui/HoverInfo";
+import { Button } from "../shadcn/button";
+import { Input } from "../shadcn/input";
 import { useEffect, useRef, useState } from "react";
 import { Send, X, Wrench } from "lucide-react";
 import { startChatV2, sshPtyWrite } from "../../api";
@@ -183,14 +185,14 @@ export function FloatingChat({ connectionId, connected }: FloatingChatProps) {
   return (
     <>
       {/* FAB */}
-      <HoverInfo content="远程 AI 助手"><button
-        type="button"
+      <HoverInfo content="远程 AI 助手"><Button
+        variant="outline"
+        size="icon"
         onClick={() => setOpen(true)}
-        className="fixed bottom-6 right-6 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-white shadow-lg transition-transform hover:scale-105 active:scale-95"
-
+        className="fixed bottom-6 right-6 z-50 h-12 w-12 rounded-full bg-bg-base shadow-lg transition-transform hover:scale-105 active:scale-95"
       >
         <img src="/logo.png" alt="logo" className="h-7 w-7" />
-      </button></HoverInfo>
+      </Button></HoverInfo>
 
       {/* Backdrop */}
       {open && (
@@ -199,48 +201,44 @@ export function FloatingChat({ connectionId, connected }: FloatingChatProps) {
 
       {/* Drawer */}
       <div
-        className={`fixed bottom-4 right-4 z-50 flex w-[380px] flex-col overflow-hidden rounded-xl bg-white shadow-2xl transition-transform duration-300 ${
+        className={`fixed bottom-4 right-4 z-50 flex w-[380px] flex-col overflow-hidden rounded-xl border border-border-theme bg-bg-base shadow-2xl transition-transform duration-300 ${
           open ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0 pointer-events-none"
         }`}
         style={{ height: "min(480px, 50vh)" }}
       >
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-gray-100 px-4 py-3">
+        <div className="flex shrink-0 items-center justify-between border-b border-border-theme px-4 py-3">
           <div className="flex items-center gap-2">
             <img src="/logo.png" alt="logo" className="h-5 w-5" />
             <span className="text-[14px] font-medium">远程 AI 助手</span>
           </div>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={() => setOpen(false)}
-            className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-black/5"
+            className="h-7 w-7 rounded-full"
           >
             <X className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
 
         {/* Messages */}
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-3">
-          {messages.length === 0 && !sending && (
-            <div className="rounded-lg bg-gray-50 px-3 py-2 text-[13px] text-gray-500">
-              描述你想在远程服务器上做什么，AI 会执行工具并返回结果
-            </div>
-          )}
           {messages.map((msg, i) => (
             <MessageBubble key={i} msg={msg} />
           ))}
           {(sending || currentAssistant || currentTools.length > 0) && (
             <div className="flex justify-start">
-              <div className="max-w-[85%] rounded-lg bg-gray-100 px-3 py-2 text-[13px] text-gray-800">
+              <div className="max-w-[85%] rounded-lg bg-elevated-bg px-3 py-2 text-[13px] text-text-base">
                 {currentTools.length > 0 && (
                   <div className="space-y-1 mb-1.5">
                     {currentTools.map((tc, j) => (
                       <div key={j} className="flex items-center gap-1.5 text-[12px]">
                         <Wrench className="h-3 w-3 text-blue-500" />
-                        <span className="text-blue-600 font-mono truncate max-w-[200px]">
+                        <span className="text-primary font-mono truncate max-w-[200px]">
                           {tc.name}
                         </span>
-                        <span className="text-gray-400 truncate max-w-[120px]">
+                        <span className="text-text-secondary truncate max-w-[120px]">
                           {tc.summary}
                         </span>
                         {tc.status === "running" && (
@@ -257,7 +255,7 @@ export function FloatingChat({ connectionId, connected }: FloatingChatProps) {
                   <div className="whitespace-pre-wrap break-words">{currentAssistant}</div>
                 )}
                 {!currentAssistant && currentTools.length === 0 && (
-                  <span className="text-gray-400">思考中…</span>
+                  <span className="text-text-secondary">思考中…</span>
                 )}
               </div>
             </div>
@@ -266,8 +264,8 @@ export function FloatingChat({ connectionId, connected }: FloatingChatProps) {
         </div>
 
         {/* Input */}
-        <div className="flex shrink-0 items-center gap-2 border-t border-gray-100 px-4 py-3">
-          <input
+        <div className="flex shrink-0 items-center gap-2 border-t border-border-theme px-4 py-3">
+          <Input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -278,16 +276,17 @@ export function FloatingChat({ connectionId, connected }: FloatingChatProps) {
               }
             }}
             placeholder="描述你想做什么…"
-            className="flex-1 rounded-lg border border-gray-200 px-3 py-2 text-[13px] outline-none focus:border-gray-400"
+            className="h-9 flex-1 border-border-theme bg-bg-base px-3 py-2 text-[13px] shadow-none focus:border-border-theme focus:ring-0"
           />
-          <button
-            type="button"
+          <Button
+            variant="default"
+            size="icon"
             onClick={() => void handleSend()}
             disabled={!input.trim() || sending}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-black text-white transition-colors hover:bg-gray-800 disabled:bg-gray-300"
+            className="h-9 w-9 rounded-lg"
           >
             <Send className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       </div>
     </>
@@ -300,8 +299,8 @@ function MessageBubble({ msg }: { msg: ChatMessage }) {
       <div
         className={`max-w-[85%] rounded-lg px-3 py-2 text-[13px] ${
           msg.role === "user"
-            ? "bg-black text-white"
-            : "bg-gray-100 text-gray-800"
+            ? "bg-text-base text-white"
+            : "bg-elevated-bg text-text-base"
         }`}
       >
         {msg.toolCalls && msg.toolCalls.length > 0 && (
@@ -309,10 +308,10 @@ function MessageBubble({ msg }: { msg: ChatMessage }) {
             {msg.toolCalls.map((tc, j) => (
               <div key={j} className="flex items-center gap-1.5 text-[12px]">
                 <Wrench className="h-3 w-3 text-blue-500" />
-                <span className="text-blue-600 font-mono truncate max-w-[200px]">
+                <span className="text-primary font-mono truncate max-w-[200px]">
                   {tc.name}
                 </span>
-                <span className="text-gray-400 truncate max-w-[120px]">
+                <span className="text-text-secondary truncate max-w-[120px]">
                   {tc.summary}
                 </span>
                 <span className="text-green-500">✓</span>

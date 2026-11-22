@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { sshStatus, sshConnectionDetails, type SshConnection, type SshConnectionDetails } from "../../api";
 import { useTranslation } from "react-i18next";
 import { Button } from "../shadcn/button";
 import { TerminalSessionController, type TerminalControllerState } from "./terminalSessionController";
@@ -82,8 +81,6 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
   texts.current = t;
   activeRef.current = active;
   codeFontRef.current = codeFont;
-  const [remoteConn, setRemoteConn] = useState<SshConnection | null>(null);
-  const [forwarding, setForwarding] = useState<SshConnectionDetails | null>(null);
   const [state, setState] = useState<TerminalControllerState>("starting");
   const [error, setError] = useState<string>();
   const [retry, setRetry] = useState(0);
@@ -95,24 +92,6 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
   const resizeTimer = useRef<number | null>(null);
   const terminalTheme = useMemo(() => buildTerminalTheme(activePalette, activeIsDark, highContrastText), [activePalette, activeIsDark, highContrastText]);
   const isRemote = mode === "remote";
-
-  useEffect(() => {
-    let current = true;
-    setRemoteConn(null);
-    if (isRemote && connectionId) {
-      sshStatus(connectionId).then(
-        value => { if (current) setRemoteConn(value); },
-        () => { if (current) setRemoteConn(null); },
-      );
-    }
-    return () => { current = false; };
-  }, [isRemote, connectionId]);
-
-  useEffect(() => {
-    let current = true; setForwarding(null);
-    if (isRemote && connectionId && state === "running") void sshConnectionDetails(connectionId).then(value => { if (current) setForwarding(value); }, error => { if (current) setError(String(error)); });
-    return () => { current = false; };
-  }, [isRemote, connectionId, state]);
 
   const syncLayout = useCallback((notifyPty: boolean): ITerminalDimensions | null => {
     const term = termRef.current, fit = fitRef.current, container = containerRef.current;
@@ -336,7 +315,6 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
     return <div className="flex h-full items-center justify-center text-text-secondary">{t("remote.emptyTitle")}</div>;
   }
   return <div className="relative flex h-full w-full flex-col overflow-hidden bg-bg-base">
-    {isRemote && remoteConn && <div className="flex shrink-0 flex-wrap gap-x-2 border-b border-border-theme bg-elevated-bg/90 px-3 py-1 text-[11px] text-text-secondary"><span>{remoteConn.username}@{remoteConn.host}</span>{forwarding && <span>Agent {t(`terminalWorkbench.${forwarding.agent_forwarding_enabled ? "enabled" : "disabled"}`)} · X11 {t(`terminalWorkbench.${forwarding.x11_forwarding_enabled ? "enabled" : "disabled"}`)}</span>}</div>}
     {state === "starting" && <div role="status" className="absolute inset-0 z-10 flex items-center justify-center bg-bg-base/80 text-[12px] text-text-secondary">{t("terminalSession.starting")}</div>}
     <div ref={containerRef} className="terminal-surface min-h-0 w-full flex-1 px-3 py-2" style={{ visibility: lockDisplay.locked && lockDisplay.hideOutput ? "hidden" : undefined }} />
     {lockDisplay.locked && <div className={`absolute inset-0 z-20 flex items-center justify-center ${lockDisplay.hideOutput ? "bg-bg-base" : "bg-bg-base/40"}`}><Button variant="outline" onClick={() => callbacks.current.onUnlockRequest?.()}>{t("terminalWorkbench.unlock")}</Button></div>}

@@ -25,6 +25,21 @@ pub enum ToolSearchExecution {
     Server,
 }
 
+/// Provider-issued Responses reasoning state, retained across persistence and
+/// replay without converting summaries or opaque state into reasoning text.
+/// Absent on legacy DeepSeek content items and Anthropic thinking blocks.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResponsesReasoningReplay {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<Vec<serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<Vec<serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encrypted_content: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+}
+
 /// A semantic Responses API item used for provider input/output persistence.
 ///
 /// Source alignment:
@@ -62,6 +77,10 @@ pub enum ResponseItem {
         /// Responses items and for every record written before this field.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         signature: Option<String>,
+        /// Original Responses fields, including a significant empty summary.
+        /// Old session records deserialize without it and keep their old shape.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        responses_replay: Option<ResponsesReasoningReplay>,
     },
     FunctionCall {
         call_id: String,

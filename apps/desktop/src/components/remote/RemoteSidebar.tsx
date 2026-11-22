@@ -282,12 +282,12 @@ export function RemoteSidebar({
             }}
           >
             <ContextMenuTrigger asChild>
-              <button
+              <Button variant="ghost"
                 type="button"
                 disabled={connectingId === conn.id}
                 onClick={() => void handleSelect(conn)}
                 data-custom-contextmenu="1"
-                className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left transition-colors hover:bg-black/5 disabled:opacity-60 ${
+                className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left transition-colors hover:bg-hover-bg disabled:opacity-60 ${
                   selected?.id === conn.id ? "bg-sidebar-highlight" : ""
                 }`}
               >
@@ -308,7 +308,7 @@ export function RemoteSidebar({
 
                   /></HoverInfo>
                 )}
-              </button>
+              </Button>
             </ContextMenuTrigger>
             <ContextMenuContent
               onCloseAutoFocus={(event) => event.preventDefault()}
@@ -337,24 +337,24 @@ export function RemoteSidebar({
         if (selected && selected.id === trustConnection?.id) onSelect({ ...selected, status: "disconnected" });
       }} />
       <div className="px-3 pt-4 pb-3">
-        <button
+        <Button variant="ghost"
           type="button"
           onClick={onBack}
           className="flex items-center px-2 text-[13px] font-medium text-text-secondary transition-colors hover:text-text-base"
         >
           <ArrowLeft className="mr-2 h-4 w-4" />
           {t("remote.back")}
-        </button>
+        </Button>
       </div>
 
       <div className="px-3 pb-2">
-        <button
+        <Button variant="ghost"
           type="button"
           onClick={() => {
             setManagerMode("list");
             setManagerOpen(true);
           }}
-          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-text-base transition-colors hover:bg-black/5"
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-text-base transition-colors hover:bg-hover-bg"
         >
           <Server className="h-4 w-4 shrink-0 text-text-secondary" />
           <span className="min-w-0 flex-1 truncate text-left">
@@ -365,7 +365,7 @@ export function RemoteSidebar({
           ) : (
             <ChevronDown className="h-3.5 w-3.5 shrink-0 text-text-secondary" />
           )}
-        </button>
+        </Button>
       </div>
 
       {selected?.status === "connected" && (

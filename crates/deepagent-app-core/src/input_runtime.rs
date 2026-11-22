@@ -2478,6 +2478,7 @@ mod tests {
                         id: None,
                         content: "need a file read".into(),
                         signature: None,
+                        responses_replay: None,
                     },
                 },
             ),

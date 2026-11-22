@@ -17,6 +17,7 @@ fn legacy_reasoning_record_without_signature_still_deserializes() {
             id: Some("rs_1".into()),
             content: "think".into(),
             signature: None,
+            responses_replay: None,
         }
     );
 }
@@ -27,6 +28,7 @@ fn signature_round_trips_when_present() {
         id: None,
         content: "think".into(),
         signature: Some("sig-abc".into()),
+        responses_replay: None,
     };
 
     let json = serde_json::to_value(&item).unwrap();
@@ -42,6 +44,7 @@ fn absent_signature_is_not_written_to_disk() {
         id: Some("rs_2".into()),
         content: "think".into(),
         signature: None,
+        responses_replay: None,
     };
 
     let json = serde_json::to_value(&item).unwrap();

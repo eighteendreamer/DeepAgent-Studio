@@ -633,6 +633,7 @@ fn legacy_native_first_history_recovers_but_ambiguous_ownership_is_rejected() {
                 id: Some("provider-reasoning-id".into()),
                 content: "legacy reasoning".into(),
                 signature: None,
+                responses_replay: None,
             },
         },
         EventPayload::ResponseItemAppended {
@@ -739,6 +740,7 @@ fn incomplete_legacy_projection_fails_without_mutating_raw_history() {
                     id: None,
                     content: "retained reasoning".into(),
                     signature: None,
+                    responses_replay: None,
                 },
             },
             clock.now(),

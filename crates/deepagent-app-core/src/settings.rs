@@ -490,6 +490,10 @@ pub struct AppSettings {
     /// User-defined name displayed in the onboarding welcome message.
     #[serde(default)]
     pub welcome_name: String,
+    #[serde(default)]
+    pub personalization: PersonalizationSettings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation_memory_reset_at: Option<i64>,
     /// Optional override for the proactive auto-compact reserve buffer (the
     /// tokens subtracted from the effective context window to form the
     /// threshold). `None` uses the Harness default (65_536; see
@@ -525,6 +529,32 @@ pub struct AppSettings {
     /// ensures old settings without this field deserialize cleanly.
     #[serde(default)]
     pub pricing_catalog: PricingCatalog,
+}
+
+/// User preferences shared by desktop and headless conversation assembly.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PersonalizationSettings {
+    pub custom_instructions: String,
+    pub memory_enabled: bool,
+    pub skip_tool_memory: bool,
+}
+
+impl Default for PersonalizationSettings {
+    fn default() -> Self {
+        Self {
+            custom_instructions: String::new(),
+            memory_enabled: true,
+            skip_tool_memory: false,
+        }
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct PersonalizationPatch {
+    pub custom_instructions: Option<String>,
+    pub memory_enabled: Option<bool>,
+    pub skip_tool_memory: Option<bool>,
 }
 
 /// Desktop browser controls. Screenshots are explicit tool calls.
@@ -904,6 +934,50 @@ impl SettingsService {
             Ok(())
         })?;
         Ok(settings.welcome_name)
+    }
+
+    pub(crate) fn record_conversation_memory_reset(&self, reset_at: i64) -> Result<()> {
+        self.update_settings(|settings| {
+            settings.conversation_memory_reset_at = Some(reset_at);
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    pub fn personalization(&self) -> Result<PersonalizationSettings> {
+        Ok(self
+            .load_current_settings()?
+            .map(|s| s.personalization)
+            .unwrap_or_default())
+    }
+
+    pub fn update_personalization(
+        &self,
+        patch: PersonalizationPatch,
+    ) -> Result<PersonalizationSettings> {
+        if patch
+            .custom_instructions
+            .as_ref()
+            .is_some_and(|text| text.trim().chars().count() > 8_000)
+        {
+            return Err(CoreError::invalid(
+                "custom instructions must be at most 8000 characters",
+            ));
+        }
+        let settings = self.update_settings(|settings| {
+            let value = &mut settings.personalization;
+            if let Some(text) = &patch.custom_instructions {
+                value.custom_instructions = text.trim().to_owned();
+            }
+            if let Some(enabled) = patch.memory_enabled {
+                value.memory_enabled = enabled;
+            }
+            if let Some(skip) = patch.skip_tool_memory {
+                value.skip_tool_memory = skip;
+            }
+            Ok(())
+        })?;
+        Ok(settings.personalization)
     }
 
     pub fn browser_settings(&self) -> Result<BrowserSettings> {

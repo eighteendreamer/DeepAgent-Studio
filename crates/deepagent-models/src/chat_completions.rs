@@ -896,6 +896,7 @@ impl ChatCompletionAccumulator {
                 id: None,
                 content: self.reasoning,
                 signature: None,
+                responses_replay: None,
             });
         }
         // There is no explicit tool-call completion event in this protocol.

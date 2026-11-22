@@ -717,6 +717,21 @@ pub struct RewindResultDto {
     pub restored_paths: Vec<String>,
 }
 
+/// A run that has no durable terminal record in the backend.
+///
+/// This is deliberately smaller than the recovery result: a WebView reload
+/// must reattach to the live run, not mark it failed or invent a new run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActiveRunDto {
+    pub run_id: String,
+    pub session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+    pub state: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 /// One unfinished kernel run recovered during startup.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunRecoveryDto {

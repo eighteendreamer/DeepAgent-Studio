@@ -23,9 +23,9 @@ use deepagent_session::Session;
 use crate::commands::{builtin_commands, commands_from_roots, filter_commands};
 use crate::diff::{diff_lines, DiffResult};
 use crate::dto::{
-    AttachmentDto, CommandDto, ConversationMessageDto, ConversationPartDto, ConversationTurnDto,
-    ConversationUsageBucketsDto, ConversationUsageDto, ForkResultDto, RewindResultDto,
-    RunRecoveryDto, SessionDetailDto, SessionSearchHitDto, SessionSearchIssueDto,
+    ActiveRunDto, AttachmentDto, CommandDto, ConversationMessageDto, ConversationPartDto,
+    ConversationTurnDto, ConversationUsageBucketsDto, ConversationUsageDto, ForkResultDto,
+    RewindResultDto, RunRecoveryDto, SessionDetailDto, SessionSearchHitDto, SessionSearchIssueDto,
     SessionSearchReportDto, SessionStatsDto, SessionSummaryDto, TimelineEntryDto, TranscriptDto,
 };
 use crate::host_lock::{self, HostRole};
@@ -226,6 +226,24 @@ impl AppService {
             }
         }
         Ok(recovered)
+    }
+
+    /// List runs without a durable terminal record. A desktop WebView may
+    /// reload independently of the Rust runtime, so the UI uses this
+    /// read-only projection to restore its running state.
+    pub fn list_active_runs(&self) -> Result<Vec<ActiveRunDto>> {
+        Ok(RunStore::new(&self.db)
+            .list_unfinished()?
+            .into_iter()
+            .map(|run| ActiveRunDto {
+                run_id: run.id,
+                session_id: run.session_id,
+                task_id: run.task_id,
+                state: run.state,
+                created_at: run.created_at,
+                updated_at: run.updated_at,
+            })
+            .collect())
     }
 
     /// List all sessions, newest first, as summaries for the sidebar.
@@ -1695,6 +1713,7 @@ mod tests {
                         id: Some("r1".into()),
                         content: "inspect".into(),
                         signature: None,
+                        responses_replay: None,
                     },
                 })
                 .unwrap();
@@ -1939,6 +1958,30 @@ mod tests {
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].id, sid);
         assert_eq!(sessions[0].title.as_deref(), Some("demo"));
+    }
+
+    #[test]
+    fn list_active_runs_reloads_only_unfinished_backend_work() {
+        let db = std::sync::Arc::new(Database::open_in_memory().unwrap());
+        let clock = FixedClock::new(1_000);
+        let session_id;
+        {
+            let session = Session::create(&db, &clock, Some("active run")).unwrap();
+            session_id = session.id().to_string();
+        }
+        let runs = RunStore::new(&db);
+        runs.create("run-live", &session_id, Some("task-live"), 1_001)
+            .unwrap();
+        let service = AppService::from_shared(db.clone());
+
+        let active = service.list_active_runs().unwrap();
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].run_id, "run-live");
+        assert_eq!(active[0].session_id, session_id);
+        assert_eq!(active[0].task_id.as_deref(), Some("task-live"));
+
+        assert!(runs.finish("run-live", "succeeded", None, 1_002).unwrap());
+        assert!(service.list_active_runs().unwrap().is_empty());
     }
 
     #[test]
@@ -2241,6 +2284,7 @@ mod tests {
                     id: Some("rs_1".into()),
                     content: "inspect available skills".into(),
                     signature: None,
+                    responses_replay: None,
                 })
                 .unwrap();
             session
@@ -2266,6 +2310,7 @@ mod tests {
                 id: Some("rs_1".into()),
                 content: "check the correction".into(),
                 signature: None,
+                responses_replay: None,
             })
             .unwrap();
         session
@@ -2359,6 +2404,7 @@ mod tests {
                 id: Some("rs_tool".into()),
                 content: "read the file first".into(),
                 signature: None,
+                responses_replay: None,
             })
             .unwrap();
         session

@@ -173,8 +173,8 @@ pub use deepagent_persistence::subagent_store::SubagentRunRecord;
 pub use diff::{diff_lines, DiffKind, DiffLine, DiffResult};
 pub use doctor::{format_diagnostics, run_diagnostics, DiagStatus, DiagnosticResult};
 pub use dto::{
-    ApprovalRequestDto, ArchiveProjectResultDto, ArchivedConversationDto, AttachmentDto,
-    AttachmentIngestDto, CommandDto, ConversationMessageDto, ConversationPartDto,
+    ActiveRunDto, ApprovalRequestDto, ArchiveProjectResultDto, ArchivedConversationDto,
+    AttachmentDto, AttachmentIngestDto, CommandDto, ConversationMessageDto, ConversationPartDto,
     ConversationTurnDto, ConversationUsageBucketsDto, ConversationUsageDto, ForkResultDto,
     GitBatchCommitPreviewItemDto, GitBatchCommitTargetDto, GitBatchProjectResultDto, GitBranchDto,
     GitChangedFileDto, GitChangesDto, GitCommitFileDto, GitCommitMessageDraftDto,

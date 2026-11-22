@@ -259,6 +259,28 @@ export async function runEvents(runId: string, afterSequence?: number): Promise<
   return [];
 }
 
+export type RunEventsWaitResult = {
+  changed: boolean;
+  revision: number;
+};
+
+/** Wait for the backend durable event ledger to advance past a cursor. */
+export async function waitForRunEvents(
+  runId: string,
+  afterSequence?: number,
+  timeoutMs = 30_000,
+): Promise<RunEventsWaitResult> {
+  const invoke = getInvoke();
+  if (invoke) {
+    return invoke<RunEventsWaitResult>("wait_for_run_events", {
+      runId,
+      afterSequence: afterSequence ?? null,
+      timeoutMs,
+    });
+  }
+  return { changed: false, revision: 0 };
+}
+
 export async function listSessions(): Promise<SessionSummary[]> {
   const invoke = getInvoke();
   if (invoke) return invoke<SessionSummary[]>("list_sessions");
@@ -428,6 +450,38 @@ export async function setWelcomeName(name: string): Promise<string> {
   if (invoke) return invoke<string>("set_welcome_name", { name: normalized });
   localStorage.setItem("userName", normalized);
   return normalized;
+}
+
+export type PersonalizationSettings = {
+  custom_instructions: string;
+  memory_enabled: boolean;
+  skip_tool_memory: boolean;
+};
+
+const personalizationPreviewKey = "deepagent.personalization.preview";
+
+export async function getPersonalization(): Promise<PersonalizationSettings> {
+  const invoke = getInvoke();
+  if (invoke) return invoke<PersonalizationSettings>("get_personalization");
+  return {
+    custom_instructions: "",
+    memory_enabled: true,
+    skip_tool_memory: false,
+    ...JSON.parse(localStorage.getItem(personalizationPreviewKey) ?? "{}"),
+  };
+}
+
+export async function updatePersonalization(patch: Partial<PersonalizationSettings>): Promise<PersonalizationSettings> {
+  const invoke = getInvoke();
+  if (invoke) return invoke<PersonalizationSettings>("update_personalization", { patch });
+  const next = { ...await getPersonalization(), ...patch };
+  localStorage.setItem(personalizationPreviewKey, JSON.stringify(next));
+  return next;
+}
+
+export async function resetConversationMemories(): Promise<number> {
+  const invoke = getInvoke();
+  return invoke ? invoke<number>("reset_conversation_memories") : 0;
 }
 
 /**

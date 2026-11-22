@@ -561,6 +561,7 @@ impl ResponseHistory {
                         id: None,
                         content: reasoning.to_string(),
                         signature: None,
+                        responses_replay: None,
                     });
                 }
                 self.items.extend(
@@ -3897,6 +3898,7 @@ mod tests {
                 id: Some("r1".into()),
                 content: "parent reasoning".into(),
                 signature: None,
+                responses_replay: None,
             },
             ResponseInputItem::FunctionCall {
                 call_id: "call-parent".into(),

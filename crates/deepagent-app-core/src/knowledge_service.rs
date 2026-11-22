@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use deepagent_core::response_item::ResponseInputItem;
+
 use deepagent_core::clock::{Clock, SystemClock};
 use deepagent_core::error::{CoreError, Result};
 use deepagent_core::event::Event;
@@ -216,6 +218,8 @@ struct KnowledgeState {
     // Merged pending handles point directly to a surviving cache, never chains.
     aliases: BTreeMap<u64, u64>,
     next_project: u64,
+    settings: Option<Arc<crate::settings::SettingsService>>,
+    capture_generation: u64,
     // Custom from_base wiring is already fixed and has no retargetable roots.
     global_root: Option<PathBuf>,
 }
@@ -278,6 +282,8 @@ impl KnowledgeService {
                 aliases: BTreeMap::new(),
                 next_project: 1,
                 global_root: Some(global_root),
+                settings: None,
+                capture_generation: 0,
             })),
             project: None,
         })
@@ -315,6 +321,8 @@ impl KnowledgeService {
                 aliases: BTreeMap::new(),
                 next_project: 1,
                 global_root: None,
+                settings: None,
+                capture_generation: 0,
             })),
             project: Some(0),
         }
@@ -649,6 +657,59 @@ impl KnowledgeService {
             .collect()
     }
 
+    pub(crate) fn attach_personalization(&self, settings: Arc<crate::settings::SettingsService>) {
+        self.lock().settings = Some(settings);
+    }
+
+    fn personalization(state: &KnowledgeState) -> Result<crate::settings::PersonalizationSettings> {
+        state
+            .settings
+            .as_ref()
+            .map_or_else(|| Ok(Default::default()), |s| s.personalization())
+    }
+
+    pub(crate) fn memory_enabled(&self) -> Result<bool> {
+        Ok(Self::personalization(&self.lock())?.memory_enabled)
+    }
+
+    /// Reset the global vault's conversation-generated entries. Manual notes,
+    /// drafts and project knowledge remain under the knowledge page's control.
+    pub fn reset_conversation_memories(&self) -> Result<usize> {
+        let mut state = self.lock();
+        state.capture_generation = state.capture_generation.wrapping_add(1);
+        let project = self.project.unwrap_or(state.active);
+        let removed = Self::mutate_project(&mut state, project, |base| {
+            base.load_all()?;
+            let mut removed = 0;
+            for entry in base.list() {
+                if entry.scope == Scope::Global
+                    && entry.source_session.is_some()
+                    && base.delete(&format!("{}:{}", entry.scope.label(), entry.id))?
+                {
+                    removed += 1;
+                }
+            }
+            Ok(removed)
+        })?;
+        if let Some(settings) = state.settings.as_ref() {
+            settings.record_conversation_memory_reset(SystemClock.now().as_millis())?;
+        }
+        Ok(removed)
+    }
+
+    pub(crate) fn filter_replayed_memories(
+        &self,
+        items: &mut Vec<ResponseInputItem>,
+    ) -> Result<()> {
+        let enabled = self.memory_enabled()?;
+        self.read(|base| {
+            deepagent_context::memory_attachment::retain_memory_attachments(items, |id| {
+                enabled && base.get(id).is_some()
+            })
+        });
+        Ok(())
+    }
+
     /// Toggle passive injection.
     pub fn set_passive_enabled(&self, on: bool) {
         for cached in self.lock().bases.values_mut() {
@@ -733,6 +794,40 @@ impl KnowledgeService {
         if !service.auto_capture_enabled() {
             return None;
         }
+        let (policy, generation, reset_at) = {
+            let state = service.lock();
+            let stored = state.settings.as_ref().map(|s| s.load()).transpose();
+            match stored {
+                Ok(stored) => {
+                    let (policy, reset_at) = stored
+                        .flatten()
+                        .map(|s| (s.personalization, s.conversation_memory_reset_at))
+                        .unwrap_or_default();
+                    (policy, state.capture_generation, reset_at)
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "could not read memory preferences for auto-capture");
+                    return None;
+                }
+            }
+        };
+        if !policy.memory_enabled
+            || (policy.skip_tool_memory && used_external_research_tool(events))
+        {
+            return None;
+        }
+
+        // Resetting is durable: later turns cannot distill the pre-reset
+        // transcript again. Start with the first new user input, so a run
+        // straddling the reset does not contribute an orphaned tool/result.
+        let events = if let Some(reset_at) = reset_at {
+            let first = events.iter().position(|event| {
+                event.timestamp.as_millis() > reset_at && matches!(&event.payload, deepagent_core::event::EventPayload::MessageAppended { message } if message.role == deepagent_core::message::Role::User)
+            })?;
+            &events[first..]
+        } else {
+            events
+        };
 
         // Path 1: recovery arc. Strong signal with a deterministic fallback so
         // a recovered failure is never lost even when the model declines.
@@ -741,7 +836,7 @@ impl KnowledgeService {
             let draft = summarize_recovery(&client, &model, &signal, session_id)
                 .await
                 .unwrap_or_else(|| fallback_recovery_draft(&signal, session_id));
-            return service.persist_capture(draft);
+            return service.persist_capture(draft, generation);
         }
 
         // Path 2: generic session digest. Local substantiveness gate filters
@@ -753,14 +848,29 @@ impl KnowledgeService {
             return None;
         }
         let draft = summarize_session_digest(&client, &model, &digest, session_id).await?;
-        service.persist_capture(draft)
+        service.persist_capture(draft, generation)
     }
 
     /// Persist an auto-capture draft into the vault. Returns the persisted
     /// entry DTO, or `None` (with a warning log) on a write error.
-    fn persist_capture(&self, draft: KnowledgeDraft) -> Option<KnowledgeDto> {
+    fn persist_capture(&self, draft: KnowledgeDraft, generation: u64) -> Option<KnowledgeDto> {
         let now_ms = SystemClock.now().as_millis();
-        match self.mutate(|base| base.write(draft, now_ms)) {
+        let mut state = self.lock();
+        let project = Self::project_key(&state, self.project.unwrap_or(state.active));
+        if generation != state.capture_generation
+            || !state.bases[&project].base.config().auto_capture_enabled
+        {
+            return None;
+        }
+        match Self::personalization(&state) {
+            Ok(policy) if policy.memory_enabled => (),
+            Ok(_) => return None,
+            Err(error) => {
+                tracing::warn!(%error, "could not read memory preferences before saving auto-capture");
+                return None;
+            }
+        }
+        match Self::mutate_project(&mut state, project, |base| base.write(draft, now_ms)) {
             Ok(entry) => Some(KnowledgeDto::from_entry(&entry)),
             Err(e) => {
                 tracing::warn!(error = %e, "failed to persist auto-capture knowledge");
@@ -783,6 +893,27 @@ impl std::fmt::Debug for KnowledgeService {
             .field("entries", &n)
             .finish()
     }
+}
+
+fn used_external_research_tool(events: &[Event]) -> bool {
+    let external_calls: std::collections::HashSet<_> = events
+        .iter()
+        .filter_map(|event| match &event.payload {
+            deepagent_core::event::EventPayload::ToolCallRequested { call }
+                if call.name.starts_with("mcp__")
+                    || matches!(call.name.as_str(), "web_search" | "web_fetch") =>
+            {
+                Some(call.id.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    events.iter().any(|event| {
+        matches!(&event.payload,
+            deepagent_core::event::EventPayload::ToolCallCompleted { call_id, .. }
+                if external_calls.contains(call_id.as_str())
+        )
+    })
 }
 
 /// Map a [`CoreError`] for callers that need a string message.
@@ -1189,6 +1320,9 @@ impl deepagent_runtime::RelevantMemoryProvider for KnowledgeMemoryProvider {
         already_surfaced: &[String],
         recent_tools: &[String],
     ) -> Result<Vec<deepagent_runtime::RelevantMemory>> {
+        if !self.service.memory_enabled()? {
+            return Ok(Vec::new());
+        }
         // Pull extra candidates so the surfaced-id filter still fills the limit.
         let hits = self
             .service
@@ -1512,6 +1646,62 @@ mod tests {
             timestamp: Timestamp::from_millis(seq as i64),
             payload,
         }
+    }
+
+    #[test]
+    fn personalization_skips_completed_mcp_and_web_calls_but_not_local_calls() {
+        for (name, excluded) in [
+            ("mcp__fixture__query", true),
+            ("web_search", true),
+            ("web_fetch", true),
+            ("read_file", false),
+        ] {
+            let requested = ev(
+                1,
+                EventPayload::ToolCallRequested {
+                    call: deepagent_core::message::ToolCall {
+                        id: "call".into(),
+                        name: name.into(),
+                        arguments: serde_json::json!({}),
+                    },
+                },
+            );
+            assert!(!used_external_research_tool(std::slice::from_ref(
+                &requested
+            )));
+            let completed = ev(
+                2,
+                EventPayload::ToolCallCompleted {
+                    call_id: "call".into(),
+                    ok: false,
+                    output: serde_json::Value::Null,
+                    content: vec![],
+                    duration_ms: 0,
+                },
+            );
+            assert_eq!(
+                used_external_research_tool(&[requested, completed]),
+                excluded
+            );
+        }
+    }
+
+    #[test]
+    fn personalization_reset_preserves_manual_notes_and_rejects_stale_background_writes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let svc = service(tmp.path());
+        let manual = svc
+            .save(draft("manual note", "Keep it", "note", "global"))
+            .unwrap();
+        let generated =
+            fallback_recovery_draft(&capture::detect_recovery(&recovery_events()), "fixture");
+        svc.persist_capture(generated.clone(), 0).unwrap();
+        assert_eq!(svc.reset_conversation_memories().unwrap(), 1);
+        assert!(svc.persist_capture(generated, 0).is_none());
+        assert_eq!(
+            svc.list().into_iter().map(|e| e.id).collect::<Vec<_>>(),
+            vec![manual.id]
+        );
     }
 
     /// A run with a tool failure followed by completion (a recovery arc).

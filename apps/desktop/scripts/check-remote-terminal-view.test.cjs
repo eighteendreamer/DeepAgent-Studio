@@ -28,7 +28,8 @@ test('inactive terminal tabs stay mounted when a file preview is selected', () =
       HoverInfo: pass, ContextMenu: pass, ContextMenuTrigger: pass, ContextMenuContent: pass, ContextMenuItem: pass,
       Button: pass, TerminalWorkspace: ({ connectionId, active }) => React.createElement('output', { 'data-connection': connectionId, 'data-active': active }, 'terminal fixture'),
       FileWorkspace: () => null, FileOperationDialog: () => null, ExternalEditorPanel: () => null,
-      FloatingChat: () => null, RemoteTransfersPanel: () => null, SyntaxHighlightedCode: () => null, PreviewBody: () => null, languageForFile: () => 'text',
+      FloatingChat: () => null, SyntaxHighlightedCode: () => null, PreviewBody: () => null, languageForFile: () => 'text',
+      RemoteEmptyState: () => null,
     };
     for (const name of ['Server', 'Terminal', 'Plus', 'X', 'FileText', 'Loader2']) context[name] = () => null;
     const View = production('RemoteView', context);

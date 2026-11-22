@@ -5,12 +5,11 @@ import type { FileEndpoint } from "./filePanelModel";
 import { Button } from "../shadcn/button";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useEffect, useState } from "react";
-import { FileText, Loader2, Plus, Server, Terminal, X } from "lucide-react";
+import { FileText, Loader2, Server, Terminal, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { TerminalWorkspace, type TerminalOpenIntent } from "../terminal/TerminalWorkspace";
 import { PreviewBody } from "../plugins/FilePreviewPlugin";
 import { FloatingChat } from "./FloatingChat";
-import { RemoteTransfersPanel } from "./RemoteTransfersPanel";
 import { SyntaxHighlightedCode } from "../SyntaxHighlightedCode";
 import {
   ContextMenu,
@@ -19,6 +18,7 @@ import {
   ContextMenuTrigger,
 } from "../shadcn/context-menu";
 import { sshReadFile, sshReadFileBase64, type SshConnection } from "../../api";
+import { RemoteEmptyState } from "./RemoteEmptyState";
 
 interface RemoteViewProps {
   connection: SshConnection | null;
@@ -171,30 +171,21 @@ export function RemoteView({ connection }: RemoteViewProps) {
   }, [connectionId, connected, fileStates, fileTabs]);
 
   if (!connection) {
-    return (
-      <div className="flex h-full w-full flex-col items-center justify-center px-8">
-        <Server className="mb-4 h-10 w-10 text-gray-300" />
-        <div className="mb-1.5 text-[15px] font-medium text-text-base">
-          {t("remote.emptyTitle")}
-        </div>
-        <div className="text-[13px] text-text-secondary">
-          {t("remote.emptyDesc")}
-        </div>
-      </div>
-    );
+    return <RemoteEmptyState />;
   }
 
   if (!connected) {
     const failed = connection.status === "error";
+    const connecting = connection.status === "connecting";
     return (
       <div className="flex h-full w-full flex-col items-center justify-center px-8">
-        {failed ? (
-          <Server className="mb-4 h-10 w-10 text-gray-300" />
+        {connecting ? (
+          <Loader2 className="mb-4 h-8 w-8 animate-spin text-text-secondary" />
         ) : (
-          <Loader2 className="mb-4 h-8 w-8 animate-spin text-gray-400" />
+          <Server className="mb-4 h-10 w-10 text-text-secondary" />
         )}
         <div className="mb-1.5 text-[15px] font-medium text-text-base">
-          {failed ? t("remote.connectFailed") : t("remote.connecting")}
+          {failed ? t("remote.connectFailed") : connecting ? t("remote.connecting") : t("remote.notConnected")}
         </div>
         <div className="text-[13px] text-text-secondary">
           {connection.username}@{connection.host}:{connection.port}
@@ -202,7 +193,6 @@ export function RemoteView({ connection }: RemoteViewProps) {
       </div>
     );
   }
-
   const activeTab = fileTabs.find((tab) => tab.id === activeKey) ?? null;
   const activeState = activeTab ? fileStates[activeTab.id] : null;
 
@@ -223,31 +213,23 @@ export function RemoteView({ connection }: RemoteViewProps) {
     `flex h-[26px] shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12px] transition-colors ${
       active
         ? "bg-white text-text-base shadow-sm"
-        : "text-text-secondary hover:bg-black/5 hover:text-text-base"
+        : "text-text-secondary hover:bg-hover-bg hover:text-text-base"
     }`;
 
   return (
     <div className="flex h-full w-full flex-col">
       <div
-        className="flex h-[34px] shrink-0 items-center gap-1 overflow-x-auto border-b border-border-theme bg-black/[0.03] px-1.5"
+        className="flex h-[34px] shrink-0 items-center gap-1 overflow-x-auto border-b border-border-theme bg-elevated-bg px-1.5"
         data-custom-contextmenu="1"
       >
         <Button variant="ghost" size="sm" onClick={() => setActiveKey("files")}>{t("remote.files.title")}</Button>
         <Button size="sm" variant={isTerminalTab(activeKey) ? "secondary" : "ghost"} onClick={() => setActiveKey("terminal-1")}><Terminal className="h-3.5 w-3.5" />{t("remote.tabTerminal")}</Button>
-        <HoverInfo content={t("remote.tabNewTerminal")}><button
-          type="button"
-          className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 hover:text-text-base"
-          onClick={() => addTerminalTab()}
-          aria-label={t("remote.tabNewTerminal")}
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </button></HoverInfo>
         {fileTabs.map((tab) => (
           <ContextMenu key={tab.id}>
             <ContextMenuTrigger asChild>
-              <HoverInfo content={tab.path}><button
-                type="button"
-
+              <HoverInfo content={tab.path}><Button
+                variant={activeKey === tab.id ? "secondary" : "ghost"}
+                size="sm"
                 className={tabButtonClassName(activeKey === tab.id)}
                 onClick={() => setActiveKey(tab.id)}
               >
@@ -265,7 +247,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
                 >
                   <X className="h-3 w-3" />
                 </span>
-              </button></HoverInfo>
+              </Button></HoverInfo>
             </ContextMenuTrigger>
             <ContextMenuContent>
               <ContextMenuItem onSelect={() => closeTab(tab.id)}>
@@ -294,7 +276,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
                   <div className="mb-1 text-[13px] text-red-500">
                     {t("remote.previewLoadFailed")}
                   </div>
-                  <div className="text-[12px] text-gray-400 break-all">
+                  <div className="text-[12px] text-text-secondary break-all">
                     {activeState.message}
                   </div>
                 </div>
@@ -333,7 +315,6 @@ export function RemoteView({ connection }: RemoteViewProps) {
       </div>
       <FloatingChat connectionId={connection.id} connected={connected} />
       <ExternalEditorPanel />
-      <RemoteTransfersPanel connectionId={connection.id}/>
       {fileAction && <FileOperationDialog key={JSON.stringify(fileAction)} action={fileAction} onClose={() => setFileAction(null)} />}
     </div>
   );

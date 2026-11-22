@@ -51,6 +51,7 @@ fn deepseek_extensions_keep_content_and_identity_instead_of_sdk_item_references(
                 id: Some("reasoning-1".into()),
                 content: "retained reasoning".into(),
                 signature: None,
+                responses_replay: None,
             },
             Item::CustomToolCall {
                 call_id: "patch-1".into(),

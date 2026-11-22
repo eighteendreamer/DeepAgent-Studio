@@ -18,7 +18,7 @@ rows = db.execute(
 if not rows:
     raise SystemExit("No runtime log rows for this run")
 allowed = {
-    "model", "elapsed_ms", "duration_ms", "name", "step", "attempt", "reason",
+    "model", "phase", "elapsed_ms", "duration_ms", "name", "step", "attempt", "reason",
     "event_type", "prompt_tokens", "completion_tokens", "message_count", "tool_count",
 }
 timeline = []

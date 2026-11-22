@@ -461,7 +461,7 @@ impl ResponseAccumulator {
                 self.record_output_item(item, Some(index), Some(output_index as u64))?;
             } else if matches!(
                 item.get("type").and_then(serde_json::Value::as_str),
-                Some("message" | "tool_search_call" | "tool_search_output")
+                Some("message" | "reasoning" | "tool_search_call" | "tool_search_output")
             ) {
                 // As with function/custom calls, an incomplete terminal may
                 // replay explicit done items but cannot promote a snapshot to
@@ -544,6 +544,7 @@ impl ResponseAccumulator {
                     .map(str::to_string),
                 content: reasoning_text_from_item(item).unwrap_or_default(),
                 signature: None,
+                responses_replay: reasoning_replay_from_item(item)?,
             }),
             "function_call" | "custom_tool_call" => {
                 call_index.map(|index| self.tool_calls[index].output_item())
@@ -565,6 +566,14 @@ impl ResponseAccumulator {
             _ => None,
         };
         if let Some(parsed) = parsed {
+            if let ResponseOutputItem::Reasoning { id: Some(id), .. } = &parsed {
+                if let Some(existing) = self.output_items.iter_mut().find(|existing| {
+                    matches!(existing, ResponseOutputItem::Reasoning { id: Some(existing_id), .. } if existing_id == id)
+                }) {
+                    merge_reasoning_item(existing, parsed, item)?;
+                    return Ok(());
+                }
+            }
             if let ResponseOutputItem::FunctionCall { call_id, .. }
             | ResponseOutputItem::CustomToolCall { call_id, .. } = &parsed
             {
@@ -627,6 +636,7 @@ impl ResponseAccumulator {
                     id: None,
                     content: self.reasoning.clone(),
                     signature: None,
+                    responses_replay: None,
                 };
                 // Legacy reasoning deltas still precede their text fallback.
                 // Completed native items keep their existing relative order.
@@ -649,6 +659,71 @@ impl ResponseAccumulator {
             self.raw_usage,
         ))
     }
+}
+
+fn reasoning_replay_from_item(
+    item: &serde_json::Value,
+) -> Result<Option<deepagent_core::response_item::ResponsesReasoningReplay>> {
+    if item.get("summary").is_none() && item.get("encrypted_content").is_none() {
+        return Ok(None);
+    }
+    parse_reasoning_replay(item).map(Some)
+}
+
+fn parse_reasoning_replay(
+    item: &serde_json::Value,
+) -> Result<deepagent_core::response_item::ResponsesReasoningReplay> {
+    serde_json::from_value(item.clone()).map_err(|_| {
+        // Opaque provider state and reasoning text must not enter diagnostics.
+        CoreError::Serialization("malformed Responses reasoning replay state".into())
+    })
+}
+
+fn merge_reasoning_item(
+    existing: &mut ResponseOutputItem,
+    update: ResponseOutputItem,
+    raw: &serde_json::Value,
+) -> Result<()> {
+    if let (
+        ResponseOutputItem::Reasoning {
+            content,
+            responses_replay,
+            ..
+        },
+        ResponseOutputItem::Reasoning {
+            content: next_content,
+            responses_replay: next_replay,
+            ..
+        },
+    ) = (existing, update)
+    {
+        // A terminal snapshot may omit fields already supplied by item.done.
+        // Explicit empty arrays still replace earlier content or summaries.
+        if raw.get("content").is_some() {
+            *content = next_content;
+        }
+        if let Some(replay) = responses_replay.as_mut() {
+            let next = match next_replay {
+                Some(next) => next,
+                None => parse_reasoning_replay(raw)?,
+            };
+            if next.summary.is_some() {
+                replay.summary = next.summary;
+            }
+            if next.content.is_some() {
+                replay.content = next.content;
+            }
+            if next.encrypted_content.is_some() {
+                replay.encrypted_content = next.encrypted_content;
+            }
+            if next.status.is_some() {
+                replay.status = next.status;
+            }
+        } else {
+            *responses_replay = next_replay;
+        }
+    }
+    Ok(())
 }
 
 fn response_item_already_present(

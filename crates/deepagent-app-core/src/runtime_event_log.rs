@@ -20,6 +20,57 @@ pub(crate) fn append_runtime_log(
     }
 }
 
+pub(crate) fn append_run_preparation_phase(
+    logs: &Option<Arc<RuntimeLogStore>>,
+    run_id: &str,
+    session_id: &str,
+    phase: &str,
+    started_at: std::time::Instant,
+) {
+    let elapsed_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
+    append_run_preparation_diagnostic(
+        logs,
+        run_id,
+        session_id,
+        "deepagent-app-core::run_assembler",
+        phase,
+        Some(elapsed_ms),
+    );
+}
+
+pub(crate) fn append_run_preparation_diagnostic(
+    logs: &Option<Arc<RuntimeLogStore>>,
+    run_id: &str,
+    session_id: &str,
+    source: &str,
+    phase: &str,
+    elapsed_ms: Option<u64>,
+) {
+    let mut data = serde_json::json!({ "phase": phase });
+    if let Some(elapsed_ms) = elapsed_ms {
+        data["elapsed_ms"] = serde_json::json!(elapsed_ms);
+    }
+    append_runtime_log(
+        logs,
+        NewRuntimeLogEntry::info("performance", "run_preparation_phase")
+            .with_run_id(run_id)
+            .with_session_id(session_id)
+            .with_source(source)
+            .with_data(data),
+    );
+}
+
+pub(crate) fn run_preparation_observer(
+    logs: Option<Arc<RuntimeLogStore>>,
+    run_id: String,
+    session_id: String,
+    source: &'static str,
+) -> Arc<dyn Fn(&'static str, Option<u64>) + Send + Sync> {
+    Arc::new(move |phase, elapsed_ms| {
+        append_run_preparation_diagnostic(&logs, &run_id, &session_id, source, phase, elapsed_ms);
+    })
+}
+
 pub(crate) fn spawn_runtime_event_pump<F>(
     mut rx: tokio::sync::mpsc::UnboundedReceiver<RuntimeEvent>,
     logs: Option<Arc<RuntimeLogStore>>,
@@ -589,6 +640,30 @@ fn runtime_event_message(event: &RuntimeEvent) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preparation_phase_logs_only_stage_and_monotonic_elapsed_time() {
+        let logs = Arc::new(RuntimeLogStore::open_in_memory().unwrap());
+        let started_at = std::time::Instant::now() - std::time::Duration::from_millis(5);
+
+        append_run_preparation_phase(
+            &Some(logs.clone()),
+            "phase-run",
+            "phase-session",
+            "kernel_runtime_ready",
+            started_at,
+        );
+
+        let entries = logs.recent(1).unwrap();
+        let entry = &entries[0];
+        assert_eq!(entry.category, "performance");
+        assert_eq!(entry.event, "run_preparation_phase");
+        assert_eq!(entry.run_id.as_deref(), Some("phase-run"));
+        assert_eq!(entry.session_id.as_deref(), Some("phase-session"));
+        assert_eq!(entry.data["phase"], "kernel_runtime_ready");
+        assert!(entry.data["elapsed_ms"].as_u64().unwrap() >= 5);
+        assert_eq!(entry.data.as_object().unwrap().len(), 2);
+    }
 
     #[test]
     fn h138_client_metadata_is_not_duplicated_into_diagnostic_logs() {

@@ -1674,14 +1674,8 @@ pub(crate) async fn build_run_context(request: RunContextRequest<'_>) -> Result<
     );
 
     // Load user language preference from settings (Claude Code pattern).
-    let user_language = request.settings.load().ok().flatten().and_then(|s| {
-        let lang = s.language.trim();
-        if lang.is_empty() {
-            None
-        } else {
-            Some(lang.to_string())
-        }
-    });
+    let settings = request.settings.load()?.unwrap_or_default();
+    let user_language = settings.language.trim();
     observe_phase("catalogs_and_settings");
 
     let (system_manifest, loaded_instructions) =
@@ -1694,8 +1688,9 @@ pub(crate) async fn build_run_context(request: RunContextRequest<'_>) -> Result<
             mcp_instructions_block,
             skill_catalog_blocks,
             request.context_policy.prompt_budget,
-            user_language.as_deref(),
+            (!user_language.is_empty()).then_some(user_language),
             Some(request.permission_rules),
+            &settings.personalization.custom_instructions,
             &mut observe_phase,
         );
     let system_prompt = system_manifest.render();
@@ -1705,7 +1700,11 @@ pub(crate) async fn build_run_context(request: RunContextRequest<'_>) -> Result<
     let knowledge_attachment = if let Some(knowledge) = request.knowledge {
         let visible =
             deepagent_context::memory_attachment::surfaced_memory_ids(request.response_history);
-        let memories = knowledge.passive_memories(request.prompt_for_model, &visible);
+        let memories = if settings.personalization.memory_enabled {
+            knowledge.passive_memories(request.prompt_for_model, &visible)
+        } else {
+            Vec::new()
+        };
         if memories.is_empty() {
             None
         } else {

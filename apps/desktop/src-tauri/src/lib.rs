@@ -28,7 +28,7 @@ use async_trait::async_trait;
 use deepagent_app_core::{
     builtin_resources, data_root, migrate,
     mobile_service::{AppMobileService, ArtifactRefDto, BackendStatusDto, DeviceDto},
-    AppService, ArchiveProjectResultDto, ArchiveService, ArchivedConversationDto, AttachmentDto,
+    ActiveRunDto, AppService, ArchiveProjectResultDto, ArchiveService, ArchivedConversationDto, AttachmentDto,
     AttachmentIngestDto, AttachmentService, BudgetConfig, ChatService, CommandDto,
     ConversationMessageDto, CostService, CostSummary, CreatePluginDraftDto, DiagnosticResult,
     DiffResult, DirectSandboxBackend, DirectTerminalSessionBackend, FilePreviewService,
@@ -361,6 +361,56 @@ fn parse_verify_mode(mode: &str) -> deepagent_ssh::RemoteVerifyMode {
 
 mod workspace_browser;
 
+/// Revision signal for the durable `run_events` ledger.
+///
+/// The WebView event listener is intentionally only a low-latency projection.
+/// A watch channel gives every renderer wait its own cursor, so a refresh or a
+/// second window cannot consume another consumer's notification. The event
+/// rows in SQLite remain the source of truth; this channel only wakes readers
+/// so they can replay from their exclusive sequence cursor.
+#[derive(Clone)]
+struct RunEventNotifier {
+    updates: tokio::sync::watch::Sender<u64>,
+}
+
+impl RunEventNotifier {
+    fn new() -> Self {
+        let (updates, _) = tokio::sync::watch::channel(0_u64);
+        Self { updates }
+    }
+
+    fn subscribe(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.updates.subscribe()
+    }
+
+    fn bump(&self) {
+        let next = self.updates.borrow().wrapping_add(1);
+        let _ = self.updates.send(next);
+    }
+}
+
+#[cfg(test)]
+mod run_event_notifier_tests {
+    use super::RunEventNotifier;
+
+    #[test]
+    fn every_follower_observes_the_same_revision() {
+        let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
+        runtime.block_on(async {
+            let notifier = RunEventNotifier::new();
+            let mut first = notifier.subscribe();
+            let mut second = notifier.subscribe();
+
+            notifier.bump();
+
+            assert!(first.changed().await.is_ok());
+            assert!(second.changed().await.is_ok());
+            assert_eq!(*first.borrow(), 1);
+            assert_eq!(*second.borrow(), 1);
+        });
+    }
+}
+
 struct AppState {
     service: Arc<Mutex<AppService>>,
     settings: Arc<SettingsService>,
@@ -441,6 +491,8 @@ struct AppState {
     mobile: Arc<AppMobileService>,
     /// Tokio runtime for async calls invoked from sync commands.
     rt: tokio::runtime::Runtime,
+    /// Wakes durable run-event followers after a row has been committed.
+    run_events: RunEventNotifier,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -652,6 +704,16 @@ struct SessionTitleUpdatedPayload {
 }
 
 // ---- session / view commands ---------------------------------------------
+
+#[tauri::command]
+async fn list_active_runs(state: State<'_, AppState>) -> Result<Vec<ActiveRunDto>, String> {
+    let service = Arc::clone(&state.service);
+    run_blocking(move || {
+        let svc = service.lock().map_err(|e| e.to_string())?;
+        svc.list_active_runs().map_err(|e| e.to_string())
+    })
+    .await
+}
 
 #[tauri::command]
 async fn list_sessions(state: State<'_, AppState>) -> Result<Vec<SessionSummaryDto>, String> {
@@ -1044,6 +1106,33 @@ fn set_welcome_name(state: State<'_, AppState>, name: String) -> Result<String, 
 }
 
 #[tauri::command]
+fn get_personalization(
+    state: State<'_, AppState>,
+) -> Result<deepagent_app_core::settings::PersonalizationSettings, String> {
+    state.settings.personalization().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn update_personalization(
+    state: State<'_, AppState>,
+    patch: deepagent_app_core::settings::PersonalizationPatch,
+) -> Result<deepagent_app_core::settings::PersonalizationSettings, String> {
+    state
+        .settings
+        .update_personalization(patch)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn reset_conversation_memories(state: State<'_, AppState>) -> Result<usize, String> {
+    let knowledge = state.knowledge.clone();
+    tokio::task::spawn_blocking(move || knowledge.reset_conversation_memories())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn sandboxie_status(state: State<'_, AppState>) -> Result<SandboxieStatusDto, String> {
     Ok(state.sandboxie.status())
 }
@@ -1113,6 +1202,7 @@ async fn test_web_search_engine(
     let approval_run_id = run_id.clone();
     let event_app = app.clone();
     let approval_app = app.clone();
+    let event_notifier = state.run_events.clone();
     let result = state
         .chat
         .test_web_search_engine(
@@ -1126,6 +1216,7 @@ async fn test_web_search_engine(
                         payload: event,
                     },
                 );
+                event_notifier.bump();
             },
             move |approval| {
                 let _ = approval_app.emit(
@@ -1139,6 +1230,7 @@ async fn test_web_search_engine(
         )
         .await
         .map_err(|error| error.to_string())?;
+    state.run_events.bump();
     let _ = app.emit(
         "session://completed",
         SessionCompletedPayload {
@@ -1990,11 +2082,13 @@ async fn start_chat_v2(
     let approval_emitter = app.clone();
     let completion_emitter = app.clone();
     let title_emitter = app;
+    let run_events_notifier = state.run_events.clone();
     let preflight_tools = preflight_tools.unwrap_or_default();
     let attachments = attachments.unwrap_or_default();
     state.rt.spawn(async move {
         let event_run_id = run_id.clone();
         let approval_run_id = run_id.clone();
+        let event_notifier = run_events_notifier.clone();
         let on_event = move |event| {
             let _ = event_emitter.emit(
                 "chat://event",
@@ -2003,6 +2097,7 @@ async fn start_chat_v2(
                     payload: event,
                 },
             );
+            event_notifier.bump();
         };
         let on_approval = move |approval| {
             let _ = approval_emitter.emit(
@@ -2064,6 +2159,10 @@ async fn start_chat_v2(
                 error: Some(error.to_string()),
             },
         };
+        // The terminal event is persisted by the core before this completion
+        // projection. Wake followers even when the last live UI event was
+        // missed during a WebView refresh.
+        run_events_notifier.bump();
         pet::notify_completion(&completion_emitter, &completed.status);
         let _ = completion_emitter.emit("session://completed", completed);
         if let Ok(session_id) = result {
@@ -3042,9 +3141,11 @@ async fn start_workflow(
     let event_emitter = app.clone();
     let approval_emitter = app.clone();
     let completion_emitter = app;
+    let run_events_notifier = state.run_events.clone();
     state.rt.spawn(async move {
         let event_run_id = run_id.clone();
         let approval_run_id = run_id.clone();
+        let event_notifier = run_events_notifier.clone();
         let result = chat
             .run_workflow(
                 workflow,
@@ -3060,6 +3161,7 @@ async fn start_workflow(
                             payload: event,
                         },
                     );
+                    event_notifier.bump();
                 },
                 move |approval| {
                     let _ = approval_emitter.emit(
@@ -3092,6 +3194,7 @@ async fn start_workflow(
                 error: Some(error.to_string()),
             },
         };
+        run_events_notifier.bump();
         pet::notify_completion(&completion_emitter, &completed.status);
         let _ = completion_emitter.emit("session://completed", completed);
     });
@@ -3133,11 +3236,15 @@ fn respond_question(
 /// was found.
 #[tauri::command]
 fn stop_chat(state: State<'_, AppState>, session_id: String) -> Result<bool, String> {
-    state
+    let accepted = state
         .chat
         .request_cancel(&session_id)
         .map(|request| request.accepted)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    if accepted {
+        state.run_events.bump();
+    }
+    Ok(accepted)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -3155,10 +3262,84 @@ fn cancel_run(state: State<'_, AppState>, run_id: String) -> Result<CancelRunAck
         .request_cancel(&run_id)
         .map_err(|error| error.to_string())?
         .accepted;
+    if accepted {
+        state.run_events.bump();
+    }
     Ok(CancelRunAck {
         accepted,
         state: if accepted { "cancelling" } else { "not_found" }.to_string(),
     })
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WaitForRunEventsResult {
+    changed: bool,
+    revision: u64,
+}
+
+/// Wait for a durable event after an exclusive sequence cursor.
+///
+/// This is deliberately a long-poll over the backend revision signal rather
+/// than a second event transport. SQLite remains authoritative and the caller
+/// always re-reads the event suffix after waking, which makes refresh/reload
+/// recovery independent from the lifetime of a WebView listener.
+#[tauri::command]
+async fn wait_for_run_events(
+    state: State<'_, AppState>,
+    run_id: String,
+    after_sequence: Option<u64>,
+    timeout_ms: Option<u64>,
+) -> Result<WaitForRunEventsResult, String> {
+    let chat = state.chat.clone();
+    let notifier = state.run_events.clone();
+    let mut updates = notifier.subscribe();
+    let mut seen_revision = *updates.borrow();
+    let timeout = std::time::Duration::from_millis(timeout_ms.unwrap_or(30_000).clamp(100, 60_000));
+    let deadline = tokio::time::Instant::now() + timeout;
+
+    loop {
+        let query_chat = chat.clone();
+        let query_run_id = run_id.clone();
+        let events = run_blocking(move || {
+            query_chat
+                .run_events(&query_run_id, after_sequence)
+                .map_err(|error| error.to_string())
+        })
+        .await?;
+        if !events.is_empty() {
+            return Ok(WaitForRunEventsResult {
+                changed: true,
+                revision: *updates.borrow(),
+            });
+        }
+
+        let current_revision = *updates.borrow();
+        if current_revision != seen_revision {
+            seen_revision = current_revision;
+            continue;
+        }
+
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Ok(WaitForRunEventsResult {
+                changed: false,
+                revision: seen_revision,
+            });
+        }
+
+        match tokio::time::timeout(remaining, updates.changed()).await {
+            Ok(Ok(())) => {
+                seen_revision = *updates.borrow();
+            }
+            Ok(Err(_)) | Err(_) => {
+                return Ok(WaitForRunEventsResult {
+                    changed: false,
+                    revision: seen_revision,
+                });
+            }
+        }
+    }
 }
 
 #[tauri::command]
@@ -8160,6 +8341,8 @@ pub fn run() {
                 });
             });
 
+            let run_events = RunEventNotifier::new();
+
             app.manage(AppState {
                 service: Arc::new(Mutex::new(service)),
                 settings: settings_arc,
@@ -8202,6 +8385,7 @@ pub fn run() {
                 trust,
                 mobile: mobile_service,
                 rt,
+                run_events,
             });
 
             pet::setup(app.handle(), paths.files.join("pets"));
@@ -8229,6 +8413,7 @@ pub fn run() {
             pet::pet_open_main,
             pet::pet_render_failed,
             splash_signal,
+            list_active_runs,
             list_sessions,
             search_sessions,
             session_detail,
@@ -8255,6 +8440,9 @@ pub fn run() {
             set_window_translucent,
             get_welcome_name,
             set_welcome_name,
+            get_personalization,
+            update_personalization,
+            reset_conversation_memories,
             sandboxie_status,
             sandboxie_initialize,
             sandboxie_install,
@@ -8364,6 +8552,7 @@ pub fn run() {
             respond_question,
             stop_chat,
             cancel_run,
+            wait_for_run_events,
             run_events,
             subagent_runs,
             cancel_subagent,

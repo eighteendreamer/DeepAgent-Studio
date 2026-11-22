@@ -3430,6 +3430,7 @@ mod tests {
                     id: Some("rs_1".into()),
                     content: "checking".into(),
                     signature: None,
+                    responses_replay: None,
                 },
                 ResponseOutputItem::FunctionCall {
                     call_id: "native-call".into(),
@@ -3442,6 +3443,7 @@ mod tests {
                     id: Some("rs_final".into()),
                     content: "final check".into(),
                     signature: None,
+                    responses_replay: None,
                 },
                 ResponseOutputItem::Message {
                     role: "assistant".into(),

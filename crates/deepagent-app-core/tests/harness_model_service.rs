@@ -454,7 +454,7 @@ fn fetching_models_preserves_saved_model_configuration() {
         context_window: 64_000,
         output_limit: 4_096,
         capabilities: serde_json::json!({"thinking_levels":["off","medium"],
-            "thinking_disable":true,"input_modalities":["text"]})
+            "thinking_disable":true})
         .to_string(),
         active: true,
     };
@@ -473,7 +473,6 @@ fn fetching_new_models_retains_declared_capacity_and_effort_without_name_guessin
     let (service, _) = service_with_models_response(
         r#"{"data":[{
         "id":"unknown-model","context_window":64000,"max_output_tokens":4096,
-        "input_modalities":["text"],
         "effort":{"supported_levels":["low","medium"],"default_level":"medium"}
     }]}"#,
     );
@@ -518,7 +517,7 @@ fn model_editor_updates_registry_capabilities_and_preserves_activation_and_other
         .set_model_active("deepseek", "deepseek-flash", true)
         .unwrap();
     let mut row = db.list_harness_models("deepseek").unwrap().remove(0);
-    row.capabilities = r#"{"input_modalities":["text"],"supports_tools":false}"#.into();
+    row.capabilities = r#"{"supports_tools":false}"#.into();
     db.save_harness_models("deepseek", &[row]).unwrap();
     let input = HarnessModelInput {
         provider_id: "deepseek".into(),
@@ -544,7 +543,6 @@ fn model_editor_updates_registry_capabilities_and_preserves_activation_and_other
     assert!(saved.thinking_disable);
     let stored: serde_json::Value =
         serde_json::from_str(&db.list_harness_models("deepseek").unwrap()[0].capabilities).unwrap();
-    assert_eq!(stored["input_modalities"], serde_json::json!(["text"]));
     assert_eq!(stored["supports_tools"], false);
     let route = deepagent_app_core::harness_model_resolver::resolve_active_model(
         &db,

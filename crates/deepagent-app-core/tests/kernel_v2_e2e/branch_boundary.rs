@@ -138,7 +138,7 @@ async fn branch_continuation(db: Arc<Database>, target: &str) -> Result<serde_js
     let settings = Arc::new(SettingsService::new(
         db.clone(),
         Arc::new(MockTransport::with_get_json(
-            r#"{"data":[{"id":"deepseek-flash","object":"model","owned_by":"deepseek","input_modalities":["text","image"]}]}"#,
+            r#"{"data":[{"id":"deepseek-flash","object":"model","owned_by":"deepseek"}]}"#,
         )),
         Arc::new(MemorySecretStore::new()),
     ));

@@ -7,6 +7,7 @@
 //! source directory via [`SkillsService::install_from_dir`].
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use deepagent_core::error::{CoreError, Result};
 use deepagent_skills::{
@@ -65,6 +66,15 @@ pub struct SkillsService {
     /// Set by a host that keeps an install ledger (`with_state_root`). Recording
     /// is a side effect of installing, never a second deletion algorithm.
     ledger: Option<LedgerStore>,
+    /// Stable catalog data only; run permissions and executors are never cached.
+    catalog_snapshot: Option<SkillCatalogSnapshot>,
+}
+
+/// One immutable generation shared by SkillTool, context and capability identity.
+#[derive(Clone)]
+pub(crate) struct SkillCatalogSnapshot {
+    pub(crate) registry: Arc<deepagent_skills::SkillRegistry>,
+    pub(crate) hash: String,
 }
 
 impl SkillsService {
@@ -78,6 +88,7 @@ impl SkillsService {
             roots: None,
             plugin_roots: Vec::new(),
             ledger: None,
+            catalog_snapshot: None,
         })
     }
 
@@ -106,6 +117,7 @@ impl SkillsService {
             roots: Some(roots),
             plugin_roots: Vec::new(),
             ledger: None,
+            catalog_snapshot: None,
         })
     }
 
@@ -163,18 +175,35 @@ impl SkillsService {
             roots: None,
             plugin_roots: Vec::new(),
             ledger: None,
+            catalog_snapshot: None,
         }
     }
 
     /// Read-only access to the underlying [`SkillManager`].
     ///
-    /// The chat-service ([`crate::chat_service::ChatService`]) reaches for
-    /// this when wiring up the catalog reminder + `skill` tool: it needs to
-    /// snapshot the live [`SkillRegistry`][deepagent_skills::SkillRegistry]
-    /// once per run. The accessor returns a borrow rather than the registry
-    /// directly so consumers go through the manager's stable surface.
+    /// Read-only inspection leaves catalog mutations at this service boundary.
+    /// Run assembly uses `catalog_snapshot` so tool content and its identity
+    /// share one immutable generation.
     pub fn manager(&self) -> &SkillManager {
         &self.manager
+    }
+
+    /// Called under the owning service lock. Build only after catalog mutation;
+    /// failed hashing leaves the cache empty so the error is never hidden.
+    pub(crate) fn catalog_snapshot(&mut self) -> Result<SkillCatalogSnapshot> {
+        if let Some(snapshot) = &self.catalog_snapshot {
+            return Ok(snapshot.clone());
+        }
+        let registry = Arc::new(self.manager.registry().clone());
+        let skills = registry
+            .catalog()
+            .into_iter()
+            .filter_map(|meta| registry.get(&meta.id))
+            .collect::<Vec<_>>();
+        let hash = crate::run_capabilities::capability_hash(&skills)?;
+        let snapshot = SkillCatalogSnapshot { registry, hash };
+        self.catalog_snapshot = Some(snapshot.clone());
+        Ok(snapshot)
     }
 
     pub fn plugin_roots(&self) -> &[PathBuf] {
@@ -183,12 +212,14 @@ impl SkillsService {
 
     /// Reload all skills from disk.
     pub fn reload(&mut self) -> Result<usize> {
-        if let Some(roots) = &self.roots {
+        let count = if let Some(roots) = &self.roots {
             self.manager = Self::build_v2_manager(roots, &self.plugin_roots)?;
-            Ok(self.manager.registry().len())
+            self.manager.registry().len()
         } else {
-            self.manager.load_all()
-        }
+            self.manager.load_all()?
+        };
+        self.catalog_snapshot = None;
+        Ok(count)
     }
 
     /// Replace the runtime plugin skill roots and reload the registry when
@@ -233,6 +264,7 @@ impl SkillsService {
     pub fn install_from_dir(&mut self, source: impl AsRef<std::path::Path>) -> Result<SkillDto> {
         let source = source.as_ref().to_path_buf();
         let meta = self.manager.install(&source)?;
+        self.catalog_snapshot = None;
         self.record_install(&meta, &source);
         let triggers = self
             .manager
@@ -309,6 +341,7 @@ impl SkillsService {
         }
         let removed = self.manager.uninstall(id)?;
         if removed {
+            self.catalog_snapshot = None;
             if let Some(ledger) = self.ledger.as_ref() {
                 if let Err(error) = ledger.forget(crate::install_ledger::InstallKind::Skill, id) {
                     tracing::warn!(skill_id = %id, %error, "removed the skill but not its install record");
@@ -621,6 +654,10 @@ fn malformed(raw: &str, why: &str) -> AiReviewResult {
         failure_reason: Some(format!("{why}: {prefix}")),
     }
 }
+
+#[cfg(test)]
+#[path = "skills_service/snapshot_tests.rs"]
+mod snapshot_tests;
 
 #[cfg(test)]
 mod tests {

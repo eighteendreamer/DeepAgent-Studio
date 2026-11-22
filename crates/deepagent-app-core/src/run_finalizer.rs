@@ -232,6 +232,9 @@ impl AppRunFinalizer {
         let Some(knowledge) = &self.knowledge else {
             return Ok(());
         };
+        if !knowledge.memory_enabled()? {
+            return Ok(());
+        }
         let gate = self.consolidation_gate;
         let Some(note) = crate::memory_consolidation::consolidate_if_due(
             &self.db,

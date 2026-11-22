@@ -1,22 +1,25 @@
 import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { getWelcomeName, isTauri, setWelcomeName } from "../../api";
+import {
+  getPersonalization, getWelcomeName, isTauri, resetConversationMemories,
+  setWelcomeName, updatePersonalization, type PersonalizationSettings,
+} from "../../api";
+import { Button } from "../shadcn/button";
+import { Textarea } from "../shadcn/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../shadcn/dialog";
+import { ToggleSwitch } from "../ui/ToggleSwitch";
 
-function ToggleSwitch({ checked, onChange }: { checked: boolean; onChange: () => void }) {
-  return (
-    <div 
-      className={`w-9 h-5 rounded-full relative cursor-pointer transition-colors ${checked ? 'bg-blue-500' : 'bg-gray-300'}`}
-      onClick={onChange}
-    >
-      <div className={`w-3.5 h-3.5 rounded-full bg-white absolute top-[3px] transition-transform ${checked ? 'translate-x-[20px]' : 'translate-x-[3px]'}`} />
-    </div>
-  );
-}
 export function PersonalizeSettings() {
   const { t } = useTranslation();
   const [customInstruction, setCustomInstruction] = useState("");
-  const [enableMemory, setEnableMemory] = useState(false);
-  const [skipToolMemory, setSkipToolMemory] = useState(false);
+  const [instructionSave, setInstructionSave] = useState<
+    { status: "idle" | "saving" | "saved" } | { status: "error"; reason: string }
+  >({ status: "idle" });
+  const [personalization, setPersonalization] = useState<PersonalizationSettings | null>(null);
+  const [working, setWorking] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [userName, setUserName] = useState(() => localStorage.getItem("userName") || "");
   const [savedUserName, setSavedUserName] = useState(() => localStorage.getItem("userName") || "");
   const [isSavingUserName, setIsSavingUserName] = useState(false);
@@ -24,6 +27,14 @@ export function PersonalizeSettings() {
   useEffect(() => {
     let active = true;
     const legacyName = localStorage.getItem("userName")?.trim() || "";
+
+    getPersonalization()
+      .then((settings) => {
+        if (!active) return;
+        setPersonalization(settings);
+        setCustomInstruction(settings.custom_instructions);
+      })
+      .catch((cause) => { if (active) setError(String(cause)); });
 
     getWelcomeName()
       .then(async (storedName) => {
@@ -70,6 +81,46 @@ export function PersonalizeSettings() {
     }
   };
 
+  const savePersonalization = async (patch: Partial<PersonalizationSettings>) => {
+    const savesInstructions = patch.custom_instructions !== undefined;
+    if (savesInstructions) setInstructionSave({ status: "saving" });
+    setWorking(true);
+    setError("");
+    setNotice("");
+    try {
+      const saved = await updatePersonalization(patch);
+      setPersonalization(saved);
+      if (savesInstructions) {
+        setCustomInstruction(saved.custom_instructions);
+        setInstructionSave({ status: "saved" });
+      }
+    } catch (cause) {
+      if (savesInstructions) {
+        setInstructionSave({ status: "error", reason: cause instanceof Error ? cause.message : String(cause) });
+      } else {
+        setError(String(cause));
+      }
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const resetMemory = async () => {
+    setWorking(true);
+    setError("");
+    setNotice("");
+    try {
+      const count = await resetConversationMemories();
+      setResetOpen(false);
+      setNotice(t("settings.personalize.resetDone", { count }));
+    } catch (cause) {
+      setError(String(cause));
+      setResetOpen(false);
+    } finally {
+      setWorking(false);
+    }
+  };
+
   return (
     <>
       <div className="mb-10">
@@ -111,30 +162,48 @@ export function PersonalizeSettings() {
         </div>
       </div>
 
+      {error && <p role="alert" className="mb-4 text-sm text-red-600">{error}</p>}
+      {notice && <p role="status" className="mb-4 text-sm text-text-secondary">{notice}</p>}
       {/* Section: 自定义指令 */}
       <div className="mb-12 max-w-[700px]">
         <div className="mb-2">
           <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.personalize.customInstructions")}</div>
           <div className="text-[12px] text-text-secondary">
-            {t("settings.personalize.customInstructionsDesc")} <a href="#" className="text-blue-500 hover:underline">{t("settings.personalize.learnMore")}</a>
+            {t("settings.personalize.customInstructionsDesc")}
           </div>
         </div>
         
         <div className="border border-border-theme rounded-xl overflow-hidden bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)] flex flex-col">
-          <textarea 
-            className="w-full h-[300px] p-4 text-[13px] text-text-base resize-none focus:outline-none placeholder-gray-400 bg-transparent"
+          <Textarea
+            className="w-full h-[300px] p-4 resize-none border-0"
+            aria-label={t("settings.personalize.customInstructions")}
             placeholder={t("settings.personalize.customInstructionsPlaceholder")}
             value={customInstruction}
-            onChange={(e) => setCustomInstruction(e.target.value)}
-          ></textarea>
+            disabled={!personalization || working}
+            onChange={(e) => {
+              setCustomInstruction(e.target.value);
+              setInstructionSave({ status: "idle" });
+            }}
+          />
         </div>
-        <div className="mt-3 flex justify-end">
-          <button 
-            className={`px-4 py-1.5 rounded-full text-[13px] font-medium transition-colors ${customInstruction.trim() !== "" ? 'bg-blue-500 text-white hover:bg-blue-600 shadow-sm' : 'bg-gray-300 text-white cursor-not-allowed'}`}
-            disabled={customInstruction.trim() === ""}
+        <div className="mt-3 flex items-center justify-end gap-3">
+          <span role="status" className="text-[13px] text-text-secondary">
+            {instructionSave.status === "saved" && t("settings.personalize.instructionsSaved")}
+          </span>
+          {instructionSave.status === "error" && (
+            <span role="alert" className="min-w-0 break-words text-[13px] text-red-600 dark:text-red-400">
+              {t("settings.personalize.instructionsSaveFailed", { reason: instructionSave.reason })}
+            </span>
+          )}
+          <Button
+            className="shrink-0"
+            disabled={!personalization || working || customInstruction.trim() === personalization.custom_instructions}
+            onClick={() => void savePersonalization({ custom_instructions: customInstruction })}
           >
-            {t("settings.personalize.save")}
-          </button>
+            {instructionSave.status === "saving"
+              ? t("settings.personalize.instructionsSaving")
+              : t("settings.personalize.save")}
+          </Button>
         </div>
       </div>
 
@@ -143,7 +212,7 @@ export function PersonalizeSettings() {
         <div className="mb-4">
           <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.personalize.memory")}</div>
           <div className="text-[12px] text-text-secondary">
-            {t("settings.personalize.memoryDesc")} <a href="#" className="text-blue-500 hover:underline">{t("settings.personalize.learnMore")}</a>
+            {t("settings.personalize.memoryDesc")}
           </div>
         </div>
         
@@ -153,7 +222,12 @@ export function PersonalizeSettings() {
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.personalize.enableMemory")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.personalize.enableMemoryDesc")}</div>
             </div>
-            <ToggleSwitch checked={enableMemory} onChange={() => setEnableMemory(!enableMemory)} />
+            <ToggleSwitch
+              aria-label={t("settings.personalize.enableMemory")}
+              checked={personalization?.memory_enabled ?? false}
+              disabled={!personalization || working}
+              onChange={() => void savePersonalization({ memory_enabled: !personalization?.memory_enabled })}
+            />
           </div>
           
           <div className="flex items-center justify-between p-4 border-b border-border-theme">
@@ -161,7 +235,12 @@ export function PersonalizeSettings() {
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.personalize.skipToolMemory")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.personalize.skipToolMemoryDesc")}</div>
             </div>
-            <ToggleSwitch checked={skipToolMemory} onChange={() => setSkipToolMemory(!skipToolMemory)} />
+            <ToggleSwitch
+              aria-label={t("settings.personalize.skipToolMemory")}
+              checked={personalization?.skip_tool_memory ?? false}
+              disabled={!personalization?.memory_enabled || working}
+              onChange={() => void savePersonalization({ skip_tool_memory: !personalization?.skip_tool_memory })}
+            />
           </div>
           
           <div className="flex items-center justify-between p-4">
@@ -169,12 +248,24 @@ export function PersonalizeSettings() {
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.personalize.resetMemory")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.personalize.resetMemoryDesc")}</div>
             </div>
-            <button className="flex items-center px-4 py-1.5 bg-red-50/50 hover:bg-red-50 border border-red-200 rounded-md text-[12px] font-medium text-red-500 transition-colors shadow-sm">
+            <Button variant="outline" className="text-red-600" disabled={!personalization || working} onClick={() => setResetOpen(true)}>
               {t("settings.personalize.reset")}
-            </button>
+            </Button>
           </div>
         </div>
       </div>
+      <Dialog open={resetOpen} onOpenChange={(open) => { if (!working) setResetOpen(open); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("settings.personalize.resetMemory")}</DialogTitle>
+            <DialogDescription>{t("settings.personalize.resetMemoryDesc")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" disabled={working} onClick={() => setResetOpen(false)}>{t("settings.personalize.cancelReset")}</Button>
+            <Button variant="destructive" disabled={working} onClick={() => void resetMemory()}>{t("settings.personalize.reset")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

@@ -1270,6 +1270,7 @@ mod tests {
                 id: None,
                 content: "whole reasoning".into(),
                 signature: None,
+                responses_replay: None,
             },
             ResponseItem::Message {
                 role: "assistant".into(),

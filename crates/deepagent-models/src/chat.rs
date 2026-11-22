@@ -1126,6 +1126,7 @@ mod tests {
                     id: Some("rs_1".into()),
                     content: "The prior assistant thought privately.".into(),
                     signature: None,
+                    responses_replay: None,
                 },
                 ResponseInputItem::Message {
                     role: "assistant".into(),

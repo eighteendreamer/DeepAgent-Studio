@@ -292,6 +292,7 @@ fn h81_legacy_reasoning_still_precedes_its_uncompleted_text_fallback() {
                 id: None,
                 content: "think first".into(),
                 signature: None,
+                responses_replay: None,
             },
             ResponseOutputItem::Message {
                 role: "assistant".into(),

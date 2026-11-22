@@ -307,6 +307,7 @@ impl MessagesAccumulator {
                     id: None,
                     content: thinking,
                     signature: (!signature.is_empty()).then_some(signature),
+                    responses_replay: None,
                 },
                 ContentBlock::ToolUse { id, name, input } if block.closed => {
                     ResponseItem::FunctionCall {

@@ -87,7 +87,7 @@ export function SshForwardPanel({ connectionId }: { connectionId: string }) {
     let timeout: ReturnType<typeof setTimeout>;
     const poll = async () => {
       await refresh();
-      if (!cancelled) timeout = setTimeout(() => void poll(), 2000);
+      if (!cancelled) timeout = setTimeout(() => void poll(), 5000);
     };
     void poll();
     return () => { cancelled = true; active.current = false; ++revision.current; clearTimeout(timeout); };

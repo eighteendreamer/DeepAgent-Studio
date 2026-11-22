@@ -43,28 +43,9 @@ pub fn surfaced_memory_ids(items: &[ResponseInputItem]) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut ids = Vec::new();
     for item in items {
-        let ResponseInputItem::Message { role, content } = item else {
+        let Some(memories) = parse_memory_attachment(item) else {
             continue;
         };
-        if role != "user" {
-            continue;
-        }
-        let Some(json) = content
-            .strip_prefix(PREFIX)
-            .and_then(|body| body.strip_suffix(SUFFIX))
-        else {
-            continue;
-        };
-        let Ok(memories) = serde_json::from_str::<Vec<RelevantMemory>>(json) else {
-            continue;
-        };
-        // Reject a damaged batch as a unit rather than accepting ID-only rows.
-        if memories
-            .iter()
-            .any(|m| m.id.trim().is_empty() || m.block.trim().is_empty())
-        {
-            continue;
-        }
         for memory in memories {
             if seen.insert(memory.id.clone()) {
                 ids.push(memory.id);
@@ -72,6 +53,42 @@ pub fn surfaced_memory_ids(items: &[ResponseInputItem]) -> Vec<String> {
         }
     }
     ids
+}
+
+fn parse_memory_attachment(item: &ResponseInputItem) -> Option<Vec<RelevantMemory>> {
+    let ResponseInputItem::Message { role, content } = item else {
+        return None;
+    };
+    if role != "user" {
+        return None;
+    }
+    let json = content.strip_prefix(PREFIX)?.strip_suffix(SUFFIX)?;
+    let memories: Vec<RelevantMemory> = serde_json::from_str(json).ok()?;
+    memories
+        .iter()
+        .all(|m| !m.id.trim().is_empty() && !m.block.trim().is_empty())
+        .then_some(memories)
+}
+
+/// Apply the current memory policy to replayed attachments without changing persisted history.
+pub fn retain_memory_attachments(
+    items: &mut Vec<ResponseInputItem>,
+    mut keep: impl FnMut(&str) -> bool,
+) {
+    items.retain_mut(|item| {
+        let Some(mut memories) = parse_memory_attachment(item) else {
+            return true;
+        };
+        let original_len = memories.len();
+        memories.retain(|memory| keep(&memory.id));
+        if memories.is_empty() {
+            return false;
+        }
+        if memories.len() != original_len {
+            *item = memory_attachment(&memories).expect("a nonempty subset of a valid attachment");
+        }
+        true
+    });
 }
 
 #[cfg(test)]

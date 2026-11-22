@@ -189,6 +189,7 @@ async fn messages_cache_skips_thinking_only_history_and_deepseek_auto_cache() {
                     id: None,
                     content: "reasoning".into(),
                     signature: Some("sig".into()),
+                    responses_replay: None,
                 },
                 ResponseItem::Message {
                     role: "user".into(),
@@ -287,6 +288,7 @@ async fn messages_cache_preserves_thinking_signature_and_tool_result_pair() {
                 id: None,
                 content: "thinking".into(),
                 signature: Some("signature".into()),
+                responses_replay: None,
             },
             ResponseItem::FunctionCall {
                 call_id: "call-1".into(),
