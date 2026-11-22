@@ -28,8 +28,8 @@ use async_trait::async_trait;
 use deepagent_app_core::{
     builtin_resources, data_root, migrate,
     mobile_service::{AppMobileService, ArtifactRefDto, BackendStatusDto, DeviceDto},
-    ActiveRunDto, AppService, ArchiveProjectResultDto, ArchiveService, ArchivedConversationDto, AttachmentDto,
-    AttachmentIngestDto, AttachmentService, BudgetConfig, ChatService, CommandDto,
+    ActiveRunDto, AppService, ArchiveProjectResultDto, ArchiveService, ArchivedConversationDto,
+    AttachmentDto, AttachmentIngestDto, AttachmentService, BudgetConfig, ChatService, CommandDto,
     ConversationMessageDto, CostService, CostSummary, CreatePluginDraftDto, DiagnosticResult,
     DiffResult, DirectSandboxBackend, DirectTerminalSessionBackend, FilePreviewService,
     ForkResultDto, GitBatchCommitPreviewItemDto, GitBatchCommitTargetDto, GitBatchProjectResultDto,
@@ -5361,7 +5361,13 @@ async fn terminal_session_open(
         .open(TerminalOpenRequest {
             target,
             run_id,
-            cwd: cwd.unwrap_or_else(|| if backend == "ssh" { String::new() } else { state.terminal.current_dir() }),
+            cwd: cwd.unwrap_or_else(|| {
+                if backend == "ssh" {
+                    String::new()
+                } else {
+                    state.terminal.current_dir()
+                }
+            }),
             cols,
             rows,
             initial_holder: TerminalInputHolder::User,
@@ -6209,35 +6215,94 @@ async fn ssh_list_dir(
 }
 
 #[tauri::command]
-async fn file_chmod_preview(state: State<'_, AppState>, connection_id: String, path: String, mode: u32, recursive: bool) -> Result<deepagent_ssh::RemoteChmodPreview, String> {
-    state.ssh.preview_chmod(&connection_id, &path, mode, recursive, deepagent_ssh::DirectoryWalkLimits::default(), tokio_util::sync::CancellationToken::new()).await.map_err(|e| e.to_string())
+async fn file_chmod_preview(
+    state: State<'_, AppState>,
+    connection_id: String,
+    path: String,
+    mode: u32,
+    recursive: bool,
+) -> Result<deepagent_ssh::RemoteChmodPreview, String> {
+    state
+        .ssh
+        .preview_chmod(
+            &connection_id,
+            &path,
+            mode,
+            recursive,
+            deepagent_ssh::DirectoryWalkLimits::default(),
+            tokio_util::sync::CancellationToken::new(),
+        )
+        .await
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
-async fn file_copy_preview(state: State<'_, AppState>, spec: deepagent_ssh::ServerCopySpec) -> Result<deepagent_ssh::ServerCopyPreview, String> {
-    state.ssh.preview_server_copy(spec, tokio_util::sync::CancellationToken::new()).await.map_err(|e| e.to_string())
+async fn file_copy_preview(
+    state: State<'_, AppState>,
+    spec: deepagent_ssh::ServerCopySpec,
+) -> Result<deepagent_ssh::ServerCopyPreview, String> {
+    state
+        .ssh
+        .preview_server_copy(spec, tokio_util::sync::CancellationToken::new())
+        .await
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
-async fn file_copy_probe(state: State<'_, AppState>, source_id: String, destination_id: String) -> Result<deepagent_ssh::DirectCopyProbe, String> {
-    Ok(state.ssh.probe_direct_copy(&source_id, &destination_id, tokio_util::sync::CancellationToken::new()).await)
+async fn file_copy_probe(
+    state: State<'_, AppState>,
+    source_id: String,
+    destination_id: String,
+) -> Result<deepagent_ssh::DirectCopyProbe, String> {
+    Ok(state
+        .ssh
+        .probe_direct_copy(
+            &source_id,
+            &destination_id,
+            tokio_util::sync::CancellationToken::new(),
+        )
+        .await)
 }
 #[tauri::command]
-async fn file_archive_preview(state: State<'_, AppState>, spec: deepagent_ssh::ArchiveSpec) -> Result<deepagent_ssh::ArchivePreview, String> {
-    state.ssh.preview_archive(spec, tokio_util::sync::CancellationToken::new()).await.map_err(|e| e.to_string())
+async fn file_archive_preview(
+    state: State<'_, AppState>,
+    spec: deepagent_ssh::ArchiveSpec,
+) -> Result<deepagent_ssh::ArchivePreview, String> {
+    state
+        .ssh
+        .preview_archive(spec, tokio_util::sync::CancellationToken::new())
+        .await
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
-async fn file_operation_submit(state: State<'_, AppState>, operation: deepagent_app_core::file_operations::WorkbenchOperation) -> Result<deepagent_app_core::file_transfer_service::TransferTask, String> {
-    state.transfers.submit_operation(operation).await.map_err(|e| e.to_string())
+async fn file_operation_submit(
+    state: State<'_, AppState>,
+    operation: deepagent_app_core::file_operations::WorkbenchOperation,
+) -> Result<deepagent_app_core::file_transfer_service::TransferTask, String> {
+    state
+        .transfers
+        .submit_operation(operation)
+        .await
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
-async fn file_editor_open(state: State<'_, AppState>, request: deepagent_app_core::external_editor::EditorOpenRequest) -> Result<deepagent_app_core::external_editor::EditorSession, String> {
+async fn file_editor_open(
+    state: State<'_, AppState>,
+    request: deepagent_app_core::external_editor::EditorOpenRequest,
+) -> Result<deepagent_app_core::external_editor::EditorSession, String> {
     state.external_editor.open(request).await
 }
 #[tauri::command]
-async fn file_editor_list(state: State<'_, AppState>) -> Result<Vec<deepagent_app_core::external_editor::EditorSession>, String> {
+async fn file_editor_list(
+    state: State<'_, AppState>,
+) -> Result<Vec<deepagent_app_core::external_editor::EditorSession>, String> {
     Ok(state.external_editor.list().await)
 }
 #[tauri::command]
-async fn file_editor_resolve(state: State<'_, AppState>, id: String, action: String, path: Option<String>) -> Result<deepagent_app_core::external_editor::EditorSession, String> {
+async fn file_editor_resolve(
+    state: State<'_, AppState>,
+    id: String,
+    action: String,
+    path: Option<String>,
+) -> Result<deepagent_app_core::external_editor::EditorSession, String> {
     state.external_editor.resolve(&id, &action, path).await
 }
 
@@ -6248,7 +6313,8 @@ async fn file_panel_list(
     path: String,
 ) -> Result<deepagent_app_core::file_workspace::FilePanelListing, String> {
     deepagent_app_core::file_workspace::list_endpoint(&state.ssh, endpoint, path)
-        .await.map_err(|error| error.to_string())
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
