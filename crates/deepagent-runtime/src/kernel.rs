@@ -174,6 +174,7 @@ struct DeltaBuffer {
 }
 
 const PERSISTED_DELTA_BATCH_BYTES: usize = 16 * 1024;
+const PERSISTED_DELTA_MAX_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
 
 // A task deadline is a budget boundary, not permission to detach the
 // execution future. Give cancellation-aware work a short, bounded window to
@@ -191,6 +192,7 @@ struct PersistentEventSink {
 
 struct EventPersistenceState {
     delta: DeltaBuffer,
+    last_delta_flush: std::time::Instant,
     phase: RunPhase,
     failure: Option<String>,
     cancellation: Option<CancellationTree>,
@@ -217,6 +219,7 @@ impl PersistentEventSink {
             engine_run_started_at: Mutex::new(None),
             state: Mutex::new(EventPersistenceState {
                 delta: DeltaBuffer::default(),
+                last_delta_flush: std::time::Instant::now(),
                 phase: RunPhase::Preparing,
                 failure: None,
                 cancellation: None,
@@ -339,6 +342,7 @@ impl PersistentEventSink {
         // Retain a rejected batch, but never automatically retry it or allow
         // later actions past the latched failure.
         state.delta = DeltaBuffer::default();
+        state.last_delta_flush = std::time::Instant::now();
         Ok(())
     }
 
@@ -408,10 +412,16 @@ impl RuntimeEventSink for PersistentEventSink {
         let result = (|| -> Result<()> {
             match &event {
                 RuntimeEvent::ContentDelta { text } => {
-                    self.buffer_delta(&mut state, "content_delta_batch", text)?
+                    self.buffer_delta(&mut state, "content_delta_batch", text)?;
+                    if state.last_delta_flush.elapsed() >= PERSISTED_DELTA_MAX_DELAY {
+                        self.flush_delta(&mut state)?;
+                    }
                 }
                 RuntimeEvent::ReasoningDelta { text } => {
                     self.buffer_delta(&mut state, "reasoning_delta_batch", text)?;
+                    if state.last_delta_flush.elapsed() >= PERSISTED_DELTA_MAX_DELAY {
+                        self.flush_delta(&mut state)?;
+                    }
                 }
                 // ModelAgent emits one sanitized Responses metadata event directly
                 // before the matching ContentDelta/ReasoningDelta. Persisting that

@@ -27,6 +27,8 @@ import {
   getSessionDetail,
   signalSplashReady,
   listSessions,
+  listActiveRuns,
+  runEvents,
   listProjects,
   getActiveProject,
   setActiveProject,
@@ -60,7 +62,7 @@ import {
   renameSession,
   openStudioCanvasWindow,
 } from "./api";
-import type { GoalControl, GoalRunInput, PlanProposal, RuntimeEvent, SessionGoal, SshConnection } from "./api";
+import type { ActiveRun, GoalControl, GoalRunInput, PlanProposal, RuntimeEvent, SessionGoal, SshConnection, StoredRunEvent } from "./api";
 import type {
   ApprovalRequest,
   ChatMessage,
@@ -308,6 +310,116 @@ function mapConversationToChatMessages(conversation: ConversationMessage[]): Cha
   return mapped;
 }
 
+function replayRunEvents(base: ChatMessage[], events: StoredRunEvent[], runId: string): ChatMessage[] {
+  const next: ChatMessage[] = base.map((message) => ({
+    ...message,
+    parts: message.parts?.map((part) => part.kind === "tool"
+      ? { ...part, tool: { ...part.tool } }
+      : { ...part }),
+  })) as ChatMessage[];
+  const ensureAssistant = () => {
+    const last = next[next.length - 1];
+    if (last?.role === "assistant" && last.turn?.id === runId) {
+      if (last.turn.phase !== "working") {
+        next[next.length - 1] = {
+          ...last,
+          turn: { ...last.turn, phase: "working" },
+        };
+      }
+      return next[next.length - 1];
+    }
+    const assistant: ChatMessage = {
+      id: `${runId}:recovered`,
+      role: "assistant",
+      content: "",
+      parts: [],
+      turn: { id: runId, phase: "working", generation: 0 },
+    };
+    next.push(assistant);
+    return assistant;
+  };
+  const dataObject = (value: unknown): Record<string, unknown> =>
+    value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const appendPart = (kind: "text" | "reasoning", text: string) => {
+    if (!text) return;
+    const assistant = ensureAssistant();
+    const parts = assistant.parts ? [...assistant.parts] : [];
+    const last = parts[parts.length - 1];
+    if (last?.kind === kind) {
+      parts[parts.length - 1] = { ...last, text: last.text + text };
+    } else {
+      parts.push(kind === "text" ? { kind, text } : { kind, text });
+    }
+    assistant.parts = parts;
+    if (kind === "text") assistant.content += text;
+  };
+  const upsertTool = (patch: Partial<ToolCall> & { call_id: string; name?: string }) => {
+    const assistant = ensureAssistant();
+    const parts = assistant.parts ? [...assistant.parts] : [];
+    const index = parts.findIndex((part) => part.kind === "tool" && part.tool.call_id === patch.call_id);
+    if (index >= 0) {
+      const previous = parts[index];
+      if (previous.kind === "tool") {
+        parts[index] = { kind: "tool", tool: { ...previous.tool, ...patch } };
+      }
+    } else {
+      parts.push({
+        kind: "tool",
+        tool: {
+          call_id: patch.call_id,
+          name: patch.name ?? "tool",
+          args: patch.args ?? "",
+          status: patch.status ?? "running",
+          durationMs: patch.durationMs,
+          detail: patch.detail,
+          output: patch.output,
+          images: patch.images,
+          toolKind: patch.toolKind,
+          filePath: patch.filePath,
+          summary: patch.summary,
+          meta: patch.meta,
+        },
+      });
+    }
+    assistant.parts = parts;
+  };
+  for (const event of events) {
+    const data = dataObject(event.data);
+    if (event.event_type === "content_delta_batch") {
+      appendPart("text", typeof data.text === "string" ? data.text : "");
+    } else if (event.event_type === "reasoning_delta_batch") {
+      appendPart("reasoning", typeof data.text === "string" ? data.text : "");
+    } else if (event.event_type === "tool_started") {
+      const callId = typeof data.call_id === "string" ? data.call_id : `tool:${event.sequence}`;
+      upsertTool({
+        call_id: callId,
+        name: typeof data.name === "string" ? data.name : "tool",
+        args: data.arguments ? JSON.stringify(data.arguments, null, 2) : "",
+        status: "running",
+        toolKind: typeof data.tool_kind === "string" ? data.tool_kind : undefined,
+        filePath: typeof data.file_path === "string" ? data.file_path : undefined,
+        summary: typeof data.summary === "string" ? data.summary : undefined,
+        meta: asObjectRecord(data.meta),
+      });
+    } else if (event.event_type === "tool_completed") {
+      const callId = typeof data.call_id === "string" ? data.call_id : `tool:${event.sequence}`;
+      upsertTool({
+        call_id: callId,
+        name: typeof data.name === "string" ? data.name : "tool",
+        status: data.ok === false ? "error" : "ok",
+        durationMs: typeof data.duration_ms === "number" ? data.duration_ms : undefined,
+        detail: typeof data.summary === "string" ? data.summary : undefined,
+        output: data.output,
+        toolKind: typeof data.tool_kind === "string" ? data.tool_kind : undefined,
+        filePath: typeof data.file_path === "string" ? data.file_path : undefined,
+        summary: typeof data.summary === "string" ? data.summary : undefined,
+        meta: asObjectRecord(data.meta),
+      });
+    }
+  }
+  return next;
+}
+
 function escapeXmlAttr(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -509,6 +621,10 @@ export function App() {
   visibleSessionIdRef.current = view === "chat" && !activePendingRunKey ? activeId : null;
   const activePendingRunKeyRef = useRef<string | null>(null);
   const activeRunIdsRef = useRef<Map<string, string>>(new Map());
+  const activeRunMissesRef = useRef<Map<string, number>>(new Map());
+  const activeRunUpdatedAtRef = useRef<Map<string, number>>(new Map());
+  // Exclusive cursors for durable run-event replay after a WebView reload.
+  const activeRunEventCursorsRef = useRef<Map<string, number>>(new Map());
   const planModeChangeKeys = useRef(new Set<string>());
   const preflightAbortControllersRef = useRef<Map<string, AbortController>>(new Map());
   const runPhaseRef = useRef<Map<string, "preparing" | "starting" | "admitted">>(new Map());
@@ -524,31 +640,40 @@ export function App() {
   // 聊天页外层 key 只在真实导航时切换，避免 pending 会话注册为真实 id 时整页重挂载。
   const [chatFrameKey, setChatFrameKey] = useState("chat:initial");
 
-  // Load projects + sessions + the active project on startup.
+  // Load projects + sessions + the active project on startup. A WebView reload
+  // does not restart the Rust runtime, so discover unfinished backend runs before
+  // choosing the initial view and reattach the UI to their session.
   useEffect(() => {
     listProjects().then(setProjects).catch(() => setProjects([]));
     getActiveProject().then(setActiveProjectPath).catch(() => {});
-    listSessions()
-      .then((s) => {
-        setSessions(s);
-        if (s.length > 0) {
-          const requested = requestedSessionIdRef.current;
-          const requestedMatch = s.find((session) => session.id === requested) ?? null;
-          const initialId = requestedMatch?.id ?? s[0].id;
-          setActiveId(initialId);
-          if (requestedMatch) {
-            setChatFrameKey(`chat:${initialId}`);
-          }
-          setNavState({
-            history: [{ activeId: initialId, view: requestedMatch ? "chat" : "start" }],
-            index: 0,
-          });
-          if (requestedMatch) {
-            setView("chat");
-          }
-        }
-      })
-      .catch(() => setSessions([]));
+    void Promise.allSettled([listSessions(), listActiveRuns()]).then(([sessionsResult, runsResult]) => {
+      const nextSessions = sessionsResult.status === "fulfilled" ? sessionsResult.value : [];
+      const activeRuns: ActiveRun[] = runsResult.status === "fulfilled" ? runsResult.value : [];
+      const activeRunMap = new Map(activeRuns.map((run) => [run.session_id, run.run_id]));
+      activeRunIdsRef.current = activeRunMap;
+      setRunningSessionIds(new Set(activeRunMap.keys()));
+      setSessions(nextSessions);
+
+      const requested = requestedSessionIdRef.current;
+      const requestedMatch = nextSessions.find((session) => session.id === requested) ?? null;
+      const activeRequested = requested && activeRunMap.has(requested) ? requested : null;
+      const recoveredSessionId = activeRequested ?? activeRuns[0]?.session_id ?? null;
+      const initialId = recoveredSessionId ?? requestedMatch?.id ?? nextSessions[0]?.id ?? null;
+      if (!initialId) return;
+
+      const shouldOpenChat = Boolean(activeRunMap.has(initialId) || requestedMatch);
+      setActiveId(initialId);
+      if (shouldOpenChat) {
+        setChatFrameKey(`chat:${initialId}`);
+      }
+      setNavState({
+        history: [{ activeId: initialId, view: shouldOpenChat ? "chat" : "start" }],
+        index: 0,
+      });
+      if (shouldOpenChat) {
+        setView("chat");
+      }
+    });
   }, []);
 
   // A completed wizard needs a stored provider key, even if chat has no model.
@@ -794,6 +919,178 @@ export function App() {
       listProjects().then(setProjects),
     ]).catch(() => {});
   }, []);
+
+  // Reconcile the renderer with runs that continue in Rust after a WebView
+  // reload. Only sessions known to have an active run are polled; ordinary
+  // history browsing remains event- and navigation-driven. Two consecutive
+  // misses avoid clearing a live run during a short SQLite/event race.
+  useEffect(() => {
+    if (runningSessionIds.size === 0) return;
+    let disposed = false;
+    let inFlight = false;
+
+    const pollActiveRuns = async () => {
+      if (disposed || inFlight) return;
+      inFlight = true;
+      try {
+        const observed = await listActiveRuns();
+        if (disposed) return;
+
+        const observedMap = new Map(observed.map((run) => [run.session_id, run.run_id]));
+        const observedUpdatedAt = new Map(observed.map((run) => [run.session_id, run.updated_at]));
+        const previousMap = new Map(activeRunIdsRef.current);
+        const effectiveMap = new Map(observedMap);
+        const finalizedSessionIds: string[] = [];
+        const changedSessionIds = observed
+          .filter((run) => activeRunUpdatedAtRef.current.get(run.session_id) !== run.updated_at)
+          .map((run) => run.session_id);
+
+        for (const [sessionId, runId] of previousMap) {
+          if (observedMap.has(sessionId)) {
+            activeRunMissesRef.current.delete(sessionId);
+            continue;
+          }
+          const misses = (activeRunMissesRef.current.get(sessionId) ?? 0) + 1;
+          if (misses >= 2) {
+            activeRunMissesRef.current.delete(sessionId);
+            finalizedSessionIds.push(sessionId);
+          } else {
+            activeRunMissesRef.current.set(sessionId, misses);
+            effectiveMap.set(sessionId, runId);
+          }
+        }
+
+        for (const sessionId of observedMap.keys()) {
+          activeRunMissesRef.current.delete(sessionId);
+        }
+        activeRunIdsRef.current = effectiveMap;
+        setRunningSessionIds((previous) => {
+          const next = new Set(effectiveMap.keys());
+          if (next.size === previous.size && [...next].every((id) => previous.has(id))) {
+            return previous;
+          }
+          return next;
+        });
+
+        // Rehydrate the visible transcript from the durable run ledger. The
+        // live `chat://event` listener belongs to the old WebView after a
+        // refresh, so polling the run state alone is insufficient. Each run is
+        // replayed once from its session projection, then only its new event
+        // suffix is fetched by sequence.
+        const recovered = await Promise.all(
+          observed.map(async (run) => {
+            const previousCursor = activeRunEventCursorsRef.current.get(run.run_id);
+            let base = liveTranscripts.current.get(run.session_id);
+            const hasLiveTranscript = Boolean(base);
+            if (!base && previousCursor === undefined) {
+              try {
+                const detail = await getSessionDetail(run.session_id);
+                base = mapConversationToChatMessages(detail.conversation ?? []);
+              } catch {
+                base = [];
+              }
+            }
+            const events = await runEvents(
+              run.run_id,
+              previousCursor === undefined ? undefined : Math.max(0, previousCursor),
+            );
+            if (events.length > 0) {
+              const cursor = Math.max(...events.map((event) => event.sequence));
+              activeRunEventCursorsRef.current.set(run.run_id, cursor);
+            } else if (previousCursor === undefined) {
+              // Sequence zero is the durable admission event. Keep a valid
+              // cursor even when a transient read returned no suffix.
+              activeRunEventCursorsRef.current.set(run.run_id, 0);
+            }
+            // A live transcript already contains every event delivered through
+            // `chat://event`. Establish the durable cursor without replaying
+            // that prefix, otherwise the first reconciliation poll duplicates
+            // streamed text and tool cards. A reload has no live transcript,
+            // so it replays the complete durable suffix above.
+            const messages = hasLiveTranscript && previousCursor === undefined
+              ? base ?? []
+              : replayRunEvents(base ?? [], events, run.run_id);
+            return { sessionId: run.session_id, messages };
+          })
+        );
+        if (disposed) return;
+        for (const result of recovered) {
+          liveTranscripts.current.set(result.sessionId, result.messages);
+          if (activeIdRef.current === result.sessionId) {
+            messagesRef.current = result.messages;
+            setMessages(result.messages);
+          }
+        }
+
+        // The persisted conversation is authoritative after a reload. Refresh
+        // active sessions and sessions whose run just reached a terminal state.
+        const detailIds = [...new Set([...changedSessionIds, ...finalizedSessionIds])];
+        const details = await Promise.all(
+          detailIds.map(async (sessionId) => {
+            try {
+              return { sessionId, detail: await getSessionDetail(sessionId) };
+            } catch {
+              return { sessionId, detail: null };
+            }
+          })
+        );
+        if (disposed) return;
+        for (const result of details) {
+          const sessionId = result.sessionId;
+          if (!result.detail) {
+            // Keep a just-finished run under observation until its final
+            // persisted conversation can be read successfully.
+            if (finalizedSessionIds.includes(sessionId)) {
+              const runId = previousMap.get(sessionId);
+              if (runId) {
+                activeRunIdsRef.current.set(sessionId, runId);
+                activeRunMissesRef.current.set(sessionId, 1);
+                setRunningSessionIds((previous) => {
+                  if (previous.has(sessionId)) return previous;
+                  const next = new Set(previous);
+                  next.add(sessionId);
+                  return next;
+                });
+              }
+            }
+            continue;
+          }
+          if (observedUpdatedAt.has(sessionId)) {
+            activeRunUpdatedAtRef.current.set(sessionId, observedUpdatedAt.get(sessionId)!);
+          } else {
+            activeRunUpdatedAtRef.current.delete(sessionId);
+          }
+          if (activeIdRef.current === sessionId) {
+            setDetail(result.detail);
+            if (finalizedSessionIds.includes(sessionId)) {
+              const settled = mapConversationToChatMessages(result.detail.conversation ?? []);
+              liveTranscripts.current.delete(sessionId);
+              messagesRef.current = settled;
+              setMessages(settled);
+            }
+          }
+        }
+        if (finalizedSessionIds.length > 0) {
+          for (const sessionId of finalizedSessionIds) {
+            const runId = previousMap.get(sessionId);
+            if (runId) activeRunEventCursorsRef.current.delete(runId);
+          }
+          await refreshSessions();
+        }
+      } catch {
+        // A transient IPC/database failure must not make a live run look done.
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void pollActiveRuns();
+    const timer = window.setInterval(() => void pollActiveRuns(), 400);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [runningSessionIds, refreshSessions]);
 
   useEffect(() => {
     let disposed = false;

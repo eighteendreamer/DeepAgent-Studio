@@ -221,6 +221,44 @@ export async function signalSplashReady(): Promise<void> {
   await invoke<void>("splash_signal", { kind: "ready" });
 }
 
+export type ActiveRun = {
+  run_id: string;
+  session_id: string;
+  task_id?: string | null;
+  state: string;
+  created_at: number;
+  updated_at: number;
+};
+
+/** Durable run event returned by the reconnect/replay command. */
+export type StoredRunEvent = {
+  run_id: string;
+  sequence: number;
+  timestamp: number;
+  phase: string;
+  status: string;
+  event_type: string;
+  data: unknown;
+};
+
+export async function listActiveRuns(): Promise<ActiveRun[]> {
+  const invoke = getInvoke();
+  if (invoke) return invoke<ActiveRun[]>("list_active_runs");
+  return [];
+}
+
+/** Read the exclusive durable event suffix for a run. */
+export async function runEvents(runId: string, afterSequence?: number): Promise<StoredRunEvent[]> {
+  const invoke = getInvoke();
+  if (invoke) {
+    return invoke<StoredRunEvent[]>("run_events", {
+      runId,
+      afterSequence: afterSequence ?? null,
+    });
+  }
+  return [];
+}
+
 export async function listSessions(): Promise<SessionSummary[]> {
   const invoke = getInvoke();
   if (invoke) return invoke<SessionSummary[]>("list_sessions");
