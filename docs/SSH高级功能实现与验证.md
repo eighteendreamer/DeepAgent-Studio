@@ -1,4 +1,4 @@
-# SSH 高级功能实现与验证（R069）
+# SSH 高级功能实现与验证（R069～R071）
 
 日期：2026-11-20。范围：完整升级方案的 S09、S10、S14、S23、S24、S25。
 
@@ -39,7 +39,7 @@
 
 首次 Rust 编译发现 Agent 公钥比较的 `Cow<PublicKey>` 类型错误，已修正后取得上述通过结果；编译错误不计作行为回归 RED。
 
-## 尚需补齐的验证
+## R069 收尾时尚需补齐的验证
 
 当前工作树 163 份和独立提交版本 159 份冻结 Rust 输入在测试后逐一复核无漂移。独立版本仅验证本轮差量及必要前置修正，不代表整个 workspace 已通过。
 
@@ -52,3 +52,39 @@ Vite 先后触及设定的 1024 MiB、2048 MiB Node 堆上限并退出，完整�
 既有 Terminal、安全删除、AppCore、模型等未提交修改保留。拟提交副本从 HEAD 与本轮基线差量生成，仅额外保留此前用户已授权的 AppCore russh 测试依赖 `0.55.0 → 0.65.2` 前置修正；尚未据此宣称整个工作树已验证。
 
 证据：`D:\DeepAgent-Build\remote-upgrade\evidence\r069-ssh-six\`。
+
+## R070：用户提供环境的真实测试（2026-11-20）
+
+本轮使用用户授权的两台云服务器和本地 Docker 2222 端口。密码只通过测试进程环境或临时内存口令服务传递，私钥正文没有复制到测试文件。主机公钥由 Git 附带的 OpenSSH 10.6 扫描，单独固定在 D 盘测试目录；这是网络首次使用固定，不等于服务器控制台独立核验。用户原有 known_hosts 保持原位。
+
+| 环境 | 已实际执行 | 结果与证据边界 |
+|---|---|---|
+| 密码云服务器 | OpenSSH 密码认证、最小远程命令、Python/SSH 工具探测 | 通过；独立客户端对照，尚非六项能力的项目验收 |
+| 密钥云服务器 | OpenSSH PEM 密钥认证、最小远程命令 | 通过；独立客户端对照，尚非项目密钥认证验收 |
+| 本地 Docker | OpenSSH 密码认证；复用上一轮已编译的 Rust `pty_shell` 测试程序，实际连接 2222、创建 PTY、输入与调整大小 | 两项均通过；Rust 测试 1 通过 / 0 失败。该旧测试的 marker 验证不能替代新增综合用例中 `stty size` 对实际行列数的检查 |
+| 隔离 Agent / 旧算法 / X11 | 在现有 Docker 的独立临时目录准备真实 OpenSSH Agent、独立回环 sshd，以及独立解包的 Xvfb；`xdpyinfo` 对真实 X server 的认证对照通过 | 尚未通过项目完成三项验收；未安装或升级系统包，未重启主 sshd、启用 Windows Agent 服务或修改原 PEM 权限 |
+
+新增 `crates/deepagent-ssh/tests/external_acceptance.rs` 提供四个显式忽略的真实环境入口：认证/PTY/三类转发与清理、Agent 身份/签名/转发/过期、旧算法默认拒绝与显式启用、X11 真实认证与 PTY 清理。连接配置使用内存存储；不记录 shell 输出；只有调用者明确注入环境参数时才执行。新测试已通过 rustfmt 和离线锁定 Cargo metadata 的目标发现，**尚未编译或运行，不计作通过**。
+
+两轮各五分钟的构建预检均在等待既定资源门槛，尚未启动 Cargo 编译；可用虚拟内存持续低于 12 GiB。继续沿用单任务、无 incremental / debug symbols、D 盘既有 target / Cargo home / TEMP 的约束。为减少占用，已按进程创建身份仅停止本轮隔离 Agent、sshd、Xvfb 及传输桥。原生六项共同验收、Pageant、三平台和性能范围仍未完成，矩阵不因此改成通过。
+
+本轮证据：`D:\DeepAgent-Build\remote-upgrade\evidence\r070-external-ssh\`。新测试尚未获得编译与执行结果，因此暂未提交。
+
+## R071：真实 SSH 高级能力验证（2026-11-20）
+
+资源恢复后，先等其它会话的 AppCore 编译结束，再按原 12/4/12 门槛编译新的 `external_acceptance` 目标。继续复用 D 盘 target、Cargo home、TEMP，单编译任务、关闭 incremental 和 debug symbols。原大数据容器已经停止；本轮没有重启它，而是用原镜像创建仅运行 SSH、映射回环 2222 端口的临时容器。
+
+| 场景 | 通过的项目服务路径 | 证据边界 |
+|---|---|---|
+| 密码云服务器、PEM 云服务器、临时 Docker | 三个端点分别通过认证、实际协商信息、PTY 输出与 `stty` 实际 100×31、本地转发/停止、SOCKS5 IPv4/远端域名 CONNECT、远程端口 0 分配/字节往返/取消；原 exec 仍可用，断线关闭监听，重连后拒绝旧 generation | 三组真实外部用例通过；不是原生桌面 IPC 或长时性能验收 |
+| 真实 OpenSSH Agent | 加入用户指定 PEM 对应身份、120 秒约束、重复加入保留既有约束、Agent 签名登录密钥云服务器；经密码云服务器的远端 OpenSSH，再次登录密钥云服务器；随后真实 Agent 自动变空 | Windows 标准命名管道透明桥接至临时容器的真实 OpenSSH Agent，未模拟 Agent 协议、未启用 Windows Agent 服务；不代表原生 Windows 服务或 Pageant 已验 |
+| 真实 SHA1-only sshd | 默认策略拒绝；显式兼容后成功，实际协商 `diffie-hellman-group14-sha1`、`aes128-ctr`、双向 `hmac-sha1` | 独立回环 sshd；不是老旧硬件、DSA 或全部旧算法组合验收 |
+| 真实 X11 | 远端 `xdpyinfo` 经项目 SSH X11 通道连接真实 Xvfb，并通过 MIT-MAGIC-COOKIE-1 认证；移除该会话生成的远端 xauth 条目后关闭 PTY/服务 | Xvfb 使用隔离解包的现成包和独立 cookie；不代表原生桌面可见图形应用或三平台 Xauthority 已验 |
+
+首次综合测试在三个端点都通过认证，但 PTY 测试错误地要求尺寸输出前必须紧邻 CRLF；安全诊断确认预期尺寸已出现。Readline 可在输出前加入终端控制序列，且窗口调整异步发送；测试现只匹配结果并有界轮询实际尺寸。旧算法夹具首次进入交互认证，查明独立配置默认开启 keyboard-interactive；将其关闭，与主密码服务保持一致后通过。两者均为测试问题，没有据此修改产品实现。
+
+测试使用内存配置存储，四个入口默认忽略，仅显式注入真实环境时执行。用户密码、PEM 正文不进入源码、日志、fixture 或命令参数；云服务器主机公钥仍为 R070 的网络首次使用固定，临时 Docker 公钥经 `docker exec` 独立读取后固定。二次 SSH 仅通过转发 Agent 签名，未向云服务器复制私钥。
+
+六项已取得真实服务端核心路径证据，矩阵仍为“局部已验”。原生 Tauri IPC/界面、Windows OpenSSH 服务/Pageant、Unix 原生 Agent socket、实际图形应用、IPv6/旧设备组合、三平台和长时性能仍未验；R069 的 Vite 堆上限与原生依赖阻塞不因本轮外部测试而消失。
+
+本轮证据：`D:\DeepAgent-Build\remote-upgrade\evidence\r071-external-ssh\`。本轮只新增可复用的外部测试并更新记录，产品源码保持原样；累计工作树中其它修改继续保留。

@@ -3,7 +3,7 @@
 use super::*;
 use deepagent_app_core::{McpServerDto, McpService};
 use deepagent_builtins::ToolSearchMode;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 struct McpCancellationModel {
     calls: AtomicUsize,
@@ -181,7 +181,8 @@ setTimeout(() => process.exit(2), 15000).unref();
     let session_id = chat.create_session(None).unwrap();
     let run_chat = chat.clone();
     let run_session_id = session_id.clone();
-    let run = tokio::spawn(async move {
+    let run_id = "audit-cancel-inflight-mcp";
+    let mut run = tokio::spawn(async move {
         run_chat
             .run_in_session(
                 "Call the waiting MCP tool.",
@@ -191,20 +192,51 @@ setTimeout(() => process.exit(2), 15000).unref();
                 Vec::new(),
                 None,
                 false,
-                Some("audit-cancel-inflight-mcp"),
+                Some(run_id),
                 |_| {},
                 |_| {},
             )
             .await
     });
 
-    tokio::time::timeout(Duration::from_secs(5), async {
+    let started_result = tokio::time::timeout(Duration::from_secs(5), async {
         while !started.exists() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
-    .await
-    .expect("the real MCP child must reach the audited wait point");
+    .await;
+    if let Err(error) = started_result {
+        let observed_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        let model_requests = model.calls.load(Ordering::Acquire);
+        let run_finished = run.is_finished();
+        let events = chat.run_events(run_id, None).map(|events| {
+            events
+                .into_iter()
+                .map(|event| (event.event_type, observed_ms - event.timestamp))
+                .collect::<Vec<_>>()
+        });
+        let complete_request = received.is_file();
+        let pending_marker = started.with_extension("tmp").is_file();
+        let cancellation = chat.request_cancel(&session_id);
+        let release_result = std::fs::write(&release, "release");
+        let run_outcome = tokio::time::timeout(Duration::from_secs(5), &mut run).await;
+        if run_outcome.is_err() {
+            run.abort();
+            let _ = run.await;
+        }
+        let close_result = ready.close_all().await;
+        panic!(
+            "the real MCP child must reach the audited wait point: {error}; \
+             argument_bytes={argument_bytes} model_requests={model_requests} \
+             run_finished={run_finished} events_ms_before_timeout={events:?} \
+             complete_request={complete_request} pending_marker={pending_marker} \
+             cancellation={cancellation:?} release={release_result:?} \
+             run_outcome={run_outcome:?} close={close_result:?}"
+        );
+    }
 
     let bytes_read_before_pause = if argument_bytes > 0 {
         let bytes: usize = std::fs::read_to_string(&started).unwrap().parse().unwrap();
@@ -231,11 +263,11 @@ setTimeout(() => process.exit(2), 15000).unref();
         .expect("chat task must not panic");
     ready.close_all().await.unwrap();
     let terminal = deepagent_persistence::run_store::RunStore::new(&db)
-        .get("audit-cancel-inflight-mcp")
+        .get(run_id)
         .unwrap()
         .expect("the cancelled run must persist a terminal record");
     let events = deepagent_persistence::run_store::RunStore::new(&db)
-        .events_after("audit-cancel-inflight-mcp", None)
+        .events_after(run_id, None)
         .unwrap();
 
     eprintln!(

@@ -278,7 +278,7 @@ mod native {
                 for (path, policy) in &self.0 {
                     let result = open_policy_update(path).and_then(|file| {
                         policy.apply(&file, false)?;
-                        if WindowsDacl::capture(&file)? != *policy {
+                        if !policy.verify_publication(&file, || publication_parent(path))? {
                             return Err(io::Error::other("restored test DACL differs"));
                         }
                         Ok(())

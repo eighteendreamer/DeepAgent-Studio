@@ -58,6 +58,31 @@ pub fn measure_response_request(
     request: &deepagent_models::ResponseRequest,
     image_price: impl FnMut(&deepagent_core::message::MessageAttachment) -> usize,
 ) -> SurfaceTokenBreakdown {
+    measure_response_request_with_count(
+        client,
+        request,
+        image_price,
+        client.count_response_prompt(request),
+    )
+}
+
+/// Async counterpart for live model attempts. Exact wire encoding and
+/// tokenization stay off the executor while the projection retains its totals.
+pub async fn measure_response_request_async(
+    client: &std::sync::Arc<deepagent_models::ModelClient>,
+    request: &deepagent_models::ResponseRequest,
+    image_price: impl FnMut(&deepagent_core::message::MessageAttachment) -> usize,
+) -> SurfaceTokenBreakdown {
+    let count = client.count_response_prompt_async(request).await;
+    measure_response_request_with_count(client, request, image_price, count)
+}
+
+fn measure_response_request_with_count(
+    client: &deepagent_models::ModelClient,
+    request: &deepagent_models::ResponseRequest,
+    image_price: impl FnMut(&deepagent_core::message::MessageAttachment) -> usize,
+    count: deepagent_core::error::Result<Option<usize>>,
+) -> SurfaceTokenBreakdown {
     let original_request = request;
     let request = client.prepare_response_request(request.clone());
     let mut measured = measure_response_surface_for_route(
@@ -66,7 +91,7 @@ pub fn measure_response_request(
         &request.tools,
         image_price,
     );
-    match client.count_response_prompt(original_request) {
+    match count {
         Ok(Some(text_tokens)) => {
             let tokenizer =
                 deepagent_models::tokenizer::DeepSeekTokenizer::for_model(&request.model)

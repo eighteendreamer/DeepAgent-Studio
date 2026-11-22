@@ -64,6 +64,18 @@ pub(super) fn validate_absolute_path(path: &str) -> SshResult<()> {
     Ok(())
 }
 
+pub(super) fn removal_path(path: &str) -> SshResult<&str> {
+    validate_path(path)?;
+    let path = path.trim_end_matches('/');
+    if path.is_empty() {
+        return Err(SshError::InvalidConfig(
+            "cannot remove the remote filesystem root".into(),
+        ));
+    }
+    validate_absolute_path(path)?;
+    Ok(path)
+}
+
 /// Prefixes of an already validated absolute POSIX directory, including root.
 pub(super) fn directory_ancestors(path: &str) -> impl Iterator<Item = &str> {
     std::iter::once("/")

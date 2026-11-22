@@ -104,19 +104,10 @@ pub(super) async fn open(
             .map_err(|error| SshError::Pty(format!("request PTY: {error}")))?;
         acknowledged(&mut reader, &mut pending, "PTY").await?;
         if let Some(cwd) = cwd {
-            let command = format!(
-                "cd -- {} && exec \"${{SHELL:-/bin/sh}}\" -l",
-                crate::remote_file_command::quote(cwd)
-            );
-            writer
-                .exec(true, command)
-                .await
-                .map_err(|error| SshError::Pty(format!("open directory shell: {error}")))?;
+            let command = format!("cd -- {} && exec \"${{SHELL:-/bin/sh}}\" -l", crate::remote_file_command::quote(cwd));
+            writer.exec(true, command).await.map_err(|error| SshError::Pty(format!("open directory shell: {error}")))?;
         } else {
-            writer
-                .request_shell(true)
-                .await
-                .map_err(|error| SshError::Pty(format!("request shell: {error}")))?;
+            writer.request_shell(true).await.map_err(|error| SshError::Pty(format!("request shell: {error}")))?;
         }
         acknowledged(&mut reader, &mut pending, "shell").await
     })

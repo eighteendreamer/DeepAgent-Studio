@@ -494,6 +494,25 @@ setTimeout(() => process.exit(2), 15000).unref();
         ),
     )
     .await;
+    if outcome.is_err() {
+        let event_types = chat.run_events(RUN, None).map(|events| {
+            events
+                .into_iter()
+                .map(|event| event.event_type)
+                .collect::<Vec<_>>()
+        });
+        let log_events = logs.recent(1000).map(|entries| {
+            entries
+                .into_iter()
+                .filter(|entry| entry.run_id.as_deref() == Some(RUN))
+                .map(|entry| (entry.ts_ms, entry.event))
+                .collect::<Vec<_>>()
+        });
+        eprintln!(
+            "MCP fixture timeout: model_requests={}, event_types={event_types:?}, log_events={log_events:?}",
+            model.calls.load(Ordering::Acquire)
+        );
+    }
     ready.close_all().await.unwrap();
     let session = outcome.expect("the MCP result run must finish").unwrap();
     let live = chat.run_events(RUN, None).unwrap();
