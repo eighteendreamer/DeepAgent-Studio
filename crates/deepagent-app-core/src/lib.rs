@@ -32,6 +32,7 @@ pub(crate) mod atomic_file;
 pub mod attachment_service;
 pub mod builtin_resources;
 mod call_usage;
+pub(crate) mod model_calibration;
 pub mod canvas_artifact_service;
 pub mod canvas_artifact_uploads;
 mod canvas_documents;

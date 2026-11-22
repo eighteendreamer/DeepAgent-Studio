@@ -1626,6 +1626,15 @@ pub(crate) struct RunContextRequest<'a> {
     pub(crate) response_history: &'a [ResponseInputItem],
     pub(crate) tools: &'a [ToolSchema],
     pub(crate) context_compacted: bool,
+    /// Per-model-family calibration block (`model_calibration.rs`), embedded
+    /// in the cacheable system prefix. `None` for families without a grounded
+    /// calibration.
+    pub(crate) model_calibration: Option<String>,
+    /// Per-turn re-anchor (goal + todo progress), rendered by the run
+    /// assembler. Appended inside a `<system-reminder>` envelope at the tail
+    /// of the model-visible user prompt; never persisted as user content.
+    /// `None` keeps the prompt untouched.
+    pub(crate) turn_anchor: Option<&'a str>,
 }
 
 pub(crate) struct BuiltRunContext {
@@ -1637,6 +1646,20 @@ pub(crate) struct BuiltRunContext {
     pub(crate) context_usage: deepagent_context::ContextUsageSnapshot,
     /// Disjoint preparation spans, recorded in memory before diagnostic I/O.
     pub(crate) preparation_timings_us: BTreeMap<&'static str, u64>,
+}
+
+/// Append the per-turn re-anchor inside the standard `<system-reminder>`
+/// envelope. Model-visible only: the anchor never re-enters persisted user
+/// content. Blank/absent anchors leave the prompt untouched.
+fn apply_turn_anchor(final_user_prompt: String, anchor: Option<&str>) -> String {
+    match anchor.map(str::trim).filter(|anchor| !anchor.is_empty()) {
+        Some(anchor) => format!(
+            "{}\n\n{}",
+            final_user_prompt,
+            deepagent_context::reminder::wrap(anchor)
+        ),
+        None => final_user_prompt,
+    }
 }
 
 pub(crate) async fn build_run_context(request: RunContextRequest<'_>) -> Result<BuiltRunContext> {
@@ -1691,6 +1714,7 @@ pub(crate) async fn build_run_context(request: RunContextRequest<'_>) -> Result<
             (!user_language.is_empty()).then_some(user_language),
             Some(request.permission_rules),
             &settings.personalization.custom_instructions,
+            request.model_calibration.clone(),
             &mut observe_phase,
         );
     let system_prompt = system_manifest.render();
@@ -1742,6 +1766,7 @@ pub(crate) async fn build_run_context(request: RunContextRequest<'_>) -> Result<
         .await;
     let final_user_prompt =
         compose_prompt_with_attachments(request.prompt_for_model, &user_attachments);
+    let final_user_prompt = apply_turn_anchor(final_user_prompt, request.turn_anchor);
     observe_phase("user_attachments");
     let mut context_usage = build_context_pack_snapshot(
         request.context_policy,
@@ -2272,6 +2297,19 @@ mod cache_live_tests;
 mod tests {
     use super::*;
     use deepagent_context::TokenCounter;
+
+    #[test]
+    fn turn_anchor_is_wrapped_appended_and_never_touches_blank_anchors() {
+        let prompt = "fix the flaky test".to_string();
+        let anchored = apply_turn_anchor(prompt.clone(), Some("Current objective: ship it"));
+        assert!(anchored.starts_with("fix the flaky test\n\n<system-reminder>\n"));
+        assert!(anchored.contains("Current objective: ship it"));
+        assert!(anchored.ends_with("</system-reminder>"));
+
+        // Absent / blank anchors keep the prompt byte-identical.
+        assert_eq!(apply_turn_anchor(prompt.clone(), None), prompt);
+        assert_eq!(apply_turn_anchor(prompt.clone(), Some("   \n  ")), prompt);
+    }
 
     #[tokio::test]
     async fn branch_note_is_shared_by_all_compactors_and_stale_note_falls_back_on_wire() {

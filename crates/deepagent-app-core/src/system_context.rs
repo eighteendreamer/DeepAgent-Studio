@@ -81,6 +81,7 @@ pub(crate) fn build_system_manifest_with_permissions(
         user_language,
         permission_rules,
         "",
+        None,
         &mut |_| {},
     )
     .0
@@ -99,6 +100,7 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
     user_language: Option<&str>,
     permission_rules: Option<&PermissionRules>,
     custom_instructions: &str,
+    model_calibration: Option<String>,
     observe_phase: &mut dyn FnMut(&'static str),
 ) -> (ContextManifest, Vec<deepagent_context::LoadedInstruction>) {
     let today = current_date_string();
@@ -128,6 +130,18 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
     let style_prefix = output_style_block
         .map(|block| format!("{block}\n\n"))
         .unwrap_or_default();
+    // Per-model calibration sits inside the cacheable static prefix (before
+    // the dynamic boundary), matching Tianshu: the block is stable per model,
+    // and switching models restarts the snapshot series instead of silently
+    // rewriting the past.
+    let base = match model_calibration.as_deref() {
+        Some(calibration) if !calibration.trim().is_empty() => format!(
+            "{}\n\n{}",
+            crate::system_prompt::system_prompt_base(),
+            calibration.trim()
+        ),
+        _ => crate::system_prompt::system_prompt_base().to_owned(),
+    };
     let mut assembler = ContextAssembler::new(root)
         .push(
             ContextSourceKind::System,
@@ -137,7 +151,7 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
             true,
             format!(
                 "{base}\n\n{style}{boundary}",
-                base = crate::system_prompt::system_prompt_base(),
+                base = base,
                 style = style_prefix,
                 boundary = SYSTEM_PROMPT_DYNAMIC_BOUNDARY
             ),

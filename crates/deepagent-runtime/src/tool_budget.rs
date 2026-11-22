@@ -7,19 +7,30 @@ use std::path::{Path, PathBuf};
 use deepagent_tools::ToolOutput;
 use sha2::{Digest, Sha256};
 
-const DEFAULT_MAX_TOOL_RESULT_TOKENS: usize = 4_000;
-const DEFAULT_PREVIEW_TOKENS: usize = 2_000;
+const DEFAULT_MAX_TOOL_RESULT_TOKENS: usize = 12_000;
+const DEFAULT_PREVIEW_TOKENS: usize = 6_000;
 const CHARS_PER_TOKEN: usize = 4;
+/// Window-scaled budgets: the default cap grows with the model context window
+/// so large-window models are not starved by a fixed 12K limit. One 32nd of
+/// the window keeps a single tool result far below the attention-precision
+/// range even on 1M-token models, while small windows keep the legacy floor.
+const WINDOW_SCALE_DIVISOR: usize = 32;
+const WINDOW_SCALED_MAX_TOOL_RESULT_TOKENS: usize = 48_000;
 
 /// Runtime configuration for model-visible tool result budgets.
 #[derive(Debug, Clone)]
 pub struct ToolResultBudgetConfig {
-    /// Default maximum estimated tokens before a result is truncated.
+    /// Default maximum estimated tokens before a result is truncated. Used
+    /// verbatim when [`Self::context_window`] is `None`; otherwise it is the
+    /// floor of the window-scaled limit.
     pub max_tokens: usize,
     /// Preview size, in estimated tokens, shown after truncation.
     pub preview_tokens: usize,
     /// Optional per-tool maximum estimated tokens.
     pub per_tool_max_tokens: BTreeMap<String, usize>,
+    /// Model context window, when known. Enables window-scaled budgets:
+    /// `limit = clamp(window / 32, max_tokens, 48_000)`.
+    pub context_window: Option<usize>,
     /// Base directory where full tool results are saved.
     pub output_dir: PathBuf,
     /// Legacy temporary-file cleanup preference. Published result references
@@ -33,6 +44,7 @@ impl Default for ToolResultBudgetConfig {
             max_tokens: DEFAULT_MAX_TOOL_RESULT_TOKENS,
             preview_tokens: DEFAULT_PREVIEW_TOKENS,
             per_tool_max_tokens: BTreeMap::new(),
+            context_window: None,
             output_dir: std::env::temp_dir()
                 .join("deepagent-studio")
                 .join("tool_results"),
@@ -42,13 +54,36 @@ impl Default for ToolResultBudgetConfig {
 }
 
 impl ToolResultBudgetConfig {
-    /// Return the token limit for `tool_name`.
+    /// Window-scaled default limits: `(max_tokens, preview_tokens)`.
+    ///
+    /// Without a known context window this is the configured legacy pair.
+    /// With one, the limit scales linearly with the window between the
+    /// configured floor and [`WINDOW_SCALED_MAX_TOOL_RESULT_TOKENS`], and the
+    /// preview always stays at half the effective limit.
+    fn scaled_limits(&self) -> (usize, usize) {
+        let Some(window) = self.context_window else {
+            return (self.max_tokens.max(1), self.preview_tokens.max(1));
+        };
+        let max = (window / WINDOW_SCALE_DIVISOR)
+            .clamp(self.max_tokens.max(1), WINDOW_SCALED_MAX_TOOL_RESULT_TOKENS);
+        let preview = (max / 2).max(self.preview_tokens.max(1));
+        (max, preview)
+    }
+
+    /// Return the token limit for `tool_name`. A per-tool override always
+    /// wins; otherwise the window-scaled default applies.
     pub fn limit_for(&self, tool_name: &str) -> usize {
         self.per_tool_max_tokens
             .get(tool_name)
             .copied()
-            .unwrap_or(self.max_tokens)
+            .unwrap_or_else(|| self.scaled_limits().0)
             .max(1)
+    }
+
+    /// Return the preview token budget shown after truncation. The preview
+    /// tracks the window-scaled default limit, not per-tool overrides.
+    fn preview_for(&self) -> usize {
+        self.scaled_limits().1
     }
 
     /// Allocate a fresh result identity, even when a provider reuses a call id
@@ -143,7 +178,7 @@ pub(crate) async fn budget_tool_result(
     let persisted = persist_full_output(&config.output_dir, &file_path, &serialized).await;
     let preview = truncate_chars(
         &serialized,
-        config.preview_tokens.max(1).saturating_mul(CHARS_PER_TOKEN),
+        config.preview_for().saturating_mul(CHARS_PER_TOKEN),
     );
     output.truncated = true;
     // Text may be offloaded, but a byte-budgeted image reference must not be
@@ -176,7 +211,7 @@ pub(crate) async fn budget_tool_result(
                 .to_owned();
             budgeted.output.value["saved_path"] = path.to_string_lossy().as_ref().into();
             budgeted.output.value["message"] = format!(
-                "output truncated; full output saved to {}; use offset to read more when the tool supports it",
+                "output truncated; full output saved to {}; do NOT draw conclusions (especially negative ones) from the preview alone -- read the saved file, or re-run with offset / a narrower query, before claiming anything is missing",
                 path.display()
             ).into();
             budgeted.saved = Some(SavedToolResult {
@@ -386,6 +421,7 @@ mod tests {
             max_tokens: 10_000,
             preview_tokens: 2,
             per_tool_max_tokens: per_tool,
+            context_window: None,
             output_dir: dir.path().to_path_buf(),
             cleanup_on_run_end: false,
         };
@@ -395,6 +431,74 @@ mod tests {
 
         assert!(out.truncated);
         assert_eq!(out.value["max_tokens"], 2);
+    }
+
+    #[test]
+    fn window_scaling_keeps_legacy_floor_and_grows_with_the_model_window() {
+        // Unknown window -> legacy fixed budgets, unchanged behaviour.
+        let legacy = ToolResultBudgetConfig::default();
+        assert_eq!(legacy.limit_for("bash"), 12_000);
+
+        // 128K window: window/32 = 4K is below the floor -> stays at 12K.
+        let small = ToolResultBudgetConfig {
+            context_window: Some(131_072),
+            ..Default::default()
+        };
+        assert_eq!(small.limit_for("bash"), 12_000);
+
+        // 1M window: 1_048_576 / 32 = 32_768, inside the clamp range.
+        let large = ToolResultBudgetConfig {
+            context_window: Some(1_048_576),
+            ..Default::default()
+        };
+        assert_eq!(large.limit_for("bash"), 32_768);
+
+        // Huge window clamps at the scaled cap.
+        let huge = ToolResultBudgetConfig {
+            context_window: Some(10_000_000),
+            ..Default::default()
+        };
+        assert_eq!(huge.limit_for("bash"), 48_000);
+
+        // Preview always stays at half the effective default limit.
+        assert_eq!(huge.scaled_limits().1, 24_000);
+        assert_eq!(small.scaled_limits().1, 6_000);
+
+        // Per-tool overrides win over the window-scaled default.
+        let mut per_tool = BTreeMap::new();
+        per_tool.insert("grep".to_string(), 2_000);
+        let overridden = ToolResultBudgetConfig {
+            context_window: Some(1_048_576),
+            per_tool_max_tokens: per_tool,
+            ..Default::default()
+        };
+        assert_eq!(overridden.limit_for("grep"), 2_000);
+        assert_eq!(overridden.limit_for("bash"), 32_768);
+    }
+
+    #[tokio::test]
+    async fn window_scaled_budget_truncates_at_the_scaled_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        // 1M window -> 32_768 token limit; build an output clearly above it.
+        let config = ToolResultBudgetConfig {
+            context_window: Some(1_048_576),
+            output_dir: dir.path().to_path_buf(),
+            ..Default::default()
+        };
+        // ~160KB of text = ~40K estimated tokens > 32_768, but below the
+        // legacy-preview-based expectations of the small-window path.
+        let payload = "x".repeat(160_000);
+        let out = ToolOutput::success(serde_json::json!({ "content": payload }));
+        let out = apply_tool_result_budget(&config, "ses_w", "read_file", "call_w", out).await;
+        assert!(out.truncated);
+        assert_eq!(out.value["max_tokens"], 32_768);
+        assert!(
+            out.value["message"]
+                .as_str()
+                .unwrap()
+                .contains("do NOT draw conclusions"),
+            "truncation hint must carry the partial-view warning"
+        );
     }
 
     #[tokio::test]

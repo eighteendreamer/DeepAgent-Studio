@@ -10,8 +10,6 @@
  * Layouts handled:
  *   0. Flat (`<id>/SKILL.md`)                → copy as-is (docx/pdf/pptx/xlsx)
  *   1. Double-shell (`<id>/<id>/SKILL.md`)  → unwrap to `<id>/SKILL.md`
- *   2. Nested skills (`superpowers/skills/<sub>/SKILL.md`) → keep tree,
- *      strip project-management chrome at the outer dir
  *   3. Custom skill.json (`ui-ux-pro-max-skill/`) → synthesize a minimal
  *      `SKILL.md` from `skill.json` + `README.md` if missing
  *
@@ -71,27 +69,6 @@ const JUNK_FILES = new Set([
   'Thumbs.db',
 ]);
 
-// Extra junk specific to the superpowers outer dir (project-management chrome).
-const SUPERPOWERS_OUTER_SKIP_DIRS = new Set([
-  ...JUNK_DIRS,
-  'tests',
-  'docs',
-  'hooks',
-  'assets',
-  'scripts',
-]);
-const SUPERPOWERS_OUTER_SKIP_FILES = new Set([
-  ...JUNK_FILES,
-  'package.json',
-  'gemini-extension.json',
-  'CODE_OF_CONDUCT.md',
-  'RELEASE-NOTES.md',
-  '.version-bump.json',
-  'AGENTS.md',
-  'CLAUDE.md',
-  'GEMINI.md',
-]);
-
 const counters = {
   filesCopied: 0,
   nonAsciiSkipped: 0,
@@ -112,7 +89,6 @@ const MANAGED_SKILL_IDS = [
   'mcp-builder',
   'planning-with-files',
   'webapp-testing',
-  'superpowers',
   'ui-ux-pro-max-skill',
 ];
 
@@ -252,62 +228,6 @@ function unwrapDoubleShell(skillId, sourceRoot, destRoot) {
 }
 
 /**
- * Process the superpowers monorepo:
- * - Copy each `skills/<sub>/` that contains SKILL.md
- * - Copy LICENSE / README.md at the outer dir for attribution
- * - Filter all the project-management chrome (.git, tests/, hooks/, ...)
- * Returns the list of sub-skill names found.
- */
-function processSuperpowers(sourceRoot, destRoot) {
-  const src = path.join(sourceRoot, 'superpowers');
-  const skillsDir = path.join(src, 'skills');
-  if (!fs.existsSync(skillsDir)) {
-    console.warn('[prebundle-skills] WARN: superpowers/skills/ missing');
-    return [];
-  }
-
-  const dest = path.join(destRoot, 'superpowers');
-  fs.mkdirSync(dest, { recursive: true });
-
-  // Attribution + bundle index files at the outer dir.
-  // - LICENSE / README.md → upstream attribution
-  // - SKILL.md → the bundle's index that shadows the 14 nested sub-skills
-  //   under "parent wins over child" loader rule, so the UI shows a single
-  //   `superpowers` entry instead of 14 individual sub-skill rows.
-  for (const fname of ['SKILL.md', 'LICENSE', 'README.md']) {
-    const fp = path.join(src, fname);
-    if (fs.existsSync(fp) && fs.statSync(fp).isFile()) {
-      fs.copyFileSync(fp, path.join(dest, fname));
-      counters.filesCopied++;
-      logVerbose(`  copy       ${fp} → ${path.join(dest, fname)}`);
-    }
-  }
-
-  // Walk skills/<sub>/ and copy each subdir that contains a SKILL.md.
-  const subSkills = [];
-  const subEntries = fs.readdirSync(skillsDir, { withFileTypes: true });
-  for (const sub of subEntries) {
-    if (!sub.isDirectory()) continue;
-    if (JUNK_DIRS.has(sub.name)) continue;
-    const subSrc = path.join(skillsDir, sub.name);
-    const subSkillMd = path.join(subSrc, 'SKILL.md');
-    if (!fs.existsSync(subSkillMd)) continue;
-    const subDest = path.join(dest, 'skills', sub.name);
-    copyDirRecursive(subSrc, subDest, {
-      skipDirs: JUNK_DIRS,
-      skipFiles: JUNK_FILES,
-    });
-    subSkills.push(sub.name);
-  }
-
-  // The other project-management chrome at the outer dir (.git, .github,
-  // hooks/, tests/, docs/, scripts/, package.json, etc.) is intentionally
-  // NOT copied — that's not skill content.
-
-  return subSkills;
-}
-
-/**
  * Process ui-ux-pro-max-skill:
  * - Copy main content (README, LICENSE, src/, cli/, docs/, screenshots/,
  *   preview/), excluding `.claude/`, `.claude-plugin/`, `.git/`, `.github/`.
@@ -420,18 +340,6 @@ function main() {
   for (const id of DOUBLE_SHELL_SKILL_IDS) {
     const action = unwrapDoubleShell(id, SOURCE_ROOT, DEST_ROOT);
     if (action) summary.push(`  - ${id} (${action})`);
-  }
-
-  // superpowers nested.
-  const superpowersSubs = processSuperpowers(SOURCE_ROOT, DEST_ROOT);
-  if (superpowersSubs.length > 0) {
-    const hasIndex = fs.existsSync(
-      path.join(DEST_ROOT, 'superpowers', 'SKILL.md'),
-    );
-    const shape = hasIndex
-      ? `bundled — ${superpowersSubs.length} sub-skills shadowed by parent SKILL.md`
-      : `${superpowersSubs.length} sub-skills (no parent SKILL.md, will appear flat)`;
-    summary.push(`  - superpowers (${shape}: ${superpowersSubs.join(', ')})`);
   }
 
   // ui-ux-pro-max custom layout.

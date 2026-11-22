@@ -81,6 +81,12 @@ impl GoalRun {
         }))
     }
 
+    /// The raw objective text, for per-turn re-anchoring (no tool-call
+    /// contract prose attached; see [`Self::instruction`]).
+    pub(crate) fn objective(&self) -> &str {
+        &self.goal.objective
+    }
+
     pub(crate) fn instruction(&self) -> String {
         format!(
             "\n\n[Active session goal] Work toward the following user objective. Verify its acceptance criteria. \

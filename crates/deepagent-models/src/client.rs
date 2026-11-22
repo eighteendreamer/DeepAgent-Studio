@@ -196,15 +196,18 @@ impl ModelConfig {
     }
 }
 
+/// One recent exact-wire count per client: keyed by the wire digest, holding
+/// a per-key lock so unrelated prompt encodings proceed independently without
+/// retaining prompt text.
+type PromptCountCache = std::sync::Mutex<Option<([u8; 32], Arc<std::sync::Mutex<Option<usize>>>)>>;
+
 /// A model client over an arbitrary transport.
 pub struct ModelClient {
     transport: Arc<dyn HttpTransport>,
     config: ModelConfig,
     image_file_cache: Option<crate::file_references::DeepSeekImageFileCache>,
     origin: Option<deepagent_core::event::ModelOrigin>,
-    // One recent exact-wire count per client. Per-key locks let unrelated
-    // prompt encodings proceed independently without retaining prompt text.
-    prompt_count_cache: std::sync::Mutex<Option<([u8; 32], Arc<std::sync::Mutex<Option<usize>>>)>>,
+    prompt_count_cache: PromptCountCache,
     #[cfg(test)]
     prompt_count_calls: std::sync::atomic::AtomicUsize,
 }

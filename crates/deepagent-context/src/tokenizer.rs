@@ -17,10 +17,12 @@ pub trait TokenCounter: Send + Sync {
 
 /// A fast, dependency-free heuristic tokenizer.
 ///
-/// Uses a blend of character- and word-based estimation that approximates
-/// typical BPE behaviour for English + code (~4 chars/token). This is only
-/// a cheap fragment-ranking estimate. It can substantially underestimate
-/// Unicode and must not be used as a conservative provider pressure count.
+/// Uses a mixed-script estimate: CJK characters are roughly one token each in
+/// modern BPE vocabularies (weighted at 5/6 to stay slightly conservative),
+/// while Latin/code text averages ~4 chars/token. The estimate is never
+/// fewer than the whitespace word count, which keeps short-word bursts
+/// honest. This is still a cheap fragment-ranking estimate, not a
+/// conservative provider pressure count.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct HeuristicTokenizer;
 
@@ -31,41 +33,57 @@ impl HeuristicTokenizer {
     }
 }
 
+/// Ranges where one character is approximately one BPE token: CJK ideographs
+/// and extensions, kana, and Hangul syllables.
+const CJK_ONE_TOKEN_PER_CHAR_RANGES: &[(u32, u32)] = &[
+    (0x4e00, 0x9fff),
+    (0x3400, 0x4dbf),
+    (0x20000, 0x2a6df),
+    (0x3040, 0x309f),
+    (0x30a0, 0x30ff),
+    (0xac00, 0xd7af),
+];
+
+fn is_cjk_per_char(ch: char) -> bool {
+    let code = ch as u32;
+    CJK_ONE_TOKEN_PER_CHAR_RANGES
+        .iter()
+        .any(|&(low, high)| code >= low && code <= high)
+}
+
 impl TokenCounter for HeuristicTokenizer {
     fn source(&self) -> &'static str {
-        "heuristic_char4_estimate"
+        "heuristic_mixed_script_estimate"
     }
 
     fn count(&self, text: &str) -> usize {
         if text.is_empty() {
             return 0;
         }
-        // Approximate by characters/4, but never fewer than the word count,
-        // and at least 1 for non-empty input.
-        let chars = text.chars().count();
-        let by_chars = chars.div_ceil(4);
+        let (other, cjk) =
+            text.chars()
+                .fold((0usize, 0usize), |(other, cjk), ch| {
+                    if is_cjk_per_char(ch) {
+                        (other, cjk + 1)
+                    } else {
+                        (other + 1, cjk)
+                    }
+                });
+        let by_script = other.div_ceil(4) + cjk.saturating_mul(5).div_ceil(6);
         let by_words = text.split_whitespace().count();
-        by_chars.max(by_words).max(1)
+        by_script.max(by_words).max(1)
     }
 }
 
 /// Mixed-script estimate used by Tianshu's request budgeting (`src/compact/micro.ts`).
+///
+/// Kept as a named alias so meter routing keeps its own `source()` label; the
+/// estimate itself has a single implementation in [`HeuristicTokenizer`].
 pub(crate) struct TianshuTokenEstimate;
 
 impl TokenCounter for TianshuTokenEstimate {
     fn count(&self, text: &str) -> usize {
-        let (other, cjk) =
-            text.chars()
-                .fold((0usize, 0usize), |(other, cjk), ch| match ch as u32 {
-                    0x4e00..=0x9fff
-                    | 0x3400..=0x4dbf
-                    | 0x20000..=0x2a6df
-                    | 0x3040..=0x309f
-                    | 0x30a0..=0x30ff
-                    | 0xac00..=0xd7af => (other, cjk + 1),
-                    _ => (other + 1, cjk),
-                });
-        other.div_ceil(4) + cjk.saturating_mul(5).div_ceil(6)
+        HeuristicTokenizer.count(text)
     }
 
     fn source(&self) -> &'static str {
@@ -150,5 +168,19 @@ mod tests {
         // Many short words: word count dominates the char/4 estimate.
         let text = "a a a a a a a a";
         assert!(t.count(text) >= 8);
+    }
+
+    #[test]
+    fn cjk_text_is_not_undercounted_by_char4() {
+        let t = HeuristicTokenizer::new();
+        // 60 CJK chars: ~one token each (50 by the 5/6 weighting), while the
+        // legacy chars/4 formula would have claimed 15.
+        let text = "中".repeat(60);
+        assert_eq!(t.count(&text), 50);
+        // Mixed script: Latin part scales by chars/4, CJK part by 5/6.
+        let mixed = format!("{}{}", "a".repeat(40), "中".repeat(12));
+        assert_eq!(t.count(&mixed), 10 + 10);
+        // English behaviour is unchanged.
+        assert_eq!(t.count("hello world"), 3);
     }
 }

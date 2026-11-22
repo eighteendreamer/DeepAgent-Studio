@@ -13,7 +13,6 @@ import {
   Search,
   Server,
   Settings,
-  Target,
   Terminal,
   X,
   type LucideIcon,
@@ -42,7 +41,6 @@ function visualFor(skill: Skill): { icon: LucideIcon; bg: string } {
     "mcp-builder": { icon: Server, bg: "bg-indigo-100 text-indigo-600" },
     "planning-with-files": { icon: PenLine, bg: "bg-blue-100 text-blue-600" },
     "rust-backend-review": { icon: GitBranch, bg: "bg-orange-100 text-orange-600" },
-    superpowers: { icon: Target, bg: "bg-pink-100 text-pink-600" },
     "ui-ux-pro-max-skill": { icon: Layers, bg: "bg-green-100 text-green-600" },
     "webapp-testing": { icon: Terminal, bg: "bg-yellow-100 text-yellow-700" },
   };

@@ -155,6 +155,35 @@ fn todo_reminder_progress_from_events(
     Ok(None)
 }
 
+/// Render the per-turn re-anchor block: active session goal + todo progress.
+///
+/// Tianshu-style `<context-update>` minimal form — re-states the task state
+/// near the tail of every user turn so long tasks and post-compaction runs
+/// keep their objective. Returns `None` when there is nothing to anchor (no
+/// active goal and an empty todo list), keeping simple Q&A prompts clean.
+fn render_turn_anchor(
+    objective: Option<&str>,
+    todo_store: &deepagent_builtins::TodoStore,
+) -> Option<String> {
+    let objective = objective.map(str::trim).filter(|text| !text.is_empty());
+    let todos = todo_store.snapshot();
+    if objective.is_none() && todos.is_empty() {
+        return None;
+    }
+    let mut out = String::from(
+        "Turn anchor -- re-stating the current task state. Continue from the \
+         unfinished work; do not redo completed items.",
+    );
+    if let Some(objective) = objective {
+        out.push_str(&format!("\nCurrent objective: {objective}"));
+    }
+    if !todos.is_empty() {
+        out.push('\n');
+        out.push_str(todo_store.format_snapshot().trim());
+    }
+    Some(out)
+}
+
 /// Holds references to every [`ChatService`](crate::ChatService) field the run
 /// pipeline touches. Constructed by [`ChatService::run_assembler`] and consumed
 /// by a single [`RunAssembler::run`] call.
@@ -1015,11 +1044,19 @@ impl<'a> RunAssembler<'a> {
                 return Ok(session_id);
             }
         }
+        // Per-turn re-anchor (Tianshu-style context-update, minimal form):
+        // the active goal and the todo progress are re-stated near the tail of
+        // every user turn so long tasks and post-compaction runs keep their
+        // objective. The goal-mode instruction below already anchors goal runs;
+        // the anchor additionally carries the todo working state.
+        let mut active_goal_objective: Option<String> = None;
         if let Some(goal) = &goal {
             if !planning && goal.is_current()? {
+                active_goal_objective = Some(goal.objective().to_owned());
                 model_prompt.push_str(&goal.instruction());
             }
         }
+        let turn_anchor = render_turn_anchor(active_goal_objective.as_deref(), &todo_store);
         let prompt_for_model = model_prompt.as_str();
         let effective_reasoning_effort = reasoning_effort;
         let model_capability = client.capability(&model);
@@ -1174,6 +1211,8 @@ impl<'a> RunAssembler<'a> {
             response_history: &response_history,
             tools: &tools,
             context_compacted,
+            model_calibration: crate::model_calibration::calibration_block(&model),
+            turn_anchor: turn_anchor.as_deref(),
         };
         let context_build_started = std::time::Instant::now();
         let run_context = {
@@ -1562,6 +1601,7 @@ impl<'a> RunAssembler<'a> {
                     session.id(),
                 ),
             )),
+            context_window: Some(model_capability.context_window),
         })?;
         append_run_preparation_phase(
             self.runtime_logs,
@@ -2070,6 +2110,9 @@ impl<'a> RunAssembler<'a> {
                 cancellation: cancellation.cancellation(),
             },
             nested_instructions: None,
+            context_window: run_model
+                .as_ref()
+                .map(|rm| rm.client.capability(&rm.model).context_window),
         })?;
         let mut config = kernel_runtime.config;
         // Nodes need the original bounded HTTP value, not the model preview or
@@ -2863,5 +2906,54 @@ mod attachment_mapping_tests {
             .is_some_and(|p| p.ends_with("a.png")));
         assert_eq!(mapped[1].kind, "text");
         assert!(mapped[1].path.is_none());
+    }
+}
+
+#[cfg(test)]
+mod turn_anchor_tests {
+    use super::*;
+    use deepagent_builtins::{TodoItem, TodoStatus, TodoStore};
+
+    #[test]
+    fn anchor_is_none_without_goal_and_with_empty_todos() {
+        let store = TodoStore::new();
+        assert!(render_turn_anchor(None, &store).is_none());
+        assert!(render_turn_anchor(Some("  \n"), &store).is_none());
+    }
+
+    #[test]
+    fn anchor_carries_goal_and_todo_progress() {
+        let store = TodoStore::new();
+        store.replace(vec![
+            TodoItem {
+                content: "Run the test suite".into(),
+                status: TodoStatus::Completed,
+                active_form: "Running the test suite".into(),
+            },
+            TodoItem {
+                content: "Wire the reminder".into(),
+                status: TodoStatus::InProgress,
+                active_form: "Wiring the reminder".into(),
+            },
+        ]);
+
+        let anchor = render_turn_anchor(Some("Deliver the ledger CLI"), &store).unwrap();
+        assert!(anchor.contains("Current objective: Deliver the ledger CLI"));
+        assert!(anchor.contains("Current todo list (pending: 0, in_progress: 1, completed: 1):"));
+        assert!(anchor.contains("- [x] Run the test suite"));
+        assert!(anchor.contains("- [~] Wiring the reminder"));
+        assert!(anchor.contains("do not redo completed items"));
+
+        // Todos alone (no session goal) still anchor progress.
+        let todos_only = render_turn_anchor(None, &store).unwrap();
+        assert!(todos_only.contains("Current todo list"));
+        assert!(!todos_only.contains("Current objective"));
+
+        // Goal alone (empty todos) anchors the objective.
+        let empty_store = TodoStore::new();
+        let goal_only = render_turn_anchor(Some("  Deliver the ledger CLI  "), &empty_store)
+            .unwrap();
+        assert!(goal_only.contains("Current objective: Deliver the ledger CLI"));
+        assert!(!goal_only.contains("Current todo list"));
     }
 }

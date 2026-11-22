@@ -82,6 +82,7 @@ async fn observe_fixture(
             cancellation: cancellation.clone(),
         },
         nested_instructions: None,
+        context_window: None,
     })
     .unwrap();
     let mut config = runtime.config;

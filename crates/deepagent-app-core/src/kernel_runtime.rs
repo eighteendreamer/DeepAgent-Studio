@@ -27,6 +27,10 @@ pub(crate) struct KernelRuntimeConfigRequest<'a> {
     /// directories. `None` for callers without a hook registry (tests).
     pub(crate) nested_instructions:
         Option<Arc<crate::nested_instructions::NestedInstructionsDecorator>>,
+    /// Resolved model context window, when the caller has already resolved
+    /// the run model. Enables window-scaled tool result budgets; `None`
+    /// keeps the legacy fixed budget.
+    pub(crate) context_window: Option<usize>,
 }
 
 pub(crate) struct KernelRuntimeConfig {
@@ -74,6 +78,7 @@ pub(crate) fn build_kernel_runtime_config(
         tool_result_budget: ToolResultBudgetConfig {
             output_dir: PathBuf::from(request.tool_results_dir),
             per_tool_max_tokens,
+            context_window: request.context_window,
             ..Default::default()
         },
         ..Default::default()
