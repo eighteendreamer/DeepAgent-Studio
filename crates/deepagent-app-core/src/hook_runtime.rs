@@ -23,15 +23,15 @@ use deepagent_tools::{PermissionSet, RiskLevel, ToolExecutionContext, ToolRegist
 static HOOK_EVENT_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[cfg(test)]
-#[path = "hook_cancellation_tests.rs"]
+#[path = "hook_runtime/hook_cancellation_tests.rs"]
 mod cancellation_tests;
 
 #[cfg(test)]
-#[path = "hook_read_only_tests.rs"]
+#[path = "hook_runtime/hook_read_only_tests.rs"]
 mod read_only_tests;
 
 #[cfg(test)]
-#[path = "hook_read_only_lifecycle_tests.rs"]
+#[path = "hook_runtime/hook_read_only_lifecycle_tests.rs"]
 mod read_only_lifecycle_tests;
 
 /// Result of a settings-page hook test run (any of the 5 action types).

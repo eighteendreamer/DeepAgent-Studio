@@ -15,7 +15,7 @@ use deepagent_tools::ToolExecutionContext;
 const FORMAT: &str = "deepagent.events.v1";
 
 #[cfg(test)]
-#[path = "hook_input_tests.rs"]
+#[path = "hook_input/hook_input_tests.rs"]
 mod tests;
 
 struct NativeView {

@@ -193,4 +193,5 @@ impl CommandRunner for VerificationCommands {
 mod tests;
 
 #[cfg(all(test, windows))]
+#[path = "verification_commands/lifecycle_tests.rs"]
 mod lifecycle_tests;

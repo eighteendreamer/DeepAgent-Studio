@@ -219,6 +219,7 @@ fn upload_unavailable(id: &str) -> CoreError {
 }
 
 #[cfg(test)]
+#[path = "canvas_artifact_uploads/ownership_tests.rs"]
 mod ownership_tests;
 
 #[cfg(test)]

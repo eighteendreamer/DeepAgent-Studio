@@ -526,6 +526,7 @@ impl std::fmt::Debug for CostService {
 }
 
 #[cfg(test)]
+#[path = "cost_service/budget_tests.rs"]
 mod budget_tests;
 
 #[cfg(test)]

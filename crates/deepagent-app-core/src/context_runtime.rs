@@ -30,10 +30,11 @@ use crate::system_context::build_context_pack_snapshot;
 use crate::tool_manifest::{deferred_tools_announcement, ToolManifest};
 
 #[cfg(test)]
-#[path = "memory_surface_acceptance_tests.rs"]
+#[path = "context_runtime/memory_surface_acceptance_tests.rs"]
 mod memory_surface;
 
 #[cfg(all(test, windows))]
+#[path = "context_runtime/h111_tests.rs"]
 #[path = "context_runtime/h111_tests.rs"]
 mod h111_tests;
 
@@ -2287,10 +2288,11 @@ or updated resources.\n\n<invoked-skills>\n",
 mod summary_audit;
 
 #[cfg(test)]
-#[path = "context_file_authority_tests.rs"]
+#[path = "context_runtime/context_file_authority_tests.rs"]
 mod file_authority_tests;
 
 #[cfg(all(test, feature = "web"))]
+#[path = "context_runtime/cache_live_tests.rs"]
 mod cache_live_tests;
 
 #[cfg(test)]

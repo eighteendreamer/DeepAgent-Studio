@@ -466,7 +466,7 @@ impl AttachmentDataResolver for FileAttachmentResolver {
 }
 
 #[cfg(test)]
-#[path = "attachment_storage_tests.rs"]
+#[path = "attachment_service/attachment_storage_tests.rs"]
 mod storage_tests;
 
 #[cfg(test)]

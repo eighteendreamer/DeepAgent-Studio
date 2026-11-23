@@ -384,7 +384,8 @@ impl Default for AppMobileService {
 }
 
 #[cfg(test)]
-#[path = "mobile_snapshot_tests.rs"]
+#[path = "mobile_service/mobile_snapshot_tests.rs"]
+#[path = "skills_service/snapshot_tests.rs"]
 mod snapshot_tests;
 
 #[cfg(test)]

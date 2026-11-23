@@ -33,27 +33,27 @@ use crate::tool_manifest::{
 };
 
 #[cfg(test)]
-#[path = "subagent_modalities_tests.rs"]
+#[path = "subagent_runner/subagent_modalities_tests.rs"]
 mod modalities_tests;
 
 #[cfg(test)]
-#[path = "subagent_tokenizer_tests.rs"]
+#[path = "subagent_runner/subagent_tokenizer_tests.rs"]
 mod tokenizer_tests;
 
 #[cfg(all(test, feature = "web"))]
-#[path = "subagent_search_capability_tests.rs"]
+#[path = "subagent_runner/subagent_search_capability_tests.rs"]
 mod search_capability_tests;
 
 #[cfg(test)]
-#[path = "subagent_deadline_tests.rs"]
+#[path = "subagent_runner/subagent_deadline_tests.rs"]
 mod deadline_tests;
 
 #[cfg(test)]
-#[path = "subagent_control_scope_tests.rs"]
+#[path = "subagent_runner/subagent_control_scope_tests.rs"]
 mod control_scope_tests;
 
 #[cfg(test)]
-#[path = "subagent_resume_tests.rs"]
+#[path = "subagent_runner/subagent_resume_tests.rs"]
 mod resume_tests;
 
 /// Runs a sub-agent for the `task` tool: a nested agent loop over a sub-registry
@@ -1515,7 +1515,7 @@ impl deepagent_subagents::SubAgentExecutor for DagSubagentExecutor {
 }
 
 #[cfg(test)]
-#[path = "subagent_workspace_tests.rs"]
+#[path = "subagent_runner/subagent_workspace_tests.rs"]
 mod workspace_tests;
 
 #[cfg(test)]

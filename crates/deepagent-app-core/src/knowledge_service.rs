@@ -1341,7 +1341,7 @@ impl deepagent_runtime::RelevantMemoryProvider for KnowledgeMemoryProvider {
 }
 
 #[cfg(test)]
-#[path = "knowledge_project_tests.rs"]
+#[path = "knowledge_service/knowledge_project_tests.rs"]
 mod project_tests;
 
 #[cfg(test)]

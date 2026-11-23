@@ -77,13 +77,16 @@ use crate::tool_manifest::DiscoveredToolSet;
 
 #[cfg(all(test, windows))]
 #[path = "chat_service/hook_base_tests.rs"]
+#[path = "chat_service/hook_base_tests.rs"]
 mod hook_base_tests;
 #[path = "chat_service/scheduled.rs"]
 mod scheduled;
 #[cfg(test)]
 #[path = "chat_service/session_end_tests.rs"]
+#[path = "chat_service/session_end_tests.rs"]
 mod session_end_tests;
 #[cfg(all(test, windows))]
+#[path = "chat_service/session_metadata_tests.rs"]
 #[path = "chat_service/session_metadata_tests.rs"]
 mod session_metadata_tests;
 #[cfg(test)]

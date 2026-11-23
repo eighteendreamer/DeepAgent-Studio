@@ -62,6 +62,7 @@ pub mod file_preview_service;
 pub mod file_transfer_service;
 pub mod file_workspace;
 #[cfg(test)]
+#[path = "tests/git_context_invalidation_tests.rs"]
 mod git_context_invalidation_tests;
 pub mod git_service;
 pub mod goal_mode;

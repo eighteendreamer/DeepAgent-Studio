@@ -40,9 +40,11 @@ use probe_cache::RuntimeProbeCache;
 
 #[cfg(test)]
 #[path = "runtime_service/probe_cache_tests.rs"]
+#[path = "runtime_service/probe_cache_tests.rs"]
 mod probe_cache_tests;
 
 #[cfg(test)]
+#[path = "runtime_service/download_integrity_tests.rs"]
 #[path = "runtime_service/download_integrity_tests.rs"]
 mod download_integrity_tests;
 

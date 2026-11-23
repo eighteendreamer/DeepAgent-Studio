@@ -590,7 +590,7 @@ fn office_skill_for_path(path: &str) -> Option<&'static str> {
 }
 
 #[cfg(test)]
-#[path = "hook_policy_tests.rs"]
+#[path = "hook_assembly/hook_policy_tests.rs"]
 mod policy_tests;
 
 #[cfg(test)]

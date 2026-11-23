@@ -29,6 +29,7 @@ use sha2::{Digest, Sha256};
 
 mod integrity;
 #[cfg(test)]
+#[path = "canvas_artifact_service/integrity_tests.rs"]
 mod integrity_tests;
 
 /// URI scheme stored on canvas nodes instead of the bytes themselves.

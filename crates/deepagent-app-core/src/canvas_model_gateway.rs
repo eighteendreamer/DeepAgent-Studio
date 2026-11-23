@@ -1950,23 +1950,28 @@ impl CanvasModelGateway {
 
 #[cfg(test)]
 #[path = "canvas_model_gateway/audio_input_tests.rs"]
+#[path = "canvas_model_gateway/audio_input_tests.rs"]
 mod audio_input_tests;
 
 #[cfg(test)]
+#[path = "canvas_model_gateway/error_body_tests.rs"]
 #[path = "canvas_model_gateway/error_body_tests.rs"]
 mod error_body_tests;
 
 #[cfg(test)]
 #[path = "canvas_model_gateway/video_download_tests.rs"]
+#[path = "canvas_model_gateway/video_download_tests.rs"]
 mod video_download_tests;
 
 #[cfg(test)]
+#[path = "canvas_model_gateway/image_output_tests.rs"]
 mod image_output_tests;
 
 #[cfg(test)]
 mod media_test_support;
 
 #[cfg(test)]
+#[path = "canvas_model_gateway/speech_output_tests.rs"]
 mod speech_output_tests;
 
 // Media workflows retain the real AppCore/Kernel/provider consumers while

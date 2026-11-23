@@ -35,7 +35,8 @@ use crate::{ArchiveService, ProjectService, SessionStateService};
 mod run_interruption;
 
 #[cfg(test)]
-#[path = "fork_preparation_tests.rs"]
+#[path = "service/fork_preparation_tests.rs"]
+#[path = "service/fork_preparation_tests.rs"]
 mod fork_preparation_tests;
 
 /// Elect this process as the data root's primary host, or mark it standby.

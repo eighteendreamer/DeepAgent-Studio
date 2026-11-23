@@ -325,5 +325,5 @@ impl OwnedCallUsage {
 }
 
 #[cfg(test)]
-#[path = "call_usage_tests.rs"]
+#[path = "call_usage/call_usage_tests.rs"]
 mod tests;
