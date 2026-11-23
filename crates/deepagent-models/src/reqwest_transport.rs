@@ -24,6 +24,23 @@ pub struct ReqwestTransport {
     sensitive_headers_guarded: bool,
 }
 
+/// Flatten a reqwest error with its full source chain into one line.
+///
+/// `reqwest::Error`'s `Display` only names the top-level phase ("error
+/// sending request for url ..."), while the actionable cause (DNS lookup
+/// failure, TCP connect refused/reset, TLS alert) lives in the `source()`
+/// chain. Persisting only `format!("{e}")` made transport failures
+/// undiagnosable from the runtime log; this keeps every cause on record.
+fn format_request_error(error: &reqwest::Error) -> String {
+    let mut text = format!("request failed: {error}");
+    let mut cause = std::error::Error::source(error);
+    while let Some(current) = cause {
+        text.push_str(&format!(" | caused by: {current}"));
+        cause = current.source();
+    }
+    text
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct TransportTimeouts {
     pub connect: Duration,
@@ -413,7 +430,7 @@ impl ReqwestTransport {
             )
             .await
             .map_err(|e| CoreError::other(format!("request failed: {e}")))?
-            .map_err(|e| CoreError::other(format!("request failed: {e}")))?;
+            .map_err(|e| CoreError::other(format_request_error(&e)))?;
 
         if !response.status().is_success() {
             let status = response.status();
@@ -460,7 +477,7 @@ impl ReqwestTransport {
             let Some(item) = item else {
                 break;
             };
-            let bytes = item.map_err(|e| CoreError::other(format!("stream error: {e}")))?;
+            let bytes = item.map_err(|e| CoreError::other(format_request_error(&e)))?;
             pending.extend_from_slice(&bytes);
 
             // Decode as much valid UTF-8 as possible, retaining a trailing
