@@ -785,7 +785,11 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
                 .await
             {
                 Ok(decision) => streaming_tools.normalize_decision(decision)?,
-                Err(_e) if self.is_cancelled() => {
+                Err(e) if self.is_cancelled() => {
+                    // 供应商/传输错误可能与取消竞态：吞掉错误会把可诊断的
+                    // 供应商故障伪装成 "cancelled by user"。先发布失败原因
+                    // （run_failed 事件供 UI 取回），再保持取消终态语义。
+                    self.emit(RuntimeEvent::RunFailed { reason: e.to_string() });
                     session.transition_task(task, TaskState::Failed)?;
                     self.emit(RuntimeEvent::RunCancelled {
                         edited_files: self.collect_edited_files(),

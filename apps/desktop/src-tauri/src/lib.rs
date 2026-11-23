@@ -679,22 +679,45 @@ struct SessionCompletedPayload {
 /// the run ledger here is the only way for Desktop to distinguish a user stop
 /// from a successful completion without adding a second result channel.
 fn run_was_cancelled(chat: &deepagent_app_core::ChatService, run_id: &str) -> bool {
-    chat.run_events(run_id, None)
-        .ok()
-        .and_then(|events| {
-            events
-                .into_iter()
-                .rev()
-                .find(|event| event.event_type == "run_terminal")
-        })
-        .and_then(|event| {
-            event
-                .data
-                .get("kind")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)
-        })
-        .is_some_and(|kind| kind == "cancelled")
+    run_terminal_outcome(chat, run_id).0
+}
+
+/// `(cancelled, failure_reason)` —— 供应商/传输错误与用户取消竞态时，
+/// run_failed 事件携带的错误原文优先于 "cancelled by user" 兜底文案。
+fn run_terminal_outcome(
+    chat: &deepagent_app_core::ChatService,
+    run_id: &str,
+) -> (bool, Option<String>) {
+    let events = match chat.run_events(run_id, None) {
+        Ok(events) => events,
+        Err(_) => return (false, None),
+    };
+    let mut cancelled = false;
+    let mut failure_reason = None;
+    for event in events.iter().rev() {
+        match event.event_type.as_str() {
+            // 倒序遍历：最近一条 run_terminal 决定是否取消。
+            "run_terminal" => {
+                cancelled = event
+                    .data
+                    .get("kind")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|kind| kind == "cancelled");
+            }
+            "run_failed" => {
+                failure_reason = event
+                    .data
+                    .get("reason")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned);
+            }
+            _ => {}
+        }
+        if cancelled && failure_reason.is_some() {
+            break;
+        }
+    }
+    (cancelled, failure_reason)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1233,15 +1256,21 @@ async fn test_web_search_engine(
     state.run_events.bump();
     let _ = app.emit(
         "session://completed",
-        SessionCompletedPayload {
-            run_id,
-            session_id: Some(result.session_id.clone()),
-            status: if run_was_cancelled(&state.chat, &result.run_id) {
-                "cancelled".into()
-            } else {
-                "completed".into()
-            },
-            error: None,
+        {
+            let (cancelled, failure_reason) =
+                run_terminal_outcome(&state.chat, &result.run_id);
+            SessionCompletedPayload {
+                run_id,
+                session_id: Some(result.session_id.clone()),
+                status: if cancelled {
+                    "cancelled".into()
+                } else if failure_reason.is_some() {
+                    "failed".into()
+                } else {
+                    "completed".into()
+                },
+                error: failure_reason,
+            }
         },
     );
     Ok(result)
@@ -2140,11 +2169,16 @@ async fn start_chat_v2(
             .await
         };
         let completed = match &result {
-            Ok(session_id) if run_was_cancelled(&chat, &run_id) => SessionCompletedPayload {
-                run_id: run_id.clone(),
-                session_id: Some(session_id.clone()),
-                status: "cancelled".to_string(),
-                error: Some("cancelled by user".to_string()),
+            Ok(session_id) if run_was_cancelled(&chat, &run_id) => {
+                let (cancelled, failure_reason) = run_terminal_outcome(&chat, &run_id);
+                SessionCompletedPayload {
+                    run_id: run_id.clone(),
+                    session_id: Some(session_id.clone()),
+                    status: if cancelled { "cancelled".to_string() } else { "failed".to_string() },
+                    error: Some(
+                        failure_reason.unwrap_or_else(|| "cancelled by user".to_string()),
+                    ),
+                }
             },
             Ok(session_id) => SessionCompletedPayload {
                 run_id: run_id.clone(),
@@ -3175,11 +3209,16 @@ async fn start_workflow(
             )
             .await;
         let completed = match &result {
-            Ok(session_id) if run_was_cancelled(&chat, &run_id) => SessionCompletedPayload {
-                run_id: run_id.clone(),
-                session_id: Some(session_id.clone()),
-                status: "cancelled".to_string(),
-                error: Some("cancelled by user".to_string()),
+            Ok(session_id) if run_was_cancelled(&chat, &run_id) => {
+                let (cancelled, failure_reason) = run_terminal_outcome(&chat, &run_id);
+                SessionCompletedPayload {
+                    run_id: run_id.clone(),
+                    session_id: Some(session_id.clone()),
+                    status: if cancelled { "cancelled".to_string() } else { "failed".to_string() },
+                    error: Some(
+                        failure_reason.unwrap_or_else(|| "cancelled by user".to_string()),
+                    ),
+                }
             },
             Ok(session_id) => SessionCompletedPayload {
                 run_id: run_id.clone(),
