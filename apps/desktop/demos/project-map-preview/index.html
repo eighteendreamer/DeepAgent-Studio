@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>项目地图效果图</title>
+  <script src="https://unpkg.com/vis-network@9.1.6/standalone/umd/vis-network.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f0f1a;
+      --panel: #16162a;
+      --border: #2a2a4e;
+      --input-border: #3a3a5e;
+      --text: #e8e8ef;
+      --text-2: #a3a3b8;
+      --text-3: #d0d0dc;
+      --muted: #6d6d85;
+      --count: #8b8ba3;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+    #stage { flex: 1; min-width: 0; position: relative; }
+    #graph { position: absolute; inset: 0; }
+    #caption {
+      position: absolute;
+      top: 14px;
+      left: 16px;
+      z-index: 2;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      color: var(--text-2);
+      pointer-events: none;
+    }
+    #zoom {
+      position: absolute;
+      right: 16px;
+      bottom: 16px;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 4px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(22, 22, 42, 0.92);
+    }
+    #zoom button {
+      height: 28px;
+      min-width: 28px;
+      padding: 0 8px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text-2);
+      cursor: pointer;
+      font-size: 12px;
+    }
+    #zoom button:hover { background: var(--border); color: var(--text); }
+    #sidebar {
+      width: 280px;
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #info-panel { padding: 14px 14px 12px; border-bottom: 1px solid var(--border); }
+    #info-panel h3, #legend-wrap h3 {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-2);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    #info-content { font-size: 13px; color: var(--text-3); line-height: 1.55; min-height: 52px; }
+    #info-content .name { color: var(--text); font-weight: 600; margin-bottom: 4px; word-break: break-word; }
+    #info-content .field { margin-top: 3px; color: var(--text-2); font-size: 12px; }
+    #info-content .empty { color: var(--muted); }
+    #legend-wrap { flex: 1; overflow-y: auto; padding: 12px 14px 8px; }
+    #legend-controls { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    #legend-controls label, .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-2);
+      user-select: none;
+    }
+    .legend-item { padding: 4px 2px; border-radius: 4px; cursor: pointer; color: var(--text); }
+    .legend-item:hover { background: var(--border); }
+    .legend-item.dimmed { opacity: 0.35; }
+    .legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .legend-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .legend-count { color: var(--count); font-size: 11px; font-variant-numeric: tabular-nums; }
+    .legend-cb, #select-all-cb {
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border: 1.5px solid var(--input-border);
+      border-radius: 3px;
+      background: var(--bg);
+      cursor: pointer;
+      position: relative;
+      flex-shrink: 0;
+      margin: 0;
+    }
+    .legend-cb:checked, #select-all-cb:checked { background: #4E79A7; border-color: #4E79A7; }
+    .legend-cb:checked::after, #select-all-cb:checked::after {
+      content: "";
+      position: absolute;
+      left: 3.5px;
+      top: 1px;
+      width: 4px;
+      height: 7px;
+      border: solid #fff;
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+    #select-all-cb:indeterminate { background: #4E79A7; border-color: #4E79A7; }
+    #select-all-cb:indeterminate::after {
+      content: "";
+      position: absolute;
+      left: 2px;
+      top: 5px;
+      width: 8px;
+      height: 2px;
+      background: #fff;
+      border: 0;
+      transform: none;
+    }
+    #stats {
+      padding: 10px 14px;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div id="caption">效果图 · 示意数据</div>
+    <div id="graph"></div>
+    <div id="zoom">
+      <button type="button" id="zoom-out" aria-label="缩小">−</button>
+      <button type="button" id="zoom-reset" aria-label="重置缩放">100%</button>
+      <button type="button" id="zoom-in" aria-label="放大">+</button>
+      <button type="button" id="zoom-fit" aria-label="适应画布">适应</button>
+    </div>
+  </div>
+  <aside id="sidebar">
+    <div id="info-panel">
+      <h3>节点</h3>
+      <div id="info-content"><span class="empty">点击一个节点查看</span></div>
+    </div>
+    <div id="legend-wrap">
+      <h3>社区</h3>
+      <div id="legend-controls">
+        <label><input id="select-all-cb" type="checkbox" checked />全选</label>
+      </div>
+      <div id="legend"></div>
+    </div>
+    <div id="stats"></div>
+  </aside>
+  <script>
+    const COLORS = ["#4E79A7", "#F28E2B", "#E15759", "#76B7B2", "#59A14F", "#EDC948", "#B07AA1", "#FF9DA7", "#9C755F", "#BAB0AC", "#4E79A7", "#F28E2B"];
+    const GROUPS = [
+      ["APIRouter", 22],
+      ["SecurityBase", 16],
+      ["v2", 12],
+      ["FastAPIDeprecationWarning", 11],
+      ["FastAPI", 15],
+      ["BaseModelWithConfig", 13],
+      ["Scope", 9],
+      ["HTTPException", 10],
+      ["models", 8],
+      ["utils", 11],
+      ["ModelField", 8],
+      ["PathLike", 7],
+    ];
+
+    const rawNodes = [];
+    const rawEdges = [];
+    const legend = [];
+    const byId = new Map();
+
+    const spots = [[0, -20], [150, -70], [-140, -40], [70, 110], [-40, -150], [190, 80], [-180, 70], [30, 170], [-110, 130], [210, -20], [-60, 40], [120, -150]];
+    GROUPS.forEach(([label, count], community) => {
+      const [cx, cy] = spots[community];
+      const ids = [];
+      for (let i = 0; i < count; i += 1) {
+        const id = community + ":" + i;
+        const name = i === 0 ? label : label + "." + ["get", "post", "init", "call", "validate", "encode", "resolve", "bind", "open", "parse"][i % 10] + (i > 10 ? i : "");
+        const spin = i * 2.399;
+        const radius = i === 0 ? 0 : 28 + (i % 5) * 16;
+        const node = {
+          id,
+          label: name,
+          community,
+          communityName: label,
+          color: COLORS[community % COLORS.length],
+          x: cx + Math.cos(spin) * radius,
+          y: cy + Math.sin(spin) * radius,
+        };
+        rawNodes.push(node);
+        byId.set(id, node);
+        ids.push(id);
+      }
+      const hub = ids[0];
+      for (let i = 1; i < ids.length; i += 1) rawEdges.push([hub, ids[i]]);
+      for (let i = 1; i < ids.length; i += 1) rawEdges.push([ids[i], ids[(i % (ids.length - 1)) + 1]]);
+      legend.push({ community, label, color: COLORS[community % COLORS.length], count, ids });
+    });
+
+    for (let i = 0; i < GROUPS.length; i += 1) {
+      rawEdges.push([i + ":0", ((i + 1) % GROUPS.length) + ":0"]);
+      if (i % 3 === 0) rawEdges.push([i + ":1", ((i + 4) % GROUPS.length) + ":2"]);
+    }
+
+    const degree = new Map();
+    for (const [from, to] of rawEdges) {
+      degree.set(from, (degree.get(from) || 0) + 1);
+      degree.set(to, (degree.get(to) || 0) + 1);
+    }
+    const maxDegree = Math.max(...degree.values());
+
+    const nodes = new vis.DataSet(rawNodes.map((node, index) => {
+      const deg = degree.get(node.id) || 1;
+      return {
+        id: node.id,
+        label: node.label,
+        title: node.label,
+        x: node.x,
+        y: node.y,
+        size: Math.round((12 + 16 * (deg / maxDegree)) * 10) / 10,
+        community: node.community,
+        font: { size: deg >= maxDegree * 0.45 ? 12 : 0, color: "#ffffff" },
+        color: {
+          background: node.color,
+          border: node.color,
+          highlight: { background: "#ffffff", border: node.color },
+        },
+      };
+    }));
+    const edges = new vis.DataSet(rawEdges.map((edge, index) => ({
+      id: index,
+      from: edge[0],
+      to: edge[1],
+      width: 1,
+      color: { color: "rgba(186, 190, 210, 0.28)", highlight: "rgba(255,255,255,0.75)" },
+    })));
+
+    const network = new vis.Network(document.getElementById("graph"), { nodes, edges }, {
+      physics: {
+        enabled: true,
+        solver: "forceAtlas2Based",
+        forceAtlas2Based: {
+          gravitationalConstant: -28,
+          centralGravity: 0.02,
+          springLength: 55,
+          springConstant: 0.08,
+          damping: 0.45,
+          avoidOverlap: 0.7,
+        },
+        stabilization: { iterations: 80, fit: true },
+      },
+      interaction: { hover: true, tooltipDelay: 80, hideEdgesOnDrag: true, keyboard: false },
+      nodes: { shape: "dot", borderWidth: 1 },
+      edges: { smooth: { type: "continuous", roundness: 0.15 }, selectionWidth: 2 },
+    });
+    function settle() {
+      network.fit({ animation: false });
+      updateZoomLabel();
+    }
+    network.once("stabilizationIterationsDone", () => {
+      network.setOptions({ physics: { enabled: false } });
+      settle();
+    });
+    requestAnimationFrame(() => network.redraw());
+
+    const hidden = new Set();
+    const selectAll = document.getElementById("select-all-cb");
+    const legendEl = document.getElementById("legend");
+    const infoEl = document.getElementById("info-content");
+
+    function updateSelectAll() {
+      selectAll.checked = hidden.size === 0;
+      selectAll.indeterminate = hidden.size > 0 && hidden.size < legend.length;
+    }
+
+    function applyHidden() {
+      nodes.update(rawNodes.map((node) => ({ id: node.id, hidden: hidden.has(node.community) })));
+      updateSelectAll();
+    }
+
+    function showInfo(id) {
+      const node = byId.get(id);
+      if (!node) return;
+      infoEl.innerHTML = '<div class="name"></div><div class="field"></div><div class="field"></div>';
+      infoEl.querySelector(".name").textContent = node.label;
+      infoEl.querySelectorAll(".field")[0].textContent = "社区  " + node.communityName;
+      infoEl.querySelectorAll(".field")[1].textContent = "度数  " + (degree.get(id) || 0);
+    }
+
+    legend.forEach((group) => {
+      const row = document.createElement("div");
+      row.className = "legend-item";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.className = "legend-cb";
+      box.checked = true;
+      box.addEventListener("click", (event) => event.stopPropagation());
+      box.addEventListener("change", () => {
+        if (box.checked) hidden.delete(group.community);
+        else hidden.add(group.community);
+        row.classList.toggle("dimmed", !box.checked);
+        applyHidden();
+      });
+      const dot = document.createElement("span");
+      dot.className = "legend-dot";
+      dot.style.background = group.color;
+      const name = document.createElement("span");
+      name.className = "legend-label";
+      name.textContent = group.label;
+      const count = document.createElement("span");
+      count.className = "legend-count";
+      count.textContent = String(group.count);
+      row.append(box, dot, name, count);
+      row.addEventListener("click", () => {
+        if (!box.checked) {
+          box.checked = true;
+          hidden.delete(group.community);
+          row.classList.remove("dimmed");
+          applyHidden();
+        }
+        network.fit({ nodes: group.ids, animation: { duration: 400, easingFunction: "easeInOutQuad" } });
+      });
+      legendEl.appendChild(row);
+    });
+
+    selectAll.addEventListener("change", () => {
+      const hide = !selectAll.checked;
+      hidden.clear();
+      if (hide) legend.forEach((group) => hidden.add(group.community));
+      legendEl.querySelectorAll(".legend-item").forEach((row) => row.classList.toggle("dimmed", hide));
+      legendEl.querySelectorAll(".legend-cb").forEach((box) => { box.checked = !hide; });
+      applyHidden();
+    });
+
+    network.on("click", (params) => {
+      if (params.nodes.length) {
+        const id = String(params.nodes[0]);
+        network.selectNodes([id]);
+        showInfo(id);
+      } else {
+        network.unselectAll();
+        infoEl.innerHTML = '<span class="empty">点击一个节点查看</span>';
+      }
+    });
+
+    function updateZoomLabel() {
+      document.getElementById("zoom-reset").textContent = Math.round(network.getScale() * 100) + "%";
+    }
+    function zoomBy(factor) {
+      const next = Math.max(0.08, Math.min(2.6, network.getScale() * factor));
+      network.moveTo({ scale: next, animation: { duration: 160, easingFunction: "easeInOutQuad" } });
+    }
+    network.on("zoom", updateZoomLabel);
+    document.getElementById("zoom-in").onclick = () => zoomBy(1.25);
+    document.getElementById("zoom-out").onclick = () => zoomBy(1 / 1.25);
+    document.getElementById("zoom-reset").onclick = () => {
+      network.moveTo({ scale: 1, animation: { duration: 180, easingFunction: "easeInOutQuad" } });
+    };
+    document.getElementById("zoom-fit").onclick = () => {
+      network.fit({ animation: { duration: 220, easingFunction: "easeInOutQuad" } });
+    };
+
+    document.getElementById("stats").textContent =
+      rawNodes.length + " 个节点 · " + rawEdges.length + " 条边 · " + legend.length + " 个社区";
+  </script>
+</body>
+</html>

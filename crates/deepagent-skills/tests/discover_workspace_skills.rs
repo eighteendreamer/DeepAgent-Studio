@@ -9,12 +9,6 @@
 //! - **Double-shell** (`<id>/<id>/SKILL.md`) for `agent-browser`,
 //!   `code-review-skill`, `mcp-builder`, `planning-with-files`,
 //!   `webapp-testing` — discovered at depth 2.
-//! - **Bundled skill collection** (`superpowers/SKILL.md` +
-//!   `superpowers/skills/<sub>/SKILL.md`) — the parent `SKILL.md` shadows
-//!   the 14 nested sub-skills under the loader's "parent wins over child"
-//!   rule, so only the parent `superpowers` entry is registered. The model
-//!   reaches the sub-skill instructions on demand by reading
-//!   `<base_dir>/skills/<sub>/SKILL.md`.
 //! - **Deep claude-plugin layout** (`ui-ux-pro-max-skill/.claude/skills/<sub>/`)
 //!   — beyond `max_depth = 3`, normalized into a stub root SKILL.md by the
 //!   prebundle script (task 9). This test runs against the raw repo source so
@@ -38,7 +32,7 @@ fn skills_root() -> Option<PathBuf> {
 fn registry() -> SkillRegistry {
     let mut reg = SkillRegistry::new();
     if let Some(root) = skills_root() {
-        // Use depth=3 to reach `superpowers/skills/<sub>/SKILL.md` and the
+        // Use depth=3 to reach the nested bundle layouts and the
         // double-shell layouts (`<id>/<id>/SKILL.md`).
         for skill in loader::discover_recursive(&root, SkillOrigin::Workspace, 3).expect("discover")
         {
@@ -74,26 +68,12 @@ fn discovers_the_bundled_skill_set() {
         "missing built-in skill: deepagent-code-review"
     );
 
-    // Superpowers ships as a single bundle entry (depth 1) — its parent
-    // `SKILL.md` shadows every `superpowers/skills/<sub>/SKILL.md` under the
-    // loader's "parent wins over child" rule, so the catalog must show
-    // exactly one row.
+    // The superpowers bundle was removed from the built-in skill set; the
+    // registry must not resurrect it from stale workspace copies.
     assert!(
-        reg.contains("superpowers"),
-        "missing parent bundle skill: superpowers"
+        !reg.contains("superpowers"),
+        "superpowers should no longer be a bundled skill"
     );
-    for shadowed in [
-        "systematic-debugging",
-        "test-driven-development",
-        "brainstorming",
-        "writing-plans",
-        "using-superpowers",
-    ] {
-        assert!(
-            !reg.contains(shadowed),
-            "superpowers sub-skill `{shadowed}` should be shadowed by the parent SKILL.md, but the registry still surfaces it"
-        );
-    }
 }
 
 /// Passive trigger matching is highly dependent on each skill's frontmatter

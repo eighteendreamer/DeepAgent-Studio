@@ -16,6 +16,7 @@ import type {
   ProjectMapOverview,
   ProjectMapStatus,
 } from "../../types";
+import { layoutForceAtlas2 } from "./forceAtlas2Layout";
 import {
   ProjectMapDebugToggle,
   ProjectMapDebugView,
@@ -67,13 +68,9 @@ function complexityClass(complexity: string): string {
 
 type PanelMode = "graph" | "list";
 
-const GRAPH_MIN_WIDTH = 1000;
-const GRAPH_MIN_HEIGHT = 640;
 const MIN_GRAPH_ZOOM = 0.05;
 const MAX_GRAPH_ZOOM = 3;
 const GRAPH_ZOOM_STEP = 1.25;
-const GRAPH_RING_GAP = 140;
-const GRAPH_NODE_GAP = 150;
 
 type ProjectMapPanelCache = {
   version: 2;
@@ -495,33 +492,8 @@ function ProjectMapGraphView({
   const layout = useMemo(() => {
     const nodes = graph?.nodes ?? [];
     const edges = graph?.edges ?? [];
-    const positions = new Map<string, { x: number; y: number }>();
-    if (nodes[0]) positions.set(nodes[0].node_id, { x: 0, y: 0 });
-    let placed = 1;
-    let ring = 1;
-    while (placed < nodes.length) {
-      const radius = ring * GRAPH_RING_GAP;
-      const count = Math.min(nodes.length - placed, Math.max(6, Math.floor(2 * Math.PI * radius / GRAPH_NODE_GAP)));
-      for (let i = 0; i < count; i++) {
-        const angle = -Math.PI / 2 + (i / count) * 2 * Math.PI;
-        positions.set(nodes[placed + i].node_id, {
-          x: Math.cos(angle) * radius,
-          y: Math.sin(angle) * radius,
-        });
-      }
-      placed += count;
-      ring++;
-    }
-    const extent = Math.max(GRAPH_MIN_HEIGHT / 2, (ring - 1) * GRAPH_RING_GAP + 90);
-    const width = Math.max(GRAPH_MIN_WIDTH, extent * 2);
-    const height = Math.max(GRAPH_MIN_HEIGHT, extent * 2);
-    const offsetX = width / 2;
-    const offsetY = height / 2;
-    for (const position of positions.values()) {
-      position.x += offsetX;
-      position.y += offsetY;
-    }
-    return { nodes, edges, positions, width, height };
+    const placed = layoutForceAtlas2(nodes, edges);
+    return { nodes, edges, positions: placed.positions, width: placed.width, height: placed.height };
   }, [graph]);
 
   const draw = useCallback(() => {
