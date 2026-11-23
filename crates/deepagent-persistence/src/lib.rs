@@ -24,8 +24,10 @@ pub mod event_store;
 pub mod fs_commit;
 pub mod harness_registry;
 #[cfg(test)]
+#[path = "tests/harness_registry_store_tests.rs"]
 mod harness_registry_store_tests;
 #[cfg(test)]
+#[path = "tests/harness_registry_tests.rs"]
 mod harness_registry_tests;
 pub mod managed_file_store;
 pub mod migrations;

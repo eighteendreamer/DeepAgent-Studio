@@ -611,13 +611,13 @@ mod tests {
 }
 
 #[cfg(all(test, windows))]
-#[path = "fs_guard_windows_tests.rs"]
+#[path = "fs_guard/fs_guard_windows_tests.rs"]
 mod windows_tests;
 
 #[cfg(all(test, windows))]
-#[path = "fs_guard_namespace_tests.rs"]
+#[path = "fs_guard/fs_guard_namespace_tests.rs"]
 mod namespace_tests;
 
 #[cfg(all(test, unix))]
-#[path = "fs_guard_unix_tests.rs"]
+#[path = "fs_guard/fs_guard_unix_tests.rs"]
 mod unix_tests;

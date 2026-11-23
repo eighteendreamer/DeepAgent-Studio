@@ -36,6 +36,7 @@ pub mod file_lock;
 pub mod vault;
 
 #[cfg(test)]
+#[path = "tests/mutation_tests.rs"]
 mod mutation_tests;
 
 pub use base::{ConsolidationReport, KnowledgeBase, KnowledgeConfig, KnowledgeDraft, KnowledgeHit};

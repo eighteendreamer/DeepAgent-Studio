@@ -23,6 +23,7 @@ pub mod subagent;
 pub mod worktree;
 
 #[cfg(test)]
+#[path = "tests/handoff_tests.rs"]
 mod handoff_tests;
 
 pub use scheduler::{DagScheduler, ScheduleReport};

@@ -253,5 +253,5 @@ fn identity(
 }
 
 #[cfg(test)]
-#[path = "stream_tests.rs"]
+#[path = "stream/stream_tests.rs"]
 mod tests;

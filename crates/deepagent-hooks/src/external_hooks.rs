@@ -1919,19 +1919,19 @@ fn interpret_report_for_event(result: &HookCommandResult, event: HookEvent) -> H
 }
 
 #[cfg(test)]
-#[path = "external_context_tests.rs"]
+#[path = "external_hooks/external_context_tests.rs"]
 mod external_context_tests;
 
 #[cfg(test)]
-#[path = "external_lifecycle_tests.rs"]
+#[path = "external_hooks/external_lifecycle_tests.rs"]
 mod external_lifecycle_tests;
 
 #[cfg(test)]
-#[path = "external_stop_failure_tests.rs"]
+#[path = "external_hooks/external_stop_failure_tests.rs"]
 mod external_stop_failure_tests;
 
 #[cfg(test)]
-#[path = "external_subagent_stop_tests.rs"]
+#[path = "external_hooks/external_subagent_stop_tests.rs"]
 mod external_subagent_stop_tests;
 
 /// Parse a structured decision from a hook's stdout, if any.

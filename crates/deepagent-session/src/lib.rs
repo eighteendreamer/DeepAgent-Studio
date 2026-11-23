@@ -380,6 +380,7 @@ impl<'db, C: Clock> Session<'db, C> {
 }
 
 #[cfg(test)]
+#[path = "tests/projection_boundary_tests.rs"]
 mod projection_boundary_tests;
 
 #[cfg(test)]

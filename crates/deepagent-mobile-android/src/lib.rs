@@ -25,4 +25,5 @@ pub use fake::FakeAndroidBackend;
 pub use tool_resolver::ToolResolver;
 
 #[cfg(test)]
+#[path = "tests/snapshot_fence_tests.rs"]
 mod snapshot_fence_tests;
