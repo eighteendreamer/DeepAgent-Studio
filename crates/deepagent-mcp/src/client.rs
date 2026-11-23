@@ -12,7 +12,7 @@ use deepagent_core::error::{CoreError, Result};
 use deepagent_tools::ToolExecutionContext;
 
 use crate::protocol::{JsonRpcRequest, McpToolDef, ToolCallResult, MCP_PROTOCOL_VERSION};
-use crate::transport::McpTransport;
+use crate::transports::transport::McpTransport;
 
 const MAX_TOOLS_LIST_PAGES: usize = 100;
 const MAX_TOOLS_LIST_ITEMS: usize = 2_048;
@@ -283,7 +283,7 @@ impl McpClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transport::MockTransport;
+    use crate::transports::transport::MockTransport;
 
     #[tokio::test]
     async fn h147_duplicate_raw_identity_on_later_page_rejects_the_entire_catalog() {

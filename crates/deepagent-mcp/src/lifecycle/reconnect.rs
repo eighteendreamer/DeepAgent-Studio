@@ -44,9 +44,9 @@ use deepagent_tools::ToolExecutionContext;
 
 use crate::client::McpClient;
 use crate::config::{McpServerConfig, TransportType};
-use crate::connect::connect_transport;
+use crate::lifecycle::connect::connect_transport;
 use crate::protocol::{JsonRpcRequest, JsonRpcResponse};
-use crate::transport::{
+use crate::transports::transport::{
     McpConnectionStatus, McpTransport, MCP_CANCELLED_BEFORE_DISPATCH, MCP_CANCELLED_UNKNOWN_OUTCOME,
 };
 
@@ -60,8 +60,8 @@ pub const DEFAULT_RECONNECT_BACKOFF: [Duration; 3] = [
 
 /// Whether an error looks like a transport-level disconnect (as opposed to a
 /// JSON-RPC error from a healthy server, or a malformed request). Only these
-/// warrant a reconnect. Matches the messages produced by [`crate::stdio`] and
-/// [`crate::http`] transports plus common OS pipe/socket failures.
+/// warrant a reconnect. Matches the messages produced by [`crate::transports::stdio`] and
+/// [`crate::transports::http`] transports plus common OS pipe/socket failures.
 pub fn is_transport_closed_error(error: &deepagent_core::error::CoreError) -> bool {
     if matches!(
         error,
@@ -570,7 +570,7 @@ mod lifecycle_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transport::MockTransport;
+    use crate::transports::transport::MockTransport;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn req() -> JsonRpcRequest {

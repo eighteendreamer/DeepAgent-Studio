@@ -10,8 +10,8 @@ use std::sync::Arc;
 use deepagent_core::error::{CoreError, Result};
 
 use crate::config::{McpServerConfig, TransportType};
-use crate::stdio::StdioTransport;
-use crate::transport::McpTransport;
+use crate::transports::stdio::StdioTransport;
+use crate::transports::transport::McpTransport;
 
 /// Build a transport for `config`, choosing stdio or HTTP/SSE by its effective
 /// type. The config is validated first.
@@ -28,7 +28,7 @@ pub fn connect_transport(config: &McpServerConfig) -> Result<Arc<dyn McpTranspor
 
 #[cfg(feature = "http")]
 fn connect_network(config: &McpServerConfig) -> Result<Arc<dyn McpTransport>> {
-    Ok(Arc::new(crate::http::HttpTransport::connect(config)?))
+    Ok(Arc::new(crate::transports::http::HttpTransport::connect(config)?))
 }
 
 #[cfg(not(feature = "http"))]

@@ -1,7 +1,7 @@
 use super::*;
 use crate::protocol::{JsonRpcRequest, JsonRpcResponse};
-use crate::registry::McpRegistry;
-use crate::transport::McpTransport;
+use crate::adapters::registry::McpRegistry;
+use crate::transports::transport::McpTransport;
 use async_trait::async_trait;
 use deepagent_core::error::{CoreError, Result};
 use serde_json::{json, Value};
@@ -180,7 +180,7 @@ async fn h137_storm_coalesces_and_frozen_admission_routes_stay_consistent() {
         ]
     );
     let mut tools = deepagent_tools::ToolRegistry::new();
-    for tool in crate::adapter::adapters_for(Arc::new(registry.discovery_snapshot())) {
+    for tool in crate::adapters::adapter::adapters_for(Arc::new(registry.discovery_snapshot())) {
         tools.register(tool).unwrap();
     }
     assert!(

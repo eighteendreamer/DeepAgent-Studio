@@ -16,7 +16,7 @@ use deepagent_core::tool_content::ToolResultPart;
 use deepagent_tools::permission::{Permission, PermissionSet, RiskLevel};
 use deepagent_tools::{Tool, ToolDescriptor, ToolExecutionContext, ToolOutput};
 
-use crate::registry::{McpRegistry, RemoteTool};
+use crate::adapters::registry::{McpRegistry, RemoteTool};
 
 /// Transient MCP payload, never serialized into runtime events or tool text.
 pub struct McpImage<'a> {
@@ -253,7 +253,7 @@ pub fn adapters_for(registry: Arc<McpRegistry>) -> Vec<Arc<dyn Tool>> {
 mod tests {
     use super::*;
     use crate::client::McpClient;
-    use crate::transport::MockTransport;
+    use crate::transports::transport::MockTransport;
 
     #[test]
     fn h138_host_extensions_survive_public_projection_and_image_rejection() {

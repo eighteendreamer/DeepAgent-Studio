@@ -33,22 +33,30 @@
 //! implemented; WebSocket slots in behind the same trait. A
 //! [`transport::MockTransport`] enables full offline testing.
 
-pub mod adapter;
-mod catalog;
+
+
+pub mod transports;
+pub mod lifecycle;
+pub mod adapters;
 pub mod client;
 pub mod config;
-pub mod connect;
-#[cfg(feature = "http")]
-pub mod http;
-pub mod liveness;
-pub mod protocol;
-pub mod reconnect;
-pub mod registry;
-mod response_budget;
-pub mod stdio;
-pub mod transport;
 
-pub use adapter::{adapters_for, McpToolAdapter};
+pub mod protocol;
+
+
+mod response_budget;
+
+
+
+#[cfg(feature = "http")]
+pub use transports::http;
+pub use transports::stdio;
+pub use transports::transport;
+pub use lifecycle::connect;
+pub use lifecycle::reconnect;
+pub use lifecycle::liveness;
+pub use adapters::adapter::{adapters_for, McpToolAdapter};
+pub use adapters::registry;
 pub use client::McpClient;
 pub use config::{McpConfig, McpServerConfig, TransportType};
 pub use connect::connect_transport;

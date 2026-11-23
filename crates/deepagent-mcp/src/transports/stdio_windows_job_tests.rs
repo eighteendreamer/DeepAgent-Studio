@@ -9,7 +9,7 @@ use windows_sys::Win32::System::Threading::{
     OpenProcess, WaitForSingleObject, CREATE_BREAKAWAY_FROM_JOB, PROCESS_SYNCHRONIZE,
 };
 
-const CHILD_ENTRY: &str = "stdio::windows_job::tests::native_process_fixture";
+const CHILD_ENTRY: &str = "transports::stdio::windows_job::tests::native_process_fixture";
 
 fn fixture_command(mode: &str, root: &Path) -> Command {
     let mut command = Command::new(std::env::current_exe().unwrap());

@@ -16,9 +16,9 @@ use deepagent_tools::{
     MAX_TOOL_NAME_BYTES,
 };
 
-use crate::catalog::{CatalogSnapshot, ToolCatalog};
+use crate::adapters::catalog::{CatalogSnapshot, ToolCatalog};
 use crate::client::McpClient;
-use crate::liveness::{LivenessConfig, LivenessProbe};
+use crate::lifecycle::liveness::{LivenessConfig, LivenessProbe};
 use crate::protocol::{McpToolDef, ToolCallResult};
 
 /// A discovered remote tool, namespaced and tagged with its server.
@@ -441,14 +441,14 @@ pub(crate) fn validated_tools(server_name: &str, defs: Vec<McpToolDef>) -> Resul
 }
 
 #[cfg(test)]
-#[path = "../tests/support/node_runtime.rs"]
+#[path = "../../tests/support/node_runtime.rs"]
 #[allow(dead_code)] // Shared support also has helpers for isolated environment hosts.
 mod node_runtime;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transport::MockTransport;
+    use crate::transports::transport::MockTransport;
 
     fn client(transport: MockTransport) -> Arc<McpClient> {
         Arc::new(McpClient::new(Arc::new(transport)))
@@ -1014,7 +1014,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 
     #[tokio::test]
     async fn enable_liveness_probes_every_server_once() {
-        use crate::liveness::LivenessConfig;
+        use crate::lifecycle::liveness::LivenessConfig;
         use std::time::Duration;
 
         let mut reg = McpRegistry::new();

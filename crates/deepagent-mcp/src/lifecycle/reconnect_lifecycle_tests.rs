@@ -17,7 +17,7 @@ impl ReconnectFactory for FailingFactory {
 }
 
 fn dead() -> Arc<dyn McpTransport> {
-    Arc::new(crate::transport::MockTransport::new().with_failure_after(0, "broken pipe"))
+    Arc::new(crate::transports::transport::MockTransport::new().with_failure_after(0, "broken pipe"))
 }
 
 fn ping(id: u64) -> JsonRpcRequest {
@@ -289,7 +289,7 @@ async fn h48_close_does_not_wait_for_factory_or_publish_its_late_generation() {
 #[tokio::test]
 async fn h48_existing_snapshot_and_adapter_retire_with_the_shared_connection() {
     let initial = Arc::new(
-        crate::transport::MockTransport::new()
+        crate::transports::transport::MockTransport::new()
             .with_result(
                 "tools/list",
                 serde_json::json!({"tools":[{

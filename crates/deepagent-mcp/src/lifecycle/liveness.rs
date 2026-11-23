@@ -12,14 +12,14 @@
 //!   background poller that detects transport death proactively (instead of
 //!   waiting for the next tool call) and hands recovery to the restart
 //!   machinery. Grok polls a local `is_transport_closed()` flag on its
-//!   `rmcp` service; our [`crate::transport::McpTransport`] has no local
+//!   `rmcp` service; our [`crate::transports::transport::McpTransport`] has no local
 //!   liveness state, so the spec's `ping` RPC is the transport-agnostic
 //!   equivalent probe.
 //!
 //! # How recovery composes
 //!
 //! The probe holds an [`McpClient`] whose transport is (in production) the
-//! self-healing [`crate::reconnect::ReconnectingTransport`]. A `ping` that hits
+//! self-healing [`crate::lifecycle::reconnect::ReconnectingTransport`]. A `ping` that hits
 //! a dead transport therefore *is* the recovery trigger: the reconnect wrapper
 //! runs the connection's shared bounded backoff underneath the ping. Local
 //! exhaustion retires discovery and stops this probe immediately. Repeated
@@ -38,7 +38,7 @@ use std::time::Duration;
 use tokio::task::JoinHandle;
 
 use crate::client::McpClient;
-use crate::reconnect::is_transport_closed_error;
+use crate::lifecycle::reconnect::is_transport_closed_error;
 
 /// Default probe interval. The spec mandates a configurable frequency and that
 /// "excessive pinging SHOULD be avoided"; 30s keeps a stdio/HTTP server warm
@@ -198,7 +198,7 @@ async fn probe_loop(client: Arc<McpClient>, server: String, config: LivenessConf
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transport::MockTransport;
+    use crate::transports::transport::MockTransport;
     use deepagent_core::error::CoreError;
 
     fn fast_config(failure_limit: u32) -> LivenessConfig {

@@ -25,7 +25,7 @@ use deepagent_tools::ToolExecutionContext;
 use crate::config::McpServerConfig;
 use crate::protocol::{JsonRpcNotification, JsonRpcRequest, JSONRPC_VERSION};
 use crate::protocol::{JsonRpcResponse, SseFrames};
-use crate::transport::{
+use crate::transports::transport::{
     McpTransport, MCP_CANCELLED_BEFORE_DISPATCH, MCP_CANCELLED_UNKNOWN_OUTCOME,
 };
 
