@@ -1,4 +1,12 @@
 {
+  "conversationRail": {
+    "label": "对话轮次导航",
+    "turn": "第 {{count}} 轮：{{prompt}}",
+    "previewTurn": "第 {{count}} 轮",
+    "automatic": "自动运行",
+    "attachment": "附件消息",
+    "noResponse": "暂无回答"
+  },
   "terminalSession": {
     "starting": "正在启动终端…", "exited": "终端已退出", "error": "终端操作失败", "retry": "重新打开", "historyGap": "输出历史已截断，显示状态已重置"
   },

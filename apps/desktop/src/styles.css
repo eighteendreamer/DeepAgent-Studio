@@ -4,6 +4,11 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Reserve a lane only while conversation navigation is visible; keep text centered. */
+[data-conversation-panel]:has([data-conversation-rail]) > [data-chat-scroll] {
+  padding-inline: 3.5rem;
+}
+
 :root {
   --ui-interactive-radius: 12px;
   --app-rail-width: 56px;

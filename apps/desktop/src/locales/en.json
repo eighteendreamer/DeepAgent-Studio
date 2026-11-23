@@ -1,4 +1,12 @@
 {
+  "conversationRail": {
+    "label": "Conversation navigation",
+    "turn": "Turn {{count}}: {{prompt}}",
+    "previewTurn": "Turn {{count}}",
+    "automatic": "Automatic run",
+    "attachment": "Attachment message",
+    "noResponse": "No response yet"
+  },
   "terminalSession": {
     "starting": "Starting terminal…", "exited": "Terminal exited", "error": "Terminal operation failed", "retry": "Open again", "historyGap": "Output history was truncated; display state was reset"
   },

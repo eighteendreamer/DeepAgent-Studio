@@ -859,7 +859,8 @@ export function ChatView({
   const planReviewFrameRef = useRef<HTMLDivElement>(null);
   const planReviewVisible = showPlanReview && !busy && !question && !approval;
   const [composerBottomPadding, setComposerBottomPadding] = useState(176);
-  useTimelineScroll(scrollRef, timelineContentRef, messages, composerBottomPadding);
+  const [timelineRailHost, setTimelineRailHost] = useState<HTMLDivElement | null>(null);
+  const navigateTimeline = useTimelineScroll(scrollRef, timelineContentRef, messages, composerBottomPadding, sessionId);
 
   useEffect(() => {
     const frame = planReviewVisible ? planReviewFrameRef.current : composerFrameRef.current;
@@ -1115,7 +1116,7 @@ export function ChatView({
           </div>
         </header>
           <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-            <div className="flex-1 flex flex-col relative min-w-0 min-h-0">
+            <div className="flex-1 flex flex-col relative min-w-0 min-h-0" data-conversation-panel>
 
 
         <div
@@ -1126,14 +1127,21 @@ export function ChatView({
         >
           <div ref={timelineContentRef}>
             <ChatTimeline
+              key={sessionId ?? "pending"}
               messages={messages}
               busy={busy}
               onOpenUrl={openUrlInSidebarBrowser}
               onResend={handleResend}
               scrollContainerRef={scrollRef}
+              railHost={timelineRailHost}
+              navigateTo={navigateTimeline}
             />
           </div>
         </div>
+
+        <div ref={setTimelineRailHost}
+          className="pointer-events-none absolute left-1 top-4 z-20 flex w-10 items-center"
+          style={{ bottom: composerBottomPadding }} />
 
         {(question || approval || planReviewVisible) && (
           <div
