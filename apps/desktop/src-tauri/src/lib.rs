@@ -2259,7 +2259,7 @@ fn harness_credentials_clear(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn harness_providers_list(
+async fn harness_providers_list(
     state: State<'_, AppState>,
 ) -> Result<Vec<deepagent_app_core::harness_model_service::HarnessProviderView>, String> {
     state
@@ -2284,7 +2284,7 @@ async fn harness_provider_connect(
 
 /// Create or update a harness provider. An absent `apiKey` keeps the stored key.
 #[tauri::command]
-fn harness_provider_save(
+async fn harness_provider_save(
     state: State<'_, AppState>,
     provider: deepagent_app_core::harness_model_service::HarnessProviderInput,
 ) -> Result<deepagent_app_core::harness_model_service::HarnessProviderView, String> {
@@ -2296,7 +2296,7 @@ fn harness_provider_save(
 
 /// Remove a harness provider with its models and stored key.
 #[tauri::command]
-fn harness_provider_remove(
+async fn harness_provider_remove(
     state: State<'_, AppState>,
     provider_id: String,
 ) -> Result<bool, String> {
@@ -2308,7 +2308,7 @@ fn harness_provider_remove(
 
 /// Models stored under one provider, activated or not.
 #[tauri::command]
-fn harness_models_list(
+async fn harness_models_list(
     state: State<'_, AppState>,
     provider_id: String,
 ) -> Result<Vec<deepagent_app_core::harness_model_service::HarnessModelView>, String> {
@@ -2320,7 +2320,7 @@ fn harness_models_list(
 
 /// Update a stored model's protocol, capacity and neutral thinking declaration.
 #[tauri::command]
-fn harness_model_save(
+async fn harness_model_save(
     state: State<'_, AppState>,
     model: deepagent_app_core::harness_model_service::HarnessModelInput,
 ) -> Result<deepagent_app_core::harness_model_service::HarnessModelView, String> {
@@ -2345,7 +2345,7 @@ async fn harness_models_fetch(
 
 /// Toggle one model's activation (the chat model list shows activated models only).
 #[tauri::command]
-fn harness_model_set_active(
+async fn harness_model_set_active(
     state: State<'_, AppState>,
     provider_id: String,
     model_name: String,

@@ -12,7 +12,10 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 }
 
 const variantClasses: Record<ButtonVariant, string> = {
-  default: "bg-text-base text-white shadow-sm hover:bg-black",
+    // Foreground-token pair follows the active theme in both directions; a
+  // hard-coded text-white / hover:bg-black renders an unreadable white pill
+  // on light-on-dark foreground tokens.
+  default: "bg-text-base text-[color:var(--theme-bg)] shadow-sm hover:opacity-90",
   secondary: "bg-gray-100 text-text-base hover:bg-gray-200",
   outline: "border border-border-theme bg-white text-text-base shadow-sm hover:bg-gray-50",
   ghost: "text-text-secondary hover:bg-gray-100 hover:text-text-base",
