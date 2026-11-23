@@ -55,6 +55,7 @@ pub use transports::transport;
 pub use lifecycle::connect;
 pub use lifecycle::reconnect;
 pub use lifecycle::liveness;
+pub use adapters::adapter;
 pub use adapters::adapter::{adapters_for, McpToolAdapter};
 pub use adapters::registry;
 pub use client::McpClient;
