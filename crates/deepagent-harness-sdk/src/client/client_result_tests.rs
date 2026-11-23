@@ -5,7 +5,7 @@ use std::time::Duration;
 
 fn contracts() -> Vec<Value> {
     serde_json::from_str(include_str!(
-        "../../deepagent-harness-protocol/tests/fixtures/control_results_v1.json"
+        "../../../deepagent-harness-protocol/tests/fixtures/control_results_v1.json"
     ))
     .unwrap()
 }

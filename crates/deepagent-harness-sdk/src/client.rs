@@ -37,9 +37,9 @@ use deepagent_harness_protocol::HarnessEvent;
 /// Shared pending-reply table keyed by request id.
 type Pending = Arc<Mutex<HashMap<i64, oneshot::Sender<RpcResponse>>>>;
 
-#[path = "client_reader.rs"]
+#[path = "client/client_reader.rs"]
 mod reader;
-#[path = "client_request.rs"]
+#[path = "client/client_request.rs"]
 mod request;
 use reader::spawn_reader;
 pub use request::RequestTimeouts;
@@ -541,11 +541,11 @@ fn split_request(request: &HarnessRequest) -> Result<(String, serde_json::Value)
 }
 
 #[cfg(all(test, windows))]
-#[path = "client_disconnect_audit.rs"]
+#[path = "client/client_disconnect_audit.rs"]
 mod disconnect_audit;
 
 #[cfg(all(test, windows))]
-#[path = "client_rpc_error_tests.rs"]
+#[path = "client/client_rpc_error_tests.rs"]
 mod rpc_error_tests;
 
 #[cfg(all(test, windows))]
@@ -1214,37 +1214,37 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
 }
 
 #[cfg(all(test, windows))]
-#[path = "client_stream_tests.rs"]
+#[path = "client/client_stream_tests.rs"]
 mod stream_tests;
 
 #[cfg(all(test, windows))]
-#[path = "client_id_contract_tests.rs"]
+#[path = "client/client_id_contract_tests.rs"]
 mod id_contract_tests;
 
 #[cfg(all(test, windows))]
-#[path = "client_version_contract_tests.rs"]
+#[path = "client/client_version_contract_tests.rs"]
 mod version_contract_tests;
 
 #[cfg(all(test, windows))]
-#[path = "client_request_lifecycle_tests.rs"]
+#[path = "client/client_request_lifecycle_tests.rs"]
 mod request_lifecycle_tests;
 
 #[cfg(all(test, windows))]
-#[path = "client_protocol_failure_tests.rs"]
+#[path = "client/client_protocol_failure_tests.rs"]
 mod protocol_failure_tests;
 
 #[cfg(all(test, windows))]
-#[path = "client_notification_tests.rs"]
+#[path = "client/client_notification_tests.rs"]
 mod notification_tests;
 
 #[cfg(all(test, windows))]
-#[path = "client_initialize_tests.rs"]
+#[path = "client/client_initialize_tests.rs"]
 mod initialize_tests;
 
 #[cfg(all(test, windows))]
-#[path = "client_result_tests.rs"]
+#[path = "client/client_result_tests.rs"]
 mod result_tests;
 
 #[cfg(all(test, windows))]
-#[path = "client_eof_tests.rs"]
+#[path = "client/client_eof_tests.rs"]
 mod eof_tests;
