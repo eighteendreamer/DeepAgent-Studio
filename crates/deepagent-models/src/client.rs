@@ -23,15 +23,15 @@ pub(crate) mod files;
 pub(crate) mod request_body;
 
 #[cfg(test)]
-#[path = "chat_content_filter_tests.rs"]
+#[path = "client/chat_content_filter_tests.rs"]
 mod content_filter_tests;
 
 #[cfg(test)]
-#[path = "chat_interrupt_tests.rs"]
+#[path = "client/chat_interrupt_tests.rs"]
 mod interrupt_tests;
 
 #[cfg(test)]
-#[path = "client_prompt_count_tests.rs"]
+#[path = "client/client_prompt_count_tests.rs"]
 mod prompt_count_tests;
 
 /// Stable provider identity exposed by the Harness layer.
@@ -926,43 +926,43 @@ fn chat_response_format(text: &serde_json::Value) -> Result<serde_json::Value> {
 }
 
 #[cfg(test)]
-#[path = "client_modalities_tests.rs"]
+#[path = "client/client_modalities_tests.rs"]
 mod modalities_tests;
 
 #[cfg(test)]
-#[path = "client_file_reference_tests.rs"]
+#[path = "client/client_file_reference_tests.rs"]
 mod file_reference_tests;
 
 #[cfg(test)]
-#[path = "client_body_budget_tests.rs"]
+#[path = "client/client_body_budget_tests.rs"]
 mod body_budget_tests;
 
 #[cfg(test)]
-#[path = "client_input_presence_tests.rs"]
+#[path = "client/client_input_presence_tests.rs"]
 mod input_presence_tests;
 
 #[cfg(test)]
-#[path = "client_input_identity_tests.rs"]
+#[path = "client/client_input_identity_tests.rs"]
 mod input_identity_tests;
 
 #[cfg(test)]
-#[path = "client_tool_name_tests.rs"]
+#[path = "client/client_tool_name_tests.rs"]
 mod tool_name_tests;
 
 #[cfg(test)]
-#[path = "client_tool_projection_tests.rs"]
+#[path = "client/client_tool_projection_tests.rs"]
 mod tool_projection_tests;
 
 #[cfg(test)]
-#[path = "client_output_limit_tests.rs"]
+#[path = "client/client_output_limit_tests.rs"]
 mod output_limit_tests;
 
 #[cfg(test)]
-#[path = "client_user_identity_tests.rs"]
+#[path = "client/client_user_identity_tests.rs"]
 mod user_identity_tests;
 
 #[cfg(test)]
-#[path = "client_native_tool_search_tests.rs"]
+#[path = "client/client_native_tool_search_tests.rs"]
 mod native_tool_search_tests;
 
 #[cfg(test)]

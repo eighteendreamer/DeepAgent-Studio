@@ -1095,7 +1095,7 @@ fn tool_identity_conflict(index: usize, field: &str) -> CoreError {
 }
 
 #[cfg(test)]
-#[path = "stream_identity_tests.rs"]
+#[path = "stream/stream_identity_tests.rs"]
 mod identity_tests;
 
 #[cfg(test)]
