@@ -47,7 +47,14 @@ function MessageTurnComponent({
   const phase = turn.activity?.phase ?? (processing ? "working" : "settled");
   const turnKey = turn.activity?.id ?? turn.user?.id ?? turn.blocks[0]?.id ?? "empty-turn";
   const epoch = turnEpoch(phase);
-  const { snapshot, setOpen, setDetail } = useTurnDisclosure(turnKey, epoch, phase === "working");
+  // A turn that produced reasoning keeps its process panel open after the run
+  // settles — the thinking content stays visible instead of folding away.
+  const hasReasoning = turn.blocks.some((block) => block.kind === "reasoning");
+  const { snapshot, setOpen, setDetail } = useTurnDisclosure(
+    turnKey,
+    epoch,
+    phase === "working" || hasReasoning
+  );
   const expanded = snapshot.open;
   const detailsContext = useMemo(() => ({ snapshot, setDetail }), [snapshot, setDetail]);
   const totalMs = turn.runMs ?? totalToolMs(turn);

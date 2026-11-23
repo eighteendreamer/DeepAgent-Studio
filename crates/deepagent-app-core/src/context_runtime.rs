@@ -1716,6 +1716,7 @@ pub(crate) async fn build_run_context(request: RunContextRequest<'_>) -> Result<
             Some(request.permission_rules),
             &settings.personalization.custom_instructions,
             request.model_calibration.clone(),
+            crate::system_context::workspace_context_earned(request.history),
             &mut observe_phase,
         );
     let system_prompt = system_manifest.render();

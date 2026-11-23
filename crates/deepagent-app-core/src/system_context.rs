@@ -82,6 +82,7 @@ pub(crate) fn build_system_manifest_with_permissions(
         permission_rules,
         "",
         None,
+        true,
         &mut |_| {},
     )
     .0
@@ -101,6 +102,7 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
     permission_rules: Option<&PermissionRules>,
     custom_instructions: &str,
     model_calibration: Option<String>,
+    workspace_context_earned: bool,
     observe_phase: &mut dyn FnMut(&'static str),
 ) -> (ContextManifest, Vec<deepagent_context::LoadedInstruction>) {
     let today = current_date_string();
@@ -166,15 +168,17 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
         );
 
     observe_phase("system_environment");
-    if let Some(git) = deepagent_workspace::cached_git_context(root) {
-        assembler = assembler.push(
-            ContextSourceKind::GitContext,
-            "deepagent.git_context",
-            900,
-            false,
-            false,
-            git.to_prompt_block(),
-        );
+    if workspace_context_earned {
+        if let Some(git) = deepagent_workspace::cached_git_context(root) {
+            assembler = assembler.push(
+                ContextSourceKind::GitContext,
+                "deepagent.git_context",
+                900,
+                false,
+                false,
+                git.to_prompt_block(),
+            );
+        }
     }
     observe_phase("git_context");
 
@@ -185,7 +189,7 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
     // `target`/`node_modules`/dot-dirs and is bounded (depth 4 / 200 entries),
     // so it stays cheap even in large repos. Scan failures are non-fatal
     // (skip the block) — it is context enrichment, never required.
-    if workspace_scan_allowed(permission_rules) {
+    if workspace_context_earned && workspace_scan_allowed(permission_rules) {
         if let Ok(snapshot) = deepagent_workspace::WorkspaceScanner::default().scan(root) {
             let block = snapshot.to_context_block();
             if !block.trim().is_empty() {
@@ -273,6 +277,27 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
         assembler.assemble_with_instruction_sources(&HeuristicTokenizer::new(), prompt_budget);
     observe_phase("instructions_and_manifest");
     manifest
+}
+
+/// Workspace enrichment (git context + structure snapshot) lands only after
+/// the model has actually started exploring the workspace in this conversation.
+/// A fresh chat stays clean until the model itself reaches for project files —
+/// the map is earned by use, not paid upfront.
+pub(crate) fn workspace_context_earned(history: &[Message]) -> bool {
+    const WORKSPACE_TOOL_PREFIXES: [&str; 9] = [
+        "list_dir", "read_file", "glob", "grep", "git_", "run_command", "task",
+        "codegraph", "snip",
+    ];
+    history.iter().any(|message| {
+        message
+            .tool_calls
+            .iter()
+            .any(|call| {
+                WORKSPACE_TOOL_PREFIXES
+                    .iter()
+                    .any(|prefix| call.name.starts_with(prefix))
+            })
+    })
 }
 
 fn workspace_scan_allowed(permission_rules: Option<&PermissionRules>) -> bool {

@@ -24,11 +24,19 @@ function findFinalAssistantContentIndex(blocks: ChatBlock[]): number {
     }
   }
   if (lastContent === -1) return -1;
-  // A tool call after the last assistant text means the model is still working
-  // (or the turn ended on a tool) — there is no final answer to surface yet.
+  // Only a still-running tool after the last assistant text means the model is
+  // mid-work with no answer to surface yet. Completed tools (todo updates,
+  // finished reads) between the answer and the end of the turn must not drag
+  // the final answer into the process timeline.
   for (let index = lastContent + 1; index < blocks.length; index += 1) {
     const block = blocks[index];
-    if (block.kind === "tool" && block.tool.meta?.isHook !== true) return -1;
+    if (
+      block.kind === "tool" &&
+      block.tool.meta?.isHook !== true &&
+      block.tool.status === "running"
+    ) {
+      return -1;
+    }
   }
   return lastContent;
 }
