@@ -136,23 +136,7 @@ impl ResponseAccumulator {
                     .get("delta")
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or("");
-                let builder = self
-                    .tool_calls
-                    .iter_mut()
-                    .find(|b| b.item_id.as_deref() == Some(item_id) || b.id == item_id);
-                if let Some(builder) = builder {
-                    if builder.completed_arguments.is_some() {
-                        return Err(tool_identity_conflict(
-                            builder.index,
-                            "arguments after completion",
-                        ));
-                    }
-                    builder.arguments.push_str(delta);
-                    observer.on_event(ModelStreamEvent::ToolArgumentsDelta {
-                        index: builder.index,
-                        delta: delta.to_string(),
-                    });
-                }
+                self.stream_tool_arguments_delta(item_id, delta, observer)?;
             }
             "response.output_item.added" => {
                 if let Some(item) = value.get("item") {
@@ -201,24 +185,12 @@ impl ResponseAccumulator {
                     .or_else(|| value.get("call_id"))
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or("");
-                if let Some(builder) = self
-                    .tool_calls
-                    .iter_mut()
-                    .find(|b| b.item_id.as_deref() == Some(item_id) || b.id == item_id)
-                {
-                    if builder.custom != (kind == "response.custom_tool_call_input.done") {
-                        return Err(tool_identity_conflict(builder.index, "call kind"));
-                    }
-                    if let Some(args) = value
-                        .get("arguments")
-                        .or_else(|| value.get("input"))
-                        .and_then(serde_json::Value::as_str)
-                    {
-                        builder.complete_arguments(args)?;
-                    } else {
-                        builder.complete_arguments(&builder.arguments.clone())?;
-                    }
-                }
+                let custom = kind == "response.custom_tool_call_input.done";
+                let arguments = value
+                    .get("arguments")
+                    .or_else(|| value.get("input"))
+                    .and_then(serde_json::Value::as_str);
+                self.complete_stream_tool_arguments(item_id, arguments, custom, observer)?;
             }
             "response.completed" => {
                 self.terminal = Some(FinishReason::Stop);
@@ -305,7 +277,7 @@ impl ResponseAccumulator {
         item_id: &str,
         arguments: Option<&str>,
         custom: bool,
-        observer: &mut dyn DeltaObserver,
+        _observer: &mut dyn DeltaObserver,
     ) -> Result<()> {
         if let Some(builder) = self
             .tool_calls
