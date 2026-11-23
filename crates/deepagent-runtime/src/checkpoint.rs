@@ -22,6 +22,15 @@ struct CheckpointEntry {
     backup: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     windows_dacl: Option<access::AccessTree>,
+    /// Tianshu file-history semantics (`借鉴/Tianshu-harness/src/agent/file-history.ts`):
+    /// the pre-edit content existed, but the backup could not be taken (AV/EDR
+    /// scan locks, a process-held handle with an incompatible sharing mode,
+    /// transient EBUSY). Rewind must SKIP such an entry: recording it as
+    /// `backup: None` would turn a rewind into a delete, because a null backup
+    /// keeps exactly one meaning -- "this run created the file". No backup ≠
+    /// file absent.
+    #[serde(default)]
+    unreadable: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -126,14 +135,31 @@ impl CheckpointManager {
 
         let existed = path.exists();
         let was_dir = path.is_dir();
+        let mut unreadable = false;
         let (backup, windows_dacl) = if existed {
             let index = self.entries.lock().unwrap_or_else(|p| p.into_inner()).len();
             let destination = self.storage_dir.join("files").join(index.to_string());
-            let windows_dacl = backup_entry(&path, &destination)?;
-            (
-                Some(destination.to_string_lossy().to_string()),
-                windows_dacl,
-            )
+            // Backup failure must not fail the run. A file held by another
+            // process (a service the model deliberately kept running, an AV
+            // scanner) cannot be snapshotted under the exclusive-write sharing
+            // policy, but the edit itself is unrelated to that conflict. Record
+            // the entry as `unreadable` so rewind skips it instead of turning
+            // the missing backup into a delete.
+            match backup_entry(&path, &destination) {
+                Ok(windows_dacl) => (
+                    Some(destination.to_string_lossy().to_string()),
+                    windows_dacl,
+                ),
+                Err(error) => {
+                    tracing::warn!(
+                        path = %path.display(),
+                        error = %error,
+                        "checkpoint backup unavailable; rewind will skip this entry"
+                    );
+                    unreadable = true;
+                    (None, None)
+                }
+            }
         } else {
             (None, None)
         };
@@ -146,6 +172,7 @@ impl CheckpointManager {
                 was_dir,
                 backup,
                 windows_dacl,
+                unreadable,
             });
         // Crash consistency: persist the manifest incrementally after every
         // new capture instead of only at run end. If the process dies
@@ -201,6 +228,7 @@ impl CheckpointManager {
             .clone();
         let mut evidence = entries
             .iter()
+            .filter(|entry| !entry.unreadable)
             .map(|entry| {
                 let path = PathBuf::from(&entry.path);
                 let kind = if !entry.existed {
@@ -474,6 +502,112 @@ mod tests {
         assert_eq!(std::fs::read_to_string(deleted).unwrap(), "keep");
         assert!(!created.exists());
         assert_eq!(restored.len(), 3);
+    }
+
+    /// Tianshu file-history discipline: a backup that cannot be taken (a
+    /// process-held handle with an incompatible sharing mode) must not fail
+    /// the run and must not be recorded as "file absent". The entry degrades
+    /// to `unreadable`, mutation evidence stays silent about it, and restore
+    /// skips it -- a rewind must never delete content it could not snapshot.
+    #[cfg(windows)]
+    #[test]
+    fn capture_before_degrades_to_unreadable_when_backup_cannot_be_taken() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        checkpoint_run(&db, "r1", 0);
+        let workspace = tempfile::tempdir().unwrap();
+        let storage = tempfile::tempdir().unwrap();
+        let locked = workspace.path().join("locked.txt");
+        std::fs::write(&locked, "held-by-service").unwrap();
+
+        use std::os::windows::fs::OpenOptionsExt;
+        // A write handle that does not share write access mirrors a service
+        // writing its log: the snapshot's exclusive-write-share read open
+        // fails with os error 32.
+        let holder = std::fs::OpenOptions::new()
+            .write(true)
+            .share_mode(0x0000_0001) // FILE_SHARE_READ only
+            .open(&locked)
+            .unwrap();
+
+        let checkpoint =
+            CheckpointManager::new(db.clone(), "r1", 0, workspace.path(), storage.path()).unwrap();
+        // Degradation, not failure: the run must keep going.
+        assert!(checkpoint.capture_before(&locked).unwrap());
+        drop(holder);
+
+        std::fs::write(&locked, "after-the-edit").unwrap();
+        let id = checkpoint.commit().unwrap();
+
+        // No factual claim about a file whose pre-state is unknown.
+        assert!(checkpoint.mutation_evidence().unwrap().is_empty());
+
+        let restored = CheckpointManager::restore(&db, &id).unwrap();
+        assert!(
+            restored.is_empty(),
+            "unreadable entries must not participate in restore"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&locked).unwrap(),
+            "after-the-edit",
+            "rewind must not touch a file it could not snapshot"
+        );
+    }
+
+    /// Cross-platform restore contract for unreadable entries: a checkpoint
+    /// manifest that recorded a backup failure must leave the live file
+    /// untouched through restore, while a null-backup entry for an existing
+    /// file remains rejected (that combination means data loss by design).
+    #[test]
+    fn restore_skips_unreadable_entries_and_keeps_live_content() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        checkpoint_run(&db, "r1", 0);
+        let workspace = tempfile::tempdir().unwrap();
+        let storage = tempfile::tempdir().unwrap();
+        let live = workspace.path().join("live.txt");
+        std::fs::write(&live, "current-live-content").unwrap();
+
+        let manifest = CheckpointManifest {
+            branch_anchor: None,
+            storage_dir: storage.path().to_string_lossy().to_string(),
+            entries: vec![CheckpointEntry {
+                path: live.to_string_lossy().to_string(),
+                existed: true,
+                was_dir: false,
+                backup: None,
+                windows_dacl: None,
+                unreadable: true,
+            }],
+            external_evidence: Vec::new(),
+        };
+        let record = CheckpointRecord {
+            id: "unreadable-checkpoint".to_string(),
+            run_id: "r1".to_string(),
+            session_sequence: 0,
+            workspace_root: workspace.path().to_string_lossy().to_string(),
+            manifest: serde_json::to_string(&manifest).unwrap(),
+            created_at: 0,
+        };
+        CheckpointStore::new(&db).put(&record).unwrap();
+
+        let restored = CheckpointManager::restore(&db, "unreadable-checkpoint").unwrap();
+        assert!(restored.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(&live).unwrap(),
+            "current-live-content"
+        );
+
+        // The unsafe combination must stay rejected: existed=true without a
+        // backup and without the unreadable marker would delete on restore.
+        let mut unsafe_manifest = manifest;
+        unsafe_manifest.entries[0].unreadable = false;
+        let record = CheckpointRecord {
+            id: "unsafe-checkpoint".to_string(),
+            manifest: serde_json::to_string(&unsafe_manifest).unwrap(),
+            ..record
+        };
+        CheckpointStore::new(&db).put(&record).unwrap();
+        let error = CheckpointManager::restore(&db, "unsafe-checkpoint").unwrap_err();
+        assert!(error.to_string().contains("missing checkpoint backup"));
     }
 
     #[test]

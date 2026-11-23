@@ -277,6 +277,17 @@ fn parse_entries(records: &[CheckpointRecord]) -> Result<Vec<RestoreEntry>> {
                     "checkpoint path escapes workspace or replaces its root",
                 ));
             }
+            // Tianshu file-history discipline: an unreadable entry had content
+            // at capture time but no backup. Skip it entirely -- never delete
+            // (a null backup means "created by this run") and never restore
+            // (there is nothing to restore from).
+            if entry.unreadable {
+                tracing::info!(
+                    path = %lexical_target.display(),
+                    "skipping unreadable checkpoint entry during restore"
+                );
+                continue;
+            }
             let backup = if entry.existed {
                 let source = entry
                     .backup
@@ -477,6 +488,7 @@ mod tests {
                         was_dir,
                         backup,
                         windows_dacl,
+                        unreadable: false,
                     }
                 })
                 .collect();

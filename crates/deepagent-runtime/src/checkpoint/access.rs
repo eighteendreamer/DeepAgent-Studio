@@ -116,7 +116,10 @@ mod native {
         fn visit(root: &Path, relative: PathBuf, entries: &mut Vec<Source>) -> Result<()> {
             let path = entry_path(root, &relative);
             let file = open_snapshot_source(&path).map_err(|error| {
-                CoreError::other(format!("checkpoint snapshot source open failed: {error}"))
+                CoreError::other(format!(
+                    "checkpoint snapshot source open failed for {}: {error}",
+                    path.display()
+                ))
             })?;
             let metadata = file.metadata().map_err(fs_error)?;
             let directory = metadata.is_dir();
