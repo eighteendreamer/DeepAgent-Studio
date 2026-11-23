@@ -1907,7 +1907,9 @@ export function App() {
           if (lastIdx < 0 || next[lastIdx].role !== "assistant") return prev;
           const msg = next[lastIdx];
           const parts = (msg.parts ?? [])
-            .filter((part) => part.kind === "tool" || part.kind === "compact_boundary" || part.kind === "memories")
+            .filter((part) =>
+              part.kind === "tool" || part.kind === "compact_boundary" ||
+              part.kind === "memories" || part.kind === "reasoning" || part.kind === "text")
             .map((part) => {
               if (part.kind !== "tool" || part.tool.status !== "running") return part;
               return {
@@ -1919,11 +1921,15 @@ export function App() {
                 },
               };
             });
+          // 已流式输出的思考与正文是用户看过的内容，中断时必须保留——
+          // 只把 running 工具标记为部分执行，其余原文原样留存。
+          const streamedReasoning = (msg.parts ?? []).find((p) => p.kind === "reasoning")?.text;
+          const streamedContent = (msg.parts ?? []).find((p) => p.kind === "text")?.text;
           next[lastIdx] = {
             ...msg,
             parts,
-            content: "",
-            reasoning: undefined,
+            content: streamedContent ?? "",
+            reasoning: streamedReasoning,
             tone: undefined,
             editedFiles: editedFiles && editedFiles.length > 0 ? editedFiles : undefined,
             turn: {
