@@ -9,7 +9,7 @@ pub struct SshAdvancedOptions {
     pub forward_agent: bool,
     pub agent_provider: SshAgentProvider,
     pub allow_legacy_algorithms: bool,
-    pub x11: Option<crate::x11::SshX11Options>,
+    pub x11: Option<crate::forwarding::x11::SshX11Options>,
 }
 
 impl SshAdvancedOptions {

@@ -1,25 +1,25 @@
-use super::authentication_challenge::{
+use crate::auth::authentication_challenge::{
     next_challenge, stale_error as stale_authentication_challenge, AuthenticationChallengeRegistry,
 };
-use super::config::{
+use crate::protocol::config::{
     CreateSshConnectionRequest, SshAuthType, SshConnectionConfig, SshConnectionDto, SshStatus,
     UpdateSshConnectionRequest,
 };
-use super::connection_lease::SessionLease;
-use super::connection_operation::{ConnectionOperations, ConnectionPermit};
+use crate::connection::connection_lease::SessionLease;
+use crate::connection::connection_operation::{ConnectionOperations, ConnectionPermit};
 use super::error::{SshError, SshResult};
-use super::host_trust::{HostTrust, SshHostTrustInspection};
-use super::remote::{
+use crate::host_trust::host_trust::{HostTrust, SshHostTrustInspection};
+use crate::connection::remote::{
     RemoteBundleManifest, RemoteBundleRequest, RemoteBundleResult, RemoteInstallRequest,
     RemoteInstallResult, RemoteManifestEntry, RemoteProbeResult, RemotePushFileRequest,
     RemotePushFileResult, RemoteRequireRequest, RemoteRequireResult, RemoteVerifyMode,
 };
-use super::session::{
+use crate::connection::session::{
     SshDirEntry, SshDirListing, SshExecResult, SshFileBinary, SshFileContent, SshSession,
     SshStatusSnapshot, SshTestResult,
 };
-use super::timing::ChallengeDeadline;
-use super::transport::{AuthenticationStep, SshClient as Client, SshClientConnection};
+use crate::connection::timing::ChallengeDeadline;
+use crate::protocol::transport::{AuthenticationStep, SshClient as Client, SshClientConnection};
 use super::{SshConfigStore, SshConnectionAttempt, SshServiceHandle};
 use async_trait::async_trait;
 use base64::Engine;
@@ -123,7 +123,7 @@ pub struct SshServiceImpl {
     reconnect_backoff: Mutex<HashMap<String, ReconnectBackoff>>,
     config_store: Arc<dyn SshConfigStore>,
     pub(super) host_key_store: Option<Arc<crate::SshHostKeyStore>>,
-    pub(super) host_challenges: crate::connection_challenge::HostKeyChallenges,
+    pub(super) host_challenges: crate::connection::connection_challenge::HostKeyChallenges,
     pub(super) authentication_challenges: Arc<AuthenticationChallengeRegistry>,
     data_root: PathBuf,
     loaded: AtomicBool,
@@ -313,8 +313,8 @@ impl SshServiceImpl {
             for (id, config) in previous.iter() {
                 let unchanged = match configs.get(id) {
                     Some(next) => {
-                        crate::connection_challenge::config_proof(config)?
-                            == crate::connection_challenge::config_proof(next)?
+                        crate::connection::connection_challenge::config_proof(config)?
+                            == crate::connection::connection_challenge::config_proof(next)?
                     }
                     None => false,
                 };
@@ -516,8 +516,8 @@ impl SshServiceImpl {
         config.password = request.password;
         config.timing = request.timing;
         config.advanced = request.advanced;
-        config.proxy = crate::proxy::resolve_proxy(request.proxy, None)?;
-        config.jump = crate::jump::resolve_jump(
+        config.proxy = crate::connection::proxy::resolve_proxy(request.proxy, None)?;
+        config.jump = crate::connection::jump::resolve_jump(
             request.jump,
             None,
             config.known_hosts_path.as_deref().unwrap_or_default(),
@@ -527,7 +527,7 @@ impl SshServiceImpl {
                 Some(self.resolve_known_hosts(jump.known_hosts_path.as_deref())?);
         }
         if config.auth_type == SshAuthType::Chain {
-            config.authentication_factors = crate::authentication_factors::resolve_factors(
+            config.authentication_factors = crate::auth::authentication_factors::resolve_factors(
                 request.authentication_factors,
                 &[],
             )?;
@@ -574,14 +574,14 @@ impl SshServiceImpl {
                     .then(|| cfg.agent_fingerprint.clone())
                     .flatten()
             }),
-            proxy: crate::proxy::resolve_proxy(request.proxy, cfg.proxy.as_ref())?,
-            jump: crate::jump::resolve_jump(
+            proxy: crate::connection::proxy::resolve_proxy(request.proxy, cfg.proxy.as_ref())?,
+            jump: crate::connection::jump::resolve_jump(
                 request.jump,
                 cfg.jump.as_ref(),
                 cfg.known_hosts_path.as_deref().unwrap_or_default(),
             )?,
             authentication_factors: if request.auth_type == SshAuthType::Chain {
-                crate::authentication_factors::resolve_factors(
+                crate::auth::authentication_factors::resolve_factors(
                     request.authentication_factors,
                     &cfg.authentication_factors,
                 )?
@@ -810,7 +810,7 @@ impl SshServiceImpl {
                 Ok(SshConnectionAttempt::Connected)
             }
             ConnectClientProgress::AuthenticationRequired { pending, round } => {
-                let proof = crate::connection_challenge::config_proof(cfg)?;
+                let proof = crate::connection::connection_challenge::config_proof(cfg)?;
                 let _lifecycle = self.lock_connection_generation(permit, session).await?;
                 let challenge = self
                     .authentication_challenges
@@ -850,7 +850,7 @@ impl SshServiceImpl {
         self.ensure_loaded().await;
         let permit = self.connection_operations.acquire(id).await?;
         let cfg = self.operation_config(id, &permit).await?;
-        let proof = crate::connection_challenge::config_proof(&cfg)?;
+        let proof = crate::connection::connection_challenge::config_proof(&cfg)?;
         let pending = self
             .authentication_challenges
             .get(id, attempt_id, challenge_id)
@@ -1386,7 +1386,7 @@ impl SshServiceImpl {
         path: &str,
         follow_symlinks: bool,
     ) -> SshResult<crate::RemoteFileMetadata> {
-        crate::files::validate_path(path)?;
+        crate::transfer::files::validate_path(path)?;
         let (session, sftp) = self.file_session_for_handle(handle).await?;
         let attrs = if follow_symlinks {
             sftp.metadata(path).await
@@ -1401,7 +1401,7 @@ impl SshServiceImpl {
             ))
         })?;
         session.touch_keepalive();
-        Ok(crate::files::metadata(
+        Ok(crate::transfer::files::metadata(
             &handle.connection_id,
             path,
             follow_symlinks,
@@ -1414,13 +1414,13 @@ impl SshServiceImpl {
         handle: &SshServiceHandle,
         path: &str,
     ) -> SshResult<crate::RemoteRealpath> {
-        crate::files::validate_path(path)?;
+        crate::transfer::files::validate_path(path)?;
         let (session, sftp) = self.file_session_for_handle(handle).await?;
         let canonical_path = sftp.canonicalize(path).await;
         sftp_close_quiet(&handle.connection_id, &sftp).await;
         let canonical_path = canonical_path
             .map_err(|error| SshError::Internal(format!("SFTP realpath: {error}")))?;
-        crate::files::validate_path(&canonical_path)?;
+        crate::transfer::files::validate_path(&canonical_path)?;
         session.touch_keepalive();
         Ok(crate::RemoteRealpath {
             connection_id: handle.connection_id.clone(),
@@ -1525,7 +1525,7 @@ impl SshServiceImpl {
     }
 
     pub async fn remove_path(&self, handle: &SshServiceHandle, path: &str) -> SshResult<()> {
-        let path = crate::files::removal_path(path)?;
+        let path = crate::transfer::files::removal_path(path)?;
         let session = self.connected_session_for_handle(handle).await?;
         let client = session
             .client()
@@ -1576,7 +1576,7 @@ impl SshServiceImpl {
             .await
             .ok_or_else(|| SshError::ConnectionLost(handle.connection_id.clone()))?;
 
-        let mut pty = crate::pty::open(&client, &handle.connection_id, cols, rows, cwd).await?;
+        let mut pty = crate::connection::pty::open(&client, &handle.connection_id, cols, rows, cwd).await?;
         pty._resource = Some(
             session
                 .resources
@@ -2318,8 +2318,8 @@ impl SshServiceImpl {
             self.discard_cached_session(&session).await?;
             return Ok(None);
         }
-        if crate::connection_challenge::config_proof(session.config())?
-            != crate::connection_challenge::config_proof(cfg)?
+        if crate::connection::connection_challenge::config_proof(session.config())?
+            != crate::connection::connection_challenge::config_proof(cfg)?
         {
             self.discard_cached_session(&session).await?;
             return Ok(None);
@@ -2821,7 +2821,7 @@ async fn connect_client_progress(
         {
             HostTrust::capture(config, store.clone()).await?
         }
-        None => crate::connection_flow::connection_trust(config, store.clone()).await?,
+        None => crate::connection::connection_flow::connection_trust(config, store.clone()).await?,
     };
     match Client::connect(config, &trust, store.clone(), confirmed_jump).await? {
         SshClientConnection::ConfirmationRequired { pending } => {
@@ -3100,9 +3100,9 @@ async fn sftp_open(client: &Client, timeout_seconds: Option<u64>) -> SshResult<S
         .await
         .map_err(|err| SshError::Internal(err.to_string()))?;
     SftpSession::new_opts(
-        crate::sftp_packet_stream::packet_stream(
+        crate::transfer::sftp_packet_stream::packet_stream(
             channel.into_stream(),
-            crate::sftp_packet_stream::MAX_RECEIVE_PACKET_BYTES,
+            crate::transfer::sftp_packet_stream::MAX_RECEIVE_PACKET_BYTES,
         ),
         timeout_seconds,
     )
@@ -3208,7 +3208,7 @@ async fn sftp_remove_entry(
         .map(|(parent, _)| parent)
         .filter(|parent| !parent.is_empty())
         .unwrap_or("/");
-    crate::directory_transfer::remote_chain(sftp, parent, cancel)
+    crate::transfer::directory_transfer::remote_chain(sftp, parent, cancel)
         .await
         .map_err(sftp_removal_error)?;
     let file_type = sftp
@@ -3217,7 +3217,7 @@ async fn sftp_remove_entry(
         .map_err(|err| SshError::Internal(err.to_string()))?
         .file_type();
     if file_type.is_dir() && !file_type.is_symlink() {
-        crate::directory_transfer::remote_chain(sftp, path, cancel)
+        crate::transfer::directory_transfer::remote_chain(sftp, path, cancel)
             .await
             .map_err(sftp_removal_error)?;
         // Validate the whole listing before mutating this directory's children.
@@ -3228,7 +3228,7 @@ async fn sftp_remove_entry(
             .await
             .map_err(|err| SshError::Internal(err.to_string()))?
         {
-            let child = crate::files::directory_entry_path(path, &entry.file_name())?;
+            let child = crate::transfer::files::directory_entry_path(path, &entry.file_name())?;
             if !seen.insert(child.clone()) {
                 return Err(SshError::InvalidConfig(
                     "duplicate remote directory entry".into(),
@@ -3239,7 +3239,7 @@ async fn sftp_remove_entry(
         for child in children {
             Box::pin(sftp_remove_entry(sftp, &child, cancel)).await?;
         }
-        crate::directory_transfer::remote_chain(sftp, path, cancel)
+        crate::transfer::directory_transfer::remote_chain(sftp, path, cancel)
             .await
             .map_err(sftp_removal_error)?;
         sftp.remove_dir(path)

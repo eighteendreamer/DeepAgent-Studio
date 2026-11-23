@@ -18,144 +18,116 @@
 //! outside the desktop application; it is not the desktop production path.
 
 use serde::{Deserialize, Serialize};
+mod auth;
+mod host_trust;
+mod connection;
+mod transfer;
+mod removal;
+mod forwarding;
+mod protocol;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-pub use archive::{ArchivePreview, ArchiveRequest, ArchiveSpec};
-pub use conditional_upload::ConditionalUploadRequest;
-mod archive;
-mod conditional_upload;
+pub use transfer::archive::{ArchivePreview, ArchiveRequest, ArchiveSpec};
+pub use transfer::conditional_upload::ConditionalUploadRequest;
+
+
 pub use advanced::{SshAdvancedOptions, SshNegotiatedAlgorithms};
-pub use agent::{
+pub use auth::agent::{
     add_ssh_agent_identity, preview_agent_identity, probe_ssh_agent, SshAgentAddRequest,
     SshAgentAddResult, SshAgentIdentity, SshAgentProbe, SshAgentProvider, SshAgentState,
 };
-pub use authentication_challenge::{
+pub use auth::authentication_challenge::{
     SshAuthenticationChallenge, SshAuthenticationKind, SshAuthenticationPrompt,
 };
-pub use authentication_factors::{
+pub use auth::authentication_factors::{
     SshAuthenticationFactor, SshAuthenticationFactorDto, SshAuthenticationFactorRequest,
     MAX_AUTHENTICATION_FACTORS,
 };
-pub use chmod::{
+pub use transfer::chmod::{
     ChmodProgressCallback, RemoteChmodPreview, RemoteChmodProgress, RemoteChmodReceipt,
     RemoteChmodRequest,
 };
-pub use config::{
+pub use protocol::config::{
     CreateSshConnectionRequest, SshAuthType, SshConnectionConfig, SshConnectionDto,
     SshHostKeyPolicy, SshStatus, UpdateSshConnectionRequest,
 };
-pub use connection_challenge::{SshConnectionAttempt, SshHostKeyChallenge, SshHostKeyDecision};
-pub use default_identities::{
+pub use connection::connection_challenge::{SshConnectionAttempt, SshHostKeyChallenge, SshHostKeyDecision};
+pub use auth::default_identities::{
     discover_default_ssh_identities, discover_default_ssh_identities_in, SshDefaultIdentity,
     SshDefaultIdentityState,
 };
-pub use direct_copy::DirectCopyProbe;
-pub use directory_plan::{DirectoryTransferEntry, DirectoryTransferPlan};
-pub use directory_transfer::{
+pub use transfer::direct_copy::DirectCopyProbe;
+pub use transfer::directory_plan::{DirectoryTransferEntry, DirectoryTransferPlan};
+pub use transfer::directory_transfer::{
     DirectoryConflictPolicy, DirectoryConflictResolver, DirectoryFileConflict,
     DirectoryFileConflictResolver, DirectoryRootConflict, DirectoryTransferOptions,
     DirectoryTransferProgress, DirectoryTransferReceipt, FileConflictDecision,
 };
-pub use directory_walk::{DirectoryWalkLimits, RemoteDirectoryEntry, RemoteDirectoryTree};
+pub use transfer::directory_walk::{DirectoryWalkLimits, RemoteDirectoryEntry, RemoteDirectoryTree};
 pub use error::{SshError, SshResult};
-pub use extensions::SshConnectionDetails;
-pub use file_transfer::{
+pub use protocol::extensions::SshConnectionDetails;
+pub use transfer::file_transfer::{
     FileConflictPolicy, FileTransferDirection, FileTransferError, FileTransferProgress,
     FileTransferReceipt, FileTransferRequest,
 };
-pub use files::{RemoteFileKind, RemoteFileMetadata, RemoteRealpath};
-pub use forwarding::{SshForwardKind, SshForwardRequest, SshForwardStatus, SshForwardTask};
-pub use host_key_rotation::{SshHostKeyRotationPreview, SshHostKeyRotationResult};
-pub use host_key_store::{
+pub use transfer::files::{RemoteFileKind, RemoteFileMetadata, RemoteRealpath};
+pub use forwarding::forwarding::{SshForwardKind, SshForwardRequest, SshForwardStatus, SshForwardTask};
+pub use host_trust::host_key_rotation::{SshHostKeyRotationPreview, SshHostKeyRotationResult};
+pub use host_trust::host_key_store::{
     SshHostIdentity, SshHostKeyRecord, SshHostKeyRotationRecord, SshHostKeyStore,
 };
-pub use host_trust::{SshHostTrustInspection, SshKnownHostKey};
-pub use host_trust_audit::{
+pub use host_trust::host_trust::{SshHostTrustInspection, SshKnownHostKey};
+pub use host_trust::host_trust_audit::{
     SshHostKeyFingerprint, SshHostTrustAction, SshHostTrustAudit, SshHostTrustAuditRecord,
 };
-pub use jump::{
+pub use connection::jump::{
     SshConnectionRole, SshJumpConfig, SshJumpDto, SshJumpEndpoint, SshJumpRequest,
     SshJumpSettingsRequest,
 };
-pub use known_hosts_import::{
+pub use host_trust::known_hosts_import::{
     SshKnownHostsImportPreview, SshKnownHostsImportResult, SshKnownHostsImportRow,
     SshKnownHostsImportStatus,
 };
-pub use openssh_config::{
+pub use host_trust::openssh_config::{
     preview_ssh_config, preview_ssh_config_in, resolve_ssh_config, SshConfigImportPreview,
     SshConfigImportedConnection, SshConfigImportedEndpoint, SshConfigOverrides,
 };
-pub use proxy::{
+pub use connection::proxy::{
     SshProxyConfig, SshProxyDto, SshProxyEndpoint, SshProxyRequest, SshProxySettingsRequest,
     SshProxyType,
 };
-pub use remote::{
+pub use connection::remote::{
     RemoteBundleManifest, RemoteBundleRequest, RemoteBundleResult, RemoteInstallRequest,
     RemoteInstallResult, RemoteManifestEntry, RemoteProbeResult, RemotePushFileRequest,
     RemotePushFileResult, RemoteRequireRequest, RemoteRequireResult, RemoteRuntimeRequirement,
     RemoteVerifyMode,
 };
-pub use removal_execution::{
+pub use removal::removal_execution::{
     RemoteRemovalFailure, RemoteRemovalProgress, RemoteRemovalReceipt, RemoteRemovalRequest,
     RemovalProgressCallback,
 };
-pub use removal_preview::RemoteRemovalPreview;
-pub use server_copy::{ServerCopyMethod, ServerCopyPreview, ServerCopyRequest, ServerCopySpec};
-pub use session::{
+pub use removal::removal_preview::RemoteRemovalPreview;
+pub use transfer::server_copy::{ServerCopyMethod, ServerCopyPreview, ServerCopyRequest, ServerCopySpec};
+pub use connection::session::{
     SshDirEntry, SshDirListing, SshExecResult, SshFileBinary, SshFileContent, SshPtyHandle,
     SshSession, SshStatusSnapshot, SshTestResult,
 };
-pub use timing::SshConnectionTiming;
-pub use transport::{SshClient, SshCommandOutput};
-pub use x11::{probe_x11, SshX11Options, SshX11Probe};
+pub use connection::timing::SshConnectionTiming;
+pub use protocol::transport::{SshClient, SshCommandOutput};
+pub use forwarding::x11::{probe_x11, SshX11Options, SshX11Probe};
 
 mod advanced;
-mod agent;
-mod authentication_challenge;
-mod authentication_factors;
-mod chmod;
-mod config;
-mod conflict_target;
-mod connection_challenge;
-mod connection_flow;
-mod connection_lease;
-mod connection_operation;
-mod default_identities;
-mod direct_copy;
-mod directory_plan;
-mod directory_publication;
-mod directory_transfer;
-mod directory_walk;
+
+
+
+
+
 mod error;
-mod extensions;
-mod file_transfer;
-mod files;
-mod forwarding;
-mod host_key_activity;
-mod host_key_rotation;
-mod host_key_store;
-mod host_trust;
-mod host_trust_audit;
-mod jump;
-mod known_hosts_import;
-mod openssh_config;
-mod private_identity;
-mod proxy;
-mod pty;
-mod public_key_candidates;
-mod remote;
-mod remote_file_command;
-mod removal_execution;
-mod removal_preview;
-mod server_copy;
+
 mod service;
-mod session;
-mod sftp_packet_stream;
-mod timing;
-mod transport;
-mod transport_authentication;
-mod x11;
+
+
 
 use async_trait::async_trait;
 use deepagent_terminal::{
@@ -422,7 +394,7 @@ impl TerminalSessionBackend for SshTerminalSessionBackend {
         let cwd = if request.cwd.is_empty() {
             None
         } else {
-            crate::files::validate_absolute_path(&request.cwd)
+            crate::transfer::files::validate_absolute_path(&request.cwd)
                 .map_err(|e| TerminalError::Backend(e.to_string()))?;
             if request.cwd.chars().any(char::is_control) {
                 return Err(TerminalError::Backend(
@@ -996,7 +968,7 @@ impl SshService {
     pub async fn test_connection(
         &self,
         dto: &SshConnectionDto,
-    ) -> SshResult<crate::session::SshTestResult> {
+    ) -> SshResult<crate::connection::session::SshTestResult> {
         if dto.jump.is_some() {
             let cfg = self.inner.config_for(&dto.id).await?;
             return self.inner.test_connection(&cfg).await;
