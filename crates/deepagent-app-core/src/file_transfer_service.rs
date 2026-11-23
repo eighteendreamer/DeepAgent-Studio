@@ -357,6 +357,7 @@ impl TransferExecutor for SshService {
             progress,
         )
         .await
+        .map_err(|failure| *failure)
     }
 }
 enum ExecutionReceipt {
