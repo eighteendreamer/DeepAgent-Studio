@@ -272,6 +272,58 @@ impl ResponseAccumulator {
         Ok(false)
     }
 
+    /// Shared argument-delta projection for function and custom tool calls.
+    fn stream_tool_arguments_delta(
+        &mut self,
+        item_id: &str,
+        delta: &str,
+        observer: &mut dyn DeltaObserver,
+    ) -> Result<()> {
+        let builder = self
+            .tool_calls
+            .iter_mut()
+            .find(|b| b.item_id.as_deref() == Some(item_id) || b.id == item_id);
+        if let Some(builder) = builder {
+            if builder.completed_arguments.is_some() {
+                return Err(tool_identity_conflict(
+                    builder.index,
+                    "arguments after completion",
+                ));
+            }
+            builder.arguments.push_str(delta);
+            observer.on_event(ModelStreamEvent::ToolArgumentsDelta {
+                index: builder.index,
+                delta: delta.to_string(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Shared argument-completion projection for function and custom tool calls.
+    fn complete_stream_tool_arguments(
+        &mut self,
+        item_id: &str,
+        arguments: Option<&str>,
+        custom: bool,
+        observer: &mut dyn DeltaObserver,
+    ) -> Result<()> {
+        if let Some(builder) = self
+            .tool_calls
+            .iter_mut()
+            .find(|b| b.item_id.as_deref() == Some(item_id) || b.id == item_id)
+        {
+            if builder.custom != custom {
+                return Err(tool_identity_conflict(builder.index, "call kind"));
+            }
+            if let Some(args) = arguments {
+                builder.complete_arguments(args)?;
+            } else {
+                builder.complete_arguments(&builder.arguments.clone())?;
+            }
+        }
+        Ok(())
+    }
+
     fn observe_terminal_usage(
         &mut self,
         response: Option<&serde_json::Value>,
