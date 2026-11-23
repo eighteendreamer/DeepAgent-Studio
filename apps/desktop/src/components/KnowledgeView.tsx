@@ -382,7 +382,7 @@ export function KnowledgeView() {
           ) : mode === "graph" ? (
             <div className="flex h-full min-h-0 flex-col">
               <div className="min-h-0 flex-1">
-                <KnowledgeGraph entries={filtered} selectedId={selectedId ?? null} search={search} onSelect={editing ? undefined : selectEntry} />
+                <KnowledgeGraph entries={filtered} selectedId={selectedId ?? null} onSelect={editing ? undefined : selectEntry} onShowList={() => setMode("list")} />
               </div>
               <ul aria-label={t("knowledgeView.graphLegend")} className="flex shrink-0 flex-wrap gap-x-3 gap-y-1.5 px-4 py-2 text-xs text-text-secondary">
                 {presentKinds.map(kind => <li key={kind} className="flex items-center gap-1.5 whitespace-nowrap">

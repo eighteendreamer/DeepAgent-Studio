@@ -87,3 +87,43 @@ test("knowledge kind vocabularies cover every Rust EntryKind", () => {
     assert.ok(labels.includes(kind), `KnowledgeView offers unknown kind "${kind}"`);
   }
 });
+
+function loadProjection() {
+  const ts = require("typescript");
+  const file = path.resolve(ROOT, "src/components/knowledge-graph/knowledgeGraphData.ts");
+  const { outputText } = ts.transpileModule(fs.readFileSync(file, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }, fileName: file,
+  });
+  const module = { exports: {} };
+  new Function("exports", outputText)(module.exports);
+  return module.exports;
+}
+
+const { ALL_KNOWLEDGE, GRAPH_LIMITS, indexKnowledge, projectKnowledge } = loadProjection();
+const note = (id, kind, tags) => ({ id, kind, title: id, tags });
+
+test("small knowledge graphs show untagged entries and deduplicate shared links", () => {
+  const index = indexKnowledge([note("one", "note", ["db", "db"]), note("two", "config", ["db"]), note("three", "memory", [])]);
+  const page = projectKnowledge(index, ALL_KNOWLEDGE, 0);
+  assert.deepEqual(page.nodes.map(node => node.id), ["entry:one", "entry:two", "entry:three", "tag:db"]);
+  assert.deepEqual(page.links, [{ source: "entry:one", target: "tag:db" }, { source: "entry:two", target: "tag:db" }]);
+});
+
+test("dense knowledge graphs group by kind, budget each page and keep focused tags", () => {
+  const entries = Array.from({ length: 320 }, (_, i) => note(String(i), i % 2 ? "config" : "note", ["shared", "group", `solo-${i}`, ...Array.from({ length: 12 }, (_, j) => `wide-${j}`)]));
+  const index = indexKnowledge(entries);
+  const summary = projectKnowledge(index, ALL_KNOWLEDGE, 0);
+  assert.equal(summary.links.length, 0);
+  assert.deepEqual(summary.nodes.map(node => [node.id, node.count]), [["kind:note", 160], ["kind:config", 160]]);
+  const group = projectKnowledge(index, { type: "kind", value: "note" }, 50);
+  assert.equal(group.pageCount, 3);
+  assert.equal(group.page, 2);
+  assert.equal(group.nodes.filter(node => node.type === "entry").length, 32);
+  const focus = projectKnowledge(index, { type: "tag", value: "shared" }, 0);
+  assert.equal(focus.nodes.filter(node => node.type === "entry").length, GRAPH_LIMITS.pageSize);
+  assert.equal(focus.links.filter(link => link.target === "tag:shared").length, GRAPH_LIMITS.pageSize);
+  assert.ok(focus.nodes.length <= GRAPH_LIMITS.nodes);
+  assert.ok(focus.links.length <= GRAPH_LIMITS.links);
+  const nodeIds = new Set(focus.nodes.map(node => node.id));
+  assert.ok(focus.links.every(link => nodeIds.has(link.source) && nodeIds.has(link.target)));
+});

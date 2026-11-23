@@ -1,0 +1,74 @@
+import type { KnowledgeEntry } from "../../types";
+
+export type GraphScope = { type: "all" } | { type: "kind" | "tag"; value: string };
+export interface KnowledgeNode {
+  id: string;
+  type: "entry" | "tag" | "kind";
+  value: string;
+  label: string;
+  kind?: string;
+  count?: number;
+}
+export interface KnowledgeLink { source: string; target: string }
+export interface KnowledgeTopology { nodes: KnowledgeNode[]; links: KnowledgeLink[] }
+export interface GraphPage extends KnowledgeTopology { pageCount: number; page: number }
+
+export const ALL_KNOWLEDGE: GraphScope = { type: "all" };
+export const GRAPH_LIMITS = { entries: 96, nodes: 180, links: 360, pageSize: 64 } as const;
+
+export function indexKnowledge(entries: KnowledgeEntry[]) {
+  const byId = new Map<string, KnowledgeEntry>();
+  const kinds = new Map<string, KnowledgeEntry[]>();
+  const tags = new Map<string, KnowledgeEntry[]>();
+  let links = 0;
+  for (const entry of entries) {
+    byId.set(entry.id, entry);
+    add(kinds, entry.kind, entry);
+    for (const tag of new Set(entry.tags)) {
+      add(tags, tag, entry);
+      links++;
+    }
+  }
+  return { entries, byId, kinds, tags, links };
+}
+
+function add(map: Map<string, KnowledgeEntry[]>, key: string, entry: KnowledgeEntry) {
+  const bucket = map.get(key);
+  if (bucket) bucket.push(entry);
+  else map.set(key, [entry]);
+}
+
+type KnowledgeIndex = ReturnType<typeof indexKnowledge>;
+
+export function projectKnowledge(index: KnowledgeIndex, scope: GraphScope, requestedPage: number): GraphPage {
+  const { entries, tags, kinds, links } = index;
+  if (scope.type === "all" && (entries.length > GRAPH_LIMITS.entries || entries.length + tags.size > GRAPH_LIMITS.nodes || links > GRAPH_LIMITS.links)) {
+    return {
+      nodes: Array.from(kinds, ([value, group]) => ({ id: `kind:${value}`, type: "kind", value, label: value, kind: value, count: group.length })),
+      links: [], page: 0, pageCount: 1,
+    };
+  }
+  const scopedEntries = scope.type === "all" ? entries : (scope.type === "kind" ? kinds : tags).get(scope.value) ?? [];
+  const pageSize = scope.type === "all" ? GRAPH_LIMITS.entries : GRAPH_LIMITS.pageSize;
+  const pageCount = Math.max(1, Math.ceil(scopedEntries.length / pageSize));
+  const page = Math.max(0, Math.min(pageCount - 1, requestedPage));
+  const slice = scopedEntries.slice(page * pageSize, (page + 1) * pageSize);
+  const nodes: KnowledgeNode[] = slice.map(entry => ({ id: `entry:${entry.id}`, type: "entry", value: entry.id, label: entry.title, kind: entry.kind }));
+  const tagEntries = new Map<string, KnowledgeEntry[]>();
+  for (const entry of slice) {
+    for (const tag of new Set(entry.tags)) add(tagEntries, tag, entry);
+  }
+  // Prefer shared tags when a page is too dense; keep the focused tag even if it is rare on this page.
+  const sortedTags = [...tagEntries].sort(([a, aEntries], [b, bEntries]) =>
+    Number(scope.type === "tag" && b === scope.value) - Number(scope.type === "tag" && a === scope.value) || bEntries.length - aEntries.length,
+  );
+  const visibleLinks: KnowledgeLink[] = [];
+  for (const [value, group] of sortedTags) {
+    if (nodes.length >= GRAPH_LIMITS.nodes) break;
+    if (visibleLinks.length + group.length > GRAPH_LIMITS.links) continue;
+    const id = `tag:${value}`;
+    nodes.push({ id, type: "tag", value, label: `#${value}`, count: tags.get(value)?.length });
+    for (const entry of group) visibleLinks.push({ source: `entry:${entry.id}`, target: id });
+  }
+  return { nodes, links: visibleLinks, page, pageCount };
+}
