@@ -757,6 +757,7 @@ impl SshServiceImpl {
         .await
     }
 
+#[allow(clippy::too_many_arguments)]
     pub(super) async fn accept_connection_progress(
         &self,
         cfg: &SshConnectionConfig,
@@ -1160,6 +1161,7 @@ impl SshServiceImpl {
         }
     }
 
+#[allow(clippy::too_many_arguments)]
     pub(super) async fn publish_connected_client(
         &self,
         cfg: &SshConnectionConfig,
@@ -1788,7 +1790,7 @@ impl SshServiceImpl {
                             .as_ref()
                             .and_then(|snapshot| snapshot.last_error.clone())
                     });
-                    if cached.as_ref().map_or(true, |snapshot| {
+                    if cached.as_ref().is_none_or(|snapshot| {
                         snapshot.status != session_status || snapshot.last_error != last_error
                     }) {
                         let _ = self
@@ -3364,40 +3366,6 @@ fn status_refresh_interval_ms(status: SshStatus) -> u64 {
     }
 }
 
-#[cfg(test)]
-mod reconnect_backoff_tests {
-    use super::ReconnectBackoff;
-    use tokio::time::{Duration, Instant};
-
-    #[test]
-    fn reconnect_backoff_grows_exponentially_and_is_capped() {
-        let start = Instant::now();
-        let mut backoff = ReconnectBackoff::default();
-
-        assert_eq!(backoff.record_failure(start), Duration::from_secs(5));
-        assert_eq!(backoff.record_failure(start), Duration::from_secs(10));
-        assert_eq!(backoff.record_failure(start), Duration::from_secs(20));
-        assert_eq!(backoff.record_failure(start), Duration::from_secs(40));
-        assert_eq!(backoff.record_failure(start), Duration::from_secs(80));
-        assert_eq!(backoff.record_failure(start), Duration::from_secs(160));
-        assert_eq!(backoff.record_failure(start), Duration::from_secs(300));
-        assert_eq!(backoff.record_failure(start), Duration::from_secs(300));
-    }
-
-    #[test]
-    fn reconnect_backoff_becomes_due_at_deadline_and_resets_on_success() {
-        let start = Instant::now();
-        let mut backoff = ReconnectBackoff::default();
-
-        backoff.record_failure(start);
-        assert!(!backoff.is_due(start + Duration::from_secs(4)));
-        assert!(backoff.is_due(start + Duration::from_secs(5)));
-
-        backoff = ReconnectBackoff::default();
-        assert!(backoff.is_due(start));
-    }
-}
-
 async fn sha256_file(path: &Path) -> SshResult<String> {
     let mut file = tokio::fs::File::open(path)
         .await
@@ -3703,5 +3671,39 @@ fn build_install_commands(
         "choco" => vec![format!("choco install -y {package_list}")],
         "scoop" => vec![format!("scoop install {package_list}")],
         _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod reconnect_backoff_tests {
+    use super::ReconnectBackoff;
+    use tokio::time::{Duration, Instant};
+
+    #[test]
+    fn reconnect_backoff_grows_exponentially_and_is_capped() {
+        let start = Instant::now();
+        let mut backoff = ReconnectBackoff::default();
+
+        assert_eq!(backoff.record_failure(start), Duration::from_secs(5));
+        assert_eq!(backoff.record_failure(start), Duration::from_secs(10));
+        assert_eq!(backoff.record_failure(start), Duration::from_secs(20));
+        assert_eq!(backoff.record_failure(start), Duration::from_secs(40));
+        assert_eq!(backoff.record_failure(start), Duration::from_secs(80));
+        assert_eq!(backoff.record_failure(start), Duration::from_secs(160));
+        assert_eq!(backoff.record_failure(start), Duration::from_secs(300));
+        assert_eq!(backoff.record_failure(start), Duration::from_secs(300));
+    }
+
+    #[test]
+    fn reconnect_backoff_becomes_due_at_deadline_and_resets_on_success() {
+        let start = Instant::now();
+        let mut backoff = ReconnectBackoff::default();
+
+        backoff.record_failure(start);
+        assert!(!backoff.is_due(start + Duration::from_secs(4)));
+        assert!(backoff.is_due(start + Duration::from_secs(5)));
+
+        backoff = ReconnectBackoff::default();
+        assert!(backoff.is_due(start));
     }
 }

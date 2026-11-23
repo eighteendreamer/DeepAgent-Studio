@@ -62,7 +62,7 @@ async fn imported_file_identities_use_the_original_service_and_one_real_ssh_conn
             .factor_keys
             .write()
             .unwrap()
-            .insert(0, fingerprints.last().unwrap().clone());
+            .insert(0, *fingerprints.last().unwrap());
         std::fs::write(ssh_dir.join("config"), source).unwrap();
         let preview = preview_ssh_config_in(
             &ssh_dir.join("config"),

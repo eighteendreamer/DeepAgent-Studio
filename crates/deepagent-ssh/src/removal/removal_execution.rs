@@ -80,6 +80,7 @@ impl RemoteRemovalFailure {
 }
 
 impl SshService {
+    #[allow(clippy::result_large_err)]
     pub async fn execute_removal(
         &self,
         request: RemoteRemovalRequest,
@@ -287,6 +288,7 @@ async fn verify_entry(
 }
 
 /// A missing acknowledgement never proves the request had no effect remotely.
+#[allow(clippy::result_large_err)]
 async fn mutation(
     cancel: &CancellationToken,
     work: impl Future<Output = Result<Status, SftpError>>,

@@ -66,9 +66,9 @@ impl RemoteRemovalPreview {
             .filter(|parent| !parent.is_empty())
             .unwrap_or("/");
         reader.require_chain(parent, cancel).await?;
-        let root = reader.metadata(path, &cancel).await?;
+        let root = reader.metadata(path, cancel).await?;
         let entries = if root.kind == RemoteFileKind::Directory {
-            reader.require_directory(path, &cancel).await?;
+            reader.require_directory(path, cancel).await?;
             reader
                 .walk(
                     path,
@@ -76,7 +76,7 @@ impl RemoteRemovalPreview {
                         max_entries: limits.max_entries - 1,
                         max_depth: limits.max_depth,
                     },
-                    &cancel,
+                    cancel,
                 )
                 .await?
                 .entries
@@ -86,9 +86,9 @@ impl RemoteRemovalPreview {
         // A changed target/parent cannot be presented as one complete preview.
         reader.require_chain(parent, cancel).await?;
         if root.kind == RemoteFileKind::Directory {
-            reader.require_directory(path, &cancel).await?;
+            reader.require_directory(path, cancel).await?;
         }
-        if comparison_metadata(reader.metadata(path, &cancel).await?)
+        if comparison_metadata(reader.metadata(path, cancel).await?)
             != comparison_metadata(root.clone())
         {
             return Err(failure("conflict", "removal target changed during preview"));

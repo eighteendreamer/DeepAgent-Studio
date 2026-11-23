@@ -179,10 +179,10 @@ async fn distinct_public_keys_are_signed_for_the_correct_stage() {
     assert_eq!(
         *server.counts.received_keys.read().unwrap(),
         [
-            expected[&9].clone(),
-            expected[&0].clone(),
-            expected[&9].clone(),
-            expected[&1].clone()
+            expected[&9],
+            expected[&0],
+            expected[&9],
+            expected[&1]
         ]
     );
 }
@@ -393,7 +393,7 @@ async fn opaque_factor_edits_preserve_only_this_connections_compatible_secrets_a
         .await
         .unwrap();
     let changed = serde_json::to_value(
-        &store
+        store
             .0
             .lock()
             .unwrap()
@@ -411,7 +411,7 @@ async fn opaque_factor_edits_preserve_only_this_connections_compatible_secrets_a
         .await
         .unwrap();
     let changed = serde_json::to_value(
-        &store
+        store
             .0
             .lock()
             .unwrap()
@@ -422,7 +422,7 @@ async fn opaque_factor_edits_preserve_only_this_connections_compatible_secrets_a
     .unwrap();
     assert!(changed["authentication_factors"]
         .as_array()
-        .map_or(true, |f| f.is_empty()));
+        .is_none_or(|f| f.is_empty()));
 }
 
 #[tokio::test]

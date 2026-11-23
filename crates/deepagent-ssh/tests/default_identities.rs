@@ -108,7 +108,7 @@ async fn selecting_a_discovered_key_uses_only_that_identity_and_existing_unlock_
             .factor_keys
             .write()
             .unwrap()
-            .insert(0, fingerprint.clone());
+            .insert(0, fingerprint);
         let service = SshService::new(home.path().to_owned());
         let connection = service
             .create_connection(

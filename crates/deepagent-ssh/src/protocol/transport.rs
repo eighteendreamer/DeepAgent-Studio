@@ -22,6 +22,7 @@ struct VerifiedJump {
     trust: HostTrust,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum SshRouteConnection {
     Stream {
         stream: Box<dyn SshStream>,
@@ -185,6 +186,7 @@ pub(crate) struct SshAuthenticationRound {
     pub prompts: Vec<SshAuthenticationPrompt>,
 }
 
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum SshClientConnection {
     ConfirmationRequired {
         pending: PendingHostVerification,

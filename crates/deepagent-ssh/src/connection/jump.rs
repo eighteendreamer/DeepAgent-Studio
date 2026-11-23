@@ -87,6 +87,7 @@ pub struct SshJumpSettingsRequest {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+#[allow(clippy::large_enum_variant)]
 pub enum SshJumpRequest {
     Direct,
     Ssh(SshJumpSettingsRequest),

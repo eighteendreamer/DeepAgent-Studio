@@ -246,7 +246,7 @@ impl HostKeyChallenges {
             attempts.remove(id);
             return Err(stale());
         }
-        if attempt.pending.as_ref().map_or(true, |pending| {
+        if attempt.pending.as_ref().is_none_or(|pending| {
             pending.challenge.challenge_id != challenge_id
         }) {
             return Err(stale());

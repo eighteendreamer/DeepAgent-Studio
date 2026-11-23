@@ -111,7 +111,7 @@ pub(crate) fn metadata(
     followed_symlinks: bool,
     attrs: FileAttributes,
 ) -> RemoteFileMetadata {
-    let kind = if attrs.permissions.map_or(true, |mode| mode & 0o170000 == 0) {
+    let kind = if attrs.permissions.is_none_or(|mode| mode & 0o170000 == 0) {
         RemoteFileKind::Unknown
     } else {
         match attrs.file_type() {

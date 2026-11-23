@@ -774,8 +774,7 @@ async fn agent_active_budget_remains_cumulative_across_public_key_calls() {
     release.add_permits(1);
     let result = attempt.await.unwrap();
     let error = result
-        .err()
-        .expect("two active waits totaling 61 seconds must exceed the shared 60-second budget");
+        .expect_err("two active waits totaling 61 seconds must exceed the shared 60-second budget");
     assert!(error.to_string().contains("exceeded 60 seconds"), "{error}");
     assert_eq!(signatures.load(Ordering::SeqCst), 2);
     server.abort();
@@ -984,7 +983,7 @@ async fn automatic_files_skip_malformed_and_duplicate_keys_and_resume_encrypted_
         let candidates = PublicKeyCandidates::from_sources(
             &config,
             Some(ready),
-            vec![malformed, duplicate, accepted]
+            [malformed, duplicate, accepted]
                 .iter()
                 .map(|path| path.to_str().unwrap().into())
                 .collect(),

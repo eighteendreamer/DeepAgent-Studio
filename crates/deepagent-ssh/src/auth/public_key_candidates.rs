@@ -7,6 +7,7 @@ use std::collections::{HashSet, VecDeque};
 
 pub(crate) const MAX_PUBLIC_KEY_ATTEMPTS: usize = 5;
 
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum PublicKeyCandidate {
     Agent(AgentIdentity),
     Private(PrivateIdentity),

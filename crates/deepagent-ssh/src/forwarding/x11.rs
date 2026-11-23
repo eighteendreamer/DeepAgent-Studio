@@ -143,14 +143,12 @@ fn read_cookie(bytes: &[u8], number: u16) -> SshResult<Vec<u8>> {
             && fields[1] == number.to_string().as_bytes()
             && fields[2] == b"MIT-MAGIC-COOKIE-1"
             && fields[3].len() == 16
-        {
-            if !matching
+            && !matching
                 .iter()
                 .any(|existing: &Vec<u8>| existing.as_slice() == fields[3])
             {
                 matching.push(fields[3].to_vec());
             }
-        }
     }
     if matching.len() != 1 {
         return Err(extension_error(

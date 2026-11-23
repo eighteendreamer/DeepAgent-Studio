@@ -316,7 +316,7 @@ impl server::Handler for Handler {
             .received_keys
             .write()
             .unwrap()
-            .push(fingerprint.clone());
+            .push(fingerprint);
         if self
             .counts
             .factor_keys
@@ -756,6 +756,7 @@ impl SshServer {
         .expect("write fixture trust");
     }
 
+    #[allow(dead_code)] // each test target links the whole support module
     pub async fn create(&self, service: &SshService, trust: Option<&Path>) -> SshConnectionDto {
         let request: CreateSshConnectionRequest = serde_json::from_value(serde_json::json!({
             "name": "loopback-only", "host": self.addr.ip().to_string(), "port": self.addr.port(),
@@ -769,11 +770,13 @@ impl SshServer {
             .expect("create fixture connection")
     }
 
+    #[allow(dead_code)] // each test target links the whole support module
     pub fn auth_count(&self) -> usize {
         self.counts.passwords.load(Ordering::SeqCst)
             + self.counts.public_keys.load(Ordering::SeqCst)
     }
 
+    #[allow(dead_code)] // each test target links the whole support module
     pub async fn disconnect_clients(&self) {
         self.counts.disconnect_connections.notify_one();
         self.counts.disconnect_completed.notified().await;
