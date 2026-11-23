@@ -23,7 +23,7 @@ pub(crate) struct ConnectionExtensions {
     pub cancelled: CancellationToken,
     pub tasks: TaskTracker,
     pub channels: Arc<Semaphore>,
-    pub forwards: crate::forwarding::forwarding::ForwardRegistry,
+    pub forwards: crate::forwarding::tcp_forwarding::ForwardRegistry,
     pub x11: tokio::sync::Mutex<Option<Arc<crate::forwarding::x11::X11Runtime>>>,
     ptys: Mutex<PtyExtensions>,
 }

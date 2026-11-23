@@ -3,8 +3,7 @@
 pub(crate) mod host_key_activity;
 pub(crate) mod host_key_rotation;
 pub(crate) mod host_key_store;
-#[allow(clippy::module_inception)]
-pub(crate) mod host_trust;
+pub(crate) mod trust_boundary;
 pub(crate) mod host_trust_audit;
 pub(crate) mod known_hosts_import;
 pub(crate) mod openssh_config;

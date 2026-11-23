@@ -10,7 +10,7 @@ pub(crate) const MAX_PUBLIC_KEY_ATTEMPTS: usize = 5;
 #[allow(clippy::large_enum_variant)]
 pub(crate) enum PublicKeyCandidate {
     Agent(AgentIdentity),
-    Private(PrivateIdentity),
+    Private(Box<PrivateIdentity>),
     Unlock(String),
     Exhausted,
 }
@@ -128,7 +128,7 @@ impl PublicKeyCandidates {
                                 .fingerprint(HashAlg::Sha256)
                                 .to_string(),
                         ) {
-                            return Ok(PublicKeyCandidate::Private(key));
+                            return Ok(PublicKeyCandidate::Private(Box::new(key)));
                         }
                     }
                     Ok(None) => {
@@ -160,7 +160,7 @@ impl PublicKeyCandidates {
                 .fingerprint(HashAlg::Sha256)
                 .to_string(),
         ) {
-            Ok(PublicKeyCandidate::Private(key))
+            Ok(PublicKeyCandidate::Private(Box::new(key)))
         } else {
             Ok(PublicKeyCandidate::Exhausted)
         }

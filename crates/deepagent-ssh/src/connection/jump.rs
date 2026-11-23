@@ -90,7 +90,7 @@ pub struct SshJumpSettingsRequest {
 #[allow(clippy::large_enum_variant)]
 pub enum SshJumpRequest {
     Direct,
-    Ssh(SshJumpSettingsRequest),
+    Ssh(Box<SshJumpSettingsRequest>),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

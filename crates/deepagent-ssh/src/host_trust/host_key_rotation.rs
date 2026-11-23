@@ -3,7 +3,7 @@
 
 use crate::connection::connection_challenge::{config_proof, HostKeyPurpose, PendingHostKey};
 use crate::connection::connection_operation::ConnectionPermit;
-use crate::host_trust::host_trust::HostTrust;
+use crate::host_trust::trust_boundary::HostTrust;
 use crate::service::SshServiceImpl;
 use crate::connection::timing::ChallengeDeadline;
 use crate::{

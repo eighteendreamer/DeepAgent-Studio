@@ -72,12 +72,12 @@ pub use transfer::file_transfer::{
     FileTransferReceipt, FileTransferRequest,
 };
 pub use transfer::files::{RemoteFileKind, RemoteFileMetadata, RemoteRealpath};
-pub use forwarding::forwarding::{SshForwardKind, SshForwardRequest, SshForwardStatus, SshForwardTask};
+pub use forwarding::tcp_forwarding::{SshForwardKind, SshForwardRequest, SshForwardStatus, SshForwardTask};
 pub use host_trust::host_key_rotation::{SshHostKeyRotationPreview, SshHostKeyRotationResult};
 pub use host_trust::host_key_store::{
     SshHostIdentity, SshHostKeyRecord, SshHostKeyRotationRecord, SshHostKeyStore,
 };
-pub use host_trust::host_trust::{SshHostTrustInspection, SshKnownHostKey};
+pub use host_trust::trust_boundary::{SshHostTrustInspection, SshKnownHostKey};
 pub use host_trust::host_trust_audit::{
     SshHostKeyFingerprint, SshHostTrustAction, SshHostTrustAudit, SshHostTrustAuditRecord,
 };

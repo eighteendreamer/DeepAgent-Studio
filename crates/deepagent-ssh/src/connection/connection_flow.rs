@@ -3,7 +3,7 @@
 use tokio::time::Duration;
 
 use crate::connection::connection_challenge::{config_proof, HostKeyPurpose};
-use crate::host_trust::host_trust::HostTrust;
+use crate::host_trust::trust_boundary::HostTrust;
 use crate::service::SshServiceImpl;
 use crate::{
     SshClient, SshConnectionAttempt, SshConnectionConfig, SshError, SshHostIdentity,

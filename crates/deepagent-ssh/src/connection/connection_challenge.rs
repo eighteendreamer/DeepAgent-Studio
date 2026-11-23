@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use crate::host_trust::host_trust::HostTrust;
+use crate::host_trust::trust_boundary::HostTrust;
 use crate::connection::timing::ChallengeDeadline;
 use crate::{SshAuthenticationChallenge, SshConnectionConfig, SshError, SshResult};
 

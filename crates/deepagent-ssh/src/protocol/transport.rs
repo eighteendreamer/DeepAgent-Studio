@@ -4,7 +4,7 @@
 //! revalidated before any credentials are offered, not just after authentication.
 
 use crate::auth::authentication_challenge::{SshAuthenticationKind, SshAuthenticationPrompt};
-use crate::host_trust::host_trust::HostTrust;
+use crate::host_trust::trust_boundary::HostTrust;
 use crate::auth::transport_authentication::AuthenticationNegotiation;
 use crate::{SshConnectionConfig, SshError, SshHostKeyStore, SshResult};
 use russh::client::{self, Handle, Msg};
@@ -29,7 +29,7 @@ enum SshRouteConnection {
         jump: Option<Arc<VerifiedJump>>,
     },
     AuthenticationRequired {
-        pending: PendingClientAuthentication,
+        pending: Box<PendingClientAuthentication>,
         round: SshAuthenticationRound,
     },
 }
@@ -113,7 +113,7 @@ impl client::Handler for IdentityHandler {
         reply: client::ChannelOpenHandle,
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
-        crate::forwarding::forwarding::accept_remote(
+        crate::forwarding::tcp_forwarding::accept_remote(
             self.extensions.clone(),
             channel,
             reply,
@@ -197,7 +197,7 @@ pub(crate) enum SshClientConnection {
         server_key: PublicKey,
     },
     AuthenticationRequired {
-        pending: PendingClientAuthentication,
+        pending: Box<PendingClientAuthentication>,
         round: SshAuthenticationRound,
     },
 }
@@ -350,7 +350,7 @@ impl PendingClientAuthentication {
                     server_key,
                 }),
                 SshClientConnection::AuthenticationRequired { pending, round } => {
-                    *self = pending;
+                    *self = *pending;
                     Ok(AuthenticationStep::Continue(round))
                 }
             };
@@ -626,7 +626,7 @@ impl SshClient {
         let authentication = negotiation.begin(&mut handle, config, trust, store).await;
         match authentication {
             Ok(Some(round)) => Ok(SshClientConnection::AuthenticationRequired {
-                pending: PendingClientAuthentication {
+                pending: Box::new(PendingClientAuthentication {
                     role: crate::SshConnectionRole::Target,
                     target_trust: None,
                     handle: Some(handle),
@@ -636,7 +636,7 @@ impl SshClient {
                     jump,
                     closed_by_timer,
                     extensions,
-                },
+                }),
                 round,
             }),
             Ok(None) => Ok(SshClientConnection::Connected {

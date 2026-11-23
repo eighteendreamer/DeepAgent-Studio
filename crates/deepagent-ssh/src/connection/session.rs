@@ -117,7 +117,7 @@ pub struct PtyState {
 
 pub struct SshSession {
     pub(crate) resources: crate::connection::connection_lease::ConnectionResources,
-    pub(crate) host_trust: RwLock<Option<crate::host_trust::host_trust::HostTrust>>,
+    pub(crate) host_trust: RwLock<Option<crate::host_trust::trust_boundary::HostTrust>>,
     config: SshConnectionConfig,
     client: RwLock<Option<Client>>,
     transport_generation: AtomicU64,

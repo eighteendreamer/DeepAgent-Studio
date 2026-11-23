@@ -8,7 +8,7 @@ use crate::protocol::config::{
 use crate::connection::connection_lease::SessionLease;
 use crate::connection::connection_operation::{ConnectionOperations, ConnectionPermit};
 use super::error::{SshError, SshResult};
-use crate::host_trust::host_trust::{HostTrust, SshHostTrustInspection};
+use crate::host_trust::trust_boundary::{HostTrust, SshHostTrustInspection};
 use crate::connection::remote::{
     RemoteBundleManifest, RemoteBundleRequest, RemoteBundleResult, RemoteInstallRequest,
     RemoteInstallResult, RemoteManifestEntry, RemoteProbeResult, RemotePushFileRequest,
@@ -821,7 +821,7 @@ impl SshServiceImpl {
                         proof,
                         elapsed,
                         Arc::clone(session),
-                        pending,
+                        *pending,
                         round,
                         deadline,
                     )

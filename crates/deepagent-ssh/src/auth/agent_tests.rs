@@ -402,7 +402,7 @@ async fn ssh_agent_session(
         crate::SshAuthType::Agent,
     );
     config.known_hosts_path = Some(path.to_str().unwrap().to_owned());
-    let trust = crate::host_trust::host_trust::HostTrust::load(&config).await.unwrap();
+    let trust = crate::host_trust::trust_boundary::HostTrust::load(&config).await.unwrap();
     let server = tokio::spawn(async move {
         let config = Arc::new(server::Config {
             keys: vec![server_key],
@@ -670,7 +670,7 @@ async fn agent_active_budget_excludes_human_mfa_wait_on_the_same_connection() {
     })
     .await;
     let config = candidate_config(&temp, crate::SshAuthType::AutoPublicKey);
-    let trust = crate::host_trust::host_trust::HostTrust::load(&config).await.unwrap();
+    let trust = crate::host_trust::trust_boundary::HostTrust::load(&config).await.unwrap();
     let keys = (0..2)
         .map(|_| PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap())
         .collect();
@@ -873,7 +873,7 @@ async fn real_negotiator_keeps_one_budget_and_never_repeats_an_identity_after_pa
         })
         .await;
         let config = candidate_config(&temp, crate::SshAuthType::AutoPublicKey);
-        let trust = crate::host_trust::host_trust::HostTrust::load(&config).await.unwrap();
+        let trust = crate::host_trust::trust_boundary::HostTrust::load(&config).await.unwrap();
         let keys = (0..8)
             .map(|_| PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap())
             .collect();
@@ -920,7 +920,7 @@ async fn selected_agent_identity_is_the_only_key_offered_and_disappearance_never
     .await;
     let mut config = candidate_config(&temp, crate::SshAuthType::Agent);
     config.agent_fingerprint = Some(selected.clone());
-    let trust = crate::host_trust::host_trust::HostTrust::load(&config).await.unwrap();
+    let trust = crate::host_trust::trust_boundary::HostTrust::load(&config).await.unwrap();
     let (ready, signatures) = ready_fixture(keys, false).await;
     let candidates = PublicKeyCandidates::from_sources(&config, Some(ready), vec![]).unwrap();
     assert!(AuthenticationNegotiation::with_public_keys(candidates)
@@ -961,7 +961,7 @@ async fn automatic_files_skip_malformed_and_duplicate_keys_and_resume_encrypted_
         })
         .await;
         let config = candidate_config(&temp, crate::SshAuthType::AutoPublicKey);
-        let trust = crate::host_trust::host_trust::HostTrust::load(&config).await.unwrap();
+        let trust = crate::host_trust::trust_boundary::HostTrust::load(&config).await.unwrap();
         let malformed = temp.path().join("id_ed25519");
         let duplicate = temp.path().join("id_rsa");
         let accepted = temp.path().join("id_ecdsa");
@@ -1043,7 +1043,7 @@ async fn automatic_candidates_reserve_file_slots_and_stop_on_server_method_remov
         })
         .await;
         let config = candidate_config(&temp, crate::SshAuthType::AutoPublicKey);
-        let trust = crate::host_trust::host_trust::HostTrust::load(&config).await.unwrap();
+        let trust = crate::host_trust::trust_boundary::HostTrust::load(&config).await.unwrap();
         let mut files = vec![];
         for (index, key) in keys[8..].iter().enumerate() {
             let path = temp.path().join(format!("default-{index}"));

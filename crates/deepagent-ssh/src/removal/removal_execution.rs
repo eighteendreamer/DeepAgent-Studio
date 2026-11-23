@@ -87,7 +87,7 @@ impl SshService {
         limits: DirectoryWalkLimits,
         cancel: CancellationToken,
         progress: RemovalProgressCallback,
-    ) -> Result<RemoteRemovalReceipt, RemoteRemovalFailure> {
+    ) -> Result<RemoteRemovalReceipt, Box<RemoteRemovalFailure>> {
         let mut receipt = RemoteRemovalReceipt::new(&request);
         let outcome = async {
             if cancel.is_cancelled() {
@@ -153,7 +153,8 @@ impl SshService {
                     } else {
                         mutation(&cancel, reader.protocol().remove(path)).await
                     };
-                    if let Err((mut error, uncertain)) = result {
+                    if let Err(boxed) = result {
+                        let (mut error, uncertain) = *boxed;
                         if uncertain {
                             receipt.uncertain_path = Some(path.clone());
                         }
@@ -173,7 +174,7 @@ impl SshService {
         .await;
         match outcome {
             Ok(()) => Ok(receipt),
-            Err(error) => Err(RemoteRemovalFailure { error, receipt }),
+            Err(error) => Err(Box::new(RemoteRemovalFailure { error, receipt })),
         }
     }
 }
@@ -288,30 +289,29 @@ async fn verify_entry(
 }
 
 /// A missing acknowledgement never proves the request had no effect remotely.
-#[allow(clippy::result_large_err)]
 async fn mutation(
     cancel: &CancellationToken,
     work: impl Future<Output = Result<Status, SftpError>>,
-) -> Result<(), (FileTransferError, bool)> {
+) -> Result<(), Box<(FileTransferError, bool)>> {
     if cancel.is_cancelled() {
-        return Err((
+        return Err(Box::new((
             failure("cancelled", "removal cancelled before request"),
             false,
-        ));
+        )));
     }
     let response = tokio::select! {
         biased;
         result = tokio::time::timeout(Duration::from_secs(30), work) => {
             match result {
                 Ok(response) => response,
-                Err(_) => return Err((failure("timeout", "removal acknowledgement timed out"), true)),
+                Err(_) => return Err(Box::new((failure("timeout", "removal acknowledgement timed out"), true))),
             }
         }
-        _ = cancel.cancelled() => return Err((failure("cancelled", "removal stopped while awaiting acknowledgement"), true)),
+        _ = cancel.cancelled() => return Err(Box::new((failure("cancelled", "removal stopped while awaiting acknowledgement"), true))),
     };
     match response {
         Ok(_) => Ok(()),
-        Err(SftpError::Status(status)) => Err((
+        Err(SftpError::Status(status)) => Err(Box::new((
             failure(
                 "io",
                 &format!(
@@ -320,8 +320,8 @@ async fn mutation(
                 ),
             ),
             false,
-        )),
-        Err(error) => Err((
+        ))),
+        Err(error) => Err(Box::new((
             failure(
                 "io",
                 &format!(
@@ -330,7 +330,7 @@ async fn mutation(
                 ),
             ),
             true,
-        )),
+        ))),
     }
 }
 
