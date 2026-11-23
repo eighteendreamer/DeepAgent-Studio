@@ -26,9 +26,7 @@ function ProcessBlockDetail({ block }: { block: ChatBlock }) {
     return <MarkdownText text={block.text} className="text-[13.5px] text-text-secondary" />;
   }
   if (block.kind === "assistant") {
-    // Mid-run narration inside the process timeline reads as thinking, not as
-    // the answer — render it weakened so it never competes with the reply.
-    return <MarkdownText text={block.text} tone={block.tone} className="text-[13.5px] italic text-text-secondary" />;
+    return <MarkdownText text={block.text} tone={block.tone} className="text-[13.5px]" />;
   }
   if (block.kind === "tool") {
     return <ProcessToolRow tool={block.tool} />;
@@ -57,7 +55,7 @@ function ProcessCollapsibleRow({
 }) {
   const hasError = section.blocks.some(blockHasError);
   const active = processing && section.blocks.some((block) => block.kind === "tool" && block.tool.status === "running");
-  const [open, toggle] = useProcessDetail(section.id, section.kind === "reasoning");
+  const [open, toggle] = useProcessDetail(section.id, processing && section.kind === "reasoning");
   const canOpen = section.blocks.length > 0;
   const title = useMemo(() => sectionTitle(section), [section]);
   const Icon = sectionIcon(section);
@@ -79,7 +77,12 @@ function ProcessCollapsibleRow({
           <CollapseChevron open={open && canOpen} />
         </span>
       </Button>
-      <CollapseBlurPanel open={open && canOpen} innerClassName="ml-5 mt-1 border-l border-border-theme/80 pl-3">
+      <CollapseBlurPanel
+      open={open && canOpen}
+      innerClassName={`ml-5 mt-1 border-l border-border-theme/80 pl-3 ${
+        section.kind === "reasoning" ? "max-h-72 overflow-y-auto" : ""
+      }`}
+    >
         <div className="flex min-w-0 flex-col gap-0.5">
           {section.blocks.map((block) => (
             <ProcessBlockDetail key={block.id} block={block} />
