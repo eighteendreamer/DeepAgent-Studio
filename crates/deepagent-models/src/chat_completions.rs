@@ -779,6 +779,57 @@ impl ChatCompletionAccumulator {
             observer.on_usage(parsed, usage);
         }
 
+        // Typed fast path: canonical chunks parse into the async-openai stream
+        // types, whose delta carries the relay-compatible `reasoning_content`
+        // extension (upstream SDK types silently drop it — this fork keeps it).
+        // Non-canonical chunks (unknown finish_reason variants, exotic usage
+        // shapes) fall back to the permissive hand-rolled projection below.
+        if let Ok(chunk) =
+            serde_json::from_value::<sdk::CreateChatCompletionStreamResponse>(value.clone())
+        {
+            let raw_choices =
+                value.get("choices").and_then(serde_json::Value::as_array);
+            for (choice_index, choice) in chunk.choices.iter().enumerate() {
+                if let Some(text) = choice
+                    .delta
+                    .reasoning_content
+                    .as_deref()
+                    .filter(|text| !text.is_empty())
+                {
+                    self.reasoning.push_str(text);
+                    observer.on_event(ModelStreamEvent::ReasoningDelta {
+                        text: text.to_string(),
+                    });
+                }
+                if let Some(text) = choice.delta.content.as_deref().filter(|text| !text.is_empty())
+                {
+                    self.content.push_str(text);
+                    observer.on_event(ModelStreamEvent::ContentDelta {
+                        text: text.to_string(),
+                    });
+                }
+                for tool_call in choice.delta.tool_calls.iter().flatten() {
+                    self.push_tool_call_sdk(tool_call, observer)?;
+                }
+                if let Some(reason) = raw_choices
+                    .and_then(|choices| choices.get(choice_index))
+                    .and_then(|raw| raw.get("finish_reason"))
+                    .and_then(serde_json::Value::as_str)
+                {
+                    // Permissive: non-standard finish_reason variants
+                    // (aborted, provider-specific) must not fail the chunk.
+                    self.finish_reason = Some(map_finish_reason(reason)?);
+                }
+            }
+            if let Some(usage) = value.get("usage").filter(|usage| !usage.is_null()) {
+                let parsed = parse_chat_usage(usage);
+                self.usage = Some(parsed);
+                self.raw_usage = Some(usage.clone());
+                observer.on_usage(parsed, usage);
+            }
+            return Ok(false);
+        }
+
         if let Some(choices) = value.get("choices").and_then(serde_json::Value::as_array) {
             for choice in choices {
                 let delta = choice.get("delta").cloned().unwrap_or_default();
@@ -852,6 +903,45 @@ impl ChatCompletionAccumulator {
         let fragment = function
             .get("arguments")
             .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        if !fragment.is_empty() {
+            builder.arguments.push_str(fragment);
+            observer.on_event(ModelStreamEvent::ToolArgumentsDelta {
+                index,
+                delta: fragment.to_string(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Typed counterpart of [`Self::push_tool_call`] fed from the async-openai
+    /// stream chunk types.
+    fn push_tool_call_sdk(
+        &mut self,
+        value: &sdk::ChatCompletionMessageToolCallChunk,
+        observer: &mut dyn DeltaObserver,
+    ) -> Result<()> {
+        let index = value.index as usize;
+        let builder = self.tool_calls.entry(index).or_default();
+        if let Some(id) = &value.id {
+            builder.id = Some(id.clone());
+        }
+        let function = value.function.as_ref();
+        if let Some(name) = function.and_then(|function| function.name.as_deref()) {
+            builder.name = Some(name.to_string());
+        }
+        if !builder.started {
+            if let Some(name) = builder.name.clone() {
+                builder.started = true;
+                observer.on_event(ModelStreamEvent::ToolCallStarted {
+                    index,
+                    id: builder.id.clone(),
+                    name,
+                });
+            }
+        }
+        let fragment = function
+            .and_then(|function| function.arguments.as_deref())
             .unwrap_or("");
         if !fragment.is_empty() {
             builder.arguments.push_str(fragment);
