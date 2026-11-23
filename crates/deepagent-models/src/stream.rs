@@ -11,19 +11,19 @@ use deepagent_core::response_item::ResponseOutputItem;
 
 use crate::chat::{FinishReason, Response, Usage};
 
-#[path = "stream_text.rs"]
+#[path = "stream/stream_text.rs"]
 mod text;
 
-#[path = "stream_terminal.rs"]
+#[path = "stream/stream_terminal.rs"]
 mod terminal;
 
-#[path = "stream_sequence.rs"]
+#[path = "stream/stream_sequence.rs"]
 mod sequence;
 
-#[path = "stream_metadata.rs"]
+#[path = "stream/stream_metadata.rs"]
 mod metadata;
 
-#[path = "stream_tool_search.rs"]
+#[path = "stream/stream_tool_search.rs"]
 mod tool_search;
 
 /// Responses API semantic SSE accumulator. DeepSeek sends an event object in
