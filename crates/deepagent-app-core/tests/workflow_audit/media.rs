@@ -3,9 +3,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::canvas_artifact_service::CanvasArtifactService;
-use crate::canvas_model_gateway::CanvasModelGateway;
-use crate::canvas_provider_service::{
+use crate::canvas::canvas_artifact_service::CanvasArtifactService;
+use crate::canvas::canvas_model_gateway::CanvasModelGateway;
+use crate::canvas::canvas_provider_service::{
     CanvasModelConfig, CanvasProviderInput, CanvasProviderService, CanvasScenario,
 };
 use crate::cost_service::CostService;
@@ -2227,8 +2227,8 @@ async fn h252_same_workspace_images_reach_provider_and_keep_output_ownership() {
 
 #[tokio::test]
 async fn h253_chunked_uploads_reject_foreign_workflows_and_allow_the_owner() {
-    use crate::canvas_artifact_uploads::{ArtifactUploadAction, CanvasArtifactUploads};
-    use crate::canvas_workflow_store::CanvasWorkflowStore;
+    use crate::canvas::canvas_artifact_uploads::{ArtifactUploadAction, CanvasArtifactUploads};
+    use crate::canvas::canvas_workflow_store::CanvasWorkflowStore;
     for owner in [None, Some("ws-a"), Some("ws-b")] {
         let mut provider = LocalInlineImageProvider::start(PRIVATE_IMAGE_BYTES.to_vec()).await;
         let mut fixture = MediaFixture::new_inline_image(&provider).await;
@@ -3357,7 +3357,7 @@ async fn h292_revoked_workflow_selection_never_dispatches_and_replays_one_failur
             .providers
             .save_bindings(
                 None,
-                vec![crate::canvas_provider_service::CanvasScenarioBinding {
+                vec![crate::canvas::canvas_provider_service::CanvasScenarioBinding {
                     scenario: "text".into(),
                     provider_id: saved.id.clone(),
                     model_id: "deepseek-flash".into(),
@@ -3407,7 +3407,7 @@ async fn h292_revoked_workflow_selection_never_dispatches_and_replays_one_failur
 
 #[tokio::test]
 async fn h292_video_scope_uses_current_qualified_workspace_priority_without_second_hop() {
-    use crate::canvas_provider_service::CanvasScenarioBinding;
+    use crate::canvas::canvas_provider_service::CanvasScenarioBinding;
     use deepagent_runtime::workflow::{
         CanvasModelBridge, CanvasVideoPreparation, CanvasVideoRequest,
     };

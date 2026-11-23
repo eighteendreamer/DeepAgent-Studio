@@ -1,7 +1,7 @@
 //! H167: real image transport, existing one-shot broker and artifact staging.
 use super::*;
-use crate::canvas_artifact_service::CanvasArtifactService;
-use crate::canvas_provider_service::CanvasProviderInput;
+use crate::canvas::canvas_artifact_service::CanvasArtifactService;
+use crate::canvas::canvas_provider_service::CanvasProviderInput;
 use crate::MemorySecretStore;
 use deepagent_persistence::Database;
 use std::path::Path;

@@ -1,6 +1,6 @@
 //! Original-document admission inside the existing read-only tool pipeline.
 //! No text parsing, OCR, conversion, model request or external upload occurs.
-use crate::canvas_artifact_service::CanvasArtifactService;
+use crate::canvas::canvas_artifact_service::CanvasArtifactService;
 use deepagent_core::error::{CoreError, Result};
 use deepagent_runtime::workflow::documents::{
     invalid, DocumentReceipt, DocumentSelection, PreparedDocuments, DOCUMENT_READ_TOOL,
@@ -239,7 +239,7 @@ mod tests {
     use super::*;
     #[tokio::test]
     async fn h179_original_admission_is_scoped_one_use_bounded_and_cancel_safe() {
-        use crate::canvas_artifact_service::CanvasArtifactImport;
+        use crate::canvas::canvas_artifact_service::CanvasArtifactImport;
         use base64::Engine;
         use std::time::Duration;
         let root = tempfile::tempdir().unwrap();

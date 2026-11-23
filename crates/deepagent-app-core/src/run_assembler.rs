@@ -207,7 +207,7 @@ pub(crate) struct RunAssembler<'a> {
     /// The host's UI-facing service is never retargeted by run preparation.
     pub(crate) knowledge: Option<Arc<KnowledgeService>>,
     pub(crate) cron: &'a Option<Arc<crate::CronService>>,
-    pub(crate) canvas_model: &'a Option<Arc<crate::canvas_model_gateway::CanvasModelGateway>>,
+    pub(crate) canvas_model: &'a Option<Arc<crate::canvas::canvas_model_gateway::CanvasModelGateway>>,
     pub(crate) workflow_http: &'a Arc<dyn deepagent_builtins::http_request::HttpRequestClient>,
     pub(crate) skills: &'a Option<Arc<std::sync::Mutex<SkillsService>>>,
     pub(crate) mcp: &'a Option<Arc<McpService>>,
@@ -1831,7 +1831,7 @@ impl<'a> RunAssembler<'a> {
         // Validate the caller namespace even for local-only graphs without a
         // model gateway. A missing gateway must never turn invalid scope into default.
         let workspace_id =
-            crate::canvas_scope::normalize_workspace_id(workflow_request.workspace_id.as_deref())?;
+            crate::canvas::canvas_scope::normalize_workspace_id(workflow_request.workspace_id.as_deref())?;
         let (root, session_project) = self.run_location(Some(&session_id))?;
         self.knowledge = self
             .knowledge

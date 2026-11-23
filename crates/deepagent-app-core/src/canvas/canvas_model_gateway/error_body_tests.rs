@@ -1,7 +1,7 @@
 //! H-304: actual gateway entry points against loopback-only synthetic HTTP.
 use super::tests::{deepseek_usage_completion_payload, local_text_gateway};
 use super::*;
-use crate::canvas_provider_service::{CanvasProviderInput, CanvasScenarioBinding};
+use crate::canvas::canvas_provider_service::{CanvasProviderInput, CanvasScenarioBinding};
 use std::sync::atomic::AtomicUsize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;

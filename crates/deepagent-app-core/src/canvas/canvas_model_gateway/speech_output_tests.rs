@@ -1,8 +1,8 @@
 //! H248 real provider responses through the existing speech bridge and store.
 use super::media_test_support::{Framing, MediaWire};
 use super::*;
-use crate::canvas_artifact_service::CanvasArtifactService;
-use crate::canvas_provider_service::CanvasProviderInput;
+use crate::canvas::canvas_artifact_service::CanvasArtifactService;
+use crate::canvas::canvas_provider_service::CanvasProviderInput;
 use crate::MemorySecretStore;
 use deepagent_persistence::Database;
 use std::path::Path;
@@ -490,7 +490,7 @@ async fn h248_dropped_and_timed_out_partial_responses_remove_the_original_stagin
 
 #[tokio::test]
 async fn h248_failures_do_not_redispatch_but_small_transient_statuses_still_fallback() {
-    use crate::canvas_provider_service::CanvasScenarioBinding;
+    use crate::canvas::canvas_provider_service::CanvasScenarioBinding;
     for case in [
         "size",
         "format",

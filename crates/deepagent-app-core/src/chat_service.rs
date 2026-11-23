@@ -134,7 +134,7 @@ pub struct ChatService {
     cron: Option<Arc<crate::CronService>>,
     /// Canvas provider gateway. When set, canvas workflow nodes call the
     /// model the user configured in canvas settings instead of the chat model.
-    canvas_model: Option<Arc<crate::canvas_model_gateway::CanvasModelGateway>>,
+    canvas_model: Option<Arc<crate::canvas::canvas_model_gateway::CanvasModelGateway>>,
     /// Trusted host network broker; never configurable by workflow JSON.
     workflow_http: Arc<dyn deepagent_builtins::http_request::HttpRequestClient>,
     /// Optional project-map reader. When set, read-only `code_map_*` tools are
@@ -1047,7 +1047,7 @@ impl ChatService {
     /// stored in the application database.
     pub fn with_canvas_model(
         mut self,
-        gateway: Arc<crate::canvas_model_gateway::CanvasModelGateway>,
+        gateway: Arc<crate::canvas::canvas_model_gateway::CanvasModelGateway>,
     ) -> Self {
         self.canvas_model = Some(gateway);
         self

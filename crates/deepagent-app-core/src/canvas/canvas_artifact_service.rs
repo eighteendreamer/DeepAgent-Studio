@@ -15,7 +15,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::canvas_scope::normalize_workspace_id;
+use crate::canvas::canvas_scope::normalize_workspace_id;
 use base64::Engine;
 use deepagent_core::clock::{Clock, SystemClock};
 use deepagent_core::error::{CoreError, Result};

@@ -1,7 +1,7 @@
 //! One bounded speech reader, targeting either the existing artifact stream or
 //! the legacy byte-returning API. No provider dispatch or separate store here.
 use super::*;
-use crate::canvas_artifact_service::{CanvasArtifactDto, CanvasArtifactStream};
+use crate::canvas::canvas_artifact_service::{CanvasArtifactDto, CanvasArtifactStream};
 use deepagent_core::CoreError;
 use deepagent_persistence::artifact_store::ArtifactKind;
 

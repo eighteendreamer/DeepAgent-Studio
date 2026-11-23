@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::canvas_provider_usage::parse_usage;
+use crate::canvas::canvas_provider_usage::parse_usage;
 use deepagent_core::error::Result as CoreResult;
 use deepagent_runtime::workflow::canvas::{CanvasUsageReport, CanvasUsageSink};
 use deepagent_runtime::workflow::{
@@ -35,8 +35,8 @@ use deepagent_runtime::workflow::{
     CanvasVideoPreparation, CanvasVideoResponse,
 };
 
-use crate::canvas_node_contract::canvas_node_contract;
-use crate::canvas_provider_service::{
+use crate::canvas::canvas_node_contract::canvas_node_contract;
+use crate::canvas::canvas_provider_service::{
     endpoint_url, CanvasModelConfig, CanvasProtocol, CanvasProviderService, CanvasRequestKind,
     CanvasScenario, ResolvedCanvasModel, ANTHROPIC_VERSION,
 };
@@ -50,7 +50,7 @@ mod media_byte_limit;
 use media_byte_limit::{MediaByteLimit, MediaLimitKind};
 
 mod speech_output;
-pub use crate::canvas_documents::AdmittedDocuments;
+pub use crate::canvas::canvas_documents::AdmittedDocuments;
 pub use deepagent_runtime::workflow::{CanvasImageRequest, CanvasModelBridge, CanvasVideoRequest};
 use speech_output::{GatewayOutput, SpeechOutputPolicy, SpeechOutputTarget};
 
@@ -685,8 +685,8 @@ pub struct CanvasModelGateway {
     http: reqwest::Client,
     /// Where generated media is stored. Without it, image calls have nowhere to
     /// put their bytes, so they fail instead of emitting inline base64.
-    artifacts: Option<std::sync::Arc<crate::canvas_artifact_service::CanvasArtifactService>>,
-    document_inputs: Arc<crate::canvas_documents::DocumentInputs>,
+    artifacts: Option<std::sync::Arc<crate::canvas::canvas_artifact_service::CanvasArtifactService>>,
+    document_inputs: Arc<crate::canvas::canvas_documents::DocumentInputs>,
     /// Immutable namespace captured at workflow admission, never active-project state.
     workspace_id: Option<String>,
     pending_artifacts: Arc<Mutex<HashMap<String, PendingArtifact>>>,
@@ -898,7 +898,7 @@ impl CanvasModelGateway {
             http: self.http.clone(),
             artifacts: self.artifacts.clone(),
             document_inputs: Arc::new(Default::default()),
-            workspace_id: crate::canvas_scope::normalize_workspace_id(workspace_id)?,
+            workspace_id: crate::canvas::canvas_scope::normalize_workspace_id(workspace_id)?,
             pending_artifacts: Arc::new(Mutex::new(HashMap::new())),
             public_http: self.public_http.clone(),
             video_download_limit: self.video_download_limit,
@@ -910,7 +910,7 @@ impl CanvasModelGateway {
     #[must_use]
     pub fn with_artifacts(
         mut self,
-        artifacts: std::sync::Arc<crate::canvas_artifact_service::CanvasArtifactService>,
+        artifacts: std::sync::Arc<crate::canvas::canvas_artifact_service::CanvasArtifactService>,
     ) -> Self {
         self.artifacts = Some(artifacts);
         self
@@ -1213,8 +1213,8 @@ impl CanvasModelGateway {
         }
     }
 
-    pub(crate) fn document_read_tool(&self) -> crate::canvas_documents::DocumentReadTool {
-        crate::canvas_documents::DocumentReadTool::new(
+    pub(crate) fn document_read_tool(&self) -> crate::canvas::canvas_documents::DocumentReadTool {
+        crate::canvas::canvas_documents::DocumentReadTool::new(
             self.artifacts.clone(),
             self.workspace_id.clone(),
         )
@@ -1243,7 +1243,7 @@ impl CanvasModelGateway {
     fn artifact_store(
         &self,
         what: &str,
-    ) -> CoreResult<&crate::canvas_artifact_service::CanvasArtifactService> {
+    ) -> CoreResult<&crate::canvas::canvas_artifact_service::CanvasArtifactService> {
         let service = self.artifacts.as_ref().ok_or_else(|| {
             deepagent_core::error::CoreError::other(format!(
                 "canvas artifact store is not wired; cannot {what}"
@@ -1276,7 +1276,7 @@ impl CanvasModelGateway {
             ));
         }
         let (bytes, mime) =
-            if let Some(id) = crate::canvas_artifact_service::artifact_id_from_uri(&reference) {
+            if let Some(id) = crate::canvas::canvas_artifact_service::artifact_id_from_uri(&reference) {
                 let store = self
                     .artifact_store("read an audio input")
                     .map_err(|e| CanvasError::new(CanvasErrorCode::InvalidInput, e.to_string()))?;
@@ -1420,7 +1420,7 @@ impl CanvasModelGateway {
         usage: Option<Arc<dyn CanvasUsageSink>>,
         target: SpeechOutputTarget,
     ) -> CanvasResult<GatewayOutput> {
-        let workspace_id = crate::canvas_scope::normalize_workspace_id(workspace_id)
+        let workspace_id = crate::canvas::canvas_scope::normalize_workspace_id(workspace_id)
             .map_err(|error| CanvasError::new(CanvasErrorCode::InvalidInput, error.to_string()))?;
         let workspace_id = workspace_id.as_deref();
         let scenario = request.operation.scenario().ok_or_else(|| {
@@ -1977,7 +1977,7 @@ mod speech_output_tests;
 // Media workflows retain the real AppCore/Kernel/provider consumers while
 // sharing the cfg(test)-only public DNS/local transport seam with the broker.
 #[cfg(test)]
-#[path = "../tests/workflow_audit/media.rs"]
+#[path = "../../tests/workflow_audit/media.rs"]
 mod workflow_media_audit;
 
 /// Map an operation onto the endpoint family it must use. Generation and edit
@@ -3017,12 +3017,12 @@ async fn read_bounded_provider_body(
 
 async fn fetch_video_artifact(
     url: &str,
-    artifacts: &crate::canvas_artifact_service::CanvasArtifactService,
+    artifacts: &crate::canvas::canvas_artifact_service::CanvasArtifactService,
     cancel: Option<&Arc<AtomicBool>>,
     task_id: &str,
     workspace_id: Option<&str>,
     max_bytes: u64,
-) -> CanvasResult<crate::canvas_artifact_service::CanvasArtifactDto> {
+) -> CanvasResult<crate::canvas::canvas_artifact_service::CanvasArtifactDto> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(120))
         .build()
@@ -3814,7 +3814,7 @@ impl CanvasModelBridge for CanvasModelGateway {
 
     fn prepare_audio_input(&self, reference: &str) -> CoreResult<CanvasAudioInputPreparation> {
         let reference = reference.trim();
-        if crate::canvas_artifact_service::artifact_id_from_uri(reference).is_some()
+        if crate::canvas::canvas_artifact_service::artifact_id_from_uri(reference).is_some()
             || reference.starts_with("data:")
         {
             return Ok(CanvasAudioInputPreparation::Ready(reference.to_string()));
@@ -3955,7 +3955,7 @@ impl CanvasModelBridge for CanvasModelGateway {
             .iter()
             .map(|reference| {
                 let trimmed = reference.trim();
-                if let Some(id) = crate::canvas_artifact_service::artifact_id_from_uri(trimmed) {
+                if let Some(id) = crate::canvas::canvas_artifact_service::artifact_id_from_uri(trimmed) {
                     let kind = self
                         .artifact_store("inspect an input reference")?
                         .record(id, self.workspace_id.as_deref())?
@@ -4154,7 +4154,7 @@ pub fn validate_request(request: &CanvasModelRequest) -> CanvasResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::canvas_provider_service::{
+    use crate::canvas::canvas_provider_service::{
         CanvasModelConfig, CanvasProviderInput, CanvasProviderService, CanvasScenarioBinding,
     };
     use deepagent_persistence::Database;
@@ -4181,7 +4181,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let db = Arc::new(Database::open_in_memory().unwrap());
         let artifacts = Arc::new(
-            crate::canvas_artifact_service::CanvasArtifactService::new(root.path(), db.clone())
+            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(root.path(), db.clone())
                 .unwrap(),
         );
         let providers = Arc::new(CanvasProviderService::new(
@@ -4268,7 +4268,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let db = Arc::new(Database::open_in_memory().unwrap());
         let artifacts = Arc::new(
-            crate::canvas_artifact_service::CanvasArtifactService::new(root.path(), db.clone())
+            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(root.path(), db.clone())
                 .unwrap(),
         );
         let providers = Arc::new(CanvasProviderService::new(
@@ -4363,7 +4363,7 @@ mod tests {
 
     #[tokio::test]
     async fn h252_run_scoped_gateways_isolate_all_artifact_input_paths() {
-        use crate::canvas_artifact_service::CanvasArtifactService;
+        use crate::canvas::canvas_artifact_service::CanvasArtifactService;
         use deepagent_persistence::artifact_store::ArtifactKind;
         let root = tempfile::tempdir().unwrap();
         let db = Arc::new(Database::open_in_memory().unwrap());
@@ -4472,7 +4472,7 @@ mod tests {
 
     pub(super) fn video_candidate() -> ResolvedCanvasModel {
         ResolvedCanvasModel {
-            provider: crate::canvas_provider_service::CanvasProviderConfig {
+            provider: crate::canvas::canvas_provider_service::CanvasProviderConfig {
                 id: "provider-1".to_string(),
                 name: "Video provider".to_string(),
                 protocol: CanvasProtocol::OpenAi,
@@ -5006,7 +5006,7 @@ mod tests {
     /// 而且不能是瞬时错误——否则候选循环会把它当成换模型的时机静默绕行。
     #[test]
     fn each_protocol_declares_only_the_capabilities_it_implements() {
-        use crate::canvas_provider_service::endpoint_url;
+        use crate::canvas::canvas_provider_service::endpoint_url;
 
         let declared = [
             CanvasRequestKind::Chat,
@@ -5083,7 +5083,7 @@ mod tests {
 
     #[test]
     fn model_catalog_endpoints_and_shapes_match_the_measured_gateways() {
-        use crate::canvas_provider_service::endpoint_url;
+        use crate::canvas::canvas_provider_service::endpoint_url;
 
         assert_eq!(
             endpoint_url(
@@ -5145,7 +5145,7 @@ mod tests {
     #[test]
     fn empty_b64_payload_is_not_accepted_as_an_inline_image() {
         let resolved = ResolvedCanvasModel {
-            provider: crate::canvas_provider_service::CanvasProviderConfig {
+            provider: crate::canvas::canvas_provider_service::CanvasProviderConfig {
                 id: "p".to_string(),
                 name: "P".to_string(),
                 protocol: CanvasProtocol::OpenAi,
@@ -5200,7 +5200,7 @@ mod tests {
     #[test]
     fn embedding_vector_and_image_outputs_are_parsed() {
         let resolved = ResolvedCanvasModel {
-            provider: crate::canvas_provider_service::CanvasProviderConfig {
+            provider: crate::canvas::canvas_provider_service::CanvasProviderConfig {
                 id: "p1".to_string(),
                 name: "P".to_string(),
                 protocol: CanvasProtocol::OpenAi,
@@ -6033,7 +6033,7 @@ mod tests {
             std::process::id()
         ));
         let artifacts = Arc::new(
-            crate::canvas_artifact_service::CanvasArtifactService::new(&artifact_root, db.clone())
+            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(&artifact_root, db.clone())
                 .expect("artifact service"),
         );
         let providers = Arc::new(CanvasProviderService::new(
@@ -6388,7 +6388,7 @@ mod tests {
         let artifact_root =
             std::env::temp_dir().join(format!("deepagent-gateway-audio-{}", std::process::id()));
         let artifacts = Arc::new(
-            crate::canvas_artifact_service::CanvasArtifactService::new(&artifact_root, db.clone())
+            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(&artifact_root, db.clone())
                 .expect("artifact service"),
         );
         let providers = Arc::new(CanvasProviderService::new(
@@ -6571,7 +6571,7 @@ mod tests {
         let artifact_root =
             std::env::temp_dir().join(format!("deepagent-gateway-video-{}", std::process::id()));
         let artifacts = Arc::new(
-            crate::canvas_artifact_service::CanvasArtifactService::new(&artifact_root, db.clone())
+            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(&artifact_root, db.clone())
                 .expect("artifact service"),
         );
         let providers = Arc::new(CanvasProviderService::new(
@@ -6737,7 +6737,7 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&root);
         let db = Arc::new(Database::open_in_memory().expect("db"));
-        let artifacts = crate::canvas_artifact_service::CanvasArtifactService::new(&root, db)
+        let artifacts = crate::canvas::canvas_artifact_service::CanvasArtifactService::new(&root, db)
             .expect("artifact service");
         let runtime = tokio::runtime::Runtime::new().expect("runtime");
         let stored = runtime
@@ -6796,7 +6796,7 @@ mod tests {
         let root = tempfile::tempdir().expect("artifact root");
         let db = Arc::new(Database::open_in_memory().expect("db"));
         let artifacts = Arc::new(
-            crate::canvas_artifact_service::CanvasArtifactService::new(root.path(), db)
+            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(root.path(), db)
                 .expect("artifact service"),
         );
         let cancel = Arc::new(AtomicBool::new(false));

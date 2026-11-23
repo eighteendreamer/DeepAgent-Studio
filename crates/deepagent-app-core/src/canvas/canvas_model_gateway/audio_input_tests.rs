@@ -1,7 +1,7 @@
 //! H-249: real Kernel/provider consumers, with synthetic DNS and local TCP only.
 use super::*;
-use crate::canvas_artifact_service::CanvasArtifactService;
-use crate::canvas_provider_service::CanvasProviderInput;
+use crate::canvas::canvas_artifact_service::CanvasArtifactService;
+use crate::canvas::canvas_provider_service::CanvasProviderInput;
 use crate::{AppService, ChatService, MemorySecretStore, SettingsService};
 use deepagent_models::transport::MockTransport;
 use deepagent_persistence::{run_control::RunControlStore, run_store::RunStore, Database};

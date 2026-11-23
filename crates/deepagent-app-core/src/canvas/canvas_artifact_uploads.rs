@@ -1,7 +1,7 @@
 //! Bounded IPC uploads into the existing artifact service. Unfinished streams
 //! are RAII-cleaned on abort, idle expiration, and orderly host shutdown.
-use crate::canvas_artifact_service::{CanvasArtifactService, CanvasArtifactStream};
-use crate::canvas_scope::normalize_workspace_id;
+use crate::canvas::canvas_artifact_service::{CanvasArtifactService, CanvasArtifactStream};
+use crate::canvas::canvas_scope::normalize_workspace_id;
 use deepagent_core::error::{CoreError, Result};
 use deepagent_persistence::artifact_store::ArtifactKind;
 use serde::Deserialize;
@@ -225,7 +225,7 @@ mod ownership_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::canvas_artifact_service::CanvasArtifactService;
+    use crate::canvas::canvas_artifact_service::CanvasArtifactService;
     use deepagent_persistence::Database;
     use std::sync::Arc;
 

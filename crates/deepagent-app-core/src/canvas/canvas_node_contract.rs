@@ -12,7 +12,7 @@ use deepagent_runtime::workflow::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::canvas_model_gateway::CanvasOperation;
+use crate::canvas::canvas_model_gateway::CanvasOperation;
 
 /// How a canvas node is executed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

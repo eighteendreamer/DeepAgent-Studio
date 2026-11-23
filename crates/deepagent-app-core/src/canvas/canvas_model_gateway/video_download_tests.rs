@@ -1,6 +1,6 @@
 //! Real HTTP, artifact staging and gateway tools; no provider credentials/network.
 use super::*;
-use crate::canvas_artifact_service::CanvasArtifactService;
+use crate::canvas::canvas_artifact_service::CanvasArtifactService;
 use crate::MemorySecretStore;
 use deepagent_persistence::{artifact_store::ArtifactKind, Database};
 use std::net::SocketAddr;

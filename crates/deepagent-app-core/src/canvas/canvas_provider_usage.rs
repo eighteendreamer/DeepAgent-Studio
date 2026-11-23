@@ -6,7 +6,7 @@ use deepagent_models::usage::sanitized_provider_usage;
 use deepagent_models::Usage;
 use serde_json::Value;
 
-use crate::canvas_provider_service::{CanvasProtocol, CanvasRequestKind};
+use crate::canvas::canvas_provider_service::{CanvasProtocol, CanvasRequestKind};
 
 pub(crate) fn parse_usage(
     protocol: CanvasProtocol,

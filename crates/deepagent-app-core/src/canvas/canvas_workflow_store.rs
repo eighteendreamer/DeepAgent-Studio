@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use crate::canvas_scope::{normalize_workspace_id as named_workspace, validate_token};
+use crate::canvas::canvas_scope::{normalize_workspace_id as named_workspace, validate_token};
 use deepagent_core::clock::{Clock, SystemClock};
 use deepagent_core::error::{CoreError, Result};
 use deepagent_persistence::document_store::DocumentStore;
