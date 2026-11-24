@@ -7,6 +7,7 @@ html.theme-custom-background {
   --wallpaper-popover: color-mix(in srgb, var(--app-wallpaper-base) max(62%, var(--wallpaper-shade)), transparent);
   --wallpaper-code: color-mix(in srgb, var(--app-wallpaper-base) max(76%, var(--wallpaper-shade)), transparent);
   --wallpaper-highlight: color-mix(in srgb, var(--theme-fg) 9%, var(--wallpaper-card));
+  --wallpaper-nav-highlight: color-mix(in srgb, var(--theme-fg) 12%, transparent);
 }
 
 html.theme-custom-background body {
@@ -29,26 +30,26 @@ html.theme-custom-background :is(
   #root > .bg-sidebar-bg,
   .app-content-frame > .app-main-surface,
   [data-app-surface="workspace"],
-  .app-sidebar-region > [data-spring-disclosure],
   .app-sidebar-region .app-conversation-sidebar
 ) {
   background-color: transparent !important;
 }
 
+/* The adjacent navigation surfaces each paint the same material once.
+   The sidebar paint follows the disclosure while it opens and closes. */
+html.theme-custom-background :is(
+  .app-titlebar,
+  .app-navigation-rail,
+  .app-sidebar-region > [data-spring-disclosure]
+) {
+  background-color: var(--wallpaper-caption);
+}
+
 /* Readability follows content instead of covering the entire work area. */
 html.theme-custom-background :is(
   [data-app-surface="caption"],
-  .app-titlebar-navigation,
   .app-chat-header > *,
-  .app-navigation-rail .app-navigation-button:not(:hover),
-  .app-navigation-rail .app-navigation-home:not([aria-current="page"]):not(:hover),
-  .app-conversation-sidebar-header button:not(:hover),
-  .sidebar-section-heading,
-  .app-conversation-sidebar-header strong,
-  .app-conversation-sidebar .sidebar-project-row:not(.bg-sidebar-highlight):not(:hover),
-  .app-conversation-sidebar .sidebar-session-row:not(.bg-sidebar-highlight):not(:hover),
-  [data-app-surface="workspace"] > header,
-  .app-sidebar-region [data-cat]
+  [data-app-surface="workspace"] > header
 ) {
   background-color: var(--wallpaper-caption);
   border-radius: 8px;
@@ -82,7 +83,7 @@ html.theme-custom-background :where(
   .ui-menu-surface,
   .app-navigation-rail,
   .app-sidebar-region,
-  .app-titlebar-navigation,
+  .app-titlebar,
   .app-chat-header,
   .settings-section
 ) {
@@ -112,7 +113,7 @@ html.theme-custom-background .settings-section {
 
 html.theme-custom-background .settings-section :is(
   [data-app-surface="card"], .bg-white:not(.rounded-full), .bg-elevated-bg, .bg-bg-base, .bg-sidebar-bg
-):not([data-app-surface="popover"]) {
+):not([data-app-surface="popover"], [data-appearance-part]) {
   background-color: var(--settings-panel-fill) !important;
 }
 
@@ -139,17 +140,41 @@ html.theme-custom-background .settings-section :is(input, textarea)::placeholder
   color: var(--app-wallpaper-secondary);
 }
 
-/* Selection and hover still have a distinct tint, with no opaque badges. */
+/* The appearance sections share one surface while a wallpaper is active. */
+html.theme-custom-background [data-appearance-group] {
+  background-color: var(--wallpaper-card);
+  box-shadow: inset 0 0 0 1px var(--theme-border);
+  --settings-panel-fill: var(--settings-inset-fill);
+  --settings-caption-fill: transparent;
+  --settings-caption-width: auto;
+}
+
+html.theme-custom-background .settings-section [data-appearance-part] {
+  background-color: transparent !important;
+  box-shadow: none;
+}
+
+html.theme-custom-background [data-appearance-group] > [data-appearance-part],
+html.theme-custom-background [data-appearance-group] [data-appearance-part="frame"] {
+  margin-bottom: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+html.theme-custom-background [data-appearance-group] > [data-appearance-part] + [data-appearance-part] {
+  border-top: 1px solid var(--theme-border);
+}
+
+/* Selection and hover tint only the active control or sliding indicator. */
 html.theme-custom-background :is(.app-sidebar-region, .app-navigation-rail, .app-titlebar) :is(
   .bg-sidebar-highlight,
   .hover\:bg-sidebar-highlight:hover,
   .app-navigation-home[aria-current="page"],
   .app-navigation-home:hover,
   .app-navigation-bottom .app-navigation-button:hover,
-  .app-navigation-bottom .app-navigation-button[aria-expanded="true"],
-  [data-cat][aria-current="page"]
+  .app-navigation-bottom .app-navigation-button[aria-expanded="true"]:not([data-sidebar-toggle])
 ) {
-  background-color: var(--wallpaper-highlight);
+  background-color: var(--wallpaper-nav-highlight);
 }
 
 /* Motion primitives sample the outer paint and move it onto their own shell.

@@ -138,8 +138,8 @@ export function AppearanceThemeSection() {
   return (
     <>
       {/* Section: 主题 */}
-      <div className="mb-6 max-w-[700px]">
-        <div data-app-surface="card" className="border border-border-theme rounded-xl overflow-hidden shadow-[0_1px_2px_rgb(0,0,0,0.02)] bg-white">
+      <div data-appearance-part className="mb-6 max-w-[700px]">
+        <div data-appearance-part="frame" className="border border-border-theme rounded-xl overflow-hidden shadow-[0_1px_2px_rgb(0,0,0,0.02)] bg-white">
 
           {/* Header & Preview */}
           <div className="p-4 border-b border-border-theme">
@@ -188,10 +188,10 @@ export function AppearanceThemeSection() {
             </div>
           </div>
 
-          <div data-app-surface="card" className={`p-4 border-t border-border-theme space-y-6 ${isEditingDark ? 'bg-sidebar-bg' : 'bg-gray-50/50'}`}>
+          <div data-appearance-part className={`p-4 border-t border-border-theme space-y-6 ${isEditingDark ? 'bg-sidebar-bg' : 'bg-gray-50/50'}`}>
             {/* 浅色/深色主题 Config Nested Card */}
-            <div className="border border-border-theme rounded-xl bg-white shadow-sm overflow-hidden">
-              <div data-app-surface="card" className={`flex items-center justify-between p-3 border-b border-border-theme ${isEditingDark ? 'bg-sidebar-bg' : 'bg-gray-50/80'}`}>
+            <div data-appearance-part className="border border-border-theme rounded-xl bg-white shadow-sm overflow-hidden">
+              <div data-appearance-part className={`flex items-center justify-between p-3 border-b border-border-theme ${isEditingDark ? 'bg-sidebar-bg' : 'bg-gray-50/80'}`}>
                 <div className="text-[14px] font-medium text-text-base flex items-center">
                   {isEditingDark ? t("settings.appearance.darkTheme") : t("settings.appearance.lightTheme")}
                   {isCustom && (
@@ -287,7 +287,7 @@ export function AppearanceThemeSection() {
       </div>
 
       {/* 其他 UI 选项 */}
-      <div className="overflow-hidden rounded-xl border border-border-theme bg-white">
+      <div data-appearance-part className="overflow-hidden rounded-xl border border-border-theme bg-white">
         <div className="flex items-center justify-between p-4 border-b border-border-theme">
           <div>
             <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.appearance.usePointerCursor")}</div>

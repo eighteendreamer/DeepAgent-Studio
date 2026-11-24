@@ -75,7 +75,7 @@ export function AppearanceBackgroundSection() {
   };
 
   return (
-    <section data-app-surface="card" className="mb-6 overflow-hidden rounded-xl border border-border-theme bg-elevated-bg shadow-sm"
+    <section data-appearance-part className="mb-6 overflow-hidden rounded-xl border border-border-theme bg-elevated-bg shadow-sm"
       aria-labelledby={`${sliderId}-title`}>
       <div className="border-b border-border-theme p-4">
         <h2 id={`${sliderId}-title`} className="text-[15px] font-medium text-text-base">{t(`${KEY}.title`)}</h2>

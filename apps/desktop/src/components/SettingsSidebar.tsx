@@ -76,7 +76,6 @@ export function SettingsSidebar({ onBack, activeCategoryId, onSelectCategory }: 
     <aside data-app-surface="workspace" className="w-[240px] flex flex-col bg-sidebar-bg h-full no-select flex-shrink-0 pb-2">
       <div className="px-3 pt-4 pb-4">
         <button
-          data-app-surface="caption"
           onClick={onBack}
           className="flex items-center text-text-secondary hover:text-text-base transition-colors text-[13px] font-medium px-2"
         >
