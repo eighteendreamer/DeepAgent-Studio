@@ -36,6 +36,19 @@
 .handle[data-active] .grip { background: var(--foreground); opacity: 1; transform: translate(-50%, -50%) scaleY(1); }
 .handle:focus-visible:not([data-collapsed]) .grip { opacity: 1; transform: translate(-50%, -50%) scaleY(1); }
 
+/* Both axes use the same sizing, collapse and spring state machine. */
+.group[data-direction="vertical"] { flex-direction: column; container-type: size; }
+.group[data-direction="vertical"][data-resizing] { cursor: row-resize; }
+.group[data-direction="vertical"] > .panel { flex-direction: column; min-width: 0; max-width: none; min-height: var(--panel-min); max-height: var(--panel-max); }
+.group[data-direction="vertical"] > .panel[data-free],
+.group[data-direction="vertical"] > .panel[data-collapsed] { min-height: 0; max-height: none; }
+.group[data-direction="vertical"] > .panel > .content { min-width: 0; }
+.group[data-direction="vertical"] > .panel[data-free] > .content,
+.group[data-direction="vertical"] > .panel[data-collapsed] > .content { min-height: var(--panel-min); }
+.group[data-direction="vertical"] > .handle { cursor: row-resize; }
+.group[data-direction="vertical"] > .handle::before { inset: -6px 0; }
+.group[data-direction="vertical"] > .handle > .grip { width: 32px; height: 4px; }
+
 /* The same pane DOM becomes an overlay on small workspaces, preserving drafts,
    terminals and embedded browsers across breakpoint and maximize changes. */
 .group[data-overlay] > .handle { display: none; }

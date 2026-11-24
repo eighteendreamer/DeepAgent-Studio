@@ -543,44 +543,6 @@ html.theme-translucent-sidebar.dark .bg-sidebar-bg {
   box-shadow: none;
 }
 
-.panel-resize-handle-row {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 10px;
-  margin-top: -5px;
-  cursor: row-resize;
-  z-index: 50;
-}
-
-.panel-resize-handle-row::after {
-  content: "";
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  top: 50%;
-  height: 1px;
-  transform: translateY(-50%);
-  border-radius: 9999px;
-  background: rgba(148, 163, 184, 0.24);
-  transition:
-    background-color 160ms ease,
-    box-shadow 160ms ease,
-    height 160ms ease,
-    opacity 160ms ease;
-}
-
-.panel-resize-handle-row:hover::after {
-  background: rgba(100, 116, 139, 0.36);
-}
-
-.panel-resize-handle-row.is-active::after {
-  height: 1px;
-  background: rgba(100, 116, 139, 0.36);
-  box-shadow: none;
-}
-
 /* Remote workspace dialogs and menus are portaled to body, so they share the
    active surface's foreground with the sidebar and workbench. */
 body:has(.app-workspace[data-active-surface="remote"]) {
@@ -693,36 +655,6 @@ body:has(.app-workspace[data-active-surface="remote"]) button.bg-text-base:disab
 }
 
 .workbench-panel-split.is-maximized > .right-sidebar-workbench { width: 100%; }
-
-.bottom-panel-workbench {
-  transition:
-    height 400ms cubic-bezier(0.22, 1, 0.36, 1),
-    min-height 400ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: height;
-}
-
-.bottom-panel-workbench.is-resizing {
-  transition: none;
-}
-
-.bottom-panel-workbench.is-resizing .bottom-panel-workbench-inner {
-  transition: none;
-}
-
-.bottom-panel-workbench .bottom-panel-workbench-inner {
-  transition: opacity 320ms ease 60ms;
-  will-change: opacity;
-}
-
-.bottom-panel-workbench.is-opening .bottom-panel-workbench-inner,
-.bottom-panel-workbench:not(.is-closing):not(.is-resizing) .bottom-panel-workbench-inner {
-  opacity: 1;
-}
-
-.bottom-panel-workbench.is-closing .bottom-panel-workbench-inner {
-  opacity: 0;
-  transition: opacity 220ms ease;
-}
 
 .project-map-view {
   animation: view-frame-in 120ms ease-out;
@@ -879,8 +811,6 @@ body:has(.app-workspace[data-active-surface="remote"]) button.bg-text-base:disab
   .project-map-view,
   .right-sidebar-workbench,
   .right-sidebar-workbench > div,
-  .bottom-panel-workbench,
-  .bottom-panel-workbench .bottom-panel-workbench-inner,
   .popover-menu,
   .floating-menu-panel,
   .floating-menu-item,

@@ -66,7 +66,8 @@ async function prepareTerminalFont(id: FontId<"code">): Promise<string> {
 }
 
 export function TerminalPlugin({ mode = "local", connectionId = null, active = true, highContrastText = false, initialCwd, onDirectoryChange, onMetadata, onControls, onStatus, onUserInput, onUnlockRequest, highlights = [] }: TerminalPluginProps) {
-  const { activePalette, activeIsDark, state: { preferences: { codeFont } } } = useThemeContext();
+  const { activePalette, activeIsDark, state: { preferences: { codeFont, backgroundImage, backgroundStrength } } } = useThemeContext();
+  const wallpaper = !!backgroundImage && backgroundStrength > 0 && new URLSearchParams(window.location.hash.slice(1)).get("window") !== "canvas";
   const { t } = useTranslation();
   const texts = useRef(t);
   const activeRef = useRef(active);
@@ -90,7 +91,7 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
   const controllerRef = useRef<TerminalSessionController | null>(null);
   const layoutFrame = useRef<number | null>(null);
   const resizeTimer = useRef<number | null>(null);
-  const terminalTheme = useMemo(() => buildTerminalTheme(activePalette, activeIsDark, highContrastText), [activePalette, activeIsDark, highContrastText]);
+  const terminalTheme = useMemo(() => buildTerminalTheme(activePalette, activeIsDark, highContrastText, wallpaper), [activePalette, activeIsDark, highContrastText, wallpaper]);
   const isRemote = mode === "remote";
 
   const syncLayout = useCallback((notifyPty: boolean): ITerminalDimensions | null => {
@@ -138,6 +139,7 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
       if (cancelled || !containerRef.current) return;
       const term = new Terminal({
         allowProposedApi: true,
+        allowTransparency: true,
         cursorBlink: true, cursorStyle: "bar", cursorWidth: 1,
         fontFamily,
         fontSize: TERMINAL_FONT_SIZE, lineHeight: 1.35, theme: terminalTheme, scrollback: 3000, convertEol: false,
@@ -314,7 +316,7 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
   if (isRemote && !connectionId) {
     return <div className="flex h-full items-center justify-center text-text-secondary">{t("remote.emptyTitle")}</div>;
   }
-  return <div className="relative flex h-full w-full flex-col overflow-hidden bg-bg-base">
+  return <div data-app-surface="card" className="relative flex h-full w-full flex-col overflow-hidden bg-bg-base">
     {state === "starting" && <div role="status" className="absolute inset-0 z-10 flex items-center justify-center bg-bg-base/80 text-[12px] text-text-secondary">{t("terminalSession.starting")}</div>}
     <div ref={containerRef} className="terminal-surface min-h-0 w-full flex-1 px-3 py-2" style={{ visibility: lockDisplay.locked && lockDisplay.hideOutput ? "hidden" : undefined }} />
     {lockDisplay.locked && <div className={`absolute inset-0 z-20 flex items-center justify-center ${lockDisplay.hideOutput ? "bg-bg-base" : "bg-bg-base/40"}`}><Button variant="outline" onClick={() => callbacks.current.onUnlockRequest?.()}>{t("terminalWorkbench.unlock")}</Button></div>}

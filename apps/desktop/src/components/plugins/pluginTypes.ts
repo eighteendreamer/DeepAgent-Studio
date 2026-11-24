@@ -47,6 +47,7 @@ export type PluginTitleContext = {
 };
 
 export type PluginRenderContext = {
+  active?: boolean;
   sessionId?: string | null;
   activeProjectPath?: string | null;
   envMode?: "local" | "remote";

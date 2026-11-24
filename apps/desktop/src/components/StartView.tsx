@@ -8,18 +8,16 @@ import { WorkbenchWindowActions } from "./WorkbenchWindowActions";
 import { PET_DRAFT_KEY, START_DRAFT_KEY } from "../pet/command";
 import type { ComposerAttachment, ComposerMention, ComposerSkillSelection, Project } from "../types";
 import { sshListConnections, type SshConnection } from "../api";
-import { ToolLauncherPanel } from "./ToolLauncherPanel";
+import { BottomPanelWorkbench } from "./BottomPanelWorkbench";
 import { GitBranchChip } from "./git/GitBranchChip";
 import {
   createPluginTab,
-  renderPluginTab,
   type PluginTab,
   type PluginToolCard,
 } from "./plugins/pluginRegistry";
 import { usePluginAppCards } from "./plugins/usePluginAppCards";
 import { message } from "./message";
 import { RightSidebarWorkbench } from "./RightSidebarWorkbench";
-import { usePanelPresence } from "../hooks/usePanelPresence";
 import { MENU_LIST } from "./ui/motion";
 import { MENU_ITEM_ATTR, SlidingMenuList } from "./ui/SlidingMenuList";
 import { Panel } from "./ui/Panel";
@@ -162,28 +160,6 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
   const [activeSidebarTabId, setActiveSidebarTabId] = useState<string>("new");
   const [bottomTabs, setBottomTabs] = useState<PluginTab[]>([]);
   const [activeBottomTabId, setActiveBottomTabId] = useState<string>("new");
-
-  const [bottomPanelHeight, setBottomPanelHeight] = useState(280);
-  const [isResizingBottom, setIsResizingBottom] = useState(false);
-  const bottomPanelPresence = usePanelPresence(isBottomPanelOpen, 400);
-
-  useEffect(() => {
-    if (!isResizingBottom) return;
-    const handleMouseMove = (e: MouseEvent) => {
-      const newHeight = window.innerHeight - e.clientY;
-      if (newHeight > 200 && newHeight < window.innerHeight - 100) {
-        setBottomPanelHeight(newHeight);
-      }
-    };
-    const handleMouseUp = () => setIsResizingBottom(false);
-
-    document.addEventListener("mousemove", handleMouseMove);
-    document.addEventListener("mouseup", handleMouseUp);
-    return () => {
-      document.removeEventListener("mousemove", handleMouseMove);
-      document.removeEventListener("mouseup", handleMouseUp);
-    };
-  }, [isResizingBottom]);
 
   const handleOpenBottomPlugin = (c: PluginToolCard) => {
     const tabOptions =
@@ -345,8 +321,6 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
       sessionStorage.removeItem(PET_DRAFT_KEY);
     } else setValue("");
   };
-  const activeBottomTab =
-    bottomTabs.find((tab) => tab.id === activeBottomTabId) ?? null;
 
   return (
     <div className="w-full h-full min-w-0 overflow-hidden flex flex-col relative">
@@ -357,6 +331,14 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
         onToggleBottomPanel={handleToggleBottomTerminalPanel}
       />
 
+      <BottomPanelWorkbench open={isBottomPanelOpen} onOpenChange={setIsBottomPanelOpen}
+        tabs={bottomTabs} activeTabId={activeBottomTabId} onSelectTab={setActiveBottomTabId}
+        onCloseTab={tabId => {
+          const remaining = bottomTabs.filter(tab => tab.id !== tabId);
+          setBottomTabs(remaining);
+          if (activeBottomTabId === tabId) setActiveBottomTabId(remaining[remaining.length - 1]?.id ?? "new");
+        }} cards={pluginAppCards} onOpenPlugin={handleOpenBottomPlugin}
+        renderContext={{ activeProjectPath, envMode, selectedConnectionId }}>
       {/* Top half: main content & right sidebar */}
       <div className="relative flex flex-1 min-h-0 min-w-0 w-full overflow-hidden">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -685,89 +667,7 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
       </div>
       </div>
 
-        {bottomPanelPresence.shouldRender && (
-            <div 
-              className={`bottom-panel-workbench relative z-0 flex w-full min-w-0 flex-shrink-0 flex-col overflow-hidden border-t border-border-theme bg-bg-base ${
-                bottomPanelPresence.phase === "opening" ? "is-opening" : ""
-              } ${bottomPanelPresence.isClosing ? "is-closing" : ""} ${isResizingBottom ? "is-resizing" : ""}`}
-              style={{
-                height: bottomPanelPresence.isVisible ? `${bottomPanelHeight}px` : "0px",
-                minHeight: bottomPanelPresence.isVisible ? "200px" : "0px",
-                maxHeight: '80vh',
-                width: '100%',
-              }}
-            >
-              <div 
-                className={`panel-resize-handle-row ${isResizingBottom ? "is-active" : ""}`}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  setIsResizingBottom(true);
-                }}
-              />
-              <div className="bottom-panel-workbench-inner flex min-h-0 flex-1 flex-col overflow-hidden">
-              <div className="flex items-center justify-between border-b border-border-theme h-10 px-4 flex-shrink-0 bg-bg-base">
-                <div className="flex h-full min-w-0 flex-1 items-center overflow-x-auto text-[13px] text-text-secondary no-scrollbar">
-                  {bottomTabs.map(tab => (
-                    <div 
-                      key={tab.id}
-                      onClick={() => setActiveBottomTabId(tab.id)}
-                      className={`flex h-full max-w-[220px] flex-shrink-0 cursor-pointer items-center border-b-2 px-3 ${
-                        activeBottomTabId === tab.id 
-                          ? "border-text-base text-text-base" 
-                          : "border-transparent hover:text-text-base"
-                      }`}
-                    >
-                      <FontAwesomeIcon icon={tab.icon} className="mr-2 flex-shrink-0" />
-                      <span className="min-w-0 truncate">{tab.title}</span>
-                      <FontAwesomeIcon 
-                        icon={["fas", "xmark"]} 
-                        className="ml-3 flex-shrink-0 hover:text-red-500 text-[10px]"
-                        onClick={(e) => {
-                           e.stopPropagation();
-                           const newTabs = bottomTabs.filter(t => t.id !== tab.id);
-                           setBottomTabs(newTabs);
-                           if (activeBottomTabId === tab.id) {
-                             setActiveBottomTabId(newTabs.length > 0 ? newTabs[newTabs.length - 1].id : "new");
-                           }
-                        }}
-                      />
-                    </div>
-                  ))}
-                  <div 
-                    className={`flex h-full flex-shrink-0 cursor-pointer items-center px-3 ${activeBottomTabId === "new" ? "text-text-base" : "hover:text-text-base"}`}
-                    onClick={() => setActiveBottomTabId("new")}
-                  >
-                    <FontAwesomeIcon icon={["fas", "plus"]} />
-                  </div>
-                </div>
-                <div className="ml-3 flex flex-shrink-0 items-center space-x-3 text-text-secondary">
-                  {activeBottomTab?.type === "files" && (
-                    <>
-                      <FontAwesomeIcon icon={["fas", "ellipsis"]} className="cursor-pointer hover:text-text-base" />
-                      <FontAwesomeIcon icon={["fas", "arrow-up-right-from-square"]} className="cursor-pointer hover:text-text-base text-[13px]" />
-                      <FontAwesomeIcon icon={["far", "copy"]} className="cursor-pointer hover:text-text-base" />
-                    </>
-                  )}
-                  <FontAwesomeIcon icon={["fas", "xmark"]} className="cursor-pointer hover:text-text-base ml-2" onClick={() => setIsBottomPanelOpen(false)} />
-                </div>
-              </div>
-
-              <div className="flex-1 overflow-hidden flex flex-col relative">
-                {activeBottomTabId === "new" && (
-                  <ToolLauncherPanel cards={pluginAppCards} onSelect={handleOpenBottomPlugin} variant="bottom" />
-                )}
-
-                {activeBottomTabId !== "new" && activeBottomTab
-                  ? renderPluginTab(activeBottomTab, {
-                      activeProjectPath,
-                      envMode,
-                      selectedConnectionId,
-                    })
-                  : null}
-              </div>
-              </div>
-            </div>
-        )}
+      </BottomPanelWorkbench>
 
     </div>
   );

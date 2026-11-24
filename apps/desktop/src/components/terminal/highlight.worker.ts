@@ -5,3 +5,4 @@ worker.onmessage = event => {
   try { worker.postMessage({ hits: findHighlights(event.data.lines, event.data.rules) }); }
   catch (error) { worker.postMessage({ error: String(error) }); }
 };
+worker.postMessage({ ready: true });

@@ -31,6 +31,11 @@ html.theme-custom-background body::before,
   filter: brightness(var(--app-wallpaper-opacity, 0));
 }
 
+/* xterm paints its own canvas; let the terminal's readable surface show through. */
+html.theme-custom-background .terminal-surface :is(.xterm-viewport, .xterm-screen canvas) {
+  background: transparent !important;
+}
+
 html.theme-custom-background :is(
   #root,
   #root > .bg-sidebar-bg,

@@ -1,0 +1,51 @@
+import { useId, type ReactNode } from "react";
+import { X } from "lucide-react";
+import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizable-panels";
+import { SidebarPluginHeader } from "./SidebarPluginHeader";
+import { ToolLauncherPanel } from "./ToolLauncherPanel";
+import { renderPluginTab, type PluginRenderContext, type PluginTab, type PluginToolCard } from "./plugins/pluginRegistry";
+import { Button } from "./shadcn/button";
+import { HoverInfo } from "./ui/HoverInfo";
+
+interface Props {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  tabs: PluginTab[];
+  activeTabId: string;
+  onSelectTab: (id: string) => void;
+  onCloseTab: (id: string) => void;
+  onOpenPlugin: (card: PluginToolCard) => void;
+  cards: PluginToolCard[];
+  renderContext: PluginRenderContext;
+  children: ReactNode;
+}
+
+/** Same Arc layout as the sidebars. Collapsing keeps shell sessions mounted. */
+export function BottomPanelWorkbench({ open, onOpenChange, tabs, activeTabId, onSelectTab, onCloseTab, onOpenPlugin, cards, renderContext, children }: Props) {
+  const id = useId();
+  return <ResizablePanels direction="vertical" label="工作区与底部终端" className="bottom-workbench-split">
+    <ResizablePanel id={`${id}-main`} label="工作区" defaultSize={70} minSize={160}>
+      {children}
+    </ResizablePanel>
+    <ResizablePanel id={`${id}-bottom`} label="底部终端" defaultSize={30} minSize={160} overlaySize={280}
+      collapsible collapsed={!open} className="bottom-panel-workbench"
+      onCollapsedChange={collapsed => {
+        onOpenChange(!collapsed);
+        if (collapsed) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>("[data-workbench-bottom-toggle]")?.focus());
+      }}>
+      <section data-app-surface="workspace" aria-label="底部终端" className="flex h-full min-h-0 flex-col overflow-hidden bg-bg-base">
+        <SidebarPluginHeader tabs={tabs} activeTabId={activeTabId} onSelectTab={onSelectTab} onCloseTab={onCloseTab}
+          onShowLauncher={() => onSelectTab("new")} availablePlugins={cards} onSelectPlugin={card => onOpenPlugin(card as PluginToolCard)}
+          extraActions={<HoverInfo content="收起底部终端"><Button variant="ghost" size="icon" className="size-7"
+            aria-label="收起底部终端" onClick={() => onOpenChange(false)}><X className="size-4" /></Button></HoverInfo>} />
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          {activeTabId === "new" && <ToolLauncherPanel cards={cards} onSelect={onOpenPlugin} variant="bottom" />}
+          {tabs.map(tab => <div key={tab.id} className={activeTabId === tab.id ? "flex min-h-0 flex-1 flex-col" : "hidden"}
+            inert={!open || activeTabId !== tab.id}>
+            {(tab.type === "terminal" || activeTabId === tab.id) && renderPluginTab(tab, { ...renderContext, active: open && activeTabId === tab.id })}
+          </div>)}
+        </div>
+      </section>
+    </ResizablePanel>
+  </ResizablePanels>;
+}

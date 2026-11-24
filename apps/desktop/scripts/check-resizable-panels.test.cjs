@@ -11,7 +11,7 @@ const source = ts.createSourceFile("resizable-panels.tsx", readFileSync(join(__d
   "../src/components/arc/resizable-panels/resizable-panels.tsx"), "utf8"),
 ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const names = ["resolve", "limits", "remember", "updateCollapsed", "setCollapsedPair", "modeOf",
-  "finish", "restore", "collapse", "restoreTo", "onKeyDown", "velocityOf"];
+  "finish", "restore", "collapse", "restoreTo", "onKeyDown", "velocityOf", "axisPosition"];
 const functions = new Map();
 function visit(node) {
   if (ts.isFunctionDeclaration(node) && names.includes(node.name?.text)) functions.set(node.name.text, node.getText(source));
@@ -32,7 +32,7 @@ function fixture(side = "left") {
   const collapsedRef = { current: [false, false] }, drag = { current: null };
   const target = { captured: true, hasPointerCapture: () => target.captured,
     releasePointerCapture() { target.captured = false; } };
-  const state = { configs, configsRef: { current: configs }, collapsedRef, drag, calls, values, target,
+  const state = { vertical: side === "bottom", configs, configsRef: { current: configs }, collapsedRef, drag, calls, values, target,
     restoreSizes: { current: [256, 400] }, goals: { current: null }, motionTokens: { spring: { snappy: {}, smooth: {} } },
     STEP: 16, BIG_STEP: 64,
     clamp: (value, min, max) => Math.min(max, Math.max(min, value)),
@@ -50,7 +50,7 @@ function fixture(side = "left") {
     exports: {},
   };
   vm.runInNewContext(code, state);
-  const event = (clientX = 0) => ({ clientX, pointerId: 1, timeStamp: 200, currentTarget: target, preventDefault() {} });
+  const event = (position = 0) => ({ clientX: side === "bottom" ? 99 : position, clientY: side === "bottom" ? position : 99, pointerId: 1, timeStamp: 200, currentTarget: target, preventDefault() {} });
   const startDrag = () => { drag.current = { handle: 0, pointer: 1, startX: 0, a0: values[0], b0: values[1],
     pair: 1200, lo: configs[0].minSize, hi: 1200 - configs[1].minSize,
     mode: "open", startMode: "open", moved: true, samples: [] }; };
@@ -120,4 +120,24 @@ test("Escape aborts an active drag instead of collapsing its sidebar", () => {
   assert.deepEqual(h.values, [256, 944]);
   assert.equal(h.drag.current, null);
   assert.deepEqual(h.calls.filter(c => c[0] === "collapsed"), []);
+});
+
+test("downward drag collapses the bottom terminal using Y and reopening restores its height", () => {
+  const h = fixture("bottom"); h.startDrag();
+  h.finish(h.event(500), false);
+  assert.deepEqual(h.values, [1200, 0]);
+  assert.deepEqual(h.calls.filter(c => c[0] === "collapsed"), [["collapsed", 1, true]]);
+  h.restore(0, "after");
+  assert.deepEqual(h.values, [800, 400]);
+});
+
+test("vertical keyboard resizing uses Up/Down and cancelled drags retain the terminal height", () => {
+  const h = fixture("bottom");
+  h.onKeyDown(0, { ...h.event(), key: "ArrowLeft" });
+  assert.deepEqual(h.values, [800, 400]);
+  h.onKeyDown(0, { ...h.event(), key: "ArrowUp", shiftKey: true });
+  assert.deepEqual(h.values, [736, 464]);
+  h.startDrag(); h.finish(h.event(500), true);
+  assert.deepEqual(h.values, [736, 464]);
+  assert.equal(h.collapsedRef.current[1], false);
 });

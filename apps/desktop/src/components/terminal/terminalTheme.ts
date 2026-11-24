@@ -1,7 +1,7 @@
 import { mixHex } from "../../theme/colorUtils";
 import type { ThemePalette } from "../../theme/themeTypes";
 
-export function buildTerminalTheme(palette: ThemePalette, isDark: boolean, highContrastText = false) {
+export function buildTerminalTheme(palette: ThemePalette, isDark: boolean, highContrastText = false, wallpaper = false) {
   const bg = palette.background;
   const fg = highContrastText ? (isDark ? "#ffffff" : "#000000") : palette.foreground;
   const muted = palette.foregroundMuted;
@@ -12,7 +12,7 @@ export function buildTerminalTheme(palette: ThemePalette, isDark: boolean, highC
     mixHex(bg, palette.foreground, isDark ? darkT : lightT);
 
   return {
-    background: bg,
+    background: wallpaper ? "#00000000" : bg,
     foreground: fg,
     cursor: fg,
     cursorAccent: bg,

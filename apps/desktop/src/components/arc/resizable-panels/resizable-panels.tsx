@@ -19,7 +19,7 @@ export interface ResizablePanelProps {
   label: string;
   /** Starting share of the group. Shares are relative, so they need not add up to 100. */
   defaultSize: number;
-  /** Width in px where the pane starts to resist. Its content never reflows below it; it clips and fades instead. */
+  /** Size in px along the group's axis where the pane starts to resist. */
   minSize?: number;
   maxSize?: number;
   /** Dragging well past the minimum, or flicking toward the edge, snaps the pane closed. */
@@ -35,12 +35,14 @@ export interface ResizablePanelProps {
 }
 
 /**
- * A horizontal split view whose panes people resize by dragging the dividers between them, the way a mail or code editor window works.
+ * A split view whose panes people resize by dragging the dividers between them, the way a mail or code editor window works.
  * Use it when people need to trade space between side-by-side content for the task at hand. Dividers follow the pointer 1:1, resist past
  * a pane's limits, and snap collapsible panes closed. Each divider is a focusable separator: arrows resize, Home and End jump to the limits,
  * Enter hides or restores a collapsible pane, and a double-click resets the layout. The group needs a definite height.
  */
 export interface ResizablePanelsProps {
+  /** Side-by-side by default; vertical groups resize top/bottom panes. */
+  direction?: "horizontal" | "vertical";
   /** Names the group for assistive technology. */
   label?: string;
   /** `ResizablePanel` elements, in order. The set of panes should stay the same for the life of the group. */
@@ -85,7 +87,9 @@ export function ResizablePanel({ children }: ResizablePanelProps) {
   return <>{children}</>;
 }
 
-export function ResizablePanels({ label, children, onLayoutChange, className, overlay, overlayBelow }: ResizablePanelsProps) {
+export function ResizablePanels({ label, children, onLayoutChange, className, overlay, overlayBelow, direction = "horizontal" }: ResizablePanelsProps) {
+  const vertical = direction === "vertical";
+  function axisPosition(event: { clientX: number; clientY: number }) { return vertical ? event.clientY : event.clientX; }
   const configs = Children.toArray(children).filter((child): child is ReactElement<ResizablePanelProps> => isValidElement(child)).map(child => child.props);
   const count = configs.length;
   const reduced = useReducedMotion() ?? false;
@@ -159,13 +163,13 @@ export function ResizablePanels({ label, children, onLayoutChange, className, ov
     const measure = () => {
       stale.current = true;
       setContainerWidth(group.getBoundingClientRect().width);
-      setAvailable(panelRefs.current.reduce((sum, node) => sum + (node?.getBoundingClientRect().width ?? 0), 0));
+      setAvailable(panelRefs.current.reduce((sum, node) => sum + (node?.getBoundingClientRect()[vertical ? "height" : "width"] ?? 0), 0));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(group);
     return () => observer.disconnect();
-  }, []);
+  }, [vertical]);
 
   /** Starts an interaction: stops anything in flight and makes sure the sizes are the px widths on screen, so nothing moves. */
   function begin(involved: number[]) {
@@ -176,7 +180,7 @@ export function ResizablePanels({ label, children, onLayoutChange, className, ov
     // even before a jump has painted.
     if (stale.current) {
       stale.current = false;
-      const widths = panelRefs.current.slice(0, count).map(node => node?.getBoundingClientRect().width ?? 0);
+      const widths = panelRefs.current.slice(0, count).map(node => node?.getBoundingClientRect()[vertical ? "height" : "width"] ?? 0);
       if (widths.some((width, index) => Math.abs(width - sizes[index]!.get()) > .5)) widths.forEach((width, index) => sizes[index]!.jump(width));
     }
     // Freed panes drop their CSS limits while JS owns them, so rubber-banding and collapsing can go past them.
@@ -261,18 +265,18 @@ export function ResizablePanels({ label, children, onLayoutChange, className, ov
     event.currentTarget.focus({ preventScroll: true });
     event.preventDefault();
     const mode = modeOf(handle);
-    drag.current = { handle, pointer: event.pointerId, startX: event.clientX, a0: values[handle]!, b0: values[handle + 1]!, pair, lo, hi, mode, startMode: mode, moved: false, catching: false, samples: [[event.timeStamp, event.clientX]] };
+    drag.current = { handle, pointer: event.pointerId, startX: axisPosition(event), a0: values[handle]!, b0: values[handle + 1]!, pair, lo, hi, mode, startMode: mode, moved: false, catching: false, samples: [[event.timeStamp, axisPosition(event)]] };
   }
 
   function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     const current = drag.current;
     if (!current || current.pointer !== event.pointerId) return;
-    const dx = event.clientX - current.startX;
+    const dx = axisPosition(event) - current.startX;
     if (!current.moved) { if (Math.abs(dx) < 2) return; current.moved = true; setResizing(current.handle); }
     const next = resolve(current.handle, current.a0 + dx, current.pair, current.lo, current.hi);
     if (next.mode !== current.mode) { current.mode = next.mode; current.catching = true; }
     moveBoundary(current, next.size);
-    current.samples.push([event.timeStamp, event.clientX]);
+    current.samples.push([event.timeStamp, axisPosition(event)]);
     if (current.samples.length > 16) current.samples.shift();
   }
 
@@ -287,7 +291,7 @@ export function ResizablePanels({ label, children, onLayoutChange, className, ov
       commit();
       return;
     }
-    const raw = current.a0 + event.clientX - current.startX;
+    const raw = current.a0 + axisPosition(event) - current.startX;
     const velocity = cancelled ? 0 : velocityOf(current.samples, event.timeStamp);
     const flung = resolve(handle, raw + project(velocity), pair, lo, hi);
     // A flick toward an edge collapses; a flick back out restores. Otherwise the divider stays where it was let go, inside its limits.
@@ -339,6 +343,7 @@ export function ResizablePanels({ label, children, onLayoutChange, className, ov
   }
 
   function onKeyDown(handle: number, event: ReactKeyboardEvent<HTMLDivElement>) {
+    const key = vertical ? ({ ArrowUp: "ArrowLeft", ArrowDown: "ArrowRight" }[event.key] ?? event.key) : event.key;
     const current = drag.current;
     if (event.key === "Escape" && current) {
       // Escape during a drag puts the divider back where it started.
@@ -350,11 +355,11 @@ export function ResizablePanels({ label, children, onLayoutChange, className, ov
       glide(sizes.map((_, index) => index === handle ? current.a0 : index === handle + 1 ? current.b0 : null));
       return;
     }
-    if (current || !["ArrowLeft", "ArrowRight", "Home", "End", "Enter"].includes(event.key)) return;
+    if (current || (vertical && ["ArrowLeft", "ArrowRight"].includes(event.key)) || !["ArrowLeft", "ArrowRight", "Home", "End", "Enter"].includes(key)) return;
     event.preventDefault();
     const mode = modeOf(handle);
     const canCollapseBefore = Boolean(configs[handle]!.collapsible), canCollapseAfter = Boolean(configs[handle + 1]!.collapsible);
-    if (event.key === "Enter") {
+    if (key === "Enter") {
       if (mode !== "open") restore(handle, mode);
       else if (canCollapseBefore) collapse(handle, "before");
       else if (canCollapseAfter) collapse(handle, "after");
@@ -367,13 +372,13 @@ export function ResizablePanels({ label, children, onLayoutChange, className, ov
     const a = heading ? clamp(heading[handle]!, 0, pair) : values[handle]!, step = event.shiftKey ? BIG_STEP : STEP;
     const { lo, hi } = limits(handle, a, pair - a);
     // Arrows walk out of a collapsed pane at its minimum, and past a limit into collapse when the pane allows it.
-    if (event.key === "ArrowLeft" && mode === "after") return restoreTo(handle, hi, pair);
-    if (event.key === "ArrowRight" && mode === "before") return restoreTo(handle, lo, pair);
-    if (event.key === "ArrowLeft" && a <= lo + .5 && canCollapseBefore && mode === "open") return collapse(handle, "before");
-    if (event.key === "ArrowRight" && a >= hi - .5 && canCollapseAfter && mode === "open") return collapse(handle, "after");
+    if (key === "ArrowLeft" && mode === "after") return restoreTo(handle, hi, pair);
+    if (key === "ArrowRight" && mode === "before") return restoreTo(handle, lo, pair);
+    if (key === "ArrowLeft" && a <= lo + .5 && canCollapseBefore && mode === "open") return collapse(handle, "before");
+    if (key === "ArrowRight" && a >= hi - .5 && canCollapseAfter && mode === "open") return collapse(handle, "after");
     if (mode !== "open") return;
-    const size = event.key === "Home" ? lo : event.key === "End" ? hi : clamp(a + (event.key === "ArrowLeft" ? -step : step), lo, hi);
-    glide(sizes.map((_, index) => index === handle ? size : index === handle + 1 ? pair - size : null), event.key.startsWith("Arrow") ? motionTokens.spring.snappy : motionTokens.spring.smooth);
+    const size = key === "Home" ? lo : key === "End" ? hi : clamp(a + (key === "ArrowLeft" ? -step : step), lo, hi);
+    glide(sizes.map((_, index) => index === handle ? size : index === handle + 1 ? pair - size : null), key.startsWith("Arrow") ? motionTokens.spring.snappy : motionTokens.spring.smooth);
   }
 
   function restoreTo(handle: number, size: number, pair: number) {
@@ -382,7 +387,7 @@ export function ResizablePanels({ label, children, onLayoutChange, className, ov
   }
 
   return <div ref={groupRef} className={[styles.group, className].filter(Boolean).join(" ")} role="group" aria-label={label} data-resizing={resizing !== null || undefined}
-    data-slot="resizable-panels" data-overlay={overlayIndex === undefined ? undefined : overlayIndex === 0 ? "start" : "end"}
+    data-slot="resizable-panels" data-direction={direction} data-overlay={overlayIndex === undefined ? undefined : overlayIndex === 0 ? "start" : "end"}
     onKeyDown={event => {
       if (event.key !== "Escape" || event.defaultPrevented || !overlayOpen) return;
       event.preventDefault();
@@ -390,22 +395,22 @@ export function ResizablePanels({ label, children, onLayoutChange, className, ov
     }}>
     {configs.map((config, index) => <Fragment key={config.id}>
       {index > 0 && <Handle before={configs[index - 1]!} after={config} share={shares[index - 1]!} available={available} limits={available ? limits(index - 1, shares[index - 1]! / 100 * available, shares[index]! / 100 * available) : null}
-        mode={collapsed[index - 1] ? "before" : collapsed[index] ? "after" : "open"} active={resizing === index - 1}
+        direction={direction} mode={collapsed[index - 1] ? "before" : collapsed[index] ? "after" : "open"} active={resizing === index - 1}
         onPointerDown={event => onPointerDown(index - 1, event)} onPointerMove={onPointerMove} onPointerUp={event => finish(event, false)} onPointerCancel={event => finish(event, true)}
         onKeyDown={event => onKeyDown(index - 1, event)} onDoubleClick={reset} />}
       <Pane config={config} size={sizes[index]!} fade={fades[index]!} collapsed={collapsed[index]!} free={free[index]!} overlay={overlayIndex === index}
-        blocked={overlayOpen && overlayIndex !== index} anchor={index === 0 && count > 1 ? "end" : "start"} minTotal={minTotal} gaps={count - 1} paneRef={node => { panelRefs.current[index] = node; }} />
+        vertical={vertical} blocked={overlayOpen && overlayIndex !== index} anchor={index === 0 && count > 1 ? "end" : "start"} minTotal={minTotal} gaps={count - 1} paneRef={node => { panelRefs.current[index] = node; }} />
     </Fragment>)}
     {overlayOpen && <Button variant="ghost" className={styles.backdrop} aria-label={`收起${configs[overlayIndex]!.label}`} tabIndex={-1}
       onClick={() => collapse(overlayIndex === 0 ? 0 : overlayIndex - 1, overlayIndex === 0 ? "before" : "after")} />}
   </div>;
 }
 
-function Pane({ config, size, fade, collapsed, free, overlay, blocked, anchor, minTotal, gaps, paneRef }: { config: ResizablePanelProps; size: MotionValue<number>; fade: MotionValue<number>; collapsed: boolean; free: boolean; overlay: boolean; blocked: boolean; anchor: "start" | "end"; minTotal: number; gaps: number; paneRef: (node: HTMLDivElement | null) => void }) {
+function Pane({ config, size, fade, collapsed, free, overlay, blocked, anchor, minTotal, gaps, paneRef, vertical }: { config: ResizablePanelProps; size: MotionValue<number>; fade: MotionValue<number>; collapsed: boolean; free: boolean; overlay: boolean; blocked: boolean; anchor: "start" | "end"; minTotal: number; gaps: number; paneRef: (node: HTMLDivElement | null) => void; vertical: boolean }) {
   const grow = useTransform(size, value => Math.max(0, value));
   const min = config.minSize ?? DEFAULT_MIN;
   // The group is a size container: below the sum of the minimums, each floor becomes its share of the room between the dividers.
-  const style = { flexGrow: grow, "--panel-min": `min(${min}px, (100cqw - ${gaps}px) * ${+(min / Math.max(1, minTotal)).toFixed(5)})`, "--panel-max": config.maxSize ? `${config.maxSize}px` : "none", "--panel-overlay-size": `${config.overlaySize ?? min}px` } as unknown as CSSProperties;
+  const style = { flexGrow: grow, "--panel-min": `min(${min}px, (100${vertical ? "cqh" : "cqw"} - ${gaps}px) * ${+(min / Math.max(1, minTotal)).toFixed(5)})`, "--panel-max": config.maxSize ? `${config.maxSize}px` : "none", "--panel-overlay-size": `${config.overlaySize ?? min}px` } as unknown as CSSProperties;
   // The content stays anchored to the moving edge, so a closing pane slides away like a drawer instead of being crushed.
   return <motion.div ref={paneRef} id={config.id} tabIndex={overlay ? -1 : undefined} className={[styles.panel, config.className].filter(Boolean).join(" ")} style={style} data-slot="resizable-panel" data-overlay={overlay || undefined} data-collapsed={collapsed || undefined} data-free={free || undefined} data-anchor={anchor}>
     <motion.div className={styles.content} data-slot="resizable-panel-content" style={{ opacity: fade }} inert={collapsed || blocked}>{config.children}</motion.div>
@@ -413,17 +418,18 @@ function Pane({ config, size, fade, collapsed, free, overlay, blocked, anchor, m
 }
 
 type HandleProps = {
+  direction: "horizontal" | "vertical";
   before: ResizablePanelProps; after: ResizablePanelProps; share: number; available: number; limits: { lo: number; hi: number } | null; mode: Mode; active: boolean;
   onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void; onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void; onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onPointerCancel: (event: ReactPointerEvent<HTMLDivElement>) => void; onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void; onDoubleClick: () => void;
 };
 
 /** A one pixel divider with a wider grab area, hidden while a neighbouring pane is collapsed. */
-function Handle({ before, after, share, available, limits, mode, active, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onKeyDown, onDoubleClick }: HandleProps) {
+function Handle({ before, after, share, available, limits, mode, active, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onKeyDown, onDoubleClick, direction }: HandleProps) {
   const now = Math.round(share);
   const min = limits && available ? Math.round(limits.lo / available * 100) : 0;
   const max = limits && available ? Math.round(limits.hi / available * 100) : 100;
-  return <div role="separator" tabIndex={0} aria-orientation="vertical" aria-controls={`${before.id} ${after.id}`} aria-label={`调整${before.label}与${after.label}的宽度`} aria-valuenow={now} aria-valuemin={Math.min(min, now)} aria-valuemax={Math.max(max, now)}
+  return <div role="separator" tabIndex={0} aria-orientation={direction === "vertical" ? "horizontal" : "vertical"} aria-controls={`${before.id} ${after.id}`} aria-label={`调整${before.label}与${after.label}的${direction === "vertical" ? "高度" : "宽度"}`} aria-valuenow={now} aria-valuemin={Math.min(min, now)} aria-valuemax={Math.max(max, now)}
     aria-valuetext={`${now}%`} className={styles.handle} data-slot="resizable-handle" data-collapsed={mode === "open" ? undefined : mode} data-active={active || undefined}
     onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onKeyDown={onKeyDown} onDoubleClick={onDoubleClick}>
     <span className={styles.grip} aria-hidden="true" />

@@ -183,7 +183,7 @@ function TerminalWorkspaceSession({ mode = "local", connectionId = null, connect
     if (log) { const text = parseCast(data).events.filter(e => e[1] === "o").map(e => e[2]).join("").replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))/g, ""); downloadArtifact(`${name}.log`, text, "text/plain;charset=utf-8"); }
     else downloadArtifact(`${name}.cast`, data, "application/x-asciicast");
   }
-  return <div className="flex h-full min-h-0 flex-col bg-bg-base">
+  return <div data-app-surface="workspace" className="flex h-full min-h-0 flex-col bg-bg-base">
     {status?.zmodem && <div className="flex flex-wrap items-center gap-2 border-b border-border-theme px-3 py-1 text-xs"><strong>ZMODEM</strong><span>{status.zmodem.name ?? status.zmodem.role} {status.zmodem.bytes ?? 0} / {status.zmodem.size ?? "?"}</span>
       {status.zmodem.phase === "detected" && <Button size="sm" onClick={() => handle?.confirmTransfer()}>{t("terminalWorkbench.confirmTransfer")}</Button>}
       {status.zmodem.phase === "offer" && <><Button size="sm" onClick={() => void handle?.acceptTransfer().catch(showError)}>{t("terminalWorkbench.receive")}</Button><Button size="sm" variant="ghost" onClick={() => handle?.skipTransfer()}>{t("terminalWorkbench.skip")}</Button></>}
