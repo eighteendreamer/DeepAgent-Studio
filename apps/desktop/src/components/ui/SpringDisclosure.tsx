@@ -12,7 +12,7 @@ export function SpringDisclosure({ open, children, className, axis = "height", s
   const bodyRef = useRef<HTMLDivElement>(null);
   const lastSize = useRef(0);
   const initialized = useRef(false);
-  const tweenRef = useRef<gsap.core.Timeline>();
+  const tweenRef = useRef<gsap.core.Timeline>(undefined);
   const [present, setPresent] = useState(open);
 
   useLayoutEffect(() => {

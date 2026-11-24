@@ -1,5 +1,5 @@
 import { HoverInfo } from "../ui/HoverInfo";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, Code2, Copy,
   Ellipsis, FileSpreadsheet, FileText, Folder, FolderOpen, Image, LoaderCircle,
@@ -623,7 +623,7 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
     }
   };
 
-  const renderEntries = (entries: ProjectFileEntry[], depth = 0): JSX.Element[] =>
+  const renderEntries = (entries: ProjectFileEntry[], depth = 0): ReactElement[] =>
     entries.flatMap((entry) => {
       if (!matchesFilter(entry, filterQuery, directoryMap)) return [];
       const isExpanded = expandedDirs.has(entry.path);

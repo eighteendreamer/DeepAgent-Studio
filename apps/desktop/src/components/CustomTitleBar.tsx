@@ -32,7 +32,7 @@ export function CustomTitleBar({
   const [visible, setVisible] = useState(true);
   const [nativeWindow, setNativeWindow] = useState<import("@tauri-apps/api/window").Window | null>(null);
   const [maximized, setMaximized] = useState(false);
-  const snapTimer = useRef<ReturnType<typeof setTimeout>>();
+  const snapTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const cancelSnap = () => clearTimeout(snapTimer.current);
   useEffect(() => cancelSnap, []);
 

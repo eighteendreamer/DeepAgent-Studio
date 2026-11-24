@@ -10,6 +10,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import styles from "./ShortcutsSettingsTab.module.css";
 import { TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, BORDER_COLOR, CARD_BG } from "../CanvasSettingsDialog";
 
 interface CanvasShortcut {
@@ -47,13 +48,8 @@ const CANVAS_SHORTCUTS: CanvasShortcut[] = [
 function KeyCap({ children }: { children: string }) {
   return (
     <span
-      className="inline-flex items-center justify-center rounded px-1.5 py-0.5 text-[10px] font-mono font-medium"
-      style={{
-        background: "rgba(255,255,255,0.08)",
-        color: TEXT_PRIMARY,
-        border: "1px solid rgba(255,255,255,0.12)",
-        minWidth: "20px",
-      }}
+      className={`${styles.keyCap} inline-flex items-center justify-center rounded px-1.5 py-0.5 text-[10px] font-mono font-medium`}
+      style={{ color: TEXT_PRIMARY }}
     >
       {children}
     </span>

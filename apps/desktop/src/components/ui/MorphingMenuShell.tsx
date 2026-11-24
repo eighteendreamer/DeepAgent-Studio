@@ -37,7 +37,7 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
   const compactRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const previousOpen = useRef<boolean>();
+  const previousOpen = useRef<boolean>(undefined);
   const latest = useRef({ open, onOpenChange });
   latest.current = { open, onOpenChange };
   const [present, setPresent] = useState(open);

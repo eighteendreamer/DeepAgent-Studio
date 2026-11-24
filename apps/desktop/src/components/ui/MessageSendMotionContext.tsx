@@ -6,7 +6,7 @@ export const MessageSendMotionContext = createContext<MessageSendMotion | null>(
 export const useMessageSendMotion = () => useContext(MessageSendMotionContext);
 
 export function useMessageSendMotionController() {
-  const controller = useRef<MessageSendMotion>();
+  const controller = useRef<MessageSendMotion>(undefined);
   if (!controller.current) controller.current = new MessageSendMotion();
   const motion = controller.current;
   useEffect(() => () => motion.finish(), [motion]);
@@ -15,7 +15,7 @@ export function useMessageSendMotionController() {
 
 export function useMessageSendTarget(id: string) {
   const motion = useMessageSendMotion();
-  const release = useRef<() => void>();
+  const release = useRef<() => void>(undefined);
   // Register through the stable row. Framer Motion 11 popLayout replaces its
   // direct child's ref, so a ref placed on that motion.div is never called.
   return useCallback((row: HTMLDivElement | null) => {

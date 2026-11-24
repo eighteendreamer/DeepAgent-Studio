@@ -68,7 +68,7 @@ export default function KnowledgeGraphScene({ topology, visible, selectedId, kin
   const { t } = useTranslation();
   const { activeIsDark } = useThemeContext();
   const container = useRef<HTMLDivElement>(null);
-  const graph = useRef<ForceGraphMethods<PlacedNode>>();
+  const graph = useRef<ForceGraphMethods<PlacedNode>>(undefined);
   const labelOverlay = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [labels, setLabels] = useState<Label[]>([]);
@@ -76,7 +76,7 @@ export default function KnowledgeGraphScene({ topology, visible, selectedId, kin
   const [keyboardId, setKeyboardId] = useState<string | null>(null);
   const [contextLost, setContextLost] = useState(false);
   const { data, pending, failed } = useLayout(topology, visible);
-  const resting = useRef<number>();
+  const resting = useRef<number>(undefined);
   const initialDistance = useRef(180);
   const center = useRef(ORIGIN);
   const interactive = visible && size.width > 0 && size.height > 0;

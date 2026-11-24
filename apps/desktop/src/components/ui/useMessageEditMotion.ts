@@ -15,7 +15,7 @@ export function useMessageEditMotion(open: boolean, draft: string, contentVersio
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const initialized = useRef(false);
   const previousOpen = useRef(false);
-  const resizeRef = useRef<() => void>();
+  const resizeRef = useRef<() => void>(undefined);
 
   useLayoutEffect(() => {
     const slot = slotRef.current, shell = shellRef.current, compact = compactRef.current;

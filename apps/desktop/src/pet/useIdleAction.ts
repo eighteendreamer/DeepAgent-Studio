@@ -6,8 +6,8 @@ type IdleAction = { name: string; moving: boolean };
 
 export function useIdleAction(character: Character | undefined, eligible: boolean, report: (error: unknown) => void) {
   const [name, setName] = useState<string>();
-  const current = useRef<IdleAction>();
-  const previous = useRef<string>();
+  const current = useRef<IdleAction>(undefined);
+  const previous = useRef<string>(undefined);
 
   const cancel = useCallback(() => {
     const active = current.current;

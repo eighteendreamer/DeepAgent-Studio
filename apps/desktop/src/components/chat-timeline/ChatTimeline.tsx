@@ -32,7 +32,7 @@ export function ChatTimeline({
   busy: boolean;
   onResend: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
-  scrollContainerRef?: RefObject<HTMLDivElement>;
+  scrollContainerRef?: RefObject<HTMLDivElement | null>;
   railHost?: HTMLDivElement | null;
   navigateTo?: NavigateTimeline;
 }) {
@@ -68,7 +68,7 @@ function MeasuredChatTimeline({
   busy: boolean;
   onResend: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
-  scrollContainerRef?: RefObject<HTMLDivElement>;
+  scrollContainerRef?: RefObject<HTMLDivElement | null>;
   railHost?: HTMLDivElement | null;
   navigateTo?: NavigateTimeline;
 }) {

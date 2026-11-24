@@ -29,7 +29,7 @@ export function PetWindow() {
   const body = useRef<HTMLButtonElement>(null);
   const bubble = useRef<HTMLDivElement>(null);
   const pointer = useRef<{ id: number; x: number; y: number; dragged: boolean } | null>(null);
-  const completionTimer = useRef<number>();
+  const completionTimer = useRef<number>(undefined);
 
   useEffect(() => {
     let live = true;

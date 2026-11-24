@@ -15,7 +15,7 @@ export function CanvasToolbarDock({ children }: { children: ReactNode }) {
   const pointerDown = useRef(false);
   const keyboardInside = useRef(false);
   const restoringFocus = useRef(false);
-  const closeTimer = useRef<ReturnType<typeof setTimeout>>();
+  const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const toolsId = useId();
 
   const openTools = useCallback(() => {

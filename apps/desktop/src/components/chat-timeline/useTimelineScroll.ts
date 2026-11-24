@@ -11,8 +11,8 @@ export type NavigateTimeline = (target?: TimelineNavigationTarget) => void;
 
 /** Follow streamed output only while the reader is already at the tail. */
 export function useTimelineScroll(
-  containerRef: RefObject<HTMLDivElement>,
-  contentRef: RefObject<HTMLDivElement>,
+  containerRef: RefObject<HTMLDivElement | null>,
+  contentRef: RefObject<HTMLDivElement | null>,
   contentVersion: unknown,
   bottomPadding: number,
   sessionKey?: string | null,
