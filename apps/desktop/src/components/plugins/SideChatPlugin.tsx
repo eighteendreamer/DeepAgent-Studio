@@ -87,20 +87,21 @@ export function SideChatPlugin() {
   };
 
   return (
-    <div className="flex h-full w-full min-w-[420px] flex-col bg-white">
+    <div data-app-surface="workspace" className="flex h-full w-full min-w-[420px] flex-col bg-white">
       {/* Chat Flow */}
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 pb-32">
           {messages.map((m, i) =>
             m.role === "user" ? (
               <div key={i} className="flex flex-col items-end mb-8 w-full max-w-4xl mx-auto">
-                <div className="bg-gray-100 text-text-base px-4 py-2.5 rounded-2xl rounded-tr-sm text-[15px] max-w-[80%]">
+                <div data-app-surface="card" className="bg-gray-100 text-text-base px-4 py-2.5 rounded-2xl rounded-tr-sm text-[15px] max-w-[80%]">
                   {m.content}
                 </div>
               </div>
             ) : (
               <div key={i} className="flex flex-col items-start mb-6 w-full max-w-4xl mx-auto pl-2">
                 <div
+                  data-app-surface="copy"
                   className={`text-[15px] leading-relaxed whitespace-pre-wrap ${
                     m.tone === "error" ? "text-red-500" : "text-text-secondary"
                   }`}

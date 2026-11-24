@@ -129,6 +129,7 @@ export function GlobalModal({
       <Panel
         ref={setPanelRef}
         menu={false}
+        data-app-surface="dialog"
         {...restPanelProps}
         className={cn(
           "relative flex max-h-[88vh] w-full max-w-[620px] flex-col overflow-hidden",

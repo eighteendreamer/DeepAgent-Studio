@@ -33,6 +33,7 @@ export function PopoverContent({
         <PopoverPrimitive.Popup
           render={motion ? <SpringSurface /> : undefined}
           data-slot="popover-content"
+          data-app-surface="popover"
           className={cn(
             "origin-[var(--transform-origin)] rounded-2xl border border-border-theme bg-elevated-bg text-text-base shadow-[0_12px_40px_rgb(0,0,0,0.10)] outline-none",
             className,

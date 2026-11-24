@@ -1,13 +1,12 @@
-/* A single wallpaper above a solid theme base. Only the image layer has
-   opacity; text, highlights and controls keep their original paint. */
+/* Wallpaper is one continuous layer. Only surfaces that carry UI can tint it. */
 html.theme-custom-background {
-  --app-wallpaper-reading: color-mix(in srgb, var(--app-wallpaper-base) calc(var(--app-wallpaper-reading-shade, 0) * 100%), transparent);
-  --app-wallpaper-highlight-ink: 5%;
-  --theme-elevated: var(--app-wallpaper-elevated) !important;
-}
-
-html.dark.theme-custom-background {
-  --app-wallpaper-highlight-ink: 10%;
+  --wallpaper-shade: calc(var(--app-wallpaper-text-shade, 0) * 100%);
+  --wallpaper-caption: color-mix(in srgb, var(--app-wallpaper-base) var(--wallpaper-shade), transparent);
+  --wallpaper-copy: color-mix(in srgb, var(--app-wallpaper-base) max(28%, var(--wallpaper-shade)), transparent);
+  --wallpaper-card: color-mix(in srgb, var(--app-wallpaper-base) max(48%, var(--wallpaper-shade)), transparent);
+  --wallpaper-popover: color-mix(in srgb, var(--app-wallpaper-base) max(62%, var(--wallpaper-shade)), transparent);
+  --wallpaper-code: color-mix(in srgb, var(--app-wallpaper-base) max(76%, var(--wallpaper-shade)), transparent);
+  --wallpaper-highlight: color-mix(in srgb, var(--theme-fg) 9%, var(--wallpaper-card));
 }
 
 html.theme-custom-background body {
@@ -22,37 +21,125 @@ html.theme-custom-background body::before {
   z-index: -1;
   pointer-events: none;
   background: var(--app-background-image) center / cover no-repeat;
-  opacity: var(--app-wallpaper-opacity, 0);
+  opacity: var(--app-wallpaper-opacity);
 }
 
-/* Let the wallpaper through the desktop frame once. The reading layer is
-   painted on the work surface, regardless of which view is mounted. */
-html.theme-custom-background #root,
-html.theme-custom-background #root > :is(.bg-sidebar-bg, .bg-bg-base),
-html.theme-custom-background .view-frame > :is(.bg-white, .bg-bg-base),
-html.theme-custom-background .app-sidebar-region .bg-sidebar-bg {
+html.theme-custom-background :is(
+  #root,
+  #root > .bg-sidebar-bg,
+  .app-content-frame > .app-main-surface,
+  [data-app-surface="workspace"],
+  .app-sidebar-region > [data-spring-disclosure],
+  .app-sidebar-region .app-conversation-sidebar
+) {
   background-color: transparent !important;
 }
 
-html.theme-custom-background .app-content-frame > .app-main-surface {
-  background-color: var(--app-wallpaper-reading);
+/* Readability follows content instead of covering the entire work area. */
+html.theme-custom-background :is(
+  [data-app-surface="caption"],
+  .app-titlebar-navigation,
+  .app-chat-header > *,
+  .app-navigation-rail .app-navigation-button:not(:hover),
+  .app-navigation-rail .app-navigation-home:not([aria-current="page"]):not(:hover),
+  .app-conversation-sidebar-header button:not(:hover),
+  .sidebar-section-heading,
+  .app-conversation-sidebar-header strong,
+  .app-conversation-sidebar .sidebar-project-row:not(.bg-sidebar-highlight):not(:hover),
+  .app-conversation-sidebar .sidebar-session-row:not(.bg-sidebar-highlight):not(:hover),
+  [data-app-surface="workspace"] > header,
+  .app-sidebar-region [data-cat]
+) {
+  background-color: var(--wallpaper-caption);
+  border-radius: 8px;
 }
 
-/* Settings and overlays use solid theme paints. Keep hover/selection and
-   semantic colors owned by the components instead of replacing neutral classes. */
-html.theme-custom-background [data-active-surface="settings"] .app-sidebar-region,
-html.theme-custom-background .view-frame > [data-settings-viewport] {
-  background-color: var(--app-wallpaper-base) !important;
+html.theme-custom-background h1[data-app-surface="caption"] {
+  width: fit-content;
+  max-width: 100%;
 }
 
-/* Preserve the sidebar’s usual tint, but mix it over a solid theme base. */
-html.theme-custom-background :is(.app-sidebar-region, .app-navigation-rail) :is(.bg-sidebar-highlight, .hover\:bg-sidebar-highlight:hover) {
-  background-color: color-mix(in srgb, var(--theme-fg) var(--app-wallpaper-highlight-ink), var(--app-wallpaper-base));
+html.theme-custom-background :is([data-app-surface="copy"], .settings-section:not([data-settings-category="appearance"])) {
+  background-color: var(--wallpaper-copy);
+  border-radius: 12px;
 }
 
-html.theme-custom-background .app-input-surface,
-html.theme-custom-background .markdown-body :is(pre, .markdown-code-surface, .markdown-inline-code) {
-  background-color: var(--app-wallpaper-elevated) !important;
+html.theme-custom-background [data-app-surface="copy"] > .markdown-body {
+  padding: 6px 9px;
+}
+
+html.theme-custom-background :is([data-app-surface="card"], [data-user-message-id], .app-input-surface) {
+  background-color: var(--wallpaper-card) !important;
+}
+
+html.theme-custom-background [data-app-surface="composer-footer"] {
+  background: var(--wallpaper-card);
+}
+
+html.theme-custom-background :where(
+  [data-app-surface]:not([data-app-surface="workspace"]),
+  .app-input-surface,
+  .ui-menu-surface,
+  .app-navigation-rail,
+  .app-sidebar-region,
+  .app-titlebar-navigation,
+  .app-chat-header,
+  .settings-section
+) {
+  --theme-text-secondary: var(--app-wallpaper-secondary, var(--theme-fg));
+}
+
+html.theme-custom-background .app-input-surface [data-composer-placeholder] {
+  color: var(--theme-text-secondary);
+}
+
+html.theme-custom-background :is(
+  .markdown-code-surface,
+  .markdown-inline-code,
+  [data-slot="code-block"]
+) {
+  background-color: var(--wallpaper-code);
+}
+
+/* Selection and hover still have a distinct tint, with no opaque badges. */
+html.theme-custom-background :is(.app-sidebar-region, .app-navigation-rail, .app-titlebar) :is(
+  .bg-sidebar-highlight,
+  .hover\:bg-sidebar-highlight:hover,
+  .app-navigation-home[aria-current="page"],
+  .app-navigation-home:hover,
+  .app-navigation-bottom .app-navigation-button:hover,
+  .app-navigation-bottom .app-navigation-button[aria-expanded="true"],
+  [data-cat][aria-current="page"]
+) {
+  background-color: var(--wallpaper-highlight);
+}
+
+/* Motion primitives sample the outer paint and move it onto their own shell.
+   Keep background-color overridable by their inline animation state. */
+html.theme-custom-background :is(
+  [data-app-surface="popover"],
+  [data-app-surface="dialog"],
+  .ui-menu-surface
+) {
+  background-color: var(--wallpaper-popover);
+}
+
+html.theme-custom-background .morph-menu-expanded .morph-menu-content {
+  background-color: transparent;
+}
+
+/* Blur only small, mostly stationary surfaces, never timelines or large panels.
+   The tint above remains sufficient when backdrop filtering is unavailable. */
+@supports (backdrop-filter: blur(1px)) {
+  html.theme-custom-background :is(
+    .app-input-surface,
+    [data-app-surface="dialog"],
+    [data-app-surface="popover"]:not(.spring-surface),
+    .ui-menu-surface:not(.spring-surface),
+    .ui-menu-surface[data-spring-tone="menu"] > [data-spring-shell]
+  ) {
+    backdrop-filter: blur(10px);
+  }
 }
 
 .background-strength-slider > :first-child {

@@ -277,7 +277,7 @@ export function AssistantMessageBubble({
   const plan = wrappedPlan && !/<\/?proposed_plan>/.test(wrappedPlan) ? wrappedPlan : null;
   if (plan && block.tone !== "error") {
     return (
-      <section data-assistant-plan className="min-w-0 rounded-xl border border-border-theme bg-elevated-bg">
+      <section data-assistant-plan data-app-surface="card" className="min-w-0 rounded-xl border border-border-theme bg-elevated-bg">
         <div className="flex items-center gap-2 border-b border-border-theme px-4 py-2.5 text-xs text-text-secondary">
           <ListChecks aria-hidden="true" className="size-4" />{t(streaming ? "composer.plan.drafting" : "composer.plan.proposal")}
         </div>
@@ -293,7 +293,7 @@ export function AssistantMessageBubble({
   }
   return (
     <div className="group/message flex min-w-0 max-w-full flex-col">
-      <div className="min-w-0 max-w-full text-text-base">
+      <div data-app-surface="copy" className="min-w-0 max-w-full text-text-base">
         <MarkdownText text={block.text} tone={block.tone} onOpenUrl={onOpenUrl} />
       </div>
     </div>

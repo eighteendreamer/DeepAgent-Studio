@@ -1,4 +1,4 @@
-import { formatHex, parseHex, relativeLuminance } from "./colorUtils";
+import { formatHex, mixHex, parseHex, relativeLuminance } from "./colorUtils";
 import type { ThemeBackgroundImage, ThemePalette, ThemePreferences, WallpaperContrastSample } from "./themeTypes";
 
 export const BACKGROUND_IMAGE_ACCEPT = "image/png,image/jpeg,image/webp";
@@ -7,8 +7,6 @@ export const MAX_BACKGROUND_DATA_URL_LENGTH = 1024 * 1024;
 export const DEFAULT_BACKGROUND_STRENGTH = 15;
 export const MAX_BACKGROUND_STRENGTH = 100;
 const SAMPLE_EDGE = 64;
-const READING_OPACITY_LIMIT = 0.15;
-const CHROME_OPACITY_LIMIT = 0.40;
 const MIN_CONTRAST = 4.5;
 const CHANNELS = ["r", "g", "b"] as const;
 const ANY_IMAGE: WallpaperContrastSample = {
@@ -65,28 +63,32 @@ function sampleWallpaper(canvas: HTMLCanvasElement): WallpaperContrastSample | u
   return minLuminance <= maxLuminance ? { minLuminance, maxLuminance, minRgb, maxRgb } : undefined;
 }
 
-/** Check both luminance endpoints and conservative sRGB channel bounds.
- * Legacy images without a sample use the full black-to-white range. */
-export function wallpaperOpacityLimit(image: ThemeBackgroundImage | null, palette: Pick<ThemePalette, "background" | "foreground">): number {
-  if (!image) return CHROME_OPACITY_LIMIT;
-  const base = parseHex(palette.background), ink = parseHex(palette.foreground);
+type WallpaperPalette = Pick<ThemePalette, "background" | "foreground"> & Partial<Pick<ThemePalette, "foregroundMuted">>;
+
+function wallpaperSecondaryInk(palette: WallpaperPalette): string {
+  return mixHex(palette.foreground, palette.foregroundMuted ?? palette.foreground, 0.3);
+}
+
+/** Limit the wallpaper seen through a text surface, not the wallpaper itself.
+ * Per-channel bounds conservatively cover the sampled sRGB composites. */
+export function wallpaperTextExposure(image: ThemeBackgroundImage | null, palette: WallpaperPalette): number {
+  const base = parseHex(palette.background), ink = parseHex(wallpaperSecondaryInk(palette));
   if (!base || !ink) return 0;
   const background = relativeLuminance(base), foreground = relativeLuminance(ink);
   const lighterText = foreground > background;
   const threshold = lighterText ? (foreground + 0.05) / MIN_CONTRAST - 0.05 : (foreground + 0.05) * MIN_CONTRAST - 0.05;
   const safe = (luminance: number) => lighterText ? luminance <= threshold : luminance >= threshold;
   if (!safe(background)) return 0;
-  const sample = image.contrastSample ?? ANY_IMAGE;
-  const adverseLuminance = lighterText ? sample.maxLuminance : sample.minLuminance;
+  const sample = image?.contrastSample ?? ANY_IMAGE;
   const adverseColor = lighterText ? sample.maxRgb : sample.minRgb;
-  for (let percent = CHROME_OPACITY_LIMIT * 100; percent > 0; percent--) {
-    const strength = percent / 100;
+  for (let percent = 100; percent > 0; percent--) {
+    const opacity = percent / 100;
     const mixed = {
-      r: base.r + (adverseColor.r - base.r) * strength,
-      g: base.g + (adverseColor.g - base.g) * strength,
-      b: base.b + (adverseColor.b - base.b) * strength,
+      r: base.r + (adverseColor.r - base.r) * opacity,
+      g: base.g + (adverseColor.g - base.g) * opacity,
+      b: base.b + (adverseColor.b - base.b) * opacity,
     };
-    if (safe(background + (adverseLuminance - background) * strength) && safe(relativeLuminance(mixed))) return strength;
+    if (safe(relativeLuminance(mixed))) return opacity;
   }
   return 0;
 }
@@ -109,21 +111,20 @@ export function normalizeBackgroundImage(value: unknown): ThemeBackgroundImage |
   };
 }
 
-/** The shared percentage covers the full safe range in every theme. */
-export function wallpaperOpacity(value: number, limit: number): number {
-  const strength = normalizeBackgroundStrength(value);
-  // Leave room above the default even when a high-contrast image has a low limit.
-  const atDefault = Math.min(READING_OPACITY_LIMIT, limit * 0.75);
-  if (strength <= DEFAULT_BACKGROUND_STRENGTH) return atDefault * (strength / DEFAULT_BACKGROUND_STRENGTH);
-  const progress = (strength - DEFAULT_BACKGROUND_STRENGTH) / (MAX_BACKGROUND_STRENGTH - DEFAULT_BACKGROUND_STRENGTH);
-  return atDefault + progress * (limit - atDefault);
+export function wallpaperOpacity(strength: number): number {
+  return normalizeBackgroundStrength(strength) / MAX_BACKGROUND_STRENGTH;
 }
 
-export function previewWallpaperOpacity(opacity: number): void {
+export function wallpaperTextShade(opacity: number, exposure: number): number {
+  return opacity > exposure ? 1 - exposure / opacity : 0;
+}
+
+export function previewWallpaperOpacity(opacity: number, exposure: number): void {
   const root = document.documentElement;
-  if (!root.classList.contains("theme-custom-background")) return;
+  if (!root.style.getPropertyValue("--app-background-image")) return;
+  root.classList.toggle("theme-custom-background", opacity > 0);
   root.style.setProperty("--app-wallpaper-opacity", String(opacity));
-  root.style.setProperty("--app-wallpaper-reading-shade", String(opacity > READING_OPACITY_LIMIT ? 1 - READING_OPACITY_LIMIT / opacity : 0));
+  root.style.setProperty("--app-wallpaper-text-shade", String(wallpaperTextShade(opacity, exposure)));
 }
 
 /** Shared by startup and the provider; never loads remote or arbitrary CSS URLs. */
@@ -131,17 +132,18 @@ export function applyThemeBackground(preferences: ThemePreferences, palette: The
   const root = document.documentElement;
   const canvasWindow = new URLSearchParams(window.location.hash.slice(1)).get("window") === "canvas";
   const image = canvasWindow ? null : normalizeBackgroundImage(preferences.backgroundImage);
-  root.classList.toggle("theme-custom-background", image !== null);
+  const opacity = wallpaperOpacity(preferences.backgroundStrength);
   if (image) {
-    const base = parseHex(palette.background), elevated = parseHex(palette.elevated);
+    const base = parseHex(palette.background);
     root.style.setProperty("--app-background-image", `url("${image.dataUrl}")`);
-    root.style.setProperty("--app-wallpaper-base", base ? formatHex(base) : "#fff");
-    root.style.setProperty("--app-wallpaper-elevated", elevated ? formatHex(elevated) : "var(--app-wallpaper-base)");
-    previewWallpaperOpacity(wallpaperOpacity(preferences.backgroundStrength, wallpaperOpacityLimit(image, palette)));
+    root.style.setProperty("--app-wallpaper-base", base ? formatHex(base) : "var(--theme-bg)");
+    root.style.setProperty("--app-wallpaper-secondary", wallpaperSecondaryInk(palette));
+    previewWallpaperOpacity(opacity, wallpaperTextExposure(image, palette));
   } else {
-    for (const key of ["--app-background-image", "--app-wallpaper-base", "--app-wallpaper-elevated", "--app-wallpaper-opacity", "--app-wallpaper-reading-shade"]) root.style.removeProperty(key);
+    root.classList.remove("theme-custom-background");
+    for (const key of ["--app-background-image", "--app-wallpaper-base", "--app-wallpaper-secondary", "--app-wallpaper-opacity", "--app-wallpaper-text-shade"]) root.style.removeProperty(key);
   }
-  const translucentWindow = preferences.translucentSidebar && !image && !canvasWindow;
+  const translucentWindow = preferences.translucentSidebar && (!image || opacity === 0) && !canvasWindow;
   root.classList.toggle("theme-translucent-sidebar", translucentWindow);
   return translucentWindow;
 }

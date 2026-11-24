@@ -128,8 +128,12 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
     const finish = () => {
       if (disposed || latest.current.open !== open) return;
       setLayoutAnimating(false);
-      if (open) shell.style.overflow = "visible";
-      else {
+      if (open) {
+        shell.style.overflow = "visible";
+        // The expanded panel owns the resting paint. A second tinted layer
+        // on the animation shell would hide the wallpaper behind it.
+        shell.style.backgroundColor = "transparent";
+      } else {
         restClosed();
         setPresent(false);
       }

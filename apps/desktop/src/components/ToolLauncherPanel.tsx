@@ -86,9 +86,9 @@ export function ToolLauncherPanel<T extends ToolLauncherCard>({
 
   if (isCodex) {
     return (
-      <div className="flex h-full w-full items-center justify-center overflow-y-auto bg-bg-base px-4 py-6">
+      <div data-app-surface="workspace" className="flex h-full w-full items-center justify-center overflow-y-auto bg-bg-base px-4 py-6">
         <SlidingMenuList activeId="__none__" pillClassName="left-0 right-0 rounded-lg" className="w-full max-w-[220px]">
-          <div className="flex flex-col gap-0.5">
+          <div data-app-surface="copy" className="flex flex-col gap-0.5">
             {cards.map((card) => {
               const Icon = toolIconComponent(card.type);
               const itemId = `${card.type}:${card.title}`;

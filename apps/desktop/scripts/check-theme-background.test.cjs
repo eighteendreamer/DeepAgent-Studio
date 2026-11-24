@@ -34,7 +34,7 @@ function host(options = {}) {
   const revoked = [], dimensions = [], states = [], posted = [], effects = [], listeners = {};
   let urls = 0, encodes = 0, quotaFailure = false;
   const root = {
-    style: { setProperty: (key, value) => properties.set(key, value), removeProperty: key => properties.delete(key) },
+    style: { getPropertyValue: key => properties.get(key) ?? "", setProperty: (key, value) => properties.set(key, value), removeProperty: key => properties.delete(key) },
     classList: {
       add: key => classes.add(key), remove: key => classes.delete(key), contains: key => classes.has(key),
       toggle(key, enabled) { if (enabled) classes.add(key); else classes.delete(key); },
@@ -304,43 +304,51 @@ test("the legacy transparency field inverts once, clamps, and preserves the stor
   }
 });
 
-test("wallpaper opacity stays below the chrome and reading caps, and removing it restores translucency", () => {
+test("full wallpaper opacity leaves contrast protection on text surfaces only", () => {
   const h = host(), background = h.load("themeBackground.ts");
   const state = h.load("themeStorage.ts").defaultV2State();
-  const preferences = { ...state.preferences, backgroundImage: image };
+  const preferences = { ...state.preferences, backgroundImage: image, backgroundStrength: 100 };
+  for (const palette of Object.values(state.workingPalettes)) {
+    assert.equal(background.applyThemeBackground(preferences, palette), false);
+    assert.ok(h.classes.has("theme-custom-background"));
+    assert.equal(h.properties.get("--app-wallpaper-opacity"), "1");
+    assert.equal(h.properties.has("opacity"), false);
+    assert.ok(Number(h.properties.get("--app-wallpaper-text-shade")) > 0);
+  }
   const palette = state.workingPalettes.light;
-  assert.equal(background.applyThemeBackground(preferences, palette), false);
-  assert.ok(h.classes.has("theme-custom-background"));
-  assert.equal(h.properties.get("--app-wallpaper-opacity"), "0.15");
-  assert.equal(h.properties.has("opacity"), false);
-  background.previewWallpaperOpacity(background.wallpaperOpacity(100, background.wallpaperOpacityLimit(image, palette)));
-  const chrome = Number(h.properties.get("--app-wallpaper-opacity"));
-  const shade = Number(h.properties.get("--app-wallpaper-reading-shade"));
-  assert.equal(chrome, 0.40);
-  assert.ok(Math.abs(chrome * (1 - shade) - 0.15) < 1e-9);
-  background.previewWallpaperOpacity(background.wallpaperOpacity(0, chrome));
+  assert.equal(background.applyThemeBackground({ ...preferences, backgroundStrength: 0 }, palette), true);
   assert.equal(h.properties.get("--app-wallpaper-opacity"), "0");
-  assert.equal(background.applyThemeBackground({ ...preferences, backgroundImage: null }, palette), true);
   assert.ok(!h.classes.has("theme-custom-background"));
   assert.ok(h.classes.has("theme-translucent-sidebar"));
+  assert.ok(h.properties.has("--app-background-image"), "zero strength keeps the selected image");
+  background.previewWallpaperOpacity(0.15, background.wallpaperTextExposure(image, palette));
+  assert.ok(h.classes.has("theme-custom-background"));
+  assert.equal(h.properties.get("--app-wallpaper-opacity"), "0.15");
+  assert.equal(background.applyThemeBackground({ ...preferences, backgroundImage: null }, palette), true);
+  background.previewWallpaperOpacity(1, 1);
+  assert.ok(!h.classes.has("theme-custom-background"));
   assert.equal(h.properties.has("--app-background-image"), false);
 });
 
-test("photo bounds select opposite contrast extremes in dark and light themes", async () => {
+test("sampled extreme pixels determine the minimum local shade in light and dark themes", async () => {
   const h = host({ samplePixels: new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 0]) });
   const background = h.load("themeBackground.ts");
+  const { relativeLuminance } = h.load("colorUtils.ts");
   const sampled = await background.prepareBackgroundImage({ type: "image/png", size: 100 });
   assert.equal(sampled.contrastSample.maxLuminance, 0, "transparent white does not contribute");
-  assert.equal(background.wallpaperOpacityLimit(sampled, { background: "#000", foreground: "#fff" }), 0.4);
-  const lightCap = background.wallpaperOpacityLimit(sampled, { background: "#fff", foreground: "#888" });
-  assert.equal(lightCap, 0, "an already low-contrast palette cannot safely add an image");
-  const darkLimit = background.wallpaperOpacityLimit(image, { background: "#000", foreground: "#fff" });
-  const lightLimit = background.wallpaperOpacityLimit(image, { background: "#fff", foreground: "#000" });
-  assert.equal(darkLimit, 0.18);
-  assert.equal(lightLimit, 0.4);
-  for (const limit of [darkLimit, lightLimit]) {
-    assert.equal(background.wallpaperOpacity(100, limit), limit);
-    assert.ok(background.wallpaperOpacity(15, limit) < limit);
+  assert.equal(background.wallpaperTextExposure(sampled, { background: "#000", foreground: "#fff" }), 1);
+  assert.equal(background.wallpaperTextExposure(sampled, { background: "#fff", foreground: "#888" }), 0);
+  for (const dark of [false, true]) {
+    const palette = dark ? { background: "#000", foreground: "#fff" } : { background: "#fff", foreground: "#000" };
+    const limit = background.wallpaperTextExposure(image, palette);
+    assert.ok(limit > 0 && limit < 1);
+    for (const opacity of [0.15, 0.75, 1]) {
+      const exposed = opacity * (1 - background.wallpaperTextShade(opacity, limit));
+      const c = (dark ? exposed : 1 - exposed) * 255;
+      const luminance = relativeLuminance({ r: c, g: c, b: c });
+      const contrast = dark ? 1.05 / (luminance + 0.05) : (luminance + 0.05) / 0.05;
+      assert.ok(contrast >= 4.5, `contrast ${contrast} at opacity ${opacity} in ${dark ? "dark" : "light"}`);
+    }
   }
 });
 
@@ -378,7 +386,7 @@ test("large images are resized until the stored data fits and decoded URLs are a
   assert.deepEqual(h.revoked, ["blob:fixture"]);
 });
 
-test("reload and startup restore the same wallpaper, safe intensity and theme variant", () => {
+test("reload and startup restore the same wallpaper, requested intensity and theme variant", () => {
   const h = host(), storage = h.load("themeStorage.ts");
   const state = storage.defaultV2State(); state.mode = "dark";
   state.preferences.backgroundImage = image; state.preferences.backgroundStrength = 40;
@@ -386,7 +394,7 @@ test("reload and startup restore the same wallpaper, safe intensity and theme va
   assert.deepEqual(plain(storage.loadThemeState()), plain(state));
   h.load("themeBootstrap.ts").bootstrapTheme();
   assert.ok(h.classes.has("dark")); assert.ok(h.classes.has("theme-custom-background"));
-  assert.ok(Number(h.properties.get("--app-wallpaper-opacity")) < 0.2);
+  assert.equal(h.properties.get("--app-wallpaper-opacity"), "0.4");
   assert.ok(h.properties.get("--app-background-image").includes(image.dataUrl));
 });
 

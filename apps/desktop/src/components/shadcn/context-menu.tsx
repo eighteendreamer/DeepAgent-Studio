@@ -50,6 +50,7 @@ const ContextMenuSubContent = React.forwardRef<
   <ContextMenuPrimitive.Portal>
     <ContextMenuPrimitive.SubContent
       ref={ref}
+      data-app-surface="popover"
       className={cn(menuPanelClass, className)}
       {...props}
     />
@@ -64,6 +65,7 @@ const ContextMenuContent = React.forwardRef<
   <ContextMenuPrimitive.Portal>
     <ContextMenuPrimitive.Content
       ref={ref}
+      data-app-surface="popover"
       className={cn(menuPanelClass, className)}
       {...props}
     />

@@ -1293,7 +1293,7 @@ export function Composer({
     };
 
     if (!draftValue) {
-      return <span className="text-gray-400">{editorPlaceholder}</span>;
+      return <span data-composer-placeholder className="text-gray-400">{editorPlaceholder}</span>;
     }
     const markerRegex = /[\uE000\uE001]/g;
     let offset = 0;
@@ -1869,6 +1869,7 @@ export function Composer({
 
       {footer && (
         <div
+          data-app-surface="composer-footer"
           className={cn(
             "relative mt-2 flex min-h-[48px] w-full items-center overflow-visible rounded-[20px] bg-gradient-to-r from-hover-bg via-selection-bg/70 to-primary/10 px-3.5 py-2 shadow-[0_6px_20px_rgba(0,0,0,0.06)] group-focus-within/composer:shadow-[0_8px_24px_rgba(0,0,0,0.10)]",
             MOTION.standard,

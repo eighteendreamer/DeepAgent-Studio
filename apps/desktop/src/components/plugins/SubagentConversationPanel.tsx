@@ -84,7 +84,7 @@ export function SubagentConversationPanel({ sessionId, agent, agents, visible, o
   }, [current.summary, current.duration_ms, key, state, title, view]);
 
   return (
-    <section data-subagent-conversation className="flex h-full min-h-0 min-w-0 flex-col bg-bg-base">
+    <section data-subagent-conversation data-app-surface="workspace" className="flex h-full min-h-0 min-w-0 flex-col bg-bg-base">
       <header className="flex min-h-11 min-w-0 items-center gap-1.5 border-b border-border-theme px-3">
         <h2 ref={headerRef} tabIndex={-1} title={title} className="min-w-0 truncate text-[13px] font-semibold text-text-base outline-none">{title}</h2>
         {agents.length > 1 && <DropdownMenu>

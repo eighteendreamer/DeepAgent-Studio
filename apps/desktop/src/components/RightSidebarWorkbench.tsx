@@ -184,7 +184,7 @@ export function RightSidebarWorkbench({
         ref={setShellRef}
         className="right-sidebar-workbench absolute inset-0 z-40 h-full overflow-hidden is-maximized"
       >
-        <div className="relative flex h-full w-full flex-col overflow-hidden bg-bg-base">
+        <div data-app-surface="workspace" className="relative flex h-full w-full flex-col overflow-hidden bg-bg-base">
           <SidebarPluginHeader
             tabs={visibleTabs}
             activeTabId={activeTabId}
@@ -208,7 +208,7 @@ export function RightSidebarWorkbench({
       className={`right-sidebar-workbench relative flex h-full flex-shrink-0 overflow-hidden ${showingSubagent ? "max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-0 max-[900px]:z-30 max-[900px]:max-w-full max-[900px]:border-l max-[900px]:border-border-theme" : ""} ${isResizing ? "is-resizing" : ""}`}
       style={{ width: 0 }}
     >
-      <div className="relative flex h-full shrink-0 flex-col overflow-hidden bg-bg-base" style={{ width: showingSubagent ? `min(${targetShellWidth}px, 100%)` : targetShellWidth }}>
+      <div data-app-surface="workspace" className="relative flex h-full shrink-0 flex-col overflow-hidden bg-bg-base" style={{ width: showingSubagent ? `min(${targetShellWidth}px, 100%)` : targetShellWidth }}>
         <div
           className={`panel-resize-handle-col ${isResizing ? "is-active" : ""}`}
           onMouseDown={(e) => {

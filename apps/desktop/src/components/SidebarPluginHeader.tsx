@@ -86,7 +86,7 @@ export function SidebarPluginHeader({
   }, []);
 
   return (
-    <div className={`min-w-0 max-w-full bg-bg-base ${className}`.trim()}>
+    <div data-app-surface="card" className={`min-w-0 max-w-full bg-bg-base ${className}`.trim()}>
       <div
         className={`grid h-8 min-w-0 max-w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 pl-4 ${
           reserveRightActionsSpace ? "pr-24" : "pr-2"

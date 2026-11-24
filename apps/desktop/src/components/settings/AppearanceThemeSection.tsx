@@ -139,7 +139,7 @@ export function AppearanceThemeSection() {
     <>
       {/* Section: 主题 */}
       <div className="mb-6 max-w-[700px]">
-        <div className="border border-border-theme rounded-xl overflow-hidden shadow-[0_1px_2px_rgb(0,0,0,0.02)] bg-white">
+        <div data-app-surface="card" className="border border-border-theme rounded-xl overflow-hidden shadow-[0_1px_2px_rgb(0,0,0,0.02)] bg-white">
 
           {/* Header & Preview */}
           <div className="p-4 border-b border-border-theme">

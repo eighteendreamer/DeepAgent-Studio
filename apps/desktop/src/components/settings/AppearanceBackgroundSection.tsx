@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ImagePlus, LoaderCircle, Trash2, Upload } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../shadcn/button";
@@ -13,7 +13,7 @@ import {
   prepareBackgroundImage,
   previewWallpaperOpacity,
   wallpaperOpacity,
-  wallpaperOpacityLimit,
+  wallpaperTextExposure,
 } from "../../theme/themeBackground";
 import type { ThemePreferences } from "../../theme/themeTypes";
 
@@ -23,12 +23,12 @@ export function AppearanceBackgroundSection() {
   const { t } = useTranslation();
   const { state, activePalette, updatePreferences } = useThemeContext();
   const { backgroundImage, backgroundStrength } = state.preferences;
-  const limit = wallpaperOpacityLimit(backgroundImage, activePalette);
+  const exposure = useMemo(() => wallpaperTextExposure(backgroundImage, activePalette), [backgroundImage, activePalette]);
   const [draftStrength, setDraftStrength] = useState<number | null>(null);
   const strength = draftStrength ?? backgroundStrength;
-  const savedOpacity = wallpaperOpacity(backgroundStrength, limit);
-  const lastSaved = useRef(savedOpacity);
-  lastSaved.current = savedOpacity;
+  const savedOpacity = wallpaperOpacity(backgroundStrength);
+  const lastSaved = useRef({ opacity: savedOpacity, exposure });
+  lastSaved.current = { opacity: savedOpacity, exposure };
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -37,8 +37,8 @@ export function AppearanceBackgroundSection() {
 
   useEffect(() => {
     setDraftStrength(null);
-  }, [backgroundImage, backgroundStrength, limit]);
-  useEffect(() => () => previewWallpaperOpacity(lastSaved.current), []);
+  }, [backgroundImage, backgroundStrength, exposure]);
+  useEffect(() => () => previewWallpaperOpacity(lastSaved.current.opacity, lastSaved.current.exposure), []);
   useEffect(() => () => { uploadRevision.current++; }, []);
 
   const save = (patch: Partial<ThemePreferences>): boolean => {
@@ -75,7 +75,7 @@ export function AppearanceBackgroundSection() {
   };
 
   return (
-    <section className="mb-6 overflow-hidden rounded-xl border border-border-theme bg-elevated-bg shadow-sm"
+    <section data-app-surface="card" className="mb-6 overflow-hidden rounded-xl border border-border-theme bg-elevated-bg shadow-sm"
       aria-labelledby={`${sliderId}-title`}>
       <div className="border-b border-border-theme p-4">
         <h2 id={`${sliderId}-title`} className="text-[15px] font-medium text-text-base">{t(`${KEY}.title`)}</h2>
@@ -84,7 +84,7 @@ export function AppearanceBackgroundSection() {
       <div className="space-y-4 p-4">
         <div className="flex h-36 items-center justify-center overflow-hidden rounded-lg border border-dashed border-border-theme bg-ui-tint">
           {backgroundImage ? (
-            <img src={backgroundImage.dataUrl} alt={t(`${KEY}.preview`)} className="h-full w-full object-cover" style={{ opacity: wallpaperOpacity(strength, limit) }} />
+            <img src={backgroundImage.dataUrl} alt={t(`${KEY}.preview`)} className="h-full w-full object-cover" style={{ opacity: wallpaperOpacity(strength) }} />
           ) : (
             <div className="flex flex-col items-center gap-2 text-[12px] text-text-secondary">
               <ImagePlus className="h-6 w-6" aria-hidden="true" />
@@ -125,10 +125,10 @@ export function AppearanceBackgroundSection() {
             thumbProps={{ id: sliderId, "aria-label": t(`${KEY}.strength`), "aria-valuetext": `${strength}%` }}
             onValueChange={([value]) => {
               setDraftStrength(value);
-              previewWallpaperOpacity(wallpaperOpacity(value, limit));
+              previewWallpaperOpacity(wallpaperOpacity(value), exposure);
             }}
             onValueCommit={([value]) => {
-              if (!save({ backgroundStrength: value })) previewWallpaperOpacity(savedOpacity);
+              if (!save({ backgroundStrength: value })) previewWallpaperOpacity(savedOpacity, exposure);
               setDraftStrength(null);
             }} />
           <p className="mt-3 text-[12px] leading-relaxed text-text-secondary">

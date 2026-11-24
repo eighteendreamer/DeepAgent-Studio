@@ -287,14 +287,14 @@ export function KnowledgeView() {
   }
 
   return (
-    <div className="knowledge-view flex h-full w-full min-w-0 flex-col overflow-hidden bg-white"
+    <div data-app-surface="workspace" className="knowledge-view flex h-full w-full min-w-0 flex-col overflow-hidden bg-white"
       onKeyDown={event => {
         if (event.key === "Escape" && !event.defaultPrevented && panelOpen && !showDrafts && !showSettings && !deleteTarget) {
           event.stopPropagation();
           closePanel();
         }
       }}>
-      <header className="knowledge-toolbar border-b border-border-theme">
+      <header data-app-surface="caption" className="knowledge-toolbar border-b border-border-theme">
         <div className="knowledge-heading flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <h1 className="whitespace-nowrap text-lg font-semibold leading-tight text-text-base">{t("knowledgeView.title")}</h1>
           <span className="whitespace-nowrap text-xs text-text-secondary" aria-live="polite">{t("knowledgeView.count", { count: filtered.length })}</span>
@@ -373,7 +373,7 @@ export function KnowledgeView() {
           ) : filtered.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto px-6 py-4 text-center">
               {search.trim() ? <Search size={25} className="text-text-tertiary" aria-hidden="true" /> : <Network size={25} className="text-text-tertiary" aria-hidden="true" />}
-              <p className="max-w-md text-sm text-text-secondary">{t(search.trim() ? "knowledgeView.noResults" : "knowledgeView.empty")}</p>
+              <p data-app-surface="caption" className="max-w-md text-sm text-text-secondary">{t(search.trim() ? "knowledgeView.noResults" : "knowledgeView.empty")}</p>
               <Button variant="outline" size="sm" disabled={editing && !search.trim()}
                 onClick={search.trim() ? () => setSearch("") : openNew}>
                 {t(search.trim() ? "knowledgeView.clearSearch" : "knowledgeView.new")}
@@ -384,7 +384,7 @@ export function KnowledgeView() {
               <div className="min-h-0 flex-1">
                 <KnowledgeGraph entries={filtered} selectedId={selectedId ?? null} onSelect={editing ? undefined : selectEntry} onShowList={() => setMode("list")} />
               </div>
-              <ul aria-label={t("knowledgeView.graphLegend")} className="flex shrink-0 flex-wrap gap-x-3 gap-y-1.5 px-4 py-2 text-xs text-text-secondary">
+              <ul data-app-surface="caption" aria-label={t("knowledgeView.graphLegend")} className="flex shrink-0 flex-wrap gap-x-3 gap-y-1.5 px-4 py-2 text-xs text-text-secondary">
                 {presentKinds.map(kind => <li key={kind} className="flex items-center gap-1.5 whitespace-nowrap">
                   <span className={`size-2 rounded-full ${KIND_DOT[kind]}`} aria-hidden="true" />{t(`knowledgeView.kind.${kind}`)}
                 </li>)}
@@ -395,7 +395,7 @@ export function KnowledgeView() {
             </div>
           ) : (
             <div className="h-full overflow-y-auto p-3">
-              <div className="knowledge-list mx-auto max-w-5xl">
+              <div data-app-surface="copy" className="knowledge-list mx-auto max-w-5xl">
                 {filtered.map(entry => {
                   const visual = visualFor(entry.kind);
                   const active = selectedId === entry.id;
@@ -415,7 +415,7 @@ export function KnowledgeView() {
             </div>
           )}
         </div>
-        {panelOpen && <section aria-labelledby="knowledge-panel-title" className="knowledge-detail flex min-h-0 min-w-0 flex-col overflow-hidden bg-elevated-bg">
+        {panelOpen && <section data-app-surface="card" aria-labelledby="knowledge-panel-title" className="knowledge-detail flex min-h-0 min-w-0 flex-col overflow-hidden bg-elevated-bg">
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-theme px-4 py-3">
             <div className="min-w-0">
               {!editing && selected && <p className="truncate text-xs text-text-secondary">{t(`knowledgeView.kind.${selected.kind}`, selected.kind)} · {t(`knowledgeView.scope.${selected.scope}`, selected.scope)}</p>}
