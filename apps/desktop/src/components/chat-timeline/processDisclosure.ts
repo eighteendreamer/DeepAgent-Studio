@@ -5,7 +5,9 @@ export interface TurnActivity {
   id: string;
   phase: ProcessPhase;
   generation: number;
-  finalAnswer?: string;
+  /** Undefined infers the answer from text; null marks a turn with no answer. */
+  finalAnswer?: string | null;
+  subagents?: import("../../types").SubagentSummary[];
 }
 
 export function advanceTurnActivity(

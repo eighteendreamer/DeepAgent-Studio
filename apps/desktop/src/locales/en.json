@@ -2208,6 +2208,23 @@
       "dangerous": "Potentially dangerous command",
       "large": "Large input"
     }
+  },
+  "subagent": {
+    "title": "Subagent",
+    "collaboration": "Subagent collaboration",
+    "progress": "{{finished}}/{{total}} finished",
+    "running": "Running",
+    "succeeded": "Completed",
+    "failed": "Failed",
+    "cancelled": "Cancelled",
+    "open": "View {{title}} in the workbench",
+    "summary": "Summary for {{title}}",
+    "assignment": "Task from the parent agent",
+    "switch": "Switch subagent",
+    "locate": "Locate task in main chat",
+    "readOnly": "Read only · Continue in the main chat",
+    "loadFailed": "Could not load the execution record.",
+    "close": "Close subagent tab",
+    "retry": "Retry"
   }
-
 }

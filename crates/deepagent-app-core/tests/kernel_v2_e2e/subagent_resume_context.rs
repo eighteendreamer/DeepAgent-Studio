@@ -185,6 +185,20 @@ async fn observe(chars: usize, unicode: bool, read: bool, rebuild: bool) -> Obse
     let session = run(&chat, "Run the controlled delegation.", None, FIRST_RUN).await;
     let original = chat.subagent_runs(FIRST_RUN).unwrap().remove(0);
     assert_eq!(original.state, "succeeded");
+    let desktop = chat
+        .subagent_conversation(&session, FIRST_RUN, &original.id)
+        .unwrap();
+    assert_eq!(desktop.assignment.as_deref(), Some(ORIGINAL));
+    assert_eq!(desktop.agent.summary.as_deref(), Some(report.as_str()));
+    if read {
+        assert!(desktop.parts.iter().any(|part| matches!(part,
+            deepagent_app_core::dto::ConversationPartDto::Tool { name, status, output, .. }
+                if name == "read_file" && status == "ok" && output.as_ref().is_some_and(|value| value.to_string().contains(FACT))
+        )));
+    }
+    assert!(chat
+        .subagent_conversation("unrelated-session", FIRST_RUN, &original.id)
+        .is_err());
     let saved: Value =
         serde_json::from_slice(&std::fs::read(original.transcript_path.as_ref().unwrap()).unwrap())
             .unwrap();
@@ -227,6 +241,35 @@ async fn observe(chars: usize, unicode: bool, read: bool, rebuild: bool) -> Obse
     assert_eq!(resumed.resume_count, 1);
     assert_eq!(resumed.origin_parent_run_id, FIRST_RUN);
     assert_eq!(resumed.parent_run_id, NEXT_RUN);
+    let replay = deepagent_app_core::AppService::from_shared(db.clone())
+        .session_conversation(&session)
+        .unwrap();
+    for parent in [FIRST_RUN, NEXT_RUN] {
+        let agent = replay
+            .iter()
+            .filter_map(|message| message.turn.as_ref())
+            .find(|turn| turn.id == parent)
+            .and_then(|turn| turn.subagents.first())
+            .expect("owning turn contains its child");
+        assert_eq!(agent.id, original.id);
+        assert_eq!(agent.parent_run_id, parent);
+        assert_eq!(agent.state, "succeeded");
+    }
+    let old = chat
+        .subagent_conversation(&session, FIRST_RUN, &original.id)
+        .unwrap();
+    assert_eq!(old.agent.summary.as_deref(), Some(summary.as_str()));
+    assert!(old.parts.is_empty());
+    let current = chat
+        .subagent_conversation(&session, NEXT_RUN, &original.id)
+        .unwrap();
+    assert_eq!(current.assignment.as_deref(), Some(CONTINUATION));
+    assert_eq!(
+        current.agent.summary.as_deref(),
+        Some("Synthetic continuation completed.")
+    );
+    let visible_parts = serde_json::to_string(&current.parts).unwrap();
+    assert!(!visible_parts.contains(TAIL) && !visible_parts.contains(FACT));
     let after: Value =
         serde_json::from_slice(&std::fs::read(resumed.transcript_path.as_ref().unwrap()).unwrap())
             .unwrap();

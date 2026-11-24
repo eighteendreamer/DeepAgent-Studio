@@ -7,7 +7,7 @@ export function groupTurns(blocks: ChatBlock[]): Turn[] {
   for (const block of blocks) {
     if (block.kind === "user") {
       if (current) turns.push(current);
-      current = { user: block, blocks: [], activity: block.source.turn };
+      current = { user: block, blocks: [], activity: block.source.turn, runMs: block.source.runMs };
       continue;
     }
     if (!current) current = { blocks: [] };

@@ -3405,6 +3405,22 @@ fn subagent_runs(
 }
 
 #[tauri::command]
+async fn subagent_conversation(
+    state: State<'_, AppState>,
+    session_id: String,
+    parent_run_id: String,
+    subagent_id: String,
+) -> Result<deepagent_app_core::dto::SubagentConversationDto, String> {
+    let chat = state.chat.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        chat.subagent_conversation(&session_id, &parent_run_id, &subagent_id)
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 fn cancel_subagent(
     state: State<'_, AppState>,
     subagent_id: String,
@@ -8660,6 +8676,7 @@ pub fn run() {
             wait_for_run_events,
             run_events,
             subagent_runs,
+            subagent_conversation,
             cancel_subagent,
             get_plan_mode,
             get_plan_review,

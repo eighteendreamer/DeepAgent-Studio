@@ -64,6 +64,7 @@ pub(crate) struct ChatSubagentRunner {
     pub(crate) db: Arc<Database>,
     pub(crate) parent_run_id: String,
     pub(crate) transcript_root: PathBuf,
+    pub(crate) views: crate::subagent_view::ActiveSubagentViews,
     pub(crate) client: Arc<ModelClient>,
     pub(crate) usage_owner: Option<crate::call_usage::RunCallUsageOwner>,
     pub(crate) model: String,
@@ -132,6 +133,7 @@ struct TrackedSubagent<'a> {
     background: bool,
     armed: bool,
     surface: Option<crate::context_runtime::SessionSurfaceStore>,
+    view: Option<crate::subagent_view::ActiveSubagentLease>,
     /// Last complete Surface also survives a drop during pre-session hooks.
     seed_history: Vec<ResponseInputItem>,
     // A field, not a later stack local: Drop must retain the origin exclusion
@@ -311,6 +313,7 @@ impl TrackedSubagent<'_> {
         // dropped from resumable child runs.
         let current_attempt = serde_json::json!({
             "request": serde_json::to_value(request)?,
+            "parent_run_id": self.runner.parent_run_id,
             "state": state,
             "summary": summary,
             "started_at": created_at,
@@ -339,9 +342,12 @@ impl TrackedSubagent<'_> {
         } else {
             self.seed_history.clone()
         };
-        let context = (!items.is_empty()).then(
-            || serde_json::json!({"version": 1, "attempt": record.resume_count, "items": items}),
-        );
+        let context = (!items.is_empty()).then(|| {
+            serde_json::json!({
+                "version": 1, "attempt": record.resume_count, "items": items,
+                "view_start": self.view.as_ref().map(|view| view.view_start()),
+            })
+        });
         let transcript = serde_json::json!({
             "subagent_id": subagent_id,
             "parent_run_id": self.runner.parent_run_id,
@@ -661,6 +667,7 @@ impl ChatSubagentRunner {
             background,
             armed: true,
             surface: None,
+            view: None,
             seed_history: history,
             origin_activity: None,
             stop_transcript_ready: false,
@@ -728,8 +735,7 @@ impl ChatSubagentRunner {
                 cancel.clone(),
                 cancel_token.clone(),
                 &execution_root,
-                &lifecycle.seed_history,
-                &mut lifecycle.surface,
+                &mut lifecycle,
             )
             .await
         };
@@ -836,8 +842,7 @@ impl ChatSubagentRunner {
         cancel: Option<Arc<AtomicBool>>,
         cancel_token: Option<CancellationToken>,
         execution_root: &Path,
-        history: &[ResponseInputItem],
-        surface: &mut Option<crate::context_runtime::SessionSurfaceStore>,
+        tracked: &mut TrackedSubagent<'_>,
     ) -> Result<deepagent_builtins::SubagentOutcome> {
         use deepagent_runtime::{ModelAgent, RunOutcome, RuntimeConfig, RuntimeEngine};
 
@@ -932,7 +937,7 @@ impl ChatSubagentRunner {
         let fork_response_history = if request.fork {
             self.parent_response_history()
         } else {
-            history.to_vec()
+            tracked.seed_history.clone()
         };
         // Skills: agent-file defaults unioned with the per-call `skills` override.
         let mut skills = agent_profile
@@ -960,10 +965,20 @@ impl ChatSubagentRunner {
         // Publish the fully initialized event source before awaited execution.
         // A failed history import retains the complete seed instead of a partial
         // copy; the owner also retains this source if the engine is dropped.
-        *surface = Some(crate::context_runtime::SessionSurfaceStore {
+        tracked.surface = Some(crate::context_runtime::SessionSurfaceStore {
             db: db.clone(),
             session_id: session.id(),
         });
+        if tracked.persist {
+            tracked.view = Some(self.views.insert(
+                &tracked.id,
+                &self.parent_run_id,
+                &request.prompt,
+                db.clone(),
+                session.id(),
+                fork_response_history.len(),
+            ));
+        }
         let task = session.create_task(&request.prompt)?;
         let sub_model = request.model.clone().unwrap_or_else(|| self.model.clone());
         let requested_effort = subagent_effort_str(agent_profile, &request)
@@ -1687,6 +1702,7 @@ mod tests {
             parent_run_id: "audit-parent".into(),
             usage_owner: None,
             transcript_root: root.join("transcripts"),
+            views: Default::default(),
             client: Arc::new(ModelClient::new(
                 transport.clone(),
                 deepagent_models::ModelConfig::deepseek("audit-placeholder"),

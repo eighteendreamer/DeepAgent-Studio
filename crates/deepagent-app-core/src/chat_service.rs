@@ -165,6 +165,7 @@ pub struct ChatService {
     /// Background child cancellation handles survive the parent tool registry,
     /// so desktop APIs can still inspect or stop a child after the parent turn.
     subagent_controls: Arc<std::sync::Mutex<std::collections::HashMap<String, Arc<AtomicBool>>>>,
+    subagent_views: crate::subagent_view::ActiveSubagentViews,
     /// Optional skills service: when set, the chat run registers the
     /// `skill` tool (channel B of the auto-activation design) and injects
     /// the `<available-skills>` catalog reminder (channel A) on each turn.
@@ -352,6 +353,7 @@ impl ChatService {
             tool_results_dir,
             input_leases: Arc::new(InputLeaseRegistry::default()),
             subagent_controls: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            subagent_views: Default::default(),
             skills: None,
             skill_catalog_state: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             invoked_skills: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
@@ -648,6 +650,23 @@ impl ChatService {
     ) -> Result<Vec<deepagent_persistence::subagent_store::SubagentRunRecord>> {
         deepagent_persistence::subagent_store::SubagentRunStore::new(&self.db)
             .list_for_parent(parent_run_id)
+    }
+
+    /// Read a child transcript scoped to the session and parent turn that opened it.
+    pub fn subagent_conversation(
+        &self,
+        session_id: &str,
+        parent_run_id: &str,
+        id: &str,
+    ) -> Result<crate::dto::SubagentConversationDto> {
+        crate::subagent_view::read_subagent(
+            &self.db,
+            &self.tool_results_dir.join("subagents"),
+            &self.subagent_views,
+            session_id,
+            parent_run_id,
+            id,
+        )
     }
 
     /// Ordered Agent Kernel v2 events for reconnect/replay consumers.
@@ -2005,6 +2024,7 @@ impl ChatService {
             bash_allow: &self.bash_allow,
             input_leases: &self.input_leases,
             subagent_controls: &self.subagent_controls,
+            subagent_views: &self.subagent_views,
             tool_results_dir: &self.tool_results_dir,
             runtime_logs: &self.runtime_logs,
             cost: &self.cost,

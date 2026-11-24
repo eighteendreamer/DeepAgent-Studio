@@ -10,11 +10,13 @@ export function TurnFooter({
   totalMs,
   answer,
   editedFiles,
+  readOnly = false,
 }: {
   usage?: TokenUsage;
   totalMs?: number;
   answer: string;
   editedFiles?: EditedFile[];
+  readOnly?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const durationMs = totalMs ?? 0;
@@ -77,7 +79,7 @@ export function TurnFooter({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <HoverInfo content="复制回答"><button
+          {(answer || !readOnly) && <HoverInfo content="复制回答"><button
             type="button"
             onClick={copyAnswer}
             className="flex h-7 w-7 items-center justify-center rounded-md transition hover:bg-black/5 hover:text-text-base"
@@ -85,15 +87,15 @@ export function TurnFooter({
             aria-label="复制回答"
           >
             {copied ? <Check size={12} /> : <Copy size={12} />}
-          </button></HoverInfo>
-          <HoverInfo content="从这里创建分支"><button
+          </button></HoverInfo>}
+          {!readOnly && <HoverInfo content="从这里创建分支"><button
             type="button"
             className="flex h-7 w-7 items-center justify-center rounded-md transition hover:bg-black/5 hover:text-text-base"
 
             aria-label="从这里创建分支"
           >
             <GitBranch size={12} />
-          </button></HoverInfo>
+          </button></HoverInfo>}
         </div>
       </div>
       <EditedFilesList files={editedFiles ?? []} />

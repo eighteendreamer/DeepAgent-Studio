@@ -1,3 +1,5 @@
+import { mapConversationPart } from "./components/chat-timeline/conversationParts";
+import { mergeSubagentEvent } from "./components/chat-timeline/subagentData";
 import {
   adoptConversationModePreview,
   settlePlanPreview,
@@ -229,53 +231,7 @@ function mapConversationToChatMessages(conversation: ConversationMessage[]): Cha
   const mapped: ChatMessage[] = [];
   conversation.forEach((m) => {
     const attachments = m.attachments?.map(mapPersistedAttachment);
-    const parts = m.parts.map((p): MessagePart => {
-      if (p.kind === "compact_boundary") {
-        return {
-          kind: "compact_boundary",
-          tokensBefore: p.tokens_before,
-          tokensAfter: p.tokens_after,
-          strategy: p.strategy,
-          summary: p.summary,
-        };
-      }
-      if (p.kind === "memories") {
-        return {
-          kind: "memories",
-          count: p.count,
-          ids: p.ids ?? [],
-          latencyMs: p.latency_ms ?? 0,
-        };
-      }
-      if (p.kind === "tool") {
-        return {
-          kind: "tool",
-          tool: {
-            call_id: p.call_id,
-            name: p.name,
-            args: p.args,
-            status:
-              p.status === "ok"
-                ? "ok"
-                : p.status === "error"
-                ? "error"
-                : p.status === "blocked"
-                ? "blocked"
-                : "running",
-            durationMs: p.duration_ms ?? undefined,
-            detail: p.detail ?? undefined,
-            output: p.output ?? undefined,
-            images: p.images,
-            toolKind: p.tool_kind ?? undefined,
-            filePath: p.file_path ?? undefined,
-            summary: p.summary ?? undefined,
-            meta: p.meta ?? undefined,
-          },
-        };
-      }
-      if (p.kind === "reasoning") return { kind: "reasoning", text: p.text };
-      return { kind: "text", text: p.text };
-    });
+    const parts = m.parts.map(mapConversationPart);
     mapped.push({
       id: m.id,
       turn: m.turn ? {
@@ -283,6 +239,7 @@ function mapConversationToChatMessages(conversation: ConversationMessage[]): Cha
         phase: "settled",
         generation: 0,
         finalAnswer: m.turn.final_answer ?? undefined,
+        subagents: m.turn.subagents,
       } : undefined,
       role: m.role,
       content: m.content,
@@ -389,8 +346,19 @@ function replayRunEvents(base: ChatMessage[], events: StoredRunEvent[], runId: s
     }
     assistant.parts = parts;
   };
+  let subagentActivity: ChatMessage["turn"];
   for (const event of events) {
     const data = dataObject(event.data);
+    if (event.event_type === "subagent_started" || event.event_type === "subagent_completed" || event.event_type === "subagent_cancelled") {
+      const assistant = ensureAssistant();
+      const activity = assistant.turn!;
+      const subagents = mergeSubagentEvent(activity.subagents, event.event_type, data, runId);
+      if (subagents !== activity.subagents) {
+        subagentActivity = { ...activity, subagents };
+        assistant.turn = subagentActivity;
+      }
+      continue;
+    }
     if (event.event_type === "content_delta_batch") {
       appendPart("text", typeof data.text === "string" ? data.text : "");
     } else if (event.event_type === "reasoning_delta_batch") {
@@ -421,6 +389,14 @@ function replayRunEvents(base: ChatMessage[], events: StoredRunEvent[], runId: s
         summary: typeof data.summary === "string" ? data.summary : undefined,
         meta: asObjectRecord(data.meta),
       });
+    }
+  }
+  if (subagentActivity) {
+    for (let index = next.length - 1; index >= 0; index -= 1) {
+      if (next[index].role === "user" && next[index].turn?.id === runId) {
+        next[index].turn = subagentActivity;
+        break;
+      }
     }
   }
   return next;
@@ -2054,6 +2030,17 @@ export function App() {
             adoptSession(String(event.session_id ?? ""));
             break;
           }
+          case "subagent_started":
+          case "subagent_completed":
+          case "subagent_cancelled":
+            updateTranscript((prev) => {
+              const last = prev[prev.length - 1];
+              if (last?.role !== "assistant" || !last.turn) return prev;
+              const subagents = mergeSubagentEvent(last.turn.subagents, event.type, event, runId);
+              if (subagents === last.turn.subagents) return prev;
+              return [...prev.slice(0, -1), { ...last, turn: { ...last.turn, subagents } }];
+            });
+            break;
           case "reasoning_delta":
             // Live Thinking-Mode trace.
             appendDelta("reasoning", String(event.text ?? ""));

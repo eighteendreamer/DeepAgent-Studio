@@ -13,6 +13,7 @@ import type {
   ApprovalRequest,
   QuestionRequest,
   ProjectMapStatus,
+  SubagentSummary,
 } from "../types";
 import { Composer } from "./Composer";
 import { ComposerGoalBar, PlanReviewActions } from "./ConversationModeCards";
@@ -48,13 +49,16 @@ import {
 import { usePluginAppCards } from "./plugins/usePluginAppCards";
 import { parseMentionContexts } from "./chat-timeline/chatMessageMapper";
 import { RightSidebarWorkbench } from "./RightSidebarWorkbench";
-import { ChatTimeline } from "./chat-timeline/ChatTimeline";
+import { ChatTimeline, type SubagentSourceTarget } from "./chat-timeline/ChatTimeline";
+import { SubagentWorkbenchContext } from "./chat-timeline/SubagentGroup";
+import { useSettledBackgroundSubagents } from "./chat-timeline/useSettledBackgroundSubagents";
 import { useTimelineScroll } from "./chat-timeline/useTimelineScroll";
 import { usePanelPresence } from "../hooks/usePanelPresence";
 import { SessionUsageBar } from "./SessionUsageBar";
 
 const PROJECT_MAP_OPEN_EVENT = "deepagent:open-project-map";
 const PROJECT_MAP_TAB_ID = "project-map";
+const SUBAGENT_TAB_ID = "subagent-conversation";
 
 interface Props {
   /** Active session id for per-session UI persistence. */
@@ -793,6 +797,8 @@ export function ChatView({
   const [selectedConnection, setSelectedConnection] = useState<PluginConnectionSummary | null>(null);
   const [sidebarTabs, setSidebarTabs] = useState<PluginTab[]>([]);
   const [activeSidebarTabId, setActiveSidebarTabId] = useState<string>("new");
+  const [subagentSourceTarget, setSubagentSourceTarget] = useState<SubagentSourceTarget>();
+  const subagentSelection = sidebarTabs.find((tab) => tab.id === SUBAGENT_TAB_ID)?.subagent;
   const [bottomTabs, setBottomTabs] = useState<PluginTab[]>([]);
   const [activeBottomTabId, setActiveBottomTabId] = useState<string>("new");
 
@@ -913,6 +919,49 @@ export function ChatView({
     }
   };
 
+  const openSubagent = useCallback((agent: SubagentSummary) => {
+    if (!sessionId) return;
+    setSidebarTabs((tabs) => {
+      const index = tabs.findIndex((tab) => tab.id === SUBAGENT_TAB_ID);
+      const current = tabs[index];
+      const returnTabId = activeSidebarTabId === SUBAGENT_TAB_ID ? current?.subagent?.returnTabId ?? "new" : activeSidebarTabId;
+      const tab: PluginTab = current ?? {
+        ...createPluginTab("chat", {}, { id: SUBAGENT_TAB_ID, title: t("subagent.title", { defaultValue: "Subagent" }) }),
+        icon: ["fas", "robot"],
+      };
+      const next = { ...tab, subagent: { agent, returnTabId } };
+      return index < 0 ? [...tabs, next] : tabs.map((item, i) => i === index ? next : item);
+    });
+    setActiveSidebarTabId(SUBAGENT_TAB_ID);
+    setIsRightSidebarOpen(true);
+  }, [activeSidebarTabId, sessionId, t]);
+  const selectSidebarTab = (id: string) => {
+    if (id === SUBAGENT_TAB_ID && activeSidebarTabId !== SUBAGENT_TAB_ID) {
+      setSidebarTabs((tabs) => tabs.map((tab) => tab.subagent
+        ? { ...tab, subagent: { ...tab.subagent, returnTabId: activeSidebarTabId } } : tab));
+    }
+    setActiveSidebarTabId(id);
+  };
+  const locateSubagent = useCallback((agent: SubagentSummary) => {
+    if (window.matchMedia("(max-width: 900px)").matches) setIsRightSidebarOpen(false);
+    setSubagentSourceTarget({ parentRunId: agent.parent_run_id, id: agent.id });
+  }, []);
+  const settledSubagents = useSettledBackgroundSubagents(sessionId, messages, busy);
+  const subagentAgents = useMemo(() => {
+    if (!subagentSelection) return [];
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const turn = messages[i].turn;
+      if (turn?.id === subagentSelection.agent.parent_run_id && turn.subagents?.length) {
+        return turn.subagents.map((agent) => agent.state === "running" ? settledSubagents.get(`${agent.parent_run_id}/${agent.id}`) ?? agent : agent);
+      }
+    }
+    return [subagentSelection.agent];
+  }, [messages, subagentSelection, settledSubagents]);
+  const subagentWorkbench = useMemo(() => ({ open: openSubagent,
+    active: isRightSidebarOpen && activeSidebarTabId === SUBAGENT_TAB_ID ? subagentSelection?.agent : undefined,
+    settled: settledSubagents,
+  }), [openSubagent, isRightSidebarOpen, activeSidebarTabId, subagentSelection, settledSubagents]);
+
   const handleOpenSidebarPlugin = (c: PluginToolCard) => {
     const tabOptions =
       c.pluginAppId || c.pluginId
@@ -932,9 +981,11 @@ export function ChatView({
     setSidebarTabs((tabs) => {
       const newTabs = tabs.filter((tab) => tab.id !== tabId);
       setActiveSidebarTabId((current) =>
-        current === tabId ? (newTabs.length > 0 ? newTabs[newTabs.length - 1].id : "new") : current,
+        current !== tabId ? current : tabId === SUBAGENT_TAB_ID
+          ? (newTabs.some((tab) => tab.id === subagentSelection?.returnTabId) ? subagentSelection!.returnTabId : "new")
+          : (newTabs.length > 0 ? newTabs[newTabs.length - 1].id : "new"),
       );
-      if (newTabs.length === 0) setIsRightSidebarOpen(false);
+      if (newTabs.length === 0 && tabId !== SUBAGENT_TAB_ID) setIsRightSidebarOpen(false);
       return newTabs;
     });
   };
@@ -1126,6 +1177,7 @@ export function ChatView({
           style={{ paddingBottom: composerBottomPadding, overflowAnchor: "none" }}
         >
           <div ref={timelineContentRef}>
+            <SubagentWorkbenchContext.Provider value={sessionId ? subagentWorkbench : null}>
             <ChatTimeline
               key={sessionId ?? "pending"}
               messages={messages}
@@ -1135,7 +1187,9 @@ export function ChatView({
               scrollContainerRef={scrollRef}
               railHost={timelineRailHost}
               navigateTo={navigateTimeline}
+              sourceTarget={subagentSourceTarget}
             />
+            </SubagentWorkbenchContext.Provider>
           </div>
         </div>
 
@@ -1221,11 +1275,14 @@ export function ChatView({
             open={isRightSidebarOpen}
             tabs={sidebarTabs}
             activeTabId={activeSidebarTabId}
-            onSelectTab={setActiveSidebarTabId}
+            onSelectTab={selectSidebarTab}
               onCloseTab={closeSidebarTab}
               onShowLauncher={() => setActiveSidebarTabId("new")}
               onSelectPlugin={handleOpenSidebarPlugin}
-              renderContext={{ activeProjectPath, envMode, selectedConnectionId, sessionId, onProjectMapStatusChange: setMapStatus }}
+              renderContext={{ activeProjectPath, envMode, selectedConnectionId, sessionId,
+                onProjectMapStatusChange: setMapStatus,
+                subagent: subagentSelection ? { agents: subagentAgents, select: openSubagent, locate: locateSubagent } : undefined,
+              }}
             />
       </div>
 

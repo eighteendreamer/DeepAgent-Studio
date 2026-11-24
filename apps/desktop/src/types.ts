@@ -251,9 +251,26 @@ export type ConversationPart =
 /** A reconstructed conversation message (mirrors ConversationMessageDto).
  * `system` marks a session-level event row (compaction boundary, injected
  * memories) rather than something either side said. */
+export interface SubagentSummary {
+  id: string;
+  parent_run_id: string;
+  description: string;
+  agent_type: string;
+  state: "running" | "succeeded" | "failed" | "cancelled";
+  summary?: string | null;
+  duration_ms?: number | null;
+}
+
+export interface SubagentConversation {
+  version: 1;
+  agent: SubagentSummary;
+  assignment?: string | null;
+  parts: ConversationPart[];
+}
+
 export interface ConversationMessage {
   id?: string;
-  turn?: { version: 1; id: string; terminal_kind?: string | null; final_answer?: string | null };
+  turn?: { version: 1; id: string; terminal_kind?: string | null; final_answer?: string | null; subagents?: SubagentSummary[] };
   role: "user" | "assistant" | "system";
   content: string;
   attachments?: PersistedAttachment[];

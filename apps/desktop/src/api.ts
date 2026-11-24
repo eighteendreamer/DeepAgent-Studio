@@ -1977,6 +1977,12 @@ export async function cancelRun(runId: string): Promise<CancelRunAck> {
   return { accepted: false, state: "not_found" };
 }
 
+export async function getSubagentConversation(sessionId: string, parentRunId: string, subagentId: string) {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("Subagent conversation requires the desktop runtime");
+  return invoke<import("./types").SubagentConversation>("subagent_conversation", { sessionId, parentRunId, subagentId });
+}
+
 export type SubagentRunRecord = {
   id: string;
   parent_run_id: string;

@@ -251,6 +251,19 @@ test("cancelled tool-only runs settle; successful final text is not duplicated",
   assert.equal(sections.processBlocks.length, 0);
 });
 
+test("a cancelled child timeline keeps narration in the process and retains the full run duration", () => {
+  const activity = { id: "child", phase: "settled", generation: 0, finalAnswer: null };
+  const messages = [
+    { role: "user", content: "Check the layout", turn: activity, runMs: 5810 },
+    { role: "assistant", parts: [{ kind: "text", text: "I will inspect" }], turn: activity },
+  ];
+  const [turn] = groupTurns(chatMessagesToBlocks(messages));
+  const sections = deriveTurnSections(turn, false);
+  assert.equal(turn.runMs, 5810);
+  assert.equal(sections.assistantContentBlocks.length, 0);
+  assert.equal(sections.processBlocks[0].text, "I will inspect");
+});
+
 test("a settled cancellation keeps its execution result and surfaces a late persistence error once", () => {
   const live = liveAccumulator();
   live.dispatch({ type: "tool_started", name: "shell", call_id: "c1" });

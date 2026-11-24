@@ -671,6 +671,7 @@ impl AppService {
                                 id: format!("{session_id}:{}", ev.id),
                                 terminal_kind: None,
                                 final_answer: None,
+                                subagents: Vec::new(),
                             },
                         ));
                         messages.push(ConversationMessageDto {
@@ -1037,7 +1038,12 @@ impl AppService {
             }
         }
 
+        let mut subagents = crate::subagent_view::project_subagents(
+            RunStore::new(&self.db).subagent_events_for_session(session_id)?,
+        );
         for (index, (start, turn)) in turns.iter().enumerate() {
+            let mut turn = turn.clone();
+            turn.subagents = subagents.remove(&turn.id).unwrap_or_default();
             let end = turns
                 .get(index + 1)
                 .map_or(messages.len(), |(start, _)| *start);

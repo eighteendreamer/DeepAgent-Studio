@@ -47,6 +47,7 @@ export function deriveTurnSections(turn: Turn, _isProcessing: boolean): TurnSect
   const markerBlocks: TurnSections["markerBlocks"] = [];
   const finalAssistantContentIndex = findFinalAssistantContentIndex(turn.blocks);
   const finalAnswer = turn.activity?.finalAnswer?.trim();
+  const inferFinalAnswer = !finalAnswer && turn.activity?.finalAnswer !== null;
   const candidate = turn.blocks[finalAssistantContentIndex];
   const finalBlock = finalAnswer && candidate?.kind === "assistant" && candidate.text.trim() === finalAnswer
     ? candidate
@@ -58,7 +59,7 @@ export function deriveTurnSections(turn: Turn, _isProcessing: boolean): TurnSect
       return;
     }
     if (block.kind === "assistant") {
-      if (finalAnswer ? block === finalBlock : index === finalAssistantContentIndex) {
+      if (inferFinalAnswer ? index === finalAssistantContentIndex : block === finalBlock) {
         assistantContentBlocks.push(block);
       } else {
         processBlocks.push(block);

@@ -585,6 +585,29 @@ pub struct ConversationTurnDto {
     pub terminal_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub final_answer: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subagents: Vec<SubagentSummaryDto>,
+}
+
+/// Child lifecycle projected from the owning parent run's durable events.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SubagentSummaryDto {
+    pub id: String,
+    pub parent_run_id: String,
+    pub description: String,
+    pub agent_type: String,
+    pub state: String,
+    pub summary: Option<String>,
+    pub duration_ms: Option<u64>,
+}
+
+/// A read-only desktop projection. Model context and transcript paths are not returned.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SubagentConversationDto {
+    pub version: u8,
+    pub agent: SubagentSummaryDto,
+    pub assignment: Option<String>,
+    pub parts: Vec<ConversationPartDto>,
 }
 
 /// One explicit provider-usage view. A turn total sums all billed requests,

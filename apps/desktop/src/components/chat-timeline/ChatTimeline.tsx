@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useContext,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -13,11 +14,16 @@ import { chatMessagesToBlocks } from "./chatMessageMapper";
 import { groupTurns, stableTurnKey } from "./groupTurns";
 import { MessageTurn } from "./MessageTurn";
 import { ConversationRail } from "./ConversationRail";
+import { ProcessStoreContext } from "./ProcessDisclosureContext";
+import { turnEpoch } from "./processDisclosure";
+import { SUBAGENT_GROUP_DETAIL } from "./SubagentGroup";
 import type { Turn } from "./timelineTypes";
 import { layoutTimeline, timelineIndexAt, timelineWindow, type TimelineTurn } from "./timelineLayout";
 import type { NavigateTimeline } from "./useTimelineScroll";
 
 const VIRTUALIZE_TURN_THRESHOLD = 48;
+
+export type SubagentSourceTarget = { parentRunId: string; id: string };
 
 export function ChatTimeline({
   messages,
@@ -27,14 +33,16 @@ export function ChatTimeline({
   scrollContainerRef,
   railHost,
   navigateTo,
+  sourceTarget,
 }: {
   messages: ChatMessage[];
   busy: boolean;
-  onResend: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
+  onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   scrollContainerRef?: RefObject<HTMLDivElement | null>;
   railHost?: HTMLDivElement | null;
   navigateTo?: NavigateTimeline;
+  sourceTarget?: SubagentSourceTarget;
 }) {
   const turns = useMemo(() => groupTurns(chatMessagesToBlocks(messages)), [messages]);
   const timelineTurns = useMemo<TimelineTurn[]>(
@@ -51,6 +59,7 @@ export function ChatTimeline({
       scrollContainerRef={scrollContainerRef}
       railHost={railHost}
       navigateTo={navigateTo}
+      sourceTarget={sourceTarget}
     />
   );
 }
@@ -63,16 +72,19 @@ function MeasuredChatTimeline({
   scrollContainerRef,
   railHost,
   navigateTo,
+  sourceTarget,
 }: {
   turns: TimelineTurn[];
   busy: boolean;
-  onResend: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
+  onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   scrollContainerRef?: RefObject<HTMLDivElement | null>;
   railHost?: HTMLDivElement | null;
   navigateTo?: NavigateTimeline;
+  sourceTarget?: SubagentSourceTarget;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const processStore = useContext(ProcessStoreContext);
   const elementsRef = useRef(new Map<string, HTMLDivElement>());
   const sizeByKeyRef = useRef(new Map<string, number>());
   const [measureVersion, setMeasureVersion] = useState(0);
@@ -159,7 +171,7 @@ function MeasuredChatTimeline({
     else elementsRef.current.delete(key);
   }, []);
 
-  const jumpTo = useCallback((key: string) => {
+  const jumpTo = useCallback((key: string, subagentId?: string) => {
     const container = scrollContainerRef?.current;
     if (!container || !navigateTo || !indexByKeyRef.current.has(key)) return;
     navigateTo({ key, offset: 16, getTop: () => {
@@ -169,12 +181,39 @@ function MeasuredChatTimeline({
       const element = elementsRef.current.get(key);
       const index = indexByKeyRef.current.get(key);
       if (index === undefined) return null;
-      const top = element?.getBoundingClientRect().top
+      const source = subagentId ? element?.querySelector<HTMLElement>(`[data-subagent-id="${CSS.escape(subagentId)}"]`) : null;
+      const top = (source?.getClientRects().length ? source : element)?.getBoundingClientRect().top
         ?? root.getBoundingClientRect().top + layoutRef.current.items[index].top;
       return top - container.getBoundingClientRect().top + container.scrollTop;
     } });
     updateViewport();
   }, [navigateTo, scrollContainerRef, updateViewport]);
+
+  useLayoutEffect(() => {
+    if (!sourceTarget) return;
+    const item = indexByKeyRef.current.get(sourceTarget.parentRunId);
+    if (item === undefined) return;
+    const activity = layoutRef.current.items[item].turn.activity;
+    const phase = activity?.phase ?? "settled";
+    processStore?.read(sourceTarget.parentRunId, turnEpoch(phase), phase === "working");
+    processStore?.setOpen(sourceTarget.parentRunId, true);
+    processStore?.setDetail(sourceTarget.parentRunId, SUBAGENT_GROUP_DETAIL, true);
+    jumpTo(sourceTarget.parentRunId, sourceTarget.id);
+    let frame = 0;
+    let attempts = 0;
+    const focusSource = () => {
+      const row = elementsRef.current.get(sourceTarget.parentRunId)
+        ?.querySelector<HTMLButtonElement>(`[data-subagent-id="${CSS.escape(sourceTarget.id)}"]`);
+      if (row && row.getClientRects().length > 0) {
+        jumpTo(sourceTarget.parentRunId, sourceTarget.id);
+        row.focus({ preventScroll: true });
+      } else if (++attempts < 24) {
+        frame = requestAnimationFrame(focusSource);
+      }
+    };
+    frame = requestAnimationFrame(focusSource);
+    return () => cancelAnimationFrame(frame);
+  }, [sourceTarget, jumpTo, processStore]);
 
   // Rows measured after a jump (or a process expansion) can shift its prefix.
   // Re-resolve the target in the scroll owner before paint, then refresh windowing.
@@ -235,7 +274,7 @@ const MeasuredTurn = memo(function MeasuredTurn({
   turn: Turn;
   processing: boolean;
   busy: boolean;
-  onResend: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
+  onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   onHeightChange: (key: string, height: number) => void;
   registerElement: (key: string, element: HTMLDivElement | null) => void;

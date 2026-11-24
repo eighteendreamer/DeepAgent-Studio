@@ -241,6 +241,22 @@ async fn observe_case(
         &workspace,
     );
     let owner_session = run(&chat, OWNER, None, OWNER_RUN).await;
+    let child = chat.subagent_runs(OWNER_RUN).unwrap().remove(0);
+    let live = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let view = chat
+                .subagent_conversation(&owner_session, OWNER_RUN, &child.id)
+                .unwrap();
+            if view.assignment.is_some() {
+                break view;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("live child publishes the current assignment");
+    assert_eq!(live.agent.state, "running");
+    assert_eq!(live.assignment.as_deref(), Some(CHILD));
     tokio::time::timeout(Duration::from_secs(2), model.entered.notified())
         .await
         .unwrap();

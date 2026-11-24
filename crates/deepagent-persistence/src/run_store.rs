@@ -1005,6 +1005,35 @@ impl<'db> RunStore<'db> {
         )
     }
 
+    /// Read only child lifecycle events for the requested session, not its streamed output.
+    pub fn subagent_events_for_session(&self, session_id: &str) -> Result<Vec<StoredRunEvent>> {
+        self.db.with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT e.run_id, e.sequence, e.timestamp, e.phase, e.status, e.event_type, e.data
+                 FROM runs r JOIN run_events e ON e.run_id = r.id
+                 WHERE r.session_id = ?1 AND e.event_type IN
+                    ('subagent_started', 'subagent_completed', 'subagent_cancelled', 'subagent_notification')
+                 ORDER BY e.run_id, e.sequence"
+            ).map_err(map_sqlite)?;
+            let rows = stmt.query_map([session_id], run_event_from_row).map_err(map_sqlite)?;
+            rows.collect::<std::result::Result<Vec<_>, _>>().map_err(map_sqlite)
+        })
+    }
+
+    /// Read one parent's child lifecycle without loading unrelated deltas.
+    pub fn subagent_events(&self, run_id: &str) -> Result<Vec<StoredRunEvent>> {
+        self.db.with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT run_id, sequence, timestamp, phase, status, event_type, data
+                 FROM run_events WHERE run_id = ?1 AND event_type IN
+                    ('subagent_started', 'subagent_completed', 'subagent_cancelled', 'subagent_notification')
+                 ORDER BY sequence"
+            ).map_err(map_sqlite)?;
+            let rows = stmt.query_map([run_id], run_event_from_row).map_err(map_sqlite)?;
+            rows.collect::<std::result::Result<Vec<_>, _>>().map_err(map_sqlite)
+        })
+    }
+
     /// Display receipts live in canonical run events, outside model-facing
     /// session tool results. Read only completions, not every streamed delta.
     pub fn tool_completions(&self, run_id: &str) -> Result<Vec<StoredRunEvent>> {

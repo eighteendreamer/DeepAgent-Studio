@@ -2205,6 +2205,23 @@
       "dangerous": "可能包含危险命令",
       "large": "输入内容较大"
     }
+  },
+  "subagent": {
+    "title": "子代理",
+    "collaboration": "子代理协作",
+    "progress": "{{finished}}/{{total}} 已结束",
+    "running": "执行中",
+    "succeeded": "完成",
+    "failed": "失败",
+    "cancelled": "已取消",
+    "open": "在工作台查看：{{title}}",
+    "summary": "{{title}}的摘要",
+    "assignment": "主代理分派",
+    "switch": "切换子代理",
+    "locate": "定位到主对话中的任务",
+    "readOnly": "只读 · 在主对话中继续追问",
+    "loadFailed": "无法加载执行记录。",
+    "close": "关闭子代理标签",
+    "retry": "重试"
   }
-
 }

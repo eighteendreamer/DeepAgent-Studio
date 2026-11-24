@@ -14,8 +14,8 @@ import { useMessageSendTarget } from "../ui/MessageSendMotionContext";
 import { TintButton } from "../ui/TintButton";
 import type { ChatBlock } from "./timelineTypes";
 
-const USER_BUBBLE_READ =
-  "absolute right-0 top-0 w-max overflow-hidden rounded-2xl rounded-tr-sm bg-gray-100 px-4 py-3";
+const USER_BUBBLE_STYLE = "overflow-hidden rounded-2xl rounded-tr-sm bg-gray-100 px-4 py-3";
+const USER_BUBBLE_READ = `absolute right-0 top-0 w-max ${USER_BUBBLE_STYLE}`;
 
 const USER_SKILL_MARKER = "\uE000";
 const USER_MENTION_MARKER = "\uE001";
@@ -145,6 +145,18 @@ function AttachmentPreviews({ block }: { block: Extract<ChatBlock, { kind: "user
           </span></HoverInfo>
         );
       })}
+    </div>
+  );
+}
+
+export function UserMessageReadOnlyBubble({ block }: { block: Extract<ChatBlock, { kind: "user" }> }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex min-w-0 flex-col items-end gap-1">
+      <span className="px-1 text-[11px] text-text-secondary">{t("subagent.assignment", { defaultValue: "Task from the parent agent" })}</span>
+      <div className={`${USER_BUBBLE_STYLE} max-w-[90%] whitespace-pre-wrap break-words text-[14px] leading-relaxed text-text-base`}>
+        <UserInlineContent content={block.text} skills={block.selectedSkills} mentions={block.mentions} />
+      </div>
     </div>
   );
 }

@@ -139,6 +139,7 @@ pub mod slash_runtime;
 pub mod speech_service;
 pub mod stall_classifier;
 pub mod subagent_runner;
+mod subagent_view;
 pub mod system_context;
 pub mod system_prompt;
 pub mod system_reminder;

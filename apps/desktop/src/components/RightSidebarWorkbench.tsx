@@ -63,6 +63,13 @@ export function RightSidebarWorkbench({
   );
   const activeTab = visibleTabs.find((tab) => tab.id === activeTabId) ?? null;
   const showPluginContent = Boolean(activeTab && activeTabId !== "new");
+  const subagentTab = visibleTabs.find((tab) => tab.subagent);
+  const showingSubagent = !!activeTab?.subagent;
+  // While reading a child, retain the mounted workspace behind it: this keeps
+  // file selection and ordinary side-chat drafts exactly where the user left them.
+  const ordinaryTab = showingSubagent
+    ? visibleTabs.find((tab) => tab.id === subagentTab?.subagent?.returnTabId && !tab.subagent)
+    : activeTab;
 
   const sidebarMinWidth = useMemo(() => {
     if (!showPluginContent || !activeTab) return SIDEBAR_MIN_WIDTH.launcher;
@@ -128,7 +135,7 @@ export function RightSidebarWorkbench({
       });
       return;
     }
-    const existing = visibleTabs.find((tab) => tab.type === card.type);
+    const existing = visibleTabs.find((tab) => tab.type === card.type && !tab.subagent);
     if (existing) {
       onSelectTab(existing.id);
       return;
@@ -136,7 +143,19 @@ export function RightSidebarWorkbench({
     onSelectPlugin(card as PluginToolCard);
   };
 
-  if (!presence.shouldRender) return null;
+  if (!presence.shouldRender && !subagentTab) return null;
+
+  const tabContent = (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className={showingSubagent ? "hidden" : "flex min-h-0 flex-1 flex-col overflow-hidden"} inert={showingSubagent}>
+        {ordinaryTab ? renderPluginTab(ordinaryTab, renderContext)
+          : <ToolLauncherPanel cards={launcherCards} onSelect={handleLauncherSelect} variant="codex" />}
+      </div>
+      {subagentTab && <div className={showingSubagent ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "hidden"} inert={!showingSubagent}>
+        {renderPluginTab(subagentTab, { ...renderContext, subagentVisible: showingSubagent && open })}
+      </div>}
+    </div>
+  );
 
   const headerExtraActions =
     activeTab?.type === "files" || extraActions ? (
@@ -177,9 +196,7 @@ export function RightSidebarWorkbench({
             reserveRightActionsSpace
             extraActions={headerExtraActions}
           />
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            {activeTab ? renderPluginTab(activeTab, renderContext) : null}
-          </div>
+          {tabContent}
         </div>
       </aside>
     );
@@ -188,10 +205,10 @@ export function RightSidebarWorkbench({
   return (
     <aside
       ref={setShellRef}
-      className={`right-sidebar-workbench relative flex h-full flex-shrink-0 overflow-hidden ${isResizing ? "is-resizing" : ""}`}
+      className={`right-sidebar-workbench relative flex h-full flex-shrink-0 overflow-hidden ${showingSubagent ? "max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-0 max-[900px]:z-30 max-[900px]:max-w-full max-[900px]:border-l max-[900px]:border-border-theme" : ""} ${isResizing ? "is-resizing" : ""}`}
       style={{ width: 0 }}
     >
-      <div className="relative flex h-full shrink-0 flex-col overflow-hidden bg-bg-base" style={{ width: targetShellWidth }}>
+      <div className="relative flex h-full shrink-0 flex-col overflow-hidden bg-bg-base" style={{ width: showingSubagent ? `min(${targetShellWidth}px, 100%)` : targetShellWidth }}>
         <div
           className={`panel-resize-handle-col ${isResizing ? "is-active" : ""}`}
           onMouseDown={(e) => {
@@ -214,13 +231,7 @@ export function RightSidebarWorkbench({
           />
         )}
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {showPluginContent && activeTab ? (
-            renderPluginTab(activeTab, renderContext)
-          ) : (
-            <ToolLauncherPanel cards={launcherCards} onSelect={handleLauncherSelect} variant="codex" />
-          )}
-        </div>
+        {tabContent}
       </div>
     </aside>
   );

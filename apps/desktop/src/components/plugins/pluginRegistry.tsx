@@ -12,6 +12,7 @@ import type { PluginApp } from "../../types";
 
 const FilesPlugin = lazy(() => import("./FilesPlugin").then((m) => ({ default: m.FilesPlugin })));
 const SideChatPlugin = lazy(() => import("./SideChatPlugin").then((m) => ({ default: m.SideChatPlugin })));
+const SubagentConversationPanel = lazy(() => import("./SubagentConversationPanel").then((m) => ({ default: m.SubagentConversationPanel })));
 const BrowserPlugin = lazy(() => import("./BrowserPlugin").then((m) => ({ default: m.BrowserPlugin })));
 const TerminalWorkspace = lazy(() => import("../terminal/TerminalWorkspace").then((m) => ({ default: m.TerminalWorkspace })));
 const ProjectMapPlugin = lazy(() => import("./ProjectMapPlugin").then((m) => ({ default: m.ProjectMapPlugin })));
@@ -74,7 +75,12 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
     fallbackTitle: "Side Chat",
     fallbackDesc: "Start a side chat",
     getTabTitle: ({ t }) => t?.("chatView.tools.chat", { defaultValue: "Side Chat" }) || "Side Chat",
-    render: () => renderLazyPlugin(<SideChatPlugin />),
+    render: ({ tab, sessionId, subagent, subagentVisible }) => renderLazyPlugin(
+      tab.subagent && sessionId && subagent ? <SubagentConversationPanel
+        sessionId={sessionId} agent={tab.subagent.agent} agents={subagent.agents}
+        visible={subagentVisible === true} onSelect={subagent.select} onLocate={subagent.locate}
+      /> : <SideChatPlugin />,
+    ),
   },
   {
     type: "browser",

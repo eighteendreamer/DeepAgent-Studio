@@ -1,7 +1,8 @@
 import { HoverInfo } from "./ui/HoverInfo";
 import { useState, useRef, useEffect, type ReactNode } from "react";
 import type { IconProp } from "@fortawesome/fontawesome-svg-core";
-import { Plus, X } from "lucide-react";
+import { Bot, Plus, X } from "lucide-react";
+import { Button } from "./shadcn/button";
 import { useTranslation } from "react-i18next";
 import { toolIconComponent } from "./plugins/toolIconComponents";
 import { FLOATING_MENU } from "./ui/motion";
@@ -11,6 +12,7 @@ export type SidebarHeaderTab = {
   type: string;
   title: string;
   icon: IconProp;
+  subagent?: unknown;
 };
 
 interface Props {
@@ -97,6 +99,17 @@ export function SidebarPluginHeader({
               const Icon = toolIconComponent(tab.type);
               const title = explicitLabel(tab.title, tab.type) ||
                 t(`chatView.tools.${tab.type}`, { defaultValue: toolLabel(tab.type) });
+              if (tab.subagent) return (
+                <div key={tab.id} className={`group flex h-6 shrink-0 items-center gap-0.5 rounded-md ${active ? "bg-ui-tint text-text-base" : "text-text-secondary hover:bg-ui-tint"}`}>
+                  <Button variant="ghost" aria-pressed={active} onClick={() => onSelectTab(tab.id)}
+                    className="h-6 max-w-[145px] gap-1.5 rounded-md px-2 py-0 text-[12px] hover:bg-transparent">
+                    <Bot className="size-3.5 shrink-0" aria-hidden="true" /><span className="truncate">{title}</span>
+                  </Button>
+                  <Button variant="ghost" size="icon" className="mr-1 size-5 rounded hover:bg-hover-bg"
+                    aria-label={t("subagent.close", { defaultValue: "Close subagent tab" })}
+                    onClick={() => onCloseTab(tab.id)}><X size={12} /></Button>
+                </div>
+              );
               return (
                 <button
                   key={tab.id}

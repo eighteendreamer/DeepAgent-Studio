@@ -3,12 +3,13 @@ import { PetPreviewCard, readPetPreview } from "../../pet/PetPreviewCard";
 import type { ComposerMention, ComposerSkillSelection } from "../../types";
 import { deriveTurnSections, groupProcessSections } from "./deriveTurnSections";
 import { turnEpoch } from "./processDisclosure";
-import { AssistantMessageBubble, UserMessageBubble } from "./MessageBubble";
+import { AssistantMessageBubble, UserMessageBubble, UserMessageReadOnlyBubble } from "./MessageBubble";
 import { ProcessSectionRow } from "./ProcessSectionRow";
 import { SessionMarkerRow } from "./SessionMarkerRow";
 import type { Turn } from "./timelineTypes";
 import { TurnFooter } from "./TurnFooter";
 import { WorkMetaRow } from "./WorkMetaRow";
+import { SubagentGroup } from "./SubagentGroup";
 import { WorkingOrb } from "./WorkingOrb";
 import { CollapseBlurPanel } from "./CollapseBlurPanel";
 import { ProcessDetailsContext, useTurnDisclosure } from "./ProcessDisclosureContext";
@@ -24,7 +25,7 @@ interface MessageTurnProps {
   turn: Turn;
   processing: boolean;
   busy: boolean;
-  onResend: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
+  onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
 }
 
@@ -46,16 +47,17 @@ function MessageTurnComponent({
   ), [turn.blocks]);
   const phase = turn.activity?.phase ?? (processing ? "working" : "settled");
   const turnKey = turn.activity?.id ?? turn.user?.id ?? turn.blocks[0]?.id ?? "empty-turn";
-  const epoch = turnEpoch(phase);
-  const { snapshot, setOpen, setDetail } = useTurnDisclosure(turnKey, epoch, phase === "working");
+  const epoch = onResend ? turnEpoch(phase) : "read-only";
+  const { snapshot, setOpen, setDetail } = useTurnDisclosure(turnKey, epoch, !onResend || phase === "working");
   const expanded = snapshot.open;
   const detailsContext = useMemo(() => ({ snapshot, setDetail }), [snapshot, setDetail]);
   const totalMs = turn.runMs ?? totalToolMs(turn);
-  const hasProcess = processBlocks.length > 0;
+  const agents = turn.activity?.subagents;
+  const hasProcess = processBlocks.length > 0 || !!agents?.length;
 
   return (
     <div className="flex min-w-0 flex-col gap-4" data-process-turn={turnKey}>
-      {turn.user && <UserMessageBubble block={turn.user} busy={busy} onResend={onResend} />}
+      {turn.user && (onResend ? <UserMessageBubble block={turn.user} busy={busy} onResend={onResend} /> : <UserMessageReadOnlyBubble block={turn.user} />)}
       {hasProcess && (
         <div className="flex min-w-0 flex-col gap-1 pb-1">
           <WorkMetaRow
@@ -64,12 +66,13 @@ function MessageTurnComponent({
             expanded={expanded}
             onToggle={() => setOpen(!expanded)}
           />
-          <CollapseBlurPanel open={expanded && sections.length > 0}>
+          <CollapseBlurPanel open={expanded}>
             <ProcessDetailsContext.Provider value={detailsContext}>
               <div className="flex min-w-0 flex-col gap-1">
                 {sections.map((section) => (
                   <ProcessSectionRow key={section.id} section={section} processing={processing} />
                 ))}
+                {!!agents?.length && <SubagentGroup agents={agents} />}
               </div>
             </ProcessDetailsContext.Provider>
           </CollapseBlurPanel>
@@ -90,6 +93,7 @@ function MessageTurnComponent({
       <TurnFooter
         usage={turn.usage}
         totalMs={turn.runMs}
+        readOnly={!onResend}
         answer={assistantContentBlocks.map((block) => block.text).join("\n").trim()}
         editedFiles={turn.editedFiles}
       />

@@ -1,6 +1,6 @@
 import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 import type { ReactNode } from "react";
-import type { ProjectMapStatus } from "../../types";
+import type { ProjectMapStatus, SubagentSummary } from "../../types";
 
 export type PluginType =
   | "none"
@@ -18,6 +18,7 @@ export type PluginTab = {
   title: string;
   icon: IconProp;
   url?: string;
+  subagent?: { agent: SubagentSummary; returnTabId: string };
 };
 
 export type PluginToolCard = {
@@ -51,6 +52,12 @@ export type PluginRenderContext = {
   envMode?: "local" | "remote";
   selectedConnectionId?: string | null;
   onProjectMapStatusChange?: (status: ProjectMapStatus) => void;
+  subagent?: {
+    agents: SubagentSummary[];
+    select: (agent: SubagentSummary) => void;
+    locate: (agent: SubagentSummary) => void;
+  };
+  subagentVisible?: boolean;
 };
 
 export type CreatePluginTabOptions = {
