@@ -352,6 +352,33 @@ test("sampled extreme pixels determine the minimum local shade in light and dark
   }
 });
 
+test("dimmed wallpaper retains readable text even when the original image is entirely bright", () => {
+  const h = host(), background = h.load("themeBackground.ts");
+  const { relativeLuminance } = h.load("colorUtils.ts");
+  const bright = { ...image, contrastSample: { minLuminance: 1, maxLuminance: 1,
+    minRgb: { r: 255, g: 255, b: 255 }, maxRgb: { r: 255, g: 255, b: 255 } } };
+  const light = { background: "#fff", foreground: "#000" };
+  assert.equal(background.wallpaperTextExposure(bright, light, 1), 1);
+  assert.ok(background.wallpaperTextExposure(bright, light, 0.29) < 1,
+    "dimming can turn a safe white image into an unsafe dark backdrop for black text");
+  for (const dark of [false, true]) {
+    const palette = dark ? { background: "#000", foreground: "#fff" } : light;
+    for (const opacity of [0, 0.15, 0.29, 0.5, 0.75, 1]) {
+      const exposure = background.wallpaperTextExposure(bright, palette, opacity);
+      const shade = background.wallpaperTextShade(opacity, exposure);
+      const base = dark ? 0 : 255;
+      const value = base + (255 * opacity - base) * opacity * (1 - shade);
+      const luminance = relativeLuminance({ r: value, g: value, b: value });
+      const contrast = dark ? 1.05 / (luminance + 0.05) : (luminance + 0.05) / 0.05;
+      assert.ok(contrast >= 4.5, `dimmed contrast ${contrast} at strength ${opacity}`);
+      const preferences = { ...h.load("themeStorage.ts").defaultV2State().preferences,
+        backgroundImage: bright, backgroundStrength: opacity * 100 };
+      background.applyThemeBackground(preferences, palette);
+      assert.equal(Number(h.properties.get("--app-wallpaper-text-shade")), shade);
+    }
+  }
+});
+
 test("the canvas window ignores wallpaper without changing the shared saved preference", () => {
   const h = host({ hash: "#window=canvas" });
   const preferences = { ...h.load("themeStorage.ts").defaultV2State().preferences, backgroundImage: image };

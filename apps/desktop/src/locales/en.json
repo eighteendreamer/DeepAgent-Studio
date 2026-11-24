@@ -849,7 +849,7 @@
         "empty": "Choose an image for your app background",
         "formats": "PNG, JPG or WebP, up to 10 MB. Images stay on this device.",
         "strength": "Background image strength",
-        "strengthHint": "0% restores the original theme; 100% shows the image at full strength. Local surfaces adapt to keep text readable. This setting applies to all themes.",
+        "strengthHint": "Lower strength also dims the background image. 0% restores the original theme; 100% shows the original image. Applies to all themes.",
         "processing": "Processing image…",
         "preview": "Background image preview",
         "saveFailed": "Could not save background settings: {{reason}}",

@@ -22,7 +22,13 @@ html.theme-custom-background body::before {
   z-index: -1;
   pointer-events: none;
   background: var(--app-background-image) center / cover no-repeat;
-  opacity: var(--app-wallpaper-opacity);
+}
+
+/* One strength controls image opacity and brightness, including the preview. */
+html.theme-custom-background body::before,
+.background-image-preview {
+  opacity: var(--app-wallpaper-opacity, 0);
+  filter: brightness(var(--app-wallpaper-opacity, 0));
 }
 
 html.theme-custom-background :is(

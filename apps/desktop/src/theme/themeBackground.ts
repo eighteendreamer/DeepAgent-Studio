@@ -71,7 +71,7 @@ function wallpaperSecondaryInk(palette: WallpaperPalette): string {
 
 /** Limit the wallpaper seen through a text surface, not the wallpaper itself.
  * Per-channel bounds conservatively cover the sampled sRGB composites. */
-export function wallpaperTextExposure(image: ThemeBackgroundImage | null, palette: WallpaperPalette): number {
+export function wallpaperTextExposure(image: ThemeBackgroundImage | null, palette: WallpaperPalette, brightness = 1): number {
   const base = parseHex(palette.background), ink = parseHex(wallpaperSecondaryInk(palette));
   if (!base || !ink) return 0;
   const background = relativeLuminance(base), foreground = relativeLuminance(ink);
@@ -80,7 +80,13 @@ export function wallpaperTextExposure(image: ThemeBackgroundImage | null, palett
   const safe = (luminance: number) => lighterText ? luminance <= threshold : luminance >= threshold;
   if (!safe(background)) return 0;
   const sample = image?.contrastSample ?? ANY_IMAGE;
-  const adverseColor = lighterText ? sample.maxRgb : sample.minRgb;
+  // CSS brightness scales sRGB channels before opacity composites with the theme.
+  const sampledColor = lighterText ? sample.maxRgb : sample.minRgb;
+  const adverseColor = {
+    r: sampledColor.r * brightness,
+    g: sampledColor.g * brightness,
+    b: sampledColor.b * brightness,
+  };
   for (let percent = 100; percent > 0; percent--) {
     const opacity = percent / 100;
     const mixed = {
@@ -138,7 +144,7 @@ export function applyThemeBackground(preferences: ThemePreferences, palette: The
     root.style.setProperty("--app-background-image", `url("${image.dataUrl}")`);
     root.style.setProperty("--app-wallpaper-base", base ? formatHex(base) : "var(--theme-bg)");
     root.style.setProperty("--app-wallpaper-secondary", wallpaperSecondaryInk(palette));
-    previewWallpaperOpacity(opacity, wallpaperTextExposure(image, palette));
+    previewWallpaperOpacity(opacity, wallpaperTextExposure(image, palette, opacity));
   } else {
     root.classList.remove("theme-custom-background");
     for (const key of ["--app-background-image", "--app-wallpaper-base", "--app-wallpaper-secondary", "--app-wallpaper-opacity", "--app-wallpaper-text-shade"]) root.style.removeProperty(key);

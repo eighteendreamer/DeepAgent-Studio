@@ -23,7 +23,8 @@ export function AppearanceBackgroundSection() {
   const { t } = useTranslation();
   const { state, activePalette, updatePreferences } = useThemeContext();
   const { backgroundImage, backgroundStrength } = state.preferences;
-  const exposure = useMemo(() => wallpaperTextExposure(backgroundImage, activePalette), [backgroundImage, activePalette]);
+  const exposure = useMemo(() => wallpaperTextExposure(backgroundImage, activePalette, wallpaperOpacity(backgroundStrength)),
+    [backgroundImage, activePalette, backgroundStrength]);
   const [draftStrength, setDraftStrength] = useState<number | null>(null);
   const strength = draftStrength ?? backgroundStrength;
   const savedOpacity = wallpaperOpacity(backgroundStrength);
@@ -84,7 +85,7 @@ export function AppearanceBackgroundSection() {
       <div className="space-y-4 p-4">
         <div className="flex h-36 items-center justify-center overflow-hidden rounded-lg border border-dashed border-border-theme bg-ui-tint">
           {backgroundImage ? (
-            <img src={backgroundImage.dataUrl} alt={t(`${KEY}.preview`)} className="h-full w-full object-cover" style={{ opacity: wallpaperOpacity(strength) }} />
+            <img src={backgroundImage.dataUrl} alt={t(`${KEY}.preview`)} className="background-image-preview h-full w-full object-cover" />
           ) : (
             <div className="flex flex-col items-center gap-2 text-[12px] text-text-secondary">
               <ImagePlus className="h-6 w-6" aria-hidden="true" />
@@ -125,7 +126,8 @@ export function AppearanceBackgroundSection() {
             thumbProps={{ id: sliderId, "aria-label": t(`${KEY}.strength`), "aria-valuetext": `${strength}%` }}
             onValueChange={([value]) => {
               setDraftStrength(value);
-              previewWallpaperOpacity(wallpaperOpacity(value), exposure);
+              const opacity = wallpaperOpacity(value);
+              previewWallpaperOpacity(opacity, wallpaperTextExposure(backgroundImage, activePalette, opacity));
             }}
             onValueCommit={([value]) => {
               if (!save({ backgroundStrength: value })) previewWallpaperOpacity(savedOpacity, exposure);
