@@ -130,7 +130,7 @@ async function main() {
 
     await click(page.locator('.app-navigation-bottom button[aria-label="设置"]'));
     await click(page.locator('[data-menu-item="settings"]'));
-    if (!await page.locator('[data-cat="models"]').count()) await click(page.locator('[data-sidebar-toggle="rail"]'));
+    if (!await page.locator('[data-cat="models"]').count()) await click(page.locator('[data-sidebar-toggle="titlebar"]'));
     await click(page.locator('[data-cat="models"]'));
     await page.locator('[aria-label="模型列表"]').waitFor();
     await page.waitForFunction(() => !document.querySelector('[data-settings-category="models"] [aria-busy="true"]'));

@@ -66,7 +66,7 @@ function Fixture(){
  if(location.hash==='#window=canvas') return <CanvasApp/>;
  return <div className="flex h-screen flex-col bg-sidebar-bg font-sans text-text-base">
  <div className="app-titlebar flex h-10 shrink-0 items-center gap-2 px-4"><span>背景表面验证</span>{['chat','settings','skills','knowledge'].map(v=><Button key={v} size="sm" variant="ghost" data-fixture-view={v} onClick={()=>setView(v)}>{v}</Button>)}</div>
- <div className="app-workspace"><AppNavigationRail activeSurface={view} sidebarOpen={true} onToggleSidebar={()=>{}} onHome={()=>setView('chat')} onNewChat={()=>setView('chat')} onOpenSearch={()=>setSearch(true)} onOpenSkills={()=>setView('skills')} onOpenKnowledge={()=>setView('knowledge')} onOpenPlugins={()=>{}} onOpenAutomation={()=>{}} onOpenRemote={()=>{}} onOpenCanvas={()=>{}} onOpenSettings={()=>setView('settings')} onLogout={()=>{}}/>
+ <div className="app-workspace"><AppNavigationRail activeSurface={view} onHome={()=>setView('chat')} onNewChat={()=>setView('chat')} onOpenSearch={()=>setSearch(true)} onOpenSkills={()=>setView('skills')} onOpenKnowledge={()=>setView('knowledge')} onOpenPlugins={()=>{}} onOpenAutomation={()=>{}} onOpenRemote={()=>{}} onOpenCanvas={()=>{}} onOpenSettings={()=>setView('settings')} onLogout={()=>{}}/>
  <div className="app-content-frame">
  {view==='settings'&&<div className="app-sidebar-region"><SettingsSidebar activeCategoryId={category} onSelectCategory={setCategory} onBack={()=>setView('chat')}/></div>}
  <main className="app-main-surface relative min-w-0 flex-1 overflow-hidden">

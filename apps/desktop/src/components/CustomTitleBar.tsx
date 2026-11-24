@@ -85,6 +85,7 @@ export function CustomTitleBar({
       <div id={NAV_ROW_ID} className={cn("app-titlebar-navigation", className)}>
         {navigation.map(item => <HoverInfo key={item.key} content={t(`settings.shortcuts.${item.key}`)}>
           <Button variant="ghost" size="icon" className={BUTTON_CLASS} onClick={item.onClick}
+            data-sidebar-toggle={item.key === "toggleSidebar" ? "titlebar" : undefined}
             disabled={item.disabled} aria-label={t(`settings.shortcuts.${item.key}`)}>
             <item.icon />
           </Button>

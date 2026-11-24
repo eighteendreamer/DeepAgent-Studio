@@ -34,7 +34,7 @@ function fixture() {
     runUiTransition() { assert.fail("sidebar resizing must not create top-layer snapshots outside the rounded frame"); },
     requestAnimationFrame(fn) { fn(); },
     document: { querySelector(selector) {
-      assert.equal(selector, '[data-sidebar-toggle="rail"]');
+      assert.equal(selector, '[data-sidebar-toggle="titlebar"]');
       return { focus() { state.focus++; } };
     } },
   } };

@@ -2740,7 +2740,7 @@ export function App() {
 
   const dismissLeftSidebar = useCallback(() => {
     setIsSidebarOpen(false);
-    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-sidebar-toggle="rail"]')?.focus());
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-sidebar-toggle="titlebar"]')?.focus());
   }, []);
 
   useEffect(() => {
@@ -2840,7 +2840,7 @@ export function App() {
       />
 
       <div className="app-workspace" data-sidebar-open={isSidebarOpen} data-active-surface={view}>
-        <AppNavigationRail activeSurface={view} sidebarOpen={isSidebarOpen} onToggleSidebar={toggleLeftSidebar}
+        <AppNavigationRail activeSurface={view}
           onHome={() => navigateFromRail("start")}
           onNewChat={() => { onNewChat(); closeCompactSidebar(); }}
           onOpenSearch={() => { setIsSearchOpen(true); closeCompactSidebar(); }}

@@ -1,4 +1,4 @@
-import { Book, Clock, Ellipsis, Layers, PanelLeft, Puzzle, Search, Server, Shapes, SquarePen, type LucideIcon } from "lucide-react";
+import { Book, Clock, Ellipsis, Layers, Puzzle, Search, Server, Shapes, SquarePen, type LucideIcon } from "lucide-react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faHouse } from "@fortawesome/free-solid-svg-icons";
 import { useTranslation } from "react-i18next";
@@ -23,8 +23,6 @@ const OVERFLOW_NAV: { id: OverflowSurface; icon: LucideIcon }[] = [
 
 interface Props {
   activeSurface: NavigationSurface;
-  sidebarOpen: boolean;
-  onToggleSidebar: () => void;
   onHome: () => void;
   onNewChat: () => void;
   onOpenSearch: () => void;
@@ -101,13 +99,6 @@ export function AppNavigationRail(props: Props) {
       <SlidingPill style={indicatorStyle} motion={NAVIGATION_MOTION} className="left-0 right-0 bg-sidebar-highlight rounded-[10px]" />
     </div>
     <div className="app-navigation-bottom">
-      <HoverInfo content={t(props.sidebarOpen ? "sidebar.collapseSidebar" : "sidebar.expandSidebar")} side="right">
-        <Button variant="ghost" size="icon" className="app-navigation-button" data-sidebar-toggle="rail"
-          aria-label={t(props.sidebarOpen ? "sidebar.collapseSidebar" : "sidebar.expandSidebar")}
-          aria-expanded={props.sidebarOpen} aria-controls="app-context-sidebar" onClick={props.onToggleSidebar}>
-          <PanelLeft />
-        </Button>
-      </HoverInfo>
       <SidebarSettingsMenu compact onOpenSettings={props.onOpenSettings} onLogout={props.onLogout} />
     </div>
   </nav></HoverInfoGroup>;
