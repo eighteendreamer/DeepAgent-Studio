@@ -21,7 +21,7 @@ export function WorkbenchWindowActions({
 }: Props) {
   const sidebarLabel = isRightSidebarOpen ? "收起侧栏" : "打开右侧栏";
   return (
-    <HoverInfoGroup><div data-app-surface="caption" className={cn("pointer-events-auto absolute right-6 top-0 z-50 flex h-8 items-center gap-3 text-text-secondary", className)}>
+    <HoverInfoGroup><div className={cn("pointer-events-auto absolute right-6 top-0 z-50 flex h-8 items-center gap-3 text-text-secondary", className)}>
       <HoverInfo content={sidebarLabel}>
         <Button
           variant="ghost"
