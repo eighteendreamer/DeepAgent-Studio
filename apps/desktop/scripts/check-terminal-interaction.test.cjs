@@ -2,6 +2,108 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Worker: NodeWorker } = require('node:worker_threads');
 const { terminalLoader } = require('./terminal-test-loader.cjs');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+
+const terminalFile = path.join(__dirname, '../src/components/plugins/TerminalPlugin.tsx');
+const terminalAst = ts.createSourceFile(terminalFile, readFileSync(terminalFile, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+
+function terminalCallback(name, context, accept = () => true) {
+  let found;
+  function visit(node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(terminalAst) === name && accept(node)) found = node;
+    ts.forEachChild(node, visit);
+  }
+  visit(terminalAst); assert.ok(found, name);
+  const source = `const ${found.getText(terminalAst)};\n${name};`;
+  return vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, context);
+}
+
+function terminalLayout() {
+  const calls = [], timers = new Map(), frames = new Map(), errors = [];
+  let id = 0;
+  const term = { cols:80, rows:24, resize(cols, rows) { calls.push(['screen',cols,rows]); this.cols=cols; this.rows=rows; }, modes:{bracketedPasteMode:false} };
+  const controller = { resize:async (cols,rows)=>{calls.push(['pty',cols,rows]);}, write:async data=>{calls.push(['input',data]);} };
+  const context = {
+    useCallback:fn=>fn, termRef:{current:term}, fitRef:{current:{proposeDimensions:()=>context.size}},
+    containerRef:{current:{getBoundingClientRect:()=>context.rect}}, activeRef:{current:true}, controllerRef:{current:controller},
+    layoutFrame:{current:null}, resizeTimer:{current:null}, size:{cols:80,rows:24}, rect:{width:800,height:400}, setError:error=>errors.push(error),
+    window:{
+      setTimeout(fn) { const key=++id; timers.set(key,fn); return key; }, clearTimeout:key=>timers.delete(key),
+      requestAnimationFrame(fn) { const key=++id; frames.set(key,fn); return key; }, cancelAnimationFrame:key=>frames.delete(key),
+    },
+  };
+  context.syncLayout = terminalCallback('syncLayout',context);
+  const schedule = terminalCallback('scheduleLayout',context);
+  const flush = queue => { const pending=[...queue.values()]; queue.clear(); pending.forEach(fn=>fn()); };
+  return { context, term, controller, calls, errors, timers, frames, schedule, settle:()=>{flush(timers);flush(frames);} };
+}
+
+test('rapid panel resizing coalesces both screen and PTY grids, including a pending animation frame', () => {
+  const layout = terminalLayout();
+  for (let rows=25;rows<100;rows++) {
+    layout.context.size={cols:100,rows}; layout.schedule(true);
+    assert.equal(layout.calls.length,0, 'screen must not reflow before the PTY resize is scheduled');
+    assert.equal(layout.timers.size,1);
+  }
+  const timer=[...layout.timers.values()][0]; layout.timers.clear(); timer();
+  assert.equal(layout.frames.size,1);
+  layout.context.size={cols:120,rows:30}; layout.schedule(true);
+  assert.equal(layout.frames.size,0, 'new measurements cancel a stale frame');
+  layout.settle();
+  assert.deepEqual(layout.calls,[['screen',120,30],['pty',120,30]]);
+});
+
+test('hidden or unmeasurable terminal grids never resize either side', () => {
+  const layout = terminalLayout();
+  layout.context.size={cols:90,rows:30}; layout.schedule(true); layout.context.activeRef.current=false; layout.settle();
+  assert.deepEqual(layout.calls,[]);
+  layout.context.activeRef.current=true;
+  for (const size of [undefined,{cols:NaN,rows:30},{cols:90,rows:Infinity}]) {
+    layout.context.size=size; assert.equal(layout.context.syncLayout(true),null);
+  }
+  layout.context.size={cols:90,rows:30}; layout.context.rect={width:0,height:400};
+  assert.equal(layout.context.syncLayout(true),null);
+  assert.deepEqual(layout.calls,[]);
+});
+
+test('input before the pending fit flushes the grid ahead of keyboard and pasted commands', async () => {
+  for (const method of ['send','paste']) {
+    const layout=terminalLayout();
+    layout.context.size={cols:100,rows:40}; layout.schedule(true);
+    const controls=terminalCallback('controls',{...layout.context,controller:layout.controller,term:layout.term,acceptsInput:true,status:{locked:false},binary:{busy:false},bracketPaste:text=>text});
+    await controls[method]('echo aligned',true);
+    assert.deepEqual(layout.calls,[['screen',100,40],['pty',100,40],['input',`echo aligned${method==='paste'?'\r':''}`]]);
+  }
+});
+
+test('PTY resize failures remain visible and initial measurement does not notify an unopened PTY', async () => {
+  const layout=terminalLayout(); layout.context.size={cols:100,rows:40};
+  layout.context.syncLayout(false);
+  assert.deepEqual(layout.calls,[['screen',100,40]]);
+  layout.controller.resize=async()=>{throw Error('PTY resize rejected');};
+  layout.context.syncLayout(true); await Promise.resolve();
+  assert.match(layout.errors[0],/PTY resize rejected/);
+});
+
+test('local ConPTY growth leaves existing scrollback outside the redraw region without changing SSH or Unix behavior', async () => {
+  const { Terminal } = require('@xterm/xterm');
+  for (const [isRemote, userAgent, conpty] of [[false,'Windows NT 10.0',true],[true,'Windows NT 10.0',false],[false,'Linux',false]]) {
+    const term = terminalCallback('term',{
+      Terminal, isRemote, navigator:{userAgent}, fontFamily:'monospace', TERMINAL_FONT_SIZE:13, terminalTheme:{},
+    },node=>ts.isNewExpression(node.initializer));
+    try {
+      assert.equal(term.options.windowsPty?.backend,conpty?'conpty':undefined);
+      term.resize(80,12);
+      await new Promise(resolve=>term.write(Array.from({length:100},(_,i)=>`history ${i}\r\n`).join('')+'prompt> ',resolve));
+      const base=term.buffer.active.baseY;
+      term.resize(80,15);
+      assert.equal(term.buffer.active.baseY,conpty?base:base-3,'ConPTY redraw must not pull history back into the viewport');
+    } finally { term.dispose(); }
+  }
+});
 
 test('broadcast preserves captured targets and reports individual failures without replaying successful targets', async () => {
   const { dispatchTerminalInput } = terminalLoader()('terminalInputDispatch');

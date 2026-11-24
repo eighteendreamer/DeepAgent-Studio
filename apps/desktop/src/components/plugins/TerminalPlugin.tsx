@@ -96,30 +96,34 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
 
   const syncLayout = useCallback((notifyPty: boolean): ITerminalDimensions | null => {
     const term = termRef.current, fit = fitRef.current, container = containerRef.current;
-    if (!term || !fit || !container) return null;
+    if (!term || !fit || !container || !activeRef.current) return null;
     const rect = container.getBoundingClientRect();
     if (rect.width < 40 || rect.height < 24) return null;
     const size = fit.proposeDimensions();
-    if (!size) return null;
+    if (!size || !Number.isFinite(size.cols) || !Number.isFinite(size.rows)) return null;
     const cols = Math.max(size.cols, 2), rows = Math.max(size.rows, 1);
     if (term.cols !== cols || term.rows !== rows) term.resize(cols, rows);
     if (notifyPty) {
-      if (resizeTimer.current !== null) window.clearTimeout(resizeTimer.current);
       const controller = controllerRef.current;
-      resizeTimer.current = window.setTimeout(() => {
-        resizeTimer.current = null;
-        if (controller && controllerRef.current === controller) void controller.resize(cols, rows).catch(() => {});
-      }, 120);
+      if (controller) void controller.resize(cols, rows).catch(error => {
+        if (controllerRef.current === controller) setError(String(error));
+      });
     }
     return { cols, rows };
   }, []);
 
   const scheduleLayout = useCallback((notifyPty: boolean) => {
     if (layoutFrame.current !== null) window.cancelAnimationFrame(layoutFrame.current);
-    layoutFrame.current = window.requestAnimationFrame(() => {
-      layoutFrame.current = null;
-      syncLayout(notifyPty);
-    });
+    if (resizeTimer.current !== null) window.clearTimeout(resizeTimer.current);
+    // Coalesce the emulator and PTY resize together. Reflowing xterm on every
+    // spring frame while ConPTY keeps the old grid corrupts its redraw cursor.
+    resizeTimer.current = window.setTimeout(() => {
+      resizeTimer.current = null;
+      layoutFrame.current = window.requestAnimationFrame(() => {
+        layoutFrame.current = null;
+        syncLayout(notifyPty);
+      });
+    }, 120);
   }, [syncLayout]);
 
   useEffect(() => {
@@ -140,6 +144,9 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
       const term = new Terminal({
         allowProposedApi: true,
         allowTransparency: true,
+        // Local Windows PTYs use ConPTY, which redraws newly exposed rows.
+        // Keep scrollback out of that region so the redraw cannot overwrite it.
+        windowsPty: !isRemote && navigator.userAgent.includes("Windows") ? { backend: "conpty" } : undefined,
         cursorBlink: true, cursorStyle: "bar", cursorWidth: 1,
         fontFamily,
         fontSize: TERMINAL_FONT_SIZE, lineHeight: 1.35, theme: terminalTheme, scrollback: 3000, convertEol: false,
@@ -207,8 +214,8 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
       binary = makeBinary();
       controllerRef.current = controller;
       const controls: TerminalViewHandle = {
-        send: async data => { if (!acceptsInput || status.locked || binary.busy) throw new Error("Terminal input is unavailable"); await controller.write(data); },
-        paste: async (text, execute = false) => { if (!acceptsInput || status.locked || binary.busy) throw new Error("Terminal input is unavailable"); await controller.write(bracketPaste(text, term.modes.bracketedPasteMode) + (execute ? "\r" : "")); },
+        send: async data => { if (!acceptsInput || status.locked || binary.busy) throw new Error("Terminal input is unavailable"); syncLayout(true); await controller.write(data); },
+        paste: async (text, execute = false) => { if (!acceptsInput || status.locked || binary.busy) throw new Error("Terminal input is unavailable"); syncLayout(true); await controller.write(bracketPaste(text, term.modes.bracketedPasteMode) + (execute ? "\r" : "")); },
         lock: async (password, hideOutput) => {
           binary.cancel();
           await controller.setLock(password, hideOutput); status.locked = true; status.hideOutput = hideOutput; status.recording = false;
