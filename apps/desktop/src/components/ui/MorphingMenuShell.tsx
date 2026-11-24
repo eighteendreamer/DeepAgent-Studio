@@ -3,7 +3,7 @@ import gsap from "gsap";
 import { continuousRadius, computedCornerCurvature, CORNER_CURVATURE } from "../../theme/continuousCorners";
 import { cn } from "../shadcn/utils";
 import { MenuTriggerOpenContext, MorphPanelLayoutContext } from "./MorphPanelLayoutContext";
-import { SHARE_MOTION, motionColor, prefersReducedMotion, springEase } from "./springMotion";
+import { SHARE_MOTION, prefersReducedMotion, springEase } from "./springMotion";
 import "./menuSurface.css";
 
 type Props = {
@@ -82,8 +82,7 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
       const css = getComputedStyle(button ?? compact);
       const width = compact.offsetWidth, height = compact.offsetHeight;
       return { width, height, radius: Math.min(parseFloat(css.borderTopLeftRadius) || height / 2, height / 2),
-        curvature: computedCornerCurvature(css),
-        background: motionColor(css.backgroundColor) };
+        curvature: computedCornerCurvature(css) };
     };
     let closed = compactSize();
     const restClosed = () => {
@@ -99,7 +98,7 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
     anchor.style.height = `${closed.height}px`;
     if (shell.style.position !== "absolute") {
       gsap.set(shell, { position: "absolute", width: closed.width, height: closed.height,
-        maxWidth: "none", borderRadius: closed.radius, "--morph-corner-curvature": closed.curvature, backgroundColor: closed.background });
+        maxWidth: "none", borderRadius: closed.radius, "--morph-corner-curvature": closed.curvature, backgroundColor: "transparent" });
     }
     gsap.set(shell, { left: panelAlign === "left" ? 0 : "auto", right: panelAlign === "right" ? 0 : "auto",
       bottom: panelPlacement === "above" ? 0 : "auto", top: panelPlacement === "below" ? 0 : "auto" });
@@ -130,9 +129,6 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
       setLayoutAnimating(false);
       if (open) {
         shell.style.overflow = "visible";
-        // The expanded panel owns the resting paint. A second tinted layer
-        // on the animation shell would hide the wallpaper behind it.
-        shell.style.backgroundColor = "transparent";
       } else {
         restClosed();
         setPresent(false);
@@ -150,7 +146,6 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
         gsap.set(shell, { width: open ? expanded.width : closed.width, height: open ? expanded.height : closed.height,
           x: open ? expanded.x : 0, borderRadius: open ? continuousRadius(16) : closed.radius,
           "--morph-corner-curvature": open ? CORNER_CURVATURE : closed.curvature,
-          backgroundColor: open ? motionColor(getComputedStyle(panel).backgroundColor) : closed.background,
           boxShadow: open ? panelShadow : CLOSED_SHADOW });
         gsap.set(compact, { opacity: open ? 0 : 1, scale: 1 });
         gsap.set(panel, { opacity: open ? 1 : 0 });
@@ -158,6 +153,9 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
         return;
       }
       setLayoutAnimating(true);
+      // The compact button and expanded panel own their paints throughout the
+      // crossfade. The shell only clips/morphs geometry; tinting it as well
+      // would double the menu's opacity until the opening animation finishes.
       shell.style.overflow = "hidden";
       const motion = open ? SHARE_MOTION.open : SHARE_MOTION.close;
       timeline = gsap.timeline({ onComplete: finish });
@@ -167,7 +165,6 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
         ease: springEase(motion.height.stiffness, motion.height.damping, motion.height.duration) }, motion.height.delay);
       timeline.to(shell, { x: open ? expanded.x : 0, borderRadius: open ? continuousRadius(16) : closed.radius,
         "--morph-corner-curvature": open ? CORNER_CURVATURE : closed.curvature,
-        backgroundColor: open ? motionColor(getComputedStyle(panel).backgroundColor) : closed.background,
         boxShadow: open ? panelShadow : CLOSED_SHADOW, duration: 0.22, ease: "power2.out" }, 0);
       timeline.to(compact, { opacity: open ? 0 : 1, duration: 0.14, ease: "power2.out" }, open ? 0 : 0.2);
       if (!open) timeline.fromTo(compact, { scale: 0.95 }, { scale: 1, duration: 0.48,

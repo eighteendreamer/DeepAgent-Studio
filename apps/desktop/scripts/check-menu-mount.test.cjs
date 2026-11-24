@@ -5,8 +5,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-function fixture() {
-  const cells = [], effects = [], sets = [], timelines = [];
+function fixture(reduced = false) {
+  const cells = [], effects = [], sets = [], timelines = [], steps = [];
   let cursor = 0, reads = 0;
   const element = () => ({ style: {}, inert: false, dataset: {},
     contains: () => false, querySelector: () => element(), querySelectorAll: () => [],
@@ -21,7 +21,7 @@ function fixture() {
       if (!cell.deps || deps.some((value, i) => value !== cell.deps[i])) effects.push({ cell, effect, deps });
     } };
   const gsap = { set(target, vars) { sets.push(vars); Object.assign(target.style, vars); }, killTweensOf() {},
-    timeline(options = {}) { const timeline = { to() { return this; }, fromTo() { return this; },
+    timeline(options = {}) { const timeline = { to(target, vars) { steps.push({ target, vars }); return this; }, fromTo() { return this; },
       call() { return this; }, kill() {}, complete() { options.onComplete?.(); } };
       timelines.push(timeline); return timeline; }, to() { return { kill() {} }; } };
   const module = { exports: {} };
@@ -41,7 +41,7 @@ function fixture() {
       if (name === '../../theme/continuousCorners') return { continuousRadius: x => x, computedCornerCurvature: () => 2, CORNER_CURVATURE: 2 };
       if (name === '../shadcn/utils') return { cn: (...args) => args.join(' ') };
       if (name === './MorphPanelLayoutContext') return { MenuTriggerOpenContext: { Provider: 'provider' }, MorphPanelLayoutContext: { Provider: 'provider' } };
-      if (name === './springMotion') return { prefersReducedMotion: () => false, motionColor: x => x,
+      if (name === './springMotion') return { prefersReducedMotion: () => reduced, motionColor: x => x,
         springEase: () => p => p, SHARE_MOTION: { open: { width: {}, height: {} }, close: { width: {}, height: {} } } };
       if (name.endsWith('.css')) return {};
       throw Error(name);
@@ -54,7 +54,7 @@ function fixture() {
       cell.cleanup?.(); cell.deps = deps; cell.cleanup = effect();
     }
   };
-  return { render, nodes, sets, timelines, get reads() { return reads; } };
+  return { render, nodes, sets, timelines, steps, get reads() { return reads; } };
 }
 
 test('mounting a closed menu performs no geometry reads or GSAP writes', () => {
@@ -76,4 +76,15 @@ test('opening and closing still measure and restore the compact control', () => 
   f.render(false);
   assert.equal(f.reads, before);
   assert.equal(f.sets.length, writes);
+});
+
+for (const reduced of [false, true]) test(`menu content owns the only background during open and close (reduced=${reduced})`, () => {
+  const f = fixture(reduced); f.render(false); f.render(true);
+  const shell = f.nodes[2];
+  assert.equal(shell.style.backgroundColor, 'transparent', 'the animation shell must not stack a second fill over the menu');
+  f.timelines.at(-1)?.complete();
+  f.render(false);
+  assert.equal(shell.style.backgroundColor, 'transparent');
+  assert.ok(f.steps.filter(step => step.target === shell).every(step => !('backgroundColor' in step.vars)),
+    'geometry and shadow animation must not add a second background');
 });
