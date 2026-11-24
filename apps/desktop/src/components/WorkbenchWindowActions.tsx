@@ -28,6 +28,7 @@ export function WorkbenchWindowActions({
           size="icon"
           onClick={onToggleRightSidebar}
           aria-label={sidebarLabel}
+          data-workbench-sidebar-toggle
           className={`h-7 w-7 rounded-md hover:bg-hover-bg ${isRightSidebarOpen ? "text-text-base" : "text-text-secondary"}`}
         >
           <SidebarRightIcon className="text-[15px]" />

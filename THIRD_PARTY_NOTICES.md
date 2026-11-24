@@ -8,6 +8,20 @@ resolved by their package managers; their notices are not duplicated here.
 This file covers material **copied into this repository** and shipped inside the
 application bundle, where the redistribution obligation is ours.
 
+## Arc UI Resizable Panels
+
+`apps/desktop/src/components/arc/` contains the free Resizable Panels component,
+its CSS Module and motion tokens from Arc UI, retrieved on 2026-11-24:
+
+- https://uiarc.dev/r/resizable-panels.json
+- https://uiarc.dev/r/arc-motion-tokens.json
+
+Arc declares its free components MIT licensed at https://uiarc.dev/llms.txt.
+The license and upstream attribution are retained in
+`apps/desktop/src/components/arc/LICENSE`. Local adaptations add controlled
+collapse and responsive overlays, map colors to DeepAgent theme tokens, and
+use the existing `framer-motion` dependency.
+
 ## Bundled plugins
 
 Plugins under `apps/desktop/src-tauri/resources/plugins/` ship inside the

@@ -360,7 +360,17 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
       {/* Top half: main content & right sidebar */}
       <div className="relative flex flex-1 min-h-0 min-w-0 w-full overflow-hidden">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+          <RightSidebarWorkbench
+            open={isRightSidebarOpen}
+            onOpenChange={setIsRightSidebarOpen}
+            tabs={sidebarTabs}
+            activeTabId={activeSidebarTabId}
+            onSelectTab={setActiveSidebarTabId}
+            onCloseTab={closeSidebarTab}
+            onShowLauncher={() => setActiveSidebarTabId("new")}
+            onSelectPlugin={handleOpenSidebarPlugin}
+            renderContext={{ activeProjectPath, envMode, selectedConnectionId }}
+          >
             <div className="flex flex-1 flex-col items-center justify-center min-w-0 px-8">
               <div className="flex-1 flex flex-col items-center justify-center max-w-3xl mx-auto w-full">
         <h1 data-app-surface="caption" className="text-[28px] font-medium text-text-base mb-8 flex-shrink-0 line-clamp-2">
@@ -671,17 +681,7 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
       </div>
             </div>
 
-            <RightSidebarWorkbench
-              open={isRightSidebarOpen}
-              tabs={sidebarTabs}
-              activeTabId={activeSidebarTabId}
-              onSelectTab={setActiveSidebarTabId}
-              onCloseTab={closeSidebarTab}
-              onShowLauncher={() => setActiveSidebarTabId("new")}
-              onSelectPlugin={handleOpenSidebarPlugin}
-              renderContext={{ activeProjectPath, envMode, selectedConnectionId }}
-            />
-        </div>
+          </RightSidebarWorkbench>
       </div>
       </div>
 

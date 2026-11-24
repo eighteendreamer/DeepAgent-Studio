@@ -28,7 +28,7 @@ html.theme-custom-background body::before {
 html.theme-custom-background :is(
   #root,
   #root > .bg-sidebar-bg,
-  .app-content-frame > .app-main-surface,
+  .app-content-frame .app-main-surface,
   [data-app-surface="workspace"],
   .app-sidebar-region .app-conversation-sidebar
 ) {
@@ -36,11 +36,11 @@ html.theme-custom-background :is(
 }
 
 /* The adjacent navigation surfaces each paint the same material once.
-   The sidebar paint follows the disclosure while it opens and closes. */
+   Arc clips the sidebar material while it opens and closes. */
 html.theme-custom-background :is(
   .app-titlebar,
   .app-navigation-rail,
-  .app-sidebar-region > [data-spring-disclosure]
+  .app-sidebar-region
 ) {
   background-color: var(--wallpaper-caption);
 }

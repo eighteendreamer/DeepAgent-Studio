@@ -1,7 +1,5 @@
 import { HoverInfo } from "./ui/HoverInfo";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import gsap from "gsap";
-import { SOFT_SPRING, prefersReducedMotion, springEase } from "./ui/springMotion";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { SidebarPluginHeader } from "./SidebarPluginHeader";
 import { ToolLauncherPanel, type ToolLauncherCard } from "./ToolLauncherPanel";
@@ -16,10 +14,10 @@ import {
   type PluginType,
 } from "./plugins/pluginRegistry";
 import { usePluginAppCards } from "./plugins/usePluginAppCards";
-import { SIDEBAR_MIN_WIDTH, useResizableSidebar } from "../hooks/useResizableSidebar";
-import { usePanelPresence } from "../hooks/usePanelPresence";
+import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizable-panels";
 import { openStudioCanvasWindow } from "../api";
 import { message } from "./message";
+import { Button } from "./shadcn/button";
 
 const STUDIO_CANVAS_CARD: ToolLauncherCard = {
   type: "canvas",
@@ -30,6 +28,8 @@ const STUDIO_CANVAS_CARD: ToolLauncherCard = {
 
 interface RightSidebarWorkbenchProps {
   open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
   tabs: PluginTab[];
   activeTabId: string;
   onSelectTab: (id: string) => void;
@@ -40,10 +40,20 @@ interface RightSidebarWorkbenchProps {
   extraActions?: React.ReactNode;
 }
 
-const SIDEBAR_ANIM_MS = 400;
+const MIN_CHAT_WIDTH = 500;
+const SIDEBAR_MIN_WIDTH = {
+  launcher: 280,
+  chat: 420,
+  files: 400,
+  browser: 380,
+  terminal: 360,
+  default: 340,
+} as const;
 
 export function RightSidebarWorkbench({
   open,
+  onOpenChange,
+  children,
   tabs,
   activeTabId,
   onSelectTab,
@@ -54,8 +64,8 @@ export function RightSidebarWorkbench({
   extraActions,
 }: RightSidebarWorkbenchProps) {
   const [pluginAppCards] = usePluginAppCards(open);
-  const presence = usePanelPresence(open, SIDEBAR_ANIM_MS);
-  const shellRef = useRef<HTMLElement | null>(null);
+  const panelId = useId();
+  const [isMaximized, setIsMaximized] = useState(false);
 
   const visibleTabs = useMemo(
     () => tabs.filter((tab) => getPluginDefinition(tab.type) != null),
@@ -87,12 +97,6 @@ export function RightSidebarWorkbench({
     }
   }, [activeTab, showPluginContent]);
 
-  const { width, sidebarRef, isResizing, startResizing, isMaximized, toggleMaximize, resetMaximize } =
-    useResizableSidebar({ defaultWidth: 400, minWidth: sidebarMinWidth });
-  const setShellRef = useCallback((node: HTMLElement | null) => {
-    shellRef.current = node;
-    sidebarRef(node);
-  }, [sidebarRef]);
   const availablePluginCards = pluginAppCards;
   const launcherCards: ToolLauncherCard[] = useMemo(
     () => [...availablePluginCards, STUDIO_CANVAS_CARD],
@@ -101,32 +105,9 @@ export function RightSidebarWorkbench({
 
   const showHeader = visibleTabs.length > 0;
 
-  const targetShellWidth = showPluginContent ? Math.max(width, sidebarMinWidth) : width;
-
   useEffect(() => {
-    if (tabs.length === 0) resetMaximize();
-  }, [resetMaximize, tabs.length]);
-
-  useLayoutEffect(() => {
-    const shell = shellRef.current;
-    if (!shell || !presence.shouldRender) return;
-    shell.inert = !open;
-    const content = shell.firstElementChild;
-    if (isMaximized) {
-      gsap.set(shell, { clearProps: "width" });
-      const fade = content ? gsap.to(content, { opacity: open ? 1 : 0,
-        duration: prefersReducedMotion() ? 0 : 0.18 }) : null;
-      return () => { fade?.kill(); };
-    }
-    const instant = isResizing || prefersReducedMotion();
-    const timeline = gsap.timeline();
-    timeline.to(shell, { width: open ? targetShellWidth : 0,
-      duration: instant ? 0 : 0.36,
-      ease: springEase(SOFT_SPRING.stiffness, SOFT_SPRING.damping, 0.36) }, 0);
-    if (content) timeline.to(content, { opacity: open ? 1 : 0,
-      duration: instant ? 0 : open ? 0.24 : 0.14, ease: "power2.out" }, 0);
-    return () => { timeline.kill(); };
-  }, [open, presence.shouldRender, targetShellWidth, isResizing, isMaximized]);
+    if (!open || tabs.length === 0) setIsMaximized(false);
+  }, [open, tabs.length]);
 
   const handleLauncherSelect = (card: ToolLauncherCard) => {
     if (card.type === STUDIO_CANVAS_CARD.type) {
@@ -142,8 +123,6 @@ export function RightSidebarWorkbench({
     }
     onSelectPlugin(card as PluginToolCard);
   };
-
-  if (!presence.shouldRender && !subagentTab) return null;
 
   const tabContent = (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -161,9 +140,10 @@ export function RightSidebarWorkbench({
     activeTab?.type === "files" || extraActions ? (
       <>
         {activeTab?.type === "files" ? (
-          <HoverInfo content={isMaximized ? "退出全屏文件视图" : "全屏文件视图"}><button
-            type="button"
-            onClick={toggleMaximize}
+          <HoverInfo content={isMaximized ? "退出全屏文件视图" : "全屏文件视图"}><Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setIsMaximized((value) => !value)}
             className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-base"
 
           >
@@ -172,51 +152,25 @@ export function RightSidebarWorkbench({
             ) : (
               <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
             )}
-          </button></HoverInfo>
+          </Button></HoverInfo>
         ) : null}
         {extraActions}
       </>
     ) : null;
 
-  if (isMaximized) {
-    return (
-      <aside
-        ref={setShellRef}
-        className="right-sidebar-workbench absolute inset-0 z-40 h-full overflow-hidden is-maximized"
-      >
-        <div data-app-surface="workspace" className="relative flex h-full w-full flex-col overflow-hidden bg-bg-base">
-          <SidebarPluginHeader
-            tabs={visibleTabs}
-            activeTabId={activeTabId}
-            onSelectTab={onSelectTab}
-            onCloseTab={onCloseTab}
-            onShowLauncher={onShowLauncher}
-            availablePlugins={availablePluginCards}
-            onSelectPlugin={(plugin) => onSelectPlugin(plugin as PluginToolCard & { type: PluginType })}
-            reserveRightActionsSpace
-            extraActions={headerExtraActions}
-          />
-          {tabContent}
-        </div>
-      </aside>
-    );
-  }
-
   return (
-    <aside
-      ref={setShellRef}
-      className={`right-sidebar-workbench relative flex h-full flex-shrink-0 overflow-hidden ${showingSubagent ? "max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-0 max-[900px]:z-30 max-[900px]:max-w-full max-[900px]:border-l max-[900px]:border-border-theme" : ""} ${isResizing ? "is-resizing" : ""}`}
-      style={{ width: 0 }}
-    >
-      <div data-app-surface="workspace" className="relative flex h-full shrink-0 flex-col overflow-hidden bg-bg-base" style={{ width: showingSubagent ? `min(${targetShellWidth}px, 100%)` : targetShellWidth }}>
-        <div
-          className={`panel-resize-handle-col ${isResizing ? "is-active" : ""}`}
-          onMouseDown={(e) => {
-            e.preventDefault();
-            startResizing();
-          }}
-        />
-
+    <ResizablePanels label="对话与工作区" className={`workbench-panel-split ${isMaximized ? "is-maximized" : ""}`}
+      overlay={isMaximized ? 1 : undefined} overlayBelow={MIN_CHAT_WIDTH + sidebarMinWidth}>
+      <ResizablePanel id={`${panelId}-conversation`} label="对话" defaultSize={70} minSize={MIN_CHAT_WIDTH}>
+        {children}
+      </ResizablePanel>
+      <ResizablePanel id={`${panelId}-workspace`} label="工作区" defaultSize={30} minSize={sidebarMinWidth}
+        overlaySize={Math.max(400, sidebarMinWidth)} collapsible collapsed={!open}
+        onCollapsedChange={(collapsed) => {
+          onOpenChange(!collapsed);
+          if (collapsed) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>("[data-workbench-sidebar-toggle]")?.focus());
+        }} className="right-sidebar-workbench">
+      <div data-app-surface="workspace" className="relative flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-bg-base">
         {showHeader && (
           <SidebarPluginHeader
             tabs={visibleTabs}
@@ -233,7 +187,8 @@ export function RightSidebarWorkbench({
 
         {tabContent}
       </div>
-    </aside>
+      </ResizablePanel>
+    </ResizablePanels>
   );
 }
 

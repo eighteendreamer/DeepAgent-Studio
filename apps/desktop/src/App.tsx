@@ -12,7 +12,7 @@ import { SurfaceVisibility } from "./components/ui/SurfaceVisibility";
 import { SettingsView } from "./components/SettingsView";
 import { listHarnessProviders } from "./harnessModelsApi";
 import { DEFAULT_SETTINGS_CATEGORY, SettingsSidebar } from "./components/SettingsSidebar";
-import { SpringDisclosure } from "./components/ui/SpringDisclosure";
+import { ResizablePanel, ResizablePanels } from "./components/arc/resizable-panels/resizable-panels";
 import { MessageSendMotionContext, useMessageSendMotionController } from "./components/ui/MessageSendMotionContext";
 import { ProcessStoreContext } from "./components/chat-timeline/ProcessDisclosureContext";
 import {
@@ -91,7 +91,6 @@ import { AppContextMenu } from "./components/AppContextMenu";
 import { TrustDialog } from "./components/TrustDialog";
 import { Sidebar } from "./components/Sidebar";
 import { AppNavigationRail } from "./components/AppNavigationRail";
-import { Button } from "./components/shadcn/button";
 import { changeSidebarPreferences, loadSidebarPreferences, useSidebarPreferences } from "./components/sidebarPreferences";
 import { SidebarSectionDialog } from "./components/SidebarSectionDialog";
 import { sessionDeepLink, sessionWorkingDirectory, openSessionTarget } from "./api";
@@ -2735,8 +2734,7 @@ export function App() {
   const [remoteConnection, setRemoteConnection] = useState<SshConnection | null>(null);
 
   const toggleLeftSidebar = useCallback(() => {
-    // SpringDisclosure owns this layout animation. View Transition snapshots
-    // lift the square main surface out of the shared frame's rounded clip.
+    // Arc owns layout motion; toolbar buttons and drag collapse share this state.
     setIsSidebarOpen((open) => !open);
   }, []);
 
@@ -2851,10 +2849,11 @@ export function App() {
           onOpenRemote={() => navigateFromRail("remote")}
           onOpenCanvas={() => { void openStudioCanvasWindow().catch(error => message.error(`打开无限画板失败：${String(error)}`)); closeCompactSidebar(); }}
           onOpenSettings={() => navigateFromRail("settings")} onPrepareSurface={preloadSurface} onLogout={onLogout} />
-        <div className="app-content-frame">
-        {isCompactLayout && isSidebarOpen && <Button variant="ghost" className="app-sidebar-backdrop" aria-label={t("sidebar.collapseSidebar")} tabIndex={-1} onClick={dismissLeftSidebar} />}
+        <ResizablePanels className="app-content-frame" label="目录与主工作区" overlay={isCompactLayout ? 0 : undefined}>
+        <ResizablePanel id="app-directory-panel" label="目录" defaultSize={22} minSize={200} maxSize={360}
+          overlaySize={view === "settings" || view === "remote" ? 240 : 256} collapsible collapsed={!isSidebarOpen}
+          onCollapsedChange={(collapsed) => { if (collapsed) dismissLeftSidebar(); else setIsSidebarOpen(true); }} className="app-sidebar-panel">
         <div ref={sidebarRegionRef} id="app-context-sidebar" className="app-sidebar-region">
-        <SpringDisclosure open={isSidebarOpen} axis="width" size={view === "settings" || view === "remote" ? 240 : 256} unmountOnExit>
           {view !== "settings" && view !== "remote" && (
             <div className="flex h-full w-full flex-shrink-0 overflow-hidden">
               <Sidebar
@@ -2896,8 +2895,8 @@ export function App() {
             </div>
           )}
           {view === "settings" && (
-            <div className="flex h-full w-[240px] flex-shrink-0 overflow-hidden">
-              <Suspense fallback={<div className="h-full w-[240px] bg-sidebar-bg" />}>
+            <div className="flex h-full w-full min-w-0 overflow-hidden">
+              <Suspense fallback={<div className="h-full w-full bg-sidebar-bg" />}>
                 <SettingsSidebar
                   onBack={goBack}
                   activeCategoryId={activeSettingsCategory}
@@ -2907,7 +2906,7 @@ export function App() {
             </div>
           )}
           {view === "remote" && (
-            <div className="flex h-full w-[240px] flex-shrink-0 overflow-hidden">
+            <div className="flex h-full w-full min-w-0 overflow-hidden">
               <Suspense fallback={<RemoteSidebarFallback />}>
                 <RemoteSidebar
                   selected={remoteConnection}
@@ -2917,9 +2916,10 @@ export function App() {
               </Suspense>
             </div>
           )}
-        </SpringDisclosure>
         </div>
+        </ResizablePanel>
 
+        <ResizablePanel id="app-main-panel" label="主工作区" defaultSize={78} minSize={360} className="app-main-panel">
         <main
           ref={mainSurfaceRef}
           className="app-main-surface relative flex flex-1 overflow-hidden"
@@ -3029,7 +3029,8 @@ export function App() {
           </Suspense>
           </MessageSendMotionContext.Provider>
         </main>
-        </div>
+        </ResizablePanel>
+        </ResizablePanels>
       </div>
 
       {/* Overlays */}

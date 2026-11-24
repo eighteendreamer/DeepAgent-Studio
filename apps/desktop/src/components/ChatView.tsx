@@ -1114,7 +1114,20 @@ export function ChatView({
       />
 
       {/* Top half: conversation flow & overlay */}
-      <div className="relative flex flex-1 min-h-0 min-w-0 w-full overflow-hidden">
+      <RightSidebarWorkbench
+        open={isRightSidebarOpen}
+        onOpenChange={setIsRightSidebarOpen}
+        tabs={sidebarTabs}
+        activeTabId={activeSidebarTabId}
+        onSelectTab={selectSidebarTab}
+        onCloseTab={closeSidebarTab}
+        onShowLauncher={() => setActiveSidebarTabId("new")}
+        onSelectPlugin={handleOpenSidebarPlugin}
+        renderContext={{ activeProjectPath, envMode, selectedConnectionId, sessionId,
+          onProjectMapStatusChange: setMapStatus,
+          subagent: subagentSelection ? { agents: subagentAgents, select: openSubagent, locate: locateSubagent } : undefined,
+        }}
+      >
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="app-chat-header relative flex h-14 w-full flex-shrink-0 items-center justify-between pl-5 pr-6">
           <div className="relative min-w-0 flex-1 pr-28">
@@ -1276,20 +1289,7 @@ export function ChatView({
 
           </div>
         </div>
-          <RightSidebarWorkbench
-            open={isRightSidebarOpen}
-            tabs={sidebarTabs}
-            activeTabId={activeSidebarTabId}
-            onSelectTab={selectSidebarTab}
-              onCloseTab={closeSidebarTab}
-              onShowLauncher={() => setActiveSidebarTabId("new")}
-              onSelectPlugin={handleOpenSidebarPlugin}
-              renderContext={{ activeProjectPath, envMode, selectedConnectionId, sessionId,
-                onProjectMapStatusChange: setMapStatus,
-                subagent: subagentSelection ? { agents: subagentAgents, select: openSubagent, locate: locateSubagent } : undefined,
-              }}
-            />
-      </div>
+      </RightSidebarWorkbench>
 
       {bottomPanelPresence.shouldRender && (
             <div
