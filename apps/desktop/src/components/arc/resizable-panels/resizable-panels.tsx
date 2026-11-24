@@ -5,9 +5,8 @@
 // the application's existing framer-motion runtime rather than a second copy.
 import { Children, Fragment, isValidElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from "react";
-import { AnimatePresence, animate, motion, motionValue, useReducedMotion, useTransform } from "framer-motion";
-import type { AnimationPlaybackControls, MotionValue, TargetAndTransition, ValueAnimationTransition } from "framer-motion";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { animate, motion, motionValue, useReducedMotion, useTransform } from "framer-motion";
+import type { AnimationPlaybackControls, MotionValue, ValueAnimationTransition } from "framer-motion";
 import { motionTokens } from "../motion-tokens";
 import styles from "./resizable-panels.module.css";
 import { Button } from "../../shadcn/button";
@@ -23,7 +22,7 @@ export interface ResizablePanelProps {
   /** Width in px where the pane starts to resist. Its content never reflows below it; it clips and fades instead. */
   minSize?: number;
   maxSize?: number;
-  /** Dragging well past the minimum, or flicking toward the edge, snaps the pane closed. Its divider then shows a restore tab. */
+  /** Dragging well past the minimum, or flicking toward the edge, snaps the pane closed. */
   collapsible?: boolean;
   defaultCollapsed?: boolean;
   /** Controlled counterpart to defaultCollapsed, shared with toolbar buttons. */
@@ -72,11 +71,6 @@ const collapseAt = (min: number) => min - Math.max(min * .5, 40);
 /** Short momentum projection, used only to decide whether a flick collapses or restores a pane. */
 const project = (velocity: number, rate = .99) => velocity / 1000 * rate / (1 - rate);
 const toShares = (values: number[]) => { const total = values.reduce((sum, value) => sum + value, 0) || 1; return values.map(value => value / total * 100); };
-
-const tabIn = { opacity: 0, scale: .6, filter: `blur(${motionTokens.blur.subtle}px)` };
-const tabRest = { opacity: 1, scale: 1, filter: "blur(0px)" };
-const tabOut = { ...tabIn, transition: { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.standard] } } satisfies TargetAndTransition;
-const tabEnter = { ...motionTokens.spring.snappy, opacity: { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.enter] }, filter: { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.enter] } } as const;
 
 function velocityOf(samples: [number, number][], now: number) {
   const recent = samples.filter(([time]) => now - time <= 90);
@@ -290,9 +284,7 @@ export function ResizablePanels({ label, children, onLayoutChange, className, ov
     setResizing(null);
     const { handle, pair, lo, hi } = current;
     if (!current.moved) {
-      // A press on a divider that hides a pane brings it back.
-      if (current.startMode !== "open" && !cancelled) restore(handle, current.startMode);
-      else commit();
+      commit();
       return;
     }
     const raw = current.a0 + event.clientX - current.startX;
@@ -398,7 +390,7 @@ export function ResizablePanels({ label, children, onLayoutChange, className, ov
     }}>
     {configs.map((config, index) => <Fragment key={config.id}>
       {index > 0 && <Handle before={configs[index - 1]!} after={config} share={shares[index - 1]!} available={available} limits={available ? limits(index - 1, shares[index - 1]! / 100 * available, shares[index]! / 100 * available) : null}
-        mode={collapsed[index - 1] ? "before" : collapsed[index] ? "after" : "open"} active={resizing === index - 1} reduced={reduced}
+        mode={collapsed[index - 1] ? "before" : collapsed[index] ? "after" : "open"} active={resizing === index - 1}
         onPointerDown={event => onPointerDown(index - 1, event)} onPointerMove={onPointerMove} onPointerUp={event => finish(event, false)} onPointerCancel={event => finish(event, true)}
         onKeyDown={event => onKeyDown(index - 1, event)} onDoubleClick={reset} />}
       <Pane config={config} size={sizes[index]!} fade={fades[index]!} collapsed={collapsed[index]!} free={free[index]!} overlay={overlayIndex === index}
@@ -421,26 +413,20 @@ function Pane({ config, size, fade, collapsed, free, overlay, blocked, anchor, m
 }
 
 type HandleProps = {
-  before: ResizablePanelProps; after: ResizablePanelProps; share: number; available: number; limits: { lo: number; hi: number } | null; mode: Mode; active: boolean; reduced: boolean;
+  before: ResizablePanelProps; after: ResizablePanelProps; share: number; available: number; limits: { lo: number; hi: number } | null; mode: Mode; active: boolean;
   onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void; onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void; onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onPointerCancel: (event: ReactPointerEvent<HTMLDivElement>) => void; onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void; onDoubleClick: () => void;
 };
 
-/** A one pixel divider with a wider grab area. It shows a grip while hovered or dragged, and a restore tab once a neighbouring pane is hidden. */
-function Handle({ before, after, share, available, limits, mode, active, reduced, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onKeyDown, onDoubleClick }: HandleProps) {
+/** A one pixel divider with a wider grab area, hidden while a neighbouring pane is collapsed. */
+function Handle({ before, after, share, available, limits, mode, active, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onKeyDown, onDoubleClick }: HandleProps) {
   const now = Math.round(share);
   const min = limits && available ? Math.round(limits.lo / available * 100) : 0;
   const max = limits && available ? Math.round(limits.hi / available * 100) : 100;
-  const hidden = mode === "before" ? before.label : mode === "after" ? after.label : null;
   return <div role="separator" tabIndex={0} aria-orientation="vertical" aria-controls={`${before.id} ${after.id}`} aria-label={`调整${before.label}与${after.label}的宽度`} aria-valuenow={now} aria-valuemin={Math.min(min, now)} aria-valuemax={Math.max(max, now)}
-    aria-valuetext={hidden ? `${hidden}已收起，按 Enter 展开` : `${now}%`} className={styles.handle} data-slot="resizable-handle" data-collapsed={mode === "open" ? undefined : mode} data-active={active || undefined}
+    aria-valuetext={`${now}%`} className={styles.handle} data-slot="resizable-handle" data-collapsed={mode === "open" ? undefined : mode} data-active={active || undefined}
     onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onKeyDown={onKeyDown} onDoubleClick={onDoubleClick}>
     <span className={styles.grip} aria-hidden="true" />
-    <AnimatePresence initial={false}>
-      {mode !== "open" && <motion.span key={mode} className={styles.restore} data-side={mode} aria-hidden="true" initial={reduced ? { opacity: 0 } : tabIn} animate={tabRest} exit={reduced ? { opacity: 0, transition: { duration: motionTokens.duration.instant } } : tabOut} transition={reduced ? { duration: motionTokens.duration.instant } : tabEnter}>
-        {mode === "before" ? <ChevronRight size={14} strokeWidth={1.75} /> : <ChevronLeft size={14} strokeWidth={1.75} />}
-      </motion.span>}
-    </AnimatePresence>
   </div>;
 }
 

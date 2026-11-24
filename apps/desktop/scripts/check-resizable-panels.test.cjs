@@ -88,10 +88,9 @@ test("reversing a collapse gesture before release leaves the directory open", ()
   assert.equal(h.collapsedRef.current[0], false);
 });
 
-test("clicking the collapsed restore handle restores the previous directory width", () => {
+test("the toolbar restores the previous directory width after collapse", () => {
   const h = fixture(); h.collapse(0, "before");
-  h.drag.current = { handle: 0, pointer: 1, moved: false, startMode: "before" };
-  h.finish(h.event(), false);
+  h.restore(0, "before");
   assert.deepEqual(h.values, [256, 944]);
   assert.equal(h.collapsedRef.current[0], false);
 });
