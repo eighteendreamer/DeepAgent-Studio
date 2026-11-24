@@ -1,0 +1,44 @@
+.root {
+  position: relative;
+  isolation: isolate;
+  container: skills / inline-size;
+}
+
+.page {
+  --skills-detail-width: min(560px, 100%);
+  padding: 40px 48px;
+  clip-path: inset(0 0 0 0);
+  transition: clip-path 200ms cubic-bezier(.2, .8, .2, 1);
+}
+
+/* Hide only the pixels covered by the translucent sheet, so its material
+   reveals the wallpaper rather than a second layer of list text. No reflow. */
+.root[data-detail-open="true"] .page {
+  clip-path: inset(0 var(--skills-detail-width) 0 0);
+}
+.installedGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; }
+.marketGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+
+.markdown { overflow-wrap: anywhere; }
+.markdown table { display: block; max-width: 100%; overflow-x: auto; }
+.markdown img { max-width: 100%; height: auto; }
+.markdown pre { max-width: 100%; overflow-x: auto; }
+
+@container skills (width < 900px) {
+  .marketGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container skills (width < 720px) {
+  .page { --skills-detail-width: 100%; padding: 24px; }
+  .installedGrid { grid-template-columns: minmax(0, 1fr); }
+  .detail { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page { transition: none; }
+}
+
+@container skills (width < 460px) {
+  .page { padding: 20px 16px; }
+  .marketGrid { grid-template-columns: minmax(0, 1fr); }
+}

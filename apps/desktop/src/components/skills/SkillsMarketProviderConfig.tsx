@@ -27,6 +27,8 @@ import {
   skillMarketTestKey,
 } from "../../api";
 import { message } from "../message";
+import { Input } from "../shadcn/input";
+import { Button } from "../shadcn/button";
 
 export interface SkillsMarketProviderConfigProps {
   /** When true, the popover is mounted and visible. */
@@ -182,8 +184,9 @@ export function SkillsMarketProviderConfig({
     <div
       ref={rootRef}
       role="dialog"
+      data-app-surface="popover"
       aria-label={t("skillsmp.title")}
-      className="absolute right-0 top-full mt-2 z-30 w-80 bg-white rounded-xl shadow-[0_8px_28px_rgb(0,0,0,0.16)] border border-border-theme p-4"
+      className="absolute right-0 top-full mt-2 z-30 w-80 max-w-[calc(100cqw-2rem)] bg-elevated-bg rounded-xl shadow-md border border-border-theme p-4"
     >
       {/* Header */}
       <div className="flex items-start justify-between mb-2">
@@ -195,14 +198,14 @@ export function SkillsMarketProviderConfig({
             {t("skillsmp.description")}
           </p>
         </div>
-        <HoverInfo content={t("skillsmp.close")}><button
+        <HoverInfo content={t("skillsmp.close")}><Button variant="ghost" size="icon"
           onClick={onClose}
-          className="text-text-secondary hover:text-text-base ml-2"
+          className="h-7 w-7 text-text-secondary hover:text-text-base ml-2"
 
           aria-label={t("skillsmp.close")}
         >
           <FontAwesomeIcon icon={["fas", "xmark"]} className="text-xs" />
-        </button></HoverInfo>
+        </Button></HoverInfo>
       </div>
 
       <div className="border-t border-border-theme my-3" />
@@ -218,12 +221,12 @@ export function SkillsMarketProviderConfig({
       <label className="block text-xs font-medium text-text-base mb-1">
         {t("skillsmp.api_key_label")}
       </label>
-      <input
+      <Input
         type="password"
         autoComplete="off"
         spellCheck={false}
         placeholder={t("skillsmp.api_key_placeholder")}
-        className="w-full bg-gray-50 border border-border-theme rounded-md px-2.5 py-1.5 text-sm text-text-base outline-none focus:border-gray-300 focus:bg-white transition-colors"
+        className="w-full bg-ui-tint shadow-none text-sm"
         value={keyDraft}
         onChange={(e) => {
           setKeyDraft(e.target.value);
@@ -269,20 +272,20 @@ export function SkillsMarketProviderConfig({
 
       {/* Action buttons */}
       <div className="flex items-center gap-2 mt-3">
-        <button
+        <Button size="sm"
           onClick={handleSave}
           disabled={saving || keyDraft.trim().length === 0}
-          className="flex-1 px-3 py-1.5 text-xs rounded-md bg-text-base text-white hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
+          className="flex-1"
         >
           {saving ? t("skillsmp.saving") : t("skillsmp.save")}
-        </button>
-        <button
+        </Button>
+        <Button variant="ghost" size="sm"
           onClick={handleTest}
           disabled={testing}
-          className="flex-1 px-3 py-1.5 text-xs rounded-md bg-black/5 text-text-base hover:bg-black/5 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          className="flex-1 bg-ui-tint"
         >
           {testing ? t("skillsmp.testing") : t("skillsmp.test_connection")}
-        </button>
+        </Button>
       </div>
 
       {/* Test result banner */}
@@ -290,13 +293,13 @@ export function SkillsMarketProviderConfig({
 
       {/* Clear key (only when custom key is saved) */}
       {hasCustomKey && (
-        <button
+        <Button variant="ghost" size="sm"
           onClick={handleClear}
           disabled={clearing}
           className="mt-3 w-full text-xs text-red-600 hover:bg-red-50 rounded-md py-1.5 transition-colors disabled:opacity-50"
         >
           {clearing ? t("skillsmp.clearing") : t("skillsmp.clear_key")}
-        </button>
+        </Button>
       )}
     </div>
   );

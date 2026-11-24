@@ -108,7 +108,8 @@ html.theme-custom-background .app-input-surface [data-composer-placeholder] {
 html.theme-custom-background :is(
   .markdown-code-surface,
   .markdown-inline-code,
-  [data-slot="code-block"]
+  [data-slot="code-block"],
+  [data-app-surface="sheet"]
 ) {
   background-color: var(--wallpaper-code);
 }

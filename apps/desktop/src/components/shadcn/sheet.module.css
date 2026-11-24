@@ -1,0 +1,44 @@
+.portal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+}
+
+.contained { position: absolute; }
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 20%);
+  pointer-events: auto;
+  transition: opacity 180ms ease;
+}
+
+.content {
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  min-width: 0;
+  overflow: hidden;
+  border-left: 1px solid var(--theme-border);
+  background: var(--theme-bg);
+  color: var(--theme-fg);
+  pointer-events: auto;
+  outline: none;
+  transition: transform 200ms cubic-bezier(.2, .8, .2, 1), opacity 180ms ease;
+}
+
+.content[data-starting-style], .content[data-ending-style] {
+  transform: translateX(100%);
+  opacity: 0;
+}
+
+.backdrop[data-starting-style], .backdrop[data-ending-style] { opacity: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .content, .backdrop { transition: none; }
+}

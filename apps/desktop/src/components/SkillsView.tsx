@@ -1,28 +1,18 @@
 import { HoverInfo } from "./ui/HoverInfo";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  Box,
-  Code,
   FileArchive,
-  GitBranch,
-  Globe,
-  Layers,
-  PenLine,
   RefreshCw,
   Search,
-  Server,
   Settings,
-  Terminal,
-  X,
-  type LucideIcon,
+  Trash2,
 } from "lucide-react";
-import type { MarketSkill, Skill, SkillActivation, SortBy } from "../types";
+import type { MarketSkill, Skill, SortBy } from "../types";
 import {
   listSkills,
   reloadSkills,
   uninstallSkill,
-  activateSkill,
   installSkillFromZip,
   isTauri,
   skillMarketSearch,
@@ -32,20 +22,12 @@ import { MarketSkillCard } from "./skills/MarketSkillCard";
 import { SkillInstallDialog } from "./skills/SkillInstallDialog";
 import { SkillsMarketProviderConfig } from "./skills/SkillsMarketProviderConfig";
 import { Button } from "./shadcn/button";
-
-// Map a skill id (or name) to an icon + accent color, falling back to a cube.
-function visualFor(skill: Skill): { icon: LucideIcon; bg: string } {
-  const map: Record<string, { icon: LucideIcon; bg: string }> = {
-    "agent-browser": { icon: Globe, bg: "bg-gray-100 text-gray-600" },
-    "code-review-skill": { icon: Code, bg: "bg-purple-100 text-purple-600" },
-    "mcp-builder": { icon: Server, bg: "bg-indigo-100 text-indigo-600" },
-    "planning-with-files": { icon: PenLine, bg: "bg-blue-100 text-blue-600" },
-    "rust-backend-review": { icon: GitBranch, bg: "bg-orange-100 text-orange-600" },
-    "ui-ux-pro-max-skill": { icon: Layers, bg: "bg-green-100 text-green-600" },
-    "webapp-testing": { icon: Terminal, bg: "bg-yellow-100 text-yellow-700" },
-  };
-  return map[skill.id] ?? { icon: Box, bg: "bg-gray-100 text-gray-600" };
-}
+import { Input } from "./shadcn/input";
+import { Sheet, SheetTrigger } from "./shadcn/sheet";
+import { SurfaceVisibility } from "./ui/SurfaceVisibility";
+import { SkillDetailSheet } from "./skills/SkillDetailSheet";
+import { visualFor } from "./skills/skillVisual";
+import styles from "./skills/SkillsView.module.css";
 
 function useOriginLabel() {
   const { t } = useTranslation();
@@ -73,6 +55,8 @@ const MARKET_SORT_BY: SortBy = "stars"; // hardcoded for v1; settings UI is task
 export function SkillsView() {
   const { t } = useTranslation();
   const originLabel = useOriginLabel();
+  const visible = useContext(SurfaceVisibility);
+  const container = useRef<HTMLDivElement>(null);
 
   // ---------------- shared state ----------------
   const [marketTab, setMarketTab] = useState<MarketTab>("installed"); // R8.1: default = installed
@@ -82,7 +66,13 @@ export function SkillsView() {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Skill | null>(null);
-  const [activation, setActivation] = useState<SkillActivation | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const showDetail = detailOpen && visible && marketTab === "installed";
+
+  useEffect(() => {
+    if (!visible || marketTab !== "installed") setDetailOpen(false);
+    if (!visible) setProviderConfigOpen(false);
+  }, [visible, marketTab]);
 
   // ---------------- market-tab state ----------------
   const [marketSkills, setMarketSkills] = useState<MarketSkill[]>([]);
@@ -255,16 +245,14 @@ export function SkillsView() {
     );
   }
 
-  async function onSelect(skill: Skill) {
+  function onSelect(skill: Skill) {
     setSelected(skill);
-    setActivation(await activateSkill(skill.id));
   }
 
   async function onUninstall(skill: Skill) {
     await uninstallSkill(skill.id);
     if (selected?.id === skill.id) {
-      setSelected(null);
-      setActivation(null);
+      setDetailOpen(false);
     }
     await refresh(false);
   }
@@ -274,203 +262,150 @@ export function SkillsView() {
     "h-8 w-8 bg-ui-tint text-text-secondary hover:bg-ui-tint-strong hover:text-text-base disabled:cursor-not-allowed disabled:opacity-40";
 
   return (
-    <div className="w-full h-full flex bg-white overflow-hidden">
-      <div className="flex-1 flex flex-col overflow-y-auto px-12 py-10">
-        {/* Page header */}
-        <div className="mb-6 w-full max-w-5xl mx-auto">
-          <h1 className="text-3xl font-semibold text-text-base mb-2">{t("skillsView.title")}</h1>
-          <p className="text-sm text-text-secondary">
-            {t("skillsView.subtitle1")}
-            <code className="text-[12px] bg-gray-100 px-1.5 py-0.5 rounded">.deepagent/skills</code>
-            {t("skillsView.subtitle2")}
-          </p>
-        </div>
-
-        {/* Top toolbar: tab pills + search + tab-specific actions */}
-        <div className="flex items-center justify-between gap-3 w-full max-w-5xl mx-auto mb-6 flex-wrap">
-          {/* Tab pills */}
-          <div className="inline-flex items-center bg-gray-100 rounded-full p-1">
-            <button
-              onClick={() => setMarketTab("market")}
-              className={`px-4 py-1.5 text-sm rounded-full transition-colors ${
-                marketTab === "market"
-                  ? "bg-white text-text-base shadow-sm"
-                  : "text-text-secondary hover:text-text-base"
-              }`}
-            >
-              {t("skillsView.tab_market")}
-            </button>
-            <button
-              onClick={() => {
-                setMarketTab("installed");
-                setProviderConfigOpen(false);
-              }}
-              className={`px-4 py-1.5 text-sm rounded-full transition-colors ${
-                marketTab === "installed"
-                  ? "bg-white text-text-base shadow-sm"
-                  : "text-text-secondary hover:text-text-base"
-              }`}
-            >
-              {t("skillsView.tab_installed")}
-            </button>
+    <Sheet modal={false} open={showDetail} onOpenChange={setDetailOpen}>
+      <div ref={container} data-app-surface="workspace" data-detail-open={showDetail}
+        className={`${styles.root} w-full h-full flex bg-bg-base overflow-hidden`}>
+        <div className={`${styles.page} min-w-0 flex-1 flex flex-col overflow-y-auto`}>
+          {/* Page header */}
+          <div className="mb-6 w-full max-w-5xl mx-auto">
+            <h1 className="text-3xl font-semibold text-text-base mb-2">{t("skillsView.title")}</h1>
+            <p className="text-sm text-text-secondary">
+              {t("skillsView.subtitle1")}
+              <code className="markdown-inline-code text-[12px] bg-ui-tint px-1.5 py-0.5 rounded">.deepagent/skills</code>
+              {t("skillsView.subtitle2")}
+            </p>
           </div>
 
-          <div className="ml-auto flex items-center gap-2">
-            <div className="flex h-8 w-64 min-w-[12rem] items-center rounded-lg bg-ui-tint transition-colors duration-150 ease-out focus-within:bg-ui-tint-strong">
-              <Search className="ml-3 h-3.5 w-3.5 shrink-0 text-text-secondary" aria-hidden="true" />
-              <input
-                type="search"
-                placeholder={t("skillsView.market_search_placeholder")}
-                className="h-full min-w-0 flex-1 border-0 bg-transparent pl-2 pr-3 text-[12px] text-text-base outline-none placeholder:text-text-secondary"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
+          {/* Top toolbar: tab pills + search + tab-specific actions */}
+          <div className="flex items-center justify-between gap-3 w-full max-w-5xl mx-auto mb-6 flex-wrap">
+            {/* Tab pills */}
+            <div data-app-surface="card" className="inline-flex items-center bg-ui-tint rounded-full p-1">
+              <Button variant="ghost" size="sm" aria-pressed={marketTab === "market"}
+                onClick={() => { setDetailOpen(false); setMarketTab("market"); }}
+                className={`px-4 text-sm rounded-full ${
+                  marketTab === "market"
+                    ? "bg-ui-tint-strong text-text-base"
+                    : "text-text-secondary hover:text-text-base"
+                }`}
+              >
+                {t("skillsView.tab_market")}
+              </Button>
+              <Button variant="ghost" size="sm" aria-pressed={marketTab === "installed"}
+                onClick={() => {
+                  setMarketTab("installed");
+                  setProviderConfigOpen(false);
+                }}
+                className={`px-4 text-sm rounded-full ${
+                  marketTab === "installed"
+                    ? "bg-ui-tint-strong text-text-base"
+                    : "text-text-secondary hover:text-text-base"
+                }`}
+              >
+                {t("skillsView.tab_installed")}
+              </Button>
             </div>
 
-            {marketTab === "installed" && (
-              <HoverInfo content={t("skillsView.refresh")}><Button
-                type="button"
-                onClick={() => refresh(true)}
-
-                aria-label={t("skillsView.refresh")}
-                variant="ghost"
-                size="icon"
-                className={toolbarIconBtn}
-              >
-                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
-              </Button></HoverInfo>
-            )}
-
-            {marketTab === "installed" && (
-              <HoverInfo content="Upload ZIP Skill"><Button
-                type="button"
-                onClick={handleInstallZip}
-                variant="ghost"
-                size="icon"
-                className={toolbarIconBtn}
-
-                aria-label="Upload ZIP Skill"
-              >
-                <FileArchive className="h-4 w-4" aria-hidden="true" />
-              </Button></HoverInfo>
-            )}
-
-            {marketTab === "market" && (
-              <div className="relative">
-                <HoverInfo content={t("skillsView.market_provider_config")}><Button
-                  type="button"
-                  onClick={handleProviderConfig}
-                  variant="ghost"
-                  size="icon"
-                  className={`${toolbarIconBtn} ${providerConfigOpen ? "bg-ui-tint-strong text-text-base" : ""}`}
-
-                  aria-label={t("skillsView.market_provider_config")}
-                  aria-haspopup="dialog"
-                  aria-expanded={providerConfigOpen}
-                >
-                  <Settings className="h-4 w-4" aria-hidden="true" />
-                </Button></HoverInfo>
-                <SkillsMarketProviderConfig
-                  open={providerConfigOpen}
-                  onClose={() => setProviderConfigOpen(false)}
+            <div className="ml-auto flex min-w-0 max-w-full flex-1 flex-wrap items-center justify-end gap-2">
+              <div data-app-surface="card" className="flex h-8 w-64 min-w-0 max-w-full flex-1 items-center rounded-lg bg-ui-tint transition-colors duration-150 ease-out focus-within:bg-ui-tint-strong sm:flex-none">
+                <Search className="ml-3 h-3.5 w-3.5 shrink-0 text-text-secondary" aria-hidden="true" />
+                <Input
+                  type="search"
+                  placeholder={t("skillsView.market_search_placeholder")}
+                  className="h-full min-w-0 flex-1 border-0 bg-transparent pl-2 pr-3 text-[12px] shadow-none"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
                 />
               </div>
-            )}
-          </div>
-        </div>
 
-        {/* Body */}
-        {marketTab === "installed" ? (
-          <InstalledBody
-            loading={loading}
-            skills={skills}
-            filtered={filteredInstalled}
-            selected={selected}
-            originLabel={originLabel}
-            onSelect={onSelect}
-            onUninstall={onUninstall}
-          />
-        ) : (
-          <MarketBody
-            marketSkills={marketSkills}
-            marketTotal={marketTotal}
-            marketHasNext={marketHasNext}
-            marketLoading={marketLoading}
-            marketError={marketError}
-            onLoadMore={handleLoadMore}
-            onInstall={handleMarketInstall}
-            isInstalled={isMarketSkillInstalled}
-          />
-        )}
-      </div>
-
-      {/* Right-side detail pane (Installed tab only) */}
-      {marketTab === "installed" && selected && (
-        <div className="w-96 border-l border-border-theme flex flex-col overflow-hidden bg-gray-50/50">
-          <div className="px-6 py-5 border-b border-border-theme flex items-start justify-between">
-            <div>
-              <div className="text-lg font-semibold text-text-base">{selected.name}</div>
-              <div className="text-xs text-text-secondary mt-0.5">
-                {selected.id} · {originLabel(selected.origin)}
-                {selected.version ? ` · v${selected.version}` : ""}
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              {/* R8.7 / R8.8: hide uninstall for built-in skills */}
-              {selected.origin !== "built_in" && (
-                <HoverInfo content={t("skillsView.uninstall")}><Button
+              {marketTab === "installed" && (
+                <HoverInfo content={t("skillsView.refresh")}><Button
                   type="button"
-                  onClick={() => onUninstall(selected)}
+                  onClick={() => refresh(true)}
+
+                  aria-label={t("skillsView.refresh")}
                   variant="ghost"
                   size="icon"
-
-                  aria-label={t("skillsView.uninstall")}
-                  className="h-7 w-7 rounded-full border border-border-theme bg-white text-text-secondary hover:bg-white hover:text-red-500"
+                  className={toolbarIconBtn}
                 >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
                 </Button></HoverInfo>
               )}
-              <HoverInfo content="Close"><Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => {
-                  setSelected(null);
-                  setActivation(null);
-                }}
-                className="h-7 w-7 text-text-secondary hover:text-text-base"
 
-                aria-label="Close"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </Button></HoverInfo>
+              {marketTab === "installed" && (
+                <HoverInfo content="Upload ZIP Skill"><Button
+                  type="button"
+                  onClick={handleInstallZip}
+                  variant="ghost"
+                  size="icon"
+                  className={toolbarIconBtn}
+
+                  aria-label="Upload ZIP Skill"
+                >
+                  <FileArchive className="h-4 w-4" aria-hidden="true" />
+                </Button></HoverInfo>
+              )}
+
+              {marketTab === "market" && (
+                <div className="relative">
+                  <HoverInfo content={t("skillsView.market_provider_config")}><Button
+                    type="button"
+                    onClick={handleProviderConfig}
+                    variant="ghost"
+                    size="icon"
+                    className={`${toolbarIconBtn} ${providerConfigOpen ? "bg-ui-tint-strong text-text-base" : ""}`}
+
+                    aria-label={t("skillsView.market_provider_config")}
+                    aria-haspopup="dialog"
+                    aria-expanded={providerConfigOpen}
+                  >
+                    <Settings className="h-4 w-4" aria-hidden="true" />
+                  </Button></HoverInfo>
+                  <SkillsMarketProviderConfig
+                    open={providerConfigOpen}
+                    onClose={() => setProviderConfigOpen(false)}
+                  />
+                </div>
+              )}
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto px-6 py-4">
-            <div className="text-xs font-medium text-text-secondary uppercase tracking-wide mb-2">
-              {t("skillsView.triggerPhrases", { count: selected.triggers.length })}
-            </div>
-            <pre className="mb-5 text-[12px] text-text-base whitespace-pre-wrap font-mono leading-relaxed bg-white border border-border-theme rounded-lg p-3">
-              {selected.triggers.join("\n")}
-            </pre>
-            <div className="text-xs font-medium text-text-secondary uppercase tracking-wide mb-2">
-              {t("skillsView.body")}
-            </div>
-            <pre className="text-[12px] text-text-base whitespace-pre-wrap font-mono leading-relaxed bg-white border border-border-theme rounded-lg p-3">
-              {activation?.body ?? t("skillsView.noBody")}
-            </pre>
-          </div>
+
+          {/* Body */}
+          {marketTab === "installed" ? (
+            <InstalledBody
+              loading={loading}
+              skills={skills}
+              filtered={filteredInstalled}
+              selected={showDetail ? selected : null}
+              originLabel={originLabel}
+              onSelect={onSelect}
+              onUninstall={onUninstall}
+            />
+          ) : (
+            <MarketBody
+              marketSkills={marketSkills}
+              marketTotal={marketTotal}
+              marketHasNext={marketHasNext}
+              marketLoading={marketLoading}
+              marketError={marketError}
+              onLoadMore={handleLoadMore}
+              onInstall={handleMarketInstall}
+              isInstalled={isMarketSkillInstalled}
+            />
+          )}
         </div>
-      )}
 
-      {/* Install dialog (controlled by `installSource`) — visible across tabs
-          so a transient tab switch doesn't drop a pending scan / review. */}
-      <SkillInstallDialog
-        source={installSource}
-        aiReviewEnabled={aiReviewEnabled}
-        onClose={handleInstallDialogClose}
-      />
-    </div>
+        <SkillDetailSheet skill={selected} open={showDetail} visible={visible} container={container}
+          originLabel={originLabel} onUninstall={onUninstall} />
+
+        {/* Install dialog (controlled by `installSource`) — visible across tabs
+            so a transient tab switch doesn't drop a pending scan / review. */}
+        <SkillInstallDialog
+          source={installSource}
+          aiReviewEnabled={aiReviewEnabled}
+          onClose={handleInstallDialogClose}
+        />
+      </div>
+    </Sheet>
   );
 }
 
@@ -514,7 +449,7 @@ function InstalledBody({
           {t("skillsView.noSkills")}
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-x-6 gap-y-2">
+        <div className={styles.installedGrid}>
           {filtered.map((skill) => {
             const v = visualFor(skill);
             const Icon = v.icon;
@@ -523,29 +458,33 @@ function InstalledBody({
             return (
               <div
                 key={skill.id}
-                onClick={() => onSelect(skill)}
-                className={`flex items-center p-3 rounded-xl cursor-pointer transition-colors group ${
-                  active ? "bg-gray-100" : "hover:bg-black/5"
+                className={`relative flex min-w-0 items-center rounded-xl transition-colors group ${
+                  active ? "bg-ui-tint-strong" : "hover:bg-ui-tint"
                 }`}
               >
-                <div
-                  className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 mr-4 ${v.bg}`}
-                >
-                  <Icon className="h-5 w-5" aria-hidden="true" />
-                </div>
-                <div className="flex-1 min-w-0 pr-3">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[14px] font-medium text-text-base truncate">
-                      {skill.name}
-                    </span>
-                    <span className="text-[10px] text-text-secondary border border-border-theme rounded-full px-1.5 py-0.5 flex-shrink-0">
-                      {originLabel(skill.origin)}
-                    </span>
+                <SheetTrigger payload={skill} onClick={() => onSelect(skill)}
+                  render={<Button variant="ghost" />}
+                  data-skill-trigger={skill.id}
+                  className={`h-auto min-w-0 flex-1 justify-start rounded-xl p-3 text-left ${builtIn ? "" : "pr-10"}`}>
+                  <div
+                    className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 mr-2 ${v.bg}`}
+                  >
+                    <Icon className="h-5 w-5" aria-hidden="true" />
                   </div>
-                  <div className="text-[12px] text-text-secondary truncate mt-0.5">
-                    {skill.description}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[14px] font-medium text-text-base truncate">
+                        {skill.name}
+                      </span>
+                      <span className="text-[10px] text-text-secondary border border-border-theme rounded-full px-1.5 py-0.5 flex-shrink-0">
+                        {originLabel(skill.origin)}
+                      </span>
+                    </div>
+                    <div className="text-[12px] text-text-secondary truncate mt-0.5">
+                      {skill.description}
+                    </div>
                   </div>
-                </div>
+                </SheetTrigger>
                 {/* R8.7 / R8.8: hide uninstall (✕) for built-in skills */}
                 {!builtIn && (
                   <HoverInfo content={t("skillsView.uninstall")}><Button
@@ -558,9 +497,9 @@ function InstalledBody({
                     size="icon"
 
                     aria-label={t("skillsView.uninstall")}
-                    className="h-7 w-7 rounded-full border border-border-theme bg-gray-50 text-text-secondary opacity-0 transition-all hover:bg-white hover:text-red-500 group-hover:opacity-100"
+                    className="absolute right-2 h-7 w-7 text-text-secondary opacity-0 transition-opacity hover:text-red-500 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
                   >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </Button></HoverInfo>
                 )}
               </div>
@@ -616,7 +555,7 @@ function MarketBody({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          <div className={styles.marketGrid}>
             {marketSkills.map((skill) => (
               <MarketSkillCard
                 key={skill.id}
@@ -629,7 +568,7 @@ function MarketBody({
 
           {marketHasNext && (
             <div className="flex items-center justify-center mt-6">
-              <button
+              <Button variant="outline"
                 onClick={onLoadMore}
                 disabled={marketLoading}
                 className="px-4 py-2 text-sm rounded-full border border-border-theme bg-white text-text-base hover:bg-black/5 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
@@ -637,7 +576,7 @@ function MarketBody({
                 {marketLoading
                   ? t("skillsView.market_loading")
                   : `${t("skillsView.market_load_more")} (${marketSkills.length}/${marketTotal})`}
-              </button>
+              </Button>
             </div>
           )}
         </>

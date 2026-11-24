@@ -9,6 +9,7 @@ import { HoverInfo } from "../ui/HoverInfo";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useTranslation } from "react-i18next";
 import type { MarketSkill } from "../../types";
+import { Button } from "../shadcn/button";
 
 export interface MarketSkillCardProps {
   skill: MarketSkill;
@@ -40,7 +41,8 @@ export function MarketSkillCard({ skill, installed, onInstall }: MarketSkillCard
   const { t } = useTranslation();
   return (
     <HoverInfo content={skill.skillUrl}><div
-      className="flex flex-col h-full rounded-xl border border-border-theme bg-white p-4 hover:shadow-sm hover:border-gray-300 transition-all"
+      data-app-surface="card"
+      className="flex flex-col min-w-0 h-full rounded-xl border border-border-theme bg-elevated-bg p-4 hover:border-text-secondary transition-colors"
 
     >
       {/* Header: name + author */}
@@ -63,14 +65,14 @@ export function MarketSkillCard({ skill, installed, onInstall }: MarketSkillCard
             {t("skillsView.market_already_installed")}
           </span></HoverInfo>
         ) : (
-          <HoverInfo content={t("skillsView.market_install_button")}><button
+          <HoverInfo content={t("skillsView.market_install_button")}><Button variant="ghost" size="icon"
             onClick={() => onInstall(skill)}
 
-            className="w-7 h-7 rounded-full border border-border-theme flex items-center justify-center text-text-secondary bg-gray-50 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 transition-all flex-shrink-0"
+            className="w-7 h-7 rounded-full border border-border-theme text-text-secondary hover:text-text-base"
             aria-label={t("skillsView.market_install_button")}
           >
             <FontAwesomeIcon icon={["fas", "plus"]} className="text-xs" />
-          </button></HoverInfo>
+          </Button></HoverInfo>
         )}
       </div>
 
@@ -80,7 +82,7 @@ export function MarketSkillCard({ skill, installed, onInstall }: MarketSkillCard
       </p>
 
       {/* Footer: stars + updated */}
-      <div className="flex items-center justify-between text-[11px] text-text-secondary mt-auto pt-2 border-t border-gray-100">
+      <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-text-secondary mt-auto pt-2 border-t border-border-theme">
         <HoverInfo content={`${skill.stars} stars`}><span className="flex items-center gap-1" >
           <FontAwesomeIcon icon={["fas", "star"]} className="text-yellow-500" />
           {formatStars(skill.stars)}
