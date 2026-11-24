@@ -405,7 +405,7 @@ export function GitChangesPanel({ projectPath, changes, loading = false, onRefre
               value={commitMessage}
               onChange={(event) => setCommitMessage(event.target.value)}
               placeholder={t("git.commitMessage")}
-              className="h-28 w-full resize-none rounded-lg border border-border-theme bg-white px-3 py-2 text-[12px] text-text-base outline-none focus:border-primary/60"
+              className="h-28 w-full resize-none rounded-lg border border-border-theme bg-white px-3 py-2 text-[12px] text-text-base outline-none focus:border-text-secondary"
             />
             {operationError && (
               <div className="mt-2 rounded-md bg-red-50 px-2 py-1.5 text-[11px] text-red-600">

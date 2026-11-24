@@ -47,7 +47,7 @@ export function CodeBlockCopyButton({ value, className, ...props }: Omit<React.C
 export function CodeBlockContent({ className, children, wrap = false, lineNumbers = false, startLine = 1, ...props }:
   React.ComponentProps<"pre"> & { wrap?: boolean; lineNumbers?: boolean; startLine?: number }) {
   return <pre data-slot="code-block-content" dir="ltr" tabIndex={0}
-    className={cn("m-0 max-h-80 min-w-0 overflow-auto py-2 font-mono text-[12px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/30",
+    className={cn("m-0 max-h-80 min-w-0 overflow-auto py-2 font-mono text-[12px] leading-5 outline-none focus-visible:bg-ui-tint",
       wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre", className)} {...props}>
     <code className={cn("block min-w-full", !wrap && "w-max")}>
       {typeof children === "string" ? children.replace(/\n$/, "").split("\n").map((line, index) =>

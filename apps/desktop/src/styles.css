@@ -152,8 +152,9 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
 .app-navigation-rail .app-navigation-button:hover { background: var(--theme-hover); color: var(--theme-fg); }
 .app-navigation-rail .app-navigation-items .app-navigation-button:hover { background: transparent; }
 .app-navigation-rail button:focus-visible, .app-conversation-sidebar button:focus-visible {
-  outline: 2px solid var(--theme-accent);
-  outline-offset: 2px;
+  outline: none;
+  background-color: var(--theme-hover);
+  color: var(--theme-fg);
 }
 .app-navigation-rail button[data-nav="other"]:focus-visible {
   outline: none;
@@ -729,7 +730,7 @@ body:has(.app-workspace[data-active-surface="remote"]) button.bg-text-base:disab
   border-radius: 12px;
   transition: border-color 150ms, box-shadow 150ms;
 }
-.onboarding-key-field:focus-within { border-color: var(--theme-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--theme-accent) 12%, transparent); }
+.onboarding-key-field:focus-within { border-color: var(--theme-text-secondary); }
 .onboarding-key-field.onboarding-key-invalid { border-color: #c44949; }
 .onboarding-inline-error { display: grid; grid-template-rows: 0fr; opacity: 0; color: #c44949; font-size: 11px; line-height: 19px; transition: grid-template-rows 200ms, opacity 200ms; }
 .onboarding-inline-error > div { min-height: 0; overflow: hidden; }

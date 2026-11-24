@@ -382,7 +382,7 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                       placeholder="搜索文件、函数、模块"
-                      className="w-full h-9 rounded-lg border border-border-theme pl-8 pr-3 text-[13px] outline-none focus:border-primary"
+                      className="w-full h-9 rounded-lg border border-border-theme pl-8 pr-3 text-[13px] outline-none focus:border-text-secondary"
                     />
                   </div>
                 </div>

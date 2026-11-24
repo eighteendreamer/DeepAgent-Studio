@@ -15,11 +15,11 @@ const variantClasses: Record<ButtonVariant, string> = {
     // Foreground-token pair follows the active theme in both directions; a
   // hard-coded text-white / hover:bg-black renders an unreadable white pill
   // on light-on-dark foreground tokens.
-  default: "bg-text-base text-[color:var(--theme-bg)] shadow-sm hover:opacity-90",
-  secondary: "bg-gray-100 text-text-base hover:bg-gray-200",
-  outline: "border border-border-theme bg-white text-text-base shadow-sm hover:bg-gray-50",
-  ghost: "text-text-secondary hover:bg-gray-100 hover:text-text-base",
-  destructive: "bg-red-600 text-white shadow-sm hover:bg-red-700",
+  default: "bg-text-base text-[color:var(--theme-bg)] shadow-sm hover:opacity-90 focus-visible:opacity-90",
+  secondary: "bg-gray-100 text-text-base hover:bg-gray-200 focus-visible:bg-gray-200",
+  outline: "border border-border-theme bg-white text-text-base shadow-sm hover:bg-gray-50 focus-visible:bg-gray-50",
+  ghost: "text-text-secondary hover:bg-gray-100 hover:text-text-base focus-visible:bg-ui-tint-strong focus-visible:text-text-base",
+  destructive: "bg-red-600 text-white shadow-sm hover:bg-red-700 focus-visible:bg-red-700",
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
@@ -36,7 +36,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       ref={pressRef}
       type={type}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center gap-2 rounded-lg font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/30 disabled:pointer-events-none disabled:opacity-45",
+        "inline-flex shrink-0 items-center justify-center gap-2 rounded-lg font-medium outline-none transition-colors disabled:pointer-events-none disabled:opacity-45",
         variantClasses[variant],
         sizeClasses[size],
         className,

@@ -82,7 +82,7 @@ export function RenameSessionDialog({
               type="text"
               value={value}
               onChange={(event) => setValue(event.target.value)}
-              className="w-full rounded-xl border border-border-theme bg-white px-3 py-2 text-[13px] text-text-base outline-none transition-colors focus:border-blue-500"
+              className="w-full rounded-xl border border-border-theme bg-white px-3 py-2 text-[13px] text-text-base outline-none transition-colors focus:border-text-secondary"
               placeholder="请输入对话名称"
             />
           </div>

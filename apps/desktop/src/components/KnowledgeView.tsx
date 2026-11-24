@@ -299,7 +299,7 @@ export function KnowledgeView() {
           <h1 className="whitespace-nowrap text-lg font-semibold leading-tight text-text-base">{t("knowledgeView.title")}</h1>
           <span className="whitespace-nowrap text-xs text-text-secondary" aria-live="polite">{t("knowledgeView.count", { count: filtered.length })}</span>
         </div>
-        <div className="knowledge-search flex h-8 items-center rounded-lg border border-border-theme bg-ui-tint px-2 focus-within:ring-2 focus-within:ring-primary/20">
+        <div className="knowledge-search flex h-8 items-center rounded-lg border border-border-theme bg-ui-tint px-2 focus-within:border-text-secondary">
           <Search className="ml-0.5 size-4 shrink-0 text-text-secondary" aria-hidden="true" />
           <Input type="search" value={search} onChange={event => setSearch(event.target.value)}
             aria-label={t("knowledgeView.searchPlaceholder")} placeholder={t("knowledgeView.searchPlaceholder")}

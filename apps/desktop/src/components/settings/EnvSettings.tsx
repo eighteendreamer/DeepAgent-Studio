@@ -111,7 +111,7 @@ export function EnvSettings() {
             <input 
               type="text" 
               defaultValue="CodeSprout_Ai"
-              className="w-[300px] border border-border-theme rounded-lg py-1.5 px-3 text-[13px] focus:outline-none focus:border-blue-500 bg-white"
+              className="w-[300px] border border-border-theme rounded-lg py-1.5 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-white"
             />
           </div>
 

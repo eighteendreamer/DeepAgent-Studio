@@ -55,7 +55,7 @@ export function ToggleSwitch({
         "relative shrink-0 rounded-full border-0 p-0 outline-none",
         s.track,
         MOTION.standard,
-        "focus-visible:ring-2 focus-visible:ring-primary/30",
+        "focus-visible:opacity-70",
         checked
           ? tone === "success"
             ? "bg-green-500"

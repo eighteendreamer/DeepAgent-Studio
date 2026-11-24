@@ -585,7 +585,7 @@ function RepoCompareForm({
         name="baseRef"
         list={listId}
         defaultValue={defaultBase}
-        className="h-8 w-28 rounded-md bg-black/5px-2 text-[12px] text-text-base outline-none focus:border-blue-400"
+        className="h-8 w-28 rounded-md bg-black/5px-2 text-[12px] text-text-base outline-none focus:border-text-secondary"
         aria-label={t("git.projectsPanel.baseRef")}
       />
       <span className="text-[11px] text-text-secondary">...</span>
@@ -593,7 +593,7 @@ function RepoCompareForm({
         name="targetRef"
         list={listId}
         defaultValue={defaultTarget}
-        className="h-8 w-28 rounded-md bg-black/5px-2 text-[12px] text-text-base outline-none focus:border-blue-400"
+        className="h-8 w-28 rounded-md bg-black/5px-2 text-[12px] text-text-base outline-none focus:border-text-secondary"
         aria-label={t("git.projectsPanel.targetRef")}
       />
       <button
@@ -951,7 +951,7 @@ function BatchCommitPanel({
           <textarea
             value={message}
             onChange={(event) => setMessage(event.target.value)}
-            className="h-24 w-full resize-none rounded-md bg-black/5px-3 py-2 text-[13px] text-text-base outline-none focus:border-blue-400"
+            className="h-24 w-full resize-none rounded-md bg-black/5px-3 py-2 text-[13px] text-text-base outline-none focus:border-text-secondary"
             placeholder={settings.commitInstructions || t("git.commitMessage")}
           />
           <label className="mt-2 flex items-center gap-2 text-[12px] text-text-secondary">
@@ -1032,7 +1032,7 @@ function BatchCommitPanel({
                         [item.project_path]: event.target.value,
                       }))
                     }
-                    className="mt-2 h-8 w-full rounded-md border border-border-theme px-2 text-[12px] outline-none focus:border-blue-400"
+                    className="mt-2 h-8 w-full rounded-md border border-border-theme px-2 text-[12px] outline-none focus:border-text-secondary"
                     placeholder={t("git.projectsPanel.singleProjectCommitNote")}
                   />
                   {mode === "step" && (

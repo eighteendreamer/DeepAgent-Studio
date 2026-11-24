@@ -504,7 +504,7 @@ export function ConfigSettings() {
                     console.error("set_tool_search_threshold failed:", e);
                   }
                 }}
-                className="w-[110px] px-2 py-1 text-[13px] font-mono border border-border-theme rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-blue-400 disabled:bg-gray-50"
+                className="w-[110px] px-2 py-1 text-[13px] font-mono border border-border-theme rounded-md bg-white focus:outline-none focus:border-text-secondary disabled:bg-gray-50"
               />
               <span className="text-[12px] text-text-secondary">chars</span>
             </div>
@@ -693,7 +693,7 @@ export function ConfigSettings() {
                     console.error("set_skill_catalog_char_budget failed:", e);
                   }
                 }}
-                className="w-[110px] px-2 py-1 text-[13px] font-mono border border-border-theme rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-blue-400 disabled:bg-gray-50"
+                className="w-[110px] px-2 py-1 text-[13px] font-mono border border-border-theme rounded-md bg-white focus:outline-none focus:border-text-secondary disabled:bg-gray-50"
               />
               <span className="text-[12px] text-text-secondary">chars</span>
             </div>

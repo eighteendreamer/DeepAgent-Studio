@@ -60,7 +60,7 @@ export function GitSettings() {
             type="text"
             value={settings.branchPrefix}
             onChange={(event) => update({ branchPrefix: event.target.value })}
-            className="w-[220px] rounded-lg border border-border-theme bg-white px-3 py-1.5 text-[13px] shadow-sm focus:border-blue-500 focus:outline-none"
+            className="w-[220px] rounded-lg border border-border-theme bg-white px-3 py-1.5 text-[13px] shadow-sm focus:border-text-secondary focus:outline-none"
             placeholder="codex/"
           />
         </div>
@@ -99,7 +99,7 @@ export function GitSettings() {
           <textarea
             value={settings.commitInstructions}
             onChange={(event) => update({ commitInstructions: event.target.value })}
-            className="h-[120px] w-full resize-none rounded-lg border border-border-theme bg-white px-3 py-2 text-[13px] text-text-base focus:border-blue-500 focus:outline-none"
+            className="h-[120px] w-full resize-none rounded-lg border border-border-theme bg-white px-3 py-2 text-[13px] text-text-base focus:border-text-secondary focus:outline-none"
             placeholder="例如：提交信息使用中文，首行不超过 50 个字。"
           />
         </div>

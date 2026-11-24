@@ -24,7 +24,7 @@ export function ShortcutsSettings() {
           <input
             type="text"
             placeholder={t("settings.shortcuts.searchPlaceholder")}
-            className="w-full bg-white border border-border-theme rounded-lg py-2.5 px-4 text-[13px] text-text-base focus:outline-none focus:border-blue-500 shadow-[0_1px_2px_rgb(0,0,0,0.02)]"
+            className="w-full bg-white border border-border-theme rounded-lg py-2.5 px-4 text-[13px] text-text-base focus:outline-none focus:border-text-secondary shadow-[0_1px_2px_rgb(0,0,0,0.02)]"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />

@@ -223,7 +223,7 @@ export function Slider<T extends string>({ stops, value, onChange, ariaLabel }: 
             event.preventDefault();
             settleAt(next);
           }}
-          className="absolute inset-x-0 top-0 z-10 h-9 w-full cursor-grab rounded-full bg-transparent p-0 outline-none active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-primary/20"
+          className="peer absolute inset-x-0 top-0 z-10 h-9 w-full cursor-grab rounded-full bg-transparent p-0 outline-none active:cursor-grabbing"
         />
 
         <div
@@ -279,7 +279,7 @@ export function Slider<T extends string>({ stops, value, onChange, ariaLabel }: 
           aria-hidden="true"
           className={cn(
             "reasoning-slider-thumb absolute top-[18px] z-[5] h-7 -translate-x-1/2 -translate-y-1/2 rounded-full",
-            "w-7",
+            "w-7 peer-focus-visible:brightness-90",
             settling ? "reasoning-slider-thumb-settle" : "",
             dragging
               ? "transition-[box-shadow,background-color] duration-150 ease-out"

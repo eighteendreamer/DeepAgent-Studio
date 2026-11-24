@@ -890,7 +890,7 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
                   value={filter}
                   onChange={(event) => setFilter(event.target.value)}
                   placeholder={t("plugins.files.filterPlaceholder")}
-                  className="h-10 w-full rounded-2xl border border-border-theme bg-[#fbfbfc] px-10 pr-3 text-[13px] outline-none transition-colors focus:border-primary/30"
+                  className="h-10 w-full rounded-2xl border border-border-theme bg-[#fbfbfc] px-10 pr-3 text-[13px] outline-none transition-colors focus:border-text-secondary"
                 />
               </div>
             </div>

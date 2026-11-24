@@ -236,7 +236,7 @@ export function MCPSettings() {
               placeholder="MCP server name"
               value={draft.name}
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              className="w-full border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-blue-500 bg-white"
+              className="w-full border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-white"
             />
           </div>
 
@@ -273,7 +273,7 @@ export function MCPSettings() {
                   placeholder="npx -y server-filesystem"
                   value={draft.command ?? ""}
                   onChange={(e) => setDraft({ ...draft, command: e.target.value })}
-                  className="w-full border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-blue-500 bg-white"
+                  className="w-full border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-white"
                 />
               </div>
 
@@ -290,7 +290,7 @@ export function MCPSettings() {
                         args[i] = e.target.value;
                         setDraft({ ...draft, args });
                       }}
-                      className="flex-1 border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-blue-500 bg-white"
+                      className="flex-1 border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-white"
                     />
                     <button
                       className="text-gray-400 hover:text-red-500 transition-colors px-2"
@@ -319,7 +319,7 @@ export function MCPSettings() {
                 placeholder="https://mcp.example.com/mcp"
                 value={draft.url ?? ""}
                 onChange={(e) => setDraft({ ...draft, url: e.target.value })}
-                className="w-full border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-blue-500 bg-white"
+                className="w-full border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-white"
               />
               <div className="text-[11px] text-text-secondary mt-1">
                 {t("settings.mcp.urlDesc")}
@@ -341,7 +341,7 @@ export function MCPSettings() {
                     next[i] = { ...next[i], key: e.target.value };
                     setEnvPairs(next);
                   }}
-                  className="flex-1 border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-blue-500 bg-white"
+                  className="flex-1 border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-white"
                 />
                 <input
                   type="text"
@@ -352,7 +352,7 @@ export function MCPSettings() {
                     next[i] = { ...next[i], value: e.target.value };
                     setEnvPairs(next);
                   }}
-                  className="flex-1 border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-blue-500 bg-white"
+                  className="flex-1 border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-white"
                 />
                 <button
                   className="text-gray-400 hover:text-red-500 transition-colors px-2"

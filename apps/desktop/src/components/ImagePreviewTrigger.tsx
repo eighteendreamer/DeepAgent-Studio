@@ -33,14 +33,14 @@ export function ImagePreviewTrigger({
         aria-haspopup="dialog"
         onClick={(event) => event.stopPropagation()}
         className={cn(
-          "group/image-preview relative inline-flex shrink-0 cursor-zoom-in overflow-hidden border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
+          "group/image-preview relative inline-flex shrink-0 cursor-zoom-in overflow-hidden border-0 bg-transparent p-0 outline-none",
           triggerClassName,
         )}
       >
         <img src={src} alt={alt} className={imageClassName} />
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-black/0 transition-colors group-hover/image-preview:bg-black/10"
+          className="pointer-events-none absolute inset-0 bg-black/0 transition-colors group-hover/image-preview:bg-black/10 group-focus-visible/image-preview:bg-black/10"
         />
       </DialogTrigger>
       <DialogContent

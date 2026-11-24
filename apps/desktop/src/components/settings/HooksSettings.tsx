@@ -476,7 +476,7 @@ export function HooksSettings() {
           placeholder={PLACEHOLDER}
           className={`w-full resize-y rounded-md border bg-bg-base px-3 py-2 font-mono text-[12px] leading-relaxed text-text-base outline-none transition-colors ${
             valid
-              ? "border-border-theme focus:border-blue-400"
+              ? "border-border-theme focus:border-text-secondary"
               : "border-red-400 focus:border-red-500"
           }`}
         />

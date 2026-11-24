@@ -91,7 +91,7 @@ export function GitCreateBranchDialog({
               value={value}
               onChange={(event) => setValue(event.target.value)}
               placeholder={t("git.createBranchDialog.placeholder")}
-              className="w-full rounded-xl border border-border-theme bg-white px-3 py-2 text-[13px] text-text-base outline-none transition-colors focus:border-blue-500"
+              className="w-full rounded-xl border border-border-theme bg-white px-3 py-2 text-[13px] text-text-base outline-none transition-colors focus:border-text-secondary"
             />
           </div>
 

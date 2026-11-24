@@ -871,7 +871,7 @@ export function ModelSettingsTab() {
                       value={providerSearch}
                       onChange={(e) => setProviderSearch(e.target.value)}
                       placeholder="搜索供应商..."
-                      className="h-7 rounded-lg pl-8 text-[11px] bg-white/[0.03] border-white/[0.08] text-white/90 placeholder:text-white/30 focus-visible:ring-1 focus-visible:ring-[#339CFF]"
+                      className="h-7 rounded-lg pl-8 text-[11px] bg-white/[0.03] border-white/[0.08] text-white/90 placeholder:text-white/30 focus:border-white/30"
                     />
                   </div>
                   <HoverInfo content="添加 AI 服务商"><button
@@ -1083,7 +1083,7 @@ export function ModelSettingsTab() {
                                 ? "输入新密钥以覆盖"
                                 : "请输入 APIKey (sk-...)"
                             }
-                            className="h-8 rounded-lg pr-8 text-[11px] bg-white/[0.03] border-white/[0.08] text-white/90 focus-visible:ring-1 focus-visible:ring-[#339CFF]"
+                            className="h-8 rounded-lg pr-8 text-[11px] bg-white/[0.03] border-white/[0.08] text-white/90 focus:border-white/30"
                           />
                           <div className="absolute right-1 flex items-center gap-0.5">
                             <HoverInfo content={showApiKey[selectedProvider.id] ? "隐藏输入内容" : "显示输入内容"}><button
@@ -1116,7 +1116,7 @@ export function ModelSettingsTab() {
                             updateProvider(selectedProvider.id, { baseUrl: e.target.value })
                           }
                           placeholder="如 https://api.deepseek.com/v1"
-                          className="h-8 rounded-lg text-[11px] bg-white/[0.03] border-white/[0.08] text-white/90 focus-visible:ring-1 focus-visible:ring-[#339CFF]"
+                          className="h-8 rounded-lg text-[11px] bg-white/[0.03] border-white/[0.08] text-white/90 focus:border-white/30"
                         />
                       </div>
 
@@ -1127,7 +1127,7 @@ export function ModelSettingsTab() {
                           <DropdownMenuTrigger asChild>
                             <button
                               type="button"
-                              className="flex h-8 w-full items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 text-[11.5px] text-white/90 hover:bg-white/[0.06] transition-colors focus:outline-none focus:ring-1 focus:ring-[#339CFF]"
+                              className="flex h-8 w-full items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 text-[11.5px] text-white/90 hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:border-white/30"
                             >
                               <span>
                                 {PROTOCOLS.find((p) => p.value === selectedProvider.protocol)?.label ||
@@ -1810,7 +1810,7 @@ export function ModelSettingsTab() {
                     setProviderForm({ ...providerForm, name: e.target.value })
                   }
                   placeholder="如：DeepSeek 官方"
-                  className="h-9 rounded-lg text-[12px] bg-white/[0.03] border-white/[0.08] text-white placeholder:text-white/30 focus-visible:ring-1 focus-visible:ring-[#339CFF]"
+                  className="h-9 rounded-lg text-[12px] bg-white/[0.03] border-white/[0.08] text-white placeholder:text-white/30 focus:border-white/30"
                 />
               </div>
 
@@ -1822,7 +1822,7 @@ export function ModelSettingsTab() {
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
-                      className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 text-[12px] text-white/90 hover:bg-white/[0.06] transition-colors focus:outline-none focus:ring-1 focus:ring-[#339CFF]"
+                      className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 text-[12px] text-white/90 hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:border-white/30"
                     >
                       <span>
                         {PROTOCOLS.find((p) => p.value === providerForm.protocol)?.label ||
@@ -1872,7 +1872,7 @@ export function ModelSettingsTab() {
                   setProviderForm({ ...providerForm, baseUrl: e.target.value })
                 }
                 placeholder="如：https://api.deepseek.com/v1"
-                className="h-9 rounded-lg text-[12px] bg-white/[0.03] border-white/[0.08] text-white font-mono placeholder:text-white/30 focus-visible:ring-1 focus-visible:ring-[#339CFF]"
+                className="h-9 rounded-lg text-[12px] bg-white/[0.03] border-white/[0.08] text-white font-mono placeholder:text-white/30 focus:border-white/30"
               />
             </div>
           </div>

@@ -167,7 +167,7 @@ export function BrowserPlugin({ initialUrl = "", sessionId }: BrowserPluginProps
             value={draftUrl}
             onChange={(event) => setDraftUrl(event.target.value)}
             onBlur={() => setDraftUrl(draftUrl.trim() ? normalizeUrl(draftUrl) : "")}
-            className="w-full rounded-lg border border-border-theme bg-gray-50 px-3 py-1.5 text-[13px] text-text-base outline-none focus:border-blue-400 focus:bg-white"
+            className="w-full rounded-lg border border-border-theme bg-gray-50 px-3 py-1.5 text-[13px] text-text-base outline-none focus:border-text-secondary focus:bg-white"
             placeholder="输入 URL"
             spellCheck={false}
             aria-label="浏览器地址"

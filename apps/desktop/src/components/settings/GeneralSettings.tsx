@@ -634,7 +634,7 @@ export function GeneralSettings() {
                 onBlur={saveRules}
                 rows={5}
                 placeholder={"Bash(git:*)\nread_file"}
-                className="w-full border border-border-theme rounded-lg p-2 text-[12px] font-mono resize-none focus:outline-none focus:border-blue-500 bg-white"
+                className="w-full border border-border-theme rounded-lg p-2 text-[12px] font-mono resize-none focus:outline-none focus:border-text-secondary bg-white"
               />
             </div>
             <div>
@@ -645,7 +645,7 @@ export function GeneralSettings() {
                 onBlur={saveRules}
                 rows={5}
                 placeholder={"Bash(rm:*)\nwrite_file"}
-                className="w-full border border-border-theme rounded-lg p-2 text-[12px] font-mono resize-none focus:outline-none focus:border-blue-500 bg-white"
+                className="w-full border border-border-theme rounded-lg p-2 text-[12px] font-mono resize-none focus:outline-none focus:border-text-secondary bg-white"
               />
             </div>
             <div>
@@ -656,7 +656,7 @@ export function GeneralSettings() {
                 onBlur={saveRules}
                 rows={5}
                 placeholder={"WebSearch\nBash(sudo:*)"}
-                className="w-full border border-border-theme rounded-lg p-2 text-[12px] font-mono resize-none focus:outline-none focus:border-blue-500 bg-white"
+                className="w-full border border-border-theme rounded-lg p-2 text-[12px] font-mono resize-none focus:outline-none focus:border-text-secondary bg-white"
               />
             </div>
           </div>

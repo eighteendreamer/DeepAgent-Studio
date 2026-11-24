@@ -412,7 +412,7 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
             value={customW}
             onChange={(e) => setCustomW(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && applyCustomSize()}
-            className="crop-input !h-7 !w-12 !rounded-l !rounded-r-none !border-r-0 !bg-white/5 !px-2 !py-1 !text-center !text-xs !text-white/85 !shadow-none placeholder:!text-white/30 focus:!border-blue-500/40 focus:!ring-0"
+            className="crop-input !h-7 !w-12 !rounded-l !rounded-r-none !border-r-0 !bg-white/5 !px-2 !py-1 !text-center !text-xs !text-white/85 !shadow-none placeholder:!text-white/30 focus:!border-white/30 focus:!ring-0"
           />
           <Input
             type="number"
@@ -421,7 +421,7 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
             value={customH}
             onChange={(e) => setCustomH(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && applyCustomSize()}
-            className="crop-input !h-7 !w-12 !rounded-l-none !rounded-r !bg-white/5 !px-2 !py-1 !text-center !text-xs !text-white/85 !shadow-none placeholder:!text-white/30 focus:!border-blue-500/40 focus:!ring-0"
+            className="crop-input !h-7 !w-12 !rounded-l-none !rounded-r !bg-white/5 !px-2 !py-1 !text-center !text-xs !text-white/85 !shadow-none placeholder:!text-white/30 focus:!border-white/30 focus:!ring-0"
           />
           <button
             onClick={applyCustomSize}
