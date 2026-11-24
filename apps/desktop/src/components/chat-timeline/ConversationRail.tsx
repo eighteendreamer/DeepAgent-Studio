@@ -160,9 +160,8 @@ export const ConversationRail = memo(function ConversationRail({ turns, activeIn
           {viewport.top + viewport.height < turns.length * PITCH - 1 && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-bg-base to-transparent" />}
         </nav>
         {turn && <HoverCardContent side="right" sideOffset={8} align="center" continuous
-          className="flex max-h-[min(320px,70vh)] w-[min(420px,calc(100vw-80px))] max-w-none flex-col gap-2 p-4"
+          className="w-[min(320px,calc(100vw-80px))] max-w-none p-3"
           onWheel={event => event.stopPropagation()}>
-          <div className="shrink-0 text-[11px] text-text-secondary">{t("conversationRail.previewTurn", { count: previewIndex! + 1 })}</div>
           <RailPreview turn={turn} />
         </HoverCardContent>}
       </>;
@@ -189,23 +188,25 @@ const RailTick = memo(function RailTick({ itemKey, index, prompt, active, tabSto
     render={<Button variant="ghost" />}
     data-rail-index={index} aria-label={t("conversationRail.turn", { count: index + 1, prompt })}
     aria-current={active ? "location" : undefined} tabIndex={tabStop ? 0 : -1}
-    className="!absolute left-0 !h-[14px] !w-10 !justify-start !rounded-none !p-0 hover:!bg-transparent"
+    className="group !absolute left-0 !h-[14px] !w-10 !justify-start !rounded-none !border-0 !bg-transparent !p-0 !shadow-none hover:bg-transparent focus-visible:ring-0"
     style={{ top: index * PITCH }} onClick={() => { handle.close(); onJump(itemKey); }}>
     <span ref={lineRef} aria-hidden="true"
-      className={`pointer-events-none ml-1 block h-[2px] w-8 origin-left rounded-full bg-current ${active ? "text-text-base opacity-100" : "text-text-secondary opacity-[0.35]"}`}
+      className={`pointer-events-none ml-1 block h-[2px] w-8 origin-left rounded-full bg-current group-focus-visible:!scale-x-100 group-focus-visible:!opacity-100 ${active ? "text-text-base opacity-100" : "text-text-secondary opacity-[0.35]"}`}
       style={{ transform: `scaleX(var(--conversation-rail-scale, ${active ? 0.55 : 0.25}))` }} />
   </HoverCardTrigger>;
 });
 
 function RailPreview({ turn }: { turn: TimelineTurn["turn"] }) {
   const { t } = useTranslation();
-  const response = useMemo(() => snippet(deriveTurnSections(turn, false).assistantContentBlocks.map(block => block.text).join("\n"), 800), [turn]);
-  return <>
-    <div className="shrink-0 whitespace-pre-wrap break-words text-[13px] font-medium leading-5">
-      {snippet(turn.user?.text ?? t("conversationRail.automatic"), 200) || t("conversationRail.attachment")}
+  const response = useMemo(() => snippet(deriveTurnSections(turn, false).assistantContentBlocks.map(block => block.text).join("\n"), 400), [turn]);
+  return <div className="flex flex-col gap-3">
+    <div data-rail-preview-user className="max-w-[90%] self-end rounded-2xl rounded-tr-sm bg-gray-100 px-3 py-2 text-[12px] leading-5 text-text-base">
+      <div className="line-clamp-3 [overflow-wrap:anywhere]">
+        {snippet(turn.user?.text ?? t("conversationRail.automatic"), 200) || t("conversationRail.attachment")}
+      </div>
     </div>
-    <div className="min-h-0 overflow-y-auto overscroll-contain whitespace-pre-wrap break-words text-[12px] leading-5 text-text-secondary">
+    <div data-rail-preview-answer className="line-clamp-3 text-[12px] leading-5 text-text-secondary [overflow-wrap:anywhere]">
       {response || t("conversationRail.noResponse")}
     </div>
-  </>;
+  </div>;
 }

@@ -30,9 +30,59 @@ async function main() {
         if (event.target.closest("[data-rail-index]")) window.__railClickAt = performance.now();
       }, true);
     });
-    await page.goto("http://127.0.0.1:1437/target/conversation-rail/index.html", { waitUntil: "networkidle" });
+    await page.goto("http://127.0.0.1:1437/target/conversation-rail/index.html", { waitUntil: "networkidle", timeout: 120000 });
     const state = () => page.locator("[data-fixture-state]").evaluate(node => ({ session: Number(node.dataset.session), count: Number(node.dataset.count) }));
     const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const checkTick = async (tick, mode) => {
+      const style = await tick.evaluate(node => {
+        const css = getComputedStyle(node);
+        const line = getComputedStyle(node.firstElementChild);
+        const shadowVisible = css.boxShadow !== "none" && css.boxShadow.split(/,\s*(?=rgba?\()/).some(shadow => {
+          if (shadow.startsWith("rgba(0, 0, 0, 0) ")) return false;
+          const lengths = shadow.replace(/rgba?\([^)]*\)|\binset\b/g, "").trim().split(/\s+/);
+          return !lengths.every(length => Number.parseFloat(length) === 0);
+        });
+        return { background: css.backgroundColor, border: css.borderWidth, shadow: css.boxShadow, shadowVisible,
+          outlineVisible: css.outlineStyle !== "none" && css.outlineWidth !== "0px" && css.outlineColor !== "rgba(0, 0, 0, 0)",
+          children: node.children.length, lineHeight: line.height,
+          lineWidth: node.firstElementChild.getBoundingClientRect().width, opacity: line.opacity };
+      });
+      assert.equal(style.background, "rgba(0, 0, 0, 0)", `${mode}: ${JSON.stringify(style)}`);
+      assert.equal(style.border, "0px", mode);
+      assert.equal(style.shadowVisible, false, `${mode}: ${JSON.stringify(style)}`);
+      assert.equal(style.outlineVisible, false, mode);
+      assert.equal(style.children, 1, "each tick contains only one line");
+      assert.equal(style.lineHeight, "2px", mode);
+      if (mode === "keyboard") {
+        assert.equal(style.lineWidth, 32, "keyboard focus extends the line instead of drawing a box");
+        assert.equal(style.opacity, "1", mode);
+      }
+      results.push({ tickStyle: mode, ...style });
+    };
+    const checkPreview = async () => {
+      const preview = page.locator('[data-slot="hover-card-content"]');
+      await page.waitForFunction(() => {
+        const node = document.querySelector('[data-slot="hover-card-content"]');
+        return node && getComputedStyle(node).opacity === "1";
+      });
+      const shape = await preview.evaluate(node => {
+        const user = node.querySelector("[data-rail-preview-user]");
+        const answer = node.querySelector("[data-rail-preview-answer]");
+        const css = answer && getComputedStyle(answer);
+        return { children: user?.parentElement.children.length, userBubble: !!user && getComputedStyle(user).borderRadius !== "0px",
+          userText: user?.textContent, answerText: answer?.textContent,
+          lines: css?.webkitLineClamp, answerHeight: answer?.clientHeight, lineHeight: Number.parseFloat(css?.lineHeight),
+          scrollHeight: node.scrollHeight, height: node.clientHeight, width: node.clientWidth };
+      });
+      assert.equal(shape.children, 2, "preview contains only the user bubble and final reply excerpt");
+      assert.ok(shape.userBubble && shape.userText.includes("问题 501"), JSON.stringify(shape));
+      assert.ok(shape.answerText.startsWith("第 501 轮回答") && !shape.answerText.includes("用于检查展开"), JSON.stringify(shape));
+      assert.equal(shape.lines, "3", JSON.stringify(shape));
+      assert.ok(shape.answerHeight <= shape.lineHeight * 3, JSON.stringify(shape));
+      assert.equal(shape.scrollHeight, shape.height, "preview has no oversized scroll area");
+      assert.ok(shape.width <= 320, JSON.stringify(shape));
+      results.push({ preview: shape });
+    };
     const jump = async index => {
       const { session } = await state();
       const key = `s${session}-t${index}`;
@@ -126,12 +176,16 @@ async function main() {
     await page.locator("[data-rail-scroll]").evaluate(rail => { rail.scrollTop = 500 * 14 - rail.clientHeight / 2; });
     await tick.hover();
     await page.locator('[data-slot="hover-card-content"]').waitFor();
-    await page.screenshot({ path: path.join(output, "rail-light.png") });
+    await checkTick(tick, "light hover");
+    await checkPreview();
+    await page.screenshot({ path: path.join(output, "rail-compact-light.png") });
     await page.locator("[data-fixture-theme]").click();
     await tick.hover();
     await page.waitForFunction(() => !document.documentElement.classList.contains("theme-color-transition"));
     await page.locator('[data-slot="hover-card-content"]').waitFor();
-    await page.screenshot({ path: path.join(output, "rail-dark.png") });
+    await checkTick(tick, "dark hover");
+    await checkPreview();
+    await page.screenshot({ path: path.join(output, "rail-compact-dark.png") });
 
     const transcriptTop = await page.locator("[data-chat-scroll]").evaluate(node => node.scrollTop);
     const preview = page.locator('[data-slot="hover-card-content"]');
@@ -153,8 +207,10 @@ async function main() {
     await page.mouse.move(700, 200);
     await tick.focus();
     await page.keyboard.press("Home");
+    await checkTick(page.locator('[data-rail-index="0"]'), "keyboard");
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.querySelector('[data-rail-index="0"]')?.getAttribute("aria-current") === "location");
+    await checkTick(page.locator('[data-rail-index="0"]'), "clicked");
     await page.keyboard.press("End");
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.querySelector('[data-rail-index="999"]')?.getAttribute("aria-current") === "location");
