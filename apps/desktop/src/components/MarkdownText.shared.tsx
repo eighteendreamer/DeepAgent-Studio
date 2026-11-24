@@ -60,7 +60,7 @@ function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
       }
 
       return !isInlineCode ? (
-        <div className="relative mb-4 mt-2 overflow-hidden rounded-lg border border-border-theme bg-hover-bg">
+        <div className="markdown-code-surface relative mb-4 mt-2 overflow-hidden rounded-lg border border-border-theme bg-hover-bg">
           <div className="flex items-center justify-between border-b border-border-theme px-4 py-1.5 text-xs text-text-secondary">
             <span className="font-mono lowercase">{language || "text"}</span>
           </div>
@@ -78,7 +78,7 @@ function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
         </div>
       ) : (
         <code
-          className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[0.92em] font-mono text-slate-700 dark:border-slate-600 dark:bg-slate-800/40 dark:text-slate-100"
+          className="markdown-inline-code rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[0.92em] font-mono text-slate-700 dark:border-slate-600 dark:bg-slate-800/40 dark:text-slate-100"
           {...props}
         >
           {children}

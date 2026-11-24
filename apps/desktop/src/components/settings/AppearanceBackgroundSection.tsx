@@ -9,8 +9,11 @@ import { useThemeContext } from "../../theme/ThemeProvider";
 import {
   BACKGROUND_IMAGE_ACCEPT,
   BackgroundImageError,
+  MAX_BACKGROUND_STRENGTH,
   prepareBackgroundImage,
-  previewBackgroundTransparency,
+  previewWallpaperOpacity,
+  wallpaperOpacity,
+  wallpaperOpacityLimit,
 } from "../../theme/themeBackground";
 import type { ThemePreferences } from "../../theme/themeTypes";
 
@@ -18,9 +21,14 @@ const KEY = "settings.appearance.wallpaper";
 
 export function AppearanceBackgroundSection() {
   const { t } = useTranslation();
-  const { state, updatePreferences } = useThemeContext();
-  const { backgroundImage, backgroundTransparency } = state.preferences;
-  const [transparency, setTransparency] = useState(backgroundTransparency);
+  const { state, activePalette, updatePreferences } = useThemeContext();
+  const { backgroundImage, backgroundStrength } = state.preferences;
+  const limit = wallpaperOpacityLimit(backgroundImage, activePalette);
+  const [draftStrength, setDraftStrength] = useState<number | null>(null);
+  const strength = draftStrength ?? backgroundStrength;
+  const savedOpacity = wallpaperOpacity(backgroundStrength, limit);
+  const lastSaved = useRef(savedOpacity);
+  lastSaved.current = savedOpacity;
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -28,9 +36,9 @@ export function AppearanceBackgroundSection() {
   const sliderId = useId();
 
   useEffect(() => {
-    setTransparency(backgroundTransparency);
-    return () => previewBackgroundTransparency(backgroundTransparency);
-  }, [backgroundTransparency]);
+    setDraftStrength(null);
+  }, [backgroundImage, backgroundStrength, limit]);
+  useEffect(() => () => previewWallpaperOpacity(lastSaved.current), []);
   useEffect(() => () => { uploadRevision.current++; }, []);
 
   const save = (patch: Partial<ThemePreferences>): boolean => {
@@ -76,7 +84,7 @@ export function AppearanceBackgroundSection() {
       <div className="space-y-4 p-4">
         <div className="flex h-36 items-center justify-center overflow-hidden rounded-lg border border-dashed border-border-theme bg-ui-tint">
           {backgroundImage ? (
-            <img src={backgroundImage.dataUrl} alt={t(`${KEY}.preview`)} className="h-full w-full object-cover" />
+            <img src={backgroundImage.dataUrl} alt={t(`${KEY}.preview`)} className="h-full w-full object-cover" style={{ opacity: wallpaperOpacity(strength, limit) }} />
           ) : (
             <div className="flex flex-col items-center gap-2 text-[12px] text-text-secondary">
               <ImagePlus className="h-6 w-6" aria-hidden="true" />
@@ -109,23 +117,23 @@ export function AppearanceBackgroundSection() {
         <p className="text-[12px] leading-relaxed text-text-secondary">{t(`${KEY}.formats`)}</p>
         <div className="border-t border-border-theme pt-4">
           <div className="mb-3 flex items-center justify-between gap-4">
-            <Label htmlFor={sliderId} className="text-[13px] text-text-base">{t(`${KEY}.transparency`)}</Label>
-            <output htmlFor={sliderId} className="text-[12px] tabular-nums text-text-secondary">{transparency}%</output>
+            <Label htmlFor={sliderId} className="text-[13px] text-text-base">{t(`${KEY}.strength`)}</Label>
+            <output htmlFor={sliderId} className="text-[12px] tabular-nums text-text-secondary">{strength}%</output>
           </div>
-          <Slider min={0} max={100} step={1} value={[transparency]} disabled={!backgroundImage || uploading}
-            className="background-transparency-slider"
-            thumbProps={{ id: sliderId, "aria-label": t(`${KEY}.transparency`), "aria-valuetext": `${transparency}%` }}
+          <Slider min={0} max={MAX_BACKGROUND_STRENGTH} step={1} value={[strength]} disabled={!backgroundImage || uploading}
+            className="background-strength-slider"
+            thumbProps={{ id: sliderId, "aria-label": t(`${KEY}.strength`), "aria-valuetext": `${strength}%` }}
             onValueChange={([value]) => {
-              setTransparency(value);
-              previewBackgroundTransparency(value);
+              setDraftStrength(value);
+              previewWallpaperOpacity(wallpaperOpacity(value, limit));
             }}
             onValueCommit={([value]) => {
-              if (!save({ backgroundTransparency: value })) {
-                setTransparency(backgroundTransparency);
-                previewBackgroundTransparency(backgroundTransparency);
-              }
+              if (!save({ backgroundStrength: value })) previewWallpaperOpacity(savedOpacity);
+              setDraftStrength(null);
             }} />
-          <p className="mt-3 text-[12px] leading-relaxed text-text-secondary">{t(`${KEY}.transparencyHint`)}</p>
+          <p className="mt-3 text-[12px] leading-relaxed text-text-secondary">
+            {t(`${KEY}.strengthHint`)}
+          </p>
         </div>
         {error && <p role="alert" className="text-[12px] leading-relaxed text-red-500">{error}</p>}
       </div>

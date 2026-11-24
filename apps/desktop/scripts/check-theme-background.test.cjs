@@ -23,7 +23,7 @@ test("wallpaper translations coexist with the theme background color label", () 
       path.resolve(__dirname, `../src/locales/${language}.json`), "utf8",
     )).settings.appearance;
     assert.equal(typeof appearance.background, "string");
-    for (const key of ["title", "description", "empty", "upload", "replace", "remove", "transparency"]) {
+    for (const key of ["title", "description", "empty", "upload", "replace", "remove", "strength", "strengthHint"]) {
       assert.equal(typeof appearance.wallpaper[key], "string", `${language}: ${key}`);
     }
   }
@@ -36,13 +36,22 @@ function host(options = {}) {
   const root = {
     style: { setProperty: (key, value) => properties.set(key, value), removeProperty: key => properties.delete(key) },
     classList: {
-      add: key => classes.add(key), remove: key => classes.delete(key),
+      add: key => classes.add(key), remove: key => classes.delete(key), contains: key => classes.has(key),
       toggle(key, enabled) { if (enabled) classes.add(key); else classes.delete(key); },
     },
   };
-  const canvas = { width: 0, height: 0,
-    getContext: () => ({ drawImage() { dimensions.push([canvas.width, canvas.height]); } }),
-    toDataURL() { return ++encodes < (options.fitsOnAttempt ?? 1) ? image.dataUrl + "A".repeat(1_048_576) : image.dataUrl; },
+  const createCanvas = () => {
+    const canvas = { width: 0, height: 0,
+      getContext: () => ({
+        drawImage() { dimensions.push([canvas.width, canvas.height]); },
+        getImageData(x, y, w, h) {
+          assert.deepEqual([x, y, w, h], [0, 0, 64, 64]);
+          return { data: options.samplePixels ?? new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255]) };
+        },
+      }),
+      toDataURL() { return ++encodes < (options.fitsOnAttempt ?? 1) ? image.dataUrl + "A".repeat(1_048_576) : image.dataUrl; },
+    };
+    return canvas;
   };
   const globals = {
     console, TextEncoder, TextDecoder, btoa, atob, URLSearchParams,
@@ -51,7 +60,7 @@ function host(options = {}) {
       setItem(key, value) { if (quotaFailure) throw new Error("QuotaExceededError"); values.set(key, value); },
     },
     document: { documentElement: root, createElement: tag => {
-      assert.equal(tag, "canvas"); return canvas;
+      assert.equal(tag, "canvas"); return createCanvas();
     } },
     window: {
       location: { hash: options.hash ?? "" },
@@ -104,11 +113,11 @@ function host(options = {}) {
 test("old theme preferences gain background defaults without losing palettes or changing the input", () => {
   const h = host(), storage = h.load("themeStorage.ts");
   const old = plain(storage.defaultV2State());
-  delete old.preferences.backgroundImage; delete old.preferences.backgroundTransparency;
+  delete old.preferences.backgroundImage; delete old.preferences.backgroundStrength;
   old.preferences.uiFont = "Inter";
   const next = storage.migrateThemeState(old);
   assert.equal(next.preferences.backgroundImage, null);
-  assert.equal(next.preferences.backgroundTransparency, 75);
+  assert.equal(next.preferences.backgroundStrength, 15);
   assert.equal(next.preferences.uiFont, "inter");
   assert.deepEqual(plain(next.workingPalettes), old.workingPalettes);
   assert.equal("backgroundImage" in old.preferences, false);
@@ -267,7 +276,7 @@ test("selecting an additional preset persists per mode and returns to Codex with
   assert.equal(loaded.selectedPresetIds.dark, "mist-blue");
 });
 
-test("persisted images admit bounded raster data only and transparency has a finite range", () => {
+test("persisted images admit bounded raster data only and strength has a finite range", () => {
   const background = host().load("themeBackground.ts");
   for (const value of [null, {}, { dataUrl: "https://example.com/image.png" },
     { dataUrl: 'data:image/svg+xml;base64,PHN2Zz4=' },
@@ -275,33 +284,70 @@ test("persisted images admit bounded raster data only and transparency has a fin
     assert.equal(background.normalizeBackgroundImage(value), null);
   }
   assert.deepEqual(plain(background.normalizeBackgroundImage(image)), image);
-  assert.equal(background.normalizeBackgroundTransparency(-12), 0);
-  assert.equal(background.normalizeBackgroundTransparency(150), 100);
-  assert.equal(background.normalizeBackgroundTransparency(NaN), 75);
+  assert.equal(background.normalizeBackgroundStrength(-12), 0);
+  assert.equal(background.normalizeBackgroundStrength(150), 100);
+  assert.equal(background.normalizeBackgroundStrength(NaN), 15);
 });
 
-test("transparency controls surface opacity in the expected direction and removing wallpaper restores sidebar translucency", () => {
-  const h = host(), background = h.load("themeBackground.ts");
-  const preferences = { ...h.load("themeStorage.ts").defaultV2State().preferences, backgroundImage: image };
-  assert.equal(background.applyThemeBackground(preferences), false);
-  assert.ok(h.classes.has("theme-custom-background"));
-  assert.equal(h.properties.get("--app-surface-opacity"), "0.25");
-  assert.equal(h.properties.has("--app-background-opacity"), false);
-  assert.equal(h.properties.has("opacity"), false);
-  for (const [transparency, opacity] of [[0, "1"], [71, "0.29"], [100, "0"]]) {
-    background.previewBackgroundTransparency(transparency);
-    assert.equal(h.properties.get("--app-surface-opacity"), opacity);
+test("the legacy transparency field inverts once, clamps, and preserves the stored image", () => {
+  const storage = host().load("themeStorage.ts");
+  const old = storage.defaultV2State();
+  delete old.preferences.backgroundStrength;
+  old.preferences.backgroundImage = image;
+  for (const [transparency, strength] of [[75, 25], [0, 100], [100, 0]]) {
+    old.preferences.backgroundTransparency = transparency;
+    const next = storage.migrateThemeState(old);
+    assert.equal(next.preferences.backgroundStrength, strength);
+    assert.equal("backgroundTransparency" in next.preferences, false);
+    assert.deepEqual(plain(next.preferences.backgroundImage), image);
+    assert.deepEqual(plain(storage.migrateThemeState(next)), plain(next));
   }
-  assert.equal(background.applyThemeBackground({ ...preferences, backgroundImage: null }), true);
+});
+
+test("wallpaper opacity stays below the chrome and reading caps, and removing it restores translucency", () => {
+  const h = host(), background = h.load("themeBackground.ts");
+  const state = h.load("themeStorage.ts").defaultV2State();
+  const preferences = { ...state.preferences, backgroundImage: image };
+  const palette = state.workingPalettes.light;
+  assert.equal(background.applyThemeBackground(preferences, palette), false);
+  assert.ok(h.classes.has("theme-custom-background"));
+  assert.equal(h.properties.get("--app-wallpaper-opacity"), "0.15");
+  assert.equal(h.properties.has("opacity"), false);
+  background.previewWallpaperOpacity(background.wallpaperOpacity(100, background.wallpaperOpacityLimit(image, palette)));
+  const chrome = Number(h.properties.get("--app-wallpaper-opacity"));
+  const shade = Number(h.properties.get("--app-wallpaper-reading-shade"));
+  assert.equal(chrome, 0.40);
+  assert.ok(Math.abs(chrome * (1 - shade) - 0.15) < 1e-9);
+  background.previewWallpaperOpacity(background.wallpaperOpacity(0, chrome));
+  assert.equal(h.properties.get("--app-wallpaper-opacity"), "0");
+  assert.equal(background.applyThemeBackground({ ...preferences, backgroundImage: null }, palette), true);
   assert.ok(!h.classes.has("theme-custom-background"));
   assert.ok(h.classes.has("theme-translucent-sidebar"));
   assert.equal(h.properties.has("--app-background-image"), false);
 });
 
+test("photo bounds select opposite contrast extremes in dark and light themes", async () => {
+  const h = host({ samplePixels: new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 0]) });
+  const background = h.load("themeBackground.ts");
+  const sampled = await background.prepareBackgroundImage({ type: "image/png", size: 100 });
+  assert.equal(sampled.contrastSample.maxLuminance, 0, "transparent white does not contribute");
+  assert.equal(background.wallpaperOpacityLimit(sampled, { background: "#000", foreground: "#fff" }), 0.4);
+  const lightCap = background.wallpaperOpacityLimit(sampled, { background: "#fff", foreground: "#888" });
+  assert.equal(lightCap, 0, "an already low-contrast palette cannot safely add an image");
+  const darkLimit = background.wallpaperOpacityLimit(image, { background: "#000", foreground: "#fff" });
+  const lightLimit = background.wallpaperOpacityLimit(image, { background: "#fff", foreground: "#000" });
+  assert.equal(darkLimit, 0.18);
+  assert.equal(lightLimit, 0.4);
+  for (const limit of [darkLimit, lightLimit]) {
+    assert.equal(background.wallpaperOpacity(100, limit), limit);
+    assert.ok(background.wallpaperOpacity(15, limit) < limit);
+  }
+});
+
 test("the canvas window ignores wallpaper without changing the shared saved preference", () => {
   const h = host({ hash: "#window=canvas" });
   const preferences = { ...h.load("themeStorage.ts").defaultV2State().preferences, backgroundImage: image };
-  assert.equal(h.load("themeBackground.ts").applyThemeBackground(preferences), false);
+  assert.equal(h.load("themeBackground.ts").applyThemeBackground(preferences, h.load("themeStorage.ts").defaultV2State().workingPalettes.light), false);
   assert.ok(!h.classes.has("theme-custom-background"));
   assert.ok(!h.classes.has("theme-translucent-sidebar"));
   assert.equal(h.properties.has("--app-background-image"), false);
@@ -325,20 +371,22 @@ test("decoding failure releases the image URL and never produces an accepted bac
 test("large images are resized until the stored data fits and decoded URLs are always released", async () => {
   const h = host({ fitsOnAttempt: 2 });
   const result = await h.load("themeBackground.ts").prepareBackgroundImage({ type: "image/png", size: 200, name: "large.png" });
-  assert.deepEqual(plain(result), { ...image, name: "large.png" });
-  assert.deepEqual(h.dimensions, [[2560, 1440], [1920, 1080]]);
+  assert.equal(result.dataUrl, image.dataUrl);
+  assert.equal(result.name, "large.png");
+  assert.deepEqual(plain(result.contrastSample), { minLuminance: 0, maxLuminance: 1, minRgb: { r: 0, g: 0, b: 0 }, maxRgb: { r: 255, g: 255, b: 255 } });
+  assert.deepEqual(h.dimensions, [[2560, 1440], [1920, 1080], [64, 64]]);
   assert.deepEqual(h.revoked, ["blob:fixture"]);
 });
 
-test("reload and startup restore the same wallpaper, transparency and theme variant", () => {
+test("reload and startup restore the same wallpaper, safe intensity and theme variant", () => {
   const h = host(), storage = h.load("themeStorage.ts");
   const state = storage.defaultV2State(); state.mode = "dark";
-  state.preferences.backgroundImage = image; state.preferences.backgroundTransparency = 40;
+  state.preferences.backgroundImage = image; state.preferences.backgroundStrength = 40;
   storage.saveThemeState(state);
   assert.deepEqual(plain(storage.loadThemeState()), plain(state));
   h.load("themeBootstrap.ts").bootstrapTheme();
   assert.ok(h.classes.has("dark")); assert.ok(h.classes.has("theme-custom-background"));
-  assert.equal(h.properties.get("--app-surface-opacity"), "0.6");
+  assert.ok(Number(h.properties.get("--app-wallpaper-opacity")) < 0.2);
   assert.ok(h.properties.get("--app-background-image").includes(image.dataUrl));
 });
 
@@ -351,7 +399,7 @@ test("failed persistence changes neither provider state nor the saved background
   assert.throws(() => context.updatePreferences({ backgroundImage: null }), /QuotaExceededError/);
   assert.equal(h.states.length, count); assert.equal(h.values.get("deepagent:theme:v2"), saved);
   h.quotaFailure = false;
-  context.updatePreferences({ backgroundTransparency: 15 });
+  context.updatePreferences({ backgroundStrength: 15 });
   const next = JSON.parse(h.values.get("deepagent:theme:v2"));
   assert.deepEqual(next.preferences.backgroundImage, image);
   assert.equal(next.revision, 2);
@@ -361,7 +409,7 @@ test("multi-window broadcasts and storage updates normalize incoming background 
   const h = host();
   const context = h.load("ThemeProvider.tsx").ThemeProvider({ children: null }).props.value;
   h.flushEffects();
-  context.updatePreferences({ backgroundImage: image, backgroundTransparency: 30 });
+  context.updatePreferences({ backgroundImage: image, backgroundStrength: 30 });
   assert.deepEqual(plain(h.posted[0].preferences.backgroundImage), image);
   const incoming = plain(h.posted[0]); incoming.revision++;
   incoming.preferences.backgroundImage = { dataUrl: "https://example.com/tracker.png" };

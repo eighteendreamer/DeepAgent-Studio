@@ -4,9 +4,9 @@ import {
   DEFAULT_LIGHT_PRESET_ID,
 } from "./themePresets";
 import {
-  DEFAULT_BACKGROUND_TRANSPARENCY,
+  DEFAULT_BACKGROUND_STRENGTH,
   normalizeBackgroundImage,
-  normalizeBackgroundTransparency,
+  normalizeBackgroundStrength,
 } from "./themeBackground";
 import { resolveFont } from "./themeFonts";
 import type {
@@ -31,7 +31,7 @@ function defaultPreferences(): ThemePreferences {
     codeFont: "system",
     translucentSidebar: true,
     backgroundImage: null,
-    backgroundTransparency: DEFAULT_BACKGROUND_TRANSPARENCY,
+    backgroundStrength: DEFAULT_BACKGROUND_STRENGTH,
   };
 }
 
@@ -126,6 +126,10 @@ function migrateFromLegacy(): PersistedThemeStateV2 | null {
 export function migrateThemeState(input: unknown): PersistedThemeStateV2 {
   if (isValidV2(input)) {
     const state = input as PersistedThemeStateV2;
+    const { backgroundTransparency: legacyTransparency, ...preferences } =
+      (state.preferences ?? {}) as Partial<ThemePreferences> & { backgroundTransparency?: unknown };
+    const legacyStrength = typeof legacyTransparency === "number" && Number.isFinite(legacyTransparency)
+      ? 100 - legacyTransparency : undefined;
     const workingPalettes = { ...state.workingPalettes };
     // Stock Codex selections follow the installed preset. Edits already get a
     // custom ID, so only obsolete snapshots of the built-in are replaced.
@@ -139,11 +143,11 @@ export function migrateThemeState(input: unknown): PersistedThemeStateV2 {
       workingPalettes,
       preferences: {
         ...defaultPreferences(),
-        ...state.preferences,
+        ...preferences,
         uiFont: resolveFont("ui", state.preferences?.uiFont).id,
         codeFont: resolveFont("code", state.preferences?.codeFont).id,
         backgroundImage: normalizeBackgroundImage(state.preferences?.backgroundImage),
-        backgroundTransparency: normalizeBackgroundTransparency(state.preferences?.backgroundTransparency),
+        backgroundStrength: normalizeBackgroundStrength(preferences.backgroundStrength ?? legacyStrength),
       },
     };
   }

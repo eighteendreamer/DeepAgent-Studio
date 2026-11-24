@@ -162,9 +162,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [activePalette, activeVariant, uiFont, codeFont]);
 
   useEffect(() => {
-    const translucentWindow = applyThemeBackground({ ...state.preferences, translucentSidebar });
+    const translucentWindow = applyThemeBackground({ ...state.preferences, translucentSidebar }, activePalette);
     void setWindowTranslucent(translucentWindow);
-  }, [state.preferences.backgroundImage, state.preferences.backgroundTransparency, translucentSidebar]);
+  }, [state.preferences.backgroundImage, state.preferences.backgroundStrength, translucentSidebar, activePalette]);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");

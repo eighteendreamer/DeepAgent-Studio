@@ -18,7 +18,7 @@ export function bootstrapTheme(): void {
     const palette = state.workingPalettes[variant];
     const appearance = resolveThemeAppearance(palette, state.preferences);
     applyTokens(paletteToTokens(palette), appearance, variant === "dark");
-    applyThemeBackground({ ...state.preferences, ...appearance });
+    applyThemeBackground({ ...state.preferences, ...appearance }, palette);
   } catch {
     // startup must not fail; leave defaults
   }

@@ -1,3 +1,4 @@
+import type { Rgb } from "./colorUtils";
 import type { FontId } from "./themeFonts";
 
 export type ThemeMode = "light" | "dark" | "system";
@@ -39,9 +40,17 @@ export interface ThemePreset {
   updatedAt?: string;
 }
 
+export interface WallpaperContrastSample {
+  minLuminance: number;
+  maxLuminance: number;
+  minRgb: Rgb;
+  maxRgb: Rgb;
+}
+
 export interface ThemeBackgroundImage {
   dataUrl: string;
   name: string;
+  contrastSample?: WallpaperContrastSample;
 }
 
 export interface ThemePreferences {
@@ -49,8 +58,8 @@ export interface ThemePreferences {
   codeFont: FontId<"code">;
   translucentSidebar: boolean;
   backgroundImage: ThemeBackgroundImage | null;
-  /** Interface background transparency: 0 = solid, 100 = clear; wallpaper stays opaque. */
-  backgroundTransparency: number;
+  /** Requested wallpaper strength, before the active palette’s contrast limit. */
+  backgroundStrength: number;
 }
 
 export interface PersistedThemeStateV2 {

@@ -39,7 +39,7 @@ export function mixHex(a: string, b: string, t: number): string {
 
 function channelLuminance(v: number): number {
   const s = v / 255;
-  return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
 }
 
 export function relativeLuminance(rgb: Rgb): number {
