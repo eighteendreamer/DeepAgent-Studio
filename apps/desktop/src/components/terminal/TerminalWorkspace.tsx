@@ -1,10 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Bell, CircleDot, History, LayoutPanelLeft, Lock, MoreHorizontal, PanelBottom, PanelLeft, PanelRight, PanelTop, Plus, Radio, RotateCcw, Settings2, Unlock, X } from "lucide-react";
+import { Bell, CircleDot, History, LayoutPanelLeft, Lock, PanelBottom, PanelLeft, PanelRight, PanelTop, Plus, Radio, RotateCcw, Settings2, Unlock, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { sshStatus, type TerminalTarget } from "../../api";
 import { TerminalPlugin } from "../plugins/TerminalPlugin";
 import { Button } from "../shadcn/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../shadcn/dropdown-menu";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "../shadcn/context-menu";
 import { Checkbox } from "../shadcn/checkbox";
 import { Input } from "../shadcn/input";
 import { Dialog, DialogCloseIcon, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../shadcn/dialog";
@@ -191,57 +191,47 @@ function TerminalWorkspaceSession({ mode = "local", connectionId = null, connect
       <Button size="sm" variant="outline" onClick={() => handle?.cancelTransfer()}>{t("terminalWorkbench.cancel")}</Button>
     </div>}
     {error && <div role="alert" className="flex shrink-0 items-start justify-between gap-2 whitespace-pre-wrap border-b border-border-theme bg-red-500/10 px-3 py-1 text-xs text-red-500"><span>{error}</span><Button size="sm" variant="ghost" onClick={() => setError("")}>×</Button></div>}
-    <div ref={surface} className="relative min-h-0 flex-1 overflow-hidden">
-      {panes.map((pane, index) => {
-        const rect = positions.panes.get(pane.id)!;
-        return <div key={pane.id} className="absolute z-10 flex h-7 items-center border-b border-border-theme bg-elevated-bg px-1" style={{ left: `${rect.x}%`, top: `${rect.y}%`, width: `${rect.w}%` }}
-          onDragOver={e => { if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault(); }}
-          onDrop={e => { const id = e.dataTransfer.getData(DRAG_TYPE); if (tabs.some(row => row.id === id)) { e.preventDefault(); setLayout(current => moveTab(current, id, pane.id)); focus(id); } }}>
-          <div className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
-            {pane.tabs.map(id => {
-              const row = tabs.find(value => value.id === id)!;
-              const selected = pane.active === id;
-              return <div key={id} className={`flex h-6 shrink-0 items-center rounded-full ${selected ? "bg-ui-tint text-text-base" : "text-text-secondary hover:bg-hover-bg"}`}>
-                <Button size="sm" variant="ghost" aria-current={selected ? "page" : undefined} className="h-6 gap-1 rounded-full px-2 text-xs text-inherit hover:bg-transparent"
-                  title={row.endpoint.kind === "ssh" ? label(row) : undefined}
-                  draggable onDragStart={e => { e.dataTransfer.setData(DRAG_TYPE, id); e.dataTransfer.effectAllowed = "move"; }} onClick={() => focus(id, pane.id)}>
-                  <span className="max-w-36 truncate">{tabTitle(row)}</span>
-                  {metadata[id]?.bell && <Bell className="h-3 w-3" aria-label={t("terminalWorkbench.bell")} />}
-                  {statuses[id]?.locked && <Lock className="h-3 w-3" aria-label={t("terminalWorkbench.locked")} />}
-                  {statuses[id]?.recording && <span className="h-1.5 w-1.5 rounded-full bg-red-500" aria-label={t("terminalWorkbench.recording")} />}
-                </Button>
-                {tabs.length > 1 && <Button variant="ghost" size="icon" aria-label={t("terminalWorkbench.close")} className="mr-0.5 h-5 w-5 rounded-full" onClick={() => { focus(id, pane.id); setDialog("close"); }}><X className="h-3 w-3" /></Button>}
-              </div>;
-            })}
-          </div>
-          {index === 0 && <div className="flex shrink-0 items-center gap-0.5 pl-1">
-            <Button size="icon" variant="ghost" className="h-6 w-6" disabled={tabs.length >= 24} onClick={() => addTab()} aria-label={t("terminalWorkbench.newTab")}><Plus className="h-3.5 w-3.5" /></Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="relative h-6 w-6" aria-label={broadcast.length > 1 ? `${t("terminalWorkbench.more")} · ${t("terminalWorkbench.broadcast")}` : t("terminalWorkbench.more")}>
-                <MoreHorizontal className="h-4 w-4" />
-                {broadcast.length > 1 && <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />}
-              </Button></DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-44">
-                <DropdownMenuItem className="gap-2" onSelect={() => setDialog("layout")}><LayoutPanelLeft className="h-3.5 w-3.5" />{t("terminalWorkbench.layout")}</DropdownMenuItem>
-                {tabs.some(row => row.endpoint.kind === "ssh") && <DropdownMenuItem className="gap-2" onSelect={() => setDialog("broadcast")}><Radio className="h-3.5 w-3.5" />{t("terminalWorkbench.broadcast")}{broadcast.length > 0 && <span className="ml-auto text-xs text-text-secondary">{broadcast.length}</span>}</DropdownMenuItem>}
-                <DropdownMenuItem className="gap-2" onSelect={() => setDialog("history")}><History className="h-3.5 w-3.5" />{t("terminalWorkbench.history")}</DropdownMenuItem>
-                <DropdownMenuItem className="gap-2" onSelect={() => setDialog("quick")}><RotateCcw className="h-3.5 w-3.5" />{t("terminalWorkbench.quick")}</DropdownMenuItem>
-                <DropdownMenuItem className="gap-2" onSelect={() => setDialog("highlight")}><Settings2 className="h-3.5 w-3.5" />{t("terminalWorkbench.highlight")}</DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem className="gap-2" disabled={!isReady || status?.locked} onSelect={() => setDialog("integration")}><PanelLeft className="h-3.5 w-3.5" />{t("terminalWorkbench.integration")}</DropdownMenuItem>
-                <DropdownMenuItem className="gap-2" onSelect={() => setDialog("record")}><CircleDot className={`h-3.5 w-3.5 ${status?.recording ? "text-red-500" : ""}`} />{t("terminalWorkbench.record")}</DropdownMenuItem>
-                <DropdownMenuItem className="gap-2" disabled={!isReady} onSelect={() => setDialog("lock")}>{status?.locked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}{t(`terminalWorkbench.${status?.locked ? "unlock" : "lock"}`)}</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>}
-        </div>;
-      })}
-      {/* Stable sibling roots: splitting, dragging and resizing only change geometry. */}
-      {tabs.map(row => { const pane = panes.find(p => p.tabs.includes(row.id))!, rect = positions.panes.get(pane.id)!; const visible = pane.active === row.id; return <div key={row.id} data-terminal-tab={row.id} className="absolute border border-border-theme" onFocusCapture={() => { if (focused !== row.id) focus(row.id); }} style={{ left: `${rect.x}%`, top: `calc(${rect.y}% + 28px)`, width: `${rect.w}%`, height: `calc(${rect.h}% - 28px)`, display: visible ? undefined : "none" }}>
-        <TerminalPlugin highContrastText={highContrastText} mode={row.endpoint.kind === "ssh" ? "remote" : "local"} connectionId={row.endpoint.kind === "ssh" ? row.endpoint.connectionId : null} initialCwd={row.cwd} active={active && visible && focused === row.id} highlights={preferences.highlights} onControls={controls => { if (controls) handles.current.set(row.id, controls); else handles.current.delete(row.id); }} onStatus={value => setStatuses(current => ({ ...current, [row.id]: value }))} onMetadata={event => metadataEvent(row, event)} onUserInput={(text, source) => requestInput(row.id, text, source)} onUnlockRequest={() => { focus(row.id); setDialog("lock"); }} />
-      </div>; })}
-      {positions.splits.map(split => { const horizontal = split.axis === "horizontal", rect = split.rect; const style = horizontal ? { left: `calc(${rect.x + rect.w * split.ratio}% - 3px)`, top: `${rect.y}%`, width: 6, height: `${rect.h}%`, cursor: "col-resize" } : { left: `${rect.x}%`, top: `calc(${rect.y + rect.h * split.ratio}% - 3px)`, height: 6, width: `${rect.w}%`, cursor: "row-resize" }; return <div key={split.id} role="separator" tabIndex={0} aria-label={t("terminalWorkbench.resize")} aria-orientation={horizontal ? "vertical" : "horizontal"} aria-valuenow={Math.round(split.ratio * 100)} className="absolute z-20 hover:bg-primary/30 focus:bg-primary/30" style={style} onKeyDown={e => { if (["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"].includes(e.key)) { e.preventDefault(); setLayout(current => setSplitRatio(current, split.id, split.ratio + (["ArrowLeft", "ArrowUp"].includes(e.key) ? -.05 : .05))); } }} onPointerDown={e => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={e => { if (!(e.buttons & 1) || !surface.current) return; const box = surface.current.getBoundingClientRect(); const percent = horizontal ? (e.clientX - box.left) / box.width * 100 : (e.clientY - box.top) / box.height * 100; setLayout(current => setSplitRatio(current, split.id, (percent - (horizontal ? rect.x : rect.y)) / (horizontal ? rect.w : rect.h))); }} />; })}
-    </div>
+    <ContextMenu modal={false}>
+      <ContextMenuTrigger asChild>
+        <div ref={surface} className="relative min-h-0 flex-1 overflow-hidden">
+          {/* Stable sibling roots: splitting, dragging and resizing only change geometry. */}
+          {tabs.map(row => { const pane = panes.find(p => p.tabs.includes(row.id))!, rect = positions.panes.get(pane.id)!; const visible = pane.active === row.id; return <div key={row.id} data-terminal-tab={row.id} className="absolute border border-border-theme"
+            onContextMenu={() => focus(row.id, pane.id)}
+            onDragOver={e => { if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault(); }}
+            onDrop={e => { const id = e.dataTransfer.getData(DRAG_TYPE); if (tabs.some(value => value.id === id)) { e.preventDefault(); setLayout(current => moveTab(current, id, pane.id)); focus(id); } }}
+            onFocusCapture={() => { if (focused !== row.id) focus(row.id); }} style={{ left: `${rect.x}%`, top: `${rect.y}%`, width: `${rect.w}%`, height: `${rect.h}%`, display: visible ? undefined : "none" }}>
+            <TerminalPlugin highContrastText={highContrastText} mode={row.endpoint.kind === "ssh" ? "remote" : "local"} connectionId={row.endpoint.kind === "ssh" ? row.endpoint.connectionId : null} initialCwd={row.cwd} active={active && visible && focused === row.id} highlights={preferences.highlights} onControls={controls => { if (controls) handles.current.set(row.id, controls); else handles.current.delete(row.id); }} onStatus={value => setStatuses(current => ({ ...current, [row.id]: value }))} onMetadata={event => metadataEvent(row, event)} onUserInput={(text, source) => requestInput(row.id, text, source)} onUnlockRequest={() => { focus(row.id); setDialog("lock"); }} />
+          </div>; })}
+          {positions.splits.map(split => { const horizontal = split.axis === "horizontal", rect = split.rect; const style = horizontal ? { left: `calc(${rect.x + rect.w * split.ratio}% - 3px)`, top: `${rect.y}%`, width: 6, height: `${rect.h}%`, cursor: "col-resize" } : { left: `${rect.x}%`, top: `calc(${rect.y + rect.h * split.ratio}% - 3px)`, height: 6, width: `${rect.w}%`, cursor: "row-resize" }; return <div key={split.id} role="separator" tabIndex={0} aria-label={t("terminalWorkbench.resize")} aria-orientation={horizontal ? "vertical" : "horizontal"} aria-valuenow={Math.round(split.ratio * 100)} className="absolute z-20 hover:bg-primary/30 focus:bg-primary/30" style={style} onKeyDown={e => { if (["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"].includes(e.key)) { e.preventDefault(); setLayout(current => setSplitRatio(current, split.id, split.ratio + (["ArrowLeft", "ArrowUp"].includes(e.key) ? -.05 : .05))); } }} onPointerDown={e => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={e => { if (!(e.buttons & 1) || !surface.current) return; const box = surface.current.getBoundingClientRect(); const percent = horizontal ? (e.clientX - box.left) / box.width * 100 : (e.clientY - box.top) / box.height * 100; setLayout(current => setSplitRatio(current, split.id, (percent - (horizontal ? rect.x : rect.y)) / (horizontal ? rect.w : rect.h))); }} />; })}
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent className="max-h-[var(--radix-context-menu-content-available-height)] min-w-44 overflow-y-auto">
+        {tabs.length > 1 && <>
+          {panes.flatMap(pane => pane.tabs.map(id => {
+            const row = tabs.find(value => value.id === id)!;
+            return <ContextMenuItem key={id} className="gap-2" title={label(row)} aria-current={focused === id ? "page" : undefined}
+              draggable onDragStart={e => { e.dataTransfer.setData(DRAG_TYPE, id); e.dataTransfer.effectAllowed = "move"; }} onSelect={() => focus(id, pane.id)}>
+              <span className="max-w-64 truncate">{tabTitle(row)}</span>
+              {metadata[id]?.bell && <Bell className="h-3 w-3" aria-label={t("terminalWorkbench.bell")} />}
+              {statuses[id]?.locked && <Lock className="h-3 w-3" aria-label={t("terminalWorkbench.locked")} />}
+              {statuses[id]?.recording && <span className="h-1.5 w-1.5 rounded-full bg-red-500" aria-label={t("terminalWorkbench.recording")} />}
+            </ContextMenuItem>;
+          }))}
+          <ContextMenuSeparator />
+        </>}
+        <ContextMenuItem className="gap-2" disabled={tabs.length >= 24} onSelect={() => addTab()}><Plus className="h-3.5 w-3.5" />{t("terminalWorkbench.newTab")}</ContextMenuItem>
+        <ContextMenuItem className="gap-2" onSelect={() => setDialog("layout")}><LayoutPanelLeft className="h-3.5 w-3.5" />{t("terminalWorkbench.layout")}</ContextMenuItem>
+        {tabs.some(row => row.endpoint.kind === "ssh") && <ContextMenuItem className="gap-2" onSelect={() => setDialog("broadcast")}><Radio className="h-3.5 w-3.5" />{t("terminalWorkbench.broadcast")}{broadcast.length > 0 && <span className="ml-auto text-xs text-text-secondary">{broadcast.length}</span>}</ContextMenuItem>}
+        <ContextMenuItem className="gap-2" onSelect={() => setDialog("history")}><History className="h-3.5 w-3.5" />{t("terminalWorkbench.history")}</ContextMenuItem>
+        <ContextMenuItem className="gap-2" onSelect={() => setDialog("quick")}><RotateCcw className="h-3.5 w-3.5" />{t("terminalWorkbench.quick")}</ContextMenuItem>
+        <ContextMenuItem className="gap-2" onSelect={() => setDialog("highlight")}><Settings2 className="h-3.5 w-3.5" />{t("terminalWorkbench.highlight")}</ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem className="gap-2" disabled={!isReady || status?.locked} onSelect={() => setDialog("integration")}><PanelLeft className="h-3.5 w-3.5" />{t("terminalWorkbench.integration")}</ContextMenuItem>
+        <ContextMenuItem className="gap-2" onSelect={() => setDialog("record")}><CircleDot className={`h-3.5 w-3.5 ${status?.recording ? "text-red-500" : ""}`} />{t("terminalWorkbench.record")}</ContextMenuItem>
+        <ContextMenuItem className="gap-2" disabled={!isReady} onSelect={() => setDialog("lock")}>{status?.locked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}{t(`terminalWorkbench.${status?.locked ? "unlock" : "lock"}`)}</ContextMenuItem>
+        {tabs.length > 1 && <><ContextMenuSeparator /><ContextMenuItem className="gap-2" onSelect={() => setDialog("close")}><X className="h-3.5 w-3.5" />{t("terminalWorkbench.close")}</ContextMenuItem></>}
+      </ContextMenuContent>
+    </ContextMenu>
     <input className="hidden" ref={fileInput} type="file" multiple onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) void handle?.sendFiles(files).catch(showError); }} />
     <input className="hidden" ref={castInput} type="file" accept=".cast,.jsonl" onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (!file) return; if (file.size > 16 * 1024 * 1024) { showError(t("terminalWorkbench.recordLimit")); return; } void file.text().then(text => { const recording = parseCast(text); setDialog(null); setCast(recording); }).catch(showError); }} />
     <Dialog open={dialog !== null} onOpenChange={value => { if (!value) { setDialog(null); setPassword(""); setConfirmation(""); } }}><DialogContent className={(dialog === "broadcast" || dialog === "layout") ? "max-w-sm" : dialog === "record" ? "max-w-md" : "max-w-xl"} aria-labelledby={toolDialogTitle}>
