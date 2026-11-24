@@ -16,12 +16,13 @@ function snippet(text: string, limit: number) {
 
 /** Independent from the message tree: pointer motion only paints nearby line transforms.
  * Both the tick list and the transcript stay windowed even for thousands of turns. */
-export const ConversationRail = memo(function ConversationRail({ turns, activeIndex, onJump }: {
+export const ConversationRail = memo(function ConversationRail({ turns, readingPosition, onJump }: {
   turns: TimelineTurn[];
-  activeIndex: number;
+  readingPosition: number;
   onJump: (key: string) => void;
 }) {
   const { t } = useTranslation();
+  const activeIndex = Math.round(readingPosition);
   const [handle] = useState(() => createHoverCardHandle<string>());
   const railRef = useRef<HTMLDivElement>(null);
   const lines = useRef(new Map<number, HTMLSpanElement>());
@@ -32,6 +33,9 @@ export const ConversationRail = memo(function ConversationRail({ turns, activeIn
   const focusPending = useRef<number | null>(null);
   const [focusedIndex, setFocusedIndex] = useState(activeIndex);
   const [viewport, setViewport] = useState({ top: 0, height: 0 });
+  // Allow the first and last ticks to reach the center, even if every turn fits.
+  const edgeInset = Math.max(0, Math.floor((viewport.height - PITCH) / 2));
+  const trackHeight = turns.length * PITCH;
   const indexByKey = useMemo(() => new Map(turns.map((item, index) => [item.key, index])), [turns]);
 
   const measure = useCallback(() => {
@@ -58,7 +62,7 @@ export const ConversationRail = memo(function ConversationRail({ turns, activeIn
       resetGradient();
       const rail = railRef.current;
       if (!rail || !pointerInside.current) return;
-      const focus = (pointerY.current - rail.getBoundingClientRect().top + rail.scrollTop) / PITCH - 0.5;
+      const focus = (pointerY.current - rail.getBoundingClientRect().top + rail.scrollTop - edgeInset) / PITCH - 0.5;
       const start = Math.max(0, Math.ceil(focus - 3));
       const end = Math.min(turns.length - 1, Math.floor(focus + 3));
       for (let index = start; index <= end; index++) {
@@ -72,7 +76,7 @@ export const ConversationRail = memo(function ConversationRail({ turns, activeIn
         painted.current.push(index);
       }
     });
-  }, [measure, resetGradient, turns.length]);
+  }, [edgeInset, measure, resetGradient, turns.length]);
 
   useLayoutEffect(() => {
     const rail = railRef.current;
@@ -89,14 +93,14 @@ export const ConversationRail = memo(function ConversationRail({ turns, activeIn
 
   useLayoutEffect(() => {
     const rail = railRef.current;
-    if (!rail || pointerInside.current || rail.contains(document.activeElement)) return;
-    rail.scrollTop = Math.max(0, activeIndex * PITCH - rail.clientHeight / 2 + PITCH / 2);
-    setFocusedIndex(activeIndex);
+    if (!rail) return;
+    rail.scrollTop = readingPosition * PITCH;
+    if (!rail.contains(document.activeElement)) setFocusedIndex(activeIndex);
     measure();
-  }, [activeIndex, turns.length, viewport.height, measure]);
+  }, [readingPosition, activeIndex, viewport.height, measure]);
 
-  const start = Math.max(0, Math.floor(viewport.top / PITCH) - RAIL_OVERSCAN);
-  const end = Math.min(turns.length, Math.ceil((viewport.top + viewport.height) / PITCH) + RAIL_OVERSCAN);
+  const start = Math.max(0, Math.floor((viewport.top - edgeInset) / PITCH) - RAIL_OVERSCAN);
+  const end = Math.min(turns.length, Math.ceil((viewport.top + viewport.height - edgeInset) / PITCH) + RAIL_OVERSCAN);
   useLayoutEffect(() => {
     const index = focusPending.current;
     if (index === null) return;
@@ -123,7 +127,7 @@ export const ConversationRail = memo(function ConversationRail({ turns, activeIn
     setFocusedIndex(next);
     focusPending.current = next;
     const rail = railRef.current!;
-    rail.scrollTop = Math.max(0, next * PITCH - rail.clientHeight / 2);
+    rail.scrollTop = next * PITCH;
     measure();
   };
 
@@ -141,23 +145,25 @@ export const ConversationRail = memo(function ConversationRail({ turns, activeIn
       const turn = previewIndex === undefined ? undefined : turns[previewIndex].turn;
       return <>
         <nav aria-label={t("conversationRail.label")} data-conversation-rail
-          className="pointer-events-auto relative w-10 max-h-full" style={{ height: turns.length * PITCH }}
+          className="pointer-events-auto relative w-10 max-h-full" style={{ height: trackHeight }}
           onKeyDown={onKeyDown}>
           <div ref={railRef} data-rail-scroll className="h-full overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             onScroll={schedulePaint} onPointerMove={onPointerMove}
             onPointerLeave={() => { pointerInside.current = false; resetGradient(); }}>
-            <div className="relative w-full" style={{ height: turns.length * PITCH }}>
-              {turns.slice(start, end).map((item, offset) => {
-                const index = start + offset;
-                return <RailTick key={item.key} itemKey={item.key} index={index}
-                  prompt={snippet(item.turn.user?.text ?? t("conversationRail.automatic"), 200) || t("conversationRail.attachment")}
-                  active={index === activeIndex} tabStop={index === Math.max(start, Math.min(end - 1, focusedIndex))} handle={handle}
-                  lines={lines.current} onJump={onJump} />;
-              })}
+            <div className="relative w-full" style={{ height: trackHeight + 2 * edgeInset }}>
+              <div className="absolute inset-x-0" style={{ top: edgeInset, height: trackHeight }}>
+                {turns.slice(start, end).map((item, offset) => {
+                  const index = start + offset;
+                  return <RailTick key={item.key} itemKey={item.key} index={index}
+                    prompt={snippet(item.turn.user?.text ?? t("conversationRail.automatic"), 200) || t("conversationRail.attachment")}
+                    active={index === activeIndex} tabStop={index === Math.max(start, Math.min(end - 1, focusedIndex))} handle={handle}
+                    lines={lines.current} onJump={onJump} />;
+                })}
+              </div>
             </div>
           </div>
-          {viewport.top > 1 && <div className="pointer-events-none absolute inset-x-0 top-0 h-5 bg-gradient-to-b from-bg-base to-transparent" />}
-          {viewport.top + viewport.height < turns.length * PITCH - 1 && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-bg-base to-transparent" />}
+          {viewport.top > edgeInset + 1 && <div className="pointer-events-none absolute inset-x-0 top-0 h-5 bg-gradient-to-b from-bg-base to-transparent" />}
+          {viewport.top + viewport.height < edgeInset + trackHeight - 1 && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-bg-base to-transparent" />}
         </nav>
         {turn && <HoverCardContent side="right" sideOffset={8} align="center" continuous
           className="w-[min(320px,calc(100vw-80px))] max-w-none p-3"
@@ -191,7 +197,7 @@ const RailTick = memo(function RailTick({ itemKey, index, prompt, active, tabSto
     className="group !absolute left-0 !h-[14px] !w-10 !justify-start !rounded-none !border-0 !bg-transparent !p-0 !shadow-none hover:bg-transparent focus-visible:ring-0"
     style={{ top: index * PITCH }} onClick={() => { handle.close(); onJump(itemKey); }}>
     <span ref={lineRef} aria-hidden="true"
-      className={`pointer-events-none ml-1 block h-[2px] w-8 origin-left rounded-full bg-current group-focus-visible:!scale-x-100 group-focus-visible:!opacity-100 ${active ? "text-text-base opacity-100" : "text-text-secondary opacity-[0.35]"}`}
+      className={`pointer-events-none ml-1 block h-[2px] w-8 origin-left rounded-full bg-current motion-safe:transition-[transform,opacity,color] motion-safe:duration-150 motion-safe:ease-out group-focus-visible:!scale-x-100 group-focus-visible:!opacity-100 ${active ? "text-text-base opacity-100" : "text-text-secondary opacity-[0.35]"}`}
       style={{ transform: `scaleX(var(--conversation-rail-scale, ${active ? 0.55 : 0.25}))` }} />
   </HoverCardTrigger>;
 });

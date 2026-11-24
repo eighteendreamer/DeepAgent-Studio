@@ -147,7 +147,7 @@ export function RightSidebarWorkbench({
 
   const tabContent = (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className={showingSubagent ? "hidden" : "flex min-h-0 flex-1 flex-col overflow-hidden"} inert={showingSubagent}>
+      <div className={showingSubagent ? "hidden" : "flex min-h-0 flex-1 flex-col overflow-hidden motion-safe:animate-[view-frame-in_120ms_ease-out]"} inert={showingSubagent}>
         {ordinaryTab ? renderPluginTab(ordinaryTab, renderContext)
           : <ToolLauncherPanel cards={launcherCards} onSelect={handleLauncherSelect} variant="codex" />}
       </div>

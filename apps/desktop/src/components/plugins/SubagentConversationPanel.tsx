@@ -114,7 +114,9 @@ export function SubagentConversationPanel({ sessionId, agent, agents, visible, o
       <div ref={scrollRef} onScroll={(event) => {
         if (visible && event.currentTarget.clientHeight > 0) scrollByKey.current.set(key, event.currentTarget.scrollTop);
       }} className="stable-scrollbar-gutter min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-4">
-        <ChatTimeline key={key} messages={messages} busy={state === "running"} />
+        <div key={key} className="motion-safe:animate-[view-frame-in_120ms_ease-out]">
+          <ChatTimeline messages={messages} busy={state === "running"} />
+        </div>
         {failure?.key === key && <div role="status" className="mt-4 flex flex-wrap items-center gap-2 text-[12px] text-text-secondary">
           <span className="min-w-0 break-words" title={failure.reason}>{t("subagent.loadFailed", { defaultValue: "Could not load the execution record." })}</span>
           <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => setRefresh((n) => n + 1)}>{t("subagent.retry", { defaultValue: "Retry" })}</Button>

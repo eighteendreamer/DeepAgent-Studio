@@ -18,7 +18,7 @@ function load(name, dependencies = {}) {
   return module.exports;
 }
 
-const { layoutTimeline, timelineIndexAt, timelineWindow } = load("timelineLayout");
+const { layoutTimeline, timelineIndexAt, timelineReadingPosition, timelineWindow } = load("timelineLayout");
 const turns = count => Array.from({ length: count }, (_, index) => ({ key: `turn-${index}`, turn: { blocks: [] } }));
 
 test("one prefix layout covers measured, estimated and resized turns without gaps or duplicate offsets", () => {
@@ -38,6 +38,22 @@ test("reading index handles the first turn, inter-turn gaps and the last turn", 
     assert.equal(timelineIndexAt(items, top), expected);
   }
   assert.equal(timelineIndexAt([], 0), 0);
+});
+
+test("the rail advances within a turn and reaches the end of a short transcript", () => {
+  const { items } = layoutTimeline(turns(4), new Map());
+  // The viewport shows the start of several turns at once at the bottom.
+  const range = 500;
+  assert.equal(timelineReadingPosition(items, 0, range, 16), 0);
+  const withinTurn = timelineReadingPosition(items, 100, range, 16);
+  assert.ok(withinTurn > 0 && withinTurn < 1);
+  assert.equal(timelineReadingPosition(items, 250, range, 16), 1.5);
+  assert.equal(timelineReadingPosition(items, range, range, 16), 3);
+});
+
+test("a jump to a turn keeps the rail aligned when its start is in the scroll range", () => {
+  const { items } = layoutTimeline(turns(4), new Map());
+  assert.equal(timelineReadingPosition(items, items[2].top + 4, 1000, 20), 2);
 });
 
 test("a thousand-turn jump windows the unmounted target using exactly the navigation prefix", () => {

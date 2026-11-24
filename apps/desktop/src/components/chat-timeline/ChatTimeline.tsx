@@ -6,7 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import type { ChatMessage, ComposerMention, ComposerSkillSelection } from "../../types";
@@ -18,7 +17,7 @@ import { ProcessStoreContext } from "./ProcessDisclosureContext";
 import { turnEpoch } from "./processDisclosure";
 import { SUBAGENT_GROUP_DETAIL } from "./SubagentGroup";
 import type { Turn } from "./timelineTypes";
-import { layoutTimeline, timelineIndexAt, timelineWindow, type TimelineTurn } from "./timelineLayout";
+import { TIMELINE_JUMP_INSET_PX, layoutTimeline, timelineReadingPosition, timelineWindow, type TimelineTurn } from "./timelineLayout";
 import type { NavigateTimeline } from "./useTimelineScroll";
 
 const VIRTUALIZE_TURN_THRESHOLD = 48;
@@ -30,7 +29,7 @@ export function ChatTimeline({
   busy,
   onResend,
   onOpenUrl,
-  scrollContainerRef,
+  scrollContainer,
   railHost,
   navigateTo,
   sourceTarget,
@@ -39,7 +38,7 @@ export function ChatTimeline({
   busy: boolean;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
-  scrollContainerRef?: RefObject<HTMLDivElement | null>;
+  scrollContainer?: HTMLDivElement | null;
   railHost?: HTMLDivElement | null;
   navigateTo?: NavigateTimeline;
   sourceTarget?: SubagentSourceTarget;
@@ -56,7 +55,7 @@ export function ChatTimeline({
       busy={busy}
       onResend={onResend}
       onOpenUrl={onOpenUrl}
-      scrollContainerRef={scrollContainerRef}
+      scrollContainer={scrollContainer}
       railHost={railHost}
       navigateTo={navigateTo}
       sourceTarget={sourceTarget}
@@ -69,7 +68,7 @@ function MeasuredChatTimeline({
   busy,
   onResend,
   onOpenUrl,
-  scrollContainerRef,
+  scrollContainer,
   railHost,
   navigateTo,
   sourceTarget,
@@ -78,7 +77,7 @@ function MeasuredChatTimeline({
   busy: boolean;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
-  scrollContainerRef?: RefObject<HTMLDivElement | null>;
+  scrollContainer?: HTMLDivElement | null;
   railHost?: HTMLDivElement | null;
   navigateTo?: NavigateTimeline;
   sourceTarget?: SubagentSourceTarget;
@@ -88,17 +87,17 @@ function MeasuredChatTimeline({
   const elementsRef = useRef(new Map<string, HTMLDivElement>());
   const sizeByKeyRef = useRef(new Map<string, number>());
   const [measureVersion, setMeasureVersion] = useState(0);
-  const virtualized = turns.length > VIRTUALIZE_TURN_THRESHOLD && !!scrollContainerRef;
+  const virtualized = turns.length > VIRTUALIZE_TURN_THRESHOLD && !!navigateTo;
   const [viewport, setViewport] = useState(() => ({
     top: 0,
-    height: scrollContainerRef?.current?.clientHeight ?? 0,
+    height: scrollContainer?.clientHeight ?? 0,
     width: 0,
-    overflows: false,
-    atBottom: true,
+    contentTop: 0,
+    scrollRange: 0,
   }));
 
   const updateViewport = useCallback(() => {
-    const container = scrollContainerRef?.current;
+    const container = scrollContainer;
     const root = rootRef.current;
     if (!container || !root) return;
     const contentTop = root.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
@@ -106,16 +105,16 @@ function MeasuredChatTimeline({
       top: container.scrollTop - contentTop,
       height: container.clientHeight,
       width: container.clientWidth,
-      overflows: container.scrollHeight > container.clientHeight + 60,
-      atBottom: container.scrollHeight - container.clientHeight - container.scrollTop <= 24,
+      contentTop,
+      scrollRange: container.scrollHeight - container.clientHeight,
     };
     setViewport(previous => previous.top === next.top && previous.height === next.height
-      && previous.width === next.width && previous.overflows === next.overflows && previous.atBottom === next.atBottom
+      && previous.width === next.width && previous.contentTop === next.contentTop && previous.scrollRange === next.scrollRange
       ? previous : next);
-  }, [scrollContainerRef]);
+  }, [scrollContainer]);
 
   useLayoutEffect(() => {
-    const container = scrollContainerRef?.current;
+    const container = scrollContainer;
     if (!container) return;
 
     let frame = 0;
@@ -139,7 +138,7 @@ function MeasuredChatTimeline({
       observer.disconnect();
       if (frame) window.cancelAnimationFrame(frame);
     };
-  }, [scrollContainerRef, updateViewport]);
+  }, [scrollContainer, updateViewport]);
 
   useLayoutEffect(() => {
     const liveKeys = new Set(turns.map((turn) => turn.key));
@@ -172,9 +171,9 @@ function MeasuredChatTimeline({
   }, []);
 
   const jumpTo = useCallback((key: string, subagentId?: string) => {
-    const container = scrollContainerRef?.current;
+    const container = scrollContainer;
     if (!container || !navigateTo || !indexByKeyRef.current.has(key)) return;
-    navigateTo({ key, offset: 16, getTop: () => {
+    navigateTo({ key, offset: TIMELINE_JUMP_INSET_PX, getTop: () => {
       const root = rootRef.current;
       if (!root) return null;
       // A mounted row is authoritative; otherwise use the SAME prefix offsets as windowing.
@@ -187,7 +186,7 @@ function MeasuredChatTimeline({
       return top - container.getBoundingClientRect().top + container.scrollTop;
     } });
     updateViewport();
-  }, [navigateTo, scrollContainerRef, updateViewport]);
+  }, [navigateTo, scrollContainer, updateViewport]);
 
   useLayoutEffect(() => {
     if (!sourceTarget) return;
@@ -225,7 +224,7 @@ function MeasuredChatTimeline({
   const visibleItems = useMemo(() => {
     return virtualized ? timelineWindow(layout.items, viewport.top, viewport.height) : layout.items;
   }, [layout.items, viewport.height, viewport.top, virtualized]);
-  const activeIndex = viewport.atBottom ? Math.max(0, turns.length - 1) : timelineIndexAt(layout.items, viewport.top + 18);
+  const readingPosition = timelineReadingPosition(layout.items, viewport.top + viewport.contentTop, viewport.scrollRange, viewport.contentTop);
 
   return (
     <>
@@ -248,8 +247,8 @@ function MeasuredChatTimeline({
         ))}
       </div>
     </div>
-    {railHost && navigateTo && viewport.width >= 560 && viewport.overflows && turns.length >= 2 && createPortal(
-      <ConversationRail turns={turns} activeIndex={activeIndex} onJump={jumpTo} />,
+    {railHost && navigateTo && viewport.width >= 560 && viewport.scrollRange > 60 && turns.length >= 2 && createPortal(
+      <ConversationRail turns={turns} readingPosition={readingPosition} onJump={jumpTo} />,
       railHost,
     )}
     </>

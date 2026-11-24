@@ -860,6 +860,11 @@ export function ChatView({
 
   // Follow streamed output at the tail; preserve the anchor while reading history.
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [timelineScroller, setTimelineScroller] = useState<HTMLDivElement | null>(null);
+  const attachTimelineScroller = useCallback((element: HTMLDivElement | null) => {
+    scrollRef.current = element;
+    setTimelineScroller(element);
+  }, []);
   const timelineContentRef = useRef<HTMLDivElement>(null);
   const composerFrameRef = useRef<HTMLDivElement>(null);
   const planReviewFrameRef = useRef<HTMLDivElement>(null);
@@ -1171,7 +1176,7 @@ export function ChatView({
 
 
         <div
-          ref={scrollRef}
+          ref={attachTimelineScroller}
           data-chat-scroll
           className="stable-scrollbar-gutter flex-1 min-h-0 overflow-y-auto px-6 py-4"
           style={{ paddingBottom: composerBottomPadding, overflowAnchor: "none" }}
@@ -1184,7 +1189,7 @@ export function ChatView({
               busy={busy}
               onOpenUrl={openUrlInSidebarBrowser}
               onResend={handleResend}
-              scrollContainerRef={scrollRef}
+              scrollContainer={timelineScroller}
               railHost={timelineRailHost}
               navigateTo={navigateTimeline}
               sourceTarget={subagentSourceTarget}
