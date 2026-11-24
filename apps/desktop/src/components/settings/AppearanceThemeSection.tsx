@@ -162,7 +162,7 @@ export function AppearanceThemeSection() {
 
             {/* Theme Preview Box */}
             <div className="flex border border-border-theme rounded-lg overflow-hidden text-[11px] font-mono shadow-sm">
-              <div className="flex-1 bg-white border-r border-border-theme" style={{ backgroundColor: activeDetails.bg }}>
+              <div className="flex-1 border-r border-border-theme" style={{ backgroundColor: activeDetails.bg }}>
                 <div className="flex">
                   <div className="w-8 text-right pr-2 text-gray-400 select-none py-2 border-r border-border-theme" style={{ backgroundColor: `color-mix(in srgb, ${activeDetails.bg} 95%, black)` }}>
                     1<br/>2<br/>3<br/>4<br/>5
@@ -188,10 +188,10 @@ export function AppearanceThemeSection() {
             </div>
           </div>
 
-          <div className={`p-4 border-t border-border-theme space-y-6 ${isEditingDark ? 'bg-sidebar-bg' : 'bg-gray-50/50'}`}>
+          <div data-app-surface="card" className={`p-4 border-t border-border-theme space-y-6 ${isEditingDark ? 'bg-sidebar-bg' : 'bg-gray-50/50'}`}>
             {/* 浅色/深色主题 Config Nested Card */}
             <div className="border border-border-theme rounded-xl bg-white shadow-sm overflow-hidden">
-              <div className={`flex items-center justify-between p-3 border-b border-border-theme ${isEditingDark ? 'bg-sidebar-bg' : 'bg-gray-50/80'}`}>
+              <div data-app-surface="card" className={`flex items-center justify-between p-3 border-b border-border-theme ${isEditingDark ? 'bg-sidebar-bg' : 'bg-gray-50/80'}`}>
                 <div className="text-[14px] font-medium text-text-base flex items-center">
                   {isEditingDark ? t("settings.appearance.darkTheme") : t("settings.appearance.lightTheme")}
                   {isCustom && (
@@ -287,7 +287,7 @@ export function AppearanceThemeSection() {
       </div>
 
       {/* 其他 UI 选项 */}
-      <div className="border-t border-border-theme bg-white">
+      <div className="overflow-hidden rounded-xl border border-border-theme bg-white">
         <div className="flex items-center justify-between p-4 border-b border-border-theme">
           <div>
             <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.appearance.usePointerCursor")}</div>

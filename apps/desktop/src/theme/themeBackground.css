@@ -59,7 +59,7 @@ html.theme-custom-background h1[data-app-surface="caption"] {
   max-width: 100%;
 }
 
-html.theme-custom-background :is([data-app-surface="copy"], .settings-section:not([data-settings-category="appearance"])) {
+html.theme-custom-background [data-app-surface="copy"] {
   background-color: var(--wallpaper-copy);
   border-radius: 12px;
 }
@@ -99,6 +99,44 @@ html.theme-custom-background :is(
   [data-slot="code-block"]
 ) {
   background-color: var(--wallpaper-code);
+}
+
+/* Settings categories stay clear. Paint each card once, then use a lighter
+   inset for fields and other nested surfaces. Legacy theme utility classes
+   participate here without changing their meaning elsewhere in the app. */
+html.theme-custom-background .settings-section {
+  --settings-panel-fill: var(--wallpaper-card);
+  --settings-caption-fill: var(--wallpaper-caption);
+  --settings-inset-fill: color-mix(in srgb, var(--app-wallpaper-base) 18%, transparent);
+}
+
+html.theme-custom-background .settings-section :is(
+  [data-app-surface="card"], .bg-white:not(.rounded-full), .bg-elevated-bg, .bg-bg-base, .bg-sidebar-bg
+):not([data-app-surface="popover"]) {
+  background-color: var(--settings-panel-fill) !important;
+}
+
+html.theme-custom-background .settings-section :where(
+  [data-app-surface="card"], .bg-white:not(.rounded-full), .bg-elevated-bg, .bg-bg-base, .bg-sidebar-bg
+) > * {
+  --settings-panel-fill: var(--settings-inset-fill);
+  --settings-caption-fill: transparent;
+  --settings-caption-width: auto;
+}
+
+html.theme-custom-background .settings-section :where(h1, h2, h3, p, [data-settings-copy]):not(:where([data-settings-copy] *, .truncate, .text-center)) {
+  inline-size: var(--settings-caption-width, fit-content);
+  max-inline-size: 100%;
+  border-radius: 8px;
+  background-color: var(--settings-caption-fill);
+}
+
+html.theme-custom-background .settings-section [data-provider-scroll] :is([aria-pressed="true"], button:hover) {
+  --settings-panel-fill: var(--wallpaper-highlight);
+}
+
+html.theme-custom-background .settings-section :is(input, textarea)::placeholder {
+  color: var(--app-wallpaper-secondary);
 }
 
 /* Selection and hover still have a distinct tint, with no opaque badges. */

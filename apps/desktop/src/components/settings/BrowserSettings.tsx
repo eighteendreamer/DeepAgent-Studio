@@ -22,7 +22,7 @@ function DomainList({ title, description, domains, busy, save }: {
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState("");
-  return <section className="rounded-xl border border-border-theme p-4">
+  return <section data-app-surface="card" className="rounded-xl border border-border-theme p-4">
     <h2 className="text-sm font-medium text-text-base">{title}</h2>
     <p className="mt-1 text-sm text-text-secondary">{description}</p>
     <form className="mt-3 flex items-center gap-2" onSubmit={async event => {
@@ -77,7 +77,7 @@ export function BrowserSettings() {
     <h1 className="text-2xl font-semibold text-text-base">{t("settings.browser.title")}</h1>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {settings && <>
-      <div className="divide-y divide-border-theme rounded-xl border border-border-theme">
+      <div data-app-surface="card" className="divide-y divide-border-theme rounded-xl border border-border-theme">
         <SettingsRow label={t("settings.browser.enabled")}>
           <ToggleSwitch aria-label={t("settings.browser.enabled")} checked={settings.enabled} disabled={busy}
             onChange={() => void save({ enabled: !settings.enabled })} />

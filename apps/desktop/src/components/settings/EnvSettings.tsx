@@ -211,14 +211,14 @@ export function EnvSettings() {
     <>
       <div className="mb-10 w-full">
         <h1 className="text-2xl font-semibold text-text-base mb-1">{t("settings.env.title")}</h1>
-        <div className="text-[13px] text-text-secondary">
+        <div data-settings-copy className="text-[13px] text-text-secondary">
           {t("settings.env.desc1")} <a href="#" className="text-blue-500 hover:underline">{t("settings.env.learnMore")}</a>
         </div>
       </div>
 
       <div className="w-full">
         <div className="flex items-center justify-between mb-4">
-          <div className="text-[14px] font-medium text-text-base">{t("settings.env.selectProject")}</div>
+          <div data-settings-copy className="text-[14px] font-medium text-text-base">{t("settings.env.selectProject")}</div>
           <button className="px-3 py-1.5 bg-black/5 hover:bg-black/5 rounded-full text-[12px] font-medium text-text-base transition-colors">
             {t("settings.env.addProject")}
           </button>
@@ -227,7 +227,8 @@ export function EnvSettings() {
         <div className="space-y-3">
           {projects.map((proj, idx) => (
             <div 
-              key={idx} 
+              key={idx}
+              data-app-surface="card"
               className="flex min-w-0 items-center justify-between gap-3 rounded-xl bg-black/5 p-3 shadow-[0_1px_2px_rgb(0,0,0,0.02)] transition-colors hover:bg-black/5 cursor-pointer"
               onClick={() => {
                 if (idx === 0) setView("detail"); // Only wire up the first one for demo

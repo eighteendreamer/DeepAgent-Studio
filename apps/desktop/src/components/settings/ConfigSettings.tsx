@@ -94,7 +94,7 @@ function ComplexDropdown({
       </div>
 
       {isOpen && (
-        <div className="absolute top-full right-0 mt-1 bg-elevated-bg rounded-xl shadow-[0_6px_24px_rgba(0,0,0,0.10)] z-20 py-2 w-[300px]">
+        <div data-app-surface="popover" className="absolute top-full right-0 mt-1 bg-elevated-bg rounded-xl shadow-[0_6px_24px_rgba(0,0,0,0.10)] z-20 py-2 w-[300px]">
           {options.map((opt) => (
             <div 
               key={opt.title}

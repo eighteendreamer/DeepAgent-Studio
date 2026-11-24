@@ -140,7 +140,7 @@ export function UsageSettings() {
       </div>
     </div>
 
-    <section className="usage-panel usage-calendar" aria-labelledby="usage-activity-title">
+    <section data-app-surface="card" className="usage-panel usage-calendar" aria-labelledby="usage-activity-title">
       <div className="usage-calendar-intro">
         <div className="usage-calendar-total">
           <p>{t("settings.usage.rangeTotal")}</p>
@@ -181,7 +181,7 @@ export function UsageSettings() {
     </section>
 
     <div className="usage-calendar-lower">
-      <section className="usage-panel usage-day-panel" aria-label={t("settings.usage.selectedDay")} aria-live="polite" aria-atomic="true">
+      <section data-app-surface="card" className="usage-panel usage-day-panel" aria-label={t("settings.usage.selectedDay")} aria-live="polite" aria-atomic="true">
         <h2 className="usage-day-date">{formatDate(selectedDate)}</h2>
         <div className="usage-day-total"><strong>{formatTokens(selectedDay.total)}</strong><span>Token</span></div>
         <dl className="usage-day-details">
@@ -196,7 +196,7 @@ export function UsageSettings() {
         </dl>
         <p className="usage-day-help">{t(selectedDay.total ? "settings.usage.dayHint" : "settings.usage.emptyDay")}</p>
       </section>
-      <section className="usage-panel" aria-labelledby="usage-trend-title">
+      <section data-app-surface="card" className="usage-panel" aria-labelledby="usage-trend-title">
         <div className="usage-panel-heading">
           <div><h2 id="usage-trend-title">{t("settings.usage.trend")}</h2>
             <p>{t(period === "year" ? "settings.usage.monthly" : "settings.usage.daily")}</p></div>

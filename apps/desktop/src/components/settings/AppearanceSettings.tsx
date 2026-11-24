@@ -7,7 +7,7 @@ export function AppearanceSettings() {
 
   return (
     <>
-      <h1 data-app-surface="caption" className="text-2xl font-semibold text-text-base mb-10">{t("settings.appearance.title")}</h1>
+      <h1 className="text-2xl font-semibold text-text-base mb-10">{t("settings.appearance.title")}</h1>
       <AppearanceBackgroundSection />
       <AppearanceThemeSection />
     </>

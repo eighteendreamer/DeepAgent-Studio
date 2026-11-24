@@ -561,7 +561,7 @@ export function MCPSettings() {
                   </div>
                   {isOpen && canExpand && (
                     <div className="px-4 pb-4 -mt-1">
-                      <ul className="rounded-lg bg-gray-50 border border-border-theme divide-y divide-border-theme">
+                      <ul data-app-surface="card" className="rounded-lg bg-gray-50 border border-border-theme divide-y divide-border-theme">
                         {st!.tools.map((tool) => (
                           <li key={tool.name} className="p-2.5">
                             <div className="text-[12px] font-mono text-text-base">{tool.name}</div>

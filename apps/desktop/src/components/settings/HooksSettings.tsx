@@ -230,7 +230,7 @@ function HookList({
   }
 
   return (
-    <ul className="divide-y divide-border-theme border-y border-border-theme">
+    <ul data-app-surface="card" className="divide-y divide-border-theme border-y border-border-theme">
       {items.map((item, index) => (
         <li
           key={`${item.event}-${item.matcher ?? "all"}-${index}`}

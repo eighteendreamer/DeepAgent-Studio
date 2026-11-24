@@ -112,7 +112,7 @@ function IconDropdown({
       </div>
 
       {isOpen && (
-        <div className="absolute top-full right-0 mt-1 bg-elevated-bg rounded-xl shadow-[0_6px_24px_rgba(0,0,0,0.10)] z-20 py-2 w-[220px] max-h-[300px] overflow-y-auto">
+        <div data-app-surface="popover" className="absolute top-full right-0 mt-1 bg-elevated-bg rounded-xl shadow-[0_6px_24px_rgba(0,0,0,0.10)] z-20 py-2 w-[220px] max-h-[300px] overflow-y-auto">
           {options.map((opt) => (
             <div 
               key={opt.title}
@@ -176,7 +176,7 @@ function ComplexDropdown({
       </div>
 
       {isOpen && (
-        <div className={`absolute top-full right-0 mt-1 bg-elevated-bg rounded-xl shadow-[0_6px_24px_rgba(0,0,0,0.10)] z-20 py-2 ${dropdownWidth}`}>
+        <div data-app-surface="popover" className={`absolute top-full right-0 mt-1 bg-elevated-bg rounded-xl shadow-[0_6px_24px_rgba(0,0,0,0.10)] z-20 py-2 ${dropdownWidth}`}>
           {options.map((opt) => (
             <div 
               key={opt.title}
@@ -244,7 +244,7 @@ function SearchableDropdown({
       </div>
 
       {isOpen && (
-        <div className="absolute top-full right-0 mt-1 bg-elevated-bg rounded-xl shadow-[0_6px_24px_rgba(0,0,0,0.10)] z-20 flex flex-col w-[260px] max-h-[320px] overflow-hidden">
+        <div data-app-surface="popover" className="absolute top-full right-0 mt-1 bg-elevated-bg rounded-xl shadow-[0_6px_24px_rgba(0,0,0,0.10)] z-20 flex flex-col w-[260px] max-h-[320px] overflow-hidden">
           <div className="p-2 border-b border-border-theme">
             <div className="flex items-center bg-black/5 rounded-md px-2.5 py-1.5">
               <FontAwesomeIcon icon={["fas", "magnifying-glass"]} className="text-text-secondary text-[12px] mr-2" />
@@ -539,6 +539,7 @@ export function GeneralSettings() {
         <p className="text-[13px] text-text-secondary mb-4">{t("settings.general.workMode.desc")}</p>
         <div className="flex space-x-4">
           <div 
+            data-app-surface="card"
             className={`flex-1 rounded-xl p-4 cursor-pointer transition-all relative overflow-hidden bg-black/5 hover:bg-black/5`}
             onClick={() => handleWorkModeChange('code')}
           >
@@ -557,6 +558,7 @@ export function GeneralSettings() {
           </div>
 
           <div 
+            data-app-surface="card"
             className={`flex-1 rounded-xl p-4 cursor-pointer transition-all relative overflow-hidden bg-black/5 hover:bg-black/5`}
             onClick={() => handleWorkModeChange('daily')}
           >
@@ -579,8 +581,8 @@ export function GeneralSettings() {
       {/* Section: 权限 */}
       <div className="mb-12 max-w-[700px]">
         <h2 className="text-[15px] font-medium text-text-base mb-4">{t("settings.general.permissions.title")}</h2>
-        <div className="border border-border-theme rounded-xl overflow-hidden shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
-          <div className="flex items-start justify-between p-4 bg-white border-b border-border-theme">
+        <div className="border border-border-theme rounded-xl overflow-hidden bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
+          <div className="flex items-start justify-between p-4 border-b border-border-theme">
             <div className="pr-8">
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.permissions.default")}</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
@@ -592,7 +594,7 @@ export function GeneralSettings() {
             </div>
           </div>
 
-          <div className="flex items-start justify-between p-4 bg-white border-b border-border-theme">
+          <div className="flex items-start justify-between p-4 border-b border-border-theme">
             <div className="pr-8">
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.permissions.auto")}</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
@@ -604,7 +606,7 @@ export function GeneralSettings() {
             </div>
           </div>
 
-          <div className="flex items-start justify-between p-4 bg-white">
+          <div className="flex items-start justify-between p-4">
             <div className="pr-8">
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.permissions.full")}</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
@@ -620,7 +622,7 @@ export function GeneralSettings() {
         {/* 声明式权限规则（allow / ask / deny 模式，每行一条；支持 Bash(git:*)） */}
         <div className="mt-6 border border-border-theme rounded-xl bg-white p-4">
           <div className="text-[14px] font-medium text-text-base mb-1">工具权限规则</div>
-          <div className="text-[12px] text-text-secondary mb-4 leading-relaxed">
+          <div data-settings-copy className="text-[12px] text-text-secondary mb-4 leading-relaxed">
             声明式规则，每行一条。支持 <code className="bg-gray-100 px-1 rounded">工具名</code>（如 <code className="bg-gray-100 px-1 rounded">WebFetch</code>）或 <code className="bg-gray-100 px-1 rounded">Bash(git:*)</code> 命令前缀。优先级：拒绝 &gt; 询问 &gt; 允许。
           </div>
           <div className="grid grid-cols-3 gap-3">
@@ -664,11 +666,11 @@ export function GeneralSettings() {
       {/* Section: 高级执行防护（§2.2/§2.3/§6.1/§6.2，默认均关） */}
       <div className="mb-12 max-w-[700px]">
         <h2 className="text-[15px] font-medium text-text-base mb-1">高级执行防护</h2>
-        <div className="text-[12px] text-text-secondary mb-4 leading-relaxed">
+        <div data-settings-copy className="text-[12px] text-text-secondary mb-4 leading-relaxed">
           选入式安全岗哨，默认关闭。均为“宁可漏过不可误杀”的建议性机制（fail-open，不会阻断 run）。开启后会在相应时机额外调用一次轻量模型判定。
         </div>
-        <div className="border border-border-theme rounded-xl overflow-hidden shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
-          <div className="flex items-start justify-between p-4 bg-white border-b border-border-theme">
+        <div className="border border-border-theme rounded-xl overflow-hidden bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
+          <div className="flex items-start justify-between p-4 border-b border-border-theme">
             <div className="pr-8">
               <div className="text-[14px] font-medium text-text-base mb-1">停滞/假完成检测</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
@@ -683,7 +685,7 @@ export function GeneralSettings() {
             </div>
           </div>
 
-          <div className="flex items-start justify-between p-4 bg-white border-b border-border-theme">
+          <div className="flex items-start justify-between p-4 border-b border-border-theme">
             <div className="pr-8">
               <div className="text-[14px] font-medium text-text-base mb-1">命令注入检测（LLM）</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
@@ -698,7 +700,7 @@ export function GeneralSettings() {
             </div>
           </div>
 
-          <div className="flex items-start justify-between p-4 bg-white border-b border-border-theme">
+          <div className="flex items-start justify-between p-4 border-b border-border-theme">
             <div className="pr-8">
               <div className="text-[14px] font-medium text-text-base mb-1">项目信任网关</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
@@ -713,7 +715,7 @@ export function GeneralSettings() {
             </div>
           </div>
 
-          <div className="flex items-start justify-between p-4 bg-white">
+          <div className="flex items-start justify-between p-4">
             <div className="pr-8">
               <div className="text-[14px] font-medium text-text-base mb-1">对抗式目标验证</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
@@ -762,7 +764,7 @@ export function GeneralSettings() {
       {/* Section: 输出风格（§7.1 output styles） */}
       <div className="mb-12 max-w-[700px]">
         <h2 className="text-[15px] font-medium text-text-base mb-1">输出风格</h2>
-        <div className="text-[12px] text-text-secondary mb-4 leading-relaxed">
+        <div data-settings-copy className="text-[12px] text-text-secondary mb-4 leading-relaxed">
           内置系统提示风格，切换后自下一次会话生效（注入稳定可缓存的风格块）。
         </div>
         <div className="border border-border-theme rounded-xl bg-white p-4 flex items-center justify-between">
@@ -897,8 +899,8 @@ export function GeneralSettings() {
       {/* Section: 弹出窗口 */}
       <div className="mb-12 max-w-[700px]">
         <h2 className="text-[15px] font-medium text-text-base mb-4">{t("settings.general.popup.title")}</h2>
-        <div className="border border-border-theme rounded-xl overflow-hidden shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
-          <div className="flex items-center justify-between p-4 bg-white border-b border-border-theme">
+        <div className="border border-border-theme rounded-xl overflow-hidden bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
+          <div className="flex items-center justify-between p-4 border-b border-border-theme">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.popup.shortcut")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.popup.shortcutDesc")}</div>
@@ -908,7 +910,7 @@ export function GeneralSettings() {
               <button className="px-3 py-1.5 bg-black/5 hover:bg-black/5 rounded-lg text-[12px] font-medium text-text-base transition-colors">{t("settings.general.popup.set")}</button>
             </div>
           </div>
-          <div className="flex items-center justify-between p-4 bg-white">
+          <div className="flex items-center justify-between p-4">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.popup.noProject")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.popup.noProjectDesc")}</div>
@@ -923,8 +925,8 @@ export function GeneralSettings() {
       {/* Section: 听写 */}
       <div className="mb-12 max-w-[700px]">
         <h2 className="text-[15px] font-medium text-text-base mb-4">{t("settings.general.dictation.title")}</h2>
-        <div className="border border-border-theme rounded-xl overflow-hidden shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
-          <div className="flex items-center justify-between p-4 bg-white border-b border-border-theme">
+        <div className="border border-border-theme rounded-xl overflow-hidden bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
+          <div className="flex items-center justify-between p-4 border-b border-border-theme">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.dictation.hold")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.dictation.holdDesc")}</div>
@@ -934,7 +936,7 @@ export function GeneralSettings() {
               <button className="px-3 py-1.5 bg-black/5 hover:bg-black/5 rounded-lg text-[12px] font-medium text-text-base transition-colors">{t("settings.general.dictation.set")}</button>
             </div>
           </div>
-          <div className="flex items-center justify-between p-4 bg-white border-b border-border-theme">
+          <div className="flex items-center justify-between p-4 border-b border-border-theme">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.dictation.toggle")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.dictation.toggleDesc")}</div>
@@ -944,14 +946,14 @@ export function GeneralSettings() {
               <button className="px-3 py-1.5 bg-black/5 hover:bg-black/5 rounded-lg text-[12px] font-medium text-text-base transition-colors">{t("settings.general.dictation.set")}</button>
             </div>
           </div>
-          <div className="flex items-center justify-between p-4 bg-white border-b border-border-theme cursor-pointer hover:bg-black/5 transition-colors">
+          <div className="flex items-center justify-between p-4 border-b border-border-theme cursor-pointer hover:bg-black/5 transition-colors">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.dictation.dictionary")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.dictation.dictionaryDesc")}</div>
             </div>
             <FontAwesomeIcon icon={["fas", "chevron-down"]} className="text-[10px] text-text-secondary ml-3" />
           </div>
-          <div className="p-4 bg-white">
+          <div className="p-4">
             <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.dictation.recent")}</div>
             <div className="text-[12px] text-text-secondary">{t("settings.general.dictation.recentDesc")}</div>
           </div>
@@ -961,8 +963,8 @@ export function GeneralSettings() {
       {/* Section: 通知 */}
       <div className="mb-12 max-w-[700px]">
         <h2 className="text-[15px] font-medium text-text-base mb-4">{t("settings.general.notifications.title")}</h2>
-        <div className="border border-border-theme rounded-xl overflow-hidden shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
-          <div className="flex items-center justify-between p-4 bg-white border-b border-border-theme">
+        <div className="border border-border-theme rounded-xl overflow-hidden bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
+          <div className="flex items-center justify-between p-4 border-b border-border-theme">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.notifications.turnDone")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.notifications.turnDoneDesc")}</div>
@@ -974,7 +976,7 @@ export function GeneralSettings() {
               dropdownWidth="w-[200px]"
             />
           </div>
-          <div className="flex items-center justify-between p-4 bg-white border-b border-border-theme">
+          <div className="flex items-center justify-between p-4 border-b border-border-theme">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.notifications.permission")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.notifications.permissionDesc")}</div>
@@ -983,7 +985,7 @@ export function GeneralSettings() {
               <ToggleSwitch checked={notifyPermission} onChange={() => setNotifyPermission(!notifyPermission)} />
             </div>
           </div>
-          <div className="flex items-center justify-between p-4 bg-white">
+          <div className="flex items-center justify-between p-4">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.notifications.issue")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.notifications.issueDesc")}</div>
