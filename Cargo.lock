@@ -2591,6 +2591,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha1 0.10.6",
  "tempfile",
  "tokio",
  "tracing",

@@ -1,4 +1,4 @@
-//! SkillsMP REST client + GitHub raw / codeload downloader.
+//! SkillsMP REST client and targeted GitHub skill downloader.
 //!
 //! Companion to the marketplace UX: this module owns every HTTP call DeepAgent
 //! Studio makes when the user searches [skillsmp.com](https://skillsmp.com)
@@ -15,13 +15,13 @@
 //! - [`SkillsMpClient`] — the HTTP client. It carries an optional API key
 //!   (sent as `Authorization: Bearer …`), tracks the most recent
 //!   `X-RateLimit-Daily-Remaining` header so the UI can surface quota usage,
-//!   and exposes the GitHub URL parser plus the two install-time downloads
-//!   (raw `SKILL.md` preview and full `codeload` zip).
+//!   and exposes the GitHub URL parser, raw `SKILL.md` preview, and verified
+//!   skill-directory download.
 //! - [`GithubLocator`] / [`parse_github_url`](SkillsMpClient::parse_github_url)
 //!   — strict acceptance: only `https://github.com/{owner}/{repo}/tree/{branch}/{path}`
 //!   passes; SSH form, other hosts, and `blob/` URLs are rejected.
-//! - [`extract_skill_subtree`] — the pure helper the install flow funnels into
-//!   after streaming bytes. It rejects path traversal segments (`..`),
+//! - [`extract_skill_subtree`] — the retained ZIP extraction helper. It
+//!   rejects path traversal segments (`..`),
 //!   absolute paths, Windows drive letters, and unix-mode symlinks
 //!   (`mode & 0o170000 == 0o120000`), then verifies the resolved target
 //!   contains a `SKILL.md` at its root. The unit tests drive this helper
@@ -31,32 +31,25 @@
 //!
 //! ## Safety invariants
 //!
-//! - **No new external crates.** The implementation uses only what is already
-//!   declared on this crate's `Cargo.toml`: `reqwest`, `serde`, `tempfile`,
-//!   `zip` (kept for the historic [`extract_skill_subtree`] helper used by
-//!   the e2e tests).
 //! - **Bounded download.** `download_skill_to_temp` enumerates the skill
 //!   subtree via the GitHub trees API, sums the declared blob sizes, and
 //!   short-circuits with the [`MAX_PACKAGE_BYTES`] cap **before** any blob
-//!   bytes hit the wire. Each downloaded blob is also re-checked against
-//!   the cap, so a malicious mirror lying about its `Content-Length`
-//!   cannot exhaust memory.
+//!   bytes hit the wire. Streaming reads enforce metadata and per-file
+//!   limits even without a `Content-Length` header.
+//! - **One revision.** Resolve the branch once, walk immutable directory
+//!   trees, and download raw files at that commit. Each blob must match
+//!   the size and Git object SHA from the selected tree before being saved.
 //! - **No path escape.** Every tree entry written to disk is validated
 //!   component-by-component (`..`, absolute paths, Windows drive letters,
 //!   symlink mode, submodule mode); the running tempdir is dropped on
 //!   `Err`.
-//! - **Subtree-only.** Only files inside the requested
-//!   `https://github.com/{owner}/{repo}/tree/{branch}/{path}` subtree are
-//!   downloaded. Big monorepos no longer trip the 50 MB cap on a clean
-//!   ~50 KB skill.
-//! - **China-friendly fallback.** Every GitHub HTTP call (the trees API,
-//!   the per-blob raw downloads, and the historic SKILL.md preview) tries
-//!   the direct URL first; on a transport-level failure (connect refused
-//!   / DNS / TLS / request timeout) the call is retried through each
-//!   [`DEFAULT_GITHUB_MIRRORS`] prefix in order so users on networks
-//!   where GitHub is unreachable (e.g. mainland China without a VPN) get
-//!   a working install path. HTTP status errors and mid-stream chunk
-//!   errors terminate the chain immediately.
+//! - **Subtree-only.** Walk ancestors non-recursively, then recurse only
+//!   into the requested skill directory. Downloads use bounded concurrency.
+//! - **Channel recovery.** Transport, body-read and content-validation
+//!   failures try the remaining [`DEFAULT_GITHUB_MIRRORS`] and one bounded
+//!   retry. A direct 401/404/422 terminates as a resource error. Successful
+//!   channels are preferred per upstream origin for five minutes; the
+//!   same transport is used for previews and installation.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -64,6 +57,8 @@ use std::time::Duration;
 
 use deepagent_core::error::{CoreError, Result};
 use serde::{Deserialize, Serialize};
+
+mod github;
 
 /// SkillsMP marketplace base URL.
 pub const SKILLSMP_BASE_URL: &str = "https://skillsmp.com";
@@ -79,33 +74,23 @@ pub const CODELOAD_BASE: &str = "https://codeload.github.com";
 
 /// GitHub REST API base — used by
 /// [`SkillsMpClient::download_skill_to_temp`] to enumerate the skill
-/// subtree via `GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1`.
+/// subtree via immutable tree SHAs, with recursion only at the skill root.
 pub const GITHUB_API_BASE: &str = "https://api.github.com";
 
 /// Conventional `SKILL.md` filename inside a skill package.
 pub const SKILL_FILE: &str = "SKILL.md";
 
-/// Curated public GitHub HTTP-proxy mirror prefixes, ordered by preference.
+/// Public GitHub HTTP-proxy mirror prefixes, in default fallback order.
 ///
 /// Each entry is **prepended** to a real GitHub URL — e.g.
-/// `https://ghfast.top/` + `https://codeload.github.com/owner/repo/zip/refs/heads/main`
-/// → `https://ghfast.top/https://codeload.github.com/...`. This wraps every
-/// GitHub host the marketplace flow touches (`raw.githubusercontent.com`,
-/// `codeload.github.com`) without per-host configuration, so a single mirror
-/// covers both the SKILL.md preview and the codeload zip download.
+/// `https://ghfast.top/` + `https://raw.githubusercontent.com/owner/repo/sha/SKILL.md`.
+/// The same URL wrapping is attempted for API metadata and raw content;
+/// each channel must return complete, valid content to count as successful.
 ///
 /// The list is consulted by [`SkillsMpClient::fetch_raw_skill_md`] and
-/// [`SkillsMpClient::download_skill_to_temp`] **only when the direct attempt
-/// fails with a transport-level error** (connect refused, DNS, TLS
-/// handshake, request timeout). Users in regions with reliable direct
-/// access pay no latency cost — direct succeeds first and the fallback is
-/// never consulted. Users behind networks where GitHub is unreachable
-/// (e.g. mainland China without VPN) get a working install path
-/// out-of-the-box.
-///
-/// Mirrors come and go; the chain tries each in order so a dead entry
-/// just costs a connect-timeout. The set below was current as of early
-/// 2026; adjust at release time if the list rots.
+/// [`SkillsMpClient::download_skill_to_temp`] on recoverable failures.
+/// Recently successful channels take priority. Availability and upstream
+/// host support depend on each mirror; no channel is assumed to work.
 pub const DEFAULT_GITHUB_MIRRORS: &[&str] = &[
     "https://ghfast.top/",
     "https://ghproxy.net/",
@@ -324,12 +309,11 @@ pub struct GithubLocator {
 }
 
 /// One entry in the response of
-/// `GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1`. Only the
+/// `GET /repos/{owner}/{repo}/git/trees/{sha}`. Only the
 /// fields the install path needs are deserialized; the rest are ignored.
 #[derive(Debug, Clone, Deserialize)]
 pub struct GitTreeEntry {
-    /// Forward-slashed path of the entry inside the repository, relative
-    /// to the repo root. Never carries a leading `/`.
+    /// Forward-slashed path relative to the requested tree root.
     pub path: String,
     /// Git mode string. `"100644"` / `"100755"` for blobs, `"040000"` for
     /// trees, `"120000"` for symlinks, `"160000"` for git submodules.
@@ -340,14 +324,17 @@ pub struct GitTreeEntry {
     pub kind: String,
     /// Blob size in bytes when known. Always `None` for `tree` entries.
     pub size: Option<u64>,
+    /// Immutable Git object identifier for this entry.
+    pub sha: String,
 }
 
 /// Response shape for
-/// `GET /repos/{owner}/{repo}/git/trees/{sha}?recursive=1`. We don't decode
-/// `sha` / `url` — the install path only needs the file listing.
+/// `GET /repos/{owner}/{repo}/git/trees/{sha}` (optionally recursive).
 #[derive(Debug, Clone, Deserialize)]
 pub struct GitTreeResponse {
-    /// All entries in the repo, recursively flattened.
+    /// Immutable identifier of the returned directory tree.
+    pub sha: String,
+    /// Entries relative to the requested tree, flattened when recursive.
     pub tree: Vec<GitTreeEntry>,
     /// `true` when the listing was cut off because the repo has more
     /// entries than GitHub returns in a single response (~100k items).
@@ -366,8 +353,7 @@ pub struct GitTreeResponse {
 pub struct TempSkillDir {
     /// Owns the temporary directory; cleaned up when this struct is dropped.
     _tmp: tempfile::TempDir,
-    /// Absolute path to the skill root *inside* the tempdir
-    /// (`<tmp>/{repo}-{branch}/{path}/`).
+    /// Absolute path to the downloaded or extracted skill root.
     pub root: PathBuf,
 }
 
@@ -517,6 +503,7 @@ pub struct SkillsMpClient {
     base: String,
     api_key: Option<String>,
     daily_remaining: Arc<Mutex<Option<u32>>>,
+    github: Arc<github::DownloadChannels>,
 }
 
 impl std::fmt::Debug for SkillsMpClient {
@@ -592,18 +579,6 @@ pub fn build_download_candidates(direct_url: &str, mirrors: &[&str]) -> Vec<Stri
     out
 }
 
-/// True if a [`reqwest::Error`] looks like a transport-level failure (the
-/// kind a public mirror could plausibly recover from), as opposed to a
-/// content-level failure tied to the resource itself.
-///
-/// Transport failures (connect, DNS, TLS, request timeout, body
-/// read-timeout) trigger the GitHub-mirror fallback chain; HTTP status
-/// errors and JSON-decode errors do **not** — those are content errors and
-/// the same mirror would just return them again.
-fn is_recoverable_transport_error(err: &reqwest::Error) -> bool {
-    err.is_connect() || err.is_timeout() || err.is_request() || err.is_body()
-}
-
 impl SkillsMpClient {
     /// Build a new client. Pass `None` to operate anonymously (50/day quota
     /// on skillsmp.com).
@@ -619,6 +594,7 @@ impl SkillsMpClient {
             base: SKILLSMP_BASE_URL.to_string(),
             api_key,
             daily_remaining: Arc::new(Mutex::new(None)),
+            github: Arc::new(github::DownloadChannels::default()),
         }
     }
 
@@ -748,278 +724,6 @@ impl SkillsMpClient {
             path,
         })
     }
-
-    /// `GET https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}/SKILL.md`.
-    /// Used by the install dialog to render a Markdown preview before
-    /// committing to the full download. No SkillsMP key needed.
-    ///
-    /// Goes direct first; on a transport-level failure (connect refused,
-    /// DNS error, TLS handshake, request timeout) the call is retried
-    /// through each [`DEFAULT_GITHUB_MIRRORS`] prefix in order so users on
-    /// networks where GitHub is unreachable (e.g. mainland China without a
-    /// VPN) still get a working preview. HTTP status errors and other
-    /// content-level errors are returned immediately — the same mirror
-    /// would just echo them.
-    pub async fn fetch_raw_skill_md(&self, loc: &GithubLocator) -> Result<String> {
-        let direct = if loc.path.is_empty() {
-            format!(
-                "{}/{}/{}/{}/{}",
-                RAW_GITHUB_BASE, loc.owner, loc.repo, loc.branch, SKILL_FILE
-            )
-        } else {
-            format!(
-                "{}/{}/{}/{}/{}/{}",
-                RAW_GITHUB_BASE, loc.owner, loc.repo, loc.branch, loc.path, SKILL_FILE
-            )
-        };
-        let bytes = self
-            .http_get_bytes_with_fallback(&direct, "fetch SKILL.md", REQUEST_TIMEOUT)
-            .await?;
-        String::from_utf8(bytes)
-            .map_err(|e| CoreError::other(format!("SKILL.md is not valid UTF-8: {e}")))
-    }
-
-    /// Shared GitHub-mirror-aware HTTP GET that returns the raw body bytes.
-    ///
-    /// Used by both [`Self::fetch_raw_skill_md`] and the per-blob downloads
-    /// inside [`Self::download_skill_to_temp`]. Tries the direct URL first
-    /// and walks [`DEFAULT_GITHUB_MIRRORS`] on transport failures; HTTP
-    /// status errors are returned immediately because no mirror would heal
-    /// a 4xx from the upstream content.
-    ///
-    /// `error_label` is used as the prefix on returned error strings so
-    /// the caller's failure surface is human-readable (e.g.
-    /// `"fetch SKILL.md from <url>: HTTP 404"`). `request_timeout`
-    /// overrides the default 30 s timeout for this individual request —
-    /// codeload-style large bodies pass [`DOWNLOAD_TIMEOUT`].
-    async fn http_get_bytes_with_fallback(
-        &self,
-        direct_url: &str,
-        error_label: &str,
-        request_timeout: Duration,
-    ) -> Result<Vec<u8>> {
-        let candidates = build_download_candidates(direct_url, DEFAULT_GITHUB_MIRRORS);
-        let mut last_err: Option<CoreError> = None;
-        for (i, url) in candidates.iter().enumerate() {
-            let send_result = self.http.get(url).timeout(request_timeout).send().await;
-            let resp = match send_result {
-                Ok(r) => r,
-                Err(e) if is_recoverable_transport_error(&e) => {
-                    tracing::debug!(
-                        attempt = i,
-                        url = %url,
-                        error = %e,
-                        "{error_label} transport failed, falling through to next channel"
-                    );
-                    last_err = Some(CoreError::other(format!(
-                        "{error_label} {url}: transport error: {e}"
-                    )));
-                    continue;
-                }
-                Err(e) => {
-                    return Err(CoreError::other(format!(
-                        "{error_label} request failed: {e}"
-                    )));
-                }
-            };
-            let status = resp.status();
-            if !status.is_success() {
-                return Err(CoreError::other(format!(
-                    "{error_label} {url} returned HTTP {status}"
-                )));
-            }
-            if i > 0 {
-                tracing::info!(
-                    via = %url,
-                    "{error_label} via GitHub mirror fallback (channel {i})"
-                );
-            }
-            let bytes = resp
-                .bytes()
-                .await
-                .map_err(|e| CoreError::other(format!("{error_label} read body: {e}")))?;
-            return Ok(bytes.to_vec());
-        }
-        Err(last_err.unwrap_or_else(|| {
-            CoreError::other(format!("{error_label}: no download channel was tried"))
-        }))
-    }
-
-    /// Download a skill subtree from GitHub via the REST tree API and
-    /// drop it into a fresh tempdir.
-    ///
-    /// Strategy: rather than pulling the entire repo's codeload zip (which
-    /// can be hundreds of MB on monorepos and trips the 50-MB skill cap
-    /// even when the actual skill is ~50 kB), this method:
-    ///
-    /// 1. Calls
-    ///    `GET https://api.github.com/repos/{owner}/{repo}/git/trees/{branch}?recursive=1`
-    ///    once and decodes the [`GitTreeResponse`] listing.
-    /// 2. Filters the listing down to entries inside `loc.path` (the
-    ///    skill's subdirectory).
-    /// 3. Rejects symlink entries (mode `120000`) and git submodules
-    ///    (mode `160000`) inside the subtree — same security boundary as
-    ///    the legacy zip extractor.
-    /// 4. Verifies a `SKILL.md` blob exists at the subtree root.
-    /// 5. Sums the declared blob sizes and short-circuits with the
-    ///    [`MAX_PACKAGE_BYTES`] cap **before** issuing any blob downloads.
-    /// 6. Downloads each blob via
-    ///    `https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}`
-    ///    using the same mirror-fallback chain as
-    ///    [`Self::fetch_raw_skill_md`].
-    ///
-    /// The full-repo codeload zip is no longer fetched — only the bytes
-    /// that belong to the skill being installed cross the wire. Returned
-    /// [`TempSkillDir::root`] points at the in-tempdir copy of the skill
-    /// (so a skill at repo path `skills/foo` lands at `<tmp>/`, not
-    /// `<tmp>/<repo>-<branch>/skills/foo/`).
-    ///
-    /// Each call to the API endpoint counts against GitHub's anonymous
-    /// 60 req/hr per-IP limit (raw blob downloads are CDN-served and not
-    /// rate-limited). One install ⇒ one API call.
-    pub async fn download_skill_to_temp(&self, loc: &GithubLocator) -> Result<TempSkillDir> {
-        let path_prefix = loc.path.trim_matches('/');
-
-        // ----- Step 1: fetch the recursive tree listing -------------------
-        let tree_url = format!(
-            "{}/repos/{}/{}/git/trees/{}?recursive=1",
-            GITHUB_API_BASE, loc.owner, loc.repo, loc.branch
-        );
-        let tree_bytes = self
-            .http_get_bytes_with_fallback(&tree_url, "fetch git tree", REQUEST_TIMEOUT)
-            .await?;
-        let tree: GitTreeResponse = serde_json::from_slice(&tree_bytes).map_err(|e| {
-            CoreError::other(format!("parse git tree response from {tree_url}: {e}"))
-        })?;
-        if tree.truncated {
-            return Err(CoreError::other(
-                "git tree response was truncated by GitHub; \
-                 the repo is too large to enumerate via the trees API",
-            ));
-        }
-
-        // ----- Step 2: filter to the skill subtree ------------------------
-        let in_subtree: Vec<&GitTreeEntry> = tree
-            .tree
-            .iter()
-            .filter(|e| is_in_repo_subtree(&e.path, path_prefix))
-            .collect();
-        if in_subtree.is_empty() {
-            return Err(CoreError::invalid(format!(
-                "skill subtree {path_prefix:?} not found in {}/{}@{}",
-                loc.owner, loc.repo, loc.branch
-            )));
-        }
-
-        // ----- Step 3: security checks on the subtree --------------------
-        for e in &in_subtree {
-            if e.mode == "120000" {
-                return Err(CoreError::invalid(
-                    "skill subtree contains symlinks; refusing to install",
-                ));
-            }
-            if e.mode == "160000" {
-                return Err(CoreError::invalid(
-                    "skill subtree contains git submodules; refusing to install",
-                ));
-            }
-            // Defense in depth: GitHub never emits `..` in tree paths, but
-            // we re-check anyway since the path becomes a filesystem path.
-            for part in e.path.split('/') {
-                if part == ".." {
-                    return Err(CoreError::invalid(
-                        "git tree path traversal detected; refusing to install",
-                    ));
-                }
-            }
-        }
-
-        // ----- Step 4: verify SKILL.md presence --------------------------
-        let skill_md_repo_path = if path_prefix.is_empty() {
-            SKILL_FILE.to_string()
-        } else {
-            format!("{path_prefix}/{SKILL_FILE}")
-        };
-        let has_skill_md = in_subtree
-            .iter()
-            .any(|e| e.kind == "blob" && e.path == skill_md_repo_path);
-        if !has_skill_md {
-            return Err(CoreError::invalid(format!(
-                "skill subtree {path_prefix:?} has no SKILL.md at its root"
-            )));
-        }
-
-        // ----- Step 5: aggregate size + cap-check before any blob download
-        let blobs: Vec<&GitTreeEntry> = in_subtree
-            .iter()
-            .copied()
-            .filter(|e| e.kind == "blob")
-            .collect();
-        let total_size: u64 = blobs.iter().map(|e| e.size.unwrap_or(0)).sum();
-        check_size_cap(total_size)?;
-
-        // ----- Step 6: download each blob into a fresh tempdir -----------
-        let tmp = tempfile::TempDir::new()
-            .map_err(|e| CoreError::other(format!("create tempdir: {e}")))?;
-        let extract_root = tmp.path().to_path_buf();
-
-        for entry in &blobs {
-            let relative = relative_inside_subtree(&entry.path, path_prefix);
-            if relative.is_empty() {
-                // The subtree's own root entry (a `tree`) gets filtered out
-                // above; an empty relative on a blob would mean the path
-                // exactly equals path_prefix, which the in-subtree filter
-                // shouldn't admit for a blob — be paranoid anyway.
-                continue;
-            }
-            // Reject any sketchy filesystem path components — we already
-            // filtered `..` from `e.path`, but `relative` is what hits the
-            // tempdir; check both segments (forward slash) and any rogue
-            // backslash that snuck in.
-            if relative.starts_with('/') || relative.starts_with('\\') {
-                return Err(CoreError::invalid(format!(
-                    "tree entry has absolute relative path: {relative}"
-                )));
-            }
-            for part in relative.split(['/', '\\']) {
-                if part == ".." {
-                    return Err(CoreError::invalid(
-                        "tree entry path traversal detected; refusing to install",
-                    ));
-                }
-            }
-
-            let blob_url = format!(
-                "{}/{}/{}/{}/{}",
-                RAW_GITHUB_BASE, loc.owner, loc.repo, loc.branch, entry.path
-            );
-            let bytes = self
-                .http_get_bytes_with_fallback(&blob_url, "fetch skill blob", DOWNLOAD_TIMEOUT)
-                .await?;
-
-            // Belt-and-braces post-download size check: a malicious mirror
-            // could serve more bytes than the tree listing claimed.
-            if (bytes.len() as u64) > MAX_PACKAGE_BYTES {
-                return Err(CoreError::invalid(format!(
-                    "blob {} exceeds the 50 MB cap on its own",
-                    entry.path
-                )));
-            }
-
-            let target = extract_root.join(&relative);
-            if let Some(parent) = target.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| CoreError::other(format!("mkdir {}: {e}", parent.display())))?;
-            }
-            std::fs::write(&target, &bytes)
-                .map_err(|e| CoreError::other(format!("write {}: {e}", target.display())))?;
-        }
-
-        Ok(TempSkillDir {
-            _tmp: tmp,
-            root: extract_root,
-        })
-    }
 }
 
 /// Compose the in-zip path prefix that selects the skill's subtree given
@@ -1057,48 +761,6 @@ fn is_inside_subtree(normalized_path: &str, subtree_prefix: &str) -> bool {
     let path_no_slash = normalized_path.trim_end_matches('/');
     let pref_no_slash = subtree_prefix.trim_end_matches('/');
     normalized_path.starts_with(subtree_prefix) || path_no_slash == pref_no_slash
-}
-
-/// True when `entry_path` (forward-slashed, no leading `/`, GitHub-API
-/// shape) belongs to the skill subtree rooted at `path_prefix`.
-///
-/// `path_prefix` is the user-supplied subdirectory **inside the repo**
-/// (e.g. `"skills/foo"` or `""` when the skill lives at the repo root).
-/// Leading / trailing slashes on `path_prefix` are tolerated.
-///
-/// Empty `path_prefix` ⇒ every entry passes (whole-repo subtree, used
-/// when `GithubLocator::path` is empty).
-///
-/// Non-empty ⇒ the entry passes iff its path equals `path_prefix` or is
-/// strictly under `<path_prefix>/`. The trailing-slash rule guards against
-/// sibling overlap (e.g. `skills/foo` MUST NOT pull in `skills/foobar`).
-fn is_in_repo_subtree(entry_path: &str, path_prefix: &str) -> bool {
-    let pp = path_prefix.trim_matches('/');
-    if pp.is_empty() {
-        return true;
-    }
-    entry_path == pp || entry_path.starts_with(&format!("{pp}/"))
-}
-
-/// Strip the skill's `path_prefix` from a tree entry so the remainder is
-/// the path **inside the extracted skill** (i.e. relative to the
-/// `TempSkillDir::root` we hand back to the caller).
-///
-/// `entry_path` MUST already be in-subtree as determined by
-/// [`is_in_repo_subtree`]; otherwise this returns an empty string.
-fn relative_inside_subtree(entry_path: &str, path_prefix: &str) -> String {
-    let pp = path_prefix.trim_matches('/');
-    if pp.is_empty() {
-        return entry_path.to_string();
-    }
-    if entry_path == pp {
-        return String::new();
-    }
-    let pref = format!("{pp}/");
-    entry_path
-        .strip_prefix(&pref)
-        .map(|s| s.to_string())
-        .unwrap_or_default()
 }
 
 /// Extract a zip into a fresh tempdir, then narrow to `<tmp>/<top>/{path_within}/`.
@@ -1751,75 +1413,11 @@ mod tests {
         );
     }
 
-    // --- is_in_repo_subtree / relative_inside_subtree -----------------------
-
-    #[test]
-    fn is_in_repo_subtree_empty_prefix_admits_everything() {
-        assert!(is_in_repo_subtree("anything", ""));
-        assert!(is_in_repo_subtree("a/b/c.md", ""));
-        assert!(is_in_repo_subtree("", ""));
-    }
-
-    #[test]
-    fn is_in_repo_subtree_matches_root_dir_and_descendants() {
-        let pp = "skills/foo";
-        assert!(is_in_repo_subtree("skills/foo", pp));
-        assert!(is_in_repo_subtree("skills/foo/SKILL.md", pp));
-        assert!(is_in_repo_subtree("skills/foo/references/notes.md", pp));
-    }
-
-    #[test]
-    fn is_in_repo_subtree_excludes_siblings_and_parents() {
-        let pp = "skills/foo";
-        assert!(!is_in_repo_subtree("skills", pp));
-        assert!(!is_in_repo_subtree("skills/foobar/SKILL.md", pp));
-        assert!(!is_in_repo_subtree("skills/foo-other/SKILL.md", pp));
-        assert!(!is_in_repo_subtree("README.md", pp));
-        assert!(!is_in_repo_subtree("other/path", pp));
-    }
-
-    #[test]
-    fn is_in_repo_subtree_normalizes_slashes_in_prefix() {
-        // Caller may pass a prefix with leading / trailing slashes. Same
-        // tolerance as build_subtree_prefix above.
-        assert!(is_in_repo_subtree("skills/foo/SKILL.md", "/skills/foo/"));
-    }
-
-    #[test]
-    fn relative_inside_subtree_strips_path_prefix() {
-        assert_eq!(
-            relative_inside_subtree("skills/foo/SKILL.md", "skills/foo"),
-            "SKILL.md"
-        );
-        assert_eq!(
-            relative_inside_subtree("skills/foo/references/notes.md", "skills/foo"),
-            "references/notes.md"
-        );
-    }
-
-    #[test]
-    fn relative_inside_subtree_returns_empty_for_root_entry() {
-        // The subtree's own root entry maps to "" — callers must skip it.
-        assert_eq!(relative_inside_subtree("skills/foo", "skills/foo"), "");
-    }
-
-    #[test]
-    fn relative_inside_subtree_passes_through_when_prefix_empty() {
-        assert_eq!(
-            relative_inside_subtree("SKILL.md", ""),
-            "SKILL.md".to_string()
-        );
-        assert_eq!(
-            relative_inside_subtree("a/b/c.md", ""),
-            "a/b/c.md".to_string()
-        );
-    }
-
     // --- GitTreeResponse decoding ------------------------------------------
 
     /// The install flow only consumes a slice of the public response shape
-    /// (`tree[].path / mode / type / size`, plus the top-level
-    /// `truncated`). This test pins the deserializer against a minimal
+    /// (`tree[].path / mode / type / size / sha`, plus the top-level
+    /// `sha` and `truncated`). This test pins the deserializer against a minimal
     /// fixture in the official shape from the GitHub REST API docs.
     #[test]
     fn git_tree_response_decodes_official_shape() {

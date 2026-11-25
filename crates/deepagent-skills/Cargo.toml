@@ -13,11 +13,11 @@ deepagent-context.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+sha1.workspace = true
 
-# SkillsMP marketplace client + GitHub raw / codeload downloader (see
-# `marketplace.rs`). The client streams responses and caps downloads at
-# 50 MB; the downloader extracts a `tempfile::TempDir` and rejects path
-# traversal / symlink entries before writing to disk.
+# SkillsMP marketplace client and revision-pinned GitHub downloader (see
+# `marketplace.rs`). Streaming limits cap downloads at 50 MB; the downloader
+# rejects unsafe paths and verifies Git blobs before writing into a TempDir.
 async-trait.workspace = true
 futures.workspace = true
 tempfile.workspace = true
