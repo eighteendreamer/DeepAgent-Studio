@@ -1,0 +1,41 @@
+/* Arc controls use the same palette, typography and popup material as shadcn. */
+.tokens {
+  --foreground: var(--theme-fg, #1f2937);
+  --text-secondary: var(--theme-text-secondary, #6b7280);
+  --text-muted: var(--theme-text-secondary, #6b7280);
+  --surface: var(--theme-elevated, #fff);
+  --surface-raised: var(--theme-elevated, #fff);
+  --surface-muted: var(--theme-hover, #f3f4f6);
+  --border: var(--theme-border, #e5e7eb);
+  --border-strong: var(--theme-border, #d1d5db);
+  --border-subtle: var(--theme-border, #e5e7eb);
+  --accent: var(--theme-accent, #339cff);
+  --accent-strong: var(--theme-fg, #1f2937);
+  --accent-subtle: color-mix(in srgb, var(--theme-accent) 14%, var(--surface));
+  --danger: #dc4545;
+  --warning: #bc811e;
+  --success: #25815a;
+  --font-body: var(--ui-font, system-ui, sans-serif);
+  --tracking-body: normal;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --leading-body: 1.5;
+  --control-height-md: 32px;
+  --control-height-sm: 30px;
+  --radius-control: 9px;
+  --radius-panel: 20px;
+  --radius-pill: 999px;
+  --space-1: 4px;
+  --space-2: 6px;
+  --space-3: 10px;
+  --space-4: 14px;
+  --space-6: 20px;
+  --duration-instant: 100ms;
+  --duration-fast: 150ms;
+  --duration-standard: 200ms;
+  --duration-spring: 200ms;
+  --ease-standard: cubic-bezier(.22, 1, .36, 1);
+  --ease-spring: cubic-bezier(.16, 1, .3, 1);
+  --ease-in-out: ease-in-out;
+  --shadow-resting: 0 1px 2px rgb(0 0 0 / .03);
+}

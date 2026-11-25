@@ -6,6 +6,7 @@ import { useThemeContext } from "../../theme/ThemeProvider";
 import { contrastRatio } from "../../theme/colorUtils";
 import { FONT_OPTIONS, resolveFont, type FontId, type FontKind } from "../../theme/themeFonts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
+import { ColorPicker } from "../shadcn/arc/color-picker";
 import { ThemePresetMenu } from "./ThemePresetMenu";
 
 function ToggleSwitch({ checked, onChange }: { checked: boolean; onChange: () => void }) {
@@ -238,27 +239,18 @@ export function AppearanceThemeSection() {
 
               <div className="flex items-center justify-between px-4 py-3 border-b border-border-theme">
                 <div className="text-[13px] text-text-base">{t("settings.appearance.accentColor")}</div>
-                <div className="flex items-center justify-center rounded-lg px-2 py-1 bg-white border border-border-theme text-text-base text-[12px] font-mono shadow-sm relative">
-                  <input type="color" value={activeDetails.accent} onChange={(e) => updateThemeDetails(isEditingDark, { accent: e.target.value })} className="w-5 h-5 absolute left-2 top-1/2 -mt-2.5 opacity-0 cursor-pointer" />
-                  <div className="w-3 h-3 rounded-full border border-gray-300 mr-2" style={{ backgroundColor: activeDetails.accent }}></div>
-                  <input type="text" value={activeDetails.accent.toUpperCase()} onChange={(e) => updateThemeDetails(isEditingDark, { accent: e.target.value })} className="w-16 focus:outline-none bg-transparent" />
-                </div>
+                <ColorPicker key={`${activeVariant}-accent`} label={t("settings.appearance.accentColor")} value={activeDetails.accent}
+                  background={activeDetails.bg} onValueChange={accent => updateThemeDetails(isEditingDark, { accent })} />
               </div>
               <div className="flex items-center justify-between px-4 py-3 border-b border-border-theme">
                 <div className="text-[13px] text-text-base">{t("settings.appearance.background")}</div>
-                <div className="flex items-center justify-center rounded-lg px-2 py-1 bg-white border border-border-theme text-text-base text-[12px] font-mono shadow-sm relative">
-                  <input type="color" value={activeDetails.bg} onChange={(e) => updateThemeDetails(isEditingDark, { bg: e.target.value })} className="w-5 h-5 absolute left-2 top-1/2 -mt-2.5 opacity-0 cursor-pointer" />
-                  <div className="w-3 h-3 rounded-full border border-gray-300 mr-2" style={{ backgroundColor: activeDetails.bg }}></div>
-                  <input type="text" value={activeDetails.bg.toUpperCase()} onChange={(e) => updateThemeDetails(isEditingDark, { bg: e.target.value })} className="w-16 focus:outline-none bg-transparent" />
-                </div>
+                <ColorPicker key={`${activeVariant}-bg`} label={t("settings.appearance.background")} value={activeDetails.bg}
+                  background={activeDetails.bg} onValueChange={bg => updateThemeDetails(isEditingDark, { bg })} />
               </div>
               <div className="flex items-center justify-between px-4 py-3 border-b border-border-theme">
                 <div className="text-[13px] text-text-base">{t("settings.appearance.foreground")}</div>
-                <div className="flex items-center justify-center rounded-lg px-2 py-1 bg-white border border-border-theme text-text-base text-[12px] font-mono shadow-sm relative">
-                  <input type="color" value={activeDetails.fg} onChange={(e) => updateThemeDetails(isEditingDark, { fg: e.target.value })} className="w-5 h-5 absolute left-2 top-1/2 -mt-2.5 opacity-0 cursor-pointer" />
-                  <div className="w-3 h-3 rounded-full border border-gray-300 mr-2" style={{ backgroundColor: activeDetails.fg }}></div>
-                  <input type="text" value={activeDetails.fg.toUpperCase()} onChange={(e) => updateThemeDetails(isEditingDark, { fg: e.target.value })} className="w-16 focus:outline-none bg-transparent" />
-                </div>
+                <ColorPicker key={`${activeVariant}-fg`} label={t("settings.appearance.foreground")} value={activeDetails.fg}
+                  background={activeDetails.bg} onValueChange={fg => updateThemeDetails(isEditingDark, { fg })} />
               </div>
               <div className="flex items-center justify-between px-4 py-3 border-b border-border-theme">
                 <div className="text-[13px] text-text-base">{t("settings.appearance.uiFont")}</div>

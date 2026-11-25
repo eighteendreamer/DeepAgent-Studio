@@ -454,7 +454,7 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
   const directoryError = selectedPath ? directoryErrors[selectedPath] : null;
 
   return (
-    <div className="flex h-full w-full min-w-0 flex-col bg-bg-base text-text-base" data-files-workspace>
+    <div className="flex h-full w-full min-w-0 flex-col bg-bg-base text-text-base" data-files-workspace data-app-surface="workspace">
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border-theme px-3">
         <div className="min-w-0 flex-1"><Breadcrumb items={breadcrumbItems} ariaLabel="文件路径" /></div>
         <div className="flex shrink-0 items-center gap-1">
@@ -500,7 +500,7 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
       </div>
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden" data-file-preview>
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden !rounded-none" data-file-preview data-app-surface="copy">
           {treeLoading || previewLoading ? (
             <div role="status" className="flex h-full items-center justify-center gap-2 text-[13px] text-text-secondary">
               <LoaderCircle className="h-4 w-4 animate-spin" />{t("plugins.filePreview.loading")}
@@ -558,7 +558,7 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
         </div>
 
         {!treeCollapsed && (
-          <aside className="flex w-[32%] min-w-[180px] max-w-[280px] shrink-0 flex-col border-l border-border-theme" aria-label="项目文件">
+          <aside className="flex w-[32%] min-w-[180px] max-w-[280px] shrink-0 flex-col border-l border-border-theme !rounded-none" aria-label="项目文件" data-app-surface="caption">
             <div className="px-3 pb-2 pt-3">
               <div className="relative">
                 <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-secondary" />

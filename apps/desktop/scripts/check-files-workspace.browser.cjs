@@ -23,6 +23,16 @@ async function main() {
       const theme = useThemeContext();
       window.__switchProject = setProject;
       window.__setTheme = mode => theme.setMode(mode);
+      window.__setWallpaper = enabled => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 900; canvas.height = 700;
+        const context = canvas.getContext('2d');
+        const gradient = context.createLinearGradient(0, 0, 900, 700);
+        gradient.addColorStop(0, '#87b5db'); gradient.addColorStop(.5, '#d6bce7'); gradient.addColorStop(1, '#8dc9bd');
+        context.fillStyle = gradient; context.fillRect(0, 0, 900, 700);
+        context.fillStyle = '#608ab2'; context.beginPath(); context.arc(720, 180, 160, 0, Math.PI * 2); context.fill();
+        theme.updatePreferences({ backgroundImage: enabled ? { dataUrl: canvas.toDataURL('image/png'), name: 'fixture.png' } : null, backgroundStrength: 75 });
+      };
       return <div style={{ height: '100vh', width: '100vw' }}><FilesPlugin projectPath={project} /></div>;
     }
     createRoot(document.getElementById('root')!).render(<ThemeProvider><Fixture /></ThemeProvider>);
@@ -96,6 +106,18 @@ async function main() {
     await row('Cargo.toml').click();
     await page.locator('[data-file-code] .token[style*="color"]').first().waitFor();
     await page.screenshot({ path: path.join(output, 'light-toml.png') });
+    assert.equal((await row('Cargo.toml').boundingBox()).height, 28, 'tree buttons use compact 28px height');
+    await page.evaluate(() => window.__setWallpaper(true));
+    await page.waitForFunction(() => document.documentElement.classList.contains('theme-custom-background'));
+    assert.equal(await page.locator('[data-files-workspace]').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', 'workspace lets wallpaper through');
+    assert.ok(await preview.evaluate(node => getComputedStyle(node).backgroundColor.includes(' / ') || getComputedStyle(node).backgroundColor.startsWith('rgba')), 'preview retains a translucent reading surface');
+    await page.screenshot({ path: path.join(output, 'wallpaper-light.png') });
+    await page.evaluate(() => window.__setTheme('dark'));
+    await page.screenshot({ path: path.join(output, 'wallpaper-dark.png') });
+    await page.evaluate(() => { window.__setWallpaper(false); window.__setTheme('light'); });
+    await page.waitForFunction(() => !document.documentElement.classList.contains('theme-custom-background'));
+    assert.notEqual(await page.locator('[data-files-workspace]').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', 'without wallpaper the normal theme surface is restored');
+    results.push('compact file tree and wallpaper visibility in light/dark themes');
     const treeRect = await tree.boundingBox(), previewRect = await preview.boundingBox();
     assert.ok(treeRect.x > previewRect.x + previewRect.width - 1, 'tree remains right of preview');
 

@@ -9,6 +9,7 @@ import {
 import { summarizeWebSearch } from "./components/chat-timeline/webSearchSummary";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SurfaceVisibility } from "./components/ui/SurfaceVisibility";
+import { useAppKeyboardShortcuts } from "./keyboardShortcuts";
 import { SettingsView } from "./components/SettingsView";
 import { listHarnessProviders } from "./harnessModelsApi";
 import { DEFAULT_SETTINGS_CATEGORY, SettingsSidebar } from "./components/SettingsSidebar";
@@ -2771,25 +2772,26 @@ export function App() {
     if (!isCompactLayout) window.localStorage.setItem(LEFT_SIDEBAR_OPEN_KEY, String(isSidebarOpen));
   }, [isSidebarOpen, isCompactLayout]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
-      if (event.code === "KeyB") {
-        if (event.repeat) return;
-        event.preventDefault();
-        toggleLeftSidebar();
-      } else if (event.code === "BracketLeft") {
-        event.preventDefault();
-        goBack();
-      } else if (event.code === "BracketRight") {
-        event.preventDefault();
-        goForward();
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [goBack, goForward, toggleLeftSidebar]);
+  useAppKeyboardShortcuts({
+    goBack, goForward, toggleSidebar: toggleLeftSidebar, newChat: onNewChat,
+    archiveChat: () => { if (activeId && view === "chat") onArchiveSession(activeId); },
+    togglePin: () => { if (activeSession && view === "chat") onPinSession(activeSession.id, !activeSession.pinned); },
+    openNewWindow: () => { if (activeId && view === "chat") onOpenSessionInNewWindow(activeId); },
+    openFolder: () => { void onAddProject(); },
+    settings: () => navigateTo(activeId, "settings"),
+    keyboardShortcuts: () => { setActiveSettingsCategory("shortcuts"); navigateTo(activeId, "settings"); },
+    showShortcuts: () => { setActiveSettingsCategory("shortcuts"); navigateTo(activeId, "settings"); },
+    searchChats: () => setIsSearchOpen(true),
+    copyDeeplink: () => {
+      if (activeId) void writeClipboardText(sessionDeepLink(activeId)).then(() => message.success("已复制深度链接")).catch(error => message.error(String(error)));
+    },
+    copySessionId: () => {
+      if (activeId) void writeClipboardText(activeId).then(() => message.success("已复制会话 ID")).catch(error => message.error(String(error)));
+    },
+    copyWorkingDirectory: () => {
+      if (activeId) void sessionWorkingDirectory(activeId).then(writeClipboardText).then(() => message.success("已复制工作目录")).catch(error => message.error(String(error)));
+    },
+  });
 
   const canGoBack = navState.index > 0;
   const canGoForward = navState.index < navState.history.length - 1;

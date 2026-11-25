@@ -11,11 +11,11 @@
   padding: 4px 8px 12px; color: var(--foreground);
 }
 /* Rows clip only while their height animates (Motion sets overflow), so the selection can glide between them unclipped. */
-.row { position: relative; display: flow-root; min-width: 0; height: 38px; }
-.item { position: relative; display: flex; width: 100%; min-width: 0; height: 36px; margin-top: 2px; align-items: center; gap: 8px; padding: 0 10px; padding-left: calc(10px + (var(--tree-depth) - 1) * 18px); border: 0; border-radius: 10px; background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--text-sm); line-height: 1; text-align: left; cursor: pointer; outline: none; transition: color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
+.row { position: relative; display: flow-root; min-width: 0; height: 30px; }
+.item { position: relative; display: flex; width: 100%; min-width: 0; height: 28px; margin-top: 2px; align-items: center; gap: 8px; padding: 0 10px; padding-left: calc(10px + (var(--tree-depth) - 1) * 18px); border: 0; border-radius: 7px; background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--text-sm); line-height: 1; text-align: left; cursor: pointer; outline: none; transition: color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
 /* Selection changes color only; a heavier weight would reflow the label. */
 .item[aria-selected="true"] { color: var(--foreground); }
-.selection { position: absolute; inset: 0; z-index: 0; border-radius: 10px; background: var(--surface-muted); }
+.selection { position: absolute; inset: 0; z-index: 0; border-radius: 7px; background: var(--surface-muted); }
 .branch { position: absolute; top: 4px; bottom: 4px; left: calc(16.5px + (var(--tree-depth) - 2) * 18px); z-index: 1; width: 1px; background: var(--border); transform-origin: top; pointer-events: none; }
 .disclosure, .icon, .label { position: relative; z-index: 1; }
 .disclosure { display: grid; width: 14px; height: 16px; flex: 0 0 14px; place-items: center; color: var(--text-muted); }

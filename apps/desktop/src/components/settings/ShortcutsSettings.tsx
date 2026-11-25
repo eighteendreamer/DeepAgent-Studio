@@ -1,93 +1,57 @@
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { getShortcutsData } from "./shortcutsData";
+import { isAppShortcut } from "../../keyboardShortcutDefaults";
+import { saveKeyboardBinding, useKeyboardBindings } from "../../keyboardShortcuts";
+import { ShortcutRecorder, usePlatform } from "../shadcn/arc/shortcut-recorder";
+import { Input } from "../shadcn/input";
+import { HoverInfo } from "../ui/HoverInfo";
+import { message } from "../message";
 
 export function ShortcutsSettings() {
   const { t } = useTranslation();
   const [search, setSearch] = useState("");
-
-  const filteredShortcuts = getShortcutsData(t).filter(
-    (s) =>
-      s.name.toLowerCase().includes(search.toLowerCase()) ||
-      s.desc.toLowerCase().includes(search.toLowerCase())
+  const { slotsFor } = useKeyboardBindings();
+  const platform = usePlatform();
+  const shortcuts = getShortcutsData(t);
+  const query = search.trim().toLowerCase();
+  const filteredShortcuts = shortcuts.filter(item =>
+    [item.name, item.desc, ...slotsFor(item.id)].join(" ").toLowerCase().includes(query)
   );
 
-  return (
-    <>
-      <div className="mb-8">
-        <h1 className="text-2xl font-semibold text-text-base">{t("settings.shortcuts.title")}</h1>
+  return <div className="max-w-[800px] pb-12" data-shortcut-settings>
+    <h1 className="mb-5 text-2xl font-semibold text-text-base">{t("settings.shortcuts.title")}</h1>
+    <Input type="search" aria-label={t("settings.shortcuts.searchPlaceholder")}
+      placeholder={t("settings.shortcuts.searchPlaceholder")} className="mb-3 h-9"
+      value={search} onChange={event => setSearch(event.target.value)} />
+    <div className="rounded-xl border border-border-theme bg-elevated-bg" data-app-surface="card">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(220px,1fr)] items-center gap-3 border-b border-border-theme px-3 py-2 text-xs font-medium text-text-secondary">
+        <span>{t("settings.shortcuts.command")}</span><span>{t("settings.shortcuts.keybinding")}</span>
       </div>
-
-      <div className="mb-6 max-w-[800px]">
-        <div className="relative">
-          <input
-            type="text"
-            placeholder={t("settings.shortcuts.searchPlaceholder")}
-            className="w-full bg-white border border-border-theme rounded-lg py-2.5 px-4 text-[13px] text-text-base focus:outline-none focus:border-text-secondary shadow-[0_1px_2px_rgb(0,0,0,0.02)]"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-      </div>
-
-      <div className="max-w-[800px] border border-border-theme rounded-xl overflow-hidden shadow-[0_1px_2px_rgb(0,0,0,0.02)] bg-white mb-20">
-        <div className="flex px-4 py-3 border-b border-border-theme bg-white">
-          <div className="flex-1 text-[13px] font-medium text-text-secondary">{t("settings.shortcuts.command")}</div>
-          <div className="w-[300px] text-[13px] font-medium text-text-secondary">{t("settings.shortcuts.keybinding")}</div>
-        </div>
-
-        {filteredShortcuts.map((item, idx) => (
-          <div
-            key={idx}
-            className="flex px-4 py-3 border-b border-border-theme hover:bg-black/5 transition-colors group"
-          >
-            <div className="flex-1 pr-4">
-              <div className="text-[13px] text-text-base font-medium mb-0.5">
-                {item.name}
-              </div>
-              <div className="text-[12px] text-text-secondary">{item.desc}</div>
+      {filteredShortcuts.map(item => {
+        const enabled = isAppShortcut(item.id);
+        const slots = slotsFor(item.id);
+        return <div key={item.id} data-shortcut-command={item.id}
+          className="grid min-h-11 grid-cols-[minmax(0,1fr)_minmax(220px,1fr)] items-center gap-3 border-b border-border-theme px-3 py-1.5 last:border-b-0">
+          <span className="min-w-0 text-[13px] font-medium text-text-base">{item.name}</span>
+          <HoverInfo content={enabled ? "点击录入快捷键" : "此命令尚未接入快捷键执行"}>
+            <div className="flex min-w-0 flex-wrap items-start gap-1.5">
+              {slots.map((key, index) => <ShortcutRecorder key={index} hideLabel label={item.name + (slots.length > 1 ? " " + (index + 1) : "")}
+                value={key} resetValue={item.keys[index] ?? null} disabled={!enabled} platform={platform}
+                placeholder={t("settings.shortcuts.unassigned")} className="min-w-0 max-w-full"
+                bindings={shortcuts.filter(other => isAppShortcut(other.id)).flatMap(other =>
+                  slotsFor(other.id).flatMap((shortcut, otherIndex) => shortcut && !(other.id === item.id && otherIndex === index)
+                    ? [{ shortcut, label: other.name }] : []))}
+                onValueChange={value => {
+                  if (!isAppShortcut(item.id)) return;
+                  try { saveKeyboardBinding(item.id, index, value, platform); }
+                  catch (error) { message.error("保存快捷键失败：" + String(error)); }
+                }} />)}
             </div>
-            <div className="w-[300px] flex flex-col justify-center space-y-2">
-              {item.keys.length > 0 ? (
-                item.keys.map((keybind, keyIdx) => (
-                  <div key={keyIdx} className="flex items-center">
-                    <span className="px-2.5 py-0.5 bg-gray-50 border border-gray-200 rounded-full text-[12px] text-gray-500 shadow-sm flex items-center h-6">
-                      {keybind === "Enter" ? (
-                        <span className="text-[14px]">↵</span>
-                      ) : (
-                        keybind
-                      )}
-                    </span>
-                    <div className="flex items-center ml-auto opacity-0 group-hover:opacity-100 transition-opacity space-x-3 text-gray-400">
-                      <button className="hover:text-text-base transition-colors">
-                        <FontAwesomeIcon icon={["fas", "pen"]} className="text-[11px]" />
-                      </button>
-                      <button className="hover:text-red-500 transition-colors">
-                        <FontAwesomeIcon icon={["fas", "trash"]} className="text-[12px]" />
-                      </button>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="flex items-center">
-                  <span className="text-[12px] text-gray-400 h-6 flex items-center">{t("settings.shortcuts.unassigned")}</span>
-                  <div className="flex items-center ml-auto opacity-0 group-hover:opacity-100 transition-opacity text-gray-400">
-                    <button className="hover:text-text-base transition-colors">
-                      <FontAwesomeIcon icon={["fas", "pen"]} className="text-[11px]" />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        ))}
-        {filteredShortcuts.length === 0 && (
-          <div className="px-4 py-8 text-center text-[13px] text-text-secondary">
-            {t("settings.shortcuts.noShortcuts")}
-          </div>
-        )}
-      </div>
-    </>
-  );
+          </HoverInfo>
+        </div>;
+      })}
+      {filteredShortcuts.length === 0 && <div className="px-3 py-6 text-center text-[13px] text-text-secondary">{t("settings.shortcuts.noShortcuts")}</div>}
+    </div>
+  </div>;
 }
