@@ -1,0 +1,2 @@
+/* Grammar tokens such as TOML's `table` must not become Tailwind layout utilities. */
+.root :global(.token) { display: inline; }

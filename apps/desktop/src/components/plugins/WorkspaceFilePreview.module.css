@@ -1,0 +1,27 @@
+.code {
+  min-height: 100%;
+  padding: 20px 16px;
+  color: var(--theme-fg);
+  font-family: var(--code-font, monospace);
+  font-size: 13px;
+  line-height: 24px;
+}
+
+/* One scroll container owns both axes and all source lines, including numbers. */
+.code > div {
+  min-width: max-content;
+  overflow: visible !important;
+  border: 0 !important;
+  font-size: inherit !important;
+  line-height: inherit !important;
+}
+
+.code code {
+  font-size: inherit !important;
+  line-height: inherit !important;
+}
+
+.code :global(.linenumber) {
+  color: var(--theme-text-secondary) !important;
+  font-style: normal !important;
+}

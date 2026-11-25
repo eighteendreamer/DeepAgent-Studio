@@ -2,6 +2,7 @@ import { memo, type ComponentPropsWithoutRef } from "react";
 import { PrismLight as SyntaxHighlighter } from "react-syntax-highlighter";
 import { vs, vscDarkPlus } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { useThemeContext } from "../theme/ThemeProvider";
+import styles from "./SyntaxHighlightedCode.module.css";
 import bash from "react-syntax-highlighter/dist/esm/languages/prism/bash";
 import c from "react-syntax-highlighter/dist/esm/languages/prism/c";
 import cpp from "react-syntax-highlighter/dist/esm/languages/prism/cpp";
@@ -17,6 +18,8 @@ import rust from "react-syntax-highlighter/dist/esm/languages/prism/rust";
 import sql from "react-syntax-highlighter/dist/esm/languages/prism/sql";
 import tsx from "react-syntax-highlighter/dist/esm/languages/prism/tsx";
 import typescript from "react-syntax-highlighter/dist/esm/languages/prism/typescript";
+import toml from "react-syntax-highlighter/dist/esm/languages/prism/toml";
+import yaml from "react-syntax-highlighter/dist/esm/languages/prism/yaml";
 
 const LANGUAGES = {
   bash,
@@ -41,11 +44,22 @@ const LANGUAGES = {
   tsx,
   typescript,
   ts: typescript,
+  toml,
+  yaml,
+  yml: yaml,
 };
 
 Object.entries(LANGUAGES).forEach(([name, grammar]) => {
   SyntaxHighlighter.registerLanguage(name, grammar);
 });
+
+// PrismLight registers the grammar's own name; the first argument is ignored.
+// Normalize file extensions explicitly so aliases such as .rs also highlight.
+const LANGUAGE_ALIASES: Record<string, string> = {
+  shell: "bash", sh: "bash", js: "javascript", mjs: "javascript", cjs: "javascript",
+  html: "markup", htm: "markup", xml: "markup", svg: "markup",
+  py: "python", rs: "rust", ts: "typescript", yml: "yaml",
+};
 
 // Local Prism mapping based on the published Vercel Geist Code Block colors.
 const VERCEL_DARK = {
@@ -91,18 +105,24 @@ export const SyntaxHighlightedCode = memo(function SyntaxHighlightedCode({
   language,
   content,
   theme,
+  showLineNumbers = false,
 }: {
   language: string;
   content: string;
   theme?: CodeTheme;
+  showLineNumbers?: boolean;
 }) {
   const activeStyle = useActiveCodeStyle(theme);
   return (
     <SyntaxHighlighter
+      className={styles.root}
       style={activeStyle}
-      language={language || "text"}
+      language={LANGUAGE_ALIASES[language] ?? (language || "text")}
       PreTag="div"
       CodeTag={ThemedCodeTag}
+      showLineNumbers={showLineNumbers}
+      wrapLongLines={false}
+      lineNumberStyle={{ color: "var(--theme-text-secondary)", minWidth: "3.5em", paddingRight: "1.5em" }}
       customStyle={{ margin: 0, padding: 0, background: "transparent", fontFamily: "var(--code-font, monospace)" }}
     >
       {content}

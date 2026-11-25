@@ -1,7 +1,7 @@
 import { HoverInfo } from "../ui/HoverInfo";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, Code2, Copy,
+  ChevronDown, ChevronsLeft, ChevronsRight, Code2, Copy,
   Ellipsis, FileSpreadsheet, FileText, Folder, FolderOpen, Image, LoaderCircle,
   Presentation, Search, Table2, type LucideIcon,
 } from "lucide-react";
@@ -14,10 +14,14 @@ import {
   previewRenderPages,
 } from "../../api";
 import type { PreviewResult, ProjectFileEntry } from "../../types";
-import { MarkdownText } from "../MarkdownText";
 import { message as toast } from "../message";
 import type { PluginDefinition } from "./pluginTypes";
-import { FLOATING_MENU } from "../ui/motion";
+import { Button } from "../shadcn/button";
+import { Input } from "../shadcn/input";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../shadcn/dropdown-menu";
+import { TreeView, type TreeNode } from "../shadcn/arc/tree-view";
+import { Breadcrumb, type BreadcrumbItem } from "../shadcn/arc/breadcrumb";
+import { WorkspaceFilePreview } from "./WorkspaceFilePreview";
 
 interface FilesPluginProps {
   projectPath?: string | null;
@@ -121,20 +125,6 @@ function formatSize(bytes: number | null | undefined): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
-function parseDelimited(text: string, sep: string): string[][] {
-  return text
-    .split(/\r?\n/)
-    .filter((line) => line.length > 0)
-    .slice(0, 200)
-    .map((line) => line.split(sep));
-}
-
-function splitLines(text: string): string[] {
-  const lines = text.split(/\r?\n/);
-  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
-  return lines;
-}
-
 function getStoredBool(key: string, fallback: boolean): boolean {
   if (typeof window === "undefined") return fallback;
   const value = window.localStorage.getItem(key);
@@ -193,179 +183,6 @@ function pickInitialFile(entries: ProjectFileEntry[]): ProjectFileEntry | null {
   return sorted[0] ?? null;
 }
 
-function matchesFilter(
-  entry: ProjectFileEntry,
-  query: string,
-  directoryMap: Record<string, ProjectFileEntry[]>,
-): boolean {
-  if (!query) return true;
-  if (entry.name.toLowerCase().includes(query)) return true;
-  if (!entry.is_dir) return false;
-  const children = directoryMap[entry.path] ?? [];
-  return children.some((child) => matchesFilter(child, query, directoryMap));
-}
-
-function PlainTextPreview({
-  text,
-  showLineNumbers,
-}: {
-  text: string;
-  showLineNumbers: boolean;
-}) {
-  const lines = splitLines(text);
-
-  if (!showLineNumbers) {
-    return (
-      <div className="px-8 py-6">
-        <pre className="whitespace-pre-wrap break-words font-mono text-[13px] leading-7 text-text-base">
-          {text}
-        </pre>
-      </div>
-    );
-  }
-
-  return (
-    <div className="grid min-h-full grid-cols-[56px_minmax(0,1fr)] bg-white font-mono text-[13px] leading-7">
-      <div className="select-none border-r border-border-theme bg-[#fbfbfc] px-3 py-5 text-right text-[12px] text-text-secondary">
-        {lines.map((_, index) => (
-          <div key={index}>{index + 1}</div>
-        ))}
-      </div>
-      <div className="overflow-auto px-5 py-5 text-text-base">
-        <pre className="whitespace-pre-wrap break-words">{text}</pre>
-      </div>
-    </div>
-  );
-}
-
-function PreviewBody({
-  preview,
-  imageUrl,
-  pdfPages,
-  enhancedViewEnabled,
-}: {
-  preview: PreviewResult;
-  imageUrl: string | null;
-  pdfPages: string[] | null;
-  enhancedViewEnabled: boolean;
-}) {
-  const { t } = useTranslation();
-  const { kind, ext } = preview.metadata;
-
-  if (kind === "image") {
-    if (!imageUrl) {
-      return <div className="px-8 py-6 text-[13px] text-text-secondary">{t("plugins.filePreview.imageUnavailable")}</div>;
-    }
-    return (
-      <div className="flex h-full items-center justify-center px-8 py-8">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={imageUrl} alt={preview.metadata.name} className="max-h-full max-w-full object-contain" />
-      </div>
-    );
-  }
-
-  if (kind === "xlsx") {
-    const sheets = preview.sheets ?? [];
-    if (sheets.length === 0) {
-      return <div className="px-8 py-6 text-[13px] text-text-secondary">{t("plugins.filePreview.noSheets")}</div>;
-    }
-    return (
-      <div className="space-y-6 px-8 py-6">
-        {sheets.map((sheet) => (
-          <div key={sheet.name}>
-            <div className="mb-2 flex items-center text-[13px] font-semibold text-text-base">
-              <Table2 className="mr-2 h-4 w-4 text-text-secondary" aria-hidden="true" />
-              {sheet.name}
-              {sheet.truncated ? (
-                <span className="ml-2 text-[11px] font-normal text-text-secondary">
-                  {t("plugins.filePreview.truncatedRows")}
-                </span>
-              ) : null}
-            </div>
-            <div className="overflow-auto rounded-lg border border-border-theme">
-              <table className="border-collapse text-[12px]">
-                <tbody>
-                  {sheet.rows.map((row, rowIndex) => (
-                    <tr key={`${sheet.name}-${rowIndex}`} className={rowIndex === 0 ? "bg-gray-50 font-medium" : ""}>
-                      {row.map((cell, cellIndex) => (
-                        <td
-                          key={`${sheet.name}-${rowIndex}-${cellIndex}`}
-                          className="whitespace-nowrap border border-border-theme px-2 py-1"
-                        >
-                          {cell}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  if (kind === "csv") {
-    const rows = parseDelimited(preview.text ?? "", ext === "tsv" ? "\t" : ",");
-    return (
-      <div className="overflow-auto px-8 py-6">
-        <table className="border-collapse text-[12px]">
-          <tbody>
-            {rows.map((row, rowIndex) => (
-              <tr key={rowIndex} className={rowIndex === 0 ? "bg-gray-50 font-medium" : ""}>
-                {row.map((cell, cellIndex) => (
-                  <td key={`${rowIndex}-${cellIndex}`} className="whitespace-nowrap border border-border-theme px-2 py-1">
-                    {cell}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    );
-  }
-
-  if (kind === "pdf" && pdfPages && pdfPages.length > 0) {
-    return (
-      <div className="space-y-4 px-8 py-6">
-        {pdfPages.map((src, index) => (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img key={index} src={src} alt={`page ${index + 1}`} className="max-w-full rounded border border-border-theme" />
-        ))}
-      </div>
-    );
-  }
-
-  if (preview.text != null) {
-    return (
-      <>
-        {preview.truncated ? (
-          <div className="px-8 pt-4 text-[11px] text-amber-600">{t("plugins.filePreview.truncated")}</div>
-        ) : null}
-        {ext === "md" || ext === "markdown" ? (
-          enhancedViewEnabled ? (
-            <div className="px-8 py-6">
-              <MarkdownText text={preview.text} className="max-w-none text-[14px] leading-7" />
-            </div>
-          ) : (
-            <PlainTextPreview text={preview.text} showLineNumbers={false} />
-          )
-        ) : (
-          <PlainTextPreview text={preview.text} showLineNumbers={enhancedViewEnabled} />
-        )}
-      </>
-    );
-  }
-
-  return (
-    <div className="px-8 py-6 text-[13px] text-text-secondary">
-      {preview.message ?? t("plugins.filePreview.unsupported")}
-    </div>
-  );
-}
-
 export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
   const { t } = useTranslation();
   const [filter, setFilter] = useState("");
@@ -387,12 +204,10 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
   const [enhancedViewEnabled, setEnhancedViewEnabled] = useState<boolean>(() =>
     getStoredBool(FILE_ENHANCED_VIEW_KEY, true),
   );
-  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
-  const [isOpenMenuOpen, setIsOpenMenuOpen] = useState(false);
+  const [directoryErrors, setDirectoryErrors] = useState<Record<string, string>>({});
   const browseRunRef = useRef(0);
   const previewRunRef = useRef(0);
-  const moreMenuRef = useRef<HTMLDivElement>(null);
-  const openMenuRef = useRef<HTMLDivElement>(null);
+  const pendingDirsRef = useRef(new Set<string>());
 
   const rootEntries = directoryMap[ROOT_KEY] ?? [];
   const filterQuery = filter.trim().toLowerCase();
@@ -404,19 +219,6 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
   useEffect(() => {
     window.localStorage.setItem(FILE_ENHANCED_VIEW_KEY, String(enhancedViewEnabled));
   }, [enhancedViewEnabled]);
-
-  useEffect(() => {
-    if (!isMoreMenuOpen && !isOpenMenuOpen) return;
-    const onMouseDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (moreMenuRef.current?.contains(target)) return;
-      if (openMenuRef.current?.contains(target)) return;
-      setIsMoreMenuOpen(false);
-      setIsOpenMenuOpen(false);
-    };
-    document.addEventListener("mousedown", onMouseDown);
-    return () => document.removeEventListener("mousedown", onMouseDown);
-  }, [isMoreMenuOpen, isOpenMenuOpen]);
 
   const entryIndex = useMemo(() => {
     const map = new Map<string, ProjectFileEntry>();
@@ -443,41 +245,42 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
 
   const selectedRelPath = selectedEntry?.rel_path ?? "";
   const selectedOpenPath = selectedPath ?? rootPath;
-  const breadcrumbSegments = useMemo(() => {
-    const segments = [projectLabel];
-    if (!selectedRelPath) return segments;
-    return segments.concat(selectedRelPath.split(/[\\/]/).filter(Boolean));
-  }, [projectLabel, selectedRelPath]);
-
   const directoryStats = useMemo(() => {
     const dirs = selectedDirectoryEntries.filter((entry) => entry.is_dir).length;
     const files = selectedDirectoryEntries.filter((entry) => !entry.is_dir).length;
     return { dirs, files };
   }, [selectedDirectoryEntries]);
 
-  const loadDirectory = useCallback(
-    async (targetPath: string) => {
-      if (directoryMap[targetPath]) return;
-      setLoadingDirs((prev) => ({ ...prev, [targetPath]: true }));
-      try {
-        const result = await listProjectFiles(projectPath, targetPath);
-        setRootPath(result.root_path);
-        setTreeError(null);
-        setDirectoryMap((prev) => ({ ...prev, [targetPath]: result.entries }));
-      } catch (error) {
-        setTreeError(String(error));
-      } finally {
-        setLoadingDirs((prev) => ({ ...prev, [targetPath]: false }));
+  const loadDirectory = useCallback(async (targetPath: string) => {
+    if (directoryMap[targetPath] || pendingDirsRef.current.has(targetPath)) return;
+    const runId = browseRunRef.current;
+    pendingDirsRef.current.add(targetPath);
+    setLoadingDirs(prev => ({ ...prev, [targetPath]: true }));
+    setDirectoryErrors(prev => { const next = { ...prev }; delete next[targetPath]; return next; });
+    try {
+      const result = await listProjectFiles(projectPath, targetPath);
+      if (browseRunRef.current !== runId) return;
+      setDirectoryMap(prev => ({ ...prev, [targetPath]: result.entries }));
+    } catch (error) {
+      if (browseRunRef.current === runId) {
+        setDirectoryErrors(prev => ({ ...prev, [targetPath]: String(error) }));
       }
-    },
-    [directoryMap, projectPath],
-  );
+    } finally {
+      if (browseRunRef.current === runId) {
+        pendingDirsRef.current.delete(targetPath);
+        setLoadingDirs(prev => ({ ...prev, [targetPath]: false }));
+      }
+    }
+  }, [directoryMap, projectPath]);
 
   useEffect(() => {
     let disposed = false;
     const runId = browseRunRef.current + 1;
     browseRunRef.current = runId;
 
+    pendingDirsRef.current.clear();
+    setLoadingDirs({});
+    setDirectoryErrors({});
     setFilter("");
     setRootPath(null);
     setDirectoryMap({});
@@ -511,6 +314,7 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
 
     return () => {
       disposed = true;
+      if (browseRunRef.current === runId) browseRunRef.current += 1;
     };
   }, [projectPath]);
 
@@ -572,20 +376,47 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
     };
   }, [rootPath, selectedIsDirectory, selectedPath]);
 
-  const toggleDirectory = async (entry: ProjectFileEntry) => {
-    setSelectedPath(entry.path);
-    const isExpanded = expandedDirs.has(entry.path);
-    setExpandedDirs((prev) => {
-      const next = new Set(prev);
-      if (next.has(entry.path)) {
-        next.delete(entry.path);
-      } else {
-        next.add(entry.path);
-      }
-      return next;
-    });
-    if (!isExpanded) {
-      await loadDirectory(entry.path);
+  const selectEntry = (path: string) => {
+    setSelectedPath(path);
+    if (entryIndex.get(path)?.is_dir) {
+      setExpandedDirs(prev => new Set([...prev, path]));
+      void loadDirectory(path);
+    }
+  };
+
+  const breadcrumbItems: BreadcrumbItem[] = [{
+    id: rootPath ?? "root", label: projectLabel,
+    onClick: rootPath ? () => setSelectedPath(rootPath) : undefined,
+  }];
+  const pathParts = selectedRelPath.split(/[\\/]/).filter(Boolean);
+  const separator = rootPath?.includes("\\") ? "\\" : "/";
+  let crumbPath = (rootPath ?? "").replace(/[\\/]+$/, "");
+  for (const label of pathParts) {
+    crumbPath += separator + label;
+    const path = crumbPath;
+    breadcrumbItems.push({ id: path, label, onClick: () => selectEntry(path) });
+  }
+
+  const treeNodes = useMemo(() => {
+    function build(entries: ProjectFileEntry[]): TreeNode[] {
+      return entries.flatMap(entry => {
+        const children = entry.is_dir ? build(directoryMap[entry.path] ?? []) : undefined;
+        if (filterQuery && !entry.name.toLowerCase().includes(filterQuery) && !children?.length) return [];
+        return [{ id: entry.path, label: entry.name, children, loading: loadingDirs[entry.path] }];
+      });
+    }
+    return build(directoryMap[ROOT_KEY] ?? []);
+  }, [directoryMap, filterQuery, loadingDirs]);
+
+  const visibleExpandedIds = useMemo(() => {
+    if (!filterQuery) return [...expandedDirs];
+    return [...entryIndex.values()].filter(entry => entry.is_dir).map(entry => entry.path);
+  }, [entryIndex, expandedDirs, filterQuery]);
+
+  const handleExpandedChange = (ids: string[]) => {
+    setExpandedDirs(new Set(ids));
+    for (const path of ids) {
+      if (!expandedDirs.has(path)) void loadDirectory(path);
     }
   };
 
@@ -601,7 +432,6 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
   const handleCopyCurrentPath = async () => {
     if (!selectedOpenPath) return;
     await copyToClipboard(selectedOpenPath, "路径已复制");
-    setIsMoreMenuOpen(false);
   };
 
   const handleCopyFileContent = async () => {
@@ -610,301 +440,143 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
       return;
     }
     await copyToClipboard(preview.text, "文件内容已复制");
-    setIsMoreMenuOpen(false);
   };
 
   const handleOpenLocation = async (path: string | null) => {
     if (!path) return;
     try {
       await openProjectInFileManager(path);
-      setIsOpenMenuOpen(false);
     } catch (error) {
       toast.error(String(error));
     }
   };
 
-  const renderEntries = (entries: ProjectFileEntry[], depth = 0): ReactElement[] =>
-    entries.flatMap((entry) => {
-      if (!matchesFilter(entry, filterQuery, directoryMap)) return [];
-      const isExpanded = expandedDirs.has(entry.path);
-      const isSelected = selectedPath === entry.path;
-      const isLoadingChildren = !!loadingDirs[entry.path];
-      const children = directoryMap[entry.path] ?? [];
-
-      const lastDotIdx = entry.name.lastIndexOf(".");
-      const hasExtension = !entry.is_dir && lastDotIdx > 0;
-      const basename = hasExtension ? entry.name.substring(0, lastDotIdx) : entry.name;
-      const extension = hasExtension ? entry.name.substring(lastDotIdx) : "";
-      const EntryIcon = fileIcon(entry);
-
-      return [
-        <div key={entry.path}>
-          <div
-            className={`group flex items-center rounded-xl px-2.5 py-1.5 text-[13px] transition-colors ${
-              isSelected
-                ? "bg-[#f3f4f6] text-text-base shadow-[inset_0_0_0_1px_rgba(15,23,42,0.05)]"
-                : "text-text-base hover:bg-black/5"
-            }`}
-            style={{ paddingLeft: `${10 + depth * 18}px` }}
-            onClick={() => {
-              if (entry.is_dir) {
-                void toggleDirectory(entry);
-              } else {
-                setSelectedPath(entry.path);
-              }
-            }}
-          >
-            <span className="mr-1 flex h-4 w-4 flex-shrink-0 items-center justify-center text-[10px] text-text-secondary">
-              {entry.is_dir && (
-                isExpanded
-                  ? <ChevronDown className="h-3 w-3" aria-hidden="true" />
-                  : <ChevronRight className="h-3 w-3" aria-hidden="true" />
-              )}
-            </span>
-            <EntryIcon className="mr-2 h-4 w-4 flex-shrink-0 text-text-secondary" aria-hidden="true" />
-            <HoverInfo content={entry.name}><div className="flex min-w-0 flex-1 overflow-hidden" >
-              <span className="truncate block">{basename}</span>
-              <span className="flex-shrink-0">{extension}</span>
-            </div></HoverInfo>
-            {entry.is_dir && isLoadingChildren ? (
-              <LoaderCircle className="ml-2 h-3 w-3 animate-spin text-text-secondary" aria-hidden="true" />
-            ) : null}
-          </div>
-          {entry.is_dir && (isExpanded || !!filterQuery) && children.length > 0 ? (
-            <div>{renderEntries(children, depth + 1)}</div>
-          ) : null}
-        </div>,
-      ];
-    });
+  const directoryError = selectedPath ? directoryErrors[selectedPath] : null;
 
   return (
-    <div className="flex h-full w-full flex-col bg-white">
-      <div className="grid h-8 grid-cols-[minmax(0,1fr)_auto] items-center border-b border-border-theme px-3">
-        <div className="min-w-0 overflow-hidden pr-3">
-          <div className="flex min-w-0 items-center overflow-hidden text-[12px] text-text-secondary">
-            {breadcrumbSegments.map((segment, index) => (
-              <div key={`${segment}-${index}`} className="flex min-w-0 items-center">
-                {index > 0 ? (
-                  <ChevronRight className="mx-1.5 h-3 w-3 flex-shrink-0 text-[#a0a7b4]" aria-hidden="true" />
-                ) : null}
-                <HoverInfo content={segment}><span
-                  className={`truncate ${index === breadcrumbSegments.length - 1 ? "font-semibold text-text-base" : ""}`}
-
-                >
-                  {segment}
-                </span></HoverInfo>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex h-8 flex-none items-center justify-end gap-1.5 whitespace-nowrap">
-          <div ref={moreMenuRef} className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setIsMoreMenuOpen((prev) => !prev);
-                setIsOpenMenuOpen(false);
-              }}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-[#f4f5f7] hover:text-text-base"
-            >
-              <Ellipsis className="h-4 w-4" aria-hidden="true" />
-            </button>
-            {isMoreMenuOpen ? (
-              <div className={`${FLOATING_MENU.shell} absolute right-0 top-full z-20 mt-2 w-[220px] overflow-hidden`}>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyCurrentPath()}
-                  className={`${FLOATING_MENU.row} w-full gap-3 text-left text-[14px] text-text-base`}
-                >
-                  <Copy className="h-4 w-4 text-text-secondary" aria-hidden="true" />
-                  <span>复制路径</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyFileContent()}
-                  className={`${FLOATING_MENU.row} w-full gap-3 text-left text-[14px] text-text-base`}
-                >
-                  <FileText className="h-4 w-4 text-text-secondary" aria-hidden="true" />
-                  <span>复制文件内容</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEnhancedViewEnabled((prev) => !prev);
-                    setIsMoreMenuOpen(false);
-                  }}
-                  className={`${FLOATING_MENU.row} w-full gap-3 text-left text-[14px] text-text-base`}
-                >
-                  <Code2 className="h-4 w-4 text-text-secondary" aria-hidden="true" />
-                  <span>{enhancedViewEnabled ? "禁用增强视图" : "启用增强视图"}</span>
-                </button>
-              </div>
-            ) : null}
-          </div>
-
-          <div ref={openMenuRef} className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setIsOpenMenuOpen((prev) => !prev);
-                setIsMoreMenuOpen(false);
-              }}
-              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border-theme px-2 text-[12px] font-medium text-text-base transition-colors hover:bg-[#f7f8fa]"
-            >
-              <FolderOpen className="h-4 w-4 text-text-secondary" aria-hidden="true" />
-              <span>打开</span>
-              <ChevronDown className="h-3.5 w-3.5 text-text-secondary" aria-hidden="true" />
-            </button>
-            {isOpenMenuOpen ? (
-              <div className={`${FLOATING_MENU.shell} absolute right-0 top-full z-20 mt-2 w-[220px] overflow-hidden`}>
-                <button
-                  type="button"
-                  onClick={() => void handleOpenLocation(selectedOpenPath)}
-                  className={`${FLOATING_MENU.row} w-full gap-3 text-left text-[14px] text-text-base`}
-                >
-                  <FolderOpen className="h-4 w-4 text-text-secondary" aria-hidden="true" />
-                  <span>打开当前文件位置</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleOpenLocation(rootPath)}
-                  className={`${FLOATING_MENU.row} w-full gap-3 text-left text-[14px] text-text-base`}
-                >
-                  <Folder className="h-4 w-4 text-text-secondary" aria-hidden="true" />
-                  <span>打开项目根目录</span>
-                </button>
-              </div>
-            ) : null}
-          </div>
-
-          <HoverInfo content={treeCollapsed ? "展开文件树" : "收起文件树"}><button
-            type="button"
-            onClick={() => setTreeCollapsed((prev) => !prev)}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-[#f4f5f7] hover:text-text-base"
-
-          >
-            {treeCollapsed
-              ? <ChevronsLeft className="h-4 w-4" aria-hidden="true" />
-              : <ChevronsRight className="h-4 w-4" aria-hidden="true" />}
-          </button></HoverInfo>
+    <div className="flex h-full w-full min-w-0 flex-col bg-bg-base text-text-base" data-files-workspace>
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border-theme px-3">
+        <div className="min-w-0 flex-1"><Breadcrumb items={breadcrumbItems} ariaLabel="文件路径" /></div>
+        <div className="flex shrink-0 items-center gap-1">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="文件操作"><Ellipsis size={16} /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem disabled={!selectedOpenPath} onSelect={() => void handleCopyCurrentPath()}>
+                <Copy className="mr-2 h-4 w-4" />复制路径
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={preview?.text == null} onSelect={() => void handleCopyFileContent()}>
+                <FileText className="mr-2 h-4 w-4" />复制文件内容
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => setEnhancedViewEnabled(prev => !prev)}>
+                <Code2 className="mr-2 h-4 w-4" />{enhancedViewEnabled ? "禁用增强视图" : "启用增强视图"}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="h-7 gap-1.5 px-2" aria-label="打开文件位置">
+                <FolderOpen size={15} /><span>打开</span><ChevronDown size={13} />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem disabled={!selectedOpenPath} onSelect={() => void handleOpenLocation(selectedOpenPath)}>
+                <FolderOpen className="mr-2 h-4 w-4" />打开当前文件位置
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!rootPath} onSelect={() => void handleOpenLocation(rootPath)}>
+                <Folder className="mr-2 h-4 w-4" />打开项目根目录
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <HoverInfo content={treeCollapsed ? "展开文件树" : "收起文件树"}>
+            <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={treeCollapsed ? "展开文件树" : "收起文件树"}
+              aria-expanded={!treeCollapsed} onClick={() => setTreeCollapsed(prev => !prev)}>
+              {treeCollapsed ? <ChevronsLeft size={16} /> : <ChevronsRight size={16} />}
+            </Button>
+          </HoverInfo>
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 overflow-hidden bg-white">
-        <div className="min-w-0 flex-1 overflow-hidden">
-          {treeLoading ? (
-            <div className="flex h-full items-center justify-center px-6 text-[14px] text-text-secondary">
-              <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-              {t("plugins.filePreview.loading", { defaultValue: "正在加载..." })}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden" data-file-preview>
+          {treeLoading || previewLoading ? (
+            <div role="status" className="flex h-full items-center justify-center gap-2 text-[13px] text-text-secondary">
+              <LoaderCircle className="h-4 w-4 animate-spin" />{t("plugins.filePreview.loading")}
             </div>
-          ) : treeError ? (
-            <div className="whitespace-pre-wrap px-6 py-6 text-[13px] text-red-500">{treeError}</div>
+          ) : treeError || previewError ? (
+            <div role="alert" className="whitespace-pre-wrap px-6 py-5 text-[13px] text-red-500">{treeError ?? previewError}</div>
           ) : selectedIsDirectory ? (
-            <div className="h-full overflow-y-auto px-8 py-6">
-              <h1 className="mb-2 text-[26px] font-semibold text-text-base">{selectedEntry?.name ?? projectLabel}</h1>
-              <div className="mb-5 flex items-center gap-4 text-[12px] text-text-secondary">
-                <span>{directoryStats.dirs} 个目录</span>
-                <span>{directoryStats.files} 个文件</span>
-              </div>
-
-              {selectedDirectoryEntries.length === 0 ? (
-                <div className="text-[13px] text-text-secondary">
-                  {t("plugins.files.emptyDirectory", { defaultValue: "这个目录是空的。" })}
+            <div className="h-full overflow-auto px-6 py-5">
+              <div className="mb-5 flex items-start gap-3">
+                <FolderOpen className="mt-1 h-6 w-6 text-text-secondary" />
+                <div className="min-w-0">
+                  <h1 className="break-words text-xl font-semibold">{selectedEntry?.name ?? projectLabel}</h1>
+                  <p className="mt-1 text-xs text-text-secondary">{directoryStats.dirs} 个目录 · {directoryStats.files} 个文件</p>
                 </div>
+              </div>
+              {directoryError ? (
+                <div role="alert" className="space-y-2 text-[13px]">
+                  <p className="whitespace-pre-wrap text-red-500">{directoryError}</p>
+                  <Button variant="outline" size="sm" onClick={() => selectedPath && void loadDirectory(selectedPath)}>重新加载目录</Button>
+                </div>
+              ) : selectedPath && loadingDirs[selectedPath] ? (
+                <div role="status" className="flex items-center gap-2 text-[13px] text-text-secondary"><LoaderCircle size={15} className="animate-spin" />正在加载目录…</div>
+              ) : selectedDirectoryEntries.length === 0 ? (
+                <p className="text-[13px] text-text-secondary">{t("plugins.files.emptyDirectory", { defaultValue: "这个目录是空的。" })}</p>
               ) : (
-                <div className="overflow-hidden rounded-xl border border-border-theme">
-                  <table className="w-full border-collapse text-left text-[13px]">
-                    <thead className="bg-[#fbfbfc] text-text-secondary">
-                      <tr>
-                        <th className="px-4 py-3 font-medium">名称</th>
-                        <th className="px-4 py-3 font-medium">类型</th>
-                        <th className="px-4 py-3 font-medium">大小</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {selectedDirectoryEntries.map((entry) => {
-                        const EntryIcon = fileIcon(entry);
-                        return (
-                          <tr
-                            key={entry.path}
-                            className="border-t border-border-theme transition-colors hover:bg-[#fafafa]"
-                            onClick={() => {
-                              if (entry.is_dir) {
-                                void toggleDirectory(entry);
-                              } else {
-                                setSelectedPath(entry.path);
-                              }
-                            }}
-                          >
-                            <td className="px-4 py-3">
-                              <div className="flex items-center">
-                                <EntryIcon className="mr-2 h-4 w-4 text-text-secondary" aria-hidden="true" />
-                                <span className="truncate">{entry.name}</span>
-                              </div>
-                            </td>
-                            <td className="px-4 py-3 text-text-secondary">
-                              {entry.is_dir ? "目录" : (entry.ext || "文件").toUpperCase()}
-                            </td>
-                            <td className="px-4 py-3 text-text-secondary">
-                              {entry.is_dir ? "--" : formatSize(entry.size_bytes)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                <div className="divide-y divide-border-theme border-y border-border-theme">
+                  {selectedDirectoryEntries.map(entry => {
+                    const EntryIcon = fileIcon(entry);
+                    return <Button key={entry.path} variant="ghost" className="h-10 w-full justify-start gap-2 rounded-none px-2 font-normal"
+                      onClick={() => selectEntry(entry.path)}>
+                      <EntryIcon className="h-4 w-4 shrink-0 text-text-secondary" />
+                      <span className="min-w-0 flex-1 truncate text-left">{entry.name}</span>
+                      <span className="shrink-0 text-xs text-text-secondary">{entry.is_dir ? "目录" : formatSize(entry.size_bytes)}</span>
+                    </Button>;
+                  })}
                 </div>
               )}
             </div>
-          ) : previewLoading ? (
-            <div className="flex h-full items-center justify-center px-6 text-[14px] text-text-secondary">
-              <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-              {t("plugins.filePreview.loading")}
-            </div>
-          ) : previewError ? (
-            <div className="whitespace-pre-wrap px-6 py-6 text-[13px] text-red-500">{previewError}</div>
           ) : preview ? (
-            <div className="h-full overflow-y-auto bg-white">
-              <PreviewBody
-                preview={preview}
-                imageUrl={imageUrl}
-                pdfPages={pdfPages}
-                enhancedViewEnabled={enhancedViewEnabled}
-              />
-            </div>
+            <>
+              <div key={selectedPath} className="min-h-0 flex-1 overflow-auto" data-preview-scroll>
+                <WorkspaceFilePreview preview={preview} imageUrl={imageUrl} pdfPages={pdfPages} enhancedViewEnabled={enhancedViewEnabled} />
+              </div>
+              <div className="flex h-7 shrink-0 items-center gap-3 border-t border-border-theme px-3 text-[11px] text-text-secondary">
+                <span>{preview.metadata.ext.toUpperCase() || preview.metadata.kind}</span>
+                <span>{formatSize(preview.metadata.size_bytes)}</span>
+                {preview.text != null && <span>{preview.text.split(/\r?\n/).length} 行</span>}
+                {preview.truncated && <span>{t("plugins.filePreview.truncated")}</span>}
+                <span className="ml-auto">只读</span>
+              </div>
+            </>
           ) : (
-            <div className="flex h-full items-center justify-center text-[13px] text-text-secondary">
-              {t("plugins.filePreview.empty")}
-            </div>
+            <div className="flex h-full items-center justify-center text-[13px] text-text-secondary">{t("plugins.filePreview.empty")}</div>
           )}
         </div>
 
-        {!treeCollapsed ? (
-          <div className="flex w-[220px] flex-shrink-0 flex-col border-l border-border-theme bg-white">
-            <div className="border-b border-border-theme px-4 py-4">
+        {!treeCollapsed && (
+          <aside className="flex w-[32%] min-w-[180px] max-w-[280px] shrink-0 flex-col border-l border-border-theme" aria-label="项目文件">
+            <div className="px-3 pb-2 pt-3">
               <div className="relative">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-secondary" aria-hidden="true" />
-                <input
-                  type="text"
-                  value={filter}
-                  onChange={(event) => setFilter(event.target.value)}
-                  placeholder={t("plugins.files.filterPlaceholder")}
-                  className="h-10 w-full rounded-2xl border border-border-theme bg-[#fbfbfc] px-10 pr-3 text-[13px] outline-none transition-colors focus:border-text-secondary"
-                />
+                <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-secondary" />
+                <HoverInfo content="筛选已加载的文件和目录">
+                  <Input type="search" value={filter} onChange={event => setFilter(event.target.value)} aria-label="筛选文件"
+                    placeholder={t("plugins.files.filterPlaceholder")} className="h-8 rounded-lg bg-transparent pl-8 pr-2 text-[12px]" />
+                </HoverInfo>
               </div>
             </div>
-            <div className="flex-1 overflow-y-auto px-3 py-3 text-[13px] text-text-base">
-              {rootEntries.length === 0 && !treeLoading ? (
-                <div className="px-2 py-4 text-[12px] text-text-secondary">
-                  {t("plugins.files.emptyDirectory", { defaultValue: "这个目录是空的。" })}
-                </div>
-              ) : (
-                renderEntries(rootEntries)
+            <div className="min-h-0 flex-1 overflow-auto pb-2">
+              <TreeView nodes={treeNodes} expandedIds={visibleExpandedIds} selectedId={selectedPath} onExpandedChange={handleExpandedChange}
+                onSelect={node => { setSelectedPath(node.id); if (entryIndex.get(node.id)?.is_dir) void loadDirectory(node.id); }} aria-label="项目文件树" />
+              {!treeLoading && treeNodes.length === 0 && (
+                <p className="px-5 py-3 text-xs text-text-secondary">{filterQuery ? "未找到匹配的文件" : t("plugins.files.emptyDirectory", { defaultValue: "这个目录是空的。" })}</p>
               )}
             </div>
-          </div>
-        ) : null}
+          </aside>
+        )}
       </div>
     </div>
   );

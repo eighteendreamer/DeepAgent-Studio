@@ -2,10 +2,14 @@ declare module "react-syntax-highlighter" {
   interface SyntaxHighlighterProps {
     children: string;
     language?: string;
+    className?: string;
     style?: Record<string, import("react").CSSProperties>;
     PreTag?: string;
     CodeTag?: import("react").ElementType<import("react").ComponentPropsWithoutRef<"code">>;
     customStyle?: import("react").CSSProperties;
+    showLineNumbers?: boolean;
+    wrapLongLines?: boolean;
+    lineNumberStyle?: import("react").CSSProperties;
   }
 
   type PrismLightComponent = import("react").ComponentType<SyntaxHighlighterProps> & {
