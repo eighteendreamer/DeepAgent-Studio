@@ -1,15 +1,7 @@
-import { useContext, useEffect, useRef, useState } from "react";
-import type { EChartsCoreOption, EChartsType } from "echarts/core";
-import { useThemeContext } from "../../theme/ThemeProvider";
-import { SurfaceVisibility } from "../ui/SurfaceVisibility";
+import { memo, useMemo } from "react";
+import { LineChart } from "../arc/line-chart/line-chart";
 import { formatTokens } from "../chat-timeline/format";
 import type { UsagePoint } from "./usageStatistics";
-
-let runtime: Promise<typeof import("./usageChartRuntime")> | undefined;
-function loadTrendRuntime() {
-  return runtime ??= import("./usageChartRuntime")
-    .catch(error => { runtime = undefined; throw error; });
-}
 
 interface Props {
   points: readonly UsagePoint[];
@@ -17,76 +9,42 @@ interface Props {
   labels: { total: string; summary: string; error: string };
 }
 
-export function UsageTrendChart({ points, locale, labels }: Props) {
-  const host = useRef<HTMLDivElement>(null);
-  const instance = useRef<EChartsType | null>(null);
-  const { activePalette, activeIsDark } = useThemeContext();
-  const visible = useContext(SurfaceVisibility);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    if (!visible) return;
-    let cancelled = false;
-    let observer: ResizeObserver | undefined;
-    let resizeTimer: ReturnType<typeof setTimeout> | undefined;
-    void loadTrendRuntime().then(core => {
-      const element = host.current;
-      if (cancelled || !element) return;
-      setError(null);
-      const styles = getComputedStyle(element);
-      const color = (token: string) => styles.getPropertyValue(token).trim();
-      const input = color("--usage-chart-input");
-      const foreground = color("--theme-fg"), secondary = color("--theme-text-secondary");
-      const border = color("--theme-border"), background = color("--theme-elevated");
-      const number = new Intl.NumberFormat(locale);
-      const dateLabel = (date: string) => date.length === 7
-        ? new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" }).format(Date.parse(`${date}-01T00:00:00Z`))
-        : new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric", timeZone: "UTC" }).format(Date.parse(`${date}T00:00:00Z`));
-      const option: EChartsCoreOption = {
-        animation: false,
-        color: [input], textStyle: { fontFamily: getComputedStyle(element).fontFamily },
-        tooltip: { trigger: "axis", confine: true, backgroundColor: background, borderColor: border,
-          textStyle: { color: foreground, fontSize: 12 },
-          valueFormatter: (value: unknown) => `${number.format(Number(value))} Token` },
-        grid: { left: 3, right: 8, top: 28, bottom: 4, containLabel: true },
-        xAxis: { type: "category", data: points.map(point => dateLabel(point.date)), boundaryGap: false,
-          axisLine: { show: false }, axisTick: { show: false },
-          axisLabel: { color: secondary, fontSize: 11, margin: 12, hideOverlap: true } },
-        yAxis: { type: "value", name: "Token", splitNumber: 3,
-          nameTextStyle: { color: secondary, fontSize: 11, align: "left" },
-          axisLabel: { color: secondary, fontSize: 11, formatter: formatTokens },
-          splitLine: { lineStyle: { color: border, opacity: .45 } } },
-        series: [{ id: "total", name: labels.total, type: "line", data: points.map(point => point.total),
-          smooth: .25, showSymbol: false,
-          symbol: "circle", symbolSize: 5,
-          lineStyle: { color: input, width: 3, opacity: 1 },
-          itemStyle: { color: input, borderColor: background, borderWidth: 1 },
-          areaStyle: { color: input, opacity: .12 }, z: 10 }],
-      };
-      // This small trend uses SVG paths so it stays in the document's paint
-      // flow when the transparent WebView scrolls and resizes.
-      instance.current ??= core.init(element, undefined, { renderer: "svg" });
-      instance.current.setOption(option);
-      // Let the sidebar finish moving before doing an expensive chart layout.
-      observer = new ResizeObserver(() => {
-        clearTimeout(resizeTimer);
-        if (element.clientWidth === instance.current?.getWidth()
-          && element.clientHeight === instance.current?.getHeight()) return;
-        resizeTimer = setTimeout(() => {
-          if (element.clientWidth > 0) instance.current?.resize();
-        }, 100);
-      });
-      observer.observe(element);
-    }).catch(reason => {
-      if (!cancelled) {
-        console.error("Usage trend chart rendering failed:", reason);
-        setError(reason instanceof Error ? reason.message : String(reason));
-      }
+/** Arc line chart for the usage trend. One series, no legend, no second comparison line. */
+export const UsageTrendChart = memo(function UsageTrendChart({ points, locale, labels }: Props) {
+  const data = useMemo(() => {
+    const day = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", timeZone: "UTC" });
+    const month = new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" });
+    const full = new Intl.DateTimeFormat(locale, {
+      year: "numeric", month: "short", day: "numeric", weekday: "short", timeZone: "UTC",
     });
-    return () => { cancelled = true; observer?.disconnect(); clearTimeout(resizeTimer); };
-  }, [points, locale, labels, visible, activePalette, activeIsDark]);
-  useEffect(() => () => { instance.current?.dispose(); instance.current = null; }, []);
-  return <>
-    <div ref={host} className="usage-trend-chart" role="img" aria-label={labels.summary} />
-    {error && <p role="alert" className="usage-chart-error">{labels.error}: {error}</p>}
-  </>;
-}
+    return points.map(point => {
+      const monthly = point.date.length === 7;
+      const parsed = Date.parse(monthly ? `${point.date}-01T00:00:00Z` : `${point.date}T00:00:00Z`);
+      return {
+        key: point.date,
+        label: full.format(parsed),
+        axisLabel: (monthly ? month : day).format(parsed),
+        values: { total: Number.isFinite(point.total) ? point.total : 0 },
+      };
+    });
+  }, [points, locale]);
+  const series = useMemo(() => [{
+    key: "total",
+    label: labels.total,
+    area: true,
+    color: "var(--theme-fg)",
+  }], [labels.total]);
+  return <LineChart
+    className="usage-trend-chart"
+    label={labels.summary}
+    categoryLabel={locale.startsWith("zh") ? "日期" : "Date"}
+    data={data}
+    series={series}
+    height={188}
+    legend={false}
+    formatValue={value => formatTokens(value)}
+    formatTick={formatTokens}
+    unit="Token"
+    curve="linear"
+  />;
+});

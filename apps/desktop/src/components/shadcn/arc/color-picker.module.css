@@ -2,7 +2,7 @@
 .root {
   composes: tokens from "./control-tokens.module.css";
   --picker-fill: var(--surface);
-  --picker-width: min(19rem, calc(100vw - 32px));
+  --picker-width: min(22rem, calc(100vw - 32px));
   --checker: repeating-conic-gradient(oklch(88% 0 0) 0 25%, oklch(100% 0 0) 0 50%) 0 0 / 10px 10px;
   position: relative;
   display: inline-block;
@@ -43,7 +43,7 @@
 
 /* Saturation runs left to right, brightness bottom to top, over the pure hue. */
 .area {
-  position: relative; height: 164px; border-radius: 16px; cursor: crosshair; touch-action: none;
+  position: relative; height: 180px; border-radius: 16px; cursor: crosshair; touch-action: none;
   background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), var(--picker-hue);
   box-shadow: inset 0 0 0 1px oklch(0% 0 0 / .08);
 }

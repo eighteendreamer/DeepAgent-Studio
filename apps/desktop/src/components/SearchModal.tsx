@@ -3,9 +3,8 @@ import { useTranslation } from "react-i18next";
 import { searchSessions } from "../api";
 import type { Project, SessionSearchReport, SessionSummary } from "../types";
 import { Button } from "./shadcn/button";
-import { Input } from "./shadcn/input";
-import { GlobalModal } from "./ui/GlobalModal";
 import { ListItem } from "./ui/ListItem";
+import { CommandPalette } from "./arc/command-palette/command-palette";
 
 interface Props {
   isOpen: boolean;
@@ -113,23 +112,13 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
   if (!isOpen) return null;
 
   return (
-        <GlobalModal open={isOpen} onClose={onClose} zIndexClass="z-[100]" backdropClassName="!bg-black/5"
-          panelClassName="h-[340px] w-[380px] max-h-[calc(100vh-96px)] max-w-[calc(100vw-32px)] flex flex-col overflow-hidden">
-        {/* Header / Input area */}
-        <div className="px-4 py-3 border-b border-transparent">
-          <Input
-            type="text" 
-            placeholder={t("searchModal.searchChats")}
-            autoFocus
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            aria-label={t("searchModal.searchChats")}
-            className="h-auto w-full rounded-none border-0 p-0 text-[14px] bg-transparent shadow-none focus:ring-0 text-text-base placeholder:text-text-secondary placeholder:font-normal"
-          />
+    <CommandPalette open={isOpen} onClose={onClose} query={query} onQueryChange={setQuery}
+      placeholder={t("searchModal.searchChats")} footer={
+        <div className="flex items-center justify-between text-[11px] text-text-secondary">
+          <span>↑↓ 选择</span><span>Enter 打开 · Esc 关闭</span>
         </div>
-
-        {/* List Content */}
-        <div className="flex-1 overflow-y-auto px-2 pb-2">
+      }>
+        <div>
           {(loading || searchError || report?.complete === false) && (
             <div role="status" aria-live="polite" className="px-2 py-1.5 text-[12px] text-text-secondary">
               {loading ? t("searchModal.searching", "正在搜索正文…")
@@ -146,8 +135,8 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
               )}
             </div>
           )}
-          <div className="px-2 py-1.5 text-[11px] text-text-secondary font-medium">{t("searchModal.recentChats")}</div>
-          <div className="flex flex-col space-y-0.5">
+          <div className="px-2 py-2 text-[11px] font-medium uppercase tracking-wide text-text-secondary">{t("searchModal.recentChats")}</div>
+          <div className="flex flex-col gap-1">
             {results.map((result, i) => (
               <ListItem
                 key={`${result.session.id}:${result.sequence ?? "title"}`}
@@ -177,12 +166,12 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
               </ListItem>
             ))}
             {results.length === 0 && !loading && !searchError && report?.complete !== false && (
-              <div className="px-3 py-8 text-center text-[13px] text-text-secondary">
+              <div className="px-3 py-12 text-center text-[13px] text-text-secondary">
                 {t("sidebar.noChats")}
               </div>
             )}
           </div>
         </div>
-    </GlobalModal>
+    </CommandPalette>
   );
 }

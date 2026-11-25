@@ -4,6 +4,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../shadcn/arc/tabs";
 import { Textarea } from "../shadcn/textarea";
 import { Button } from "../shadcn/button";
 import { HoverInfo } from "../ui/HoverInfo";
+import { Breadcrumb } from "../shadcn/arc/breadcrumb";
 
 type ViewState = "list" | "detail" | "edit";
 
@@ -53,22 +54,21 @@ export function EnvSettings() {
     { name: "weike", sub: "weikei" },
   ];
 
+  const breadcrumb = (items: Array<{ label: string; onClick?: () => void }>) => (
+    <div className="mb-6 min-w-0">
+      <Breadcrumb items={items.map(item => ({ label: item.label, onClick: item.onClick ? () => item.onClick?.() : undefined }))}
+        ariaLabel={t("settings.env.breadcrumb", "环境设置路径")} />
+    </div>
+  );
+
   if (view === "detail") {
     return (
       <div className="w-full">
-        {/* Breadcrumb */}
-        <div className="mb-6 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-text-secondary">
-          <button 
-            className="hover:text-text-base transition-colors flex items-center"
-            onClick={() => setView("list")}
-          >
-            <FontAwesomeIcon icon={["fas", "arrow-left"]} className="mr-2 text-[12px]" /> {t("settings.env.back")}
-          </button>
-          <span aria-hidden="true">&gt;</span>
-          <span>{t("settings.env.title")}</span>
-          <span aria-hidden="true">&gt;</span>
-          <span className="min-w-0 max-w-full truncate text-text-base">CodeSprout_Ai</span>
-        </div>
+        {breadcrumb([
+          { label: t("settings.env.back"), onClick: () => setView("list") },
+          { label: t("settings.env.title") },
+          { label: "CodeSprout_Ai" },
+        ])}
 
         <h1 className="mb-10 text-2xl font-semibold text-text-base">{t("settings.env.title")}</h1>
 
@@ -104,21 +104,12 @@ export function EnvSettings() {
   if (view === "edit") {
     return (
       <div className="w-full">
-        {/* Breadcrumb */}
-        <div className="mb-6 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-text-secondary">
-          <button 
-            className="hover:text-text-base transition-colors flex items-center"
-            onClick={() => setView("list")}
-          >
-            <FontAwesomeIcon icon={["fas", "arrow-left"]} className="mr-2 text-[12px]" /> {t("settings.env.back")}
-          </button>
-          <span aria-hidden="true">&gt;</span>
-          <span>{t("settings.env.title")}</span>
-          <span aria-hidden="true">&gt;</span>
-          <button className="min-w-0 max-w-full truncate text-left hover:text-text-base hover:underline" onClick={() => setView("detail")}>CodeSprout_Ai</button>
-          <span aria-hidden="true">&gt;</span>
-          <span className="text-text-base">{t("settings.env.edit")}</span>
-        </div>
+        {breadcrumb([
+          { label: t("settings.env.back"), onClick: () => setView("list") },
+          { label: t("settings.env.title") },
+          { label: "CodeSprout_Ai", onClick: () => setView("detail") },
+          { label: t("settings.env.edit") },
+        ])}
 
         <h1 className="mb-10 text-2xl font-semibold text-text-base">{t("settings.env.title")}</h1>
 
