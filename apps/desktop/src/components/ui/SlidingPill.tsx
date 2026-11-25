@@ -50,10 +50,10 @@ export function useSlidingIndicator({
     if (!(el instanceof HTMLElement)) return;
     const container = containerRef.current;
     if (!container) return;
-    setPill({
-      top: el.offsetTop + container.scrollTop,
-      height: el.offsetHeight,
-    });
+    const top = el.offsetTop + container.scrollTop;
+    const height = el.offsetHeight;
+    setPill(current => current?.top === top && current.height === height
+      ? current : { top, height });
   }, []);
 
   const positionOnActive = useCallback(() => {

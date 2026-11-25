@@ -109,7 +109,8 @@
   outline: 1px solid var(--theme-fg);
   outline-offset: 2px;
 }
-.activity-heatmap-cell.reveal { animation: usage-cell-reveal .35s both; animation-delay: var(--activity-wave); }
+/* Fill the entry delay, then release each cell's transform/compositor layer. */
+.activity-heatmap-cell.reveal { animation: usage-cell-reveal .35s backwards; animation-delay: var(--activity-wave); }
 .activity-heatmap-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; line-height: 1.6; }
 .activity-heatmap-legend { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .activity-heatmap-legend > span { padding: 0 3px; }

@@ -29,6 +29,7 @@ export function UsageTrendChart({ points, locale, labels }: Props) {
     if (!visible) return;
     let cancelled = false;
     let observer: ResizeObserver | undefined;
+    let resizeTimer: ReturnType<typeof setTimeout> | undefined;
     void loadTrendRuntime().then(core => {
       const element = host.current;
       if (cancelled || !element) return;
@@ -61,16 +62,23 @@ export function UsageTrendChart({ points, locale, labels }: Props) {
       };
       instance.current ??= core.init(element);
       instance.current.setOption(option);
-      observer = new ResizeObserver(() => { if (element.clientWidth > 0) instance.current?.resize(); });
+      // Let the sidebar finish moving before doing an expensive chart layout.
+      observer = new ResizeObserver(() => {
+        clearTimeout(resizeTimer);
+        if (element.clientWidth === instance.current?.getWidth()
+          && element.clientHeight === instance.current?.getHeight()) return;
+        resizeTimer = setTimeout(() => {
+          if (element.clientWidth > 0) instance.current?.resize();
+        }, 100);
+      });
       observer.observe(element);
-      instance.current.resize();
     }).catch(reason => {
       if (!cancelled) {
         console.error("Usage trend chart rendering failed:", reason);
         setError(reason instanceof Error ? reason.message : String(reason));
       }
     });
-    return () => { cancelled = true; observer?.disconnect(); };
+    return () => { cancelled = true; observer?.disconnect(); clearTimeout(resizeTimer); };
   }, [points, locale, labels, visible, reduced, activePalette, activeIsDark]);
   useEffect(() => () => { instance.current?.dispose(); instance.current = null; }, []);
   return <>
