@@ -1190,15 +1190,36 @@ export function Composer({
     void addFiles(event.dataTransfer.files, "drop");
   };
 
-  const syncCursorFromTextarea = () => {
+  const syncCursorFromTextarea = useCallback(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
     const { offset } = restoreSlashDraft(textarea.value, slashPrefix);
     const start = textarea.selectionStart ?? textarea.value.length;
     const end = textarea.selectionEnd ?? start;
     setCursorPos(offset(start));
-    setSelectionRange(normalizeSelectionRange(offset(start), offset(end)));
-  };
+    const next = normalizeSelectionRange(offset(start), offset(end));
+    setSelectionRange(previous => previous?.start === next?.start && previous?.end === next?.end ? previous : next);
+  }, [slashPrefix]);
+
+  // The React `onSelect` callback is not guaranteed to fire for every native
+  // drag-selection update. Keep the mirror highlight in sync while the pointer
+  // is still down instead of waiting for mouseup.
+  useEffect(() => {
+    let frame: number | null = null;
+    const syncNativeSelection = () => {
+      if (document.activeElement !== textareaRef.current) return;
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        syncCursorFromTextarea();
+      });
+    };
+    document.addEventListener("selectionchange", syncNativeSelection);
+    return () => {
+      document.removeEventListener("selectionchange", syncNativeSelection);
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, [syncCursorFromTextarea]);
 
   const handleEditorChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
     const textarea = event.currentTarget;

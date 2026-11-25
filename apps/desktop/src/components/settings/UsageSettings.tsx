@@ -2,7 +2,6 @@ import { useContext, useEffect, useMemo, useState, type CSSProperties, type Reac
 import { Box, ChevronDown, Info } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useThemeContext } from "../../theme/ThemeProvider";
-import { mixHex } from "../../theme/colorUtils";
 import { Button } from "../shadcn/button";
 import { ActivityHeatmap } from "../shadcn/activity-heatmap";
 import {
@@ -52,9 +51,10 @@ function UsageDropdown<T extends string>({ value, onChange, options, label, icon
 export function UsageSettings() {
   const { t, i18n } = useTranslation();
   const { activePalette } = useThemeContext();
-  // Resolve the themed line color to hex for the canvas renderer.
+  // Use the theme accent so the data remains visible over wallpapers and
+  // translucent panels in both light and dark variants.
   const chartColors = useMemo(() => ({
-    "--usage-chart-input": mixHex(activePalette.foreground, activePalette.background, .16),
+    "--usage-chart-input": activePalette.accent,
   } as CSSProperties), [activePalette]);
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const visible = useContext(SurfaceVisibility);
@@ -208,7 +208,7 @@ export function UsageSettings() {
             {["tokenUsage", "input", "output", "dayCache", "cacheMiss", "cacheRate", "estimatedCost"].map(key =>
               <th key={key} scope="col">{t(`settings.usage.${key}`)}</th>)}</tr></thead>
           <tbody>{modelTotals.map(item => <tr key={item.key}>
-            <th scope="row">{item.key}</th>
+            <th scope="row" title={item.key}>{item.key}</th>
             {[item.total, item.input, item.output, item.cacheRead, item.cacheMiss].map((value, index) =>
               <td key={index}>{formatTokens(value)}</td>)}
             <td>{percent(item.cacheRead, item.input)}</td><td>{cost(item)}</td>

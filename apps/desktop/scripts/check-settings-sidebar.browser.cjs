@@ -55,7 +55,7 @@ async function run() {
     const results=[];
     for(const mode of (process.argv.includes('--profile')?['light']:['light','dark'])) for(const wallpaper of (process.argv.includes('--profile')?['on']:['on','off'])) {
       await page.goto('http://127.0.0.1:1437/target/settings-sidebar/index.html?'+new URLSearchParams({mode,wallpaper}),{waitUntil:'networkidle',timeout:180000});
-      await page.locator('.usage-trend-chart canvas').waitFor();await page.waitForTimeout(1200);
+      await page.locator('.usage-trend-chart svg').waitFor();await page.waitForTimeout(1200);
       const retainedAnimations=await page.locator('.activity-heatmap-cell').evaluateAll(cells=>cells.reduce((sum,cell)=>sum+cell.getAnimations().length,0));
       if(!baseline) assert.equal(retainedAnimations,0,'finished calendar entries must release their filled animations');
       const measure=()=>page.evaluate(async()=>{
@@ -83,7 +83,7 @@ async function run() {
       if(!baseline) {
         assert.ok(opening.sidebarRenders<=2,'unchanged indicator coordinates must not rerender settings navigation');
         assert.ok(opening.chartResizes<=2,'resize bursts must coalesce after layout settles');
-        assert.equal(await page.locator('.usage-trend-chart canvas').first().evaluate(canvas=>canvas.clientWidth===canvas.closest('.usage-trend-chart').clientWidth),true,'chart must match its final container width');
+        assert.equal(await page.locator('.usage-trend-chart svg').first().evaluate(svg=>svg.getBoundingClientRect().width===svg.closest('.usage-trend-chart').clientWidth),true,'chart must match its final container width');
         const handle=page.getByRole('separator');const box=await handle.boundingBox();
         await page.mouse.move(box.x,box.y+100);await page.mouse.down();await page.mouse.move(box.x-400,box.y+100,{steps:12});await page.mouse.up();
         await page.waitForTimeout(650);

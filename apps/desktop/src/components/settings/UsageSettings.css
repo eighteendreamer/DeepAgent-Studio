@@ -68,12 +68,19 @@
   height: 280px;
   min-height: 0;
   overflow: auto;
+  margin-top: 18px;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--theme-fg) 25%, transparent) transparent;
 }
-.usage-model-table { width: 100%; min-width: max-content; white-space: nowrap; border-collapse: collapse; font-size: 11px; margin-top: 18px; text-align: left; }
+.usage-model-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+.usage-model-scroll::-webkit-scrollbar-track, .usage-model-scroll::-webkit-scrollbar-corner { background: transparent; }
+.usage-model-scroll::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--theme-fg) 25%, transparent); border-radius: 6px; }
+.usage-model-scroll::-webkit-scrollbar-button { display: none; }
+.usage-model-table { width: 100%; min-width: 640px; white-space: nowrap; border-collapse: collapse; font-size: 11px; text-align: left; }
 .usage-model-table th { font-weight: 400; }
-.usage-model-table thead { position: sticky; top: 0; z-index: 1; background: var(--theme-elevated); }
 .usage-model-table thead th { color: var(--theme-text-secondary); border-bottom: 1px solid var(--usage-line); padding-bottom: 10px; }
+.usage-model-table tbody th { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .usage-model-table tbody th, .usage-model-table td { padding-top: 12px; color: var(--theme-text-secondary); }
 .usage-model-table thead th:not(:first-child), .usage-model-table td { text-align: right; padding-left: 12px; }
 .usage-footnote { display: flex; align-items: flex-start; gap: 7px; font-size: 10px; line-height: 1.7; color: var(--theme-text-secondary); }

@@ -38,14 +38,10 @@ export function UsageTrendChart({ points, locale, labels }: Props) {
       const foreground = color("--theme-fg"), secondary = color("--theme-text-secondary");
       const border = color("--theme-border"), background = color("--theme-elevated");
       const number = new Intl.NumberFormat(locale);
-      const values = points.map(point => Number.isFinite(point.total) ? point.total : 0);
       const dateLabel = (date: string) => date.length === 7
         ? new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" }).format(Date.parse(`${date}-01T00:00:00Z`))
         : new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric", timeZone: "UTC" }).format(Date.parse(`${date}T00:00:00Z`));
       const option: EChartsCoreOption = {
-        // The chart sits inside animated/resizable settings panels. Drawing the
-        // first series synchronously prevents axes from appearing before the
-        // line when the panel is opened or its width changes.
         animation: false,
         color: [input], textStyle: { fontFamily: getComputedStyle(element).fontFamily },
         tooltip: { trigger: "axis", confine: true, backgroundColor: background, borderColor: border,
@@ -59,12 +55,16 @@ export function UsageTrendChart({ points, locale, labels }: Props) {
           nameTextStyle: { color: secondary, fontSize: 11, align: "left" },
           axisLabel: { color: secondary, fontSize: 11, formatter: formatTokens },
           splitLine: { lineStyle: { color: border, opacity: .45 } } },
-        series: [{ id: "total", name: labels.total, type: "line", data: values,
-          smooth: .3, symbol: "none",
-          lineStyle: { color: input, width: 2, opacity: 1 },
-          itemStyle: { color: input }, areaStyle: { color: input, opacity: .07 } }],
+        series: [{ id: "total", name: labels.total, type: "line", data: points.map(point => point.total),
+          smooth: .25, showSymbol: false,
+          symbol: "circle", symbolSize: 5,
+          lineStyle: { color: input, width: 3, opacity: 1 },
+          itemStyle: { color: input, borderColor: background, borderWidth: 1 },
+          areaStyle: { color: input, opacity: .12 }, z: 10 }],
       };
-      instance.current ??= core.init(element);
+      // This small trend uses SVG paths so it stays in the document's paint
+      // flow when the transparent WebView scrolls and resizes.
+      instance.current ??= core.init(element, undefined, { renderer: "svg" });
       instance.current.setOption(option);
       // Let the sidebar finish moving before doing an expensive chart layout.
       observer = new ResizeObserver(() => {
