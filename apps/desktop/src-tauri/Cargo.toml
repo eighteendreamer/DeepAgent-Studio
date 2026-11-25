@@ -16,6 +16,11 @@ repository = "https://github.com/eighteendreamer/DeepAgent-Studio"
 [workspace]
 resolver = "2"
 
+[patch.crates-io]
+# Backport the upstream event-loop lifetime fix without changing Tauri's
+# other locked dependencies. See vendor/tauri-runtime-wry/UPSTREAM.md.
+tauri-runtime-wry = { path = "vendor/tauri-runtime-wry" }
+
 [profile.dev]
 # Keep incremental compilation enabled for the desktop development loop. The
 # Tauri process is rebuilt frequently, and forcing a full Rust rebuild here made
