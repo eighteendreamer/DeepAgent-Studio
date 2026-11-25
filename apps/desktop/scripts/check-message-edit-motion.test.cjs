@@ -16,12 +16,12 @@ function load(file, environment, importer = require) {
 }
 
 function fixture(width = 896) {
-  const cells = [], pending = [], sets = [], timelines = [];
+  const cells = [], pending = [], sets = [], timelines = [], observers = [];
   let editorMeasurements = 0, draftHeight = 24;
   const media = { matches: false, addEventListener() {}, removeEventListener() {} };
   const environment = { window: { matchMedia: () => media },
     getComputedStyle: node => ({ opacity: String(node.style.opacity ?? 0), backgroundColor: "rgb(243,244,246)" }),
-    ResizeObserver: class { observe() {} disconnect() {} },
+    ResizeObserver: class { constructor(callback) { this.callback = callback; observers.push(this); } observe() {} disconnect() {} },
   };
   const motion = load("springMotion.ts", environment);
   const element = () => ({ style: {}, dataset: {}, inert: false });
@@ -80,7 +80,7 @@ function fixture(width = 896) {
     }
   };
   render(false);
-  return { nodes, sets, timelines, motion, media, render, get editorMeasurements() { return editorMeasurements; } };
+  return { nodes, sets, timelines, motion, media, render, resize: () => observers.at(-1).callback(), get editorMeasurements() { return editorMeasurements; } };
 }
 
 test("a resting message never measures its hidden editor", () => {
@@ -88,6 +88,16 @@ test("a resting message never measures its hidden editor", () => {
   assert.equal(f.editorMeasurements, 0);
   f.render(true);
   assert.ok(f.editorMeasurements > 0);
+});
+
+test("expanding or collapsing a resting message resizes its shell and timeline slot", () => {
+  const f = fixture();
+  for (const height of [720, 4000, 280]) {
+    f.nodes.compactRef.offsetHeight = height; f.resize();
+    assert.equal(f.nodes.shellRef.style.height, height);
+    assert.equal(f.nodes.slotRef.style.height, height + 28);
+  }
+  assert.equal(f.editorMeasurements, 0);
 });
 
 test("E width stays compact on desktop and fits narrow containers", () => {

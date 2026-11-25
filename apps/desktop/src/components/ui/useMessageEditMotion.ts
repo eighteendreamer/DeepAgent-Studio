@@ -118,10 +118,14 @@ export function useMessageEditMotion(open: boolean, draft: string, contentVersio
       resizing.to(slot, { height: next.flow, ...transition }, 0);
     };
     resizeRef.current = resize;
+    // Text expansion changes the resting face without changing the slot width.
     const observer = new ResizeObserver(() => {
       if (slot.clientWidth !== lastWidth) { lastWidth = slot.clientWidth; resize(); }
+      else if (!open && shell.dataset.editAnimating !== "true"
+        && (compact.offsetWidth !== size.closed.width || compact.offsetHeight !== size.closed.height)) resize();
     });
     observer.observe(slot);
+    observer.observe(compact);
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const onMotionChange = () => play(true);
     media.addEventListener("change", onMotionChange);

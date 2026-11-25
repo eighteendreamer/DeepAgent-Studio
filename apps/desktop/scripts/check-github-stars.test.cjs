@@ -7,8 +7,8 @@ const ts = require('typescript');
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const response = count => ({ ok: true, json: async () => ({ stargazers_count: count }) });
-function host(fetcher) {
-  const cells = [], effects = [], requests = [], notices = [], timers = new Map();
+function host(fetcher, opener = async () => {}) {
+  const cells = [], effects = [], requests = [], notices = [], opened = [], timers = new Map();
   let cursor = 0, first = true, cleanup, timerId = 0;
   const useState = initial => {
     const index = cursor++;
@@ -31,6 +31,7 @@ function host(fetcher) {
       if (name === './message') return { message: {
         success: text => notices.push(['success', text]), error: text => notices.push(['error', text]),
       } };
+      if (name === '../api') return { openExternalUrl: async url => { opened.push(url); await opener(url); } };
       return new Proxy({}, { get: (_, name) => String(name) });
     },
   }, { filename });
@@ -39,7 +40,15 @@ function host(fetcher) {
     effects.splice(0).forEach(fn => { cleanup = fn(); }); return tree;
   };
   render();
-  return { render, requests, notices, timers, dispose: () => cleanup?.(), button: () => render()?.props.children.props };
+  const findButton = (node, match) => {
+    if (!node || typeof node !== 'object') return undefined;
+    if (node.props?.['aria-label']?.match(match)) return node.props;
+    for (const child of [node.props?.children].flat()) {
+      const found = findButton(child, match); if (found) return found;
+    }
+  };
+  return { render, requests, notices, opened, timers, dispose: () => cleanup?.(),
+    button: () => findButton(render(), /^GitHub Star/), repository: () => findButton(render(), /打开 GitHub 代码仓库/) };
 }
 
 test('startup tries the mirror and falls back to the official API without credentials', async () => {
@@ -69,6 +78,24 @@ test('click refresh reloads and reports the updated count through messages', asy
   h.button().onClick(); assert.equal(h.button().disabled, true); await settle();
   assert.match(h.button()['aria-label'], /10/);
   assert.equal(h.notices[0][0], 'success'); h.dispose();
+});
+
+test('GitHub opens the repository without refreshing stars; Star only refreshes', async () => {
+  const h = host(async () => response(9)); await settle();
+  h.repository().onClick(); await settle();
+  assert.deepEqual(h.opened, ['https://github.com/eighteendreamer/DeepAgent-Studio']);
+  assert.equal(h.requests.length, 1);
+  h.button().onClick(); await settle();
+  assert.equal(h.requests.length, 2); assert.equal(h.opened.length, 1);
+  h.dispose();
+});
+
+test('opening a failed repository link reports through messages and keeps the star count', async () => {
+  const h = host(async () => response(9), async () => { throw new Error('opener failed'); }); await settle();
+  h.repository().onClick(); await settle();
+  assert.match(h.notices[0][1], /opener failed/);
+  assert.match(h.button()['aria-label'], /9/); assert.equal(h.requests.length, 1);
+  h.dispose();
 });
 
 test('failed manual refresh hides the entry and reports an error', async () => {

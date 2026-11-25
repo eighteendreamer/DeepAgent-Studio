@@ -1,4 +1,5 @@
 {
+  "userMessage": { "expand": "Show more", "collapse": "Show less" },
   "conversationRail": {
     "label": "Conversation navigation",
     "turn": "Turn {{count}}: {{prompt}}",
@@ -1240,6 +1241,7 @@
       "setupScriptDesc": "Script to initialize the environment",
       "default": "Default",
       "variables": "Variables",
+      "platformScriptPlaceholder": "Enter a script for this platform",
       "cleanupScript": "Cleanup Script",
       "cleanupScriptDesc": "Script to clean up the environment",
       "actions": "Actions",

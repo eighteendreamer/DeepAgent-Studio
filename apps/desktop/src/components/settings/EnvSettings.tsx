@@ -1,18 +1,46 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useState } from "react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../shadcn/arc/tabs";
+import { Textarea } from "../shadcn/textarea";
+import { Button } from "../shadcn/button";
+import { HoverInfo } from "../ui/HoverInfo";
 
 type ViewState = "list" | "detail" | "edit";
 
 import { useTranslation } from "react-i18next";
 
+function EnvironmentScriptEditor({ kind, label, initialScript }: { kind: string; label: string; initialScript: string }) {
+  const { t } = useTranslation();
+  const [scripts, setScripts] = useState<Record<string, string>>({ default: initialScript });
+  const platforms = [
+    { value: "default", label: t("settings.env.default") },
+    { value: "macOS", label: "macOS" },
+    { value: "Linux", label: "Linux" },
+    { value: "Windows", label: "Windows" },
+  ];
+  return <Tabs defaultValue="default" data-env-script={kind} data-app-surface="card"
+    className="overflow-hidden rounded-xl border border-border-theme bg-elevated-bg">
+    <div className="flex min-w-0 items-center gap-2 border-b border-border-theme p-2">
+      <TabsList aria-label={label}>
+        {platforms.map(platform => <TabsTrigger key={platform.value} value={platform.value}>{platform.label}</TabsTrigger>)}
+      </TabsList>
+      <HoverInfo content={'$CODEX_WORKTREE_PATH'}>
+        <Button variant="ghost" size="sm" className="ml-auto shrink-0 px-2 hover:bg-hover-bg">{t("settings.env.variables")}</Button>
+      </HoverInfo>
+    </div>
+    {platforms.map(platform => <TabsContent key={platform.value} value={platform.value} style={{ marginTop: 0 }}>
+      <Textarea aria-label={`${label} · ${platform.label}`} value={scripts[platform.value] ?? ""}
+        placeholder={platform.value === "default" ? undefined : t("settings.env.platformScriptPlaceholder")}
+        onChange={event => setScripts(previous => ({ ...previous, [platform.value]: event.target.value }))}
+        className="min-h-[120px] rounded-none border-0 bg-transparent p-4 font-mono text-[13px] shadow-none" />
+    </TabsContent>)}
+  </Tabs>;
+}
+
 export function EnvSettings() {
   const { t } = useTranslation();
   const [view, setView] = useState<ViewState>("list");
   
-  // State for the tabs in editors
-  const [setupTab, setSetupTab] = useState("default");
-  const [cleanupTab, setCleanupTab] = useState("default");
-
   // Sample data for the list
   const projects = [
     { name: "CodeSprout_Ai", sub: "" },
@@ -121,31 +149,8 @@ export function EnvSettings() {
               <div className="text-[12px] text-text-secondary">{t("settings.env.setupScriptDesc")}</div>
             </div>
             
-            <div className="border border-border-theme rounded-xl overflow-hidden bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
-              <div className="flex items-center justify-between px-4 py-2 border-b border-border-theme bg-gray-50/50">
-                <div className="flex space-x-4 text-[12px]">
-                  {[
-                    { value: "default", label: t("settings.env.default") },
-                    { value: "macOS", label: "macOS" },
-                    { value: "Linux", label: "Linux" },
-                    { value: "Windows", label: "Windows" }
-                  ].map(tab => (
-                    <button 
-                      key={tab.value}
-                      className={`transition-colors ${setupTab === tab.value ? 'font-medium text-text-base' : 'text-text-secondary hover:text-text-base'}`}
-                      onClick={() => setSetupTab(tab.value)}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-                <button className="text-[12px] text-text-secondary hover:text-text-base transition-colors">{t("settings.env.variables")}</button>
-              </div>
-              <textarea 
-                className="w-full h-[120px] p-4 text-[13px] font-mono text-text-base resize-none focus:outline-none bg-transparent"
-                defaultValue={`cd "$CODEX_WORKTREE_PATH"\npip install -r requirements.txt\nnpm install\n./run/setup.sh`}
-              ></textarea>
-            </div>
+            <EnvironmentScriptEditor kind="setup" label={t("settings.env.setupScript")}
+              initialScript={`cd "$CODEX_WORKTREE_PATH"\npip install -r requirements.txt\nnpm install\n./run/setup.sh`} />
           </div>
 
           <div>
@@ -154,31 +159,8 @@ export function EnvSettings() {
               <div className="text-[12px] text-text-secondary">{t("settings.env.cleanupScriptDesc")}</div>
             </div>
             
-            <div className="border border-border-theme rounded-xl overflow-hidden bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
-              <div className="flex items-center justify-between px-4 py-2 border-b border-border-theme bg-gray-50/50">
-                <div className="flex space-x-4 text-[12px]">
-                  {[
-                    { value: "default", label: t("settings.env.default") },
-                    { value: "macOS", label: "macOS" },
-                    { value: "Linux", label: "Linux" },
-                    { value: "Windows", label: "Windows" }
-                  ].map(tab => (
-                    <button 
-                      key={tab.value}
-                      className={`transition-colors ${cleanupTab === tab.value ? 'font-medium text-text-base' : 'text-text-secondary hover:text-text-base'}`}
-                      onClick={() => setCleanupTab(tab.value)}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-                <button className="text-[12px] text-text-secondary hover:text-text-base transition-colors">{t("settings.env.variables")}</button>
-              </div>
-              <textarea 
-                className="w-full h-[100px] p-4 text-[13px] font-mono text-text-base resize-none focus:outline-none bg-transparent"
-                defaultValue={`docker compose down --remove-orphans\nrm -rf .cache/tmp`}
-              ></textarea>
-            </div>
+            <EnvironmentScriptEditor kind="cleanup" label={t("settings.env.cleanupScript")}
+              initialScript={`docker compose down --remove-orphans\nrm -rf .cache/tmp`} />
           </div>
 
           <div>

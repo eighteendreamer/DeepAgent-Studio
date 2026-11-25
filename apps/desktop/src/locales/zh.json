@@ -1,4 +1,5 @@
 {
+  "userMessage": { "expand": "展开全文", "collapse": "收起" },
   "conversationRail": {
     "label": "对话轮次导航",
     "turn": "第 {{count}} 轮：{{prompt}}",
@@ -1239,6 +1240,7 @@
       "setupScriptDesc": "用于初始化环境的脚本",
       "default": "默认",
       "variables": "变量",
+      "platformScriptPlaceholder": "输入此平台的专用脚本",
       "cleanupScript": "清理脚本",
       "cleanupScriptDesc": "用于清理环境的脚本",
       "actions": "操作",

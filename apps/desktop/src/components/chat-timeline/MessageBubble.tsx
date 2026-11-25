@@ -13,9 +13,11 @@ import { useMessageEditMotion } from "../ui/useMessageEditMotion";
 import { useMessageSendTarget } from "../ui/MessageSendMotionContext";
 import { TintButton } from "../ui/TintButton";
 import type { ChatBlock } from "./timelineTypes";
+import { ExpandableText } from "../shadcn/arc/expandable-text";
 
 const USER_BUBBLE_STYLE = "overflow-hidden rounded-2xl rounded-tr-sm bg-gray-100 px-4 py-3";
 const USER_BUBBLE_READ = `absolute right-0 top-0 w-max ${USER_BUBBLE_STYLE}`;
+const USER_MESSAGE_COLLAPSED_LINES = 10;
 
 const USER_SKILL_MARKER = "\uE000";
 const USER_MENTION_MARKER = "\uE001";
@@ -155,7 +157,9 @@ export function UserMessageReadOnlyBubble({ block }: { block: Extract<ChatBlock,
     <div className="flex min-w-0 flex-col items-end gap-1">
       <span className="px-1 text-[11px] text-text-secondary">{t("subagent.assignment", { defaultValue: "Task from the parent agent" })}</span>
       <div className={`${USER_BUBBLE_STYLE} max-w-[90%] whitespace-pre-wrap break-words text-[14px] leading-relaxed text-text-base`}>
-        <UserInlineContent content={block.text} skills={block.selectedSkills} mentions={block.mentions} />
+        <ExpandableText lines={USER_MESSAGE_COLLAPSED_LINES} moreLabel={t("userMessage.expand")} lessLabel={t("userMessage.collapse")}>
+          <UserInlineContent content={block.text} skills={block.selectedSkills} mentions={block.mentions} />
+        </ExpandableText>
       </div>
     </div>
   );
@@ -205,7 +209,9 @@ export function UserMessageBubble({
           className="morph-menu-shell absolute right-0 top-0 overflow-hidden">
           <div ref={compactRef} data-user-message-id={block.source.id ?? block.id} aria-hidden={editing}
             className={hasVisibleMessage ? `${USER_BUBBLE_READ} text-[15px] leading-relaxed text-text-base` : "absolute right-0 top-0 h-0 w-0 overflow-hidden"}>
-            {hasVisibleMessage && <UserInlineContent content={block.text} skills={block.selectedSkills} mentions={block.mentions} />}
+            {hasVisibleMessage && <ExpandableText lines={USER_MESSAGE_COLLAPSED_LINES} className="whitespace-pre-wrap" moreLabel={t("userMessage.expand")} lessLabel={t("userMessage.collapse")}>
+              <UserInlineContent content={block.text} skills={block.selectedSkills} mentions={block.mentions} />
+            </ExpandableText>}
           </div>
           <div ref={editorRef} aria-hidden={!editing} className="absolute right-0 top-0 bg-gray-100 p-3.5" style={{ opacity: 0 }}>
               <textarea
