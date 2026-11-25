@@ -157,7 +157,7 @@ function runUiTransition(update: () => void) {
 
 function ViewLoading() {
   return (
-    <div className="flex h-full w-full items-center justify-center bg-white" aria-busy="true">
+    <div data-app-surface="workspace" className="flex h-full w-full items-center justify-center bg-bg-base" aria-busy="true">
       <div className="h-5 w-5 animate-spin rounded-full border-2 border-gray-200 border-t-primary" />
     </div>
   );
