@@ -1,5 +1,5 @@
 import { HoverInfo } from "./ui/HoverInfo";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { faBrain } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Inbox, List, Network, Pencil, Plus, RotateCw, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
@@ -30,6 +30,8 @@ import { Textarea } from "./shadcn/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./shadcn/tooltip";
 import "./KnowledgeView.css";
 import { ToggleSwitchRow } from "./ui/ToggleSwitch";
+import { SurfaceVisibility } from "./ui/SurfaceVisibility";
+import { Drawer, DrawerContent, useDrawerItem } from "./arc/drawer/drawer";
 
 const KINDS = ["pitfall", "solution", "command", "config", "note", "memory"] as const;
 
@@ -68,6 +70,8 @@ type ViewMode = "graph" | "list";
 
 export function KnowledgeView() {
   const { t } = useTranslation();
+  const visible = useContext(SurfaceVisibility);
+  const [drawerContainer, setDrawerContainer] = useState<HTMLDivElement | null>(null);
   const [search, setSearch] = useState("");
   const [entries, setEntries] = useState<KnowledgeEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -81,7 +85,6 @@ export function KnowledgeView() {
   const [deleteTarget, setDeleteTarget] = useState<KnowledgeEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
-  const panelTitleRef = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef<Element | null>(null);
   const newButtonRef = useRef<HTMLButtonElement>(null);
   const deleteCancelRef = useRef<HTMLButtonElement>(null);
@@ -133,9 +136,10 @@ export function KnowledgeView() {
 
   const panelOpen = !!selected || editing;
   const selectedId = selected?.id;
-  useEffect(() => {
-    if (panelOpen) panelTitleRef.current?.focus({ preventScroll: true });
-  }, [panelOpen, selectedId, editing]);
+  const panelItem = useMemo(() => panelOpen ? { selected, editing } : null, [panelOpen, selected, editing]);
+  const detail = useDrawerItem(panelItem);
+  const detailEntry = detail?.selected;
+  const detailEditing = detail?.editing;
   useEffect(() => {
     if (showDrafts) draftsCloseRef.current?.focus();
   }, [showDrafts]);
@@ -154,18 +158,22 @@ export function KnowledgeView() {
       setEditing(false);
       return;
     }
+    dismissPanel();
+  }
+
+  function dismissPanel() {
+    if (saving) return;
     setSelected(null);
     setEditing(false);
+  }
+
+  function restorePanelFocus() {
     const element = returnFocus.current;
-    requestAnimationFrame(() => {
-      if (element instanceof HTMLElement || element instanceof SVGElement) {
-        if (element.isConnected && element.getClientRects().length > 0) {
-          element.focus({ preventScroll: true });
-          return;
-        }
-      }
+    if ((element instanceof HTMLElement || element instanceof SVGElement) && element.isConnected) {
+      element.focus({ preventScroll: true });
+    } else {
       newButtonRef.current?.focus({ preventScroll: true });
-    });
+    }
   }
 
   function openNew() {
@@ -287,13 +295,8 @@ export function KnowledgeView() {
   }
 
   return (
-    <div data-app-surface="workspace" className="knowledge-view flex h-full w-full min-w-0 flex-col overflow-hidden bg-white"
-      onKeyDown={event => {
-        if (event.key === "Escape" && !event.defaultPrevented && panelOpen && !showDrafts && !showSettings && !deleteTarget) {
-          event.stopPropagation();
-          closePanel();
-        }
-      }}>
+    <Drawer open={visible && panelOpen} modal={false} onOpenChange={open => { if (!open) dismissPanel(); }}>
+    <div data-app-surface="workspace" className="knowledge-view flex h-full w-full min-w-0 flex-col overflow-hidden bg-white">
       <header data-app-surface="caption" className="knowledge-toolbar border-b border-border-theme">
         <div className="knowledge-heading flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <h1 className="whitespace-nowrap text-lg font-semibold leading-tight text-text-base">{t("knowledgeView.title")}</h1>
@@ -366,8 +369,8 @@ export function KnowledgeView() {
           </div>
         </div>
       </header>
-      <div className="knowledge-body min-h-0 min-w-0 flex-1" data-panel-open={panelOpen}>
-        <div className="knowledge-results min-h-0 min-w-0 overflow-hidden">
+      <div ref={setDrawerContainer} data-detail-open={panelOpen} className="knowledge-body relative min-h-0 min-w-0 flex-1 overflow-hidden">
+        <div className="knowledge-results h-full min-h-0 min-w-0 overflow-hidden">
           {loading && entries.length === 0 ? (
             <p className="py-10 text-center text-sm text-text-secondary" role="status">{t("knowledgeView.loading")}</p>
           ) : filtered.length === 0 ? (
@@ -415,23 +418,25 @@ export function KnowledgeView() {
             </div>
           )}
         </div>
-        {panelOpen && <section data-app-surface="card" aria-labelledby="knowledge-panel-title" className="knowledge-detail flex min-h-0 min-w-0 flex-col overflow-hidden bg-elevated-bg">
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-theme px-4 py-3">
-            <div className="min-w-0">
-              {!editing && selected && <p className="truncate text-xs text-text-secondary">{t(`knowledgeView.kind.${selected.kind}`, selected.kind)} · {t(`knowledgeView.scope.${selected.scope}`, selected.scope)}</p>}
-              <h2 id="knowledge-panel-title" tabIndex={-1} ref={panelTitleRef} className="mt-0.5 line-clamp-3 break-words text-base font-semibold text-text-base focus:outline-none [overflow-wrap:anywhere]">
-                {editing ? t(selected ? "knowledgeView.editTitle" : "knowledgeView.newTitle") : selected?.title}
-              </h2>
-            </div>
-            <div className="flex shrink-0 self-start">
-              {!editing && selected && <>
-                <HoverInfo content={t("knowledgeView.edit")}><Button variant="ghost" size="icon" className="h-8 w-8" aria-label={t("knowledgeView.edit")} onClick={() => openEdit(selected)}><Pencil size={15} aria-hidden="true" /></Button></HoverInfo>
-                <HoverInfo content={t("knowledgeView.delete")}><Button ref={deletingEntryButtonRef} variant="ghost" size="icon" className="h-8 w-8 hover:text-red-600" aria-label={t("knowledgeView.delete")} onClick={() => setDeleteTarget(selected)}><Trash2 size={15} aria-hidden="true" /></Button></HoverInfo>
-              </>}
-              <HoverInfo content={t("knowledgeView.close")}><Button variant="ghost" size="icon" className="h-8 w-8" aria-label={t("knowledgeView.close")} disabled={saving} onClick={closePanel}><X size={16} aria-hidden="true" /></Button></HoverInfo>
-            </div>
-          </div>
-          {editing ? (
+        {detail && <DrawerContent container={drawerContainer} className="knowledge-detail"
+          title={detailEditing ? t(detailEntry ? "knowledgeView.editTitle" : "knowledgeView.newTitle") : detailEntry?.title ?? ""}
+          description={!detailEditing && detailEntry ? `${t(`knowledgeView.kind.${detailEntry.kind}`, detailEntry.kind)} · ${t(`knowledgeView.scope.${detailEntry.scope}`, detailEntry.scope)}` : undefined}
+          closeLabel={t("knowledgeView.close")} closeDisabled={saving}
+          onCloseAutoFocus={event => { event.preventDefault(); if (visible) restorePanelFocus(); }}
+          onInteractOutside={event => { if (deleteTarget || showDrafts || showSettings) event.preventDefault(); }}
+          onEscapeKeyDown={event => {
+            if (deleteTarget || showDrafts || showSettings || saving) {
+              event.preventDefault();
+              if (deleteTarget) cancelDelete();
+              else if (showDrafts) closeDrafts();
+              else if (showSettings) setShowSettings(false);
+            }
+          }}
+          headerActions={!detailEditing && detailEntry && <>
+            <HoverInfo content={t("knowledgeView.edit")}><Button variant="ghost" size="icon" className="h-8 w-8" aria-label={t("knowledgeView.edit")} onClick={() => openEdit(detailEntry)}><Pencil size={15} aria-hidden="true" /></Button></HoverInfo>
+            <HoverInfo content={t("knowledgeView.delete")}><Button ref={deletingEntryButtonRef} variant="ghost" size="icon" className="h-8 w-8 hover:text-red-600" aria-label={t("knowledgeView.delete")} onClick={() => setDeleteTarget(detailEntry)}><Trash2 size={15} aria-hidden="true" /></Button></HoverInfo>
+          </>}>
+          {detailEditing ? (
             <form className="flex min-h-0 flex-1 flex-col" onSubmit={event => { event.preventDefault(); void onSave(); }}>
               <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
                 <label className="block space-y-1.5 text-xs text-text-secondary">
@@ -468,16 +473,16 @@ export function KnowledgeView() {
                 <Button type="submit" disabled={saving || !draft.title.trim() || !draft.body.trim()}>{t("knowledgeView.save")}</Button>
               </div>
             </form>
-          ) : selected && (
+          ) : detailEntry && (
             <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4">
-              {selected.tags.length > 0 && <div className="mb-4 flex flex-wrap gap-1.5" aria-label={t("knowledgeView.fieldTags")}>
-                {selected.tags.map(tag => <span key={tag} className="max-w-full rounded-full border border-border-theme px-2 py-0.5 text-xs text-text-secondary [overflow-wrap:anywhere]">#{tag}</span>)}
+              {detailEntry.tags.length > 0 && <div className="mb-4 flex flex-wrap gap-1.5" aria-label={t("knowledgeView.fieldTags")}>
+                {detailEntry.tags.map(tag => <span key={tag} className="max-w-full rounded-full border border-border-theme px-2 py-0.5 text-xs text-text-secondary [overflow-wrap:anywhere]">#{tag}</span>)}
               </div>}
               <p className="mb-2 text-xs font-medium text-text-secondary">{t("knowledgeView.fieldBody")}</p>
-              <pre className="max-w-full whitespace-pre-wrap rounded-lg border border-border-theme bg-bg-base p-3 font-mono text-xs leading-relaxed text-text-base [overflow-wrap:anywhere]">{selected.body}</pre>
+              <pre data-app-surface="copy" className="max-w-full whitespace-pre-wrap rounded-lg border border-border-theme bg-bg-base p-3 font-mono text-xs leading-relaxed text-text-base [overflow-wrap:anywhere]">{detailEntry.body}</pre>
             </div>
           )}
-        </section>}
+        </DrawerContent>}
       </div>
       <Dialog open={showDrafts} onOpenChange={open => { if (!open) closeDrafts(); }}>
         <DialogContent aria-labelledby="knowledge-drafts-title">
@@ -514,5 +519,6 @@ export function KnowledgeView() {
         </DialogContent>
       </Dialog>
     </div>
+    </Drawer>
   );
 }

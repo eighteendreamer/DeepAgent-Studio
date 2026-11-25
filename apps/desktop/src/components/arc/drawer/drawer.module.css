@@ -1,0 +1,50 @@
+/* Arc Drawer, adapted to DeepAgent's theme and spacing tokens. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgb(0 0 0 / 20%);
+}
+
+.content {
+  --drawer-size: min(480px, 100%);
+  position: fixed;
+  z-index: 51;
+  display: flex;
+  flex-direction: column;
+  width: var(--drawer-size);
+  max-width: 100%;
+  max-height: 100dvh;
+  overflow: hidden;
+  border: 1px solid var(--theme-border);
+  background: var(--theme-bg);
+  color: var(--theme-fg);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 12%);
+  outline: none;
+}
+
+.overlay[data-state="closed"], .content[data-state="closed"] { pointer-events: none !important; }
+.content[data-side="right"] { inset: 0 0 0 auto; border-width: 0 0 0 1px; border-radius: 16px 0 0 16px; }
+.content[data-side="left"] { inset: 0 auto 0 0; border-width: 0 1px 0 0; border-radius: 0 16px 16px 0; }
+.content[data-side="top"] { inset: 0 0 auto; width: 100%; max-height: min(32rem, 100dvh); border-width: 0 0 1px; border-radius: 0 0 16px 16px; }
+.content[data-side="bottom"] { inset: auto 0 0; width: 100%; max-height: min(32rem, 100dvh); border-width: 1px 0 0; border-radius: 16px 16px 0 0; }
+
+.overlay[data-contained], .content[data-contained] { position: absolute; }
+.overlay[data-contained] { z-index: 1; }
+.content[data-contained] { z-index: 2; max-height: 100%; box-shadow: none; }
+
+.header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 20px;
+  border-bottom: 1px solid var(--theme-border);
+}
+.heading { flex: 1; min-width: 0; }
+.actions { display: flex; flex-shrink: 0; align-items: center; }
+.handle { touch-action: none; user-select: none; }
+.swap { display: block; line-height: 1.5; overflow-wrap: anywhere; }
+.title { margin: 0; font-size: 16px; font-weight: 600; }
+.description { margin-top: 4px; color: var(--theme-text-secondary); font-size: 12px; }
+.body { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; overscroll-behavior: contain; }

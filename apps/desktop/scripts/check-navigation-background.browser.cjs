@@ -1,4 +1,4 @@
-// Exercise the real App Suspense boundary with page imports held open.
+// Keep page imports pending to verify the workspace itself stays visible.
 // Browser API fixtures only: never reads the user's database or theme settings.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -82,16 +82,19 @@ async function run() {
       for(const [surface,name] of [['skills','SkillsView'],['knowledge','KnowledgeView']]) {
         // Click without hover/focus preloading, as on a cold keyboard navigation.
         await page.locator(`[data-nav="${surface}"]`).evaluate(node=>node.click());
-        const loading=page.locator('.app-main-surface [aria-busy="true"]');
-        await loading.waitFor();
-        const frames=await loading.evaluate(async node=>{
+        const workspace=page.locator('.app-main-surface');
+        const frames=await workspace.evaluate(async node=>{
           const frames=[];
           for(let frame=0;frame<12;frame++) {
             await new Promise(resolve=>requestAnimationFrame(resolve));
             const ctx=document.createElement('canvas').getContext('2d');
             const alpha=element=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=getComputedStyle(element).backgroundColor;ctx.fillRect(0,0,1,1);return ctx.getImageData(0,0,1,1).data[3];};
             const ancestors=[];
-            for(let element=node;element&&element!==document.body;element=element.parentElement) {
+            const bounds=node.getBoundingClientRect();
+            const top=document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+            for(let element=top;element&&element!==document.body;element=element.parentElement) {
+              const rect=element.getBoundingClientRect();
+              if(rect.width<bounds.width*.9||rect.height<bounds.height*.9) continue;
               ancestors.push({tag:element.tagName,alpha:alpha(element),background:getComputedStyle(element).backgroundColor});
             }
             const probe=document.createElement('div');probe.style.backgroundColor='var(--theme-bg)';document.body.append(probe);
@@ -106,7 +109,7 @@ async function run() {
         await page.locator(`[data-surface="${surface}"]:not([hidden]) [data-app-surface="workspace"]`).waitFor();
         await page.screenshot({path:path.join(output,`${baseline?'before':'after'}-${label}-ready.png`)});
         results.push({label,frames});
-        console.log(`${label}: ${frames.length} loading frames, alpha=${frames[0].ancestors[0].alpha}`);
+        console.log(`${label}: ${frames.length} pending import frames, alpha=${frames[0].ancestors[0].alpha}`);
         if(!baseline) for(const frame of frames) {
           if(wallpaper==='on') {
             assert.ok(frame.ancestors.every(element=>element.alpha===0),`${label}: loading layer obscures wallpaper: ${JSON.stringify(frame)}`);

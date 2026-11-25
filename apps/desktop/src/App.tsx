@@ -155,14 +155,6 @@ function runUiTransition(update: () => void) {
   update();
 }
 
-function ViewLoading() {
-  return (
-    <div data-app-surface="workspace" className="flex h-full w-full items-center justify-center bg-bg-base" aria-busy="true">
-      <div className="h-5 w-5 animate-spin rounded-full border-2 border-gray-200 border-t-primary" />
-    </div>
-  );
-}
-
 function readLeftSidebarOpen(): boolean {
   if (typeof window === "undefined") return true;
   return window.localStorage.getItem(LEFT_SIDEBAR_OPEN_KEY) !== "false";
@@ -2925,7 +2917,7 @@ export function App() {
           className="app-main-surface relative flex flex-1 overflow-hidden"
         >
           <MessageSendMotionContext.Provider value={messageSendMotion}>
-          <Suspense fallback={view === "remote" ? <RemoteEmptyState /> : <ViewLoading />}>
+          <Suspense fallback={view === "remote" ? <RemoteEmptyState /> : null}>
             {view === "start" && (
               <div key={viewFrameKey} data-surface="start" className="view-frame">
                 <StartView 
