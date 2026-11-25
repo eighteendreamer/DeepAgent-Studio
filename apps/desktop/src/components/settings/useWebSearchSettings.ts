@@ -69,5 +69,5 @@ export function useWebSearchSettings(onFailure: (error: unknown) => void) {
       }
     });
   };
-  return { settings, loadFailed, update, flush, refresh };
+  return { settings, loadFailed, update, flush, refresh, getCommittedSettings: () => state.current.committed };
 }

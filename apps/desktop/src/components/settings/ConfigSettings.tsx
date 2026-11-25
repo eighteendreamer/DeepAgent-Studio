@@ -1,5 +1,5 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { ChevronDown, GripVertical } from "lucide-react";
+import { ChevronDown, ExternalLink, GripVertical, Info } from "lucide-react";
 import { getVersion } from "@tauri-apps/api/app";
 import { useContext, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -17,6 +17,7 @@ import {
   setAnySearchApiKey,
   clearAnySearchApiKey,
   testWebSearchEngine,
+  openExternalUrl,
   getSkillCatalogEnabled,
   setSkillCatalogEnabled,
   getSkillCatalogCharBudget,
@@ -41,6 +42,7 @@ import {
 } from "../shadcn/base-dropdown-menu";
 import { SurfaceVisibility } from "../ui/SurfaceVisibility";
 import { ToggleSwitch as SearchEngineSwitch } from "../ui/ToggleSwitch";
+import { HoverInfo } from "../ui/HoverInfo";
 import { useWebSearchSettings } from "./useWebSearchSettings";
 import {
   Select,
@@ -55,6 +57,13 @@ import {
 const SKILL_REVIEW_MODEL_DEFAULT = "__default__";
 // Hard cap on the catalog reminder character budget input (R10.2 / task 21).
 const SKILL_CATALOG_BUDGET_MAX = 32000;
+const SEARCH_ENGINE_LABELS = { deepseek: "DeepSeek Search", anysearch: "AnySearch", searxng: "SearXNG", duckduckgo: "DuckDuckGo" };
+const SEARCH_ENGINE_CONFIG_HINTS = {
+  deepseek: "请在「模型」设置中启用 DeepSeek 官方供应商并配置 API Key。",
+  anysearch: "请输入 AnySearch API Key，失焦后自动保存，也可直接点击测试。",
+  searxng: "请输入支持 JSON 搜索的 SearXNG 实例地址。",
+  duckduckgo: "无需配置 API Key。",
+};
 function ToggleSwitch({ checked, onChange }: { checked: boolean; onChange: () => void }) {
   return (
     <div 
@@ -188,6 +197,7 @@ export function ConfigSettings() {
   } | null>(null);
   const [anysearchApiKeyConfigured, setAnysearchApiKeyConfigured] = useState<boolean>(false);
   const [anysearchKeyInput, setAnysearchKeyInput] = useState<string>("");
+  const anysearchKeySave = useRef<{ key: string; promise: Promise<boolean> } | null>(null);
   const [testingWebSearchEngine, setTestingWebSearchEngine] = useState<WebSearchEngineId | null>(null);
   const webSearchTestInFlight = useRef(false);
   const [webSearchTestResults, setWebSearchTestResults] = useState<Partial<Record<WebSearchEngineId, { ok: boolean; error: string | null; count: number | null }>>>({});
@@ -357,19 +367,32 @@ export function ConfigSettings() {
     if (!cancelled && drag.moved && drag.target) reorderSearchEngines(drag.source, drag.target);
   };
 
-  const persistAnySearchApiKey = async (nextKey: string) => {
+  const persistAnySearchApiKey = async (nextKey: string): Promise<boolean> => {
     const trimmed = nextKey.trim();
     if (!trimmed) return false;
-    try {
-      await setAnySearchApiKey(trimmed);
-      setAnysearchApiKeyConfigured(true);
-      setAnysearchKeyInput("");
-      await searchEditor.refresh();
-      return true;
-    } catch {
-      message.error("AnySearch API Key 保存失败");
-      return false;
+    const pending = anysearchKeySave.current;
+    if (pending) {
+      // Clicking test blurs the input first; both actions share that save.
+      if (pending.key === trimmed) return pending.promise;
+      await pending.promise;
+      return persistAnySearchApiKey(trimmed);
     }
+    const promise = (async () => {
+      try {
+        await setAnySearchApiKey(trimmed);
+        setAnysearchApiKeyConfigured(true);
+        setAnysearchKeyInput((current) => current.trim() === trimmed ? "" : current);
+        await searchEditor.refresh();
+        return true;
+      } catch {
+        message.error("AnySearch API Key 保存失败");
+        return false;
+      } finally {
+        anysearchKeySave.current = null;
+      }
+    })();
+    anysearchKeySave.current = { key: trimmed, promise };
+    return promise;
   };
 
   const runWebSearchEngineTest = async (engineId: WebSearchEngineId) => {
@@ -378,8 +401,14 @@ export function ConfigSettings() {
     setTestingWebSearchEngine(engineId);
     try {
       if (!await searchEditor.flush()) return;
-      if (engineId === "anysearch" && anysearchKeyInput.trim()
-        && !await persistAnySearchApiKey(anysearchKeyInput)) return;
+      const snapshot = searchEditor.getCommittedSettings();
+      const engine = snapshot?.engines.find((item) => item.id === engineId);
+      if (!engine?.enabled) throw new Error(`请先开启 ${SEARCH_ENGINE_LABELS[engineId]} 搜索引擎。`);
+      const savingKey = engineId === "anysearch" && !!anysearchKeyInput.trim();
+      if (savingKey && !await persistAnySearchApiKey(anysearchKeyInput)) return;
+      if (!savingKey && snapshot?.engine_statuses.find((item) => item.id === engineId)?.state !== "ready") {
+        throw new Error(SEARCH_ENGINE_CONFIG_HINTS[engineId]);
+      }
       const result = await testWebSearchEngine(engineId);
       setWebSearchTestResults((current) => ({ ...current, [engineId]: result }));
       if (result.ok) {
@@ -402,6 +431,7 @@ export function ConfigSettings() {
 
   const clearAnySearchApiKeyLocal = async () => {
     try {
+      await anysearchKeySave.current?.promise;
       await clearAnySearchApiKey();
       setAnysearchApiKeyConfigured(false);
       setAnysearchKeyInput("");
@@ -564,18 +594,22 @@ export function ConfigSettings() {
         <div data-web-search-engines className="border border-border-theme rounded-xl bg-white divide-y divide-border-theme">
           {webSearchSettings.engines.map((engine, index) => {
             const status = webSearchSettings.engine_statuses?.find((item) => item.id === engine.id)?.state;
-            const statusLabel = !engine.enabled ? "已关闭" : status === "ready" ? "已开启、配置完整（未联网验证）" : "已开启、待配置";
-            const label = { deepseek: "DeepSeek Search", anysearch: "AnySearch", searxng: "SearXNG", duckduckgo: "DuckDuckGo" }[engine.id];
-            const needsUrl = engine.id === "anysearch" || engine.id === "searxng";
-            const engineReady = status === "ready";
+            const label = SEARCH_ENGINE_LABELS[engine.id];
             const testResult = webSearchTestResults[engine.id];
+            const testing = testingWebSearchEngine === engine.id;
+            const statusLabel = !engine.enabled ? "已关闭" : testing ? "正在测试连接"
+              : status !== "ready" ? "待配置" : testResult ? testResult.ok ? "最近测试通过" : "最近测试失败"
+              : "配置完整，尚未联网验证";
+            const statusColor = !engine.enabled ? "bg-gray-400" : testing ? "bg-blue-500 animate-pulse"
+              : status !== "ready" ? "bg-amber-500" : testResult ? testResult.ok ? "bg-green-500" : "bg-red-500"
+              : "bg-slate-400";
             return (
               <div
                 key={engine.id}
                 data-search-engine={engine.id}
                 className={`p-4 space-y-3 ${draggingSearchEngine === engine.id ? "opacity-60" : ""} ${searchEngineDropTarget === engine.id && draggingSearchEngine !== engine.id ? "bg-ui-tint ring-1 ring-inset ring-primary" : ""}`}
               >
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <Button
                       variant="ghost"
@@ -597,14 +631,22 @@ export function ConfigSettings() {
                       }}
                       className="h-7 w-7 shrink-0 rounded-md text-text-secondary hover:text-text-base touch-none select-none cursor-grab active:cursor-grabbing"
                     ><GripVertical size={16} aria-hidden="true" /></Button>
-                    <div className="min-w-0"><div className="text-[14px] font-medium text-text-base">{index + 1}. {label}</div><div className="text-[12px] text-text-secondary">{statusLabel}</div></div>
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+                      <div className="text-[14px] font-medium text-text-base">{index + 1}. {label}</div>
+                      <HoverInfo content={<div className="max-w-64 space-y-1 text-xs"><p className="font-medium">{statusLabel}</p><p>{SEARCH_ENGINE_CONFIG_HINTS[engine.id]}</p></div>}>
+                        <Button variant="ghost" size="sm" aria-label={`${label}状态：${statusLabel}`} className="h-7 gap-1.5 rounded-md px-1.5">
+                          <span data-search-status={engine.id} className={`size-1.5 shrink-0 rounded-full ${statusColor}`} aria-hidden="true" />
+                          <Info className="size-3.5 text-text-secondary" aria-hidden="true" />
+                        </Button>
+                      </HoverInfo>
+                    </div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     <Button
                       variant="outline"
                       size="sm"
-                      disabled={!engine.enabled || !engineReady || testingWebSearchEngine !== null}
-                      title={!engine.enabled ? "请先开启引擎" : !engineReady ? "请先完成引擎配置" : "测试当前引擎连接"}
+                      disabled={testingWebSearchEngine !== null}
+                      title="测试当前引擎连接；缺少配置时显示配置提示"
                       onClick={() => void runWebSearchEngineTest(engine.id)}
                       className="h-7 rounded-md px-3 text-[12px] disabled:cursor-not-allowed"
                     >{testingWebSearchEngine === engine.id ? "测试中…" : "测试"}</Button>
@@ -616,18 +658,28 @@ export function ConfigSettings() {
                   </div>
                 </div>
                 {testResult && (
-                  <div className={`text-[12px] ${testResult.ok ? "text-green-700" : "text-red-600"}`}>
+                  <div role="status" className={`break-words text-[12px] sm:ml-9 ${testResult.ok ? "text-green-700" : "text-red-600"}`}>
                     {testResult.ok ? `最近测试通过：${testResult.count ?? 0} 条结果` : `最近测试失败：${testResult.error || "未知错误"}`}
                   </div>
                 )}
-                {needsUrl && engine.enabled && (
-                  <Input type="url" aria-label={`${label}实例地址`} value={engine.base_url ?? ""} placeholder={engine.id === "anysearch" ? "https://api.anysearch.com" : "https://search.example.com"} onChange={(event) => { const base_url = event.target.value || null; searchEditor.update((current) => ({ ...current, engines: current.engines.map((item) => item.id === engine.id ? { ...item, base_url } : item) })); }} className="font-mono" />
+                {engine.id === "searxng" && engine.enabled && (
+                  <div className="space-y-2 sm:ml-9">
+                    <Label htmlFor="searxng-instance-url" className="text-xs text-text-secondary">实例地址</Label>
+                    <Input id="searxng-instance-url" type="url" aria-label={`${label}实例地址`} value={engine.base_url ?? ""} placeholder="https://search.example.com" onChange={(event) => { const base_url = event.target.value.trim() || null; searchEditor.update((current) => ({ ...current, engines: current.engines.map((item) => item.id === engine.id ? { ...item, base_url } : item) })); }} className="h-9 min-w-0 rounded-lg font-mono text-xs" />
+                  </div>
                 )}
-                {engine.id === "deepseek" && <div className="text-[12px] text-text-secondary">凭据：使用已启用的 DeepSeek 官方模型供应商 API Key。{engine.enabled && status !== "ready" && "请在「模型」设置中启用并配置该供应商。"}</div>}
                 {engine.id === "anysearch" && engine.enabled && (
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                    <Input type="password" aria-label="AnySearch API Key" value={anysearchKeyInput} placeholder={anysearchApiKeyConfigured ? "已配置，重新输入可覆盖" : "请输入 AnySearch API Key"} onChange={(event) => setAnysearchKeyInput(event.target.value)} onBlur={() => void persistAnySearchApiKey(anysearchKeyInput)} className="min-w-0 font-mono" />
-                    <Button variant="outline" size="sm" onClick={clearAnySearchApiKeyLocal} disabled={!anysearchApiKeyConfigured}>清除</Button>
+                  <div className="space-y-2 sm:ml-9">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label htmlFor="anysearch-api-key" className="text-xs text-text-secondary">API Key</Label>
+                      <Button variant="ghost" size="sm" aria-label="访问 AnySearch 官网" className="h-6 gap-1 px-1 text-xs" onClick={() => void openExternalUrl("https://www.anysearch.com/").catch((error: unknown) => message.error(`打开 AnySearch 官网失败：${String(error)}`))}>
+                        访问官网<ExternalLink className="size-3" aria-hidden="true" />
+                      </Button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Input id="anysearch-api-key" type="password" autoComplete="off" spellCheck={false} aria-label="AnySearch API Key" value={anysearchKeyInput} placeholder={anysearchApiKeyConfigured ? "已保存 API Key，输入可替换" : "输入 API Key"} onChange={(event) => setAnysearchKeyInput(event.target.value)} onBlur={() => void persistAnySearchApiKey(anysearchKeyInput)} className="h-9 min-w-0 flex-1 rounded-lg font-mono text-xs" />
+                      <Button variant="outline" size="sm" className="h-9 rounded-lg" onClick={clearAnySearchApiKeyLocal} disabled={!anysearchApiKeyConfigured}>清除</Button>
+                    </div>
                   </div>
                 )}
               </div>

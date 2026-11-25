@@ -25,9 +25,12 @@ const initial = {
 };
 const fixture = window.__searchFixture = {
   settings:JSON.parse(localStorage.getItem('search-fixture') || 'null') || initial,
-  writes:[], tests:[], failNextSave:false, failNextTest:false,
+  writes:[], tests:[], keyWrites:0, hasKey:false, failNextSave:false, failNextTest:false,
   async invoke(command,args) {
     if(command === 'get_web_search_settings') return this.view();
+    if(command === 'get_anysearch_api_key') return {has_user_key:this.hasKey};
+    if(command === 'set_anysearch_api_key') {this.keyWrites++; this.hasKey=true; return;}
+    if(command === 'clear_anysearch_api_key') {this.hasKey=false; return;}
     if(command === 'set_web_search_settings') {
       if(Object.keys(args.settings).sort().join(',') !== 'engines,ranking,schema_version,strategy')
         throw new Error('unknown field engine_statuses in SearchSettings');
@@ -43,14 +46,14 @@ const fixture = window.__searchFixture = {
     const reads = {
       get_settings:{sandbox_mode:'workspace_write'}, harness_active_models:[],
       get_tool_search_mode:'disabled',get_tool_search_threshold:8000,
-      get_anysearch_api_key:{has_user_key:true},get_skill_catalog_enabled:true,
+      get_skill_catalog_enabled:true,
       get_skill_catalog_char_budget:8000,get_skill_install_ai_review_enabled:false,get_skill_install_ai_review_model:null,
     };
     if(Object.hasOwn(reads,command)) return reads[command];
     throw new Error('unexpected fixture command: '+command);
   },
   view() {return {...structuredClone(this.settings),engine_statuses:this.settings.engines.map(engine=>({
-    id:engine.id,state:!engine.enabled?'disabled':engine.id==='searxng'&&!engine.base_url?'needs_configuration':'ready'
+    id:engine.id,state:!engine.enabled?'disabled':(engine.id==='searxng'&&!engine.base_url)||(engine.id==='anysearch'&&!this.hasKey)?'needs_configuration':'ready'
   }))};}
 };
 createRoot(document.getElementById('root')).render(<main className="h-screen overflow-y-auto bg-elevated-bg p-8"><ConfigSettings/></main>);
@@ -145,16 +148,54 @@ async function run() {
     await page.evaluate(() => { window.__searchFixture.failNextTest = true; });
     await row("duckduckgo").getByRole("button", { name: "测试", exact: true }).click();
     await row("duckduckgo").getByText("最近测试失败：synthetic engine unavailable").waitFor();
-    assert.equal(await row("searxng").getByRole("button", { name: "测试", exact: true }).isDisabled(), true);
+    const testCount = await page.evaluate(() => window.__searchFixture.tests.length);
+    const searxngTest = row("searxng").getByRole("button", { name: "测试", exact: true });
+    assert.equal(await searxngTest.isEnabled(), true);
+    await searxngTest.click();
+    await row("searxng").getByRole("status").filter({hasText:"请输入支持 JSON 搜索的 SearXNG 实例地址"}).waitFor();
+    await row("anysearch").getByRole("button", { name: "测试", exact: true }).click();
+    await row("anysearch").getByRole("status").filter({hasText:"请先开启 AnySearch"}).waitFor();
+    assert.equal(await page.evaluate(() => window.__searchFixture.tests.length), testCount, "incomplete config must provide feedback without dispatching a search");
     assert.deepEqual(errors, []);
     await page.locator("[data-web-search-engines]").screenshot({ path: path.join(output, "error-states.png") });
     await page.evaluate(() => { window.__searchFixture.failNextTest = false; });
+    await row("anysearch").getByRole("switch").click(); await saved(3);
+    assert.equal(await row("anysearch").locator('input[type="url"]').count(), 0);
+    assert.equal(await page.evaluate(() => window.__searchFixture.settings.engines.find(engine => engine.id === "anysearch").base_url), "https://api.anysearch.com", "hiding the endpoint must preserve the saved value");
+    await row("anysearch").getByRole("button", {name:"测试", exact:true}).click();
+    await row("anysearch").getByRole("status").filter({hasText:"请输入 AnySearch API Key"}).waitFor();
+    const key = row("anysearch").getByLabel("AnySearch API Key", {exact:true});
+    await key.fill("synthetic-browser-credential");
+    await row("anysearch").getByRole("button", {name:"测试", exact:true}).click();
+    await row("anysearch").getByText("最近测试通过：2 条结果").waitFor();
+    assert.equal(await page.evaluate(() => window.__searchFixture.hasKey), true);
+    await page.evaluate(() => {window.__openedUrls=[]; window.open=(url)=>{window.__openedUrls.push(url); return null;};});
+    await row("anysearch").getByRole("button", {name:"访问 AnySearch 官网"}).click();
+    assert.deepEqual(await page.evaluate(() => window.__openedUrls), ["https://www.anysearch.com/"]);
+    const info = row("deepseek").getByRole("button", {name:/DeepSeek Search状态/});
+    await row("deepseek").getByRole("button", {name:"拖动调整DeepSeek Search优先级"}).focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await info.evaluate(node => node === document.activeElement), true);
+    await page.getByText("请在「模型」设置中启用 DeepSeek 官方供应商并配置 API Key。", {exact:true}).waitFor();
+    await page.screenshot({path:path.join(output,"status-info.png")});
+    await page.keyboard.press("Tab");
+    await info.hover();
+    await page.getByText("请在「模型」设置中启用 DeepSeek 官方供应商并配置 API Key。", {exact:true}).waitFor();
+    await row("anysearch").getByRole("button", {name:"清除", exact:true}).click();
+    await key.fill("synthetic-browser-replacement"); await key.blur();
+    await page.waitForFunction(() => window.__searchFixture.hasKey);
     await row("duckduckgo").getByRole("button", { name: "测试", exact: true }).click();
     await row("duckduckgo").getByText("最近测试通过：2 条结果").waitFor();
+    await row("searxng").getByLabel("SearXNG实例地址").fill("https://search.fixture.example"); await saved(4);
+    await row("searxng").getByRole("button", {name:"测试",exact:true}).click();
+    await row("searxng").getByText("最近测试通过：2 条结果").waitFor();
     await page.locator("[data-web-search-engines]").screenshot({ path: path.join(output, "settings.png") });
+    await page.setViewportSize({width:560,height:1000});
+    await page.locator("[data-web-search-engines]").screenshot({ path: path.join(output, "settings-narrow.png") });
+    assert.equal(await page.locator('[data-web-search-engines]').evaluate(list => list.scrollWidth <= list.clientWidth), true, "settings must fit a narrow panel");
     fs.writeFileSync(path.join(output, "result.json"), JSON.stringify({
       ok: true, order: await order(), errors,
-      checks: ["strict IPC save", "switch state", "mouse drag", "reload persistence", "keyboard sort", "outside-drop cancellation", "touch drag", "pointercancel", "save rollback and error", "engine test result", "unconfigured engine disabled"],
+      checks: ["strict IPC save", "switch state", "mouse drag", "reload persistence", "keyboard sort", "outside-drop cancellation", "touch drag", "pointercancel", "save rollback and error", "engine test result", "clickable disabled/incomplete engine feedback", "AnySearch key save/test/clear", "hidden AnySearch endpoint", "official site opener", "keyboard status info", "narrow layout"],
     }, null, 2));
     console.log("PASS: search settings IPC, switches, pointer sorting, reload, cancellation and error states. Evidence: " + output);
   } finally {

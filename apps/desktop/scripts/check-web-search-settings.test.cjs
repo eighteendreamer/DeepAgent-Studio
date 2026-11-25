@@ -26,8 +26,8 @@ function fixture() {
 
 // Exercise the production component's actual handlers with controlled hooks and
 // IPC promises. This is not DOM/drag acceptance; that is verified separately.
-async function mount({ failRead = false, failKeySave = false, anysearchReady = false } = {}) {
-  const cells = [], effects = [], writes = [], engineTests = [], failures = [];
+async function mount({ failRead = false, failKeySave = false, anysearchReady = false, missingConfig = null, keySaveGate = null } = {}) {
+  const cells = [], effects = [], writes = [], engineTests = [], failures = [], externalUrls = [], keyWrites = [];
   let cursor = 0, first = true, tree;
   const useState = initial => {
     const index = cursor++;
@@ -45,14 +45,20 @@ async function mount({ failRead = false, failKeySave = false, anysearchReady = f
     listActiveHarnessModels: async () => [],
     getWebSearchSettings: async () => {
       if (failRead) throw new Error("synthetic read failure");
-      const value = fixture(); value.engines[1].enabled = anysearchReady; return value;
+      const value = fixture(); value.engines[1].enabled = anysearchReady || missingConfig === "anysearch";
+      value.engine_statuses.forEach(status => {
+        if (!value.engines.find(engine => engine.id === status.id).enabled) status.state = "disabled";
+        else if (status.id === missingConfig || status.id === "searxng") status.state = "needs_configuration";
+      });
+      return value;
     },
     getAnySearchApiKeyInfo: async () => ({ has_user_key: anysearchReady }),
-    setAnySearchApiKey: async () => { if (failKeySave) throw new Error("synthetic credential save failure"); },
+    setAnySearchApiKey: async key => { keyWrites.push(key); if (keySaveGate) await keySaveGate.promise; if (failKeySave) throw new Error("synthetic credential save failure"); },
     setWebSearchSettings: settings => {
       const gate = deferred(); writes.push({ settings: structuredClone(settings), ...gate }); return gate.promise;
     },
     testWebSearchEngine: async engine => { engineTests.push(engine); return { ok: true, count: 1, error: null }; },
+    openExternalUrl: async url => { externalUrls.push(url); },
   }, { get: (target, name) => target[name] ?? (async () => null) });
   const components = new Proxy({}, { get: (_, name) => String(name) });
   const filename = path.resolve(__dirname, "../src/components/settings/ConfigSettings.tsx");
@@ -93,7 +99,7 @@ async function mount({ failRead = false, failKeySave = false, anysearchReady = f
   global.window ??= {};
   render(); effects.forEach(effect => effect()); await settle(); render();
   return {
-    writes, engineTests, failures, render,
+    writes, engineTests, failures, externalUrls, keyWrites, render,
     row(engine) { return nodes().find(node => node.props["data-search-engine"] === engine)?.props; },
     labelled(label) { const match = nodes().filter(node => node.props["aria-label"] === label); assert.equal(match.length, 1, label); return match[0].props; },
     labelledOrNull(label) { return nodes().find(node => node.props["aria-label"] === label)?.props ?? null; },
@@ -199,4 +205,47 @@ test("two switch activations before rendering invert the latest queued state", a
   assert.equal(ui.writes[1].settings.engines[0].enabled, true);
   ui.writes[1].resolve(ui.writes[1].settings); await settle(); ui.render();
   assert.equal(ui.view()["DeepSeek Search搜索开关"], true);
+});
+
+test("disabled and incomplete engines have clickable tests with actionable feedback", async () => {
+  for (const [id, label, hint] of [
+    [null, "AnySearch", /请先开启/],
+    ["deepseek", "DeepSeek Search", /模型.*DeepSeek/],
+    ["anysearch", "AnySearch", /API Key/],
+    ["searxng", "SearXNG", /实例地址/],
+  ]) {
+    const ui = await mount({ missingConfig: id });
+    assert.equal(ui.testButton(label).disabled, false, `${label} test must accept activation`);
+    await ui.testButton(label).onClick(); await settle();
+    assert.deepEqual(ui.engineTests, []);
+    assert.match(ui.failures[0], hint);
+  }
+});
+
+test("AnySearch hides its endpoint and opens the official site through the existing opener", async () => {
+  const ui = await mount({ anysearchReady: true });
+  assert.equal(ui.labelledOrNull("AnySearch实例地址"), null);
+  assert.equal(ui.labelled("AnySearch API Key").type, "password");
+  await ui.labelled("访问 AnySearch 官网").onClick();
+  assert.deepEqual(ui.externalUrls, ["https://www.anysearch.com/"]);
+});
+
+test("a newly entered AnySearch key can be saved and tested while prior status needs configuration", async () => {
+  const ui = await mount({ missingConfig: "anysearch" });
+  ui.labelled("AnySearch API Key").onChange({ target: { value: "synthetic-new-credential" } }); ui.render();
+  await ui.testButton("AnySearch").onClick(); await settle();
+  assert.deepEqual(ui.engineTests, ["anysearch"]);
+  assert.deepEqual(ui.failures, []);
+});
+
+test("clicking test during an API Key blur save shares the pending credential write", async () => {
+  const keySaveGate = deferred();
+  const ui = await mount({ missingConfig: "anysearch", keySaveGate });
+  ui.labelled("AnySearch API Key").onChange({ target: { value: "synthetic-new-credential" } }); ui.render();
+  ui.labelled("AnySearch API Key").onBlur();
+  ui.testButton("AnySearch").onClick(); await settle();
+  assert.equal(ui.keyWrites.length, 1);
+  assert.deepEqual(ui.engineTests, []);
+  keySaveGate.resolve(); await settle(); await settle();
+  assert.deepEqual(ui.engineTests, ["anysearch"]);
 });
