@@ -1,0 +1,5 @@
+/* The entire file workspace paints one reading surface. Its children inherit
+   the same ink and interaction tint without stacking wallpaper materials. */
+:global(html.theme-custom-background) .workspace {
+  --theme-hover: var(--wallpaper-nav-highlight);
+}

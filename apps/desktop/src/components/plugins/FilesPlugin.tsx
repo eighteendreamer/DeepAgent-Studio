@@ -17,17 +17,20 @@ import type { PreviewResult, ProjectFileEntry } from "../../types";
 import { message as toast } from "../message";
 import type { PluginDefinition } from "./pluginTypes";
 import { Button } from "../shadcn/button";
+import { cn } from "../shadcn/utils";
 import { Input } from "../shadcn/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../shadcn/dropdown-menu";
 import { TreeView, type TreeNode } from "../shadcn/arc/tree-view";
 import { Breadcrumb, type BreadcrumbItem } from "../shadcn/arc/breadcrumb";
 import { WorkspaceFilePreview } from "./WorkspaceFilePreview";
+import styles from "./FilesPlugin.module.css";
 
 interface FilesPluginProps {
   projectPath?: string | null;
 }
 
 const ROOT_KEY = "__root__";
+const fileActionClass = "hover:bg-hover-bg focus-visible:bg-hover-bg data-[state=open]:bg-hover-bg";
 const FILE_TREE_COLLAPSED_KEY = "deepagent:files-plugin-tree-collapsed";
 const FILE_ENHANCED_VIEW_KEY = "deepagent:files-plugin-enhanced-view";
 const PREVIEWABLE_EXTS = new Set([
@@ -454,13 +457,13 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
   const directoryError = selectedPath ? directoryErrors[selectedPath] : null;
 
   return (
-    <div className="flex h-full w-full min-w-0 flex-col bg-bg-base text-text-base" data-files-workspace data-app-surface="workspace">
+    <div className={cn(styles.workspace, "flex h-full w-full min-w-0 flex-col !rounded-none bg-bg-base text-text-base")} data-files-workspace data-app-surface="copy">
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border-theme px-3">
         <div className="min-w-0 flex-1"><Breadcrumb items={breadcrumbItems} ariaLabel="文件路径" /></div>
         <div className="flex shrink-0 items-center gap-1">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="文件操作"><Ellipsis size={16} /></Button>
+              <Button variant="ghost" size="icon" className={cn(fileActionClass, "h-7 w-7")} aria-label="文件操作"><Ellipsis size={16} /></Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem disabled={!selectedOpenPath} onSelect={() => void handleCopyCurrentPath()}>
@@ -477,7 +480,7 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
           </DropdownMenu>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="h-7 gap-1.5 px-2" aria-label="打开文件位置">
+              <Button variant="ghost" size="sm" className={cn(fileActionClass, "h-7 gap-1.5 px-2")} aria-label="打开文件位置">
                 <FolderOpen size={15} /><span>打开</span><ChevronDown size={13} />
               </Button>
             </DropdownMenuTrigger>
@@ -491,7 +494,7 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
             </DropdownMenuContent>
           </DropdownMenu>
           <HoverInfo content={treeCollapsed ? "展开文件树" : "收起文件树"}>
-            <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={treeCollapsed ? "展开文件树" : "收起文件树"}
+            <Button variant="ghost" size="icon" className={cn(fileActionClass, "h-7 w-7")} aria-label={treeCollapsed ? "展开文件树" : "收起文件树"}
               aria-expanded={!treeCollapsed} onClick={() => setTreeCollapsed(prev => !prev)}>
               {treeCollapsed ? <ChevronsLeft size={16} /> : <ChevronsRight size={16} />}
             </Button>
@@ -500,7 +503,7 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
       </div>
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden !rounded-none" data-file-preview data-app-surface="copy">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden" data-file-preview>
           {treeLoading || previewLoading ? (
             <div role="status" className="flex h-full items-center justify-center gap-2 text-[13px] text-text-secondary">
               <LoaderCircle className="h-4 w-4 animate-spin" />{t("plugins.filePreview.loading")}
@@ -519,7 +522,7 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
               {directoryError ? (
                 <div role="alert" className="space-y-2 text-[13px]">
                   <p className="whitespace-pre-wrap text-red-500">{directoryError}</p>
-                  <Button variant="outline" size="sm" onClick={() => selectedPath && void loadDirectory(selectedPath)}>重新加载目录</Button>
+                  <Button variant="outline" size="sm" className={cn(fileActionClass, "bg-transparent shadow-none")} onClick={() => selectedPath && void loadDirectory(selectedPath)}>重新加载目录</Button>
                 </div>
               ) : selectedPath && loadingDirs[selectedPath] ? (
                 <div role="status" className="flex items-center gap-2 text-[13px] text-text-secondary"><LoaderCircle size={15} className="animate-spin" />正在加载目录…</div>
@@ -529,7 +532,7 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
                 <div className="divide-y divide-border-theme border-y border-border-theme">
                   {selectedDirectoryEntries.map(entry => {
                     const EntryIcon = fileIcon(entry);
-                    return <Button key={entry.path} variant="ghost" className="h-10 w-full justify-start gap-2 rounded-none px-2 font-normal"
+                    return <Button key={entry.path} variant="ghost" className={cn(fileActionClass, "h-10 w-full justify-start gap-2 rounded-none px-2 font-normal")}
                       onClick={() => selectEntry(entry.path)}>
                       <EntryIcon className="h-4 w-4 shrink-0 text-text-secondary" />
                       <span className="min-w-0 flex-1 truncate text-left">{entry.name}</span>
@@ -558,7 +561,7 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
         </div>
 
         {!treeCollapsed && (
-          <aside className="flex w-[32%] min-w-[180px] max-w-[280px] shrink-0 flex-col border-l border-border-theme !rounded-none" aria-label="项目文件" data-app-surface="caption">
+          <aside className="flex w-[32%] min-w-[180px] max-w-[280px] shrink-0 flex-col border-l border-border-theme" aria-label="项目文件">
             <div className="px-3 pb-2 pt-3">
               <div className="relative">
                 <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-secondary" />

@@ -23,6 +23,7 @@ async function main() {
       const theme = useThemeContext();
       window.__switchProject = setProject;
       window.__setTheme = mode => theme.setMode(mode);
+      window.__setPalette = patch => theme.updateWorkingPalette(theme.activeVariant, patch);
       window.__setWallpaper = enabled => {
         const canvas = document.createElement('canvas');
         canvas.width = 900; canvas.height = 700;
@@ -98,6 +99,63 @@ async function main() {
     const row = name => tree.getByRole('treeitem', { name, exact: true });
     const crumbs = page.getByRole('navigation', { name: '文件路径' });
     const preview = page.locator('[data-file-preview]');
+    async function checkThemeSurface(label, wallpaper) {
+      await page.waitForFunction(() => !document.documentElement.classList.contains('theme-color-transition'));
+      await page.mouse.move(0, 0);
+      await page.waitForFunction(() => {
+        const workspace = document.querySelector('[data-files-workspace]');
+        const probe = document.createElement('span');
+        workspace.append(probe);
+        probe.style.color = 'var(--theme-text-secondary)';
+        const ancestorSettled = getComputedStyle(workspace.querySelector('nav li > button')).color === getComputedStyle(probe).color;
+        probe.style.color = 'var(--theme-fg)';
+        const currentSettled = getComputedStyle(workspace.querySelector('[aria-current="page"]')).color === getComputedStyle(probe).color;
+        probe.style.backgroundColor = 'var(--wallpaper-copy, var(--theme-bg))';
+        const surfaceSettled = getComputedStyle(workspace).backgroundColor === getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return ancestorSettled && currentSettled && surfaceSettled;
+      });
+      const colors = await page.evaluate(() => {
+        const workspace = document.querySelector('[data-files-workspace]');
+        const probe = document.createElement('span');
+        workspace.append(probe);
+        const token = name => {
+          probe.style.color = `var(${name})`;
+          return getComputedStyle(probe).color;
+        };
+        const background = node => getComputedStyle(node).backgroundColor;
+        const selected = workspace.querySelector('[role="treeitem"][aria-selected="true"]');
+        const surface = background(workspace);
+        const context = document.createElement('canvas').getContext('2d');
+        context.fillStyle = surface; context.fillRect(0, 0, 1, 1);
+        const result = {
+          surface, surfaceAlpha: context.getImageData(0, 0, 1, 1).data[3],
+          base: token('--theme-bg'), hover: token('--theme-hover'), secondary: token('--theme-text-secondary'),
+          foreground: token('--theme-fg'),
+          children: [workspace.firstElementChild, workspace.querySelector('[data-file-preview]'), workspace.querySelector('aside')].map(background),
+          open: background(workspace.querySelector('[aria-label="打开文件位置"]')),
+          ancestor: getComputedStyle(workspace.querySelector('nav li > button')).color,
+          current: getComputedStyle(workspace.querySelector('[aria-current="page"]')).color,
+          selection: background(selected.querySelector('span[aria-hidden="true"]')),
+        };
+        probe.remove();
+        return result;
+      });
+      assert.deepEqual(colors.children, Array(3).fill('rgba(0, 0, 0, 0)'), label + ': toolbar, preview and tree share one surface');
+      assert.equal(colors.open, 'rgba(0, 0, 0, 0)', label + ': open action has no opaque fill');
+      assert.equal(colors.ancestor, colors.secondary, label + ': ancestor path uses the readable secondary ink');
+      assert.equal(colors.current, colors.foreground, label + ': current path uses the theme foreground');
+      assert.equal(colors.selection, colors.hover, label + ': tree selection uses the shared interaction tint');
+      if (wallpaper) assert.ok(colors.surfaceAlpha > 0 && colors.surfaceAlpha < 255, label + ': shared reading surface remains translucent');
+      else assert.equal(colors.surface, colors.base, label + ': workspace follows the current theme background');
+      await page.getByRole('button', { name: '打开文件位置' }).hover();
+      await page.waitForFunction(expected => getComputedStyle(document.querySelector('[aria-label="打开文件位置"]')).backgroundColor === expected, colors.hover);
+      await row('README.md').hover();
+      await page.waitForFunction(expected => getComputedStyle([...document.querySelectorAll('[role="treeitem"]')].find(node => node.textContent === 'README.md')).backgroundColor === expected, colors.hover);
+      await page.mouse.move(0, 0);
+      await page.waitForFunction(() => [...document.querySelectorAll('[role="treeitem"]')].every(node => getComputedStyle(node).backgroundColor === 'rgba(0, 0, 0, 0)'));
+      results.push({ themeSurface: label, colors });
+    }
     await preview.getByRole('heading', { name: 'Workspace preview' }).waitFor({ timeout: 60000 });
     assert.equal(await row('README.md').getAttribute('aria-selected'), 'true');
     assert.equal(await page.evaluate(() => window.__filesFixture.lists.length), 1, 'initially loads only the root');
@@ -105,18 +163,27 @@ async function main() {
 
     await row('Cargo.toml').click();
     await page.locator('[data-file-code] .token[style*="color"]').first().waitFor();
+    await checkThemeSurface('light', false);
     await page.screenshot({ path: path.join(output, 'light-toml.png') });
     assert.equal((await row('Cargo.toml').boundingBox()).height, 28, 'tree buttons use compact 28px height');
     await page.evaluate(() => window.__setWallpaper(true));
     await page.waitForFunction(() => document.documentElement.classList.contains('theme-custom-background'));
-    assert.equal(await page.locator('[data-files-workspace]').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', 'workspace lets wallpaper through');
-    assert.ok(await preview.evaluate(node => getComputedStyle(node).backgroundColor.includes(' / ') || getComputedStyle(node).backgroundColor.startsWith('rgba')), 'preview retains a translucent reading surface');
+    await checkThemeSurface('wallpaper-light', true);
     await page.screenshot({ path: path.join(output, 'wallpaper-light.png') });
+    await row('empty').click();
+    await preview.getByRole('heading', { name: 'empty', exact: true }).waitFor();
+    await page.mouse.move(0, 0);
+    await page.waitForFunction(() => document.querySelector('nav[aria-label="文件路径"]').querySelectorAll('li').length === 2 && [...document.querySelectorAll('[role="treeitem"]')].every(node => getComputedStyle(node).backgroundColor === 'rgba(0, 0, 0, 0)'));
+    await page.screenshot({ path: path.join(output, 'wallpaper-light-directory.png') });
+    await row('Cargo.toml').click();
+    await page.locator('[data-file-code]').waitFor();
     await page.evaluate(() => window.__setTheme('dark'));
+    await page.waitForFunction(() => document.documentElement.classList.contains('dark'));
+    await checkThemeSurface('wallpaper-dark', true);
     await page.screenshot({ path: path.join(output, 'wallpaper-dark.png') });
     await page.evaluate(() => { window.__setWallpaper(false); window.__setTheme('light'); });
     await page.waitForFunction(() => !document.documentElement.classList.contains('theme-custom-background'));
-    assert.notEqual(await page.locator('[data-files-workspace]').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', 'without wallpaper the normal theme surface is restored');
+    await checkThemeSurface('restored-light', false);
     results.push('compact file tree and wallpaper visibility in light/dark themes');
     const treeRect = await tree.boundingBox(), previewRect = await preview.boundingBox();
     assert.ok(treeRect.x > previewRect.x + previewRect.width - 1, 'tree remains right of preview');
@@ -202,12 +269,22 @@ async function main() {
     await row('Cargo.toml').click();
     await page.evaluate(() => window.__setTheme('dark'));
     await page.waitForFunction(() => document.documentElement.classList.contains('dark'));
+    await checkThemeSurface('dark', false);
     await page.screenshot({ path: path.join(output, 'dark-toml.png') });
     await page.setViewportSize({ width: 600, height: 640 });
     const overflow = await page.locator('[data-files-workspace]').evaluate(el => el.scrollWidth - el.clientWidth);
     assert.ok(overflow <= 1, 'narrow workspace does not overflow');
     await page.screenshot({ path: path.join(output, 'narrow-dark.png') });
     results.push('light/dark and 600px workspace layout');
+
+    await page.evaluate(() => window.__setPalette({ background: '#1d2635', foreground: '#e0e9f5', foregroundMuted: '#9baecb', hover: '#35445b', border: '#47556a' }));
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--theme-bg') === '#1d2635');
+    await checkThemeSurface('custom-dark', false);
+    await page.screenshot({ path: path.join(output, 'custom-dark.png') });
+    await page.evaluate(() => window.__setWallpaper(true));
+    await page.waitForFunction(() => document.documentElement.classList.contains('theme-custom-background'));
+    await checkThemeSurface('custom-wallpaper-dark', true);
+    await page.screenshot({ path: path.join(output, 'custom-wallpaper-dark.png') });
 
     await row('slow').click();
     await page.waitForFunction(() => typeof window.__filesFixture.releaseSlow === 'function');
