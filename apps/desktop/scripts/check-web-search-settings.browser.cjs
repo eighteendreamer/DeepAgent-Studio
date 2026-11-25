@@ -160,6 +160,15 @@ async function run() {
     await page.locator("[data-web-search-engines]").screenshot({ path: path.join(output, "error-states.png") });
     await page.evaluate(() => { window.__searchFixture.failNextTest = false; });
     await row("anysearch").getByRole("switch").click(); await saved(3);
+    const assertInputLayout = async () => {
+      const website = await row("anysearch").getByRole("button", {name:"访问 AnySearch 官网"}).boundingBox();
+      const test = await row("anysearch").getByRole("button", {name:"测试",exact:true}).boundingBox();
+      const keyLabel = await row("anysearch").getByText("API Key", {exact:true}).boundingBox();
+      const keyInput = await row("anysearch").getByLabel("AnySearch API Key", {exact:true}).boundingBox();
+      assert.ok(Math.abs(website.y + website.height / 2 - test.y - test.height / 2) < 2, "official site action belongs in the header");
+      assert.ok(Math.abs(keyLabel.y + keyLabel.height / 2 - keyInput.y - keyInput.height / 2) < 2, "API Key label belongs beside the input");
+    };
+    await assertInputLayout();
     assert.equal(await row("anysearch").locator('input[type="url"]').count(), 0);
     assert.equal(await page.evaluate(() => window.__searchFixture.settings.engines.find(engine => engine.id === "anysearch").base_url), "https://api.anysearch.com", "hiding the endpoint must preserve the saved value");
     await row("anysearch").getByRole("button", {name:"测试", exact:true}).click();
@@ -172,7 +181,12 @@ async function run() {
     await page.evaluate(() => {window.__openedUrls=[]; window.open=(url)=>{window.__openedUrls.push(url); return null;};});
     await row("anysearch").getByRole("button", {name:"访问 AnySearch 官网"}).click();
     assert.deepEqual(await page.evaluate(() => window.__openedUrls), ["https://www.anysearch.com/"]);
-    const info = row("deepseek").getByRole("button", {name:/DeepSeek Search状态/});
+    const dot = row("deepseek").locator('[data-search-status="deepseek"]');
+    assert.equal(await dot.evaluate(node => node.closest("button")), null, "status light must be independent of the information trigger");
+    await dot.hover();
+    await page.waitForTimeout(450);
+    assert.equal(await page.locator('[data-slot="hover-card-content"]').isVisible(), false, "hovering the light must not open configuration info");
+    const info = row("deepseek").getByRole("button", {name:"DeepSeek Search配置信息"});
     await row("deepseek").getByRole("button", {name:"拖动调整DeepSeek Search优先级"}).focus();
     await page.keyboard.press("Tab");
     assert.equal(await info.evaluate(node => node === document.activeElement), true);
@@ -191,6 +205,7 @@ async function run() {
     await row("searxng").getByText("最近测试通过：2 条结果").waitFor();
     await page.locator("[data-web-search-engines]").screenshot({ path: path.join(output, "settings.png") });
     await page.setViewportSize({width:560,height:1000});
+    await assertInputLayout();
     await page.locator("[data-web-search-engines]").screenshot({ path: path.join(output, "settings-narrow.png") });
     assert.equal(await page.locator('[data-web-search-engines]').evaluate(list => list.scrollWidth <= list.clientWidth), true, "settings must fit a narrow panel");
     fs.writeFileSync(path.join(output, "result.json"), JSON.stringify({

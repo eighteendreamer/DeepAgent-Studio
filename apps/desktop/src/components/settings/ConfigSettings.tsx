@@ -633,15 +633,20 @@ export function ConfigSettings() {
                     ><GripVertical size={16} aria-hidden="true" /></Button>
                     <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
                       <div className="text-[14px] font-medium text-text-base">{index + 1}. {label}</div>
+                      <span data-search-status={engine.id} className={`size-1.5 shrink-0 rounded-full ${statusColor}`} aria-label={`${label}状态灯`} aria-hidden="false" />
                       <HoverInfo content={<div className="max-w-64 space-y-1 text-xs"><p className="font-medium">{statusLabel}</p><p>{SEARCH_ENGINE_CONFIG_HINTS[engine.id]}</p></div>}>
-                        <Button variant="ghost" size="sm" aria-label={`${label}状态：${statusLabel}`} className="h-7 gap-1.5 rounded-md px-1.5">
-                          <span data-search-status={engine.id} className={`size-1.5 shrink-0 rounded-full ${statusColor}`} aria-hidden="true" />
+                        <Button variant="ghost" size="sm" aria-label={`${label}配置信息`} className="h-7 w-6 rounded-md p-0">
                           <Info className="size-3.5 text-text-secondary" aria-hidden="true" />
                         </Button>
                       </HoverInfo>
                     </div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
+                    {engine.id === "anysearch" && engine.enabled && (
+                      <Button variant="ghost" size="sm" aria-label="访问 AnySearch 官网" className="h-7 gap-1 px-1 text-xs" onClick={() => void openExternalUrl("https://www.anysearch.com/").catch((error: unknown) => message.error(`打开 AnySearch 官网失败：${String(error)}`))}>
+                        访问官网<ExternalLink className="size-3" aria-hidden="true" />
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       size="sm"
@@ -669,14 +674,9 @@ export function ConfigSettings() {
                   </div>
                 )}
                 {engine.id === "anysearch" && engine.enabled && (
-                  <div className="space-y-2 sm:ml-9">
-                    <div className="flex items-center justify-between gap-2">
-                      <Label htmlFor="anysearch-api-key" className="text-xs text-text-secondary">API Key</Label>
-                      <Button variant="ghost" size="sm" aria-label="访问 AnySearch 官网" className="h-6 gap-1 px-1 text-xs" onClick={() => void openExternalUrl("https://www.anysearch.com/").catch((error: unknown) => message.error(`打开 AnySearch 官网失败：${String(error)}`))}>
-                        访问官网<ExternalLink className="size-3" aria-hidden="true" />
-                      </Button>
-                    </div>
-                    <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 sm:ml-9">
+                    <Label htmlFor="anysearch-api-key" className="shrink-0 text-xs text-text-secondary">API Key</Label>
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
                       <Input id="anysearch-api-key" type="password" autoComplete="off" spellCheck={false} aria-label="AnySearch API Key" value={anysearchKeyInput} placeholder={anysearchApiKeyConfigured ? "已保存 API Key，输入可替换" : "输入 API Key"} onChange={(event) => setAnysearchKeyInput(event.target.value)} onBlur={() => void persistAnySearchApiKey(anysearchKeyInput)} className="h-9 min-w-0 flex-1 rounded-lg font-mono text-xs" />
                       <Button variant="outline" size="sm" className="h-9 rounded-lg" onClick={clearAnySearchApiKeyLocal} disabled={!anysearchApiKeyConfigured}>清除</Button>
                     </div>
