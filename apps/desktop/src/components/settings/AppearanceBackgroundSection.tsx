@@ -1,10 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ImagePlus, LoaderCircle, Trash2, Upload } from "lucide-react";
+import { ImagePlus, Info, LoaderCircle, Trash2, Upload } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../shadcn/button";
 import { Input } from "../shadcn/input";
 import { Label } from "../shadcn/label";
 import { Slider } from "../shadcn/slider";
+import { ImagePreviewTrigger } from "../ImagePreviewTrigger";
+import { HoverInfo } from "../ui/HoverInfo";
 import { useThemeContext } from "../../theme/ThemeProvider";
 import {
   BACKGROUND_IMAGE_ACCEPT,
@@ -78,22 +80,16 @@ export function AppearanceBackgroundSection() {
   return (
     <section data-appearance-part className="mb-6 overflow-hidden rounded-xl border border-border-theme bg-elevated-bg shadow-sm"
       aria-labelledby={`${sliderId}-title`}>
-      <div className="border-b border-border-theme p-4">
-        <h2 id={`${sliderId}-title`} className="text-[15px] font-medium text-text-base">{t(`${KEY}.title`)}</h2>
-        <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">{t(`${KEY}.description`)}</p>
-      </div>
       <div className="space-y-4 p-4">
-        <div className="flex h-36 items-center justify-center overflow-hidden rounded-lg border border-dashed border-border-theme bg-ui-tint">
-          {backgroundImage ? (
-            <img src={backgroundImage.dataUrl} alt={t(`${KEY}.preview`)} className="background-image-preview h-full w-full object-cover" />
-          ) : (
-            <div className="flex flex-col items-center gap-2 text-[12px] text-text-secondary">
-              <ImagePlus className="h-6 w-6" aria-hidden="true" />
-              <span>{t(`${KEY}.empty`)}</span>
-            </div>
-          )}
+        <div className="flex items-center gap-1.5">
+          <h2 id={`${sliderId}-title`} className="text-[15px] font-medium text-text-base">{t(`${KEY}.title`)}</h2>
+          <HoverInfo content={<div className="max-w-64 space-y-1 text-xs"><p>{t(`${KEY}.description`)}</p><p>{t(`${KEY}.formats`)}</p></div>}>
+            <Button variant="ghost" size="icon" className="size-6 rounded-md" aria-label={t(`${KEY}.formats`)}>
+              <Info className="size-3.5" aria-hidden="true" />
+            </Button>
+          </HoverInfo>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div data-background-thumbnail className="group/wallpaper relative h-44 w-full overflow-hidden rounded-lg border border-border-theme bg-ui-tint sm:h-52">
           <Input ref={fileInput} type="file" accept={BACKGROUND_IMAGE_ACCEPT} className="hidden"
             tabIndex={-1} aria-label={t(`${KEY}.upload`)} disabled={uploading}
             onChange={event => {
@@ -101,21 +97,38 @@ export function AppearanceBackgroundSection() {
               event.currentTarget.value = "";
               void upload(file);
             }} />
-          <Button variant="outline" size="sm" disabled={uploading} onClick={() => fileInput.current?.click()}>
-            {uploading ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              : <Upload className="h-3.5 w-3.5" aria-hidden="true" />}
-            {t(`${KEY}.${uploading ? "processing" : backgroundImage ? "replace" : "upload"}`)}
-          </Button>
-          {backgroundImage && <>
-            <Button variant="ghost" size="sm" disabled={uploading} onClick={() => save({ backgroundImage: null })}>
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />{t(`${KEY}.remove`)}
+          {backgroundImage ? <>
+            <HoverInfo content={<div className="max-w-64 space-y-1 break-words text-xs"><p>{t(`${KEY}.preview`)}</p><p>{backgroundImage.name}</p></div>}>
+              <span className="block h-full w-full">
+                <ImagePreviewTrigger src={backgroundImage.dataUrl} alt={t(`${KEY}.preview`)}
+                  triggerClassName="h-full w-full rounded-lg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                  imageClassName="background-image-preview h-full w-full object-cover" />
+              </span>
+            </HoverInfo>
+            <div className="absolute bottom-2 right-2 flex gap-1 rounded-md bg-elevated-bg p-1 opacity-0 shadow-sm transition-opacity group-hover/wallpaper:opacity-100 group-focus-within/wallpaper:opacity-100 [@media(hover:none)]:opacity-100">
+              <HoverInfo content={t(`${KEY}.${uploading ? "processing" : "replace"}`)}>
+                <Button variant="ghost" size="icon" className="size-7 rounded" disabled={uploading}
+                  aria-label={t(`${KEY}.replace`)} onClick={() => fileInput.current?.click()}>
+                  {uploading ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                    : <Upload className="size-3.5" aria-hidden="true" />}
+                </Button>
+              </HoverInfo>
+              <HoverInfo content={t(`${KEY}.remove`)}>
+                <Button variant="ghost" size="icon" className="size-7 rounded hover:text-red-500" disabled={uploading}
+                  aria-label={t(`${KEY}.remove`)} onClick={() => save({ backgroundImage: null })}>
+                  <Trash2 className="size-3.5" aria-hidden="true" />
+                </Button>
+              </HoverInfo>
+            </div>
+          </> : <HoverInfo content={t(`${KEY}.formats`)}>
+            <Button variant="ghost" disabled={uploading} onClick={() => fileInput.current?.click()}
+              aria-label={t(`${KEY}.upload`)} className="h-full w-full flex-col gap-2 rounded-lg border border-dashed border-border-theme text-xs">
+              {uploading ? <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />
+                : <ImagePlus className="size-5" aria-hidden="true" />}
+              {t(`${KEY}.${uploading ? "processing" : "upload"}`)}
             </Button>
-            <span className="min-w-0 flex-1 break-all text-[12px] text-text-secondary">
-              {backgroundImage.name}
-            </span>
-          </>}
+          </HoverInfo>}
         </div>
-        <p className="text-[12px] leading-relaxed text-text-secondary">{t(`${KEY}.formats`)}</p>
         <div className="border-t border-border-theme pt-4">
           <div className="mb-3 flex items-center justify-between gap-4">
             <Label htmlFor={sliderId} className="text-[13px] text-text-base">{t(`${KEY}.strength`)}</Label>

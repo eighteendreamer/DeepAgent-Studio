@@ -662,11 +662,6 @@ export function ConfigSettings() {
                     />
                   </div>
                 </div>
-                {testResult && (
-                  <div role="status" className={`break-words text-[12px] sm:ml-9 ${testResult.ok ? "text-green-700" : "text-red-600"}`}>
-                    {testResult.ok ? `最近测试通过：${testResult.count ?? 0} 条结果` : `最近测试失败：${testResult.error || "未知错误"}`}
-                  </div>
-                )}
                 {engine.id === "searxng" && engine.enabled && (
                   <div className="space-y-2 sm:ml-9">
                     <Label htmlFor="searxng-instance-url" className="text-xs text-text-secondary">实例地址</Label>

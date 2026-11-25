@@ -27,6 +27,7 @@ const TYPE_META: Record<MessageType, { icon: IconProp; color: string }> = {
 
 // Module-level bridge so the imperative API can push into the mounted host.
 let pushNotice: ((n: Omit<Notice, "id">) => void) | null = null;
+const pendingNotices: Omit<Notice, "id">[] = [];
 let seq = 0;
 let root: Root | null = null;
 
@@ -50,6 +51,7 @@ function MessageHost() {
         setNotices((prev) => prev.filter((x) => x.id !== id));
       }, n.duration);
     };
+    pendingNotices.splice(0).forEach(pushNotice);
     return () => {
       pushNotice = null;
     };
@@ -75,11 +77,11 @@ function MessageHost() {
 
 function show(type: MessageType, text: string, duration = 3000) {
   ensureHost();
-  // Defer one tick so a freshly-created host has registered its pusher.
+  // Keep startup notices until the lazy host has registered its pusher.
   if (pushNotice) {
     pushNotice({ type, text, duration });
   } else {
-    setTimeout(() => pushNotice?.({ type, text, duration }), 0);
+    pendingNotices.push({ type, text, duration });
   }
 }
 

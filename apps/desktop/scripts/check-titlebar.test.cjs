@@ -65,6 +65,13 @@ test('navigation renders immediately without a decorum injection or native windo
   h.dispose();
 });
 
+test('the GitHub badge follows the left navigation controls', () => {
+  const h = host(false);
+  const navigation = h.find(node => node.props?.id === 'decorum-nav-row');
+  assert.equal(navigation.props.children.at(-1).type, 'GitHubStarBadge');
+  h.dispose();
+});
+
 test('window controls call the existing native lifecycle and release their resize subscription', async () => {
   const h = host(); h.render(); await settle();
   h.button('titleBar.minimize').props.onClick();

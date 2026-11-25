@@ -7,6 +7,7 @@ import { isMainWindow, NAV_ROW_ID } from "./decorumTitlebar";
 import { Button } from "./shadcn/button";
 import { cn } from "./shadcn/utils";
 import { message } from "./message";
+import { GitHubStarBadge } from "./GitHubStarBadge";
 
 interface Props {
   onToggleSidebar: () => void;
@@ -90,6 +91,7 @@ export function CustomTitleBar({
             <item.icon />
           </Button>
         </HoverInfo>)}
+        <GitHubStarBadge />
       </div>
       <div className="h-full flex-1" data-tauri-drag-region />
       {nativeWindow && <div className="app-window-controls">

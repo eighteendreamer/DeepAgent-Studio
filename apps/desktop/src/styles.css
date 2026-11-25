@@ -87,6 +87,7 @@
 }
 .app-titlebar-spacer { height: var(--app-titlebar-height); }
 .app-titlebar { position: relative; z-index: 100; display: flex; align-items: center; }
+.app-titlebar-github { height: 26px; min-height: 26px; border-radius: 8px; }
 .app-window-controls { display: flex; height: 100%; }
 .app-window-controls button { width: 46px; height: 100%; padding: 0; border-radius: 0; }
 .app-window-controls svg { width: 14px; height: 14px; }

@@ -27,7 +27,7 @@ function fixture() {
 // Exercise the production component's actual handlers with controlled hooks and
 // IPC promises. This is not DOM/drag acceptance; that is verified separately.
 async function mount({ failRead = false, failKeySave = false, anysearchReady = false, missingConfig = null, keySaveGate = null } = {}) {
-  const cells = [], effects = [], writes = [], engineTests = [], failures = [], externalUrls = [], keyWrites = [];
+  const cells = [], effects = [], writes = [], engineTests = [], failures = [], successes = [], externalUrls = [], keyWrites = [];
   let cursor = 0, first = true, tree;
   const useState = initial => {
     const index = cursor++;
@@ -73,7 +73,7 @@ async function mount({ failRead = false, failKeySave = false, anysearchReady = f
       if (specifier === "react") return hooks;
       if (specifier === "react-i18next") return { useTranslation: () => ({ t: key => key }) };
       if (specifier === "../../api") return api;
-      if (specifier === "../message") return { message: { error(value) { failures.push(value); }, success() {} } };
+      if (specifier === "../message") return { message: { error(value) { failures.push(value); }, success(value) { successes.push(value); } } };
       if (specifier === "@tauri-apps/api/app") return { getVersion: async () => "0.0.8" };
       if (specifier.startsWith("./")) {
         const child = [".ts", ".tsx"].map(extension => path.resolve(path.dirname(file), `${specifier}${extension}`))
@@ -99,7 +99,8 @@ async function mount({ failRead = false, failKeySave = false, anysearchReady = f
   global.window ??= {};
   render(); effects.forEach(effect => effect()); await settle(); render();
   return {
-    writes, engineTests, failures, externalUrls, keyWrites, render,
+    writes, engineTests, failures, successes, externalUrls, keyWrites, render,
+    inlineStatuses() { return nodes().filter(node => node.props.role === "status"); },
     row(engine) { return nodes().find(node => node.props["data-search-engine"] === engine)?.props; },
     labelled(label) { const match = nodes().filter(node => node.props["aria-label"] === label); assert.equal(match.length, 1, label); return match[0].props; },
     labelledOrNull(label) { return nodes().find(node => node.props["aria-label"] === label)?.props ?? null; },
@@ -169,6 +170,16 @@ test("double activation before React renders admits only one engine test", async
   const handler = ui.testButton("DuckDuckGo").onClick;
   await Promise.all([handler(), handler()]);
   assert.deepEqual(ui.engineTests, ["duckduckgo"]);
+});
+
+test("engine test outcomes use messages without inserting persistent status rows", async () => {
+  const ui = await mount();
+  await ui.testButton("DuckDuckGo").onClick(); await settle(); ui.render();
+  assert.match(ui.successes[0], /测试通过.*1 条结果/);
+  assert.equal(ui.inlineStatuses().length, 0);
+  await ui.testButton("SearXNG").onClick(); await settle(); ui.render();
+  assert.match(ui.failures[0], /实例地址/);
+  assert.equal(ui.inlineStatuses().length, 0);
 });
 
 test("keyboard reorder persists engine order without changing switches", async () => {
