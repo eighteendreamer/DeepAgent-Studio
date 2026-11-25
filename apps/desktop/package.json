@@ -27,7 +27,7 @@
     "test:knowledge-kinds": "node --test scripts/check-knowledge-kinds.test.cjs",
     "test:hover-info": "node --test scripts/check-hover-info.test.cjs",
     "test:project-map-layout": "node --test scripts/check-project-map-layout.test.cjs",
-    "test:web-search-settings": "node --test scripts/check-web-search-settings.test.cjs scripts/check-web-search-summary.test.cjs",
+    "test:web-search-settings": "node --test scripts/check-web-search-api.test.cjs scripts/check-web-search-settings.test.cjs scripts/check-web-search-summary.test.cjs",
     "test:timeline-memory": "node --test scripts/check-timeline-memory.test.cjs",
     "test:conversation-rail": "node --test scripts/check-conversation-rail.test.cjs",
     "test:process-collapse": "node --test scripts/check-process-collapse.test.cjs scripts/check-tool-presentation.test.cjs scripts/check-working-orb.test.cjs",

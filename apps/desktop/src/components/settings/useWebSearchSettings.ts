@@ -1,21 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { getWebSearchSettings, setWebSearchSettings } from "../../api";
-import type { WebSearchSettings } from "../../types";
+import type { WebSearchSettingsView } from "../../types";
 
-type Edit = (current: WebSearchSettings) => WebSearchSettings;
+type Edit = (current: WebSearchSettingsView) => WebSearchSettingsView;
 
 /** Call-local UI edits only. SQLite/SettingsService remain the authority.
  * Like workflowPersistence, serialize publication, not just response rendering.
  * Rebase pending intents on the last successful receipt after a failed edit.
  */
-export function useWebSearchSettings(onFailure: () => void) {
-  const [settings, setSettings] = useState<WebSearchSettings | null>(null);
+export function useWebSearchSettings(onFailure: (error: unknown) => void) {
+  const [settings, setSettings] = useState<WebSearchSettingsView | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const state = useRef({
-    committed: null as WebSearchSettings | null,
+    committed: null as WebSearchSettingsView | null,
     pending: [] as Edit[],
     tail: Promise.resolve(),
     mounted: true,
+    failures: 0,
   });
   const publish = () => {
     const slot = state.current;
@@ -24,10 +25,11 @@ export function useWebSearchSettings(onFailure: () => void) {
     }
   };
   const flush = async () => {
+    const failures = state.current.failures;
     while (true) {
       const tail = state.current.tail;
       await tail;
-      if (tail === state.current.tail) return;
+      if (tail === state.current.tail) return failures === state.current.failures;
     }
   };
   const refresh = () => {
@@ -57,9 +59,10 @@ export function useWebSearchSettings(onFailure: () => void) {
     slot.tail = slot.tail.then(async () => {
       try {
         slot.committed = await setWebSearchSettings(edit(slot.committed!));
-      } catch {
+      } catch (error) {
         // Failed intent is removed, never replayed inside a later snapshot.
-        if (slot.mounted) onFailure();
+        slot.failures++;
+        if (slot.mounted) onFailure(error);
       } finally {
         slot.pending.shift();
         publish();

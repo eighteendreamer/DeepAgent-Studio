@@ -42,6 +42,7 @@ async function mount({ failRead = false, failKeySave = false, anysearchReady = f
   };
   const api = new Proxy({
     getSettings: async () => ({}),
+    listActiveHarnessModels: async () => [],
     getWebSearchSettings: async () => {
       if (failRead) throw new Error("synthetic read failure");
       const value = fixture(); value.engines[1].enabled = anysearchReady; return value;
@@ -101,14 +102,14 @@ async function mount({ failRead = false, failKeySave = false, anysearchReady = f
       const all = nodes(); const index = all.indexOf(handle);
       return all.slice(0, index).findLast(node => node.type === "Button" && node.props.children === "测试").props;
     },
-    view() { return Object.fromEntries(nodes().filter(node => node.props.role === "switch").map(node => [node.props["aria-label"], node.props["aria-checked"]])); },
+    view() { return Object.fromEntries(nodes().filter(node => typeof node.props.checked === "boolean").map(node => [node.props["aria-label"], node.props.checked])); },
   };
 }
 
 test("search settings serialize successive edits instead of publishing overlapping snapshots", async () => {
   const ui = await mount();
-  ui.labelled("AnySearch搜索开关").onClick(); ui.render();
-  ui.labelled("DeepSeek Search搜索开关").onClick(); ui.render();
+  ui.labelled("AnySearch搜索开关").onChange(); ui.render();
+  ui.labelled("DeepSeek Search搜索开关").onChange(); ui.render();
   await settle();
   assert.equal(ui.writes.length, 1, "second edit must wait for the preceding settings commit");
   ui.writes[0].resolve(ui.writes[0].settings); await settle();
@@ -121,19 +122,20 @@ test("search settings serialize successive edits instead of publishing overlappi
 
 test("a failed edit is rolled back without replaying it inside a later unrelated edit", async () => {
   const ui = await mount();
-  ui.labelled("AnySearch搜索开关").onClick(); ui.render();
-  ui.labelled("DeepSeek Search搜索开关").onClick(); ui.render();
+  ui.labelled("AnySearch搜索开关").onChange(); ui.render();
+  ui.labelled("DeepSeek Search搜索开关").onChange(); ui.render();
   await settle(); ui.writes[0].reject(new Error("synthetic atomic write failure")); await settle();
   assert.equal(ui.writes.length, 2);
   ui.writes[1].resolve(ui.writes[1].settings); await settle(); ui.render();
   assert.equal(ui.view()["AnySearch搜索开关"], false, "failed enable must not be accidentally persisted again");
   assert.equal(ui.view()["DeepSeek Search搜索开关"], false);
   assert.equal(ui.failures.length, 1);
+  assert.match(ui.failures[0], /synthetic atomic write failure/);
 });
 
 test("single-engine test waits for pending search settings publication", async () => {
   const ui = await mount();
-  ui.labelled("AnySearch搜索开关").onClick(); ui.render(); await settle();
+  ui.labelled("AnySearch搜索开关").onChange(); ui.render(); await settle();
   const testing = ui.testButton("DuckDuckGo").onClick(); await settle();
   assert.deepEqual(ui.engineTests, [], "do not test an older settings snapshot");
   ui.writes[0].resolve(ui.writes[0].settings); await settle(); await testing;
@@ -163,16 +165,38 @@ test("double activation before React renders admits only one engine test", async
   assert.deepEqual(ui.engineTests, ["duckduckgo"]);
 });
 
-test("drop and keyboard reorder share one persisted engine order without changing switches", async () => {
+test("keyboard reorder persists engine order without changing switches", async () => {
   const ui = await mount();
-  let accepted = false;
-  ui.row("deepseek").onDrop({ preventDefault() { accepted = true; }, dataTransfer: { getData: () => "duckduckgo" } });
-  await settle(); assert.equal(accepted, true);
-  assert.deepEqual(ui.writes[0].settings.engines.map(engine => engine.id), ["duckduckgo", "deepseek", "anysearch", "searxng"]);
+  ui.labelled("拖动调整DuckDuckGo优先级").onKeyDown({ key: "ArrowUp", preventDefault() {} });
+  await settle();
+  assert.deepEqual(ui.writes[0].settings.engines.map(engine => engine.id), ["deepseek", "anysearch", "duckduckgo", "searxng"]);
   ui.writes[0].resolve(ui.writes[0].settings); await settle(); ui.render();
   ui.labelled("拖动调整DuckDuckGo优先级").onKeyDown({ key: "ArrowDown", preventDefault() {} });
   await settle();
-  assert.deepEqual(ui.writes[1].settings.engines.map(engine => engine.id), ["deepseek", "duckduckgo", "anysearch", "searxng"]);
+  assert.deepEqual(ui.writes[1].settings.engines.map(engine => engine.id), ["deepseek", "anysearch", "searxng", "duckduckgo"]);
   assert.equal(ui.writes[1].settings.engines.find(engine => engine.id === "anysearch").enabled, false);
   ui.writes[1].resolve(ui.writes[1].settings); await settle();
+});
+
+test("a rejected pending settings save cancels testing instead of testing stale config", async () => {
+  const ui = await mount();
+  ui.labelled("AnySearch搜索开关").onChange(); ui.render(); await settle();
+  const testing = ui.testButton("DuckDuckGo").onClick();
+  ui.writes[0].reject(new Error("synthetic pending save failure"));
+  await testing;
+  assert.deepEqual(ui.engineTests, []);
+  assert.equal(ui.failures.length, 1);
+  assert.match(ui.failures[0], /synthetic pending save failure/);
+});
+
+test("two switch activations before rendering invert the latest queued state", async () => {
+  const ui = await mount();
+  const toggle = ui.labelled("DeepSeek Search搜索开关").onChange;
+  toggle(); toggle();
+  await settle();
+  assert.equal(ui.writes[0].settings.engines[0].enabled, false);
+  ui.writes[0].resolve(ui.writes[0].settings); await settle();
+  assert.equal(ui.writes[1].settings.engines[0].enabled, true);
+  ui.writes[1].resolve(ui.writes[1].settings); await settle(); ui.render();
+  assert.equal(ui.view()["DeepSeek Search搜索开关"], true);
 });

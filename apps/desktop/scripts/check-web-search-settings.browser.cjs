@@ -1,0 +1,165 @@
+// Scripted DOM/pointer acceptance with the production settings UI and API bridge.
+// Only the native IPC transport is replaced; no user settings or credentials are read.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const ts = require("typescript");
+const { chromium } = require(process.env.WEB_SEARCH_TEST_PLAYWRIGHT || "playwright");
+
+const root = path.resolve(__dirname, "..");
+const output = path.join(root, "target/web-search-settings");
+fs.mkdirSync(output, { recursive: true });
+fs.writeFileSync(path.join(output, "index.html"), '<!doctype html><html lang="zh"><head><meta charset="UTF-8"></head><body><div id="root"></div><script type="module" src="./main.tsx"></script></body></html>');
+fs.writeFileSync(path.join(output, "main.tsx"), `
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import '../../src/i18n'; import '../../src/icons'; import '../../src/styles.css';
+import {ConfigSettings} from '../../src/components/settings/ConfigSettings';
+import {bootstrapTheme} from '../../src/theme/themeBootstrap';
+localStorage.setItem('i18nextLng', 'zh');
+bootstrapTheme();
+const initial = {
+  schema_version:2, strategy:'fallback', ranking:{method:'system',profile:'balanced'},
+  engines:[{id:'deepseek',enabled:true,base_url:null},{id:'anysearch',enabled:false,base_url:'https://api.anysearch.com'},
+    {id:'searxng',enabled:true,base_url:null},{id:'duckduckgo',enabled:true,base_url:null}]
+};
+const fixture = window.__searchFixture = {
+  settings:JSON.parse(localStorage.getItem('search-fixture') || 'null') || initial,
+  writes:[], tests:[], failNextSave:false, failNextTest:false,
+  async invoke(command,args) {
+    if(command === 'get_web_search_settings') return this.view();
+    if(command === 'set_web_search_settings') {
+      if(Object.keys(args.settings).sort().join(',') !== 'engines,ranking,schema_version,strategy')
+        throw new Error('unknown field engine_statuses in SearchSettings');
+      if(this.failNextSave) {this.failNextSave=false; throw new Error('synthetic database write rejected');}
+      this.settings=structuredClone(args.settings);this.writes.push(this.settings);
+      localStorage.setItem('search-fixture',JSON.stringify(this.settings)); return this.view();
+    }
+    if(command === 'test_web_search_engine') {
+      this.tests.push(args.engine);
+      return {engine:args.engine,run_id:'fixture-run',session_id:'fixture-session',
+        ok:!this.failNextTest,error:this.failNextTest?'synthetic engine unavailable':null,count:this.failNextTest?null:2};
+    }
+    const reads = {
+      get_settings:{sandbox_mode:'workspace_write'}, harness_active_models:[],
+      get_tool_search_mode:'disabled',get_tool_search_threshold:8000,
+      get_anysearch_api_key:{has_user_key:true},get_skill_catalog_enabled:true,
+      get_skill_catalog_char_budget:8000,get_skill_install_ai_review_enabled:false,get_skill_install_ai_review_model:null,
+    };
+    if(Object.hasOwn(reads,command)) return reads[command];
+    throw new Error('unexpected fixture command: '+command);
+  },
+  view() {return {...structuredClone(this.settings),engine_statuses:this.settings.engines.map(engine=>({
+    id:engine.id,state:!engine.enabled?'disabled':engine.id==='searxng'&&!engine.base_url?'needs_configuration':'ready'
+  }))};}
+};
+createRoot(document.getElementById('root')).render(<main className="h-screen overflow-y-auto bg-elevated-bg p-8"><ConfigSettings/></main>);
+`);
+
+async function run() {
+  const { createServer } = await import("vite");
+  const server = await createServer({ root, configFile: path.join(root, "vite.config.ts"), logLevel: "error",
+    cacheDir: path.join(output, "vite-cache"), optimizeDeps: { entries: [path.join(output, "index.html")] },
+    server: { host: "127.0.0.1", port: 1435, strictPort: true, watch: null },
+    plugins: [{ name: "search-ipc-fixture", enforce: "pre", transform(source, id) {
+      id = id.replace(/\\/g, "/");
+      if (id.endsWith("/src/harnessModelsApi.ts")) return source.replace(
+        /import\s*\{\s*invoke\s*\}\s*from\s*["'][^"']+["'];?/,
+        "const invoke = (...args) => window.__searchFixture.invoke(...args);");
+      if (!id.endsWith("/src/api.ts")) return null;
+      const ast = ts.createSourceFile(id, source, ts.ScriptTarget.Latest, true);
+      const fn = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "getInvoke");
+      return source.slice(0, fn.body.getStart(ast)) + "{return (...args) => window.__searchFixture.invoke(...args);}" + source.slice(fn.body.end);
+    }}],
+  });
+  let browser;
+  try {
+    await server.listen();
+    const executablePath = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles].filter(Boolean)
+      .map(directory => path.join(directory, "Microsoft/Edge/Application/msedge.exe")).find(file => fs.existsSync(file));
+    browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto("http://127.0.0.1:1435/target/web-search-settings/index.html", { waitUntil: "networkidle" });
+    const row = id => page.locator('[data-search-engine="' + id + '"]');
+    const order = () => page.locator("[data-search-engine]").evaluateAll(rows => rows.map(node => node.dataset.searchEngine));
+    const saved = expected => page.waitForFunction(expected => window.__searchFixture.writes.length === expected, expected);
+    const toggle = row("deepseek").getByRole("switch");
+    assert.equal(await toggle.getAttribute("aria-checked"), "true");
+    assert.equal(await toggle.innerText(), "", "switch must not display a misleading action label");
+    await toggle.click(); await saved(1);
+    assert.equal(await toggle.getAttribute("aria-checked"), "false");
+    await toggle.click(); await saved(2);
+
+    const handle = row("duckduckgo").getByRole("button", { name: "拖动调整DuckDuckGo优先级" });
+    await handle.scrollIntoViewIfNeeded();
+    const from = await handle.boundingBox(), to = await row("deepseek").boundingBox();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 65, to.y + 30, { steps: 20 });
+    assert.match(await row("deepseek").getAttribute("class"), /ring-inset/);
+    await page.mouse.up(); await saved(3);
+    assert.deepEqual(await order(), ["duckduckgo", "deepseek", "anysearch", "searxng"]);
+    await page.reload({ waitUntil: "networkidle" });
+    assert.deepEqual(await order(), ["duckduckgo", "deepseek", "anysearch", "searxng"]);
+    await row("duckduckgo").getByRole("button", { name: "拖动调整DuckDuckGo优先级" }).focus();
+    await page.keyboard.press("ArrowDown"); await saved(1);
+    assert.deepEqual(await order(), ["deepseek", "duckduckgo", "anysearch", "searxng"]);
+
+    // Releasing outside the list cancels a drag without publishing a write.
+    const cancelHandle = row("duckduckgo").getByRole("button", { name: "拖动调整DuckDuckGo优先级" });
+    await cancelHandle.scrollIntoViewIfNeeded();
+    const cancelFrom = await cancelHandle.boundingBox();
+    await page.mouse.move(cancelFrom.x + 12, cancelFrom.y + 12); await page.mouse.down();
+    await page.mouse.move(5, 5, { steps: 10 }); await page.mouse.up();
+    assert.equal(await page.evaluate(() => window.__searchFixture.writes.length), 1);
+
+    // Real Chromium touch input exercises pointer capture and pointercancel,
+    // rather than dispatching a synthetic HTML drop event.
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, point) => cdp.send("Input.dispatchTouchEvent", {
+      type, touchPoints: point ? [{ x: point.x, y: point.y, id: 1 }] : [],
+    });
+    const touchHandle = row("deepseek").getByRole("button", { name: "拖动调整DeepSeek Search优先级" });
+    await touchHandle.scrollIntoViewIfNeeded();
+    const touchFrom = await touchHandle.boundingBox(), touchTo = await row("duckduckgo").boundingBox();
+    await touch("touchStart", { x: touchFrom.x + 12, y: touchFrom.y + 12 });
+    await touch("touchMove", { x: touchTo.x + 65, y: touchTo.y + 30 });
+    await touch("touchEnd"); await saved(2);
+    assert.deepEqual(await order(), ["duckduckgo", "deepseek", "anysearch", "searxng"]);
+    const cancelledFrom = await touchHandle.boundingBox(), cancelledTo = await row("duckduckgo").boundingBox();
+    await touch("touchStart", { x: cancelledFrom.x + 12, y: cancelledFrom.y + 12 });
+    await touch("touchMove", { x: cancelledTo.x + 65, y: cancelledTo.y + 30 });
+    await touch("touchCancel");
+    assert.equal(await page.evaluate(() => window.__searchFixture.writes.length), 2);
+    assert.deepEqual(await order(), ["duckduckgo", "deepseek", "anysearch", "searxng"]);
+    await cdp.detach();
+
+    await page.evaluate(() => { window.__searchFixture.failNextSave = true; });
+    await toggle.click();
+    await page.getByText(/web_search 设置保存失败.*synthetic database write rejected/).waitFor();
+    assert.equal(await toggle.getAttribute("aria-checked"), "true", "failed toggle must roll back");
+    await row("duckduckgo").getByRole("button", { name: "测试", exact: true }).click();
+    await row("duckduckgo").getByText("最近测试通过：2 条结果").waitFor();
+    await page.evaluate(() => { window.__searchFixture.failNextTest = true; });
+    await row("duckduckgo").getByRole("button", { name: "测试", exact: true }).click();
+    await row("duckduckgo").getByText("最近测试失败：synthetic engine unavailable").waitFor();
+    assert.equal(await row("searxng").getByRole("button", { name: "测试", exact: true }).isDisabled(), true);
+    assert.deepEqual(errors, []);
+    await page.locator("[data-web-search-engines]").screenshot({ path: path.join(output, "error-states.png") });
+    await page.evaluate(() => { window.__searchFixture.failNextTest = false; });
+    await row("duckduckgo").getByRole("button", { name: "测试", exact: true }).click();
+    await row("duckduckgo").getByText("最近测试通过：2 条结果").waitFor();
+    await page.locator("[data-web-search-engines]").screenshot({ path: path.join(output, "settings.png") });
+    fs.writeFileSync(path.join(output, "result.json"), JSON.stringify({
+      ok: true, order: await order(), errors,
+      checks: ["strict IPC save", "switch state", "mouse drag", "reload persistence", "keyboard sort", "outside-drop cancellation", "touch drag", "pointercancel", "save rollback and error", "engine test result", "unconfigured engine disabled"],
+    }, null, 2));
+    console.log("PASS: search settings IPC, switches, pointer sorting, reload, cancellation and error states. Evidence: " + output);
+  } finally {
+    if (browser) await browser.close();
+    await server.close();
+  }
+}
+run().catch(error => { console.error(error); process.exitCode = 1; });

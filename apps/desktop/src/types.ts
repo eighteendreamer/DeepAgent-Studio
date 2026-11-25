@@ -1042,7 +1042,10 @@ export interface WebSearchSettings {
   strategy: WebSearchStrategy;
   engines: WebSearchEngineSettings[];
   ranking: { method: WebSearchRankingMethod; profile: WebSearchRankingProfile };
-  engine_statuses?: WebSearchEngineStatus[];
+}
+/** Read receipt only; engine_statuses must never be sent to the write command. */
+export interface WebSearchSettingsView extends WebSearchSettings {
+  engine_statuses: WebSearchEngineStatus[];
 }
 
 export interface AnySearchApiKeyInfo {

@@ -95,6 +95,7 @@ import type {
   Transcript,
   WorkspaceInfo,
   WebSearchSettings,
+  WebSearchSettingsView,
   WebSearchEngineId,
   WebSearchEngineTestResult,
   RunAttachment,
@@ -1796,9 +1797,9 @@ export async function setToolSearchThreshold(
 
 // ---- web-search provider settings ----------------------------------------
 
-export async function getWebSearchSettings(): Promise<WebSearchSettings> {
+export async function getWebSearchSettings(): Promise<WebSearchSettingsView> {
   const invoke = getInvoke();
-  if (invoke) return invoke<WebSearchSettings>("get_web_search_settings");
+  if (invoke) return invoke<WebSearchSettingsView>("get_web_search_settings");
   return {
     schema_version: 2,
     strategy: "fallback",
@@ -1809,19 +1810,34 @@ export async function getWebSearchSettings(): Promise<WebSearchSettings> {
       { id: "duckduckgo", enabled: true, base_url: null },
     ],
     ranking: { method: "system", profile: "balanced" },
+    engine_statuses: [
+      { id: "deepseek", state: "needs_configuration" },
+      { id: "anysearch", state: "disabled" },
+      { id: "searxng", state: "needs_configuration" },
+      { id: "duckduckgo", state: "ready" },
+    ],
   };
 }
 
 export async function setWebSearchSettings(
   settings: WebSearchSettings,
-): Promise<WebSearchSettings> {
+): Promise<WebSearchSettingsView> {
   const invoke = getInvoke();
   if (invoke) {
-    const value = await invoke<WebSearchSettings>("set_web_search_settings", { settings });
+    // Read receipts include engine_statuses; Rust deliberately rejects view-only
+    // fields. Project the writable contract here, including nested DTOs.
+    const value = await invoke<WebSearchSettingsView>("set_web_search_settings", {
+      settings: {
+        schema_version: settings.schema_version,
+        strategy: settings.strategy,
+        engines: settings.engines.map(({ id, enabled, base_url }) => ({ id, enabled, base_url })),
+        ranking: { method: settings.ranking.method, profile: settings.ranking.profile },
+      },
+    });
     emitSettingsChanged({ reason: "web_search" });
     return value;
   }
-  return settings;
+  throw new Error("修改搜索设置需要在桌面应用中执行");
 }
 
 /** Inspect whether an AnySearch API key is configured. */

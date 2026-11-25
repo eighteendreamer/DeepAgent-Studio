@@ -1,7 +1,7 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { ChevronDown, GripVertical } from "lucide-react";
 import { getVersion } from "@tauri-apps/api/app";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
   getSettings,
@@ -40,6 +40,7 @@ import {
   DropdownMenuTrigger,
 } from "../shadcn/base-dropdown-menu";
 import { SurfaceVisibility } from "../ui/SurfaceVisibility";
+import { ToggleSwitch as SearchEngineSwitch } from "../ui/ToggleSwitch";
 import { useWebSearchSettings } from "./useWebSearchSettings";
 import {
   Select,
@@ -174,9 +175,17 @@ export function ConfigSettings() {
   const [toolSearchModeState, setToolSearchModeState] = useState<ToolSearchMode>("disabled");
   const [toolSearchThresholdState, setToolSearchThresholdState] = useState<number>(8000);
   const [thresholdInput, setThresholdInput] = useState<string>("8000");
-  const searchEditor = useWebSearchSettings(() => message.error(t("settings.config.webSearch.saveFailed")));
+  const searchEditor = useWebSearchSettings((error) => {
+    const detail = error instanceof Error ? error.message : String(error);
+    message.error(`${t("settings.config.webSearch.saveFailed")}：${detail}`);
+  });
   const webSearchSettings = searchEditor.settings;
   const [draggingSearchEngine, setDraggingSearchEngine] = useState<WebSearchSettings["engines"][number]["id"] | null>(null);
+  const [searchEngineDropTarget, setSearchEngineDropTarget] = useState<WebSearchEngineId | null>(null);
+  const searchEnginePointer = useRef<{
+    source: WebSearchEngineId; target: WebSearchEngineId | null;
+    pointerId: number; x: number; y: number; moved: boolean;
+  } | null>(null);
   const [anysearchApiKeyConfigured, setAnysearchApiKeyConfigured] = useState<boolean>(false);
   const [anysearchKeyInput, setAnysearchKeyInput] = useState<string>("");
   const [testingWebSearchEngine, setTestingWebSearchEngine] = useState<WebSearchEngineId | null>(null);
@@ -314,6 +323,40 @@ export function ConfigSettings() {
     });
   };
 
+  // WebView's native file-drop handling can intercept HTML drag/drop. Pointer
+  // capture keeps this in-page sort independent of the native drag protocol.
+  const startSearchEngineDrag = (event: ReactPointerEvent<HTMLButtonElement>, source: WebSearchEngineId) => {
+    if (event.button !== 0 || searchEnginePointer.current) return;
+    event.preventDefault();
+    event.currentTarget.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    searchEnginePointer.current = {
+      source, target: source, pointerId: event.pointerId,
+      x: event.clientX, y: event.clientY, moved: false,
+    };
+  };
+  const moveSearchEngineDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = searchEnginePointer.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
+    drag.moved = true;
+    event.preventDefault();
+    const list = event.currentTarget.closest("[data-web-search-engines]");
+    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-search-engine]");
+    drag.target = row && list?.contains(row) ? row.dataset.searchEngine as WebSearchEngineId : null;
+    setDraggingSearchEngine(drag.source);
+    setSearchEngineDropTarget(drag.target);
+  };
+  const finishSearchEngineDrag = (event: ReactPointerEvent<HTMLButtonElement>, cancelled = false) => {
+    const drag = searchEnginePointer.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    searchEnginePointer.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    setDraggingSearchEngine(null);
+    setSearchEngineDropTarget(null);
+    if (!cancelled && drag.moved && drag.target) reorderSearchEngines(drag.source, drag.target);
+  };
+
   const persistAnySearchApiKey = async (nextKey: string) => {
     const trimmed = nextKey.trim();
     if (!trimmed) return false;
@@ -334,7 +377,7 @@ export function ConfigSettings() {
     webSearchTestInFlight.current = true;
     setTestingWebSearchEngine(engineId);
     try {
-      await searchEditor.flush();
+      if (!await searchEditor.flush()) return;
       if (engineId === "anysearch" && anysearchKeyInput.trim()
         && !await persistAnySearchApiKey(anysearchKeyInput)) return;
       const result = await testWebSearchEngine(engineId);
@@ -517,40 +560,34 @@ export function ConfigSettings() {
       <div className="mb-12 max-w-[700px]">
         <h2 className="text-[15px] font-medium text-text-base mb-1">web_search</h2>
         <div className="text-[12px] text-text-secondary mb-6">一个工具，按配置调用四个独立搜索引擎；聊天模型不会选择引擎。</div>
-        <div className="border border-border-theme rounded-xl bg-white divide-y divide-border-theme">
+        <p id="web-search-reorder-help" className="sr-only">拖动手柄调整搜索引擎优先级，也可以聚焦手柄后按上下方向键排序。</p>
+        <div data-web-search-engines className="border border-border-theme rounded-xl bg-white divide-y divide-border-theme">
           {webSearchSettings.engines.map((engine, index) => {
             const status = webSearchSettings.engine_statuses?.find((item) => item.id === engine.id)?.state;
             const statusLabel = !engine.enabled ? "已关闭" : status === "ready" ? "已开启、配置完整（未联网验证）" : "已开启、待配置";
             const label = { deepseek: "DeepSeek Search", anysearch: "AnySearch", searxng: "SearXNG", duckduckgo: "DuckDuckGo" }[engine.id];
             const needsUrl = engine.id === "anysearch" || engine.id === "searxng";
-            const engineReady = engine.id === "anysearch" ? anysearchApiKeyConfigured : status === "ready";
+            const engineReady = status === "ready";
             const testResult = webSearchTestResults[engine.id];
             return (
               <div
                 key={engine.id}
                 data-search-engine={engine.id}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  const sourceId = draggingSearchEngine ?? event.dataTransfer.getData("text/plain") as WebSearchSettings["engines"][number]["id"];
-                  if (sourceId) reorderSearchEngines(sourceId, engine.id);
-                  setDraggingSearchEngine(null);
-                }}
-                className={`p-4 space-y-3 ${draggingSearchEngine && draggingSearchEngine !== engine.id ? "border-t border-dashed border-blue-300" : ""}`}
+                className={`p-4 space-y-3 ${draggingSearchEngine === engine.id ? "opacity-60" : ""} ${searchEngineDropTarget === engine.id && draggingSearchEngine !== engine.id ? "bg-ui-tint ring-1 ring-inset ring-primary" : ""}`}
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2 min-w-0">
                     <Button
                       variant="ghost"
                       size="icon"
-                      draggable
+                      draggable={false}
                       aria-label={`拖动调整${label}优先级`}
-                      onDragStart={(event) => {
-                        setDraggingSearchEngine(engine.id);
-                        event.dataTransfer.effectAllowed = "move";
-                        event.dataTransfer.setData("text/plain", engine.id);
-                      }}
-                      onDragEnd={() => setDraggingSearchEngine(null)}
+                      aria-describedby="web-search-reorder-help"
+                      onPointerDown={(event) => startSearchEngineDrag(event, engine.id)}
+                      onPointerMove={moveSearchEngineDrag}
+                      onPointerUp={(event) => finishSearchEngineDrag(event)}
+                      onPointerCancel={(event) => finishSearchEngineDrag(event, true)}
+                      onLostPointerCapture={(event) => finishSearchEngineDrag(event, true)}
                       onKeyDown={(event) => {
                         if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
                         const target = webSearchSettings.engines[index + (event.key === "ArrowUp" ? -1 : 1)];
@@ -558,7 +595,7 @@ export function ConfigSettings() {
                         event.preventDefault();
                         reorderSearchEngines(engine.id, target.id);
                       }}
-                      className="h-7 w-7 shrink-0 rounded-md text-text-secondary hover:text-text-base cursor-grab active:cursor-grabbing"
+                      className="h-7 w-7 shrink-0 rounded-md text-text-secondary hover:text-text-base touch-none select-none cursor-grab active:cursor-grabbing"
                     ><GripVertical size={16} aria-hidden="true" /></Button>
                     <div className="min-w-0"><div className="text-[14px] font-medium text-text-base">{index + 1}. {label}</div><div className="text-[12px] text-text-secondary">{statusLabel}</div></div>
                   </div>
@@ -567,17 +604,15 @@ export function ConfigSettings() {
                       variant="outline"
                       size="sm"
                       disabled={!engine.enabled || !engineReady || testingWebSearchEngine !== null}
+                      title={!engine.enabled ? "请先开启引擎" : !engineReady ? "请先完成引擎配置" : "测试当前引擎连接"}
                       onClick={() => void runWebSearchEngineTest(engine.id)}
                       className="h-7 rounded-md px-3 text-[12px] disabled:cursor-not-allowed"
                     >{testingWebSearchEngine === engine.id ? "测试中…" : "测试"}</Button>
-                    <Button
-                      variant={engine.enabled ? "secondary" : "outline"}
-                      size="sm"
-                      role="switch"
-                      aria-checked={engine.enabled}
+                    <SearchEngineSwitch
+                      checked={engine.enabled}
                       aria-label={`${label}搜索开关`}
-                      onClick={() => searchEditor.update((current) => ({ ...current, engines: current.engines.map((item) => item.id === engine.id ? { ...item, enabled: !engine.enabled } : item) }))}
-                    >{engine.enabled ? "开启" : "关闭"}</Button>
+                      onChange={() => searchEditor.update((current) => ({ ...current, engines: current.engines.map((item) => item.id === engine.id ? { ...item, enabled: !item.enabled } : item) }))}
+                    />
                   </div>
                 </div>
                 {testResult && (
@@ -588,7 +623,7 @@ export function ConfigSettings() {
                 {needsUrl && engine.enabled && (
                   <Input type="url" aria-label={`${label}实例地址`} value={engine.base_url ?? ""} placeholder={engine.id === "anysearch" ? "https://api.anysearch.com" : "https://search.example.com"} onChange={(event) => { const base_url = event.target.value || null; searchEditor.update((current) => ({ ...current, engines: current.engines.map((item) => item.id === engine.id ? { ...item, base_url } : item) })); }} className="font-mono" />
                 )}
-                {engine.id === "deepseek" && <div className="text-[12px] text-text-secondary">凭据：使用当前登录 API Key</div>}
+                {engine.id === "deepseek" && <div className="text-[12px] text-text-secondary">凭据：使用已启用的 DeepSeek 官方模型供应商 API Key。{engine.enabled && status !== "ready" && "请在「模型」设置中启用并配置该供应商。"}</div>}
                 {engine.id === "anysearch" && engine.enabled && (
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
                     <Input type="password" aria-label="AnySearch API Key" value={anysearchKeyInput} placeholder={anysearchApiKeyConfigured ? "已配置，重新输入可覆盖" : "请输入 AnySearch API Key"} onChange={(event) => setAnysearchKeyInput(event.target.value)} onBlur={() => void persistAnySearchApiKey(anysearchKeyInput)} className="min-w-0 font-mono" />
