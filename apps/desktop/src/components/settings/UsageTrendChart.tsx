@@ -1,5 +1,4 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { useReducedMotion } from "framer-motion";
 import type { EChartsCoreOption, EChartsType } from "echarts/core";
 import { useThemeContext } from "../../theme/ThemeProvider";
 import { SurfaceVisibility } from "../ui/SurfaceVisibility";
@@ -23,7 +22,6 @@ export function UsageTrendChart({ points, locale, labels }: Props) {
   const instance = useRef<EChartsType | null>(null);
   const { activePalette, activeIsDark } = useThemeContext();
   const visible = useContext(SurfaceVisibility);
-  const reduced = useReducedMotion();
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!visible) return;
@@ -40,11 +38,15 @@ export function UsageTrendChart({ points, locale, labels }: Props) {
       const foreground = color("--theme-fg"), secondary = color("--theme-text-secondary");
       const border = color("--theme-border"), background = color("--theme-elevated");
       const number = new Intl.NumberFormat(locale);
+      const values = points.map(point => Number.isFinite(point.total) ? point.total : 0);
       const dateLabel = (date: string) => date.length === 7
         ? new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" }).format(Date.parse(`${date}-01T00:00:00Z`))
         : new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric", timeZone: "UTC" }).format(Date.parse(`${date}T00:00:00Z`));
       const option: EChartsCoreOption = {
-        animation: !reduced, animationDuration: 0, animationDurationUpdate: 300,
+        // The chart sits inside animated/resizable settings panels. Drawing the
+        // first series synchronously prevents axes from appearing before the
+        // line when the panel is opened or its width changes.
+        animation: false,
         color: [input], textStyle: { fontFamily: getComputedStyle(element).fontFamily },
         tooltip: { trigger: "axis", confine: true, backgroundColor: background, borderColor: border,
           textStyle: { color: foreground, fontSize: 12 },
@@ -57,8 +59,10 @@ export function UsageTrendChart({ points, locale, labels }: Props) {
           nameTextStyle: { color: secondary, fontSize: 11, align: "left" },
           axisLabel: { color: secondary, fontSize: 11, formatter: formatTokens },
           splitLine: { lineStyle: { color: border, opacity: .45 } } },
-        series: [{ id: "total", name: labels.total, type: "line", data: points.map(point => point.total),
-          smooth: .3, symbol: "none", lineStyle: { width: 2 }, areaStyle: { opacity: .07 } }],
+        series: [{ id: "total", name: labels.total, type: "line", data: values,
+          smooth: .3, symbol: "none",
+          lineStyle: { color: input, width: 2, opacity: 1 },
+          itemStyle: { color: input }, areaStyle: { color: input, opacity: .07 } }],
       };
       instance.current ??= core.init(element);
       instance.current.setOption(option);
@@ -79,7 +83,7 @@ export function UsageTrendChart({ points, locale, labels }: Props) {
       }
     });
     return () => { cancelled = true; observer?.disconnect(); clearTimeout(resizeTimer); };
-  }, [points, locale, labels, visible, reduced, activePalette, activeIsDark]);
+  }, [points, locale, labels, visible, activePalette, activeIsDark]);
   useEffect(() => () => { instance.current?.dispose(); instance.current = null; }, []);
   return <>
     <div ref={host} className="usage-trend-chart" role="img" aria-label={labels.summary} />
