@@ -10,14 +10,15 @@ const source = ts.createSourceFile("App.tsx", readFileSync(join(__dirname, "../s
 
 function callback(name, environment) {
   let body;
-  function visit(node) {
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === name) {
+  function visit(node, inDirectoryFrame) {
+    const inside = inDirectoryFrame || (ts.isFunctionDeclaration(node) && node.name?.text === "DirectoryFrame");
+    if (inside && ts.isVariableDeclaration(node) && node.name.getText(source) === name) {
       assert.ok(ts.isCallExpression(node.initializer));
       body = node.initializer.arguments[0];
     }
-    ts.forEachChild(node, visit);
+    ts.forEachChild(node, child => visit(child, inside));
   }
-  visit(source);
+  visit(source, false);
   assert.ok(body, `missing ${name}`);
   const code = ts.transpileModule(`exports.action = ${body.getText(source)};`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
@@ -42,7 +43,7 @@ function fixture() {
 
 test("rapid sidebar toggles update synchronously without a page screenshot transition", () => {
   const { state, environment } = fixture();
-  const toggle = callback("toggleLeftSidebar", environment);
+  const toggle = callback("toggle", environment);
   for (const expected of [false, true, false, true, false]) {
     toggle();
     assert.equal(state.open, expected);
@@ -51,7 +52,7 @@ test("rapid sidebar toggles update synchronously without a page screenshot trans
 
 test("sidebar dismissal retains focus return without starting a page screenshot transition", () => {
   const { state, environment } = fixture();
-  const dismiss = callback("dismissLeftSidebar", environment);
+  const dismiss = callback("dismiss", environment);
   dismiss(); dismiss();
   assert.equal(state.open, false);
   assert.equal(state.focus, 2);

@@ -7,7 +7,10 @@ const ts = require("typescript");
 
 function actions() {
   const source = readFileSync(path.join(__dirname, "../src/App.tsx"), "utf8");
-  const handlers = source.slice(source.indexOf("  const onForkSession ="), source.indexOf("  const [isSidebarOpen,"));
+  const start = source.indexOf("  const onForkSession =");
+  const end = source.indexOf("  const sessionMenuOptions =", start);
+  assert.ok(start >= 0 && end > start, "session menu handlers must exist in App.tsx");
+  const handlers = source.slice(start, end);
   const calls = [];
   const record = (name, result) => async (...args) => { calls.push([name, ...args]); return result; };
   const summary = { id: "target", title: "Target title" };
