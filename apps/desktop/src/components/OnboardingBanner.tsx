@@ -54,7 +54,9 @@ export const OnboardingBanner = memo(function OnboardingBanner() {
         getLabel={getSlideLabel}
         label="DeepAgent Studio 特性展示"
         loop
-        autoPlayMs={4800}
+        fullBleed
+        autoPlayMs={4200}
+        pauseOnHover={false}
         showStamps={false}
         showControls={false}
         className="onboarding-banner-stack"
@@ -72,14 +74,14 @@ export const OnboardingBanner = memo(function OnboardingBanner() {
           <div className="onboarding-banner-nav" aria-label="Banner 切换控制">
             <Button
               type="button"
-              variant="secondary"
+              variant="ghost"
               animateLabel={false}
               className="onboarding-banner-arrow"
               disabled={!canPrev}
               aria-label="上一张展示图"
               onClick={prev}
             >
-              <ChevronLeft size={15} aria-hidden="true" />
+              <ChevronLeft size={14} aria-hidden="true" />
             </Button>
             <div className="onboarding-banner-dots" aria-hidden="true">
               {Array.from({ length: count }, (_, index) => (
@@ -88,14 +90,14 @@ export const OnboardingBanner = memo(function OnboardingBanner() {
             </div>
             <Button
               type="button"
-              variant="secondary"
+              variant="ghost"
               animateLabel={false}
               className="onboarding-banner-arrow"
               disabled={count < 2}
               aria-label="下一张展示图"
               onClick={() => next("left")}
             >
-              <ChevronRight size={15} aria-hidden="true" />
+              <ChevronRight size={14} aria-hidden="true" />
             </Button>
           </div>
         )}

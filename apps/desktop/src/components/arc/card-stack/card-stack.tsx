@@ -35,8 +35,12 @@ export interface CardStackProps<T> {
   onActiveChange?: (index: number, item: T) => void;
   /** Keep cycling cards back to the bottom of the deck instead of reaching an empty state. */
   loop?: boolean;
-  /** Automatic advance interval in ms (active only when `loop` is true, paused while hovered/focused/dragging). */
+  /** Fill the entire container edge-to-edge like a carousel while keeping CardStack peel-out motion. */
+  fullBleed?: boolean;
+  /** Automatic advance interval in ms (active only when `loop` is true). */
   autoPlayMs?: number;
+  /** Pause automatic advance while hovered. Defaults to true. */
+  pauseOnHover?: boolean;
   /** Show left/right verdict stamps while dragging. Defaults to true. */
   showStamps?: boolean;
   /** Show default Pass / Undo / Keep controls below the stack. Defaults to true. */
@@ -108,6 +112,7 @@ interface CardProps {
   decision: CardDecision | null;
   returnFrom?: Return;
   interactive: boolean;
+  fullBleed: boolean;
   showStamps: boolean;
   zIndex: number;
   label: string;
@@ -122,7 +127,7 @@ interface CardProps {
   children: ReactNode;
 }
 
-function StackCard({ id, depth, decision, returnFrom, interactive, showStamps, zIndex, label, labels, lift, reduced, fling, onDragStateChange, onRelease, onThrown, onGone, children }: CardProps) {
+function StackCard({ id, depth, decision, returnFrom, interactive, fullBleed, showStamps, zIndex, label, labels, lift, reduced, fling, onDragStateChange, onRelease, onThrown, onGone, children }: CardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   // A card brought back by undo starts where it left the screen; with reduced motion it simply fades in at home.
   const travel = returnFrom && !reduced ? returnFrom : undefined;
@@ -130,15 +135,16 @@ function StackCard({ id, depth, decision, returnFrom, interactive, showStamps, z
   const y = useMotionValue(travel?.y ?? 0);
   const tilt = useMotionValue(travel?.tilt ?? 1);
   const opacity = useMotionValue(returnFrom ? 0 : 1);
-  const rotate = useTransform([x, tilt], ([offset = 0, sign = 0]: number[]) => offset * ROTATE * sign);
+  const rotateFactor = fullBleed ? .036 : ROTATE;
+  const rotate = useTransform([x, tilt], ([offset = 0, sign = 0]: number[]) => offset * rotateFactor * sign);
   // Depth springs toward its slot; while the top card is dragged away, the cards behind already start to rise.
   const depthTarget = useTransform(lift, value => depth - (depth > 0 ? value * LIFT : 0));
   const depthSpring = useSpring(depthTarget, motionTokens.spring.smooth);
   const shown = reduced ? depthTarget : depthSpring;
-  const scale = useTransform(shown, value => 1 - value * SHRINK);
-  const lower = useTransform(shown, value => value * PEEK);
+  const scale = useTransform(shown, value => 1 - value * (fullBleed ? .045 : SHRINK));
+  const lower = useTransform(shown, value => value * (fullBleed ? 0 : PEEK));
   const presence = useTransform(shown, [VISIBLE - 2, VISIBLE - 1], [1, 0]);
-  const shade = useTransform(shown, [0, 2], [0, 1]);
+  const shade = useTransform(shown, [0, 2], [0, fullBleed ? .65 : 1]);
   const keep = useTransform(x, [16, 96], [0, 1]);
   const pass = useTransform(x, [-96, -16], [1, 0]);
   const drag = useRef<{ ox: number; oy: number; samples: { t: number; x: number; y: number }[] } | null>(null);
@@ -168,7 +174,7 @@ function StackCard({ id, depth, decision, returnFrom, interactive, showStamps, z
       const width = cardRef.current?.offsetWidth ?? 320;
       const cx = x.get(), cy = y.get();
       // Buttons and keys throw with a default flick; a drag keeps the finger's velocity.
-      const velocity = fling(id) ?? { x: direction * 900, y: -120 };
+      const velocity = fling(id) ?? (fullBleed ? { x: direction * 760, y: -70 } : { x: direction * 900, y: -120 });
       const speed = Math.hypot(velocity.x, velocity.y);
       // Leave along the flick when it heads the chosen way, otherwise along the drag, otherwise straight out.
       let ux = velocity.x, uy = velocity.y;
@@ -290,7 +296,9 @@ export function CardStack<T>({
   onReset,
   onActiveChange,
   loop = false,
+  fullBleed = false,
   autoPlayMs = 0,
+  pauseOnHover = true,
   showStamps = true,
   showControls = true,
   renderControls,
@@ -459,8 +467,9 @@ export function CardStack<T>({
 
   return <div
     className={[styles.root, className].filter(Boolean).join(" ")}
-    onMouseEnter={() => setPaused(true)}
-    onMouseLeave={() => setPaused(false)}
+    data-full-bleed={fullBleed ? "" : undefined}
+    onMouseEnter={pauseOnHover ? () => setPaused(true) : undefined}
+    onMouseLeave={pauseOnHover ? () => setPaused(false) : undefined}
     onFocusCapture={() => setPaused(true)}
     onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaused(false); }}
   >
@@ -474,6 +483,7 @@ export function CardStack<T>({
           decision={decision}
           returnFrom={returning[slot.id]}
           interactive={!decision && slot.depth === 0}
+          fullBleed={fullBleed}
           showStamps={showStamps}
           zIndex={decision ? 20 + idx : VISIBLE - slot.depth}
           label={`${getLabel(slot.item)}, ${slot.itemIndex + 1} of ${count}`}

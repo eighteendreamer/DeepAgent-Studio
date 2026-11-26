@@ -57,12 +57,18 @@ export const OnboardingPanel = forwardRef<HTMLDivElement, {
 });
 
 type Choice<T extends string> = { id: T; title: string; description?: string; icon: LucideIcon; recommended?: boolean };
+export type ChoiceOrigin = { x: number; y: number };
+
+function elementCenter(element: HTMLElement): ChoiceOrigin {
+  const rect = element.getBoundingClientRect();
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
 
 export function OnboardingChoices<T extends string>({ label, value, options, onChange, layout }: {
   label: string;
   value: T;
   options: Choice<T>[];
-  onChange: (value: T) => void;
+  onChange: (value: T, origin?: ChoiceOrigin) => void;
   layout: "theme" | "sandbox" | "work";
 }) {
   const id = useId();
@@ -82,7 +88,7 @@ export function OnboardingChoices<T extends string>({ label, value, options, onC
         // A disabled fieldset also disables its descendants during transitions.
         if (button.matches(":disabled")) return;
         button.focus();
-        onChange(options[next].id);
+        onChange(options[next].id, elementCenter(button));
       }}
     >
       {options.map(option => (
@@ -93,7 +99,7 @@ export function OnboardingChoices<T extends string>({ label, value, options, onC
           role="radio"
           aria-checked={value === option.id}
           tabIndex={value === option.id ? 0 : -1}
-          onClick={() => onChange(option.id)}
+          onClick={event => onChange(option.id, elementCenter(event.currentTarget))}
           className="onboarding-choice"
         >
           {value === option.id && (

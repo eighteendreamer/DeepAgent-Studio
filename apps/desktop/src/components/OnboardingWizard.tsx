@@ -72,7 +72,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const finishButtonRef = useRef<HTMLButtonElement>(null);
   const { t, i18n } = useTranslation();
-  const { activeIsDark, updateConfig, config } = useTheme();
+  const { activeIsDark, switchTheme, updateConfig, config } = useTheme();
   const [theme, setTheme] = useState<ThemeMode>(config.mode);
   const [language, setLanguage] = useState(() => SUPPORTED_LANGUAGES.some(item => item.id === i18n.language) ? i18n.language : "zh");
   const [workMode, setWorkMode] = useState<"code" | "daily">("code");
@@ -306,9 +306,11 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       </div>
       <div ref={cardRef} className="onboarding-card onboarding-shell relative z-30 text-text-base" aria-busy={isFinishing || moving}>
         <aside className="onboarding-story">
-          <div className="onboarding-wordmark"><img src="/logo.png" alt="" /><span>DeepAgent <span>Studio</span></span></div>
           <OnboardingBanner />
-          <div className="onboarding-progress" aria-label={`初始化进度：第 ${step + 1} 步，共 ${STEPS.length} 步`}>{STEPS.map((_, index) => <span key={index} data-active={index === step} />)}</div>
+          <div className="onboarding-story-chrome">
+            <div className="onboarding-wordmark"><img src="/logo.png" alt="" /><span>DeepAgent <span>Studio</span></span></div>
+            <div className="onboarding-progress" aria-label={`初始化进度：第 ${step + 1} 步，共 ${STEPS.length} 步`}>{STEPS.map((_, index) => <span key={index} data-active={index === step} />)}</div>
+          </div>
         </aside>
         <main className="onboarding-content"><div className="onboarding-form-wrap">
         <div className="onboarding-step-count">0{step + 1} / 0{STEPS.length}</div>
@@ -335,7 +337,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
                   <p className="onboarding-key-note"><Lock size={12} aria-hidden="true" />密钥由本机凭据存储保护</p>
                 </div>
               )}
-              {step === 1 && <OnboardingChoices<ThemeMode> label="系统主题" value={theme} layout="theme" onChange={mode => { setTheme(mode); updateConfig({ mode }); }} options={[{ id: "light", title: "浅色", icon: Sun }, { id: "dark", title: "深色", icon: Moon }, { id: "system", title: "系统", icon: Monitor }]} />}
+              {step === 1 && <OnboardingChoices<ThemeMode> label="系统主题" value={theme} layout="theme" onChange={(mode, origin) => { setTheme(mode); if (origin) switchTheme(mode, origin); else updateConfig({ mode }); }} options={[{ id: "light", title: "浅色", icon: Sun }, { id: "dark", title: "深色", icon: Moon }, { id: "system", title: "系统", icon: Monitor }]} />}
               {step === 2 && (
                 <DropdownMenu ariaLabel="系统语言" className="onboarding-field-trigger" popupClassName="onboarding-arc onboarding-field-menu"
                   label={SUPPORTED_LANGUAGES.find(item => item.id === language)?.label ?? "选择语言"}

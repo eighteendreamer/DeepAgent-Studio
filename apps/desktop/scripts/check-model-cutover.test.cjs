@@ -261,8 +261,10 @@ test("reloading while onboarding is active covers the workspace and title bar be
 test("onboarding left pane renders the Arc CardStack banner with valid local placeholder images", () => {
   const bannerSource = fs.readFileSync(path.join(__dirname, "../src/components/OnboardingBanner.tsx"), "utf8");
   assert.match(source, /<OnboardingBanner\s*\/>/);
+  assert.match(source, /switchTheme\(mode,\s*origin\)/, "onboarding theme step must reuse appearance radial reveal");
   assert.match(bannerSource, /from "\.\/arc\/card-stack\/card-stack"/);
   assert.match(bannerSource, /\bloop\b/);
+  assert.match(bannerSource, /\bfullBleed\b/);
   const images = [...bannerSource.matchAll(/image:\s*"([^"]+)"/g)].map(match => match[1]);
   assert.ok(images.length >= 3, "banner must include multiple placeholder slides to cycle");
   for (const image of images) {

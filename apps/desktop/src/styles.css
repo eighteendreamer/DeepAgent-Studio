@@ -795,10 +795,10 @@ body:has(.app-workspace[data-active-surface="remote"]) button.bg-text-base:disab
 .onboarding-language-menu[data-state=open] { animation: onboarding-menu-in 160ms ease-out; }
 .onboarding-language-menu[data-state=closed] { animation: onboarding-menu-out 140ms ease-in; }
 .onboarding-language-trigger { color: var(--theme-fg); }
-.onboarding-overlay { transition: color 180ms; }
+.onboarding-overlay { transition: none; }
 .onboarding-suspense-cover { background-color: var(--theme-bg); }
 body:has(.onboarding-overlay) .app-titlebar { background-color: var(--theme-bg) !important; }
-.onboarding-overlay .onboarding-card, .onboarding-overlay .onboarding-door, .onboarding-overlay .onboarding-emblem { transition: background-color 180ms, border-color 180ms, color 180ms; }
+.onboarding-overlay .onboarding-card, .onboarding-overlay .onboarding-door, .onboarding-overlay .onboarding-emblem { transition: none; }
 
 @keyframes onboarding-card-in { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes onboarding-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
