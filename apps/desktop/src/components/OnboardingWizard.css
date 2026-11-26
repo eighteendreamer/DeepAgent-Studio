@@ -63,6 +63,9 @@
 .onboarding-provider-footer { position: sticky; bottom: calc(var(--space-6) * -1); display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 24px; padding-block: 16px; border-top: 1px solid var(--border); background: var(--surface); }
 .onboarding-provider-footer button[type=submit] { min-width: 130px; }
 /* Reuse the app's message component with this page's neutral palette. */
+/* The saved wallpaper belongs to the workspace. Keep it out of the setup
+   surface while the wizard is active, including the title bar above it. */
+body:has(.onboarding-overlay) .app-titlebar { background-color: var(--theme-bg) !important; }
 body:has(.onboarding-overlay) .message-notice { max-width: min(480px, calc(100vw - 32px)); background: #fff; border-color: #e5e5e5; color: #000; }
 body:has(.onboarding-overlay) .message-notice :is(svg, span) { color: inherit; }
 .dark body:has(.onboarding-overlay) .message-notice { background: #141414; border-color: #333; color: #f5f5f5; }
