@@ -1,7 +1,5 @@
 import { memo } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { CardStack } from "./arc/card-stack/card-stack";
-import { Button } from "./arc/button/button";
 
 export interface OnboardingBannerSlide {
   id: string;
@@ -69,37 +67,6 @@ export const OnboardingBanner = memo(function OnboardingBanner() {
               <p>{slide.subtitle}</p>
             </figcaption>
           </figure>
-        )}
-        renderControls={({ activeIndex, count, prev, next, canPrev }) => (
-          <div className="onboarding-banner-nav" aria-label="Banner 切换控制">
-            <Button
-              type="button"
-              variant="ghost"
-              animateLabel={false}
-              className="onboarding-banner-arrow"
-              disabled={!canPrev}
-              aria-label="上一张展示图"
-              onClick={prev}
-            >
-              <ChevronLeft size={14} aria-hidden="true" />
-            </Button>
-            <div className="onboarding-banner-dots" aria-hidden="true">
-              {Array.from({ length: count }, (_, index) => (
-                <span key={index} data-active={index === activeIndex} />
-              ))}
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              animateLabel={false}
-              className="onboarding-banner-arrow"
-              disabled={count < 2}
-              aria-label="下一张展示图"
-              onClick={() => next("left")}
-            >
-              <ChevronRight size={14} aria-hidden="true" />
-            </Button>
-          </div>
         )}
       />
     </div>
