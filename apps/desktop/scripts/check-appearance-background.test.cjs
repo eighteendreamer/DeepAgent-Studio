@@ -51,32 +51,26 @@ function host({ backgroundImage = image, prepare = async () => image, failSave =
   }
   render();
   return { render, nodes: (node = tree) => nodes(node), writes, preferences,
-    button: key => nodes(tree).find(node => node.type === 'Button' && node.props['aria-label'] === KEY + key).props,
-    input: () => nodes(tree).find(node => node.props.type === 'file').props,
+    dropzone: () => nodes(tree).find(node => node.type === 'FileDropzone').props,
     dispose: () => cleanups.forEach(fn => fn?.()),
   };
 }
 
-test('thumbnail uses the shared full-image viewer and separate replacement/removal buttons', () => {
+test('background settings delegate preview and file actions to one dropzone', () => {
   const h = host();
-  const viewer = h.nodes().find(node => node.type === 'ImagePreviewTrigger');
-  assert.equal(viewer.props.src, image.dataUrl);
-  assert.ok(h.button('replace')); assert.ok(h.button('remove'));
-  assert.equal(h.nodes(viewer).some(node => node.type === 'Button'), false, 'no nested action buttons');
-  assert.equal(h.nodes().filter(node => node.type === 'HoverInfo').length, 4);
+  const dropzone = h.dropzone();
+  assert.equal(dropzone.previewUrl, image.dataUrl);
+  assert.equal(dropzone.fileName, image.name);
+  assert.equal(dropzone.accept, 'image/png,image/jpeg,image/webp');
+  assert.equal(h.nodes().some(node => node.props?.type === 'file'), false, 'dropzone owns the input');
+  assert.equal(h.nodes().some(node => node.type === 'ImagePreviewTrigger'), false, 'dropzone owns the image viewer');
   h.dispose();
 });
 
-test('empty thumbnail uploads and existing thumbnail replaces through the same file input', async () => {
+test('empty and existing thumbnails use the same dropzone file callback', async () => {
   for (const initial of [null, image]) {
     const h = host({ backgroundImage: initial });
-    let opens = 0;
-    h.input().ref.current = { click() { opens++; } };
-    h.button(initial ? 'replace' : 'upload').onClick();
-    assert.equal(opens, 1);
-    const target = { files: [{ name: image.name }], value: image.name };
-    h.input().onChange({ currentTarget: target });
-    assert.equal(target.value, '', 'same image can be selected again');
+    h.dropzone().onFile({ name: image.name });
     await settle(); h.render();
     assert.equal(h.writes.length, 1);
     assert.equal(h.preferences.backgroundImage, image);
@@ -87,18 +81,17 @@ test('empty thumbnail uploads and existing thumbnail replaces through the same f
 
 test('removal clears only the background and leaves an upload entry', () => {
   const h = host();
-  h.button('remove').onClick(); h.render();
+  h.dropzone().onRemove(); h.render();
   assert.equal(h.preferences.backgroundImage, null);
   assert.equal(h.preferences.backgroundStrength, 59);
-  assert.ok(h.button('upload'));
-  assert.equal(h.nodes().some(node => node.type === 'ImagePreviewTrigger'), false);
+  assert.equal(h.dropzone().previewUrl, undefined);
   h.dispose();
 });
 
 test('failed replacement or persistence preserves the original image', async () => {
   for (const options of [{ prepare: async () => { throw new Error('invalid image'); } }, { failSave: true }]) {
     const h = host(options);
-    h.input().onChange({ currentTarget: { files: [{}], value: 'image.png' } });
+    h.dropzone().onFile({ name: 'image.png' });
     await settle(); h.render();
     assert.equal(h.writes.length, 0);
     assert.equal(h.preferences.backgroundImage, image);
@@ -110,9 +103,8 @@ test('failed replacement or persistence preserves the original image', async () 
 test('pending image processing disables mutation and cannot save after unmount', async () => {
   let resolve;
   const h = host({ prepare: () => new Promise(ok => { resolve = ok; }) });
-  h.input().onChange({ currentTarget: { files: [{}], value: '' } }); h.render();
-  assert.equal(h.button('replace').disabled, true);
-  assert.equal(h.button('remove').disabled, true);
+  h.dropzone().onFile({ name: 'image.png' }); h.render();
+  assert.equal(h.dropzone().busy, true);
   h.dispose(); resolve(image); await settle();
   assert.equal(h.writes.length, 0);
 });

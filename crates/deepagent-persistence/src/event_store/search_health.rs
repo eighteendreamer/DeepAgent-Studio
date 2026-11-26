@@ -123,12 +123,17 @@ impl EventStore<'_> {
                     &format!("SELECT f.session_id, f.generation, f.byte_size
                  FROM session_file_state f
                  JOIN sessions s ON s.id=f.session_id
+                 LEFT JOIN session_search_cursors sc ON sc.session_id=f.session_id
                  WHERE {predicate}
+                   AND (:include_search = 0 OR sc.session_id IS NULL OR sc.dirty != 0
+                        OR sc.generation != f.generation OR sc.last_sequence IS NOT f.last_sequence)
                  ORDER BY CASE WHEN :after IS NULL OR f.session_id > :after THEN 0 ELSE 1 END, f.session_id", predicate=SearchSelection::PREDICATE),
                 )
                 .map_err(map_sqlite)?;
             let mut bindings = selection.bindings();
             bindings.push((":after", &after));
+            let include_search = include_search as i64;
+            bindings.push((":include_search", &include_search));
             let rows = stmt
                 .query_map(bindings.as_slice(), |row| {
                     Ok((

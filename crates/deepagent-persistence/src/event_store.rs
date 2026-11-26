@@ -1038,6 +1038,14 @@ impl<'db> EventStore<'db> {
             deleted_at.as_millis(),
         )?;
         if changed {
+            self.db.with_conn(|c| {
+                c.execute(
+                    "UPDATE session_search_cursors SET dirty=1 WHERE session_id=?1",
+                    [session_id.to_string()],
+                )
+                .map_err(map_sqlite)?;
+                Ok(())
+            })?;
             self.catalog_changed()?;
         }
         Ok(changed)
@@ -1053,6 +1061,14 @@ impl<'db> EventStore<'db> {
         }
         let changed = session_files::restore_from_trash(&self.db.session_files_root(), session_id)?;
         if changed {
+            self.db.with_conn(|c| {
+                c.execute(
+                    "UPDATE session_search_cursors SET dirty=1 WHERE session_id=?1",
+                    [session_id.to_string()],
+                )
+                .map_err(map_sqlite)?;
+                Ok(())
+            })?;
             self.catalog_changed()?;
         }
         Ok(changed)

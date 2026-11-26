@@ -1,11 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Info, Trash2, Upload } from "lucide-react";
+import { Info } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../shadcn/button";
 import { Label } from "../shadcn/label";
 import { Slider } from "../shadcn/slider";
-import { Input } from "../shadcn/input";
-import { ImagePreviewTrigger } from "../ImagePreviewTrigger";
 import { HoverInfo } from "../ui/HoverInfo";
 import { FileDropzone } from "../arc/file-dropzone/file-dropzone";
 import { useThemeContext } from "../../theme/ThemeProvider";
@@ -36,7 +34,6 @@ export function AppearanceBackgroundSection() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const uploadRevision = useRef(0);
-  const fileInput = useRef<HTMLInputElement>(null);
   const sliderId = useId();
 
   useEffect(() => {
@@ -91,43 +88,12 @@ export function AppearanceBackgroundSection() {
           </HoverInfo>
         </div>
         <div data-background-thumbnail>
-            <Input ref={fileInput} type="file" accept={BACKGROUND_IMAGE_ACCEPT} className="hidden"
-              tabIndex={-1} aria-label={t(`${KEY}.upload`)} disabled={uploading}
-              onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void upload(file); }} />
-            <FileDropzone accept={BACKGROUND_IMAGE_ACCEPT} busy={uploading} inputRef={fileInput}
-              onOpen={() => fileInput.current?.click()}
-              fileName={backgroundImage?.name} previewUrl={backgroundImage?.dataUrl}
-              previewAlt={t(`${KEY}.preview`)} uploadLabel={t(`${KEY}.upload`)}
-              replaceLabel={t(`${KEY}.replace`)} removeLabel={t(`${KEY}.remove`)}
-              formatsLabel={t(`${KEY}.formats`)} onFile={file => void upload(file)}
-              onRemove={() => save({ backgroundImage: null })}
-              preview={backgroundImage ? <ImagePreviewTrigger src={backgroundImage.dataUrl} alt={t(`${KEY}.preview`)}
-                triggerClassName="h-full w-full rounded-xl focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
-                imageClassName="background-image-preview h-full w-full object-cover" /> : undefined}
-              actions={backgroundImage ? <div className="pointer-events-auto flex shrink-0 gap-1 rounded-lg bg-black/30 p-1">
-                <Button variant="ghost" size="icon" className="size-7 rounded-md text-white hover:bg-white/20 hover:text-white"
-                  disabled={uploading} aria-label={t(`${KEY}.replace`)} onClick={event => { event.stopPropagation(); fileInput.current?.click(); }}>
-                  <Upload className="size-3.5" aria-hidden="true" />
-                </Button>
-                <Button variant="ghost" size="icon" className="size-7 rounded-md text-white hover:bg-white/20 hover:text-red-200"
-                  disabled={uploading} aria-label={t(`${KEY}.remove`)} onClick={event => { event.stopPropagation(); save({ backgroundImage: null }); }}>
-                  <Trash2 className="size-3.5" aria-hidden="true" />
-                </Button>
-              </div> : undefined}
-              emptyAction={!backgroundImage ? <Button variant="ghost" disabled={uploading} onClick={event => { event.stopPropagation(); fileInput.current?.click(); }}
-                aria-label={t(`${KEY}.upload`)} className="h-auto rounded-lg border border-dashed border-border-theme px-3 py-1.5 text-xs">
-                {t(`${KEY}.${uploading ? "processing" : "upload"}`)}
-              </Button> : undefined} />
-            <div className="hidden" aria-hidden="true">
-              {backgroundImage && <HoverInfo content={t(`${KEY}.preview`)}><ImagePreviewTrigger src={backgroundImage.dataUrl} alt={t(`${KEY}.preview`)} /></HoverInfo>}
-              {backgroundImage ? <>
-                <HoverInfo content={t(`${KEY}.replace`)}><Button variant="ghost" aria-label={t(`${KEY}.replace`)} disabled={uploading}
-                  onClick={() => fileInput.current?.click()} /></HoverInfo>
-                <HoverInfo content={t(`${KEY}.remove`)}><Button variant="ghost" aria-label={t(`${KEY}.remove`)} disabled={uploading}
-                  onClick={() => save({ backgroundImage: null })} /></HoverInfo>
-              </> : <Button variant="ghost" aria-label={t(`${KEY}.upload`)} disabled={uploading}
-                onClick={() => fileInput.current?.click()} />}
-            </div>
+          <FileDropzone accept={BACKGROUND_IMAGE_ACCEPT} busy={uploading}
+            fileName={backgroundImage?.name} previewUrl={backgroundImage?.dataUrl}
+            previewAlt={t(`${KEY}.preview`)} uploadLabel={t(`${KEY}.upload`)}
+            replaceLabel={t(`${KEY}.replace`)} removeLabel={t(`${KEY}.remove`)}
+            formatsLabel={t(`${KEY}.formats`)} onFile={file => void upload(file)}
+            onRemove={() => save({ backgroundImage: null })} />
         </div>
         <div className="border-t border-border-theme pt-4">
           <div className="mb-3 flex items-center justify-between gap-4">

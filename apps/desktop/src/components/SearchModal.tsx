@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { searchSessions } from "../api";
 import type { Project, SessionSearchReport, SessionSummary } from "../types";
@@ -18,25 +18,45 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [report, setReport] = useState<SessionSearchReport | null>(null);
+  const [reportQuery, setReportQuery] = useState("");
   const [searchError, setSearchError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [retry, setRetry] = useState(0);
+  const reportCache = useRef(new Map<string, SessionSearchReport>());
 
   useEffect(() => {
     if (!isOpen || !query.trim()) {
       setReport(null);
+      setReportQuery("");
       setSearchError(false);
       setLoading(false);
       return;
     }
-    setReport(null);
+    const normalizedQuery = query.trim();
+    const cached = reportCache.current.get(normalizedQuery);
+    if (cached && retry === 0) {
+      setReport(cached);
+      setReportQuery(normalizedQuery.toLowerCase());
+      setSearchError(false);
+      setLoading(false);
+      return;
+    }
     setSearchError(false);
     setLoading(true);
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      void searchSessions(query.trim(), undefined, 50)
+      void searchSessions(normalizedQuery, undefined, 30)
         .then((result) => {
-          if (!cancelled) setReport(result);
+          if (!cancelled) {
+            reportCache.current.set(normalizedQuery, result);
+            if (reportCache.current.size > 32) {
+              const oldest = reportCache.current.keys().next().value;
+              if (oldest) reportCache.current.delete(oldest);
+            }
+            setReport(result);
+            setReportQuery(normalizedQuery.toLowerCase());
+            setRetry(0);
+          }
         })
         .catch(() => {
           // Parser/SQLite errors may contain paths or transcript excerpts.
@@ -46,7 +66,7 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
         .finally(() => {
           if (!cancelled) setLoading(false);
         });
-    }, 200);
+    }, 120);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
@@ -73,7 +93,7 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
       )
       .map((session) => ({ session, sequence: null, snippet: null }));
     const seen = new Set(titleMatches.map((result) => `${result.session.id}:title`));
-    const bodyMatches = (report?.results ?? [])
+    const bodyMatches = (reportQuery === q ? report?.results ?? [] : [])
       .filter((hit) => !seen.has(`${hit.session.id}:${hit.sequence}`))
       .map((hit) => ({
         session: hit.session,
@@ -81,7 +101,7 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
         snippet: hit.snippet,
       }));
     return [...titleMatches, ...bodyMatches];
-  }, [projects, query, report, sessions]);
+  }, [projects, query, report, reportQuery, sessions]);
 
   useEffect(() => {
     if (!isOpen) return;
