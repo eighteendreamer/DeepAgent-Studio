@@ -189,10 +189,17 @@ export function ResizablePanels({ label, children, onLayoutChange, className, ov
   }
 
   function commit() {
+    panelRefs.current.forEach(node => node?.style.removeProperty("--panel-slide"));
     const values = sizes.map(size => size.get());
     setFree(configs.map(() => false));
     setShares(toShares(values));
     onLayoutChange?.(toShares(values));
+  }
+
+  /** Keep the open width while a pane slides shut or open, so the contents move instead of reflowing. */
+  function pinSlide(index: number, width: number) {
+    if (width < 1) return;
+    panelRefs.current[index]?.style.setProperty("--panel-slide", `${width}px`);
   }
 
   /** Springs panes to new widths from wherever they are, keeping their velocity, then hands the limits back to CSS. */
@@ -203,6 +210,11 @@ export function ResizablePanels({ label, children, onLayoutChange, className, ov
     // Assistive technology hears the destination right away rather than after the spring's tail settles.
     setShares(toShares(finals));
     const moving = targets.flatMap((target, index) => target === null || Math.abs(target - sizes[index]!.get()) < .01 ? [] : [[index, target] as const]);
+    moving.forEach(([index, target]) => {
+      const current = sizes[index]!.get();
+      if (target <= .5 && current > 1) pinSlide(index, current);
+      else if (current <= .5 && target > 1) pinSlide(index, target);
+    });
     let pending = moving.length;
     const done = () => { if (token.current === mine) commit(); };
     if (reduced || !pending) { moving.forEach(([index, target]) => sizes[index]!.jump(target)); done(); return; }

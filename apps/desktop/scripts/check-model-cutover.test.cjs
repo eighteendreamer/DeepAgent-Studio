@@ -243,3 +243,17 @@ test("a completed save cannot apply configuration to an unmounted wizard", async
   await apply();
   assert.equal(calls.some(call => ["open", "applied"].includes(call[0])), false);
 });
+
+test("reloading while onboarding is active covers the workspace and title bar before the wizard chunk loads", () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, "../src/main.tsx"), "utf8");
+  const appSource = fs.readFileSync(path.join(__dirname, "../src/App.tsx"), "utf8");
+  const stylesSource = fs.readFileSync(path.join(__dirname, "../src/styles.css"), "utf8");
+  assert.match(mainSource, /isOnboardingPending\(/);
+  assert.match(mainSource, /onboarding-overlay onboarding-suspense-cover/);
+  const onboardingBlock = appSource.slice(appSource.indexOf("{showOnboarding && ("));
+  assert.equal(onboardingBlock.includes("fallback={null}"), false, "lazy OnboardingWizard must not leave workspace uncovered");
+  assert.match(onboardingBlock, /onboarding-overlay onboarding-suspense-cover/);
+  assert.match(appSource, /className="app-workspace"[\s\S]{0,160}inert=\{showOnboarding \|\| undefined\}/);
+  assert.match(stylesSource, /\.onboarding-suspense-cover\s*\{[^}]*background-color:\s*var\(--theme-bg\)/);
+  assert.match(stylesSource, /body:has\(\.onboarding-overlay\)\s*\.app-titlebar\s*\{[^}]*background-color:\s*var\(--theme-bg\)\s*!important/);
+});

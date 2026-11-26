@@ -41,7 +41,8 @@ html.theme-custom-background :is(
   #root > .bg-sidebar-bg,
   .app-content-frame .app-main-surface,
   [data-app-surface="workspace"],
-  .app-sidebar-region .app-conversation-sidebar
+  .app-sidebar-region .app-conversation-sidebar,
+  .app-sidebar-region .remote-sidebar
 ) {
   background-color: transparent !important;
 }
@@ -59,7 +60,6 @@ html.theme-custom-background :is(
 /* Readability follows content instead of covering the entire work area. */
 html.theme-custom-background :is(
   [data-app-surface="caption"],
-  .app-chat-header > *,
   [data-app-surface="workspace"] > header
 ) {
   background-color: var(--wallpaper-caption);

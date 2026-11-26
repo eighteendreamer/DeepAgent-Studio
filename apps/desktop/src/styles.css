@@ -732,6 +732,23 @@ body:has(.app-workspace[data-active-surface="remote"]) button.bg-text-base:disab
   transition: border-color 150ms, box-shadow 150ms;
 }
 .onboarding-key-field:focus-within { border-color: var(--theme-text-secondary); }
+.onboarding-key-field > input {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+/* Password managers paint a blue fill on autofilled secrets. Cover it with the card color. */
+.onboarding-key-field > input:-webkit-autofill,
+.onboarding-key-field > input:-webkit-autofill:hover,
+.onboarding-key-field > input:-webkit-autofill:focus,
+.onboarding-key-field > input:-webkit-autofill:active {
+  -webkit-text-fill-color: var(--theme-fg);
+  caret-color: var(--theme-fg);
+  border: 0;
+  transition: background-color 99999s ease-out;
+  -webkit-box-shadow: 0 0 0 1000px var(--theme-bg) inset;
+  box-shadow: 0 0 0 1000px var(--theme-bg) inset;
+}
 .onboarding-key-field.onboarding-key-invalid { border-color: #c44949; }
 .onboarding-inline-error { display: grid; grid-template-rows: 0fr; opacity: 0; color: #c44949; font-size: 11px; line-height: 19px; transition: grid-template-rows 200ms, opacity 200ms; }
 .onboarding-inline-error > div { min-height: 0; overflow: hidden; }
@@ -779,6 +796,8 @@ body:has(.app-workspace[data-active-surface="remote"]) button.bg-text-base:disab
 .onboarding-language-menu[data-state=closed] { animation: onboarding-menu-out 140ms ease-in; }
 .onboarding-language-trigger { color: var(--theme-fg); }
 .onboarding-overlay { transition: color 180ms; }
+.onboarding-suspense-cover { background-color: var(--theme-bg); }
+body:has(.onboarding-overlay) .app-titlebar { background-color: var(--theme-bg) !important; }
 .onboarding-overlay .onboarding-card, .onboarding-overlay .onboarding-door, .onboarding-overlay .onboarding-emblem { transition: background-color 180ms, border-color 180ms, color 180ms; }
 
 @keyframes onboarding-card-in { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }

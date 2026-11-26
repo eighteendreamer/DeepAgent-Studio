@@ -7,7 +7,7 @@ import {
   type ConversationModePreview,
 } from "./components/conversationModePreview";
 import { summarizeWebSearch } from "./components/chat-timeline/webSearchSummary";
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { SurfaceVisibility } from "./components/ui/SurfaceVisibility";
 import { useAppKeyboardShortcuts } from "./keyboardShortcuts";
 import { SettingsView } from "./components/SettingsView";
@@ -159,6 +159,78 @@ function runUiTransition(update: () => void) {
 function readLeftSidebarOpen(): boolean {
   if (typeof window === "undefined") return true;
   return window.localStorage.getItem(LEFT_SIDEBAR_OPEN_KEY) !== "false";
+}
+
+interface DirectoryControl {
+  toggle: () => void;
+  dismiss: () => void;
+  closeIfCompact: () => void;
+}
+
+/** Owns the directory collapse so toggling it does not re-render the session list or the chat. */
+function DirectoryFrame({ control, sidebar, main, overlaySize, mainRef, sidebarRef }: {
+  control: RefObject<DirectoryControl>;
+  sidebar: ReactNode;
+  main: ReactNode;
+  overlaySize: number;
+  mainRef: RefObject<HTMLElement | null>;
+  sidebarRef: RefObject<HTMLDivElement | null>;
+}) {
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => !window.matchMedia("(max-width: 740px)").matches && readLeftSidebarOpen());
+  const [isCompactLayout, setIsCompactLayout] = useState(() => window.matchMedia("(max-width: 740px)").matches);
+  const compactRef = useRef(isCompactLayout);
+  compactRef.current = isCompactLayout;
+  const dismiss = useCallback(() => {
+    setIsSidebarOpen(false);
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-sidebar-toggle="titlebar"]')?.focus());
+  }, []);
+  const toggle = useCallback(() => setIsSidebarOpen(open => !open), []);
+  control.current = {
+    toggle,
+    dismiss,
+    closeIfCompact: () => { if (compactRef.current) setIsSidebarOpen(false); },
+  };
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 740px)");
+    const resize = () => {
+      setIsCompactLayout(media.matches);
+      setIsSidebarOpen(media.matches ? false : readLeftSidebarOpen());
+    };
+    media.addEventListener("change", resize);
+    return () => media.removeEventListener("change", resize);
+  }, []);
+
+  useEffect(() => {
+    const mainSurface = mainRef.current;
+    if (mainSurface) mainSurface.inert = isCompactLayout && isSidebarOpen;
+    if (!isCompactLayout || !isSidebarOpen) return;
+    const frame = requestAnimationFrame(() => sidebarRef.current?.querySelector<HTMLButtonElement>("button")?.focus());
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) dismiss();
+    };
+    window.addEventListener("keydown", escape);
+    return () => {
+      if (mainSurface) mainSurface.inert = false;
+      cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", escape);
+    };
+  }, [isCompactLayout, isSidebarOpen, dismiss, mainRef, sidebarRef]);
+
+  useEffect(() => {
+    if (!isCompactLayout) window.localStorage.setItem(LEFT_SIDEBAR_OPEN_KEY, String(isSidebarOpen));
+  }, [isSidebarOpen, isCompactLayout]);
+
+  return <ResizablePanels className="app-content-frame" label="目录与主工作区" overlay={isCompactLayout ? 0 : undefined}>
+    <ResizablePanel id="app-directory-panel" label="目录" defaultSize={22} minSize={200} maxSize={360}
+      overlaySize={overlaySize} collapsible collapsed={!isSidebarOpen}
+      onCollapsedChange={collapsed => { if (collapsed) dismiss(); else setIsSidebarOpen(true); }} className="app-sidebar-panel">
+      {sidebar}
+    </ResizablePanel>
+    <ResizablePanel id="app-main-panel" label="主工作区" defaultSize={78} minSize={360} className="app-main-panel">
+      {main}
+    </ResizablePanel>
+  </ResizablePanels>;
 }
 
 interface SessionCompletedPayload {
@@ -2714,8 +2786,7 @@ export function App() {
     onOpenTarget: (target: string) => { void openSessionTarget(id, target).catch((error) => message.error(String(error))); },
   });
 
-  const [isSidebarOpen, setIsSidebarOpen] = useState(() => !window.matchMedia("(max-width: 740px)").matches && readLeftSidebarOpen());
-  const [isCompactLayout, setIsCompactLayout] = useState(() => window.matchMedia("(max-width: 740px)").matches);
+  const directoryControl = useRef<DirectoryControl>({ toggle() {}, dismiss() {}, closeIfCompact() {} });
   const mainSurfaceRef = useRef<HTMLElement>(null);
   const sidebarRegionRef = useRef<HTMLDivElement>(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -2726,54 +2797,14 @@ export function App() {
   // Remote Connection State
   const [remoteConnection, setRemoteConnection] = useState<SshConnection | null>(null);
 
-  const toggleLeftSidebar = useCallback(() => {
-    // Arc owns layout motion; toolbar buttons and drag collapse share this state.
-    setIsSidebarOpen((open) => !open);
-  }, []);
-
-  const dismissLeftSidebar = useCallback(() => {
-    setIsSidebarOpen(false);
-    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-sidebar-toggle="titlebar"]')?.focus());
-  }, []);
-
-  useEffect(() => {
-    const media = window.matchMedia("(max-width: 740px)");
-    const resize = () => {
-      setIsCompactLayout(media.matches);
-      setIsSidebarOpen(media.matches ? false : readLeftSidebarOpen());
-    };
-    media.addEventListener("change", resize);
-    return () => media.removeEventListener("change", resize);
-  }, []);
-
-  useEffect(() => {
-    const main = mainSurfaceRef.current;
-    if (main) main.inert = isCompactLayout && isSidebarOpen;
-    if (!isCompactLayout || !isSidebarOpen) return;
-    const frame = requestAnimationFrame(() => sidebarRegionRef.current?.querySelector<HTMLButtonElement>("button")?.focus());
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) dismissLeftSidebar();
-    };
-    window.addEventListener("keydown", escape);
-    return () => {
-      if (main) main.inert = false;
-      cancelAnimationFrame(frame);
-      window.removeEventListener("keydown", escape);
-    };
-  }, [isCompactLayout, isSidebarOpen, dismissLeftSidebar]);
-
   const onSelectSettingsCategory = useCallback((categoryId: string) => {
     runUiTransition(() => {
       setActiveSettingsCategory(categoryId);
     });
   }, []);
 
-  useEffect(() => {
-    if (!isCompactLayout) window.localStorage.setItem(LEFT_SIDEBAR_OPEN_KEY, String(isSidebarOpen));
-  }, [isSidebarOpen, isCompactLayout]);
-
   useAppKeyboardShortcuts({
-    goBack, goForward, toggleSidebar: toggleLeftSidebar, newChat: onNewChat,
+    goBack, goForward, toggleSidebar: () => directoryControl.current.toggle(), newChat: onNewChat,
     archiveChat: () => { if (activeId && view === "chat") onArchiveSession(activeId); },
     togglePin: () => { if (activeSession && view === "chat") onPinSession(activeSession.id, !activeSession.pinned); },
     openNewWindow: () => { if (activeId && view === "chat") onOpenSessionInNewWindow(activeId); },
@@ -2815,7 +2846,7 @@ export function App() {
       ? null
       : activeId;
 
-  const closeCompactSidebar = () => { if (isCompactLayout) setIsSidebarOpen(false); };
+  const closeCompactSidebar = () => directoryControl.current.closeIfCompact();
   const navigateFromRail = (next: View) => { navigateTo(activeId, next); closeCompactSidebar(); };
 
   return (
@@ -2826,14 +2857,19 @@ export function App() {
       <TrustDialog projectPath={activeProjectPath} />
       <DesktopUpdateController />
       <CustomTitleBar
-        onToggleSidebar={toggleLeftSidebar}
+        onToggleSidebar={() => directoryControl.current.toggle()}
         canGoBack={canGoBack}
         canGoForward={canGoForward}
         onBack={goBack}
         onForward={goForward}
       />
 
-      <div className="app-workspace" data-sidebar-open={isSidebarOpen} data-active-surface={view}>
+      <div
+        className="app-workspace"
+        data-active-surface={view}
+        aria-hidden={showOnboarding || undefined}
+        inert={showOnboarding || undefined}
+      >
         <AppNavigationRail activeSurface={view}
           onHome={() => navigateFromRail("start")}
           onNewChat={() => { onNewChat(); closeCompactSidebar(); }}
@@ -2843,11 +2879,10 @@ export function App() {
           onOpenRemote={() => navigateFromRail("remote")}
           onOpenCanvas={() => { void openStudioCanvasWindow().catch(error => message.error(`打开无限画板失败：${String(error)}`)); closeCompactSidebar(); }}
           onOpenSettings={() => navigateFromRail("settings")} onPrepareSurface={preloadSurface} onLogout={onLogout} />
-        <ResizablePanels className="app-content-frame" label="目录与主工作区" overlay={isCompactLayout ? 0 : undefined}>
-        <ResizablePanel id="app-directory-panel" label="目录" defaultSize={22} minSize={200} maxSize={360}
-          overlaySize={view === "settings" || view === "remote" ? 240 : 256} collapsible collapsed={!isSidebarOpen}
-          onCollapsedChange={(collapsed) => { if (collapsed) dismissLeftSidebar(); else setIsSidebarOpen(true); }} className="app-sidebar-panel">
-        <div ref={sidebarRegionRef} id="app-context-sidebar" className="app-sidebar-region">
+        <DirectoryFrame control={directoryControl}
+          overlaySize={view === "settings" || view === "remote" ? 240 : 256}
+          mainRef={mainSurfaceRef} sidebarRef={sidebarRegionRef}
+          sidebar={<div ref={sidebarRegionRef} id="app-context-sidebar" className="app-sidebar-region">
           {view !== "settings" && view !== "remote" && (
             <div className="flex h-full w-full flex-shrink-0 overflow-hidden">
               <Sidebar
@@ -2883,7 +2918,7 @@ export function App() {
                 onEditProject={onEditProject}
                 onAddProjectSection={() => setSectionDialogFor({ session: null })}
                 onArchiveProject={onArchiveProject}
-                onCollapse={dismissLeftSidebar}
+                onCollapse={() => directoryControl.current.dismiss()}
                 runningSessionIds={runningSessionIds}
               />
             </div>
@@ -2910,11 +2945,8 @@ export function App() {
               </Suspense>
             </div>
           )}
-        </div>
-        </ResizablePanel>
-
-        <ResizablePanel id="app-main-panel" label="主工作区" defaultSize={78} minSize={360} className="app-main-panel">
-        <main
+        </div>}
+          main={<main
           ref={mainSurfaceRef}
           className="app-main-surface relative flex flex-1 overflow-hidden"
         >
@@ -3022,9 +3054,8 @@ export function App() {
             )}
           </Suspense>
           </MessageSendMotionContext.Provider>
-        </main>
-        </ResizablePanel>
-        </ResizablePanels>
+        </main>}
+        />
       </div>
 
       {/* Overlays */}
@@ -3041,7 +3072,14 @@ export function App() {
       )}
 
       {showOnboarding && (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <div
+              className="onboarding-overlay onboarding-suspense-cover absolute top-8 inset-x-0 bottom-0 z-50"
+              aria-busy="true"
+            />
+          }
+        >
           <OnboardingWizard
             onComplete={() => {
               setShowOnboarding(false);

@@ -148,6 +148,7 @@ export const ConversationRail = memo(function ConversationRail({ turns, readingP
           className="pointer-events-auto relative w-10 max-h-full" style={{ height: trackHeight }}
           onKeyDown={onKeyDown}>
           <div ref={railRef} data-rail-scroll className="h-full overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            style={{ maskImage: `linear-gradient(to bottom, ${viewport.top > edgeInset + 1 ? "transparent" : "#000"}, #000 20px, #000 calc(100% - 20px), ${viewport.top + viewport.height < edgeInset + trackHeight - 1 ? "transparent" : "#000"})` }}
             onScroll={schedulePaint} onPointerMove={onPointerMove}
             onPointerLeave={() => { pointerInside.current = false; resetGradient(); }}>
             <div className="relative w-full" style={{ height: trackHeight + 2 * edgeInset }}>
@@ -162,8 +163,6 @@ export const ConversationRail = memo(function ConversationRail({ turns, readingP
               </div>
             </div>
           </div>
-          {viewport.top > edgeInset + 1 && <div className="pointer-events-none absolute inset-x-0 top-0 h-5 bg-gradient-to-b from-bg-base to-transparent" />}
-          {viewport.top + viewport.height < edgeInset + trackHeight - 1 && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-bg-base to-transparent" />}
         </nav>
         {turn && <HoverCardContent side="right" sideOffset={8} align="center" continuous
           className="w-[min(320px,calc(100vw-80px))] max-w-none p-3"

@@ -23,10 +23,28 @@ function resolveRootView() {
   return <MainApp />;
 }
 
+function isOnboardingPending(): boolean {
+  try {
+    const rawHash = window.location.hash.startsWith("#")
+      ? window.location.hash.slice(1)
+      : window.location.hash;
+    if (new URLSearchParams(rawHash).get("window") === "canvas") return false;
+    return !window.localStorage.getItem("onboarding_complete");
+  } catch {
+    return false;
+  }
+}
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <ThemeProvider>
-      <Suspense fallback={<div className="h-screen w-full bg-sidebar-bg" />}>
+      <Suspense
+        fallback={
+          isOnboardingPending()
+            ? <div className="onboarding-overlay onboarding-suspense-cover h-screen w-full" aria-busy="true" />
+            : <div className="h-screen w-full bg-sidebar-bg" />
+        }
+      >
         {resolveRootView()}
       </Suspense>
     </ThemeProvider>

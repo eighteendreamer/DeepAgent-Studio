@@ -32,15 +32,15 @@ function UsageDropdown<T extends string>({ value, onChange, options, label, icon
       {icon}<span>{options.find(option => option.value === value)?.label}</span>
       <ChevronDown className="size-3.5" />
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end">
+    <DropdownMenuContent align="end" className="usage-dropdown-menu">
       <DropdownMenuGroup>
         <DropdownMenuLabel>{label}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={value} onValueChange={(next: unknown) => {
           const option = options.find(item => item.value === next);
           if (option) onChange(option.value);
         }}>
-          {options.map(option => <DropdownMenuRadioItem key={option.value} value={option.value}>
-            {option.label}
+          {options.map(option => <DropdownMenuRadioItem key={option.value} className="usage-dropdown-item" value={option.value}>
+            <span>{option.label}</span>
           </DropdownMenuRadioItem>)}
         </DropdownMenuRadioGroup>
       </DropdownMenuGroup>

@@ -30,7 +30,13 @@
   border-radius: 8px;
 }
 .usage-dropdown:hover, .usage-dropdown[data-popup-open] { background: var(--theme-hover); color: var(--theme-fg); }
-.usage-dropdown > span { flex: 1; text-align: left; }
+.usage-dropdown > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.usage-dropdown-menu {
+  width: max(var(--anchor-width), min(16rem, calc(100vw - 1.5rem)));
+  max-width: calc(100vw - 1.5rem);
+  max-height: min(17.5rem, var(--available-height, 17.5rem));
+}
+.usage-dropdown-item > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .usage-dropdown > svg { color: var(--theme-text-secondary); }
 .usage-date-line { margin-top: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--theme-text-secondary); font-size: 11px; }
 .usage-date-line > span + span { padding-left: 12px; border-left: 1px solid var(--usage-line); opacity: .8; }
@@ -62,10 +68,12 @@
 .usage-day-details dt { color: var(--theme-text-secondary); }
 .usage-day-details dd { font-weight: 500; }
 .usage-day-help { margin-top: 20px; color: var(--theme-text-secondary); font-size: 10px; line-height: 1.7; }
-.usage-trend-chart { width: 100%; height: 155px; }
+.usage-trend-chart { width: 100%; }
+/* The plot sits on the theme surface, so the wallpaper does not show through the series. */
+html.theme-custom-background .usage-trend-chart { background-color: var(--theme-elevated); }
 .usage-chart-error { color: var(--theme-text-secondary); font-size: 11px; }
 .usage-model-scroll {
-  height: 280px;
+  height: min(280px, 42vh);
   min-height: 0;
   overflow: auto;
   margin-top: 18px;
@@ -77,9 +85,21 @@
 .usage-model-scroll::-webkit-scrollbar-track, .usage-model-scroll::-webkit-scrollbar-corner { background: transparent; }
 .usage-model-scroll::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--theme-fg) 25%, transparent); border-radius: 6px; }
 .usage-model-scroll::-webkit-scrollbar-button { display: none; }
-.usage-model-table { width: 100%; min-width: 640px; white-space: nowrap; border-collapse: collapse; font-size: 11px; text-align: left; }
+.usage-model-table { width: 100%; min-width: 640px; white-space: nowrap; border-collapse: separate; border-spacing: 0; font-size: 11px; text-align: left; }
 .usage-model-table th { font-weight: 400; }
-.usage-model-table thead th { color: var(--theme-text-secondary); border-bottom: 1px solid var(--usage-line); padding-bottom: 10px; }
+.usage-model-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  color: var(--theme-text-secondary);
+  background: var(--theme-elevated);
+  border-bottom: 1px solid var(--usage-line);
+  padding-bottom: 10px;
+}
+html.theme-custom-background .usage-model-table thead th {
+  background: var(--wallpaper-card);
+  backdrop-filter: blur(8px);
+}
 .usage-model-table tbody th { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .usage-model-table tbody th, .usage-model-table td { padding-top: 12px; color: var(--theme-text-secondary); }
 .usage-model-table thead th:not(:first-child), .usage-model-table td { text-align: right; padding-left: 12px; }

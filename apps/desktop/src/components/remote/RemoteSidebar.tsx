@@ -330,7 +330,7 @@ export function RemoteSidebar({
   );
 
   return (
-    <aside className="flex h-full w-full min-w-0 flex-col bg-sidebar-bg no-select pb-2">
+    <aside className="remote-sidebar flex h-full w-full min-w-0 flex-col bg-sidebar-bg no-select pb-2">
       {confirmation.prompt}
       <SshHostTrustManager connection={trustConnection} onClose={() => setTrustConnection(null)} onChanged={() => {
         void loadConnections();
