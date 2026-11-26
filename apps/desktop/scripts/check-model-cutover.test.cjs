@@ -272,3 +272,37 @@ test("onboarding left pane renders the Arc CardStack banner with valid local pla
     assert.ok(fs.existsSync(assetPath), `missing banner placeholder asset: ${image}`);
   }
 });
+
+test("onboarding inserts sandbox installation before sandbox permissions using Arc Progress and Stepper", () => {
+  const installSource = fs.readFileSync(path.join(__dirname, "../src/components/OnboardingSandboxInstall.tsx"), "utf8");
+  const installAst = ts.createSourceFile("OnboardingSandboxInstall.tsx", installSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let phaseFn;
+  function findPhaseFn(node) {
+    if (ts.isFunctionDeclaration(node) && node.name?.text === "phaseFromSandboxStatus") {
+      phaseFn = node.getText(installAst).replace(/^export /, "");
+    }
+    ts.forEachChild(node, findPhaseFn);
+  }
+  findPhaseFn(installAst);
+  assert.ok(phaseFn, "phaseFromSandboxStatus must exist");
+  const phaseMod = { exports: {} };
+  vm.runInNewContext(
+    ts.transpileModule(`${phaseFn}\nmodule.exports = { phaseFromSandboxStatus };`, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    }).outputText,
+    { module: phaseMod, exports: phaseMod.exports },
+  );
+  const { phaseFromSandboxStatus } = phaseMod.exports;
+  assert.equal(phaseFromSandboxStatus({ supported: false, ready: false, box_name: "DeepAgentStudio", message: "" }), "unsupported");
+  assert.equal(phaseFromSandboxStatus({ supported: true, ready: true, box_name: "DeepAgentStudio", message: "" }), "ready");
+  assert.equal(phaseFromSandboxStatus({ supported: true, ready: false, box_name: "DeepAgentStudio", bundled_installer: "setup.exe", message: "" }), "needs_install");
+  assert.equal(phaseFromSandboxStatus({ supported: true, ready: false, box_name: "DeepAgentStudio", bundled_installer: null, message: "" }), "unavailable");
+
+  assert.match(installSource, /from "\.\/arc\/progress\/progress"/);
+  assert.match(installSource, /from "\.\/arc\/stepper\/stepper"/);
+  assert.match(installSource, /sandboxieStatus/);
+  assert.match(installSource, /sandboxieInstall/);
+  assert.doesNotMatch(installSource, /sandboxieInitialize/, "onboarding sandbox step installs only; no warmup initialization");
+  assert.ok(source.indexOf("沙箱安装") < source.indexOf("沙箱权限"), "sandbox install step must precede sandbox permissions");
+  assert.match(source, /step === 5 \?/);
+});

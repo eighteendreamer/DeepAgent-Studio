@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { continuousRadius, CORNER_CURVATURE } from "../theme/continuousCorners";
-import { Check, Eye, EyeOff, FolderOpen, Globe, LoaderCircle, Lock, LockOpen, MessagesSquare, Monitor, Moon, Shield, SlidersHorizontal, Sun, Terminal } from "lucide-react";
+import { Check, Eye, EyeOff, FolderOpen, Globe, LoaderCircle, Lock, LockOpen, MessagesSquare, Monitor, Moon, Package, Shield, SlidersHorizontal, Sun, Terminal } from "lucide-react";
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from "framer-motion";
 import { getWelcomeName, isTauri, setSandboxMode, setWelcomeName as persistWelcomeName, type SandboxMode } from "../api";
+import type { SandboxieStatus } from "../types";
 import { connectHarnessProvider, listHarnessProviders, type HarnessProviderView } from "../harnessModelsApi";
 import { message } from "./message";
 import { useTranslation } from "react-i18next";
@@ -11,6 +12,7 @@ import { startOnboardingEntrance, type OnboardingEntrance } from "./onboardingEn
 import { ONBOARDING_EASE, OnboardingChoices, OnboardingPanel } from "./onboardingMotion";
 import { OnboardingBanner } from "./OnboardingBanner";
 import { OnboardingProviderSheet } from "./OnboardingProviderSheet";
+import { OnboardingSandboxInstall } from "./OnboardingSandboxInstall";
 import "./OnboardingWizard.css";
 import { Button } from "./arc/button/button";
 import { Input } from "./arc/input/input";
@@ -20,6 +22,7 @@ const STEPS = [
   { title: "连接你的 API", description: "", icon: Lock },
   { title: "选择系统主题", description: "自定义界面的外观", icon: Monitor },
   { title: "选择语言", description: "请选择你熟悉的系统语言", icon: Globe },
+  { title: "沙箱安装", description: "首次使用前安装隔离引擎，安装后由系统自动调用。", icon: Package },
   { title: "沙箱权限", description: "设置工具最多可以访问和修改哪里", icon: Shield },
   { title: "工作模式", description: "选择适合你的工作方式", icon: SlidersHorizontal },
 ] as const;
@@ -77,6 +80,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   const [language, setLanguage] = useState(() => SUPPORTED_LANGUAGES.some(item => item.id === i18n.language) ? i18n.language : "zh");
   const [workMode, setWorkMode] = useState<"code" | "daily">("code");
   const [sandboxMode, setSandboxModeState] = useState<SandboxMode>("workspace_write");
+  const [sandboxStatus, setSandboxStatus] = useState<SandboxieStatus | null>(null);
   const [welcomeName, setWelcomeName] = useState(() => localStorage.getItem("userName")?.trim() || "");
 
   useEffect(() => {
@@ -344,28 +348,39 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
                       void i18n.changeLanguage(item.id).then(() => { if (mountedRef.current) setLanguage(item.id); }).catch(error => { console.error("onboarding language change failed:", error); message.error("语言切换失败，请重试"); });
                   } }))} />
               )}
-              {step === 3 && <OnboardingChoices<SandboxMode> label="沙箱权限" value={sandboxMode} onChange={setSandboxModeState} layout="sandbox" options={[
+              {step === 3 && (
+                <OnboardingSandboxInstall
+                  status={sandboxStatus}
+                  onStatusChange={setSandboxStatus}
+                  onBack={() => goToStep(2)}
+                  onNext={() => goToStep(4)}
+                  onSkip={() => goToStep(4)}
+                />
+              )}
+              {step === 4 && <OnboardingChoices<SandboxMode> label="沙箱权限" value={sandboxMode} onChange={setSandboxModeState} layout="sandbox" options={[
                 { id: "read_only", title: "只读模式", description: "只能阅读当前项目文件，不能修改文件。", icon: Eye },
                 { id: "workspace_write", title: "项目内读写", description: "允许读取和修改当前项目，推荐日常开发使用。", icon: FolderOpen, recommended: true },
                 { id: "full_access", title: "完全访问", description: "允许读写项目外文件，适合跨目录操作时使用。", icon: LockOpen },
               ]} />}
-              {step === 4 && <OnboardingChoices<"code" | "daily"> label="工作模式" value={workMode} onChange={setWorkMode} layout="work" options={[
+              {step === 5 && <OnboardingChoices<"code" | "daily"> label="工作模式" value={workMode} onChange={setWorkMode} layout="work" options={[
                 { id: "code", title: "适用于编程", description: "更具技术性的回复和控制", icon: Terminal },
                 { id: "daily", title: "适用于日常工作", description: "同样强大，技术细节更少", icon: MessagesSquare },
               ]} />}
-              <footer className={`onboarding-actions ${step === 0 ? "onboarding-actions-connect" : ""}`}>
-                {step > 0 && <Button variant="secondary" className="onboarding-back" onClick={() => goToStep(step - 1)}>上一步</Button>}
-                {step === 0 ? (
-                  <motion.div initial="expanded" animate={connectAnimation} variants={{ expanded: { width: "100%", borderRadius: `${continuousRadius(12)}px`, "--connect-corner-curvature": CORNER_CURVATURE }, collapsed: { width: "46px", borderRadius: "23px", "--connect-corner-curvature": 1 } }} className="onboarding-connect-control">
-                  <Button animateLabel={false} onClick={() => { void handleConnect(); }} disabled={!providerId || !apiKey.trim() || isConnecting} aria-busy={isConnecting} aria-label={{ idle: "确定连接", connecting: "正在连接", success: "连接成功", error: "重试连接" }[connectState]} data-connect-state={connectState} className="onboarding-primary w-full min-w-0 overflow-hidden px-0 disabled:opacity-50 data-[connect-state=connecting]:disabled:opacity-100 data-[connect-state=success]:disabled:opacity-100">
-                    <motion.span key={connectState} initial={reducedMotion ? false : { opacity: 0, scale: connectState === "success" ? 0.72 : 1 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: reducedMotion ? 0 : 0.18, ease: ONBOARDING_EASE }} className="inline-flex items-center justify-center gap-2 whitespace-nowrap" aria-hidden="true">
-                      {connectState === "connecting" ? <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" /> : connectState === "success" ? <Check className="h-[18px] w-[18px]" strokeWidth={2.25} /> : connectState === "error" ? "重试连接" : "确定连接"}
-                    </motion.span>
-                  </Button></motion.div>
-                ) : step === 4 ? (
-                  <Button ref={finishButtonRef} onClick={handleFinish} disabled={isFinishing} className="onboarding-primary flex-1" aria-busy={isFinishing}>{isFinishing && <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />}{isFinishing ? "保存中…" : "进入系统"}</Button>
-                ) : <Button className="onboarding-primary flex-1" onClick={() => goToStep(step + 1)}>下一步</Button>}
-              </footer>
+              {step !== 3 && (
+                <footer className={`onboarding-actions ${step === 0 ? "onboarding-actions-connect" : ""}`}>
+                  {step > 0 && <Button variant="secondary" className="onboarding-back" onClick={() => goToStep(step - 1)}>上一步</Button>}
+                  {step === 0 ? (
+                    <motion.div initial="expanded" animate={connectAnimation} variants={{ expanded: { width: "100%", borderRadius: `${continuousRadius(12)}px`, "--connect-corner-curvature": CORNER_CURVATURE }, collapsed: { width: "46px", borderRadius: "23px", "--connect-corner-curvature": 1 } }} className="onboarding-connect-control">
+                    <Button animateLabel={false} onClick={() => { void handleConnect(); }} disabled={!providerId || !apiKey.trim() || isConnecting} aria-busy={isConnecting} aria-label={{ idle: "确定连接", connecting: "正在连接", success: "连接成功", error: "重试连接" }[connectState]} data-connect-state={connectState} className="onboarding-primary w-full min-w-0 overflow-hidden px-0 disabled:opacity-50 data-[connect-state=connecting]:disabled:opacity-100 data-[connect-state=success]:disabled:opacity-100">
+                      <motion.span key={connectState} initial={reducedMotion ? false : { opacity: 0, scale: connectState === "success" ? 0.72 : 1 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: reducedMotion ? 0 : 0.18, ease: ONBOARDING_EASE }} className="inline-flex items-center justify-center gap-2 whitespace-nowrap" aria-hidden="true">
+                        {connectState === "connecting" ? <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" /> : connectState === "success" ? <Check className="h-[18px] w-[18px]" strokeWidth={2.25} /> : connectState === "error" ? "重试连接" : "确定连接"}
+                      </motion.span>
+                    </Button></motion.div>
+                  ) : step === 5 ? (
+                    <Button ref={finishButtonRef} onClick={handleFinish} disabled={isFinishing} className="onboarding-primary flex-1" aria-busy={isFinishing}>{isFinishing && <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />}{isFinishing ? "保存中…" : "进入系统"}</Button>
+                  ) : <Button className="onboarding-primary flex-1" onClick={() => goToStep(step + 1)}>下一步</Button>}
+                </footer>
+              )}
             </OnboardingPanel>
           </AnimatePresence>
         </div>
