@@ -7,42 +7,62 @@ const ts = require("typescript");
 
 const source = fs.readFileSync(path.join(__dirname, "../src/components/OnboardingWizard.tsx"), "utf8");
 const ast = ts.createSourceFile("OnboardingWizard.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-let handler;
+const wizardHandlers = {};
 function visit(node) {
-  if (ts.isVariableDeclaration(node) && node.name.getText(ast) === "handleConnect") handler = node.initializer.getText(ast);
+  if (ts.isVariableDeclaration(node) && ["waitConnectMotion", "applyProvider", "handleConnect"].includes(node.name.getText(ast))) {
+    wizardHandlers[node.name.getText(ast)] = node.initializer.getText(ast);
+  }
   ts.forEachChild(node, visit);
 }
 visit(ast);
-assert.ok(handler);
-const compiled = ts.transpileModule(`module.exports = ${handler};`, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-}).outputText;
+assert.ok(wizardHandlers.waitConnectMotion && wizardHandlers.applyProvider && wizardHandlers.handleConnect);
+const compiled = ts.transpileModule(
+  `const waitConnectMotion = ${wizardHandlers.waitConnectMotion};
+const handleConnect = ${wizardHandlers.handleConnect};
+const applyProvider = ${wizardHandlers.applyProvider};
+module.exports = { connect: handleConnect, applyProvider };`,
+  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } },
+).outputText;
 
 function fixture(overrides = {}) {
   const calls = [], module = { exports: {} };
   const context = {
     module, apiKey: " synthetic-key ", providerId: "layso",
-    connectPendingRef: { current: false }, movingRef: { current: false },
-    mountedRef: { current: true }, reducedMotion: true, ONBOARDING_EASE: [],
+    connectPendingRef: { current: false }, connectTimerRef: { current: null },
+    movingRef: { current: false }, mountedRef: { current: true },
+    reducedMotion: true, ONBOARDING_EASE: [], setTimeout, clearTimeout,
     isTauri: () => true, console: { error() {} },
     message: { error: text => calls.push(["notice", text]) },
+    setApiKey: value => calls.push(["apiKey", value]),
+    setKeyVisible: value => calls.push(["keyVisible", value]),
+    setProviders: updater => calls.push(["providers", typeof updater === "function" ? updater([]) : updater]),
+    setProviderId: value => calls.push(["providerId", value]),
     setIsConnecting: value => calls.push(["busy", value]),
     setConnectError: value => calls.push(["error", value]),
-    setConnectState() {}, connectAnimation: { start: async () => {} },
-    inputRef: { current: { focus() {} } }, goToStep: value => calls.push(["step", value]),
+    setConnectState: value => calls.push(["state", value]),
+    connectAnimation: {
+      start: async target => { calls.push(["animate", target]); },
+      set: target => { calls.push(["animateSet", target]); },
+    },
+    inputRef: { current: { focus() { calls.push(["focus"]); } } },
+    goToStep: value => calls.push(["step", value]),
     connectHarnessProvider: async (...args) => { calls.push(["connect", ...args]); },
     ...overrides,
   };
   vm.runInNewContext(compiled, context);
-  return { connect: module.exports, calls };
+  return { ...module.exports, calls };
 }
 
 for (const providerId of ["layso", "deepseek"]) {
   test(`a valid ${providerId} key advances directly to theme setup`, async () => {
     const { connect, calls } = fixture({ providerId });
     await connect();
-    assert.deepEqual(calls.filter(call => ["connect", "step"].includes(call[0])), [
-      ["connect", providerId, "synthetic-key"], ["step", 1],
+    assert.deepEqual(calls.filter(call => ["connect", "animate", "state", "step"].includes(call[0])), [
+      ["connect", providerId, "synthetic-key"],
+      ["state", "connecting"],
+      ["animate", "collapsed"],
+      ["state", "success"],
+      ["step", 1],
     ]);
   });
 }
@@ -57,7 +77,66 @@ test("onboarding prevents duplicate validation and stays on the API page if it f
   release();
   await first;
   assert.equal(calls.some(call => call[0] === "step"), false);
+  assert.equal(calls.some(call => call[0] === "state" && call[1] === "success"), false);
+  assert.deepEqual(calls.filter(call => call[0] === "animate"), [["animate", "collapsed"], ["animate", "expanded"]]);
   assert.ok(calls.some(call => call[0] === "error" && call[1]));
+  assert.ok(calls.some(call => call[0] === "notice" && call[1].includes("连接失败")));
+});
+
+test("confirming provider sheet verifies the API key before showing success and advancing", async () => {
+  let releaseValidation;
+  const timers = [];
+  const pendingValidation = new Promise(resolve => { releaseValidation = resolve; });
+  const { applyProvider, calls } = fixture({
+    reducedMotion: false,
+    setTimeout: (fn, ms) => {
+      const token = { fn, ms };
+      timers.push(token);
+      calls.push(["wait", ms]);
+      return token;
+    },
+    clearTimeout() {},
+    connectHarnessProvider: (...args) => { calls.push(["connect", ...args]); return pendingValidation; },
+  });
+  const route = { id: "responses-custom", channel: "responses协议", modelUrl: "https://api.deepseek.com", protocol: "responses", enabled: true, logo: "", websiteUrl: "", balanceKind: "official" };
+  applyProvider(route, "sk-valid-key");
+  // Backend validation starts right away, while visual contraction waits for the sheet close beat.
+  assert.deepEqual(calls.filter(call => ["connect", "wait", "animate"].includes(call[0])), [
+    ["connect", "responses-custom", "sk-valid-key"],
+    ["wait", 220],
+  ]);
+  timers.shift().fn();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.filter(call => ["state", "animate", "step"].includes(call[0])), [
+    ["state", "idle"],
+    ["state", "connecting"],
+    ["animate", "collapsed"],
+  ]);
+  // Still verifying: must not show success checkmark or advance before backend resolves.
+  releaseValidation();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.some(call => call[0] === "state" && call[1] === "success"), true);
+  assert.equal(calls.some(call => call[0] === "step"), false, "holds the checkmark briefly before advancing");
+  assert.equal(timers[0].ms, 420);
+  timers.shift().fn();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.filter(call => call[0] === "step"), [["step", 1]]);
+});
+
+test("confirming provider sheet with a rejected API key never shows success or advances", async () => {
+  const { applyProvider, calls } = fixture({
+    connectHarnessProvider: async (...args) => {
+      calls.push(["connect", ...args]);
+      throw new Error("401 unauthorized");
+    },
+  });
+  const route = { id: "responses-custom", channel: "responses协议", modelUrl: "https://api.deepseek.com", protocol: "responses", enabled: true, logo: "", websiteUrl: "", balanceKind: "official" };
+  applyProvider(route, "sk-bad-key");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.filter(call => call[0] === "connect"), [["connect", "responses-custom", "sk-bad-key"]]);
+  assert.equal(calls.some(call => call[0] === "state" && call[1] === "success"), false);
+  assert.equal(calls.some(call => call[0] === "step"), false);
+  assert.deepEqual(calls.filter(call => call[0] === "animate"), [["animate", "collapsed"], ["animate", "expanded"]]);
   assert.ok(calls.some(call => call[0] === "notice" && call[1].includes("连接失败")));
 });
 

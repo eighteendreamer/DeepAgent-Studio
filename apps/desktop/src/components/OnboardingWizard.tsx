@@ -48,11 +48,11 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   const [providers, setProviders] = useState<HarnessProviderView[]>([]);
   const [providerId, setProviderId] = useState("");
   const [keyVisible, setKeyVisible] = useState(false);
-  const [connectState, setConnectState] = useState<"idle" | "configured" | "connecting" | "success" | "error">("idle");
-  const [configApplying, setConfigApplying] = useState(false);
+  const [connectState, setConnectState] = useState<"idle" | "connecting" | "success" | "error">("idle");
   const [connectError, setConnectError] = useState("");
   const [isConnecting, setIsConnecting] = useState(false);
   const connectPendingRef = useRef(false);
+  const connectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   const connectAnimation = useAnimationControls();
   const reducedMotion = useReducedMotion();
@@ -83,6 +83,10 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
     return () => {
       mountedRef.current = false;
       finishPendingRef.current = false;
+      if (connectTimerRef.current !== null) {
+        clearTimeout(connectTimerRef.current);
+        connectTimerRef.current = null;
+      }
       entranceRef.current?.cancel();
       connectAnimation.stop();
     };
@@ -136,18 +140,31 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
     return () => { active = false; };
   }, []);
 
+  const waitConnectMotion = (ms: number) => {
+    if (reducedMotion || ms <= 0) return Promise.resolve();
+    return new Promise<void>(resolve => {
+      if (connectTimerRef.current !== null) clearTimeout(connectTimerRef.current);
+      const timer = setTimeout(() => {
+        if (connectTimerRef.current === timer) connectTimerRef.current = null;
+        resolve();
+      }, ms);
+      connectTimerRef.current = timer;
+    });
+  };
+
   const goToStep = (next: number) => {
     if (movingRef.current || finishPendingRef.current || next < 0 || next >= STEPS.length) return;
+    if (next === 0) {
+      setConnectState("idle");
+      connectAnimation.set("expanded");
+    }
     movingRef.current = true;
     setMoving(true);
     setDirection(next > step ? 1 : -1);
     setStep(next);
   };
 
-  const applyProvider = async (provider: HarnessProviderView, key: string) => {
-    if (connectPendingRef.current) return;
-    connectPendingRef.current = true;
-    setConfigApplying(true);
+  const applyProvider = (provider: HarnessProviderView, key: string) => {
     setApiKey(key);
     setKeyVisible(false);
     setProviders(items => items.some(item => item.id === provider.id)
@@ -155,26 +172,19 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       : [...items, provider]);
     setProviderId(provider.id);
     setConnectError("");
-    setConnectState("configured");
-    const transition = { duration: reducedMotion ? 0 : 0.18, ease: ONBOARDING_EASE };
-    try {
-      await connectAnimation.start("collapsed", transition);
-      if (!mountedRef.current) return;
-      // Configuration acknowledgment is separate from network authentication.
-      await connectAnimation.start({ opacity: 1 }, { duration: reducedMotion ? 0 : 0.14 });
-      if (!mountedRef.current) return;
-      setConnectState("idle");
-      await connectAnimation.start("expanded", transition);
-      if (mountedRef.current) inputRef.current?.focus();
-    } finally {
-      connectPendingRef.current = false;
-      if (mountedRef.current) setConfigApplying(false);
-    }
+    setConnectState("idle");
+    // The sheet is closing now. Start real API key verification immediately and
+    // contract the main button into a circle once the sheet clears the view.
+    void handleConnect(provider.id, key, { afterSheetClose: true });
   };
 
-  const handleConnect = async () => {
-    const key = apiKey.trim();
-    if (!key || !providerId || connectPendingRef.current || movingRef.current) return;
+  const handleConnect = async (
+    targetProviderId = providerId,
+    targetApiKey = apiKey,
+    options?: { afterSheetClose?: boolean },
+  ) => {
+    const key = targetApiKey.trim();
+    if (!key || !targetProviderId || connectPendingRef.current || movingRef.current) return;
     if (!isTauri()) {
       setConnectError("连接验证需要在桌面应用中进行，请运行桌面客户端。");
       message.error("连接验证需要在桌面应用中进行，请运行桌面客户端。");
@@ -183,23 +193,29 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
     connectPendingRef.current = true;
     setIsConnecting(true);
     setConnectError("");
-    setConnectState("connecting");
-    const transition = { duration: reducedMotion ? 0 : 0.18, ease: ONBOARDING_EASE };
+    const transition = { duration: reducedMotion ? 0 : 0.2, ease: ONBOARDING_EASE };
     try {
-      const validation = connectHarnessProvider(providerId, key).then(
+      // Always verify the API key against the backend before showing √ or advancing.
+      const validation = connectHarnessProvider(targetProviderId, key).then(
         () => ({ ok: true as const }),
         (error: unknown) => ({ ok: false as const, error }),
       );
-      // Authentication and the visual contraction run together. Only the backend can advance the flow.
+      if (options?.afterSheetClose) {
+        await waitConnectMotion(220);
+        if (!mountedRef.current) return;
+      }
+      setConnectState("connecting");
       const [result] = await Promise.all([validation, connectAnimation.start("collapsed", transition)]);
       if (!mountedRef.current) return;
-      setConnectState(result.ok ? "success" : "error");
-      if (result.ok) await connectAnimation.start({ opacity: 1 }, { duration: reducedMotion ? 0 : 0.14 });
-      else await connectAnimation.start("expanded", transition);
-      if (!mountedRef.current) return;
       if (result.ok) {
+        setConnectState("success");
+        await waitConnectMotion(420);
+        if (!mountedRef.current) return;
         goToStep(1);
       } else {
+        setConnectState("error");
+        await connectAnimation.start("expanded", transition);
+        if (!mountedRef.current) return;
         console.error("provider connection failed:", result.error);
         setConnectError("连接失败，请检查 API Key 或网络后重试。");
         message.error("连接失败，请检查 API Key 或网络后重试。");
@@ -209,13 +225,14 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       if (!mountedRef.current) return;
       console.error("onboarding connection failed:", error);
       setConnectState("error");
+      await connectAnimation.start("expanded", transition);
+      if (!mountedRef.current) return;
       setConnectError("连接过程失败，请重试。");
       message.error("连接过程失败，请重试。");
     } finally {
       connectPendingRef.current = false;
       if (mountedRef.current) {
         setIsConnecting(false);
-        setConnectState(current => current === "success" ? "idle" : current);
       }
     }
   };
@@ -300,17 +317,17 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
               <header className="onboarding-panel-header text-center">
                 {step > 0 && <div className="onboarding-emblem"><current.icon aria-hidden="true" /></div>}
                 <h1 tabIndex={-1} className={`mb-2 outline-none ${step === 0 ? "onboarding-api-heading" : "text-2xl"}`}>
-                  {step === 0 ? <>通过 <OnboardingProviderSheet providers={providers} selectedId={providerId} apiKey={apiKey} disabled={isConnecting || configApplying} onApplied={(provider, key) => { void applyProvider(provider, key); }} /> API 进行使用</> : current.title}
+                  {step === 0 ? <>通过 <OnboardingProviderSheet providers={providers} selectedId={providerId} apiKey={apiKey} disabled={isConnecting} onApplied={(provider, key) => { void applyProvider(provider, key); }} /> API 进行使用</> : current.title}
                 </h1>
                 {current.description && <p className="text-sm text-text-secondary">{current.description}</p>}
               </header>
               {step === 0 && (
                 <div>
                   <div className="onboarding-provider-key">
-                    <Input ref={inputRef} label="API Key" id="onboarding-api-key" type={keyVisible ? "text" : "password"} value={apiKey} readOnly={isConnecting || configApplying} autoComplete="new-password" spellCheck={false} placeholder="sk-..." aria-invalid={!!connectError}
+                    <Input ref={inputRef} label="API Key" id="onboarding-api-key" type={keyVisible ? "text" : "password"} value={apiKey} readOnly={isConnecting} autoComplete="new-password" spellCheck={false} placeholder="sk-..." aria-invalid={!!connectError}
                       onChange={event => { setApiKey(event.target.value); setConnectError(""); setConnectState("idle"); }}
                       onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void handleConnect(); } }} />
-                    <Button variant="ghost" animateLabel={false} disabled={isConnecting || configApplying} aria-label={keyVisible ? "隐藏密钥" : "显示密钥"} aria-pressed={keyVisible} onClick={() => setKeyVisible(value => !value)}>
+                    <Button variant="ghost" animateLabel={false} disabled={isConnecting} aria-label={keyVisible ? "隐藏密钥" : "显示密钥"} aria-pressed={keyVisible} onClick={() => setKeyVisible(value => !value)}>
                       {keyVisible ? <EyeOff className="h-[15px] w-[15px]" /> : <Eye className="h-[15px] w-[15px]" />}
                     </Button>
                   </div>
@@ -338,9 +355,9 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
                 {step > 0 && <Button variant="secondary" className="onboarding-back" onClick={() => goToStep(step - 1)}>上一步</Button>}
                 {step === 0 ? (
                   <motion.div initial="expanded" animate={connectAnimation} variants={{ expanded: { width: "100%", borderRadius: `${continuousRadius(12)}px`, "--connect-corner-curvature": CORNER_CURVATURE }, collapsed: { width: "46px", borderRadius: "23px", "--connect-corner-curvature": 1 } }} className="onboarding-connect-control">
-                  <Button animateLabel={false} onClick={handleConnect} disabled={!providerId || !apiKey.trim() || isConnecting || configApplying} aria-busy={isConnecting || configApplying} aria-label={{ idle: "确定连接", configured: "配置已应用", connecting: "正在连接", success: "连接成功", error: "重试连接" }[connectState]} data-connect-state={connectState} className="onboarding-primary w-full min-w-0 overflow-hidden px-0 disabled:opacity-50 data-[connect-state=connecting]:disabled:opacity-100 data-[connect-state=configured]:disabled:opacity-100 data-[connect-state=success]:disabled:opacity-100">
-                    <motion.span key={connectState} initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reducedMotion ? 0 : 0.18 }} className="inline-flex items-center justify-center gap-2 whitespace-nowrap" aria-hidden="true">
-                      {connectState === "connecting" ? <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" /> : connectState === "success" || connectState === "configured" ? <Check className="h-4 w-4" /> : connectState === "error" ? "重试连接" : "确定连接"}
+                  <Button animateLabel={false} onClick={() => { void handleConnect(); }} disabled={!providerId || !apiKey.trim() || isConnecting} aria-busy={isConnecting} aria-label={{ idle: "确定连接", connecting: "正在连接", success: "连接成功", error: "重试连接" }[connectState]} data-connect-state={connectState} className="onboarding-primary w-full min-w-0 overflow-hidden px-0 disabled:opacity-50 data-[connect-state=connecting]:disabled:opacity-100 data-[connect-state=success]:disabled:opacity-100">
+                    <motion.span key={connectState} initial={reducedMotion ? false : { opacity: 0, scale: connectState === "success" ? 0.72 : 1 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: reducedMotion ? 0 : 0.18, ease: ONBOARDING_EASE }} className="inline-flex items-center justify-center gap-2 whitespace-nowrap" aria-hidden="true">
+                      {connectState === "connecting" ? <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" /> : connectState === "success" ? <Check className="h-[18px] w-[18px]" strokeWidth={2.25} /> : connectState === "error" ? "重试连接" : "确定连接"}
                     </motion.span>
                   </Button></motion.div>
                 ) : step === 4 ? (

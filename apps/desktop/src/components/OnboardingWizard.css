@@ -46,7 +46,8 @@
 .onboarding-arc .onboarding-primary, .onboarding-provider-footer button[type=submit] { background: #000; border-color: #000; color: #fff; }
 .dark .onboarding-arc .onboarding-primary, .dark .onboarding-provider-footer button[type=submit] { border-color: #525252; }
 .onboarding-connect-control { flex: none; width: 100%; max-width: 100%; height: 46px; border-radius: 12px; }
-.onboarding-connect-control > button { height: 100%; border-radius: inherit; corner-shape: superellipse(var(--connect-corner-curvature, var(--continuous-corner-curvature))); }
+.onboarding-connect-control > button { height: 100%; padding: 0; border-radius: inherit; corner-shape: superellipse(var(--connect-corner-curvature, var(--continuous-corner-curvature))); }
+.onboarding-connect-control > button:is([data-connect-state="connecting"], [data-connect-state="success"]):disabled { opacity: 1; }
 .onboarding-key-note { margin-top: 13px; display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 11px; }
 .onboarding-provider-sheet { width: min(100%, 560px); height: calc(min(650px, 100dvh - 44px) + var(--sheet-extension)); }
 .onboarding-provider-form { padding-top: 6px; }
