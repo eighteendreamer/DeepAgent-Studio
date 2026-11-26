@@ -309,7 +309,6 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
           <OnboardingBanner />
           <div className="onboarding-story-chrome">
             <div className="onboarding-wordmark"><img src="/logo.png" alt="" /><span>DeepAgent <span>Studio</span></span></div>
-            <div className="onboarding-progress" aria-label={`初始化进度：第 ${step + 1} 步，共 ${STEPS.length} 步`}>{STEPS.map((_, index) => <span key={index} data-active={index === step} />)}</div>
           </div>
         </aside>
         <main className="onboarding-content"><div className="onboarding-form-wrap">

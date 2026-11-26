@@ -32,9 +32,10 @@
 .onboarding-banner-tag { font-size: 11px; font-weight: 500; letter-spacing: .14em; opacity: .72; font-variant-numeric: tabular-nums; }
 .onboarding-banner-caption h2 { margin: 0; font-size: clamp(22px, 2.2vw, 30px); font-weight: 600; line-height: 1.3; letter-spacing: -.025em; }
 .onboarding-banner-caption p { margin: 0; font-size: 13px; line-height: 1.5; color: rgb(255 255 255 / .78); }
-.onboarding-progress { display: flex; gap: 9px; padding-bottom: 6px; }
-.onboarding-progress span { width: 24px; height: 3px; border-radius: 2px; background: rgb(255 255 255 / .32); }
-.onboarding-progress span[data-active=true] { background: #fff; }
+.onboarding-progress { position: absolute; left: 28px; bottom: 26px; z-index: 35; display: flex; gap: 9px; }
+.onboarding-progress button { position: relative; width: 24px; height: 3px; padding: 0; border: 0; border-radius: 2px; background: rgb(255 255 255 / .32); cursor: pointer; transition: width var(--duration-standard) var(--ease-standard), background-color var(--duration-standard) var(--ease-standard); }
+.onboarding-progress button::after { content: ""; position: absolute; inset: -10px -3px; }
+.onboarding-progress button[data-active=true] { width: 32px; background: #fff; }
 .onboarding-content { display: flex; flex-direction: column; align-items: center; min-width: 0; min-height: 0; overflow-y: auto; padding: clamp(24px, 5vh, 48px) clamp(24px, 4vw, 80px); overscroll-behavior: contain; }
 .onboarding-form-wrap { flex: none; width: 100%; max-width: 440px; margin-block: auto; }
 .onboarding-step-count { margin-bottom: 28px; color: var(--text-secondary); font-size: 11px; letter-spacing: .12em; font-variant-numeric: tabular-nums; }

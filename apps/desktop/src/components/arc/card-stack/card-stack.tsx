@@ -16,6 +16,7 @@ export interface CardStackControlsState {
   count: number;
   next: (direction?: CardDecision) => void;
   prev: () => void;
+  goTo: (index: number) => void;
   canPrev: boolean;
 }
 
@@ -390,6 +391,24 @@ export function CardStack<T>({
     onUndo?.(item, last.decision);
   }, [count, getLabel, history, items, loop, onUndo, position, slotId]);
 
+  const goTo = useCallback((targetIndex: number) => {
+    if (!loop || count < 2) return;
+    const normalized = modulo(targetIndex, count);
+    if (normalized === activeIndex) return;
+    const forwardSteps = modulo(normalized - activeIndex, count);
+    const id = slotId(position);
+    const decision: CardDecision = forwardSteps <= count / 2 ? "left" : "right";
+    lift.set(0);
+    setPosition(current => current + forwardSteps);
+    setHistory(current => {
+      const next = [...current, { id, itemIndex: activeIndex, decision }];
+      return next.length > count * 2 ? next.slice(-count) : next;
+    });
+    setFlying(current => [...current, { id, item: items[activeIndex], itemIndex: activeIndex, decision }]);
+    setReturning({});
+    setMessage(`${getLabel(items[normalized])}，第 ${normalized + 1} / ${count} 张`);
+  }, [activeIndex, count, getLabel, items, lift, loop, position, slotId]);
+
   function reset() {
     if (!history.length || loop) return;
     // The deck deals itself back: the card that will sit deepest returns first, the top card last.
@@ -511,6 +530,7 @@ export function CardStack<T>({
       count,
       next: (direction = "left") => decide(direction),
       prev: undo,
+      goTo,
       canPrev: loop ? count > 1 : history.length > 0,
     }) : showControls ? <div className={styles.controls}>
       <Control onClick={() => decide("left")} disabled={!top} reduced={reduced}><X size={16} strokeWidth={1.75} aria-hidden="true" />{labels.left}</Control>

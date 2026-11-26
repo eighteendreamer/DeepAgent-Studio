@@ -68,6 +68,22 @@ export const OnboardingBanner = memo(function OnboardingBanner() {
             </figcaption>
           </figure>
         )}
+        renderControls={({ activeIndex, count, goTo }) => (
+          <div className="onboarding-progress" role="tablist" aria-label={`展示图进度：第 ${activeIndex + 1} 张，共 ${count} 张`}>
+            {ONBOARDING_BANNER_SLIDES.map((slide, index) => (
+              <button
+                key={slide.id}
+                type="button"
+                role="tab"
+                aria-selected={index === activeIndex}
+                aria-label={`切换到第 ${index + 1} 张：${slide.title}`}
+                data-active={index === activeIndex}
+                onMouseDown={event => event.preventDefault()}
+                onClick={() => goTo(index)}
+              />
+            ))}
+          </div>
+        )}
       />
     </div>
   );
