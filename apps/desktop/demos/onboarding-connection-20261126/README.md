@@ -14,15 +14,19 @@
 
 | 方案 | 文件 | 设计重点 |
 | --- | --- | --- |
-| B1 留白分栏 | `guided-air.html` | 保留 43% 品牌分栏，右侧采用横向供应商行、独立密钥输入区和底部操作栏 |
+| B1 留白分栏 | `guided-air.html` | 保留 43% 品牌分栏，右侧只有单行密钥输入；点击标题中的供应商打开底部配置面板 |
 | B2 一体卡片 | `guided-card.html` | 品牌区与简化表单收进同一张卡片 |
 | B3 窄侧栏 | `guided-rail.html` | 缩窄品牌区，增加表单周围留白 |
 
-B1 默认只需选择供应商、填写 Key、继续。「连接选项」位于底部左侧，「继续」位于右侧；展开后在密钥区与操作栏之间显示地址和协议。自定义供应商自动展开配置，并提供名称字段。所有方案共用 `preview.js` 中的供应商状态与校验逻辑。
+B1 默认标题为「通过 DeepSeek API 进行使用」，只显示一个 46px 高的 API Key 输入框与「确定连接」按钮。点击标题里的供应商名称打开 Bottom Sheet，设置供应商、协议、名称与 API 地址。当前内置选项严格对应 `crates/deepagent-persistence/src/harness_registry.rs` 的 DeepSeek、Layso，另提供自定义，不将 OpenAI、Anthropic 当作产品内置项；两项内置协议均按仓库默认 Responses 预填。
+
+面板使用草稿：取消、Esc、关闭、点击遮罩都不应用修改。确认后关闭面板、更新标题；更换供应商、地址或协议会清空旧 Key，防止带入其他接入。确认配置时，主按钮居中收拢为 46px 圆形 √，显示「配置已应用」，随后恢复「确定连接」。点击主按钮则演示收拢、加载和完成 √；配置确认与真实连接验证是不同状态。
+
+Bottom Sheet 视觉和交互参考用户指定的 https://uiarc.dev/components/bottom-sheet （本轮实际读取网页并查看展开效果）。为了保留可直接打开的独立 HTML，本地设计稿用原生 `dialog` 还原底部入场、抓手、遮罩、滚动区与确认操作，未安装 React 组件包；支持原生模态焦点限制、Esc、焦点返回、抓手点击/键盘展开和头部拖动释放后的展开/关闭。完整的跟手阻尼与速度投影不是本稿实现范围，正式落地应使用指定 Arc 组件。按钮收拢尺寸与缓动参考现有 `OnboardingWizard.tsx` 和 `onboardingMotion.tsx`。所有方案共用 `preview.js` 中的供应商、协议与校验规则，未修改生产向导。
 
 ## 交互范围
 
-- 默认选中 DeepSeek 官方 API，Chat Completions 协议；可改为 OpenAI、Anthropic 或自定义供应商。
+- 第一轮及 B2/B3 默认选中 DeepSeek 官方 API、Chat Completions 协议，可改为 OpenAI、Anthropic 或自定义供应商。最新 B1 采用上文中的产品内置列表和 Responses 默认值。
 - 自定义供应商支持名称、Base URL、API Key 和三个协议选项。
 - 供应商与协议分别呈现。预设按供应商提供相应协议选项；选择 DeepSeek Messages 时同步预设 `/anthropic` 根地址。自行编辑的地址不会被协议切换覆盖。
 - 供应商切换会清空示例 Key 并重置为密码输入；输入内容只保留在当前页面内存中。
@@ -63,8 +67,19 @@ python -m http.server 8766 --bind 127.0.0.1
 
 ### B1 表单重排验证
 
+以下是前一版 B1 表单重排的记录；最新 Bottom Sheet 版验证见下一节。
+
 - `node --check preview.js`、`git diff --check`：通过。
 - 浏览器截图检查 B1 默认桌面布局、展开后的自定义配置和 390 × 844 窄屏；窄屏默认与自定义状态均无横向溢出。
 - 实际操作检查：空 Key 提示、Key 显隐、连接选项展开、DeepSeek Messages 地址联动、切换自定义后 Key 清空、填写自定义配置后的模拟加载与完成反馈。
 - 原版 B 的页面渲染和空 Key 校验通过；B2/B3 页面与继续按钮可用。B1 浏览器日志无错误或警告。
 - 此次仅改 HTML 设计稿，未执行生产前端构建、Rust 测试或真实 API 连接。
+
+### B1 Bottom Sheet 版验证
+
+- `node --check preview.js` 和 `git diff --check` 通过。
+- 浏览器截图检查默认页、底部配置面板、模拟连接完成的圆形 √；DOM 实测 Key 输入框高 46px。
+- 实际操作确认内置列表仅含 DeepSeek、Layso 和自定义；协议预填、Messages 根地址联动、名称与无效 URL 校验、确认回写标题、取消恢复原配置、取消保留示例 Key、更换接入清空旧 Key均通过。
+- 390 × 844 窄屏截图检查面板和固定底部按钮，页面无横向溢出；抓手键盘展开、Esc 关闭后焦点返回入口均通过。
+- B2 按钮文字可见、空 Key 校验通过；原版 B 空 Key 校验通过；B1 浏览器错误与警告日志为空。
+- 未请求真实 API，未进行真实连接验证，未运行生产前端构建与 Rust 测试。
