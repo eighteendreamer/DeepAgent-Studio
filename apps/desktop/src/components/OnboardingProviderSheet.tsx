@@ -1,0 +1,130 @@
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, ChevronDown, Globe2 } from "lucide-react";
+import { isTauri } from "../api";
+import { HARNESS_PROTOCOLS, saveHarnessProvider, type HarnessProviderInput, type HarnessProviderView } from "../harnessModelsApi";
+import { BottomSheet } from "./arc/bottom-sheet/bottom-sheet";
+import { Select } from "./arc/select/select";
+import { Input } from "./arc/input/input";
+import { Button } from "./arc/button/button";
+
+const PROTOCOL_OPTIONS = [
+  { value: "responses", label: "Responses" },
+  { value: "chat_completions", label: "Chat Completions" },
+  { value: "messages", label: "Messages (Anthropic)" },
+];
+
+export function providerDraft(provider?: HarnessProviderView): HarnessProviderInput {
+  return {
+    id: provider?.id ?? null,
+    channel: provider?.channel ?? "",
+    logo: provider?.logo ?? "",
+    websiteUrl: provider?.websiteUrl ?? "",
+    modelUrl: provider?.modelUrl ?? "",
+    protocol: provider?.protocol ?? "chat_completions",
+    balanceKind: provider?.balanceKind ?? "auto",
+    enabled: true,
+    apiKey: null,
+  };
+}
+
+// Local form validation; the backend remains responsible for saving and authenticating.
+export function validateProviderDraft(draft: HarnessProviderInput): string {
+  if (!draft.channel.trim()) return "请输入供应商名称。";
+  if (!HARNESS_PROTOCOLS.includes(draft.protocol)) return "请选择支持的协议。";
+  try {
+    const url = new URL(draft.modelUrl.trim());
+    if (!["https:", "http:"].includes(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash) {
+      return "请填写不含凭据、查询参数或片段的 HTTP(S) API 地址。";
+    }
+  } catch {
+    return "请输入完整的 API 地址，例如 https://api.example.com/v1。";
+  }
+  return "";
+}
+
+interface Props {
+  providers: HarnessProviderView[];
+  selectedId: string;
+  disabled: boolean;
+  onApplied: (provider: HarnessProviderView) => void;
+}
+
+export function OnboardingProviderSheet({ providers, selectedId, disabled, onApplied }: Props) {
+  const [open, setOpen] = useState(false);
+  const [choice, setChoice] = useState(selectedId || "custom");
+  const [draft, setDraft] = useState(() => providerDraft(providers.find(item => item.id === selectedId)));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const selected = providers.find(item => item.id === selectedId);
+
+  function changeOpen(next: boolean) {
+    if (pending.current) return;
+    if (next) {
+      setChoice(selectedId || "custom");
+      setDraft(providerDraft(selected));
+      setError("");
+    }
+    setOpen(next);
+  }
+
+  async function apply() {
+    if (pending.current) return;
+    const validation = validateProviderDraft(draft);
+    if (validation) { setError(validation); return; }
+    const existing = providers.find(item => item.id === draft.id);
+    const input = { ...draft, channel: draft.channel.trim(), modelUrl: draft.modelUrl.trim(), apiKey: null };
+    if (existing && existing.channel === input.channel && existing.modelUrl === input.modelUrl && existing.protocol === input.protocol) {
+      setOpen(false);
+      onApplied(existing);
+      return;
+    }
+    if (!isTauri()) { setError("请在桌面客户端保存供应商配置。"); return; }
+    pending.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      const saved = await saveHarnessProvider(input);
+      if (!mounted.current) return;
+      setOpen(false);
+      onApplied(saved);
+    } catch {
+      // Do not surface raw provider errors: URLs and credentials may be embedded in them.
+      if (mounted.current) setError("配置保存失败，请检查设置后重试。");
+    } finally {
+      pending.current = false;
+      if (mounted.current) setSaving(false);
+    }
+  }
+
+  return <BottomSheet
+    open={open} onOpenChange={changeOpen} title="API 连接设置" description="选择供应商，配置连接方式。" closeLabel="关闭配置面板"
+    detents={[0.78, 0.94]} className="onboarding-arc onboarding-provider-sheet"
+    trigger={<Button variant="ghost" className="onboarding-provider-link" disabled={disabled} title={selected?.channel ?? "选择供应商"}>
+      <span>{selected?.channel ?? "选择供应商"}</span><ChevronDown size={13} aria-hidden="true" />
+    </Button>}
+  >
+    <form className="onboarding-provider-form" onSubmit={event => { event.preventDefault(); void apply(); }} aria-busy={saving}>
+      <fieldset disabled={saving}>
+        <div className="onboarding-provider-row">
+          <Select label="供应商" popupClassName="onboarding-arc" value={choice} options={[...providers.map(item => ({ value: item.id, label: item.channel })), { value: "custom", label: "自定义供应商" }]}
+            onValueChange={id => { setChoice(id); setDraft(providerDraft(providers.find(item => item.id === id))); setError(""); }} />
+          <Select label="协议" popupClassName="onboarding-arc" value={draft.protocol} options={PROTOCOL_OPTIONS} onValueChange={protocol => {
+            const supported = HARNESS_PROTOCOLS.find(value => value === protocol);
+            if (supported) { setDraft(value => ({ ...value, protocol: supported })); setError(""); }
+          }} />
+        </div>
+        <Input label="名称" value={draft.channel} autoComplete="off" maxLength={80} placeholder="例如：我的模型服务" onChange={event => { setDraft(value => ({ ...value, channel: event.target.value })); setError(""); }} />
+        <Input label="API 地址" value={draft.modelUrl} autoComplete="off" spellCheck={false} placeholder="https://api.example.com/v1" onChange={event => { setDraft(value => ({ ...value, modelUrl: event.target.value })); setError(""); }} />
+        <div className="onboarding-provider-caption"><Globe2 size={14} aria-hidden="true" /><span>{choice === "custom" ? "填写服务提供方给出的 API 基础地址。" : "已填入当前配置，可按需调整。"}</span></div>
+      </fieldset>
+      {error && <p className="onboarding-provider-error" role="alert">{error}</p>}
+      <div className="onboarding-provider-footer">
+        <Button type="button" variant="ghost" disabled={saving} onClick={() => changeOpen(false)}>取消</Button>
+        <Button type="submit" loading={saving}>确认配置<ArrowUpRight size={15} aria-hidden="true" /></Button>
+      </div>
+    </form>
+  </BottomSheet>;
+}

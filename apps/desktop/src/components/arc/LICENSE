@@ -5,6 +5,10 @@ License declaration: https://uiarc.dev/llms.txt
 Source: https://uiarc.dev/r/resizable-panels.json
         https://uiarc.dev/r/drawer.json
         https://uiarc.dev/r/arc-motion-tokens.json
+        https://uiarc.dev/r/bottom-sheet.json
+        https://uiarc.dev/r/select.json
+        https://uiarc.dev/r/input.json
+        https://uiarc.dev/r/button.json
 
 Copyright (c) Arc UI
 

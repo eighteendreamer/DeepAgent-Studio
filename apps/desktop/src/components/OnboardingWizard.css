@@ -1,0 +1,66 @@
+/* Local layout for the accepted B1 split. Arc sources retain their interaction styles. */
+.onboarding-shell.onboarding-card {
+  display: grid; grid-template-columns: 43% minmax(0, 1fr); width: 100%; max-width: none;
+  height: 100%; padding: 0; border: 0; border-radius: 0; box-shadow: none; animation: none;
+  background: var(--theme-bg); overflow: auto;
+}
+.onboarding-story { position: relative; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; padding: clamp(28px, 4.5vw, 76px); background: #eeebf5; color: #675b78; }
+.onboarding-story::after { content: ""; position: absolute; width: 360px; height: 360px; right: -160px; bottom: 8%; border: 1px solid #e4deed; border-radius: 50%; box-shadow: 0 0 0 36px #eeebf5, 0 0 0 37px #e4deed, 0 0 0 74px #eeebf5, 0 0 0 75px #e4deed; pointer-events: none; }
+.onboarding-wordmark { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; position: relative; z-index: 1; }
+.onboarding-wordmark img { width: 27px; height: 27px; object-fit: contain; }
+.onboarding-wordmark span span { font-weight: 400; opacity: .6; }
+.onboarding-story-copy { position: relative; z-index: 1; margin-block: 48px; }
+.onboarding-story-copy h2 { font-size: clamp(32px, 4.4vw, 70px); font-weight: 500; line-height: 1.5; letter-spacing: -.035em; }
+.onboarding-story-copy p { margin-top: 22px; font-size: 13px; letter-spacing: .08em; opacity: .65; }
+.onboarding-progress { position: relative; z-index: 1; display: flex; gap: 9px; }
+.onboarding-progress span { width: 25px; height: 3px; border-radius: 2px; background: #d7cee4; }
+.onboarding-progress span[data-active=true] { background: #9b86b6; }
+.onboarding-content { display: flex; align-items: center; justify-content: center; min-width: 0; padding: 48px clamp(24px, 4vw, 80px); }
+.onboarding-form-wrap { width: 100%; max-width: 440px; }
+.onboarding-step-count { margin-bottom: 28px; color: var(--theme-text-secondary); opacity: .65; font-size: 11px; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+.onboarding-shell .onboarding-panel-header { text-align: left; margin-bottom: 34px; }
+.onboarding-shell .onboarding-panel-header h1 { font-weight: 600; letter-spacing: -.035em; }
+.onboarding-shell .onboarding-emblem { margin-left: 0; width: 42px; height: 42px; margin-bottom: 20px; border-radius: 12px; }
+.onboarding-shell h1.onboarding-api-heading { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; font-size: clamp(20px, 2vw, 30px); line-height: 1.6; }
+.onboarding-provider-link { --control-height-md: 0px; --space-2: 5px; min-width: 0; max-width: 45%; padding: 0 0 2px !important; border: 0 !important; border-bottom: 1px dashed #b4a0ca !important; border-radius: 0 !important; background: transparent !important; color: #9276b3 !important; font-size: inherit !important; font-weight: 500 !important; letter-spacing: -.025em; }
+.onboarding-provider-link > span, .onboarding-provider-link span span { min-width: 0; max-width: 100%; }
+.onboarding-provider-link span span span { overflow: hidden; text-overflow: ellipsis; }
+.onboarding-provider-link:focus-visible { outline: 2px solid #9276b3; outline-offset: 4px; }
+.onboarding-shell .onboarding-primary { background: #937ab6; color: #fff; }
+.onboarding-shell .onboarding-key-field { height: 46px; border-radius: 10px; }
+.onboarding-key-note { margin-top: 13px; display: flex; align-items: center; gap: 6px; color: var(--theme-text-secondary); font-size: 11px; }
+.onboarding-config-status { min-height: 18px; margin-top: 12px; text-align: center; color: var(--theme-text-secondary); font-size: 11px; }
+.dark .onboarding-story { background: #262331; color: #c9bddb; }
+.dark .onboarding-story::after { border-color: #373040; box-shadow: 0 0 0 36px #262331, 0 0 0 37px #373040, 0 0 0 74px #262331, 0 0 0 75px #373040; }
+.dark .onboarding-progress span { background: #463b54; }
+.dark .onboarding-progress span[data-active=true] { background: #b8a1d4; }
+
+/* Portalled Arc controls get the same scoped palette as the sheet. */
+.onboarding-arc {
+  --background: var(--theme-bg); --foreground: var(--theme-fg); --text-secondary: var(--theme-text-secondary); --text-muted: var(--theme-text-secondary);
+  --surface: var(--theme-bg); --surface-raised: var(--theme-bg); --surface-muted: var(--theme-sidebar); --border: var(--theme-border); --border-strong: var(--theme-border);
+  --font-body: var(--ui-font, system-ui, sans-serif); --tracking-body: normal; --text-xs: 11px; --text-sm: 13px; --text-field: 13px; --text-lg: 20px; --leading-body: 1.5;
+  --control-height-sm: 34px; --control-height-md: 42px; --control-height-lg: 46px; --radius-control: 10px; --radius-surface: 24px; --radius-pill: 999px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 28px; --space-6: 28px;
+  --danger: #cc5757; --duration-instant: 100ms; --duration-fast: 150ms; --duration-standard: 200ms; --duration-spring: 300ms;
+  --ease-standard: cubic-bezier(.22, 1, .36, 1); --ease-enter: cubic-bezier(.16, 1, .3, 1); --ease-spring: cubic-bezier(.16, 1, .3, 1);
+  --shadow-floating: 0 -12px 60px rgb(0 0 0 / .12); --shadow-resting: 0 1px 3px rgb(0 0 0 / .04);
+}
+.onboarding-provider-sheet { width: min(100%, 560px); height: calc(min(650px, var(--sheet-max) * 100dvh) + var(--sheet-extension)); }
+.onboarding-provider-form { padding-top: 10px; }
+.onboarding-provider-form fieldset { display: grid; min-width: 0; gap: 22px; padding: 0; margin: 0; border: 0; }
+.onboarding-provider-row { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.onboarding-provider-caption { display: flex; align-items: center; gap: 7px; margin-top: -8px; color: var(--text-secondary); font-size: 11px; }
+.onboarding-provider-footer { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--border); }
+.onboarding-provider-footer button[type=submit] { background: #937ab6; border-color: #937ab6; color: white; min-width: 130px; }
+.onboarding-provider-error { color: var(--danger); font-size: 12px; margin-top: 16px; }
+.onboarding-arc :is(button, input):focus-visible { outline: 2px solid #9b86b6; outline-offset: 2px; }
+@media (max-width: 760px) {
+  .onboarding-shell.onboarding-card { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .onboarding-story { padding: 20px 24px; }
+  .onboarding-story-copy, .onboarding-story::after, .onboarding-progress { display: none; }
+  .onboarding-content { padding: 32px 24px; }
+  .onboarding-shell h1.onboarding-api-heading { font-size: clamp(18px, 4.8vw, 28px); }
+}
+@media (max-width: 380px) { .onboarding-provider-row { grid-template-columns: 1fr; gap: 18px; } }
+@media (prefers-reduced-motion: reduce) { .onboarding-shell.onboarding-card { animation: none; } }

@@ -58,3 +58,93 @@ test("onboarding prevents duplicate validation and stays on the API page if it f
   assert.equal(calls.some(call => call[0] === "step"), false);
   assert.ok(calls.some(call => call[0] === "error" && call[1]));
 });
+
+const sheetSource = fs.readFileSync(path.join(__dirname, "../src/components/OnboardingProviderSheet.tsx"), "utf8");
+const sheetAst = ts.createSourceFile("sheet.tsx", sheetSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const functions = {};
+function visitSheet(node) {
+  if (ts.isFunctionDeclaration(node) && ["providerDraft", "validateProviderDraft", "apply"].includes(node.name?.text)) {
+    functions[node.name.text] = node.getText(sheetAst).replace(/^export /, "");
+  }
+  ts.forEachChild(node, visitSheet);
+}
+visitSheet(sheetAst);
+const sheetCompiled = ts.transpileModule(`${Object.values(functions).join("\n")}\nmodule.exports = { providerDraft, validateProviderDraft, apply };`, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText;
+const provider = { id: "deepseek", channel: "DeepSeek", modelUrl: "https://api.deepseek.com", protocol: "responses", enabled: true, logo: "", websiteUrl: "", balanceKind: "official" };
+function sheetFixture(overrides = {}) {
+  const calls = [], module = { exports: {} };
+  const context = {
+    module, URL, HARNESS_PROTOCOLS: ["responses", "chat_completions", "messages"],
+    draft: { ...provider, apiKey: null }, providers: [provider],
+    pending: { current: false }, mounted: { current: true }, isTauri: () => true,
+    setError: value => calls.push(["error", value]), setSaving() {},
+    setOpen: value => calls.push(["open", value]), onApplied: value => calls.push(["applied", value]),
+    saveHarnessProvider: async input => { calls.push(["save", input]); return { ...input, id: input.id ?? "custom-1" }; },
+    ...overrides,
+  };
+  vm.runInNewContext(sheetCompiled, context);
+  return { ...module.exports, calls };
+}
+
+test("provider drafts preserve configured routes and never copy credentials", () => {
+  const { providerDraft } = sheetFixture();
+  const draft = providerDraft({ ...provider, protocol: "messages", hasApiKey: true, apiKey: "must-not-copy" });
+  assert.equal(draft.protocol, "messages");
+  assert.equal(draft.modelUrl, provider.modelUrl);
+  assert.equal(draft.apiKey, null);
+  assert.equal(providerDraft().id, null);
+  assert.equal(providerDraft().channel, "");
+});
+
+test("configuration rejects incomplete or credential-bearing routes but permits local HTTP services", () => {
+  const { validateProviderDraft } = sheetFixture();
+  for (const modelUrl of ["", "api.example.com", "file:///tmp/key", "https://key@example.com", "https://example.com/?api_key=key", "https://example.com/#key"]) {
+    assert.ok(validateProviderDraft({ ...provider, modelUrl }), modelUrl);
+  }
+  assert.ok(validateProviderDraft({ ...provider, channel: " " }));
+  assert.ok(validateProviderDraft({ ...provider, protocol: "unknown" }));
+  assert.equal(validateProviderDraft({ ...provider, modelUrl: "http://localhost:8080/v1" }), "");
+});
+
+test("selecting an existing route applies it without rewriting the registry or authenticating", async () => {
+  const { apply, calls } = sheetFixture();
+  await apply();
+  assert.deepEqual(calls.map(call => call[0]), ["open", "applied"]);
+  assert.equal(calls[1][1], provider);
+});
+
+test("custom configuration waits for persistence and sends no API key", async () => {
+  let resolve;
+  const pending = new Promise(done => { resolve = done; });
+  let input, saves = 0;
+  const { apply, calls } = sheetFixture({
+    draft: { ...provider, id: null, channel: " Custom ", modelUrl: " https://example.com/v1 " },
+    saveHarnessProvider: value => { input = value; saves++; return pending; },
+  });
+  const first = apply();
+  await apply();
+  assert.equal(saves, 1);
+  assert.equal(calls.some(call => call[0] === "applied"), false);
+  assert.equal(input.apiKey, null);
+  assert.equal(input.channel, "Custom");
+  assert.equal(input.modelUrl, "https://example.com/v1");
+  resolve({ ...input, id: "custom-1" });
+  await first;
+  assert.equal(calls.find(call => call[0] === "applied")[1].id, "custom-1");
+});
+
+test("failed configuration persistence keeps the sheet open and does not expose raw errors", async () => {
+  const { apply, calls } = sheetFixture({ draft: { ...provider, id: null }, saveHarnessProvider: async () => { throw new Error("secret-key"); } });
+  await apply();
+  assert.equal(calls.some(call => ["open", "applied"].includes(call[0])), false);
+  assert.ok(calls.some(call => call[0] === "error" && call[1]));
+  assert.equal(JSON.stringify(calls).includes("secret-key"), false);
+});
+
+test("a completed save cannot apply configuration to an unmounted wizard", async () => {
+  const { apply, calls } = sheetFixture({ draft: { ...provider, id: null }, mounted: { current: false } });
+  await apply();
+  assert.equal(calls.some(call => ["open", "applied"].includes(call[0])), false);
+});

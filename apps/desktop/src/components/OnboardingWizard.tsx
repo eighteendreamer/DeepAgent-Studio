@@ -9,11 +9,12 @@ import { useTranslation } from "react-i18next";
 import { useTheme, type ThemeMode } from "../hooks/useTheme";
 import { startOnboardingEntrance, type OnboardingEntrance } from "./onboardingEntrance";
 import { ONBOARDING_EASE, OnboardingChoices, OnboardingPanel } from "./onboardingMotion";
+import { OnboardingProviderSheet } from "./OnboardingProviderSheet";
+import "./OnboardingWizard.css";
 import { Button } from "./shadcn/button";
 import { Input } from "./shadcn/input";
 import { Label } from "./shadcn/label";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./shadcn/dropdown-menu";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./shadcn/select";
 
 const ConnectButton = motion.create(Button);
 const STEPS = [
@@ -51,7 +52,8 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   const [providerId, setProviderId] = useState("");
   const [providerError, setProviderError] = useState("");
   const [keyVisible, setKeyVisible] = useState(false);
-  const [connectState, setConnectState] = useState<"idle" | "connecting" | "success" | "error">("idle");
+  const [connectState, setConnectState] = useState<"idle" | "configured" | "connecting" | "success" | "error">("idle");
+  const [configApplying, setConfigApplying] = useState(false);
   const [connectError, setConnectError] = useState("");
   const [isConnecting, setIsConnecting] = useState(false);
   const connectPendingRef = useRef(false);
@@ -148,6 +150,38 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
     setStep(next);
   };
 
+  const applyProvider = async (provider: HarnessProviderView) => {
+    if (connectPendingRef.current) return;
+    connectPendingRef.current = true;
+    setConfigApplying(true);
+    const previous = providers.find(item => item.id === providerId);
+    if (!previous || previous.id !== provider.id || previous.protocol !== provider.protocol || previous.modelUrl !== provider.modelUrl) {
+      setApiKey("");
+      setKeyVisible(false);
+    }
+    setProviders(items => items.some(item => item.id === provider.id)
+      ? items.map(item => item.id === provider.id ? provider : item)
+      : [...items, provider]);
+    setProviderId(provider.id);
+    setProviderError("");
+    setConnectError("");
+    setConnectState("configured");
+    const transition = { duration: reducedMotion ? 0 : 0.38, ease: ONBOARDING_EASE };
+    try {
+      await connectAnimation.start("collapsed", transition);
+      if (!mountedRef.current) return;
+      // Configuration acknowledgment is separate from network authentication.
+      await connectAnimation.start({ opacity: 1 }, { duration: reducedMotion ? 0 : 0.5 });
+      if (!mountedRef.current) return;
+      setConnectState("idle");
+      await connectAnimation.start("expanded", transition);
+      if (mountedRef.current) inputRef.current?.focus();
+    } finally {
+      connectPendingRef.current = false;
+      if (mountedRef.current) setConfigApplying(false);
+    }
+  };
+
   const handleConnect = async () => {
     const key = apiKey.trim();
     if (!key || !providerId || connectPendingRef.current || movingRef.current) return;
@@ -169,7 +203,8 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       const [result] = await Promise.all([validation, connectAnimation.start("collapsed", transition)]);
       if (!mountedRef.current) return;
       setConnectState(result.ok ? "success" : "error");
-      await connectAnimation.start("expanded", transition);
+      if (result.ok) await connectAnimation.start({ opacity: 1 }, { duration: reducedMotion ? 0 : 0.5 });
+      else await connectAnimation.start("expanded", transition);
       if (!mountedRef.current) return;
       if (result.ok) {
         goToStep(1);
@@ -256,44 +291,39 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       <div ref={welcomeRef} aria-hidden="true" className="onboarding-welcome-text absolute z-50 text-3xl font-bold tracking-wider text-text-base pointer-events-none">
         {t("settings.personalize.greetingPrefix")}{welcomeName || t("settings.personalize.greetingDefaultName")}
       </div>
-      <div ref={cardRef} className="onboarding-card relative z-30 w-full max-w-lg rounded-3xl border border-border-theme bg-bg-base text-text-base shadow-2xl" aria-busy={isFinishing || moving}>
+      <div ref={cardRef} className="onboarding-card onboarding-shell relative z-30 text-text-base" aria-busy={isFinishing || moving}>
+        <aside className="onboarding-story">
+          <div className="onboarding-wordmark"><img src="/logo.png" alt="" /><span>DeepAgent <span>Studio</span></span></div>
+          <div className="onboarding-story-copy"><h2>让想法，<br />开始发生。</h2><p>你的 AI 工作空间</p></div>
+          <div className="onboarding-progress" aria-label={`初始化进度：第 ${step + 1} 步，共 ${STEPS.length} 步`}>{STEPS.map((_, index) => <span key={index} data-active={index === step} />)}</div>
+        </aside>
+        <main className="onboarding-content"><div className="onboarding-form-wrap">
+        <div className="onboarding-step-count">0{step + 1} / 0{STEPS.length}</div>
         <motion.div initial={false} animate={{ height: panelHeight ?? "auto" }} transition={{ duration: reducedMotion ? 0 : 0.28, ease: ONBOARDING_EASE }} className="relative" style={{ overflow: moving ? "hidden" : "visible" }}>
           <AnimatePresence initial={false} mode="popLayout" custom={direction}>
             <OnboardingPanel key={step} direction={direction} disabled={moving || isFinishing} onHeight={setPanelHeight} onEntered={() => { movingRef.current = false; setMoving(false); }}>
               <header className="onboarding-panel-header text-center">
-                <div className={`onboarding-emblem ${step === 0 ? "onboarding-brand" : ""}`}>
-                  {step === 0 ? <img src="/logo.png" alt="DeepAgent Studio" /> : <current.icon aria-hidden="true" />}
-                </div>
-                <h1 tabIndex={-1} className={`mb-2 font-bold outline-none ${step === 0 ? "text-3xl" : "text-2xl"}`}>{current.title}</h1>
+                {step > 0 && <div className="onboarding-emblem"><current.icon aria-hidden="true" /></div>}
+                <h1 tabIndex={-1} className={`mb-2 outline-none ${step === 0 ? "onboarding-api-heading" : "text-2xl"}`}>
+                  {step === 0 ? <>通过 <OnboardingProviderSheet providers={providers} selectedId={providerId} disabled={isConnecting || configApplying} onApplied={provider => { void applyProvider(provider); }} /> API 进行使用</> : current.title}
+                </h1>
                 {current.description && <p className="text-sm text-text-secondary">{current.description}</p>}
               </header>
               {step === 0 && (
                 <div>
-                  <Label id="onboarding-provider-label" htmlFor="onboarding-provider" className="mb-2 block text-sm text-text-base">供应商</Label>
-                  <Select value={providerId} onValueChange={id => {
-                    setProviderId(id);
-                    setApiKey("");
-                    setKeyVisible(false);
-                    setConnectError("");
-                    setConnectState("idle");
-                  }}>
-                    <SelectTrigger id="onboarding-provider" aria-labelledby="onboarding-provider-label" disabled={isConnecting || !providers.length} className="mb-4 w-full">
-                      <SelectValue placeholder={providers.find(provider => provider.id === providerId)?.channel ?? "选择供应商"} />
-                    </SelectTrigger>
-                    <SelectContent>{providers.map(provider => <SelectItem key={provider.id} value={provider.id}>{provider.channel}</SelectItem>)}</SelectContent>
-                  </Select>
                   {providerError && <p role="alert" className="mb-3 text-sm text-destructive">{providerError}</p>}
                   <Label htmlFor="onboarding-api-key" className="mb-2 block text-sm text-text-base">API Key</Label>
                   <div className={`onboarding-key-field ${connectError ? "onboarding-key-invalid" : ""}`}>
                     <Lock className="h-[15px] w-[15px] shrink-0 text-text-secondary" aria-hidden="true" />
-                    <Input ref={inputRef} id="onboarding-api-key" type={keyVisible ? "text" : "password"} value={apiKey} readOnly={isConnecting} autoComplete="off" spellCheck={false} placeholder="sk-..." aria-invalid={!!connectError} aria-describedby={connectError ? "onboarding-connect-error" : undefined} className="h-full min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-sm shadow-none focus:ring-0"
+                    <Input ref={inputRef} id="onboarding-api-key" type={keyVisible ? "text" : "password"} value={apiKey} readOnly={isConnecting || configApplying} autoComplete="off" spellCheck={false} placeholder="sk-..." aria-invalid={!!connectError} aria-describedby={connectError ? "onboarding-connect-error" : undefined} className="h-full min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-sm shadow-none focus:ring-0"
                       onChange={event => { setApiKey(event.target.value); setConnectError(""); setConnectState("idle"); }}
                       onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void handleConnect(); } }} />
-                    <Button variant="ghost" size="icon" disabled={isConnecting} className="h-6 w-6 rounded text-text-secondary hover:bg-ui-tint" aria-label={keyVisible ? "隐藏密钥" : "显示密钥"} onClick={() => setKeyVisible(value => !value)}>
+                    <Button variant="ghost" size="icon" disabled={isConnecting || configApplying} className="h-6 w-6 rounded text-text-secondary hover:bg-ui-tint" aria-label={keyVisible ? "隐藏密钥" : "显示密钥"} onClick={() => setKeyVisible(value => !value)}>
                       {keyVisible ? <EyeOff className="h-[15px] w-[15px]" /> : <Eye className="h-[15px] w-[15px]" />}
                     </Button>
                   </div>
                   <div id="onboarding-connect-error" className={`onboarding-inline-error ${connectError ? "onboarding-error-visible" : ""}`} role="alert"><div>{connectError}</div></div>
+                  <p className="onboarding-key-note"><Lock size={12} aria-hidden="true" />密钥由本机凭据存储保护</p>
                 </div>
               )}
               {step === 1 && <OnboardingChoices<ThemeMode> label="系统主题" value={theme} layout="theme" onChange={mode => { setTheme(mode); updateConfig({ mode }); }} options={[{ id: "light", title: "浅色", icon: Sun }, { id: "dark", title: "深色", icon: Moon }, { id: "system", title: "系统", icon: Monitor }]} />}
@@ -324,18 +354,20 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
               <footer className={`onboarding-actions ${step === 0 ? "onboarding-actions-connect" : ""}`}>
                 {step > 0 && <Button variant="outline" className="onboarding-back" onClick={() => goToStep(step - 1)}>上一步</Button>}
                 {step === 0 ? (
-                  <ConnectButton initial="expanded" animate={connectAnimation} variants={{ expanded: { width: "100%", borderRadius: `${continuousRadius(12)}px`, "--connect-corner-curvature": CORNER_CURVATURE }, collapsed: { width: "46px", borderRadius: "23px", "--connect-corner-curvature": 1 } }} onClick={handleConnect} disabled={!providerId || !apiKey.trim() || isConnecting} aria-busy={isConnecting} aria-label={{ idle: "确定连接", connecting: "正在连接", success: "连接成功", error: "重试连接" }[connectState]} data-connect-state={connectState} className="onboarding-primary w-full min-w-0 overflow-hidden px-0 disabled:opacity-50 data-[connect-state=connecting]:disabled:opacity-100 data-[connect-state=success]:disabled:opacity-100">
+                  <ConnectButton initial="expanded" animate={connectAnimation} variants={{ expanded: { width: "100%", borderRadius: `${continuousRadius(12)}px`, "--connect-corner-curvature": CORNER_CURVATURE }, collapsed: { width: "46px", borderRadius: "23px", "--connect-corner-curvature": 1 } }} onClick={handleConnect} disabled={!providerId || !apiKey.trim() || isConnecting || configApplying} aria-busy={isConnecting || configApplying} aria-label={{ idle: "确定连接", configured: "配置已应用", connecting: "正在连接", success: "连接成功", error: "重试连接" }[connectState]} data-connect-state={connectState} className="onboarding-primary w-full min-w-0 overflow-hidden px-0 disabled:opacity-50 data-[connect-state=connecting]:disabled:opacity-100 data-[connect-state=configured]:disabled:opacity-100 data-[connect-state=success]:disabled:opacity-100">
                     <motion.span key={connectState} initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reducedMotion ? 0 : 0.18 }} className="inline-flex items-center justify-center gap-2 whitespace-nowrap" aria-hidden="true">
-                      {connectState === "connecting" ? <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" /> : connectState === "success" ? <><Check className="h-4 w-4" />连接成功</> : connectState === "error" ? "重试连接" : "确定连接"}
+                      {connectState === "connecting" ? <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" /> : connectState === "success" || connectState === "configured" ? <Check className="h-4 w-4" /> : connectState === "error" ? "重试连接" : "确定连接"}
                     </motion.span>
                   </ConnectButton>
                 ) : step === 4 ? (
                   <Button ref={finishButtonRef} onClick={handleFinish} disabled={isFinishing} className="onboarding-primary flex-1" aria-busy={isFinishing}>{isFinishing && <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />}{isFinishing ? "保存中…" : "进入系统"}</Button>
                 ) : <Button className="onboarding-primary flex-1" onClick={() => goToStep(step + 1)}>下一步</Button>}
               </footer>
+              {step === 0 && <p className="onboarding-config-status" role="status">{connectState === "configured" ? "配置已应用，输入密钥后确定连接" : ""}</p>}
             </OnboardingPanel>
           </AnimatePresence>
         </motion.div>
+        </div></main>
       </div>
     </div>
   );

@@ -10,17 +10,30 @@ import { ThemeProvider } from "../src/theme/ThemeProvider";
 import { OnboardingWizard } from "../src/components/OnboardingWizard";
 import { Button } from "../src/components/shadcn/button";
 
-let scenario = "retry", failSave = false, connectCalls = 0, saveCalls = 0;
+let scenario = "retry", failSave = false, connectCalls = 0, saveCalls = 0, providerSaves = 0;
+const seedProviders = () => [
+  { id: "deepseek", channel: "DeepSeek", logo: "/providers/deepseek.svg", websiteUrl: "https://www.deepseek.com/", modelUrl: "https://api.deepseek.com", protocol: "responses", balanceKind: "official", enabled: true, hasApiKey: false, revision: 0 },
+  { id: "layso", channel: "Layso", logo: "/providers/layso.webp", websiteUrl: "https://layso.ai/", modelUrl: "https://api.layso.ai/v1", protocol: "responses", balanceKind: "auto", enabled: true, hasApiKey: false, revision: 0 },
+];
+let registry = seedProviders();
 let notify = () => {};
 let releasePending: (() => void) | undefined;
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 mockIPC(async (command, args) => {
   if (command === "get_welcome_name") return "程序员Eighteen";
   if (command === "set_window_translucent") return;
-  if (command === "harness_providers_list") return [
-    { id: "deepseek", channel: "DeepSeek", enabled: true, hasApiKey: false },
-    { id: "layso", channel: "Layso", enabled: true, hasApiKey: false },
-  ];
+  if (command === "harness_providers_list") return registry;
+  if (command === "harness_provider_save") {
+    providerSaves++;
+    notify();
+    await delay(350);
+    if (failSave) throw new Error("fixture: provider save rejected");
+    const { apiKey, ...input } = (args as { provider: Record<string, unknown> }).provider;
+    if (apiKey !== null) throw new Error("fixture: configuration must never send a key");
+    const saved = { ...input, id: input.id ?? `custom-${providerSaves}`, hasApiKey: false, revision: providerSaves } as ReturnType<typeof seedProviders>[number];
+    registry = [...registry.filter(item => item.id !== saved.id), saved];
+    return saved;
+  }
   if (command === "harness_provider_connect") {
     const attempt = ++connectCalls;
     notify();
@@ -56,14 +69,14 @@ function Verification() {
           <main className="flex flex-1 flex-col items-center justify-center gap-4"><h2 className="text-3xl font-semibold">今天有什么计划？</h2><p>{complete ? "初始化完成" : "工作台已就绪"}</p></main>
         </div>
         {!complete && <OnboardingWizard key={round} onComplete={() => setComplete(true)} />}
-        <div className="fixed inset-x-0 bottom-0 z-[21000] flex min-h-16 flex-wrap items-center gap-3 bg-bg-base p-3 text-xs">
+        <div className="fixed inset-x-0 top-0 z-[21000] flex h-8 items-center gap-3 bg-bg-base px-3 text-[10px]">
           <select aria-label="验证连接结果" defaultValue="retry" onChange={event => { scenario = event.target.value; }} className="rounded border border-border-theme bg-bg-base p-1.5">
             <option value="retry">首次失败，重试成功</option><option value="success">成功</option><option value="failure">失败</option><option value="pending">挂起，手动完成</option>
           </select>
           <label><input type="checkbox" onChange={event => { failSave = event.target.checked; }} /> 模拟保存失败</label>
           <Button size="sm" variant="outline" onClick={() => releasePending?.()}>完成挂起请求</Button>
-          <Button size="sm" variant="outline" onClick={() => { connectCalls = 0; saveCalls = 0; setComplete(false); setRound(value => value + 1); }}>重置向导</Button>
-          <span role="status">连接请求：{connectCalls} · 保存请求：{saveCalls} · 完成：{String(complete)}</span>
+          <Button size="sm" variant="outline" onClick={() => { connectCalls = 0; saveCalls = 0; providerSaves = 0; registry = seedProviders(); setComplete(false); setRound(value => value + 1); }}>重置向导</Button>
+          <span role="status">连接请求：{connectCalls} · 配置请求：{providerSaves} · 保存请求：{saveCalls} · 完成：{String(complete)}</span>
           <span id="saved-mode" />
           <span id="connected-provider" />
         </div>
