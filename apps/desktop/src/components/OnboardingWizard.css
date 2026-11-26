@@ -50,7 +50,9 @@
 .onboarding-provider-form { padding-top: 10px; }
 .onboarding-provider-form fieldset { display: grid; min-width: 0; gap: 22px; padding: 0; margin: 0; border: 0; }
 .onboarding-provider-row { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-.onboarding-provider-caption { display: flex; align-items: center; gap: 7px; margin-top: -8px; color: var(--text-secondary); font-size: 11px; }
+.onboarding-provider-key { position: relative; }
+.onboarding-provider-key input { padding-right: 48px; }
+.onboarding-provider-key > button { position: absolute; right: 5px; bottom: 5px; width: 32px; min-height: 32px; padding: 0; }
 .onboarding-provider-footer { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--border); }
 .onboarding-provider-footer button[type=submit] { background: #937ab6; border-color: #937ab6; color: white; min-width: 130px; }
 .onboarding-provider-error { color: var(--danger); font-size: 12px; margin-top: 16px; }

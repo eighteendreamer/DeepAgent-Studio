@@ -77,10 +77,10 @@ function sheetFixture(overrides = {}) {
   const calls = [], module = { exports: {} };
   const context = {
     module, URL, HARNESS_PROTOCOLS: ["responses", "chat_completions", "messages"],
-    draft: { ...provider, apiKey: null }, providers: [provider],
+    draft: { ...provider, apiKey: null }, draftKey: " synthetic-sheet-key ", providers: [provider],
     pending: { current: false }, mounted: { current: true }, isTauri: () => true,
     setError: value => calls.push(["error", value]), setSaving() {},
-    setOpen: value => calls.push(["open", value]), onApplied: value => calls.push(["applied", value]),
+    setOpen: value => calls.push(["open", value]), onApplied: (value, key) => calls.push(["applied", value, key]),
     saveHarnessProvider: async input => { calls.push(["save", input]); return { ...input, id: input.id ?? "custom-1" }; },
     ...overrides,
   };
@@ -113,6 +113,14 @@ test("selecting an existing route applies it without rewriting the registry or a
   await apply();
   assert.deepEqual(calls.map(call => call[0]), ["open", "applied"]);
   assert.equal(calls[1][1], provider);
+  assert.equal(calls[1][2], "synthetic-sheet-key");
+});
+
+test("sheet requires a key before applying or saving a route", async () => {
+  const { apply, calls } = sheetFixture({ draftKey: "  " });
+  await apply();
+  assert.equal(calls.some(call => ["save", "open", "applied"].includes(call[0])), false);
+  assert.ok(calls.some(call => call[0] === "error" && call[1].includes("API Key")));
 });
 
 test("custom configuration waits for persistence and sends no API key", async () => {
@@ -133,6 +141,7 @@ test("custom configuration waits for persistence and sends no API key", async ()
   resolve({ ...input, id: "custom-1" });
   await first;
   assert.equal(calls.find(call => call[0] === "applied")[1].id, "custom-1");
+  assert.equal(calls.find(call => call[0] === "applied")[2], "synthetic-sheet-key");
 });
 
 test("failed configuration persistence keeps the sheet open and does not expose raw errors", async () => {

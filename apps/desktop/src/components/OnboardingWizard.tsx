@@ -150,15 +150,12 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
     setStep(next);
   };
 
-  const applyProvider = async (provider: HarnessProviderView) => {
+  const applyProvider = async (provider: HarnessProviderView, key: string) => {
     if (connectPendingRef.current) return;
     connectPendingRef.current = true;
     setConfigApplying(true);
-    const previous = providers.find(item => item.id === providerId);
-    if (!previous || previous.id !== provider.id || previous.protocol !== provider.protocol || previous.modelUrl !== provider.modelUrl) {
-      setApiKey("");
-      setKeyVisible(false);
-    }
+    setApiKey(key);
+    setKeyVisible(false);
     setProviders(items => items.some(item => item.id === provider.id)
       ? items.map(item => item.id === provider.id ? provider : item)
       : [...items, provider]);
@@ -305,7 +302,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
               <header className="onboarding-panel-header text-center">
                 {step > 0 && <div className="onboarding-emblem"><current.icon aria-hidden="true" /></div>}
                 <h1 tabIndex={-1} className={`mb-2 outline-none ${step === 0 ? "onboarding-api-heading" : "text-2xl"}`}>
-                  {step === 0 ? <>通过 <OnboardingProviderSheet providers={providers} selectedId={providerId} disabled={isConnecting || configApplying} onApplied={provider => { void applyProvider(provider); }} /> API 进行使用</> : current.title}
+                  {step === 0 ? <>通过 <OnboardingProviderSheet providers={providers} selectedId={providerId} apiKey={apiKey} disabled={isConnecting || configApplying} onApplied={(provider, key) => { void applyProvider(provider, key); }} /> API 进行使用</> : current.title}
                 </h1>
                 {current.description && <p className="text-sm text-text-secondary">{current.description}</p>}
               </header>
@@ -363,7 +360,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
                   <Button ref={finishButtonRef} onClick={handleFinish} disabled={isFinishing} className="onboarding-primary flex-1" aria-busy={isFinishing}>{isFinishing && <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />}{isFinishing ? "保存中…" : "进入系统"}</Button>
                 ) : <Button className="onboarding-primary flex-1" onClick={() => goToStep(step + 1)}>下一步</Button>}
               </footer>
-              {step === 0 && <p className="onboarding-config-status" role="status">{connectState === "configured" ? "配置已应用，输入密钥后确定连接" : ""}</p>}
+              {step === 0 && <p className="onboarding-config-status" role="status">{connectState === "configured" ? "配置已应用，可确定连接" : ""}</p>}
             </OnboardingPanel>
           </AnimatePresence>
         </motion.div>
