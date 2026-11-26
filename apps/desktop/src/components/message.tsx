@@ -64,6 +64,8 @@ function MessageHost() {
         return (
           <div
             key={n.id}
+            role={n.type === "error" || n.type === "warning" ? "alert" : "status"}
+            aria-atomic="true"
             className="message-notice pointer-events-auto flex items-center gap-2.5 bg-white border border-border-theme rounded-lg shadow-[0_6px_24px_rgb(0,0,0,0.12)] px-4 py-2.5 max-w-[480px]"
           >
             <FontAwesomeIcon icon={meta.icon} className={`${meta.color} text-sm`} />

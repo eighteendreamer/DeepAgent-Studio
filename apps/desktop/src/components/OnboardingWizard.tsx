@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { continuousRadius, CORNER_CURVATURE } from "../theme/continuousCorners";
-import { Check, ChevronDown, Eye, EyeOff, FolderOpen, Globe, LoaderCircle, Lock, LockOpen, MessagesSquare, Monitor, Moon, Shield, SlidersHorizontal, Sun, Terminal } from "lucide-react";
+import { Check, Eye, EyeOff, FolderOpen, Globe, LoaderCircle, Lock, LockOpen, MessagesSquare, Monitor, Moon, Shield, SlidersHorizontal, Sun, Terminal } from "lucide-react";
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from "framer-motion";
 import { getWelcomeName, isTauri, setSandboxMode, setWelcomeName as persistWelcomeName, type SandboxMode } from "../api";
 import { connectHarnessProvider, listHarnessProviders, type HarnessProviderView } from "../harnessModelsApi";
@@ -11,12 +11,10 @@ import { startOnboardingEntrance, type OnboardingEntrance } from "./onboardingEn
 import { ONBOARDING_EASE, OnboardingChoices, OnboardingPanel } from "./onboardingMotion";
 import { OnboardingProviderSheet } from "./OnboardingProviderSheet";
 import "./OnboardingWizard.css";
-import { Button } from "./shadcn/button";
-import { Input } from "./shadcn/input";
-import { Label } from "./shadcn/label";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./shadcn/dropdown-menu";
+import { Button } from "./arc/button/button";
+import { Input } from "./arc/input/input";
+import { DropdownMenu } from "./arc/dropdown-menu/dropdown-menu";
 
-const ConnectButton = motion.create(Button);
 const STEPS = [
   { title: "连接你的 API", description: "", icon: Lock },
   { title: "选择系统主题", description: "自定义界面的外观", icon: Monitor },
@@ -46,11 +44,9 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   const [direction, setDirection] = useState(1);
   const [moving, setMoving] = useState(false);
   const movingRef = useRef(false);
-  const [panelHeight, setPanelHeight] = useState<number>();
   const [apiKey, setApiKey] = useState("");
   const [providers, setProviders] = useState<HarnessProviderView[]>([]);
   const [providerId, setProviderId] = useState("");
-  const [providerError, setProviderError] = useState("");
   const [keyVisible, setKeyVisible] = useState(false);
   const [connectState, setConnectState] = useState<"idle" | "configured" | "connecting" | "success" | "error">("idle");
   const [configApplying, setConfigApplying] = useState(false);
@@ -78,7 +74,6 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   const { activeIsDark, updateConfig, config } = useTheme();
   const [theme, setTheme] = useState<ThemeMode>(config.mode);
   const [language, setLanguage] = useState(() => SUPPORTED_LANGUAGES.some(item => item.id === i18n.language) ? i18n.language : "zh");
-  const [isLangDropdownOpen, setIsLangDropdownOpen] = useState(false);
   const [workMode, setWorkMode] = useState<"code" | "daily">("code");
   const [sandboxMode, setSandboxModeState] = useState<SandboxMode>("workspace_write");
   const [welcomeName, setWelcomeName] = useState(() => localStorage.getItem("userName")?.trim() || "");
@@ -132,11 +127,11 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       const enabled = result.filter(provider => provider.enabled);
       setProviders(enabled);
       setProviderId((enabled.find(provider => provider.id === "deepseek") ?? enabled[0])?.id ?? "");
-      if (!enabled.length) setProviderError("没有可连接的供应商。");
+      if (!enabled.length) message.error("没有可连接的供应商。");
     }).catch(error => {
       if (!active) return;
       console.error("onboarding providers could not load:", error);
-      setProviderError("无法加载供应商，请重启应用后重试。");
+      message.error("无法加载供应商，请重启应用后重试。");
     });
     return () => { active = false; };
   }, []);
@@ -146,7 +141,6 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
     movingRef.current = true;
     setMoving(true);
     setDirection(next > step ? 1 : -1);
-    setIsLangDropdownOpen(false);
     setStep(next);
   };
 
@@ -160,15 +154,14 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       ? items.map(item => item.id === provider.id ? provider : item)
       : [...items, provider]);
     setProviderId(provider.id);
-    setProviderError("");
     setConnectError("");
     setConnectState("configured");
-    const transition = { duration: reducedMotion ? 0 : 0.38, ease: ONBOARDING_EASE };
+    const transition = { duration: reducedMotion ? 0 : 0.18, ease: ONBOARDING_EASE };
     try {
       await connectAnimation.start("collapsed", transition);
       if (!mountedRef.current) return;
       // Configuration acknowledgment is separate from network authentication.
-      await connectAnimation.start({ opacity: 1 }, { duration: reducedMotion ? 0 : 0.5 });
+      await connectAnimation.start({ opacity: 1 }, { duration: reducedMotion ? 0 : 0.14 });
       if (!mountedRef.current) return;
       setConnectState("idle");
       await connectAnimation.start("expanded", transition);
@@ -184,13 +177,14 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
     if (!key || !providerId || connectPendingRef.current || movingRef.current) return;
     if (!isTauri()) {
       setConnectError("连接验证需要在桌面应用中进行，请运行桌面客户端。");
+      message.error("连接验证需要在桌面应用中进行，请运行桌面客户端。");
       return;
     }
     connectPendingRef.current = true;
     setIsConnecting(true);
     setConnectError("");
     setConnectState("connecting");
-    const transition = { duration: reducedMotion ? 0 : 0.38, ease: ONBOARDING_EASE };
+    const transition = { duration: reducedMotion ? 0 : 0.18, ease: ONBOARDING_EASE };
     try {
       const validation = connectHarnessProvider(providerId, key).then(
         () => ({ ok: true as const }),
@@ -200,7 +194,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       const [result] = await Promise.all([validation, connectAnimation.start("collapsed", transition)]);
       if (!mountedRef.current) return;
       setConnectState(result.ok ? "success" : "error");
-      if (result.ok) await connectAnimation.start({ opacity: 1 }, { duration: reducedMotion ? 0 : 0.5 });
+      if (result.ok) await connectAnimation.start({ opacity: 1 }, { duration: reducedMotion ? 0 : 0.14 });
       else await connectAnimation.start("expanded", transition);
       if (!mountedRef.current) return;
       if (result.ok) {
@@ -208,6 +202,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       } else {
         console.error("provider connection failed:", result.error);
         setConnectError("连接失败，请检查 API Key 或网络后重试。");
+        message.error("连接失败，请检查 API Key 或网络后重试。");
         inputRef.current?.focus();
       }
     } catch (error) {
@@ -215,6 +210,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       console.error("onboarding connection failed:", error);
       setConnectState("error");
       setConnectError("连接过程失败，请重试。");
+      message.error("连接过程失败，请重试。");
     } finally {
       connectPendingRef.current = false;
       if (mountedRef.current) {
@@ -240,6 +236,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       if (!finishPendingRef.current) return;
       console.error("onboarding settings save failed:", error);
       setFinishError("初始化设置保存失败，请重试。");
+      message.error("初始化设置保存失败，请重试。");
       finishPendingRef.current = false;
       setIsFinishing(false);
       return;
@@ -262,18 +259,19 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       entranceRef.current = null;
       console.error("onboarding entrance failed:", error);
       setFinishError("进入系统失败，请重试。");
+      message.error("进入系统失败，请重试。");
       finishPendingRef.current = false;
       setIsFinishing(false);
     }
   };
 
   const current = STEPS[step];
-  const transitionColor = activeIsDark ? "rgba(255,255,255,.72)" : "rgba(17,24,39,.58)";
-  const transitionShadow = activeIsDark ? "0 0 12px rgba(255,255,255,.32)" : "0 0 12px rgba(17,24,39,.18)";
-  const doorSurface = activeIsDark ? "rgba(255,255,255,.06)" : "rgba(17,24,39,.045)";
+  const transitionColor = activeIsDark ? "rgba(255,255,255,.72)" : "rgba(0,0,0,.58)";
+  const transitionShadow = activeIsDark ? "0 0 12px rgba(255,255,255,.32)" : "0 0 12px rgba(0,0,0,.18)";
+  const doorSurface = activeIsDark ? "rgba(255,255,255,.06)" : "rgba(0,0,0,.045)";
 
   return (
-    <div ref={overlayRef} className="onboarding-overlay absolute top-8 inset-x-0 bottom-0 z-50 flex items-center justify-center overflow-hidden" role="dialog" aria-modal="true" aria-label="初始化向导">
+    <div ref={overlayRef} className="onboarding-overlay onboarding-arc absolute top-8 inset-x-0 bottom-0 z-50 flex items-center justify-center overflow-hidden" role="dialog" aria-modal="true" aria-label="初始化向导">
       <div className="absolute inset-0 z-10 pointer-events-none" aria-hidden="true">
         <div ref={leftDoorRef} className="onboarding-door absolute inset-y-0 left-0 w-1/2 bg-bg-base">
           <div className="absolute inset-0" style={{ backgroundColor: doorSurface }} />
@@ -296,9 +294,9 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
         </aside>
         <main className="onboarding-content"><div className="onboarding-form-wrap">
         <div className="onboarding-step-count">0{step + 1} / 0{STEPS.length}</div>
-        <motion.div initial={false} animate={{ height: panelHeight ?? "auto" }} transition={{ duration: reducedMotion ? 0 : 0.28, ease: ONBOARDING_EASE }} className="relative" style={{ overflow: moving ? "hidden" : "visible" }}>
+        <div className="relative" style={{ overflow: moving ? "hidden" : "visible" }}>
           <AnimatePresence initial={false} mode="popLayout" custom={direction}>
-            <OnboardingPanel key={step} direction={direction} disabled={moving || isFinishing} onHeight={setPanelHeight} onEntered={() => { movingRef.current = false; setMoving(false); }}>
+            <OnboardingPanel key={step} direction={direction} disabled={moving || isFinishing} onEntered={() => { movingRef.current = false; setMoving(false); }}>
               <header className="onboarding-panel-header text-center">
                 {step > 0 && <div className="onboarding-emblem"><current.icon aria-hidden="true" /></div>}
                 <h1 tabIndex={-1} className={`mb-2 outline-none ${step === 0 ? "onboarding-api-heading" : "text-2xl"}`}>
@@ -308,35 +306,24 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
               </header>
               {step === 0 && (
                 <div>
-                  {providerError && <p role="alert" className="mb-3 text-sm text-destructive">{providerError}</p>}
-                  <Label htmlFor="onboarding-api-key" className="mb-2 block text-sm text-text-base">API Key</Label>
-                  <div className={`onboarding-key-field ${connectError ? "onboarding-key-invalid" : ""}`}>
-                    <Lock className="h-[15px] w-[15px] shrink-0 text-text-secondary" aria-hidden="true" />
-                    <Input ref={inputRef} id="onboarding-api-key" type={keyVisible ? "text" : "password"} value={apiKey} readOnly={isConnecting || configApplying} autoComplete="off" spellCheck={false} placeholder="sk-..." aria-invalid={!!connectError} aria-describedby={connectError ? "onboarding-connect-error" : undefined} className="h-full min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-sm shadow-none focus:ring-0"
+                  <div className="onboarding-provider-key">
+                    <Input ref={inputRef} label="API Key" id="onboarding-api-key" type={keyVisible ? "text" : "password"} value={apiKey} readOnly={isConnecting || configApplying} autoComplete="new-password" spellCheck={false} placeholder="sk-..." aria-invalid={!!connectError}
                       onChange={event => { setApiKey(event.target.value); setConnectError(""); setConnectState("idle"); }}
                       onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void handleConnect(); } }} />
-                    <Button variant="ghost" size="icon" disabled={isConnecting || configApplying} className="h-6 w-6 rounded text-text-secondary hover:bg-ui-tint" aria-label={keyVisible ? "隐藏密钥" : "显示密钥"} onClick={() => setKeyVisible(value => !value)}>
+                    <Button variant="ghost" animateLabel={false} disabled={isConnecting || configApplying} aria-label={keyVisible ? "隐藏密钥" : "显示密钥"} aria-pressed={keyVisible} onClick={() => setKeyVisible(value => !value)}>
                       {keyVisible ? <EyeOff className="h-[15px] w-[15px]" /> : <Eye className="h-[15px] w-[15px]" />}
                     </Button>
                   </div>
-                  <div id="onboarding-connect-error" className={`onboarding-inline-error ${connectError ? "onboarding-error-visible" : ""}`} role="alert"><div>{connectError}</div></div>
                   <p className="onboarding-key-note"><Lock size={12} aria-hidden="true" />密钥由本机凭据存储保护</p>
                 </div>
               )}
               {step === 1 && <OnboardingChoices<ThemeMode> label="系统主题" value={theme} layout="theme" onChange={mode => { setTheme(mode); updateConfig({ mode }); }} options={[{ id: "light", title: "浅色", icon: Sun }, { id: "dark", title: "深色", icon: Moon }, { id: "system", title: "系统", icon: Monitor }]} />}
               {step === 2 && (
-                <DropdownMenu open={isLangDropdownOpen} onOpenChange={setIsLangDropdownOpen} modal={false}>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="outline" className="onboarding-language-trigger h-[46px] w-full justify-between rounded-xl bg-transparent px-4 text-sm hover:bg-ui-tint" aria-label="系统语言">
-                      <span>{SUPPORTED_LANGUAGES.find(item => item.id === language)?.label}</span><ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${isLangDropdownOpen ? "rotate-180" : ""}`} />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" sideOffset={8} className="onboarding-language-menu max-h-60 w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto rounded-xl border border-border-theme bg-bg-base p-1">
-                    {SUPPORTED_LANGUAGES.map(item => <DropdownMenuItem key={item.id} role="menuitemradio" aria-checked={language === item.id} className="justify-between px-3 py-2.5 text-[13px] focus:bg-ui-tint" onSelect={() => {
+                <DropdownMenu ariaLabel="系统语言" className="onboarding-field-trigger" popupClassName="onboarding-arc onboarding-field-menu"
+                  label={SUPPORTED_LANGUAGES.find(item => item.id === language)?.label ?? "选择语言"}
+                  items={SUPPORTED_LANGUAGES.map(item => ({ label: item.label, icon: <Check size={14} style={{ visibility: language === item.id ? "visible" : "hidden" }} aria-hidden="true" />, onSelect: () => {
                       void i18n.changeLanguage(item.id).then(() => { if (mountedRef.current) setLanguage(item.id); }).catch(error => { console.error("onboarding language change failed:", error); message.error("语言切换失败，请重试"); });
-                    }}><span>{item.label}</span>{language === item.id && <Check className="h-3.5 w-3.5" aria-hidden="true" />}</DropdownMenuItem>)}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                  } }))} />
               )}
               {step === 3 && <OnboardingChoices<SandboxMode> label="沙箱权限" value={sandboxMode} onChange={setSandboxModeState} layout="sandbox" options={[
                 { id: "read_only", title: "只读模式", description: "只能阅读当前项目文件，不能修改文件。", icon: Eye },
@@ -347,23 +334,22 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
                 { id: "code", title: "适用于编程", description: "更具技术性的回复和控制", icon: Terminal },
                 { id: "daily", title: "适用于日常工作", description: "同样强大，技术细节更少", icon: MessagesSquare },
               ]} />}
-              {step === 4 && <div className={`onboarding-inline-error ${finishError ? "onboarding-error-visible" : ""}`} role="alert"><div>{finishError}</div></div>}
               <footer className={`onboarding-actions ${step === 0 ? "onboarding-actions-connect" : ""}`}>
-                {step > 0 && <Button variant="outline" className="onboarding-back" onClick={() => goToStep(step - 1)}>上一步</Button>}
+                {step > 0 && <Button variant="secondary" className="onboarding-back" onClick={() => goToStep(step - 1)}>上一步</Button>}
                 {step === 0 ? (
-                  <ConnectButton initial="expanded" animate={connectAnimation} variants={{ expanded: { width: "100%", borderRadius: `${continuousRadius(12)}px`, "--connect-corner-curvature": CORNER_CURVATURE }, collapsed: { width: "46px", borderRadius: "23px", "--connect-corner-curvature": 1 } }} onClick={handleConnect} disabled={!providerId || !apiKey.trim() || isConnecting || configApplying} aria-busy={isConnecting || configApplying} aria-label={{ idle: "确定连接", configured: "配置已应用", connecting: "正在连接", success: "连接成功", error: "重试连接" }[connectState]} data-connect-state={connectState} className="onboarding-primary w-full min-w-0 overflow-hidden px-0 disabled:opacity-50 data-[connect-state=connecting]:disabled:opacity-100 data-[connect-state=configured]:disabled:opacity-100 data-[connect-state=success]:disabled:opacity-100">
+                  <motion.div initial="expanded" animate={connectAnimation} variants={{ expanded: { width: "100%", borderRadius: `${continuousRadius(12)}px`, "--connect-corner-curvature": CORNER_CURVATURE }, collapsed: { width: "46px", borderRadius: "23px", "--connect-corner-curvature": 1 } }} className="onboarding-connect-control">
+                  <Button animateLabel={false} onClick={handleConnect} disabled={!providerId || !apiKey.trim() || isConnecting || configApplying} aria-busy={isConnecting || configApplying} aria-label={{ idle: "确定连接", configured: "配置已应用", connecting: "正在连接", success: "连接成功", error: "重试连接" }[connectState]} data-connect-state={connectState} className="onboarding-primary w-full min-w-0 overflow-hidden px-0 disabled:opacity-50 data-[connect-state=connecting]:disabled:opacity-100 data-[connect-state=configured]:disabled:opacity-100 data-[connect-state=success]:disabled:opacity-100">
                     <motion.span key={connectState} initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reducedMotion ? 0 : 0.18 }} className="inline-flex items-center justify-center gap-2 whitespace-nowrap" aria-hidden="true">
                       {connectState === "connecting" ? <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" /> : connectState === "success" || connectState === "configured" ? <Check className="h-4 w-4" /> : connectState === "error" ? "重试连接" : "确定连接"}
                     </motion.span>
-                  </ConnectButton>
+                  </Button></motion.div>
                 ) : step === 4 ? (
                   <Button ref={finishButtonRef} onClick={handleFinish} disabled={isFinishing} className="onboarding-primary flex-1" aria-busy={isFinishing}>{isFinishing && <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />}{isFinishing ? "保存中…" : "进入系统"}</Button>
                 ) : <Button className="onboarding-primary flex-1" onClick={() => goToStep(step + 1)}>下一步</Button>}
               </footer>
-              {step === 0 && <p className="onboarding-config-status" role="status">{connectState === "configured" ? "配置已应用，可确定连接" : ""}</p>}
             </OnboardingPanel>
           </AnimatePresence>
-        </motion.div>
+        </div>
         </div></main>
       </div>
     </div>

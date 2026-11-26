@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, ChevronDown, Eye, EyeOff } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, Eye, EyeOff } from "lucide-react";
 import { isTauri } from "../api";
 import { HARNESS_PROTOCOLS, saveHarnessProvider, type HarnessProviderInput, type HarnessProviderView } from "../harnessModelsApi";
 import { BottomSheet } from "./arc/bottom-sheet/bottom-sheet";
-import { Select } from "./arc/select/select";
+import { DropdownMenu } from "./arc/dropdown-menu/dropdown-menu";
 import { Input } from "./arc/input/input";
 import { Button } from "./arc/button/button";
+import { message } from "./message";
 
 const PROTOCOL_OPTIONS = [
   { value: "responses", label: "Responses" },
@@ -64,6 +65,11 @@ export function OnboardingProviderSheet({ providers, selectedId, apiKey, disable
   useEffect(() => { if (!open) { setDraftKey(""); setKeyVisible(false); } }, [open]);
   const selected = providers.find(item => item.id === selectedId);
 
+  function reportError(text: string) {
+    setError(text);
+    message.error(text);
+  }
+
   function changeOpen(next: boolean) {
     if (pending.current) return;
     if (next) {
@@ -79,9 +85,9 @@ export function OnboardingProviderSheet({ providers, selectedId, apiKey, disable
   async function apply() {
     if (pending.current) return;
     const validation = validateProviderDraft(draft);
-    if (validation) { setError(validation); return; }
+    if (validation) { reportError(validation); return; }
     const key = draftKey.trim();
-    if (!key) { setError("请输入 API Key。"); return; }
+    if (!key) { reportError("请输入 API Key。"); return; }
     const existing = providers.find(item => item.id === draft.id);
     const input = { ...draft, channel: draft.channel.trim(), modelUrl: draft.modelUrl.trim(), apiKey: null };
     if (existing && existing.channel === input.channel && existing.modelUrl === input.modelUrl && existing.protocol === input.protocol) {
@@ -89,7 +95,7 @@ export function OnboardingProviderSheet({ providers, selectedId, apiKey, disable
       onApplied(existing, key);
       return;
     }
-    if (!isTauri()) { setError("请在桌面客户端保存供应商配置。"); return; }
+    if (!isTauri()) { reportError("请在桌面客户端保存供应商配置。"); return; }
     pending.current = true;
     setSaving(true);
     setError("");
@@ -100,7 +106,7 @@ export function OnboardingProviderSheet({ providers, selectedId, apiKey, disable
       onApplied(saved, key);
     } catch {
       // Do not surface raw provider errors: URLs and credentials may be embedded in them.
-      if (mounted.current) setError("配置保存失败，请检查设置后重试。");
+      if (mounted.current) reportError("配置保存失败，请检查设置后重试。");
     } finally {
       pending.current = false;
       if (mounted.current) setSaving(false);
@@ -110,30 +116,35 @@ export function OnboardingProviderSheet({ providers, selectedId, apiKey, disable
   return <BottomSheet
     open={open} onOpenChange={changeOpen} title="API 连接设置" description="选择供应商，配置连接方式。" closeLabel="关闭配置面板"
     detents={[0.78, 0.94]} initialDetent={1} className="onboarding-arc onboarding-provider-sheet"
-    trigger={<Button variant="ghost" className="onboarding-provider-link" disabled={disabled} title={selected?.channel ?? "选择供应商"}>
+    trigger={<Button variant="ghost" animateLabel={false} className="onboarding-provider-link" disabled={disabled} title={selected?.channel ?? "选择供应商"}>
       <span>{selected?.channel ?? "选择供应商"}</span><ChevronDown size={13} aria-hidden="true" />
     </Button>}
   >
     <form className="onboarding-provider-form" onSubmit={event => { event.preventDefault(); void apply(); }} aria-busy={saving}>
       <fieldset disabled={saving}>
         <div className="onboarding-provider-row">
-          <Select label="供应商" popupClassName="onboarding-arc" value={choice} options={[...providers.map(item => ({ value: item.id, label: item.channel })), { value: "custom", label: "自定义供应商" }]}
-            onValueChange={id => { setChoice(id); setDraft(providerDraft(providers.find(item => item.id === id))); setDraftKey(id === selectedId ? apiKey : ""); setKeyVisible(false); setError(""); }} />
-          <Select label="协议" popupClassName="onboarding-arc" value={draft.protocol} options={PROTOCOL_OPTIONS} onValueChange={protocol => {
-            const supported = HARNESS_PROTOCOLS.find(value => value === protocol);
-            if (supported) { setDraft(value => ({ ...value, protocol: supported })); setDraftKey(""); setKeyVisible(false); setError(""); }
-          }} />
+          <div className="onboarding-menu-field"><span>供应商</span><DropdownMenu ariaLabel="供应商" className="onboarding-field-trigger" popupClassName="onboarding-arc onboarding-field-menu" disabled={saving}
+            label={choice === "custom" ? "自定义供应商" : providers.find(item => item.id === choice)?.channel ?? "选择供应商"}
+            items={[...providers.map(item => ({ value: item.id, label: item.channel })), { value: "custom", label: "自定义供应商" }].map(item => ({
+              label: item.label, icon: <Check size={14} style={{ visibility: choice === item.value ? "visible" : "hidden" }} aria-hidden="true" />,
+              onSelect: () => { if (item.value === choice) return; setChoice(item.value); setDraft(providerDraft(providers.find(provider => provider.id === item.value))); setDraftKey(item.value === selectedId ? apiKey : ""); setKeyVisible(false); setError(""); },
+            }))} /></div>
+          <div className="onboarding-menu-field"><span>协议</span><DropdownMenu ariaLabel="协议" className="onboarding-field-trigger" popupClassName="onboarding-arc onboarding-field-menu" disabled={saving}
+            label={PROTOCOL_OPTIONS.find(item => item.value === draft.protocol)?.label ?? "选择协议"}
+            items={PROTOCOL_OPTIONS.map(item => ({
+              label: item.label, icon: <Check size={14} style={{ visibility: draft.protocol === item.value ? "visible" : "hidden" }} aria-hidden="true" />,
+              onSelect: () => { const supported = HARNESS_PROTOCOLS.find(value => value === item.value); if (!supported || supported === draft.protocol) return; setDraft(value => ({ ...value, protocol: supported })); setDraftKey(""); setKeyVisible(false); setError(""); },
+            }))} /></div>
         </div>
         <Input label="名称" value={draft.channel} autoComplete="off" maxLength={80} placeholder="例如：我的模型服务" onChange={event => { setDraft(value => ({ ...value, channel: event.target.value })); setError(""); }} />
         <Input label="API 地址" value={draft.modelUrl} autoComplete="off" spellCheck={false} placeholder="https://api.example.com/v1" onChange={event => { setDraft(value => ({ ...value, modelUrl: event.target.value })); setDraftKey(""); setKeyVisible(false); setError(""); }} />
         <div className="onboarding-provider-key">
-          <Input id="onboarding-provider-key" label="API Key" type={keyVisible ? "text" : "password"} value={draftKey} autoComplete="new-password" spellCheck={false} autoCapitalize="none" placeholder="sk-..." onChange={event => { setDraftKey(event.target.value); setError(""); }} />
+          <Input id="onboarding-provider-key" label="API Key" type={keyVisible ? "text" : "password"} value={draftKey} autoComplete="new-password" spellCheck={false} autoCapitalize="none" placeholder="sk-..." aria-invalid={!!error && !draftKey.trim()} onChange={event => { setDraftKey(event.target.value); setError(""); }} />
           <Button type="button" variant="ghost" aria-label={keyVisible ? "隐藏配置密钥" : "显示配置密钥"} aria-pressed={keyVisible} onClick={() => setKeyVisible(value => !value)}>
             {keyVisible ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
           </Button>
         </div>
       </fieldset>
-      {error && <p className="onboarding-provider-error" role="alert">{error}</p>}
       <div className="onboarding-provider-footer">
         <Button type="button" variant="ghost" disabled={saving} onClick={() => changeOpen(false)}>取消</Button>
         <Button type="submit" loading={saving}>确认配置<ArrowUpRight size={15} aria-hidden="true" /></Button>

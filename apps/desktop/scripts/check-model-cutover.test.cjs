@@ -25,6 +25,7 @@ function fixture(overrides = {}) {
     connectPendingRef: { current: false }, movingRef: { current: false },
     mountedRef: { current: true }, reducedMotion: true, ONBOARDING_EASE: [],
     isTauri: () => true, console: { error() {} },
+    message: { error: text => calls.push(["notice", text]) },
     setIsConnecting: value => calls.push(["busy", value]),
     setConnectError: value => calls.push(["error", value]),
     setConnectState() {}, connectAnimation: { start: async () => {} },
@@ -57,13 +58,14 @@ test("onboarding prevents duplicate validation and stays on the API page if it f
   await first;
   assert.equal(calls.some(call => call[0] === "step"), false);
   assert.ok(calls.some(call => call[0] === "error" && call[1]));
+  assert.ok(calls.some(call => call[0] === "notice" && call[1].includes("连接失败")));
 });
 
 const sheetSource = fs.readFileSync(path.join(__dirname, "../src/components/OnboardingProviderSheet.tsx"), "utf8");
 const sheetAst = ts.createSourceFile("sheet.tsx", sheetSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const functions = {};
 function visitSheet(node) {
-  if (ts.isFunctionDeclaration(node) && ["providerDraft", "validateProviderDraft", "apply"].includes(node.name?.text)) {
+  if (ts.isFunctionDeclaration(node) && ["providerDraft", "validateProviderDraft", "reportError", "apply"].includes(node.name?.text)) {
     functions[node.name.text] = node.getText(sheetAst).replace(/^export /, "");
   }
   ts.forEachChild(node, visitSheet);
@@ -80,6 +82,7 @@ function sheetFixture(overrides = {}) {
     draft: { ...provider, apiKey: null }, draftKey: " synthetic-sheet-key ", providers: [provider],
     pending: { current: false }, mounted: { current: true }, isTauri: () => true,
     setError: value => calls.push(["error", value]), setSaving() {},
+    message: { error: text => calls.push(["notice", text]) },
     setOpen: value => calls.push(["open", value]), onApplied: (value, key) => calls.push(["applied", value, key]),
     saveHarnessProvider: async input => { calls.push(["save", input]); return { ...input, id: input.id ?? "custom-1" }; },
     ...overrides,
@@ -121,6 +124,9 @@ test("sheet requires a key before applying or saving a route", async () => {
   await apply();
   assert.equal(calls.some(call => ["save", "open", "applied"].includes(call[0])), false);
   assert.ok(calls.some(call => call[0] === "error" && call[1].includes("API Key")));
+  assert.ok(calls.some(call => call[0] === "notice" && call[1].includes("API Key")));
+  await apply();
+  assert.equal(calls.filter(call => call[0] === "notice").length, 2, "repeated submissions still show a notification");
 });
 
 test("custom configuration waits for persistence and sends no API key", async () => {
@@ -150,6 +156,7 @@ test("failed configuration persistence keeps the sheet open and does not expose 
   assert.equal(calls.some(call => ["open", "applied"].includes(call[0])), false);
   assert.ok(calls.some(call => call[0] === "error" && call[1]));
   assert.equal(JSON.stringify(calls).includes("secret-key"), false);
+  assert.ok(calls.some(call => call[0] === "notice" && call[1].includes("配置保存失败")));
 });
 
 test("a completed save cannot apply configuration to an unmounted wizard", async () => {

@@ -1,18 +1,17 @@
 import { forwardRef, useCallback, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { motion, useIsPresent, useReducedMotion } from "framer-motion";
 import type { LucideIcon } from "lucide-react";
-import { Button } from "./shadcn/button";
+import { Button } from "./arc/button/button";
 
 export const ONBOARDING_EASE = [0.65, 0, 0.35, 1] as const;
 
-// Animate measured height rather than scaling the card and its text.
+// Only step changes animate; viewport reflow stays in CSS without measured-height updates.
 export const OnboardingPanel = forwardRef<HTMLDivElement, {
   direction: number;
   disabled: boolean;
-  onHeight: (height: number) => void;
   onEntered: () => void;
   children: ReactNode;
-}>(function OnboardingPanel({ direction, disabled, onHeight, onEntered, children }, forwardedRef) {
+}>(function OnboardingPanel({ direction, disabled, onEntered, children }, forwardedRef) {
   const ref = useRef<HTMLDivElement | null>(null);
   const present = useIsPresent();
   const reduced = useReducedMotion();
@@ -26,13 +25,7 @@ export const OnboardingPanel = forwardRef<HTMLDivElement, {
     const panel = ref.current;
     if (!panel) return;
     panel.toggleAttribute("inert", !present || disabled);
-    if (!present) return;
-    const measure = () => onHeight(panel.offsetHeight);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(panel);
-    return () => observer.disconnect();
-  }, [disabled, onHeight, present]);
+  }, [disabled, present]);
 
   return (
     <motion.div
@@ -96,6 +89,7 @@ export function OnboardingChoices<T extends string>({ label, value, options, onC
         <Button
           key={option.id}
           variant="ghost"
+          animateLabel={false}
           role="radio"
           aria-checked={value === option.id}
           tabIndex={value === option.id ? 0 : -1}
