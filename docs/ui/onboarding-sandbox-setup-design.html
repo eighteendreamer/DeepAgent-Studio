@@ -1,0 +1,1114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DeepAgent Studio · 初始化向导「沙箱安装与初始化」交互设计稿</title>
+  <style>
+    :root {
+      --theme-bg: #ffffff;
+      --theme-fg: #0a0a0a;
+      --theme-text-secondary: #737373;
+      --theme-text-muted: #8a8a8a;
+      --theme-sidebar: #f5f5f5;
+      --theme-border: #e5e5e5;
+      --border-strong: #d4d4d4;
+      --surface-muted: #f5f5f5;
+      --surface-subtle: #fafafa;
+      --accent: #0a0a0a;
+      --success: #15803d;
+      --success-soft: rgba(21, 128, 61, 0.10);
+      --danger: #dc2626;
+      --danger-soft: rgba(220, 38, 38, 0.08);
+      --warning: #b45309;
+      --warning-soft: rgba(180, 83, 9, 0.10);
+      --radius-control: 10px;
+      --radius-panel: 14px;
+      --radius-surface: 22px;
+      --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+      --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    html.dark {
+      --theme-bg: #141414;
+      --theme-fg: #f5f5f5;
+      --theme-text-secondary: #a3a3a3;
+      --theme-text-muted: #737373;
+      --theme-sidebar: #1f1f1f;
+      --theme-border: #2e2e2e;
+      --border-strong: #454545;
+      --surface-muted: #1f1f1f;
+      --surface-subtle: #1a1a1a;
+      --accent: #f5f5f5;
+      --success: #4ade80;
+      --success-soft: rgba(74, 222, 128, 0.12);
+      --danger: #f87171;
+      --danger-soft: rgba(248, 113, 113, 0.12);
+      --warning: #fbbf24;
+      --warning-soft: rgba(251, 191, 36, 0.12);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      font-family: var(--font-body);
+      background: var(--theme-bg);
+      color: var(--theme-fg);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Prototype control toolbar (for design review only) */
+    .proto-bar {
+      position: fixed;
+      inset: 0 0 auto;
+      z-index: 100;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 16px;
+      background: var(--theme-bg);
+      border-bottom: 1px solid var(--theme-border);
+      font-size: 12px;
+    }
+    .proto-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      overflow-x: auto;
+    }
+    .proto-badge {
+      font-weight: 600;
+      color: var(--theme-fg);
+      padding-right: 8px;
+      border-right: 1px solid var(--theme-border);
+      white-space: nowrap;
+    }
+    .proto-btn {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid var(--theme-border);
+      background: transparent;
+      color: var(--theme-text-secondary);
+      font: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 140ms var(--ease-standard), color 140ms var(--ease-standard), border-color 140ms var(--ease-standard);
+    }
+    .proto-btn:hover {
+      background: var(--surface-muted);
+      color: var(--theme-fg);
+    }
+    .proto-btn[data-active="true"] {
+      background: var(--theme-fg);
+      border-color: var(--theme-fg);
+      color: var(--theme-bg);
+    }
+
+    /* Main onboarding split shell matching production OnboardingWizard */
+    .shell {
+      position: fixed;
+      inset: 44px 0 0;
+      display: grid;
+      grid-template-columns: minmax(0, 43fr) minmax(0, 57fr);
+      background: var(--theme-bg);
+    }
+
+    /* Left full-bleed CardStack banner */
+    .story {
+      position: relative;
+      overflow: hidden;
+      background: #0b0b0c;
+      color: #fff;
+    }
+    .story-chrome {
+      position: relative;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      height: 100%;
+      padding: 28px 28px 24px;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(0,0,0,0.42) 0%, transparent 24%, transparent 74%, rgba(0,0,0,0.55) 100%);
+    }
+    .wordmark {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .wordmark-dot {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #60a5fa, #4f46e5 65%, #312e81);
+      box-shadow: 0 0 18px rgba(96, 165, 250, 0.45);
+    }
+    .wordmark span span { font-weight: 400; opacity: 0.72; }
+
+    .banner-stage {
+      position: absolute;
+      inset: 0;
+    }
+    .banner-card {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      padding: 72px 28px 68px;
+      transition: transform 520ms var(--ease-spring), opacity 420ms var(--ease-standard), border-radius 320ms var(--ease-standard);
+      transform-origin: 50% 50%;
+    }
+    .banner-card[data-role="top"] {
+      z-index: 3;
+      transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+      opacity: 1;
+      border-radius: 0;
+    }
+    .banner-card[data-role="next"] {
+      z-index: 2;
+      transform: scale(0.955);
+      opacity: 1;
+      filter: brightness(0.65);
+    }
+    .banner-card[data-role="flying"] {
+      z-index: 4;
+      transform: translate3d(-115%, -40px, 0) rotate(-14deg);
+      opacity: 0;
+      border-radius: 24px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+    }
+    .banner-card[data-role="hidden"] {
+      z-index: 1;
+      transform: scale(0.92);
+      opacity: 0;
+    }
+    .banner-card-art {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+    }
+    .banner-card-tag {
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      opacity: 0.72;
+      margin-bottom: 8px;
+    }
+    .banner-card h2 {
+      margin: 0 0 8px;
+      font-size: clamp(22px, 2.2vw, 30px);
+      font-weight: 600;
+      letter-spacing: -0.025em;
+    }
+    .banner-card p {
+      margin: 0;
+      font-size: 13px;
+      color: rgba(255,255,255,0.78);
+    }
+    .banner-dots {
+      position: absolute;
+      left: 28px;
+      bottom: 26px;
+      z-index: 30;
+      display: flex;
+      gap: 9px;
+    }
+    .banner-dots button {
+      width: 24px;
+      height: 3px;
+      padding: 0;
+      border: 0;
+      border-radius: 2px;
+      background: rgba(255,255,255,0.32);
+      cursor: pointer;
+      transition: width 200ms var(--ease-standard), background-color 200ms var(--ease-standard);
+    }
+    .banner-dots button[data-active="true"] {
+      width: 32px;
+      background: #fff;
+    }
+
+    /* Right onboarding form column */
+    .content {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-width: 0;
+      overflow-y: auto;
+      padding: clamp(24px, 5vh, 48px) clamp(24px, 4vw, 72px);
+    }
+    .form-wrap {
+      width: 100%;
+      max-width: 448px;
+      margin-block: auto;
+    }
+    .step-count {
+      margin-bottom: 24px;
+      color: var(--theme-text-secondary);
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      font-variant-numeric: tabular-nums;
+    }
+    .panel-header {
+      margin-bottom: 24px;
+    }
+    .emblem {
+      width: 42px;
+      height: 42px;
+      margin-bottom: 18px;
+      border-radius: 12px;
+      border: 1px solid var(--theme-border);
+      background: var(--theme-sidebar);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--theme-fg);
+    }
+    .panel-header h1 {
+      margin: 0 0 8px;
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+    }
+    .panel-header p {
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--theme-text-secondary);
+    }
+
+    /* Arc Progress + Stepper Card Surface */
+    .sandbox-surface {
+      border: 1px solid var(--theme-border);
+      border-radius: 16px;
+      background: var(--surface-subtle);
+      padding: 18px 20px;
+      display: grid;
+      gap: 18px;
+    }
+
+    /* Arc Progress (adapted from https://uiarc.dev/r/progress.json) */
+    .arc-progress {
+      width: 100%;
+      font-size: 13px;
+    }
+    .arc-progress-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .arc-progress-label {
+      color: var(--theme-fg);
+      font-weight: 500;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .arc-progress-value {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--theme-text-secondary);
+      font-variant-numeric: tabular-nums;
+      font-size: 12.5px;
+      font-weight: 500;
+      flex: none;
+    }
+    .arc-progress-done-icon {
+      width: 15px;
+      height: 15px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--success);
+      opacity: 0;
+      transform: scale(0.6);
+      transition: opacity 220ms var(--ease-spring), transform 220ms var(--ease-spring);
+    }
+    .arc-progress[data-state="complete"] .arc-progress-done-icon {
+      opacity: 1;
+      transform: scale(1);
+    }
+    .arc-progress[data-state="complete"] .arc-progress-value {
+      color: var(--success);
+    }
+    .arc-progress[data-state="error"] .arc-progress-value {
+      color: var(--danger);
+    }
+    .arc-progress-track {
+      position: relative;
+      height: 7px;
+      overflow: hidden;
+      border: 1px solid var(--theme-border);
+      border-radius: 99px;
+      background: var(--theme-bg);
+    }
+    .arc-progress-fill {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: inherit;
+      background: var(--theme-fg);
+      transform: translateX(-100%);
+      transition: transform 380ms var(--ease-spring), background-color 220ms var(--ease-standard);
+    }
+    .arc-progress[data-state="complete"] .arc-progress-fill {
+      background: var(--success);
+    }
+    .arc-progress[data-state="error"] .arc-progress-fill {
+      background: var(--danger);
+    }
+    .arc-progress[data-state="unsupported"] .arc-progress-fill {
+      background: var(--theme-text-muted);
+    }
+
+    /* Indeterminate shimmer sweep during silent install waiting */
+    .arc-progress[data-indeterminate="true"] .arc-progress-fill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.38) 50%, transparent 100%);
+      animation: shimmer 1.4s ease-in-out infinite;
+    }
+    html.dark .arc-progress[data-indeterminate="true"] .arc-progress-fill::after {
+      background: linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.28) 50%, transparent 100%);
+    }
+    @keyframes shimmer {
+      from { transform: translateX(-100%); }
+      to { transform: translateX(100%); }
+    }
+
+    /* Arc Vertical Stepper (adapted from https://uiarc.dev/r/stepper.json) */
+    .arc-stepper {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 0;
+    }
+    .arc-step {
+      display: grid;
+      grid-template-columns: 26px minmax(0, 1fr);
+      column-gap: 12px;
+    }
+    .arc-step-rail {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .arc-step-marker {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--theme-bg);
+      color: var(--theme-text-secondary);
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      display: grid;
+      place-items: center;
+      flex: none;
+      transition: background-color 200ms var(--ease-standard), border-color 200ms var(--ease-standard), color 200ms var(--ease-standard), transform 220ms var(--ease-spring);
+    }
+    .arc-step-line {
+      width: 1.5px;
+      flex: 1;
+      min-height: 18px;
+      margin: 4px 0;
+      background: var(--theme-border);
+      position: relative;
+      overflow: hidden;
+    }
+    .arc-step-line::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: var(--theme-fg);
+      transform-origin: top;
+      transform: scaleY(0);
+      transition: transform 320ms var(--ease-spring);
+    }
+    .arc-step:last-child .arc-step-line { display: none; }
+
+    .arc-step[data-status="current"] .arc-step-marker {
+      border-color: var(--theme-fg);
+      background: var(--theme-fg);
+      color: var(--theme-bg);
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--theme-fg) 10%, transparent);
+    }
+    .arc-step[data-status="complete"] .arc-step-marker,
+    .arc-step[data-status="skipped"] .arc-step-marker {
+      border-color: var(--success);
+      background: var(--success-soft);
+      color: var(--success);
+    }
+    .arc-step[data-status="complete"] .arc-step-line::after,
+    .arc-step[data-status="skipped"] .arc-step-line::after {
+      transform: scaleY(1);
+      background: var(--success);
+    }
+    .arc-step[data-status="error"] .arc-step-marker {
+      border-color: var(--danger);
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    .arc-step-body {
+      padding: 2px 0 14px;
+      min-width: 0;
+    }
+    .arc-step:last-child .arc-step-body { padding-bottom: 2px; }
+    .arc-step-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .arc-step-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--theme-fg);
+      line-height: 20px;
+    }
+    .arc-step[data-status="upcoming"] .arc-step-title {
+      color: var(--theme-text-secondary);
+      font-weight: 400;
+    }
+    .arc-step-pill {
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--theme-border);
+      color: var(--theme-text-secondary);
+      background: var(--theme-bg);
+      white-space: nowrap;
+    }
+    .arc-step[data-status="complete"] .arc-step-pill,
+    .arc-step[data-status="skipped"] .arc-step-pill {
+      border-color: color-mix(in srgb, var(--success) 30%, transparent);
+      color: var(--success);
+      background: var(--success-soft);
+    }
+    .arc-step[data-status="error"] .arc-step-pill {
+      border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+      color: var(--danger);
+      background: var(--danger-soft);
+    }
+    .arc-step-desc {
+      margin-top: 3px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--theme-text-secondary);
+    }
+    .arc-step[data-status="error"] .arc-step-desc {
+      color: var(--danger);
+    }
+
+    .spinner {
+      width: 12px;
+      height: 12px;
+      border: 1.75px solid currentColor;
+      border-right-color: transparent;
+      border-radius: 999px;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Context / diagnostic footer inside card */
+    .sandbox-meta-note {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 12px;
+      border-top: 1px solid var(--theme-border);
+      font-size: 11.5px;
+      color: var(--theme-text-secondary);
+    }
+    .sandbox-meta-note code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--theme-bg);
+      border: 1px solid var(--theme-border);
+      color: var(--theme-fg);
+    }
+
+    /* Unsupported callout */
+    .callout {
+      display: flex;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--theme-border);
+      background: var(--theme-bg);
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: var(--theme-text-secondary);
+    }
+
+    /* Actions matching OnboardingWizard footer */
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 24px;
+    }
+    .btn {
+      height: 46px;
+      border-radius: 12px;
+      font: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border: 1px solid transparent;
+      transition: opacity 140ms var(--ease-standard), background-color 140ms var(--ease-standard), transform 120ms var(--ease-standard);
+    }
+    .btn:active:not(:disabled) { transform: scale(0.985); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-secondary {
+      padding: 0 22px;
+      background: transparent;
+      border-color: var(--theme-border);
+      color: var(--theme-text-secondary);
+    }
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--surface-muted);
+      color: var(--theme-fg);
+    }
+    .btn-primary {
+      flex: 1;
+      padding: 0 20px;
+      background: #000;
+      border-color: #000;
+      color: #fff;
+    }
+    html.dark .btn-primary {
+      border-color: #525252;
+    }
+    .btn-primary:hover:not(:disabled) { opacity: 0.9; }
+
+    .skip-row {
+      margin-top: 12px;
+      display: flex;
+      justify-content: center;
+    }
+    .skip-link {
+      border: 0;
+      background: transparent;
+      color: var(--theme-text-secondary);
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      padding: 4px 8px;
+      border-radius: 6px;
+    }
+    .skip-link:hover {
+      color: var(--theme-fg);
+      background: var(--surface-muted);
+    }
+
+    /* Step 05 preview (沙箱权限) */
+    .choices { display: grid; gap: 10px; }
+    .choice {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 14px 16px;
+      border: 1px solid var(--theme-border);
+      border-radius: 12px;
+      background: transparent;
+      text-align: left;
+      cursor: pointer;
+      color: var(--theme-fg);
+    }
+    .choice[data-selected="true"] {
+      border-color: var(--theme-fg);
+      background: var(--theme-sidebar);
+    }
+    .radio {
+      width: 18px;
+      height: 18px;
+      margin-top: 2px;
+      border-radius: 50%;
+      border: 2px solid var(--border-strong);
+      display: grid;
+      place-items: center;
+      flex: none;
+    }
+    .choice[data-selected="true"] .radio { border-color: var(--theme-fg); }
+    .choice[data-selected="true"] .radio::after {
+      content: "";
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--theme-fg);
+    }
+    .choice-title { font-size: 14px; font-weight: 500; }
+    .choice-desc { margin-top: 3px; font-size: 12px; color: var(--theme-text-secondary); }
+    .rec-tag { font-size: 10.5px; color: var(--theme-text-secondary); margin-left: 6px; font-weight: 400; }
+
+    /* Design Spec Drawer */
+    .spec-drawer {
+      position: fixed;
+      right: 16px;
+      top: 56px;
+      bottom: 16px;
+      width: min(420px, calc(100vw - 32px));
+      z-index: 90;
+      border: 1px solid var(--theme-border);
+      border-radius: 16px;
+      background: var(--theme-bg);
+      box-shadow: 0 20px 60px rgba(0,0,0,0.18);
+      padding: 20px;
+      overflow-y: auto;
+      display: none;
+      font-size: 12.5px;
+      line-height: 1.65;
+    }
+    .spec-drawer[data-open="true"] { display: block; }
+    .spec-drawer h3 { margin: 0 0 10px; font-size: 15px; }
+    .spec-drawer h4 { margin: 16px 0 6px; font-size: 12.5px; color: var(--theme-fg); }
+    .spec-drawer ul { margin: 0; padding-left: 18px; color: var(--theme-text-secondary); }
+    .spec-drawer li { margin-bottom: 5px; }
+    .spec-drawer code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--surface-muted);
+      color: var(--theme-fg);
+    }
+
+    @media (max-width: 900px) {
+      .shell { grid-template-columns: 1fr; }
+      .story { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Design review toolbar -->
+  <header class="proto-bar">
+    <div class="proto-group">
+      <span class="proto-badge">交互设计稿 · 沙箱安装与初始化</span>
+      <button class="proto-btn" data-scenario="fresh" data-active="true">场景 1：首次完整安装</button>
+      <button class="proto-btn" data-scenario="installed">场景 2：已安装快速预热</button>
+      <button class="proto-btn" data-scenario="error">场景 3：安装/UAC 失败</button>
+      <button class="proto-btn" data-scenario="unsupported">场景 4：非 Windows 平台</button>
+    </div>
+    <div class="proto-group">
+      <button class="proto-btn" id="replay-btn">重播当前场景</button>
+      <button class="proto-btn" id="theme-btn">深 / 浅色</button>
+      <button class="proto-btn" id="spec-btn">交互说明</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- Left full-bleed CardStack Banner -->
+    <aside class="story" aria-label="特性轮播预览">
+      <div class="banner-stage" id="banner-stage"></div>
+      <div class="story-chrome">
+        <div class="wordmark">
+          <span class="wordmark-dot"></span>
+          <span>DeepAgent <span>Studio</span></span>
+        </div>
+      </div>
+      <div class="banner-dots" id="banner-dots"></div>
+    </aside>
+
+    <!-- Right Onboarding Step Content -->
+    <section class="content">
+      <div class="form-wrap" id="step-container"></div>
+    </section>
+  </main>
+
+  <!-- Collapsible Design Specification -->
+  <aside class="spec-drawer" id="spec-drawer" data-open="false">
+    <h3>交互与实现设计说明</h3>
+    <h4>1. 向导步骤顺序（5 步 → 6 步）</h4>
+    <ul>
+      <li><code>01 / 06</code> 连接你的 API</li>
+      <li><code>02 / 06</code> 选择系统主题</li>
+      <li><code>03 / 06</code> 选择语言</li>
+      <li><strong><code>04 / 06</code> 沙箱安装与初始化（新增）</strong></li>
+      <li><code>05 / 06</code> 沙箱权限（只读 / 项目内读写 / 完全访问）</li>
+      <li><code>06 / 06</code> 工作模式（编程 / 日常）</li>
+    </ul>
+
+    <h4>2. 选用的 Arc UI 进度组件（uiarc.dev）</h4>
+    <ul>
+      <li><strong><code>@uiarc/progress</code></strong>：顶部主进度条，单弹簧同步驱动填充条与右侧等宽百分比；100% 时平滑出现绿色 <code>✓</code>；安装等待阶段带柔和扫光反馈，不让用户误以为卡死。</li>
+      <li><strong><code>@uiarc/stepper</code>（垂直模式）</strong>：下方 3 阶段细粒度状态轨，真实映射后端链路：
+        <br />① 检测环境（<code>sandboxie_status</code>）
+        <br />② 安装引擎（<code>sandboxie_install</code>，若本机已安装自动标记「已安装」并跳过）
+        <br />③ 初始化隔离盒（<code>sandboxie_initialize</code>，创建 <code>DeepAgentStudio</code> 盒并完成首次预热）</li>
+    </ul>
+
+    <h4>3. 核心交互节奏与防阻塞策略</h4>
+    <ul>
+      <li><strong>进入即自动检测</strong>：切到第 4 步立即静默调 <code>sandboxie_status()</code>。</li>
+      <li><strong>若已安装</strong>：自动续接 <code>sandboxie_initialize()</code> 完成预热，无需用户多点一次，完成后可直接点「下一步」。</li>
+      <li><strong>若未安装且存在内置安装包</strong>：检测完停在就绪态并提示预计会弹出系统权限确认（UAC），用户点击「一键安装并初始化」后再执行 <code>sandboxie_install()</code> → <code>sandboxie_initialize()</code>（避免无提示突然弹 UAC 吓到用户）。</li>
+      <li><strong>失败 / 拒绝 UAC / 非 Windows</strong>：绝不卡死初始化流程。对应步骤显示具体原因与「重试安装」，底部始终提供「暂不安装，稍后在设置中配置」跳过入口；若跳过或不支持，下一步「沙箱权限」会同步提示当前未启用隔离引擎。</li>
+    </ul>
+  </aside>
+
+  <script>
+    // ---- Left CardStack Banner preview ----
+    const SLIDES = [
+      { tag: "01", title: "让想法，开始发生。", subtitle: "多协议模型接入与统一工作台", bg: "radial-gradient(circle at 72% 28%, rgba(96,165,250,0.45), transparent 55%), linear-gradient(155deg, #0f172a, #1e293b 55%, #090d16)" },
+      { tag: "02", title: "全局代码图谱", subtitle: "结构化理解项目依赖与上下文", bg: "radial-gradient(circle at 30% 30%, rgba(167,139,250,0.42), transparent 55%), linear-gradient(155deg, #18181b, #27272a 55%, #09090b)" },
+      { tag: "03", title: "可回放运行内核", subtitle: "每一步工具调用与思考轨迹清晰可溯", bg: "radial-gradient(circle at 68% 35%, rgba(52,211,153,0.42), transparent 55%), linear-gradient(155deg, #052e2b, #0f2928 55%, #071314)" },
+      { tag: "04", title: "可控沙箱与审批", subtitle: "提前预热隔离盒，首次执行不卡顿", bg: "radial-gradient(circle at 35% 30%, rgba(245,158,11,0.42), transparent 55%), linear-gradient(155deg, #271a10, #1c1917 55%, #0c0a09)" },
+    ];
+    let bannerIdx = 0;
+    let flyingIdx = -1;
+    const bannerStage = document.getElementById("banner-stage");
+    const bannerDots = document.getElementById("banner-dots");
+
+    function renderBanner() {
+      const nextIdx = (bannerIdx + 1) % SLIDES.length;
+      bannerStage.innerHTML = SLIDES.map((s, i) => {
+        let role = "hidden";
+        if (i === flyingIdx) role = "flying";
+        else if (i === bannerIdx) role = "top";
+        else if (i === nextIdx) role = "next";
+        return `<div class="banner-card" data-role="${role}">
+          <div class="banner-card-art" style="background:${s.bg}"></div>
+          <span class="banner-card-tag">${s.tag}</span>
+          <h2>${s.title}</h2>
+          <p>${s.subtitle}</p>
+        </div>`;
+      }).join("");
+      bannerDots.innerHTML = SLIDES.map((s, i) =>
+        `<button type="button" data-active="${i === bannerIdx}" aria-label="第 ${i + 1} 张" onclick="jumpBanner(${i})"></button>`
+      ).join("");
+    }
+    window.jumpBanner = (target) => {
+      if (target === bannerIdx) return;
+      flyingIdx = bannerIdx;
+      bannerIdx = target;
+      renderBanner();
+      setTimeout(() => { flyingIdx = -1; renderBanner(); }, 520);
+    };
+    renderBanner();
+    setInterval(() => jumpBanner((bannerIdx + 1) % SLIDES.length), 4600);
+
+    // ---- Sandbox Setup Step State Machine ----
+    const ICON_SHIELD_BOX = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>`;
+    const ICON_SHIELD = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>`;
+    const ICON_CHECK = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`;
+    const ICON_ALERT = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/></svg>`;
+
+    let scenario = "fresh";
+    let wizardView = "setup"; // "setup" (04/06) | "permissions" (05/06)
+    let sandboxMode = "workspace_write";
+    let timers = [];
+
+    let state = {};
+
+    function clearTimers() {
+      timers.forEach(id => clearTimeout(id));
+      timers = [];
+    }
+    function schedule(fn, ms) {
+      const id = setTimeout(fn, ms);
+      timers.push(id);
+    }
+
+    function initScenario(nextScenario) {
+      clearTimers();
+      scenario = nextScenario;
+      wizardView = "setup";
+      document.querySelectorAll("[data-scenario]").forEach(btn => {
+        btn.setAttribute("data-active", String(btn.dataset.scenario === scenario));
+      });
+
+      state = {
+        phase: "detecting", // detecting | needs_install | installing | initializing | ready | error | unsupported | skipped
+        progress: 12,
+        indeterminate: true,
+        progressLabel: "正在检测本机沙箱环境…",
+        steps: [
+          { id: "detect", title: "检测沙箱环境", desc: "检查 Windows 平台支持与内置 Sandboxie-Plus 安装包", status: "current", pill: "检测中" },
+          { id: "install", title: "安装 Sandboxie-Plus 隔离引擎", desc: "使用应用内置安装包静默部署，仅首次需要", status: "upcoming", pill: "" },
+          { id: "init", title: "初始化并预热隔离盒", desc: "创建 DeepAgentStudio 隔离盒并完成首次策略预热", status: "upcoming", pill: "" },
+        ],
+        boxName: "DeepAgentStudio",
+        installerHint: "内置安装包已就绪",
+      };
+      render();
+
+      schedule(() => {
+        if (scenario === "unsupported") {
+          state.phase = "unsupported";
+          state.progress = 100;
+          state.indeterminate = false;
+          state.progressLabel = "当前操作系统无需安装 Sandboxie-Plus";
+          state.steps = [
+            { id: "detect", title: "检测沙箱环境", desc: "Sandboxie-Plus 仅支持 Windows；当前系统将使用内置权限审批边界", status: "complete", pill: "已完成" },
+          ];
+          render();
+          return;
+        }
+
+        if (scenario === "installed") {
+          state.phase = "initializing";
+          state.progress = 56;
+          state.indeterminate = true;
+          state.progressLabel = "检测到已安装引擎，正在预热隔离盒…";
+          state.steps[0] = { ...state.steps[0], status: "complete", pill: "已安装", desc: "已定位 C:\\Program Files\\Sandboxie-Plus\\Start.exe" };
+          state.steps[1] = { ...state.steps[1], status: "skipped", pill: "已跳过", desc: "本机已存在可用隔离引擎，无需重复安装" };
+          state.steps[2] = { ...state.steps[2], status: "current", pill: "预热中", desc: "正在配置 DeepAgentStudio 沙箱策略与首次启动缓存…" };
+          render();
+          schedule(() => {
+            state.phase = "ready";
+            state.progress = 100;
+            state.indeterminate = false;
+            state.progressLabel = "沙箱环境已就绪，首次运行将零延迟启动";
+            state.steps[2] = { ...state.steps[2], status: "complete", pill: "已就绪", desc: "DeepAgentStudio 隔离盒初始化完成" };
+            render();
+          }, 1250);
+          return;
+        }
+
+        // fresh or error -> needs user confirmation before UAC silent install
+        state.phase = "needs_install";
+        state.progress = 30;
+        state.indeterminate = false;
+        state.progressLabel = "等待安装内置 Sandboxie-Plus（预计耗时 10~20 秒）";
+        state.steps[0] = { ...state.steps[0], status: "complete", pill: "检测完成", desc: "本机尚未安装 Sandboxie-Plus，已找到应用内置安装包" };
+        state.steps[1] = { ...state.steps[1], status: "current", pill: "待安装", desc: "点击下方按钮后将静默安装，期间系统可能弹出管理员权限确认（UAC）" };
+        render();
+      }, 650);
+    }
+
+    function startInstallFlow() {
+      clearTimers();
+      state.phase = "installing";
+      state.progress = 42;
+      state.indeterminate = true;
+      state.progressLabel = "正在静默安装 Sandboxie-Plus…";
+      state.steps[1] = { ...state.steps[1], status: "current", pill: "安装中", desc: "正在部署隔离驱动与工具组件，请在系统弹窗中点击「是」" };
+      state.steps[2] = { ...state.steps[2], status: "upcoming", pill: "", desc: "创建 DeepAgentStudio 隔离盒并完成首次策略预热" };
+      render();
+
+      schedule(() => {
+        state.progress = 64;
+        render();
+      }, 650);
+
+      schedule(() => {
+        if (scenario === "error") {
+          state.phase = "error";
+          state.progress = 64;
+          state.indeterminate = false;
+          state.progressLabel = "沙箱安装未完成";
+          state.steps[1] = {
+            ...state.steps[1],
+            status: "error",
+            pill: "安装失败",
+            desc: "未获得管理员授权（UAC 被取消）或安装进程被安全软件拦截。你可以重试，或先跳过并在设置中再安装。",
+          };
+          render();
+          return;
+        }
+
+        state.phase = "initializing";
+        state.progress = 78;
+        state.indeterminate = true;
+        state.progressLabel = "正在初始化 DeepAgentStudio 隔离盒…";
+        state.steps[1] = { ...state.steps[1], status: "complete", pill: "已安装", desc: "Sandboxie-Plus 静默安装完成" };
+        state.steps[2] = { ...state.steps[2], status: "current", pill: "初始化中", desc: "正在写入隔离规则并预热沙箱服务…" };
+        render();
+
+        schedule(() => {
+          state.phase = "ready";
+          state.progress = 100;
+          state.indeterminate = false;
+          state.progressLabel = "沙箱安装与初始化完成";
+          state.steps[2] = { ...state.steps[2], status: "complete", pill: "已就绪", desc: "DeepAgentStudio 隔离盒已预热完毕，正常使用时可直接执行命令" };
+          render();
+        }, 1200);
+      }, 1600);
+    }
+
+    function markerGlyph(step, index) {
+      if (step.status === "current") return `<span class="spinner" aria-hidden="true"></span>`;
+      if (step.status === "complete" || step.status === "skipped") return ICON_CHECK;
+      if (step.status === "error") return ICON_ALERT;
+      return `${index + 1}`;
+    }
+
+    function render() {
+      const root = document.getElementById("step-container");
+      if (wizardView === "permissions") {
+        const skippedNote = (state.phase === "skipped" || state.phase === "error" || state.phase === "unsupported")
+          ? `<div class="callout" style="margin-bottom:16px">当前未启用本机沙箱引擎，以下权限策略仍会作为工具审批边界生效；后续可随时在设置中补装沙箱。</div>`
+          : "";
+        root.innerHTML = `
+          <div class="step-count">05 / 06</div>
+          <header class="panel-header">
+            <div class="emblem">${ICON_SHIELD}</div>
+            <h1>沙箱权限</h1>
+            <p>设置工具最多可以访问和修改哪里</p>
+          </header>
+          ${skippedNote}
+          <div class="choices">
+            ${[
+              ["read_only", "只读模式", "只能阅读当前项目文件，不能修改文件。", false],
+              ["workspace_write", "项目内读写", "允许读取和修改当前项目，推荐日常开发使用。", true],
+              ["full_access", "完全访问", "允许读写项目外文件，适合跨目录操作时使用。", false],
+            ].map(([id, title, desc, rec]) => `
+              <button type="button" class="choice" data-selected="${sandboxMode === id}" onclick="selectMode('${id}')">
+                <span class="radio"></span>
+                <span>
+                  <div class="choice-title">${title}${rec ? '<span class="rec-tag">推荐</span>' : ''}</div>
+                  <div class="choice-desc">${desc}</div>
+                </span>
+              </button>
+            `).join("")}
+          </div>
+          <footer class="actions">
+            <button type="button" class="btn btn-secondary" onclick="backToSetup()">上一步</button>
+            <button type="button" class="btn btn-primary" onclick="alert('下一步将进入 06 / 06 工作模式')">下一步</button>
+          </footer>
+        `;
+        return;
+      }
+
+      const progressState =
+        state.phase === "ready" ? "complete" :
+        state.phase === "error" ? "error" :
+        state.phase === "unsupported" ? "unsupported" : "active";
+
+      const busy = state.phase === "detecting" || state.phase === "installing" || state.phase === "initializing";
+      let primaryLabel = "下一步";
+      let primaryAction = "goPermissions()";
+      let showSkip = false;
+
+      if (state.phase === "detecting") {
+        primaryLabel = `<span class="spinner"></span>检测中…`;
+      } else if (state.phase === "needs_install") {
+        primaryLabel = "一键安装并初始化";
+        primaryAction = "startInstallFlow()";
+        showSkip = true;
+      } else if (state.phase === "installing") {
+        primaryLabel = `<span class="spinner"></span>正在安装沙箱…`;
+      } else if (state.phase === "initializing") {
+        primaryLabel = `<span class="spinner"></span>正在初始化沙箱…`;
+      } else if (state.phase === "error") {
+        primaryLabel = "重试安装";
+        primaryAction = "startInstallFlow()";
+        showSkip = true;
+      } else if (state.phase === "unsupported") {
+        primaryLabel = "继续下一步";
+        primaryAction = "goPermissions()";
+      }
+
+      root.innerHTML = `
+        <div class="step-count">04 / 06</div>
+        <header class="panel-header">
+          <div class="emblem">${ICON_SHIELD_BOX}</div>
+          <h1>沙箱安装与初始化</h1>
+          <p>提前完成隔离环境部署与预热，避免开始对话时因首次拉起沙箱造成卡顿。</p>
+        </header>
+
+        <div class="sandbox-surface">
+          <!-- Arc Progress -->
+          <div class="arc-progress" data-state="${progressState}" data-indeterminate="${state.indeterminate}" role="progressbar" aria-valuenow="${state.progress}" aria-valuemin="0" aria-valuemax="100">
+            <div class="arc-progress-meta">
+              <span class="arc-progress-label">${state.progressLabel}</span>
+              <span class="arc-progress-value">
+                <span class="arc-progress-done-icon" aria-hidden="true">${ICON_CHECK}</span>
+                <span>${state.progress}%</span>
+              </span>
+            </div>
+            <div class="arc-progress-track">
+              <span class="arc-progress-fill" style="transform: translateX(${state.progress - 100}%)"></span>
+            </div>
+          </div>
+
+          <!-- Arc Vertical Stepper -->
+          <ol class="arc-stepper" aria-label="沙箱安装步骤">
+            ${state.steps.map((s, idx) => `
+              <li class="arc-step" data-status="${s.status}">
+                <div class="arc-step-rail">
+                  <span class="arc-step-marker">${markerGlyph(s, idx)}</span>
+                  <span class="arc-step-line"></span>
+                </div>
+                <div class="arc-step-body">
+                  <div class="arc-step-head">
+                    <span class="arc-step-title">${s.title}</span>
+                    ${s.pill ? `<span class="arc-step-pill">${s.pill}</span>` : ""}
+                  </div>
+                  <div class="arc-step-desc">${s.desc}</div>
+                </div>
+              </li>
+            `).join("")}
+          </ol>
+
+          <div class="sandbox-meta-note">
+            <span>目标隔离盒：<code>${state.boxName}</code></span>
+            <span>${state.phase === "unsupported" ? "非 Windows 平台" : "本地隔离 · 不上传任何数据"}</span>
+          </div>
+        </div>
+
+        <footer class="actions">
+          <button type="button" class="btn btn-secondary" ${busy ? "disabled" : ""} onclick="alert('返回 03 / 06 选择语言')">上一步</button>
+          <button type="button" class="btn btn-primary" ${busy ? "disabled" : ""} onclick="${primaryAction}">${primaryLabel}</button>
+        </footer>
+
+        ${showSkip ? `
+          <div class="skip-row">
+            <button type="button" class="skip-link" onclick="skipSandbox()">暂不安装，稍后在设置中配置</button>
+          </div>
+        ` : ""}
+      `;
+    }
+
+    window.startInstallFlow = startInstallFlow;
+    window.goPermissions = () => { wizardView = "permissions"; render(); };
+    window.backToSetup = () => { wizardView = "setup"; render(); };
+    window.selectMode = (mode) => { sandboxMode = mode; render(); };
+    window.skipSandbox = () => { state.phase = "skipped"; wizardView = "permissions"; render(); };
+
+    document.querySelectorAll("[data-scenario]").forEach(btn => {
+      btn.addEventListener("click", () => initScenario(btn.dataset.scenario));
+    });
+    document.getElementById("replay-btn").addEventListener("click", () => initScenario(scenario));
+    document.getElementById("theme-btn").addEventListener("click", () => {
+      document.documentElement.classList.toggle("dark");
+    });
+    document.getElementById("spec-btn").addEventListener("click", () => {
+      const drawer = document.getElementById("spec-drawer");
+      const open = drawer.getAttribute("data-open") === "true";
+      drawer.setAttribute("data-open", String(!open));
+      document.getElementById("spec-btn").setAttribute("data-active", String(!open));
+    });
+
+    initScenario("fresh");
+  </script>
+</body>
+</html>
