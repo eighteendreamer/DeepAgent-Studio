@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { useTheme, type ThemeMode } from "../hooks/useTheme";
 import { startOnboardingEntrance, type OnboardingEntrance } from "./onboardingEntrance";
 import { ONBOARDING_EASE, OnboardingChoices, OnboardingPanel } from "./onboardingMotion";
+import { OnboardingBanner } from "./OnboardingBanner";
 import { OnboardingProviderSheet } from "./OnboardingProviderSheet";
 import "./OnboardingWizard.css";
 import { Button } from "./arc/button/button";
@@ -306,7 +307,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       <div ref={cardRef} className="onboarding-card onboarding-shell relative z-30 text-text-base" aria-busy={isFinishing || moving}>
         <aside className="onboarding-story">
           <div className="onboarding-wordmark"><img src="/logo.png" alt="" /><span>DeepAgent <span>Studio</span></span></div>
-          <div className="onboarding-story-copy"><h2>让想法，<br />开始发生。</h2><p>你的 AI 工作空间</p></div>
+          <OnboardingBanner />
           <div className="onboarding-progress" aria-label={`初始化进度：第 ${step + 1} 步，共 ${STEPS.length} 步`}>{STEPS.map((_, index) => <span key={index} data-active={index === step} />)}</div>
         </aside>
         <main className="onboarding-content"><div className="onboarding-form-wrap">

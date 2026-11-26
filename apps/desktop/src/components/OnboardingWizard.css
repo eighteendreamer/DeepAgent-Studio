@@ -19,13 +19,23 @@
   height: 100%; max-height: none; min-height: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; animation: none;
   background: var(--theme-bg); overflow: hidden;
 }
-.onboarding-story { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; overflow: hidden; padding: clamp(24px, 4.5vw, 76px); background: var(--theme-sidebar); color: var(--foreground); }
+.onboarding-story { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; overflow: hidden; padding: clamp(24px, 3.6vw, 56px); background: var(--theme-sidebar); color: var(--foreground); }
 .onboarding-wordmark { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
 .onboarding-wordmark img { width: 27px; height: 27px; object-fit: contain; }
 .onboarding-wordmark span span { font-weight: 400; opacity: .6; }
-.onboarding-story-copy { margin-block: 32px; }
-.onboarding-story-copy h2 { font-size: clamp(32px, 4.4vw, 70px); font-weight: 500; line-height: 1.5; letter-spacing: -.035em; }
-.onboarding-story-copy p { margin-top: 22px; font-size: 13px; letter-spacing: .08em; color: var(--text-secondary); }
+.onboarding-banner { flex: 1; display: flex; align-items: center; justify-content: center; width: 100%; min-width: 0; min-height: 0; margin-block: 16px; }
+.onboarding-banner-stack { --card-height: clamp(230px, 45vh, 360px); --stack-peek: 26px; gap: 18px; }
+.onboarding-banner-card { position: relative; width: 100%; height: 100%; margin: 0; overflow: hidden; background: #111; }
+.onboarding-banner-card img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; user-select: none; -webkit-user-drag: none; }
+.onboarding-banner-caption { position: absolute; inset: auto 0 0; display: grid; gap: 6px; padding: 48px 20px 20px; background: linear-gradient(180deg, rgb(0 0 0 / 0) 0%, rgb(0 0 0 / .62) 48%, rgb(0 0 0 / .86) 100%); color: #fff; pointer-events: none; }
+.onboarding-banner-tag { font-size: 11px; font-weight: 500; letter-spacing: .12em; opacity: .72; font-variant-numeric: tabular-nums; }
+.onboarding-banner-caption h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35; letter-spacing: -.02em; }
+.onboarding-banner-caption p { margin: 0; font-size: 12px; line-height: 1.5; color: rgb(255 255 255 / .76); }
+.onboarding-banner-nav { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.onboarding-banner-nav .onboarding-banner-arrow { width: 34px; min-height: 34px; padding: 0; border-radius: 999px; }
+.onboarding-banner-dots { display: flex; align-items: center; gap: 6px; }
+.onboarding-banner-dots span { width: 6px; height: 6px; border-radius: 999px; background: var(--border-strong); transition: width var(--duration-standard) var(--ease-standard), background-color var(--duration-standard) var(--ease-standard); }
+.onboarding-banner-dots span[data-active="true"] { width: 18px; background: var(--foreground); }
 .onboarding-progress { display: flex; gap: 9px; }
 .onboarding-progress span { width: 25px; height: 3px; border-radius: 2px; background: var(--border-strong); }
 .onboarding-progress span[data-active=true] { background: var(--foreground); }
@@ -73,7 +83,7 @@ body:has(.onboarding-overlay) .message-notice :is(svg, span) { color: inherit; }
 @media (max-width: 960px) {
   .onboarding-shell.onboarding-card { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .onboarding-story { padding: 18px 24px; }
-  .onboarding-story-copy, .onboarding-progress { display: none; }
+  .onboarding-banner, .onboarding-progress { display: none; }
   .onboarding-content { padding: 28px 24px; }
   .onboarding-shell h1.onboarding-api-heading { font-size: clamp(18px, 4.8vw, 28px); }
 }
@@ -86,6 +96,7 @@ body:has(.onboarding-overlay) .message-notice :is(svg, span) { color: inherit; }
 }
 @media (max-height: 540px) {
   .onboarding-story { padding-block: 12px; }
+  .onboarding-banner-stack { --card-height: 190px; gap: 12px; }
   .onboarding-content { padding-block: 20px; }
   .onboarding-step-count { margin-bottom: 16px; }
   .onboarding-shell .onboarding-panel-header { margin-bottom: 20px; }

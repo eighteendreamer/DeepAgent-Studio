@@ -257,3 +257,16 @@ test("reloading while onboarding is active covers the workspace and title bar be
   assert.match(stylesSource, /\.onboarding-suspense-cover\s*\{[^}]*background-color:\s*var\(--theme-bg\)/);
   assert.match(stylesSource, /body:has\(\.onboarding-overlay\)\s*\.app-titlebar\s*\{[^}]*background-color:\s*var\(--theme-bg\)\s*!important/);
 });
+
+test("onboarding left pane renders the Arc CardStack banner with valid local placeholder images", () => {
+  const bannerSource = fs.readFileSync(path.join(__dirname, "../src/components/OnboardingBanner.tsx"), "utf8");
+  assert.match(source, /<OnboardingBanner\s*\/>/);
+  assert.match(bannerSource, /from "\.\/arc\/card-stack\/card-stack"/);
+  assert.match(bannerSource, /\bloop\b/);
+  const images = [...bannerSource.matchAll(/image:\s*"([^"]+)"/g)].map(match => match[1]);
+  assert.ok(images.length >= 3, "banner must include multiple placeholder slides to cycle");
+  for (const image of images) {
+    const assetPath = path.join(__dirname, "../public", image.replace(/^\//, ""));
+    assert.ok(fs.existsSync(assetPath), `missing banner placeholder asset: ${image}`);
+  }
+});
