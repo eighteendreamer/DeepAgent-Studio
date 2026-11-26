@@ -1036,7 +1036,11 @@ export type WebSearchRankingProfile = "balanced" | "timely";
 export type WebSearchRankingMethod = "system";
 export type WebSearchConfigState = "disabled" | "needs_configuration" | "ready";
 export interface WebSearchEngineSettings { id: WebSearchEngineId; enabled: boolean; base_url: string | null; }
-export interface WebSearchEngineStatus { id: WebSearchEngineId; state: WebSearchConfigState; }
+export interface WebSearchEngineStatus {
+  id: WebSearchEngineId;
+  state: WebSearchConfigState;
+  last_test?: { ok: boolean; tested_at_ms: number } | null;
+}
 export interface WebSearchSettings {
   schema_version: number;
   strategy: WebSearchStrategy;

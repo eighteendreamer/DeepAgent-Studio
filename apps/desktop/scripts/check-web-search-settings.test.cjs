@@ -26,7 +26,7 @@ function fixture() {
 
 // Exercise the production component's actual handlers with controlled hooks and
 // IPC promises. This is not DOM/drag acceptance; that is verified separately.
-async function mount({ failRead = false, failKeySave = false, anysearchReady = false, missingConfig = null, keySaveGate = null } = {}) {
+async function mount({ failRead = false, failKeySave = false, anysearchReady = false, missingConfig = null, keySaveGate = null, storedTests = {} } = {}) {
   const cells = [], effects = [], writes = [], engineTests = [], failures = [], successes = [], externalUrls = [], keyWrites = [];
   let cursor = 0, first = true, tree;
   const useState = initial => {
@@ -47,6 +47,7 @@ async function mount({ failRead = false, failKeySave = false, anysearchReady = f
       if (failRead) throw new Error("synthetic read failure");
       const value = fixture(); value.engines[1].enabled = anysearchReady || missingConfig === "anysearch";
       value.engine_statuses.forEach(status => {
+        status.last_test = storedTests[status.id] ?? null;
         if (!value.engines.find(engine => engine.id === status.id).enabled) status.state = "disabled";
         else if (status.id === missingConfig || status.id === "searxng") status.state = "needs_configuration";
       });
@@ -57,7 +58,11 @@ async function mount({ failRead = false, failKeySave = false, anysearchReady = f
     setWebSearchSettings: settings => {
       const gate = deferred(); writes.push({ settings: structuredClone(settings), ...gate }); return gate.promise;
     },
-    testWebSearchEngine: async engine => { engineTests.push(engine); return { ok: true, count: 1, error: null }; },
+    testWebSearchEngine: async engine => {
+      engineTests.push(engine);
+      storedTests[engine] = { ok: true, tested_at_ms: 1795651200000 };
+      return { ok: true, count: 1, error: null };
+    },
     openExternalUrl: async url => { externalUrls.push(url); },
   }, { get: (target, name) => target[name] ?? (async () => null) });
   const components = new Proxy({}, { get: (_, name) => String(name) });
@@ -101,6 +106,7 @@ async function mount({ failRead = false, failKeySave = false, anysearchReady = f
   return {
     writes, engineTests, failures, successes, externalUrls, keyWrites, render,
     inlineStatuses() { return nodes().filter(node => node.props.role === "status"); },
+    status(id) { return nodes().find(node => node.props["data-search-status"] === id)?.props; },
     row(engine) { return nodes().find(node => node.props["data-search-engine"] === engine)?.props; },
     labelled(label) { const match = nodes().filter(node => node.props["aria-label"] === label); assert.equal(match.length, 1, label); return match[0].props; },
     labelledOrNull(label) { return nodes().find(node => node.props["aria-label"] === label)?.props ?? null; },
@@ -112,6 +118,18 @@ async function mount({ failRead = false, failKeySave = false, anysearchReady = f
     view() { return Object.fromEntries(nodes().filter(node => typeof node.props.checked === "boolean").map(node => [node.props["aria-label"], node.props.checked])); },
   };
 }
+
+test("engine test lights restore persisted success and failure when the settings page remounts", async () => {
+  const storedTests = { deepseek: { ok: false, tested_at_ms: 1795651200000 } };
+  const first = await mount({ storedTests });
+  assert.match(first.status("deepseek").className, /bg-red-500/);
+  await first.testButton("DuckDuckGo").onClick(); await settle(); first.render();
+  assert.match(first.status("duckduckgo").className, /bg-green-500/);
+  const reopened = await mount({ storedTests });
+  assert.match(reopened.status("deepseek").className, /bg-red-500/);
+  assert.match(reopened.status("duckduckgo").className, /bg-green-500/);
+  assert.equal(reopened.engineTests.length, 0, "restoring lights must not rerun paid searches");
+});
 
 test("search settings serialize successive edits instead of publishing overlapping snapshots", async () => {
   const ui = await mount();

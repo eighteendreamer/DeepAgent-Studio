@@ -200,7 +200,6 @@ export function ConfigSettings() {
   const anysearchKeySave = useRef<{ key: string; promise: Promise<boolean> } | null>(null);
   const [testingWebSearchEngine, setTestingWebSearchEngine] = useState<WebSearchEngineId | null>(null);
   const webSearchTestInFlight = useRef(false);
-  const [webSearchTestResults, setWebSearchTestResults] = useState<Partial<Record<WebSearchEngineId, { ok: boolean; error: string | null; count: number | null }>>>({});
 
   // Skill marketplace settings (R10.1-R10.5 / task 21).
   const [availableModels, setAvailableModels] = useState<string[]>([]);
@@ -410,7 +409,6 @@ export function ConfigSettings() {
         throw new Error(SEARCH_ENGINE_CONFIG_HINTS[engineId]);
       }
       const result = await testWebSearchEngine(engineId);
-      setWebSearchTestResults((current) => ({ ...current, [engineId]: result }));
       if (result.ok) {
         message.success(`${engineId} 测试通过：${result.count ?? 0} 条结果`);
       } else {
@@ -418,12 +416,9 @@ export function ConfigSettings() {
       }
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
-      setWebSearchTestResults((current) => ({
-        ...current,
-        [engineId]: { ok: false, error: text, count: null },
-      }));
       message.error(text || `${engineId} 测试失败`);
     } finally {
+      await searchEditor.refresh();
       webSearchTestInFlight.current = false;
       setTestingWebSearchEngine(null);
     }
@@ -593,9 +588,10 @@ export function ConfigSettings() {
         <p id="web-search-reorder-help" className="sr-only">拖动手柄调整搜索引擎优先级，也可以聚焦手柄后按上下方向键排序。</p>
         <div data-web-search-engines className="border border-border-theme rounded-xl bg-white divide-y divide-border-theme">
           {webSearchSettings.engines.map((engine, index) => {
-            const status = webSearchSettings.engine_statuses?.find((item) => item.id === engine.id)?.state;
+            const engineStatus = webSearchSettings.engine_statuses?.find((item) => item.id === engine.id);
+            const status = engineStatus?.state;
             const label = SEARCH_ENGINE_LABELS[engine.id];
-            const testResult = webSearchTestResults[engine.id];
+            const testResult = engineStatus?.last_test;
             const testing = testingWebSearchEngine === engine.id;
             const statusLabel = !engine.enabled ? "已关闭" : testing ? "正在测试连接"
               : status !== "ready" ? "待配置" : testResult ? testResult.ok ? "最近测试通过" : "最近测试失败"
@@ -634,7 +630,7 @@ export function ConfigSettings() {
                     <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
                       <div className="text-[14px] font-medium text-text-base">{index + 1}. {label}</div>
                       <span data-search-status={engine.id} className={`size-1.5 shrink-0 rounded-full ${statusColor}`} aria-label={`${label}状态灯`} aria-hidden="false" />
-                      <HoverInfo content={<div className="max-w-64 space-y-1 text-xs"><p className="font-medium">{statusLabel}</p><p>{SEARCH_ENGINE_CONFIG_HINTS[engine.id]}</p></div>}>
+                      <HoverInfo content={<div className="max-w-64 space-y-1 text-xs"><p className="font-medium">{statusLabel}</p>{testResult && <p>测试时间：{new Date(testResult.tested_at_ms).toLocaleString()}</p>}<p>{SEARCH_ENGINE_CONFIG_HINTS[engine.id]}</p></div>}>
                         <Button variant="ghost" size="sm" aria-label={`${label}配置信息`} className="h-7 w-6 rounded-md p-0">
                           <Info className="size-3.5 text-text-secondary" aria-hidden="true" />
                         </Button>

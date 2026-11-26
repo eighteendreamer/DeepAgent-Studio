@@ -19,6 +19,7 @@ function bridge() {
   const writes = [], changes = [];
   const view = () => ({ ...structuredClone(stored), engine_statuses: stored.engines.map(engine => ({
     id: engine.id, state: engine.enabled ? "ready" : "disabled",
+    last_test: { ok: true, tested_at_ms: 1795651200000 },
   })) });
   const invoke = async (command, args) => {
     if (command === "get_web_search_settings") return view();
@@ -45,6 +46,7 @@ function bridge() {
 test("search settings round-trip strips read-only engine statuses at the IPC boundary", async () => {
   const api = bridge();
   const read = await api.getWebSearchSettings();
+  assert.equal(read.engine_statuses[3].last_test.ok, true);
   read.engines[0].enabled = false;
   const receipt = await api.setWebSearchSettings(read);
   assert.equal(api.writes.length, 1);

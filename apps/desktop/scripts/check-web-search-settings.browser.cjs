@@ -25,12 +25,13 @@ const initial = {
 };
 const fixture = window.__searchFixture = {
   settings:JSON.parse(localStorage.getItem('search-fixture') || 'null') || initial,
-  writes:[], tests:[], keyWrites:0, hasKey:false, failNextSave:false, failNextTest:false,
+  writes:[], tests:[], keyWrites:0, hasKey:localStorage.getItem('search-fixture-key')==='true', failNextSave:false, failNextTest:false,
+  lastTests:JSON.parse(localStorage.getItem('search-fixture-tests') || '{}'),
   async invoke(command,args) {
     if(command === 'get_web_search_settings') return this.view();
     if(command === 'get_anysearch_api_key') return {has_user_key:this.hasKey};
-    if(command === 'set_anysearch_api_key') {this.keyWrites++; this.hasKey=true; return;}
-    if(command === 'clear_anysearch_api_key') {this.hasKey=false; return;}
+    if(command === 'set_anysearch_api_key') {this.keyWrites++; this.hasKey=true; localStorage.setItem('search-fixture-key','true'); delete this.lastTests.anysearch; this.saveTests(); return;}
+    if(command === 'clear_anysearch_api_key') {this.hasKey=false; localStorage.removeItem('search-fixture-key'); delete this.lastTests.anysearch; this.saveTests(); return;}
     if(command === 'set_web_search_settings') {
       if(Object.keys(args.settings).sort().join(',') !== 'engines,ranking,schema_version,strategy')
         throw new Error('unknown field engine_statuses in SearchSettings');
@@ -40,6 +41,8 @@ const fixture = window.__searchFixture = {
     }
     if(command === 'test_web_search_engine') {
       this.tests.push(args.engine);
+      this.lastTests[args.engine]={ok:!this.failNextTest,tested_at_ms:Date.now(),base_url:this.settings.engines.find(engine=>engine.id===args.engine).base_url};
+      this.saveTests();
       return {engine:args.engine,run_id:'fixture-run',session_id:'fixture-session',
         ok:!this.failNextTest,error:this.failNextTest?'synthetic engine unavailable':null,count:this.failNextTest?null:2};
     }
@@ -52,8 +55,10 @@ const fixture = window.__searchFixture = {
     if(Object.hasOwn(reads,command)) return reads[command];
     throw new Error('unexpected fixture command: '+command);
   },
+  saveTests() {localStorage.setItem('search-fixture-tests',JSON.stringify(this.lastTests));},
   view() {return {...structuredClone(this.settings),engine_statuses:this.settings.engines.map(engine=>({
-    id:engine.id,state:!engine.enabled?'disabled':(engine.id==='searxng'&&!engine.base_url)||(engine.id==='anysearch'&&!this.hasKey)?'needs_configuration':'ready'
+    id:engine.id,state:!engine.enabled?'disabled':(engine.id==='searxng'&&!engine.base_url)||(engine.id==='anysearch'&&!this.hasKey)?'needs_configuration':'ready',
+    last_test:this.lastTests[engine.id]?.base_url===engine.base_url?this.lastTests[engine.id]:null
   }))};}
 };
 createRoot(document.getElementById('root')).render(<main className="h-screen overflow-y-auto bg-elevated-bg p-8"><ConfigSettings/></main>);
@@ -62,7 +67,7 @@ createRoot(document.getElementById('root')).render(<main className="h-screen ove
 async function run() {
   const { createServer } = await import("vite");
   const server = await createServer({ root, configFile: path.join(root, "vite.config.ts"), logLevel: "error",
-    cacheDir: path.join(output, "vite-cache"), optimizeDeps: { entries: [path.join(output, "index.html")] },
+    cacheDir: path.join(root, "node_modules/.vite/web-search-settings"), optimizeDeps: { entries: [path.join(output, "index.html")] },
     server: { host: "127.0.0.1", port: 1435, strictPort: true, watch: null },
     plugins: [{ name: "search-ipc-fixture", enforce: "pre", transform(source, id) {
       id = id.replace(/\\/g, "/");
@@ -86,6 +91,7 @@ async function run() {
     page.on("pageerror", error => errors.push(error.message));
     await page.goto("http://127.0.0.1:1435/target/web-search-settings/index.html", { waitUntil: "networkidle" });
     const row = id => page.locator('[data-search-engine="' + id + '"]');
+    const light = (id, color) => row(id).locator('[data-search-status="' + id + '"].bg-' + color + '-500').waitFor();
     const order = () => page.locator("[data-search-engine]").evaluateAll(rows => rows.map(node => node.dataset.searchEngine));
     const saved = expected => page.waitForFunction(expected => window.__searchFixture.writes.length === expected, expected);
     const toggle = row("deepseek").getByRole("switch");
@@ -144,17 +150,17 @@ async function run() {
     await page.getByText(/web_search 设置保存失败.*synthetic database write rejected/).waitFor();
     assert.equal(await toggle.getAttribute("aria-checked"), "true", "failed toggle must roll back");
     await row("duckduckgo").getByRole("button", { name: "测试", exact: true }).click();
-    await row("duckduckgo").getByText("最近测试通过：2 条结果").waitFor();
+    await light("duckduckgo", "green");
     await page.evaluate(() => { window.__searchFixture.failNextTest = true; });
     await row("duckduckgo").getByRole("button", { name: "测试", exact: true }).click();
-    await row("duckduckgo").getByText("最近测试失败：synthetic engine unavailable").waitFor();
+    await light("duckduckgo", "red");
     const testCount = await page.evaluate(() => window.__searchFixture.tests.length);
     const searxngTest = row("searxng").getByRole("button", { name: "测试", exact: true });
     assert.equal(await searxngTest.isEnabled(), true);
     await searxngTest.click();
-    await row("searxng").getByRole("status").filter({hasText:"请输入支持 JSON 搜索的 SearXNG 实例地址"}).waitFor();
+    await page.getByText("请输入支持 JSON 搜索的 SearXNG 实例地址。", {exact:true}).last().waitFor();
     await row("anysearch").getByRole("button", { name: "测试", exact: true }).click();
-    await row("anysearch").getByRole("status").filter({hasText:"请先开启 AnySearch"}).waitFor();
+    await page.getByText("请先开启 AnySearch 搜索引擎。", {exact:true}).waitFor();
     assert.equal(await page.evaluate(() => window.__searchFixture.tests.length), testCount, "incomplete config must provide feedback without dispatching a search");
     assert.deepEqual(errors, []);
     await page.locator("[data-web-search-engines]").screenshot({ path: path.join(output, "error-states.png") });
@@ -172,11 +178,11 @@ async function run() {
     assert.equal(await row("anysearch").locator('input[type="url"]').count(), 0);
     assert.equal(await page.evaluate(() => window.__searchFixture.settings.engines.find(engine => engine.id === "anysearch").base_url), "https://api.anysearch.com", "hiding the endpoint must preserve the saved value");
     await row("anysearch").getByRole("button", {name:"测试", exact:true}).click();
-    await row("anysearch").getByRole("status").filter({hasText:"请输入 AnySearch API Key"}).waitFor();
+    await page.getByText("请输入 AnySearch API Key，失焦后自动保存，也可直接点击测试。", {exact:true}).last().waitFor();
     const key = row("anysearch").getByLabel("AnySearch API Key", {exact:true});
     await key.fill("synthetic-browser-credential");
     await row("anysearch").getByRole("button", {name:"测试", exact:true}).click();
-    await row("anysearch").getByText("最近测试通过：2 条结果").waitFor();
+    await light("anysearch", "green");
     assert.equal(await page.evaluate(() => window.__searchFixture.hasKey), true);
     await page.evaluate(() => {window.__openedUrls=[]; window.open=(url)=>{window.__openedUrls.push(url); return null;};});
     await row("anysearch").getByRole("button", {name:"访问 AnySearch 官网"}).click();
@@ -199,10 +205,21 @@ async function run() {
     await key.fill("synthetic-browser-replacement"); await key.blur();
     await page.waitForFunction(() => window.__searchFixture.hasKey);
     await row("duckduckgo").getByRole("button", { name: "测试", exact: true }).click();
-    await row("duckduckgo").getByText("最近测试通过：2 条结果").waitFor();
+    await light("duckduckgo", "green");
     await row("searxng").getByLabel("SearXNG实例地址").fill("https://search.fixture.example"); await saved(4);
     await row("searxng").getByRole("button", {name:"测试",exact:true}).click();
-    await row("searxng").getByText("最近测试通过：2 条结果").waitFor();
+    await light("searxng", "green");
+    await page.evaluate(() => { window.__searchFixture.failNextTest = true; });
+    await row("duckduckgo").getByRole("button", { name: "测试", exact: true }).click();
+    await light("duckduckgo", "red");
+    await page.reload({ waitUntil: "networkidle" });
+    await light("searxng", "green");
+    await light("duckduckgo", "red");
+    assert.equal(await page.evaluate(() => window.__searchFixture.tests.length), 0, "reload restores outcomes without dispatching tests");
+    await row("searxng").getByRole("button", {name:"SearXNG配置信息"}).focus();
+    await page.getByText("最近测试通过", {exact:true}).waitFor();
+    await page.getByText(/^测试时间：/).waitFor();
+    await row("searxng").getByRole("button", {name:"测试",exact:true}).focus();
     await page.locator("[data-web-search-engines]").screenshot({ path: path.join(output, "settings.png") });
     await page.setViewportSize({width:560,height:1000});
     await assertInputLayout();
@@ -210,7 +227,7 @@ async function run() {
     assert.equal(await page.locator('[data-web-search-engines]').evaluate(list => list.scrollWidth <= list.clientWidth), true, "settings must fit a narrow panel");
     fs.writeFileSync(path.join(output, "result.json"), JSON.stringify({
       ok: true, order: await order(), errors,
-      checks: ["strict IPC save", "switch state", "mouse drag", "reload persistence", "keyboard sort", "outside-drop cancellation", "touch drag", "pointercancel", "save rollback and error", "engine test result", "clickable disabled/incomplete engine feedback", "AnySearch key save/test/clear", "hidden AnySearch endpoint", "official site opener", "keyboard status info", "narrow layout"],
+      checks: ["strict IPC save", "switch state", "mouse drag", "reload persistence", "keyboard sort", "outside-drop cancellation", "touch drag", "pointercancel", "save rollback and error", "engine test result", "persisted green/red lights after reload without new requests", "persisted test timestamp", "clickable disabled/incomplete engine feedback", "AnySearch key save/test/clear", "hidden AnySearch endpoint", "official site opener", "keyboard status info", "narrow layout"],
     }, null, 2));
     console.log("PASS: search settings IPC, switches, pointer sorting, reload, cancellation and error states. Evidence: " + output);
   } finally {

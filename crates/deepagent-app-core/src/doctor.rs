@@ -500,6 +500,7 @@ mod tests {
             engine_statuses: vec![crate::settings::WebSearchEngineStatus {
                 id: crate::settings::WebSearchEngineId::Searxng,
                 state: crate::settings::WebSearchConfigState::NeedsConfiguration,
+                last_test: None,
             }],
             settings,
         });
@@ -518,6 +519,7 @@ mod tests {
             engine_statuses: vec![crate::settings::WebSearchEngineStatus {
                 id: crate::settings::WebSearchEngineId::Duckduckgo,
                 state: crate::settings::WebSearchConfigState::Ready,
+                last_test: None,
             }],
         });
         assert_eq!(result.status, DiagStatus::Ok);

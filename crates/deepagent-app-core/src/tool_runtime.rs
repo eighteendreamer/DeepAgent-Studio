@@ -780,10 +780,11 @@ pub(crate) fn configure_web_search_test_engine(
     registry: &mut ToolRegistry,
     settings: Arc<SettingsService>,
     engine: deepagent_builtins::web_search::types::EngineId,
+    config_fingerprint: Arc<std::sync::Mutex<Option<String>>>,
 ) -> Result<()> {
     let tool = deepagent_builtins::web_search::WebSearchTool::new(SettingsSearchConfig {
         settings,
-        test_engine: Some(engine),
+        test_engine: Some((engine, config_fingerprint)),
     });
     registry.try_replace(Arc::new(tool))?;
     Ok(())
@@ -793,7 +794,10 @@ pub(crate) fn configure_web_search_test_engine(
 #[derive(Clone)]
 struct SettingsSearchConfig {
     settings: Arc<SettingsService>,
-    test_engine: Option<deepagent_builtins::web_search::types::EngineId>,
+    test_engine: Option<(
+        deepagent_builtins::web_search::types::EngineId,
+        Arc<std::sync::Mutex<Option<String>>>,
+    )>,
 }
 
 #[cfg(feature = "web")]
@@ -801,18 +805,23 @@ struct SettingsSearchConfig {
 impl deepagent_builtins::web_search::SearchConfigSource for SettingsSearchConfig {
     async fn snapshot(&self) -> Result<deepagent_builtins::web_search::types::SearchRuntimeConfig> {
         let mut config = self.settings.web_search_runtime_config()?;
-        if let Some(test_engine) = self.test_engine {
+        if let Some((test_engine, fingerprint)) = &self.test_engine {
             let selected = config
                 .settings
                 .engines
                 .iter()
-                .find(|engine| engine.id == test_engine)
+                .find(|engine| engine.id == *test_engine)
                 .is_some_and(|engine| engine.enabled);
             if !selected {
                 return Err(CoreError::invalid("web_search test engine is disabled"));
             }
+            *fingerprint
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner()) = Some(
+                SettingsService::web_search_test_fingerprint(&config, *test_engine)?,
+            );
             for engine in &mut config.settings.engines {
-                engine.enabled = engine.id == test_engine;
+                engine.enabled = engine.id == *test_engine;
             }
         }
         Ok(config)

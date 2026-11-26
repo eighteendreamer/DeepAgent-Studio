@@ -232,6 +232,15 @@ pub enum EngineConfigState {
 pub struct EngineConfigStatus {
     pub id: EngineId,
     pub state: EngineConfigState,
+    pub last_test: Option<EngineTestStatus>,
+}
+
+/// Read-only outcome of the most recent test of this engine's configuration.
+/// Provider error text and credentials are deliberately excluded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EngineTestStatus {
+    pub ok: bool,
+    pub tested_at_ms: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

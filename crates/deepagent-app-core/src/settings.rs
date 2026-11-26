@@ -27,10 +27,11 @@ const ANYSEARCH_API_KEY_NAME: &str = "anysearch_api_key";
 pub use deepagent_builtins::web_search::types::{
     EngineConfigState as WebSearchConfigState, EngineConfigStatus as WebSearchEngineStatus,
     EngineId as WebSearchEngineId, EngineSettings as WebSearchEngineSettings,
-    RankingMethod as WebSearchRankingMethod, RankingProfile as WebSearchRankingProfile,
-    RankingSettings as WebSearchRankingSettings, SearchRequest as WebSearchRequest,
-    SearchRuntimeConfig as WebSearchRuntimeConfig, SearchSettings as WebSearchSettings,
-    SearchSettingsView as WebSearchSettingsView, SearchStrategy as WebSearchStrategy,
+    EngineTestStatus as WebSearchEngineTestStatus, RankingMethod as WebSearchRankingMethod,
+    RankingProfile as WebSearchRankingProfile, RankingSettings as WebSearchRankingSettings,
+    SearchRequest as WebSearchRequest, SearchRuntimeConfig as WebSearchRuntimeConfig,
+    SearchSettings as WebSearchSettings, SearchSettingsView as WebSearchSettingsView,
+    SearchStrategy as WebSearchStrategy,
 };
 
 /// How tool-approval requests are resolved (maps to the 设置 → 权限 panel).
@@ -1122,19 +1123,21 @@ impl SettingsService {
 
     /// Redacted readiness view; ready means configured, not reachable.
     pub fn web_search_settings_view(&self) -> Result<WebSearchSettingsView> {
-        let settings = self.web_search_settings()?;
-        let deepseek_ready = self
-            .deepseek_search_api_key()?
+        let config = self.web_search_runtime_config()?;
+        let deepseek_ready = config
+            .deepseek_api_key
+            .as_ref()
             .is_some_and(|key| !key.trim().is_empty());
-        let anysearch_ready = self
-            .anysearch_api_key()?
+        let anysearch_ready = config
+            .anysearch_api_key
+            .as_ref()
             .is_some_and(|key| !key.trim().is_empty());
-        let engine_statuses = settings
+        let engine_statuses = config
+            .settings
             .engines
             .iter()
-            .map(|engine| WebSearchEngineStatus {
-                id: engine.id,
-                state: if !engine.enabled {
+            .map(|engine| {
+                let state = if !engine.enabled {
                     WebSearchConfigState::Disabled
                 } else {
                     match engine.id {
@@ -1149,11 +1152,21 @@ impl SettingsService {
                         }
                         _ => WebSearchConfigState::Ready,
                     }
-                },
+                };
+                let last_test = if state == WebSearchConfigState::Ready {
+                    self.web_search_last_test(engine.id, &config)?
+                } else {
+                    None
+                };
+                Ok(WebSearchEngineStatus {
+                    id: engine.id,
+                    state,
+                    last_test,
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>>>()?;
         Ok(WebSearchSettingsView {
-            settings,
+            settings: config.settings,
             engine_statuses,
         })
     }
@@ -1662,6 +1675,9 @@ fn normalized_web_search_settings(mut settings: WebSearchSettings) -> WebSearchS
 
 #[path = "settings/persistence.rs"]
 mod persistence;
+
+#[path = "settings/web_search_status.rs"]
+mod web_search_status;
 
 #[path = "settings/harness_registry.rs"]
 mod harness_registry;

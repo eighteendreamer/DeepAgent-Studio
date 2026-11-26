@@ -234,6 +234,7 @@ struct WebSearchTestRun<'a> {
     run_id: &'a str,
     session_id: &'a str,
     observed: Arc<std::sync::Mutex<Option<(bool, serde_json::Value)>>>,
+    config_fingerprint: Arc<std::sync::Mutex<Option<String>>>,
     cancellation: &'a crate::run_coordinator::ActiveRunRegistration,
 }
 
@@ -706,6 +707,7 @@ impl ChatService {
         self.coordinator.admit(run_id, &session_id)?;
         let cancellation = self.coordinator.take_admission(run_id)?;
         let observed = Arc::new(std::sync::Mutex::new(None));
+        let config_fingerprint = Arc::new(std::sync::Mutex::new(None));
         let execution = self
             .execute_web_search_engine_test(
                 WebSearchTestRun {
@@ -713,43 +715,60 @@ impl ChatService {
                     run_id,
                     session_id: &session_id,
                     observed: observed.clone(),
+                    config_fingerprint: config_fingerprint.clone(),
                     cancellation: &cancellation,
                 },
                 on_event,
                 on_approval,
             )
             .await;
-        let session_id = crate::run_assembler::finish_admitted_run(
+        let completion = crate::run_assembler::finish_admitted_run(
             &self.db,
             run_id,
             session_id,
             &cancellation.cancellation(),
             execution,
-        )?;
-        let (ok, output) = observed
+        );
+        let result = completion.and_then(|session_id| {
+            let (ok, output) = observed
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .clone()
+                .ok_or_else(|| CoreError::other("web_search test produced no tool result"))?;
+            let error = (!ok).then(|| {
+                output
+                    .get("error")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("web_search test failed")
+                    .to_string()
+            });
+            let count = ok
+                .then(|| output.get("count").and_then(serde_json::Value::as_u64))
+                .flatten()
+                .map(|count| count as usize);
+            Ok(WebSearchEngineTestResult {
+                engine,
+                run_id: run_id.to_string(),
+                session_id,
+                ok,
+                error,
+                count,
+            })
+        });
+        // Only a real tool snapshot can publish a test outcome. Preflight or
+        // approval failures must not replace an engine's connectivity status.
+        let fingerprint = config_fingerprint
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
-            .clone()
-            .ok_or_else(|| CoreError::other("web_search test produced no tool result"))?;
-        let error = (!ok).then(|| {
-            output
-                .get("error")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("web_search test failed")
-                .to_string()
-        });
-        let count = ok
-            .then(|| output.get("count").and_then(serde_json::Value::as_u64))
-            .flatten()
-            .map(|count| count as usize);
-        Ok(WebSearchEngineTestResult {
-            engine,
-            run_id: run_id.to_string(),
-            session_id,
-            ok,
-            error,
-            count,
-        })
+            .clone();
+        if let Some(fingerprint) = fingerprint {
+            self.settings.record_web_search_test(
+                engine,
+                fingerprint,
+                result.as_ref().is_ok_and(|value| value.ok),
+            )?;
+        }
+        result
     }
 
     #[cfg(feature = "web")]
@@ -768,6 +787,7 @@ impl ChatService {
             run_id,
             session_id,
             observed,
+            config_fingerprint,
             cancellation,
         } = run;
         let (root, _project) = crate::run_assembler::resolve_run_location(
@@ -817,6 +837,7 @@ impl ChatService {
             &mut registry,
             self.settings.clone(),
             engine,
+            config_fingerprint,
         )?;
 
         let mut session = deepagent_session::Session::recover(
@@ -2292,6 +2313,17 @@ mod tests {
 
         assert!(result.ok, "{result:?}");
         assert_eq!(result.count, Some(1));
+        let saved_test = settings
+            .web_search_settings_view()
+            .unwrap()
+            .engine_statuses
+            .into_iter()
+            .find(|status| status.id == WebSearchEngineId::Searxng)
+            .unwrap()
+            .last_test
+            .unwrap();
+        assert!(saved_test.ok);
+        assert!(saved_test.tested_at_ms > 0);
         assert_eq!(
             server.await.unwrap(),
             "GET /search?q=DeepAgent+Studio+search+engine+test&format=json HTTP/1.1"
@@ -2366,6 +2398,18 @@ mod tests {
             .await
             .unwrap();
         assert!(!denied.ok, "permission deny must reject the direct call");
+        assert!(
+            settings
+                .web_search_settings_view()
+                .unwrap()
+                .engine_statuses
+                .into_iter()
+                .find(|status| status.id == WebSearchEngineId::Searxng)
+                .unwrap()
+                .last_test
+                .is_none(),
+            "a blocked call must not publish a connectivity test"
+        );
         assert!(denied_events.lock().unwrap().iter().any(
             |event| matches!(event, RuntimeEvent::ToolBlocked { name, .. } if name == "web_search")
         ));
