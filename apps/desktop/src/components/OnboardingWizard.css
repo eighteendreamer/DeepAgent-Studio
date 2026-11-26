@@ -21,8 +21,7 @@
 }
 .onboarding-story { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; overflow: hidden; padding: clamp(24px, 4.5vw, 76px); background: var(--theme-sidebar); color: var(--foreground); }
 .onboarding-wordmark { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
-.onboarding-wordmark img { width: 27px; height: 27px; object-fit: contain; filter: grayscale(1) brightness(0); }
-.dark .onboarding-wordmark img { filter: grayscale(1) brightness(0) invert(1); }
+.onboarding-wordmark img { width: 27px; height: 27px; object-fit: contain; }
 .onboarding-wordmark span span { font-weight: 400; opacity: .6; }
 .onboarding-story-copy { margin-block: 32px; }
 .onboarding-story-copy h2 { font-size: clamp(32px, 4.4vw, 70px); font-weight: 500; line-height: 1.5; letter-spacing: -.035em; }
