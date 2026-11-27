@@ -257,6 +257,22 @@
 
 README 与 F05 已同步。未改原 React/Tauri、依赖、数据库、权限或 SSH 运行链；未运行旧 `pnpm build` / 根 workspace 全量测试。连接管理业务、跨进程状态、精确动效/DPI、原生自动拖动与既有 AccessKit 退出缺项继续保留；没有把远程整页标为迁移完成。
 
+### R010 — 2026-11-27：固定左侧“新对话”按钮
+
+- 对照用户两张截图，将对话左侧目录拆成固定头部和独立滚动内容：`directory-header` 包含 DeepAgent 标题及整行“新对话”按钮，`directory-project-scroll` 单独承载项目/会话区域。按钮不随会话列表滚动，保留原左上位置。
+- 由于 Kit Button 默认把内部 label 行居中，按钮改为整行可点击、内部内容显式左对齐：SquarePen 图标与“新对话”文字位于同一左侧起点，仍复用 GPUI Kit Button 和现有 Host 新对话动作。
+- 保持项目目录、技能、知识库、插件、自动化共用该侧栏；设置和远程连接继续使用各自侧栏，未把页面业务塞进公共目录组件。
+- 新增真实控件回归：滚动项目区域后固定头部/按钮 bounds 不变，按钮文字左对齐，点击仍调用新对话动作。加入 crate recursion limit 仅为 Kit 测试宏展开，不改变运行时协议。
+
+| 检查 | 结果与边界 |
+| --- | --- |
+| `cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check` | 通过 |
+| `cargo test --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2` | 20/20 通过，新增固定按钮/滚动隔离回归 |
+| `cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets --locked --offline -j 2 -- -D warnings` | 通过 |
+| 原生窗口 | 重建后确认标题下方“新对话”图标与文字左对齐，项目/会话区域从其下方开始；按钮仍位于滚动区外 |
+
+未改 React/Tauri、会话数据、持久化或发送链路；按钮仍只负责回到开始页并聚焦未发送草稿。正式入口和旧前端保留不变。
+
 ## 下一批准确入口
 
 由用户逐页指定本批页面的内容与交互，再按 F01～F05/N02/C00 的缺项继续；不要擅自把框架扩成第二套业务运行链。关于页 A04/A09、实机分隔条拖动等已有缺项保留。终端 T01 和画布 C01 仍先做隔离探针，通过前不切换旧显示区。每次提交记录实测，不把计划勾成完成。
