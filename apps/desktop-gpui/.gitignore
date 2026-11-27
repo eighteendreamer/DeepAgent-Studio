@@ -1,0 +1,2 @@
+# Track the reviewed executable application's resolved dependencies.
+!Cargo.lock
