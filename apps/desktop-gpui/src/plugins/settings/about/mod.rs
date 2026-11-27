@@ -15,5 +15,6 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     label: "关于",
     settings_icon: Some(gpui_kit::assets::IconName::Info),
     mount: |_, cx| cx.new(view::AboutPage::new).into(),
+    workspace_directory: false,
     toggle_directory: None,
 };

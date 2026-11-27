@@ -1,8 +1,10 @@
 mod assets;
+mod features;
 mod feedback;
 mod host;
 mod plugins;
 mod theme;
+mod ui;
 
 #[cfg(test)]
 mod tests;

@@ -8,5 +8,6 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     label: "电脑操控",
     settings_icon: Some(IconName::Monitor),
     mount: |_, cx| super::pending::mount(PLUGIN.id, PLUGIN.label, cx),
+    workspace_directory: false,
     toggle_directory: None,
 };

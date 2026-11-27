@@ -17,7 +17,7 @@
 
 | ID | 页面 / 功能 | 旧入口 | GPUI 位置 | 状态 | 尚未替换 / 验收 | 正式入口 |
 | --- | --- | --- | --- | --- | --- | --- |
-| P1-H01 | 原生窗口和页面插件插槽 | `App.tsx` | `apps/desktop-gpui/src/main.rs`、`host.rs`、`plugins/mod.rs` | 预览已验证（部分） | Kit 标题栏、常驻导航和 Chat/About 两页；保留实体、跨页草稿/布局状态通过测试，生产路由和其他导航业务仍未迁移 | 旧应用 |
+| P1-H01 | 原生窗口和页面插件插槽 | `App.tsx` | `apps/desktop-gpui/src/main.rs`、`host.rs`、`plugins/registry.rs` | 预览已验证（部分） | Kit 标题栏、常驻导航、设置及六个辅助页面框架；保留实体、跨页草稿/布局状态通过测试，生产业务入口仍未切换 | 旧应用 |
 | P1-H02 | 提示反馈 | `components/message.tsx` | `src/feedback.rs` | 预览已验证 | 成功 Notification 实际显示通过；其他反馈类别按后续真实需求扩展 | 旧应用 |
 | P1-H03 | 默认浅/深色主题基础 | `theme/themePresets.ts` | `src/theme.rs` | 预览已验证（基础） | Windows 无衬线基准、浅深色切换测试通过；用户主题/字体选择/透明度、DPI 均未迁移 | 旧应用 |
 | A01 | 关于：名称、版本、项目描述 | `settings/AboutSettings.tsx` | `src/plugins/settings/about/view.rs`、`text.rs`、`build.rs` | 预览已验证（部分） | 中文原生展示、窄窗测试通过；描述/简介使用 Kit 可选择文本，原生拖选项目描述后 Ctrl+C 与旧文案比对通过；不等于整页完成 | 旧页面 |
@@ -30,13 +30,22 @@
 | A08 | 关于：国际化、窄窗口、深色 | locales、theme、SettingsView | `model.rs`、`view.rs`、`theme.rs` | 预览已验证（部分） | 13 个旧 locale 源复用，中英文 about 文案及其他语言中文回退；窄窗卡片堆叠、菜单切英文和浅深色测试通过。生产语言/主题配置读取、其他 DPI/IME/字体未接入 | 旧页面 |
 | A09 | 关于：动效、键盘与视觉精确验收 | `GlobalModal`、旧样式 | Kit Dialog / TextView / Button | 实现中 | Kit 中心 FadeSlide 与旧按钮中心缩放不等价，时长/缓动/关闭过渡未对齐；hover/pressed/tooltip、Tab/Enter、DPI 逐项验收尚未全部完成；不能标整页完成 | 旧页面 |
 | D01 | 对话：三组可调区域与常驻导航 | App DirectoryFrame、RightSidebarWorkbench、BottomPanelWorkbench | `src/plugins/chat/view.rs`、`host.rs` | 预览已验证（部分） | 原生展开/独立收起/恢复与全部收起布局通过；全部 8 种显隐组合、分隔条拖动、收起后尺寸恢复通过控件测试，原生自动拖动未观察到尺寸变化，不计为实机拖动通过；无跨进程尺寸持久化 | 旧应用 |
-| D02 | 对话：左侧目录框架 | Sidebar | `src/plugins/chat/directory.rs` | 实现中 | 标题、项目区、区内收起按钮；项目/会话数据、新建、搜索/菜单均未迁移，不复制截图中真实会话 | 旧应用 |
+| D02 | 对话：左侧目录框架 | Sidebar | `src/ui/workspace_directory.rs`、`src/host/workspace_frame.rs` | 实现中 | 标题、项目区、区内收起及新对话按钮；项目/会话数据、项目搜索/菜单仍未迁移；开始页新对话动作见 N01 | 旧应用 |
 | D03 | 对话：输入区域框架 | StartView、Composer | `src/plugins/chat/composer.rs` | 实现中 | 多行草稿可编辑并跨页保留；附件、权限、模型、发送、余额、项目/环境选择未接入；没有执行模型请求或权限变更 | 旧应用 |
 | D04 | 对话：右区及底区插件插槽 | RightSidebarWorkbench、BottomPanelWorkbench | `src/plugins/chat/workspaces.rs` | 实现中 | 右侧工具条目与底部终端区布局；没有接通插件标签、浏览器、文件、录制、Office、地图、侧聊、PTY 或画布 | 旧工作台 |
 | S01 | 左下齿轮菜单 | SidebarSettingsMenu | `src/host/settings_menu.rs` | 预览已验证（部分） | 向上弹出、设置导航、Escape/外部关闭及重新展开通过；登录状态、桌宠切换和退出登录未接入，不能显示已验证登录或执行真实动作；原 MorphingMenu 动效未等价迁移 | 旧应用 |
 | S02 | 整体设置页面框架 | SettingsSidebar、SettingsView | `src/plugins/registry.rs`、`src/plugins/settings/`、`src/host/settings_frame.rs` | 预览已验证（框架） | 20 个分类 ID/顺序、滚动、选中项、返回与内容插槽；默认使用统计。只有 About 使用已有原生插件，其余 19 个分类内容仍待逐项迁移 | 旧应用 |
 | S03 | 设置分类栏收起、展开与调宽 | App DirectoryFrame、SettingsSidebar | `src/host.rs`、`settings_frame.rs` | 预览已验证（部分） | 复用 Kit Resizable 与同一标题栏按钮，原生收起/恢复和分类保留通过；控件测试验证拖动尺寸恢复及设置/对话状态独立。跨进程保存、实机拖动与精确动效仍未验收 | 旧应用 |
 | S04 | 设置独立目录与总路由 | SettingsView、settingsCategories | `src/plugins/settings/<category>/`、`src/plugins/registry.rs` | 预览已验证（结构） | 20 项各自目录提供元数据与挂载入口；唯一总路由派生侧栏，首次访问挂载并保留实体。About 保留原实现，其余 19 项仅共用无业务占位，真实设置业务未迁移 | 旧应用 |
+| N01 | 新对话功能按钮 | App `onNewChat`、StartView | `src/host.rs`、`src/plugins/chat/mod.rs` | 预览已验证（开始页动作） | 导航和公共侧栏两按钮回到开始页并聚焦，沿用未发送草稿保留语义；没有立即创建持久会话，首次发送/模型链路仍未迁移 | 旧应用 |
+| N02 | 搜索弹窗 | SearchModal、CommandPalette | `src/features/search/` | 预览已验证（框架） | 输入自动聚焦、Esc/外部/关闭按钮关闭、焦点恢复、重开清空查询；近期会话、正文搜索、缓存/重试、结果导航与快捷键未接入 | 旧应用 |
+| N03 | 更多入口菜单 | AppNavigationRail OVERFLOW_NAV | `src/host/more_menu.rs` | 预览已验证（框架） | 右侧弹出插件/自动化/无限画布/远程连接，切换及选中样式；原 SlidingPill/MorphingMenu 精确动效未等价迁移 | 旧应用 |
+| F01 | 技能页面框架 | SkillsView | `src/plugins/skills/` | 预览已验证（框架） | 页签、搜索输入、动作位置及跨页状态保留；真实列表/市场、详情、导入/安装/卸载、供应商配置未迁移 | 旧页面 |
+| F02 | 知识库页面框架 | KnowledgeView、KnowledgeGraph | `src/plugins/knowledge/` | 预览已验证（框架） | 搜索输入、图谱/列表模式与动作位置；知识数据、图谱显示、编辑/审核、自动捕获设置均未迁移 | 旧页面 |
+| F03 | 插件页面框架 | PluginsViewReal | `src/plugins/extensions/` | 预览已验证（框架） | 标题、搜索、已安装区域和管理按钮位置；真实列表、市场、安装/创建/启用、详情与生命周期未迁移 | 旧页面 |
+| F04 | 自动化页面框架 | AutomationView | `src/plugins/automation/` | 预览已验证（框架） | 标题、模板/新建入口和三类模板位置；任务列表、创建/删除、调度、帮助及编辑弹窗未迁移 | 旧页面 |
+| F05 | 远程连接页面框架 | RemoteSidebar、RemoteEmptyState | `src/plugins/remote/` | 预览已验证（框架） | 独立连接侧栏、Kit Resizable、收起/展开；管理按钮禁用，SSH 配置/信任/连接、终端/传输均未接入 | 旧页面 |
+| C00 | 无限画布独立窗口入口 | `openStudioCanvasWindow` | `src/host/detached_window.rs`、`src/plugins/canvas/` | 预览已验证（窗口框架） | 独立窗口、已有窗口复用和关闭后重开；内容仅待迁移状态，不代表节点、平移缩放或画布内核已实现 | 旧画布 |
 | T01 | 终端：VT 仿真和显示 | `plugins/TerminalPlugin.tsx`（xterm） | — | 专项调研 | alacritty_terminal、gpui-terminal、bezel-terminal 候选；尚无原生终端 | xterm |
 | T02 | 终端：IME、键鼠、选择、搜索、链接 | xterm 及 terminal 子目录 | — | 待迁移 | 中文/emoji、鼠标模式、bracketed paste 和查询响应 | xterm |
 | T03 | 终端：会话订阅、重连、resize、锁和租约 | controller、deepagent-terminal、AppCore | — | 待迁移 | 复用原 backend；不得另起第二套 PTY | 旧工作台 |
@@ -54,14 +63,14 @@
 | 页面族 | 已盘点入口 | 当前状态 / 仍由旧前端提供 |
 | --- | --- | --- |
 | 开始 / 聊天 | StartView、ChatView、Composer、chat-timeline | 对话布局框架实现中（D01～D04）；真实项目/环境、附件/发送、消息/工具/审批/取消/replay 待迁移 |
-| 技能 / 插件 | SkillsView、PluginsViewReal | 全部待迁移：发现、详情、安装/启用、配置和生命周期 |
-| 自动化 / 知识库 | AutomationView、KnowledgeView、KnowledgeGraph | 全部待迁移：增删改查、运行、图谱、检索 |
-| 远程 / 文件 / Git | remote、FilesPlugin、FilePreviewPlugin、git | 全部待迁移：SSH 信任、连接、传输、预览、diff 等 |
+| 技能 / 插件 | SkillsView、PluginsViewReal | 页面框架已加入（F01/F03）；发现、详情、安装/启用、配置和生命周期待迁移 |
+| 自动化 / 知识库 | AutomationView、KnowledgeView、KnowledgeGraph | 页面框架已加入（F02/F04）；增删改查、运行、图谱、检索待迁移 |
+| 远程 / 文件 / Git | remote、FilesPlugin、FilePreviewPlugin、git | 远程页面框架已加入（F05）；SSH 信任、连接、传输、预览、diff 等待迁移 |
 | 设置：基础 | General、Personalize、Appearance、Shortcuts、About | About 部分实现中；其余及 About 缺项见功能台账 |
 | 设置：运行与开发 | Models、Env、MCP、Hooks、Config、Computer、Browser、RuntimeResource、Git、Worktree | 全部待迁移；实际分类 ID 以 settingsCategories.ts 为准 |
 | 设置：其他 | Usage、Archive、Connections、Pet、ProjectMapDebug | 全部待迁移 |
 | 工作台插件 | Browser、Recording、SideChat、ProjectMap、FilePreview | 全部待迁移，页面与插件内容分别验收 |
-| 无限画布 | CanvasApp、workflow | 仅专项调研，生产区域未替换 |
+| 无限画布 | CanvasApp、workflow | 独立窗口框架见 C00，显示内核仍在专项调研，生产区域未替换 |
 | 终端工作台 | TerminalPlugin、TerminalWorkspace | 仅专项调研，生产区域未替换 |
 | 系统壳与窗口 | 标题栏、侧栏、导航、引导、启动屏、Pet、Canvas 窗口 | 原生预览加入 Kit 标题栏和常驻导航；生产导航/引导/启动屏/Pet/多窗口等仍待迁移 |
 | 复杂媒体 / 文档预览 | 视频编辑器、文件/Office/PDF、画布媒体 | 全部待迁移，浏览器依赖需单独适配 |
@@ -209,6 +218,27 @@
 
 同步 README、执行方案与目录规则。未修改旧 React/Tauri、依赖版本、共享内核、配置或数据；未运行旧 `pnpm build` / 根 workspace 全量测试。本轮不验证退出稳定性或实机分隔条拖动，既有缺项继续保留。
 
+### R008 — 2026-11-27：导航功能与六个独立页面框架
+
+- 本轮用户明确选择“先搭各页面框架，再由我逐页带你补内容”。范围限定为入口类型、各页面独立目录、基础控件与布局，不接入业务数据。没有修改参考图背景中的 Git 设置内容。
+- 对照 `AppNavigationRail.tsx`：技能、知识库为直接页面；更多菜单右侧弹出插件、自动化、无限画布、远程连接。六页各有 `mod.rs` / `view.rs`，由唯一总路由挂载，未将多个页面业务写到宿主或公共组件。
+- 对照 `App.tsx::onNewChat` 与 `StartView` 草稿逻辑：新对话是返回开始界面的动作，不立即创建数据库会话；导航和项目侧栏两入口共用 Host 动作，聚焦原输入实体并保留未发送草稿，发送仍禁用。
+- 搜索采用 Kit 普通 Dialog，单独放在 `features/search/`，不占页面路由；每次打开新建查询状态，首次渲染只聚焦一次。回归复现关闭后焦点未回到按钮，按现有开发者弹窗的 caller-owned FocusHandle 模式修复触发焦点，未改 Kit 或使用 Alert。
+- 把原对话目录组件移为 `ui/workspace_directory.rs`，公共 Kit Resizable 外壳在 `host/workspace_frame.rs`；对话、技能、知识库、插件、自动化共享唯一侧栏显隐/尺寸状态，设置和远程各自独立。原 8 种组合、真实控件拖动、尺寸/草稿保留测试继续通过。
+- 原 `openStudioCanvasWindow` 打开独立窗口，因此沿用该行为：注册表提供画布页，宿主负责单窗口复用/激活、关闭后重建；画布目录仅有框架占位，没有把静态矩形或文字当作画布引擎。
+- 技能页签、知识库图谱/列表模式和输入字段保留本进程状态；所有未接入的安装、管理、调度等动作禁用，显示明确的数据未接入状态，没有伪造生产列表。
+
+| 检查 | 结果与边界 |
+| --- | --- |
+| `cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check` | 通过 |
+| `cargo check --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2` | 通过 |
+| `cargo test --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2` | 18/18 通过；新增 5 项覆盖跨页状态/公共目录、两个新对话动作、搜索弹窗生命周期与焦点、更多菜单路由/远程收纳、画布窗口复用及重开 |
+| `cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets --locked --offline -j 2 -- -D warnings` | 通过 |
+| 原生窗口 | 技能、知识库、插件、自动化、远程入口均点击验证；搜索弹窗覆盖知识库并自动聚焦，Esc 关闭后知识库保留；新对话从插件回到开始界面；画布打开第二个原生窗口，主窗口仍保持远程页 |
+| 本地证据 | `.tmp/gpui-migration-r008/skills.png`、`search-dialog.png`、`more-menu.png`、`remote.png`、`canvas-window.png`；本机忽略目录，不提交产物 |
+
+未改依赖版本、React/Tauri、生产配置、数据库、权限或内核；未运行旧 `pnpm build` / 根 workspace 全量测试。本轮不做后端会话搜索、SSH、安装、调度或画布引擎；精确动效、跨 DPI、实机分隔条拖动和已知 AccessKit 退出问题仍保留，正式切换/删除旧前端数量仍为 0。
+
 ## 下一批准确入口
 
-按用户带领继续细化对话框架：先人工确认 Windows 分隔条拖动，再逐项指定左侧项目/会话、输入区或右/底部插件交互。关于页 A04/A09 缺项继续保留，暂不抢先扩展该页。终端 T01 和画布 C01 仍先做隔离探针；通过前不切换旧显示区。每次提交记录实测，不把计划勾成完成。
+由用户逐页指定本批页面的内容与交互，再按 F01～F05/N02/C00 的缺项继续；不要擅自把框架扩成第二套业务运行链。关于页 A04/A09、实机分隔条拖动等已有缺项保留。终端 T01 和画布 C01 仍先做隔离探针，通过前不切换旧显示区。每次提交记录实测，不把计划勾成完成。

@@ -10,14 +10,12 @@ use gpui_kit::{
     *,
 };
 
-use super::{composer, directory, workspaces};
+use super::{composer, workspaces};
 
 /// UI-only workspace state. Resizable owns constraints, dragging and remembered sizes.
 pub struct ChatPage {
-    left: bool,
     right: bool,
     bottom: bool,
-    directory_split: Entity<ResizableState>,
     right_split: Entity<ResizableState>,
     bottom_split: Entity<ResizableState>,
     draft: Entity<TextareaState>,
@@ -26,19 +24,16 @@ pub struct ChatPage {
 impl ChatPage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
-            left: true,
             right: true,
             bottom: true,
-            directory_split: cx.new(|_| ResizableState::default()),
             right_split: cx.new(|_| ResizableState::default()),
             bottom_split: cx.new(|_| ResizableState::default()),
             draft: cx.new(|cx| TextareaState::new(window, cx).placeholder("尽管问…")),
         }
     }
 
-    pub fn toggle_directory(&mut self, cx: &mut Context<Self>) {
-        self.left = !self.left;
-        cx.notify();
+    pub fn focus_composer(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.draft.update(cx, |draft, cx| draft.focus(window, cx));
     }
 
     fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -104,16 +99,6 @@ impl ChatPage {
 
 impl Render for ChatPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let left = directory::surface(cx).child(
-            Button::new("directory-collapse")
-                .ghost()
-                .icon(IconName::PanelLeft)
-                .absolute()
-                .right_3()
-                .top_3()
-                .tooltip("收起左侧工作区")
-                .on_click(cx.listener(|page, _, _, cx| page.toggle_directory(cx))),
-        );
         let bottom = workspaces::bottom(cx).child(
             Button::new("bottom-close")
                 .ghost()
@@ -133,34 +118,20 @@ impl Render for ChatPage {
             .size_full()
             .bg(cx.theme().background)
             .child(
-                h_resizable("chat-directory-split")
-                    .with_state(&self.directory_split)
+                v_resizable("chat-bottom-split")
+                    .with_state(&self.bottom_split)
                     .child(
                         resizable_panel()
-                            .visible(self.left)
-                            .size(px(280.))
-                            .fixed()
-                            .size_range(px(200.)..px(420.))
-                            .child(left),
+                            .size_range(px(220.)..Pixels::MAX)
+                            .child(self.main_workspace(cx)),
                     )
                     .child(
-                        resizable_panel().size_range(px(280.)..Pixels::MAX).child(
-                            v_resizable("chat-bottom-split")
-                                .with_state(&self.bottom_split)
-                                .child(
-                                    resizable_panel()
-                                        .size_range(px(220.)..Pixels::MAX)
-                                        .child(self.main_workspace(cx)),
-                                )
-                                .child(
-                                    resizable_panel()
-                                        .visible(self.bottom)
-                                        .size(px(240.))
-                                        .fixed()
-                                        .size_range(px(140.)..px(480.))
-                                        .child(bottom),
-                                ),
-                        ),
+                        resizable_panel()
+                            .visible(self.bottom)
+                            .size(px(240.))
+                            .fixed()
+                            .size_range(px(140.)..px(480.))
+                            .child(bottom),
                     ),
             )
     }

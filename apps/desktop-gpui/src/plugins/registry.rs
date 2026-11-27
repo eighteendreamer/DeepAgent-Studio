@@ -1,9 +1,17 @@
-use super::{chat, settings, PagePlugin};
+use super::{
+    automation, canvas, chat, extensions, knowledge, remote, settings, skills, PagePlugin,
+};
 
 /// The single page route table. Sidebar metadata comes from these same entries.
 /// Settings ordering follows the existing desktop SettingsSidebar contract.
 pub const PAGES: &[PagePlugin] = &[
     chat::PLUGIN,
+    skills::PLUGIN,
+    knowledge::PLUGIN,
+    extensions::PLUGIN,
+    automation::PLUGIN,
+    canvas::PLUGIN,
+    remote::PLUGIN,
     settings::usage::PLUGIN,
     settings::general::PLUGIN,
     settings::appearance::PLUGIN,

@@ -32,6 +32,13 @@ gpui_kit::assets::icon_assets!(
 gpui_kit::assets::icon_assets!(
     WorkspaceIcons,
     [
+        Puzzle,
+        Clock,
+        Shapes,
+        List,
+        Inbox,
+        RefreshCw,
+        FileArchive,
         PanelLeft,
         PanelRight,
         PanelBottom,

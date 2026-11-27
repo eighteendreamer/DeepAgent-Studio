@@ -8,5 +8,6 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     label: "连接",
     settings_icon: Some(IconName::Link),
     mount: |_, cx| super::pending::mount(PLUGIN.id, PLUGIN.label, cx),
+    workspace_directory: false,
     toggle_directory: None,
 };

@@ -1,6 +1,5 @@
 use gpui_kit::{
     assets::IconName,
-    base::Disableable as _,
     base::StyledExt as _,
     component::{
         button::{Button, ButtonVariants},
@@ -11,7 +10,10 @@ use gpui_kit::{
 };
 
 /// The directory slot has no production sessions or project filesystem access yet.
-pub fn surface(cx: &App) -> impl IntoElement + ParentElement {
+pub fn surface(
+    new_chat: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> impl IntoElement + ParentElement {
     div()
         .id("chat-directory")
         .test_support()
@@ -29,7 +31,7 @@ pub fn surface(cx: &App) -> impl IntoElement + ParentElement {
                 .ghost()
                 .icon(IconName::SquarePen)
                 .label("新对话")
-                .disabled(true),
+                .on_click(new_chat),
         )
         .child(
             div()

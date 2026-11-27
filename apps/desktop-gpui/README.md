@@ -21,13 +21,17 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 - `src/main.rs`：应用和窗口入口。
 - `src/host.rs`：Kit TitleBar、64px 常驻导航和保留页面实体的插件插槽，不含页面业务。
 - `src/host/settings_menu.rs`：Kit DropdownMenu / PopupMenu；点击齿轮仅弹出菜单，“设置”进入默认的使用统计分类，Escape 或点击外部关闭。
+- `src/host/more_menu.rs`：更多菜单含插件、自动化、无限画布、远程连接；插件、自动化、远程连接走总路由，画布复用独立窗口。
+- `src/host/workspace_frame.rs`、`src/ui/workspace_directory.rs`：对话、技能、知识库、插件、自动化共用项目侧栏及唯一 Kit 尺寸/显隐状态；设置和远程保留各自分类/连接侧栏。
+- `src/features/search/`：Kit Dialog 搜索弹窗，自动聚焦、Esc/外部/关闭按钮关闭、焦点恢复和每次打开清空查询；会话搜索数据未接入。
 - `src/host/settings_frame.rs`：设置公共外壳，只组合分类导航、收纳、Resizable 和路由挂载的内容。
 - `src/host/actions.rs`：typed HostAction；复制页面文本和打开三个固定公开仓库地址，复制后读回验证。
 - `src/plugins/mod.rs`：编译期页面插件契约，不是工具注册表或第三方插件 ABI。
 - `src/plugins/registry.rs`：唯一总路由表，统一查找、挂载页面；设置导航由同表派生，保留旧版 20 个分类 ID/顺序。Host 首次访问才挂载，切换后保留页面实体。
 - `src/plugins/settings/<category>/mod.rs`：每项设置各自一个目录，拥有自己的 ID、标题、图标和挂载入口；后续视图、状态和测试放入对应目录。当前 19 项尚无业务实现，仅复用 `settings/pending.rs` 的通用空状态组件。
-- `src/plugins/chat/view.rs`：Kit Resizable 三组嵌套，左侧全高、上部对话/右区、下部跨两区。显隐采用 `.visible()`，不删除 panel slot；拖动尺寸交给 Kit 状态管理。
-- `src/plugins/chat/directory.rs`、`workspaces.rs`：左/右/底部框架子区域；未接入的业务入口禁用，不假装已启动终端或打开真实工具。
+- `src/plugins/chat/view.rs`：对话内右/底部 Kit Resizable；公共左侧全高，上部对话/右区、下部跨两区。显隐采用 `.visible()`，拖动尺寸交给 Kit 状态管理。
+- `src/plugins/chat/workspaces.rs`：右/底部框架子区域；未接入的业务入口禁用，不假装已启动终端或打开真实工具。
+- `src/plugins/skills/`、`knowledge/`、`extensions/`、`automation/`、`canvas/`、`remote/`：六个页面各自目录，经唯一总路由挂载。当前只完成框架；技能页签、知识图谱/列表模式和搜索字段状态在进程内保留，未接入真实列表和管理动作。
 - `src/plugins/chat/composer.rs`：可编辑多行草稿和输入区布局；不发送请求、不授权权限、不读取供应商配置。
 - `src/plugins/chat/tests.rs`：8 种显隐组合、三个分隔条真实控件拖动、尺寸恢复、页面保留和草稿保留测试。
 - `src/plugins/settings/about/`：关于设置的独立目录，保留原有组件、数据和交互实现。
@@ -44,6 +48,8 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 关于页已加入两位开发者、原始头像、联系字段、支持二维码及 Kit Dialog。原按钮中心缩放动效、自定义主题、DPI/IME 和真实浏览器最终导航仍有验收缺项；完整状态以台账为准。
 
 框架操作：标题栏左侧图标或左区标题图标控制左区；内容右上角两个图标分别控制右区、底区；底部 X 收起底区。全部收起时导航常驻，对话区占据剩余空间。当前布局/草稿仅在本次进程和页面切换间保留，不保存生产设置或会话。
+
+导航“新对话”和项目侧栏“新对话”共用同一动作：返回开始界面并聚焦输入框，沿用原 StartView 的未发送草稿保留行为；不立即创建持久会话。搜索只打开弹窗，不切换页面。无限画布沿用原独立窗口入口，重复点击聚焦已有窗口；窗口内容为待迁移占位，不代表画布引擎已实现。
 
 设置菜单中的登录状态、桌宠与退出登录尚未接入，因此状态说明如实显示、操作禁用。设置页框架不代表 20 个分类的业务均已迁移；返回对话会保留草稿及工作区状态。
 

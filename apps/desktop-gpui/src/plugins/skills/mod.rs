@@ -1,0 +1,11 @@
+mod view;
+use super::PagePlugin;
+use gpui_kit::AppContext;
+pub const PLUGIN: PagePlugin = PagePlugin {
+    id: "skills",
+    label: "技能",
+    settings_icon: None,
+    workspace_directory: true,
+    mount: |window, cx| cx.new(|cx| view::SkillsPage::new(window, cx)).into(),
+    toggle_directory: None,
+};

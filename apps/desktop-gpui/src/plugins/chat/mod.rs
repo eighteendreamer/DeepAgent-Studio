@@ -1,5 +1,4 @@
 mod composer;
-mod directory;
 mod view;
 mod workspaces;
 
@@ -14,11 +13,20 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     id: "chat",
     label: "对话",
     settings_icon: None,
+    workspace_directory: true,
     mount: |window, cx| cx.new(|cx| view::ChatPage::new(window, cx)).into(),
-    toggle_directory: Some(|page, _, cx| {
-        page.clone()
-            .downcast::<view::ChatPage>()
-            .expect("chat plugin mount contract")
-            .update(cx, |page, cx| page.toggle_directory(cx));
-    }),
+    toggle_directory: None,
 };
+
+/// New conversation opens the existing start surface; it does not allocate a
+/// persistent session until the existing runtime accepts the first submission.
+pub fn prepare_new(
+    page: &gpui_kit::AnyView,
+    window: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::App,
+) {
+    page.clone()
+        .downcast::<view::ChatPage>()
+        .expect("chat plugin mount contract")
+        .update(cx, |page, cx| page.focus_composer(window, cx));
+}

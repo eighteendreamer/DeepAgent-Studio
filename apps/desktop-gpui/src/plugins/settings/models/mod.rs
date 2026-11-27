@@ -8,5 +8,6 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     label: "模型",
     settings_icon: Some(IconName::Boxes),
     mount: |_, cx| super::pending::mount(PLUGIN.id, PLUGIN.label, cx),
+    workspace_directory: false,
     toggle_directory: None,
 };

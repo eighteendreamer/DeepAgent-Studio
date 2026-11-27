@@ -1,5 +1,6 @@
 use gpui_kit::{
-    px, size, test::TestWindowExt, AppContext, Bounds, TestAppContext, WindowBounds, WindowOptions,
+    component::WindowExt, px, size, test::TestWindowExt, AppContext, Bounds, TestAppContext,
+    WindowBounds, WindowOptions,
 };
 
 fn open(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandle {
@@ -52,6 +53,198 @@ fn every_settings_route_mounts_its_own_content(cx: &mut TestAppContext) {
         assert!(window.try_find("about-page").is_none());
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn page_navigation_keeps_shared_directory_and_page_state(cx: &mut TestAppContext) {
+    let handle = open(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let directory_width = window.find("chat-directory").bounds().size.width;
+        window.click("nav-layers", cx);
+        assert!(window.find("skills-page").visible());
+        assert_eq!(
+            window.find("chat-directory").bounds().size.width,
+            directory_width
+        );
+        window.click("skills-market", cx);
+        assert_eq!(window.find("skills-content").label(), Some("技能市场"));
+        window.click("nav-book", cx);
+        assert!(window.find("knowledge-page").visible());
+        window.click("knowledge-list", cx);
+        window.click("toggle-directory", cx);
+        window.click("nav-layers", cx);
+        assert_eq!(window.find("skills-content").label(), Some("技能市场"));
+        assert!(window.try_find("chat-directory").is_none());
+        window.click("nav-book", cx);
+        assert_eq!(window.find("knowledge-content").label(), Some("列表"));
+        window.click("toggle-directory", cx);
+        window.click("nav-chat", cx);
+        assert!(window.find("chat-page").visible());
+        assert_eq!(
+            window.find("chat-directory").bounds().size.width,
+            directory_width
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn new_chat_is_an_action_that_focuses_start_and_preserves_unsent_draft(cx: &mut TestAppContext) {
+    let handle = open(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click_at("chat-composer", gpui_kit::point(px(30.), px(30.)), cx);
+        window.input("尚未发送的草稿", cx);
+        let draft = window.focused_input(cx).expect("draft focused");
+        window.click("nav-book", cx);
+        window.click("nav-new", cx);
+        assert!(window.find("chat-page").visible());
+        assert_eq!(window.focused_input(cx), Some(draft.clone()));
+        assert_eq!(draft.value(cx).as_ref(), "尚未发送的草稿");
+        window.click("directory-new-chat", cx);
+        assert_eq!(window.focused_input(cx), Some(draft));
+        assert_eq!(window.find("composer-send").disabled(), Some(true));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn search_is_a_modal_with_fresh_query_and_focus_restore(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestAppContextExt;
+    use std::time::Duration;
+    let handle = open(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("nav-book", cx);
+        window.click("nav-search", cx);
+        assert!(window.find("session-search-dialog").visible());
+        assert!(window.find("knowledge-page").visible());
+        let query = window.focused_input(cx).expect("search auto focuses");
+        window.input("查找内容", cx);
+        assert_eq!(query.value(cx).as_ref(), "查找内容");
+        window.press("escape", cx);
+    })
+    .unwrap();
+    cx.wait_for(handle, Duration::from_secs(1), |window, _| {
+        window.try_find("session-search-dialog").is_none()
+    })
+    .await;
+    cx.update_window(handle, |_, window, cx| {
+        assert!(window.find("knowledge-page").visible());
+        assert_eq!(window.find("nav-search").focused(), Some(true));
+        window.click("nav-search", cx);
+        assert_eq!(
+            window
+                .focused_input(cx)
+                .expect("search reopens focused")
+                .value(cx)
+                .as_ref(),
+            ""
+        );
+        window.click_at("knowledge-page", gpui_kit::point(px(20.), px(20.)), cx);
+    })
+    .unwrap();
+    cx.wait_for(handle, Duration::from_secs(1), |window, _| {
+        window.try_find("session-search-dialog").is_none()
+    })
+    .await;
+}
+
+#[gpui_kit::test]
+async fn overflow_menu_routes_pages_and_dismisses(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestAppContextExt;
+    use std::time::Duration;
+    let handle = open(cx);
+    for (index, label, id) in [
+        (0usize, "插件", "plugins-page"),
+        (1, "自动化", "automation-page"),
+        (3, "远程连接", "remote-page"),
+    ] {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("nav-more", cx);
+        })
+        .unwrap();
+        cx.wait_for(handle, Duration::from_secs(1), |window, _| {
+            window.try_find("popup-menu").is_some()
+        })
+        .await;
+        cx.update_window(handle, |_, window, cx| {
+            let menu = window.find("popup-menu").bounds();
+            assert!(menu.left() >= window.find("nav-more").bounds().right());
+            assert_eq!(window.within("popup-menu").find(index).label(), Some(label));
+            window.within("popup-menu").click(index, cx);
+            assert!(window.find(id).visible());
+        })
+        .unwrap();
+        cx.wait_for(handle, Duration::from_secs(1), |window, _| {
+            window.try_find("popup-menu").is_none()
+        })
+        .await;
+    }
+    cx.update_window(handle, |_, window, cx| {
+        window.click("toggle-directory", cx);
+        assert!(window.try_find("remote-directory").is_none());
+        window.click("toggle-directory", cx);
+        assert!(window.find("remote-directory").visible());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn canvas_opens_one_separate_window_and_reopens_after_close(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestAppContextExt;
+    use std::time::Duration;
+    let main = open(cx);
+    let mut original_canvas = None;
+    for opening in 0..3 {
+        cx.update_window(main, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("nav-more", cx);
+        })
+        .unwrap();
+        cx.wait_for(main, Duration::from_secs(1), |window, _| {
+            window.try_find("popup-menu").is_some()
+        })
+        .await;
+        cx.update_window(main, |_, window, cx| {
+            window.within("popup-menu").click(2usize, cx);
+            assert!(
+                window.find("chat-page").visible(),
+                "opening canvas preserves main route"
+            );
+        })
+        .unwrap();
+        cx.wait_for(main, Duration::from_secs(1), |window, _| {
+            window.try_find("popup-menu").is_none()
+        })
+        .await;
+        let windows = cx.update(|cx| cx.windows());
+        assert_eq!(windows.len(), 2);
+        let canvas = *windows.iter().find(|window| **window != main).unwrap();
+        cx.update_window(canvas, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find("canvas-page").visible());
+        })
+        .unwrap();
+        if opening == 0 {
+            original_canvas = Some(canvas);
+        }
+        if opening == 1 {
+            assert_eq!(
+                Some(canvas),
+                original_canvas,
+                "reuse the already-open canvas window"
+            );
+            cx.update_window(canvas, |_, window, _| window.remove_window())
+                .unwrap();
+            cx.run_until_parked();
+        }
+        if opening == 2 {
+            assert_ne!(Some(canvas), original_canvas);
+        }
+    }
 }
 
 #[gpui_kit::test]

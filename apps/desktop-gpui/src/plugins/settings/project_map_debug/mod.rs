@@ -8,5 +8,6 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     label: "项目地图调试",
     settings_icon: Some(IconName::Network),
     mount: |_, cx| super::pending::mount(PLUGIN.id, PLUGIN.label, cx),
+    workspace_directory: false,
     toggle_directory: None,
 };

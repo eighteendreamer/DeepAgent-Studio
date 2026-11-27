@@ -1,6 +1,9 @@
 pub mod actions;
+mod detached_window;
+mod more_menu;
 mod settings_frame;
 mod settings_menu;
+mod workspace_frame;
 
 #[cfg(test)]
 mod tests;
@@ -27,6 +30,10 @@ pub struct DesktopHost {
     active_id: &'static str,
     settings_sidebar_open: bool,
     settings_split: Entity<ResizableState>,
+    workspace_sidebar_open: bool,
+    workspace_split: Entity<ResizableState>,
+    canvas_window: Option<AnyWindowHandle>,
+    search_focus: FocusHandle,
 }
 
 impl DesktopHost {
@@ -36,6 +43,10 @@ impl DesktopHost {
             active_id: PAGES[0].id,
             settings_sidebar_open: true,
             settings_split: cx.new(|_| ResizableState::default()),
+            workspace_sidebar_open: true,
+            workspace_split: cx.new(|_| ResizableState::default()),
+            canvas_window: None,
+            search_focus: cx.focus_handle(),
         }
     }
 
@@ -44,12 +55,34 @@ impl DesktopHost {
         if page.settings_icon.is_some() {
             self.settings_sidebar_open = !self.settings_sidebar_open;
             cx.notify();
+        } else if page.workspace_directory {
+            self.workspace_sidebar_open = !self.workspace_sidebar_open;
+            cx.notify();
         } else if let Some(toggle) = page.toggle_directory {
             toggle(&self.pages[&self.active_id], window, cx);
         }
     }
 
     fn select(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if id == "canvas" {
+            if let Some(handle) = self.canvas_window {
+                if handle
+                    .update(cx, |_, window, _| window.activate_window())
+                    .is_ok()
+                {
+                    return;
+                }
+                self.canvas_window = None;
+            }
+            match detached_window::open(id, cx) {
+                Ok(handle) => self.canvas_window = Some(handle),
+                Err(error) => {
+                    eprintln!("Canvas preview window failed: {error}");
+                    crate::feedback::error("无法打开画布窗口，请重试。", window, cx);
+                }
+            }
+            return;
+        }
         // Re-selecting a retained page must not reset its state or subscriptions.
         if self.active_id == id {
             return;
@@ -61,6 +94,11 @@ impl DesktopHost {
             self.active_id = id;
             cx.notify();
         }
+    }
+
+    fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.select("chat", window, cx);
+        crate::plugins::chat::prepare_new(&self.pages["chat"], window, cx);
     }
 
     fn navigation(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -85,24 +123,52 @@ impl DesktopHost {
                     .tooltip(PAGES[0].label)
                     .on_click(cx.listener(|host, _, window, cx| host.select("chat", window, cx))),
             )
+            .child(
+                Button::new("nav-new")
+                    .ghost()
+                    .icon(IconName::SquarePen)
+                    .size(px(40.))
+                    .tooltip("新对话")
+                    .on_click(cx.listener(|host, _, window, cx| host.new_chat(window, cx))),
+            )
+            .child(
+                Button::new("nav-search")
+                    .ghost()
+                    .icon(IconName::Search)
+                    .size(px(40.))
+                    .tooltip("搜索")
+                    .track_focus(&self.search_focus)
+                    .on_click(cx.listener(|host, _, window, cx| {
+                        host.search_focus.focus(window, cx);
+                        crate::features::search::open(window, cx);
+                    })),
+            )
             .children(
                 [
-                    ("nav-new", IconName::SquarePen, "新对话"),
-                    ("nav-search", IconName::Search, "搜索"),
-                    ("nav-layers", IconName::Layers, "技能与插件"),
-                    ("nav-book", IconName::BookOpen, "知识库"),
-                    ("nav-more", IconName::Ellipsis, "更多"),
+                    ("nav-layers", IconName::Layers, "skills"),
+                    ("nav-book", IconName::BookOpen, "knowledge"),
                 ]
                 .into_iter()
-                .map(|(id, icon, label)| {
+                .map(|(id, icon, route)| {
                     Button::new(id)
                         .ghost()
                         .icon(icon)
                         .size(px(40.))
-                        .disabled(true)
-                        .tooltip(format!("{label}（待迁移）"))
+                        .selected(self.active_id == route)
+                        .tooltip(registry::find(route).expect("rail route registered").label)
+                        .on_click(
+                            cx.listener(move |host, _, window, cx| host.select(route, window, cx)),
+                        )
                 }),
             )
+            .child({
+                let host = cx.entity().downgrade();
+                more_menu::trigger(self.active_id, move |id, window, cx| {
+                    if let Err(error) = host.update(cx, |host, cx| host.select(id, window, cx)) {
+                        eprintln!("Overflow navigation failed: {error}");
+                    }
+                })
+            })
             .child(div().flex_1())
             .child(settings_menu::trigger(
                 registry::find(self.active_id).is_some_and(|page| page.settings_icon.is_some()),
@@ -139,6 +205,16 @@ impl Render for DesktopHost {
                 }),
             }
             .into_any_element()
+        } else if active.workspace_directory {
+            workspace_frame::render(
+                page.into_any_element(),
+                self.workspace_sidebar_open,
+                &self.workspace_split,
+                cx.listener(|host, _, window, cx| host.toggle_directory(window, cx)),
+                cx.listener(|host, _, window, cx| host.new_chat(window, cx)),
+                cx,
+            )
+            .into_any_element()
         } else {
             page.into_any_element()
         };
@@ -165,7 +241,11 @@ impl Render for DesktopHost {
                                     .ghost()
                                     .icon(IconName::PanelLeft)
                                     .tooltip("展开 / 收起左侧边栏")
-                                    .disabled(!is_settings && active.toggle_directory.is_none())
+                                    .disabled(
+                                        !is_settings
+                                            && !active.workspace_directory
+                                            && active.toggle_directory.is_none(),
+                                    )
                                     .on_click(cx.listener(|host, _, window, cx| {
                                         host.toggle_directory(window, cx)
                                     })),
