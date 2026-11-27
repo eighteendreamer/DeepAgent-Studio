@@ -91,7 +91,8 @@ impl ChatPage {
                                 .size_pixels(360.)
                                 .min_size(240.)
                                 .max_size(560.)
-                                .collapsible(true),
+                                .collapsible(true)
+                                .default_collapsed(true),
                         ),
                 ),
             )
@@ -138,7 +139,8 @@ impl Render for ChatPage {
                             .size_pixels(240.)
                             .min_size(140.)
                             .max_size(480.)
-                            .collapsible(true),
+                            .collapsible(true)
+                            .default_collapsed(true),
                     ),
             )
     }

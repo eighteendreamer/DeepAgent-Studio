@@ -17,6 +17,7 @@ pub fn render(
         id: "chat-directory-split",
         state: split.clone(),
         initial_width: px(280.),
+        default_collapsed: true,
         width_range: px(200.)..px(420.),
         min_content_width: px(280.),
         sidebar: crate::ui::workspace_directory::surface(new_chat, cx)

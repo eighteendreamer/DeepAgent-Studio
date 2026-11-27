@@ -9,8 +9,58 @@ fn part(group: &'static str, name: &'static str) -> ElementId {
 }
 
 #[gpui_kit::test]
-fn arc_drag_collapse_and_restore_tabs_work_on_all_three_edges(cx: &mut TestAppContext) {
+fn panels_start_collapsed_and_first_open_restores_configured_sizes(cx: &mut TestAppContext) {
     let handle = crate::host::tests::open(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        for (id, group) in [
+            ("chat-directory", "chat-directory-split"),
+            ("chat-right-workspace", "chat-right-split"),
+            ("chat-bottom-workspace", "chat-bottom-split"),
+        ] {
+            assert!(window.try_find(id).is_none(), "{id} must start collapsed");
+            assert!(window.find(part(group, "restore-0")).visible());
+        }
+        assert_eq!(window.find("navigation-rail").bounds().size.width, px(64.));
+        for button in ["toggle-directory", "toggle-right", "toggle-bottom"] {
+            window.click(button, cx);
+            window.render_frame(cx);
+        }
+        for (id, expected, vertical) in [
+            ("chat-directory", 280., false),
+            ("chat-right-workspace", 360., false),
+            ("chat-bottom-workspace", 240., true),
+        ] {
+            let bounds = window.find(id).bounds();
+            let actual = if vertical {
+                bounds.size.height
+            } else {
+                bounds.size.width
+            };
+            assert!(
+                (actual - px(expected)).abs() < px(2.),
+                "first-open size for {id}: {actual:?}"
+            );
+        }
+        window.click("nav-book", cx);
+        window.click("nav-chat", cx);
+        for id in [
+            "chat-directory",
+            "chat-right-workspace",
+            "chat-bottom-workspace",
+        ] {
+            assert!(
+                window.find(id).visible(),
+                "navigation preserves explicit expansion"
+            );
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn arc_drag_collapse_and_restore_tabs_work_on_all_three_edges(cx: &mut TestAppContext) {
+    let handle = crate::host::tests::open_expanded(cx);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         for (id, group, leading, vertical) in [
@@ -65,7 +115,7 @@ fn arc_drag_collapse_and_restore_tabs_work_on_all_three_edges(cx: &mut TestAppCo
 fn terminal_arc_divider_supports_keyboard_reset_without_stealing_composer_keys(
     cx: &mut TestAppContext,
 ) {
-    let handle = crate::host::tests::open(cx);
+    let handle = crate::host::tests::open_expanded(cx);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         let original = window.find("chat-bottom-workspace").bounds().size.height;
@@ -76,9 +126,21 @@ fn terminal_arc_divider_supports_keyboard_reset_without_stealing_composer_keys(
         assert!(window.find("chat-bottom-workspace").bounds().size.height > original + px(70.));
         window.double_click(part("chat-bottom-split", "handle-0"), cx);
         assert!(
+            window.try_find("chat-bottom-workspace").is_none(),
+            "reset follows collapsed default"
+        );
+        let upper = window.find("chat-right-split").bounds();
+        let group = window.find("chat-bottom-split").bounds();
+        assert!(
+            (upper.bottom() - group.bottom()).abs() < px(2.),
+            "closed terminal returns its space"
+        );
+        window.click(part("chat-bottom-split", "restore-0"), cx);
+        assert!(
             (window.find("chat-bottom-workspace").bounds().size.height - original).abs() < px(2.)
         );
         window.render_frame(cx);
+        window.click(part("chat-bottom-split", "handle-0"), cx);
         window.press("enter", cx);
         assert!(window.try_find("chat-bottom-workspace").is_none());
         window.press("enter", cx);
@@ -97,7 +159,7 @@ fn terminal_arc_divider_supports_keyboard_reset_without_stealing_composer_keys(
 
 #[gpui_kit::test]
 fn arc_spring_animates_terminal_and_right_pane_and_reverses_mid_flight(cx: &mut TestAppContext) {
-    let handle = crate::host::tests::open(cx);
+    let handle = crate::host::tests::open_expanded(cx);
     cx.update(|cx| cx.set_reduce_motion(false));
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
@@ -146,7 +208,7 @@ fn arc_spring_animates_terminal_and_right_pane_and_reverses_mid_flight(cx: &mut 
 
 #[gpui_kit::test]
 fn arc_grip_hover_and_terminal_elastic_release_use_real_motion(cx: &mut TestAppContext) {
-    let handle = crate::host::tests::open(cx);
+    let handle = crate::host::tests::open_expanded(cx);
     cx.update(|cx| cx.set_reduce_motion(false));
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);

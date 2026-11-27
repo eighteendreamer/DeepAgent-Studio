@@ -189,8 +189,13 @@ impl RenderOnce for ResizablePanels {
                             );
                             state.shares[i] = extent / available * 100.;
                             fixed_total += state.shares[i];
-                        } else if let Some(saved) = state.restore_shares[i] {
-                            state.restore_shares[i] = Some(saved * state.available / available);
+                        } else {
+                            // A pane starting closed has no previous live share yet.
+                            // Seed its first restore from the configured pixel extent.
+                            let pixels = state.restore_shares[i]
+                                .map(|saved| saved / 100. * state.available)
+                                .unwrap_or(state.preferred_pixels[i].unwrap_or(initial));
+                            state.restore_shares[i] = Some(pixels / available * 100.);
                         }
                     }
                 }
@@ -233,18 +238,23 @@ impl RenderOnce for ResizablePanels {
         let max_of = |idx: usize| -> f32 { maxs.get(idx).copied().unwrap_or(available) };
 
         let default_shares: Vec<f32> = {
-            let fixed: f32 = self.panels.iter().filter_map(|p| p.pixel_size).sum();
+            let fixed: f32 = self
+                .panels
+                .iter()
+                .filter(|p| !(p.collapsible && p.default_collapsed))
+                .filter_map(|p| p.pixel_size)
+                .sum();
             let flexible: f32 = self
                 .panels
                 .iter()
-                .filter(|p| p.pixel_size.is_none())
+                .filter(|p| p.pixel_size.is_none() && !(p.collapsible && p.default_collapsed))
                 .map(|p| p.default_size)
                 .sum::<f32>()
                 .max(1.);
             self.panels
                 .iter()
                 .map(|p| {
-                    if p.default_collapsed {
+                    if p.collapsible && p.default_collapsed {
                         0.
                     } else if let Some(size) = p.pixel_size {
                         size / available * 100.
@@ -259,6 +269,7 @@ impl RenderOnce for ResizablePanels {
             .iter()
             .map(|p| p.collapsible && p.default_collapsed)
             .collect();
+        let default_pixels: Vec<Option<f32>> = self.panels.iter().map(|p| p.pixel_size).collect();
 
         // Compute each pane's current width in px (either live drag or spring-animated from target shares).
         let mut current_px = Vec::with_capacity(count);
@@ -674,6 +685,7 @@ impl RenderOnce for ResizablePanels {
                 let focus_down = snap.focus_handle.clone();
                 let def_shares = default_shares.clone();
                 let def_col = default_collapsed.clone();
+                let def_pixels = default_pixels.clone();
                 let a_cur = current_px[handle_idx];
                 let b_cur = current_px[index];
                 let min_a = min_of(handle_idx);
@@ -723,12 +735,11 @@ impl RenderOnce for ResizablePanels {
                                 int_down.update(cx, |s, _| {
                                     s.shares = def_shares.clone();
                                     s.keyboard_motion = false;
-                                    for i in 0..s.preferred_pixels.len() {
-                                        if s.preferred_pixels[i].is_some() {
-                                            s.preferred_pixels[i] =
-                                                Some(def_shares[i] / 100. * available);
-                                        }
-                                    }
+                                    s.preferred_pixels = def_pixels.clone();
+                                    s.restore_shares = def_pixels
+                                        .iter()
+                                        .map(|size| size.map(|v| v / available * 100.))
+                                        .collect();
                                     s.collapsed = def_col.clone();
                                     s.dragging_handle = None;
                                     s.drag_moved = false;

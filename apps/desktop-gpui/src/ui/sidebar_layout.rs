@@ -8,6 +8,7 @@ pub struct SidebarLayout {
     pub id: &'static str,
     pub state: Entity<ResizableState>,
     pub initial_width: Pixels,
+    pub default_collapsed: bool,
     pub width_range: Range<Pixels>,
     pub min_content_width: Pixels,
     pub sidebar: AnyElement,
@@ -24,7 +25,8 @@ impl RenderOnce for SidebarLayout {
                     .size_pixels(self.initial_width.into())
                     .min_size(self.width_range.start.into())
                     .max_size(self.width_range.end.into())
-                    .collapsible(true),
+                    .collapsible(true)
+                    .default_collapsed(self.default_collapsed),
             )
             .panel(
                 ResizablePanel::new("content", "主内容区", 75., self.content)

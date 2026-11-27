@@ -7,7 +7,7 @@ use std::time::Duration;
 
 #[gpui_kit::test]
 async fn original_remote_frame_collapses_selects_and_returns_to_origin(cx: &mut TestAppContext) {
-    let handle = crate::host::tests::open(cx);
+    let handle = crate::host::tests::open_expanded(cx);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("nav-layers", cx);

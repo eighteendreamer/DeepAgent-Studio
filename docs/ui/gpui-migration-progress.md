@@ -29,7 +29,7 @@
 | A07 | 关于：支持对话框和二维码 | 同上 `SupportDialog` | `src/plugins/settings/about/support_dialog.rs`、`assets.rs` | 预览已验证（部分） | 原始四张二维码嵌入、两人弹窗/图像控件/关闭与焦点测试通过；原生窗口人工核对与剩余差异见 R002；跨 DPI/极小窗口仍待验收 | 旧页面 |
 | A08 | 关于：国际化、窄窗口、深色 | locales、theme、SettingsView | `model.rs`、`view.rs`、`theme.rs` | 预览已验证（部分） | 13 个旧 locale 源复用，中英文 about 文案及其他语言中文回退；窄窗卡片堆叠、菜单切英文和浅深色测试通过。生产语言/主题配置读取、其他 DPI/IME/字体未接入 | 旧页面 |
 | A09 | 关于：动效、键盘与视觉精确验收 | `GlobalModal`、旧样式 | Kit Dialog / TextView / Button | 实现中 | Kit 中心 FadeSlide 与旧按钮中心缩放不等价，时长/缓动/关闭过渡未对齐；hover/pressed/tooltip、Tab/Enter、DPI 逐项验收尚未全部完成；不能标整页完成 | 旧页面 |
-| D01 | 对话：三组可调区域与常驻导航 | App DirectoryFrame、RightSidebarWorkbench、BottomPanelWorkbench | `src/plugins/chat/view.rs`、`host.rs`、`vendor/arc-resizable/` | 预览已验证（部分） | R011 改用 Arc-rs 分栏；8 种组合、宽高恢复、跨页/草稿测试通过，原生左/右/终端拖动已观察到尺寸变化；无跨进程持久化，DPI/长期使用待验收 | 旧应用 |
+| D01 | 对话：三组可调区域与常驻导航 | App DirectoryFrame、RightSidebarWorkbench、BottomPanelWorkbench | `src/plugins/chat/view.rs`、`host.rs`、`vendor/arc-resizable/` | 预览已验证（部分） | R011 改用 Arc-rs 分栏；R012 三边启动默认收起，按钮/舌片展开，首次尺寸与复位回归通过；8 种组合、宽高恢复、跨页/草稿测试通过，原生左/右/终端拖动已观察到尺寸变化；无跨进程持久化，DPI/长期使用待验收 | 旧应用 |
 | D02 | 对话：左侧目录框架 | Sidebar | `src/ui/workspace_directory.rs`、`src/host/workspace_frame.rs` | 实现中 | 标题、项目区、区内收起及新对话按钮；项目/会话数据、项目搜索/菜单仍未迁移；开始页新对话动作见 N01 | 旧应用 |
 | D03 | 对话：输入区域框架 | StartView、Composer | `src/plugins/chat/composer.rs` | 实现中 | 多行草稿可编辑并跨页保留；附件、权限、模型、发送、余额、项目/环境选择未接入；没有执行模型请求或权限变更 | 旧应用 |
 | D04 | 对话：右区及底区插件插槽 | RightSidebarWorkbench、BottomPanelWorkbench | `src/plugins/chat/workspaces.rs` | 实现中 | 右侧工具条目与底部终端区布局；没有接通插件标签、浏览器、文件、录制、Office、地图、侧聊、PTY 或画布 | 旧工作台 |
@@ -293,6 +293,23 @@ README 与 F05 已同步。未改原 React/Tauri、依赖、数据库、权限�
 | 本地截图 | `.tmp/gpui-migration-r011/three-panels-resized.png`、`terminal-collapsed-tab.png`、`terminal-restored.png`，本机忽略目录 |
 
 README、规则和执行方案已更新。仅独立 GPUI workspace 增加 Arc 依赖；旧 React/Tauri、共享内核、生产配置和数据未改，未运行旧 `pnpm build` / 根 Rust workspace 全量测试。VT/PTY/终端业务、跨进程布局保存、跨 DPI、长时稳定性和历史 AccessKit 退出问题仍待验收，正式切换页面与旧前端删除仍为 0。
+
+### R012 — 2026-11-27：对话三边分栏启动默认收起
+
+- 按用户要求，公共项目目录、对话右侧工作区、底部终端启用 Arc 组件的 `default_collapsed`。最左导航与展开按钮常驻，边缘恢复舌片保留；主动展开后切换页面不会重新收起。设置分类栏、远程连接栏保留各自默认展开与独立状态。
+- 修正组件在默认收起场景下的尺寸初始化：首次展开读取配置的 280px / 360px / 240px；双击复位回到默认收起，隐藏面板不占内容空间，并保留下次展开的配置尺寸。继续共用组件唯一状态，没有引入额外显隐开关或页面专属动画。
+- 新增启动默认收起、三个恢复舌片、首次展开尺寸、跨页保留回归；原拖动/组合/动画测试显式展开后验证。终端复位回归改为断言默认收起、空间回收和重新展开 240px，并重新聚焦分隔条后检查键盘操作，保留输入框按键隔离验证。
+
+| 检查 | 结果与边界 |
+| --- | --- |
+| 修改前回归 | 新增启动测试先失败于 `chat-directory must start collapsed`，修改后通过 |
+| `cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check` | 通过 |
+| `cargo test --manifest-path apps/desktop-gpui/Cargo.toml --workspace --locked --offline -j 2` | 应用 25/25、组件 2/2，通过 |
+| `cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --workspace --all-targets --locked --offline -j 2 -- -D warnings` | 通过 |
+| 原生窗口 | 重建启动确认左/右/终端全部收起、导航常驻；右上按钮展开终端，右侧和左侧舌片分别展开对应区域，内容正常回收/分配空间 |
+| 本地截图 | `.tmp/gpui-migration-r012/default-collapsed.png`、`terminal-opened.png`、`panels-opened.png`，本机忽略目录 |
+
+本轮仅改独立 GPUI 预览的初始布局及相关组件恢复逻辑。README 同步；没有修改原 React/Tauri、生产配置/数据或终端业务，未运行旧 `pnpm build` / 根 Rust workspace 全量测试。跨进程布局、跨 DPI 和历史退出问题仍未验收；正式切换页面与旧前端删除仍为 0。
 
 ## 下一批准确入口
 

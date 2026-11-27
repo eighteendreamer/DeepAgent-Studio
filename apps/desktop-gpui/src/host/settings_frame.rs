@@ -37,6 +37,7 @@ impl RenderOnce for SettingsFrame {
                 id: "settings-directory-split",
                 state: self.split,
                 initial_width: px(220.),
+                default_collapsed: false,
                 width_range: px(200.)..px(420.),
                 min_content_width: px(200.),
                 sidebar: div()

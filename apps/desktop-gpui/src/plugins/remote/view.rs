@@ -25,6 +25,7 @@ impl Render for RemotePage {
                 id: "remote-split",
                 state: self.split.clone(),
                 initial_width: px(240.),
+                default_collapsed: false,
                 width_range: px(200.)..px(420.),
                 min_content_width: px(240.),
                 sidebar: sidebar::render(&self.select_focus, cx).into_any_element(),

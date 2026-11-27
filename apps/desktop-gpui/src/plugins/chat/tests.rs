@@ -4,7 +4,7 @@ use gpui_kit::{
 };
 
 fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
-    cx.update(|cx| {
+    let handle = cx.update(|cx| {
         gpui_kit::init(cx);
         crate::theme::init(cx);
         cx.set_reduce_motion(true);
@@ -22,7 +22,16 @@ fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
         )
         .unwrap()
         .0
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        for button in ["toggle-directory", "toggle-right", "toggle-bottom"] {
+            window.click(button, cx);
+            window.render_frame(cx);
+        }
     })
+    .unwrap();
+    handle
 }
 
 #[gpui_kit::test]

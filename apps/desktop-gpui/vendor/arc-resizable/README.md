@@ -18,6 +18,9 @@ upstream gesture/render flow and spring calls. Local fixes make the full 13px
 band receive input above nested scrolling content, use native double-click counts,
 limit keyboard handling to the focused splitter, and seed a live drag into the
 spring channel before release. These are integration changes, not upstream APIs.
+Initially collapsed pixel panes seed their first restore size from configuration;
+double-click reset excludes hidden panes from space allocation and retains their
+configured restore extent.
 
 The app tests cover both axes, interrupted springs, grip growth, rubber-band
 release, drag collapse/restore, keyboard steps, and double-click reset. Build

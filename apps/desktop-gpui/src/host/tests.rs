@@ -7,6 +7,19 @@ pub(crate) fn open(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandle {
     open_with_height(cx, 780.)
 }
 
+pub(crate) fn open_expanded(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandle {
+    let handle = open(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        for button in ["toggle-directory", "toggle-right", "toggle-bottom"] {
+            window.click(button, cx);
+            window.render_frame(cx);
+        }
+    })
+    .unwrap();
+    handle
+}
+
 fn open_with_height(cx: &mut TestAppContext, height: f32) -> gpui_kit::AnyWindowHandle {
     cx.update(|cx| {
         gpui_kit::init(cx);
@@ -57,7 +70,7 @@ fn every_settings_route_mounts_its_own_content(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn page_navigation_keeps_shared_directory_and_page_state(cx: &mut TestAppContext) {
-    let handle = open(cx);
+    let handle = open_expanded(cx);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         let directory_width = window.find("chat-directory").bounds().size.width;
@@ -91,7 +104,7 @@ fn page_navigation_keeps_shared_directory_and_page_state(cx: &mut TestAppContext
 
 #[gpui_kit::test]
 fn new_chat_is_an_action_that_focuses_start_and_preserves_unsent_draft(cx: &mut TestAppContext) {
-    let handle = open(cx);
+    let handle = open_expanded(cx);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click_at("chat-composer", gpui_kit::point(px(30.), px(30.)), cx);
@@ -329,7 +342,7 @@ async fn settings_sidebar_collapses_without_losing_category_or_affecting_chat(
 ) {
     use gpui_kit::test::TestAppContextExt;
     use std::time::Duration;
-    let handle = open(cx);
+    let handle = open_expanded(cx);
     let resized = cx
         .update_window(handle, |_, window, cx| {
             window.render_frame(cx);
