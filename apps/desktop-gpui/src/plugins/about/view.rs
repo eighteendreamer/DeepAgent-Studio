@@ -1,6 +1,6 @@
 use gpui_kit::{
     assets::IconName,
-    base::StyledExt as _,
+    base::{ElementExt as _, StyledExt as _},
     component::{
         button::{Button, ButtonVariants},
         menu::{DropdownMenu, PopupMenuItem},
@@ -19,6 +19,7 @@ use crate::host::actions::{dispatch, HostAction, Repository};
 pub struct AboutPage {
     copy: AboutCopy,
     developers: [developer_card::DeveloperControls; 2],
+    available_width: Pixels,
 }
 
 impl AboutPage {
@@ -27,6 +28,7 @@ impl AboutPage {
             copy: AboutCopy::default(),
             developers: Developer::ALL
                 .map(|developer| developer_card::DeveloperControls::new(developer, cx)),
+            available_width: px(700.),
         }
     }
     fn controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -70,11 +72,10 @@ impl AboutPage {
 }
 
 impl Render for AboutPage {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let narrow = window.viewport_size().width < px(900.);
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let narrow = self.available_width < px(700.);
         let padding = if narrow { px(24.) } else { px(40.) };
-        // Host's persistent navigation rail is 64px.
-        let width = (window.viewport_size().width - px(64.) - padding * 2.)
+        let width = (self.available_width - padding * 2.)
             .max(px(120.))
             .min(px(700.));
         let card_width = if width < px(540.) {
@@ -83,10 +84,22 @@ impl Render for AboutPage {
             (width - px(32.)) / 2.
         };
         let muted = cx.theme().muted_foreground;
+        let page = cx.entity().downgrade();
+        let measured = self.available_width;
         div()
             .id("about-page")
             .test_support()
             .size_full()
+            .on_prepaint(move |bounds, window, cx| {
+                if bounds.size.width != measured {
+                    window.defer(cx, move |_, cx| {
+                        let _ = page.update(cx, |page, cx| {
+                            page.available_width = bounds.size.width;
+                            cx.notify();
+                        });
+                    });
+                }
+            })
             .overflow_y_scroll()
             .p(padding)
             .child(

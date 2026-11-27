@@ -9,6 +9,27 @@ pub struct StudioAssets;
 // by this page, and keep the default source for Dialog/Button internals.
 gpui_kit::assets::icon_assets!(AboutIcons, [CodeXml, Monitor, Cpu, Bot, Database]);
 gpui_kit::assets::icon_assets!(
+    SettingsIcons,
+    [
+        ChartColumnIncreasing,
+        Sun,
+        PawPrint,
+        SlidersHorizontal,
+        Boxes,
+        CircleUser,
+        Keyboard,
+        Download,
+        Server,
+        Anchor,
+        Link,
+        GitBranch,
+        Leaf,
+        GitFork,
+        Archive,
+        LogOut
+    ]
+);
+gpui_kit::assets::icon_assets!(
     WorkspaceIcons,
     [
         PanelLeft,
@@ -78,6 +99,9 @@ impl AssetSource for StudioAssets {
         if let Some(bytes) = WorkspaceIcons.load(path)? {
             return Ok(Some(bytes));
         }
+        if let Some(bytes) = SettingsIcons.load(path)? {
+            return Ok(Some(bytes));
+        }
         gpui_kit::assets::Assets.load(path)
     }
 
@@ -85,6 +109,7 @@ impl AssetSource for StudioAssets {
         let mut paths = gpui_kit::assets::Assets.list(path)?;
         paths.extend(AboutIcons.list(path)?);
         paths.extend(WorkspaceIcons.list(path)?);
+        paths.extend(SettingsIcons.list(path)?);
         paths.extend(
             FILES
                 .iter()

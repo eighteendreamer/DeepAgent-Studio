@@ -1,4 +1,10 @@
 pub mod actions;
+mod settings_categories;
+mod settings_frame;
+mod settings_menu;
+
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashMap;
 
@@ -34,10 +40,13 @@ impl DesktopHost {
         if self.active_id == id {
             return;
         }
-        if let Some(page) = PAGES.iter().find(|page| page.id == id) {
-            self.pages
-                .entry(id)
-                .or_insert_with(|| (page.mount)(window, cx));
+        let plugin = PAGES.iter().find(|page| page.id == id);
+        if plugin.is_some() || settings_categories::find(id).is_some() {
+            if let Some(page) = plugin {
+                self.pages
+                    .entry(id)
+                    .or_insert_with(|| (page.mount)(window, cx));
+            }
             self.active_id = id;
             cx.notify();
         }
@@ -84,30 +93,40 @@ impl DesktopHost {
                 }),
             )
             .child(div().flex_1())
-            .child(
-                Button::new("nav-settings.about")
-                    .ghost()
-                    .icon(IconName::Settings)
-                    .size(px(40.))
-                    .selected(self.active_id == "settings.about")
-                    .tooltip(PAGES[1].label)
-                    .on_click(
-                        cx.listener(|host, _, window, cx| {
-                            host.select("settings.about", window, cx)
-                        }),
-                    ),
-            )
+            .child(settings_menu::trigger(
+                self.active_id.starts_with("settings."),
+                cx.listener(|host, _, window, cx| {
+                    host.select(settings_categories::CATEGORIES[0].id, window, cx)
+                }),
+            ))
     }
 }
 
 impl Render for DesktopHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = self.pages[&self.active_id].clone();
+        let page = self.pages.get(&self.active_id).cloned();
+        let content = if let Some(active) = settings_categories::find(self.active_id) {
+            let host = cx.entity().downgrade();
+            settings_frame::SettingsFrame {
+                active,
+                content: page.clone(),
+                on_select: std::rc::Rc::new(move |id, window, cx| {
+                    if let Err(error) = host.update(cx, |host, cx| host.select(id, window, cx)) {
+                        eprintln!("Settings navigation failed: {error}");
+                    }
+                }),
+            }
+            .into_any_element()
+        } else {
+            page.clone()
+                .expect("registered main page mounted")
+                .into_any_element()
+        };
         let toggle = PAGES
             .iter()
             .find(|plugin| plugin.id == self.active_id)
             .and_then(|plugin| plugin.toggle_directory);
-        let control_page = page.clone();
+        let control_page = page;
         div()
             .size_full()
             .flex()
@@ -133,8 +152,9 @@ impl Render for DesktopHost {
                                     .tooltip("展开 / 收起左侧工作区")
                                     .disabled(toggle.is_none())
                                     .on_click(move |_, window, cx| {
-                                        if let Some(toggle) = toggle {
-                                            toggle(&control_page, window, cx);
+                                        if let (Some(toggle), Some(page)) = (toggle, &control_page)
+                                        {
+                                            toggle(page, window, cx);
                                         }
                                     }),
                             )
@@ -160,7 +180,7 @@ impl Render for DesktopHost {
                     .min_h_0()
                     .flex()
                     .child(self.navigation(cx))
-                    .child(div().flex_1().min_w_0().h_full().child(page)),
+                    .child(div().flex_1().min_w_0().h_full().child(content)),
             )
     }
 }

@@ -2,6 +2,17 @@ use gpui_kit::{
     px, size, test::TestWindowExt, AppContext, Bounds, TestAppContext, WindowBounds, WindowOptions,
 };
 
+pub(crate) fn enter_about(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
+    window.click("nav-settings", cx);
+    window.within("popup-menu").click(2usize, cx);
+    window.scroll(
+        "settings-categories",
+        gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-1800.))),
+        cx,
+    );
+    window.click("settings.about", cx);
+}
+
 fn open_about(cx: &mut TestAppContext, width: f32) -> gpui_kit::AnyWindowHandle {
     let handle = cx.update(|cx| {
         gpui_kit::init(cx);
@@ -24,7 +35,7 @@ fn open_about(cx: &mut TestAppContext, width: f32) -> gpui_kit::AnyWindowHandle 
     });
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.click("nav-settings.about", cx);
+        enter_about(window, cx);
     })
     .unwrap();
     handle
@@ -55,7 +66,7 @@ fn about_plugin_buttons_reach_clipboard_and_browser(cx: &mut TestAppContext) {
 
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
-        window.click("nav-settings.about", cx);
+        enter_about(window, cx);
         let version = window.find("about-version");
         assert_eq!(
             version.label(),

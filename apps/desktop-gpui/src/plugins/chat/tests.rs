@@ -128,8 +128,9 @@ fn actual_divider_drags_survive_collapse_and_page_navigation(cx: &mut TestAppCon
         for button in ["toggle-directory", "toggle-right", "toggle-bottom"] {
             window.click(button, cx);
         }
-        window.click("nav-settings.about", cx);
-        assert!(window.try_find("about-page").is_some());
+        window.click("nav-settings", cx);
+        window.within("popup-menu").click(2usize, cx);
+        assert!(window.try_find("settings-frame").is_some());
         window.click("nav-chat", cx);
         assert!(window.try_find("chat-directory").is_none());
         for button in ["toggle-directory", "toggle-right", "toggle-bottom"] {
@@ -176,7 +177,7 @@ fn draft_survives_layout_and_plugin_switches_without_enabling_send(cx: &mut Test
         for button in ["toggle-directory", "toggle-right", "toggle-bottom"] {
             window.click(button, cx);
         }
-        window.click("nav-settings.about", cx);
+        crate::tests::enter_about(window, cx);
         window.click("nav-chat", cx);
         window.click_at("chat-composer", point(px(30.), px(30.)), cx);
         let restored = window

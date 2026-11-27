@@ -1,6 +1,6 @@
 # DeepAgent Studio GPUI 原生迁移预览
 
-独立 Rust workspace，固定 GPUI Kit 0.11.0。保留 `../desktop` 原 Tauri/React 入口；默认展示对话页框架，设置图标进入关于页预览，不是完整替代桌面端。
+独立 Rust workspace，固定 GPUI Kit 0.11.0。保留 `../desktop` 原 Tauri/React 入口；默认展示对话页框架，左下角齿轮弹出菜单，选择“设置”进入分类导航与内容框架，不是完整替代桌面端。
 
 ## 运行与检查
 
@@ -20,6 +20,8 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 
 - `src/main.rs`：应用和窗口入口。
 - `src/host.rs`：Kit TitleBar、64px 常驻导航和保留页面实体的插件插槽，不含页面业务。
+- `src/host/settings_menu.rs`：Kit DropdownMenu / PopupMenu；点击齿轮仅弹出菜单，“设置”进入默认的使用统计分类，Escape 或点击外部关闭。
+- `src/host/settings_categories.rs`、`settings_frame.rs`：沿用旧版 20 个分类的 ID/顺序和返回入口；宿主只组合导航与插件内容，About 复用既有插件，其余分类明确显示待迁移状态。
 - `src/host/actions.rs`：typed HostAction；复制页面文本和打开三个固定公开仓库地址，复制后读回验证。
 - `src/plugins/mod.rs`：编译期页面贡献清单，不是工具注册表或第三方插件 ABI。
 - `src/plugins/chat/view.rs`：Kit Resizable 三组嵌套，左侧全高、上部对话/右区、下部跨两区。显隐采用 `.visible()`，不删除 panel slot；拖动尺寸交给 Kit 状态管理。
@@ -40,6 +42,8 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 关于页已加入两位开发者、原始头像、联系字段、支持二维码及 Kit Dialog。原按钮中心缩放动效、自定义主题、DPI/IME 和真实浏览器最终导航仍有验收缺项；完整状态以台账为准。
 
 框架操作：标题栏左侧图标或左区标题图标控制左区；内容右上角两个图标分别控制右区、底区；底部 X 收起底区。全部收起时导航常驻，对话区占据剩余空间。当前布局/草稿仅在本次进程和页面切换间保留，不保存生产设置或会话。
+
+设置菜单中的登录状态、桌宠与退出登录尚未接入，因此状态说明如实显示、操作禁用。设置页框架不代表 20 个分类的业务均已迁移；返回对话会保留草稿及工作区状态。
 
 实机验收缺项：自动拖动尚未观察到尺寸变化（控件 pointer 测试通过）；Windows 自动化验收关闭窗口后两次出现 AccessKit UIA 坐标查询无效句柄 panic。以上已记入台账，当前不作为稳定发行入口。
 

@@ -33,6 +33,8 @@
 | D02 | 对话：左侧目录框架 | Sidebar | `src/plugins/chat/directory.rs` | 实现中 | 标题、项目区、区内收起按钮；项目/会话数据、新建、搜索/菜单均未迁移，不复制截图中真实会话 | 旧应用 |
 | D03 | 对话：输入区域框架 | StartView、Composer | `src/plugins/chat/composer.rs` | 实现中 | 多行草稿可编辑并跨页保留；附件、权限、模型、发送、余额、项目/环境选择未接入；没有执行模型请求或权限变更 | 旧应用 |
 | D04 | 对话：右区及底区插件插槽 | RightSidebarWorkbench、BottomPanelWorkbench | `src/plugins/chat/workspaces.rs` | 实现中 | 右侧工具条目与底部终端区布局；没有接通插件标签、浏览器、文件、录制、Office、地图、侧聊、PTY 或画布 | 旧工作台 |
+| S01 | 左下齿轮菜单 | SidebarSettingsMenu | `src/host/settings_menu.rs` | 预览已验证（部分） | 向上弹出、设置导航、Escape/外部关闭及重新展开通过；登录状态、桌宠切换和退出登录未接入，不能显示已验证登录或执行真实动作；原 MorphingMenu 动效未等价迁移 | 旧应用 |
+| S02 | 整体设置页面框架 | SettingsSidebar、SettingsView | `src/host/settings_categories.rs`、`settings_frame.rs` | 预览已验证（框架） | 20 个分类 ID/顺序、滚动、选中项、返回与内容插槽；默认使用统计。只有 About 使用已有原生插件，其余 19 个分类内容仍待逐项迁移 | 旧应用 |
 | T01 | 终端：VT 仿真和显示 | `plugins/TerminalPlugin.tsx`（xterm） | — | 专项调研 | alacritty_terminal、gpui-terminal、bezel-terminal 候选；尚无原生终端 | xterm |
 | T02 | 终端：IME、键鼠、选择、搜索、链接 | xterm 及 terminal 子目录 | — | 待迁移 | 中文/emoji、鼠标模式、bracketed paste 和查询响应 | xterm |
 | T03 | 终端：会话订阅、重连、resize、锁和租约 | controller、deepagent-terminal、AppCore | — | 待迁移 | 复用原 backend；不得另起第二套 PTY | 旧工作台 |
@@ -158,6 +160,24 @@
 - 仅修改 `src/plugins/chat/composer.rs` 的两处宽度值；不增加新的 UI 状态或依赖。
 - `cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check`、独立 workspace `cargo test --locked --offline -j 2`（8/8）、`cargo clippy --all-targets --locked --offline -j 2 -- -D warnings` 通过，以上 test/clippy 均使用同一 manifest path。
 - 已重新构建并用原生窗口核对三面板展开及全部收起时，输入框与项目栏均同步收窄、水平居中；全部收起时最大宽度为 828px。既有拖动/退出问题见 R003，本批未将其计为修复。
+
+### R005 — 2026-11-27：左下菜单与设置页面框架
+
+- 按用户两图将齿轮从“直接进入 About”改为“先弹出菜单，再点设置”；使用 [Kit Menu](https://gpui-kit.com/component/menu/) 的 DropdownMenu / PopupMenu，源码核实 `Anchor::BottomLeft`、条目回调和禁用行为，不使用 Alert。
+- 菜单包含登录状态说明、分隔线、设置、关闭桌宠、退出登录的图标/条目。原生预览不读取生产登录/桌宠状态，显示“API 密钥登录状态未接入”，后两项禁用；没有伪报“已登录”或新增退出/宠物后端。
+- 设置分类 ID/顺序对照当前 `SettingsSidebar.tsx` 与 `settingsCategories.ts`，共 20 项，默认使用统计。Host 只负责路由和框架，内容通过原有 PagePlugin 挂载，复用 About 实体，其他分类显示明确占位说明，不把分类框架算作完整业务迁移。
+- About 从窗口宽度减固定导航宽度改为观察所属内容区的实际宽度，下一帧收敛布局，避免新增分类栏后文本/卡片溢出；没有让 About 引用其他页面或复制实现。
+- 两项 Host 回归覆盖菜单在齿轮上方、点击不提前导航、设置默认分类/20 项导航/返回，以及异步等待 Escape/外部关闭和重新打开；原 About/Chat 回归改走真实“菜单 → 设置 → 关于”入口。测试断言用户可见分类标题，不依赖 Kit 未提供的 selected/disabled 快照字段。
+
+| 检查 | 结果与边界 |
+| --- | --- |
+| `cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check` | 通过 |
+| `cargo test --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2` | 10/10 通过，含现有 8 项与新增 2 项 Host 测试；原生指针拖动/退出缺项仍见 R003 |
+| `cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets --locked --offline -j 2 -- -D warnings` | 通过 |
+| 原生窗口 | 点击齿轮向上弹出菜单；点设置后 Chat 隐藏、20 分类及默认使用统计出现；点关于显示已有资料/弹窗入口且居中，返回回到 Chat；Escape 关闭菜单通过 |
+| 本地证据 | `.tmp/gpui-migration-r005/settings-menu.png`、`settings-frame.png`；本机忽略目录，不提交截图或构建产物 |
+
+本批没有 React/Tauri 契约、共享内核或依赖版本变更，未运行旧 `pnpm build` 和根 workspace 全量测试。设置业务内容、菜单真实账号/桌宠动作、菜单精确变形动效、生产语言和配置持久化均未迁移，不标整页完成。
 
 ## 下一批准确入口
 
