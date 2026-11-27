@@ -152,6 +152,13 @@
 
 未运行旧 `pnpm build` 和根 workspace 测试：本批只改独立 GPUI workspace 和文档，未变更 React/Tauri 契约、配置、数据库、共享内核或权限。未完成真实聊天、插件业务、终端/画布、跨进程布局保存、窄窗 overlay、DPI/IME 和完整键盘/动效验收，不标整页完成。
 
+### R004 — 2026-11-27：输入区域收窄约一成
+
+- 按用户最新标注图，将输入框和下方项目栏共用容器从可用宽度的 100% 改为 90%，最大宽度从 920px 调整为 828px；保持水平居中，面板展开与收起时均约缩小 10%。
+- 仅修改 `src/plugins/chat/composer.rs` 的两处宽度值；不增加新的 UI 状态或依赖。
+- `cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check`、独立 workspace `cargo test --locked --offline -j 2`（8/8）、`cargo clippy --all-targets --locked --offline -j 2 -- -D warnings` 通过，以上 test/clippy 均使用同一 manifest path。
+- 已重新构建并用原生窗口核对三面板展开及全部收起时，输入框与项目栏均同步收窄、水平居中；全部收起时最大宽度为 828px。既有拖动/退出问题见 R003，本批未将其计为修复。
+
 ## 下一批准确入口
 
 按用户带领继续细化对话框架：先人工确认 Windows 分隔条拖动，再逐项指定左侧项目/会话、输入区或右/底部插件交互。关于页 A04/A09 缺项继续保留，暂不抢先扩展该页。终端 T01 和画布 C01 仍先做隔离探针；通过前不切换旧显示区。每次提交记录实测，不把计划勾成完成。

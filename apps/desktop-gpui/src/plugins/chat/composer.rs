@@ -27,8 +27,8 @@ pub fn surface(draft: &Entity<TextareaState>, cx: &App) -> impl IntoElement {
         .py_8()
         .child(
             div()
-                .w_full()
-                .max_w(px(920.))
+                .w(relative(0.9))
+                .max_w(px(828.))
                 .flex()
                 .flex_col()
                 .gap_6()
