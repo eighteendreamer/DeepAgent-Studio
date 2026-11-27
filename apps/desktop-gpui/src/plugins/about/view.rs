@@ -73,8 +73,8 @@ impl Render for AboutPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let narrow = window.viewport_size().width < px(900.);
         let padding = if narrow { px(24.) } else { px(40.) };
-        // Host's sidebar is 220px. Both rows and cards use the actual content width.
-        let width = (window.viewport_size().width - px(220.) - padding * 2.)
+        // Host's persistent navigation rail is 64px.
+        let width = (window.viewport_size().width - px(64.) - padding * 2.)
             .max(px(120.))
             .min(px(700.));
         let card_width = if width < px(540.) {

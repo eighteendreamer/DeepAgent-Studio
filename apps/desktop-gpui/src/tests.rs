@@ -3,7 +3,7 @@ use gpui_kit::{
 };
 
 fn open_about(cx: &mut TestAppContext, width: f32) -> gpui_kit::AnyWindowHandle {
-    cx.update(|cx| {
+    let handle = cx.update(|cx| {
         gpui_kit::init(cx);
         crate::theme::init(cx);
         cx.set_reduce_motion(true);
@@ -21,7 +21,13 @@ fn open_about(cx: &mut TestAppContext, width: f32) -> gpui_kit::AnyWindowHandle 
         )
         .expect("open about host")
         .0
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("nav-settings.about", cx);
     })
+    .unwrap();
+    handle
 }
 
 /// Exercise the real plugin mount, Root overlay host and button callbacks.
@@ -49,6 +55,7 @@ fn about_plugin_buttons_reach_clipboard_and_browser(cx: &mut TestAppContext) {
 
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
+        window.click("nav-settings.about", cx);
         let version = window.find("about-version");
         assert_eq!(
             version.label(),

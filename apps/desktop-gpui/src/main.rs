@@ -19,14 +19,15 @@ fn main() {
                 WindowOptions {
                     titlebar: Some(TitlebarOptions {
                         title: Some("DeepAgent Studio · GPUI 迁移预览".into()),
-                        ..Default::default()
+                        ..gpui_kit::component::TitleBar::title_bar_options()
                     }),
                     window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                         None,
-                        size(px(1060.), px(780.)),
+                        size(px(1440.), px(920.)),
                         cx,
                     ))),
-                    ..Default::default()
+                    window_min_size: Some(size(px(640.), px(480.))),
+                    ..gpui_kit::component::TitleBar::window_options()
                 },
                 cx,
                 |window, cx| cx.new(|cx| host::DesktopHost::new(window, cx)),

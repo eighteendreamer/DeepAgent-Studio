@@ -11,13 +11,13 @@
 - **整页完成**：全部功能已切换并通过稳定期；删除旧代码另记。
 - **专项调研**：仅完成候选库与边界研究，未迁移生产功能。
 
-当前正式切换页面：**0**。旧前端删除：**0**。关于页只推进下表明确列出的功能。
+当前正式切换页面：**0**。旧前端删除：**0**。GPUI 预览默认进入对话框架，原 Tauri 应用默认入口未改变。仅推进下表明确列出的功能。
 
 ## 功能级台账（持续追加，不用页面名称掩盖缺项）
 
 | ID | 页面 / 功能 | 旧入口 | GPUI 位置 | 状态 | 尚未替换 / 验收 | 正式入口 |
 | --- | --- | --- | --- | --- | --- | --- |
-| P1-H01 | 原生窗口和页面插件插槽 | `App.tsx` | `apps/desktop-gpui/src/main.rs`、`host.rs`、`plugins/mod.rs` | 预览已验证 | 独立窗口打开/关闭通过；目前只有一个插件，多页面切换、页面跨切换保活与正式路由尚未验收 | 旧应用 |
+| P1-H01 | 原生窗口和页面插件插槽 | `App.tsx` | `apps/desktop-gpui/src/main.rs`、`host.rs`、`plugins/mod.rs` | 预览已验证（部分） | Kit 标题栏、常驻导航和 Chat/About 两页；保留实体、跨页草稿/布局状态通过测试，生产路由和其他导航业务仍未迁移 | 旧应用 |
 | P1-H02 | 提示反馈 | `components/message.tsx` | `src/feedback.rs` | 预览已验证 | 成功 Notification 实际显示通过；其他反馈类别按后续真实需求扩展 | 旧应用 |
 | P1-H03 | 默认浅/深色主题基础 | `theme/themePresets.ts` | `src/theme.rs` | 预览已验证（基础） | Windows 无衬线基准、浅深色切换测试通过；用户主题/字体选择/透明度、DPI 均未迁移 | 旧应用 |
 | A01 | 关于：名称、版本、项目描述 | `settings/AboutSettings.tsx` | `src/plugins/about/view.rs`、`text.rs`、`build.rs` | 预览已验证（部分） | 中文原生展示、窄窗测试通过；描述/简介使用 Kit 可选择文本，原生拖选项目描述后 Ctrl+C 与旧文案比对通过；不等于整页完成 | 旧页面 |
@@ -29,6 +29,10 @@
 | A07 | 关于：支持对话框和二维码 | 同上 `SupportDialog` | `src/plugins/about/support_dialog.rs`、`assets.rs` | 预览已验证（部分） | 原始四张二维码嵌入、两人弹窗/图像控件/关闭与焦点测试通过；原生窗口人工核对与剩余差异见 R002；跨 DPI/极小窗口仍待验收 | 旧页面 |
 | A08 | 关于：国际化、窄窗口、深色 | locales、theme、SettingsView | `model.rs`、`view.rs`、`theme.rs` | 预览已验证（部分） | 13 个旧 locale 源复用，中英文 about 文案及其他语言中文回退；窄窗卡片堆叠、菜单切英文和浅深色测试通过。生产语言/主题配置读取、其他 DPI/IME/字体未接入 | 旧页面 |
 | A09 | 关于：动效、键盘与视觉精确验收 | `GlobalModal`、旧样式 | Kit Dialog / TextView / Button | 实现中 | Kit 中心 FadeSlide 与旧按钮中心缩放不等价，时长/缓动/关闭过渡未对齐；hover/pressed/tooltip、Tab/Enter、DPI 逐项验收尚未全部完成；不能标整页完成 | 旧页面 |
+| D01 | 对话：三组可调区域与常驻导航 | App DirectoryFrame、RightSidebarWorkbench、BottomPanelWorkbench | `src/plugins/chat/view.rs`、`host.rs` | 预览已验证（部分） | 原生展开/独立收起/恢复与全部收起布局通过；全部 8 种显隐组合、分隔条拖动、收起后尺寸恢复通过控件测试，原生自动拖动未观察到尺寸变化，不计为实机拖动通过；无跨进程尺寸持久化 | 旧应用 |
+| D02 | 对话：左侧目录框架 | Sidebar | `src/plugins/chat/directory.rs` | 实现中 | 标题、项目区、区内收起按钮；项目/会话数据、新建、搜索/菜单均未迁移，不复制截图中真实会话 | 旧应用 |
+| D03 | 对话：输入区域框架 | StartView、Composer | `src/plugins/chat/composer.rs` | 实现中 | 多行草稿可编辑并跨页保留；附件、权限、模型、发送、余额、项目/环境选择未接入；没有执行模型请求或权限变更 | 旧应用 |
+| D04 | 对话：右区及底区插件插槽 | RightSidebarWorkbench、BottomPanelWorkbench | `src/plugins/chat/workspaces.rs` | 实现中 | 右侧工具条目与底部终端区布局；没有接通插件标签、浏览器、文件、录制、Office、地图、侧聊、PTY 或画布 | 旧工作台 |
 | T01 | 终端：VT 仿真和显示 | `plugins/TerminalPlugin.tsx`（xterm） | — | 专项调研 | alacritty_terminal、gpui-terminal、bezel-terminal 候选；尚无原生终端 | xterm |
 | T02 | 终端：IME、键鼠、选择、搜索、链接 | xterm 及 terminal 子目录 | — | 待迁移 | 中文/emoji、鼠标模式、bracketed paste 和查询响应 | xterm |
 | T03 | 终端：会话订阅、重连、resize、锁和租约 | controller、deepagent-terminal、AppCore | — | 待迁移 | 复用原 backend；不得另起第二套 PTY | 旧工作台 |
@@ -45,7 +49,7 @@
 
 | 页面族 | 已盘点入口 | 当前状态 / 仍由旧前端提供 |
 | --- | --- | --- |
-| 开始 / 聊天 | StartView、ChatView、Composer、chat-timeline | 全部待迁移：项目/环境、输入/附件、消息/工具/审批/取消/replay |
+| 开始 / 聊天 | StartView、ChatView、Composer、chat-timeline | 对话布局框架实现中（D01～D04）；真实项目/环境、附件/发送、消息/工具/审批/取消/replay 待迁移 |
 | 技能 / 插件 | SkillsView、PluginsViewReal | 全部待迁移：发现、详情、安装/启用、配置和生命周期 |
 | 自动化 / 知识库 | AutomationView、KnowledgeView、KnowledgeGraph | 全部待迁移：增删改查、运行、图谱、检索 |
 | 远程 / 文件 / Git | remote、FilesPlugin、FilePreviewPlugin、git | 全部待迁移：SSH 信任、连接、传输、预览、diff 等 |
@@ -55,7 +59,7 @@
 | 工作台插件 | Browser、Recording、SideChat、ProjectMap、FilePreview | 全部待迁移，页面与插件内容分别验收 |
 | 无限画布 | CanvasApp、workflow | 仅专项调研，生产区域未替换 |
 | 终端工作台 | TerminalPlugin、TerminalWorkspace | 仅专项调研，生产区域未替换 |
-| 系统壳与窗口 | 标题栏、侧栏、导航、引导、启动屏、Pet、Canvas 窗口 | 原生预览仅有独立窗口，以上生产功能全部待迁移 |
+| 系统壳与窗口 | 标题栏、侧栏、导航、引导、启动屏、Pet、Canvas 窗口 | 原生预览加入 Kit 标题栏和常驻导航；生产导航/引导/启动屏/Pet/多窗口等仍待迁移 |
 | 复杂媒体 / 文档预览 | 视频编辑器、文件/Office/PDF、画布媒体 | 全部待迁移，浏览器依赖需单独适配 |
 
 ## 执行记录
@@ -120,6 +124,34 @@
 
 当前仍未替换原应用入口、模型/生产配置/数据库/PTY/画布。没有 React/Tauri 契约和共享 Rust 内核改动，因此未运行旧 `pnpm build` 和根 workspace 全量测试。按钮中心缩放展开、时长/缓动、关闭过渡、Tab/Enter/完整 hover 状态、自定义主题/字体/透明度、DPI/IME、其他操作系统仍未完整验收。
 
+### R003 — 2026-11-27：按参考图搭对话页框架
+
+- 用户调整顺序：先搭对话页框架。依据本轮两张截图：常驻最左图标导航，左侧工作区全高，右侧工作区位于对话右边，底部跨对话与右区；收起全部区域时对话占满导航右侧。没有把截图中的会话、项目名或模型配置写成生产数据。
+- 核查 [Kit Resizable 官方文档](https://gpui-kit.com/component/resizable/) 和锁定 0.11.0 发布源码。官网部分示例仍有旧参数签名，实际采用 `h_resizable(id)` / `v_resizable(id)`、`.with_state(&state)`、`.visible(bool)`、`.fixed()` 和 `.size_range()`，以源码和编译为准。
+- 本地组合设计：三个独立 Kit 状态分别处理左/右/底部；显隐始终保留 slot，不自行维护第二套尺寸或拖动引擎。初始尺寸左 280px、右 360px、底 240px；范围分别 200～420、240～560、140～480px。当前小窗口并排能力受这些最小尺寸约束，不承诺移动端 overlay 或自动折叠。
+- `plugins/chat/` 独立页面目录：`view.rs` 只编排本页框架，`directory.rs`、`composer.rs`、`workspaces.rs` 是子区域。Host 只负责 Kit TitleBar、常驻导航、按插件贡献调用左区切换和保留页面实体，未加入聊天或终端业务。
+- 原生预览默认进入 Chat；底部设置图标可进入既有 About，再返回保留草稿和区域状态。原 Tauri 启动入口不变，旧目录和核心 crate 不改。
+- 输入使用 Kit Textarea，可编辑草稿；附件、权限、模型、发送、会话列表和右区工具均未接业务，入口禁用。底部只建立终端插槽，**不是终端渲染或 PTY 迁移**。
+- 原生验收发现标题栏按钮点击被 Windows caption 拖窗命中区截走。对照 Kit TitleBar 与 GPUI Windows hit-test，给交互工具条加 `.occlude()` 隔离拖窗命中，保留其余标题栏拖窗区；重新编译后原生收起/恢复左区通过，没有手写标题栏或修改上游库。
+
+#### 实际验证
+
+| 检查 | 结果与边界 |
+| --- | --- |
+| `cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check` | 通过 |
+| `cargo check --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2` | 通过 |
+| `cargo test --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2` | 8/8 通过，包括原 About 5 项回归、新 Chat 3 项：8 种显隐组合与几何空间回收；三个实际分隔条 pointer 拖动及收起/跨页/恢复尺寸；中文多行草稿跨布局和插件切换保留、发送禁用 |
+| `cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets --locked --offline -j 2 -- -D warnings` | 通过 |
+| 原生窗口布局 | 重新编译启动后左/右/底区实际展示；确认左区全高、底部不占左区、右区仅占底部以上；原生独立收起右区、底区、左区后，对话区回收空间，常驻导航保留 |
+| 原生标题栏左区切换 | 修复 caption 命中后，真实点击标题栏按钮收起并再次展开，恢复 280px 左区，通过；区内收起按钮同样通过 |
+| 原生草稿与插件切换 | 点击输入区后写入本地中文示例草稿；设置图标进入 About，再点击首页返回 Chat，草稿和已展开区域保留；未点击发送，不等价于中文输入法完整验收 |
+| 退出检查 | 两次启动后 Alt+F4 均关闭窗口、`cargo run` 返回 0，但均输出 AccessKit Windows 无效窗口句柄 panic；堆栈为 UIA `BoundingRectangle` → `accesskit_windows 0.34.0 util.rs:380` 的 `ClientToScreen(...).unwrap()`，表明窗口销毁后仍有坐标查询。不能记作无异常正常退出，后续需修复或验证上游释放时序；未禁用无障碍或改全局系统设置规避 |
+| 原生拖动限制 | 自动拖动左/右分隔条未观察到尺寸变化，尚不能区分工具输入与实机库行为，未修改上游或绕开 Kit 自写拖动。控件测试已验证三条 native pointer dispatch 路径及尺寸恢复，但不替代 Windows 人工拖动验收，D01 保留此缺项 |
+| 本地截图 | `.tmp/gpui-migration-r003/chat-expanded.png`、`chat-collapsed.png` 仅本机忽略目录，用于与用户两图核对，不提交截图或构建产物 |
+| 文档与边界检查 | README/方案/台账相对链接、无 Alert 实例检查通过；旧 `apps/desktop`、`crates`、根 Cargo 文件 diff 为 0 |
+
+未运行旧 `pnpm build` 和根 workspace 测试：本批只改独立 GPUI workspace 和文档，未变更 React/Tauri 契约、配置、数据库、共享内核或权限。未完成真实聊天、插件业务、终端/画布、跨进程布局保存、窄窗 overlay、DPI/IME 和完整键盘/动效验收，不标整页完成。
+
 ## 下一批准确入口
 
-先完成关于页 A09 的交互/动效对比与 A04 外链最终地址验收，再接生产语言/主题适配；达到整页准入前保留旧设置页默认入口。终端 T01 和画布 C01 先做隔离探针；通过前不切换旧显示区。每次提交都更新本文件实际结果，不把计划勾成完成。
+按用户带领继续细化对话框架：先人工确认 Windows 分隔条拖动，再逐项指定左侧项目/会话、输入区或右/底部插件交互。关于页 A04/A09 缺项继续保留，暂不抢先扩展该页。终端 T01 和画布 C01 仍先做隔离探针；通过前不切换旧显示区。每次提交记录实测，不把计划勾成完成。

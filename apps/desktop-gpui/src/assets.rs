@@ -8,6 +8,37 @@ pub struct StudioAssets;
 // The Kit default bundle omits some full-catalog icons. Embed just those used
 // by this page, and keep the default source for Dialog/Button internals.
 gpui_kit::assets::icon_assets!(AboutIcons, [CodeXml, Monitor, Cpu, Bot, Database]);
+gpui_kit::assets::icon_assets!(
+    WorkspaceIcons,
+    [
+        PanelLeft,
+        PanelRight,
+        PanelBottom,
+        House,
+        SquarePen,
+        Search,
+        Layers,
+        BookOpen,
+        Ellipsis,
+        Settings,
+        ArrowLeft,
+        ArrowRight,
+        Folder,
+        ChevronDown,
+        Compass,
+        Mic,
+        FileText,
+        Network,
+        MessageSquare,
+        SquareTerminal,
+        LayoutGrid,
+        Plus,
+        X,
+        ArrowUp,
+        Brain,
+        Info
+    ]
+);
 
 const FILES: &[(&str, &[u8])] = &[
     (
@@ -44,12 +75,16 @@ impl AssetSource for StudioAssets {
         if let Some(bytes) = AboutIcons.load(path)? {
             return Ok(Some(bytes));
         }
+        if let Some(bytes) = WorkspaceIcons.load(path)? {
+            return Ok(Some(bytes));
+        }
         gpui_kit::assets::Assets.load(path)
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         let mut paths = gpui_kit::assets::Assets.list(path)?;
         paths.extend(AboutIcons.list(path)?);
+        paths.extend(WorkspaceIcons.list(path)?);
         paths.extend(
             FILES
                 .iter()
