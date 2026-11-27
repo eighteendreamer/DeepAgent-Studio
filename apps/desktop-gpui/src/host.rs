@@ -13,6 +13,7 @@ use gpui_kit::{
     base::Disableable as _,
     component::{
         button::{Button, ButtonVariants},
+        resizable::ResizableState,
         ActiveTheme, Selectable, TitleBar,
     },
     prelude::*,
@@ -25,6 +26,8 @@ use crate::plugins::PAGES;
 pub struct DesktopHost {
     pages: HashMap<&'static str, AnyView>,
     active_id: &'static str,
+    settings_sidebar_open: bool,
+    settings_split: Entity<ResizableState>,
 }
 
 impl DesktopHost {
@@ -32,6 +35,21 @@ impl DesktopHost {
         Self {
             pages: HashMap::from([(PAGES[0].id, (PAGES[0].mount)(window, cx))]),
             active_id: PAGES[0].id,
+            settings_sidebar_open: true,
+            settings_split: cx.new(|_| ResizableState::default()),
+        }
+    }
+
+    fn toggle_directory(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if settings_categories::find(self.active_id).is_some() {
+            self.settings_sidebar_open = !self.settings_sidebar_open;
+            cx.notify();
+        } else if let Some(toggle) = PAGES
+            .iter()
+            .find(|plugin| plugin.id == self.active_id)
+            .and_then(|plugin| plugin.toggle_directory)
+        {
+            toggle(&self.pages[&self.active_id], window, cx);
         }
     }
 
@@ -105,11 +123,14 @@ impl DesktopHost {
 impl Render for DesktopHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = self.pages.get(&self.active_id).cloned();
-        let content = if let Some(active) = settings_categories::find(self.active_id) {
+        let settings_category = settings_categories::find(self.active_id);
+        let content = if let Some(active) = settings_category {
             let host = cx.entity().downgrade();
             settings_frame::SettingsFrame {
                 active,
                 content: page.clone(),
+                sidebar_open: self.settings_sidebar_open,
+                split: self.settings_split.clone(),
                 on_select: std::rc::Rc::new(move |id, window, cx| {
                     if let Err(error) = host.update(cx, |host, cx| host.select(id, window, cx)) {
                         eprintln!("Settings navigation failed: {error}");
@@ -126,7 +147,6 @@ impl Render for DesktopHost {
             .iter()
             .find(|plugin| plugin.id == self.active_id)
             .and_then(|plugin| plugin.toggle_directory);
-        let control_page = page;
         div()
             .size_full()
             .flex()
@@ -149,14 +169,11 @@ impl Render for DesktopHost {
                                 Button::new("toggle-directory")
                                     .ghost()
                                     .icon(IconName::PanelLeft)
-                                    .tooltip("展开 / 收起左侧工作区")
-                                    .disabled(toggle.is_none())
-                                    .on_click(move |_, window, cx| {
-                                        if let (Some(toggle), Some(page)) = (toggle, &control_page)
-                                        {
-                                            toggle(page, window, cx);
-                                        }
-                                    }),
+                                    .tooltip("展开 / 收起左侧边栏")
+                                    .disabled(settings_category.is_none() && toggle.is_none())
+                                    .on_click(cx.listener(|host, _, window, cx| {
+                                        host.toggle_directory(window, cx)
+                                    })),
                             )
                             .child(
                                 Button::new("navigate-back")

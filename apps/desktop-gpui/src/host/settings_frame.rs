@@ -5,6 +5,7 @@ use gpui_kit::{
     base::StyledExt as _,
     component::{
         button::{Button, ButtonVariants},
+        resizable::{h_resizable, resizable_panel, ResizableState},
         ActiveTheme, Selectable,
     },
     prelude::*,
@@ -20,6 +21,8 @@ pub type SelectCategory = Rc<dyn Fn(&'static str, &mut Window, &mut App)>;
 pub struct SettingsFrame {
     pub active: &'static SettingsCategory,
     pub content: Option<AnyView>,
+    pub sidebar_open: bool,
+    pub split: Entity<ResizableState>,
     pub on_select: SelectCategory,
 }
 
@@ -52,60 +55,84 @@ impl RenderOnce for SettingsFrame {
             .size_full()
             .flex()
             .child(
-                div()
-                    .w(px(220.))
-                    .flex_none()
-                    .h_full()
-                    .bg(cx.theme().sidebar)
-                    .flex()
-                    .flex_col()
-                    .px_3()
-                    .py_4()
-                    .gap_4()
+                h_resizable("settings-directory-split")
+                    .with_state(&self.split)
                     .child(
-                        Button::new("settings-back")
-                            .ghost()
-                            .icon(IconName::ArrowLeft)
-                            .label("返回")
-                            .self_start()
-                            .on_click(move |_, window, cx| on_back("chat", window, cx)),
-                    )
-                    .child(
-                        div()
-                            .id("settings-categories")
-                            .test_support()
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .children(CATEGORIES.iter().map(|category| {
-                                let on_select = self.on_select.clone();
-                                Button::new(category.id)
-                                    .ghost()
-                                    .w_full()
-                                    .h(px(32.))
-                                    .selected(category.id == self.active.id)
+                        resizable_panel()
+                            .visible(self.sidebar_open)
+                            .size(px(220.))
+                            .fixed()
+                            .size_range(px(200.)..px(420.))
+                            .child(
+                                div()
+                                    .id("settings-sidebar")
+                                    .test_support()
+                                    .size_full()
+                                    .bg(cx.theme().sidebar)
+                                    .flex()
+                                    .flex_col()
+                                    .px_3()
+                                    .py_4()
+                                    .gap_4()
+                                    .child(
+                                        Button::new("settings-back")
+                                            .ghost()
+                                            .icon(IconName::ArrowLeft)
+                                            .label("返回")
+                                            .self_start()
+                                            .on_click(move |_, window, cx| {
+                                                on_back("chat", window, cx)
+                                            }),
+                                    )
                                     .child(
                                         div()
-                                            .w_full()
+                                            .id("settings-categories")
+                                            .test_support()
+                                            .flex_1()
+                                            .min_h_0()
+                                            .overflow_y_scroll()
                                             .flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(
-                                                gpui_kit::component::Icon::new(category.icon)
-                                                    .size_4(),
-                                            )
-                                            .child(category.title),
-                                    )
-                                    .accessibility_label(category.title)
-                                    .on_click(move |_, window, cx| {
-                                        on_select(category.id, window, cx)
-                                    })
-                            })),
+                                            .flex_col()
+                                            .gap_1()
+                                            .children(CATEGORIES.iter().map(|category| {
+                                                let on_select = self.on_select.clone();
+                                                Button::new(category.id)
+                                                    .ghost()
+                                                    .w_full()
+                                                    .h(px(32.))
+                                                    .selected(category.id == self.active.id)
+                                                    .child(
+                                                        div()
+                                                            .w_full()
+                                                            .flex()
+                                                            .items_center()
+                                                            .gap_2()
+                                                            .child(
+                                                                gpui_kit::component::Icon::new(
+                                                                    category.icon,
+                                                                )
+                                                                .size_4(),
+                                                            )
+                                                            .child(category.title),
+                                                    )
+                                                    .accessibility_label(category.title)
+                                                    .on_click(move |_, window, cx| {
+                                                        on_select(category.id, window, cx)
+                                                    })
+                                            })),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        resizable_panel().size_range(px(200.)..Pixels::MAX).child(
+                            div()
+                                .id("settings-content")
+                                .test_support()
+                                .size_full()
+                                .min_w_0()
+                                .child(content),
+                        ),
                     ),
             )
-            .child(div().flex_1().min_w_0().h_full().child(content))
     }
 }

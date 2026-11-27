@@ -35,6 +35,7 @@
 | D04 | 对话：右区及底区插件插槽 | RightSidebarWorkbench、BottomPanelWorkbench | `src/plugins/chat/workspaces.rs` | 实现中 | 右侧工具条目与底部终端区布局；没有接通插件标签、浏览器、文件、录制、Office、地图、侧聊、PTY 或画布 | 旧工作台 |
 | S01 | 左下齿轮菜单 | SidebarSettingsMenu | `src/host/settings_menu.rs` | 预览已验证（部分） | 向上弹出、设置导航、Escape/外部关闭及重新展开通过；登录状态、桌宠切换和退出登录未接入，不能显示已验证登录或执行真实动作；原 MorphingMenu 动效未等价迁移 | 旧应用 |
 | S02 | 整体设置页面框架 | SettingsSidebar、SettingsView | `src/host/settings_categories.rs`、`settings_frame.rs` | 预览已验证（框架） | 20 个分类 ID/顺序、滚动、选中项、返回与内容插槽；默认使用统计。只有 About 使用已有原生插件，其余 19 个分类内容仍待逐项迁移 | 旧应用 |
+| S03 | 设置分类栏收起、展开与调宽 | App DirectoryFrame、SettingsSidebar | `src/host.rs`、`settings_frame.rs` | 预览已验证（部分） | 复用 Kit Resizable 与同一标题栏按钮，原生收起/恢复和分类保留通过；控件测试验证拖动尺寸恢复及设置/对话状态独立。跨进程保存、实机拖动与精确动效仍未验收 | 旧应用 |
 | T01 | 终端：VT 仿真和显示 | `plugins/TerminalPlugin.tsx`（xterm） | — | 专项调研 | alacritty_terminal、gpui-terminal、bezel-terminal 候选；尚无原生终端 | xterm |
 | T02 | 终端：IME、键鼠、选择、搜索、链接 | xterm 及 terminal 子目录 | — | 待迁移 | 中文/emoji、鼠标模式、bracketed paste 和查询响应 | xterm |
 | T03 | 终端：会话订阅、重连、resize、锁和租约 | controller、deepagent-terminal、AppCore | — | 待迁移 | 复用原 backend；不得另起第二套 PTY | 旧工作台 |
@@ -178,6 +179,16 @@
 | 本地证据 | `.tmp/gpui-migration-r005/settings-menu.png`、`settings-frame.png`；本机忽略目录，不提交截图或构建产物 |
 
 本批没有 React/Tauri 契约、共享内核或依赖版本变更，未运行旧 `pnpm build` 和根 workspace 全量测试。设置业务内容、菜单真实账号/桌宠动作、菜单精确变形动效、生产语言和配置持久化均未迁移，不标整页完成。
+
+### R006 — 2026-11-27：设置分类栏支持收起与展开
+
+- 对照用户的设置页展开/收起两图，复用现有 Kit `h_resizable`、`ResizableState`、`.visible()`、`.fixed()` 和 `.size_range()`，不另写折叠或拖动引擎。初始分类栏 220px，范围 200～420px。
+- 原标题栏仅能调用页面插件的 `toggle_directory`，设置框架没有该插件回调，因此按钮被禁用。先添加回归测试，在旧实现复现“点击后分类栏仍存在”的失败，再由 Host 按当前框架路由切换对应侧栏；设置与对话各自持有显隐和 Kit 尺寸状态。
+- 收起仅隐藏 Resizable slot，不切换分类、不重建已挂载内容；最左导航和标题栏按钮仍在，内容区回收栏宽。展开恢复分类和调整过的宽度，离开设置也不改变对话侧栏状态。
+- `cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check`、`cargo check --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2`、`cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets --locked --offline -j 2 -- -D warnings` 通过。
+- `cargo test --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2`：11/11 通过。新增真实控件回归验证收起/展开、分类保留、内容空间回收、常驻导航、分隔条拖动与栏宽恢复，以及设置/对话显隐状态独立。跨页再次打开菜单前等待上一菜单的异步释放，不用真实 sleep。
+- 原生重建启动后，在“外观”分类实际点击标题栏按钮，分类栏收起、内容区扩展、标题仍为外观；再次点击恢复分类栏与外观选中态。截图 `.tmp/gpui-migration-r006/settings-expanded.png`、`settings-collapsed.png` 在本机忽略目录，不提交产物。
+- 未改 React/Tauri 契约、依赖版本、共享内核或生产配置，未运行旧 `pnpm build` / 根 workspace 全量测试。既有实机拖动和 AccessKit 退出异常见 R003；本批不宣称修复这些问题，也不包含外观设置内容迁移。
 
 ## 下一批准确入口
 

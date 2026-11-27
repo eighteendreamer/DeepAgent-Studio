@@ -45,6 +45,8 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 
 设置菜单中的登录状态、桌宠与退出登录尚未接入，因此状态说明如实显示、操作禁用。设置页框架不代表 20 个分类的业务均已迁移；返回对话会保留草稿及工作区状态。
 
+设置页也使用同一 Kit Resizable：标题栏左上角按钮可收起/展开分类栏，收起时内容区回收空间，最左导航常驻。初始栏宽 220px，可调范围 200～420px；当前分类与调整后的宽度在收起/恢复间保留，设置和对话分别保留各自的侧栏状态（仅本次进程）。
+
 实机验收缺项：自动拖动尚未观察到尺寸变化（控件 pointer 测试通过）；Windows 自动化验收关闭窗口后两次出现 AccessKit UIA 坐标查询无效句柄 panic。以上已记入台账，当前不作为稳定发行入口。
 
 组件依据：[GPUI Kit Resizable](https://gpui-kit.com/component/resizable/)；实际签名以锁定的 0.11.0 源码为准（`h_resizable(id).with_state(&state)`）。
