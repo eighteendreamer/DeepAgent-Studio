@@ -1,0 +1,63 @@
+use std::borrow::Cow;
+
+use gpui_kit::{AssetSource, Result, SharedString};
+
+/// Embed the existing product resources; no working-directory or network dependency.
+pub struct StudioAssets;
+
+// The Kit default bundle omits some full-catalog icons. Embed just those used
+// by this page, and keep the default source for Dialog/Button internals.
+gpui_kit::assets::icon_assets!(AboutIcons, [CodeXml, Monitor, Cpu, Bot, Database]);
+
+const FILES: &[(&str, &[u8])] = &[
+    (
+        "avatars/eighteen.png",
+        include_bytes!("../../desktop/public/avatars/eighteen.png"),
+    ),
+    (
+        "avatars/designer.png",
+        include_bytes!("../../desktop/public/avatars/designer.png"),
+    ),
+    (
+        "support/eighteen-wechat.jpg",
+        include_bytes!("../../desktop/public/support/eighteen-wechat.jpg"),
+    ),
+    (
+        "support/eighteen-alipay.jpg",
+        include_bytes!("../../desktop/public/support/eighteen-alipay.jpg"),
+    ),
+    (
+        "support/designer-wechat.jpg",
+        include_bytes!("../../desktop/public/support/designer-wechat.jpg"),
+    ),
+    (
+        "support/designer-alipay.jpg",
+        include_bytes!("../../desktop/public/support/designer-alipay.jpg"),
+    ),
+];
+
+impl AssetSource for StudioAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some((_, bytes)) = FILES.iter().find(|(name, _)| *name == path) {
+            return Ok(Some(Cow::Borrowed(bytes)));
+        }
+        if let Some(bytes) = AboutIcons.load(path)? {
+            return Ok(Some(bytes));
+        }
+        gpui_kit::assets::Assets.load(path)
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut paths = gpui_kit::assets::Assets.list(path)?;
+        paths.extend(AboutIcons.list(path)?);
+        paths.extend(
+            FILES
+                .iter()
+                .filter(|(name, _)| name.starts_with(path))
+                .map(|(name, _)| (*name).into()),
+        );
+        paths.sort();
+        paths.dedup();
+        Ok(paths)
+    }
+}

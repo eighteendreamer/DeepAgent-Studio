@@ -1,3 +1,4 @@
+mod assets;
 mod feedback;
 mod host;
 mod plugins;
@@ -10,7 +11,7 @@ use gpui_kit::*;
 
 fn main() {
     gpui_kit::application()
-        .with_assets(assets::Assets)
+        .with_assets(assets::StudioAssets)
         .run(|cx| {
             gpui_kit::init(cx);
             theme::init(cx);
