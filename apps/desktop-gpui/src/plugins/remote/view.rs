@@ -1,21 +1,20 @@
 use super::{empty_state, sidebar};
-use gpui_kit::{component::resizable::ResizableState, prelude::*, *};
+use arc_resizable::ResizableState;
+use gpui_kit::{prelude::*, *};
 
 pub struct RemotePage {
-    sidebar_open: bool,
     split: Entity<ResizableState>,
     select_focus: FocusHandle,
 }
 impl RemotePage {
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
-            sidebar_open: true,
-            split: cx.new(|_| ResizableState::default()),
+            split: cx.new(ResizableState::new),
             select_focus: cx.focus_handle(),
         }
     }
     pub fn toggle_directory(&mut self, cx: &mut Context<Self>) {
-        self.sidebar_open = !self.sidebar_open;
+        self.split.update(cx, |state, cx| state.toggle(0, cx));
         cx.notify();
     }
 }
@@ -25,7 +24,6 @@ impl Render for RemotePage {
             crate::ui::sidebar_layout::SidebarLayout {
                 id: "remote-split",
                 state: self.split.clone(),
-                open: self.sidebar_open,
                 initial_width: px(240.),
                 width_range: px(200.)..px(420.),
                 min_content_width: px(240.),

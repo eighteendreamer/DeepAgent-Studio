@@ -23,14 +23,15 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 - `src/host/settings_menu.rs`：Kit DropdownMenu / PopupMenu；点击齿轮仅弹出菜单，“设置”进入默认的使用统计分类，Escape 或点击外部关闭。
 - `src/host/more_menu.rs`：更多菜单含插件、自动化、无限画布、远程连接；插件、自动化、远程连接走总路由，画布复用独立窗口。
 - `src/host/workspace_frame.rs`、`src/ui/workspace_directory.rs`：对话、技能、知识库、插件、自动化共用项目侧栏及唯一 Kit 尺寸/显隐状态；设置和远程保留各自分类/连接侧栏。
-- `src/ui/sidebar_layout.rs`：项目目录、设置、远程共用的 Kit Resizable 两栏布局；各调用方保留自己的显隐/尺寸实体，收起回收空间、展开恢复栏宽。
+- `src/ui/sidebar_layout.rs`：项目目录、设置、远程共用的 Arc-rs Resizable panels 两栏布局；各调用方保留自己的组件状态，收起回收空间、展开恢复栏宽。
 - `src/features/search/`：Kit Dialog 搜索弹窗，自动聚焦、Esc/外部/关闭按钮关闭、焦点恢复和每次打开清空查询；会话搜索数据未接入。
 - `src/host/settings_frame.rs`：设置公共外壳，只组合分类导航、收纳、Resizable 和路由挂载的内容。
 - `src/host/actions.rs`：typed HostAction；复制页面文本和打开三个固定公开仓库地址，复制后读回验证。
 - `src/plugins/mod.rs`：编译期页面插件契约，不是工具注册表或第三方插件 ABI。
 - `src/plugins/registry.rs`：唯一总路由表，统一查找、挂载页面；设置导航由同表派生，保留旧版 20 个分类 ID/顺序。Host 首次访问才挂载，切换后保留页面实体。
 - `src/plugins/settings/<category>/mod.rs`：每项设置各自一个目录，拥有自己的 ID、标题、图标和挂载入口；后续视图、状态和测试放入对应目录。当前 19 项尚无业务实现，仅复用 `settings/pending.rs` 的通用空状态组件。
-- `src/plugins/chat/view.rs`：对话内右/底部 Kit Resizable；公共左侧全高，上部对话/右区、下部跨两区。显隐采用 `.visible()`，拖动尺寸交给 Kit 状态管理。
+- `src/plugins/chat/view.rs`：对话右侧和底部终端均用 Arc-rs Resizable panels，底部使用同组件的纵向适配；公共左侧全高，上部对话/右区、下部跨两区。按钮、拖动、恢复舌片和键盘共用组件状态。
+- `vendor/arc-resizable/`：从 Arc-rs `ef516f09` 提取的 MIT 组件，复用原 arc-motion 弹簧与 arc-tokens；分离 geometry、panel、state、view，补齐纵向、填满容器、外部保留状态、按钮收纳和像素尺寸。来源/适配范围与 LICENSE 随源码保留。
 - `src/plugins/chat/workspaces.rs`：右/底部框架子区域；未接入的业务入口禁用，不假装已启动终端或打开真实工具。
 - `src/plugins/skills/`、`knowledge/`、`extensions/`、`automation/`、`canvas/`、`remote/`：六个页面各自目录，经唯一总路由挂载。当前只完成框架；技能页签、知识图谱/列表模式和搜索字段状态在进程内保留，未接入真实列表和管理动作。
 - `src/plugins/chat/composer.rs`：可编辑多行草稿和输入区布局；不发送请求、不授权权限、不读取供应商配置。
@@ -56,11 +57,13 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 
 设置菜单中的登录状态、桌宠与退出登录尚未接入，因此状态说明如实显示、操作禁用。设置页框架不代表 20 个分类的业务均已迁移；返回对话会保留草稿及工作区状态。
 
-设置页也使用同一 Kit Resizable：标题栏左上角按钮可收起/展开分类栏，收起时内容区回收空间，最左导航常驻。初始栏宽 220px，可调范围 200～420px；当前分类与调整后的宽度在收起/恢复间保留，设置和对话分别保留各自的侧栏状态（仅本次进程）。
+设置页也复用同一 Arc 分栏适配：标题栏左上角按钮可收起/展开分类栏，收起时内容区回收空间，最左导航常驻。初始栏宽 220px，可调范围 200～420px；当前分类与调整后的宽度在收起/恢复间保留，设置和对话分别保留各自的侧栏状态（仅本次进程）。
 
-实机验收缺项：自动拖动尚未观察到尺寸变化（控件 pointer 测试通过）；Windows 自动化验收关闭窗口后两次出现 AccessKit UIA 坐标查询无效句柄 panic。以上已记入台账，当前不作为稳定发行入口。
+Arc 分栏交互：1px 分隔线、13px 拖动范围；悬停/聚焦握柄弹簧伸展，拖动 1:1 跟随，边界外 44px 渐近阻尼，松手弹回；拖到底收起，箭头舌片恢复；双击复位，方向键以 16px/Shift 64px 调整，Enter 收起/恢复，Home/End 到边界。底部终端对应上下方向键；输入框按键不触发分栏操作，减少动画偏好会直接到目标状态。
 
-组件依据：[GPUI Kit Resizable](https://gpui-kit.com/component/resizable/)；实际签名以锁定的 0.11.0 源码为准（`h_resizable(id).with_state(&state)`）。
+原生窗口已验证三条分隔线拖动、终端拖动收起/舌片恢复和双击复位；此前 Kit 自动拖动未观察到变化的缺项保留为历史记录。Windows 自动化验收曾在关闭窗口后出现 AccessKit UIA 无效句柄 panic，退出稳定性、跨 DPI 和长时使用仍待验收，当前不作为稳定发行入口。
+
+组件依据：[Arc-rs Resizable panels 源码](https://github.com/eighteendreamer/Arc-rs/blob/ef516f09ab6a0d0b60285feb7a48fbff74786e52/crates/arc-ui/src/disclosure/resizable_panels.rs)。上游只有横向演示 API，纵向终端与现有按钮控制由本地适配补齐，未宣称是上游现成能力。
 
 ## 跟踪
 

@@ -29,13 +29,13 @@
 | A07 | 关于：支持对话框和二维码 | 同上 `SupportDialog` | `src/plugins/settings/about/support_dialog.rs`、`assets.rs` | 预览已验证（部分） | 原始四张二维码嵌入、两人弹窗/图像控件/关闭与焦点测试通过；原生窗口人工核对与剩余差异见 R002；跨 DPI/极小窗口仍待验收 | 旧页面 |
 | A08 | 关于：国际化、窄窗口、深色 | locales、theme、SettingsView | `model.rs`、`view.rs`、`theme.rs` | 预览已验证（部分） | 13 个旧 locale 源复用，中英文 about 文案及其他语言中文回退；窄窗卡片堆叠、菜单切英文和浅深色测试通过。生产语言/主题配置读取、其他 DPI/IME/字体未接入 | 旧页面 |
 | A09 | 关于：动效、键盘与视觉精确验收 | `GlobalModal`、旧样式 | Kit Dialog / TextView / Button | 实现中 | Kit 中心 FadeSlide 与旧按钮中心缩放不等价，时长/缓动/关闭过渡未对齐；hover/pressed/tooltip、Tab/Enter、DPI 逐项验收尚未全部完成；不能标整页完成 | 旧页面 |
-| D01 | 对话：三组可调区域与常驻导航 | App DirectoryFrame、RightSidebarWorkbench、BottomPanelWorkbench | `src/plugins/chat/view.rs`、`host.rs` | 预览已验证（部分） | 原生展开/独立收起/恢复与全部收起布局通过；全部 8 种显隐组合、分隔条拖动、收起后尺寸恢复通过控件测试，原生自动拖动未观察到尺寸变化，不计为实机拖动通过；无跨进程尺寸持久化 | 旧应用 |
+| D01 | 对话：三组可调区域与常驻导航 | App DirectoryFrame、RightSidebarWorkbench、BottomPanelWorkbench | `src/plugins/chat/view.rs`、`host.rs`、`vendor/arc-resizable/` | 预览已验证（部分） | R011 改用 Arc-rs 分栏；8 种组合、宽高恢复、跨页/草稿测试通过，原生左/右/终端拖动已观察到尺寸变化；无跨进程持久化，DPI/长期使用待验收 | 旧应用 |
 | D02 | 对话：左侧目录框架 | Sidebar | `src/ui/workspace_directory.rs`、`src/host/workspace_frame.rs` | 实现中 | 标题、项目区、区内收起及新对话按钮；项目/会话数据、项目搜索/菜单仍未迁移；开始页新对话动作见 N01 | 旧应用 |
 | D03 | 对话：输入区域框架 | StartView、Composer | `src/plugins/chat/composer.rs` | 实现中 | 多行草稿可编辑并跨页保留；附件、权限、模型、发送、余额、项目/环境选择未接入；没有执行模型请求或权限变更 | 旧应用 |
 | D04 | 对话：右区及底区插件插槽 | RightSidebarWorkbench、BottomPanelWorkbench | `src/plugins/chat/workspaces.rs` | 实现中 | 右侧工具条目与底部终端区布局；没有接通插件标签、浏览器、文件、录制、Office、地图、侧聊、PTY 或画布 | 旧工作台 |
 | S01 | 左下齿轮菜单 | SidebarSettingsMenu | `src/host/settings_menu.rs` | 预览已验证（部分） | 向上弹出、设置导航、Escape/外部关闭及重新展开通过；登录状态、桌宠切换和退出登录未接入，不能显示已验证登录或执行真实动作；原 MorphingMenu 动效未等价迁移 | 旧应用 |
 | S02 | 整体设置页面框架 | SettingsSidebar、SettingsView | `src/plugins/registry.rs`、`src/plugins/settings/`、`src/host/settings_frame.rs` | 预览已验证（框架） | 20 个分类 ID/顺序、滚动、选中项、返回与内容插槽；默认使用统计。只有 About 使用已有原生插件，其余 19 个分类内容仍待逐项迁移 | 旧应用 |
-| S03 | 设置分类栏收起、展开与调宽 | App DirectoryFrame、SettingsSidebar | `src/host.rs`、`settings_frame.rs` | 预览已验证（部分） | 复用 Kit Resizable 与同一标题栏按钮，原生收起/恢复和分类保留通过；控件测试验证拖动尺寸恢复及设置/对话状态独立。跨进程保存、实机拖动与精确动效仍未验收 | 旧应用 |
+| S03 | 设置分类栏收起、展开与调宽 | App DirectoryFrame、SettingsSidebar | `src/host.rs`、`settings_frame.rs`、`src/ui/sidebar_layout.rs` | 预览已验证（部分） | R011 共用 Arc-rs 分栏与组件状态；分类、调宽恢复及设置/对话独立性回归通过。原生设置收起记录见 R006，跨进程保存、设置专项原生拖动/DPI 仍待验收 | 旧应用 |
 | S04 | 设置独立目录与总路由 | SettingsView、settingsCategories | `src/plugins/settings/<category>/`、`src/plugins/registry.rs` | 预览已验证（结构） | 20 项各自目录提供元数据与挂载入口；唯一总路由派生侧栏，首次访问挂载并保留实体。About 保留原实现，其余 19 项仅共用无业务占位，真实设置业务未迁移 | 旧应用 |
 | N01 | 新对话功能按钮 | App `onNewChat`、StartView | `src/host.rs`、`src/plugins/chat/mod.rs` | 预览已验证（开始页动作） | 导航和公共侧栏两按钮回到开始页并聚焦，沿用未发送草稿保留语义；没有立即创建持久会话，首次发送/模型链路仍未迁移 | 旧应用 |
 | N02 | 搜索弹窗 | SearchModal、CommandPalette | `src/features/search/` | 预览已验证（框架） | 输入自动聚焦、Esc/外部/关闭按钮关闭、焦点恢复、重开清空查询；近期会话、正文搜索、缓存/重试、结果导航与快捷键未接入 | 旧应用 |
@@ -47,6 +47,7 @@
 | F05 | 远程连接页面框架 | RemoteSidebar、RemoteEmptyState | `src/plugins/remote/`、`src/ui/sidebar_layout.rs` | 预览已验证（框架） | 对齐返回主窗口、选择连接和原空状态；共用侧栏布局，收起/展开/调宽恢复，返回进入前页面；选择弹窗仅框架，创建/导入、SSH 配置/信任/连接、终端/传输均未接入 | 旧页面 |
 | C00 | 无限画布独立窗口入口 | `openStudioCanvasWindow` | `src/host/detached_window.rs`、`src/plugins/canvas/` | 预览已验证（窗口框架） | 独立窗口、已有窗口复用和关闭后重开；内容仅待迁移状态，不代表节点、平移缩放或画布内核已实现 | 旧画布 |
 | T01 | 终端：VT 仿真和显示 | `plugins/TerminalPlugin.tsx`（xterm） | — | 专项调研 | alacritty_terminal、gpui-terminal、bezel-terminal 候选；尚无原生终端 | xterm |
+| T00 | 终端：可调分栏面板外壳 | BottomPanelWorkbench | `src/plugins/chat/view.rs`、`vendor/arc-resizable/` | 预览已验证（面板） | 与左右栏使用同一 Arc 组件的纵向实现；拖高、阻尼回弹、收起/舌片恢复、双击/键盘和弹簧测试通过，原生拖动/收起/恢复/复位已验证；VT/PTY、终端内容和会话均未迁移 | 旧终端 |
 | T02 | 终端：IME、键鼠、选择、搜索、链接 | xterm 及 terminal 子目录 | — | 待迁移 | 中文/emoji、鼠标模式、bracketed paste 和查询响应 | xterm |
 | T03 | 终端：会话订阅、重连、resize、锁和租约 | controller、deepagent-terminal、AppCore | — | 待迁移 | 复用原 backend；不得另起第二套 PTY | 旧工作台 |
 | T04 | 终端：分屏/标签/广播/快捷命令/历史 | `TerminalWorkspace.tsx` 等 | — | 待迁移 | 每项逐条补齐，不因能显示 ANSI 就标终端完成 | 旧工作台 |
@@ -272,6 +273,26 @@ README 与 F05 已同步。未改原 React/Tauri、依赖、数据库、权限�
 | 原生窗口 | 重建后确认标题下方“新对话”图标与文字左对齐，项目/会话区域从其下方开始；按钮仍位于滚动区外 |
 
 未改 React/Tauri、会话数据、持久化或发送链路；按钮仍只负责回到开始页并聚焦未发送草稿。正式入口和旧前端保留不变。
+
+### R011 — 2026-11-27：左右分栏与底部终端统一采用 Arc-rs Resizable panels
+
+- 用户指定 [Arc-rs](https://github.com/eighteendreamer/Arc-rs)，并明确底部终端也使用 Resizable panels。核实并锁定提交 `ef516f09ab6a0d0b60285feb7a48fbff74786e52`；其 workspace 与本预览同用 GPUI Kit `=0.11.0`，MIT 许可证允许组件分发，尚无稳定发布版依赖约定，因此显式锁定 Git rev。
+- 上游 [组件源码](https://github.com/eighteendreamer/Arc-rs/blob/ef516f09ab6a0d0b60285feb7a48fbff74786e52/crates/arc-ui/src/disclosure/resizable_panels.rs) 仅有横向、固定演示高度和内部状态，没有纵向、外部 state 或按钮控制 API。把该 MIT 组件提取到 `vendor/arc-resizable`，保留 LICENSE/原作者归属与来源，按 geometry/panel/state/view 分文件；依赖原仓库同一提交的 arc-motion/arc-tokens，未复制整套 UI 库或引用机器专属临时路径。
+- 本地适配补齐纵向、填满容器、外部保留状态、像素尺寸和控制收纳；左右、设置、远程及底部终端共享一份分栏实现。Host/Chat/Remote 的重复显隐 bool 已移除，按钮、拖动和键盘只修改组件唯一状态。终端仍是底部跨对话/右区的独立面板，不引入 PTY 或第二套运行链。
+- 保留 Arc 动效：1px 线 / 13px 命中范围，4×32px 握柄悬停/聚焦伸展；拖动 1:1 跟随，边界 44px 渐近阻尼，松手弹回；到阈值收起，内容在最小尺寸内裁剪淡出，18×40px 恢复舌片；smooth/snappy 弹簧、双击复位、16px/Shift 64px、Enter、Home/End。纵向交换坐标和握柄方向，上下键控制终端。减少动画偏好直接到目标状态。
+- 修正集成边界：嵌套滚动内容会覆盖上游透明子区域，改为实际 13px 事件范围、负边距保持 1px 布局贡献，并延后绘制握柄；使用平台双击次数，避免连续键盘/点击被时间特判误认为双击；拖动时用原 `SpringOptions::with_travel(false)` 同步弹簧位置，松手连续回弹；仅当前分隔条焦点处理按键，不拦截输入框 Enter/方向键。像素侧栏在容器缩小时按约束适配，恢复避免挤掉相邻内容。
+- 添加 4 项专项控件测试：三边拖动收起/舌片恢复及舌片在容器内、终端键盘/复位/输入框隔离、右栏和终端弹簧中间帧/中途反向连续、悬停握柄伸展与终端边界阻尼/松手回弹；保留上游两项数学回归。
+
+| 检查 | 结果与边界 |
+| --- | --- |
+| `cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check` | 通过，包含组件适配源码 |
+| `cargo test --manifest-path apps/desktop-gpui/Cargo.toml --workspace --locked --offline -j 2` | 应用 24/24、组件 2/2，通过；包含原 20 项及新增 4 项 |
+| `cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --workspace --all-targets --locked --offline -j 2 -- -D warnings` | 通过 |
+| 原生窗口 | 初次左拖未见变化，重新聚焦后复核：左栏约 +55px、右区约 +45px、终端约 +60px；终端拖到底收起，底部箭头舌片恢复刚才高度，双击恢复默认 240px，握柄可见。取代此前“三条原生拖动未观察到尺寸变化”的当前缺项，历史记录保留 |
+| 动画证据 | 控件时钟推进后断言中间宽/高、反向连续性、握柄中间尺寸、超过最大高度但低于 44px 阻尼上限及最终回弹；原生截帧验证终态，不把截图当作完整动画曲线证明 |
+| 本地截图 | `.tmp/gpui-migration-r011/three-panels-resized.png`、`terminal-collapsed-tab.png`、`terminal-restored.png`，本机忽略目录 |
+
+README、规则和执行方案已更新。仅独立 GPUI workspace 增加 Arc 依赖；旧 React/Tauri、共享内核、生产配置和数据未改，未运行旧 `pnpm build` / 根 Rust workspace 全量测试。VT/PTY/终端业务、跨进程布局保存、跨 DPI、长时稳定性和历史 AccessKit 退出问题仍待验收，正式切换页面与旧前端删除仍为 0。
 
 ## 下一批准确入口
 

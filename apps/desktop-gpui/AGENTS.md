@@ -2,6 +2,8 @@
 
 继承仓库根 AGENTS.md。当前用户指定 GPUI Kit，因此本目录基础控件来自 gpui-kit::component，不引入 React/shadcn 页面。
 
+用户后续指定分栏使用 Arc-rs Resizable panels：`vendor/arc-resizable` 为锁定上游组件的 MIT 适配版，动效复用固定提交的 arc-motion/arc-tokens。侧栏与底部终端统一使用该组件；不要恢复第二套分栏/收纳状态或另写页面专属动画。
+
 - 每个页面单独放 `src/plugins/<page>/`；一个代码文件不能实现多个页面的业务。
 - 每项设置独立放 `src/plugins/settings/<category>/`，通过 `src/plugins/registry.rs` 总路由注册与切换；分类名称、图标和挂载入口归该目录所有，导航从同一注册表派生，不另建分类表。
 - 设置外壳只负责导航、收纳和内容插槽；未迁移分类可复用无业务的占位组件，真实业务必须写入各自目录，不能集中到占位组件或宿主。

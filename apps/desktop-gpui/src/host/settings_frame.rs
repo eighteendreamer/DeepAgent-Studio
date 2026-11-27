@@ -1,10 +1,10 @@
+use arc_resizable::ResizableState;
 use std::rc::Rc;
 
 use gpui_kit::{
     assets::IconName,
     component::{
         button::{Button, ButtonVariants},
-        resizable::ResizableState,
         ActiveTheme, Selectable,
     },
     prelude::*,
@@ -20,7 +20,6 @@ pub type SelectCategory = Rc<dyn Fn(&'static str, &mut Window, &mut App)>;
 pub struct SettingsFrame {
     pub active: &'static PagePlugin,
     pub content: AnyView,
-    pub sidebar_open: bool,
     pub split: Entity<ResizableState>,
     pub on_select: SelectCategory,
 }
@@ -37,7 +36,6 @@ impl RenderOnce for SettingsFrame {
             .child(crate::ui::sidebar_layout::SidebarLayout {
                 id: "settings-directory-split",
                 state: self.split,
-                open: self.sidebar_open,
                 initial_width: px(220.),
                 width_range: px(200.)..px(420.),
                 min_content_width: px(200.),

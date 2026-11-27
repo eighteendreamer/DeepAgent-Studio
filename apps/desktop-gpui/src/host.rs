@@ -8,6 +8,7 @@ mod workspace_frame;
 #[cfg(test)]
 pub(crate) mod tests;
 
+use arc_resizable::ResizableState;
 use std::collections::HashMap;
 
 use gpui_kit::{
@@ -15,7 +16,6 @@ use gpui_kit::{
     base::Disableable as _,
     component::{
         button::{Button, ButtonVariants},
-        resizable::ResizableState,
         ActiveTheme, Selectable, TitleBar,
     },
     prelude::*,
@@ -28,9 +28,7 @@ use crate::plugins::registry::{self, PAGES};
 pub struct DesktopHost {
     pages: HashMap<&'static str, AnyView>,
     active_id: &'static str,
-    settings_sidebar_open: bool,
     settings_split: Entity<ResizableState>,
-    workspace_sidebar_open: bool,
     workspace_split: Entity<ResizableState>,
     canvas_window: Option<AnyWindowHandle>,
     search_focus: FocusHandle,
@@ -42,10 +40,8 @@ impl DesktopHost {
         Self {
             pages: HashMap::from([(PAGES[0].id, (PAGES[0].mount)(window, cx))]),
             active_id: PAGES[0].id,
-            settings_sidebar_open: true,
-            settings_split: cx.new(|_| ResizableState::default()),
-            workspace_sidebar_open: true,
-            workspace_split: cx.new(|_| ResizableState::default()),
+            settings_split: cx.new(ResizableState::new),
+            workspace_split: cx.new(ResizableState::new),
             canvas_window: None,
             search_focus: cx.focus_handle(),
             remote_return_id: "chat",
@@ -55,10 +51,12 @@ impl DesktopHost {
     fn toggle_directory(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let page = registry::find(self.active_id).expect("active page registered");
         if page.settings_icon.is_some() {
-            self.settings_sidebar_open = !self.settings_sidebar_open;
+            self.settings_split
+                .update(cx, |state, cx| state.toggle(0, cx));
             cx.notify();
         } else if page.workspace_directory {
-            self.workspace_sidebar_open = !self.workspace_sidebar_open;
+            self.workspace_split
+                .update(cx, |state, cx| state.toggle(0, cx));
             cx.notify();
         } else if let Some(toggle) = page.toggle_directory {
             toggle(&self.pages[&self.active_id], window, cx);
@@ -201,7 +199,6 @@ impl Render for DesktopHost {
             settings_frame::SettingsFrame {
                 active,
                 content: page,
-                sidebar_open: self.settings_sidebar_open,
                 split: self.settings_split.clone(),
                 on_select: std::rc::Rc::new(move |id, window, cx| {
                     if let Err(error) = host.update(cx, |host, cx| host.select(id, window, cx)) {
@@ -213,7 +210,6 @@ impl Render for DesktopHost {
         } else if active.workspace_directory {
             workspace_frame::render(
                 page.into_any_element(),
-                self.workspace_sidebar_open,
                 &self.workspace_split,
                 cx.listener(|host, _, window, cx| host.toggle_directory(window, cx)),
                 cx.listener(|host, _, window, cx| host.new_chat(window, cx)),

@@ -1,9 +1,9 @@
+use arc_resizable::{ResizablePanel, ResizablePanels, ResizableState};
 use gpui_kit::{
     assets::IconName,
     component::{
         button::{Button, ButtonVariants},
         input::TextareaState,
-        resizable::{h_resizable, resizable_panel, v_resizable, ResizableState},
         ActiveTheme, Selectable,
     },
     prelude::*,
@@ -14,8 +14,6 @@ use super::{composer, workspaces};
 
 /// UI-only workspace state. Resizable owns constraints, dragging and remembered sizes.
 pub struct ChatPage {
-    right: bool,
-    bottom: bool,
     right_split: Entity<ResizableState>,
     bottom_split: Entity<ResizableState>,
     draft: Entity<TextareaState>,
@@ -24,10 +22,8 @@ pub struct ChatPage {
 impl ChatPage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
-            right: true,
-            bottom: true,
-            right_split: cx.new(|_| ResizableState::default()),
-            bottom_split: cx.new(|_| ResizableState::default()),
+            right_split: cx.new(ResizableState::new),
+            bottom_split: cx.new(ResizableState::new),
             draft: cx.new(|cx| TextareaState::new(window, cx).placeholder("尽管问…")),
         }
     }
@@ -49,10 +45,10 @@ impl ChatPage {
                 Button::new("toggle-right")
                     .ghost()
                     .icon(IconName::PanelRight)
-                    .selected(self.right)
+                    .selected(self.right_split.read(cx).is_open(1))
                     .tooltip("展开 / 收起右侧工作区")
                     .on_click(cx.listener(|page, _, _, cx| {
-                        page.right = !page.right;
+                        page.right_split.update(cx, |state, cx| state.toggle(1, cx));
                         cx.notify();
                     })),
             )
@@ -60,10 +56,11 @@ impl ChatPage {
                 Button::new("toggle-bottom")
                     .ghost()
                     .icon(IconName::PanelBottom)
-                    .selected(self.bottom)
+                    .selected(self.bottom_split.read(cx).is_open(1))
                     .tooltip("展开 / 收起底部区域")
                     .on_click(cx.listener(|page, _, _, cx| {
-                        page.bottom = !page.bottom;
+                        page.bottom_split
+                            .update(cx, |state, cx| state.toggle(1, cx));
                         cx.notify();
                     })),
             )
@@ -77,20 +74,24 @@ impl ChatPage {
             .child(self.toolbar(cx))
             .child(
                 div().flex_1().min_h_0().child(
-                    h_resizable("chat-right-split")
+                    ResizablePanels::new("chat-right-split")
+                        .fill()
                         .with_state(&self.right_split)
-                        .child(
-                            resizable_panel()
-                                .size_range(px(280.)..Pixels::MAX)
-                                .child(composer::surface(&self.draft, cx)),
+                        .panel(
+                            ResizablePanel::new(
+                                "conversation",
+                                "对话",
+                                70.,
+                                composer::surface(&self.draft, cx),
+                            )
+                            .min_size(280.),
                         )
-                        .child(
-                            resizable_panel()
-                                .visible(self.right)
-                                .size(px(360.))
-                                .fixed()
-                                .size_range(px(240.)..px(560.))
-                                .child(workspaces::right(cx)),
+                        .panel(
+                            ResizablePanel::new("right", "右侧工作区", 30., workspaces::right(cx))
+                                .size_pixels(360.)
+                                .min_size(240.)
+                                .max_size(560.)
+                                .collapsible(true),
                         ),
                 ),
             )
@@ -108,7 +109,8 @@ impl Render for ChatPage {
                 .top_1()
                 .tooltip("收起底部区域")
                 .on_click(cx.listener(|page, _, _, cx| {
-                    page.bottom = false;
+                    page.bottom_split
+                        .update(cx, |state, cx| state.set_open(1, false, cx));
                     cx.notify();
                 })),
         );
@@ -118,20 +120,25 @@ impl Render for ChatPage {
             .size_full()
             .bg(cx.theme().background)
             .child(
-                v_resizable("chat-bottom-split")
+                ResizablePanels::new("chat-bottom-split")
+                    .vertical()
+                    .fill()
                     .with_state(&self.bottom_split)
-                    .child(
-                        resizable_panel()
-                            .size_range(px(220.)..Pixels::MAX)
-                            .child(self.main_workspace(cx)),
+                    .panel(
+                        ResizablePanel::new(
+                            "upper",
+                            "对话与右侧工作区",
+                            70.,
+                            self.main_workspace(cx),
+                        )
+                        .min_size(220.),
                     )
-                    .child(
-                        resizable_panel()
-                            .visible(self.bottom)
-                            .size(px(240.))
-                            .fixed()
-                            .size_range(px(140.)..px(480.))
-                            .child(bottom),
+                    .panel(
+                        ResizablePanel::new("terminal", "底部终端", 30., bottom)
+                            .size_pixels(240.)
+                            .min_size(140.)
+                            .max_size(480.)
+                            .collapsible(true),
                     ),
             )
     }

@@ -1,16 +1,12 @@
-use gpui_kit::{
-    component::resizable::{h_resizable, resizable_panel, ResizableState},
-    prelude::*,
-    *,
-};
+use arc_resizable::{ResizablePanel, ResizablePanels, ResizableState};
+use gpui_kit::{prelude::*, *};
 use std::ops::Range;
 
-/// Shared two-panel layout. Callers own visibility and Kit size state.
+/// Shared Arc-rs layout. Every caller retains its own component state.
 #[derive(IntoElement)]
 pub struct SidebarLayout {
     pub id: &'static str,
     pub state: Entity<ResizableState>,
-    pub open: bool,
     pub initial_width: Pixels,
     pub width_range: Range<Pixels>,
     pub min_content_width: Pixels,
@@ -20,20 +16,19 @@ pub struct SidebarLayout {
 
 impl RenderOnce for SidebarLayout {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        h_resizable(self.id)
+        ResizablePanels::new(self.id)
+            .fill()
             .with_state(&self.state)
-            .child(
-                resizable_panel()
-                    .visible(self.open)
-                    .size(self.initial_width)
-                    .fixed()
-                    .size_range(self.width_range)
-                    .child(self.sidebar),
+            .panel(
+                ResizablePanel::new("sidebar", "左侧工作区", 25., self.sidebar)
+                    .size_pixels(self.initial_width.into())
+                    .min_size(self.width_range.start.into())
+                    .max_size(self.width_range.end.into())
+                    .collapsible(true),
             )
-            .child(
-                resizable_panel()
-                    .size_range(self.min_content_width..Pixels::MAX)
-                    .child(self.content),
+            .panel(
+                ResizablePanel::new("content", "主内容区", 75., self.content)
+                    .min_size(self.min_content_width.into()),
             )
     }
 }

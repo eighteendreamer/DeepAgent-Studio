@@ -11,6 +11,7 @@
 - 每个页面一个插件目录；一个代码文件不能包含多个页面的业务实现。宿主只负责窗口、导航、插件插槽和公共能力。
 - 每项设置各自一个 `src/plugins/settings/<category>/` 目录，经 `src/plugins/registry.rs` 总路由切换；分类元数据和挂载入口由该目录提供，侧栏从同一注册表派生。公共设置外壳只保留布局，未迁移分类共用的空状态不承载业务。
 - 基础 UI 控件使用 [GPUI Kit Component](https://gpui-kit.com/zh-CN/component/)。布局容器使用 GPUI；终端和画布的专用显示内核允许采用经验证的 Rust 库。
+- 后续用户指定的分栏改用 [Arc-rs Resizable panels](https://github.com/eighteendreamer/Arc-rs)：侧栏和底部终端共用固定提交的组件适配，复用原弹簧与动效参数；上游只有横向，纵向和外部状态扩展单独记录验证。终端面板采用该组件不代表终端显示内核已迁移。
 - 提示信息禁止使用 `Alert`、`AlertDialog` 和浏览器 `alert()`。普通反馈统一经 `feedback` 使用 Notification；字段错误留在表单，确认操作采用 Dialog，审批仍走现有审批中心。
 - 不新增第二套 RunStore、run_events、审批、取消、权限模型、工具注册表、MCP registry 或工作流执行引擎。
 

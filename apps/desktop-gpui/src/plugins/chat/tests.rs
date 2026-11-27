@@ -112,7 +112,8 @@ fn actual_divider_drags_survive_collapse_and_page_navigation(cx: &mut TestAppCon
         let resized_right = window.find("chat-right-workspace").bounds().size.width;
         assert!(
             resized_right > right.size.width + px(30.),
-            "right divider must drag"
+            "right divider must drag: before={:?}, after={resized_right:?}",
+            right
         );
         let bottom = window.find("chat-bottom-workspace").bounds();
         window.drag(

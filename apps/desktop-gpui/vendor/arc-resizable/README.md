@@ -1,0 +1,24 @@
+# Arc-rs Resizable panels integration
+
+Source: [Arc-rs Resizable panels](https://github.com/eighteendreamer/Arc-rs/blob/ef516f09ab6a0d0b60285feb7a48fbff74786e52/crates/arc-ui/src/disclosure/resizable_panels.rs).
+Pinned upstream commit: `ef516f09ab6a0d0b60285feb7a48fbff74786e52`.
+
+This is the MIT component extracted from Arc-rs, using its original `arc-motion`
+spring engine and `arc-tokens`. It is separate from application pages.
+Local adaptations add vertical/full-container layout, externally retained state,
+programmatic collapse/restore, and pixel-sized side panes. Horizontal and vertical
+splits use the same interaction implementation. Content and product colors remain
+owned by DeepAgent Studio. No runtime, SSH, terminal or workflow logic lives here.
+
+Retain the accompanying LICENSE when redistributing.
+
+Files: `geometry.rs` keeps Arc's rubber-band/collapse math; `panel.rs` is the pane
+configuration; `state.rs` owns all sizes and collapse state; `view.rs` retains the
+upstream gesture/render flow and spring calls. Local fixes make the full 13px
+band receive input above nested scrolling content, use native double-click counts,
+limit keyboard handling to the focused splitter, and seed a live drag into the
+spring channel before release. These are integration changes, not upstream APIs.
+
+The app tests cover both axes, interrupted springs, grip growth, rubber-band
+release, drag collapse/restore, keyboard steps, and double-click reset. Build
+checks and tests should use the desktop GPUI workspace's `--workspace` flag.

@@ -1,16 +1,13 @@
+use arc_resizable::ResizableState;
 use gpui_kit::{
     assets::IconName,
-    component::{
-        button::{Button, ButtonVariants},
-        resizable::ResizableState,
-    },
+    component::button::{Button, ButtonVariants},
     prelude::*,
     *,
 };
 
 pub fn render(
     content: AnyElement,
-    open: bool,
     split: &Entity<ResizableState>,
     toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     new_chat: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -19,7 +16,6 @@ pub fn render(
     crate::ui::sidebar_layout::SidebarLayout {
         id: "chat-directory-split",
         state: split.clone(),
-        open,
         initial_width: px(280.),
         width_range: px(200.)..px(420.),
         min_content_width: px(280.),

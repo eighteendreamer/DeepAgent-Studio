@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod arc_panel_tests;
 pub mod sidebar_layout;
 pub mod workspace_directory;
 
