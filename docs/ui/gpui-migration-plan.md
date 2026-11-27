@@ -110,7 +110,7 @@ T/C 专项调研与探针可以提前开始，但不能因为基础页面进度�
 初始命令（以本目录实际 Cargo 配置为准）：
 
 ```powershell
-cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check
+cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml -p deepagent-desktop-gpui -p arc-resizable -- --check
 cargo check --manifest-path apps/desktop-gpui/Cargo.toml -j 2
 cargo test --manifest-path apps/desktop-gpui/Cargo.toml -j 2
 cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- -D warnings
@@ -130,3 +130,9 @@ cargo run --manifest-path apps/desktop-gpui/Cargo.toml -j 2
 - [GPUI Shell 已有能力与限制](https://github.com/longbridge/gpui-kit/blob/main/crates/shell/README.md)
 
 本文件是项目本地实施方案，不复制上游文档正文；新增源码采用本项目 Apache-2.0 许可证。
+
+## 9. 2026-11-28 执行范围调整
+
+用户已授权继续迁移所有设置内容与已有后端接口，桌宠明确暂缓。先按原版 20 类建立逐项核对表，各分类独立目录，总路由切换；旧前端继续保留。优先以原 AppCore 接通常规、配置、模型、个性化、统计、归档和浏览器等分类，逐项记录验证，不以完成目录或按钮为整页完成。所有恢复舌片移除，默认收起及按钮恢复动效保留。
+
+独立 GPUI workspace 现依赖共享 path crate，格式检查应显式指定包，避免 `cargo fmt --all` 连带修改原运行时源码。

@@ -1,4 +1,7 @@
 use gpui_kit::assets::IconName;
+use gpui_kit::AppContext;
+mod model;
+mod view;
 
 use crate::plugins::PagePlugin;
 
@@ -7,7 +10,8 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     id: "settings.git",
     label: "Git",
     settings_icon: Some(IconName::GitBranch),
-    mount: |_, cx| super::pending::mount(PLUGIN.id, PLUGIN.label, cx),
+    mount: |window, cx| cx.new(|cx| view::GitPage::new(window, cx)).into(),
     workspace_directory: false,
     toggle_directory: None,
+    on_activate: None,
 };

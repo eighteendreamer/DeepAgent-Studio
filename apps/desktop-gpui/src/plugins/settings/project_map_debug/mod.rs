@@ -1,4 +1,6 @@
 use gpui_kit::assets::IconName;
+use gpui_kit::AppContext;
+mod view;
 
 use crate::plugins::PagePlugin;
 
@@ -7,7 +9,8 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     id: "settings.project_map_debug",
     label: "项目地图调试",
     settings_icon: Some(IconName::Network),
-    mount: |_, cx| super::pending::mount(PLUGIN.id, PLUGIN.label, cx),
+    mount: |w, cx| cx.new(|cx| view::DebugPage::new(w, cx)).into(),
     workspace_directory: false,
     toggle_directory: None,
+    on_activate: None,
 };

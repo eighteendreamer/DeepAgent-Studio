@@ -70,6 +70,14 @@ gpui_kit::assets::icon_assets!(
 
 const FILES: &[(&str, &[u8])] = &[
     (
+        "providers/deepseek.svg",
+        include_bytes!("../../desktop/public/providers/deepseek.svg"),
+    ),
+    (
+        "providers/layso.webp",
+        include_bytes!("../../desktop/public/providers/layso.webp"),
+    ),
+    (
         "avatars/eighteen.png",
         include_bytes!("../../desktop/public/avatars/eighteen.png"),
     ),

@@ -18,4 +18,5 @@ pub const PLUGIN: PagePlugin = PagePlugin {
             .expect("remote plugin mount contract")
             .update(cx, |page, cx| page.toggle_directory(cx));
     }),
+    on_activate: None,
 };

@@ -581,6 +581,34 @@ impl Default for BrowserSettings {
     }
 }
 
+impl BrowserSettings {
+    /// Shared host validation; accepts a domain/IPv4, never a URL or credentials.
+    pub fn normalize_domains(domains: &mut Vec<String>) -> Result<()> {
+        for domain in domains.iter_mut() {
+            let raw = domain.trim().trim_end_matches('.');
+            if raw.is_empty()
+                || !raw
+                    .chars()
+                    .all(|ch| ch.is_alphanumeric() || matches!(ch, '.' | '-'))
+            {
+                return Err(CoreError::invalid(
+                    "Enter a domain name or IPv4 address without a URL, port or wildcard",
+                ));
+            }
+            let url = reqwest::Url::parse(&format!("https://{raw}")).map_err(|_| {
+                CoreError::invalid("Use an HTTP or HTTPS address without embedded credentials")
+            })?;
+            *domain = url
+                .host_str()
+                .ok_or_else(|| CoreError::invalid("domain requires a host"))?
+                .to_owned();
+        }
+        domains.sort_unstable();
+        domains.dedup();
+        Ok(())
+    }
+}
+
 pub const WORKSPACE_BROWSER_TOOL: &str = "workspace_browser";
 
 impl Default for AppSettings {
@@ -988,7 +1016,9 @@ impl SettingsService {
             .unwrap_or_default())
     }
 
-    pub fn set_browser_settings(&self, browser: BrowserSettings) -> Result<BrowserSettings> {
+    pub fn set_browser_settings(&self, mut browser: BrowserSettings) -> Result<BrowserSettings> {
+        BrowserSettings::normalize_domains(&mut browser.allowed_domains)?;
+        BrowserSettings::normalize_domains(&mut browser.blocked_domains)?;
         Ok(self
             .update_settings(|settings| {
                 settings.browser = browser.clone();

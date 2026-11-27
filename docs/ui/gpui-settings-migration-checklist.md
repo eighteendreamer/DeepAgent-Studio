@@ -1,0 +1,187 @@
+# 原版设置逐页迁移核对表
+
+目标：迁移全部 20 个分类的内容、交互与已有后端契约；保留旧前端作为回退。每页独立目录，总路由挂载。禁止以 JSON 编辑器、禁用按钮合集或通用占位页代替原页面。
+
+更新：2026-11-28。以下是源码盘点，不能据此认定迁移或联调完成。
+
+当前已有内容实现：Usage、General、Config、Models、Personalize、Git、Browser、Archive、Computer、Worktree、ProjectMapDebug、About；各页仍有精确布局/动效、消费端或原生验收缺项。Appearance、Shortcuts、Resources、MCP、Hooks、Connections、Env 尚未完成业务迁移，Pet 暂缓。细项及证据以 R013 台账为准。
+
+## 验收规则
+
+- 对照源页面及其子组件逐项核对字段、列表、弹窗、加载、错误、保存、重试、快捷键、导入/导出和危险操作。
+- 已有 Rust 服务直接复用；Tauri 壳层校验/副作用必须显式保留或下沉到公共服务。
+- 原来仅 localStorage/内存实现的偏好单列；不能把原版未实现的能力写成后端已接通。
+- 验证使用隔离数据根；不读取真实凭据或自动改生产设置，不启动模型、SSH、PTY 或安装器。
+- 编译、回归与原生窗口结果写入迁移台账；未验证项保留未完成。
+
+## UsageSettings
+
+- 原版：`apps/desktop/src/components/settings/UsageSettings.tsx`（223 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `../../theme/ThemeProvider → { useThemeContext }`
+  - `../../api → { getUsageStatistics }`
+  - `../chat-timeline/format → { formatUsd, formatTokens }`
+  - `./UsageTrendChart → { UsageTrendChart }`
+  - `./usageStatistics → { dailyUsage, localUsageDate, shiftUsageDate, sumUsage, usageRange, usageTrend, type UsageDay, type UsagePeriod, }`
+
+## GeneralSettings
+
+- 原版：`apps/desktop/src/components/settings/GeneralSettings.tsx`（1001 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `../openTargets → { OPEN_TARGET_OPTIONS }`
+  - `../sidebarPreferences → { changeSidebarPreferences, loadSidebarPreferences, useSidebarPreferences }`
+  - `../../api → { getSettings, getPermissionRules, setPermissionRules, setTerminalShell as persistTerminalShell, getPermissionPresetVisibility, setPermissionPresetVisibility, setExecutionFeatures, setOutputStyle as persistOutputStyle, listTrustedProjects, setProjectTrust, }`
+  - `../../api → type { OutputStyle }`
+  - `../../types → type { ExecutionFeatures }`
+- 含浏览器本地存储：需要偏好数据兼容核对。
+
+## AppearanceSettings
+
+- 原版：`apps/desktop/src/components/settings/AppearanceSettings.tsx`（17 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `./AppearanceThemeSection → { AppearanceThemeSection }`
+  - `./AppearanceBackgroundSection → { AppearanceBackgroundSection }`
+
+## PetSettings
+
+- **暂缓**：2026-11-28 用户明确先不处理桌宠。本轮不迁移其服务、资源和窗口，也不删除旧实现。
+
+- 原版：`apps/desktop/src/components/settings/PetSettings.tsx`（173 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `../../pet/api → { getPet, isPetAwake, listenPet, nativePet, petAsset, resetPet, resolveAction, updatePet, type Character, type PetSnapshot, type Preferences }`
+
+## ConfigSettings
+
+- 原版：`apps/desktop/src/components/settings/ConfigSettings.tsx`（872 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `../../api → { getSettings, listActiveHarnessModels, setSandboxMode, type SandboxMode, getToolSearchMode, setToolSearchMode, type ToolSearchMode, getToolSearchThreshold, setToolSearchThreshold, getAnySearchApiKeyInfo, setAnySearchApiKey, clearAnySearchApiKey, testWebSearchEngine, openExternalUrl, getSkillCatalogEnabled, setSkillCatalogEnabled, getSkillCatalogCharBudget, setSkillCatalogCharBudget, getSkillInstallAiReviewEnabled, setSkillInstallAiReviewEnabled, getSkillInstallAiReviewModel, setSkillInstallAiReviewModel, }`
+  - `../../types → type { WebSearchSettings, WebSearchEngineId }`
+  - `../../../package.json → packageJson`
+  - `./useWebSearchSettings → { useWebSearchSettings }`
+
+## ModelsSettings
+
+- 原版：`apps/desktop/src/components/settings/ModelsSettings.tsx`（278 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `./HarnessModelEditor → { HarnessModelEditor }`
+  - `./HarnessProviderEditor → { HarnessProviderEditor, PROTOCOL_LABEL }`
+  - `./ProviderLogo → { ProviderLogo }`
+  - `../../api → { openExternalUrl }`
+  - `../../harnessModelsApi → { fetchHarnessModels, listHarnessModels, listHarnessProviders, removeHarnessProvider, saveHarnessProvider, saveHarnessModel, setHarnessModelActive, type HarnessModelView, type HarnessProviderInput, type HarnessProviderView, }`
+
+## PersonalizeSettings
+
+- 原版：`apps/desktop/src/components/settings/PersonalizeSettings.tsx`（271 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `../../api → { getPersonalization, getWelcomeName, isTauri, resetConversationMemories, setWelcomeName, updatePersonalization, type PersonalizationSettings, }`
+- 含浏览器本地存储：需要偏好数据兼容核对。
+
+## ShortcutsSettings
+
+- 原版：`apps/desktop/src/components/settings/ShortcutsSettings.tsx`（57 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `./shortcutsData → { getShortcutsData }`
+  - `../../keyboardShortcutDefaults → { isAppShortcut }`
+  - `../../keyboardShortcuts → { saveKeyboardBinding, useKeyboardBindings }`
+
+## RuntimeResourceSettings
+
+- 原版：`apps/desktop/src/components/settings/RuntimeResourceSettings.tsx`（400 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `../../api → { runtimeCancel, runtimeInstall, runtimeList, runtimeMigrateResources, runtimeProgressSubscribe, runtimeRoots, runtimeUninstall, }`
+  - `../../types → type { RuntimeProgress, RuntimeRoots, RuntimeStatus }`
+
+## MCPSettings
+
+- 原版：`apps/desktop/src/components/settings/MCPSettings.tsx`（584 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `../../types → type { McpServer, McpConnectionStatus }`
+  - `../../api → { listMcpServers, saveMcpServer, removeMcpServer, setMcpServerEnabled, testMcpServer, mcpConnectionStatus, }`
+
+## HooksSettings
+
+- 原版：`apps/desktop/src/components/settings/HooksSettings.tsx`（548 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `../../api → { getHooksJson, listEffectiveHooks, setHooksJson, testHookCommand, type EffectiveHookGroup, type TestHookCommandResult, }`
+
+## ConnectionsSettings
+
+- 原版：`apps/desktop/src/components/settings/ConnectionsSettings.tsx`（469 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `../remote/SshTimingFields → { sshTimingFromDto, sshTimingRequest }`
+  - `../remote/SshAuthenticationFields → { authenticationFactorRequests, authenticationFactorsFromDto, canSaveSshConnection }`
+  - `../remote/SshProxyFields → { sshProxyFromDto, sshProxyRequest }`
+  - `../remote/SshJumpFields → { sshJumpFromDto, sshJumpRequest }`
+  - `../remote/SshConnectionDialog → { emptySshConnectionForm as emptyForm, SshConnectionDialog, SshImportDialog, type SshConnectionForm }`
+  - `../remote/SshHostTrustManager → { SshHostTrustManager }`
+  - `../remote/SshHostKeyPrompt → { useSshConnectionConfirmation }`
+  - `../../api → { pickSshIdentityFile, sshCreateConnection, sshListConnections, sshRemoveConnection, sshExec, sshUpdateConnection, type SshConnection, type SshTestResult, }`
+
+## GitSettings
+
+- 原版：`apps/desktop/src/components/settings/GitSettings.tsx`（120 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `../git/gitSettings → { DEFAULT_GIT_UI_SETTINGS, getGitUiSettings, saveGitUiSettings, type GitUiSettings, }`
+
+## EnvSettings
+
+- 原版：`apps/desktop/src/components/settings/EnvSettings.tsx`（230 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+- 含原版演示/无后端动作：保留明确边界，不伪造调用成功。
+
+## WorktreeSettings
+
+- 原版：`apps/desktop/src/components/settings/WorktreeSettings.tsx`（26 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+- 含原版演示/无后端动作：保留明确边界，不伪造调用成功。
+
+## BrowserSettings
+
+- 原版：`apps/desktop/src/components/settings/BrowserSettings.tsx`（108 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `../../api → { getBrowserSettings, setBrowserSettings, type WorkspaceBrowserSettings }`
+
+## ComputerSettings
+
+- 原版：`apps/desktop/src/components/settings/ComputerSettings.tsx`（134 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+- 含原版演示/无后端动作：保留明确边界，不伪造调用成功。
+
+## ProjectMapDebugSettings
+
+- 原版：`apps/desktop/src/components/settings/ProjectMapDebugSettings.tsx`（80 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `../project-map/ProjectMapDebugView → { readProjectMapDebugButtonVisible, writeProjectMapDebugButtonVisible, writeProjectMapDebugEnabled, }`
+
+## ArchiveSettings
+
+- 原版：`apps/desktop/src/components/settings/ArchiveSettings.tsx`（139 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `../../api → { ARCHIVE_CHANGED_EVENT, deleteAllArchivedConversations, deleteArchivedConversation, listArchivedConversations, unarchiveConversation, }`
+  - `../../types → type { ArchivedConversation }`
+
+## AboutSettings
+
+- 原版：`apps/desktop/src/components/settings/AboutSettings.tsx`（264 行）。
+- 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
+- 调用与子组件：
+  - `../../api → { openExternalUrl }`

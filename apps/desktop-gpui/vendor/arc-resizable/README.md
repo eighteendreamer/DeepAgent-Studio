@@ -25,3 +25,8 @@ configured restore extent.
 The app tests cover both axes, interrupted springs, grip growth, rubber-band
 release, drag collapse/restore, keyboard steps, and double-click reset. Build
 checks and tests should use the desktop GPUI workspace's `--workspace` flag.
+
+DeepAgent intentionally removes all edge restore tabs. Collapsed panes reopen
+through the host buttons or focused splitter keyboard actions, using the same
+retained state and spring engine. No pane starts expanded unless its caller
+explicitly configures that default.

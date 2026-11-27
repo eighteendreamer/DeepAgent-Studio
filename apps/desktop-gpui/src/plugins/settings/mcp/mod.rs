@@ -10,4 +10,5 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     mount: |_, cx| super::pending::mount(PLUGIN.id, PLUGIN.label, cx),
     workspace_directory: false,
     toggle_directory: None,
+    on_activate: None,
 };

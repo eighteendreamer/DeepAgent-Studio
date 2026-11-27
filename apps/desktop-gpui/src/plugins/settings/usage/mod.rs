@@ -1,4 +1,7 @@
 use gpui_kit::assets::IconName;
+use gpui_kit::AppContext;
+mod model;
+mod view;
 
 use crate::plugins::PagePlugin;
 
@@ -7,7 +10,13 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     id: "settings.usage",
     label: "使用统计",
     settings_icon: Some(IconName::ChartColumnIncreasing),
-    mount: |_, cx| super::pending::mount(PLUGIN.id, PLUGIN.label, cx),
+    mount: |window, cx| cx.new(|cx| view::UsagePage::new(window, cx)).into(),
     workspace_directory: false,
     toggle_directory: None,
+    on_activate: Some(|page, window, cx| {
+        page.clone()
+            .downcast::<view::UsagePage>()
+            .expect("settings plugin mount contract")
+            .update(cx, |page, cx| page.load(window, cx));
+    }),
 };

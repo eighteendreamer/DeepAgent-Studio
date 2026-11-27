@@ -19,7 +19,7 @@ fn panels_start_collapsed_and_first_open_restores_configured_sizes(cx: &mut Test
             ("chat-bottom-workspace", "chat-bottom-split"),
         ] {
             assert!(window.try_find(id).is_none(), "{id} must start collapsed");
-            assert!(window.find(part(group, "restore-0")).visible());
+            assert!(window.try_find(part(group, "restore-0")).is_none());
         }
         assert_eq!(window.find("navigation-rail").bounds().size.width, px(64.));
         for button in ["toggle-directory", "toggle-right", "toggle-bottom"] {
@@ -59,14 +59,32 @@ fn panels_start_collapsed_and_first_open_restores_configured_sizes(cx: &mut Test
 }
 
 #[gpui_kit::test]
-fn arc_drag_collapse_and_restore_tabs_work_on_all_three_edges(cx: &mut TestAppContext) {
+fn arc_drag_collapse_and_host_buttons_restore_all_three_edges(cx: &mut TestAppContext) {
     let handle = crate::host::tests::open_expanded(cx);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        for (id, group, leading, vertical) in [
-            ("chat-directory", "chat-directory-split", true, false),
-            ("chat-right-workspace", "chat-right-split", false, false),
-            ("chat-bottom-workspace", "chat-bottom-split", false, true),
+        for (id, group, button, leading, vertical) in [
+            (
+                "chat-directory",
+                "chat-directory-split",
+                "toggle-directory",
+                true,
+                false,
+            ),
+            (
+                "chat-right-workspace",
+                "chat-right-split",
+                "toggle-right",
+                false,
+                false,
+            ),
+            (
+                "chat-bottom-workspace",
+                "chat-bottom-split",
+                "toggle-bottom",
+                false,
+                true,
+            ),
         ] {
             window.render_frame(cx);
             let before = window.find(id).bounds();
@@ -88,17 +106,8 @@ fn arc_drag_collapse_and_restore_tabs_work_on_all_three_edges(cx: &mut TestAppCo
             };
             window.drag(from, to, cx);
             assert!(window.try_find(id).is_none(), "Arc drag snaps {id} closed");
-            assert!(window.find(part(group, "restore-0")).visible());
-            let tab = window.find(part(group, "restore-0")).bounds();
-            let bounds = window.find(group).bounds();
-            assert!(
-                tab.left() >= bounds.left()
-                    && tab.right() <= bounds.right()
-                    && tab.top() >= bounds.top()
-                    && tab.bottom() <= bounds.bottom(),
-                "restore tab must stay inside group: {tab:?}, group={bounds:?}"
-            );
-            window.click(part(group, "restore-0"), cx);
+            assert!(window.try_find(part(group, "restore-0")).is_none());
+            window.click(button, cx);
             let restored = window.find(id).bounds();
             let difference = if vertical {
                 restored.size.height - before.size.height
@@ -135,7 +144,7 @@ fn terminal_arc_divider_supports_keyboard_reset_without_stealing_composer_keys(
             (upper.bottom() - group.bottom()).abs() < px(2.),
             "closed terminal returns its space"
         );
-        window.click(part("chat-bottom-split", "restore-0"), cx);
+        window.click("toggle-bottom", cx);
         assert!(
             (window.find("chat-bottom-workspace").bounds().size.height - original).abs() < px(2.)
         );

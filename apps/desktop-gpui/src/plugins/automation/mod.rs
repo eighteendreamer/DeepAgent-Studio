@@ -8,4 +8,5 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     workspace_directory: true,
     mount: |_, cx| cx.new(|_| view::AutomationPage).into(),
     toggle_directory: None,
+    on_activate: None,
 };

@@ -91,10 +91,16 @@ impl DesktopHost {
             if id == "remote" {
                 self.remote_return_id = self.active_id;
             }
+            let retained = self.pages.contains_key(id);
             self.pages
                 .entry(id)
                 .or_insert_with(|| (page.mount)(window, cx));
             self.active_id = id;
+            if retained {
+                if let Some(activate) = page.on_activate {
+                    activate(&self.pages[id], window, cx);
+                }
+            }
             cx.notify();
         }
     }

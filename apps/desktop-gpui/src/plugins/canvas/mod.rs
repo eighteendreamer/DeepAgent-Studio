@@ -8,4 +8,5 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     workspace_directory: false,
     mount: |_, cx| cx.new(|_| view::CanvasPage).into(),
     toggle_directory: None,
+    on_activate: None,
 };

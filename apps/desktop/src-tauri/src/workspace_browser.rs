@@ -143,10 +143,8 @@ pub(crate) fn get_browser_settings(app: tauri::AppHandle) -> Result<BrowserSetti
 pub(crate) async fn set_browser_settings(
     app: tauri::AppHandle,
     browser: State<'_, WorkspaceBrowser>,
-    mut settings: BrowserSettings,
+    settings: BrowserSettings,
 ) -> Result<BrowserSettings, String> {
-    normalize_domains(&mut settings.allowed_domains)?;
-    normalize_domains(&mut settings.blocked_domains)?;
     let saved = app
         .state::<crate::AppState>()
         .settings
@@ -176,25 +174,9 @@ pub(crate) async fn set_browser_settings(
     Ok(saved)
 }
 
+#[cfg(test)]
 fn normalize_domains(domains: &mut Vec<String>) -> Result<(), String> {
-    for domain in domains.iter_mut() {
-        let raw = domain.trim().trim_end_matches('.');
-        // Only a host: no schemes, paths, credentials, wildcards, or port numbers.
-        if raw.is_empty()
-            || !raw
-                .chars()
-                .all(|ch| ch.is_alphanumeric() || matches!(ch, '.' | '-'))
-        {
-            return Err(
-                "Enter a domain name or IPv4 address without a URL, port or wildcard".into(),
-            );
-        }
-        let url = page_url(&format!("https://{raw}"))?;
-        *domain = url.host_str().expect("page requires a host").to_owned();
-    }
-    domains.sort_unstable();
-    domains.dedup();
-    Ok(())
+    BrowserSettings::normalize_domains(domains).map_err(|e| e.to_string())
 }
 
 fn host_matches(host: &str, entry: &str) -> bool {

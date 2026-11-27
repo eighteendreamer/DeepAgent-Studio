@@ -19,4 +19,8 @@ pub mod shortcuts;
 pub mod usage;
 pub mod worktree;
 
+mod controls;
+mod copy;
+#[cfg(test)]
+mod native_tests;
 mod pending;

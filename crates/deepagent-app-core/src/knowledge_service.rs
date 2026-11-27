@@ -657,7 +657,9 @@ impl KnowledgeService {
             .collect()
     }
 
-    pub(crate) fn attach_personalization(&self, settings: Arc<crate::settings::SettingsService>) {
+    /// Bind the host's shared settings so capture and reset obey the same
+    /// personalization policy and durable reset watermark in every UI host.
+    pub fn attach_personalization(&self, settings: Arc<crate::settings::SettingsService>) {
         self.lock().settings = Some(settings);
     }
 

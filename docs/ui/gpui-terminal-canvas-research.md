@@ -87,3 +87,9 @@ Alacritty 上游采用 Apache-2.0；正式新增依赖前还需核对锁定包�
 - 已调研：alacritty_terminal、gpui-terminal、bezel-terminal、WezTerm、gpui-flow、FerrumFlow、egui Scene/snarl/graphs、kurbo、rstar、Vello、iced 的职责与接入成本。后补的原生库改变了优先级：先核对现成原生 View/编辑器，避免直接自行重写。
 - 未完成：候选库的产品集成、性能、平台、IME 和全面许可证验收。尚未接入上述显示库、替换 xterm 或 React Flow。
 - 下一步：先做 alacritty 纯字节测试、原生 View 依赖审查和 gpui-flow/FerrumFlow 兼容性探针，再据实际结果更新选型，禁止为了显得已迁移就只显示终端文本或静态节点。
+
+## 5. 设置可视化（2026-11-28）
+
+使用统计采用当前已锁定 GPUI Kit 0.11.0 的 `LineChart`，交互及类型以本地同版本 chart 源码为准；官方组件入口为 [Chart](https://gpui-kit.com/component/chart/)。年度热力图由同一 GPUI 视图组合 Kit Button，提供日期焦点、选择和色阶交互，不引入另一套 UI 框架。它只负责消费原 CostService 账本，不推断或重算供应商价格。
+
+备选 [Plotters SVGBackend](https://docs.rs/plotters/latest/plotters/backend/struct.SVGBackend.html) 可用于未来静态图表导出。本轮已有 Kit 图表满足基本交互，不增加 Plotters、wgpu 或 WebView 作为统计显示依赖。Kit 折线图不等价于终端或无限画布，以上 T/C 专项选型和准入要求不变。

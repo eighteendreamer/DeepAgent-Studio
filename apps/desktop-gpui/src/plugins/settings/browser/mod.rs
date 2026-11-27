@@ -1,4 +1,6 @@
 use gpui_kit::assets::IconName;
+use gpui_kit::AppContext;
+mod view;
 
 use crate::plugins::PagePlugin;
 
@@ -7,7 +9,8 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     id: "settings.browser",
     label: "浏览器",
     settings_icon: Some(IconName::Compass),
-    mount: |_, cx| super::pending::mount(PLUGIN.id, PLUGIN.label, cx),
+    mount: |window, cx| cx.new(|cx| view::BrowserPage::new(window, cx)).into(),
     workspace_directory: false,
     toggle_directory: None,
+    on_activate: None,
 };

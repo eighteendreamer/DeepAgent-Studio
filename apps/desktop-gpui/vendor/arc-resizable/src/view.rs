@@ -2,45 +2,20 @@
 use std::rc::Rc;
 
 use arc_motion::{arc_spring, is_reduced_motion};
-use arc_tokens::{Radii, Shadows};
+use arc_tokens::Radii;
 use gpui_kit::{
     App, ElementId, Hsla, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement, PathBuilder, RenderOnce, Role, SharedString, Styled,
-    TestSupportExt as _, Window, canvas, div, point, prelude::*, px,
+    MouseUpEvent, ParentElement, RenderOnce, Role, SharedString, Styled, TestSupportExt as _,
+    Window, canvas, div, prelude::*, px,
 };
 use gpui_kit::{Entity, component::ActiveTheme, relative};
 
 use crate::{ResizablePanel, ResizableState, geometry::*};
 
-fn paint_horizontal_chevron(
-    cx: f32,
-    cy: f32,
-    point_right: bool,
-    vertical: bool,
-    color: Hsla,
-    window: &mut Window,
-) {
-    let dir = if point_right { 1.0_f32 } else { -1.0_f32 };
-    let mut b = PathBuilder::stroke(px(1.75));
-    let coord = |a, b| {
-        if vertical {
-            point(px(cx + b), px(cy + a))
-        } else {
-            point(px(cx + a), px(cy + b))
-        }
-    };
-    b.move_to(coord(-1.6 * dir, -3.6));
-    b.line_to(coord(2.0 * dir, 0.));
-    b.line_to(coord(-1.6 * dir, 3.6));
-    if let Ok(path) = b.build() {
-        window.paint_path(path, color);
-    }
-}
-
 type LayoutChangeCallback = Rc<dyn Fn(&[f32], &mut Window, &mut App)>;
 
 /// Arc `ResizablePanels` — horizontal split pane group with 1:1 divider drag, `44px` rubber-band
-/// resistance past limits, collapsible panes with restore tabs, double-click reset, and keyboard resizing.
+/// resistance past limits, collapsible panes controlled by host buttons, double-click reset, and keyboard resizing.
 #[derive(IntoElement)]
 pub struct ResizablePanels {
     id: ElementId,
@@ -824,83 +799,6 @@ impl RenderOnce for ResizablePanels {
                             .rounded(Radii::PILL)
                             .bg(grip_bg)
                             .opacity(grip_p),
-                    );
-                }
-
-                if mode != DividerCollapseMode::Open {
-                    let restore_state = internal.clone();
-                    let restore_index = if mode == DividerCollapseMode::Before {
-                        handle_idx
-                    } else {
-                        index
-                    };
-                    let point_right = mode == DividerCollapseMode::Before;
-                    let tab_left = if point_right { 11.0 } else { -16.0 };
-                    let tab_border = if is_hovered {
-                        colors.border_strong
-                    } else {
-                        colors.border
-                    };
-                    let tab_icon = if is_hovered {
-                        colors.foreground
-                    } else {
-                        colors.text_secondary
-                    };
-                    divider = divider.child(
-                        div()
-                            .id(ElementId::NamedChild(
-                                self.id.clone().into(),
-                                format!("restore-{handle_idx}").into(),
-                            ))
-                            .test_support()
-                            .role(Role::Button)
-                            .aria_label("恢复面板")
-                            .on_click(move |_, window, cx| {
-                                restore_state.update(cx, |state, cx| {
-                                    state.set_open(restore_index, true, cx)
-                                });
-                                window.refresh();
-                            })
-                            .absolute()
-                            .when(!vertical, |d| {
-                                d.left(px(tab_left))
-                                    .top(relative(0.5))
-                                    .mt(px(-20.))
-                                    .w(px(18.))
-                                    .h(px(40.))
-                            })
-                            .when(vertical, |d| {
-                                d.top(px(tab_left))
-                                    .left(relative(0.5))
-                                    .ml(px(-20.))
-                                    .h(px(18.))
-                                    .w(px(40.))
-                            })
-                            .rounded(Radii::PILL)
-                            .border_1()
-                            .border_color(tab_border)
-                            .bg(colors.surface)
-                            .shadow(Shadows::resting(theme.mode))
-                            .child(
-                                canvas(
-                                    |_, _, _| {},
-                                    move |bounds, _, window, _| {
-                                        let cx_pt = f32::from(bounds.origin.x)
-                                            + f32::from(bounds.size.width) * 0.5;
-                                        let cy_pt = f32::from(bounds.origin.y)
-                                            + f32::from(bounds.size.height) * 0.5;
-                                        paint_horizontal_chevron(
-                                            cx_pt,
-                                            cy_pt,
-                                            point_right,
-                                            vertical,
-                                            tab_icon,
-                                            window,
-                                        );
-                                    },
-                                )
-                                .size_full(),
-                            ),
                     );
                 }
 

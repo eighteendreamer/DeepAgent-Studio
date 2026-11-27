@@ -1,6 +1,7 @@
 #![recursion_limit = "256"]
 
 mod assets;
+mod backend;
 mod features;
 mod feedback;
 mod host;

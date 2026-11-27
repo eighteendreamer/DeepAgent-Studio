@@ -20,7 +20,7 @@ pub(crate) fn open_expanded(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandl
     handle
 }
 
-fn open_with_height(cx: &mut TestAppContext, height: f32) -> gpui_kit::AnyWindowHandle {
+pub(crate) fn open_with_height(cx: &mut TestAppContext, height: f32) -> gpui_kit::AnyWindowHandle {
     cx.update(|cx| {
         gpui_kit::init(cx);
         crate::theme::init(cx);
@@ -56,13 +56,29 @@ fn every_settings_route_mounts_its_own_content(cx: &mut TestAppContext) {
             if page.id == "settings.about" {
                 assert!(window.find("about-page").visible());
                 assert!(window.try_find("settings-pending").is_none());
+            } else if let Some(id) = match page.id {
+                "settings.usage" => Some("usage-page"),
+                "settings.general" => Some("general-page"),
+                "settings.config" => Some("config-page"),
+                "settings.models" => Some("models-page"),
+                "settings.project_map_debug" => Some("project-map-debug-page"),
+                "settings.git" => Some("git-page"),
+                "settings.personalize" => Some("personalize-page"),
+                "settings.browser" => Some("browser-page"),
+                "settings.archive" => Some("archive-page"),
+                "settings.computer" => Some("computer-page"),
+                "settings.worktree" => Some("worktree-page"),
+                _ => None,
+            } {
+                assert!(window.find(id).visible());
+                assert!(window.try_find("settings-pending").is_none());
             } else {
                 assert_eq!(window.find("settings-pending").label(), Some(page.label));
                 assert!(window.find(format!("settings-page-{}", page.id)).visible());
             }
         }
         window.click("settings.usage", cx);
-        assert_eq!(window.find("settings-pending").label(), Some("使用统计"));
+        assert!(window.find("usage-page").visible());
         assert!(window.try_find("about-page").is_none());
     })
     .unwrap();
@@ -288,7 +304,7 @@ fn settings_menu_opens_above_gear_and_enters_full_settings_frame(cx: &mut TestAp
         assert!(window.try_find("chat-page").is_none());
         assert!(window.find("settings-frame").visible());
         assert_eq!(window.find("settings-frame").label(), Some("使用统计"));
-        assert_eq!(window.find_all("settings-pending").len(), 1);
+        assert!(window.find("usage-page").visible());
         for category in crate::plugins::registry::settings_pages() {
             assert!(window.try_find(category.id).is_some());
         }
@@ -349,16 +365,14 @@ async fn settings_sidebar_collapses_without_losing_category_or_affecting_chat(
             window.click("nav-settings", cx);
             window.within("popup-menu").click(2usize, cx);
             window.click("settings.general", cx);
-            let expanded_width = window.find("settings-pending").bounds().size.width;
+            let expanded_width = window.find("general-page").bounds().size.width;
             window.click("toggle-directory", cx);
             assert!(
                 window.try_find("settings-categories").is_none(),
                 "title bar must collapse the settings sidebar"
             );
             assert_eq!(window.find("settings-frame").label(), Some("常规"));
-            assert!(
-                window.find("settings-pending").bounds().size.width > expanded_width + px(200.)
-            );
+            assert!(window.find("general-page").bounds().size.width > expanded_width + px(200.));
             assert_eq!(window.find("navigation-rail").bounds().size.width, px(64.));
             window.click("toggle-directory", cx);
             assert!(window.find("settings-categories").visible());

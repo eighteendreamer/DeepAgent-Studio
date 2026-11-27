@@ -8,7 +8,7 @@
 
 ```powershell
 cargo run --manifest-path apps/desktop-gpui/Cargo.toml -j 2
-cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check
+cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml -p deepagent-desktop-gpui -p arc-resizable -- --check
 cargo check --manifest-path apps/desktop-gpui/Cargo.toml -j 2
 cargo test --manifest-path apps/desktop-gpui/Cargo.toml -j 2
 cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- -D warnings
@@ -22,15 +22,15 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 - `src/host.rs`：Kit TitleBar、64px 常驻导航和保留页面实体的插件插槽，不含页面业务。
 - `src/host/settings_menu.rs`：Kit DropdownMenu / PopupMenu；点击齿轮仅弹出菜单，“设置”进入默认的使用统计分类，Escape 或点击外部关闭。
 - `src/host/more_menu.rs`：更多菜单含插件、自动化、无限画布、远程连接；插件、自动化、远程连接走总路由，画布复用独立窗口。
-- `src/host/workspace_frame.rs`、`src/ui/workspace_directory.rs`：对话、技能、知识库、插件、自动化共用项目侧栏及唯一 Kit 尺寸/显隐状态；设置和远程保留各自分类/连接侧栏。
+- `src/host/workspace_frame.rs`、`src/ui/workspace_directory.rs`：对话、技能、知识库、插件、自动化共用项目侧栏及唯一 Arc 尺寸/显隐状态；设置和远程保留各自分类/连接侧栏。
 - `src/ui/sidebar_layout.rs`：项目目录、设置、远程共用的 Arc-rs Resizable panels 两栏布局；各调用方保留自己的组件状态，收起回收空间、展开恢复栏宽。
 - `src/features/search/`：Kit Dialog 搜索弹窗，自动聚焦、Esc/外部/关闭按钮关闭、焦点恢复和每次打开清空查询；会话搜索数据未接入。
 - `src/host/settings_frame.rs`：设置公共外壳，只组合分类导航、收纳、Resizable 和路由挂载的内容。
 - `src/host/actions.rs`：typed HostAction；复制页面文本和打开三个固定公开仓库地址，复制后读回验证。
 - `src/plugins/mod.rs`：编译期页面插件契约，不是工具注册表或第三方插件 ABI。
 - `src/plugins/registry.rs`：唯一总路由表，统一查找、挂载页面；设置导航由同表派生，保留旧版 20 个分类 ID/顺序。Host 首次访问才挂载，切换后保留页面实体。
-- `src/plugins/settings/<category>/mod.rs`：每项设置各自一个目录，拥有自己的 ID、标题、图标和挂载入口；后续视图、状态和测试放入对应目录。当前 19 项尚无业务实现，仅复用 `settings/pending.rs` 的通用空状态组件。
-- `src/plugins/chat/view.rs`：对话右侧和底部终端均用 Arc-rs Resizable panels，底部使用同组件的纵向适配；公共左侧全高，上部对话/右区、下部跨两区。按钮、拖动、恢复舌片和键盘共用组件状态。
+- `src/plugins/settings/<category>/mod.rs`：每项设置各自一个目录，拥有自己的 ID、标题、图标和挂载入口；后续视图、状态和测试放入对应目录。已接入的内容与缺项逐项见迁移台账；尚未实现的分类保留独立入口与明确空状态。桌宠按用户要求暂缓迁移。
+- `src/plugins/chat/view.rs`：对话右侧和底部终端均用 Arc-rs Resizable panels，底部使用同组件的纵向适配；公共左侧全高，上部对话/右区、下部跨两区。按钮、拖动和键盘共用组件状态；全部恢复舌片已移除。
 - `vendor/arc-resizable/`：从 Arc-rs `ef516f09` 提取的 MIT 组件，复用原 arc-motion 弹簧与 arc-tokens；分离 geometry、panel、state、view，补齐纵向、填满容器、外部保留状态、按钮收纳和像素尺寸。来源/适配范围与 LICENSE 随源码保留。
 - `src/plugins/chat/workspaces.rs`：右/底部框架子区域；未接入的业务入口禁用，不假装已启动终端或打开真实工具。
 - `src/plugins/skills/`、`knowledge/`、`extensions/`、`automation/`、`canvas/`、`remote/`：六个页面各自目录，经唯一总路由挂载。当前只完成框架；技能页签、知识图谱/列表模式和搜索字段状态在进程内保留，未接入真实列表和管理动作。
@@ -45,11 +45,11 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 - `build.rs`：读取原产品元数据，失败明确中止，不静默使用伪版本。
 - `src/tests.rs`：真实 GPUI 控件事件覆盖联系复制/重试计时、弹窗/焦点、窄窗、语言、主题、固定链接和嵌入资源（测试平台，无真实外部操作）。
 
-本预览不启动模型、PTY 或工作流，不读取生产密钥，也不写用户数据库和配置。打开链接只使用固定公开 HTTPS URL；复制原页面联系资料或项目地址，不记录剪贴板内容。语言、Light / Dark 和项目地址复制为底部隔离的预览工具，不代表生产设置已迁移。
+设置页已通过 `src/backend.rs` 直接复用原 AppCore 服务。普通启动会解析原应用的数据根和数据库，保存设置会写入同一存储，密钥仍由原 SqliteSecretStore / KeychainStore 管理；测试不会回读已有密钥到输入框。原生验收请使用下方隔离路径。模型拉取与搜索测试只由用户主动触发，搜索测试经过原 ChatService / Kernel / 审批与取消链。聊天发送、PTY、工作流执行仍未迁移。语言与完整主题偏好的消费尚有缺项，底部预览工具不能代表所有设置已生效。
 
 关于页已加入两位开发者、原始头像、联系字段、支持二维码及 Kit Dialog。原按钮中心缩放动效、自定义主题、DPI/IME 和真实浏览器最终导航仍有验收缺项；完整状态以台账为准。
 
-框架操作：启动时项目目录、右侧工作区、底部终端默认收起，导航常驻，对话区占据剩余空间。标题栏左侧图标控制左区；内容右上角两个图标分别控制右区、底区；也可点击边缘舌片展开，底部 X 收起底区。首次展开分别恢复 280px、360px、240px，之后保留调整值；双击分隔条回到默认收起。设置分类栏和远程连接栏仍默认展开，保持各自独立状态。当前布局/草稿仅在本次进程和页面切换间保留，不保存生产设置或会话。
+框架操作：启动时项目目录、右侧工作区、底部终端默认收起，导航常驻，对话区占据剩余空间。标题栏左侧图标控制左区；内容右上角两个图标分别控制右区、底区；全部边缘恢复舌片已移除，底部 X 收起底区。首次展开分别恢复 280px、360px、240px，之后保留调整值；双击分隔条回到默认收起。设置分类栏和远程连接栏仍默认展开，保持各自独立状态。当前布局/草稿仅在本次进程和页面切换间保留，不跨进程保存布局或草稿；已接入的设置独立保存。
 
 导航“新对话”和项目侧栏“新对话”共用同一动作：返回开始界面并聚焦输入框，沿用原 StartView 的未发送草稿保留行为；不立即创建持久会话。搜索只打开弹窗，不切换页面。无限画布沿用原独立窗口入口，重复点击聚焦已有窗口；窗口内容为待迁移占位，不代表画布引擎已实现。
 
@@ -59,9 +59,9 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 
 设置页也复用同一 Arc 分栏适配：标题栏左上角按钮可收起/展开分类栏，收起时内容区回收空间，最左导航常驻。初始栏宽 220px，可调范围 200～420px；当前分类与调整后的宽度在收起/恢复间保留，设置和对话分别保留各自的侧栏状态（仅本次进程）。
 
-Arc 分栏交互：1px 分隔线、13px 拖动范围；悬停/聚焦握柄弹簧伸展，拖动 1:1 跟随，边界外 44px 渐近阻尼，松手弹回；拖到底收起，箭头舌片恢复；双击复位，方向键以 16px/Shift 64px 调整，Enter 收起/恢复，Home/End 到边界。底部终端对应上下方向键；输入框按键不触发分栏操作，减少动画偏好会直接到目标状态。
+Arc 分栏交互：1px 分隔线、13px 拖动范围；悬停/聚焦握柄弹簧伸展，拖动 1:1 跟随，边界外 44px 渐近阻尼，松手弹回；拖到底收起，使用现有标题栏/工作区按钮恢复；双击复位，方向键以 16px/Shift 64px 调整，Enter 收起/恢复，Home/End 到边界。底部终端对应上下方向键；输入框按键不触发分栏操作，减少动画偏好会直接到目标状态。
 
-原生窗口已验证三条分隔线拖动、终端拖动收起/舌片恢复和双击复位；此前 Kit 自动拖动未观察到变化的缺项保留为历史记录。Windows 自动化验收曾在关闭窗口后出现 AccessKit UIA 无效句柄 panic，退出稳定性、跨 DPI 和长时使用仍待验收，当前不作为稳定发行入口。
+原生窗口已验证三条分隔线拖动、终端拖动收起/按钮恢复和双击复位；此前 Kit 自动拖动未观察到变化的缺项保留为历史记录。Windows 自动化验收曾在关闭窗口后出现 AccessKit UIA 无效句柄 panic，退出稳定性、跨 DPI 和长时使用仍待验收，当前不作为稳定发行入口。
 
 组件依据：[Arc-rs Resizable panels 源码](https://github.com/eighteendreamer/Arc-rs/blob/ef516f09ab6a0d0b60285feb7a48fbff74786e52/crates/arc-ui/src/disclosure/resizable_panels.rs)。上游只有横向演示 API，纵向终端与现有按钮控制由本地适配补齐，未宣称是上游现成能力。
 
@@ -72,3 +72,15 @@ Arc 分栏交互：1px 分隔线、13px 拖动范围；悬停/聚焦握柄弹簧
 - [终端和画布 Rust 库选型](../../docs/ui/gpui-terminal-canvas-research.md)
 
 “代码已写”“预览已验证”“正式切换”是不同状态。以台账的实测结果为准。
+
+## 隔离数据运行
+
+```powershell
+$env:DEEPAGENT_DATA_ROOT='D:/code/DeepAgent-Studio/.tmp/gpui-preview/user-data'
+$env:DEEPAGENT_DB_PATH='D:/code/DeepAgent-Studio/.tmp/gpui-preview/user-data/deepagent.db'
+cargo run --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2
+```
+
+这些变量只用于当前启动进程，不修改系统环境。控件测试使用独立内存数据库、临时目录和 MemorySecretStore，不读取生产数据。原 WebView 的 localStorage 偏好尚未导入；原生 UI 偏好保存在同一个 DocumentStore 的 `native_ui_preferences_v1` collection，运行时设置继续由 SettingsService 维护。
+
+设置源码盘点与逐项缺口见 [核对表](../../docs/ui/gpui-settings-migration-checklist.md)。

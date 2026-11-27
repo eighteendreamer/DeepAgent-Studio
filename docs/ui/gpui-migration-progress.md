@@ -1,6 +1,6 @@
 # GPUI 页面与功能迁移台账
 
-更新：2026-11-27。方案见 [gpui-migration-plan.md](gpui-migration-plan.md)。
+更新：2026-11-28。方案见 [gpui-migration-plan.md](gpui-migration-plan.md)。
 
 ## 状态口径
 
@@ -36,7 +36,7 @@
 | S01 | 左下齿轮菜单 | SidebarSettingsMenu | `src/host/settings_menu.rs` | 预览已验证（部分） | 向上弹出、设置导航、Escape/外部关闭及重新展开通过；登录状态、桌宠切换和退出登录未接入，不能显示已验证登录或执行真实动作；原 MorphingMenu 动效未等价迁移 | 旧应用 |
 | S02 | 整体设置页面框架 | SettingsSidebar、SettingsView | `src/plugins/registry.rs`、`src/plugins/settings/`、`src/host/settings_frame.rs` | 预览已验证（框架） | 20 个分类 ID/顺序、滚动、选中项、返回与内容插槽；默认使用统计。只有 About 使用已有原生插件，其余 19 个分类内容仍待逐项迁移 | 旧应用 |
 | S03 | 设置分类栏收起、展开与调宽 | App DirectoryFrame、SettingsSidebar | `src/host.rs`、`settings_frame.rs`、`src/ui/sidebar_layout.rs` | 预览已验证（部分） | R011 共用 Arc-rs 分栏与组件状态；分类、调宽恢复及设置/对话独立性回归通过。原生设置收起记录见 R006，跨进程保存、设置专项原生拖动/DPI 仍待验收 | 旧应用 |
-| S04 | 设置独立目录与总路由 | SettingsView、settingsCategories | `src/plugins/settings/<category>/`、`src/plugins/registry.rs` | 预览已验证（结构） | 20 项各自目录提供元数据与挂载入口；唯一总路由派生侧栏，首次访问挂载并保留实体。About 保留原实现，其余 19 项仅共用无业务占位，真实设置业务未迁移 | 旧应用 |
+| S04 | 设置独立目录与总路由 | SettingsView、settingsCategories | `src/plugins/settings/<category>/`、`src/plugins/registry.rs` | 预览已验证（结构） | 20 项各自目录提供元数据与挂载入口；唯一总路由派生侧栏，首次访问挂载并保留实体。设置业务接入进度见 R013 和独立核对表；未完成的分类继续保留独立占位，桌宠暂缓 | 旧应用 |
 | N01 | 新对话功能按钮 | App `onNewChat`、StartView | `src/host.rs`、`src/plugins/chat/mod.rs` | 预览已验证（开始页动作） | 导航和公共侧栏两按钮回到开始页并聚焦，沿用未发送草稿保留语义；没有立即创建持久会话，首次发送/模型链路仍未迁移 | 旧应用 |
 | N02 | 搜索弹窗 | SearchModal、CommandPalette | `src/features/search/` | 预览已验证（框架） | 输入自动聚焦、Esc/外部/关闭按钮关闭、焦点恢复、重开清空查询；近期会话、正文搜索、缓存/重试、结果导航与快捷键未接入 | 旧应用 |
 | N03 | 更多入口菜单 | AppNavigationRail OVERFLOW_NAV | `src/host/more_menu.rs` | 预览已验证（框架） | 右侧弹出插件/自动化/无限画布/远程连接，切换及选中样式；原 SlidingPill/MorphingMenu 精确动效未等价迁移 | 旧应用 |
@@ -47,7 +47,7 @@
 | F05 | 远程连接页面框架 | RemoteSidebar、RemoteEmptyState | `src/plugins/remote/`、`src/ui/sidebar_layout.rs` | 预览已验证（框架） | 对齐返回主窗口、选择连接和原空状态；共用侧栏布局，收起/展开/调宽恢复，返回进入前页面；选择弹窗仅框架，创建/导入、SSH 配置/信任/连接、终端/传输均未接入 | 旧页面 |
 | C00 | 无限画布独立窗口入口 | `openStudioCanvasWindow` | `src/host/detached_window.rs`、`src/plugins/canvas/` | 预览已验证（窗口框架） | 独立窗口、已有窗口复用和关闭后重开；内容仅待迁移状态，不代表节点、平移缩放或画布内核已实现 | 旧画布 |
 | T01 | 终端：VT 仿真和显示 | `plugins/TerminalPlugin.tsx`（xterm） | — | 专项调研 | alacritty_terminal、gpui-terminal、bezel-terminal 候选；尚无原生终端 | xterm |
-| T00 | 终端：可调分栏面板外壳 | BottomPanelWorkbench | `src/plugins/chat/view.rs`、`vendor/arc-resizable/` | 预览已验证（面板） | 与左右栏使用同一 Arc 组件的纵向实现；拖高、阻尼回弹、收起/舌片恢复、双击/键盘和弹簧测试通过，原生拖动/收起/恢复/复位已验证；VT/PTY、终端内容和会话均未迁移 | 旧终端 |
+| T00 | 终端：可调分栏面板外壳 | BottomPanelWorkbench | `src/plugins/chat/view.rs`、`vendor/arc-resizable/` | 预览已验证（面板） | 与左右栏使用同一 Arc 组件的纵向实现；拖高、阻尼回弹、收起/按钮恢复、双击/键盘和弹簧测试通过，原生拖动/收起/恢复/复位已验证；VT/PTY、终端内容和会话均未迁移 | 旧终端 |
 | T02 | 终端：IME、键鼠、选择、搜索、链接 | xterm 及 terminal 子目录 | — | 待迁移 | 中文/emoji、鼠标模式、bracketed paste 和查询响应 | xterm |
 | T03 | 终端：会话订阅、重连、resize、锁和租约 | controller、deepagent-terminal、AppCore | — | 待迁移 | 复用原 backend；不得另起第二套 PTY | 旧工作台 |
 | T04 | 终端：分屏/标签/广播/快捷命令/历史 | `TerminalWorkspace.tsx` 等 | — | 待迁移 | 每项逐条补齐，不因能显示 ANSI 就标终端完成 | 旧工作台 |
@@ -67,9 +67,9 @@
 | 技能 / 插件 | SkillsView、PluginsViewReal | 页面框架已加入（F01/F03）；发现、详情、安装/启用、配置和生命周期待迁移 |
 | 自动化 / 知识库 | AutomationView、KnowledgeView、KnowledgeGraph | 页面框架已加入（F02/F04）；增删改查、运行、图谱、检索待迁移 |
 | 远程 / 文件 / Git | remote、FilesPlugin、FilePreviewPlugin、git | 远程页面框架已加入（F05）；SSH 信任、连接、传输、预览、diff 等待迁移 |
-| 设置：基础 | General、Personalize、Appearance、Shortcuts、About | About 部分实现中；其余及 About 缺项见功能台账 |
-| 设置：运行与开发 | Models、Env、MCP、Hooks、Config、Computer、Browser、RuntimeResource、Git、Worktree | 全部待迁移；实际分类 ID 以 settingsCategories.ts 为准 |
-| 设置：其他 | Usage、Archive、Connections、Pet、ProjectMapDebug | 全部待迁移 |
+| 设置：基础 | General、Personalize、Appearance、Shortcuts、About | General、Personalize 内容与服务接入见 R013；Appearance、Shortcuts 尚未完成；About 缺项保留 |
+| 设置：运行与开发 | Models、Env、MCP、Hooks、Config、Computer、Browser、RuntimeResource、Git、Worktree | Config、Models、Browser、Git 已有内容及服务接入，Computer/Worktree 对齐原版现有行为；Env、MCP、Hooks、RuntimeResource 未完成，见 R013 |
+| 设置：其他 | Usage、Archive、Connections、Pet、ProjectMapDebug | Usage、Archive 已接原服务；ProjectMapDebug 偏好已写但消费面板未迁移；Connections 未完成；Pet 按用户要求暂缓 |
 | 工作台插件 | Browser、Recording、SideChat、ProjectMap、FilePreview | 全部待迁移，页面与插件内容分别验收 |
 | 无限画布 | CanvasApp、workflow | 独立窗口框架见 C00，显示内核仍在专项调研，生产区域未替换 |
 | 终端工作台 | TerminalPlugin、TerminalWorkspace | 仅专项调研，生产区域未替换 |
@@ -311,6 +311,75 @@ README、规则和执行方案已更新。仅独立 GPUI workspace 增加 Arc �
 
 本轮仅改独立 GPUI 预览的初始布局及相关组件恢复逻辑。README 同步；没有修改原 React/Tauri、生产配置/数据或终端业务，未运行旧 `pnpm build` / 根 Rust workspace 全量测试。跨进程布局、跨 DPI 和历史退出问题仍未验收；正式切换页面与旧前端删除仍为 0。
 
+### R013 — 2026-11-28：移除恢复舌片，多类设置逐页接入（全量迁移未完成）
+
+本轮授权范围为原设置的全部内容与接口，用户随后明确**桌宠先不处理**。保留旧 Tauri/React，未切换生产入口；不是 20 分类整页交付。
+
+#### 组件与公共边界
+
+- `vendor/arc-resizable/src/view.rs` 删除所有左/右/底部 `restore-*` 舌片与 chevron 绘制。默认收起、按钮恢复、拖动、阻尼、弹簧、双击复位和分隔条键盘交互保留，继续只有一份组件状态。
+- `src/backend.rs` 直接持有原 SettingsService、ArchiveService、CostService、TrustService、SessionStateService、HarnessModelService 和 ChatService；共用原 Database、DocumentStore、SqliteSecretStore / KeychainStore。磁盘/网络工作离开 GPUI 事件线程，失败不覆盖已保存值，允许重新加载。
+- `src/backend/approvals.rs` 只展示原 AppCore 的 ApprovalRequestDto，普通 Kit Dialog 回答 single_call；不另建审批中心。窗口或接收端失效时未消费的审批拒绝，搜索测试取消调用原 request_cancel。
+- `PagePlugin.on_activate` 仅供保留实体回到页面时刷新；统计、归档重新进入时读取当前原服务数据，导航仍来自唯一总路由。
+- 原本属于 localStorage / React state 的 UI 偏好单列至原 DocumentStore 的 `native_ui_preferences_v1`；运行时设置只调用 SettingsService。**尚未导入原 WebView localStorage，也不代表尚未迁移的聊天/Git/项目地图消费者已应用这些偏好。**
+- 浏览器域名校验从原 Tauri 壳移到 `BrowserSettings::normalize_domains` / `SettingsService::set_browser_settings`，原 Tauri command 复用校验并保留禁用/重新验证 WebView 的副作用。没有改 command 的 TypeScript 类型或 DTO。原生设置变更对另一进程已打开的旧 WebView 的即时通知尚未实现。
+- `KnowledgeService::attach_personalization` 开放为明确的公共绑定边界，重置复用已有删除及 reset watermark 实现；没有新增记忆存储。
+
+#### 分类与功能级状态
+
+| 分类 / 独立目录 | 已写内容与后端 | 已验证 / 尚未完成 |
+| --- | --- | --- |
+| 使用统计 `settings/usage` | 原 CostService 账本；7/30/90/今年、模型过滤、汇总与缓存/成本、两年热力图、色阶悬停/锁定、日期选择及键盘、日详情、Kit LineChart、模型统计 | 数据算法/闰年/缺日/未定价、非零账本过滤及热力图键盘选择回归通过；原生空数据已显示。原版双列布局、表格精确视觉、波浪入场及 tooltip spring 未完全复现 |
+| 常规 `settings/general` | 工作模式、3 权限预设显隐、allow/ask/deny、4 执行防护、信任撤销、输出风格、打开目标、shell、环境/语言/跟进/审阅/建议、弹窗/听写/通知区块 | 原服务开关及本地偏好真实控件回归通过；状态处理与区块渲染分文件。全局语言切换、通知/聊天消费端未迁移；原版未接动作的导入/听写按钮保留文案并禁用说明 |
+| 配置 `settings/config` | 沙箱、tool-search/阈值、4 引擎开关/拖动/上下键排序、状态灯/tooltip/测试时间、SearXNG 地址、AnySearch masked key 保存/清除/官网、策略/排序、技能目录/预算/AI 复审/模型、依赖区块 | 原配置持久化、排序/预算控件回归通过。联网测试接原 ChatService/Kernel/审批/取消及持久状态；未用真实 API key 或公网服务验收；原生页面的审批弹窗/取消端到端路径仍待隔离验收。原版 approval/dependencies 仅 UI 状态，未伪装成运行时策略；原版未接打开配置/诊断/重装操作仍无动作 |
+| 模型 `settings/models` | 原 HarnessModelService；供应商列表/状态/增改删/普通确认/协议/余额类型/官网/密钥/图标上传；拉取/搜索/虚拟模型列表/激活；模型显示名/容量/协议继承/思考能力/档位 wire/default/format 编辑 | 1500 行隔离注册表验证虚拟渲染、编辑保存、非法输出容量拒绝、激活及供应商编辑通过；未向真实模型服务请求，图片上传与精确原生视觉仍待验收 |
+| 个性化 `settings/personalize` | 欢迎名称、自定义指令、记忆开关、跳过工具对话、普通 Dialog 重置；原 SettingsService / KnowledgeService | 保存、标准化、失败值保留和重置 watermark 回归通过；真实控件 Enter 保存/导航回读、32 UTF-16 单位输入约束已接入，切换记忆开关不覆盖未保存指令草稿的回归通过。欢迎前缀/300px 文本区和保存按钮位置恢复；精确文案与全局欢迎语消费仍需核对 |
+| Git `settings/git` | 分支前缀、push 确认、批量暂存、自定义指令；独立 model，前缀按原规则标准化 | 保存、重载和前缀控件回归通过；原 WebView localStorage 导入与尚未迁移的 native Git 消费端未完成，不能声称 Git 业务已全面应用 |
+| 浏览器 `settings/browser` | 启用/截图/approval、域名黑白名单增删；原服务及统一域名校验 | 失败不覆盖、规范化、真实控件增删通过；approval 下拉的精确展示与跨进程旧 WebView 失效通知仍待对齐 |
+| 归档 `settings/archive` | 原 ArchiveService 列表/刷新/恢复/软删除/全部删除、当地时区时间、重进页刷新 | 非空隔离会话的控件恢复、单个软删除、回收后恢复、全部软删除通过；验证归档/回收状态继续阻止运行准入。未操作用户归档；真实窗口非空列表的精确视觉仍待验收 |
+| 工作树 `settings/worktree` | 原版刷新入口和空状态 | 原版没有工作树管理接口或刷新业务；本轮不伪造数据与管理成功 |
+| 电脑操控 `settings/computer` | 原 Chrome 未连接状态、安装普通 Dialog、原内容与特性 | 原版安装按钮只关闭弹窗，没有实际扩展安装接口；本轮未安装浏览器扩展，不能声称已支持电脑操控 |
+| 项目地图调试 `settings/project_map_debug` | 复现 Debug 入口显示开关、保存/重载；隐藏入口同时清 enabled，公共偏好归 `features/project_map` | 状态规则回归通过；原生项目地图面板尚未迁移，尚无实际消费端；旧 localStorage 未导入 |
+| 关于 `settings/about` | 保留已有实现 | 既有缺项继续保留；未因本轮改成整页完成 |
+| 外观 / 快捷键 / 资源 / MCP / Hooks / SSH 连接 / 环境 | 已完成源码及服务契约盘点，入口和目录保留 | **尚未完成业务迁移**，下一批继续逐项实施，不以通用 JSON 编辑器替代内容 |
+| 桌宠 `settings/pet` | 原目录与旧入口保留 | **按用户要求暂缓迁移**，本轮不改其窗口、资源与后端 |
+
+完整原版入口与子组件清单见 [gpui-settings-migration-checklist.md](gpui-settings-migration-checklist.md)。
+
+#### 验证记录
+
+- 先前基线：应用 34/34、组件 2/2 通过；最终应用 **41/41**、组件 **2/2** 通过。真实控件测试覆盖个性化、Git、浏览器、常规、配置、归档、非零统计和 1500 行模型注册表；使用内存数据库 / 临时根 / MemorySecretStore。
+- 新增常规与配置测试先暴露真实问题：测试显示设备将超高窗口限制为 1080px，长页面测试需真实滚动；排序手柄补显式焦点绑定与点击聚焦。修复后相关 5/5 控件测试通过，没有绕过事件处理直接改状态。
+- 配置排序进一步改为按 engine id 保留元素与 FocusHandle；连续两次上下键排序后焦点仍跟随同一引擎，回归通过。个性化补 welcome Enter / 32 单位约束及未保存指令草稿保护；保存按钮恢复右侧自然宽度。
+- 原 Tauri `workspace_browser::tests` 3/3 已通过。旧 `pnpm exec tsc --noEmit` 已通过；完整 `pnpm build` 被既有 plugin logos 库存 9 与预期 10 不匹配阻塞，未修改无关库存；单独 `pnpm exec vite build` **通过（4m17s）**，保留既有 externalized module / chunk size 提示。
+- 根 `cargo test --workspace --offline` 最初缺 aws-lc-rs 1.19.0 缓存；locked 在线补齐后 `-j 2` 因 Windows mmap 页面文件不足（1455）失败。再用 locked/offline `-j 1` 越过 CLI 编译后，停在已有 `subagent_resume_tests.rs:449` 的 TrackedSubagent 初始化缺少 view 字段（E0063）。该测试文件未改，未把全量测试写成通过。已另行验证本轮相关 AppCore 集成测试，见下表。
+- 首次 clippy 发现 Copy 类型多余 clone 和测试默认值字段重赋值，已修正；GPUI workspace `--all-targets ... -- -D warnings` 通过，最终收尾检查通过。共享变更三个文件的显式 rustfmt --check 通过，未对无关 path crates 执行全量格式化。
+- 历史 LNK4098 / AccessKit 退出、跨 DPI、长期运行和全局语言/主题缺项保留。正式入口切换仍为 0，旧前端删除仍为 0。
+
+#### 原生窗口验收
+
+使用 `.tmp/gpui-migration-r013/user-data` 隔离根重建启动。确认默认三边收起无恢复舌片，配置页四引擎与状态/地址/策略区域可滚动显示，模型两供应商与嵌入图标、配置弹窗和 Esc 关闭可用，模型页分类栏收起后回收空间；最终个性化欢迎前缀、300px 指令编辑区及右侧自然宽度保存按钮已显示。原生布局、控件测试与正式入口切换分开记录。
+
+本机证据：`.tmp/gpui-migration-r013/no-restore-tabs.png`、`config-search.png`、`provider-editor.png`、`models-sidebar-collapsed.png`、`personalize-final.png`；截图位于忽略目录，未提交产物，未输入真实凭据或自动调用公网模型、SSH、PTY、安装器。
+
+依赖沿用当前锁定图：image 0.25.10、base64 0.22.1 用于供应商本地图片校验/编码，读取包元数据确认 MIT OR Apache-2.0。超过 1MB/非四种格式/解码失败拒绝；配置和 API key 不进入图片资源。图表继续使用已有 Kit，无新增 Plotters/GPU 绘制框架。
+
+#### 最终验证收尾
+
+| 检查 | 实际结果 |
+| --- | --- |
+| GPUI scoped `cargo fmt ... -- --check` / 共享三个文件显式 `rustfmt --check` / staged diff check | 通过 |
+| GPUI `cargo test ... --workspace --locked --offline -j 2` | 应用 41/41、Arc 组件 2/2 通过 |
+| GPUI `cargo clippy ... --workspace --all-targets --locked --offline -j 2 -- -D warnings` | 通过 |
+| 原生隔离窗口 | 重建启动及以上页面/弹窗/收纳检查通过；最终预览保留在个性化页 |
+| AppCore 模型集成 | 复用本轮根 workspace 构建、晚于共享源码变更生成的 `harness_model_service-50afcedccced907c.exe`，直接执行 27/27 通过；随后停止重复的默认 feature 构建以释放构建锁 |
+| `cargo test -p deepagent-app-core --features web --test web_search_status --locked --offline -j 2` | 1/1 通过（真实执行，非 0 项）；loopback 服务验证成功/失败状态跨重开持久化及配置变更后的过期结果拒绝，无公网模型请求 |
+| 原 Tauri 浏览器专项 / 旧 TypeScript | 原先本轮已跑 3/3 及 `tsc --noEmit` 通过，共享桥接源码未再改动 |
+| 旧前端 `pnpm exec vite build` | 通过，4m17s；完整 pnpm build 仍被原有插件图标 9/10 断言阻塞 |
+| 根 workspace 全量测试 | 未通过：第一次 Windows 1455；单并发重试停在原有 subagent_resume_tests.rs:449 缺少 view 字段，未修改该无关测试 |
+
+本批只作已验证的迁移检查点提交；没有宣称七类未完成设置、桌宠、终端/画布、生产入口或全量稳定性已经交付。
+
 ## 下一批准确入口
 
-由用户逐页指定本批页面的内容与交互，再按 F01～F05/N02/C00 的缺项继续；不要擅自把框架扩成第二套业务运行链。关于页 A04/A09、实机分隔条拖动等已有缺项保留。终端 T01 和画布 C01 仍先做隔离探针，通过前不切换旧显示区。每次提交记录实测，不把计划勾成完成。
+用户已授权逐页迁移全部设置（桌宠暂缓），继续外观、快捷键、资源、MCP、Hooks、SSH 连接与环境的真实内容和原后端；同时补 R013 已写分类的视觉、动效和消费端缺口。F01～F05/N02/C00 保留各自边界，不另造运行链。关于页 A04/A09、实机分隔条拖动等已有缺项保留。终端 T01 和画布 C01 仍先做隔离探针，通过前不切换旧显示区。每次提交记录实测，不把计划勾成完成。

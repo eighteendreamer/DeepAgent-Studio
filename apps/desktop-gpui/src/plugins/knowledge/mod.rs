@@ -8,4 +8,5 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     workspace_directory: true,
     mount: |window, cx| cx.new(|cx| view::KnowledgePage::new(window, cx)).into(),
     toggle_directory: None,
+    on_activate: None,
 };
