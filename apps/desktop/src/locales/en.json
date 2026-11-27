@@ -1462,7 +1462,41 @@
     "createFirst": "Create your first automation",
     "dailyBriefing": "Daily Briefing",
     "weeklyReview": "Weekly Review",
-    "projectMonitoring": "Project Monitoring"
+    "projectMonitoring": "Project Monitoring",
+    "desktopRequired": "Automations run in the desktop app",
+    "created": "Automation created",
+    "deleted": "Automation deleted",
+    "delete": "Delete",
+    "confirmDelete": "Confirm delete",
+    "cancel": "Cancel",
+    "nextRun": "Next {{time}}",
+    "noNextRun": "No upcoming run",
+    "recurring": "Recurring",
+    "once": "Once",
+    "expires": "Recurring tasks end 7 days after they are created",
+    "custom": "Custom schedule",
+    "customTitle": "New automation",
+    "promptLabel": "Prompt",
+    "promptPlaceholder": "What a fresh session should do when this runs",
+    "cronLabel": "Cron expression",
+    "cronHint": "minute hour day month weekday, for example 0 9 * * 1-5",
+    "recurringLabel": "Repeat",
+    "save": "Create",
+    "saving": "Creating",
+    "helpTitle": "How automations run",
+    "helpBody": "Each automation is a scheduled prompt. At the scheduled time it starts a new chat and does not carry the current conversation. Recurring tasks end 7 days after they are created.",
+    "chatPrompt": "I want to create an automation. First confirm when it should run, whether it repeats, and the exact work to do each time, then save it with cron_create. The prompt must stand alone in a later fresh session.",
+    "retry": "Retry",
+    "schedule": {
+      "dailyBriefing": "Every day at 09:00",
+      "weeklyReview": "Mondays at 09:00",
+      "projectMonitoring": "Weekdays at 18:00"
+    },
+    "prompts": {
+      "dailyBriefing": "Summarize progress since yesterday, open work, and what should be handled first today.",
+      "weeklyReview": "Review this week's completed work, blockers, and risks, then list next week's priorities.",
+      "projectMonitoring": "Check recent project changes, failed checks, and unfinished work, and report anything that needs attention now."
+    }
   },
   "chatView": {
     "tools": {

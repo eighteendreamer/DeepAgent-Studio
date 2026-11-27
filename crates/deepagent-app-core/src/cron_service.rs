@@ -103,24 +103,16 @@ impl CronService {
 #[async_trait]
 impl CronBackend for CronService {
     async fn create(&self, cron: String, prompt: String, recurring: bool) -> Result<String> {
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as i64;
-        let task = self
-            .scheduler
-            .store()
-            .add(cron, prompt, recurring, now_ms)?;
-        Ok(task.id)
+        Ok(self.create_task(cron, prompt, recurring)?.id)
     }
 
     async fn delete(&self, ids: Vec<String>) -> Result<usize> {
-        self.scheduler.store().remove(&ids)
+        self.delete_tasks(&ids)
     }
 
     async fn list(&self) -> Result<Vec<CronTaskSummary>> {
-        let tasks = self.scheduler.store().read()?;
-        Ok(tasks
+        Ok(self
+            .read_tasks()?
             .into_iter()
             .map(|task| {
                 let recurring = task.is_recurring();
@@ -132,6 +124,61 @@ impl CronBackend for CronService {
                 }
             })
             .collect())
+    }
+}
+
+impl CronService {
+    /// Read the same schedule document the cron tools mutate.
+    pub fn read_tasks(&self) -> Result<Vec<deepagent_runtime::schedule::ScheduledTask>> {
+        self.scheduler.store().read()
+    }
+
+    /// Persist one task after the shared evaluator accepts its next occurrence.
+    pub fn create_task(
+        &self,
+        cron: String,
+        prompt: String,
+        recurring: bool,
+    ) -> Result<deepagent_runtime::schedule::ScheduledTask> {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        self.scheduler.store().add(cron, prompt, recurring, now_ms)
+    }
+
+    /// Remove tasks by id. Unknown ids are a no-op and return how many matched.
+    pub fn delete_tasks(&self, ids: &[String]) -> Result<usize> {
+        self.scheduler.store().remove(ids)
+    }
+}
+
+/// Desktop projection of one persisted schedule. `next_run_at` uses the same
+/// evaluator as creation and polling.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduledTaskView {
+    pub id: String,
+    pub cron: String,
+    pub prompt: String,
+    pub recurring: bool,
+    pub created_at: i64,
+    pub next_run_at: Option<i64>,
+}
+
+impl ScheduledTaskView {
+    pub fn from_task(task: &deepagent_runtime::schedule::ScheduledTask) -> Self {
+        let next_run_at = deepagent_runtime::schedule::next_due(task)
+            .ok()
+            .map(deepagent_runtime::schedule::cron::local_to_epoch_ms);
+        Self {
+            id: task.id.clone(),
+            cron: task.cron.clone(),
+            prompt: task.prompt.clone(),
+            recurring: task.is_recurring(),
+            created_at: task.created_at,
+            next_run_at,
+        }
     }
 }
 

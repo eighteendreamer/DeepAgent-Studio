@@ -42,9 +42,7 @@ pub fn is_due(task: &ScheduledTask, now: PrimitiveDateTime) -> bool {
 
 /// One evaluator for creation, polling and missed-task projection. Stable
 /// reasons never include prompt contents or untrusted expression excerpts.
-pub(super) fn next_due(
-    task: &ScheduledTask,
-) -> std::result::Result<PrimitiveDateTime, &'static str> {
+pub fn next_due(task: &ScheduledTask) -> std::result::Result<PrimitiveDateTime, &'static str> {
     let from = epoch_ms_to_local(task.schedule_anchor_ms()).ok_or("anchor_out_of_range")?;
     let fields = parse_5_field(&task.cron).map_err(|_| "invalid_cron")?;
     next_local_match(&fields, from).ok_or("no_calendar_match_in_supported_range")

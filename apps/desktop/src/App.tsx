@@ -24,6 +24,7 @@ import { useTranslation } from "react-i18next";
 import "./icons";
 import {
   ARCHIVE_CHANGED_EVENT,
+  CREATE_AUTOMATION_CHAT_EVENT,
   OPEN_AUTOMATION_EVENT,
   archiveAllConversations,
   archiveConversation,
@@ -2468,6 +2469,15 @@ export function App() {
     },
     [activeId, view, refreshSessions, activePendingRunKey, messageSendMotion, chatFrameKey, modePreviews, planMode, updateModePreview, refreshSessionGoal, t]
   );
+
+  useEffect(() => {
+    const onCreateAutomation = (event: Event) => {
+      const prompt = (event as CustomEvent<string>).detail;
+      if (typeof prompt === "string" && prompt.trim()) void onSubmit(prompt);
+    };
+    window.addEventListener(CREATE_AUTOMATION_CHAT_EVENT, onCreateAutomation);
+    return () => window.removeEventListener(CREATE_AUTOMATION_CHAT_EVENT, onCreateAutomation);
+  }, [onSubmit]);
 
   const onChatSend = useCallback(
     (

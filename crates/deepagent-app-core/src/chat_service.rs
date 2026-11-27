@@ -1083,6 +1083,52 @@ impl ChatService {
         self
     }
 
+    fn cron_backend(&self) -> Result<&crate::CronService> {
+        self.cron.as_deref().ok_or_else(|| {
+            CoreError::other("scheduled tasks are not configured in this environment")
+        })
+    }
+
+    /// Schedules shown by the desktop automation page. This is the cron tool store.
+    pub fn list_scheduled_tasks(&self) -> Result<Vec<crate::ScheduledTaskView>> {
+        Ok(self
+            .cron_backend()?
+            .read_tasks()?
+            .iter()
+            .map(crate::ScheduledTaskView::from_task)
+            .collect())
+    }
+
+    /// Persist one automation. Blank cron or prompt is rejected before the file changes.
+    pub fn create_scheduled_task(
+        &self,
+        cron: String,
+        prompt: String,
+        recurring: bool,
+    ) -> Result<crate::ScheduledTaskView> {
+        let cron = cron.trim();
+        let prompt = prompt.trim();
+        if cron.is_empty() {
+            return Err(CoreError::invalid("scheduled task cron is empty"));
+        }
+        if prompt.is_empty() {
+            return Err(CoreError::invalid("scheduled task prompt is empty"));
+        }
+        let task =
+            self.cron_backend()?
+                .create_task(cron.to_string(), prompt.to_string(), recurring)?;
+        Ok(crate::ScheduledTaskView::from_task(&task))
+    }
+
+    /// Remove one automation by id. A missing id removes nothing.
+    pub fn delete_scheduled_task(&self, id: &str) -> Result<usize> {
+        let id = id.trim();
+        if id.is_empty() {
+            return Err(CoreError::invalid("scheduled task id is empty"));
+        }
+        self.cron_backend()?.delete_tasks(&[id.to_string()])
+    }
+
     /// Attach the canvas model gateway so workflow nodes can use the providers
     /// stored in the application database.
     pub fn with_canvas_model(

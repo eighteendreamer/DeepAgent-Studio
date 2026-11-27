@@ -134,6 +134,8 @@ export function sessionDeepLink(sessionId: string): string {
 export const SETTINGS_CHANGED_EVENT = "deepagent:settings-changed";
 export const ARCHIVE_CHANGED_EVENT = "deepagent:archive-changed";
 export const OPEN_AUTOMATION_EVENT = "deepagent:open-automation";
+/** Starts a new chat whose prompt asks the model to persist a cron automation. */
+export const CREATE_AUTOMATION_CHAT_EVENT = "deepagent:create-automation-chat";
 export const PLUGINS_CHANGED_EVENT = "deepagent:plugins-changed";
 /** Fired by office-agent panels to inject a message into the active chat. */
 export const SEND_TO_CHAT_EVENT = "deepagent:send-to-chat";
@@ -164,6 +166,12 @@ export type SettingsChangedDetail = {
 export function sendToChat(text: string): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent<string>(SEND_TO_CHAT_EVENT, { detail: text }));
+}
+
+/** Ask the app shell to start a chat that creates a scheduled automation. */
+export function createAutomationViaChat(prompt: string): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent<string>(CREATE_AUTOMATION_CHAT_EVENT, { detail: prompt }));
 }
 
 export type SandboxMode = "read_only" | "workspace_write" | "full_access";
@@ -200,6 +208,38 @@ export function getInvoke(): InvokeFn | null {
     }) as InvokeFn;
   }
   return null;
+}
+
+export interface ScheduledTask {
+  id: string;
+  cron: string;
+  prompt: string;
+  recurring: boolean;
+  createdAt: number;
+  nextRunAt: number | null;
+}
+
+function desktopInvoke(): InvokeFn {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("desktop-required");
+  return invoke;
+}
+
+/** Persisted cron automations. Same store the model uses through cron_create. */
+export async function listScheduledTasks(): Promise<ScheduledTask[]> {
+  return desktopInvoke()<ScheduledTask[]>("list_scheduled_tasks");
+}
+
+export async function createScheduledTask(
+  cron: string,
+  prompt: string,
+  recurring: boolean,
+): Promise<ScheduledTask> {
+  return desktopInvoke()<ScheduledTask>("create_scheduled_task", { cron, prompt, recurring });
+}
+
+export async function deleteScheduledTask(id: string): Promise<number> {
+  return desktopInvoke()<number>("delete_scheduled_task", { id });
 }
 
 // Harness model commands share the main API module so lightweight composer

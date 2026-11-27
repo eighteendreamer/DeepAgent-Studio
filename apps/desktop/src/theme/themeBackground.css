@@ -199,6 +199,11 @@ html.theme-custom-background :is(
   background-color: var(--wallpaper-popover);
 }
 
+/* Fields inside a wallpaper dialog stay translucent. Solid white would hide the image. */
+html.theme-custom-background [data-app-surface="dialog"] :is(input, textarea) {
+  background-color: color-mix(in srgb, var(--app-wallpaper-base) 18%, transparent) !important;
+}
+
 html.theme-custom-background .morph-menu-expanded .morph-menu-content {
   background-color: transparent;
 }

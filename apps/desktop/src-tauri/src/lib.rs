@@ -749,6 +749,35 @@ async fn list_sessions(state: State<'_, AppState>) -> Result<Vec<SessionSummaryD
 }
 
 #[tauri::command]
+async fn list_scheduled_tasks(
+    state: State<'_, AppState>,
+) -> Result<Vec<deepagent_app_core::ScheduledTaskView>, String> {
+    let chat = Arc::clone(&state.chat);
+    run_blocking(move || chat.list_scheduled_tasks().map_err(|error| error.to_string())).await
+}
+
+#[tauri::command]
+async fn create_scheduled_task(
+    state: State<'_, AppState>,
+    cron: String,
+    prompt: String,
+    recurring: bool,
+) -> Result<deepagent_app_core::ScheduledTaskView, String> {
+    let chat = Arc::clone(&state.chat);
+    run_blocking(move || {
+        chat.create_scheduled_task(cron, prompt, recurring)
+            .map_err(|error| error.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn delete_scheduled_task(state: State<'_, AppState>, id: String) -> Result<usize, String> {
+    let chat = Arc::clone(&state.chat);
+    run_blocking(move || chat.delete_scheduled_task(&id).map_err(|error| error.to_string())).await
+}
+
+#[tauri::command]
 async fn search_sessions(
     state: State<'_, AppState>,
     query: String,
@@ -8536,6 +8565,9 @@ pub fn run() {
             splash_signal,
             list_active_runs,
             list_sessions,
+            list_scheduled_tasks,
+            create_scheduled_task,
+            delete_scheduled_task,
             search_sessions,
             session_detail,
             session_conversation,

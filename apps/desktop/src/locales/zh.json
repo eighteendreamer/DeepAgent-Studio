@@ -1460,7 +1460,41 @@
     "createFirst": "创建首个自动化",
     "dailyBriefing": "每日简报",
     "weeklyReview": "每周回顾",
-    "projectMonitoring": "项目监控"
+    "projectMonitoring": "项目监控",
+    "desktopRequired": "自动化需要在桌面应用里运行",
+    "created": "已创建自动化",
+    "deleted": "已删除自动化",
+    "delete": "删除",
+    "confirmDelete": "确认删除",
+    "cancel": "取消",
+    "nextRun": "下次 {{time}}",
+    "noNextRun": "暂无下次运行",
+    "recurring": "重复",
+    "once": "仅一次",
+    "expires": "重复任务在创建 7 天后自动结束",
+    "custom": "自定义计划",
+    "customTitle": "新建自动化",
+    "promptLabel": "执行内容",
+    "promptPlaceholder": "到点后在新会话里要完成的事",
+    "cronLabel": "cron 表达式",
+    "cronHint": "分 时 日 月 周，例如 0 9 * * 1-5",
+    "recurringLabel": "重复运行",
+    "save": "创建",
+    "saving": "创建中",
+    "helpTitle": "自动化如何运行",
+    "helpBody": "每个自动化是一条定时提示。到点后会开启一个新对话来执行，不会带上当前会话的上下文。重复任务在创建 7 天后自动结束。",
+    "chatPrompt": "我想创建一个自动化。请先确认运行时间、是否重复，以及每次要完成的具体事项，然后用 cron_create 保存。提示必须能在之后的新会话里独立执行。",
+    "retry": "重试",
+    "schedule": {
+      "dailyBriefing": "每天 09:00",
+      "weeklyReview": "每周一 09:00",
+      "projectMonitoring": "每个工作日 18:00"
+    },
+    "prompts": {
+      "dailyBriefing": "汇总从昨天到现在的工作进展、未完成事项和今天需要优先处理的事，给出一份简短的每日简报。",
+      "weeklyReview": "回顾本周完成的工作、阻塞和风险，并列出下周的优先事项。",
+      "projectMonitoring": "检查当前项目的近期变更、失败的检查和未完成事项，报告需要马上处理的问题。"
+    }
   },
   "chatView": {
     "tools": {

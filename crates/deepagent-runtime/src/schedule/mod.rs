@@ -15,5 +15,5 @@ pub mod store;
 
 pub use cron::{next_local_match, parse_5_field, CronFields};
 pub use delivery::{DispatchReceipt, SchedulePollError, ScheduledOccurrence};
-pub use scheduler::{run_tick_loop, CronScheduler, FireOutcome};
+pub use scheduler::{next_due, run_tick_loop, CronScheduler, FireOutcome};
 pub use store::{ScheduledTask, ScheduledTaskStore};
