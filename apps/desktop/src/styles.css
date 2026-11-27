@@ -194,6 +194,32 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
 }
 .app-conversation-sidebar-header strong { font-size: 18px; font-weight: 600; line-height: 26px; letter-spacing: -.025em; }
 .sidebar-section-heading { min-height: 28px; font-size: 13px; font-weight: 500; line-height: 20px; color: var(--theme-text-secondary); }
+.sidebar-section-heading .sidebar-section-trigger {
+  height: auto;
+  min-width: 0;
+  flex: 1;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.sidebar-section-heading .sidebar-section-trigger:hover { background: transparent; }
+.sidebar-section-chevron { transition: transform 220ms cubic-bezier(.22, 1, .36, 1); }
+.sidebar-section-content {
+  height: var(--collapsible-panel-height);
+  overflow: hidden;
+  opacity: 1;
+  transition: height 220ms cubic-bezier(.22, 1, .36, 1), opacity 160ms ease-out;
+}
+.sidebar-section-content[data-starting-style],
+.sidebar-section-content[data-ending-style] { height: 0; opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-section-content,
+  .sidebar-section-chevron { transition: none; }
+}
 .sidebar-project-row { min-height: 34px; border-radius: 8px; font-size: 14px; font-weight: 500; line-height: 20px; }
 .sidebar-project-row:hover .sidebar-project-title,
 .sidebar-project-row:focus-within .sidebar-project-title,

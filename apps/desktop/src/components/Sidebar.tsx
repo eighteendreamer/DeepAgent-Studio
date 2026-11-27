@@ -11,6 +11,7 @@ import type { SessionMenuOptions } from "./ChatSessionMenu";
 import { useSidebarPreferences } from "./sidebarPreferences";
 import { partitionSidebarSessions, type SidebarSortCriterion } from "./sidebarSessions";
 import { Button } from "./shadcn/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./shadcn/collapsible";
 import { Panel } from "./ui/Panel";
 import { TintButton } from "./ui/TintButton";
 import { PinThumbtackIcon } from "./ui/PinThumbtackIcon";
@@ -495,18 +496,16 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
             {pinnedRecentSessions.map(session => renderSessionItem(session, true))}
           </div>
         </section>}
-        <div className="flex flex-col">
+        <Collapsible className="flex flex-col" open={!projectsCollapsed} onOpenChange={toggleProjectsSection}>
           <div
             className="sidebar-section-heading flex items-center justify-between px-2 mb-1 group cursor-pointer select-none"
-
-            onClick={toggleProjectsSection}
           >
-            <span className="flex items-center gap-1">
+            <CollapsibleTrigger render={<Button variant="ghost" className="sidebar-section-trigger" />}>
               {t("sidebar.projects")}
               <ChevronDown
-                className={cn("h-3 w-3 transition-transform", projectsCollapsed && "-rotate-90")}
+                className={cn("sidebar-section-chevron h-3 w-3", projectsCollapsed && "-rotate-90")}
               />
-            </span>
+            </CollapsibleTrigger>
             <div
               className={cn("flex items-center space-x-1 transition-opacity", isMoreMenuOpen || isNewProjectMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100")}
               onClick={(e) => e.stopPropagation()}
@@ -607,7 +606,7 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
               </DropdownMenu>
             </div>
           </div>
-          {!projectsCollapsed && (
+          <CollapsibleContent className="sidebar-section-content">
             <div className="space-y-0.5">
               {projects.length === 0 && projectEntries.length === 0 && (
                 <div className="px-2.5 py-1 text-[13px] text-text-secondary">{t("sidebar.noProjects")}</div>
@@ -619,21 +618,19 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
                 projectSessionsByTime.map((session) => renderSessionItem(session, true))}
               {regularProjectEntries.map(([proj, projSessions]) => renderProjectGroup(proj, projSessions))}
             </div>
-          )}
-        </div>
+          </CollapsibleContent>
+        </Collapsible>
 
-        <div className="flex flex-col">
+        <Collapsible className="flex flex-col" open={!recentCollapsed} onOpenChange={toggleRecentSection}>
           <div
             className="sidebar-section-heading flex items-center justify-between px-2 mb-1 group cursor-pointer select-none"
-
-            onClick={toggleRecentSection}
           >
-            <span className="flex items-center gap-1">
+            <CollapsibleTrigger render={<Button variant="ghost" className="sidebar-section-trigger" />}>
               {t("sidebar.recent")}
               <ChevronDown
-                className={cn("h-3 w-3 transition-transform", recentCollapsed && "-rotate-90")}
+                className={cn("sidebar-section-chevron h-3 w-3", recentCollapsed && "-rotate-90")}
               />
-            </span>
+            </CollapsibleTrigger>
             <div
               className={cn("flex items-center space-x-1 transition-opacity", isRecentMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100")}
               onClick={(e) => e.stopPropagation()}
@@ -684,15 +681,15 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
               </button></HoverInfo>
             </div>
           </div>
-          {!recentCollapsed && (
+          <CollapsibleContent className="sidebar-section-content">
             <div className="space-y-0.5">
               {regularRecentSessions.length === 0 && (
                 <div className="px-2.5 py-1 text-[13px] text-text-secondary">{t("sidebar.noChats")}</div>
               )}
               {regularRecentSessions.map((session) => renderSessionItem(session, true))}
             </div>
-          )}
-        </div>
+          </CollapsibleContent>
+        </Collapsible>
         {[...preferences.sections].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)).map((section) => {
           const members = sessions.filter((session) => preferences.session_sections[session.id] === section.id);
           return <SidebarSectionGroup key={section.id} section={section} collapsed={!!collapsedSections[section.id]} sessionCount={members.length}

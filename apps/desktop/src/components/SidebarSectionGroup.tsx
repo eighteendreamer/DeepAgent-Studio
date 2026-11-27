@@ -5,6 +5,7 @@ import { message } from "./message";
 import { changeSidebarPreferences } from "./sidebarPreferences";
 import { SidebarSectionDialog } from "./SidebarSectionDialog";
 import { Button } from "./shadcn/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./shadcn/collapsible";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./shadcn/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./shadcn/dropdown-menu";
 import { PinThumbtackIcon } from "./ui/PinThumbtackIcon";
@@ -38,14 +39,13 @@ export function SidebarSectionGroup({ section, collapsed, sessionCount, onToggle
       .catch((cause) => message.error(`更新分区置顶失败：${String(cause)}`));
   };
   const confirm = (action: "archive" | "remove") => { openingDialog.current = true; setError(""); setConfirmation(action); };
-  return <div className="flex flex-col">
+  return <Collapsible className="flex flex-col" open={!collapsed} onOpenChange={onToggle}>
     <div data-custom-contextmenu="1" className="sidebar-section-heading group mb-1 flex min-w-0 items-center justify-between px-2"
       onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setMenuOpen(true); }}>
-      <Button variant="ghost" aria-expanded={!collapsed} onClick={onToggle}
-        className="h-auto min-w-0 flex-1 justify-start gap-1 rounded-none bg-transparent p-0 text-[13px] font-medium hover:bg-transparent hover:text-text-secondary">
+      <CollapsibleTrigger render={<Button variant="ghost" className="sidebar-section-trigger" />}>
         <span className="truncate">{section.name}</span>
-        <ChevronDown className={cn("h-3 w-3 shrink-0 transition-transform", collapsed && "-rotate-90")}/>
-      </Button>
+        <ChevronDown className={cn("sidebar-section-chevron h-3 w-3 shrink-0", collapsed && "-rotate-90")}/>
+      </CollapsibleTrigger>
       <div className={cn("ml-1 flex shrink-0 items-center space-x-0.5 transition-opacity group-focus-within:opacity-100",
         menuOpen || section.pinned ? "opacity-100" : "opacity-0 group-hover:opacity-100")}>
         <HoverInfo content={section.pinned ? "取消置顶分区" : "置顶分区"}>
@@ -71,7 +71,7 @@ export function SidebarSectionGroup({ section, collapsed, sessionCount, onToggle
           aria-label={`${section.name}：新建会话`} onClick={onNewChat}><SquarePen className="h-3 w-3"/></Button></HoverInfo>
       </div>
     </div>
-    {!collapsed && <div className="space-y-0.5">{children}</div>}
+    <CollapsibleContent className="sidebar-section-content"><div className="space-y-0.5">{children}</div></CollapsibleContent>
     <SidebarSectionDialog open={renaming} onClose={() => setRenaming(false)} title="重命名分区" confirmLabel="保存" initialName={section.name}
       onCreate={(name) => changeSidebarPreferences({ type: "rename_section", section_id: section.id, name })}/>
     <Dialog open={confirmation !== null} onOpenChange={(next) => { if (!next && !saving) setConfirmation(null); }}>
@@ -95,5 +95,5 @@ export function SidebarSectionGroup({ section, collapsed, sessionCount, onToggle
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  </div>;
+  </Collapsible>;
 }
