@@ -21,16 +21,18 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 - `src/main.rs`：应用和窗口入口。
 - `src/host.rs`：Kit TitleBar、64px 常驻导航和保留页面实体的插件插槽，不含页面业务。
 - `src/host/settings_menu.rs`：Kit DropdownMenu / PopupMenu；点击齿轮仅弹出菜单，“设置”进入默认的使用统计分类，Escape 或点击外部关闭。
-- `src/host/settings_categories.rs`、`settings_frame.rs`：沿用旧版 20 个分类的 ID/顺序和返回入口；宿主只组合导航与插件内容，About 复用既有插件，其余分类明确显示待迁移状态。
+- `src/host/settings_frame.rs`：设置公共外壳，只组合分类导航、收纳、Resizable 和路由挂载的内容。
 - `src/host/actions.rs`：typed HostAction；复制页面文本和打开三个固定公开仓库地址，复制后读回验证。
-- `src/plugins/mod.rs`：编译期页面贡献清单，不是工具注册表或第三方插件 ABI。
+- `src/plugins/mod.rs`：编译期页面插件契约，不是工具注册表或第三方插件 ABI。
+- `src/plugins/registry.rs`：唯一总路由表，统一查找、挂载页面；设置导航由同表派生，保留旧版 20 个分类 ID/顺序。Host 首次访问才挂载，切换后保留页面实体。
+- `src/plugins/settings/<category>/mod.rs`：每项设置各自一个目录，拥有自己的 ID、标题、图标和挂载入口；后续视图、状态和测试放入对应目录。当前 19 项尚无业务实现，仅复用 `settings/pending.rs` 的通用空状态组件。
 - `src/plugins/chat/view.rs`：Kit Resizable 三组嵌套，左侧全高、上部对话/右区、下部跨两区。显隐采用 `.visible()`，不删除 panel slot；拖动尺寸交给 Kit 状态管理。
 - `src/plugins/chat/directory.rs`、`workspaces.rs`：左/右/底部框架子区域；未接入的业务入口禁用，不假装已启动终端或打开真实工具。
 - `src/plugins/chat/composer.rs`：可编辑多行草稿和输入区布局；不发送请求、不授权权限、不读取供应商配置。
 - `src/plugins/chat/tests.rs`：8 种显隐组合、三个分隔条真实控件拖动、尺寸恢复、页面保留和草稿保留测试。
-- `src/plugins/about/`：关于页独立目录；以后每页各自一个目录。
-- `src/plugins/about/model.rs`：从旧 locale 构建的只读目录；保持逐字段中文回退，不另存开发者资料。
-- `src/plugins/about/contact_field.rs`：逐字段复制、提示和 1.2 秒状态；弹窗和开发者卡片分别在本目录独立文件。
+- `src/plugins/settings/about/`：关于设置的独立目录，保留原有组件、数据和交互实现。
+- `src/plugins/settings/about/model.rs`：从旧 locale 构建的只读目录；保持逐字段中文回退，不另存开发者资料。
+- `src/plugins/settings/about/contact_field.rs`：逐字段复制、提示和 1.2 秒状态；弹窗和开发者卡片分别在本目录独立文件。
 - `src/assets.rs`：原有产品图片及页面所需 Kit 图标的嵌入边界。
 - `src/theme.rs`：现有视觉 token 的原生投影。
 - `src/feedback.rs`：统一 Notification 入口。禁止 Alert/AlertDialog。

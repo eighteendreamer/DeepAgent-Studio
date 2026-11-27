@@ -9,6 +9,7 @@
 - 保留 `apps/desktop/src`、`apps/desktop/src-tauri` 和现有构建、启动方式。
 - 新原生入口放在 `apps/desktop-gpui`；第一阶段是独立预览，不替换原应用启动入口。
 - 每个页面一个插件目录；一个代码文件不能包含多个页面的业务实现。宿主只负责窗口、导航、插件插槽和公共能力。
+- 每项设置各自一个 `src/plugins/settings/<category>/` 目录，经 `src/plugins/registry.rs` 总路由切换；分类元数据和挂载入口由该目录提供，侧栏从同一注册表派生。公共设置外壳只保留布局，未迁移分类共用的空状态不承载业务。
 - 基础 UI 控件使用 [GPUI Kit Component](https://gpui-kit.com/zh-CN/component/)。布局容器使用 GPUI；终端和画布的专用显示内核允许采用经验证的 Rust 库。
 - 提示信息禁止使用 `Alert`、`AlertDialog` 和浏览器 `alert()`。普通反馈统一经 `feedback` 使用 Notification；字段错误留在表单，确认操作采用 Dialog，审批仍走现有审批中心。
 - 不新增第二套 RunStore、run_events、审批、取消、权限模型、工具注册表、MCP registry 或工作流执行引擎。

@@ -20,13 +20,13 @@
 | P1-H01 | 原生窗口和页面插件插槽 | `App.tsx` | `apps/desktop-gpui/src/main.rs`、`host.rs`、`plugins/mod.rs` | 预览已验证（部分） | Kit 标题栏、常驻导航和 Chat/About 两页；保留实体、跨页草稿/布局状态通过测试，生产路由和其他导航业务仍未迁移 | 旧应用 |
 | P1-H02 | 提示反馈 | `components/message.tsx` | `src/feedback.rs` | 预览已验证 | 成功 Notification 实际显示通过；其他反馈类别按后续真实需求扩展 | 旧应用 |
 | P1-H03 | 默认浅/深色主题基础 | `theme/themePresets.ts` | `src/theme.rs` | 预览已验证（基础） | Windows 无衬线基准、浅深色切换测试通过；用户主题/字体选择/透明度、DPI 均未迁移 | 旧应用 |
-| A01 | 关于：名称、版本、项目描述 | `settings/AboutSettings.tsx` | `src/plugins/about/view.rs`、`text.rs`、`build.rs` | 预览已验证（部分） | 中文原生展示、窄窗测试通过；描述/简介使用 Kit 可选择文本，原生拖选项目描述后 Ctrl+C 与旧文案比对通过；不等于整页完成 | 旧页面 |
-| A02 | 关于：技术栈展示 | 同上 | `src/plugins/about/view.rs`、`assets.rs` | 预览已验证 | 对齐图标/双列/分区间距，展示原生预览的四项栈；旧页六项含 Tauri/React/Vite，不复制成原生依赖声明；没有接入运行时 | 旧页面 |
-| A03 | 关于：复制项目地址 | 同上 GitHub 入口；原页没有此独立复制按钮 | `src/plugins/about/view.rs` → `host/actions.rs` | 预览已验证 | 真实点击、系统剪贴板地址比对和 Notification 通过；属于首批交互探针 | 旧页面 |
-| A04 | 关于：打开 GitHub 项目 | 同上 `openExternalUrl` | `src/plugins/about/view.rs` → `host/actions.rs` | 实现中（回调已测） | 控件测试验证固定 HTTPS 目标，底部项目链接恢复；真实点击曾出现目标仓库浏览器标题，最终地址因 Computer Use URL 校验阻止而未验收 | 旧页面 |
-| A05 | 关于：开发者介绍、头像、仓库 | 同上 `DeveloperBlock` | `src/plugins/about/developer_card.rs`、`model.rs`、`assets.rs` | 预览已验证（部分） | 两位资料从旧 locale 取值、头像和代码/外链图标原生显示，两个固定仓库目标测试通过；外部导航/完整像素对比仍待验收 | 旧页面 |
-| A06 | 关于：联系对话框与逐字段复制 | 同上 `ContactDialog`、`CopyContactField` | `src/plugins/about/contact_dialog.rs`、`contact_field.rs` | 预览已验证（部分） | 两人各四字段复制、1.2 秒状态复位、重复复制重新计时、关闭释放状态、Escape/焦点恢复通过测试；原生复制与系统剪贴板比对通过。新增复制失败 Notification 有实现，系统失败分支尚未注入验收 | 旧页面 |
-| A07 | 关于：支持对话框和二维码 | 同上 `SupportDialog` | `src/plugins/about/support_dialog.rs`、`assets.rs` | 预览已验证（部分） | 原始四张二维码嵌入、两人弹窗/图像控件/关闭与焦点测试通过；原生窗口人工核对与剩余差异见 R002；跨 DPI/极小窗口仍待验收 | 旧页面 |
+| A01 | 关于：名称、版本、项目描述 | `settings/AboutSettings.tsx` | `src/plugins/settings/about/view.rs`、`text.rs`、`build.rs` | 预览已验证（部分） | 中文原生展示、窄窗测试通过；描述/简介使用 Kit 可选择文本，原生拖选项目描述后 Ctrl+C 与旧文案比对通过；不等于整页完成 | 旧页面 |
+| A02 | 关于：技术栈展示 | 同上 | `src/plugins/settings/about/view.rs`、`assets.rs` | 预览已验证 | 对齐图标/双列/分区间距，展示原生预览的四项栈；旧页六项含 Tauri/React/Vite，不复制成原生依赖声明；没有接入运行时 | 旧页面 |
+| A03 | 关于：复制项目地址 | 同上 GitHub 入口；原页没有此独立复制按钮 | `src/plugins/settings/about/view.rs` → `host/actions.rs` | 预览已验证 | 真实点击、系统剪贴板地址比对和 Notification 通过；属于首批交互探针 | 旧页面 |
+| A04 | 关于：打开 GitHub 项目 | 同上 `openExternalUrl` | `src/plugins/settings/about/view.rs` → `host/actions.rs` | 实现中（回调已测） | 控件测试验证固定 HTTPS 目标，底部项目链接恢复；真实点击曾出现目标仓库浏览器标题，最终地址因 Computer Use URL 校验阻止而未验收 | 旧页面 |
+| A05 | 关于：开发者介绍、头像、仓库 | 同上 `DeveloperBlock` | `src/plugins/settings/about/developer_card.rs`、`model.rs`、`assets.rs` | 预览已验证（部分） | 两位资料从旧 locale 取值、头像和代码/外链图标原生显示，两个固定仓库目标测试通过；外部导航/完整像素对比仍待验收 | 旧页面 |
+| A06 | 关于：联系对话框与逐字段复制 | 同上 `ContactDialog`、`CopyContactField` | `src/plugins/settings/about/contact_dialog.rs`、`contact_field.rs` | 预览已验证（部分） | 两人各四字段复制、1.2 秒状态复位、重复复制重新计时、关闭释放状态、Escape/焦点恢复通过测试；原生复制与系统剪贴板比对通过。新增复制失败 Notification 有实现，系统失败分支尚未注入验收 | 旧页面 |
+| A07 | 关于：支持对话框和二维码 | 同上 `SupportDialog` | `src/plugins/settings/about/support_dialog.rs`、`assets.rs` | 预览已验证（部分） | 原始四张二维码嵌入、两人弹窗/图像控件/关闭与焦点测试通过；原生窗口人工核对与剩余差异见 R002；跨 DPI/极小窗口仍待验收 | 旧页面 |
 | A08 | 关于：国际化、窄窗口、深色 | locales、theme、SettingsView | `model.rs`、`view.rs`、`theme.rs` | 预览已验证（部分） | 13 个旧 locale 源复用，中英文 about 文案及其他语言中文回退；窄窗卡片堆叠、菜单切英文和浅深色测试通过。生产语言/主题配置读取、其他 DPI/IME/字体未接入 | 旧页面 |
 | A09 | 关于：动效、键盘与视觉精确验收 | `GlobalModal`、旧样式 | Kit Dialog / TextView / Button | 实现中 | Kit 中心 FadeSlide 与旧按钮中心缩放不等价，时长/缓动/关闭过渡未对齐；hover/pressed/tooltip、Tab/Enter、DPI 逐项验收尚未全部完成；不能标整页完成 | 旧页面 |
 | D01 | 对话：三组可调区域与常驻导航 | App DirectoryFrame、RightSidebarWorkbench、BottomPanelWorkbench | `src/plugins/chat/view.rs`、`host.rs` | 预览已验证（部分） | 原生展开/独立收起/恢复与全部收起布局通过；全部 8 种显隐组合、分隔条拖动、收起后尺寸恢复通过控件测试，原生自动拖动未观察到尺寸变化，不计为实机拖动通过；无跨进程尺寸持久化 | 旧应用 |
@@ -34,8 +34,9 @@
 | D03 | 对话：输入区域框架 | StartView、Composer | `src/plugins/chat/composer.rs` | 实现中 | 多行草稿可编辑并跨页保留；附件、权限、模型、发送、余额、项目/环境选择未接入；没有执行模型请求或权限变更 | 旧应用 |
 | D04 | 对话：右区及底区插件插槽 | RightSidebarWorkbench、BottomPanelWorkbench | `src/plugins/chat/workspaces.rs` | 实现中 | 右侧工具条目与底部终端区布局；没有接通插件标签、浏览器、文件、录制、Office、地图、侧聊、PTY 或画布 | 旧工作台 |
 | S01 | 左下齿轮菜单 | SidebarSettingsMenu | `src/host/settings_menu.rs` | 预览已验证（部分） | 向上弹出、设置导航、Escape/外部关闭及重新展开通过；登录状态、桌宠切换和退出登录未接入，不能显示已验证登录或执行真实动作；原 MorphingMenu 动效未等价迁移 | 旧应用 |
-| S02 | 整体设置页面框架 | SettingsSidebar、SettingsView | `src/host/settings_categories.rs`、`settings_frame.rs` | 预览已验证（框架） | 20 个分类 ID/顺序、滚动、选中项、返回与内容插槽；默认使用统计。只有 About 使用已有原生插件，其余 19 个分类内容仍待逐项迁移 | 旧应用 |
+| S02 | 整体设置页面框架 | SettingsSidebar、SettingsView | `src/plugins/registry.rs`、`src/plugins/settings/`、`src/host/settings_frame.rs` | 预览已验证（框架） | 20 个分类 ID/顺序、滚动、选中项、返回与内容插槽；默认使用统计。只有 About 使用已有原生插件，其余 19 个分类内容仍待逐项迁移 | 旧应用 |
 | S03 | 设置分类栏收起、展开与调宽 | App DirectoryFrame、SettingsSidebar | `src/host.rs`、`settings_frame.rs` | 预览已验证（部分） | 复用 Kit Resizable 与同一标题栏按钮，原生收起/恢复和分类保留通过；控件测试验证拖动尺寸恢复及设置/对话状态独立。跨进程保存、实机拖动与精确动效仍未验收 | 旧应用 |
+| S04 | 设置独立目录与总路由 | SettingsView、settingsCategories | `src/plugins/settings/<category>/`、`src/plugins/registry.rs` | 预览已验证（结构） | 20 项各自目录提供元数据与挂载入口；唯一总路由派生侧栏，首次访问挂载并保留实体。About 保留原实现，其余 19 项仅共用无业务占位，真实设置业务未迁移 | 旧应用 |
 | T01 | 终端：VT 仿真和显示 | `plugins/TerminalPlugin.tsx`（xterm） | — | 专项调研 | alacritty_terminal、gpui-terminal、bezel-terminal 候选；尚无原生终端 | xterm |
 | T02 | 终端：IME、键鼠、选择、搜索、链接 | xterm 及 terminal 子目录 | — | 待迁移 | 中文/emoji、鼠标模式、bracketed paste 和查询响应 | xterm |
 | T03 | 终端：会话订阅、重连、resize、锁和租约 | controller、deepagent-terminal、AppCore | — | 待迁移 | 复用原 backend；不得另起第二套 PTY | 旧工作台 |
@@ -189,6 +190,24 @@
 - `cargo test --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2`：11/11 通过。新增真实控件回归验证收起/展开、分类保留、内容空间回收、常驻导航、分隔条拖动与栏宽恢复，以及设置/对话显隐状态独立。跨页再次打开菜单前等待上一菜单的异步释放，不用真实 sleep。
 - 原生重建启动后，在“外观”分类实际点击标题栏按钮，分类栏收起、内容区扩展、标题仍为外观；再次点击恢复分类栏与外观选中态。截图 `.tmp/gpui-migration-r006/settings-expanded.png`、`settings-collapsed.png` 在本机忽略目录，不提交产物。
 - 未改 React/Tauri 契约、依赖版本、共享内核或生产配置，未运行旧 `pnpm build` / 根 workspace 全量测试。既有实机拖动和 AccessKit 退出异常见 R003；本批不宣称修复这些问题，也不包含外观设置内容迁移。
+
+### R007 — 2026-11-27：每项设置独立目录，通过总路由切换
+
+- 按用户要求将 20 项设置分别放入 `src/plugins/settings/<category>/`。About 原有 8 个文件整体迁入 `settings/about/`；其余 19 项各自提供 `mod.rs` 插件入口，后续视图、状态、交互和测试应放入该分类目录。
+- 本地设计沿用现有 `PagePlugin` 挂载契约，新增唯一总路由 `src/plugins/registry.rs`，同时生成设置导航。移除重复的 `host/settings_categories.rs`；Host 只查找、首次挂载和保留页面实体，`settings_frame.rs` 只负责导航、Resizable、收纳与内容插槽。
+- 19 项尚未迁移的业务继续显示“此分类正在逐步迁移”，共用 `settings/pending.rs` 无业务空状态组件；每次分类挂载创建自己的实体，不将真实设置业务集中到公共组件。目录和路由就绪不等于设置业务迁移完成。
+- 新增总路由 ID 唯一性/20 分类顺序测试，以及依次点击 20 项、核对对应内容、返回使用统计的真实控件测试。第一次用小窗口反复滚动时点击浏览器未命中；调整为高窗口使全部路由按钮可见，隔离路由验证，原有 About 小窗口滚动测试继续保留。
+
+| 检查 | 结果与边界 |
+| --- | --- |
+| `cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check` | 通过 |
+| `cargo check --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2` | 通过 |
+| `cargo test --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2` | 13/13 通过，包含原 11 项与新增 2 项 |
+| `cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets --locked --offline -j 2 -- -D warnings` | 通过 |
+| 原生窗口 | 重建运行后由齿轮菜单进入默认使用统计，切换常规、关于；关于内容正常显示，标题栏收起/展开设置栏后仍保留关于分类与内容 |
+| 本地证据 | `.tmp/gpui-migration-r007/general-route.png`、`about-route.png`、`about-collapsed.png`，忽略目录，不提交产物 |
+
+同步 README、执行方案与目录规则。未修改旧 React/Tauri、依赖版本、共享内核、配置或数据；未运行旧 `pnpm build` / 根 workspace 全量测试。本轮不验证退出稳定性或实机分隔条拖动，既有缺项继续保留。
 
 ## 下一批准确入口
 

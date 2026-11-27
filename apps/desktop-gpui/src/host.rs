@@ -1,5 +1,4 @@
 pub mod actions;
-mod settings_categories;
 mod settings_frame;
 mod settings_menu;
 
@@ -20,7 +19,7 @@ use gpui_kit::{
     *,
 };
 
-use crate::plugins::PAGES;
+use crate::plugins::registry::{self, PAGES};
 
 /// Owns the plugin slot and window chrome only; page business stays in plugins.
 pub struct DesktopHost {
@@ -41,14 +40,11 @@ impl DesktopHost {
     }
 
     fn toggle_directory(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if settings_categories::find(self.active_id).is_some() {
+        let page = registry::find(self.active_id).expect("active page registered");
+        if page.settings_icon.is_some() {
             self.settings_sidebar_open = !self.settings_sidebar_open;
             cx.notify();
-        } else if let Some(toggle) = PAGES
-            .iter()
-            .find(|plugin| plugin.id == self.active_id)
-            .and_then(|plugin| plugin.toggle_directory)
-        {
+        } else if let Some(toggle) = page.toggle_directory {
             toggle(&self.pages[&self.active_id], window, cx);
         }
     }
@@ -58,13 +54,10 @@ impl DesktopHost {
         if self.active_id == id {
             return;
         }
-        let plugin = PAGES.iter().find(|page| page.id == id);
-        if plugin.is_some() || settings_categories::find(id).is_some() {
-            if let Some(page) = plugin {
-                self.pages
-                    .entry(id)
-                    .or_insert_with(|| (page.mount)(window, cx));
-            }
+        if let Some(page) = registry::find(id) {
+            self.pages
+                .entry(id)
+                .or_insert_with(|| (page.mount)(window, cx));
             self.active_id = id;
             cx.notify();
         }
@@ -112,9 +105,16 @@ impl DesktopHost {
             )
             .child(div().flex_1())
             .child(settings_menu::trigger(
-                self.active_id.starts_with("settings."),
+                registry::find(self.active_id).is_some_and(|page| page.settings_icon.is_some()),
                 cx.listener(|host, _, window, cx| {
-                    host.select(settings_categories::CATEGORIES[0].id, window, cx)
+                    host.select(
+                        registry::settings_pages()
+                            .next()
+                            .expect("settings page registered")
+                            .id,
+                        window,
+                        cx,
+                    )
                 }),
             ))
     }
@@ -122,13 +122,14 @@ impl DesktopHost {
 
 impl Render for DesktopHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = self.pages.get(&self.active_id).cloned();
-        let settings_category = settings_categories::find(self.active_id);
-        let content = if let Some(active) = settings_category {
+        let active = registry::find(self.active_id).expect("active page registered");
+        let page = self.pages[&self.active_id].clone();
+        let is_settings = active.settings_icon.is_some();
+        let content = if is_settings {
             let host = cx.entity().downgrade();
             settings_frame::SettingsFrame {
                 active,
-                content: page.clone(),
+                content: page,
                 sidebar_open: self.settings_sidebar_open,
                 split: self.settings_split.clone(),
                 on_select: std::rc::Rc::new(move |id, window, cx| {
@@ -139,14 +140,8 @@ impl Render for DesktopHost {
             }
             .into_any_element()
         } else {
-            page.clone()
-                .expect("registered main page mounted")
-                .into_any_element()
+            page.into_any_element()
         };
-        let toggle = PAGES
-            .iter()
-            .find(|plugin| plugin.id == self.active_id)
-            .and_then(|plugin| plugin.toggle_directory);
         div()
             .size_full()
             .flex()
@@ -170,7 +165,7 @@ impl Render for DesktopHost {
                                     .ghost()
                                     .icon(IconName::PanelLeft)
                                     .tooltip("展开 / 收起左侧边栏")
-                                    .disabled(settings_category.is_none() && toggle.is_none())
+                                    .disabled(!is_settings && active.toggle_directory.is_none())
                                     .on_click(cx.listener(|host, _, window, cx| {
                                         host.toggle_directory(window, cx)
                                     })),

@@ -3,6 +3,10 @@ use gpui_kit::{
 };
 
 fn open(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandle {
+    open_with_height(cx, 780.)
+}
+
+fn open_with_height(cx: &mut TestAppContext, height: f32) -> gpui_kit::AnyWindowHandle {
     cx.update(|cx| {
         gpui_kit::init(cx);
         crate::theme::init(cx);
@@ -11,7 +15,7 @@ fn open(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandle {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
-                    size(px(1060.), px(780.)),
+                    size(px(1060.), px(height)),
                     cx,
                 ))),
                 ..gpui_kit::component::TitleBar::window_options()
@@ -22,6 +26,32 @@ fn open(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandle {
         .unwrap()
         .0
     })
+}
+
+#[gpui_kit::test]
+fn every_settings_route_mounts_its_own_content(cx: &mut TestAppContext) {
+    // Keep all route buttons visible; scrolling is exercised by the About entry tests.
+    let handle = open_with_height(cx, 1600.);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("nav-settings", cx);
+        window.within("popup-menu").click(2usize, cx);
+        for page in crate::plugins::registry::settings_pages() {
+            window.click(page.id, cx);
+            assert_eq!(window.find("settings-frame").label(), Some(page.label));
+            if page.id == "settings.about" {
+                assert!(window.find("about-page").visible());
+                assert!(window.try_find("settings-pending").is_none());
+            } else {
+                assert_eq!(window.find("settings-pending").label(), Some(page.label));
+                assert!(window.find(format!("settings-page-{}", page.id)).visible());
+            }
+        }
+        window.click("settings.usage", cx);
+        assert_eq!(window.find("settings-pending").label(), Some("使用统计"));
+        assert!(window.try_find("about-page").is_none());
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]
@@ -53,7 +83,7 @@ fn settings_menu_opens_above_gear_and_enters_full_settings_frame(cx: &mut TestAp
         assert!(window.find("settings-frame").visible());
         assert_eq!(window.find("settings-frame").label(), Some("使用统计"));
         assert_eq!(window.find_all("settings-pending").len(), 1);
-        for category in super::settings_categories::CATEGORIES {
+        for category in crate::plugins::registry::settings_pages() {
             assert!(window.try_find(category.id).is_some());
         }
         window.click("settings.general", cx);

@@ -3,6 +3,8 @@
 继承仓库根 AGENTS.md。当前用户指定 GPUI Kit，因此本目录基础控件来自 gpui-kit::component，不引入 React/shadcn 页面。
 
 - 每个页面单独放 `src/plugins/<page>/`；一个代码文件不能实现多个页面的业务。
+- 每项设置独立放 `src/plugins/settings/<category>/`，通过 `src/plugins/registry.rs` 总路由注册与切换；分类名称、图标和挂载入口归该目录所有，导航从同一注册表派生，不另建分类表。
+- 设置外壳只负责导航、收纳和内容插槽；未迁移分类可复用无业务的占位组件，真实业务必须写入各自目录，不能集中到占位组件或宿主。
 - Host 只处理窗口、插件插槽、导航和公共 typed action；页面不直接引用其他页面。
 - 这是编译期内部页面插件，不是第三方插件沙箱或动态 ABI。不要擅自引入 gpui-shell、动态库加载或脚本执行。
 - 禁止使用 Alert、AlertDialog 或原生阻塞 alert；提示统一经过 `feedback` 的 Notification，确认用普通 Dialog，审批复用原审批链。

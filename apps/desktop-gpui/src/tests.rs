@@ -97,7 +97,7 @@ fn about_plugin_buttons_reach_clipboard_and_browser(cx: &mut TestAppContext) {
 
 #[test]
 fn about_locales_preserve_existing_fallback_and_asset_bytes() {
-    use crate::plugins::about::model::{AboutCopy, Developer};
+    use crate::plugins::settings::about::model::{AboutCopy, Developer};
     use gpui_kit::AssetSource;
 
     for language in AboutCopy::languages() {
@@ -162,7 +162,7 @@ fn about_locales_preserve_existing_fallback_and_asset_bytes() {
 
 #[gpui_kit::test]
 async fn contact_fields_and_support_dialogs_keep_modal_focus(cx: &mut TestAppContext) {
-    use crate::plugins::about::model::{AboutCopy, Developer};
+    use crate::plugins::settings::about::model::{AboutCopy, Developer};
     use gpui_kit::{component::WindowExt, test::TestAppContextExt};
     use std::time::Duration;
 
@@ -302,7 +302,7 @@ async fn narrow_layout_language_and_dark_mode_are_interactive(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 async fn repeated_copy_restarts_feedback_and_reopen_gets_fresh_state(cx: &mut TestAppContext) {
-    use crate::plugins::about::model::{AboutCopy, Developer};
+    use crate::plugins::settings::about::model::{AboutCopy, Developer};
     use gpui_kit::test::TestAppContextExt;
     use std::time::Duration;
     let handle = open_about(cx, 1060.);

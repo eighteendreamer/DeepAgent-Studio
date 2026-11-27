@@ -8,11 +8,12 @@ mod view;
 
 use gpui_kit::AppContext;
 
-use super::PagePlugin;
+use crate::plugins::PagePlugin;
 
 pub const PLUGIN: PagePlugin = PagePlugin {
     id: "settings.about",
     label: "关于",
+    settings_icon: Some(gpui_kit::assets::IconName::Info),
     mount: |_, cx| cx.new(view::AboutPage::new).into(),
     toggle_directory: None,
 };

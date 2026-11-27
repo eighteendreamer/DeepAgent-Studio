@@ -2,7 +2,6 @@ use std::rc::Rc;
 
 use gpui_kit::{
     assets::IconName,
-    base::StyledExt as _,
     component::{
         button::{Button, ButtonVariants},
         resizable::{h_resizable, resizable_panel, ResizableState},
@@ -12,15 +11,15 @@ use gpui_kit::{
     *,
 };
 
-use super::settings_categories::{SettingsCategory, CATEGORIES};
+use crate::plugins::{registry, PagePlugin};
 
 pub type SelectCategory = Rc<dyn Fn(&'static str, &mut Window, &mut App)>;
 
 /// A navigation/content slot, never an implementation of category business.
 #[derive(IntoElement)]
 pub struct SettingsFrame {
-    pub active: &'static SettingsCategory,
-    pub content: Option<AnyView>,
+    pub active: &'static PagePlugin,
+    pub content: AnyView,
     pub sidebar_open: bool,
     pub split: Entity<ResizableState>,
     pub on_select: SelectCategory,
@@ -29,29 +28,10 @@ pub struct SettingsFrame {
 impl RenderOnce for SettingsFrame {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let on_back = self.on_select.clone();
-        let content = self
-            .content
-            .map(IntoElement::into_any_element)
-            .unwrap_or_else(|| {
-                div()
-                    .id("settings-pending")
-                    .test_support()
-                    .size_full()
-                    .p_10()
-                    .child(div().text_2xl().font_semibold().child(self.active.title))
-                    .child(
-                        div()
-                            .mt_4()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child("此分类正在逐步迁移，当前功能请使用原桌面端。"),
-                    )
-                    .into_any_element()
-            });
         div()
             .id("settings-frame")
             .test_support()
-            .aria_label(self.active.title)
+            .aria_label(self.active.label)
             .size_full()
             .flex()
             .child(
@@ -94,7 +74,7 @@ impl RenderOnce for SettingsFrame {
                                             .flex()
                                             .flex_col()
                                             .gap_1()
-                                            .children(CATEGORIES.iter().map(|category| {
+                                            .children(registry::settings_pages().map(|category| {
                                                 let on_select = self.on_select.clone();
                                                 Button::new(category.id)
                                                     .ghost()
@@ -109,13 +89,15 @@ impl RenderOnce for SettingsFrame {
                                                             .gap_2()
                                                             .child(
                                                                 gpui_kit::component::Icon::new(
-                                                                    category.icon,
+                                                                    category.settings_icon.expect(
+                                                                        "settings page icon",
+                                                                    ),
                                                                 )
                                                                 .size_4(),
                                                             )
-                                                            .child(category.title),
+                                                            .child(category.label),
                                                     )
-                                                    .accessibility_label(category.title)
+                                                    .accessibility_label(category.label)
                                                     .on_click(move |_, window, cx| {
                                                         on_select(category.id, window, cx)
                                                     })
@@ -130,7 +112,7 @@ impl RenderOnce for SettingsFrame {
                                 .test_support()
                                 .size_full()
                                 .min_w_0()
-                                .child(content),
+                                .child(self.content),
                         ),
                     ),
             )
