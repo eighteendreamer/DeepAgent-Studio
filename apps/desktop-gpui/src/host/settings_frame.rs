@@ -4,7 +4,7 @@ use gpui_kit::{
     assets::IconName,
     component::{
         button::{Button, ButtonVariants},
-        resizable::{h_resizable, resizable_panel, ResizableState},
+        resizable::ResizableState,
         ActiveTheme, Selectable,
     },
     prelude::*,
@@ -34,87 +34,78 @@ impl RenderOnce for SettingsFrame {
             .aria_label(self.active.label)
             .size_full()
             .flex()
-            .child(
-                h_resizable("settings-directory-split")
-                    .with_state(&self.split)
+            .child(crate::ui::sidebar_layout::SidebarLayout {
+                id: "settings-directory-split",
+                state: self.split,
+                open: self.sidebar_open,
+                initial_width: px(220.),
+                width_range: px(200.)..px(420.),
+                min_content_width: px(200.),
+                sidebar: div()
+                    .id("settings-sidebar")
+                    .test_support()
+                    .size_full()
+                    .bg(cx.theme().sidebar)
+                    .flex()
+                    .flex_col()
+                    .px_3()
+                    .py_4()
+                    .gap_4()
                     .child(
-                        resizable_panel()
-                            .visible(self.sidebar_open)
-                            .size(px(220.))
-                            .fixed()
-                            .size_range(px(200.)..px(420.))
-                            .child(
-                                div()
-                                    .id("settings-sidebar")
-                                    .test_support()
-                                    .size_full()
-                                    .bg(cx.theme().sidebar)
-                                    .flex()
-                                    .flex_col()
-                                    .px_3()
-                                    .py_4()
-                                    .gap_4()
-                                    .child(
-                                        Button::new("settings-back")
-                                            .ghost()
-                                            .icon(IconName::ArrowLeft)
-                                            .label("返回")
-                                            .self_start()
-                                            .on_click(move |_, window, cx| {
-                                                on_back("chat", window, cx)
-                                            }),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("settings-categories")
-                                            .test_support()
-                                            .flex_1()
-                                            .min_h_0()
-                                            .overflow_y_scroll()
-                                            .flex()
-                                            .flex_col()
-                                            .gap_1()
-                                            .children(registry::settings_pages().map(|category| {
-                                                let on_select = self.on_select.clone();
-                                                Button::new(category.id)
-                                                    .ghost()
-                                                    .w_full()
-                                                    .h(px(32.))
-                                                    .selected(category.id == self.active.id)
-                                                    .child(
-                                                        div()
-                                                            .w_full()
-                                                            .flex()
-                                                            .items_center()
-                                                            .gap_2()
-                                                            .child(
-                                                                gpui_kit::component::Icon::new(
-                                                                    category.settings_icon.expect(
-                                                                        "settings page icon",
-                                                                    ),
-                                                                )
-                                                                .size_4(),
-                                                            )
-                                                            .child(category.label),
-                                                    )
-                                                    .accessibility_label(category.label)
-                                                    .on_click(move |_, window, cx| {
-                                                        on_select(category.id, window, cx)
-                                                    })
-                                            })),
-                                    ),
-                            ),
+                        Button::new("settings-back")
+                            .ghost()
+                            .icon(IconName::ArrowLeft)
+                            .label("返回")
+                            .self_start()
+                            .on_click(move |_, window, cx| on_back("chat", window, cx)),
                     )
                     .child(
-                        resizable_panel().size_range(px(200.)..Pixels::MAX).child(
-                            div()
-                                .id("settings-content")
-                                .test_support()
-                                .size_full()
-                                .min_w_0()
-                                .child(self.content),
-                        ),
-                    ),
-            )
+                        div()
+                            .id("settings-categories")
+                            .test_support()
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .children(registry::settings_pages().map(|category| {
+                                let on_select = self.on_select.clone();
+                                Button::new(category.id)
+                                    .ghost()
+                                    .w_full()
+                                    .h(px(32.))
+                                    .selected(category.id == self.active.id)
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                gpui_kit::component::Icon::new(
+                                                    category
+                                                        .settings_icon
+                                                        .expect("settings page icon"),
+                                                )
+                                                .size_4(),
+                                            )
+                                            .child(category.label),
+                                    )
+                                    .accessibility_label(category.label)
+                                    .on_click(move |_, window, cx| {
+                                        on_select(category.id, window, cx)
+                                    })
+                            })),
+                    )
+                    .into_any_element(),
+                content: div()
+                    .id("settings-content")
+                    .test_support()
+                    .size_full()
+                    .min_w_0()
+                    .child(self.content)
+                    .into_any_element(),
+            })
     }
 }

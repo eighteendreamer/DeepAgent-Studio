@@ -44,7 +44,7 @@
 | F02 | 知识库页面框架 | KnowledgeView、KnowledgeGraph | `src/plugins/knowledge/` | 预览已验证（框架） | 搜索输入、图谱/列表模式与动作位置；知识数据、图谱显示、编辑/审核、自动捕获设置均未迁移 | 旧页面 |
 | F03 | 插件页面框架 | PluginsViewReal | `src/plugins/extensions/` | 预览已验证（框架） | 标题、搜索、已安装区域和管理按钮位置；真实列表、市场、安装/创建/启用、详情与生命周期未迁移 | 旧页面 |
 | F04 | 自动化页面框架 | AutomationView | `src/plugins/automation/` | 预览已验证（框架） | 标题、模板/新建入口和三类模板位置；任务列表、创建/删除、调度、帮助及编辑弹窗未迁移 | 旧页面 |
-| F05 | 远程连接页面框架 | RemoteSidebar、RemoteEmptyState | `src/plugins/remote/` | 预览已验证（框架） | 独立连接侧栏、Kit Resizable、收起/展开；管理按钮禁用，SSH 配置/信任/连接、终端/传输均未接入 | 旧页面 |
+| F05 | 远程连接页面框架 | RemoteSidebar、RemoteEmptyState | `src/plugins/remote/`、`src/ui/sidebar_layout.rs` | 预览已验证（框架） | 对齐返回主窗口、选择连接和原空状态；共用侧栏布局，收起/展开/调宽恢复，返回进入前页面；选择弹窗仅框架，创建/导入、SSH 配置/信任/连接、终端/传输均未接入 | 旧页面 |
 | C00 | 无限画布独立窗口入口 | `openStudioCanvasWindow` | `src/host/detached_window.rs`、`src/plugins/canvas/` | 预览已验证（窗口框架） | 独立窗口、已有窗口复用和关闭后重开；内容仅待迁移状态，不代表节点、平移缩放或画布内核已实现 | 旧画布 |
 | T01 | 终端：VT 仿真和显示 | `plugins/TerminalPlugin.tsx`（xterm） | — | 专项调研 | alacritty_terminal、gpui-terminal、bezel-terminal 候选；尚无原生终端 | xterm |
 | T02 | 终端：IME、键鼠、选择、搜索、链接 | xterm 及 terminal 子目录 | — | 待迁移 | 中文/emoji、鼠标模式、bracketed paste 和查询响应 | xterm |
@@ -238,6 +238,24 @@
 | 本地证据 | `.tmp/gpui-migration-r008/skills.png`、`search-dialog.png`、`more-menu.png`、`remote.png`、`canvas-window.png`；本机忽略目录，不提交产物 |
 
 未改依赖版本、React/Tauri、生产配置、数据库、权限或内核；未运行旧 `pnpm build` / 根 workspace 全量测试。本轮不做后端会话搜索、SSH、安装、调度或画布引擎；精确动效、跨 DPI、实机分隔条拖动和已知 AccessKit 退出问题仍保留，正式切换/删除旧前端数量仍为 0。
+
+### R009 — 2026-11-27：按原版调整远程连接框架，复用可收纳侧栏
+
+- 核对用户截图、`RemoteSidebar.tsx`、`RemoteEmptyState.tsx` 和中文 locale，恢复左侧“返回主窗口”“选择连接”（Server 图标与右侧箭头），中央为浅色 Server 图标、“未选择连接”和原引导文案。移除旧框架孤立的标题/禁用管理按钮/列表说明。
+- 新增无业务的 `ui/sidebar_layout.rs`，设置、公共项目目录和远程三处复用同一个 Kit Resizable 组合；各自继续持有独立状态实体与原始尺寸参数。远程初始 240px、范围 200～420px，收起仅隐藏 slot，内容回收空间，展开恢复调宽值，最左导航常驻。
+- 远程目录内拆分 `sidebar.rs`、`empty_state.rs`、`connection_dialog.rs`，页面仍由本目录 `view.rs` 组合。选择连接按旧版行为打开普通 Kit Dialog 框架；暂无连接数据，创建/导入按钮禁用，不创建 SSH 连接或读取凭据。
+- 返回通过 typed `ReturnFromRemote` action 交给 Host，回到进入远程前的注册页面，复用保留实体；页面不引用其他页面。这里只记录远程的进入来源，没有扩展为全局前进/后退历史功能。
+- 新增远程真实控件回归，先在旧框架复现缺少 `remote-back`；覆盖文案、选择弹窗/焦点恢复、真实控件分隔条调宽/收起恢复、内容空间、常驻导航、返回技能页及页签保留。GPUI typed action 由 deferred 队列分发，回归等待目标页出现后断言，不用 sleep 或改为同步派发。
+
+| 检查 | 结果与边界 |
+| --- | --- |
+| `cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check` | 通过 |
+| `cargo test --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2` | 19/19 通过，新增 1 项远程回归；原设置/对话侧栏、拖动、草稿、跨页状态测试继续通过 |
+| `cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets --locked --offline -j 2 -- -D warnings` | 通过 |
+| `cargo run --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2` | 重建启动成功，原生窗口逐项确认新远程结构、收起/展开、选择弹窗、Esc 关闭/焦点恢复、返回原开始界面 |
+| 本地证据 | `.tmp/gpui-migration-r009/remote-expanded.png`、`remote-collapsed.png`、`connection-dialog.png`，忽略目录，不提交产物 |
+
+README 与 F05 已同步。未改原 React/Tauri、依赖、数据库、权限或 SSH 运行链；未运行旧 `pnpm build` / 根 workspace 全量测试。连接管理业务、跨进程状态、精确动效/DPI、原生自动拖动与既有 AccessKit 退出缺项继续保留；没有把远程整页标为迁移完成。
 
 ## 下一批准确入口
 

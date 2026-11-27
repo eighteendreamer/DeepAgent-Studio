@@ -23,6 +23,7 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 - `src/host/settings_menu.rs`：Kit DropdownMenu / PopupMenu；点击齿轮仅弹出菜单，“设置”进入默认的使用统计分类，Escape 或点击外部关闭。
 - `src/host/more_menu.rs`：更多菜单含插件、自动化、无限画布、远程连接；插件、自动化、远程连接走总路由，画布复用独立窗口。
 - `src/host/workspace_frame.rs`、`src/ui/workspace_directory.rs`：对话、技能、知识库、插件、自动化共用项目侧栏及唯一 Kit 尺寸/显隐状态；设置和远程保留各自分类/连接侧栏。
+- `src/ui/sidebar_layout.rs`：项目目录、设置、远程共用的 Kit Resizable 两栏布局；各调用方保留自己的显隐/尺寸实体，收起回收空间、展开恢复栏宽。
 - `src/features/search/`：Kit Dialog 搜索弹窗，自动聚焦、Esc/外部/关闭按钮关闭、焦点恢复和每次打开清空查询；会话搜索数据未接入。
 - `src/host/settings_frame.rs`：设置公共外壳，只组合分类导航、收纳、Resizable 和路由挂载的内容。
 - `src/host/actions.rs`：typed HostAction；复制页面文本和打开三个固定公开仓库地址，复制后读回验证。
@@ -50,6 +51,8 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 框架操作：标题栏左侧图标或左区标题图标控制左区；内容右上角两个图标分别控制右区、底区；底部 X 收起底区。全部收起时导航常驻，对话区占据剩余空间。当前布局/草稿仅在本次进程和页面切换间保留，不保存生产设置或会话。
 
 导航“新对话”和项目侧栏“新对话”共用同一动作：返回开始界面并聚焦输入框，沿用原 StartView 的未发送草稿保留行为；不立即创建持久会话。搜索只打开弹窗，不切换页面。无限画布沿用原独立窗口入口，重复点击聚焦已有窗口；窗口内容为待迁移占位，不代表画布引擎已实现。
+
+远程框架对照旧版：左栏“返回主窗口”回到进入远程前的页面；“选择连接”打开普通 Kit Dialog 框架；中间显示“未选择连接”及原引导文案。标题栏按钮收起/展开连接栏，恢复调宽尺寸。连接数据、创建/导入、SSH 和文件浏览尚未接入，弹窗明确说明状态，创建/导入按钮禁用。
 
 设置菜单中的登录状态、桌宠与退出登录尚未接入，因此状态说明如实显示、操作禁用。设置页框架不代表 20 个分类的业务均已迁移；返回对话会保留草稿及工作区状态。
 

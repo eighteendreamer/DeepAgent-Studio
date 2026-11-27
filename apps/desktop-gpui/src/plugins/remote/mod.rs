@@ -1,3 +1,8 @@
+mod connection_dialog;
+mod empty_state;
+mod sidebar;
+#[cfg(test)]
+mod tests;
 mod view;
 use super::PagePlugin;
 use gpui_kit::AppContext;

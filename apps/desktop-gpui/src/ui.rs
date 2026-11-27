@@ -1,3 +1,4 @@
+pub mod sidebar_layout;
 pub mod workspace_directory;
 
 use gpui_kit::{

@@ -3,7 +3,7 @@ use gpui_kit::{
     WindowBounds, WindowOptions,
 };
 
-fn open(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandle {
+pub(crate) fn open(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandle {
     open_with_height(cx, 780.)
 }
 

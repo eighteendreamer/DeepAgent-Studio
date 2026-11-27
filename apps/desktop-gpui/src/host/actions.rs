@@ -1,5 +1,7 @@
 use gpui_kit::{App, ClipboardItem, SharedString, Window};
 
+gpui_kit::actions!(navigation, [ReturnFromRemote]);
+
 const PROJECT_URL: &str = "https://github.com/eighteendreamer/DeepAgent-Studio";
 
 /// A finite set of host actions. Runtime operations must reuse the existing

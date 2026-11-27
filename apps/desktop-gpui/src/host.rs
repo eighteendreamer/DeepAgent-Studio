@@ -6,7 +6,7 @@ mod settings_menu;
 mod workspace_frame;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::collections::HashMap;
 
@@ -34,6 +34,7 @@ pub struct DesktopHost {
     workspace_split: Entity<ResizableState>,
     canvas_window: Option<AnyWindowHandle>,
     search_focus: FocusHandle,
+    remote_return_id: &'static str,
 }
 
 impl DesktopHost {
@@ -47,6 +48,7 @@ impl DesktopHost {
             workspace_split: cx.new(|_| ResizableState::default()),
             canvas_window: None,
             search_focus: cx.focus_handle(),
+            remote_return_id: "chat",
         }
     }
 
@@ -88,6 +90,9 @@ impl DesktopHost {
             return;
         }
         if let Some(page) = registry::find(id) {
+            if id == "remote" {
+                self.remote_return_id = self.active_id;
+            }
             self.pages
                 .entry(id)
                 .or_insert_with(|| (page.mount)(window, cx));
@@ -219,6 +224,12 @@ impl Render for DesktopHost {
             page.into_any_element()
         };
         div()
+            .on_action(
+                cx.listener(|host, _: &actions::ReturnFromRemote, window, cx| {
+                    let target = host.remote_return_id;
+                    host.select(target, window, cx);
+                }),
+            )
             .size_full()
             .flex()
             .flex_col()
