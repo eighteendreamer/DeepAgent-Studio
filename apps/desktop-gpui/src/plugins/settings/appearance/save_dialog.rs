@@ -21,6 +21,7 @@ pub(super) fn open(owner: Entity<theme::Controller>, w: &mut Window, cx: &mut Ap
             editor.read(cx).input.focus_handle(cx).focus(w, cx);
         }
         theme::dialog(d, cx)
+            .centered()
             .title("保存主题方案")
             .width(px(420.))
             .overlay_closable(false)

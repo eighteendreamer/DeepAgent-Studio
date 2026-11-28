@@ -648,3 +648,11 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 最终原生构建通过（既有 LNK4098 保留），见 `.tmp/gpui-r023-build-focus-final.log`。独立窗口重启后恢复导入方案、浅色模式、`#AABBCC` 与字体；保存弹窗未点击输入框即可 Ctrl+A / 输入，重复“原生验收方案”显示行内重名错误并禁用保存；导入弹窗未点击文本区即可输入，错误内容保留且显示解析错误，取消后全局主题保持。窗口保留在外观页，标题沿用 R018 验证标识，实际源码为 R023，运行日志 `.tmp/gpui-r023-native-final.log`。scoped fmt 与 diff 检查通过。原生验收采用 computer-use 技能；未访问正式数据或凭据，未重跑旧 Tauri/pnpm、真实网络、跨 DPI/IME 或退出稳定性。
 
 仍保留的原有缺项：浏览器 EyeDropper、精确圆形主题揭示/浏览器滤镜、全局指针策略、差异视图消费端、跨 DPI/IME 与退出稳定性。本轮不宣称整个产品逐像素复现完成，正式切换仍为 **0**。
+
+## R024：主题方案弹窗居中（2026-11-28）
+
+按用户截图纠正保存/导入弹窗的位置。两者继续使用现有 Kit 普通 Dialog，显式启用 `.centered()`，由组件根据实时内容高度在窗口内水平、垂直居中；未使用固定坐标或另建遮罩。此前未启用该选项，继承 Kit 默认的视口高度十分之一顶部偏移。导入预览出现及行内错误导致高度变化时仍由同一组件布局，原焦点、取消、保存回执、Arc 按钮动效与数据链保持。
+
+回归对真实 Dialog 表面测量，覆盖保存、导入初始及导入预览展开后的中心点与视口中心（2px 容差）。完整 GPUI workspace 应用 **84/84**、分栏 **2/2** 通过，1 项性能基准 ignored；改用组件内实际 `surface` 身份作测量后，方案定向 **5/5** 再次通过，Clippy `--workspace --all-targets -- -D warnings`、scoped fmt 与 diff 检查通过。原生构建通过（保留既有 LNK4098 提示）。沿用 R018 隔离源码副本，仅同步本轮三个源码文件，其他应用代码保留基线；日志 `.tmp/gpui-r024-tests.log`、`gpui-r024-dialog-tests.log`、`gpui-r024-clippy-final.log`、`gpui-r024-build.log`。
+
+使用 computer-use 技能在 `.tmp/gpui-migration-r023/user-data` 合成数据窗口验收：导入初始弹窗及粘贴后变高的预览弹窗、保存弹窗均水平/垂直居中，自动聚焦、取消关闭正常；未确认导入或保存，未写正式配置。窗口保留为保存弹窗供查看，标题沿用 R018，实际源码为 R024，日志 `.tmp/gpui-r024-native.log`。未重测旧 Tauri/pnpm、真实网络、跨 DPI/IME 或退出稳定性。范围仅两个弹窗、既有方案测试与本记录，正式切换仍为 **0**。

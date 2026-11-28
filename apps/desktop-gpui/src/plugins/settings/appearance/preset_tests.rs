@@ -21,6 +21,13 @@ fn open_appearance(w: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
     w.click("settings.appearance", cx);
     super::tests::reveal(w, "appearance-import", cx);
 }
+fn assert_dialog_centered(w: &mut gpui_kit::Window) {
+    let center = w.within("dialog").find("surface").bounds().center();
+    let viewport = w.viewport_size();
+    let tolerance = gpui_kit::px(2.);
+    assert!((center.x - viewport.width / 2.).abs() <= tolerance);
+    assert!((center.y - viewport.height / 2.).abs() <= tolerance);
+}
 
 #[test]
 fn saved_scheme_captures_effective_fonts_and_transparency_and_rejects_duplicate_names() {
@@ -68,6 +75,7 @@ async fn fixed_toolbar_saves_named_scheme_and_keeps_it_after_reload(cx: &mut Tes
             assert!(w.find(id).visible());
         }
         w.click("appearance-save-preset", cx);
+        assert_dialog_centered(w);
         w.press("ctrl-a", cx);
         w.input("我的浅色方案", cx);
         w.click("appearance-dialog-submit", cx);
@@ -113,6 +121,7 @@ async fn import_previews_without_mutation_then_applies_the_dark_variant(cx: &mut
     cx.update_window(handle, |_, w, cx| {
         open_appearance(w, cx);
         w.click("appearance-import", cx);
+        assert_dialog_centered(w);
         w.input(&share, cx);
     })
     .unwrap();
@@ -122,6 +131,7 @@ async fn import_previews_without_mutation_then_applies_the_dark_variant(cx: &mut
     })
     .await;
     cx.update_window(handle, |_, w, cx| {
+        assert_dialog_centered(w);
         assert!(
             w.try_find("appearance-import-preview")
                 .is_some_and(|p| p.visible()),
