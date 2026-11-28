@@ -1,10 +1,7 @@
 use super::{format, model::Point, view::UsagePage};
 use gpui_kit::{
-    base::Disableable,
-    component::{
-        button::{Button, ButtonVariants},
-        ActiveTheme, Selectable,
-    },
+    base::Button,
+    component::{tooltip::Tooltip, ActiveTheme},
     prelude::*,
     *,
 };
@@ -27,13 +24,14 @@ impl UsagePage {
         let weeks = (days + offset).div_ceil(7);
         let available = (self.content_width - 50.).max(650.);
         let cell = (available - 24. - (weeks - 1) as f32 * 4.) / weeks as f32;
-        let mut grid = div().flex().gap(px(4.));
+        // Calendar geometry is known: avoid nested flex intrinsic-size passes
+        // while the surrounding Arc sidebar changes width on every frame.
+        let width = weeks as f32 * (cell + 4.) - 4.;
+        let mut grid = div().relative().w(px(width)).h(px(7. * cell + 6. * 4.));
         for week in 0..weeks {
-            let mut column = div().flex().flex_col().flex_shrink_0().gap(px(4.));
             for day in 0..7 {
                 let index = week * 7 + day;
                 if index < offset || index - offset >= days {
-                    column = column.child(div().size(px(cell)));
                     continue;
                 }
                 let date = start.checked_add(((index - offset) as i32).days()).unwrap();
@@ -51,9 +49,11 @@ impl UsagePage {
                     .clone();
                 let highlight = self.preview.or(self.pinned);
 
-                column = column.child(
+                grid = grid.child(
                     Button::new(("usage-day", index))
-                        .ghost()
+                        .absolute()
+                        .left(px(week as f32 * (cell + 4.)))
+                        .top(px(day as f32 * (cell + 4.)))
                         .size(px(cell))
                         .rounded(px(2.5))
                         .border_1()
@@ -74,11 +74,17 @@ impl UsagePage {
                         })
                         .selected(self.selected == date)
                         .accessibility_label(format!("{date}：{amount} Token"))
-                        .tooltip(format!(
-                            "{} · {} Token",
-                            format::full_date(date),
-                            format::tokens(amount)
-                        ))
+                        .tooltip({
+                            let text: SharedString = format!(
+                                "{} · {} Token",
+                                format::full_date(date),
+                                format::tokens(amount)
+                            )
+                            .into();
+                            move |w, cx| Tooltip::new(text.clone()).build(w, cx)
+                        })
+                        .hover(|s| s.border_color(cx.theme().foreground))
+                        .focus_visible(|s| s.border_color(cx.theme().foreground))
                         .disabled(date > self.today)
                         .on_click(cx.listener(move |p, _, w, cx| {
                             if let Some(focus) = p.day_focus.get(&date) {
@@ -90,9 +96,7 @@ impl UsagePage {
                         })),
                 );
             }
-            grid = grid.child(column);
         }
-        let width = weeks as f32 * (cell + 4.) - 4.;
         let months = div()
             .relative()
             .ml(px(24.))
@@ -165,7 +169,6 @@ impl UsagePage {
                     }))
                     .child(
                         Button::new(("usage-level", level as usize))
-                            .ghost()
                             .size(px(10.))
                             .rounded(px(2.5))
                             .bg(color)
@@ -174,7 +177,18 @@ impl UsagePage {
                                 "强度 {level} · {} 天",
                                 levels[level as usize]
                             ))
-                            .tooltip(format!("强度 {level} · {} 天", levels[level as usize]))
+                            .tooltip({
+                                let text: SharedString =
+                                    format!("强度 {level} · {} 天", levels[level as usize]).into();
+                                move |w, cx| Tooltip::new(text.clone()).build(w, cx)
+                            })
+                            .border_1()
+                            .border_color(if self.pinned == Some(level) {
+                                cx.theme().foreground
+                            } else {
+                                transparent_black()
+                            })
+                            .focus_visible(|s| s.border_color(cx.theme().foreground))
                             .on_click(cx.listener(move |p, _, _, cx| {
                                 p.pinned = if p.pinned == Some(level) {
                                     None

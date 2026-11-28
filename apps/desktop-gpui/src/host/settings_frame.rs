@@ -103,7 +103,7 @@ impl RenderOnce for SettingsFrame {
                     .test_support()
                     .size_full()
                     .min_w_0()
-                    .child(self.content)
+                    .child(self.content.cached(StyleRefinement::default().size_full()))
                     .into_any_element(),
             })
     }

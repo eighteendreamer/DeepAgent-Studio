@@ -3,6 +3,7 @@ use super::{
     format,
     model::{self, Day},
     presentation as ui,
+    projection::{Key, Projection},
 };
 use crate::backend;
 use gpui_kit::{
@@ -28,6 +29,12 @@ pub struct UsagePage {
     busy: bool,
     pub(super) content_width: f32,
     error: Option<String>,
+    revision: u64,
+    #[cfg(test)]
+    pub(crate) renders: usize,
+    #[cfg(test)]
+    pub(crate) projection_builds: usize,
+    projection: Option<(Key, std::rc::Rc<Projection>)>,
     pub(super) day_focus: std::collections::BTreeMap<Date, FocusHandle>,
     pub(super) focused: Option<Date>,
     pub(super) pinned: Option<u8>,
@@ -36,27 +43,38 @@ pub struct UsagePage {
 
 impl Render for UsagePage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        {
+            self.renders += 1;
+        }
         let (start, end) = self.range();
-        let points = model::points(&self.days, start, end, self.model.as_deref());
-        let total = model::sum(&points);
-        let annual_end = if self.year == self.today.year() {
-            self.today
-        } else {
-            Date::new(self.year, 12, 31).unwrap()
+        let key = Key {
+            revision: self.revision,
+            start,
+            end,
+            year: self.year,
+            model: self.model.clone(),
         };
-        let annual = model::points(
-            &self.days,
-            Date::new(self.year, 1, 1).unwrap(),
-            annual_end,
-            self.model.as_deref(),
-        );
-        let annual_total = model::sum(&annual);
+        if self.projection.as_ref().is_none_or(|(old, _)| old != &key) {
+            #[cfg(test)]
+            {
+                self.projection_builds += 1;
+            }
+            let projected = std::rc::Rc::new(Projection::new(&self.days, &key));
+            self.projection = Some((key, projected));
+        }
+        let projected = self.projection.as_ref().unwrap().1.clone();
+        let points = &projected.points;
+        let total = &projected.total;
+        let annual = &projected.annual;
+        let annual_total = &projected.annual_total;
+        let selected_key = self.selected.to_string();
         let selected = annual
             .iter()
-            .find(|p| p.date == self.selected.to_string())
+            .find(|p| p.date == selected_key)
             .map(|p| p.counts.clone())
             .unwrap_or_default();
-        let models = model::models(&self.days);
+        let models = projected.models.clone();
         let weak = cx.entity().downgrade();
         let selected_model = self.model.clone();
         let toolbar = div()
@@ -157,18 +175,9 @@ impl Render for UsagePage {
                 }
                 menu
             });
-        let summary = ui::summary(&total, &points, cx);
-        let calendar = self.calendar(&annual, cx);
-        let mut totals = model::models(&self.days)
-            .into_iter()
-            .filter(|m| self.model.as_ref().is_none_or(|filter| filter == m))
-            .map(|m| {
-                let count = model::sum(&model::points(&self.days, start, end, Some(&m)));
-                (m, count)
-            })
-            .filter(|(_, v)| v.total() > 0)
-            .collect::<Vec<_>>();
-        totals.sort_by_key(|(_, v)| std::cmp::Reverse(v.total()));
+        let summary = ui::summary(total, points, cx);
+        let calendar = self.calendar(annual, cx);
+        let totals = projected.model_totals.clone();
         // Measure the plugin's actual content slot: sidebar collapse/drag changes this independently of the window.
         let weak = cx.entity().downgrade();
         let width = self.content_width;
@@ -205,9 +214,9 @@ impl Render for UsagePage {
             .items_stretch()
             .child(ui::day_panel(self.selected, &selected, day_width, cx))
             .child(super::trend::panel(
-                &points,
+                points,
                 self.period == 0,
-                &total,
+                total,
                 totals,
                 cx,
             ));
@@ -391,6 +400,12 @@ impl UsagePage {
             busy: false,
             content_width: 1000.,
             error: None,
+            revision: 0,
+            #[cfg(test)]
+            renders: 0,
+            #[cfg(test)]
+            projection_builds: 0,
+            projection: None,
             day_focus: Default::default(),
             focused: None,
             pinned: None,
@@ -438,6 +453,7 @@ impl UsagePage {
                 match r {
                     Ok(days) => {
                         p.days = days;
+                        p.revision = p.revision.wrapping_add(1);
                         p.pinned = None;
                         p.preview = None;
                         p.focused = None;

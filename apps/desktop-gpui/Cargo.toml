@@ -39,3 +39,35 @@ arc-resizable = { path = "vendor/arc-resizable", features = ["test-support"] }
 [profile.dev]
 debug = 0
 incremental = false
+
+# Interactive previews execute the same layout/paint loops as a release build.
+# Optimize only the UI packages; keep backend crates and debug assertions unchanged.
+[profile.dev.package.deepagent-desktop-gpui]
+opt-level = 1
+
+[profile.dev.package.gpui-pre]
+opt-level = 2
+
+[profile.dev.package.gpui-base]
+opt-level = 2
+
+[profile.dev.package.gpui-component]
+opt-level = 2
+
+[profile.dev.package.gpui-kit]
+opt-level = 2
+
+[profile.dev.package.arc-resizable]
+opt-level = 2
+
+[profile.dev.package.arc-motion]
+opt-level = 2
+
+[profile.dev.package.arc-tokens]
+opt-level = 2
+
+[profile.dev.package.taffy]
+opt-level = 2
+
+[profile.dev.package.gpui-pre-windows]
+opt-level = 2

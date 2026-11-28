@@ -5,6 +5,7 @@ mod backend;
 mod features;
 mod feedback;
 mod host;
+mod performance;
 mod plugins;
 mod theme;
 mod ui;

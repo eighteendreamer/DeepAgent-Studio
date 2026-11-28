@@ -109,3 +109,16 @@ cargo run --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2
 MCP/钩子管理使用原 `PluginService::configured_projection` 只读声明接口；其内部复用原加载、启用、依赖和投影规则。它不会准备 payload、启动插件/MCP、发布工具或改变原 ready generation。
 
 SSH 表单的内容滚动与固定按钮交由 Kit Dialog 管理，避免嵌套滚动区阻断高级字段。任何测试输出都不能代表真实 SSH、Agent、X11、下载器或安装器已经通过联网验收。具体检查结果与剩余功能见迁移台账 R015。
+
+
+## 设置页性能检查 R017
+
+设置插槽使用 GPUI 的受控子树缓存，数据/筛选/主题/尺寸变化仍会失效。统计页保存按账本 revision、范围、年份和模型区分的单份显示投影；日历格使用 Kit Base Button，保留原生键盘、焦点与无障碍交互。
+
+开发预览仅对本应用 UI、GPUI 和 Arc 包设置优化级别，后端包的开发配置不变；首次依赖重编译和后续 UI 编译会增加耗时。常用 `cargo run` 命令不变。对比数据、测试方法与限制见 [性能调查报告](../../docs/ui/gpui-settings-performance.md)。
+
+默认不输出帧诊断。需要检查应用内容的 CPU 帧时间时，在启动该次预览前设置 `$env:DEEPAGENT_GPUI_PROFILE='1'`，stderr 输出固定页面 ID 与耗时；设为 `'0'` 可关闭。诊断不代表 GPU 帧率。使用上文独立数据根验收，不将测试账本导入生产。
+
+```powershell
+cargo test --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2 settings_cpu_profile -- --ignored --nocapture --test-threads=1
+```

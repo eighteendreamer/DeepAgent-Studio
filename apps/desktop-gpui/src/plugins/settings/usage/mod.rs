@@ -4,8 +4,11 @@ mod calendar;
 mod format;
 mod model;
 mod presentation;
+mod projection;
 mod trend;
 mod view;
+#[cfg(test)]
+pub(crate) use view::UsagePage;
 
 use crate::plugins::PagePlugin;
 

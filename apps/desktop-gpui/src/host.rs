@@ -6,6 +6,8 @@ mod settings_menu;
 mod workspace_frame;
 
 #[cfg(test)]
+mod performance_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 
 use arc_resizable::ResizableState;
@@ -105,6 +107,9 @@ impl DesktopHost {
             if retained {
                 if let Some(activate) = page.on_activate {
                     activate(&self.pages[id], window, cx);
+                    // Activation may change loading flags before the asynchronous reply.
+                    // Invalidate this retained slot, not every cached descendant in the window.
+                    App::notify(cx, self.pages[id].entity_id());
                 }
             }
             cx.notify();
@@ -231,7 +236,7 @@ impl Render for DesktopHost {
         } else {
             page.into_any_element()
         };
-        div()
+        let root = div()
             .key_context("StudioHost")
             .track_focus(&self.shortcut_focus)
             .on_key_down(cx.listener(|host, event: &KeyDownEvent, w, cx| {
@@ -312,6 +317,7 @@ impl Render for DesktopHost {
                     .flex()
                     .child(self.navigation(cx))
                     .child(div().flex_1().min_w_0().h_full().child(content)),
-            )
+            );
+        crate::performance::frame(self.active_id, root)
     }
 }

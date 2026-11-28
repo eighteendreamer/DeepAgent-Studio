@@ -21,6 +21,16 @@ pub(crate) fn open_expanded(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandl
 }
 
 pub(crate) fn open_with_height(cx: &mut TestAppContext, height: f32) -> gpui_kit::AnyWindowHandle {
+    open_with_host(cx, height).0
+}
+
+pub(crate) fn open_with_host(
+    cx: &mut TestAppContext,
+    height: f32,
+) -> (
+    gpui_kit::AnyWindowHandle,
+    gpui_kit::Entity<super::DesktopHost>,
+) {
     cx.update(|cx| {
         gpui_kit::init(cx);
         crate::theme::init(cx);
@@ -38,7 +48,6 @@ pub(crate) fn open_with_height(cx: &mut TestAppContext, height: f32) -> gpui_kit
             |window, cx| cx.new(|cx| super::DesktopHost::new(window, cx)),
         )
         .unwrap()
-        .0
     })
 }
 
