@@ -2247,6 +2247,7 @@ dependencies = [
 name = "deepagent-desktop-gpui"
 version = "0.1.0"
 dependencies = [
+ "arc-motion",
  "arc-resizable",
  "arc-tokens",
  "arc-ui",
