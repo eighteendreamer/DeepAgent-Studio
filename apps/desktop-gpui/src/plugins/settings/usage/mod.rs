@@ -3,8 +3,11 @@ use gpui_kit::AppContext;
 mod calendar;
 mod format;
 mod model;
+mod model_table;
 mod presentation;
 mod projection;
+#[cfg(test)]
+mod table_tests;
 mod trend;
 mod view;
 #[cfg(test)]
