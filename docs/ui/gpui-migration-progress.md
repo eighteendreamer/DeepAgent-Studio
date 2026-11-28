@@ -656,3 +656,9 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 回归对真实 Dialog 表面测量，覆盖保存、导入初始及导入预览展开后的中心点与视口中心（2px 容差）。完整 GPUI workspace 应用 **84/84**、分栏 **2/2** 通过，1 项性能基准 ignored；改用组件内实际 `surface` 身份作测量后，方案定向 **5/5** 再次通过，Clippy `--workspace --all-targets -- -D warnings`、scoped fmt 与 diff 检查通过。原生构建通过（保留既有 LNK4098 提示）。沿用 R018 隔离源码副本，仅同步本轮三个源码文件，其他应用代码保留基线；日志 `.tmp/gpui-r024-tests.log`、`gpui-r024-dialog-tests.log`、`gpui-r024-clippy-final.log`、`gpui-r024-build.log`。
 
 使用 computer-use 技能在 `.tmp/gpui-migration-r023/user-data` 合成数据窗口验收：导入初始弹窗及粘贴后变高的预览弹窗、保存弹窗均水平/垂直居中，自动聚焦、取消关闭正常；未确认导入或保存，未写正式配置。窗口保留为保存弹窗供查看，标题沿用 R018，实际源码为 R024，日志 `.tmp/gpui-r024-native.log`。未重测旧 Tauri/pnpm、真实网络、跨 DPI/IME 或退出稳定性。范围仅两个弹窗、既有方案测试与本记录，正式切换仍为 **0**。
+
+## R025：去掉保存方案输入框的聚焦外圈（2026-11-29）
+
+用户截图箭头指向方案名称输入框外侧的灰蓝色光圈。查证锁定 Kit 0.11.0 `Input` 默认 `focus_bordered = true`，聚焦时调用 `focus_ring_style`；保存弹窗此前沿用了默认值。本轮仅对该输入框显式设置 `.focus_bordered(false)`，保留正常细边框、自动聚焦、编辑、名称校验及居中 Dialog，未修改全局主题或弹窗阴影。正式切换仍为 **0**。
+
+验证：方案定向 **5/5** 回归、all-targets Clippy `-D warnings`、单文件 rustfmt 与 diff 检查通过；隔离原生构建通过（既有 LNK4098 保留）。沿用 R018 源码副本及 `.tmp/gpui-migration-r023/user-data` 合成数据，使用 computer-use 技能确认保存弹窗打开时输入框已聚焦而无外圈，Ctrl+A 可选中名称，弹窗仍居中；未保存方案或改正式配置。日志 `.tmp/gpui-r025-tests.log`、`gpui-r025-clippy.log`、`gpui-r025-build.log`、`gpui-r025-native.log`。本轮未重跑全部 workspace 测试、旧 Tauri/pnpm、跨 DPI/IME 或退出稳定性。

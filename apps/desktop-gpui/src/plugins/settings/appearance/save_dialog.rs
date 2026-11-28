@@ -103,6 +103,7 @@ impl Render for SaveDialog {
             .child(
                 div().id("appearance-dialog-input").test_support().child(
                     Input::new(&self.input)
+                        .focus_bordered(false)
                         .disabled(busy)
                         .aria_label("方案名称"),
                 ),
