@@ -1,4 +1,14 @@
 use gpui_kit::assets::IconName;
+use gpui_kit::AppContext;
+mod background;
+mod dialogs;
+mod extras;
+mod presets;
+mod preview;
+#[cfg(test)]
+mod tests;
+mod theme_section;
+mod view;
 
 use crate::plugins::PagePlugin;
 
@@ -7,7 +17,7 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     id: "settings.appearance",
     label: "外观",
     settings_icon: Some(IconName::Sun),
-    mount: |_, cx| super::pending::mount(PLUGIN.id, PLUGIN.label, cx),
+    mount: |w, cx| cx.new(|cx| view::AppearancePage::new(w, cx)).into(),
     workspace_directory: false,
     toggle_directory: None,
     on_activate: None,

@@ -17,7 +17,7 @@ pub fn open(window: &mut Window, cx: &mut App) {
         if initial_focus.replace(false) {
             query.focus_handle(cx).focus(window, cx);
         }
-        dialog
+        crate::theme::dialog(dialog, cx)
             .centered()
             .width(px(640.))
             .rounded(px(16.))

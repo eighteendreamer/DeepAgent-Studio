@@ -37,6 +37,7 @@ pub struct DesktopHost {
 
 impl DesktopHost {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        crate::theme::attach(window, cx);
         Self {
             pages: HashMap::from([(PAGES[0].id, (PAGES[0].mount)(window, cx))]),
             active_id: PAGES[0].id,
@@ -233,10 +234,13 @@ impl Render for DesktopHost {
                 }),
             )
             .size_full()
+            .relative()
             .flex()
             .flex_col()
-            .bg(cx.theme().background)
+            .bg(crate::theme::host_background(cx))
+            .font_family(cx.theme().font_family.clone())
             .text_color(cx.theme().foreground)
+            .child(crate::theme::wallpaper_layer(cx))
             .child(
                 TitleBar::new()
                     .bg(cx.theme().sidebar)

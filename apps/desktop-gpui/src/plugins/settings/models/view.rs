@@ -111,7 +111,7 @@ impl ModelsPage {
         let parent = cx.entity().downgrade();
         let editor = cx.new(|cx| ProviderEditor::new(provider, parent, w, cx));
         w.open_dialog(cx, move |dialog, _, cx| {
-            dialog
+            crate::theme::dialog(dialog, cx)
                 .title(if editor.read(cx).is_new() {
                     "添加供应商"
                 } else {
@@ -128,7 +128,7 @@ impl ModelsPage {
         let parent = cx.entity().downgrade();
         let editor = cx.new(|cx| ModelEditor::new(model, parent, w, cx));
         w.open_dialog(cx, move |dialog, _, cx| {
-            dialog
+            crate::theme::dialog(dialog, cx)
                 .title(title.clone())
                 .overlay_closable(false)
                 .keyboard(!editor.read(cx).busy())
@@ -201,10 +201,10 @@ impl ModelsPage {
     }
     fn remove(&self, provider: HarnessProviderView, w: &mut Window, cx: &mut Context<Self>) {
         let parent = cx.entity().downgrade();
-        w.open_dialog(cx, move |dialog, _, _| {
+        w.open_dialog(cx, move |dialog, _, cx| {
             let parent = parent.clone();
             let id = provider.id.clone();
-            dialog
+            crate::theme::dialog(dialog, cx)
                 .title(format!("删除 {}？", provider.channel))
                 .child("此供应商的模型与已保存的密钥会一并删除。")
                 .footer(

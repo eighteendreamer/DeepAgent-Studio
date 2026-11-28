@@ -1,4 +1,6 @@
 use std::{fs, path::Path};
+#[path = "build/theme_assets.rs"]
+mod theme_assets;
 
 fn main() {
     let desktop = Path::new("../desktop");
@@ -40,4 +42,5 @@ fn main() {
         serde_json::to_vec(&catalog).unwrap(),
     )
     .expect("write compiled about catalog");
+    theme_assets::build(desktop, &output);
 }

@@ -4,7 +4,7 @@
 
 更新：2026-11-28。以下是源码盘点，不能据此认定迁移或联调完成。
 
-当前已有内容实现：Usage、General、Config、Models、Personalize、Git、Browser、Archive、Computer、Worktree、ProjectMapDebug、About；各页仍有精确布局/动效、消费端或原生验收缺项。Appearance、Shortcuts、Resources、MCP、Hooks、Connections、Env 尚未完成业务迁移，Pet 暂缓。细项及证据以 R013 台账为准。
+当前已有内容实现：Usage、General、Config、Models、Personalize、Git、Browser、Archive、Computer、Worktree、ProjectMapDebug、About；各页仍有精确布局/动效、消费端或原生验收缺项。Appearance 已进入功能验证阶段（见 R014），精确动效与消费端仍有缺项；Shortcuts、Resources、MCP、Hooks、Connections、Env 尚未完成业务迁移，Pet 暂缓。细项及证据以各批台账为准。
 
 ## 验收规则
 
@@ -38,6 +38,10 @@
 - 含浏览器本地存储：需要偏好数据兼容核对。
 
 ## AppearanceSettings
+
+- R014：原目录独立挂载真实页面。已接主题三模式、17 套方案、三色编辑、字体、透明侧栏、对比度、普通方案 Dialog、旧分享格式、本地壁纸及统一主题持久化。
+- 保留边界：旧字号为只读；预览翻页原本无动作；指针与差异标记原本仅会话状态，尚无原生消费端；桌宠不在本轮范围。
+- 未完成：480ms 圆形揭示/180ms 颜色过渡、精确语法配色/多层材质、减少动效对系统实时变化的跟随、旧 WebView localStorage 导入及跨 DPI/IME 验收。
 
 - 原版：`apps/desktop/src/components/settings/AppearanceSettings.tsx`（17 行）。
 - 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。

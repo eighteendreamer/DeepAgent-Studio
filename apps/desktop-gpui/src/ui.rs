@@ -30,8 +30,14 @@ pub fn page(
         .flex_col()
         .p_8()
         .gap_6()
-        .bg(cx.theme().background)
-        .child(div().text_2xl().font_semibold().child(title))
+        .bg(crate::theme::workspace(cx))
+        .child(
+            div()
+                .text_2xl()
+                .font_semibold()
+                .bg(crate::theme::surface(cx))
+                .child(title),
+        )
         .child(
             div()
                 .text_sm()

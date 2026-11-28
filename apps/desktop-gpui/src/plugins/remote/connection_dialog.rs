@@ -8,7 +8,7 @@ use gpui_kit::{
 /// Connection selector shell only. No credentials or SSH runtime are loaded.
 pub fn open(window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, |dialog, _, cx| {
-        dialog
+        crate::theme::dialog(dialog, cx)
             .centered()
             .width(px(600.))
             .title("选择连接")

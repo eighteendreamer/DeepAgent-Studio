@@ -23,7 +23,7 @@ pub fn open(copy: AboutCopy, developer: Developer, window: &mut Window, cx: &mut
         })
     });
     window.open_dialog(cx, move |dialog, _, cx| {
-        dialog
+        crate::theme::dialog(dialog, cx)
             .centered()
             .width(px(620.))
             .px_6()

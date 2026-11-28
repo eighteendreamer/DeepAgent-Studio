@@ -31,7 +31,7 @@ pub fn open(copy: AboutCopy, developer: Developer, window: &mut Window, cx: &mut
                         .child(copy.text(&format!("supportDialog.{payment}"))),
                 )
         });
-        dialog
+        crate::theme::dialog(dialog, cx)
             .centered()
             .entrance(DialogEntrance::FadeSlide)
             .width(px(520.))

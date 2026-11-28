@@ -14,7 +14,7 @@ cargo test --manifest-path apps/desktop-gpui/Cargo.toml -j 2
 cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- -D warnings
 ```
 
-当前构建会读取 `../desktop/package.json`、原有 locales 的 about 文案，以及原有头像、二维码资源，必须在完整源码树中构建。资源编入原生程序，运行不依赖当前工作目录或联网下载。没有要求安装 gpui-shell、Node 或 pnpm 来运行原生预览。
+当前构建会读取 `../desktop/package.json`、原有 locales 文案、原有头像/二维码、主题方案与内置字体资源，必须在完整源码树中构建。资源编入原生程序，运行不依赖当前工作目录或联网下载。没有要求安装 gpui-shell、Node 或 pnpm 来运行原生预览。
 
 ## 目录与约束
 
@@ -40,14 +40,15 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 - `src/plugins/settings/about/model.rs`：从旧 locale 构建的只读目录；保持逐字段中文回退，不另存开发者资料。
 - `src/plugins/settings/about/contact_field.rs`：逐字段复制、提示和 1.2 秒状态；弹窗和开发者卡片分别在本目录独立文件。
 - `src/assets.rs`：原有产品图片及页面所需 Kit 图标的嵌入边界。
-- `src/theme.rs`：现有视觉 token 的原生投影。
+- `src/theme.rs`、`src/theme/`：唯一原生主题状态、方案/分享格式、字体注册、窗口材质与壁纸缓存；UI 偏好复用既有 DocumentStore。
+- `src/plugins/settings/appearance/`：外观页独立目录，拆分主题、方案、预览、背景、普通 Dialog、其他选项与回归测试。
 - `src/feedback.rs`：统一 Notification 入口。禁止 Alert/AlertDialog。
 - `build.rs`：读取原产品元数据，失败明确中止，不静默使用伪版本。
 - `src/tests.rs`：真实 GPUI 控件事件覆盖联系复制/重试计时、弹窗/焦点、窄窗、语言、主题、固定链接和嵌入资源（测试平台，无真实外部操作）。
 
-设置页已通过 `src/backend.rs` 直接复用原 AppCore 服务。普通启动会解析原应用的数据根和数据库，保存设置会写入同一存储，密钥仍由原 SqliteSecretStore / KeychainStore 管理；测试不会回读已有密钥到输入框。原生验收请使用下方隔离路径。模型拉取与搜索测试只由用户主动触发，搜索测试经过原 ChatService / Kernel / 审批与取消链。聊天发送、PTY、工作流执行仍未迁移。语言与完整主题偏好的消费尚有缺项，底部预览工具不能代表所有设置已生效。
+设置页已通过 `src/backend.rs` 直接复用原 AppCore 服务。普通启动会解析原应用的数据根和数据库，保存设置会写入同一存储，密钥仍由原 SqliteSecretStore / KeychainStore 管理；测试不会回读已有密钥到输入框。原生验收请使用下方隔离路径。模型拉取与搜索测试只由用户主动触发，搜索测试经过原 ChatService / Kernel / 审批与取消链。聊天发送、PTY、工作流执行仍未迁移。外观主题/字体/壁纸已接入公共主题层；语言、指针/差异消费端与精确主题动效仍有缺项，底部预览工具不能代表所有设置已生效。
 
-关于页已加入两位开发者、原始头像、联系字段、支持二维码及 Kit Dialog。原按钮中心缩放动效、自定义主题、DPI/IME 和真实浏览器最终导航仍有验收缺项；完整状态以台账为准。
+关于页已加入两位开发者、原始头像、联系字段、支持二维码及 Kit Dialog。原按钮中心缩放动效、主题圆形揭示、DPI/IME 和真实浏览器最终导航仍有验收缺项；完整状态以台账为准。
 
 框架操作：启动时项目目录、右侧工作区、底部终端默认收起，导航常驻，对话区占据剩余空间。标题栏左侧图标控制左区；内容右上角两个图标分别控制右区、底区；全部边缘恢复舌片已移除，底部 X 收起底区。首次展开分别恢复 280px、360px、240px，之后保留调整值；双击分隔条回到默认收起。设置分类栏和远程连接栏仍默认展开，保持各自独立状态。当前布局/草稿仅在本次进程和页面切换间保留，不跨进程保存布局或草稿；已接入的设置独立保存。
 
@@ -84,3 +85,11 @@ cargo run --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2
 这些变量只用于当前启动进程，不修改系统环境。控件测试使用独立内存数据库、临时目录和 MemorySecretStore，不读取生产数据。原 WebView 的 localStorage 偏好尚未导入；原生 UI 偏好保存在同一个 DocumentStore 的 `native_ui_preferences_v1` collection，运行时设置继续由 SettingsService 维护。
 
 设置源码盘点与逐项缺口见 [核对表](../../docs/ui/gpui-settings-migration-checklist.md)。
+
+## 外观迁移检查点 R014
+
+17 套原方案直接在构建期从原 `themePresets.ts` 提取。原 WOFF2 字体通过仅构建依赖 `woff2-patched 0.4.0` 转成 TTF，与原 TTF 一并按真实 family 注册；运行不安装系统字体。`ttf-parser 0.25.1` 读取 family 名称。
+
+主题选择、颜色、字体、透明侧栏、对比度、方案保存/重命名/删除/分享导入及壁纸保存到同一 DocumentStore 的 appearance 文档。滑块实时预览、手势结束保存；写入串行合并，校验或写盘失败恢复最后保存值并显示 Notification。壁纸的亮度计算与图像解码在后台，渲染只读缓存；透明 PNG 保留 alpha，0% 恢复原主题，独立画布不绘制壁纸。
+
+指针与差异标记保持原版的会话内选项，尚无完整原生消费端；减少动效已连接 GPUI 开关，系统值使用进入页面时的偏好。14/12 px 字号沿用原版只读展示。圆形揭示/180ms 颜色过渡、旧 localStorage 自动导入、精确多层材质及跨 DPI 验收仍未完成，不宣称外观整页已切换。详细验证和差异见台账 R014。

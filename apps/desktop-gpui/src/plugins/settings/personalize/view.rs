@@ -149,9 +149,9 @@ impl PersonalizePage {
     }
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let page = cx.entity().downgrade();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let page = page.clone();
-            dialog
+            crate::theme::dialog(dialog, cx)
                 .title(copy::text("settings.personalize.resetMemory"))
                 .child(copy::text("settings.personalize.resetMemoryDesc"))
                 .footer(

@@ -43,11 +43,11 @@ impl Approval {
     }
     pub fn show(self, window: &mut Window, cx: &mut App) {
         let approval = Arc::new(self);
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let allow = approval.clone();
             let deny = approval.clone();
             let close = approval.clone();
-            dialog
+            crate::theme::dialog(dialog, cx)
                 .title("工具调用审批")
                 .child(format!(
                     "{} · {}",

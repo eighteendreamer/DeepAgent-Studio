@@ -37,6 +37,7 @@ pub fn surface(draft: &Entity<TextareaState>, cx: &App) -> impl IntoElement {
                         .text_center()
                         .text_size(px(28.))
                         .font_semibold()
+                        .bg(crate::theme::surface(cx))
                         .child("我们应该做些什么？"),
                 )
                 .child(
@@ -46,7 +47,7 @@ pub fn surface(draft: &Entity<TextareaState>, cx: &App) -> impl IntoElement {
                         .w_full()
                         .rounded(px(26.))
                         .p_4()
-                        .bg(cx.theme().background)
+                        .bg(crate::theme::card(cx))
                         .shadow_lg()
                         .flex()
                         .flex_col()
@@ -117,7 +118,7 @@ pub fn surface(draft: &Entity<TextareaState>, cx: &App) -> impl IntoElement {
                         .rounded(px(18.))
                         .px_4()
                         .py_3()
-                        .bg(cx.theme().sidebar.opacity(0.65))
+                        .bg(crate::theme::card(cx))
                         .flex()
                         .flex_wrap()
                         .items_center()

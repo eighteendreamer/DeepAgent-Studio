@@ -43,7 +43,7 @@ impl Render for DetachedPage {
             .size_full()
             .flex()
             .flex_col()
-            .bg(cx.theme().background)
+            .bg(crate::theme::viewport(cx))
             .text_color(cx.theme().foreground)
             .child(TitleBar::new().bg(cx.theme().sidebar).child(self.title))
             .child(div().flex_1().min_h_0().child(self.content.clone()))

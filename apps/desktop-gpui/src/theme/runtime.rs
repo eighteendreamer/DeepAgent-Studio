@@ -1,0 +1,251 @@
+//! One native theme owner; serialized saves coalesce live edits and roll back on failure.
+use super::{
+    model::{Result, ThemeState},
+    tokens, wallpaper,
+};
+use crate::{backend, feedback};
+use gpui_kit::*;
+
+struct ThemeController(Entity<Controller>);
+impl Global for ThemeController {}
+pub struct Controller {
+    pub value: ThemeState,
+    saved: ThemeState,
+    pub loaded: bool,
+    pub busy: bool,
+    pub error: Option<String>,
+    pub sample: Option<image::DynamicImage>,
+    pixels: Option<std::sync::Arc<image::RgbaImage>>,
+    pub wallpaper: Option<ImageSource>,
+    image_revision: u64,
+    rendered: Option<(u64, u8)>,
+    rendering: bool,
+    _appearance: Subscription,
+}
+pub fn try_controller(cx: &App) -> Option<Entity<Controller>> {
+    cx.try_global::<ThemeController>().map(|v| v.0.clone())
+}
+pub fn controller(cx: &App) -> Entity<Controller> {
+    try_controller(cx).expect("theme attached to host")
+}
+pub fn snapshot(cx: &App) -> ThemeState {
+    try_controller(cx)
+        .map(|v| v.read(cx).value.clone())
+        .unwrap_or_default()
+}
+pub fn attach(w: &mut Window, cx: &mut App) {
+    if try_controller(cx).is_some() {
+        return;
+    }
+    let entity = cx.new(|cx| {
+        let observer = cx.observe_window_appearance(w, |p: &mut Controller, w, cx| {
+            tokens::apply(&p.value, p.sample.as_ref(), cx);
+            tokens::window(&p.value, w, cx);
+            cx.notify();
+        });
+        Controller {
+            value: ThemeState::default(),
+            saved: ThemeState::default(),
+            loaded: false,
+            busy: false,
+            error: None,
+            sample: None,
+            pixels: None,
+            wallpaper: None,
+            image_revision: 0,
+            rendered: None,
+            rendering: false,
+            _appearance: observer,
+        }
+    });
+    cx.set_global(ThemeController(entity.clone()));
+    entity.update(cx, |p, cx| p.load(w, cx));
+}
+impl Controller {
+    pub fn load(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        backend::run(
+            w,
+            cx,
+            |s| {
+                let value = s.ui_preferences::<ThemeState>("appearance")?;
+                value.validate()?;
+                let prepared = wallpaper::cache(value.preferences.background_image.as_ref())?;
+                Ok((value, prepared))
+            },
+            |p, result, w, cx| {
+                p.busy = false;
+                match result {
+                    Ok((value, cache)) => {
+                        p.saved = value.clone();
+                        p.value = value;
+                        p.accept_cache(cache);
+                        p.loaded = true;
+                        p.error = None;
+                        p.apply(w, cx);
+                    }
+                    Err(error) => {
+                        feedback::error(error.clone(), w, cx);
+                        p.error = Some(error);
+                    }
+                }
+            },
+        );
+    }
+    pub fn change(
+        &mut self,
+        edit: impl FnOnce(&mut ThemeState) -> Result<()>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        if !self.loaded {
+            return Err("主题尚未加载，请重试加载".into());
+        }
+        let mut next = self.value.clone();
+        edit(&mut next)?;
+        self.value = next;
+        self.error = None;
+        self.apply(w, cx);
+        if !self.busy {
+            self.persist(w, cx);
+        }
+        cx.notify();
+        Ok(())
+    }
+    pub fn preview(
+        &mut self,
+        contrast: Option<f32>,
+        strength: Option<f32>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.loaded || self.busy {
+            return;
+        }
+        if let Some(n) = contrast {
+            let v = self.value.variant(tokens::system_dark(cx));
+            self.value.edit(v, |p| p.contrast = n);
+        }
+        if let Some(n) = strength {
+            self.value.preferences.background_strength = n;
+        }
+        self.apply(w, cx);
+    }
+    pub fn commit_preview(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.loaded && !self.busy {
+            self.persist(w, cx);
+            cx.notify();
+        }
+    }
+    fn persist(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.busy = true;
+        let mut saving = self.value.clone();
+        saving.revision = self.saved.revision + 1;
+        let image_changed =
+            saving.preferences.background_image != self.saved.preferences.background_image;
+        backend::run(
+            w,
+            cx,
+            move |s| {
+                saving.validate()?;
+                let cache = if image_changed {
+                    Some(wallpaper::cache(
+                        saving.preferences.background_image.as_ref(),
+                    )?)
+                } else {
+                    None
+                };
+                s.save_ui_preferences("appearance", &saving)?;
+                Ok((saving, cache))
+            },
+            |p, result, w, cx| {
+                p.busy = false;
+                match result {
+                    Ok((saved, cache)) => {
+                        // Ignore the revision when checking for edits made during the write.
+                        let mut current = p.value.clone();
+                        current.revision = saved.revision;
+                        let pending = current != saved;
+                        p.saved = saved;
+                        if let Some(cache) = cache {
+                            p.accept_cache(cache);
+                        }
+                        if pending {
+                            p.persist(w, cx);
+                        } else {
+                            p.value = p.saved.clone();
+                        }
+                    }
+                    Err(error) => {
+                        p.value = p.saved.clone();
+                        p.error = Some(error.clone());
+                        feedback::error(format!("主题保存失败，已恢复上次设置：{error}"), w, cx);
+                    }
+                }
+                p.apply(w, cx);
+            },
+        );
+    }
+    fn accept_cache(&mut self, cache: Option<wallpaper::Cache>) {
+        self.image_revision += 1;
+        self.rendered = None;
+        if let Some(cache) = cache {
+            self.pixels = Some(cache.pixels);
+            self.sample = Some(cache.sample);
+        } else {
+            self.pixels = None;
+            self.sample = None;
+            self.wallpaper = None;
+        }
+    }
+    fn refresh_wallpaper(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(pixels) = self.pixels.clone() else {
+            return;
+        };
+        let key = (
+            self.image_revision,
+            self.value
+                .preferences
+                .background_strength
+                .round()
+                .clamp(0., 100.) as u8,
+        );
+        if self.rendering || self.rendered == Some(key) {
+            return;
+        }
+        self.rendering = true;
+        let task = cx
+            .background_executor()
+            .spawn(async move { wallpaper::brighten(&pixels, key.1) });
+        cx.spawn_in(w, async move |owner, cx| {
+            let image = task.await;
+            let _ = owner.update_in(cx, |p, w, cx| {
+                p.rendering = false;
+                let current = (
+                    p.image_revision,
+                    p.value
+                        .preferences
+                        .background_strength
+                        .round()
+                        .clamp(0., 100.) as u8,
+                );
+                if current == key {
+                    p.wallpaper = Some(image.into());
+                    p.rendered = Some(key);
+                    cx.refresh_windows();
+                }
+                // At most one task at a time. Superseded drags render the latest strength.
+                p.refresh_wallpaper(w, cx);
+            });
+        })
+        .detach();
+    }
+    fn apply(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        tokens::apply(&self.value, self.sample.as_ref(), cx);
+        tokens::window(&self.value, w, cx);
+        self.refresh_wallpaper(w, cx);
+    }
+}

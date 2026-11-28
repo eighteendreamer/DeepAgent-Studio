@@ -11,7 +11,7 @@ pub struct ComputerPage;
 impl ComputerPage {
     fn install(w: &mut Window, cx: &mut App) {
         w.open_dialog(cx, |dialog, _, cx| {
-            dialog
+            crate::theme::dialog(dialog, cx)
                 .title(copy::text("settings.computer.installChrome"))
                 .width(px(560.))
                 .child(

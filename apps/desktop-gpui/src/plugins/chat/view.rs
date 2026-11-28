@@ -4,7 +4,7 @@ use gpui_kit::{
     component::{
         button::{Button, ButtonVariants},
         input::TextareaState,
-        ActiveTheme, Selectable,
+        Selectable,
     },
     prelude::*,
     *,
@@ -119,7 +119,7 @@ impl Render for ChatPage {
             .id("chat-page")
             .test_support()
             .size_full()
-            .bg(cx.theme().background)
+            .bg(crate::theme::workspace(cx))
             .child(
                 ResizablePanels::new("chat-bottom-split")
                     .vertical()

@@ -11,7 +11,7 @@ pub fn page(
         .test_support()
         .size_full()
         .overflow_y_scroll()
-        .bg(cx.theme().background)
+        .bg(crate::theme::workspace(cx))
         .p_8()
         .flex()
         .flex_col()
@@ -21,6 +21,7 @@ pub fn page(
                 .max_w(px(760.))
                 .mx_auto()
                 .pb_6()
+                .bg(crate::theme::surface(cx))
                 .text_2xl()
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title.into()),
@@ -40,6 +41,7 @@ pub fn body() -> Div {
 pub fn card(cx: &App) -> Div {
     div()
         .w_full()
+        .bg(crate::theme::card(cx))
         .rounded_xl()
         .border_1()
         .border_color(cx.theme().border)

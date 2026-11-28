@@ -59,6 +59,7 @@ fn every_settings_route_mounts_its_own_content(cx: &mut TestAppContext) {
             } else if let Some(id) = match page.id {
                 "settings.usage" => Some("usage-page"),
                 "settings.general" => Some("general-page"),
+                "settings.appearance" => Some("appearance-page"),
                 "settings.config" => Some("config-page"),
                 "settings.models" => Some("models-page"),
                 "settings.project_map_debug" => Some("project-map-debug-page"),

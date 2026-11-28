@@ -1,36 +1,54 @@
-use gpui_kit::{component::Theme, component::ThemeMode, rgb, rgba, App};
+pub(crate) mod fonts;
+pub mod model;
+mod runtime;
+#[cfg(test)]
+mod tests;
+mod tokens;
+pub mod wallpaper;
+pub use runtime::{attach, controller, snapshot, Controller};
+pub use tokens::{
+    card, code_surface, color, host_background, surface, system_dark, viewport, wallpaper_layer,
+    workspace,
+};
+
+use gpui_kit::{component::ThemeMode, App};
 
 pub fn init(cx: &mut App) {
-    apply(ThemeMode::Light, cx);
+    fonts::init(cx);
+    tokens::apply(&model::ThemeState::default(), None, cx);
+}
+/// Kit's root and workspace have different opacity, so every modal gets its
+/// own readable material rather than inheriting a transparent window root.
+pub fn dialog(
+    dialog: gpui_kit::component::dialog::Dialog,
+    cx: &App,
+) -> gpui_kit::component::dialog::Dialog {
+    use gpui_kit::{component::Theme, Styled};
+    dialog.bg(Theme::global(cx).popover)
 }
 
 pub fn toggle(cx: &mut App) {
-    let mode = if Theme::global(cx).mode.is_dark() {
+    let mut value = snapshot(cx);
+    let mode = if value.variant(tokens::system_dark(cx)) == model::Variant::Dark {
         ThemeMode::Light
     } else {
         ThemeMode::Dark
     };
-    apply(mode, cx);
-}
-
-fn apply(mode: ThemeMode, cx: &mut App) {
-    Theme::change(mode, None, cx);
-    // Initial snapshot of CODEX_LIGHT in desktop/src/theme/themePresets.ts.
-    // User preferences and derived contrast tokens are a separate migration item.
-    Theme::update(cx, |theme| {
-        // Match the existing sans-serif Windows UI, including Chinese glyphs.
-        // The default virtual family rendered serif body text in native QA.
-        #[cfg(target_os = "windows")]
-        {
-            theme.font_family = "Microsoft YaHei UI".into();
-        }
-        let dark = mode.is_dark();
-        theme.colors.background = rgb(if dark { 0x000000 } else { 0xFFFFFF }).into();
-        theme.colors.foreground = rgb(if dark { 0xEDEDED } else { 0x1A1C1F }).into();
-        theme.colors.muted_foreground = rgb(if dark { 0xA1A1A1 } else { 0x626262 }).into();
-        theme.colors.sidebar = rgb(if dark { 0x121212 } else { 0xF5F5F5 }).into();
-        theme.colors.border = rgb(if dark { 0x292929 } else { 0xE2E2E2 }).into();
-        theme.colors.primary = rgb(if dark { 0x006EFE } else { 0x339CFF }).into();
-        theme.colors.overlay = rgba(0x00000033).into();
-    });
+    value.mode = if mode.is_dark() {
+        model::Mode::Dark
+    } else {
+        model::Mode::Light
+    };
+    // About's developer preview uses the same live state, without persisting.
+    let sample = if let Some(entity) = runtime::try_controller(cx) {
+        let sample = entity.read(cx).sample.clone();
+        entity.update(cx, |state, cx| {
+            state.value = value.clone();
+            cx.notify();
+        });
+        sample
+    } else {
+        None
+    };
+    tokens::apply(&value, sample.as_ref(), cx);
 }

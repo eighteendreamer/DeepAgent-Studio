@@ -19,7 +19,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | P1-H01 | 原生窗口和页面插件插槽 | `App.tsx` | `apps/desktop-gpui/src/main.rs`、`host.rs`、`plugins/registry.rs` | 预览已验证（部分） | Kit 标题栏、常驻导航、设置及六个辅助页面框架；保留实体、跨页草稿/布局状态通过测试，生产业务入口仍未切换 | 旧应用 |
 | P1-H02 | 提示反馈 | `components/message.tsx` | `src/feedback.rs` | 预览已验证 | 成功 Notification 实际显示通过；其他反馈类别按后续真实需求扩展 | 旧应用 |
-| P1-H03 | 默认浅/深色主题基础 | `theme/themePresets.ts` | `src/theme.rs` | 预览已验证（基础） | Windows 无衬线基准、浅深色切换测试通过；用户主题/字体选择/透明度、DPI 均未迁移 | 旧应用 |
+| P1-H03 | 默认浅/深色主题基础 | `theme/themePresets.ts` | `src/theme.rs` | 预览已验证（基础） | R014 已接公共主题、方案/字体/透明侧栏与壁纸；精确主题动效、旧偏好导入和 DPI 仍待完成 | 旧应用 |
 | A01 | 关于：名称、版本、项目描述 | `settings/AboutSettings.tsx` | `src/plugins/settings/about/view.rs`、`text.rs`、`build.rs` | 预览已验证（部分） | 中文原生展示、窄窗测试通过；描述/简介使用 Kit 可选择文本，原生拖选项目描述后 Ctrl+C 与旧文案比对通过；不等于整页完成 | 旧页面 |
 | A02 | 关于：技术栈展示 | 同上 | `src/plugins/settings/about/view.rs`、`assets.rs` | 预览已验证 | 对齐图标/双列/分区间距，展示原生预览的四项栈；旧页六项含 Tauri/React/Vite，不复制成原生依赖声明；没有接入运行时 | 旧页面 |
 | A03 | 关于：复制项目地址 | 同上 GitHub 入口；原页没有此独立复制按钮 | `src/plugins/settings/about/view.rs` → `host/actions.rs` | 预览已验证 | 真实点击、系统剪贴板地址比对和 Notification 通过；属于首批交互探针 | 旧页面 |
@@ -34,9 +34,12 @@
 | D03 | 对话：输入区域框架 | StartView、Composer | `src/plugins/chat/composer.rs` | 实现中 | 多行草稿可编辑并跨页保留；附件、权限、模型、发送、余额、项目/环境选择未接入；没有执行模型请求或权限变更 | 旧应用 |
 | D04 | 对话：右区及底区插件插槽 | RightSidebarWorkbench、BottomPanelWorkbench | `src/plugins/chat/workspaces.rs` | 实现中 | 右侧工具条目与底部终端区布局；没有接通插件标签、浏览器、文件、录制、Office、地图、侧聊、PTY 或画布 | 旧工作台 |
 | S01 | 左下齿轮菜单 | SidebarSettingsMenu | `src/host/settings_menu.rs` | 预览已验证（部分） | 向上弹出、设置导航、Escape/外部关闭及重新展开通过；登录状态、桌宠切换和退出登录未接入，不能显示已验证登录或执行真实动作；原 MorphingMenu 动效未等价迁移 | 旧应用 |
-| S02 | 整体设置页面框架 | SettingsSidebar、SettingsView | `src/plugins/registry.rs`、`src/plugins/settings/`、`src/host/settings_frame.rs` | 预览已验证（框架） | 20 个分类 ID/顺序、滚动、选中项、返回与内容插槽；默认使用统计。只有 About 使用已有原生插件，其余 19 个分类内容仍待逐项迁移 | 旧应用 |
+| S02 | 整体设置页面框架 | SettingsSidebar、SettingsView | `src/plugins/registry.rs`、`src/plugins/settings/`、`src/host/settings_frame.rs` | 预览已验证（框架） | 20 个分类 ID/顺序、滚动、选中项、返回与内容插槽；默认使用统计。分类内容按独立目录逐步接入，已实现功能与未完成项分别见 R013/R014 | 旧应用 |
 | S03 | 设置分类栏收起、展开与调宽 | App DirectoryFrame、SettingsSidebar | `src/host.rs`、`settings_frame.rs`、`src/ui/sidebar_layout.rs` | 预览已验证（部分） | R011 共用 Arc-rs 分栏与组件状态；分类、调宽恢复及设置/对话独立性回归通过。原生设置收起记录见 R006，跨进程保存、设置专项原生拖动/DPI 仍待验收 | 旧应用 |
-| S04 | 设置独立目录与总路由 | SettingsView、settingsCategories | `src/plugins/settings/<category>/`、`src/plugins/registry.rs` | 预览已验证（结构） | 20 项各自目录提供元数据与挂载入口；唯一总路由派生侧栏，首次访问挂载并保留实体。设置业务接入进度见 R013 和独立核对表；未完成的分类继续保留独立占位，桌宠暂缓 | 旧应用 |
+| S04 | 设置独立目录与总路由 | SettingsView、settingsCategories | `src/plugins/settings/<category>/`、`src/plugins/registry.rs` | 预览已验证（结构） | 20 项各自目录提供元数据与挂载入口；唯一总路由派生侧栏，首次访问挂载并保留实体。设置业务接入进度见 R013/R014 和独立核对表；未完成的分类继续保留独立占位，桌宠暂缓 | 旧应用 |
+| AP01 | 外观主题与方案管理 | AppearanceThemeSection / ThemeProvider | `src/plugins/settings/appearance/`、`src/theme/` | 预览已验证（功能） | 模式、原 17 套方案、三色、字体、透明侧栏、对比度、方案普通 Dialog 和分享导入/复制；公共主题持久化/重载/失败回退通过。圆形揭示/颜色过渡、代码语法细节及旧偏好导入仍待完成，见 R014 | 旧外观页 |
+| AP02 | 全局壁纸 | AppearanceBackgroundSection / themeBackground | `appearance/background.rs`、`src/theme/wallpaper.rs`、公共主题材质 | 预览已验证（部分） | 本地处理、缓存、强度与明暗对比度保护，滑块/alpha/0% 回归；原生合成壁纸跨页和重启通过；真实文件选择器/Explorer 拖放、精确多层材质仍待验收 | 旧外观页 |
+| AP03 | 外观其他 UI 选项 | AppearanceThemeSection | `appearance/extras.rs` | 实现中（保留原边界） | 指针/差异选择沿用会话状态，缺原生消费端；减少动效已连接 Kit/Arc，但系统实时变化待接；字号14/12沿用只读 | 旧外观页 |
 | N01 | 新对话功能按钮 | App `onNewChat`、StartView | `src/host.rs`、`src/plugins/chat/mod.rs` | 预览已验证（开始页动作） | 导航和公共侧栏两按钮回到开始页并聚焦，沿用未发送草稿保留语义；没有立即创建持久会话，首次发送/模型链路仍未迁移 | 旧应用 |
 | N02 | 搜索弹窗 | SearchModal、CommandPalette | `src/features/search/` | 预览已验证（框架） | 输入自动聚焦、Esc/外部/关闭按钮关闭、焦点恢复、重开清空查询；近期会话、正文搜索、缓存/重试、结果导航与快捷键未接入 | 旧应用 |
 | N03 | 更多入口菜单 | AppNavigationRail OVERFLOW_NAV | `src/host/more_menu.rs` | 预览已验证（框架） | 右侧弹出插件/自动化/无限画布/远程连接，切换及选中样式；原 SlidingPill/MorphingMenu 精确动效未等价迁移 | 旧应用 |
@@ -382,4 +385,54 @@ README、规则和执行方案已更新。仅独立 GPUI workspace 增加 Arc �
 
 ## 下一批准确入口
 
-用户已授权逐页迁移全部设置（桌宠暂缓），继续外观、快捷键、资源、MCP、Hooks、SSH 连接与环境的真实内容和原后端；同时补 R013 已写分类的视觉、动效和消费端缺口。F01～F05/N02/C00 保留各自边界，不另造运行链。关于页 A04/A09、实机分隔条拖动等已有缺项保留。终端 T01 和画布 C01 仍先做隔离探针，通过前不切换旧显示区。每次提交记录实测，不把计划勾成完成。
+用户已授权逐页迁移全部设置（桌宠暂缓），继续快捷键、资源、MCP、Hooks、SSH 连接与环境的真实内容和原后端，并补 R014 外观缺项；同时补 R013 已写分类的视觉、动效和消费端缺口。F01～F05/N02/C00 保留各自边界，不另造运行链。关于页 A04/A09、实机分隔条拖动等已有缺项保留。终端 T01 和画布 C01 仍先做隔离探针，通过前不切换旧显示区。每次提交记录实测，不把计划勾成完成。
+
+
+## R014 · 外观设置与公共主题层（2026-11-28）
+
+本批只推进外观设置及它需要的公共主题消费；保留 React/Tauri，桌宠继续暂缓。原生设置通过已有 `backend::Services` / `DocumentStore` 保存到 `native_ui_preferences_v1/appearance`，没有另建数据库或运行链。以下功能属于预览检查点，正式入口切换仍为 0。
+
+| 功能 | 本批实现 | 未完成 / 差异 |
+| --- | --- | --- |
+| 路由与目录 | appearance 独立目录；view、theme_section、presets、preview、background、dialogs、extras 分文件；总路由挂载；复用 Arc 分类栏收纳 | 不更改其他设置分类的业务 |
+| 明暗模式 | 浅色 / 深色 / 系统，观察系统 appearance；同一公共主题状态更新导航、标题栏、页面、Kit 控件和独立窗口配色 | 原 480ms 圆形揭示、180ms 颜色渐变尚未复现；不能称为完整动效等价 |
+| 配色 | 构建期提取原 17 套方案，菜单带三色卡及勾选；三项 Kit ColorPicker；低于 4.5:1 显示普通文字提示；对比度投影到派生 token | 代码预览保留五行、行号和强调区；精确语法配色仍待对齐；翻页原无动作，明确禁用 |
+| 方案管理 | 保存、重命名、删除与两种明暗独立状态；普通 Kit Dialog；成功 Notification；删除当前方案回退 Codex | 没有 Alert/AlertDialog 或系统阻塞 prompt；旧 WebView localStorage 尚未自动导入 |
+| 主题分享 | 复用 `deepagent-theme:v1:` 格式；导入只追加、重名加序号、错误不覆盖当前方案；复制后读回检查及 1.5 秒反馈 | fixtures 由实际执行原 TypeScript 分享/字体/色彩/壁纸函数生成，生产程序不依赖 Node |
+| 字体与透明侧栏 | 原 UI 六项 / 代码五项；注册原内置字体；保留 useTheme.ts 的“方案覆盖优先，否则共享偏好”边界；透明开关作用原生背景 | Windows 使用 Kit Blurred，原版为 Tauri Mica，材质并非逐像素等价；系统字体选择在 Windows 验证，其他平台待验收 |
+| 壁纸 | 本地选择、拖入、预览、更换、移除、强度实时预览/手势结束保存；PNG/JPEG/WebP，10MB 文件、1MB dataURL、2560/1920/1280 缩放上限；解码限额、EXIF 方向、透明 alpha；单连续背景层；画布独立窗口禁用 | 复用 image 0.25.10 的无损 WebP 编码，原浏览器是 WebP quality .82，因此部分高熵图片可能更早触发体积拒绝；文件选择器和真实 Explorer 拖入尚未实机验收 |
+| 壁纸可读性 | 原 64×64 取样与 4.5 对比度保护，caption/card/popover/code 分别按原 0/48/62/76% 最小底色；0% 恢复不透明内容；主输入区、卡片及所有既有普通 Dialog 通过公共材质适配 | 原 CSS 嵌套 inset 18%、小浮层 backdrop blur、外观背景/主题组合卡片的精确层次仍待逐像素对齐 |
+| 其余选项 | 保留指针、减少动效、14/12 px 只读字号、颜色或 +/- 差异标记的全部内容；减少动效已连接 GPUI / Arc 的 reduce_motion | 指针和差异标记与旧版一样为会话内选择，未伪造显示消费；减少动效“系统”取进入页面时偏好，系统偏好实时变化尚未接入 |
+| 持久化与响应 | 后台加载/校验/保存，串行写入合并后续颜色编辑；滑块不逐帧写盘；失败恢复最后保存值；图片按最新强度在后台合并渲染并缓存，dataURL 用 Arc 共享，渲染不反复解码 | 重启保存已验证；跨进程同时修改及旧 WebView 广播失效通知尚未迁移 |
+
+### 验证
+
+- `cargo check --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2` 已通过。
+- 首轮 GPUI 应用 46/46，增加 Dialog、壁纸拖动/键盘、字体覆盖边界后 49/49；最终格式、clippy、回归与原生记录见下方收尾表。
+- 跨端 fixture 测试先暴露思源黑体 CSS family 别名不一致，已修正。比较类型化 Palette，允许 JSON 整数与浮点数表达同一 contrast 值，不改变协议。
+- 回归包含旧分享字符串往返、两明暗隔离、无效导入不覆盖、方案删除回退、壁纸限制/alpha/BGRA、原函数对比度、实际模式按钮/滑块/键盘/导入弹窗/复制反馈、共享 DocumentStore 重载。保存失败覆盖校验失败和隔离 SQLite 写入失败后回退/重试。
+- 实机首轮发现壁纸下主输入区缺少底色，已按原 `themeBackground.css` 修正公共材质，普通 Dialog 显式设置可读底色，避免继承透明窗口根。
+- 使用 `.tmp/gpui-migration-r014/user-data`，仅合成图片和验收方案；没有读取真实凭据或启动模型、SSH、PTY、安装器。真实窗口检查了明暗、色卡菜单、颜色编辑、保存方案 Dialog/Notification、滚动与分类栏收纳、最终壁纸拖动至0%及恢复60%（数据库读回60%），并重启读取已保存主题。壁纸 fixture 通过隔离数据库预置，不触碰用户图片。
+- 本轮仅修改 GPUI 原生入口和迁移文档，未修改共享后端协议或旧前端类型；未重跑旧 Tauri/Vite/根 workspace，R013 中既有的根测试和插件图标库存失败继续保留，不能当作已修复。
+
+### 依赖依据
+
+- 沿用锁定 Kit 0.11.0、image 0.25.10 和 base64；本批不引入额外 UI/渲染框架。
+- 仅构建时新增 [woff2-patched 0.4.0](https://docs.rs/woff2-patched/0.4.0/woff2_patched/)（Apache-2.0）和 [ttf-parser 0.25.1](https://docs.rs/ttf-parser/0.25.1/ttf_parser/)（MIT OR Apache-2.0）。已核对锁定源码与 Cargo 元数据；全部原有 WOFF2 资源转换成功，使用真实 OpenType family 注册，不安装系统字体。转换器对少见 WOFF2 transform 的支持范围限制仍以其上游说明为准。
+- Windows Kit 的 `set_background_appearance`、系统 appearance 观察、字体注册、Slider Change/Release 和 ColorPicker Change 均从锁定依赖源码核对。
+
+剩余分类仍为 Shortcuts、Resources、MCP、Hooks、Connections、Env；桌宠暂缓。终端/画布的显示内核和业务仍未迁移，不把外观主题接入写成这些区域已完成。
+
+
+### R014 最终收尾
+
+| 检查 | 实际结果 |
+| --- | --- |
+| scoped `cargo fmt ... -- --check` | 通过 |
+| GPUI workspace `cargo test ... --workspace --locked --offline -j 2` | 应用 **49/49**、Arc **2/2** 通过；最终含材质/0% 与 SQLite 写入失败回退回归 |
+| GPUI workspace `cargo clippy ... --all-targets ... -- -D warnings` | 通过 |
+| 最终隔离原生重建 | 通过；保留既有 LNK4098 链接提示，没有修改链接器全局选项 |
+| 原生壁纸/主题 | 重启恢复自定义方案；连续背景与主输入区半透明底色、设置跨页、方案菜单/颜色/普通 Dialog 已检查；证据在忽略目录 `.tmp/gpui-migration-r014/` |
+| 未执行 | 未对真实用户数据、旧前端/根 workspace、真实 Explorer 拖放、跨 DPI、长期运行或 OS 透明效果逐像素对比验收；不以代码/控件测试替代这些结果 |
+
+正式切换仍为 0，旧目录未删除；桌宠维持暂缓。未完成类别与具体缺项继续保留在本台账与核对表。
