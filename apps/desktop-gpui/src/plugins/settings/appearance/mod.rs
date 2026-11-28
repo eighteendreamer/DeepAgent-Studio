@@ -1,5 +1,8 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::AppContext;
+mod arc_controls;
+#[cfg(test)]
+mod arc_tests;
 mod background;
 mod dialogs;
 mod extras;

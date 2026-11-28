@@ -1,5 +1,5 @@
 //! Native UI preferences added to the existing appearance document.
-use gpui_kit::{base, component::Theme, px, App, CursorStyle};
+use gpui_kit::{base, component::Theme, px, App};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +18,7 @@ pub enum DiffMarkers {
     Symbols,
 }
 pub fn apply(value: &super::model::ThemeState, cx: &mut App) {
+    super::arc::apply(cx);
     let p = &value.preferences;
     Theme::update(cx, |t| {
         t.font_size = px(p.ui_font_size as f32);
@@ -31,11 +32,4 @@ pub fn apply(value: &super::model::ThemeState, cx: &mut App) {
         },
         cx,
     );
-}
-pub fn pointer_cursor(cx: &App) -> CursorStyle {
-    if super::snapshot(cx).preferences.pointer_cursor {
-        CursorStyle::PointingHand
-    } else {
-        CursorStyle::Arrow
-    }
 }

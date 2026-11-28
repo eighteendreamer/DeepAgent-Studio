@@ -2,19 +2,12 @@ use super::view::AppearancePage;
 use crate::{
     feedback,
     plugins::settings::{controls as ui, copy},
-    theme::{
-        self,
-        options::{DiffMarkers, Motion},
-    },
+    theme::options::{DiffMarkers, Motion},
 };
+use arc_ui::{Segment, SegmentedControl, Switch};
 use gpui_kit::{
     base::Disableable,
-    component::{
-        button::{Button, ButtonVariants},
-        input::NumberInput,
-        switch::Switch,
-        ActiveTheme, Selectable,
-    },
+    component::{input::NumberInput, ActiveTheme},
     prelude::*,
     *,
 };
@@ -23,62 +16,55 @@ impl AppearancePage {
         let value = self.value(cx);
         let p = &value.preferences;
         let disabled = self.disabled(cx);
-        let mut motion = div().flex().gap_1().p_1().rounded_lg().bg(cx.theme().muted);
-        for (id, label, option) in [
-            ("system", "系统", Motion::System),
-            ("on", "开启", Motion::On),
-            ("off", "关闭", Motion::Off),
-        ] {
-            motion = motion.child(
-                Button::new(format!("appearance-motion-{id}"))
-                    .ghost()
-                    .label(label)
-                    .selected(p.reduce_motion == option)
-                    .disabled(disabled)
-                    .cursor(theme::options::pointer_cursor(cx))
-                    .when(p.reduce_motion == option, |b| {
-                        b.bg(theme::card(cx)).shadow_sm()
-                    })
-                    .on_click(cx.listener(move |p, _, w, cx| {
-                        p.change(w, cx, |s, _| {
-                            s.preferences.reduce_motion = option;
-                            Ok(())
-                        })
-                    })),
-            );
-        }
-        let mut diff = div().flex().gap_1().p_1().rounded_lg().bg(cx.theme().muted);
-        for (id, label, option) in [
-            ("color", "颜色", DiffMarkers::Color),
-            ("symbols", "+/-", DiffMarkers::Symbols),
-        ] {
-            diff = diff.child(
-                Button::new(format!("appearance-diff-{id}"))
-                    .ghost()
-                    .label(label)
-                    .selected(p.diff_markers == option)
-                    .disabled(disabled)
-                    .cursor(theme::options::pointer_cursor(cx))
-                    .when(p.diff_markers == option, |b| {
-                        b.bg(theme::card(cx)).shadow_sm()
-                    })
-                    .on_click(cx.listener(move |p, _, w, cx| {
-                        p.change(w, cx, |s, _| {
-                            s.preferences.diff_markers = option;
-                            Ok(())
-                        })
-                    })),
-            );
-        }
+        let motion = SegmentedControl::new("appearance-motion")
+            .value(match p.reduce_motion {
+                Motion::System => "system",
+                Motion::On => "on",
+                Motion::Off => "off",
+            })
+            .options([
+                Segment::new("system", "系统"),
+                Segment::new("on", "开启"),
+                Segment::new("off", "关闭"),
+            ])
+            .on_value_change(cx.listener(|p, value: &SharedString, w, cx| {
+                p.change(w, cx, |s, _| {
+                    s.preferences.reduce_motion = match value.as_ref() {
+                        "on" => Motion::On,
+                        "off" => Motion::Off,
+                        _ => Motion::System,
+                    };
+                    Ok(())
+                })
+            }));
+        let diff = SegmentedControl::new("appearance-diff")
+            .value(match p.diff_markers {
+                DiffMarkers::Color => "color",
+                DiffMarkers::Symbols => "symbols",
+            })
+            .options([
+                Segment::new("color", "颜色"),
+                Segment::new("symbols", "+/-"),
+            ])
+            .on_value_change(cx.listener(|p, value: &SharedString, w, cx| {
+                p.change(w, cx, |s, _| {
+                    s.preferences.diff_markers = if value.as_ref() == "symbols" {
+                        DiffMarkers::Symbols
+                    } else {
+                        DiffMarkers::Color
+                    };
+                    Ok(())
+                })
+            }));
         let mut card = ui::card(cx)
             .child(ui::row(
                 copy::text("settings.appearance.usePointerCursor"),
                 "",
                 Switch::new("appearance-pointer")
+                    .accessibility_label("使用指针光标")
                     .checked(p.pointer_cursor)
                     .disabled(disabled)
-                    .cursor(theme::options::pointer_cursor(cx))
-                    .on_click(cx.listener(|p, on, w, cx| {
+                    .on_checked_change(cx.listener(|p, on, w, cx| {
                         p.change(w, cx, |s, _| {
                             s.preferences.pointer_cursor = *on;
                             Ok(())

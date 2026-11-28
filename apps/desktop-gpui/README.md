@@ -2,6 +2,8 @@
 
 独立 Rust workspace，固定 GPUI Kit 0.11.0。保留 `../desktop` 原 Tauri/React 入口；默认展示对话页框架，左下角齿轮弹出菜单，选择“设置”进入分类导航与内容框架，不是完整替代桌面端。
 
+外观页按用户要求直接接入 Arc-rs 源码控件：`arc-ui`/`arc-motion`/`arc-tokens` 统一锁定 Git 提交 `994c81e01037181f8cf0800544b71c3219541d23`，不要求上游发布 SDK。背景强度与对比度使用真正的 Arc Slider，按钮、MorphSelect、ColorPicker、Switch 和 SegmentedControl 保留上游样式/动效。组件映射、许可和适配边界见 [Arc 控件接入](../../docs/ui/gpui-arc-controls.md)。
+
 ## 运行与检查
 
 在仓库根目录运行：

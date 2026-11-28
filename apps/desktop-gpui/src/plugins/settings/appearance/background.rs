@@ -1,16 +1,7 @@
 use super::view::AppearancePage;
 use crate::{backend, feedback, plugins::settings::controls as ui, theme};
-use gpui_kit::{
-    assets::IconName,
-    base::Disableable,
-    component::{
-        button::{Button, ButtonVariants},
-        slider::Slider,
-        ActiveTheme,
-    },
-    prelude::*,
-    *,
-};
+use arc_ui::{Button, ButtonSize, ButtonVariant};
+use gpui_kit::{assets::IconName, component::ActiveTheme, prelude::*, *};
 impl AppearancePage {
     pub(super) fn background(&self, cx: &mut Context<Self>) -> Div {
         let value = self.value(cx);
@@ -27,6 +18,9 @@ impl AppearancePage {
                     .relative()
                     .w_full()
                     .h(px(208.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
                     .rounded_lg()
                     .overflow_hidden()
                     .border_1()
@@ -45,15 +39,14 @@ impl AppearancePage {
                     .when(image.is_none(), |d| {
                         d.child(
                             Button::new("appearance-wallpaper-upload")
-                                .ghost()
-                                .size_full()
+                                .variant(ButtonVariant::Ghost)
+                                .size(ButtonSize::Sm)
                                 .icon(IconName::ImagePlus)
                                 .label(if self.uploading {
                                     "正在处理图片…"
                                 } else {
                                     "上传图片"
                                 })
-                                .cursor(theme::options::pointer_cursor(cx))
                                 .disabled(disabled)
                                 .on_click(cx.listener(|p, _, w, cx| p.pick_wallpaper(w, cx))),
                         )
@@ -82,18 +75,14 @@ impl AppearancePage {
                                 )
                                 .child(
                                     Button::new("appearance-wallpaper-upload")
-                                        .ghost()
+                                        .variant(ButtonVariant::Secondary)
+                                        .size(ButtonSize::Sm)
                                         .icon(IconName::Upload)
-                                        .h(px(28.))
-                                        .w(px(28.))
-                                        .text_color(rgb(0xffffff))
-                                        .tooltip("替换图片")
                                         .accessibility_label(if self.uploading {
                                             "正在处理图片…"
                                         } else {
                                             "替换图片"
                                         })
-                                        .cursor(theme::options::pointer_cursor(cx))
                                         .loading(self.uploading)
                                         .disabled(disabled)
                                         .on_click(
@@ -102,14 +91,10 @@ impl AppearancePage {
                                 )
                                 .child(
                                     Button::new("appearance-wallpaper-remove")
-                                        .ghost()
+                                        .variant(ButtonVariant::Secondary)
+                                        .size(ButtonSize::Sm)
                                         .icon(IconName::Trash)
-                                        .h(px(28.))
-                                        .w(px(28.))
-                                        .text_color(rgb(0xffffff))
-                                        .tooltip("删除图片")
                                         .accessibility_label("删除图片")
-                                        .cursor(theme::options::pointer_cursor(cx))
                                         .disabled(disabled)
                                         .on_click(cx.listener(|p, _, w, cx| {
                                             p.change(w, cx, |s, _| {
@@ -126,40 +111,12 @@ impl AppearancePage {
                     .border_t_1()
                     .border_color(cx.theme().border)
                     .pt_4()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .mb_3()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child("背景图强度"),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(format!(
-                                        "{:.0}%",
-                                        value.preferences.background_strength
-                                    )),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("appearance-wallpaper-strength")
-                            .test_support()
-                            .w_full()
-                            .child(
-                                Slider::new(&self.strength)
-                                    .horizontal()
-                                    .disabled(disabled || image.is_none())
-                                    .accessibility_label("背景图强度"),
-                            ),
-                    ),
+                    .child(self.arc_slider(
+                        "appearance-wallpaper-strength",
+                        "背景图强度",
+                        false,
+                        cx,
+                    )),
             )
     }
     fn pick_wallpaper(&mut self, w: &mut Window, cx: &mut Context<Self>) {

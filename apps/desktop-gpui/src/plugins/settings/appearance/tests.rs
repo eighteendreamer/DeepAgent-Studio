@@ -21,7 +21,17 @@ async fn ready(handle: AnyWindowHandle, cx: &mut TestAppContext) {
     })
     .await;
 }
-fn reveal(w: &mut gpui_kit::Window, id: &'static str, cx: &mut gpui_kit::App) {
+fn arc_child(group: &'static str, part: &str) -> gpui_kit::ElementId {
+    gpui_kit::ElementId::NamedChild(
+        gpui_kit::ElementId::from(group).into(),
+        part.to_string().into(),
+    )
+}
+pub(super) fn reveal(
+    w: &mut gpui_kit::Window,
+    id: impl Into<gpui_kit::ElementId>,
+    cx: &mut gpui_kit::App,
+) {
     let page = w.find("appearance-page").bounds();
     let target = w.find(id).bounds();
     w.scroll(
@@ -131,7 +141,9 @@ async fn wallpaper_and_contrast_real_sliders_persist_after_drag_and_keyboard(
         w.click("nav-settings", cx);
         w.within("popup-menu").click(2usize, cx);
         w.click("settings.appearance", cx);
-        let bounds = w.find("appearance-wallpaper-strength").bounds();
+        let bounds = w
+            .find(arc_child("appearance-wallpaper-strength", "control"))
+            .bounds();
         w.drag(
             point(bounds.left() + bounds.size.width * 0.15, bounds.center().y),
             point(bounds.left() + bounds.size.width * 0.70, bounds.center().y),
@@ -150,7 +162,8 @@ async fn wallpaper_and_contrast_real_sliders_persist_after_drag_and_keyboard(
             ScrollDelta::Pixels(point(px(0.), px(-820.))),
             cx,
         );
-        w.click("appearance-contrast", cx);
+        reveal(w, arc_child("appearance-contrast", "thumb-0"), cx);
+        w.click(arc_child("appearance-contrast", "thumb-0"), cx);
     })
     .unwrap();
     ready(handle, cx).await;
@@ -195,7 +208,7 @@ async fn real_mode_controls_persist_reload_apply_globally_and_keep_variants(
             ScrollDelta::Pixels(point(px(0.), px(-330.))),
             cx,
         );
-        w.click("appearance-dark", cx);
+        w.click(arc_child("appearance-mode", "seg-dark"), cx);
         assert!(Theme::global(cx).mode.is_dark());
         assert_eq!(cx.theme().foreground, theme::color("#EDEDED"));
         assert_eq!(
@@ -326,19 +339,14 @@ async fn bundled_presets_and_fonts_apply_from_the_real_menus(cx: &mut TestAppCon
         w.click("settings.appearance", cx);
         assert!(w.try_find("appearance-reload").is_none());
         assert!(w.try_find("appearance-preview-prev").is_none());
-        w.click("appearance-light", cx);
+        w.click(arc_child("appearance-mode", "seg-light"), cx);
     })
     .unwrap();
     ready(handle, cx).await;
     cx.update_window(handle, |_, w, cx| {
-        let index = theme::model::PRESETS
-            .iter()
-            .filter(|p| p.variants.contains_key(&Variant::Light))
-            .position(|p| p.id == "absolutely")
-            .unwrap();
         reveal(w, "appearance-presets", cx);
-        w.click("appearance-presets", cx);
-        w.within("popup-menu").click(index, cx);
+        w.click(arc_child("appearance-presets", "trigger"), cx);
+        w.click(arc_child("appearance-presets", "option-absolutely"), cx);
     })
     .unwrap();
     ready(handle, cx).await;
@@ -348,16 +356,19 @@ async fn bundled_presets_and_fonts_apply_from_the_real_menus(cx: &mut TestAppCon
             "absolutely"
         );
         reveal(w, "appearance-ui-font", cx);
-        w.click("appearance-ui-font", cx);
-        w.within("popup-menu").click(2usize, cx);
+        w.click(arc_child("appearance-ui-font", "trigger"), cx);
+        w.click(arc_child("appearance-ui-font", "option-inter"), cx);
     })
     .unwrap();
     ready(handle, cx).await;
     cx.update_window(handle, |_, w, cx| {
         assert_eq!(cx.theme().font_family, theme::fonts::family("inter", false));
         reveal(w, "appearance-code-font", cx);
-        w.click("appearance-code-font", cx);
-        w.within("popup-menu").click(3usize, cx);
+        w.click(arc_child("appearance-code-font", "trigger"), cx);
+        w.click(
+            arc_child("appearance-code-font", "option-jetbrains-mono"),
+            cx,
+        );
     })
     .unwrap();
     ready(handle, cx).await;
@@ -391,19 +402,15 @@ async fn extra_options_save_sizes_and_apply_motion_without_a_reload_button(
     .unwrap();
     ready(handle, cx).await;
     cx.update_window(handle, |_, w, cx| {
-        assert_eq!(
-            theme::options::pointer_cursor(cx),
-            gpui_kit::CursorStyle::PointingHand
-        );
-        reveal(w, "appearance-motion-off", cx);
-        w.click("appearance-motion-off", cx);
+        reveal(w, arc_child("appearance-motion", "seg-off"), cx);
+        w.click(arc_child("appearance-motion", "seg-off"), cx);
     })
     .unwrap();
     ready(handle, cx).await;
     cx.update_window(handle, |_, w, cx| {
         assert!(!cx.reduce_motion());
-        reveal(w, "appearance-motion-on", cx);
-        w.click("appearance-motion-on", cx);
+        reveal(w, arc_child("appearance-motion", "seg-on"), cx);
+        w.click(arc_child("appearance-motion", "seg-on"), cx);
     })
     .unwrap();
     ready(handle, cx).await;
@@ -429,8 +436,8 @@ async fn extra_options_save_sizes_and_apply_motion_without_a_reload_button(
     ready(handle, cx).await;
     cx.update_window(handle, |_, w, cx| {
         assert_eq!(cx.theme().mono_font_size, px(16.));
-        reveal(w, "appearance-diff-symbols", cx);
-        w.click("appearance-diff-symbols", cx);
+        reveal(w, arc_child("appearance-diff", "seg-symbols"), cx);
+        w.click(arc_child("appearance-diff", "seg-symbols"), cx);
     })
     .unwrap();
     ready(handle, cx).await;

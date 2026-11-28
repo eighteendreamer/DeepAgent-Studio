@@ -1,3 +1,4 @@
+mod arc;
 pub(crate) mod fonts;
 pub mod model;
 pub(crate) mod options;
@@ -15,6 +16,7 @@ pub use tokens::{
 use gpui_kit::{component::ThemeMode, App};
 
 pub fn init(cx: &mut App) {
+    arc_ui::install_overlay_layer(cx);
     fonts::init(cx);
     tokens::apply(&model::ThemeState::default(), None, cx);
     options::apply(&model::ThemeState::default(), cx);

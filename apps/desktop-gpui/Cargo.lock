@@ -367,7 +367,7 @@ dependencies = [
 [[package]]
 name = "arc-motion"
 version = "0.1.0"
-source = "git+https://github.com/eighteendreamer/Arc-rs.git?rev=ef516f09ab6a0d0b60285feb7a48fbff74786e52#ef516f09ab6a0d0b60285feb7a48fbff74786e52"
+source = "git+https://github.com/eighteendreamer/Arc-rs.git?rev=994c81e01037181f8cf0800544b71c3219541d23#994c81e01037181f8cf0800544b71c3219541d23"
 dependencies = [
  "arc-tokens",
  "gpui-kit",
@@ -396,8 +396,18 @@ dependencies = [
 [[package]]
 name = "arc-tokens"
 version = "0.1.0"
-source = "git+https://github.com/eighteendreamer/Arc-rs.git?rev=ef516f09ab6a0d0b60285feb7a48fbff74786e52#ef516f09ab6a0d0b60285feb7a48fbff74786e52"
+source = "git+https://github.com/eighteendreamer/Arc-rs.git?rev=994c81e01037181f8cf0800544b71c3219541d23#994c81e01037181f8cf0800544b71c3219541d23"
 dependencies = [
+ "gpui-kit",
+]
+
+[[package]]
+name = "arc-ui"
+version = "0.1.0"
+source = "git+https://github.com/eighteendreamer/Arc-rs.git?rev=994c81e01037181f8cf0800544b71c3219541d23#994c81e01037181f8cf0800544b71c3219541d23"
+dependencies = [
+ "arc-motion",
+ "arc-tokens",
  "gpui-kit",
 ]
 
@@ -2238,6 +2248,8 @@ name = "deepagent-desktop-gpui"
 version = "0.1.0"
 dependencies = [
  "arc-resizable",
+ "arc-tokens",
+ "arc-ui",
  "async-channel",
  "base64 0.22.1",
  "deepagent-app-core",

@@ -6,20 +6,12 @@ use crate::{
         model::{Mode, Variant},
     },
 };
-use gpui_kit::{
-    assets::IconName,
-    base::Disableable,
-    component::{
-        button::{Button, ButtonVariants},
-        color_picker::ColorPicker,
-        menu::{DropdownMenu, PopupMenuItem},
-        slider::Slider,
-        switch::Switch,
-        ActiveTheme, Icon, Selectable,
-    },
-    prelude::*,
-    *,
+use arc_ui::{
+    ColorPicker, MorphSearchable, MorphSelect, MorphSelectAlign, MorphSelectOption, Segment,
+    SegmentedControl, Switch,
 };
+use gpui_kit::{component::ActiveTheme, prelude::*, *};
+
 impl AppearancePage {
     pub(super) fn theme_section(&self, cx: &mut Context<Self>) -> Div {
         let value = self.value(cx);
@@ -31,9 +23,6 @@ impl AppearancePage {
         } else {
             "浅色主题"
         };
-        let modes = self.modes(cx);
-        let actions = self.preset_controls(cx);
-        let ratio = theme::model::contrast(&p.foreground, &p.background);
         let mut card = ui::card(cx).child(
             div()
                 .p_3()
@@ -44,8 +33,9 @@ impl AppearancePage {
                 .justify_between()
                 .gap_2()
                 .child(div().font_weight(FontWeight::MEDIUM).child(title))
-                .child(actions),
+                .child(self.preset_controls(cx)),
         );
+        let ratio = theme::model::contrast(&p.foreground, &p.background);
         if ratio < 4.5 {
             card = card.child(
                 div()
@@ -57,29 +47,45 @@ impl AppearancePage {
                 )),
             );
         }
-        for (i, (id, label)) in [
-            ("appearance-accent", "强调色"),
-            ("appearance-background", "背景"),
-            ("appearance-foreground", "前景"),
+        for (i, (id, label, color)) in [
+            ("appearance-accent", "强调色", &p.accent),
+            ("appearance-background", "背景", &p.background),
+            ("appearance-foreground", "前景", &p.foreground),
         ]
         .into_iter()
         .enumerate()
         {
-            card = card.child(ui::row(
-                label,
-                "",
-                div().id(id).test_support().child(
-                    ColorPicker::new(&self.colors[i])
-                        .label([&p.accent, &p.background, &p.foreground][i].clone())
-                        .p_2()
-                        .border_1()
-                        .border_color(cx.theme().border)
-                        .rounded_lg()
-                        .cursor(theme::options::pointer_cursor(cx))
-                        .accessibility_label(label),
-                ),
-                cx,
-            ));
+            card = card.child(
+                ui::row(
+                    label,
+                    "",
+                    ColorPicker::new(id)
+                        .label(label)
+                        .value(color.clone())
+                        .background(p.background.clone())
+                        .disabled(!self.theme.read(cx).loaded || self.uploading)
+                        .on_value_change(cx.listener(move |p, color: &SharedString, w, cx| {
+                            p.change(w, cx, |value, v| {
+                                let hex = super::arc_controls::opaque_color(
+                                    color,
+                                    &value.palette(v).background,
+                                )?;
+                                value.edit(v, |p| match i {
+                                    0 => {
+                                        p.accent = hex.clone();
+                                        p.accent_hover = hex;
+                                    }
+                                    1 => p.background = hex,
+                                    _ => p.foreground = hex,
+                                });
+                                Ok(())
+                            });
+                        })),
+                    cx,
+                )
+                .items_start()
+                .flex_wrap(),
+            );
         }
         for (id, title, code) in [
             ("appearance-ui-font", "UI 字体", false),
@@ -95,41 +101,29 @@ impl AppearancePage {
             } else {
                 p.ui_font.as_ref().unwrap_or(&value.preferences.ui_font)
             };
-            let current = current.clone();
-            let owner = cx.entity().downgrade();
-            let label = options
-                .iter()
-                .find(|(id, _)| *id == current)
-                .map(|(_, name)| *name)
-                .unwrap_or("系统");
-            let menu = Button::new(id)
-                .outline()
-                .w(px(200.))
-                .label(label)
-                .child(Icon::new(IconName::ChevronDown).size(px(14.)))
-                .bg(cx.theme().muted)
-                .rounded_lg()
-                .cursor(theme::options::pointer_cursor(cx))
-                .disabled(disabled)
-                .dropdown_menu(move |mut menu, _, _| {
-                    for (font, name) in options {
-                        let owner = owner.clone();
-                        menu = menu.item(
-                            PopupMenuItem::new(*name)
-                                .checked(*font == current)
-                                .on_click(move |_, w, cx| {
-                                    let _ = owner.update(cx, |p, cx| {
-                                        p.change(w, cx, |s, v| {
-                                            s.set_font(v, code, (*font).into());
-                                            Ok(())
-                                        })
-                                    });
-                                }),
-                        );
-                    }
-                    menu
-                });
-            card = card.child(ui::row(title, "", menu, cx));
+            card = card.child(ui::row(
+                title,
+                "",
+                MorphSelect::new(id, title)
+                    .hide_label(true)
+                    .value(current.clone())
+                    .panel_width(240.)
+                    .align(MorphSelectAlign::End)
+                    .searchable(MorphSearchable::Disabled)
+                    .options(
+                        options
+                            .iter()
+                            .map(|(id, label)| MorphSelectOption::new(*id, *label)),
+                    )
+                    .disabled(disabled)
+                    .on_value_change(cx.listener(move |p, font: &SharedString, w, cx| {
+                        p.change(w, cx, |s, v| {
+                            s.set_font(v, code, font.to_string());
+                            Ok(())
+                        });
+                    })),
+                cx,
+            ));
         }
         let translucent = p
             .opaque_windows
@@ -140,10 +134,10 @@ impl AppearancePage {
                 "半透明侧边栏",
                 "",
                 Switch::new("appearance-translucent")
+                    .accessibility_label("半透明侧边栏")
                     .checked(translucent)
                     .disabled(disabled)
-                    .cursor(theme::options::pointer_cursor(cx))
-                    .on_click(cx.listener(|p, on: &bool, w, cx| {
+                    .on_checked_change(cx.listener(|p, on: &bool, w, cx| {
                         p.change(w, cx, |s, v| {
                             s.set_translucent(v, *on);
                             Ok(())
@@ -152,33 +146,20 @@ impl AppearancePage {
                 cx,
             ))
             .child(
+                div()
+                    .p_4()
+                    .child(self.arc_slider("appearance-contrast", "对比度", true, cx)),
+            );
+        ui::card(cx)
+            .child(
                 ui::row(
-                    "对比度",
+                    copy::text("settings.appearance.theme"),
                     "",
-                    div()
-                        .w(px(180.))
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            div()
-                                .id("appearance-contrast")
-                                .test_support()
-                                .flex_1()
-                                .child(
-                                    Slider::new(&self.contrast)
-                                        .horizontal()
-                                        .disabled(disabled)
-                                        .accessibility_label("对比度"),
-                                ),
-                        )
-                        .child(format!("{:.0}", p.contrast)),
+                    self.modes(cx),
                     cx,
                 )
                 .border_b_0(),
-            );
-        ui::card(cx)
-            .child(ui::row(copy::text("settings.appearance.theme"), "", modes, cx).border_b_0())
+            )
             .child(self.code_preview(cx))
             .child(
                 div()
@@ -188,31 +169,31 @@ impl AppearancePage {
                     .child(card),
             )
     }
-    fn modes(&self, cx: &mut Context<Self>) -> Div {
+    fn modes(&self, cx: &mut Context<Self>) -> SegmentedControl {
         let value = self.value(cx);
-        let disabled = self.disabled(cx);
-        let mut modes = div().flex().gap_1().p_1().rounded_lg().bg(cx.theme().muted);
-        for (id, label, mode) in [
-            ("appearance-light", "浅色", Mode::Light),
-            ("appearance-dark", "深色", Mode::Dark),
-            ("appearance-system", "系统", Mode::System),
-        ] {
-            modes = modes.child(
-                Button::new(id)
-                    .ghost()
-                    .label(label)
-                    .selected(value.mode == mode)
-                    .cursor(theme::options::pointer_cursor(cx))
-                    .when(value.mode == mode, |b| b.bg(theme::card(cx)).shadow_sm())
-                    .disabled(disabled)
-                    .on_click(cx.listener(move |p, _, w, cx| {
-                        p.change(w, cx, |s, _| {
-                            s.mode = mode;
-                            Ok(())
-                        })
-                    })),
-            );
-        }
-        modes
+        let key = match value.mode {
+            Mode::Light => "light",
+            Mode::Dark => "dark",
+            Mode::System => "system",
+        };
+        SegmentedControl::new("appearance-mode")
+            .value(key)
+            .options([
+                Segment::new("light", "浅色"),
+                Segment::new("dark", "深色"),
+                Segment::new("system", "系统"),
+            ])
+            .on_value_change(cx.listener(|p, key: &SharedString, w, cx| {
+                if !p.disabled(cx) {
+                    p.change(w, cx, |s, _| {
+                        s.mode = match key.as_ref() {
+                            "dark" => Mode::Dark,
+                            "light" => Mode::Light,
+                            _ => Mode::System,
+                        };
+                        Ok(())
+                    });
+                }
+            }))
     }
 }

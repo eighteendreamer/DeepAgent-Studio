@@ -591,3 +591,23 @@ README、规则和执行方案已更新。仅独立 GPUI workspace 增加 Arc �
 独立原生构建通过（保留既有 LNK4098），使用 `.tmp/gpui-migration-r020/user-data` 合成账本与合成渐变图片。已检查 700px 居中布局、图片内操作、0% 原图预览仍可见、50%/100% 背景层明暗/透明度变化、Home 回到 0% 恢复主题、浅色内置列表/色块及 Absolutely 切换、UI 字体完整菜单及 Inter 即时应用、底部五项展示与无常驻重新加载。最后下拉箭头/底色和精确 hex 文案调整后，Clippy 与 **8/8** 外观定向回归通过（`.tmp/gpui-r020-clippy-final.log`、`gpui-r020-appearance-final.log`）。自动化关闭独立窗口再次出现既有 AccessKit `0x80070578` 无效句柄异常，见 `.tmp/gpui-r020-native.log`，退出稳定性未通过；未操作用户原有窗口、真实凭据或网络接口。原 Tauri/pnpm、跨 DPI/IME、物理拖入文件和 OS 设置实时更改未重测。
 
 最终重建与原生复验也已通过显示检查：主题和字体下拉入口均有底色及箭头，强调色与代码预览一致显示 `#7C3AED`；重启后保留先前选择的 Absolutely / Inter / 0% 强度与原图预览。最终构建日志 `.tmp/gpui-r020-build-final.log`，窗口日志 `.tmp/gpui-r020-native-final.log`。独立窗口已关闭，最终关闭时仍复现上述 AccessKit 异常，未将退出稳定性记为通过。
+
+## R021：外观页使用 Arc-rs 源码控件（2026-11-28）
+
+用户要求截图中的按钮/选择/选色使用 Arc-rs，保留上游样式与动效，背景图强度明确使用滑块。查证上游仓库 HEAD 并锁定 `994c81e01037181f8cf0800544b71c3219541d23`：`arc-ui` 已包含所需组件，依赖 GPUI Kit `=0.11.0`，许可 MIT。直接通过 Cargo Git/rev 接入源码，没有假定 crates.io 已发布 SDK。现有分栏适配的动画/token 依赖同步该提交，Cargo.lock 只保留一份 Arc 动画/token 来源，分栏实现仍保留原双轴适配。
+
+| 页面功能 | 具体接入 |
+| --- | --- |
+| 保存方案/导入/复制/图片操作/重试/设置弹窗按钮 | 真正的 `arc_ui::Button`，使用原变体、尺寸、按压缩放、标签宽度/内容动效；复制仍读回剪贴板验证，保留 1.5 秒反馈与原业务链 |
+| 主题方案、UI/代码字体 | `MorphSelect`，隐藏重复标签，保留变形弹层、悬停滑动高亮、选中标签飞入/收起及键盘操作；方案入口旁保留当前色块，自定义重命名/删除仍打开普通 Dialog |
+| 三色编辑 | Arc `ColorPicker` 原始色块/展开选色面板与饱和度/亮度/色相交互，移除旧页 ColorPickerState 和订阅；选色直接应用/保存原主题 |
+| 背景强度/对比度 | Arc `Slider`，保留轨道/滑块、点按弹簧、拖动跟随、边界阻尼、松手落点、数值气泡和数字滚动；change 接旧 preview，commit 接旧 commit_preview，删除旧 SliderState 与订阅 |
+| 主题模式/减少动效/差异标记、半透明/指针开关 | 使用上游 SegmentedControl/Switch 的滑动选中块、开关弹簧/按压拉伸；设置数据仍归原主题 Controller |
+
+`src/theme/arc.rs` 将同一主题语义色单向投影到 ArcTheme，不另存主题、不另造动画。上游组件源码不修改；字号输入仍为既有 Kit NumberInput，设置确认仍为普通 Dialog，通知不使用 Alert。上游 ColorPicker 可返回透明色而旧主题协议仅保存不透明六位 RGB，本地桥接按当前背景合成，保持旧协议兼容并补边界测试。控件映射、来源、许可、精确适配与保留限制见 [Arc 接入记录](gpui-arc-controls.md)。Arc 控件采用上游鼠标样式，指针偏好仍只是保存值；真实差异消费端、跨 DPI/IME、退出稳定性继续保留缺项。正式切换仍为 **0**。
+
+scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 **73/73**、Arc 分栏 **2/2** 通过，1 项性能基准保持 ignored；在真实 Arc 控件上重跑菜单选择、键盘改色与语义色同步、颜色协议、滑块拖动/键盘/保存重读、字号、图片与全部原有分栏回归。使用 R018 独立源码副本同步本轮文件与新 Cargo 依赖，保留当前核心 path 依赖，未混入并行常规设置/公共 controls/theme tokens 改动。日志 `.tmp/gpui-r021-fetch.log`、`gpui-r021-clippy-final.log`、`gpui-r021-tests.log`。
+
+原生构建通过（既有 LNK4098 提示保留），日志 `.tmp/gpui-r021-build.log`。隔离预览继续使用 R020 的合成渐变图片/账本，已实际检查：Arc 圆角按钮与色块、主题模式分段块、背景强度滑块真实拖至 52% 后透明度/亮度同步、Home 归零及数值气泡、MorphSelect 主题展开/选中/收起并切回 Codex、字体菜单展开/Escape、ColorPicker 色相修改为 `#6C33FF` 后主题/预览实时更新、Done 收起以及底部 Arc 开关/分段/对比度布局。窗口保留在外观页供查看，未读写正式用户数据；未重跑原 Tauri/pnpm、实际网络、DPI/IME、帧率基准或退出稳定性。
+
+本批观察到的**上游显示边界**：MorphSelect 当前只向下展开，接近窗口底部时菜单可能被视口裁切，需要滚动页面；紧凑触发器的部分中文（如“系统”“自定义”）会出现省略。交互可用，不据此宣称逐像素/所有窗口位置均验收完成；此轮保留上游源码，未通过空格补宽、隐藏其他文字或另写弹层动画掩盖这些边界。原生记录见本次窗口截图及 `.tmp/gpui-r021-native.log`。

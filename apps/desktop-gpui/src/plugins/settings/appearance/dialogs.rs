@@ -1,9 +1,8 @@
 //! Nonblocking Kit dialogs replace the old prompt/confirm/alert calls.
 use crate::{feedback, theme};
+use arc_ui::{Button, ButtonSize, ButtonVariant};
 use gpui_kit::{
-    base::Disableable,
     component::{
-        button::{Button, ButtonVariants},
         input::{Input, InputState},
         ActiveTheme, WindowExt,
     },
@@ -154,14 +153,16 @@ impl Render for Editor {
                     .gap_2()
                     .child(
                         Button::new("appearance-dialog-cancel")
-                            .outline()
+                            .variant(ButtonVariant::Secondary)
+                            .size(ButtonSize::Sm)
                             .label("取消")
                             .disabled(busy)
                             .on_click(|_, w, cx| w.close_dialog(cx)),
                     )
                     .child(
                         Button::new("appearance-dialog-submit")
-                            .primary()
+                            .variant(ButtonVariant::Primary)
+                            .size(ButtonSize::Sm)
                             .label(if self.waiting {
                                 "保存中…"
                             } else {

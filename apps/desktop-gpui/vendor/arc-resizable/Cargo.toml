@@ -7,8 +7,8 @@ publish = false
 
 [dependencies]
 gpui-kit = "=0.11.0"
-arc-motion = { git = "https://github.com/eighteendreamer/Arc-rs.git", rev = "ef516f09ab6a0d0b60285feb7a48fbff74786e52" }
-arc-tokens = { git = "https://github.com/eighteendreamer/Arc-rs.git", rev = "ef516f09ab6a0d0b60285feb7a48fbff74786e52" }
+arc-motion = { git = "https://github.com/eighteendreamer/Arc-rs.git", rev = "994c81e01037181f8cf0800544b71c3219541d23" }
+arc-tokens = { git = "https://github.com/eighteendreamer/Arc-rs.git", rev = "994c81e01037181f8cf0800544b71c3219541d23" }
 
 [features]
 test-support = ["gpui-kit/test-support"]

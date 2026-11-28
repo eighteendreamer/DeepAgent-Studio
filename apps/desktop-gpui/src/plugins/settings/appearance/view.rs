@@ -6,13 +6,10 @@ use crate::{
         model::{Result, ThemeState, Variant},
     },
 };
+use arc_ui::{Button, ButtonSize, ButtonVariant};
 use gpui_kit::{
-    base::Disableable,
     component::{
-        button::{Button, ButtonVariants},
-        color_picker::{ColorPickerEvent, ColorPickerState},
         input::{InputEvent, InputState},
-        slider::{SliderEvent, SliderState, SliderValue},
         ActiveTheme,
     },
     prelude::*,
@@ -21,9 +18,6 @@ use gpui_kit::{
 
 pub struct AppearancePage {
     pub(super) theme: Entity<theme::Controller>,
-    pub(super) colors: [Entity<ColorPickerState>; 3],
-    pub(super) contrast: Entity<SliderState>,
-    pub(super) strength: Entity<SliderState>,
     pub(super) uploading: bool,
     pub(super) copied: bool,
     copy_reset: Option<Task<()>>,
@@ -34,34 +28,12 @@ impl AppearancePage {
         theme::attach(w, cx);
         let owner = theme::controller(cx);
         let value = &owner.read(cx).value;
-        let palette = value.palette(value.variant(theme::system_dark(cx)));
-        let colors =
-            [&palette.accent, &palette.background, &palette.foreground].map(|c| theme::color(c));
-        let contrast = value
-            .palette(value.variant(theme::system_dark(cx)))
-            .contrast;
-        let strength = value.preferences.background_strength;
         let sizes = [
             value.preferences.ui_font_size,
             value.preferences.code_font_size,
         ];
         let page = Self {
             theme: owner.clone(),
-            colors: colors.map(|c| cx.new(|cx| ColorPickerState::new(w, cx).default_value(c))),
-            contrast: cx.new(|_| {
-                SliderState::new()
-                    .min(0.)
-                    .max(100.)
-                    .step(1.)
-                    .default_value(contrast)
-            }),
-            strength: cx.new(|_| {
-                SliderState::new()
-                    .min(0.)
-                    .max(100.)
-                    .step(1.)
-                    .default_value(strength)
-            }),
             uploading: false,
             copied: false,
             copy_reset: None,
@@ -85,47 +57,6 @@ impl AppearancePage {
                 if matches!(e, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                     p.save_font_size(index, w, cx);
                 }
-            })
-            .detach();
-        }
-        for (index, color) in page.colors.iter().enumerate() {
-            cx.subscribe_in(color, w, move |p, _, e, w, cx| {
-                let ColorPickerEvent::Change(Some(color)) = e else {
-                    return;
-                };
-                let rgba: Rgba = (*color).into();
-                let hex = theme::model::format([
-                    rgba.r as f64 * 255.,
-                    rgba.g as f64 * 255.,
-                    rgba.b as f64 * 255.,
-                ]);
-                p.change(w, cx, move |value, v| {
-                    value.edit(v, |p| match index {
-                        0 => {
-                            p.accent = hex.clone();
-                            p.accent_hover = hex;
-                        }
-                        1 => p.background = hex,
-                        _ => p.foreground = hex,
-                    });
-                    Ok(())
-                });
-            })
-            .detach();
-        }
-        for (slider, is_contrast) in [(&page.contrast, true), (&page.strength, false)] {
-            cx.subscribe_in(slider, w, move |p, _, e, w, cx| {
-                p.theme.update(cx, |state, cx| match e {
-                    SliderEvent::Change(SliderValue::Single(n)) => state.preview(
-                        is_contrast.then_some(*n),
-                        (!is_contrast).then_some(*n),
-                        w,
-                        cx,
-                    ),
-                    SliderEvent::Release(_) => state.commit_preview(w, cx),
-                    _ => {}
-                });
-                cx.notify();
             })
             .detach();
         }
@@ -181,19 +112,6 @@ impl AppearancePage {
     }
     fn sync(&self, w: &mut Window, cx: &mut Context<Self>) {
         let value = self.value(cx);
-        let p = value.palette(value.variant(theme::system_dark(cx)));
-        for (field, color) in self
-            .colors
-            .iter()
-            .zip([&p.accent, &p.background, &p.foreground])
-        {
-            field.update(cx, |s, cx| s.set_value(theme::color(color), w, cx));
-        }
-        self.contrast
-            .update(cx, |s, cx| s.set_value(p.contrast, w, cx));
-        self.strength.update(cx, |s, cx| {
-            s.set_value(value.preferences.background_strength, w, cx)
-        });
         for (input, size) in self.font_sizes.iter().zip([
             value.preferences.ui_font_size,
             value.preferences.code_font_size,
@@ -237,7 +155,8 @@ impl Render for AppearancePage {
                                 .child(div().text_color(cx.theme().danger).child(e))
                                 .child(
                                     Button::new("appearance-retry")
-                                        .ghost()
+                                        .variant(ButtonVariant::Ghost)
+                                        .size(ButtonSize::Sm)
                                         .label("重试")
                                         .disabled(self.theme.read(cx).busy || self.uploading)
                                         .on_click(cx.listener(|p, _, w, cx| {
