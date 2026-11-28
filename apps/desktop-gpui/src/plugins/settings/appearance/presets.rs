@@ -3,10 +3,7 @@ use super::{
     view::AppearancePage,
 };
 use crate::theme;
-use arc_ui::{
-    Button, ButtonSize, ButtonVariant, MorphSearchable, MorphSelect, MorphSelectAlign,
-    MorphSelectOption,
-};
+use arc_controls::{Button, ButtonSize, ButtonVariant, Select, SelectOption};
 use gpui_kit::{prelude::*, *};
 
 impl AppearancePage {
@@ -24,24 +21,21 @@ impl AppearancePage {
         let mut options = value
             .presets()
             .filter(|p| p.variants.contains_key(&v))
-            .map(|p| MorphSelectOption::new(p.id.clone(), p.name.clone()))
+            .map(|p| SelectOption::new(p.id.clone(), p.name.clone()))
             .collect::<Vec<_>>();
         if editable.is_some() {
             options.extend([
-                MorphSelectOption::new("__rename", "重命名"),
-                MorphSelectOption::new("__delete", "删除"),
+                SelectOption::new("__rename", "重命名"),
+                SelectOption::new("__delete", "删除"),
             ]);
         }
-        let selector = MorphSelect::new("appearance-presets", "主题方案")
+        let selector = Select::new("appearance-presets", "主题方案")
             .hide_label(true)
             .value(selected.clone())
             .placeholder(label)
             .options(options)
             .disabled(disabled)
-            .panel_width(260.)
-            .max_list_height(330.)
-            .align(MorphSelectAlign::End)
-            .searchable(MorphSearchable::Disabled)
+            .width(px(140.))
             .on_value_change(cx.listener(move |p, key: &SharedString, w, cx| {
                 if let Some(preset) = &editable {
                     let operation = match key.as_ref() {

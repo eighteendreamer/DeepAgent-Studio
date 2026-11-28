@@ -1,7 +1,12 @@
 use super::view::AppearancePage;
 use crate::{backend, feedback, plugins::settings::controls as ui, theme};
-use arc_ui::{Button, ButtonSize, ButtonVariant};
-use gpui_kit::{assets::IconName, component::ActiveTheme, prelude::*, *};
+use arc_controls::{Button, ButtonSize, ButtonVariant};
+use gpui_kit::{
+    assets::IconName,
+    component::{ActiveTheme, WindowExt},
+    prelude::*,
+    *,
+};
 impl AppearancePage {
     pub(super) fn background(&self, cx: &mut Context<Self>) -> Div {
         let value = self.value(cx);
@@ -15,6 +20,7 @@ impl AppearancePage {
             .child(
                 div()
                     .id("appearance-wallpaper-drop")
+                    .test_support()
                     .relative()
                     .w_full()
                     .h(px(208.))
@@ -34,13 +40,20 @@ impl AppearancePage {
                         }
                     }))
                     .when_some(preview, |d, image| {
-                        d.child(img(image).size_full().object_fit(ObjectFit::Cover))
+                        d.child(
+                            gpui_kit::base::Button::new("appearance-wallpaper-preview")
+                                .accessibility_label("预览背景图片")
+                                .size_full()
+                                .child(img(image).size_full().object_fit(ObjectFit::Cover))
+                                .on_click(cx.listener(|p, _, w, cx| p.preview_wallpaper(w, cx))),
+                        )
                     })
                     .when(image.is_none(), |d| {
                         d.child(
                             Button::new("appearance-wallpaper-upload")
                                 .variant(ButtonVariant::Ghost)
                                 .size(ButtonSize::Sm)
+                                .full_surface()
                                 .icon(IconName::ImagePlus)
                                 .label(if self.uploading {
                                     "正在处理图片…"
@@ -48,7 +61,10 @@ impl AppearancePage {
                                     "上传图片"
                                 })
                                 .disabled(disabled)
-                                .on_click(cx.listener(|p, _, w, cx| p.pick_wallpaper(w, cx))),
+                                .on_click(cx.listener(|p, _, w, cx| {
+                                    cx.stop_propagation();
+                                    p.pick_wallpaper(w, cx)
+                                })),
                         )
                     })
                     .when_some(image, |d, image| {
@@ -75,8 +91,9 @@ impl AppearancePage {
                                 )
                                 .child(
                                     Button::new("appearance-wallpaper-upload")
-                                        .variant(ButtonVariant::Secondary)
+                                        .variant(ButtonVariant::Ghost)
                                         .size(ButtonSize::Sm)
+                                        .foreground(rgb(0xffffff).into())
                                         .icon(IconName::Upload)
                                         .accessibility_label(if self.uploading {
                                             "正在处理图片…"
@@ -85,18 +102,21 @@ impl AppearancePage {
                                         })
                                         .loading(self.uploading)
                                         .disabled(disabled)
-                                        .on_click(
-                                            cx.listener(|p, _, w, cx| p.pick_wallpaper(w, cx)),
-                                        ),
+                                        .on_click(cx.listener(|p, _, w, cx| {
+                                            cx.stop_propagation();
+                                            p.pick_wallpaper(w, cx)
+                                        })),
                                 )
                                 .child(
                                     Button::new("appearance-wallpaper-remove")
-                                        .variant(ButtonVariant::Secondary)
+                                        .variant(ButtonVariant::Ghost)
                                         .size(ButtonSize::Sm)
+                                        .foreground(rgb(0xffffff).into())
                                         .icon(IconName::Trash)
                                         .accessibility_label("删除图片")
                                         .disabled(disabled)
                                         .on_click(cx.listener(|p, _, w, cx| {
+                                            cx.stop_propagation();
                                             p.change(w, cx, |s, _| {
                                                 s.preferences.background_image = None;
                                                 Ok(())
@@ -127,7 +147,7 @@ impl AppearancePage {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("选择 PNG、JPEG、WebP 背景图（最大 10 MB）".into()),
+            prompt: Some("选择 PNG、JPEG、WebP 背景图".into()),
         });
         cx.spawn_in(w, async move |page, cx| {
             let result = picker.await;
@@ -152,17 +172,48 @@ impl AppearancePage {
         backend::run(
             w,
             cx,
-            move |_| theme::wallpaper::prepare(&path),
+            move |_| {
+                let image = theme::wallpaper::prepare(&path)?;
+                let cache = theme::wallpaper::cache(Some(&image))?;
+                Ok((image, cache))
+            },
             |p, result, w, cx| {
                 p.uploading = false;
                 match result {
-                    Ok(image) => p.change(w, cx, |s, _| {
-                        s.preferences.background_image = Some(image);
-                        Ok(())
-                    }),
+                    Ok((image, cache)) => {
+                        let result = p
+                            .theme
+                            .update(cx, |s, cx| s.replace_wallpaper(image, cache, w, cx));
+                        if let Err(e) = result {
+                            feedback::error(e, w, cx);
+                        }
+                    }
                     Err(e) => feedback::error(e, w, cx),
                 }
             },
         );
+    }
+    fn preview_wallpaper(&self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(image) = self.theme.read(cx).wallpaper_preview.clone() else {
+            return;
+        };
+        let height = (w.viewport_size().height - px(130.)).max(px(100.));
+        w.open_dialog(cx, move |d, _, cx| {
+            theme::dialog(
+                d.title("背景图片").w(px(900.)).child(
+                    div()
+                        .id("appearance-wallpaper-large-preview")
+                        .test_support()
+                        .w_full()
+                        .h(height)
+                        .child(
+                            img(image.clone())
+                                .size_full()
+                                .object_fit(ObjectFit::Contain),
+                        ),
+                ),
+                cx,
+            )
+        });
     }
 }

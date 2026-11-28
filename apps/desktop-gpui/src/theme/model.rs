@@ -379,7 +379,16 @@ impl ThemeState {
         });
         Ok(variant)
     }
+    #[cfg(test)]
     pub fn validate(&self) -> Result<()> {
+        self.validate_fields()?;
+        if let Some(image) = &self.preferences.background_image {
+            super::wallpaper::decode(image)?;
+        }
+        Ok(())
+    }
+    /// The image decoder/cache validates pixels when an image changes, not on every slider save.
+    pub(super) fn validate_fields(&self) -> Result<()> {
         if self.schema_version != 2 {
             return Err("主题版本无效".into());
         }
@@ -425,9 +434,6 @@ impl ThemeState {
             || !(10..=24).contains(&self.preferences.code_font_size)
         {
             return Err("字号必须在 10–24 px 之间".into());
-        }
-        if let Some(image) = &self.preferences.background_image {
-            super::wallpaper::decode(image)?;
         }
         Ok(())
     }

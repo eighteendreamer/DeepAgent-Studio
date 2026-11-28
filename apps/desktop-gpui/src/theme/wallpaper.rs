@@ -6,9 +6,6 @@ use std::{
     path::Path,
 };
 pub fn decode(value: &BackgroundImage) -> Result<image::DynamicImage> {
-    if value.data_url.len() > 1024 * 1024 {
-        return Err("背景图编码超过 1 MB".into());
-    }
     let (prefix, bytes) = value
         .data_url
         .split_once(";base64,")
@@ -38,13 +35,11 @@ fn decode_bytes(bytes: Vec<u8>, format: image::ImageFormat) -> Result<image::Dyn
     Ok(image)
 }
 pub fn prepare(path: &Path) -> Result<BackgroundImage> {
-    let file = std::fs::File::open(path).map_err(|e| format!("无法读取背景图：{e}"))?;
+    let mut file = std::fs::File::open(path).map_err(|e| format!("无法读取背景图：{e}"))?;
     let mut bytes = Vec::new();
-    file.take(10 * 1024 * 1024 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
-    if bytes.is_empty() || bytes.len() > 10 * 1024 * 1024 {
-        return Err("请选择 10 MB 以内的图片".into());
+    file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.is_empty() {
+        return Err("图片内容为空".into());
     }
     let format = image::guess_format(&bytes).map_err(|_| "背景图无法识别")?;
     if !matches!(
@@ -54,34 +49,33 @@ pub fn prepare(path: &Path) -> Result<BackgroundImage> {
         return Err("仅支持 PNG、JPEG、WebP".into());
     }
     let original = decode_bytes(bytes, format)?;
-    for edge in [2560, 1920, 1280] {
-        let resized = original.thumbnail(edge, edge);
-        let mut buffer = Cursor::new(Vec::new());
-        // image's existing WebP encoder is lossless. Keep the same bounded data
-        // URL contract and downsample sequence instead of invoking a WebView.
-        resized
-            .write_to(&mut buffer, image::ImageFormat::WebP)
-            .map_err(|_| "背景图无法编码")?;
-        let value = BackgroundImage {
-            data_url: format!(
-                "data:image/webp;base64,{}",
-                STANDARD.encode(buffer.into_inner())
-            )
-            .into(),
-            name: path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(255)
-                .collect(),
-        };
-        if value.data_url.len() <= 1024 * 1024 {
-            return Ok(value);
-        }
-    }
-    Err("图片编码后仍过大，请选择较小的图片".into())
+    // Bound decoded rendering work, not the user's encoded file size. Lossless
+    // WebP may be larger than the old browser data-URL quota for detailed images.
+    let resized = if original.width().max(original.height()) > 2560 {
+        original.thumbnail(2560, 2560)
+    } else {
+        original
+    };
+    let mut buffer = Cursor::new(Vec::new());
+    resized
+        .write_to(&mut buffer, image::ImageFormat::WebP)
+        .map_err(|_| "背景图无法编码")?;
+    let value = BackgroundImage {
+        data_url: format!(
+            "data:image/webp;base64,{}",
+            STANDARD.encode(buffer.into_inner())
+        )
+        .into(),
+        name: path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(255)
+            .collect(),
+    };
+    Ok(value)
 }
 /// Same conservative per-channel contrast bound as themeBackground.ts. Opacity
 /// also controls image brightness; tint only content surfaces, not the viewport.
@@ -139,6 +133,7 @@ pub fn text_shade(image: &image::DynamicImage, p: &Palette, strength: f32) -> f3
         0.
     }
 }
+#[derive(Clone)]
 pub struct Cache {
     pub pixels: std::sync::Arc<image::RgbaImage>,
     pub sample: image::DynamicImage,

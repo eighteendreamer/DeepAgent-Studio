@@ -1,0 +1,12 @@
+[package]
+name = "arc-controls"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+gpui-kit = "=0.11.0"
+arc-ui = { git = "https://github.com/eighteendreamer/Arc-rs.git", rev = "994c81e01037181f8cf0800544b71c3219541d23" }
+arc-motion = { git = "https://github.com/eighteendreamer/Arc-rs.git", rev = "994c81e01037181f8cf0800544b71c3219541d23" }
+arc-tokens = { git = "https://github.com/eighteendreamer/Arc-rs.git", rev = "994c81e01037181f8cf0800544b71c3219541d23" }

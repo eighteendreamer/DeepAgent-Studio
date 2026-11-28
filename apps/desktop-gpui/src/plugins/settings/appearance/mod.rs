@@ -6,6 +6,8 @@ mod arc_tests;
 mod background;
 mod dialogs;
 mod extras;
+#[cfg(test)]
+mod interaction_tests;
 mod presets;
 mod preview;
 #[cfg(test)]

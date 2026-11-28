@@ -5,7 +5,7 @@ use super::{
     runtime,
 };
 use gpui_kit::{
-    component::{Theme, ThemeMode},
+    component::{ActiveTheme, Theme, ThemeMode},
     prelude::*,
     *,
 };
@@ -33,15 +33,14 @@ impl Global for Materials {}
 pub fn apply(value: &ThemeState, sample: Option<&image::DynamicImage>, cx: &mut App) {
     let variant = value.variant(system_dark(cx));
     let p = value.palette(variant);
-    Theme::change(
-        if variant == Variant::Dark {
-            ThemeMode::Dark
-        } else {
-            ThemeMode::Light
-        },
-        None,
-        cx,
-    );
+    let mode = if variant == Variant::Dark {
+        ThemeMode::Dark
+    } else {
+        ThemeMode::Light
+    };
+    if cx.theme().mode != mode {
+        Theme::change(mode, None, cx);
+    }
     let glass = translucent(value, cx);
     let base = color(&p.background);
     let active = has_wallpaper(value);
@@ -173,12 +172,12 @@ pub fn apply(value: &ThemeState, sample: Option<&image::DynamicImage>, cx: &mut 
     cx.set_global(materials);
     cx.refresh_windows();
 }
-pub fn window(value: &ThemeState, w: &mut Window, cx: &App) {
-    w.set_background_appearance(if translucent(value, cx) {
+pub fn window_appearance(value: &ThemeState, cx: &App) -> WindowBackgroundAppearance {
+    if translucent(value, cx) {
         WindowBackgroundAppearance::Blurred
     } else {
         WindowBackgroundAppearance::Opaque
-    });
+    }
 }
 fn has_wallpaper(value: &ThemeState) -> bool {
     value.preferences.background_image.is_some() && value.preferences.background_strength > 0.

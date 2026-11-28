@@ -4,7 +4,8 @@ use crate::{
     plugins::settings::{controls as ui, copy},
     theme::options::{DiffMarkers, Motion},
 };
-use arc_ui::{Segment, SegmentedControl, Switch};
+use arc_controls::{Segment, SegmentedControl};
+use arc_ui::Switch;
 use gpui_kit::{
     base::Disableable,
     component::{input::NumberInput, ActiveTheme},
@@ -57,27 +58,33 @@ impl AppearancePage {
                 })
             }));
         let mut card = ui::card(cx)
-            .child(ui::row(
-                copy::text("settings.appearance.usePointerCursor"),
-                "",
-                Switch::new("appearance-pointer")
-                    .accessibility_label("使用指针光标")
-                    .checked(p.pointer_cursor)
-                    .disabled(disabled)
-                    .on_checked_change(cx.listener(|p, on, w, cx| {
-                        p.change(w, cx, |s, _| {
-                            s.preferences.pointer_cursor = *on;
-                            Ok(())
-                        })
-                    })),
-                cx,
-            ))
-            .child(ui::row(
-                copy::text("settings.appearance.reduceMotion"),
-                "",
-                motion,
-                cx,
-            ));
+            .child(
+                ui::row(
+                    copy::text("settings.appearance.usePointerCursor"),
+                    "",
+                    Switch::new("appearance-pointer")
+                        .accessibility_label("使用指针光标")
+                        .checked(p.pointer_cursor)
+                        .disabled(disabled)
+                        .on_checked_change(cx.listener(|p, on, w, cx| {
+                            p.change(w, cx, |s, _| {
+                                s.preferences.pointer_cursor = *on;
+                                Ok(())
+                            })
+                        })),
+                    cx,
+                )
+                .py_3(),
+            )
+            .child(
+                ui::row(
+                    copy::text("settings.appearance.reduceMotion"),
+                    "",
+                    motion,
+                    cx,
+                )
+                .py_3(),
+            );
         for (index, (id, label)) in [
             ("appearance-ui-size", "UI 字号"),
             ("appearance-code-size", "代码字体大小"),
@@ -85,32 +92,37 @@ impl AppearancePage {
         .into_iter()
         .enumerate()
         {
-            card = card.child(ui::row(
-                label,
-                "",
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div().id(id).test_support().w(px(64.)).child(
-                            NumberInput::new(&self.font_sizes[index])
-                                .stepper(false)
-                                .disabled(disabled)
-                                .accessibility_label(label),
+            card = card.child(
+                ui::row(
+                    label,
+                    "",
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div().id(id).test_support().w(px(64.)).child(
+                                NumberInput::new(&self.font_sizes[index])
+                                    .stepper(false)
+                                    .disabled(disabled)
+                                    .accessibility_label(label),
+                            ),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .child("px"),
                         ),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child("px"),
-                    ),
-                cx,
-            ));
+                    cx,
+                )
+                .py_3(),
+            );
         }
         card.child(
-            ui::row(copy::text("settings.appearance.diffMarkers"), "", diff, cx).border_b_0(),
+            ui::row(copy::text("settings.appearance.diffMarkers"), "", diff, cx)
+                .py_3()
+                .border_b_0(),
         )
     }
     pub(super) fn save_font_size(&self, index: usize, w: &mut Window, cx: &mut Context<Self>) {

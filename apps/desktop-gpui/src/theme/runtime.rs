@@ -21,6 +21,11 @@ pub struct Controller {
     image_revision: u64,
     rendered: Option<(u64, u8)>,
     rendering: bool,
+    cached_image: Option<super::model::BackgroundImage>,
+    image_cache: Option<wallpaper::Cache>,
+    saved_cache: Option<wallpaper::Cache>,
+    applied: Option<(ThemeState, bool)>,
+    window_material: Option<WindowBackgroundAppearance>,
     _appearance: Subscription,
     _activation: Subscription,
 }
@@ -41,9 +46,7 @@ pub fn attach(w: &mut Window, cx: &mut App) {
     }
     let entity = cx.new(|cx| {
         let observer = cx.observe_window_appearance(w, |p: &mut Controller, w, cx| {
-            tokens::apply(&p.value, p.sample.as_ref(), cx);
-            super::options::apply(&p.value, cx);
-            tokens::window(&p.value, w, cx);
+            p.apply(w, cx);
             cx.notify();
         });
         let activation = cx.observe_window_activation(w, |p: &mut Controller, _, cx| {
@@ -64,6 +67,11 @@ pub fn attach(w: &mut Window, cx: &mut App) {
             image_revision: 0,
             rendered: None,
             rendering: false,
+            cached_image: None,
+            image_cache: None,
+            saved_cache: None,
+            applied: None,
+            window_material: None,
             _appearance: observer,
             _activation: activation,
         }
@@ -82,7 +90,7 @@ impl Controller {
             cx,
             |s| {
                 let value = s.ui_preferences::<ThemeState>("appearance")?;
-                value.validate()?;
+                value.validate_fields()?;
                 let prepared = wallpaper::cache(value.preferences.background_image.as_ref())?;
                 Ok((value, prepared))
             },
@@ -92,6 +100,7 @@ impl Controller {
                     Ok((value, cache)) => {
                         p.saved = value.clone();
                         p.value = value;
+                        p.saved_cache = cache.clone();
                         p.accept_cache(cache);
                         p.loaded = true;
                         p.error = None;
@@ -116,7 +125,15 @@ impl Controller {
         }
         let mut next = self.value.clone();
         edit(&mut next)?;
+        if next == self.value {
+            return Ok(());
+        }
+        let removed_image = self.value.preferences.background_image.is_some()
+            && next.preferences.background_image.is_none();
         self.value = next;
+        if removed_image {
+            self.accept_cache(None);
+        }
         self.error = None;
         self.apply(w, cx);
         if !self.busy {
@@ -132,7 +149,7 @@ impl Controller {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.loaded || self.busy {
+        if !self.loaded {
             return;
         }
         if let Some(n) = contrast {
@@ -145,7 +162,7 @@ impl Controller {
         self.apply(w, cx);
     }
     pub fn commit_preview(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.loaded && !self.busy {
+        if self.loaded && !self.busy && self.value != self.saved {
             self.persist(w, cx);
             cx.notify();
         }
@@ -154,13 +171,13 @@ impl Controller {
         self.busy = true;
         let mut saving = self.value.clone();
         saving.revision = self.saved.revision + 1;
-        let image_changed =
-            saving.preferences.background_image != self.saved.preferences.background_image;
+        let image_changed = saving.preferences.background_image != self.cached_image;
+        let prepared_cache = self.image_cache.clone();
         backend::run(
             w,
             cx,
             move |s| {
-                saving.validate()?;
+                saving.validate_fields()?;
                 let cache = if image_changed {
                     Some(wallpaper::cache(
                         saving.preferences.background_image.as_ref(),
@@ -171,7 +188,7 @@ impl Controller {
                 s.save_ui_preferences("appearance", &saving)?;
                 Ok((saving, cache))
             },
-            |p, result, w, cx| {
+            move |p, result, w, cx| {
                 p.busy = false;
                 match result {
                     Ok((saved, cache)) => {
@@ -179,9 +196,13 @@ impl Controller {
                         let mut current = p.value.clone();
                         current.revision = saved.revision;
                         let pending = current != saved;
+                        p.saved_cache = cache.clone().unwrap_or(prepared_cache);
+                        let saved_image = saved.preferences.background_image.clone();
                         p.saved = saved;
-                        if let Some(cache) = cache {
-                            p.accept_cache(cache);
+                        if p.value.preferences.background_image == saved_image {
+                            if let Some(cache) = cache {
+                                p.accept_cache(cache);
+                            }
                         }
                         if pending {
                             p.persist(w, cx);
@@ -191,6 +212,7 @@ impl Controller {
                     }
                     Err(error) => {
                         p.value = p.saved.clone();
+                        p.accept_cache(p.saved_cache.clone());
                         p.error = Some(error.clone());
                         feedback::error(format!("主题保存失败，已恢复上次设置：{error}"), w, cx);
                     }
@@ -200,6 +222,9 @@ impl Controller {
         );
     }
     fn accept_cache(&mut self, cache: Option<wallpaper::Cache>) {
+        self.cached_image = self.value.preferences.background_image.clone();
+        self.image_cache = cache.clone();
+        self.applied = None;
         self.image_revision += 1;
         self.rendered = None;
         if let Some(cache) = cache {
@@ -212,6 +237,27 @@ impl Controller {
             self.wallpaper = None;
             self.wallpaper_preview = None;
         }
+    }
+    /// Render the prepared pixels immediately; disk persistence remains serialized below.
+    pub fn replace_wallpaper(
+        &mut self,
+        image: super::model::BackgroundImage,
+        cache: Option<wallpaper::Cache>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        if !self.loaded {
+            return Err("主题尚未加载".into());
+        }
+        self.value.preferences.background_image = Some(image);
+        self.accept_cache(cache);
+        self.error = None;
+        self.apply(w, cx);
+        if !self.busy {
+            self.persist(w, cx);
+        }
+        cx.notify();
+        Ok(())
     }
     fn refresh_wallpaper(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(pixels) = self.pixels.clone() else {
@@ -256,9 +302,19 @@ impl Controller {
         .detach();
     }
     fn apply(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        tokens::apply(&self.value, self.sample.as_ref(), cx);
-        super::options::apply(&self.value, cx);
-        tokens::window(&self.value, w, cx);
+        let mut projection = self.value.clone();
+        projection.revision = 0;
+        let key = (projection, tokens::system_dark(cx));
+        if self.applied.as_ref() != Some(&key) {
+            tokens::apply(&self.value, self.sample.as_ref(), cx);
+            super::options::apply(&self.value, cx);
+            self.applied = Some(key);
+        }
+        let material = tokens::window_appearance(&self.value, cx);
+        if self.window_material != Some(material) {
+            w.set_background_appearance(material);
+            self.window_material = Some(material);
+        }
         self.refresh_wallpaper(w, cx);
     }
 }

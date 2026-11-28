@@ -1,0 +1,24 @@
+//! Compact, floating variants of the pinned Arc source controls. See README.md.
+mod button;
+mod color_picker;
+mod segmented_control;
+mod select;
+pub use button::{Button, ButtonSize, ButtonVariant};
+pub use color_picker::ColorPicker;
+pub use segmented_control::{Segment, SegmentedControl};
+pub use select::{Select, SelectOption};
+
+/// GPUI fades individual primitives. Ramp shadows faster so they cannot show
+/// through the popup as a dark rectangle during the old popover enter motion.
+pub(crate) fn floating_shadows(
+    mode: arc_tokens::ThemeMode,
+    progress: f32,
+) -> Vec<gpui_kit::BoxShadow> {
+    arc_tokens::Shadows::floating(mode)
+        .into_iter()
+        .map(|mut shadow| {
+            shadow.color.a *= progress * progress * progress;
+            shadow
+        })
+        .collect()
+}

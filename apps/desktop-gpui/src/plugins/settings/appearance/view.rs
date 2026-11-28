@@ -6,7 +6,7 @@ use crate::{
         model::{Result, ThemeState, Variant},
     },
 };
-use arc_ui::{Button, ButtonSize, ButtonVariant};
+use arc_controls::{Button, ButtonSize, ButtonVariant};
 use gpui_kit::{
     component::{
         input::{InputEvent, InputState},
@@ -87,7 +87,8 @@ impl AppearancePage {
         cx.notify();
     }
     pub(super) fn disabled(&self, cx: &App) -> bool {
-        !self.theme.read(cx).loaded || self.uploading || self.theme.read(cx).busy
+        // Saving is serialized by the controller, not a reason to flash every field disabled.
+        !self.theme.read(cx).loaded || self.uploading
     }
     pub(super) fn change(
         &self,

@@ -6,10 +6,8 @@ use crate::{
         model::{Mode, Variant},
     },
 };
-use arc_ui::{
-    ColorPicker, MorphSearchable, MorphSelect, MorphSelectAlign, MorphSelectOption, Segment,
-    SegmentedControl, Switch,
-};
+use arc_controls::{ColorPicker, Segment, SegmentedControl, Select, SelectOption};
+use arc_ui::Switch;
 use gpui_kit::{component::ActiveTheme, prelude::*, *};
 
 impl AppearancePage {
@@ -83,7 +81,7 @@ impl AppearancePage {
                         })),
                     cx,
                 )
-                .items_start()
+                .py_3()
                 .flex_wrap(),
             );
         }
@@ -101,50 +99,54 @@ impl AppearancePage {
             } else {
                 p.ui_font.as_ref().unwrap_or(&value.preferences.ui_font)
             };
-            card = card.child(ui::row(
-                title,
-                "",
-                MorphSelect::new(id, title)
-                    .hide_label(true)
-                    .value(current.clone())
-                    .panel_width(240.)
-                    .align(MorphSelectAlign::End)
-                    .searchable(MorphSearchable::Disabled)
-                    .options(
-                        options
-                            .iter()
-                            .map(|(id, label)| MorphSelectOption::new(*id, *label)),
-                    )
-                    .disabled(disabled)
-                    .on_value_change(cx.listener(move |p, font: &SharedString, w, cx| {
-                        p.change(w, cx, |s, v| {
-                            s.set_font(v, code, font.to_string());
-                            Ok(())
-                        });
-                    })),
-                cx,
-            ));
+            card = card.child(
+                ui::row(
+                    title,
+                    "",
+                    Select::new(id, title)
+                        .hide_label(true)
+                        .value(current.clone())
+                        .width(px(200.))
+                        .options(
+                            options
+                                .iter()
+                                .map(|(id, label)| SelectOption::new(*id, *label)),
+                        )
+                        .disabled(disabled)
+                        .on_value_change(cx.listener(move |p, font: &SharedString, w, cx| {
+                            p.change(w, cx, |s, v| {
+                                s.set_font(v, code, font.to_string());
+                                Ok(())
+                            });
+                        })),
+                    cx,
+                )
+                .py_3(),
+            );
         }
         let translucent = p
             .opaque_windows
             .map(|v| !v)
             .unwrap_or(value.preferences.translucent_sidebar);
         card = card
-            .child(ui::row(
-                "半透明侧边栏",
-                "",
-                Switch::new("appearance-translucent")
-                    .accessibility_label("半透明侧边栏")
-                    .checked(translucent)
-                    .disabled(disabled)
-                    .on_checked_change(cx.listener(|p, on: &bool, w, cx| {
-                        p.change(w, cx, |s, v| {
-                            s.set_translucent(v, *on);
-                            Ok(())
-                        })
-                    })),
-                cx,
-            ))
+            .child(
+                ui::row(
+                    "半透明侧边栏",
+                    "",
+                    Switch::new("appearance-translucent")
+                        .accessibility_label("半透明侧边栏")
+                        .checked(translucent)
+                        .disabled(disabled)
+                        .on_checked_change(cx.listener(|p, on: &bool, w, cx| {
+                            p.change(w, cx, |s, v| {
+                                s.set_translucent(v, *on);
+                                Ok(())
+                            })
+                        })),
+                    cx,
+                )
+                .py_3(),
+            )
             .child(
                 div()
                     .p_4()

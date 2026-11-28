@@ -1,6 +1,6 @@
 //! Nonblocking Kit dialogs replace the old prompt/confirm/alert calls.
 use crate::{feedback, theme};
-use arc_ui::{Button, ButtonSize, ButtonVariant};
+use arc_controls::{Button, ButtonSize, ButtonVariant};
 use gpui_kit::{
     component::{
         input::{Input, InputState},

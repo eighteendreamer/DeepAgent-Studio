@@ -1,5 +1,7 @@
 # 外观页 Arc 源码组件接入
 
+**R022 更正**：用户要求旧 Tauri 交互优先，R021 直接采用展示页尺寸/内联展开不符合复现目标。按钮、普通 Select、分段与选色器现使用 [紧凑源码适配](../../apps/desktop-gpui/vendor/arc-controls/README.md)，仍锁定下述提交和同一 Arc 动画/token 依赖。选色器保持 32px 入口，通过浮层展开，不移动设置行；主题/字体改用普通下拉入口，避免原 MorphSelect 的省略和向下裁切。下表保留 R021 接入历史，以 R022 台账和适配 README 为当前行为依据。
+
 上游：[eighteendreamer/Arc-rs](https://github.com/eighteendreamer/Arc-rs/tree/994c81e01037181f8cf0800544b71c3219541d23)。锁定提交 `994c81e01037181f8cf0800544b71c3219541d23`，使用其 MIT 许可的 Rust crate 源码，未依赖假想的已发布 SDK。许可文本同仓库 `apps/desktop-gpui/vendor/arc-resizable/LICENSE`；后续分发须保留。
 
 `apps/desktop-gpui/Cargo.toml` 直接以 Git/rev 接入 `arc-ui`、`arc-tokens`。已有分栏适配的 `arc-motion`/`arc-tokens` 同步锁定该提交，Cargo.lock 仅保留同一来源。基础 GPUI Kit 仍为 `=0.11.0`。升级必须显式改 rev 并重跑原生控件与分栏回归。
