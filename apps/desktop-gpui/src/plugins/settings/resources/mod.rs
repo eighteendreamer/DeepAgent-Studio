@@ -1,6 +1,10 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::AppContext;
+mod actions;
+mod layout;
 mod list;
+#[cfg(test)]
+mod tests;
 mod transfer;
 mod view;
 

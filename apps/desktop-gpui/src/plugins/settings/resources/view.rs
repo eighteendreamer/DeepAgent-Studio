@@ -1,15 +1,9 @@
-use super::super::controls as ui;
 use crate::backend::{
     self,
     resources::{self, Resource, Roots},
 };
 use gpui_kit::{
-    base::Disableable,
-    component::{
-        button::{Button, ButtonVariants},
-        input::{Input, InputState},
-        ActiveTheme, Selectable,
-    },
+    component::{input::InputState, ActiveTheme},
     prelude::*,
     *,
 };
@@ -26,8 +20,8 @@ pub(super) struct Transfer {
 pub struct ResourcesPage {
     pub(super) items: Vec<Resource>,
     pub(super) roots: Option<Roots>,
-    query: Entity<InputState>,
-    filter: usize,
+    pub(super) query: Entity<InputState>,
+    pub(super) filter: usize,
     pub(super) transfers: BTreeMap<String, Transfer>,
     pub(super) failed: BTreeSet<String>,
     pub(super) busy: bool,
@@ -49,7 +43,10 @@ impl ResourcesPage {
         p.load(false, w, cx);
         p
     }
-    fn load(&mut self, migrate: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn load(&mut self, migrate: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || migrate && !self.transfers.is_empty() {
+            return;
+        }
         self.busy = true;
         backend::run(
             w,
@@ -61,13 +58,16 @@ impl ResourcesPage {
                     resources::list(s)
                 }
             },
-            |p, r, w, cx| {
+            move |p, r, w, cx| {
                 p.busy = false;
                 match r {
                     Ok((items, roots)) => {
                         p.items = items;
                         p.roots = Some(roots);
                         p.error = None;
+                        if migrate {
+                            crate::feedback::success("资源已迁移到当前资源目录", w, cx);
+                        }
                     }
                     Err(e) => {
                         p.error = Some(e);
@@ -87,7 +87,7 @@ impl ResourcesPage {
                 let removed = s.ext.runtime.uninstall(&id).map_err(|e| e.to_string())?;
                 Ok((removed, resources::list(s)?))
             },
-            |p, r, w, cx| {
+            move |p, r, w, cx| {
                 p.busy = false;
                 match r {
                     Ok((removed, (items, roots))) => {
@@ -113,87 +113,17 @@ impl ResourcesPage {
 }
 impl Render for ResourcesPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let installed = self.items.iter().filter(|r| r.installed).count();
-        let size = self
-            .items
-            .iter()
-            .filter(|r| r.installed)
-            .map(|r| r.size_bytes)
-            .sum();
-        let mut tools = div().flex().flex_wrap().items_center().gap_2();
-        for (index, (label, count)) in [
-            ("全部", self.items.len()),
-            ("已安装", installed),
-            ("未安装", self.items.len() - installed),
-            ("下载中", self.transfers.len()),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            tools = tools.child(
-                Button::new(("resource-filter", index))
-                    .ghost()
-                    .label(format!("{label} {count}"))
-                    .selected(self.filter == index)
-                    .on_click(cx.listener(move |p, _, _, cx| {
-                        p.filter = index;
-                        cx.notify();
-                    })),
-            );
-        }
-        tools = tools.child(
-            div()
-                .w(px(210.))
-                .min_w(px(160.))
-                .max_w(px(210.))
-                .child(Input::new(&self.query).id("resource-search")),
-        );
-        let mut body = ui::body()
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(
-                        Button::new("resource-refresh")
-                            .outline()
-                            .label("刷新")
-                            .disabled(self.busy)
-                            .on_click(cx.listener(|p, _, w, cx| p.load(false, w, cx))),
-                    )
-                    .when(
-                        self.roots
-                            .as_ref()
-                            .is_some_and(|r| !r.fallback_roots.is_empty()),
-                        |d| {
-                            d.child(
-                                Button::new("resource-migrate")
-                                    .outline()
-                                    .label("迁移资源")
-                                    .disabled(self.busy || !self.transfers.is_empty())
-                                    .on_click(cx.listener(|p, _, w, cx| p.load(true, w, cx))),
-                            )
-                        },
-                    ),
-            )
-            .child(
-                ui::card(cx)
-                    .p_4()
-                    .gap_2()
-                    .child(format!(
-                        "已安装 {installed} / {} · 已装资源大小 {} · 正在下载 {} 项",
-                        self.items.len(),
-                        bytes(size),
-                        self.transfers.len()
-                    ))
-                    .child(format!(
-                        "存储位置：{}",
-                        self.roots
-                            .as_ref()
-                            .map(|r| r.active_root.as_str())
-                            .unwrap_or("正在读取…")
-                    )),
-            )
-            .child(tools);
+        let mut body = div()
+            .w_full()
+            .max_w(px(900.))
+            .mx_auto()
+            .flex()
+            .flex_col()
+            .gap_5()
+            .pb_12()
+            .child(self.header(cx))
+            .child(self.summary(cx))
+            .child(self.toolbar(cx));
         if let Some(e) = &self.error {
             body = body.child(div().text_color(cx.theme().danger).child(e.clone()));
         }
@@ -201,12 +131,7 @@ impl Render for ResourcesPage {
         let visible = self
             .items
             .iter()
-            .filter(|r| match self.filter {
-                1 => r.installed,
-                2 => !r.installed,
-                3 => self.transfers.contains_key(&r.id),
-                _ => true,
-            })
+            .filter(|r| self.matches_filter(r))
             .filter(|r| {
                 format!("{} {} {} {}", r.name, r.id, r.version, group(&r.capability))
                     .to_lowercase()
@@ -222,7 +147,19 @@ impl Render for ResourcesPage {
                 count += 1;
             }
             if count > 0 {
-                body = body.child(category).child(list);
+                body = body.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(category),
+                        )
+                        .child(list),
+                );
             }
         }
         if visible.is_empty() {
@@ -232,7 +169,14 @@ impl Render for ResourcesPage {
                 "没有匹配的资源"
             });
         }
-        ui::page("settings-resources", "按需下载资源", cx).child(body)
+        div()
+            .id("settings-resources")
+            .test_support()
+            .size_full()
+            .overflow_y_scroll()
+            .bg(crate::theme::workspace(cx))
+            .p_8()
+            .child(body)
     }
 }
 pub(super) fn group(capability: &str) -> &'static str {

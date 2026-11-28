@@ -662,3 +662,21 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 用户截图箭头指向方案名称输入框外侧的灰蓝色光圈。查证锁定 Kit 0.11.0 `Input` 默认 `focus_bordered = true`，聚焦时调用 `focus_ring_style`；保存弹窗此前沿用了默认值。本轮仅对该输入框显式设置 `.focus_bordered(false)`，保留正常细边框、自动聚焦、编辑、名称校验及居中 Dialog，未修改全局主题或弹窗阴影。正式切换仍为 **0**。
 
 验证：方案定向 **5/5** 回归、all-targets Clippy `-D warnings`、单文件 rustfmt 与 diff 检查通过；隔离原生构建通过（既有 LNK4098 保留）。沿用 R018 源码副本及 `.tmp/gpui-migration-r023/user-data` 合成数据，使用 computer-use 技能确认保存弹窗打开时输入框已聚焦而无外圈，Ctrl+A 可选中名称，弹窗仍居中；未保存方案或改正式配置。日志 `.tmp/gpui-r025-tests.log`、`gpui-r025-clippy.log`、`gpui-r025-build.log`、`gpui-r025-native.log`。本轮未重跑全部 workspace 测试、旧 Tauri/pnpm、跨 DPI/IME 或退出稳定性。
+
+
+## R026：按旧版复现按需资源页面（2026-11-29）
+
+依据用户两张截图及原 `RuntimeResourceSettings.tsx`：本轮只调整原生 `settings/resources/` 页面及其测试，不改原 Tauri/React 或共享 RuntimeService。页面继续独立注册，新增 `layout.rs` 管顶部展示，`actions.rs` 管资源行操作，列表、传输和状态仍各自分开。
+
+- 900px 居中内容列，标题右侧放迁移/刷新；概况卡分列显示安装数量、资源大小、下载数量，右侧展示存储位置；筛选左、搜索右，分组标题与资源卡保持紧凑留白。
+- 每行复用原产品图标，36px 图标底块、名称与独立状态徽标、版本/大小副行；行末保留一个动作区。下载中不再增加独立进度条，不撑高资源行。
+- 点击下载直接调用原 `RuntimeService::install`，进度回调通过既有 `backend::stream` 回到 UI。按钮原位显示百分比，未知长度显示省略号；点击进度仍可取消，取消中/不可中断安装阶段禁用。100% 字节进度不会提前标记已安装，只有服务安装成功回执才切换状态。
+- 已安装行显示“定位文件”和省略号菜单；定位使用原生 `open_with_system` 打开 RuntimeService 返回的安装目录，更多菜单提供卸载并打开普通居中 Dialog。系统/兼容目录资源沿用只读边界，不展示卸载入口。失败显示红色状态及“重试”，未安装筛选排除正在下载项，保持原版分类语义。
+- 保留原目录迁移、刷新、取消/清理、错误通知与后台工作边界，不新增下载器、存储或安装协议，不使用 Alert。
+
+验证：完整 GPUI workspace 应用 **88/88**、分栏 **2/2** 通过，1 项基准 ignored，all-targets Clippy `-D warnings` 通过；覆盖资源布局、筛选/搜索、未知进度、37%/100% 不撑高、安装回执后两入口、失败重试及更多菜单。卸载回归在测试数据库对应临时资源目录中放入合成 Whisper 占位文件，通过真实菜单/确认按钮调用原 RuntimeService 删除该文件并恢复下载入口；未进行真实网络下载。首轮三个新增测试分别因可访问名称与可见标签不同、关闭动画未结束而失败，修正断言及等待后通过。原生首轮进一步发现选中筛选项错误使用透明主题背景作为文字色、白色 input token 令按钮边框过淡，已在本页面内改用不透明 viewport 文字色及显式边框；随后资源定向 **5/5** 与 Clippy 再次通过，原生构建通过（既有 LNK4098 保留）。日志 `.tmp/gpui-r026-tests-final.log`、`gpui-r026-resource-final.log`、`gpui-r026-clippy-final.log`、`gpui-r026-build-final.log`。scoped rustfmt/diff 检查通过。
+
+原生验收用 `.tmp/gpui-migration-r026/user-data` 隔离数据与合成 Whisper 占位模型，未执行模型推理或安装器。已检查 900px 内容列、原产品图标与分组、资源统计/路径、搜索右对齐、选中筛选文字、下载按钮边框、已安装徽标、更多菜单及居中卸载弹窗/取消保留。首轮定位仍沿用 `reveal_path`，点击未观察到 Explorer 窗口；核对服务返回目录及锁定 Windows 平台源码后，改为 `open_with_system` 直接打开安装目录，不执行资源二进制。最终定位复验已通过：点击“定位文件”后实际出现 `models - 文件资源管理器`，路径为隔离数据的 `user-data/files/runtimes/speech/models`，可见合成 `ggml-base.bin`。最终 all-targets Clippy 与原生构建通过，日志 `.tmp/gpui-r026-clippy-location.log`、`gpui-r026-build-location.log`、`gpui-r026-native-location.log`。仅此目录打开回调在上一轮 5/5 定向回归之后调整，其最终行为由原生窗口验证。采用 computer-use 技能验证，窗口标题沿用 R018 标识。正式切换仍为 **0**；真实联网下载、安装器运行、长时下载、跨 DPI/IME 与退出稳定性未验收，旧 Tauri/React 保留。
+
+
+本轮验证沿用 R018 隔离源码副本，七个资源页源文件与主目录核对一致，其余应用源码保留基线，核心 path 依赖仍指向当前仓库；未将并行的常规设置/快捷键/主题 token 等改动混入本轮提交。原生窗口保留在资源页。原生进度/安装完成状态通过合成进度和服务回执的真实 GPUI 回归验证，未以测试占位文件宣称实际模型下载完成。

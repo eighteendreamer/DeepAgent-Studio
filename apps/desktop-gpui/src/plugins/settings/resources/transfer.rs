@@ -23,41 +23,56 @@ impl ResourcesPage {
                     ))
                     .map_err(|e| e.to_string())
             },
-            move |p, (downloaded, total), w, cx| {
-                let cancel = if let Some(t) = p.transfers.get_mut(&event_id) {
-                    t.ready = true;
-                    t.downloaded = downloaded;
-                    t.total = total;
-                    t.requested && !t.cancelling && !t.committing
-                } else {
-                    false
-                };
-                if cancel {
-                    p.cancel(event_id.clone(), w, cx);
-                }
-            },
-            move |p, r, w, cx| {
-                p.transfers.remove(&done_id);
-                match r {
-                    Ok(item) => {
-                        if let Some(existing) = p.items.iter_mut().find(|r| r.id == item.id) {
-                            *existing = item;
-                        }
-                        p.error = None;
-                        crate::feedback::success("资源已安装", w, cx);
-                    }
-                    Err(e) if e == "download cancelled" => {
-                        crate::feedback::success("下载已取消，临时文件已清理", w, cx)
-                    }
-                    Err(e) => {
-                        p.failed.insert(done_id);
-                        p.error = Some(e);
-                        crate::feedback::error("资源安装失败，可重试", w, cx);
-                    }
-                }
-            },
+            move |p, (downloaded, total), w, cx| p.progress(&event_id, downloaded, total, w, cx),
+            move |p, result, w, cx| p.finished(&done_id, result, w, cx),
         );
         cx.notify();
+    }
+    pub(super) fn progress(
+        &mut self,
+        id: &str,
+        downloaded: u64,
+        total: Option<u64>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let cancel = if let Some(t) = self.transfers.get_mut(id) {
+            t.ready = true;
+            t.downloaded = downloaded;
+            t.total = total;
+            t.requested && !t.cancelling && !t.committing
+        } else {
+            false
+        };
+        if cancel {
+            self.cancel(id.to_string(), w, cx);
+        }
+    }
+    pub(super) fn finished(
+        &mut self,
+        id: &str,
+        result: crate::backend::Result<crate::backend::resources::Resource>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.transfers.remove(id);
+        match result {
+            Ok(item) => {
+                if let Some(existing) = self.items.iter_mut().find(|r| r.id == item.id) {
+                    *existing = item;
+                }
+                self.error = None;
+                crate::feedback::success("资源已安装", w, cx);
+            }
+            Err(e) if e == "download cancelled" => {
+                crate::feedback::success("下载已取消，临时文件已清理", w, cx);
+            }
+            Err(e) => {
+                self.failed.insert(id.to_string());
+                self.error = Some(e);
+                crate::feedback::error("资源安装失败，可重试", w, cx);
+            }
+        }
     }
     pub(super) fn cancel(&mut self, id: String, w: &mut Window, cx: &mut Context<Self>) {
         let Some(t) = self.transfers.get_mut(&id) else {

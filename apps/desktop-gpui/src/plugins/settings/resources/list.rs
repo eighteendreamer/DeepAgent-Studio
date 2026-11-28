@@ -1,164 +1,97 @@
 use super::view::{bytes, ResourcesPage};
 use crate::backend::resources::Resource;
 use gpui_kit::{
-    base::Disableable,
-    component::{
-        button::{Button, ButtonVariants},
-        progress::Progress,
-        WindowExt,
-    },
+    assets::IconName,
+    component::{ActiveTheme, Icon},
     prelude::*,
     *,
 };
+
 impl ResourcesPage {
-    pub(super) fn resource(&self, r: &Resource, cx: &mut Context<Self>) -> Div {
-        let mut actions = div().flex().items_center().gap_2();
-        let id = r.id.clone();
-        if let Some(t) = self.transfers.get(&r.id) {
-            let progress = t
-                .total
-                .filter(|t| *t > 0)
-                .map(|total| {
-                    format!(
-                        "{:.0}%",
-                        (t.downloaded as f64 / total as f64 * 100.).min(100.)
-                    )
-                })
-                .unwrap_or_else(|| bytes(t.downloaded));
-            actions = actions.child(
-                Button::new(format!("resource-cancel-{}", r.id))
-                    .outline()
-                    .label(if t.cancelling || t.requested && !t.committing {
-                        "取消中…".into()
-                    } else if t.committing {
-                        "安装中…".into()
-                    } else {
-                        format!("取消 · {progress}")
-                    })
-                    .disabled(t.cancelling || t.committing || t.requested)
-                    .on_click(cx.listener(move |p, _, w, cx| p.cancel(id.clone(), w, cx))),
-            );
-        } else if !r.installed {
-            let name = r.name.clone();
-            let size = r.size_bytes;
-            actions = actions.child(
-                Button::new(format!("resource-install-{}", r.id))
-                    .outline()
-                    .label(if !r.available_for_platform {
-                        "当前系统不可用"
-                    } else if self.failed.contains(&r.id) {
-                        "重试下载"
-                    } else {
-                        "下载"
-                    })
-                    .disabled(self.busy || !r.available_for_platform)
-                    .on_click(cx.listener(move |_, _, w, cx| {
-                        let page = cx.entity().downgrade();
-                        let id = id.clone();
-                        let name = name.clone();
-                        w.open_dialog(cx, move |dialog, _, cx| {
-                            let page = page.clone();
-                            let id = id.clone();
-                            crate::theme::dialog(dialog, cx)
-                                .title(format!("下载 {name}"))
-                                .child(format!(
-                                    "下载约 {}，并安装到应用管理的资源目录。",
-                                    bytes(size)
-                                ))
-                                .footer(crate::plugins::settings::controls::confirmation_footer())
-                                .on_ok(move |_, w, cx| {
-                                    let _ = page.update(cx, |p, cx| p.install(id.clone(), w, cx));
-                                    true
-                                })
-                        });
-                    })),
-            );
-        }
-        if let Some(path) = &r.install_path {
-            let path = std::path::PathBuf::from(path);
-            actions = actions.child(
-                Button::new(format!("resource-reveal-{}", r.id))
-                    .ghost()
-                    .label("定位")
-                    .on_click(move |_, _, cx| cx.reveal_path(&path)),
-            );
-        }
-        if r.installed
-            && r.install_source.as_deref() != Some("fallback")
-            && r.install_source.as_deref() != Some("system")
-        {
-            let id = r.id.clone();
-            let name = r.name.clone();
-            actions = actions.child(
-                Button::new(format!("resource-uninstall-{}", r.id))
-                    .ghost()
-                    .label("卸载")
-                    .disabled(self.busy || !self.transfers.is_empty())
-                    .on_click(cx.listener(move |_, _, w, cx| {
-                        let page = cx.entity().downgrade();
-                        let id = id.clone();
-                        let name = name.clone();
-                        w.open_dialog(cx, move |dialog, _, cx| {
-                            let page = page.clone();
-                            let id = id.clone();
-                            crate::theme::dialog(dialog, cx)
-                                .title("卸载资源")
-                                .child(format!("确认卸载 {name}？需要时可重新下载。"))
-                                .footer(crate::plugins::settings::controls::confirmation_footer())
-                                .on_ok(move |_, w, cx| {
-                                    let _ = page.update(cx, |p, cx| p.uninstall(id.clone(), w, cx));
-                                    true
-                                })
-                        });
-                    })),
-            );
-        }
-        super::super::controls::card(cx)
-            .p_4()
-            .gap_3()
+    pub(super) fn resource(&self, r: &Resource, cx: &mut Context<Self>) -> impl IntoElement {
+        let failed = !r.installed && self.failed.contains(&r.id);
+        div()
+            .id(format!("resource-row-{}", r.id))
+            .test_support()
+            .w_full()
+            .min_h(px(60.))
+            .px_4()
+            .py_3()
+            .rounded_xl()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(crate::theme::card(cx))
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap_x_3()
+            .gap_y_2()
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
+                    .size(px(36.))
+                    .flex_none()
+                    .rounded_lg()
+                    .bg(cx.theme().muted)
+                    .p(px(6.))
                     .when_some(logo(&r.capability), |d, path| {
-                        d.child(img(path).size(px(36.)).object_fit(ObjectFit::Contain))
+                        d.child(img(path).size_full().object_fit(ObjectFit::Contain))
                     })
+                    .when(logo(&r.capability).is_none(), |d| {
+                        d.child(Icon::new(IconName::Boxes).size_5())
+                    }),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(128.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
                     .child(
                         div()
-                            .flex_1()
-                            .child(format!(
-                                "{}{}{}",
-                                r.name,
-                                if r.installed { " · 已安装" } else { "" },
-                                if self.failed.contains(&r.id) {
-                                    " · 安装失败"
-                                } else {
-                                    ""
-                                }
-                            ))
-                            .child(div().text_xs().child(format!(
-                                "{} · {}",
-                                r.version,
-                                bytes(r.size_bytes)
-                            ))),
+                            .flex()
+                            .items_center()
+                            .flex_wrap()
+                            .gap_x_2()
+                            .gap_y_1()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(r.name.clone()),
+                            )
+                            .when(r.installed, |d| d.child(status(&r.id, "已安装", false, cx)))
+                            .when(failed, |d| d.child(status(&r.id, "安装失败", true, cx))),
                     )
-                    .child(actions),
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!("{} · {}", r.version, bytes(r.size_bytes))),
+                    ),
             )
-            .when_some(self.transfers.get(&r.id), |d, t| {
-                d.child(
-                    Progress::new(format!("resource-progress-{}", r.id))
-                        .loading(t.total.unwrap_or(0) == 0)
-                        .value(
-                            t.total
-                                .filter(|v| *v > 0)
-                                .map(|total| t.downloaded as f32 / total as f32 * 100.)
-                                .unwrap_or(0.),
-                        ),
-                )
-            })
+            .child(self.actions(r, cx))
     }
+}
+
+fn status(id: &str, label: &str, failed: bool, cx: &App) -> impl IntoElement {
+    let color = if failed {
+        cx.theme().danger
+    } else {
+        cx.theme().success
+    };
+    div()
+        .id(format!("resource-status-{id}"))
+        .test_support()
+        .aria_label(label.to_string())
+        .text_color(color)
+        .bg(color.opacity(0.1))
+        .rounded_full()
+        .px_2()
+        .py(px(2.))
+        .text_xs()
+        .font_weight(FontWeight::MEDIUM)
+        .child(label.to_string())
 }
 
 fn logo(capability: &str) -> Option<&'static str> {
