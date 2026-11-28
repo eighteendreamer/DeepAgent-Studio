@@ -69,6 +69,12 @@ fn every_settings_route_mounts_its_own_content(cx: &mut TestAppContext) {
                 "settings.archive" => Some("archive-page"),
                 "settings.computer" => Some("computer-page"),
                 "settings.worktree" => Some("worktree-page"),
+                "settings.shortcuts" => Some("shortcuts-page"),
+                "settings.resources" => Some("settings-resources"),
+                "settings.mcp" => Some("settings-mcp"),
+                "settings.hooks" => Some("settings-hooks"),
+                "settings.connections" => Some("settings-connections"),
+                "settings.env" => Some("env-page"),
                 _ => None,
             } {
                 assert!(window.find(id).visible());

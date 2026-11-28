@@ -33,11 +33,15 @@ pub struct DesktopHost {
     canvas_window: Option<AnyWindowHandle>,
     search_focus: FocusHandle,
     remote_return_id: &'static str,
+    shortcut_focus: FocusHandle,
 }
 
 impl DesktopHost {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::theme::attach(window, cx);
+        crate::features::shortcuts::load(window, cx);
+        let shortcut_focus = cx.focus_handle();
+        shortcut_focus.focus(window, cx);
         Self {
             pages: HashMap::from([(PAGES[0].id, (PAGES[0].mount)(window, cx))]),
             active_id: PAGES[0].id,
@@ -46,6 +50,7 @@ impl DesktopHost {
             canvas_window: None,
             search_focus: cx.focus_handle(),
             remote_return_id: "chat",
+            shortcut_focus,
         }
     }
 
@@ -227,6 +232,23 @@ impl Render for DesktopHost {
             page.into_any_element()
         };
         div()
+            .key_context("StudioHost")
+            .track_focus(&self.shortcut_focus)
+            .on_key_down(cx.listener(|host, event: &KeyDownEvent, w, cx| {
+                if let Some(command) = crate::features::shortcuts::command(event, w, cx) {
+                    match command.as_str() {
+                        "newChat" => host.new_chat(w, cx),
+                        "toggleSidebar" => host.toggle_directory(w, cx),
+                        "settings" => host.select("settings.usage", w, cx),
+                        "keyboardShortcuts" | "showShortcuts" => {
+                            host.select("settings.shortcuts", w, cx)
+                        }
+                        "searchChats" => crate::features::search::open(w, cx),
+                        _ => return,
+                    }
+                    cx.stop_propagation();
+                }
+            }))
             .on_action(
                 cx.listener(|host, _: &actions::ReturnFromRemote, window, cx| {
                     let target = host.remote_return_id;

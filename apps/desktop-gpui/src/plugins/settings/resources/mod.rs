@@ -1,4 +1,8 @@
 use gpui_kit::assets::IconName;
+use gpui_kit::AppContext;
+mod list;
+mod transfer;
+mod view;
 
 use crate::plugins::PagePlugin;
 
@@ -7,7 +11,7 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     id: "settings.resources",
     label: "按需下载资源",
     settings_icon: Some(IconName::Download),
-    mount: |_, cx| super::pending::mount(PLUGIN.id, PLUGIN.label, cx),
+    mount: |w, cx| cx.new(|cx| view::ResourcesPage::new(w, cx)).into(),
     workspace_directory: false,
     toggle_directory: None,
     on_activate: None,

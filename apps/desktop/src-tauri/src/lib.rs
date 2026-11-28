@@ -24,7 +24,6 @@ mod pet_store;
 mod pet_workflow;
 mod ssh_lifecycle;
 
-use async_trait::async_trait;
 use deepagent_app_core::{
     builtin_resources, data_root, migrate,
     mobile_service::{AppMobileService, ArtifactRefDto, BackendStatusDto, DeviceDto},
@@ -70,65 +69,11 @@ use deepagent_app_core::KEYCHAIN_SERVICE;
 /// Logical name for the user-supplied SkillsMP API key in the encrypted SQLite
 /// secret table.
 const KEYCHAIN_SKILLSMP_KEY_NAME: &str = "skillsmp_api_key";
-const SSH_CONFIG_SECRET_NAME: &str = "ssh_connection_configs";
 
 #[cfg(test)]
 mod ssh_trust_tests;
 
-/// Encrypted SQLite persistence adapter for SSH connection metadata and
-/// credentials. The legacy JSON file is imported once, then removed only
-/// after the encrypted write succeeds.
-struct SqliteSshConfigStore {
-    secrets: Arc<SqliteSecretStore>,
-    legacy_path: PathBuf,
-}
-
-#[async_trait]
-impl deepagent_ssh::SshConfigStore for SqliteSshConfigStore {
-    fn supports_secret_storage(&self) -> bool {
-        true
-    }
-    async fn load(&self) -> deepagent_ssh::SshResult<Vec<deepagent_ssh::SshConnectionConfig>> {
-        if let Some(value) = self
-            .secrets
-            .get(SSH_CONFIG_SECRET_NAME)
-            .map_err(|error| deepagent_ssh::SshError::Persistence(error.to_string()))?
-        {
-            return serde_json::from_str(&value)
-                .map_err(|error| deepagent_ssh::SshError::Persistence(error.to_string()));
-        }
-
-        let legacy = match tokio::fs::read_to_string(&self.legacy_path).await {
-            Ok(value) => value,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(deepagent_ssh::SshError::Persistence(error.to_string())),
-        };
-        let configs: std::collections::HashMap<String, deepagent_ssh::SshConnectionConfig> =
-            serde_json::from_str(&legacy)
-                .map_err(|error| deepagent_ssh::SshError::Persistence(error.to_string()))?;
-        let values = configs.into_values().collect::<Vec<_>>();
-        let encoded = serde_json::to_string(&values)
-            .map_err(|error| deepagent_ssh::SshError::Persistence(error.to_string()))?;
-        self.secrets
-            .set(SSH_CONFIG_SECRET_NAME, &encoded)
-            .map_err(|error| deepagent_ssh::SshError::Persistence(error.to_string()))?;
-        tokio::fs::remove_file(&self.legacy_path)
-            .await
-            .map_err(|error| deepagent_ssh::SshError::Persistence(error.to_string()))?;
-        Ok(values)
-    }
-
-    async fn save(
-        &self,
-        configs: &[deepagent_ssh::SshConnectionConfig],
-    ) -> deepagent_ssh::SshResult<()> {
-        let encoded = serde_json::to_string(configs)
-            .map_err(|error| deepagent_ssh::SshError::Persistence(error.to_string()))?;
-        self.secrets
-            .set(SSH_CONFIG_SECRET_NAME, &encoded)
-            .map_err(|error| deepagent_ssh::SshError::Persistence(error.to_string()))
-    }
-}
+use deepagent_app_core::secret_store::ssh::SqliteSshConfigStore;
 
 /// A [`CommandExecutor`] that routes bash/git commands through SSH to a
 /// remote machine. Created by the [`ExecutorFactory`] bound to
@@ -557,19 +502,7 @@ fn locate_bundled_sandboxie_installer(resource_dir: &Path) -> Option<PathBuf> {
     candidates.into_iter().find(|path| path.is_file())
 }
 
-/// Copy previously downloaded optional runtimes into a new runtime root without
-/// removing the source. Used by explicit migration flows only; startup keeps
-/// old roots as read-only fallbacks so resources stay usable after path changes.
-fn copy_legacy_runtime_dir(legacy_dir: &Path, target_runtime_dir: &Path) -> std::io::Result<()> {
-    if !legacy_dir.exists() {
-        return Ok(());
-    }
-    if migrate::same_path(legacy_dir, target_runtime_dir) {
-        return Ok(());
-    }
-
-    copy_dir_missing(legacy_dir, target_runtime_dir)
-}
+use deepagent_app_core::runtime_service::copy_legacy_runtime_dir;
 
 fn preferred_runtime_resource_dir(app: &tauri::AppHandle) -> PathBuf {
     if let Ok(resource_dir) = app.path().resource_dir() {
@@ -612,22 +545,6 @@ fn prepare_data_root(app: &tauri::AppHandle) -> Result<data_root::UserPaths, Str
         );
     }
     Ok(preparation.paths)
-}
-
-fn copy_dir_missing(src: &Path, dst: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let from = entry.path();
-        let to = dst.join(entry.file_name());
-        let ty = entry.file_type()?;
-        if ty.is_dir() {
-            copy_dir_missing(&from, &to)?;
-        } else if ty.is_file() && !to.exists() {
-            std::fs::copy(&from, &to)?;
-        }
-    }
-    Ok(())
 }
 
 /// Drop entries older than [`PENDING_SCAN_TTL`] from `pending`. Pull-based:

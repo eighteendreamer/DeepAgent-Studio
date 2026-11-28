@@ -62,6 +62,34 @@ impl PluginPreparation {
 }
 
 impl PluginService {
+    /// Read enabled declarations for management UI without preparing payloads,
+    /// connecting MCP servers, publishing tools or changing the ready generation.
+    pub fn configured_projection(&self) -> Result<PluginRuntimeProjection> {
+        let state = self.load_state()?;
+        let loaded = self.load_plugins_in_scope();
+        let dependencies = self.dependency_outcome(&loaded, &state);
+        let configured = loaded
+            .iter()
+            .filter(|plugin| {
+                self.is_effectively_enabled(plugin, &state)
+                    && !dependencies.demoted.contains(&plugin.id)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut projection = self.project_candidates(&configured);
+        for plugin in loaded {
+            for error in plugin.errors {
+                projection.errors.push(crate::plugin_runtime::PluginRuntimeError {
+                    plugin_id: plugin.id.clone(),
+                    component: error.component.unwrap_or_else(|| "manifest".into()),
+                    path: error.path,
+                    message: error.message,
+                });
+            }
+        }
+        Ok(projection)
+    }
+
     /// One immutable generation contains both advertised capabilities and routes.
     pub fn ready_snapshot(&self) -> ReadySnapshot {
         let (projection, registry) = self

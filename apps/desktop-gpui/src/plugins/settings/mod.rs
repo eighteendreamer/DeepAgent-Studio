@@ -24,3 +24,5 @@ mod copy;
 #[cfg(test)]
 mod native_tests;
 mod pending;
+#[cfg(test)]
+mod r015_tests;

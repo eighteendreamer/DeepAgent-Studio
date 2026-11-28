@@ -4,7 +4,7 @@
 
 更新：2026-11-28。以下是源码盘点，不能据此认定迁移或联调完成。
 
-当前已有内容实现：Usage、General、Config、Models、Personalize、Git、Browser、Archive、Computer、Worktree、ProjectMapDebug、About；各页仍有精确布局/动效、消费端或原生验收缺项。Appearance 已进入功能验证阶段（见 R014），精确动效与消费端仍有缺项；Shortcuts、Resources、MCP、Hooks、Connections、Env 尚未完成业务迁移，Pet 暂缓。细项及证据以各批台账为准。
+当前已有内容实现：Usage、General、Config、Models、Personalize、Git、Browser、Archive、Computer、Worktree、ProjectMapDebug、About；各页仍有精确布局/动效、消费端或原生验收缺项。Appearance 已进入功能验证阶段（见 R014），精确动效与消费端仍有缺项；Shortcuts、Resources、MCP、Hooks、Connections、Env 本批内容与服务接入及预览验证见 R015，原生消费端、联网及精确交互缺项继续保留，Pet 暂缓。细项及证据以各批台账为准。
 
 ## 验收规则
 
@@ -89,6 +89,8 @@
 
 ## ShortcutsSettings
 
+- R015：完整列表从原定义构建，6 个原生公共动作支持录入/冲突/清除/默认/保存；其余消费端与旧 localStorage 导入待迁移。
+
 - 原版：`apps/desktop/src/components/settings/ShortcutsSettings.tsx`（57 行）。
 - 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
 - 调用与子组件：
@@ -98,6 +100,8 @@
 
 ## RuntimeResourceSettings
 
+- R015：原图标、分组、筛选、搜索、统计、下载/取消/重试/定位/卸载及迁移已接原服务；真实安装器与长时下载尚未验收。
+
 - 原版：`apps/desktop/src/components/settings/RuntimeResourceSettings.tsx`（400 行）。
 - 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
 - 调用与子组件：
@@ -105,6 +109,8 @@
   - `../../types → type { RuntimeProgress, RuntimeRoots, RuntimeStatus }`
 
 ## MCPSettings
+
+- R015：列表/来源/只读/冲突、编辑/开关/删除、动态参数/环境变量、测试/状态/工具展开已接原服务；联网联调未进行。
 
 - 原版：`apps/desktop/src/components/settings/MCPSettings.tsx`（584 行）。
 - 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
@@ -114,12 +120,16 @@
 
 ## HooksSettings
 
+- R015：追加式草稿、JSON 校验/格式化、用户分组删除、插件只读和生产调度测试入口；原 stdout/stderr 完整视图、内置计数与精确展示仍有缺项。
+
 - 原版：`apps/desktop/src/components/settings/HooksSettings.tsx`（548 行）。
 - 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
 - 调用与子组件：
   - `../../api → { getHooksJson, listEffectiveHooks, setHooksJson, testHookCommand, type EffectiveHookGroup, type TestHookCommandResult, }`
 
 ## ConnectionsSettings
+
+- R015：独立目录已接完整认证/路由/时序/高级表单、SSH config 导入、原 challenge 协议与信任管理。凭据通过共享原适配器保存；真实 SSH/Agent/X11/密钥轮换尚未验收。
 
 - 原版：`apps/desktop/src/components/settings/ConnectionsSettings.tsx`（469 行）。
 - 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
@@ -141,6 +151,8 @@
   - `../git/gitSettings → { DEFAULT_GIT_UI_SETTINGS, getGitUiSettings, saveGitUiSettings, type GitUiSettings, }`
 
 ## EnvSettings
+
+- R015：列表/详情/编辑与分平台脚本在进程内保留；原版无保存或执行接口，相关按钮明确禁用，不伪造后端。
 
 - 原版：`apps/desktop/src/components/settings/EnvSettings.tsx`（230 行）。
 - 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。

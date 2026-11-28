@@ -14,13 +14,14 @@ description = "Incremental native desktop migration preview for DeepAgent Studio
 gpui-kit = "=0.11.0"
 serde_json = "1"
 arc-resizable = { path = "vendor/arc-resizable" }
-deepagent-app-core = { path = "../../crates/deepagent-app-core", features = ["keychain", "web"] }
+deepagent-app-core = { path = "../../crates/deepagent-app-core", features = ["keychain", "web", "runtimes"] }
 deepagent-models = { path = "../../crates/deepagent-models", features = ["http"] }
 deepagent-persistence = { path = "../../crates/deepagent-persistence" }
 jiff = "0.2.38"
 deepagent-core = { path = "../../crates/deepagent-core" }
 serde = { version = "1", features = ["derive", "rc"] }
 deepagent-hooks = { path = "../../crates/deepagent-hooks" }
+deepagent-ssh = { path = "../../crates/deepagent-ssh" }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
 async-channel = "2"
 base64 = "0.22"

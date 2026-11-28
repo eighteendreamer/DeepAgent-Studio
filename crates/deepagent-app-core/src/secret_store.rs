@@ -457,3 +457,6 @@ mod tests {
         assert!(store.get("vision_api_key").is_err());
     }
 }
+
+/// Shared encrypted SSH configuration adapter used by desktop hosts.
+pub mod ssh;

@@ -1,4 +1,6 @@
 use std::{fs, path::Path};
+#[path = "build/shortcuts.rs"]
+mod shortcuts;
 #[path = "build/theme_assets.rs"]
 mod theme_assets;
 
@@ -43,4 +45,5 @@ fn main() {
     )
     .expect("write compiled about catalog");
     theme_assets::build(desktop, &output);
+    shortcuts::build(desktop, &output);
 }

@@ -1,4 +1,7 @@
 use gpui_kit::assets::IconName;
+use gpui_kit::AppContext;
+mod recorder;
+mod view;
 
 use crate::plugins::PagePlugin;
 
@@ -7,7 +10,7 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     id: "settings.shortcuts",
     label: "键盘快捷键",
     settings_icon: Some(IconName::Keyboard),
-    mount: |_, cx| super::pending::mount(PLUGIN.id, PLUGIN.label, cx),
+    mount: |w, cx| cx.new(|cx| view::ShortcutsPage::new(w, cx)).into(),
     workspace_directory: false,
     toggle_directory: None,
     on_activate: None,

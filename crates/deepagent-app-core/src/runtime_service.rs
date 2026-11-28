@@ -34,6 +34,9 @@ use crate::install_ledger::LedgerStore;
 
 use crate::dto::{RuntimeProgressDto, RuntimeStatusDto};
 
+mod migration;
+pub use migration::copy_legacy_runtime_dir;
+
 #[path = "runtime_service/probe_cache.rs"]
 mod probe_cache;
 use probe_cache::RuntimeProbeCache;

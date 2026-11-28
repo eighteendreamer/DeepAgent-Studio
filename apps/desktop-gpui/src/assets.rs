@@ -70,6 +70,42 @@ gpui_kit::assets::icon_assets!(
 
 const FILES: &[(&str, &[u8])] = &[
     (
+        "runtime-logos/node.svg",
+        include_bytes!("../../desktop/src/runtime-logos/node.svg"),
+    ),
+    (
+        "runtime-logos/python.svg",
+        include_bytes!("../../desktop/src/runtime-logos/python.svg"),
+    ),
+    (
+        "runtime-logos/temurin.png",
+        include_bytes!("../../desktop/src/runtime-logos/temurin.png"),
+    ),
+    (
+        "runtime-logos/whisper.png",
+        include_bytes!("../../desktop/src/runtime-logos/whisper.png"),
+    ),
+    (
+        "runtime-logos/whisper-cpp.jpg",
+        include_bytes!("../../desktop/src/runtime-logos/whisper-cpp.jpg"),
+    ),
+    (
+        "runtime-logos/ffmpeg.ico",
+        include_bytes!("../../desktop/src/runtime-logos/ffmpeg.ico"),
+    ),
+    (
+        "runtime-logos/pandoc.svg",
+        include_bytes!("../../desktop/src/runtime-logos/pandoc.svg"),
+    ),
+    (
+        "runtime-logos/chromium.svg",
+        include_bytes!("../../desktop/src/runtime-logos/chromium.svg"),
+    ),
+    (
+        "runtime-logos/libreoffice.png",
+        include_bytes!("../../desktop/src/runtime-logos/libreoffice.png"),
+    ),
+    (
         "providers/deepseek.svg",
         include_bytes!("../../desktop/public/providers/deepseek.svg"),
     ),

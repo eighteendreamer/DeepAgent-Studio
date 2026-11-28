@@ -7,7 +7,14 @@ use deepagent_models::ReqwestTransport;
 use deepagent_persistence::Database;
 use gpui_kit::{Context, Global, Window};
 pub mod approvals;
+pub mod connections;
+mod extensions;
+pub mod hooks;
+pub mod mcp;
 mod preferences;
+pub mod resources;
+#[cfg(test)]
+mod settings_tests;
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -20,6 +27,7 @@ pub struct Services {
     pub models: deepagent_app_core::harness_model_service::HarnessModelService,
     pub chat: Arc<deepagent_app_core::ChatService>,
     pub async_runtime: tokio::runtime::Runtime,
+    pub ext: extensions::Extensions,
     pub(super) db: Arc<Database>,
 }
 
@@ -49,6 +57,7 @@ impl Services {
         ));
         let projects = Arc::new(deepagent_app_core::ProjectService::new(db.clone()));
         Ok(Self {
+            ext: extensions::Extensions::new(db.clone(), secrets.clone(), projects.clone()),
             models: deepagent_app_core::harness_model_service::HarnessModelService::new(
                 db.clone(),
                 secrets,

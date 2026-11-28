@@ -34,9 +34,9 @@
 | D03 | 对话：输入区域框架 | StartView、Composer | `src/plugins/chat/composer.rs` | 实现中 | 多行草稿可编辑并跨页保留；附件、权限、模型、发送、余额、项目/环境选择未接入；没有执行模型请求或权限变更 | 旧应用 |
 | D04 | 对话：右区及底区插件插槽 | RightSidebarWorkbench、BottomPanelWorkbench | `src/plugins/chat/workspaces.rs` | 实现中 | 右侧工具条目与底部终端区布局；没有接通插件标签、浏览器、文件、录制、Office、地图、侧聊、PTY 或画布 | 旧工作台 |
 | S01 | 左下齿轮菜单 | SidebarSettingsMenu | `src/host/settings_menu.rs` | 预览已验证（部分） | 向上弹出、设置导航、Escape/外部关闭及重新展开通过；登录状态、桌宠切换和退出登录未接入，不能显示已验证登录或执行真实动作；原 MorphingMenu 动效未等价迁移 | 旧应用 |
-| S02 | 整体设置页面框架 | SettingsSidebar、SettingsView | `src/plugins/registry.rs`、`src/plugins/settings/`、`src/host/settings_frame.rs` | 预览已验证（框架） | 20 个分类 ID/顺序、滚动、选中项、返回与内容插槽；默认使用统计。分类内容按独立目录逐步接入，已实现功能与未完成项分别见 R013/R014 | 旧应用 |
+| S02 | 整体设置页面框架 | SettingsSidebar、SettingsView | `src/plugins/registry.rs`、`src/plugins/settings/`、`src/host/settings_frame.rs` | 预览已验证（框架） | 20 个分类 ID/顺序、滚动、选中项、返回与内容插槽；默认使用统计。分类内容按独立目录逐步接入，已实现功能与未完成项分别见 R013/R014/R015 | 旧应用 |
 | S03 | 设置分类栏收起、展开与调宽 | App DirectoryFrame、SettingsSidebar | `src/host.rs`、`settings_frame.rs`、`src/ui/sidebar_layout.rs` | 预览已验证（部分） | R011 共用 Arc-rs 分栏与组件状态；分类、调宽恢复及设置/对话独立性回归通过。原生设置收起记录见 R006，跨进程保存、设置专项原生拖动/DPI 仍待验收 | 旧应用 |
-| S04 | 设置独立目录与总路由 | SettingsView、settingsCategories | `src/plugins/settings/<category>/`、`src/plugins/registry.rs` | 预览已验证（结构） | 20 项各自目录提供元数据与挂载入口；唯一总路由派生侧栏，首次访问挂载并保留实体。设置业务接入进度见 R013/R014 和独立核对表；未完成的分类继续保留独立占位，桌宠暂缓 | 旧应用 |
+| S04 | 设置独立目录与总路由 | SettingsView、settingsCategories | `src/plugins/settings/<category>/`、`src/plugins/registry.rs` | 预览已验证（结构） | 20 项各自目录提供元数据与挂载入口；唯一总路由派生侧栏，首次访问挂载并保留实体。设置业务接入进度见 R013/R014/R015 和独立核对表；未完成的分类继续保留独立占位，桌宠暂缓 | 旧应用 |
 | AP01 | 外观主题与方案管理 | AppearanceThemeSection / ThemeProvider | `src/plugins/settings/appearance/`、`src/theme/` | 预览已验证（功能） | 模式、原 17 套方案、三色、字体、透明侧栏、对比度、方案普通 Dialog 和分享导入/复制；公共主题持久化/重载/失败回退通过。圆形揭示/颜色过渡、代码语法细节及旧偏好导入仍待完成，见 R014 | 旧外观页 |
 | AP02 | 全局壁纸 | AppearanceBackgroundSection / themeBackground | `appearance/background.rs`、`src/theme/wallpaper.rs`、公共主题材质 | 预览已验证（部分） | 本地处理、缓存、强度与明暗对比度保护，滑块/alpha/0% 回归；原生合成壁纸跨页和重启通过；真实文件选择器/Explorer 拖放、精确多层材质仍待验收 | 旧外观页 |
 | AP03 | 外观其他 UI 选项 | AppearanceThemeSection | `appearance/extras.rs` | 实现中（保留原边界） | 指针/差异选择沿用会话状态，缺原生消费端；减少动效已连接 Kit/Arc，但系统实时变化待接；字号14/12沿用只读 | 旧外观页 |
@@ -70,9 +70,9 @@
 | 技能 / 插件 | SkillsView、PluginsViewReal | 页面框架已加入（F01/F03）；发现、详情、安装/启用、配置和生命周期待迁移 |
 | 自动化 / 知识库 | AutomationView、KnowledgeView、KnowledgeGraph | 页面框架已加入（F02/F04）；增删改查、运行、图谱、检索待迁移 |
 | 远程 / 文件 / Git | remote、FilesPlugin、FilePreviewPlugin、git | 远程页面框架已加入（F05）；SSH 信任、连接、传输、预览、diff 等待迁移 |
-| 设置：基础 | General、Personalize、Appearance、Shortcuts、About | General、Personalize 内容与服务接入见 R013；Appearance、Shortcuts 尚未完成；About 缺项保留 |
-| 设置：运行与开发 | Models、Env、MCP、Hooks、Config、Computer、Browser、RuntimeResource、Git、Worktree | Config、Models、Browser、Git 已有内容及服务接入，Computer/Worktree 对齐原版现有行为；Env、MCP、Hooks、RuntimeResource 未完成，见 R013 |
-| 设置：其他 | Usage、Archive、Connections、Pet、ProjectMapDebug | Usage、Archive 已接原服务；ProjectMapDebug 偏好已写但消费面板未迁移；Connections 未完成；Pet 按用户要求暂缓 |
+| 设置：基础 | General、Personalize、Appearance、Shortcuts、About | General、Personalize 内容与服务接入见 R013；Appearance 见 R014；Shortcuts 本批内容与消费端缺项见 R015；About 缺项保留 |
+| 设置：运行与开发 | Models、Env、MCP、Hooks、Config、Computer、Browser、RuntimeResource、Git、Worktree | Config、Models、Browser、Git 已有内容及服务接入，Computer/Worktree 对齐原版现有行为；Env、MCP、Hooks、RuntimeResource 本批接入与验收见 R015 |
+| 设置：其他 | Usage、Archive、Connections、Pet、ProjectMapDebug | Usage、Archive 已接原服务；ProjectMapDebug 偏好已写但消费面板未迁移；Connections 本批接入及真实网络验收缺项见 R015；Pet 按用户要求暂缓 |
 | 工作台插件 | Browser、Recording、SideChat、ProjectMap、FilePreview | 全部待迁移，页面与插件内容分别验收 |
 | 无限画布 | CanvasApp、workflow | 独立窗口框架见 C00，显示内核仍在专项调研，生产区域未替换 |
 | 终端工作台 | TerminalPlugin、TerminalWorkspace | 仅专项调研，生产区域未替换 |
@@ -436,3 +436,52 @@ README、规则和执行方案已更新。仅独立 GPUI workspace 增加 Arc �
 | 未执行 | 未对真实用户数据、旧前端/根 workspace、真实 Explorer 拖放、跨 DPI、长期运行或 OS 透明效果逐像素对比验收；不以代码/控件测试替代这些结果 |
 
 正式切换仍为 0，旧目录未删除；桌宠维持暂缓。未完成类别与具体缺项继续保留在本台账与核对表。
+
+
+## R015：其余六类设置的内容与服务接入（2026-11-28）
+
+本批继续迁移 Shortcuts、Resources、MCP、Hooks、Connections、Env。每个分类独立目录，页面路由仍只在 `plugins/registry.rs` 注册；Host 仅增加公共快捷键分发。原 Tauri/React 目录和正式入口保留，正式切换仍为 **0**；桌宠暂缓，终端显示内核和无限画布业务不纳入本批完成数。
+
+### 已写入的功能与原服务边界
+
+| 分类 | 本批内容 | 存储 / 原服务 | 尚未完成或保留边界 |
+| --- | --- | --- | --- |
+| Shortcuts | 从原 TS 定义构建完整命令列表；搜索、录入、冲突解除、清除/恢复默认、保存、失败重试；公共 Host 消费同一绑定 | 既有 DocumentStore 的原生 UI 偏好；不增加快捷键数据库 | 原生目前可执行 6 项：新对话、侧栏、设置、快捷键页、快捷键帮助、会话搜索入口；其余原命令保留展示并标明缺少原生消费端。旧 localStorage 导入、原录入动效仍未完成 |
+| Resources | 原分组/图标、搜索、四种筛选、计数与总大小、存储位置、刷新、迁移、下载确认/进度/取消/重试、定位与卸载确认 | 同一 RuntimeService / RuntimeBroker / 下载器 / 安装台账 / 取消状态；不改系统 PATH | 真实下载、安装器、OS 文件定位和长时间/提交阶段交互尚需专门验收；不以列表能显示认定这些已验证 |
+| MCP | 用户/插件列表与来源、只读与冲突说明、开关、添加/编辑/删除、传输方式、动态参数/环境变量、连接测试、状态刷新、工具展开 | 原 McpService 与原配置；编辑保留 cwd、headers、response_limit_bytes 等未在原表单展示的字段 | 首次打开仅加载声明，显式刷新才探测服务器；工具发现/真实服务器生命周期未进行联网验收。编辑名称沿用原版按名称 upsert 的契约 |
+| Hooks | 仅新增草稿、JSON 校验/计数/格式化、按事件追加、用户分组删除、插件只读、错误与刷新、第一条 command 测试入口 | SettingsService::hooks_json / set_hooks_json；测试经过原 test_hook_action 生产注册和 dispatch 链 | 测试展示生产调度 outcome/detail/duration；原旧测试接口的完整 stdout/stderr 视图、内置钩子计数及精确卡片展示仍待补齐。验收不执行草稿命令 |
+| Connections | 已保存连接列表、新建/编辑/删除普通 Dialog；8 类认证、认证链排序与删除、身份/证书文件选择、默认身份检查、Agent 检查与选择、代理/跳板、主机策略/known_hosts、时序、Agent/X11/旧算法选项；SSH config 预览与应用 | 原 SshService / Rust DTO；共享 SqliteSshConfigStore，原密钥名、加密服务、legacy 导入与 opaque factor ID 保留 | 原生表单、导入和信任页面分项验收；新建/编辑中的 known_hosts 即时预览、完整原展示细节与真实网络交互仍有缺项；未把远程工作台的文件/PTY/传输写成已迁移 |
+| Connections：确认与信任 | begin/respond/cancel 原协议；主机指纹确认、仅本次/保存、私钥/键盘交互响应、有效期、同一次已接受 transport 的 echo 测试；信任来源/known_hosts 整份报告、明确确认、撤销、轮换、审计、提交收据 | 原 route-bound trust store / challenge registry / host audit；不新建审批链或自动接受未知密钥 | 真实 SSH/Agent/主机轮换/X11 测试未运行；仍需真实网络与窗口稳定性验收 |
+| Env | 原 8 个示例项目列表→详情→编辑，名称、启动/清理脚本、默认/macOS/Linux/Windows 切换及返回 | 仅页面内状态，与原演示边界一致 | 原 Add project / Add action / Save 没有后端 handler，明确说明并禁用；没有新增脚本执行或伪保存 |
+
+### 公共实现调整
+
+- 将 Tauri 内的 `SqliteSshConfigStore` 移到 AppCore 的 `secret_store/ssh.rs`，两端复用。保留 `ssh_connection_configs` 逻辑密钥名和旧 JSON 导入：加密写入成功后才删除旧文件；UI 不回读密码/私钥正文。
+- 将原资源复制迁移 helper 下沉到 `runtime_service/migration.rs`，两端调用同一实现；保留源与已存在目标，拒绝链接/reparse entries 和重叠目录，不另建资源安装逻辑。
+- 新增 `PluginService::configured_projection` 只读管理接口。复用现有启用、依赖过滤、manifest loader 和 `project_candidates`；只读声明不准备 runtime.zip、不建立 MCP 连接、不发布 ready tools。设置页使用它显示用户/插件配置，运行请求仍使用原 ready generation，不绕过执行权限边界。
+- 普通 Kit 0.11 Dialog 不自动生成确认按钮；本批确认弹窗显式使用统一 footer 和原 Confirm/Cancel action。SSH 编辑表单由 Kit Dialog 统一滚动，保存/取消固定在 footer，避免嵌套滚动区阻断高级字段。未引入 Alert/AlertDialog。
+- 按原表单保留代理端点、跳板身份和认证因素的凭据清理交互；切换身份时不会把旧界面口令/证书带入新位置，清除后重新输入的口令可以正确提交。Agent 检查期间锁定选择，避免异步结果混入另一个提供程序。
+- 仅增加既有 `deepagent-ssh` 的直接 path 依赖，启用 AppCore 已有 runtimes feature。UI 仍为锁定 GPUI Kit 0.11.0，分栏保持 Arc 适配；没有新建运行时、PTY、事件库、工具注册或取消机制。
+
+### 最终验证与边界
+
+| 检查 | 实际结果 |
+| --- | --- |
+| scoped `cargo fmt -- --check` 与两个新增 AppCore 文件的 rustfmt 检查 | 通过；没有对根 workspace 运行全量格式化 |
+| GPUI workspace `cargo clippy --all-targets --locked --offline -j 2 -- -D warnings` | 通过 |
+| GPUI workspace `cargo test --workspace --locked --offline -j 2` | 应用 **62/62**、Arc **2/2** 通过；最终包含资源搜索可见宽度/真实输入筛选与凭据变更回归 |
+| GPUI `cargo build --locked --offline -j 2` | 通过；保留既有 LNK4098 提示，没有修改全局链接器设置 |
+| 原 Tauri `cargo test --lib --locked --offline -j 2 ssh_trust_tests` | **11/11** 通过；验证共享适配器的加密重开、只返回凭据存在信息、认证链/代理/跳板/证书/时序、known_hosts 与审计 DTO 兼容 |
+| 根 AppCore 定向测试与根 `cargo test --workspace --locked --offline -j 2` | 已尝试；仍在既有 `subagent_runner/subagent_resume_tests.rs:449` 因 `TrackedSubagent` 初始化缺少 `view` 而编译失败，不能记作通过；未修改无关测试夹具及原有重复 path 警告 |
+| 原生 Windows 窗口 | 六类页面入口/内容已检查；实测 Ctrl+, 进入设置、快捷键录入与 Escape 取消、MCP 列表/编辑、钩子空草稿的禁用状态、环境列表→详情→编辑与 Windows 平台切换；SSH 高级表单可以滚动到时序/Agent 区域，保存/取消保持固定 |
+| 最终资源搜索窗口 | 已确认搜索框可见；真实输入 `Python` 后仅显示 Python 行。原图标、分组、统计和隔离存储位置可见；没有点击下载或安装 |
+
+回归包含：原命令定义构建、绑定冲突/清除/保存重读和输入控件不抢快捷键；MCP 禁用配置的 CRUD/隐藏字段保留/错误不覆盖/插件只读保护；钩子追加、删除、无效与陈旧草稿不覆盖、普通 Dialog 真正确认；资源迁移不覆盖且保留源；SSH 内存 SecretStore 配置 CRUD、opaque factor ID 保留、旧 JSON 在秘密写入失败时保留、表单保存/重开/高级滚动、代理/认证因素更换身份后清理口令与证书，以及清除后重新录入口令。
+
+首次验证暴露并已修正三个边界：设置页误读插件 ready snapshot 导致漏显示（改为只读配置投影）；SSH 弹窗嵌套滚动使高级字段无法到达（改为 Kit Dialog 单一滚动与固定 footer）；资源搜索在横向 flex 中被压成零宽度（补显式宽度/换行约束及实际输入回归）。所有修正均在上述最终回归范围内。
+
+原生操作使用 `.tmp/gpui-migration-r015/user-data`；控件/服务测试使用独立临时库与 MemorySecretStore。没有连接真实模型、SSH、PTY，没有检查真实私钥/Agent，没有执行脚本草稿或资源安装器。运行日志位于忽略目录 `.tmp/gpui-r015-*.log`，窗口截图在本次对话的原生验收记录中。最后的隔离预览保留在资源搜索页供查看，不改变正式入口。
+
+**仍未解决的稳定性问题**：Windows 自动化关闭预览时再次出现既有 AccessKit `HRESULT 0x80070578`（无效窗口句柄）异常，详见 `.tmp/gpui-r015-final-window.log`。不据本批功能检查宣称退出稳定性、无自动化时的关闭行为、跨 DPI/IME、长期运行、真实网络与安装器已经通过验收。旧前端 pnpm/Vite 未重跑：本批没有修改 TypeScript/React 或 Tauri command/事件 DTO，原 Tauri Rust 兼容性由上述 11 项测试验证。
+
+本批状态为**六类内容已接入、列明功能通过预览验证，仍有表中缺项**；没有任何页面记为正式切换或整页完成。桌宠继续暂缓，终端显示内核、无限画布与远程工作台业务仍按独立条目推进。
