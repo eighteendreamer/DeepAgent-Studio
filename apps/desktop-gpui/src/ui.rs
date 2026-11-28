@@ -68,3 +68,27 @@ pub fn unavailable(id: &'static str, label: &'static str, icon: IconName) -> But
         .disabled(true)
         .tooltip("此功能尚未迁移，请使用原桌面端")
 }
+
+/// Plain Dialog has no implicit buttons in Kit 0.11; use its typed actions.
+pub fn confirmation_footer() -> Div {
+    use gpui_kit::component::{
+        button::{Button, ButtonVariants},
+        dialog::{Cancel, Confirm},
+    };
+    div()
+        .flex()
+        .justify_end()
+        .gap_2()
+        .child(
+            Button::new("confirmation-cancel")
+                .outline()
+                .label("取消")
+                .on_click(|_, w, cx| w.dispatch_action(Box::new(Cancel), cx)),
+        )
+        .child(
+            Button::new("confirmation-confirm")
+                .primary()
+                .label("确认")
+                .on_click(|_, w, cx| w.dispatch_action(Box::new(Confirm { secondary: false }), cx)),
+        )
+}

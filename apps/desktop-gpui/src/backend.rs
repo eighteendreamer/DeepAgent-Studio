@@ -15,6 +15,7 @@ mod preferences;
 pub mod resources;
 #[cfg(test)]
 mod settings_tests;
+pub mod skills;
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -26,6 +27,7 @@ pub struct Services {
     pub session_state: deepagent_app_core::session_state_service::SessionStateService,
     pub models: deepagent_app_core::harness_model_service::HarnessModelService,
     pub chat: Arc<deepagent_app_core::ChatService>,
+    pub skills: skills::NativeSkills,
     pub async_runtime: tokio::runtime::Runtime,
     pub ext: extensions::Extensions,
     pub(super) db: Arc<Database>,
@@ -56,6 +58,8 @@ impl Services {
             secrets.clone(),
         ));
         let projects = Arc::new(deepagent_app_core::ProjectService::new(db.clone()));
+        let skills = skills::NativeSkills::new(db.data_root(), secrets.clone())?;
+        let skill_registry = skills.registry.clone();
         Ok(Self {
             ext: extensions::Extensions::new(db.clone(), secrets.clone(), projects.clone()),
             models: deepagent_app_core::harness_model_service::HarnessModelService::new(
@@ -70,8 +74,10 @@ impl Services {
                     Arc::new(ReqwestTransport::default()),
                     db.data_root(),
                 )
-                .with_projects(projects),
+                .with_projects(projects)
+                .with_skills(skill_registry),
             ),
+            skills,
             async_runtime: tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)
                 .enable_all()

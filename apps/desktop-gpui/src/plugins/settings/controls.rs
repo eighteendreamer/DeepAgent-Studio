@@ -50,29 +50,7 @@ pub fn card(cx: &App) -> Div {
         .overflow_hidden()
 }
 
-/// Plain Dialog has no implicit buttons in Kit 0.11; use its typed actions.
-pub fn confirmation_footer() -> Div {
-    use gpui_kit::component::{
-        button::{Button, ButtonVariants},
-        dialog::{Cancel, Confirm},
-    };
-    div()
-        .flex()
-        .justify_end()
-        .gap_2()
-        .child(
-            Button::new("confirmation-cancel")
-                .outline()
-                .label("取消")
-                .on_click(|_, w, cx| w.dispatch_action(Box::new(Cancel), cx)),
-        )
-        .child(
-            Button::new("confirmation-confirm")
-                .primary()
-                .label("确认")
-                .on_click(|_, w, cx| w.dispatch_action(Box::new(Confirm { secondary: false }), cx)),
-        )
-}
+pub use crate::ui::confirmation_footer;
 pub fn row(
     title: impl Into<SharedString>,
     description: impl Into<SharedString>,

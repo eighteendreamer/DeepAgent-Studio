@@ -8,6 +8,7 @@ pub struct StudioAssets;
 // The Kit default bundle omits some full-catalog icons. Embed just those used
 // by this page, and keep the default source for Dialog/Button internals.
 gpui_kit::assets::icon_assets!(AboutIcons, [CodeXml, Monitor, Cpu, Bot, Database]);
+gpui_kit::assets::icon_assets!(SkillsIcons, [Code, Box, PenLine, Terminal, Github, Star]);
 gpui_kit::assets::icon_assets!(
     SettingsIcons,
     [
@@ -158,6 +159,9 @@ impl AssetSource for StudioAssets {
         if let Some(bytes) = SettingsIcons.load(path)? {
             return Ok(Some(bytes));
         }
+        if let Some(bytes) = SkillsIcons.load(path)? {
+            return Ok(Some(bytes));
+        }
         gpui_kit::assets::Assets.load(path)
     }
 
@@ -166,6 +170,7 @@ impl AssetSource for StudioAssets {
         paths.extend(AboutIcons.list(path)?);
         paths.extend(WorkspaceIcons.list(path)?);
         paths.extend(SettingsIcons.list(path)?);
+        paths.extend(SkillsIcons.list(path)?);
         paths.extend(
             FILES
                 .iter()
@@ -175,5 +180,22 @@ impl AssetSource for StudioAssets {
         paths.sort();
         paths.dedup();
         Ok(paths)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn skills_icons_are_embedded_without_network_or_working_directory() {
+        for name in ["code", "box", "pen-line", "terminal", "github", "star"] {
+            assert!(
+                StudioAssets
+                    .load(&format!("icons/{name}.svg"))
+                    .unwrap()
+                    .is_some(),
+                "{name}"
+            );
+        }
     }
 }

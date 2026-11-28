@@ -43,7 +43,7 @@
 | N01 | 新对话功能按钮 | App `onNewChat`、StartView | `src/host.rs`、`src/plugins/chat/mod.rs` | 预览已验证（开始页动作） | 导航和公共侧栏两按钮回到开始页并聚焦，沿用未发送草稿保留语义；没有立即创建持久会话，首次发送/模型链路仍未迁移 | 旧应用 |
 | N02 | 搜索弹窗 | SearchModal、CommandPalette | `src/features/search/` | 预览已验证（框架） | 输入自动聚焦、Esc/外部/关闭按钮关闭、焦点恢复、重开清空查询；近期会话、正文搜索、缓存/重试、结果导航与快捷键未接入 | 旧应用 |
 | N03 | 更多入口菜单 | AppNavigationRail OVERFLOW_NAV | `src/host/more_menu.rs` | 预览已验证（框架） | 右侧弹出插件/自动化/无限画布/远程连接，切换及选中样式；原 SlidingPill/MorphingMenu 精确动效未等价迁移 | 旧应用 |
-| F01 | 技能页面框架 | SkillsView | `src/plugins/skills/` | 预览已验证（框架） | 页签、搜索输入、动作位置及跨页状态保留；真实列表/市场、详情、导入/安装/卸载、供应商配置未迁移 | 旧页面 |
+| F01 | 技能页面 | SkillsView | `src/plugins/skills/`、`src/backend/skills.rs` | 预览已验证（部分，R027） | 已接共享目录、市场搜索/分页、详情抽屉、ZIP 导入、安装审查/确认、卸载与密钥配置；真实公网安装和 AI 审查、跨 DPI/IME 仍待验收，详见 R027 | 旧页面 |
 | F02 | 知识库页面框架 | KnowledgeView、KnowledgeGraph | `src/plugins/knowledge/` | 预览已验证（框架） | 搜索输入、图谱/列表模式与动作位置；知识数据、图谱显示、编辑/审核、自动捕获设置均未迁移 | 旧页面 |
 | F03 | 插件页面框架 | PluginsViewReal | `src/plugins/extensions/` | 预览已验证（框架） | 标题、搜索、已安装区域和管理按钮位置；真实列表、市场、安装/创建/启用、详情与生命周期未迁移 | 旧页面 |
 | F04 | 自动化页面框架 | AutomationView | `src/plugins/automation/` | 预览已验证（框架） | 标题、模板/新建入口和三类模板位置；任务列表、创建/删除、调度、帮助及编辑弹窗未迁移 | 旧页面 |
@@ -67,7 +67,7 @@
 | 页面族 | 已盘点入口 | 当前状态 / 仍由旧前端提供 |
 | --- | --- | --- |
 | 开始 / 聊天 | StartView、ChatView、Composer、chat-timeline | 对话布局框架实现中（D01～D04）；真实项目/环境、附件/发送、消息/工具/审批/取消/replay 待迁移 |
-| 技能 / 插件 | SkillsView、PluginsViewReal | 页面框架已加入（F01/F03）；发现、详情、安装/启用、配置和生命周期待迁移 |
+| 技能 / 插件 | SkillsView、PluginsViewReal | 技能发现、详情、市场和安装链见 R027（F01）；插件页仍为框架（F03），安装/启用、配置和生命周期待迁移 |
 | 自动化 / 知识库 | AutomationView、KnowledgeView、KnowledgeGraph | 页面框架已加入（F02/F04）；增删改查、运行、图谱、检索待迁移 |
 | 远程 / 文件 / Git | remote、FilesPlugin、FilePreviewPlugin、git | 远程页面框架已加入（F05）；SSH 信任、连接、传输、预览、diff 等待迁移 |
 | 设置：基础 | General、Personalize、Appearance、Shortcuts、About | General、Personalize 内容与服务接入见 R013；Appearance 见 R014；Shortcuts 本批内容与消费端缺项见 R015；About 缺项保留 |
@@ -680,3 +680,23 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 
 
 本轮验证沿用 R018 隔离源码副本，七个资源页源文件与主目录核对一致，其余应用源码保留基线，核心 path 依赖仍指向当前仓库；未将并行的常规设置/快捷键/主题 token 等改动混入本轮提交。原生窗口保留在资源页。原生进度/安装完成状态通过合成进度和服务回执的真实 GPUI 回归验证，未以测试占位文件宣称实际模型下载完成。
+
+## R027：按旧版复现技能页与共享服务接入（2026-11-29）
+
+先阅读旧版 `SkillsView.tsx`、`SkillsView.module.css`、`SkillDetailSheet`、`MarketSkillCard`、安装弹窗、密钥浮层和正文加载 hook，再实现独立 `plugins/skills/`。按职责拆分 toolbar、installed、market、detail、install、provider；公共项目侧栏继续复用宿主，不改旧 Tauri/React。
+
+- 布局：标题/工具栏/已安装区限宽 1024px；已安装双列、市场三列（1152px），900px/720px/460px 容器断点；恢复原页签、紧凑搜索、刷新/ZIP 图标、来源徽章、单行摘要、彩色图标、悬停卸载、市场星数/日期与已安装标记。
+- 正文：点击才调用共享 `SkillsService.activate`，有加载/失败重试/空正文状态；展示触发词与可选中的 Kit Markdown。请求按代次失效，关闭时保留离场内容。右侧 560px 抽屉在窄页铺满，独立滚动、不挤压原列表、无遮罩/阴影。
+- 抽屉：锁定 Arc-rs `994c81e0` 的本地交互适配，复用 ArcPresence、smooth/snappy spring 及上游拖动/甩动关闭函数；界面由旧版布局提供。支持 Escape、外部点击、拖动关闭和焦点恢复；仅打开时聚焦，避免每帧抢焦点。零宽定位锚点避免收起后透明容器阻挡点击。
+- 数据：`backend/skills.rs` 使用同一 `Arc<Mutex<SkillsService>>` 并交给现有 ChatService；发现内置/用户/marketplace/活动工作区与插件投影。刷新、安装和卸载复用现有 registry、ledger 和对话技能状态重置，不新建 store 或运行链。活动项目变更会重建同一注册表中的工作区投影。
+- 市场：复用 SkillsMpClientHandle，300ms 搜索防抖、每页24条、stars 排序、加载更多、错误/重试及过期请求保护。密钥使用旧 `skillsmp_api_key` 存储名，只向界面返回来源；支持保存、测试连接、清除和原官网链接。密钥草稿在浮层关闭/成功保存后清理。
+- 安装：市场保持下载 → 静态扫描 → 按已有设置自动 AI 审查/深入复审 → 明确安装确认。流式 token 和结论来自原 `ai_security_review`；审查中不能安装，风险与失败原因保留。临时包由弹窗的 RAII 句柄持有，取消/过期异步结果自动清理，安装复用 `install_from_temp`。ZIP 沿用文件选择后直接导入的旧交互，解压预算沿用 Tauri 的10000条/512MB，并拒绝越界路径与符号链接。
+- 验证：完整隔离 GPUI workspace **97项通过、1项性能基准 ignored**，分栏 **2/2**；包括共享目录/正文、内置卸载保护、工作区切换、ZIP边界/清理、密钥存储、分页防重复/过期结果、窄页、搜索、抽屉和安装确认。原生窗口实测12个打包内置技能、搜索过滤、详情加载/独立滚动、Escape/拖动关闭与焦点恢复；隔离数据未启用额外插件技能，因此不伪造截图中的13条。
+
+验证沿用 `.tmp/gpui-r018-checkout` 隔离源码，仅同步本轮相关文件；核心 path 依赖仍指向当前仓库。验证副本的应用 dev/test profile 优化级别改为0以缩短迭代，Kit/Arc 渲染依赖继续保留原优化；正式源码 Cargo profile 未改。此前一次 opt-level=1 原生构建通过，最终构建与窗口验收使用隔离 opt-level=0，不据此给出性能基准结论。最后原生联网验收使用隔离数据与 MemorySecretStore，避免读取正式 OS 凭据；生产源码仍使用既有 SqliteSecretStore/KeychainStore。未进行真实第三方技能安装、真实 AI 模型调用、正式密钥写入或旧 Tauri 构建，不据此宣称整页生产切换完成。正式切换仍为 **0**。
+
+原生联网验收：隔离 MemorySecretStore 使用原客户端的内置来源，真实 SkillsMP 请求成功显示 skill-creator、clawhub、openclaw-update 等卡片；市场设置浮层正确显示“正在使用内置密钥”，不展示密钥内容。实际点击加载更多后追加了下一页；观察到服务的 total 小于实际返回条数，因此按钮只显示真实“已加载 N 项”，不继续渲染不可信的 N/total；已把总数低报场景加入回归。补齐图标资源、旧版像素字号/行高、摘要三行截断、圆形安装按钮和密钥字段边框。
+
+验证日志：`.tmp/gpui-r027-tests-final.log`、`gpui-r027-skills-final.log`、`gpui-r027-isolated-clippy.log`、`gpui-r027-build-final.log`；原生窗口标题为“DeepAgent Studio · R027 验证”，合成数据位于 `.tmp/gpui-migration-r027/user-data`。最终 scoped rustfmt 与 diff whitespace 检查通过。原生构建仍有既有 LNK4098 提示。主工作区整包 Clippy 尝试被并行修改的 `settings/mcp/editor.rs` 两处和 `settings/controls.rs` 一处缺失 FocusableExt 导入阻塞（日志 `gpui-r027-clippy-final.log`）；未把这些未完成改动纳入本轮提交。隔离副本 all-targets Clippy 验证本轮代码，不能据此宣称当前混有并行改动的整个工作区已经通过检查。
+
+最终补验：全 workspace 应用97项通过、1项性能基准 ignored，分栏2项通过；最终技能/图标定向9项通过（含总数低报、安装确认与取消边界），all-targets Clippy -D warnings通过，原生构建通过。最终窗口再次确认了完整图标、单行摘要、市场圆形安装按钮与真实卡片，保留在技能市场供查看。AI审查仅复制报告快照，取消弹窗不会因模型响应占用临时下载目录。全部验证均未写入正式数据；上文列出的主工作区并行编译阻塞仍保留。

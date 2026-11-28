@@ -2275,9 +2275,11 @@ dependencies = [
  "jiff 0.2.46",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "ttf-parser",
  "woff2-patched",
+ "zip 2.4.2",
 ]
 
 [[package]]
