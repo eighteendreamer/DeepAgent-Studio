@@ -17,10 +17,12 @@ pub struct Controller {
     pub sample: Option<image::DynamicImage>,
     pixels: Option<std::sync::Arc<image::RgbaImage>>,
     pub wallpaper: Option<ImageSource>,
+    pub wallpaper_preview: Option<ImageSource>,
     image_revision: u64,
     rendered: Option<(u64, u8)>,
     rendering: bool,
     _appearance: Subscription,
+    _activation: Subscription,
 }
 pub fn try_controller(cx: &App) -> Option<Entity<Controller>> {
     cx.try_global::<ThemeController>().map(|v| v.0.clone())
@@ -40,8 +42,14 @@ pub fn attach(w: &mut Window, cx: &mut App) {
     let entity = cx.new(|cx| {
         let observer = cx.observe_window_appearance(w, |p: &mut Controller, w, cx| {
             tokens::apply(&p.value, p.sample.as_ref(), cx);
+            super::options::apply(&p.value, cx);
             tokens::window(&p.value, w, cx);
             cx.notify();
+        });
+        let activation = cx.observe_window_activation(w, |p: &mut Controller, _, cx| {
+            if p.value.preferences.reduce_motion == super::options::Motion::System {
+                gpui_kit::base::apply_system_reduce_motion(cx);
+            }
         });
         Controller {
             value: ThemeState::default(),
@@ -52,10 +60,12 @@ pub fn attach(w: &mut Window, cx: &mut App) {
             sample: None,
             pixels: None,
             wallpaper: None,
+            wallpaper_preview: None,
             image_revision: 0,
             rendered: None,
             rendering: false,
             _appearance: observer,
+            _activation: activation,
         }
     });
     cx.set_global(ThemeController(entity.clone()));
@@ -193,12 +203,14 @@ impl Controller {
         self.image_revision += 1;
         self.rendered = None;
         if let Some(cache) = cache {
+            self.wallpaper_preview = Some(cache.preview.into());
             self.pixels = Some(cache.pixels);
             self.sample = Some(cache.sample);
         } else {
             self.pixels = None;
             self.sample = None;
             self.wallpaper = None;
+            self.wallpaper_preview = None;
         }
     }
     fn refresh_wallpaper(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -245,6 +257,7 @@ impl Controller {
     }
     fn apply(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         tokens::apply(&self.value, self.sample.as_ref(), cx);
+        super::options::apply(&self.value, cx);
         tokens::window(&self.value, w, cx);
         self.refresh_wallpaper(w, cx);
     }

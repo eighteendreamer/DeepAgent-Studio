@@ -142,6 +142,7 @@ pub fn text_shade(image: &image::DynamicImage, p: &Palette, strength: f32) -> f3
 pub struct Cache {
     pub pixels: std::sync::Arc<image::RgbaImage>,
     pub sample: image::DynamicImage,
+    pub preview: std::sync::Arc<gpui_kit::RenderImage>,
 }
 pub fn cache(value: Option<&BackgroundImage>) -> Result<Option<Cache>> {
     let Some(value) = value else {
@@ -150,7 +151,12 @@ pub fn cache(value: Option<&BackgroundImage>) -> Result<Option<Cache>> {
     let image = decode(value)?;
     let sample = image.resize_exact(64, 64, image::imageops::FilterType::Triangle);
     let pixels = std::sync::Arc::new(image.to_rgba8());
-    Ok(Some(Cache { pixels, sample }))
+    let preview = brighten(&pixels, 100);
+    Ok(Some(Cache {
+        pixels,
+        sample,
+        preview,
+    }))
 }
 /// GPUI's static decoder uses BGRA frames (platform.rs). Preserve alpha while
 /// applying the old CSS brightness; this also handles transparent PNGs correctly.

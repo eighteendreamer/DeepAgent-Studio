@@ -144,16 +144,6 @@ impl Render for Editor {
                         .child(Input::new(&self.input).disabled(busy)),
                 )
             })
-            .when(matches!(self.operation, Operation::Import), |d| {
-                d.child(
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(
-                            "导入后保存在对应明暗模式的方案列表，请手动选择；不会覆盖当前主题。",
-                        ),
-                )
-            })
             .when_some(self.error.clone(), |d, e| {
                 d.child(div().text_sm().text_color(cx.theme().danger).child(e))
             })

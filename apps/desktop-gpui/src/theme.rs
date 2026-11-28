@@ -1,5 +1,6 @@
 pub(crate) mod fonts;
 pub mod model;
+pub(crate) mod options;
 mod runtime;
 #[cfg(test)]
 mod tests;
@@ -16,6 +17,7 @@ use gpui_kit::{component::ThemeMode, App};
 pub fn init(cx: &mut App) {
     fonts::init(cx);
     tokens::apply(&model::ThemeState::default(), None, cx);
+    options::apply(&model::ThemeState::default(), cx);
 }
 /// Kit's root and workspace have different opacity, so every modal gets its
 /// own readable material rather than inheriting a transparent window root.
@@ -51,4 +53,5 @@ pub fn toggle(cx: &mut App) {
         None
     };
     tokens::apply(&value, sample.as_ref(), cx);
+    options::apply(&value, cx);
 }

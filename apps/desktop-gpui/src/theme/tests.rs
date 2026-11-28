@@ -150,3 +150,27 @@ fn fonts_and_transparency_keep_original_palette_override_boundaries() {
     assert_eq!(state.palette(Variant::Dark).opaque_windows, Some(false));
     assert!(!state.preferences.translucent_sidebar);
 }
+
+#[test]
+fn appearance_options_default_old_documents_and_validate_sizes() {
+    let state = ThemeState::default();
+    let mut old = serde_json::to_value(&state).unwrap();
+    for key in [
+        "pointerCursor",
+        "reduceMotion",
+        "diffMarkers",
+        "uiFontSize",
+        "codeFontSize",
+    ] {
+        old["preferences"].as_object_mut().unwrap().remove(key);
+    }
+    let loaded: ThemeState = serde_json::from_value(old).unwrap();
+    assert_eq!(loaded, state);
+    loaded.validate().unwrap();
+    let mut invalid = loaded;
+    invalid.preferences.ui_font_size = 0;
+    assert!(invalid.validate().unwrap_err().contains("字号"));
+    invalid.preferences.ui_font_size = 24;
+    invalid.preferences.code_font_size = 25;
+    assert!(invalid.validate().unwrap_err().contains("字号"));
+}

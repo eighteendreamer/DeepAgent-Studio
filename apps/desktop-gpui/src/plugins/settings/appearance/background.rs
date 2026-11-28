@@ -1,10 +1,7 @@
 use super::view::AppearancePage;
-use crate::{
-    backend, feedback,
-    plugins::settings::{controls as ui, copy},
-    theme,
-};
+use crate::{backend, feedback, plugins::settings::controls as ui, theme};
 use gpui_kit::{
+    assets::IconName,
     base::Disableable,
     component::{
         button::{Button, ButtonVariants},
@@ -19,29 +16,21 @@ impl AppearancePage {
         let value = self.value(cx);
         let disabled = self.disabled(cx);
         let image = value.preferences.background_image.as_ref();
-        let preview = self.theme.read(cx).wallpaper.clone();
+        let preview = self.theme.read(cx).wallpaper_preview.clone();
         ui::card(cx)
-            .child(
-                div()
-                    .p_4()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(copy::text("settings.appearance.wallpaper.title"))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(copy::text("settings.appearance.wallpaper.description")),
-                    ),
-            )
+            .p_4()
+            .gap_4()
+            .child(div().font_weight(FontWeight::MEDIUM).child("背景图片"))
             .child(
                 div()
                     .id("appearance-wallpaper-drop")
-                    .p_4()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
+                    .relative()
+                    .w_full()
+                    .h(px(208.))
+                    .rounded_lg()
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(cx.theme().border)
                     .drag_over::<ExternalPaths>(|style, _, _, cx| style.bg(cx.theme().secondary))
                     .on_drop(cx.listener(|p, paths: &ExternalPaths, w, cx| {
                         if paths.paths().len() == 1 {
@@ -50,59 +39,77 @@ impl AppearancePage {
                             feedback::error("请一次选择一张背景图", w, cx);
                         }
                     }))
-                    .child(
-                        div()
-                            .h(px(120.))
-                            .border_1()
-                            .border_color(cx.theme().border)
-                            .rounded_lg()
-                            .overflow_hidden()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .when_some(preview, |d, image| {
-                                d.child(
-                                    img(image)
-                                        .size_full()
-                                        .opacity(value.preferences.background_strength / 100.)
-                                        .object_fit(ObjectFit::Cover),
-                                )
-                            })
-                            .when(image.is_none(), |d| {
-                                d.child(copy::text("settings.appearance.wallpaper.empty"))
-                            }),
-                    )
-                    .when_some(image.map(|p| p.name.clone()), |d, name| {
-                        d.child(div().text_sm().child(name))
+                    .when_some(preview, |d, image| {
+                        d.child(img(image).size_full().object_fit(ObjectFit::Cover))
                     })
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(copy::text("settings.appearance.wallpaper.formats")),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .child(
-                                Button::new("appearance-wallpaper-upload")
-                                    .outline()
-                                    .label(if self.uploading {
-                                        "正在处理图片…"
-                                    } else if image.is_some() {
-                                        "更换图片"
-                                    } else {
-                                        "上传图片"
-                                    })
-                                    .disabled(disabled)
-                                    .on_click(cx.listener(|p, _, w, cx| p.pick_wallpaper(w, cx))),
-                            )
-                            .when(image.is_some(), |d| {
-                                d.child(
+                    .when(image.is_none(), |d| {
+                        d.child(
+                            Button::new("appearance-wallpaper-upload")
+                                .ghost()
+                                .size_full()
+                                .icon(IconName::ImagePlus)
+                                .label(if self.uploading {
+                                    "正在处理图片…"
+                                } else {
+                                    "上传图片"
+                                })
+                                .cursor(theme::options::pointer_cursor(cx))
+                                .disabled(disabled)
+                                .on_click(cx.listener(|p, _, w, cx| p.pick_wallpaper(w, cx))),
+                        )
+                    })
+                    .when_some(image, |d, image| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .bottom_0()
+                                .left_0()
+                                .right_0()
+                                .p_3()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_3()
+                                .bg(rgba(0x00000080))
+                                .text_color(rgb(0xffffff))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_sm()
+                                        .truncate()
+                                        .child(image.name.clone()),
+                                )
+                                .child(
+                                    Button::new("appearance-wallpaper-upload")
+                                        .ghost()
+                                        .icon(IconName::Upload)
+                                        .h(px(28.))
+                                        .w(px(28.))
+                                        .text_color(rgb(0xffffff))
+                                        .tooltip("替换图片")
+                                        .accessibility_label(if self.uploading {
+                                            "正在处理图片…"
+                                        } else {
+                                            "替换图片"
+                                        })
+                                        .cursor(theme::options::pointer_cursor(cx))
+                                        .loading(self.uploading)
+                                        .disabled(disabled)
+                                        .on_click(
+                                            cx.listener(|p, _, w, cx| p.pick_wallpaper(w, cx)),
+                                        ),
+                                )
+                                .child(
                                     Button::new("appearance-wallpaper-remove")
                                         .ghost()
-                                        .label("移除图片")
+                                        .icon(IconName::Trash)
+                                        .h(px(28.))
+                                        .w(px(28.))
+                                        .text_color(rgb(0xffffff))
+                                        .tooltip("删除图片")
+                                        .accessibility_label("删除图片")
+                                        .cursor(theme::options::pointer_cursor(cx))
                                         .disabled(disabled)
                                         .on_click(cx.listener(|p, _, w, cx| {
                                             p.change(w, cx, |s, _| {
@@ -110,33 +117,50 @@ impl AppearancePage {
                                                 Ok(())
                                             })
                                         })),
-                                )
-                            }),
-                    ),
+                                ),
+                        )
+                    }),
             )
-            .child(ui::row(
-                "背景图强度",
-                copy::text("settings.appearance.wallpaper.strengthHint"),
+            .child(
                 div()
-                    .w(px(180.))
-                    .flex()
-                    .items_center()
-                    .gap_3()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .pt_4()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .mb_3()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child("背景图强度"),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(format!(
+                                        "{:.0}%",
+                                        value.preferences.background_strength
+                                    )),
+                            ),
+                    )
                     .child(
                         div()
                             .id("appearance-wallpaper-strength")
                             .test_support()
-                            .flex_1()
+                            .w_full()
                             .child(
                                 Slider::new(&self.strength)
                                     .horizontal()
                                     .disabled(disabled || image.is_none())
                                     .accessibility_label("背景图强度"),
                             ),
-                    )
-                    .child(format!("{:.0}%", value.preferences.background_strength)),
-                cx,
-            ))
+                    ),
+            )
     }
     fn pick_wallpaper(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.disabled(cx) {

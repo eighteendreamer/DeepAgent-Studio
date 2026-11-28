@@ -21,6 +21,18 @@ async fn ready(handle: AnyWindowHandle, cx: &mut TestAppContext) {
     })
     .await;
 }
+fn reveal(w: &mut gpui_kit::Window, id: &'static str, cx: &mut gpui_kit::App) {
+    let page = w.find("appearance-page").bounds();
+    let target = w.find(id).bounds();
+    w.scroll(
+        "appearance-page",
+        ScrollDelta::Pixels(point(
+            px(0.),
+            page.top() + page.size.height * 0.25 - target.center().y,
+        )),
+        cx,
+    );
+}
 #[gpui_kit::test]
 async fn import_dialog_rejects_invalid_text_without_overwriting_then_saves(
     cx: &mut TestAppContext,
@@ -206,7 +218,8 @@ async fn real_mode_controls_persist_reload_apply_globally_and_keep_variants(
             ScrollDelta::Pixels(point(px(0.), px(-1800.))),
             cx,
         );
-        w.click("appearance-reload", cx);
+        assert!(w.try_find("appearance-reload").is_none());
+        theme::controller(cx).update(cx, |p, cx| p.load(w, cx));
     })
     .unwrap();
     ready(handle, cx).await;
@@ -300,4 +313,239 @@ async fn invalid_async_save_rolls_back_and_can_be_retried(cx: &mut TestAppContex
         assert_eq!(theme::snapshot(cx).mode, Mode::Dark);
         assert!(theme::controller(cx).read(cx).error.is_none());
     });
+}
+
+#[gpui_kit::test]
+async fn bundled_presets_and_fonts_apply_from_the_real_menus(cx: &mut TestAppContext) {
+    let handle = host::tests::open_with_height(cx, 1080.);
+    ready(handle, cx).await;
+    cx.update_window(handle, |_, w, cx| {
+        w.render_frame(cx);
+        w.click("nav-settings", cx);
+        w.within("popup-menu").click(2usize, cx);
+        w.click("settings.appearance", cx);
+        assert!(w.try_find("appearance-reload").is_none());
+        assert!(w.try_find("appearance-preview-prev").is_none());
+        w.click("appearance-light", cx);
+    })
+    .unwrap();
+    ready(handle, cx).await;
+    cx.update_window(handle, |_, w, cx| {
+        let index = theme::model::PRESETS
+            .iter()
+            .filter(|p| p.variants.contains_key(&Variant::Light))
+            .position(|p| p.id == "absolutely")
+            .unwrap();
+        reveal(w, "appearance-presets", cx);
+        w.click("appearance-presets", cx);
+        w.within("popup-menu").click(index, cx);
+    })
+    .unwrap();
+    ready(handle, cx).await;
+    cx.update_window(handle, |_, w, cx| {
+        assert_eq!(
+            theme::snapshot(cx).selected_preset_ids[&Variant::Light],
+            "absolutely"
+        );
+        reveal(w, "appearance-ui-font", cx);
+        w.click("appearance-ui-font", cx);
+        w.within("popup-menu").click(2usize, cx);
+    })
+    .unwrap();
+    ready(handle, cx).await;
+    cx.update_window(handle, |_, w, cx| {
+        assert_eq!(cx.theme().font_family, theme::fonts::family("inter", false));
+        reveal(w, "appearance-code-font", cx);
+        w.click("appearance-code-font", cx);
+        w.within("popup-menu").click(3usize, cx);
+    })
+    .unwrap();
+    ready(handle, cx).await;
+    cx.update(|cx| {
+        assert_eq!(
+            cx.theme().mono_font_family,
+            theme::fonts::family("jetbrains-mono", true)
+        );
+        let saved = backend::test_services(cx)
+            .ui_preferences::<theme::model::ThemeState>("appearance")
+            .unwrap();
+        assert_eq!(saved, theme::snapshot(cx));
+    });
+}
+
+#[gpui_kit::test]
+async fn extra_options_save_sizes_and_apply_motion_without_a_reload_button(
+    cx: &mut TestAppContext,
+) {
+    use theme::options::{DiffMarkers, Motion};
+    let handle = host::tests::open_with_height(cx, 1080.);
+    ready(handle, cx).await;
+    cx.update_window(handle, |_, w, cx| {
+        w.render_frame(cx);
+        w.click("nav-settings", cx);
+        w.within("popup-menu").click(2usize, cx);
+        w.click("settings.appearance", cx);
+        reveal(w, "appearance-pointer", cx);
+        w.click("appearance-pointer", cx);
+    })
+    .unwrap();
+    ready(handle, cx).await;
+    cx.update_window(handle, |_, w, cx| {
+        assert_eq!(
+            theme::options::pointer_cursor(cx),
+            gpui_kit::CursorStyle::PointingHand
+        );
+        reveal(w, "appearance-motion-off", cx);
+        w.click("appearance-motion-off", cx);
+    })
+    .unwrap();
+    ready(handle, cx).await;
+    cx.update_window(handle, |_, w, cx| {
+        assert!(!cx.reduce_motion());
+        reveal(w, "appearance-motion-on", cx);
+        w.click("appearance-motion-on", cx);
+    })
+    .unwrap();
+    ready(handle, cx).await;
+    cx.update_window(handle, |_, w, cx| {
+        assert!(cx.reduce_motion());
+        reveal(w, "appearance-ui-size", cx);
+        w.click("appearance-ui-size", cx);
+        w.press("ctrl-a", cx);
+        w.input("18", cx);
+        w.press("enter", cx);
+    })
+    .unwrap();
+    ready(handle, cx).await;
+    cx.update_window(handle, |_, w, cx| {
+        assert_eq!(cx.theme().font_size, px(18.));
+        reveal(w, "appearance-code-size", cx);
+        w.click("appearance-code-size", cx);
+        w.press("ctrl-a", cx);
+        w.input("16", cx);
+        w.press("enter", cx);
+    })
+    .unwrap();
+    ready(handle, cx).await;
+    cx.update_window(handle, |_, w, cx| {
+        assert_eq!(cx.theme().mono_font_size, px(16.));
+        reveal(w, "appearance-diff-symbols", cx);
+        w.click("appearance-diff-symbols", cx);
+    })
+    .unwrap();
+    ready(handle, cx).await;
+    cx.update_window(handle, |_, w, cx| {
+        let saved = backend::test_services(cx)
+            .ui_preferences::<theme::model::ThemeState>("appearance")
+            .unwrap();
+        assert!(saved.preferences.pointer_cursor);
+        assert_eq!(saved.preferences.reduce_motion, Motion::On);
+        assert_eq!(saved.preferences.diff_markers, DiffMarkers::Symbols);
+        assert_eq!(
+            (
+                saved.preferences.ui_font_size,
+                saved.preferences.code_font_size
+            ),
+            (18, 16)
+        );
+        theme::controller(cx).update(cx, |p, cx| p.load(w, cx));
+    })
+    .unwrap();
+    ready(handle, cx).await;
+    cx.update(|cx| {
+        assert_eq!(cx.theme().font_size, px(18.));
+        assert_eq!(cx.theme().mono_font_size, px(16.));
+        assert!(cx.reduce_motion());
+    });
+}
+
+#[gpui_kit::test]
+async fn wallpaper_upload_cancel_replace_reject_and_delete_use_the_same_card(
+    cx: &mut TestAppContext,
+) {
+    let directory = std::env::temp_dir().join(format!(
+        "deepagent-wallpaper-controls-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let handle = host::tests::open_with_height(cx, 2000.);
+    ready(handle, cx).await;
+    cx.update_window(handle, |_, w, cx| {
+        w.render_frame(cx);
+        w.click("nav-settings", cx);
+        w.within("popup-menu").click(2usize, cx);
+        w.click("settings.appearance", cx);
+        w.click("appearance-wallpaper-upload", cx);
+    })
+    .unwrap();
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.files && !options.multiple && !options.directories);
+        None
+    });
+    cx.run_until_parked();
+    cx.update(|cx| assert!(theme::snapshot(cx).preferences.background_image.is_none()));
+    for (name, color) in [
+        ("first.png", [200, 100, 50, 255]),
+        ("replacement.png", [40, 180, 220, 255]),
+    ] {
+        let path = directory.join(name);
+        image::RgbaImage::from_pixel(32, 32, image::Rgba(color))
+            .save(&path)
+            .unwrap();
+        cx.update_window(handle, |_, w, cx| {
+            w.click("appearance-wallpaper-upload", cx)
+        })
+        .unwrap();
+        cx.simulate_path_prompt_response(move |_| Some(vec![path]));
+        cx.wait_for(handle, Duration::from_secs(5), |_, cx| {
+            let owner = theme::controller(cx);
+            let owner = owner.read(cx);
+            !owner.busy
+                && owner
+                    .value
+                    .preferences
+                    .background_image
+                    .as_ref()
+                    .is_some_and(|p| p.name == name)
+                && owner.wallpaper_preview.is_some()
+        })
+        .await;
+    }
+    let before = cx.update(|cx| theme::snapshot(cx));
+    let path = directory.join("invalid.png");
+    std::fs::write(&path, b"not an image").unwrap();
+    cx.update_window(handle, |_, w, cx| {
+        w.click("appearance-wallpaper-upload", cx)
+    })
+    .unwrap();
+    cx.simulate_path_prompt_response(move |_| Some(vec![path]));
+    cx.wait_for(handle, Duration::from_secs(5), |w, _| {
+        w.find("appearance-wallpaper-upload").label() == Some("替换图片")
+    })
+    .await;
+    cx.update_window(handle, |_, w, cx| {
+        assert_eq!(theme::snapshot(cx), before);
+        w.click("appearance-wallpaper-remove", cx);
+    })
+    .unwrap();
+    ready(handle, cx).await;
+    cx.update_window(handle, |_, w, cx| {
+        assert!(theme::snapshot(cx).preferences.background_image.is_none());
+        assert!(theme::controller(cx).read(cx).wallpaper_preview.is_none());
+        assert!(w.try_find("appearance-wallpaper-remove").is_none());
+        assert!(w.try_find("appearance-wallpaper-upload").is_some());
+        assert!(backend::test_services(cx)
+            .ui_preferences::<theme::model::ThemeState>("appearance")
+            .unwrap()
+            .preferences
+            .background_image
+            .is_none());
+    })
+    .unwrap();
+    std::fs::remove_dir_all(directory).unwrap();
 }

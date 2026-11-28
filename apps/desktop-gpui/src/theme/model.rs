@@ -89,6 +89,11 @@ pub struct Preferences {
     pub translucent_sidebar: bool,
     pub background_image: Option<BackgroundImage>,
     pub background_strength: f32,
+    pub pointer_cursor: bool,
+    pub reduce_motion: super::options::Motion,
+    pub diff_markers: super::options::DiffMarkers,
+    pub ui_font_size: u8,
+    pub code_font_size: u8,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -98,6 +103,11 @@ impl Default for Preferences {
             translucent_sidebar: true,
             background_image: None,
             background_strength: 15.,
+            pointer_cursor: false,
+            reduce_motion: super::options::Motion::System,
+            diff_markers: super::options::DiffMarkers::Color,
+            ui_font_size: 14,
+            code_font_size: 12,
         }
     }
 }
@@ -410,6 +420,11 @@ impl ThemeState {
             || !(0. ..=100.).contains(&self.preferences.background_strength)
         {
             return Err("背景强度必须在 0–100 之间".into());
+        }
+        if !(10..=24).contains(&self.preferences.ui_font_size)
+            || !(10..=24).contains(&self.preferences.code_font_size)
+        {
+            return Err("字号必须在 10–24 px 之间".into());
         }
         if let Some(image) = &self.preferences.background_image {
             super::wallpaper::decode(image)?;

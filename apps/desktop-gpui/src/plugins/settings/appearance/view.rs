@@ -11,6 +11,7 @@ use gpui_kit::{
     component::{
         button::{Button, ButtonVariants},
         color_picker::{ColorPickerEvent, ColorPickerState},
+        input::{InputEvent, InputState},
         slider::{SliderEvent, SliderState, SliderValue},
         ActiveTheme,
     },
@@ -26,11 +27,7 @@ pub struct AppearancePage {
     pub(super) uploading: bool,
     pub(super) copied: bool,
     copy_reset: Option<Task<()>>,
-    // These were session-local controls in React, retained until their consumers migrate.
-    pub(super) pointer: bool,
-    pub(super) motion: String,
-    pub(super) diff: String,
-    pub(super) system_motion: bool,
+    pub(super) font_sizes: [Entity<InputState>; 2],
 }
 impl AppearancePage {
     pub fn new(w: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -44,6 +41,10 @@ impl AppearancePage {
             .palette(value.variant(theme::system_dark(cx)))
             .contrast;
         let strength = value.preferences.background_strength;
+        let sizes = [
+            value.preferences.ui_font_size,
+            value.preferences.code_font_size,
+        ];
         let page = Self {
             theme: owner.clone(),
             colors: colors.map(|c| cx.new(|cx| ColorPickerState::new(w, cx).default_value(c))),
@@ -64,16 +65,29 @@ impl AppearancePage {
             uploading: false,
             copied: false,
             copy_reset: None,
-            pointer: false,
-            motion: "system".into(),
-            diff: "color".into(),
-            system_motion: cx.reduce_motion(),
+            font_sizes: sizes.map(|size| {
+                cx.new(|cx| {
+                    InputState::new(w, cx)
+                        .default_value(size.to_string())
+                        .min(10.)
+                        .max(24.)
+                        .step(1.)
+                })
+            }),
         };
         cx.observe_in(&owner, w, |p, _, w, cx| {
             p.sync(w, cx);
             cx.notify();
         })
         .detach();
+        for (index, input) in page.font_sizes.iter().enumerate() {
+            cx.subscribe_in(input, w, move |p, _, e, w, cx| {
+                if matches!(e, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    p.save_font_size(index, w, cx);
+                }
+            })
+            .detach();
+        }
         for (index, color) in page.colors.iter().enumerate() {
             cx.subscribe_in(color, w, move |p, _, e, w, cx| {
                 let ColorPickerEvent::Change(Some(color)) = e else {
@@ -180,32 +194,61 @@ impl AppearancePage {
         self.strength.update(cx, |s, cx| {
             s.set_value(value.preferences.background_strength, w, cx)
         });
+        for (input, size) in self.font_sizes.iter().zip([
+            value.preferences.ui_font_size,
+            value.preferences.code_font_size,
+        ]) {
+            input.update(cx, |s, cx| {
+                if !s.focus_handle(cx).is_focused(w) {
+                    s.set_value(size.to_string(), w, cx);
+                }
+            });
+        }
     }
 }
 impl Render for AppearancePage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let error = self.theme.read(cx).error.clone();
-        ui::page("appearance-page", "外观", cx).child(
-            ui::body()
-                .when_some(error, |d, e| {
-                    d.child(div().text_color(cx.theme().danger).child(e))
-                })
-                .child(self.background(cx))
-                .child(self.theme_section(cx))
-                .child(self.extras(cx))
-                .child(
-                    Button::new("appearance-reload")
-                        .ghost()
-                        .label(if self.theme.read(cx).busy {
-                            "正在保存 / 加载…"
-                        } else {
-                            "重新加载"
-                        })
-                        .disabled(self.theme.read(cx).busy || self.uploading)
-                        .on_click(
-                            cx.listener(|p, _, w, cx| p.theme.update(cx, |p, cx| p.load(w, cx))),
-                        ),
-                ),
-        )
+        div()
+            .id("appearance-page")
+            .test_support()
+            .size_full()
+            .min_w_0()
+            .overflow_y_scroll()
+            .bg(theme::workspace(cx))
+            .p_8()
+            .child(
+                ui::body()
+                    .max_w(px(700.))
+                    .gap_6()
+                    .child(
+                        div()
+                            .text_2xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .mb_4()
+                            .child("外观"),
+                    )
+                    .when_some(error, |d, e| {
+                        d.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .child(div().text_color(cx.theme().danger).child(e))
+                                .child(
+                                    Button::new("appearance-retry")
+                                        .ghost()
+                                        .label("重试")
+                                        .disabled(self.theme.read(cx).busy || self.uploading)
+                                        .on_click(cx.listener(|p, _, w, cx| {
+                                            p.theme.update(cx, |p, cx| p.load(w, cx))
+                                        })),
+                                ),
+                        )
+                    })
+                    .child(self.background(cx))
+                    .child(self.theme_section(cx))
+                    .child(self.extras(cx)),
+            )
     }
 }

@@ -64,7 +64,10 @@ gpui_kit::assets::icon_assets!(
         X,
         ArrowUp,
         Brain,
-        Info
+        Info,
+        ImagePlus,
+        Upload,
+        Trash
     ]
 );
 
