@@ -256,7 +256,21 @@ impl Render for UsagePage {
                             ),
                     )
                     .when_some(self.error.clone(), |d, e| {
-                        d.child(div().text_color(cx.theme().danger).child(e))
+                        d.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .child(div().text_color(cx.theme().danger).child(e))
+                                .child(
+                                    Button::new("usage-retry")
+                                        .ghost()
+                                        .label("重试")
+                                        .loading(self.busy)
+                                        .disabled(self.busy)
+                                        .on_click(cx.listener(|p, _, w, cx| p.load(w, cx))),
+                                ),
+                        )
                     })
                     .child(
                         div().flex().flex_col().gap(px(12.)).child(toolbar).child(
@@ -374,15 +388,6 @@ impl Render for UsagePage {
                                 ui::muted(copy::text("settings.usage.countingNote"), cx)
                                     .text_size(px(10.)),
                             ),
-                    )
-                    .child(
-                        Button::new("usage-reload")
-                            .ghost()
-                            .icon(IconName::RefreshCw)
-                            .label("刷新")
-                            .loading(self.busy)
-                            .disabled(self.busy)
-                            .on_click(cx.listener(|p, _, w, cx| p.load(w, cx))),
                     ),
             )
     }

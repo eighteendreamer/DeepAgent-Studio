@@ -113,6 +113,8 @@ async fn usage_nonzero_ledger_filters_and_calendar_keyboard_stays_on_native_cont
     })
     .await;
     cx.update_window(handle, |_, w, cx| {
+        assert!(w.try_find("usage-reload").is_none());
+        assert!(w.try_find("usage-retry").is_none());
         let day = w.find("usage-day-panel").bounds();
         let trend = w.find("usage-trend-panel").bounds();
         assert!(trend.left() >= day.right() + px(15.));
