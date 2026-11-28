@@ -113,6 +113,15 @@ async fn usage_nonzero_ledger_filters_and_calendar_keyboard_stays_on_native_cont
     })
     .await;
     cx.update_window(handle, |_, w, cx| {
+        let day = w.find("usage-day-panel").bounds();
+        let trend = w.find("usage-trend-panel").bounds();
+        assert!(trend.left() >= day.right() + px(15.));
+        assert!((trend.top() - day.top()).abs() < px(1.));
+        assert!(w.find("usage-calendar-grid").bounds().size.width >= px(620.));
+        assert!(
+            w.find("usage-trend-value-axis").bounds().left()
+                >= w.find("usage-trend-plot").bounds().right()
+        );
         w.click("usage-model", cx);
         w.within("popup-menu").click(1usize, cx);
         assert_eq!(w.find("usage-range-total").label(), Some("120"));
@@ -132,6 +141,21 @@ async fn usage_nonzero_ledger_filters_and_calendar_keyboard_stays_on_native_cont
         assert_eq!(w.find(("usage-day", index - 7)).focused(), Some(true));
     })
     .unwrap();
+    for (width, stacked) in [(640., true), (1440., false)] {
+        cx.simulate_window_resize(handle, gpui_kit::size(px(width), px(1600.)));
+        cx.wait_for(handle, Duration::from_secs(5), |w, _| {
+            let day = w.find("usage-day-panel").bounds();
+            let trend = w.find("usage-trend-panel").bounds();
+            if stacked {
+                (trend.left() - day.left()).abs() < px(1.) && trend.top() >= day.bottom()
+            } else {
+                trend.left() >= day.right() + px(15.)
+                    && (trend.top() - day.top()).abs() < px(1.)
+                    && w.find("usage-calendar-grid").bounds().size.width > px(800.)
+            }
+        })
+        .await;
+    }
 }
 
 #[gpui_kit::test]

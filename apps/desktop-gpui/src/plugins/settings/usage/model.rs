@@ -29,7 +29,11 @@ impl Counts {
     }
     pub fn cost_text(&self) -> String {
         match self.cost {
-            Some(cost) => format!("{}${cost:.4}", if self.unpriced > 0 { "≥" } else { "≈" }),
+            Some(cost) => format!(
+                "{}{}",
+                if self.unpriced > 0 { "≥" } else { "≈" },
+                super::format::usd(cost)
+            ),
             None => {
                 if self.unpriced > 0 {
                     "未定价".into()

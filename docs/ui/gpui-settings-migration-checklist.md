@@ -16,6 +16,9 @@
 
 ## UsageSettings
 
+- R016：按旧版恢复宽内容区、横排指标/年度热力图、左日期详情/右趋势与模型明细；模型表改为独立数值列与固定表头，趋势补右侧刻度。内容宽度响应式布局与原服务/过滤/日历键盘链路见迁移台账。
+- 保留缺项：旧热力图 350ms 逐格入场、共享 tooltip 弹簧跟随、图例键盘聚焦预览、跨 DPI/高对比度和逐像素验收；正式入口未切换。
+
 - 原版：`apps/desktop/src/components/settings/UsageSettings.tsx`（223 行）。
 - 状态：待逐项验收；具体已验证内容以 `gpui-migration-progress.md` 为准。
 - 调用与子组件：

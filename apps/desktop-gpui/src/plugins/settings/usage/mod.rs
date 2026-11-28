@@ -1,6 +1,10 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::AppContext;
+mod calendar;
+mod format;
 mod model;
+mod presentation;
+mod trend;
 mod view;
 
 use crate::plugins::PagePlugin;
