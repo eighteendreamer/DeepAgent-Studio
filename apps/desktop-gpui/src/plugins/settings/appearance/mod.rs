@@ -6,10 +6,16 @@ mod arc_tests;
 mod background;
 mod dialogs;
 mod extras;
+mod import_dialog;
 #[cfg(test)]
 mod interaction_tests;
+#[cfg(test)]
+mod preset_tests;
 mod presets;
 mod preview;
+mod save_dialog;
+mod scheme_form;
+mod scheme_preview;
 #[cfg(test)]
 mod tests;
 mod theme_section;

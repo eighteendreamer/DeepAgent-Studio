@@ -62,6 +62,13 @@ async fn import_dialog_rejects_invalid_text_without_overwriting_then_saves(
         w.click("appearance-import", cx);
         w.click("appearance-dialog-input", cx);
         w.input("invalid-theme", cx);
+    })
+    .unwrap();
+    cx.wait_for(handle, Duration::from_secs(5), |w, _| {
+        w.try_find("appearance-dialog-error").is_some()
+    })
+    .await;
+    cx.update_window(handle, |_, w, cx| {
         w.click("appearance-dialog-submit", cx);
         assert!(w.has_active_dialog(cx));
         assert!(theme::snapshot(cx).custom_presets.is_empty());
@@ -71,6 +78,14 @@ async fn import_dialog_rejects_invalid_text_without_overwriting_then_saves(
         w.click("appearance-dialog-input", cx);
         w.press("ctrl-a", cx);
         w.input(fixture["encoded"].as_str().unwrap(), cx);
+    })
+    .unwrap();
+    cx.wait_for(handle, Duration::from_secs(5), |w, _| {
+        w.try_find("appearance-import-preview")
+            .is_some_and(|p| p.visible())
+    })
+    .await;
+    cx.update_window(handle, |_, w, cx| {
         w.click("appearance-dialog-submit", cx);
     })
     .unwrap();
@@ -82,7 +97,11 @@ async fn import_dialog_rejects_invalid_text_without_overwriting_then_saves(
     cx.update_window(handle, |_, w, cx| {
         let value = theme::snapshot(cx);
         assert_eq!(value.custom_presets.len(), 1);
-        assert_eq!(value.selected_preset_ids[&Variant::Light], "codex");
+        assert_eq!(
+            value.selected_preset_ids[&Variant::Light],
+            value.custom_presets[0].id
+        );
+        assert_eq!(value.mode, Mode::Light);
         w.click("appearance-copy", cx);
         assert_eq!(w.find("appearance-copy").label(), Some("已复制"));
         assert!(cx

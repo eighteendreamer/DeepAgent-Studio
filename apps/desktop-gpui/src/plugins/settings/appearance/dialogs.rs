@@ -16,11 +16,14 @@ pub(super) enum Operation {
     Rename(String, String),
     Delete(String),
 }
-impl Operation {
+#[derive(Clone)]
+enum Management {
+    Rename(String, String),
+    Delete(String),
+}
+impl Management {
     fn title(&self) -> &'static str {
         match self {
-            Self::Save => "保存主题方案",
-            Self::Import => "导入主题",
             Self::Rename(..) => "重命名方案",
             Self::Delete(..) => "删除主题方案",
         }
@@ -32,6 +35,12 @@ pub(super) fn open(
     w: &mut Window,
     cx: &mut App,
 ) {
+    let operation = match operation {
+        Operation::Save => return super::save_dialog::open(owner, w, cx),
+        Operation::Import => return super::import_dialog::open(owner, w, cx),
+        Operation::Rename(id, name) => Management::Rename(id, name),
+        Operation::Delete(id) => Management::Delete(id),
+    };
     let title = operation.title();
     let editor = cx.new(|cx| Editor::new(owner, operation, w, cx));
     w.open_dialog(cx, move |dialog, _, cx| {
@@ -45,7 +54,7 @@ pub(super) fn open(
 }
 struct Editor {
     owner: Entity<theme::Controller>,
-    operation: Operation,
+    operation: Management,
     input: Entity<InputState>,
     error: Option<String>,
     waiting: bool,
@@ -53,22 +62,18 @@ struct Editor {
 impl Editor {
     fn new(
         owner: Entity<theme::Controller>,
-        operation: Operation,
+        operation: Management,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let initial = match &operation {
-            Operation::Rename(_, name) => name.clone(),
+            Management::Rename(_, name) => name.clone(),
             _ => String::new(),
         };
         let input = cx.new(|cx| {
-            InputState::new(w, cx).default_value(initial).placeholder(
-                if matches!(operation, Operation::Import) {
-                    "粘贴 deepagent-theme:v1: 分享字符串"
-                } else {
-                    "输入方案名称（最多 60 字符）"
-                },
-            )
+            InputState::new(w, cx)
+                .default_value(initial)
+                .placeholder("输入方案名称（最多 60 字符）")
         });
         input.update(cx, |s, cx| s.focus(w, cx));
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
@@ -99,14 +104,11 @@ impl Editor {
         }
         let operation = self.operation.clone();
         let text = self.input.read(cx).value().to_string();
-        let variant = self.owner.read(cx).value.variant(theme::system_dark(cx));
         let result = self.owner.update(cx, |owner, cx| {
             owner.change(
                 move |value| match operation {
-                    Operation::Save => value.save_preset(variant, &text).map(|_| ()),
-                    Operation::Import => value.import(&text).map(|_| ()),
-                    Operation::Rename(id, _) => value.rename(&id, &text),
-                    Operation::Delete(id) => value.remove(&id),
+                    Management::Rename(id, _) => value.rename(&id, &text),
+                    Management::Delete(id) => value.remove(&id),
                 },
                 w,
                 cx,
@@ -132,10 +134,10 @@ impl Render for Editor {
             .flex()
             .flex_col()
             .gap_4()
-            .when(matches!(self.operation, Operation::Delete(_)), |d| {
+            .when(matches!(self.operation, Management::Delete(_)), |d| {
                 d.child("删除后，正在使用此方案的明暗模式将恢复为 Codex。")
             })
-            .when(!matches!(self.operation, Operation::Delete(_)), |d| {
+            .when(!matches!(self.operation, Management::Delete(_)), |d| {
                 d.child(
                     div()
                         .id("appearance-dialog-input")
@@ -169,7 +171,7 @@ impl Render for Editor {
                                 "确定"
                             })
                             .disabled(
-                                busy || (!matches!(self.operation, Operation::Delete(_))
+                                busy || (!matches!(self.operation, Management::Delete(_))
                                     && self.input.read(cx).value().trim().is_empty()),
                             )
                             .on_click(cx.listener(|p, _, w, cx| p.submit(w, cx))),

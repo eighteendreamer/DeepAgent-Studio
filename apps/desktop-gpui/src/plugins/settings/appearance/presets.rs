@@ -4,7 +4,7 @@ use super::{
 };
 use crate::theme;
 use arc_controls::{Button, ButtonSize, ButtonVariant, Select, SelectOption};
-use gpui_kit::{prelude::*, *};
+use gpui_kit::{assets::IconName, prelude::*, *};
 
 impl AppearancePage {
     pub(super) fn preset_controls(&self, cx: &mut Context<Self>) -> Div {
@@ -52,25 +52,28 @@ impl AppearancePage {
                 }
                 p.change(w, cx, |s, v| s.select(v, key));
             }));
-        let mut actions = div().flex().items_center().gap_2().flex_wrap();
-        if selected.starts_with("custom-") {
-            actions = actions.child(
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .flex_wrap()
+            .child(
                 Button::new("appearance-save-preset")
-                    .variant(ButtonVariant::Ghost)
+                    .variant(ButtonVariant::Secondary)
                     .size(ButtonSize::Sm)
+                    .icon(IconName::Save)
                     .label("保存为方案")
                     .anchors_layer(true)
                     .disabled(disabled)
                     .on_click(cx.listener(|p, _, w, cx| {
                         dialogs::open(p.theme.clone(), Operation::Save, w, cx)
                     })),
-            );
-        }
-        actions
+            )
             .child(
                 Button::new("appearance-import")
-                    .variant(ButtonVariant::Ghost)
+                    .variant(ButtonVariant::Secondary)
                     .size(ButtonSize::Sm)
+                    .icon(IconName::Upload)
                     .label("导入")
                     .anchors_layer(true)
                     .disabled(disabled)
@@ -80,8 +83,9 @@ impl AppearancePage {
             )
             .child(
                 Button::new("appearance-copy")
-                    .variant(ButtonVariant::Ghost)
+                    .variant(ButtonVariant::Secondary)
                     .size(ButtonSize::Sm)
+                    .icon(IconName::Copy)
                     .label(if self.copied {
                         "已复制"
                     } else {

@@ -67,6 +67,8 @@ gpui_kit::assets::icon_assets!(
         Info,
         ImagePlus,
         Upload,
+        Save,
+        Copy,
         Trash
     ]
 );

@@ -181,19 +181,43 @@ impl ThemeState {
         }
     }
     pub fn save_preset(&mut self, v: Variant, name: &str) -> Result<String> {
-        validate_name(name)?;
+        self.validate_preset_name(name)?;
+        let palette = self.effective_palette(v);
         let id = format!("custom-{}-{}", v.key(), deepagent_core::id::EventId::new());
         let now = jiff::Timestamp::now().to_string();
         self.custom_presets.push(Preset {
             id: id.clone(),
             name: name.trim().into(),
             source: "custom".into(),
-            variants: BTreeMap::from([(v, self.palette(v).clone())]),
+            variants: BTreeMap::from([(v, palette.clone())]),
             created_at: Some(now.clone()),
             updated_at: Some(now),
         });
         self.selected_preset_ids.insert(v, id.clone());
+        self.working_palettes.insert(v, palette);
         Ok(id)
+    }
+    pub fn validate_preset_name(&self, name: &str) -> Result<()> {
+        validate_name(name.trim())?;
+        let normalized = name.trim().to_lowercase();
+        if self.presets().any(|p| p.name.to_lowercase() == normalized) {
+            return Err("已存在同名方案，请使用其他名称".into());
+        }
+        Ok(())
+    }
+    /// A scheme carries resolved variant values, independent of later global preference edits.
+    pub fn effective_palette(&self, v: Variant) -> Palette {
+        let mut palette = self.palette(v).clone();
+        palette
+            .ui_font
+            .get_or_insert_with(|| self.preferences.ui_font.clone());
+        palette
+            .code_font
+            .get_or_insert_with(|| self.preferences.code_font.clone());
+        palette
+            .opaque_windows
+            .get_or_insert(!self.preferences.translucent_sidebar);
+        palette
     }
     /// Same ownership rule as useTheme.ts: an explicit palette override stays
     /// in that variant, otherwise the shared font preference is updated.
@@ -258,7 +282,7 @@ impl ThemeState {
             } else {
                 "Light Theme"
             });
-        let value = serde_json::json!({"schemaVersion":1,"name":name,"variant":v,"palette":self.palette(v)});
+        let value = serde_json::json!({"schemaVersion":1,"name":name,"variant":v,"palette":self.effective_palette(v)});
         format!(
             "deepagent-theme:v1:{}",
             URL_SAFE_NO_PAD.encode(serde_json::to_vec(&value).unwrap())
@@ -361,7 +385,16 @@ impl ThemeState {
             .iter()
             .any(|p| p.name.to_lowercase() == unique.to_lowercase())
         {
-            unique = format!("{name} {n}");
+            let suffix = format!(" {n}");
+            let mut units = 0;
+            let prefix: String = name
+                .chars()
+                .take_while(|c| {
+                    units += c.len_utf16();
+                    units + suffix.len() <= 60
+                })
+                .collect();
+            unique = format!("{prefix}{suffix}");
             n += 1;
         }
         let now = jiff::Timestamp::now().to_string();
@@ -378,6 +411,22 @@ impl ThemeState {
             updated_at: Some(now),
         });
         Ok(variant)
+    }
+    /// UI confirmation composes the existing decoder and selector in one controller write.
+    pub fn import_and_apply(&mut self, value: &str) -> Result<()> {
+        let variant = self.import(value)?;
+        let id = self
+            .custom_presets
+            .last()
+            .expect("import appended a validated preset")
+            .id
+            .clone();
+        self.select(variant, &id)?;
+        self.mode = match variant {
+            Variant::Light => Mode::Light,
+            Variant::Dark => Mode::Dark,
+        };
+        Ok(())
     }
     #[cfg(test)]
     pub fn validate(&self) -> Result<()> {
