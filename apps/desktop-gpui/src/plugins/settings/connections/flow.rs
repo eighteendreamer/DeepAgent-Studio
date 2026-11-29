@@ -1,17 +1,9 @@
 //! One explicit settings test, resumed through the existing SSH challenge protocol.
 use super::{fields as f, view::ConnectionsPage};
+use arc_controls::{Button, ButtonVariant};
+use arc_gpui::ui::{Checkbox, CheckboxState};
 use deepagent_ssh::*;
-use gpui_kit::{
-    base::Disableable,
-    component::{
-        button::{Button, ButtonVariants},
-        input::InputState,
-        switch::Switch,
-        WindowExt,
-    },
-    prelude::*,
-    *,
-};
+use gpui_kit::{component::input::InputState, prelude::*, *};
 enum Step {
     Host(SshHostKeyChallenge),
     Authentication(SshAuthenticationChallenge),
@@ -30,11 +22,19 @@ impl Step {
         }
     }
 }
-pub(super) fn open(id: String, parent: WeakEntity<ConnectionsPage>, w: &mut Window, cx: &mut App) {
-    let flow = cx.new(|cx| {
+pub(super) fn start(
+    id: String,
+    parent: WeakEntity<ConnectionsPage>,
+    dialogs: Entity<super::dialogs::Dialogs>,
+    w: &mut Window,
+    cx: &mut App,
+) -> Entity<Flow> {
+    cx.new(|cx| {
         let mut p = Flow {
             id,
             parent,
+            dialogs,
+            shown: false,
             step: None,
             responses: Vec::new(),
             ack: false,
@@ -42,29 +42,16 @@ pub(super) fn open(id: String, parent: WeakEntity<ConnectionsPage>, w: &mut Wind
             closed: false,
             error: None,
             result: None,
+            latency: None,
             generation: 0,
         };
         p.begin(w, cx);
         p
-    });
-    w.open_dialog(cx, move |dialog, _, cx| {
-        let owner = flow.downgrade();
-        crate::theme::dialog(dialog, cx)
-            .title("测试 SSH 连接")
-            .width(px(570.))
-            .overlay_closable(false)
-            .keyboard(!flow.read(cx).busy)
-            .close_button(!flow.read(cx).busy)
-            .on_close(move |_, w, cx| {
-                let _ = owner.update(cx, |p, cx| {
-                    p.closed = true;
-                    p.cancel_pending(w, cx);
-                });
-            })
-            .child(flow.clone())
-    });
+    })
 }
-struct Flow {
+pub(super) struct Flow {
+    dialogs: Entity<super::dialogs::Dialogs>,
+    shown: bool,
     id: String,
     parent: WeakEntity<ConnectionsPage>,
     step: Option<Step>,
@@ -74,9 +61,25 @@ struct Flow {
     closed: bool,
     error: Option<String>,
     result: Option<String>,
+    latency: Option<u64>,
     generation: u64,
 }
 impl Flow {
+    fn finish(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let _ = self.parent.update(cx, |parent, cx| {
+            parent.pending_result = Some((
+                self.id.clone(),
+                self.error
+                    .clone()
+                    .map_or(Ok(self.latency.unwrap_or(0)), Err),
+            ));
+            parent.testing = None;
+            parent.load(w, cx);
+        });
+        if self.shown {
+            self.dialogs.update(cx, |d, cx| d.dismiss(w, cx));
+        }
+    }
     fn begin(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.busy = true;
         let id = self.id.clone();
@@ -103,8 +106,10 @@ impl Flow {
         self.generation += 1;
         match r {
             Err(e) => {
-                self.error = Some(e);
+                self.error = Some(e.clone());
                 self.cancel_pending(w, cx);
+                crate::feedback::error(e, w, cx);
+                self.finish(w, cx);
             }
             Ok(SshConnectionAttempt::Connected) => {
                 self.step = None;
@@ -127,14 +132,24 @@ impl Flow {
                     |p, r, w, cx| {
                         p.busy = false;
                         match r {
-                            Ok(r) => {
+                            Ok(r) if r.exit_code == 0 => {
+                                p.latency = Some(r.duration_ms);
                                 p.result = Some(format!("连接测试成功 · {} ms", r.duration_ms));
                                 p.error = None;
                                 crate::feedback::success("SSH 连接测试成功", w, cx);
                             }
+                            Ok(r) => {
+                                p.error = Some(format!(
+                                    "SSH 测试命令退出码 {}：{}",
+                                    r.exit_code, r.stderr
+                                ))
+                            }
                             Err(e) => p.error = Some(e),
                         }
-                        let _ = p.parent.update(cx, |p, cx| p.load(w, cx));
+                        if let Some(e) = &p.error {
+                            crate::feedback::error(e.clone(), w, cx);
+                        }
+                        p.finish(w, cx);
                     },
                 );
             }
@@ -147,6 +162,26 @@ impl Flow {
                 }
                 self.step = Some(Step::Authentication(*challenge));
             }
+        }
+        if self.step.is_some() && !self.shown {
+            self.shown = true;
+            let view = cx.entity();
+            let guard = view.clone();
+            let owner = view.downgrade();
+            let mut spec = super::dialogs::Spec::new("确认 SSH 连接", 570.);
+            spec.dim = true;
+            spec.busy = std::rc::Rc::new(move |cx| guard.read(cx).busy);
+            spec.close = Some(std::rc::Rc::new(move |w, cx| {
+                let _ = owner.update(cx, |p, cx| {
+                    p.closed = true;
+                    p.cancel_pending(w, cx);
+                    let _ = p.parent.update(cx, |parent, cx| {
+                        parent.testing = None;
+                        parent.load(w, cx);
+                    });
+                });
+            }));
+            self.dialogs.update(cx, |p, cx| p.push(view, spec, w, cx));
         }
         if let Some(step) = &self.step {
             let delay = (step.expires() - now()).max(0) as u64;
@@ -276,12 +311,12 @@ impl Render for Flow {
                         .child(format!("{}\n{}", c.algorithm, c.fingerprint))
                         .child(format!("确认有效期至 {}", c.expires_at_ms))
                         .child(
-                            Switch::new("ssh-host-ack")
+                            Checkbox::new("ssh-host-ack")
                                 .label("我已通过可信渠道核对主机指纹")
                                 .checked(self.ack)
                                 .disabled(self.busy || expired)
-                                .on_click(cx.listener(|p, on, _, cx| {
-                                    p.ack = *on;
+                                .on_checked_change(cx.listener(|p, on: &CheckboxState, _, cx| {
+                                    p.ack = *on == CheckboxState::Checked;
                                     cx.notify();
                                 })),
                         )
@@ -291,7 +326,7 @@ impl Render for Flow {
                                 .gap_2()
                                 .child(
                                     Button::new("ssh-trust-once")
-                                        .outline()
+                                        .variant(ButtonVariant::Secondary)
                                         .label("仅本次信任")
                                         .disabled(self.busy || expired || !self.ack)
                                         .on_click(cx.listener(|p, _, w, cx| {
@@ -301,7 +336,7 @@ impl Render for Flow {
                                 .when(can_save, |d| {
                                     d.child(
                                         Button::new("ssh-trust-save")
-                                            .primary()
+                                            .variant(ButtonVariant::Primary)
                                             .label("保存信任并继续")
                                             .disabled(self.busy || expired || !self.ack)
                                             .on_click(cx.listener(|p, _, w, cx| {
@@ -340,7 +375,7 @@ impl Render for Flow {
                     }
                     body = body.child(
                         Button::new("ssh-auth-submit")
-                            .primary()
+                            .variant(ButtonVariant::Primary)
                             .label("提交并继续")
                             .disabled(self.busy || expired)
                             .on_click(cx.listener(|p, _, w, cx| p.respond(None, w, cx))),
@@ -352,7 +387,7 @@ impl Render for Flow {
             .when_some(self.result.clone(), |d, r| d.child(r))
             .child(
                 Button::new("ssh-flow-close")
-                    .outline()
+                    .variant(ButtonVariant::Secondary)
                     .label(if self.step.is_some() {
                         "取消连接"
                     } else {
@@ -361,7 +396,7 @@ impl Render for Flow {
                     .disabled(self.busy)
                     .on_click(cx.listener(|p, _, w, cx| {
                         p.cancel_pending(w, cx);
-                        w.close_dialog(cx);
+                        p.dialogs.update(cx, |d, cx| d.dismiss(w, cx));
                     })),
             )
     }

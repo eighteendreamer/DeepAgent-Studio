@@ -1,11 +1,13 @@
 //! Compact, floating variants of the pinned Arc source controls. See README.md.
 mod button;
 mod color_picker;
+mod dialog;
 mod drawer;
 mod segmented_control;
 mod select;
 pub use button::{Button, ButtonSize, ButtonVariant};
 pub use color_picker::ColorPicker;
+pub use dialog::Dialog;
 pub use drawer::Drawer;
 pub use segmented_control::{Segment, SegmentedControl};
 pub use select::{Select, SelectOption};

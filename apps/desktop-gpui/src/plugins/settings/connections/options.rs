@@ -1,11 +1,8 @@
 use super::{super::controls as ui, fields as f};
+use arc_controls::{Button, ButtonVariant};
+use arc_gpui::ui::Switch;
 use deepagent_ssh::*;
-use gpui_kit::{
-    base::Disableable,
-    component::{button::Button, input::InputState, switch::Switch},
-    prelude::*,
-    *,
-};
+use gpui_kit::{component::input::InputState, prelude::*, *};
 use std::{cell::Cell, rc::Rc};
 pub(super) struct OptionsForm {
     agent: Entity<super::agent_manager::AgentManager>,
@@ -114,18 +111,42 @@ impl OptionsForm {
 impl Render for OptionsForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let disabled = self.lock.get() || self.busy || self.agent.read(cx).busy;
-        let mut body = ui::card(cx)
-            .p_4()
+        let mut body = div()
+            .w_full()
+            .flex()
+            .flex_col()
             .gap_3()
             .child("连接时序")
-            .child(f::field("连接超时（秒）", &self.connect, disabled))
-            .child(f::field("空闲超时（秒，留空禁用）", &self.idle, disabled))
-            .child(f::field(
-                "保活间隔（秒，留空禁用）",
-                &self.interval,
-                disabled,
-            ))
-            .child(f::field("保活最大无响应次数", &self.max, disabled));
+            .child(
+                div()
+                    .flex()
+                    .gap(px(12.))
+                    .child(div().flex_1().min_w_0().child(f::field(
+                        "连接超时（秒）",
+                        &self.connect,
+                        disabled,
+                    )))
+                    .child(div().flex_1().min_w_0().child(f::field(
+                        "空闲超时（秒，留空禁用）",
+                        &self.idle,
+                        disabled,
+                    ))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(12.))
+                    .child(div().flex_1().min_w_0().child(f::field(
+                        "保活间隔（秒，留空禁用）",
+                        &self.interval,
+                        disabled,
+                    )))
+                    .child(div().flex_1().min_w_0().child(f::field(
+                        "保活最大无响应次数",
+                        &self.max,
+                        disabled,
+                    ))),
+            );
         body = body
             .child(ui::row(
                 "允许旧算法",
@@ -133,7 +154,7 @@ impl Render for OptionsForm {
                 Switch::new("ssh-legacy")
                     .checked(self.advanced.allow_legacy_algorithms)
                     .disabled(disabled)
-                    .on_click(cx.listener(|p, on: &bool, _, cx| {
+                    .on_checked_change(cx.listener(|p, on: &bool, _, cx| {
                         p.advanced.allow_legacy_algorithms = *on;
                         cx.notify();
                     })),
@@ -145,13 +166,13 @@ impl Render for OptionsForm {
                 Switch::new("ssh-forward-agent")
                     .checked(self.advanced.forward_agent)
                     .disabled(disabled)
-                    .on_click(cx.listener(|p, on: &bool, _, cx| {
+                    .on_checked_change(cx.listener(|p, on: &bool, _, cx| {
                         p.advanced.forward_agent = *on;
                         cx.notify();
                     })),
                 cx,
             ))
-            .child(ui::dropdown(
+            .child(f::dropdown(
                 "ssh-forward-provider",
                 serde_json::to_value(self.advanced.agent_provider)
                     .unwrap()
@@ -182,7 +203,7 @@ impl Render for OptionsForm {
                 Switch::new("ssh-x11")
                     .checked(self.advanced.x11.is_some())
                     .disabled(disabled)
-                    .on_click(cx.listener(|p, on: &bool, _, cx| {
+                    .on_checked_change(cx.listener(|p, on: &bool, _, cx| {
                         p.advanced.x11 = on.then(|| SshX11Options {
                             display: "127.0.0.1:0".into(),
                             xauthority_path: None,
@@ -198,7 +219,7 @@ impl Render for OptionsForm {
                 .child(f::path("Xauthority 文件", &self.authority, disabled, cx))
                 .child(
                     Button::new("ssh-x11-probe")
-                        .outline()
+                        .variant(ButtonVariant::Secondary)
                         .label("检查 X11")
                         .disabled(disabled)
                         .on_click(cx.listener(|p, _, w, cx| {

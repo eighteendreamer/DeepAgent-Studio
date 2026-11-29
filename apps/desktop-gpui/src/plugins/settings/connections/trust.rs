@@ -1,53 +1,77 @@
 //! Explicit management of the original route-bound host trust store.
+use arc_controls::{Button, ButtonVariant};
 use deepagent_ssh::*;
-use gpui_kit::{
-    base::Disableable,
-    component::{
-        button::{Button, ButtonVariants},
-        switch::Switch,
-        WindowExt,
-    },
-    prelude::*,
-    *,
-};
+use gpui_kit::{prelude::*, *};
 mod report;
-pub(super) fn open(connection: SshConnectionDto, w: &mut Window, cx: &mut App) {
+fn now() -> i64 {
+    use deepagent_core::clock::{Clock, SystemClock};
+    SystemClock.now().as_millis()
+}
+pub(super) fn open(
+    connection: SshConnectionDto,
+    parent: WeakEntity<super::view::ConnectionsPage>,
+    dialogs: Entity<super::dialogs::Dialogs>,
+    w: &mut Window,
+    cx: &mut App,
+) {
     let panel = cx.new(|cx| {
         let mut p = TrustPanel {
+            parent,
             connection,
+            dialogs: dialogs.clone(),
             records: Vec::new(),
             inspection: None,
             file: None,
             rotation: None,
+            rotation_view: false,
             audit: None,
             receipt: None,
             ack: false,
             busy: false,
             error: None,
+            revoking: None,
+            audit_page: 0,
+            file_page: 0,
         };
         p.run(Action::Load, w, cx);
         p
     });
-    w.open_dialog(cx, move |dialog, _, cx| {
-        let panel_close = panel.downgrade();
-        crate::theme::dialog(dialog, cx)
-            .title("主机信任管理")
-            .width(px(640.))
-            .overlay_closable(false)
-            .keyboard(!panel.read(cx).busy)
-            .close_button(!panel.read(cx).busy)
-            .on_close(move |_, w, cx| {
-                let _ = panel_close.update(cx, |p, cx| p.cancel_rotation(w, cx));
-            })
-            .child(panel.clone())
-    });
+    let guard = panel.clone();
+    let close = panel.downgrade();
+    let stack = dialogs.clone();
+    let mut spec = super::dialogs::Spec::new("主机信任", 620.);
+    spec.dim = true;
+    spec.busy = std::rc::Rc::new(move |cx| guard.read(cx).busy);
+    spec.close = Some(std::rc::Rc::new(move |w, cx| {
+        let _ = close.update(cx, |p, cx| p.cancel_rotation(w, cx));
+    }));
+    spec.footer = Some(std::rc::Rc::new(move |_| {
+        let stack = stack.clone();
+        div()
+            .flex()
+            .justify_end()
+            .child(
+                Button::new("ssh-trust-close")
+                    .variant(ButtonVariant::Secondary)
+                    .label("关闭")
+                    .on_click(move |_, w, cx| stack.update(cx, |d, cx| d.close(w, cx))),
+            )
+            .into_any_element()
+    }));
+    dialogs.update(cx, |p, cx| p.push(panel, spec, w, cx));
 }
 pub(super) struct TrustPanel {
+    parent: WeakEntity<super::view::ConnectionsPage>,
+    dialogs: Entity<super::dialogs::Dialogs>,
+    revoking: Option<String>,
+    audit_page: usize,
+    file_page: usize,
     connection: SshConnectionDto,
     records: Vec<SshHostKeyRecord>,
     inspection: Option<SshHostTrustInspection>,
     file: Option<SshKnownHostsImportPreview>,
     rotation: Option<SshHostKeyRotationPreview>,
+    rotation_view: bool,
     audit: Option<SshHostTrustAudit>,
     receipt: Option<String>,
     ack: bool,
@@ -77,11 +101,37 @@ enum Report {
 }
 impl TrustPanel {
     fn run(&mut self, action: Action, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy
+            || (matches!(
+                &action,
+                Action::Import(_) | Action::ImportFile(_) | Action::ConfirmRotation(_)
+            ) && !self.ack)
+        {
             return;
         }
         self.busy = true;
+        if matches!(&action,Action::ConfirmRotation(p) if p.challenge.expires_at_ms<=now()) {
+            self.busy = false;
+            self.error = Some("轮换确认已过期，请重新探测".into());
+            cx.notify();
+            return;
+        }
+        let mutating = matches!(
+            &action,
+            Action::Import(_)
+                | Action::ImportFile(_)
+                | Action::Revoke(_)
+                | Action::ConfirmRotation(_)
+        );
         self.error = None;
+        let previous_rotation = if matches!(&action, Action::Rotate) {
+            self.rotation.take()
+        } else {
+            None
+        };
+        if matches!(&action, Action::ConfirmRotation(_)) {
+            self.rotation = None;
+        }
         let id = self.connection.id.clone();
         crate::backend::run(
             w,
@@ -110,6 +160,14 @@ impl TrustPanel {
                             }
                             Action::Audit => Report::Audit(ssh.host_trust_audit(&id).await?),
                             Action::Rotate => {
+                                if let Some(previous) = previous_rotation {
+                                    ssh.cancel_connection_attempt(
+                                        &id,
+                                        &previous.challenge.attempt_id,
+                                        &previous.challenge.challenge_id,
+                                    )
+                                    .await?;
+                                }
                                 Report::Rotation(ssh.begin_host_key_rotation(&id).await?)
                             }
                             Action::ConfirmRotation(p) => Report::Rotated(
@@ -125,11 +183,16 @@ impl TrustPanel {
                     })
                     .map_err(|e: SshError| e.to_string())
             },
-            |p, r, w, cx| {
+            move |p, r, w, cx| {
                 p.busy = false;
                 p.ack = false;
+                if mutating && r.is_ok() {
+                    crate::feedback::success("主机信任更改已提交", w, cx);
+                    let _ = p.parent.update(cx, |p, cx| p.load(w, cx));
+                }
                 match r {
                     Err(e) => {
+                        crate::feedback::error(e.clone(), w, cx);
                         p.error = Some(e);
                         p.file = None;
                     }
@@ -145,6 +208,7 @@ impl TrustPanel {
                     }
                     Ok(Report::File(v)) => {
                         p.file = Some(v);
+                        p.file_page = 0;
                         p.inspection = None;
                         p.audit = None;
                     }
@@ -159,12 +223,26 @@ impl TrustPanel {
                         p.run(Action::Load, w, cx);
                     }
                     Ok(Report::Revoked) => {
+                        p.revoking = None;
                         p.receipt = Some("撤销已提交，相关连接将失效".into());
                         p.run(Action::Load, w, cx);
                     }
-                    Ok(Report::Audit(v)) => p.audit = Some(v),
+                    Ok(Report::Audit(v)) => {
+                        p.audit = Some(v);
+                        p.audit_page = 0;
+                        p.dialogs.update(cx, |d, cx| d.title("主机信任审计", cx));
+                    }
                     Ok(Report::Rotation(v)) => {
+                        let delay = (v.challenge.expires_at_ms - now()).max(0) as u64;
+                        cx.spawn_in(w, async move |p, cx| {
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_millis(delay))
+                                .await;
+                            let _ = p.update(cx, |_, cx| cx.notify());
+                        })
+                        .detach();
                         p.rotation = Some(v);
+                        p.dialogs.update(cx, |d, cx| d.title("主机密钥轮换", cx));
                         p.inspection = None;
                         p.file = None;
                         p.audit = None;
@@ -176,7 +254,6 @@ impl TrustPanel {
                             v.disconnect_failed_ids.join(", ")
                         ));
                         p.rotation = None;
-                        p.run(Action::Load, w, cx);
                     }
                 }
             },
@@ -207,133 +284,4 @@ impl TrustPanel {
         }
     }
 }
-impl Render for TrustPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut body = div()
-            .id("ssh-trust-content")
-            .test_support()
-            .flex_shrink_0()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(format!(
-                "{}:{} · {}",
-                self.connection.host,
-                self.connection.port,
-                if self.connection.jump.is_some() {
-                    "SSH 跳板"
-                } else if self.connection.proxy.is_some() {
-                    "代理"
-                } else {
-                    "直连"
-                }
-            ));
-        if let Some(e) = &self.error {
-            body = body.child(e.clone());
-        }
-        if let Some(r) = &self.receipt {
-            body = body.child(r.clone());
-        }
-        for (i, r) in self.records.iter().enumerate() {
-            let fp = r.fingerprint.clone();
-            body = body.child(
-                crate::plugins::settings::controls::card(cx)
-                    .p_3()
-                    .gap_2()
-                    .child(format!(
-                        "{} · {}\n{}\n{} · 信任于 {} · 上次使用 {:?}",
-                        r.algorithm,
-                        if r.revoked { "已撤销" } else { "已信任" },
-                        r.fingerprint,
-                        r.source,
-                        r.trusted_at_ms,
-                        r.last_used_at_ms
-                    ))
-                    .child(
-                        Button::new(("ssh-revoke", i))
-                            .outline()
-                            .label("撤销信任")
-                            .disabled(self.busy || r.revoked)
-                            .on_click(cx.listener(move |_, _, w, cx| {
-                                let parent = cx.entity().downgrade();
-                                let fp = fp.clone();
-                                w.open_dialog(cx, move |dialog, _, cx| {
-                                    let parent = parent.clone();
-                                    let fp = fp.clone();
-                                    crate::theme::dialog(dialog, cx)
-                                        .title("撤销主机信任")
-                                        .child(format!("撤销 {fp} 将使相关活动连接失效。"))
-                                        .footer(
-                                            crate::plugins::settings::controls::confirmation_footer(
-                                            ),
-                                        )
-                                        .on_ok(move |_, w, cx| {
-                                            let _ = parent.update(cx, |p, cx| {
-                                                p.run(Action::Revoke(fp.clone()), w, cx)
-                                            });
-                                            true
-                                        })
-                                });
-                            })),
-                    ),
-            );
-        }
-        if self.records.is_empty() {
-            body = body.child("尚无应用信任记录");
-        }
-        body = body.child(self.reports(cx));
-        let reviewing = self.rotation.is_some();
-        body = body.child(
-            Switch::new("ssh-trust-management-ack")
-                .label("我已核对目标、路由及指纹，并确认执行所选操作")
-                .checked(self.ack)
-                .disabled(self.busy)
-                .on_click(cx.listener(|p, on, _, cx| {
-                    p.ack = *on;
-                    cx.notify();
-                })),
-        );
-        body.child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_2()
-                .child(
-                    Button::new("ssh-trust-inspect")
-                        .outline()
-                        .label("预览当前主机信任来源")
-                        .disabled(self.busy || reviewing)
-                        .on_click(cx.listener(|p, _, w, cx| p.run(Action::Inspect, w, cx))),
-                )
-                .child(
-                    Button::new("ssh-trust-file-preview")
-                        .outline()
-                        .label("预览 known_hosts 文件导入")
-                        .disabled(self.busy || reviewing)
-                        .on_click(cx.listener(|p, _, w, cx| p.run(Action::PreviewFile, w, cx))),
-                )
-                .child(
-                    Button::new("ssh-trust-audit")
-                        .outline()
-                        .label("审计记录")
-                        .disabled(self.busy || reviewing)
-                        .on_click(cx.listener(|p, _, w, cx| p.run(Action::Audit, w, cx))),
-                )
-                .child(
-                    Button::new("ssh-trust-rotation")
-                        .outline()
-                        .label("预览主机密钥轮换")
-                        .tooltip("仅探测服务器主机密钥，不进行用户认证")
-                        .disabled(self.busy || reviewing)
-                        .on_click(cx.listener(|p, _, w, cx| p.run(Action::Rotate, w, cx))),
-                )
-                .child(
-                    Button::new("ssh-trust-reload")
-                        .ghost()
-                        .label("刷新")
-                        .disabled(self.busy || reviewing)
-                        .on_click(cx.listener(|p, _, w, cx| p.run(Action::Load, w, cx))),
-                ),
-        )
-    }
-}
+mod layout;

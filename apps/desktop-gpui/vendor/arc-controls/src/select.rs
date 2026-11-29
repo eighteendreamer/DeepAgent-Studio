@@ -166,6 +166,7 @@ struct SelectInternal {
     trigger_bounds: Rc<RefCell<Option<Bounds<Pixels>>>>,
     menu_bounds: Rc<RefCell<Option<Bounds<Pixels>>>>,
     focus_handle: FocusHandle,
+    trigger_focus_handle: FocusHandle,
 }
 
 impl SelectInternal {
@@ -174,6 +175,7 @@ impl SelectInternal {
         initial_index: Option<usize>,
         now: f64,
         focus_handle: FocusHandle,
+        trigger_focus_handle: FocusHandle,
     ) -> Self {
         Self {
             open: false,
@@ -189,6 +191,7 @@ impl SelectInternal {
             trigger_bounds: Rc::new(RefCell::new(None)),
             menu_bounds: Rc::new(RefCell::new(None)),
             focus_handle,
+            trigger_focus_handle,
         }
     }
 }
@@ -244,6 +247,8 @@ pub struct Select {
     default_value: Option<SharedString>,
     disabled: bool,
     width: Option<Pixels>,
+    height: Pixels,
+    menu_min_width: Pixels,
     on_value_change: Option<SelectChangeHandler>,
 }
 
@@ -260,6 +265,8 @@ impl Select {
             default_value: None,
             disabled: false,
             width: None,
+            height: px(32.),
+            menu_min_width: px(0.),
             on_value_change: None,
         }
     }
@@ -308,6 +315,16 @@ impl Select {
         self.width = Some(width.into());
         self
     }
+    /// Match a taller form field without changing compact application defaults.
+    pub fn height(mut self, height: Pixels) -> Self {
+        self.height = height;
+        self
+    }
+    /// Let long option labels fit while keeping the trigger compact.
+    pub fn menu_min_width(mut self, width: Pixels) -> Self {
+        self.menu_min_width = width;
+        self
+    }
 
     pub fn on_value_change(
         mut self,
@@ -337,7 +354,13 @@ impl RenderOnce for Select {
 
         let state_id = ElementId::NamedChild(self.id.clone().into(), "__arc-select-state".into());
         let internal = window.use_keyed_state(state_id, cx, |_, cx| {
-            SelectInternal::new(initial_val.clone(), initial_idx, now, cx.focus_handle())
+            SelectInternal::new(
+                initial_val.clone(),
+                initial_idx,
+                now,
+                cx.focus_handle(),
+                cx.focus_handle(),
+            )
         });
 
         let current_value = self
@@ -524,6 +547,7 @@ impl RenderOnce for Select {
         }
 
         let trigger = BaseButton::new(trigger_id)
+            .track_focus(&snap.trigger_focus_handle)
             .accessibility_label(self.label.clone())
             .disabled(disabled)
             .on_click(move |_, window, cx| {
@@ -548,7 +572,7 @@ impl RenderOnce for Select {
             })
             .relative()
             .w_full()
-            .min_h(px(32.0))
+            .min_h(self.height)
             .px(Spacing::S3)
             .flex()
             .flex_row()
@@ -624,6 +648,7 @@ impl RenderOnce for Select {
             let options_for_key = self.options.clone();
             let on_change_key = self.on_value_change.clone();
             let focus_handle = snap.focus_handle.clone();
+            let trigger_focus_key = snap.trigger_focus_handle.clone();
             let menu_id = ElementId::NamedChild(self.id.clone().into(), "content".into());
 
             let shown_for_key = shown.clone();
@@ -651,6 +676,7 @@ impl RenderOnce for Select {
                     let opt_label = option.label.clone();
                     let opt_disabled = option.disabled;
                     let check_color = colors.foreground;
+                    let trigger_focus = snap.trigger_focus_handle.clone();
 
                     div()
                         .id(item_id)
@@ -705,6 +731,7 @@ impl RenderOnce for Select {
                             if let Some(cb) = &on_change {
                                 cb(&opt_val, window, cx);
                             }
+                            trigger_focus.focus(window, cx);
                             window.refresh();
                         })
                         .child(div().flex_1().min_w_0().truncate().child(opt_label))
@@ -757,11 +784,30 @@ impl RenderOnce for Select {
                             .role(Role::ListBox)
                             .track_focus(&focus_handle)
                             .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                                if !is_open {
+                                    return;
+                                }
+                                if matches!(
+                                    event.keystroke.key.as_str(),
+                                    "escape"
+                                        | "down"
+                                        | "arrowdown"
+                                        | "up"
+                                        | "arrowup"
+                                        | "home"
+                                        | "end"
+                                        | "enter"
+                                        | " "
+                                        | "space"
+                                ) {
+                                    cx.stop_propagation();
+                                }
                                 match event.keystroke.key.as_str() {
                                     "escape" => {
                                         int_key.update(cx, |s, _| {
                                             s.open = false;
                                         });
+                                        trigger_focus_key.focus(window, cx);
                                         window.refresh();
                                     }
                                     "down" | "arrowdown" => {
@@ -831,13 +877,22 @@ impl RenderOnce for Select {
                                             if let Some(cb) = &on_change_key {
                                                 cb(&next_val, window, cx);
                                             }
+                                            trigger_focus_key.focus(window, cx);
                                             window.refresh();
                                         }
                                     }
                                     _ => {}
                                 }
                             })
-                            .w(self.width.unwrap_or(px(200.0)))
+                            .w(self
+                                .menu_min_width
+                                .max(
+                                    snap.trigger_bounds
+                                        .borrow()
+                                        .map(|b| b.size.width)
+                                        .unwrap_or(px(200.)),
+                                )
+                                .min(window.viewport_size().width - px(16.)))
                             .relative()
                             .top(px(menu_y))
                             .p(px(6.0))

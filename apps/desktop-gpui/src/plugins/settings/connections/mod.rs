@@ -3,12 +3,16 @@ use gpui_kit::AppContext;
 mod agent_manager;
 mod credential_fields;
 mod credentials;
+mod dialogs;
 mod fields;
 mod flow;
 mod form;
 mod importer;
+mod layout;
 mod options;
 mod routing;
+#[cfg(test)]
+mod tests;
 mod trust;
 mod view;
 

@@ -1,27 +1,26 @@
 use super::{fields as f, form, view::ConnectionsPage};
+use arc_controls::{Button, ButtonVariant};
 use deepagent_ssh::*;
 use gpui_kit::{
-    base::Disableable,
-    component::{
-        button::{Button, ButtonVariants},
-        input::{InputEvent, InputState},
-        WindowExt,
-    },
+    component::input::{InputEvent, InputState},
     prelude::*,
     *,
 };
-pub(super) fn open(parent: WeakEntity<ConnectionsPage>, w: &mut Window, cx: &mut App) {
-    let editor = cx.new(|cx| Importer::new(parent, w, cx));
-    w.open_dialog(cx, move |dialog, _, cx| {
-        crate::theme::dialog(dialog, cx)
-            .title("导入 SSH 配置")
-            .width(px(500.))
-            .keyboard(!editor.read(cx).busy)
-            .close_button(!editor.read(cx).busy)
-            .child(editor.clone())
-    });
+pub(super) fn open(
+    parent: WeakEntity<ConnectionsPage>,
+    dialogs: Entity<super::dialogs::Dialogs>,
+    w: &mut Window,
+    cx: &mut App,
+) {
+    let editor = cx.new(|cx| Importer::new(parent, dialogs.clone(), w, cx));
+    let guard = editor.clone();
+    let mut spec = super::dialogs::Spec::new("导入 OpenSSH 配置", 460.);
+    spec.busy = std::rc::Rc::new(move |cx| guard.read(cx).busy);
+    dialogs.update(cx, |p, cx| p.push(editor, spec, w, cx));
 }
-struct Importer {
+pub(super) struct Importer {
+    dialogs: Entity<super::dialogs::Dialogs>,
+    aliases: Vec<String>,
     path: Entity<InputState>,
     alias: Entity<InputState>,
     preview: Option<SshConfigImportPreview>,
@@ -30,21 +29,31 @@ struct Importer {
     parent: WeakEntity<ConnectionsPage>,
 }
 impl Importer {
-    fn new(parent: WeakEntity<ConnectionsPage>, w: &mut Window, cx: &mut Context<Self>) -> Self {
-        let path = f::input("", false, w, cx);
+    fn new(
+        parent: WeakEntity<ConnectionsPage>,
+        dialogs: Entity<super::dialogs::Dialogs>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let path = cx.new(|cx| InputState::new(w, cx).placeholder("~/.ssh/config"));
         let alias = f::input("", false, w, cx);
         for input in [&path, &alias] {
-            cx.subscribe(input, |p, _, event, cx| {
+            cx.subscribe(input, |p, input, event, cx| {
                 if !matches!(event, InputEvent::Change) {
                     return;
                 }
                 p.preview = None;
+                if input.entity_id() == p.path.entity_id() {
+                    p.aliases.clear();
+                }
                 p.error = None;
                 cx.notify();
             })
             .detach();
         }
         Self {
+            dialogs,
+            aliases: Vec::new(),
             path,
             alias,
             preview: None,
@@ -54,6 +63,9 @@ impl Importer {
         }
     }
     fn preview(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
         self.busy = true;
         self.preview = None;
         let path = f::optional(&self.path, cx);
@@ -70,14 +82,18 @@ impl Importer {
                     ))
                     .map_err(|e| e.to_string())
             },
-            |p, r, _, _| {
+            |p, r, w, cx| {
                 p.busy = false;
                 match r {
                     Ok(v) => {
+                        p.aliases = v.aliases.clone();
                         p.preview = Some(v);
                         p.error = None;
                     }
-                    Err(e) => p.error = Some(e),
+                    Err(e) => {
+                        crate::feedback::error(e.clone(), w, cx);
+                        p.error = Some(e);
+                    }
                 }
             },
         );
@@ -86,39 +102,42 @@ impl Importer {
 }
 impl Render for Importer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut body = div()
+        let mut body = f::card(cx)
+            .p(px(12.))
             .flex()
             .flex_col()
             .gap_3()
-            .child(f::path(
-                "SSH config 文件（留空使用默认路径）",
-                &self.path,
-                self.busy,
-                cx,
-            ))
-            .child(f::field("主机别名", &self.alias, self.busy))
+            .child(f::path("导入 OpenSSH 配置", &self.path, self.busy, cx))
+            .child(f::field("Host 别名", &self.alias, self.busy))
             .child(
                 Button::new("ssh-import-preview")
-                    .outline()
-                    .label(if self.busy { "解析中…" } else { "预览" })
+                    .variant(ButtonVariant::Secondary)
+                    .label(if self.busy {
+                        "解析中…"
+                    } else {
+                        "预览配置"
+                    })
                     .disabled(self.busy)
                     .on_click(cx.listener(|p, _, w, cx| p.preview(w, cx))),
             );
+        if !self.aliases.is_empty() {
+            body = body.child(f::dropdown(
+                "ssh-import-alias-select",
+                f::value(&self.alias, cx),
+                self.aliases
+                    .iter()
+                    .map(|a| (a.clone(), a.clone()))
+                    .collect(),
+                self.busy,
+                cx,
+                |p, v, w, cx| {
+                    p.alias.update(cx, |s, cx| s.set_value(v, w, cx));
+                    p.preview = None;
+                    cx.notify();
+                },
+            ));
+        }
         if let Some(preview) = &self.preview {
-            for (i, alias) in preview.aliases.iter().enumerate() {
-                let alias = alias.clone();
-                body = body.child(
-                    Button::new(("ssh-import-alias", i))
-                        .ghost()
-                        .label(alias.clone())
-                        .disabled(self.busy)
-                        .on_click(cx.listener(move |p, _, w, cx| {
-                            p.alias
-                                .update(cx, |s, cx| s.set_value(alias.clone(), w, cx));
-                            p.preview(w, cx);
-                        })),
-                );
-            }
             if let Some(connection) = &preview.connection {
                 let connection = connection.clone();
                 body = body
@@ -134,23 +153,52 @@ impl Render for Importer {
                             ""
                         }
                     ))
+                    .child(format!(
+                        "IdentityFile：{}",
+                        if connection.target.identity_files.is_empty() {
+                            "—".into()
+                        } else {
+                            connection.target.identity_files.join(" · ")
+                        }
+                    ))
+                    .child(format!(
+                        "ProxyJump：{}",
+                        connection
+                            .jump
+                            .as_ref()
+                            .map(|j| format!(
+                                "{}@{}:{} · {}",
+                                j.username,
+                                j.host,
+                                j.port,
+                                j.identity_files.join(" · ")
+                            ))
+                            .unwrap_or_else(|| "—".into())
+                    ))
                     .child(
                         Button::new("ssh-import-apply")
-                            .primary()
+                            .variant(ButtonVariant::Primary)
                             .label("应用到新建表单")
                             .disabled(self.busy)
                             .on_click(cx.listener(move |p, _, w, cx| {
-                                w.close_dialog(cx);
-                                form::open_imported(connection.clone(), p.parent.clone(), w, cx);
+                                p.dialogs.update(cx, |d, cx| d.dismiss(w, cx));
+                                form::open_imported(
+                                    connection.clone(),
+                                    p.parent.clone(),
+                                    p.dialogs.clone(),
+                                    w,
+                                    cx,
+                                );
                             })),
                     );
+            }
+            if preview.connection.is_none() && preview.aliases.is_empty() {
+                body = body.child("未找到可导入的 Host 别名");
             }
         }
         if let Some(e) = &self.error {
             body = body.child(e.clone());
         }
-        body.child(
-            "仅解析所选文件；不会执行 ProxyCommand、Include 或打开私钥。应用后需检查表单并保存。",
-        )
+        body
     }
 }

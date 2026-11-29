@@ -140,6 +140,7 @@ async fn hooks_format_append_and_delete_use_real_controls_without_running_comman
 
 #[gpui_kit::test]
 async fn ssh_editor_saves_then_reopens_all_sections_without_connecting(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestQueryExt;
     let h = host::tests::open_with_height(cx, 1600.);
     navigate(h, "settings.connections", cx);
     cx.wait_for(h, Duration::from_secs(5), |w, _| {
@@ -171,8 +172,14 @@ async fn ssh_editor_saves_then_reopens_all_sections_without_connecting(cx: &mut 
         assert_eq!(saved[0].host, "fixture.invalid");
         w.click(("ssh-edit", 0usize), cx);
         w.click("ssh-advanced-toggle", cx);
+        let modal = w
+            .find_by_label("编辑 SSH 连接")
+            .path()
+            .last()
+            .unwrap()
+            .clone();
         w.scroll(
-            "dialog",
+            gpui_kit::ElementId::NamedChild(modal.into(), "scroll".into()),
             gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-420.))),
             cx,
         );
@@ -187,7 +194,7 @@ async fn ssh_editor_saves_then_reopens_all_sections_without_connecting(cx: &mut 
     })
     .await;
     cx.update_window(h, |_, w, cx| {
-        assert!(w.find("ssh-trust-management-ack").visible());
+        assert!(w.try_find("ssh-trust-management-ack").is_none());
         assert!(w.find("ssh-trust-content").visible());
         w.press("escape", cx);
     })

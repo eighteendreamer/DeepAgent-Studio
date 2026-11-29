@@ -1,13 +1,10 @@
 //! Adding an identity is a separate, reviewed action; saving a connection never invokes it.
 use super::fields as f;
+use arc_controls::{Button, ButtonVariant};
+use arc_gpui::ui::{Checkbox, CheckboxState};
 use deepagent_ssh::*;
 use gpui_kit::{
-    base::Disableable,
-    component::{
-        button::{Button, ButtonVariants},
-        input::{InputEvent, InputState},
-        switch::Switch,
-    },
+    component::input::{InputEvent, InputState},
     prelude::*,
     *,
 };
@@ -154,16 +151,33 @@ impl AgentManager {
 impl Render for AgentManager {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let disabled = self.busy || self.lock.get();
-        let mut body = crate::plugins::settings::controls::card(cx)
-            .p_4()
+        let mut body = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .border_t_1()
+            .pt(px(12.))
             .gap_2()
             .child(format!("向 {:?} Agent 添加身份", self.provider))
             .child(f::path("待添加身份文件", &self.path, disabled, cx))
-            .child(f::field("解锁口令", &self.passphrase, disabled))
-            .child(f::field("身份有效期（秒）", &self.lifetime, disabled))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(12.))
+                    .child(div().flex_1().min_w_0().child(f::field(
+                        "解锁口令",
+                        &self.passphrase,
+                        disabled,
+                    )))
+                    .child(div().flex_1().min_w_0().child(f::field(
+                        "身份有效期（秒）",
+                        &self.lifetime,
+                        disabled,
+                    ))),
+            )
             .child(
                 Button::new("ssh-agent-identity-preview")
-                    .outline()
+                    .variant(ButtonVariant::Secondary)
                     .label("预览身份指纹")
                     .disabled(disabled || f::value(&self.path, cx).trim().is_empty())
                     .on_click(cx.listener(|p, _, w, cx| p.run(false, w, cx))),
@@ -172,18 +186,18 @@ impl Render for AgentManager {
             body = body
                 .child(format!("{} · {}", i.algorithm, i.fingerprint))
                 .child(
-                    Switch::new("ssh-agent-add-authorize")
+                    Checkbox::new("ssh-agent-add-authorize")
                         .label("允许所选 Agent 在有效期内使用该身份签名")
                         .checked(self.authorized)
                         .disabled(disabled)
-                        .on_click(cx.listener(|p, on, _, cx| {
-                            p.authorized = *on;
+                        .on_checked_change(cx.listener(|p, on: &CheckboxState, _, cx| {
+                            p.authorized = *on == CheckboxState::Checked;
                             cx.notify();
                         })),
                 )
                 .child(
                     Button::new("ssh-agent-identity-add")
-                        .primary()
+                        .variant(ButtonVariant::Primary)
                         .label("添加身份")
                         .disabled(disabled || !self.authorized)
                         .on_click(cx.listener(|p, _, w, cx| p.run(true, w, cx))),

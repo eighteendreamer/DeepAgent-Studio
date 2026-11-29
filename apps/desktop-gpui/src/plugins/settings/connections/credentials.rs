@@ -6,6 +6,8 @@ use gpui_kit::{
 };
 use std::{cell::Cell, rc::Rc};
 pub(super) struct Credentials {
+    pub leading: Option<Entity<InputState>>,
+    pub show_certificate: bool,
     pub auth: SshAuthType,
     pub key: Entity<InputState>,
     pub content: Entity<TextareaState>,
@@ -26,6 +28,26 @@ pub(super) struct Credentials {
     pub error: Option<String>,
 }
 impl Credentials {
+    pub fn ready(&self, cx: &App) -> bool {
+        match self.auth {
+            SshAuthType::KeyFile => !value(&self.key, cx).trim().is_empty(),
+            SshAuthType::KeyContent => {
+                self.saved_key || !self.content.read(cx).value().trim().is_empty()
+            }
+            SshAuthType::Chain => {
+                !self.factors.is_empty()
+                    && self.factors.iter().all(|f| {
+                        let f = f.read(cx);
+                        if f.auth == SshAuthType::Password {
+                            f.saved_password || !value(&f.password, cx).is_empty()
+                        } else {
+                            f.ready(cx)
+                        }
+                    })
+            }
+            _ => true,
+        }
+    }
     pub fn new(
         auth: SshAuthType,
         lock: Rc<Cell<bool>>,
@@ -35,6 +57,8 @@ impl Credentials {
         let content = cx.new(|cx| TextareaState::new(w, cx));
         cx.observe(&content, |_, _, cx| cx.notify()).detach();
         let page = Self {
+            leading: None,
+            show_certificate: true,
             auth,
             key: input("", false, w, cx),
             content,
@@ -110,6 +134,12 @@ impl Credentials {
             cx,
         );
         c.factors = Self::factors(&dto.authentication_factors, c.lock.clone(), w, cx);
+        if matches!(
+            c.auth,
+            SshAuthType::Agent | SshAuthType::OpenSshAgent | SshAuthType::Pageant
+        ) {
+            c.probe(w, cx);
+        }
         c
     }
     pub fn restore(
@@ -217,6 +247,12 @@ impl Credentials {
         if auth == SshAuthType::Chain {
             self.add_factor(w, cx);
         }
+        if matches!(
+            auth,
+            SshAuthType::Agent | SshAuthType::OpenSshAgent | SshAuthType::Pageant
+        ) {
+            self.probe(w, cx);
+        }
         cx.notify();
     }
     pub fn add_factor(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -285,16 +321,14 @@ impl Credentials {
 pub(super) fn methods(factor: bool) -> Vec<(String, String)> {
     let mut methods = vec![
         ("password", "密码"),
-        ("key_file", "身份文件"),
+        ("key_file", "密钥文件"),
         ("key_content", "私钥内容"),
     ];
     if !factor {
         methods.extend([
-            ("agent", "SSH Agent（自动）"),
-            ("openssh_agent", "OpenSSH Agent"),
-            ("pageant", "Pageant"),
-            ("auto_public_key", "默认公钥身份"),
-            ("chain", "认证链"),
+            ("agent", "SSH Agent"),
+            ("auto_public_key", "自动公钥（Agent 与默认密钥）"),
+            ("chain", "多凭据认证"),
         ]);
     }
     methods
@@ -303,6 +337,9 @@ pub(super) fn methods(factor: bool) -> Vec<(String, String)> {
         .collect()
 }
 pub(super) fn auth_key(auth: SshAuthType) -> String {
+    if matches!(auth, SshAuthType::OpenSshAgent | SshAuthType::Pageant) {
+        return "agent".into();
+    }
     serde_json::to_value(auth)
         .unwrap()
         .as_str()

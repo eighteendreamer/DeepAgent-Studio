@@ -868,3 +868,24 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - 先用新断言复现4项原实现失败，再验证当前正常GPUI工作区12项相关测试全部通过，覆盖统一提示、真实存储重读、保存中编辑保护、失败重试、窄窗、项目行尺寸/语义/留白/加号/Enter和Space、脚本平台与操作CRUD及原Host入口。最终 `cargo check`、all-targets Clippy（`-D warnings`）、fmt和实际程序build通过；保留既有LNK4098链接提示。仅命令内将应用dev/test优化设为0，未修改profile或与源码快照共享target。日志 `.tmp/gpui-r037-{before,tests-final,check,clippy,fmt,build}.log`。
 - computer-use在 `.tmp/gpui-fix-r037/user-data` 独立测试数据库窗口核对蓝色紧凑保存按钮、右上角成功Notification及自动消失、无行内成功文字、无内层项目按钮框、整行留白进入Rust项目和右侧加号进入前端项目；数据库来自先前禁用插件的测试数据备份，没有改正式偏好或执行脚本/Git操作。窗口检查没有做逐帧录屏或帧率量化，动效沿用Arc/Kit既有实现；多DPI/IME、真实执行入口仍按R035/R036保留。
 - 本轮未修改后端契约、旧React/Tauri或其他未提交设置内容，未重复根workspace和旧前端构建。旧前端保留，正式切换仍为0，桌宠继续暂缓。
+
+## R038：连接设置按旧版复现并使用 Arc SDK 组件（2026-11-29）
+
+先读取旧 ConnectionsSettings、SshConnectionDialog、SshAuthenticationFields、SshConfigImport、SshHostTrustField/Manager/Audit/Rotation、Proxy/Jump/Timing/Advanced、中文文案与Tauri command，核对原生 backend/connections 和现有 SshService。继续使用 crates.io arc-gpui 0.1.0，未增加依赖或改动共享SSH协议/凭据存储、旧React/Tauri。
+
+- 连接分类保留独立目录与注册入口，列表布局拆至layout.rs：700px居中、原标题/SSH小标题、空状态图标、服务器图标/名称/地址/错误、Arc状态Badge及测试/编辑/删除、主机信任、新建和OpenSSH导入。移除旧原生页额外常驻刷新按钮，读取失败才提供重试；删除沿旧版直接调用原remove服务，不额外增加确认步骤。补充Laptop打包图标。
+- 新建/编辑统一460px居中弹窗，名称整行，主机/88px端口同行，用户名/认证方式同行；密码、密钥文件、私钥内容、SSH Agent、自动公钥、多凭据认证六种主入口按旧版顺序，Agent子菜单保留自动/OpenSSH/Pageant、身份下拉与探测，默认密钥发现改为下拉选择，认证因素仍可排序/移除/添加。基础字段直接使用已发布Arc Input/Textarea，按钮和Select沿用紧凑Arc适配，Switch/Checkbox/Accordion/Badge直接来自SDK。保持保存与取消、Enter提交、保存错误保留草稿与Notification反馈，不显示Alert或加载圆圈。
+- 高级设置默认折叠，使用Arc Accordion测量高度/弹簧/箭头动效；证书放在高级区，提供known_hosts输入与只读检查、Strict/AcceptNew策略、代理/跳板、四项时序、旧算法、Agent转发/提供方、X11和Agent身份管理。输入/下拉尺寸对齐；高级区滚动，保存/取消固定在底栏。未知身份不自动信任，AcceptNew继续由原服务按用户保存的策略处理。
+- **本地呈现适配**：已发布Arc Dialog固定画廊尺寸且每次render抢焦点，无法直接承载这里的受控表单。因此vendor/arc-controls新增紧凑Dialog，复用SDK的ArcPresence、smooth spring和dialog_card_y_offset，应用类别内dialogs.rs仅管理模态内容、忙碌关闭保护、退出保留和焦点恢复；Kit base负责focus trap/窗口锚定。没有第二套SSH运行链或动画物理。编辑/导入透明背景，信任管理有遮罩，不新增弹窗阴影；底栏和滚动体分开。标题为普通紧凑标题，不声称复刻SDK展示页的SwapText标题动效。
+- 修复共享Select组合边界：弹窗位于菜单之下；菜单宽度跟随触发器，认证长选项可指定更宽浮层，普通触发高度默认不变。触发器和菜单拥有不同FocusHandle，选择或Esc关闭菜单后还焦点到触发器，退出中的菜单不再吞掉父弹窗Esc；避免“一个Esc把表单也关了”或关闭菜单后失焦。文件选择按钮与输入底边对齐。
+- OpenSSH导入提供原生文件选择、默认路径占位、Host别名、可选别名下拉、后台真实解析、有效地址/端口/用户/IdentityFile/ProxyJump预览，再回填新建表单；预览/应用均不保存，最终保存才调用原接口。更换路径会清除旧别名列表，输入变化清除旧预览；原解析器继续限制Include/ProxyCommand等能力，不私自执行命令或读取私钥。
+- 测试按钮在行内显示测试中，走原begin_connection、主机密钥/认证挑战、respond与cancel接口；只有需要确认/认证时显示Arc模态，普通成功/失败回列表并用Notification提示。同一次获准transport通过generation校验后执行echo ok，检查退出码；失败不会被简单列表重读覆盖为“未知”。没有为测试创建第二个未获准连接。
+- 主机信任620px弹窗按旧版显示算法/状态、指纹、来源、本地日期时间和最近成功认证；撤销先行内确认。轮换、审计分别切换管理内容；进入轮换不自动联网，显式探测后才能核验/确认，支持过期禁用与取消。known_hosts当前目标预览、批量文件预览、核验Checkbox、确认导入/取消、提交回执、刷新保留原服务边界；批量报告每页100条，审计逆序每页10条。导入/撤销/轮换后刷新列表，相关会话失效仍由原服务处理，不因关闭弹窗撤回已提交写入。
+
+验证：
+
+- 当前正常GPUI工作区相关32项通过，覆盖真实控件/存储保存重读、双列与440×500窄窗、固定底栏、初始折叠、认证下拉与Esc顺序/焦点恢复、Enter保存、导入解析和回填不落库、文件选择取消/成功、失败保留/重试/删除、原凭据适配及因素/代理身份变化清理、主机信任导入/撤销及审计、批量报告分页/核验，以及共享Select对应外观页回归。仅TCP拒绝路径使用本机临时关闭端口，未访问外部服务器。日志 .tmp/gpui-connections-validation.log；另有针对性焦点回归日志gpui-connections-focus-test.log。
+- 当前工作区all-targets Clippy（-D warnings）通过；格式检查和实际程序构建通过，使用本workspace自己的target，不与源码快照共享。命令内仅设置应用dev/test opt-level=0，未改Cargo profiles；已知LNK4098链接提示保留。日志 .tmp/gpui-connections-{clippy-final2,fmt-verified,build-verified}.log。未修改公共后端契约，因此未重复根workspace和旧Tauri/Vite构建，不宣称其他未提交设置/SSH改动完整测试全绿。
+- computer-use使用.tmp/gpui-connections-r038/user-data独立测试数据库核对空列表/按钮、原生居中弹窗、双列、认证菜单、高级区展开和滚动/固定底栏、取消关闭；实际输入独立preview-config和preview别名，调用原解析器得到preview.invalid:2202并回填新建表单，随后取消。最终正常构建另复核Laptop图标、认证长选项完整显示、Esc先关闭菜单再关闭表单，以及文件选择按钮底部对齐。没有在原生窗口保存凭据、调用系统Agent签名、探测真实SSH或改正式信任数据。带记录的连接卡片/信任管理由上述真实控件与存储回归覆盖；动效沿用Arc内核，未做逐帧/帧率量化。
+
+保留项：真实SSH成功登录、主机首次/变更确认与键盘交互认证的远端端到端验收、系统Agent和X11服务、真实密钥轮换/活动Terminal清理、多DPI/IME及退出稳定性没有在本轮实际环境验证。远程文件/终端工作台入口仍是原迁移状态，本轮是设置里的连接管理，不能据此宣称整个远程工作台完成。旧前端保留，正式切换仍为0，桌宠继续暂缓。

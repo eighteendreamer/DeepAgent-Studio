@@ -1,12 +1,9 @@
 use super::{super::controls as ui, credentials::Credentials, fields as f};
+use arc_controls::{Button, ButtonVariant};
+use arc_gpui::ui::Switch;
 use deepagent_ssh::*;
 use gpui_kit::{
-    base::Disableable,
-    component::{
-        button::{Button, ButtonVariants},
-        input::{InputEvent, InputState},
-        switch::Switch,
-    },
+    component::input::{InputEvent, InputState},
     prelude::*,
     *,
 };
@@ -182,11 +179,13 @@ impl Routing {
 impl Render for Routing {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let disabled = self.lock.get();
-        let mut body = ui::card(cx)
-            .p_4()
+        let mut body = div()
+            .w_full()
+            .flex()
+            .flex_col()
             .gap_3()
             .child("连接路由")
-            .child(ui::dropdown(
+            .child(f::dropdown(
                 "ssh-proxy-mode",
                 self.mode.clone(),
                 [
@@ -225,7 +224,7 @@ impl Render for Routing {
                 ))
                 .child(
                     Button::new("proxy-clear-password")
-                        .ghost()
+                        .variant(ButtonVariant::Ghost)
                         .label("清除已保存代理密码")
                         .disabled(disabled || !self.saved_password)
                         .on_click(cx.listener(|p, _, w, cx| {
@@ -242,7 +241,7 @@ impl Render for Routing {
             Switch::new("ssh-jump-enabled")
                 .checked(self.jump_enabled)
                 .disabled(disabled)
-                .on_click(cx.listener(|p, on, _, cx| {
+                .on_checked_change(cx.listener(|p, on: &bool, _, cx| {
                     p.jump_enabled = *on;
                     cx.notify();
                 })),
@@ -276,7 +275,7 @@ pub(super) fn policy<V: 'static>(
     cx: &mut Context<V>,
     change: impl Fn(&mut V, SshHostKeyPolicy, &mut Window, &mut Context<V>) + 'static,
 ) -> impl IntoElement {
-    ui::dropdown(
+    f::dropdown(
         id,
         if value == SshHostKeyPolicy::Strict {
             "strict"
@@ -285,8 +284,11 @@ pub(super) fn policy<V: 'static>(
         }
         .into(),
         vec![
-            ("strict".into(), "严格校验已知主机".into()),
-            ("accept_new".into(), "未知主机需确认后信任".into()),
+            ("strict".into(), "Strict · 严格校验（默认）".into()),
+            (
+                "accept_new".into(),
+                "AcceptNew · 首次自动信任（TOFU）".into(),
+            ),
         ],
         disabled,
         cx,
