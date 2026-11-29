@@ -12,6 +12,7 @@ pub mod automation;
 pub mod connections;
 mod extensions;
 pub mod hooks;
+pub mod knowledge;
 pub mod mcp;
 pub mod plugins;
 mod preferences;
@@ -26,6 +27,7 @@ pub struct Services {
     pub settings: Arc<SettingsService>,
     pub archives: ArchiveService,
     pub costs: Arc<deepagent_app_core::CostService>,
+    pub knowledge: Arc<deepagent_app_core::KnowledgeService>,
     pub trust: deepagent_app_core::TrustService,
     pub session_state: deepagent_app_core::session_state_service::SessionStateService,
     pub models: deepagent_app_core::harness_model_service::HarnessModelService,
@@ -74,6 +76,11 @@ impl Services {
         #[cfg(not(test))]
         let workspace_root =
             std::env::current_dir().map_err(|e| format!("读取原自动化工作目录失败：{e}"))?;
+        let knowledge = Arc::new(
+            deepagent_app_core::KnowledgeService::open(&workspace_root, db.data_root())
+                .map_err(|e| format!("打开共享知识库失败：{e}"))?,
+        );
+        knowledge.attach_personalization(settings.clone());
         let chat = Arc::new(
             deepagent_app_core::ChatService::new(
                 db.clone(),
@@ -83,6 +90,7 @@ impl Services {
             )
             .with_projects(projects)
             .with_cost(costs.clone())
+            .with_knowledge(knowledge.clone())
             .with_skills(skill_registry)
             .with_mcp(ext.mcp.clone())
             .with_plugins(ext.plugins()?),
@@ -116,6 +124,7 @@ impl Services {
             skills,
             async_runtime,
             costs,
+            knowledge,
             trust: deepagent_app_core::TrustService::new(db.clone()),
             session_state: deepagent_app_core::session_state_service::SessionStateService::new(
                 db.clone(),
@@ -127,17 +136,7 @@ impl Services {
     }
 
     pub fn reset_memories(&self) -> Result<usize> {
-        let root = self.db.data_root();
-        let project = deepagent_app_core::ProjectService::new(self.db.clone())
-            .active()
-            .map_err(|e| e.to_string())?
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| root.to_path_buf());
-        let knowledge =
-            deepagent_app_core::knowledge_service::KnowledgeService::open(&project, root)
-                .map_err(|e| e.to_string())?;
-        knowledge.attach_personalization(self.settings.clone());
-        knowledge
+        self.knowledge
             .reset_conversation_memories()
             .map_err(|e| e.to_string())
     }

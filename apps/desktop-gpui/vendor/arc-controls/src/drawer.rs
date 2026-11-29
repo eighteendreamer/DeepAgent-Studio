@@ -12,6 +12,7 @@ use arc_gpui::ui::overlay::drawer::{
 use gpui_kit::{prelude::*, *};
 use std::{cell::RefCell, rc::Rc};
 type Close = Rc<dyn Fn(&mut Window, &mut App)>;
+type Outside = Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
 #[derive(Clone)]
 struct State {
     open: bool,
@@ -38,6 +39,7 @@ pub struct Drawer {
     header: AnyElement,
     body: AnyElement,
     close: Close,
+    outside: Option<Outside>,
 }
 impl Drawer {
     pub fn new(
@@ -57,6 +59,7 @@ impl Drawer {
             header: header.into_any_element(),
             body: body.into_any_element(),
             close: Rc::new(close),
+            outside: None,
         }
     }
     pub fn open(mut self, value: bool) -> Self {
@@ -65,6 +68,14 @@ impl Drawer {
     }
     pub fn width(mut self, value: f32) -> Self {
         self.width = value;
+        self
+    }
+    /// Let a contained host exclude its toolbar and nested overlays from outside dismissal.
+    pub fn on_interact_outside(
+        mut self,
+        callback: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.outside = Some(Rc::new(callback));
         self
     }
     pub fn colors(mut self, surface: Hsla, border: Hsla) -> Self {
@@ -161,6 +172,7 @@ impl RenderOnce for Drawer {
         let bounds = snap.bounds.clone();
         let events = internal.clone();
         let close = self.close.clone();
+        let on_outside = self.outside;
         let probe = canvas(
             move |rect, _, _| *bounds.borrow_mut() = Some(rect),
             move |_, _, w, _| {
@@ -176,7 +188,11 @@ impl RenderOnce for Drawer {
                                 .borrow()
                                 .is_some_and(|b| !b.contains(&e.position))
                         {
-                            close_outside(w, cx);
+                            if let Some(callback) = &on_outside {
+                                callback(e, w, cx);
+                            } else {
+                                close_outside(w, cx);
+                            }
                         }
                     });
                 }
@@ -257,6 +273,7 @@ impl RenderOnce for Drawer {
             .flex()
             .flex_col()
             .overflow_hidden()
+            .occlude()
             .border_l_1()
             .border_color(self.border)
             .bg(self.surface)

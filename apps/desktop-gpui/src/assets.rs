@@ -10,6 +10,7 @@ pub struct StudioAssets;
 gpui_kit::assets::icon_assets!(AboutIcons, [CodeXml, Monitor, Cpu, Bot, Database]);
 gpui_kit::assets::icon_assets!(SkillsIcons, [Code, Box, PenLine, Terminal, Github, Star]);
 gpui_kit::assets::icon_assets!(PluginIcons, [Pause, Play]);
+gpui_kit::assets::icon_assets!(KnowledgeIcons, [TriangleAlert, Wrench, StickyNote]);
 gpui_kit::assets::icon_assets!(
     AutomationIcons,
     [
@@ -179,6 +180,9 @@ impl AssetSource for StudioAssets {
         if let Some(bytes) = AutomationIcons.load(path)? {
             return Ok(Some(bytes));
         }
+        if let Some(bytes) = KnowledgeIcons.load(path)? {
+            return Ok(Some(bytes));
+        }
         gpui_kit::assets::Assets.load(path)
     }
 
@@ -190,6 +194,7 @@ impl AssetSource for StudioAssets {
         paths.extend(SkillsIcons.list(path)?);
         paths.extend(PluginIcons.list(path)?);
         paths.extend(AutomationIcons.list(path)?);
+        paths.extend(KnowledgeIcons.list(path)?);
         paths.extend(
             FILES
                 .iter()

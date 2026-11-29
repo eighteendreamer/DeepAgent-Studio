@@ -1,90 +1,142 @@
+use crate::backend::{self, knowledge};
+use deepagent_app_core::KnowledgeDto;
 use gpui_kit::{
-    assets::IconName,
-    component::{
-        button::{Button, ButtonVariants},
-        input::{Input, InputState},
-        Selectable,
-    },
-    prelude::*,
+    component::input::{InputEvent, InputState},
     *,
 };
+
 pub struct KnowledgePage {
-    graph: bool,
-    search: Entity<InputState>,
+    pub(super) search: Entity<InputState>,
+    pub(super) data: Option<knowledge::Snapshot>,
+    pub(super) loading: bool,
+    pub(super) busy: bool,
+    pub(super) error: Option<String>,
+    pub(super) selected: Option<KnowledgeDto>,
+    pub(super) editor: Option<Entity<super::editor::Editor>>,
+    pub(super) drawer_open: bool,
+    pub(super) width: f32,
+    pub(super) dialog_open: bool,
+    pub(super) detail_focus: FocusHandle,
+    pub(super) body_bounds: Option<Bounds<Pixels>>,
+    pub(super) settings_open: bool,
 }
 impl KnowledgePage {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self {
-            graph: true,
-            search: cx.new(|cx| InputState::new(window, cx).placeholder("搜索知识库")),
-        }
+    pub fn new(w: &mut Window, cx: &mut Context<Self>) -> Self {
+        let search = cx.new(|cx| InputState::new(w, cx).placeholder("搜索标题、正文或标签"));
+        cx.subscribe(&search, |_, _, e, cx| {
+            if matches!(e, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
+        let mut p = Self {
+            search,
+            data: None,
+            loading: false,
+            busy: false,
+            error: None,
+            selected: None,
+            editor: None,
+            drawer_open: false,
+            width: 1200.,
+            dialog_open: false,
+            detail_focus: cx.focus_handle(),
+            body_bounds: None,
+            settings_open: false,
+        };
+        p.load(false, w, cx);
+        p
     }
-}
-impl Render for KnowledgePage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut modes = div().flex().flex_wrap().gap_2();
-        for (id, label, icon, graph) in [
-            ("knowledge-graph", "图谱", IconName::Network, true),
-            ("knowledge-list", "列表", IconName::List, false),
-        ] {
-            modes = modes.child(
-                Button::new(id)
-                    .ghost()
-                    .icon(icon)
-                    .label(label)
-                    .selected(self.graph == graph)
-                    .on_click(cx.listener(move |page, _, _, cx| {
-                        page.graph = graph;
-                        cx.notify();
-                    })),
-            );
+    pub(super) fn load(&mut self, rescan: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.loading || self.busy {
+            return;
         }
-        crate::ui::page("knowledge-page", "知识库", "浏览和管理项目知识。", cx)
-            .child(
-                Input::new(&self.search)
-                    .accessibility_id("knowledge-search")
-                    .aria_label("搜索知识库"),
-            )
-            .child(modes)
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(crate::ui::unavailable(
-                        "knowledge-drafts",
-                        "待审核",
-                        IconName::Inbox,
-                    ))
-                    .child(crate::ui::unavailable(
-                        "knowledge-refresh",
-                        "刷新",
-                        IconName::RefreshCw,
-                    ))
-                    .child(crate::ui::unavailable(
-                        "knowledge-settings",
-                        "设置",
-                        IconName::SlidersHorizontal,
-                    ))
-                    .child(crate::ui::unavailable(
-                        "knowledge-new",
-                        "新建知识",
-                        IconName::Plus,
-                    )),
-            )
-            .child(
-                div()
-                    .id("knowledge-content")
-                    .test_support()
-                    .aria_label(if self.graph { "图谱" } else { "列表" })
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .child(crate::ui::pending(
-                        IconName::BookOpen,
-                        "知识数据尚未接入，请使用原桌面端。",
-                        cx,
-                    )),
-            )
+        self.loading = true;
+        backend::run(
+            w,
+            cx,
+            move |s| knowledge::load(s, rescan),
+            |p, r, _, _| {
+                p.loading = false;
+                match r {
+                    Ok(data) => {
+                        if let Some(entry) = &p.selected {
+                            p.selected = data.entries.iter().find(|e| e.id == entry.id).cloned();
+                            if p.selected.is_none() && p.editor.is_none() {
+                                p.drawer_open = false;
+                            }
+                        }
+                        p.data = Some(data);
+                        p.error = None;
+                    }
+                    Err(e) => p.error = Some(e),
+                }
+            },
+        );
+        cx.notify();
+    }
+    pub(super) fn filtered(&self, cx: &App) -> Vec<&KnowledgeDto> {
+        let q = self.search.read(cx).value().trim().to_lowercase();
+        self.data
+            .as_ref()
+            .map(|d| {
+                d.entries
+                    .iter()
+                    .filter(|e| super::model::matches(e, &q))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+    pub(super) fn select(&mut self, entry: KnowledgeDto, cx: &mut Context<Self>) {
+        if self.drawer_open && self.editor.is_some() || self.busy {
+            return;
+        }
+        self.editor = None;
+        self.selected = Some(entry);
+        self.drawer_open = true;
+        cx.notify();
+    }
+    pub(super) fn edit(
+        &mut self,
+        entry: Option<KnowledgeDto>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy || self.loading || self.data.is_none() {
+            return;
+        }
+        self.selected = entry.clone();
+        let owner = cx.entity().downgrade();
+        self.editor = Some(cx.new(|cx| super::editor::Editor::new(owner, entry, w, cx)));
+        self.drawer_open = true;
+        cx.notify();
+    }
+    pub(super) fn close(&mut self, cx: &mut Context<Self>) {
+        if self.busy || self.dialog_open || self.settings_open {
+            return;
+        }
+        self.drawer_open = false;
+        cx.notify();
+    }
+    pub(super) fn cancel_edit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        if self.selected.is_some() {
+            self.editor = None;
+            self.detail_focus.focus(w, cx);
+        } else {
+            self.drawer_open = false;
+        }
+        cx.notify();
+    }
+    pub(super) fn mode(&mut self, graph: bool, cx: &mut Context<Self>) {
+        if graph || self.busy || (self.drawer_open && self.editor.is_some()) {
+            return;
+        }
+        self.drawer_open = false;
+        self.selected = None;
+        self.editor = None;
+        cx.notify();
     }
 }

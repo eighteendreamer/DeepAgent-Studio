@@ -44,7 +44,7 @@
 | N02 | 搜索弹窗 | SearchModal、CommandPalette | `src/features/search/` | 预览已验证（框架） | 输入自动聚焦、Esc/外部/关闭按钮关闭、焦点恢复、重开清空查询；近期会话、正文搜索、缓存/重试、结果导航与快捷键未接入 | 旧应用 |
 | N03 | 更多入口菜单 | AppNavigationRail OVERFLOW_NAV | `src/host/more_menu.rs` | 预览已验证（框架） | 右侧弹出插件/自动化/无限画布/远程连接，切换及选中样式；原 SlidingPill/MorphingMenu 精确动效未等价迁移 | 旧应用 |
 | F01 | 技能页面 | SkillsView | `src/plugins/skills/`、`src/backend/skills.rs` | 预览已验证（部分，R027） | 已接共享目录、市场搜索/分页、详情抽屉、ZIP 导入、安装审查/确认、卸载与密钥配置；真实公网安装和 AI 审查、跨 DPI/IME 仍待验收，详见 R027 | 旧页面 |
-| F02 | 知识库页面框架 | KnowledgeView、KnowledgeGraph | `src/plugins/knowledge/` | 预览已验证（框架） | 搜索输入、图谱/列表模式与动作位置；知识数据、图谱显示、编辑/审核、自动捕获设置均未迁移 | 旧页面 |
+| F02 | 知识库列表与管理 | KnowledgeView、KnowledgeGraph | `src/plugins/knowledge/`、`src/backend/knowledge.rs` | 预览已验证（列表与管理） | R031：默认列表、搜索、详情/编辑抽屉、CRUD、草稿审核和共享开关；图谱按用户决定等待Arc-rs，文本框手动改高未迁移 | 旧页面 |
 | F03 | 插件管理 | PluginsViewReal | `src/plugins/extensions/`、`src/backend/plugins.rs` | 预览已验证（管理功能） | R029：真实列表/图标、来源分类与搜索、整页详情、启停/依赖确认、创建、目录/ZIP 扫描安装、个人卸载保留数据；共用 AppCore 及运行时准备。工作台内容、外部插件运行与生产切换仍分开验收 | 旧页面 |
 | F04 | 自动化管理 | AutomationView | `src/plugins/automation/`、`src/backend/automation.rs` | 预览已验证（管理功能） | R030：空页/模板/帮助/自定义计划、真实列表/创建/二次删除、原调度器与退出取消适配；聊天入口仅预填，真实模型到点执行及退出稳定性待验收 | 旧页面 |
 | F05 | 远程连接页面框架 | RemoteSidebar、RemoteEmptyState | `src/plugins/remote/`、`src/ui/sidebar_layout.rs` | 预览已验证（框架） | 对齐返回主窗口、选择连接和原空状态；共用侧栏布局，收起/展开/调宽恢复，返回进入前页面；选择弹窗仅框架，创建/导入、SSH 配置/信任/连接、终端/传输均未接入 | 旧页面 |
@@ -68,7 +68,7 @@
 | --- | --- | --- |
 | 开始 / 聊天 | StartView、ChatView、Composer、chat-timeline | 对话布局框架实现中（D01～D04）；真实项目/环境、附件/发送、消息/工具/审批/取消/replay 待迁移 |
 | 技能 / 插件 | SkillsView、PluginsViewReal | 技能发现、详情、市场和安装链见 R027（F01）；插件管理、详情、扫描安装/创建/启停、生命周期读取见 R029（F03），工作台与外部运行仍待验收 |
-| 自动化 / 知识库 | AutomationView、KnowledgeView、KnowledgeGraph | 自动化管理与共享调度器见R030（F04），主聊天创建发送仍待完善；知识库图谱/检索业务仍待迁移（F02） |
+| 自动化 / 知识库 | AutomationView、KnowledgeView、KnowledgeGraph | 自动化管理与共享调度器见R030（F04），主聊天创建发送仍待完善；知识库列表、抽屉/审核与共享服务见R031（F02），图谱等待Arc-rs组件 |
 | 远程 / 文件 / Git | remote、FilesPlugin、FilePreviewPlugin、git | 远程页面框架已加入（F05）；SSH 信任、连接、传输、预览、diff 等待迁移 |
 | 设置：基础 | General、Personalize、Appearance、Shortcuts、About | General、Personalize 内容与服务接入见 R013；Appearance 见 R014；Shortcuts 本批内容与消费端缺项见 R015；About 缺项保留 |
 | 设置：运行与开发 | Models、Env、MCP、Hooks、Config、Computer、Browser、RuntimeResource、Git、Worktree | Config、Models、Browser、Git 已有内容及服务接入，Computer/Worktree 对齐原版现有行为；Env、MCP、Hooks、RuntimeResource 本批接入与验收见 R015 |
@@ -762,3 +762,29 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - 日志 `.tmp/gpui-automation-{check,clippy,fmt,final-tests}.log`、`gpui-automation-preview-{tests,all-tests-final,clippy,build-final,stderr}.log`。迁移功能记录与旧端回退边界保留；其余并行设置/共享内核改动不包含在本轮提交。
 
 正式切换仍为0，桌宠继续暂缓。
+
+## R031：知识库列表、抽屉与原知识服务迁移（2026-11-29）
+
+用户最新决定：图谱先不实现，等待 Arc-rs 图谱 UI 组件发布后接入；本轮默认显示列表，图谱入口禁用。原 Tauri/React 保留，桌宠不在范围内。
+
+- 先核对旧 KnowledgeView.tsx / CSS、KnowledgeGraph 与 scene/data、中文文案、api.ts、全部 kb_* commands、KnowledgeService 及 ChatService 的知识注入/项目绑定。详细映射及最初 gpui_interop 兼容调研见 `gpui-knowledge-migration.md`；没有新增渲染依赖或静态假图谱。
+- 独立知识库目录包含 view（状态/异步）、layout（工具栏/列表）、model（类型/搜索/标签）、detail（右侧详情）、editor（新建/编辑）、dialogs（草稿/删除/设置）、tests。沿用公共项目侧栏和总路由。工具栏显示标题/数量、搜索、图谱/列表、草稿数、重扫、设置和新建；列表限宽1024px，按宽度一至三列，六类图标/颜色、标题与单行摘要、选中态均对照原版。
+- 搜索即时匹配标题、正文和标签，大小写不敏感，支持清空与无结果态。列表筛选只保留引用，摘要仅读取前160个字符作显示截断，不为每张卡复制整篇正文；完整原文仍用于搜索、详情和保存。
+- 复用紧凑 Arc Drawer 的弹簧/拖动交互：宽屏480px、窄屏全宽，详情显示类型/作用域/标签与可选择的原样正文，独立纵向滚动。新建/编辑提供标题、六类类型、作用域、逗号标签、多行正文和固定底部取消/保存；空标题或正文禁用保存，保存中阻止重复提交/关闭，失败保留输入；取消编辑回详情，新建取消关闭。保存/取消后恢复详情焦点，修复输入框销毁后 Esc 失效。
+- 工具栏草稿 Dialog 支持真实采纳/丢弃，删除走居中普通 Dialog 二次确认。自动注入/自动沉淀使用原知识服务开关，沿用原进程内配置语义。为 Arc Drawer 增加可选 outside-interaction 回调与面板遮挡命中：知识页只在正文区域处理外部点击，打开草稿/设置浮层时保留未保存表单，保留默认调用方的关闭语义。页面重新激活时也不覆盖未提交的编辑器。
+- 原生 Services 只创建一个 KnowledgeService，与 ChatService 共用；reset_memories 也复用该实例。后端适配通过 backend::run 执行读取/重扫/写盘，保留原项目/全局 Markdown vault、索引、草稿、title+scope upsert 及元数据；没有第二套存储或检索链。编辑器绑定打开时的项目 handle，后续项目切换不会将内容写入别处。
+- 按钮、输入和开关关闭本页额外焦点光晕；提示采用既有 Notification，不使用 Alert。真实截图仍观察到鼠标位置的蓝色光晕；此前在页面未挂载时也出现，来源尚未定位。本轮未新增相应绘制，也未更改系统指针设置。
+
+### 验证
+
+- 当前工作区：`cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check` 通过；`cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline --all-targets -j 2 -- -D warnings` 通过。
+- 当前工作区：`cargo test --manifest-path apps/desktop-gpui/Cargo.toml --config 'profile.test.package.deepagent-desktop-gpui.opt-level=0' --locked --offline -j 2 plugins::knowledge:: -- --test-threads=1`，8/8通过。只在命令内关闭应用测试优化以缩短编译；没有改动项目构建配置。覆盖真实vault保存/重开、编辑取消/焦点、标题/正文/标签搜索、三列与窄窗、类型/作用域选择、删除确认、草稿采纳/丢弃、共享开关与刷新、项目绑定和工具栏浮层保留表单。
+- 隔离基线 `.tmp/gpui-r018-checkout/apps/desktop-gpui` 完整测试：123通过、1个原有性能基准忽略；包含技能、插件、自动化、Host路由与分栏回归。当前工作区只跑本轮相关8项，整套测试在隔离基线执行，不包含其他未提交设置改动。
+- 隔离debug构建通过；链接器仍有原有LNK4098运行库提示。测试日志 `.tmp/gpui-knowledge-tests-final.log`、`.tmp/gpui-knowledge-preview-all-tests-final.log`，检查/构建日志 `.tmp/gpui-knowledge-{clippy,fmt}-final.log`、`.tmp/gpui-knowledge-preview-build-final.log`。
+- 使用 computer-use 在“DeepAgent Studio · R031 知识库验证”原生窗口核对六类真实文件条目、默认三列列表与禁用图谱、详情/编辑抽屉、原样正文及纵向滚动、新建默认值、输入边框/正文顶部排版、设置浮层保留抽屉、Esc先关闭浮层、取消返回列表。最终窗口留在列表。隔离路径 `.tmp/gpui-migration-r031/user-data`，仅合成知识与原有禁用插件测试数据库，使用MemorySecretStore；未访问生产vault、凭据或发起模型请求。
+
+### 保留项
+
+- 3D 图谱、节点选中/旋转/缩放/聚合/分页按用户决定等待 Arc-rs 组件；当前全部知识可通过列表管理。
+- 正文编辑区为192px固定高度、内部滚动，旧浏览器 textarea 的手动拖拽改高尚未迁移；超大知识库虚拟化/性能基准与多DPI专项验收未执行。
+- 真实模型的自动注入/会话后捕获没有在验收中发起请求；本轮验证服务共享与开关调用，不声称端到端模型运行已完成。原生框架退出稳定性仍沿用R030的待验收结论。
