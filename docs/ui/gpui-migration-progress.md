@@ -788,3 +788,12 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - 3D 图谱、节点选中/旋转/缩放/聚合/分页按用户决定等待 Arc-rs 组件；当前全部知识可通过列表管理。
 - 正文编辑区为192px固定高度、内部滚动，旧浏览器 textarea 的手动拖拽改高尚未迁移；超大知识库虚拟化/性能基准与多DPI专项验收未执行。
 - 真实模型的自动注入/会话后捕获没有在验收中发起请求；本轮验证服务共享与开关调用，不声称端到端模型运行已完成。原生框架退出稳定性仍沿用R030的待验收结论。
+
+## R032：修复正常运行误用隔离基线控件产物（2026-11-29）
+
+- 用户在 `apps/desktop-gpui` 执行 `cargo run` 报 `E0433: cannot find ShortcutRecorder in arc_controls`。当前源码已经有该组件及导出；未改快捷键业务或替换控件。
+- 实际复现：`cargo check --locked --offline -j 2` 通过，`cargo build --locked --offline -j 2 -vv` 失败。构建显示本地 `arc-controls` 为 Fresh，应用实际链接 `7b6bc0eeaf4f239b` 的rlib，而对应dep-info未包含 `shortcut_recorder.rs`。此前旧基线控件库与正常工作区共用了target，导致运行构建误用不含组件的旧产物；仅检查成功不能代表实际运行构建成功。
+- 先用 `cargo clean -p arc-controls --dry-run` 核对范围，再从正常应用目录执行 `cargo clean -p arc-controls --offline`，仅清理该包104个编译文件（55MiB）。没有删除源码、Cargo.lock、registry缓存或其他项目产物。重编后同一产物的dep-info已经包含 `shortcut_recorder.rs`。
+- 补充本目录AGENTS和README：源码快照/隔离验收必须显式使用自己的 `--target-dir`，不能复用正常工作区target；不再靠触碰源码时间戳或改依赖版本绕过缓存。现有本地验收快照也配置了独立默认target，记录明确的独立构建调用方式。最终交付必须验证当前工作区实际build。
+- 验证：在用户正常目录 `apps/desktop-gpui` 的 `cargo build --locked --offline -j 2` 通过（默认开发profile，未改优化配置）；再次原命令构建也通过。保留已有链接器LNK4098提示；`git diff --check`通过。`cargo metadata --no-deps --format-version 1 --offline`已确认隔离快照默认target是其自身目录。
+- 日志 `.tmp/gpui-shortcut-repro.log`、`.tmp/gpui-shortcut-build-repro.log`、`.tmp/gpui-shortcut-build-fixed.log`。本轮为构建环境/验收流程修复，没有改产品Rust行为，不额外重复UI测试；未启动正式数据环境的应用或访问凭据。

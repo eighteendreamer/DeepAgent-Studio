@@ -18,6 +18,10 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 
 当前构建会读取 `../desktop/package.json`、原有 locales 文案、原有头像/二维码、主题方案与内置字体资源，必须在完整源码树中构建。资源编入原生程序，运行不依赖当前工作目录或联网下载。没有要求安装 gpui-shell、Node 或 pnpm 来运行原生预览。
 
+源码快照和隔离验收 checkout 必须使用各自的构建目录。例如验证 `.tmp/native-snapshot/apps/desktop-gpui` 时，显式传入 `--target-dir <该快照绝对路径>/target`；不要将其 `CARGO_TARGET_DIR` 指向正常开发的 `apps/desktop-gpui/target`。项目数据隔离与构建产物隔离需要同时进行。
+
+若遇到 `cannot find ShortcutRecorder in arc_controls`，先确认 `vendor/arc-controls/src/lib.rs` 已导出该组件。2026-11-29 曾发生源码快照共享构建目录、实际构建误用不含该组件的旧产物：此时 `cargo check` 可能通过，但 `cargo build` / `cargo run` 失败。已确认属于这类缓存问题时，在本目录运行 `cargo clean -p arc-controls`，再运行 `cargo run`，只重建该本地控件库及其消费方，无需清空全部依赖或修改源码时间戳。
+
 ## 目录与约束
 
 - `src/main.rs`：应用和窗口入口。
