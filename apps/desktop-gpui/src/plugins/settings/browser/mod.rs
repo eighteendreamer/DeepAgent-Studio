@@ -1,5 +1,9 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::AppContext;
+mod domains;
+mod layout;
+#[cfg(test)]
+mod tests;
 mod view;
 
 use crate::plugins::PagePlugin;
