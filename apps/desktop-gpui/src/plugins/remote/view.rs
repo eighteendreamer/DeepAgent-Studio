@@ -22,10 +22,25 @@ impl RemotePage {
     }
     pub fn activate(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.connections.read(cx).selected().is_some() {
-            self.connections.update(cx, |p, cx| p.refresh(w, cx));
+            self.connections.update(cx, |p, cx| {
+                p.refresh(w, cx);
+                p.validate_connection(w, cx);
+            });
         } else {
             self.open_picker(w, cx);
         }
+    }
+    pub fn deactivate(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.connections
+            .update(cx, |p, cx| p.cancel_connection(w, cx));
+    }
+    pub(super) fn retry(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.connections
+            .update(cx, |p, cx| p.retry_connection(w, cx));
+    }
+    pub(super) fn cancel(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.connections
+            .update(cx, |p, cx| p.cancel_connection(w, cx));
     }
     pub(super) fn open_picker(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.connections.read(cx).is_managing(cx) {
@@ -42,13 +57,19 @@ impl RemotePage {
 impl Render for RemotePage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let selected = self.connections.read(cx).selected().cloned();
+        let phase = self.connections.read(cx).phase();
+        let error = self
+            .connections
+            .read(cx)
+            .connection_error()
+            .map(str::to_string);
         let content = div()
             .id("remote-content")
             .test_support()
             .relative()
             .size_full()
             .bg(crate::theme::workspace(cx))
-            .child(empty_state::render(selected.as_ref(), cx))
+            .child(empty_state::render(selected.as_ref(), phase, error, cx))
             .child(self.connections.clone());
         div().id("remote-page").test_support().size_full().child(
             crate::ui::sidebar_layout::SidebarLayout {

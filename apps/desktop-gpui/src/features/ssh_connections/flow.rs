@@ -1,29 +1,17 @@
-//! One explicit settings test, resumed through the existing SSH challenge protocol.
-use super::{fields as f, view::ConnectionManager};
-use arc_controls::{Button, ButtonVariant};
-use arc_gpui::ui::{Checkbox, CheckboxState};
+//! Shared UI orchestration over the original scoped SSH challenge protocol.
+use super::{connection::ConnectionPhase, fields as f, view::ConnectionManager};
 use deepagent_ssh::*;
-use gpui_kit::{component::input::InputState, prelude::*, *};
-enum Step {
-    Host(SshHostKeyChallenge),
-    Authentication(SshAuthenticationChallenge),
-}
-impl Step {
-    fn ids(&self) -> (String, String) {
-        match self {
-            Self::Host(c) => (c.attempt_id.clone(), c.challenge_id.clone()),
-            Self::Authentication(c) => (c.attempt_id.clone(), c.challenge_id.clone()),
-        }
-    }
-    fn expires(&self) -> i64 {
-        match self {
-            Self::Host(c) => c.expires_at_ms,
-            Self::Authentication(c) => c.expires_at_ms,
-        }
-    }
-}
+use gpui_kit::{component::input::InputState, *};
+mod challenge;
+mod layout;
+mod requests;
+#[cfg(test)]
+mod tests;
+use challenge::Step;
+
 pub(super) fn start(
     id: String,
+    remote: bool,
     parent: WeakEntity<ConnectionManager>,
     dialogs: Entity<super::dialogs::Dialogs>,
     w: &mut Window,
@@ -34,6 +22,7 @@ pub(super) fn start(
             id,
             parent,
             dialogs,
+            remote,
             shown: false,
             step: None,
             responses: Vec::new(),
@@ -41,8 +30,7 @@ pub(super) fn start(
             busy: false,
             closed: false,
             error: None,
-            result: None,
-            latency: None,
+            attempt: None,
             generation: 0,
         };
         p.begin(w, cx);
@@ -54,349 +42,201 @@ pub(super) struct Flow {
     shown: bool,
     id: String,
     parent: WeakEntity<ConnectionManager>,
+    remote: bool,
     step: Option<Step>,
     responses: Vec<Entity<InputState>>,
     ack: bool,
     busy: bool,
     closed: bool,
     error: Option<String>,
-    result: Option<String>,
-    latency: Option<u64>,
+    attempt: Option<String>,
     generation: u64,
 }
 impl Flow {
-    fn finish(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let _ = self.parent.update(cx, |parent, cx| {
-            parent.pending_result = Some((
-                self.id.clone(),
-                self.error
-                    .clone()
-                    .map_or(Ok(self.latency.unwrap_or(0)), Err),
-            ));
-            parent.testing = None;
-            parent.load(w, cx);
+    #[cfg(test)]
+    pub(super) fn response_values(&self, cx: &App) -> Vec<String> {
+        self.responses.iter().map(|s| f::value(s, cx)).collect()
+    }
+    fn clear_responses(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        for field in &self.responses {
+            field.update(cx, |s, cx| s.set_value("", w, cx));
+        }
+        self.responses.clear();
+    }
+    fn current(&self, cx: &Context<Self>) -> bool {
+        self.parent.upgrade().is_some_and(|parent| {
+            parent
+                .read(cx)
+                .flow
+                .as_ref()
+                .is_some_and(|flow| flow.entity_id() == cx.entity_id())
+        })
+    }
+    fn publish(&self, phase: ConnectionPhase, cx: &mut Context<Self>) {
+        let owner = cx.entity_id();
+        let _ = self.parent.update(cx, |p, cx| {
+            if p.flow.as_ref().is_some_and(|f| f.entity_id() == owner) {
+                p.phase = phase;
+                p.connection_error = self.error.clone();
+                cx.notify();
+            }
         });
+    }
+    fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.shown {
-            self.dialogs.update(cx, |d, cx| d.dismiss(w, cx));
+            self.shown = false;
+            let owner = cx.entity_id();
+            self.dialogs
+                .update(cx, |d, cx| d.dismiss_view(owner, w, cx));
         }
     }
-    fn begin(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.busy = true;
-        let id = self.id.clone();
-        crate::backend::run(
-            w,
-            cx,
-            move |s| {
-                s.async_runtime
-                    .block_on(s.ext.ssh().begin_connection(&id))
-                    .map_err(|e| e.to_string())
-            },
-            |p, r, w, cx| p.accept(r, w, cx),
-        );
+    /// Used by the owning page before replacing this flow. Does not reborrow it.
+    pub(super) fn stop(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.closed {
+            return;
+        }
+        self.closed = true;
+        self.generation += 1;
+        if !self.busy {
+            if let Some(step) = self.step.take() {
+                self.cleanup(step, w, cx);
+            }
+        }
+        self.step = None;
+        self.clear_responses(w, cx);
+        self.dismiss(w, cx);
+        cx.notify();
+    }
+    fn cancel(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.closed {
+            return;
+        }
+        self.stop(w, cx);
+        self.publish(ConnectionPhase::Cancelled, cx);
+        let owner = cx.entity_id();
+        let _ = self.parent.update(cx, |p, cx| {
+            if p.flow.as_ref().is_some_and(|f| f.entity_id() == owner) {
+                p.testing = None;
+                cx.notify();
+            }
+        });
+    }
+    fn fail(&mut self, error: String, w: &mut Window, cx: &mut Context<Self>) {
+        self.error = Some(error.clone());
+        if let Some(step) = self.step.take() {
+            self.cleanup(step, w, cx);
+        }
+        self.closed = true;
+        self.clear_responses(w, cx);
+        self.publish(ConnectionPhase::Failed, cx);
+        crate::feedback::error(error.clone(), w, cx);
+        let owner = cx.entity_id();
+        let _ = self.parent.update(cx, |p, cx| {
+            if p.flow.as_ref().is_some_and(|f| f.entity_id() == owner) {
+                if !self.remote {
+                    p.pending_result = Some((self.id.clone(), Err(error)));
+                }
+                p.testing = None;
+                p.load(w, cx);
+            }
+        });
+        self.dismiss(w, cx);
     }
     fn accept(
         &mut self,
-        r: crate::backend::Result<SshConnectionAttempt>,
+        result: crate::backend::Result<SshConnectionAttempt>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.busy = false;
-        self.ack = false;
-        self.responses.clear();
-        self.generation += 1;
-        match r {
-            Err(e) => {
-                self.error = Some(e.clone());
-                self.cancel_pending(w, cx);
-                crate::feedback::error(e, w, cx);
-                self.finish(w, cx);
-            }
-            Ok(SshConnectionAttempt::Connected) => {
-                self.step = None;
-                self.busy = true;
-                let id = self.id.clone();
-                crate::backend::run(
-                    w,
-                    cx,
-                    move |s| {
-                        s.async_runtime
-                            .block_on(async {
-                                let ssh = s.ext.ssh();
-                                let details = ssh.connection_details(&id).await?;
-                                let handle = SshServiceHandle::new(&id, &id, 80, 24)
-                                    .with_connection_generation(details.transport_generation);
-                                ssh.exec(&handle, "echo ok").await
-                            })
-                            .map_err(|e: SshError| e.to_string())
-                    },
-                    |p, r, w, cx| {
-                        p.busy = false;
-                        match r {
-                            Ok(r) if r.exit_code == 0 => {
-                                p.latency = Some(r.duration_ms);
-                                p.result = Some(format!("连接测试成功 · {} ms", r.duration_ms));
-                                p.error = None;
-                                crate::feedback::success("SSH 连接测试成功", w, cx);
-                            }
-                            Ok(r) => {
-                                p.error = Some(format!(
-                                    "SSH 测试命令退出码 {}：{}",
-                                    r.exit_code, r.stderr
-                                ))
-                            }
-                            Err(e) => p.error = Some(e),
-                        }
-                        if let Some(e) = &p.error {
-                            crate::feedback::error(e.clone(), w, cx);
-                        }
-                        p.finish(w, cx);
-                    },
-                );
-            }
-            Ok(SshConnectionAttempt::ConfirmationRequired { challenge }) => {
-                self.step = Some(Step::Host(*challenge))
-            }
-            Ok(SshConnectionAttempt::AuthenticationRequired { challenge }) => {
-                for prompt in &challenge.prompts {
-                    self.responses.push(f::input("", !prompt.echo, w, cx));
+        if self.closed || !self.current(cx) {
+            if let Ok(outcome) = result {
+                if let Some(step) = Step::from_outcome(outcome) {
+                    self.cleanup(step, w, cx);
                 }
-                self.step = Some(Step::Authentication(*challenge));
+            }
+            return;
+        }
+        self.ack = false;
+        self.clear_responses(w, cx);
+        self.generation += 1;
+        let outcome = match result {
+            Ok(v) => v,
+            Err(e) => {
+                self.fail(e, w, cx);
+                return;
+            }
+        };
+        let Some(step) = Step::from_outcome(outcome) else {
+            self.step = None;
+            self.verify(w, cx);
+            return;
+        };
+        if let Err(error) = step.validate(&self.id, self.attempt.as_deref()) {
+            self.cleanup(step, w, cx);
+            self.fail(error, w, cx);
+            return;
+        }
+        self.attempt = Some(step.ids().0);
+        let phase = if matches!(step, Step::Host(_)) {
+            ConnectionPhase::HostVerification
+        } else {
+            ConnectionPhase::Authentication
+        };
+        if let Step::Authentication(c) = &step {
+            for prompt in &c.prompts {
+                let field = f::input("", !prompt.echo, w, cx);
+                cx.subscribe_in(&field, w, |p, _, event, w, cx| {
+                    if matches!(
+                        event,
+                        gpui_kit::component::input::InputEvent::PressEnter { .. }
+                    ) {
+                        p.respond(None, w, cx);
+                    }
+                })
+                .detach();
+                self.responses.push(field);
             }
         }
-        if self.step.is_some() && !self.shown {
+        let expires = step.expires();
+        let title = step.title();
+        self.step = Some(step);
+        self.publish(phase, cx);
+        if !self.shown {
             self.shown = true;
             let view = cx.entity();
             let guard = view.clone();
-            let owner = view.downgrade();
-            let mut spec = super::dialogs::Spec::new("确认 SSH 连接", 570.);
+            let close = view.downgrade();
+            let mut spec = super::dialogs::Spec::new(title, 600.);
             spec.busy = std::rc::Rc::new(move |cx| guard.read(cx).busy);
             spec.close = Some(std::rc::Rc::new(move |w, cx| {
-                let _ = owner.update(cx, |p, cx| {
-                    p.closed = true;
-                    p.cancel_pending(w, cx);
-                    let _ = p.parent.update(cx, |parent, cx| {
-                        parent.testing = None;
-                        parent.load(w, cx);
-                    });
-                });
+                let _ = close.update(cx, |p, cx| p.cancel(w, cx));
             }));
-            self.dialogs.update(cx, |p, cx| p.push(view, spec, w, cx));
+            self.dialogs.update(cx, |d, cx| d.push(view, spec, w, cx));
+        } else {
+            self.dialogs.update(cx, |d, cx| d.title(title, cx));
         }
-        if let Some(step) = &self.step {
-            let delay = (step.expires() - now()).max(0) as u64;
-            let generation = self.generation;
-            cx.spawn_in(w, async move |p, cx| {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(delay))
-                    .await;
-                let _ = p.update_in(cx, |p, w, cx| {
-                    if p.generation == generation && !p.busy {
-                        p.error = Some("确认已过期，请关闭并重新测试".into());
-                        p.responses.clear();
-                        p.cancel_pending(w, cx);
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
+        if let Some(field) = self.responses.first() {
+            field.read(cx).focus_handle(cx).focus(w, cx);
         }
-        cx.notify();
-    }
-    fn respond(
-        &mut self,
-        decision: Option<SshHostKeyDecision>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.busy {
-            return;
-        }
-        let Some(step) = &self.step else {
-            return;
-        };
-        if step.expires() <= now() {
-            self.error = Some("确认已过期".into());
-            self.cancel_pending(w, cx);
-            cx.notify();
-            return;
-        }
-        let (attempt, challenge) = step.ids();
-        let id = self.id.clone();
-        let responses = self
-            .responses
-            .iter()
-            .map(|s| f::value(s, cx))
-            .collect::<Vec<_>>();
-        for field in &self.responses {
-            field.update(cx, |s, cx| s.set_value("", w, cx));
-        }
-        if matches!(step, Step::Host(_)) && (!self.ack || decision.is_none()) {
-            return;
-        }
-        self.busy = true;
-        crate::backend::run(
-            w,
-            cx,
-            move |s| {
-                s.async_runtime
-                    .block_on(async {
-                        let ssh = s.ext.ssh();
-                        match decision {
-                            Some(d) => ssh.respond_host_key(&id, &attempt, &challenge, d).await,
-                            None => {
-                                ssh.respond_keyboard_interactive(
-                                    &id, &attempt, &challenge, responses,
-                                )
-                                .await
-                            }
-                        }
-                    })
-                    .map_err(|e| e.to_string())
-            },
-            |p, r, w, cx| p.accept(r, w, cx),
-        );
-        cx.notify();
-    }
-    fn cancel_pending(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(step) = self.step.take() else {
-            return;
-        };
-        self.responses.clear();
-        let (attempt, challenge) = step.ids();
-        let id = self.id.clone();
-        crate::backend::run(
-            w,
-            cx,
-            move |s| {
-                s.async_runtime
-                    .block_on(
-                        s.ext
-                            .ssh()
-                            .cancel_connection_attempt(&id, &attempt, &challenge),
-                    )
-                    .map_err(|e| e.to_string())
-            },
-            |p, r, w, cx| {
-                if let Err(e) = r {
-                    p.error = Some(e);
-                    if p.closed {
-                        crate::feedback::error("清理 SSH 确认失败", w, cx);
-                    }
+        let generation = self.generation;
+        cx.spawn_in(w, async move |flow, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(
+                    (expires - now()).max(0) as u64
+                ))
+                .await;
+            let _ = flow.update_in(cx, |p, w, cx| {
+                if !p.closed && p.generation == generation && !p.busy {
+                    p.fail("确认已过期，请重新连接".into(), w, cx);
                 }
-            },
-        );
+            });
+        })
+        .detach();
+        cx.notify();
     }
 }
 fn now() -> i64 {
     use deepagent_core::clock::{Clock, SystemClock};
     SystemClock.now().as_millis()
-}
-impl Render for Flow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut body = div().flex().flex_col().gap_3();
-        if self.busy {
-            body = body.child("正在连接或测试，请稍候…");
-        }
-        if let Some(step) = &self.step {
-            let expired = step.expires() <= now();
-            match step {
-                Step::Host(c) => {
-                    let can_save = c.can_save;
-                    body = body
-                        .child(format!(
-                            "{}@{}:{} · {} · {}",
-                            c.username, c.host, c.port, c.role, c.route
-                        ))
-                        .child(format!("{}\n{}", c.algorithm, c.fingerprint))
-                        .child(format!("确认有效期至 {}", c.expires_at_ms))
-                        .child(
-                            Checkbox::new("ssh-host-ack")
-                                .label("我已通过可信渠道核对主机指纹")
-                                .checked(self.ack)
-                                .disabled(self.busy || expired)
-                                .on_checked_change(cx.listener(|p, on: &CheckboxState, _, cx| {
-                                    p.ack = *on == CheckboxState::Checked;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .gap_2()
-                                .child(
-                                    Button::new("ssh-trust-once")
-                                        .variant(ButtonVariant::Secondary)
-                                        .label("仅本次信任")
-                                        .disabled(self.busy || expired || !self.ack)
-                                        .on_click(cx.listener(|p, _, w, cx| {
-                                            p.respond(Some(SshHostKeyDecision::Once), w, cx)
-                                        })),
-                                )
-                                .when(can_save, |d| {
-                                    d.child(
-                                        Button::new("ssh-trust-save")
-                                            .variant(ButtonVariant::Primary)
-                                            .label("保存信任并继续")
-                                            .disabled(self.busy || expired || !self.ack)
-                                            .on_click(cx.listener(|p, _, w, cx| {
-                                                p.respond(Some(SshHostKeyDecision::Save), w, cx)
-                                            })),
-                                    )
-                                }),
-                        );
-                }
-                Step::Authentication(c) => {
-                    body = body
-                        .child(format!(
-                            "{}@{}:{} · {:?}",
-                            c.username, c.host, c.port, c.role
-                        ))
-                        .child(c.name.clone())
-                        .child(c.instructions.clone());
-                    for (i, prompt) in c.prompts.iter().enumerate() {
-                        if let Some(field) = self.responses.get(i) {
-                            body = body.child(
-                                div()
-                                    .id(("ssh-auth-response", i))
-                                    .test_support()
-                                    .child(f::field(
-                                        if c.kind == SshAuthenticationKind::PrivateKey {
-                                            "私钥口令"
-                                        } else {
-                                            "认证响应"
-                                        },
-                                        field,
-                                        self.busy || expired,
-                                    ))
-                                    .child(prompt.prompt.clone()),
-                            );
-                        }
-                    }
-                    body = body.child(
-                        Button::new("ssh-auth-submit")
-                            .variant(ButtonVariant::Primary)
-                            .label("提交并继续")
-                            .disabled(self.busy || expired)
-                            .on_click(cx.listener(|p, _, w, cx| p.respond(None, w, cx))),
-                    );
-                }
-            }
-        }
-        body.when_some(self.error.clone(), |d, e| d.child(e))
-            .when_some(self.result.clone(), |d, r| d.child(r))
-            .child(
-                Button::new("ssh-flow-close")
-                    .variant(ButtonVariant::Secondary)
-                    .label(if self.step.is_some() {
-                        "取消连接"
-                    } else {
-                        "关闭"
-                    })
-                    .disabled(self.busy)
-                    .on_click(cx.listener(|p, _, w, cx| {
-                        p.cancel_pending(w, cx);
-                        p.dialogs.update(cx, |d, cx| d.dismiss(w, cx));
-                    })),
-            )
-    }
 }

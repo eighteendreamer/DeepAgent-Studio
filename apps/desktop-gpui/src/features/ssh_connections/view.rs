@@ -13,6 +13,9 @@ pub struct ConnectionManager {
     pub(super) picker_only: bool,
     selected_id: Option<String>,
     pub(super) confirming_delete: Option<String>,
+    pub(super) phase: super::ConnectionPhase,
+    pub(super) live: Option<deepagent_ssh::SshConnectionDetails>,
+    pub(super) connection_error: Option<String>,
 }
 impl Render for ConnectionManager {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -40,6 +43,9 @@ impl ConnectionManager {
             picker_only: false,
             selected_id: None,
             confirming_delete: None,
+            phase: Default::default(),
+            live: None,
+            connection_error: None,
         };
         p.load(w, cx);
         p
@@ -55,7 +61,7 @@ impl ConnectionManager {
             .find(|item| Some(&item.id) == self.selected_id.as_ref())
     }
     pub fn refresh(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.busy && self.testing.is_none() {
+        if !self.busy && self.testing.is_none() && !self.phase.pending() {
             self.load(w, cx);
         }
     }
@@ -69,12 +75,38 @@ impl ConnectionManager {
     pub fn is_managing(&self, cx: &App) -> bool {
         self.dialogs.read(cx).is_open()
     }
+    pub(super) fn saved(
+        &mut self,
+        connection: SshConnectionDto,
+        created: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = connection.id.clone();
+        self.error = None;
+        if let Some(row) = self.items.iter_mut().find(|row| row.id == id) {
+            *row = connection;
+        } else {
+            self.items.push(connection);
+        }
+        if self.picker_only && created {
+            self.select(&id, w, cx);
+        } else {
+            if self.picker_only && self.selected_id.as_ref() == Some(&id) {
+                self.live = None;
+                self.phase = super::ConnectionPhase::Disconnected;
+            }
+            self.load(w, cx);
+        }
+        cx.notify();
+    }
     pub(super) fn select(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy || self.error.is_some() || !self.items.iter().any(|item| item.id == id) {
             return;
         }
         self.selected_id = Some(id.to_string());
         self.dialogs.update(cx, |d, cx| d.close(w, cx));
+        self.connect(id.to_string(), w, cx);
         cx.notify();
     }
     pub(super) fn load(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -101,6 +133,8 @@ impl ConnectionManager {
                     p.items = items;
                     if p.selected().is_none() {
                         p.selected_id = None;
+                        p.live = None;
+                        p.phase = Default::default();
                     }
                     p.error = None;
                 }
@@ -130,6 +164,8 @@ impl ConnectionManager {
                         p.items = items;
                         if p.selected().is_none() {
                             p.selected_id = None;
+                            p.live = None;
+                            p.phase = Default::default();
                         }
                         p.error = None;
                         crate::feedback::success("SSH 连接已删除", w, cx);

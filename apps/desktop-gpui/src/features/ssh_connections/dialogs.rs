@@ -78,6 +78,17 @@ impl Dialogs {
         }
         self.dismiss(w, cx);
     }
+    pub fn dismiss_view(&mut self, owner: EntityId, w: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.open)
+            .is_some_and(|e| e.body.entity_id() == owner)
+        {
+            self.dismiss(w, cx);
+        }
+    }
     /// Completion paths already own their form, so do not reborrow it through its guard.
     pub fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(entry) = self.entries.iter_mut().rev().find(|e| e.open) else {

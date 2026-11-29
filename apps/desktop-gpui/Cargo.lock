@@ -2284,6 +2284,8 @@ dependencies = [
  "gpui-kit",
  "image",
  "jiff 0.2.46",
+ "rand 0.10.2",
+ "russh",
  "serde",
  "serde_json",
  "tempfile",

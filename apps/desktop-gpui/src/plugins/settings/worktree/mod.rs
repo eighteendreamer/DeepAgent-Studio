@@ -12,5 +12,6 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     mount: |_, cx| cx.new(|_| view::WorktreePage).into(),
     workspace_directory: false,
     toggle_directory: None,
+    on_deactivate: None,
     on_activate: None,
 };

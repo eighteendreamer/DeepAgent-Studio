@@ -17,6 +17,7 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     workspace_directory: true,
     mount: |window, cx| cx.new(|cx| view::ExtensionsPage::new(window, cx)).into(),
     toggle_directory: None,
+    on_deactivate: None,
     on_activate: Some(|view, w, cx| {
         if let Ok(page) = view.clone().downcast::<view::ExtensionsPage>() {
             page.update(cx, |p, cx| p.load(w, cx));

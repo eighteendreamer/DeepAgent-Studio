@@ -12,5 +12,6 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     mount: |window, cx| cx.new(|cx| view::PersonalizePage::new(window, cx)).into(),
     workspace_directory: false,
     toggle_directory: None,
+    on_deactivate: None,
     on_activate: None,
 };

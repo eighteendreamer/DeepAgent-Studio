@@ -121,8 +121,10 @@ impl ConnectionManager {
                             .disabled(self.busy || self.testing.is_some())
                             .on_click(cx.listener(move |p, _, w, cx| {
                                 p.testing = Some(id.clone());
+                                p.phase = super::ConnectionPhase::Connecting;
                                 p.flow = Some(flow::start(
                                     id.clone(),
+                                    false,
                                     cx.entity().downgrade(),
                                     p.dialogs.clone(),
                                     w,

@@ -38,6 +38,8 @@ woff2-patched = "=0.4.0"
 ttf-parser = "0.25"
 
 [dev-dependencies]
+russh = { version = "=0.65.2", default-features = false, features = ["rsa", "dsa", "flate2", "ring"] }
+rand = "=0.10.2"
 gpui-kit = { version = "=0.11.0", features = ["test-support"] }
 arc-resizable = { path = "vendor/arc-resizable", features = ["test-support"] }
 

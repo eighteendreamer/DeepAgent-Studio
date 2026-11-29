@@ -249,9 +249,12 @@ impl ConnectionForm {
             |p, r, w, cx| {
                 p.busy.set(false);
                 match r {
-                    Ok(_) => {
-                        let _ = p.parent.update(cx, |p, cx| p.load(w, cx));
+                    Ok(connection) => {
+                        let created = p.id.is_none();
                         p.dialogs.update(cx, |d, cx| d.dismiss(w, cx));
+                        let _ = p
+                            .parent
+                            .update(cx, |p, cx| p.saved(connection, created, w, cx));
                         crate::feedback::success("SSH 连接已保存", w, cx);
                     }
                     Err(e) => {

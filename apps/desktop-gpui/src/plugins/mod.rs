@@ -21,6 +21,8 @@ pub struct PagePlugin {
     pub mount: fn(&mut Window, &mut App) -> AnyView,
     /// Optional layout control contributed to the native title bar.
     pub toggle_directory: Option<fn(&AnyView, &mut Window, &mut App)>,
+    /// Stop page-owned in-flight UI work before navigating away.
+    pub on_deactivate: Option<fn(&AnyView, &mut Window, &mut App)>,
     /// Refresh live data when a retained page becomes visible again.
     pub on_activate: Option<fn(&AnyView, &mut Window, &mut App)>,
 }

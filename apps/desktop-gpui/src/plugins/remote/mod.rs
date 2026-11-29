@@ -17,6 +17,12 @@ pub const PLUGIN: PagePlugin = PagePlugin {
             .expect("remote plugin mount contract")
             .update(cx, |page, cx| page.toggle_directory(cx));
     }),
+    on_deactivate: Some(|page, w, cx| {
+        page.clone()
+            .downcast::<view::RemotePage>()
+            .expect("remote plugin mount contract")
+            .update(cx, |page, cx| page.deactivate(w, cx));
+    }),
     on_activate: Some(|page, w, cx| {
         page.clone()
             .downcast::<view::RemotePage>()

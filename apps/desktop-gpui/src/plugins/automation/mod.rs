@@ -14,6 +14,7 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     workspace_directory: true,
     mount: |w, cx| cx.new(|cx| view::AutomationPage::new(w, cx)).into(),
     toggle_directory: None,
+    on_deactivate: None,
     on_activate: Some(|view, w, cx| {
         if let Ok(page) = view.clone().downcast::<view::AutomationPage>() {
             page.update(cx, |p, cx| p.load(w, cx));

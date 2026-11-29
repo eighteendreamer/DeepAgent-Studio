@@ -100,6 +100,9 @@ async fn picker_ready(cx: &mut TestAppContext, h: gpui_kit::AnyWindowHandle) {
 
 #[gpui_kit::test]
 async fn remote_picker_and_settings_share_real_configuration_and_forms(cx: &mut TestAppContext) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
     let h = crate::host::tests::open_with_height(cx, 1000.);
     cx.update(|cx| {
         crate::backend::test_services(cx);
@@ -135,29 +138,28 @@ async fn remote_picker_and_settings_share_real_configuration_and_forms(cx: &mut 
         w.click("remote-new-connection", cx);
         for (id, value) in [
             ("ssh-field-主机显示名称", "共享远程配置"),
-            ("ssh-field-主机地址", "fixture.invalid"),
+            ("ssh-field-主机地址", "127.0.0.1"),
             ("ssh-field-用户名", "fixture"),
             ("ssh-field-密码", "fixture-only-secret"),
         ] {
             enter(w, id, value, cx);
         }
+        enter(w, "ssh-field-端口", &port.to_string(), cx);
         w.click("ssh-editor-save", cx);
     })
     .unwrap();
     cx.wait_for(h, Duration::from_secs(10), |w, _| {
-        w.try_find("ssh-editor-fields").is_none()
-            && w.try_find(("remote-connection", 0usize)).is_some()
+        w.try_find("ssh-editor-fields").is_none() && w.try_find("remote-retry-connection").is_some()
     })
     .await;
     cx.update_window(h, |_, w, cx| {
         let items = crate::backend::connections::list(&crate::backend::test_services(cx)).unwrap();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].name, "共享远程配置");
-        assert_eq!(items[0].status, deepagent_ssh::SshStatus::Disconnected);
+        assert!(w.find("remote-retry-connection").visible());
         assert!(!serde_json::to_string(&items)
             .unwrap()
             .contains("fixture-only-secret"));
-        w.click(("remote-connection", 0usize), cx);
     })
     .unwrap();
     cx.wait_for(h, Duration::from_secs(10), |w, _| {
@@ -165,9 +167,12 @@ async fn remote_picker_and_settings_share_real_configuration_and_forms(cx: &mut 
     })
     .await;
     cx.update_window(h, |_, w, cx| {
-        assert_eq!(
-            w.find("remote-empty-title").label(),
-            Some("已选择 共享远程配置")
+        assert_eq!(w.find("remote-empty-title").label(), Some("连接失败"));
+        let content = w.find("remote-content").bounds();
+        let retry = w.find("remote-retry-connection").bounds();
+        assert!(
+            (content.center().x - retry.center().x).abs() < px(1.),
+            "retry must align with the centered connection state"
         );
         w.click("remote-back", cx);
     })
@@ -200,7 +205,7 @@ async fn remote_picker_and_settings_share_real_configuration_and_forms(cx: &mut 
     .await;
     cx.update_window(h, |_, w, cx| go_remote(w, cx)).unwrap();
     cx.wait_for(h, Duration::from_secs(10), |w, _| {
-        w.find("remote-empty-title").label() == Some("已选择 从设置更新")
+        w.find("remote-connection-name").label() == Some("从设置更新")
     })
     .await;
     cx.update_window(h, |_, w, cx| {
@@ -240,10 +245,13 @@ async fn remote_import_cancel_apply_and_activation_preserve_picker_lifecycle(
     cx: &mut TestAppContext,
 ) {
     let dir = tempfile::tempdir().unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
     let config = dir.path().join("config");
     std::fs::write(
         &config,
-        "Host offline\n HostName imported.invalid\n User fixture\n Port 2202\n",
+        format!("Host offline\n HostName 127.0.0.1\n User fixture\n Port {port}\n"),
     )
     .unwrap();
     let h = crate::host::tests::open_with_height(cx, 900.);
@@ -282,15 +290,14 @@ async fn remote_import_cancel_apply_and_activation_preserve_picker_lifecycle(
     })
     .unwrap();
     cx.wait_for(h, Duration::from_secs(10), |w, _| {
-        w.try_find("ssh-editor-fields").is_none()
-            && w.try_find(("remote-connection", 0usize)).is_some()
+        w.try_find("ssh-editor-fields").is_none() && w.try_find("remote-retry-connection").is_some()
     })
     .await;
     cx.update_window(h, |_, w, cx| {
         let items = crate::backend::connections::list(&crate::backend::test_services(cx)).unwrap();
-        assert_eq!(items[0].host, "imported.invalid");
-        assert_eq!(items[0].port, 2202);
-        assert_eq!(items[0].status, deepagent_ssh::SshStatus::Disconnected);
+        assert_eq!(items[0].host, "127.0.0.1");
+        assert_eq!(items[0].port, port);
+        w.click("remote-select-connection", cx);
         w.press("escape", cx);
     })
     .unwrap();
@@ -312,7 +319,11 @@ async fn remote_import_cancel_apply_and_activation_preserve_picker_lifecycle(
         w.try_find("chat-page").is_some()
     })
     .await;
-    cx.update_window(h, |_, w, cx| go_remote(w, cx)).unwrap();
+    cx.update_window(h, |_, w, cx| {
+        go_remote(w, cx);
+        w.click("remote-select-connection", cx);
+    })
+    .unwrap();
     picker_ready(cx, h).await;
     cx.update_window(h, |_, w, cx| {
         assert!(w.find(("remote-connection", 0usize)).visible());

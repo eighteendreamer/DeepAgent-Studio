@@ -968,3 +968,22 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - computer-use在.tmp/gpui-remote-r043/user-data与独立workspace启动最终产物副本，核对自动选择弹窗、新建表单/取消回列表、OpenSSH导入/Esc回列表、再次Esc关闭、手动重开、页内轻遮罩与无阴影、侧栏收纳后重新居中。实际窗口发现并修复full_surface按钮被侧栏拉满高度及远程内容未绘制workspace底色的透底问题；增加36px行高/顶部位置布局回归，最终窗口已复核紧凑入口和工作区底色。配置带记录/编辑/保存/删除由真实控件回归覆盖，窗口中未保存凭据、导入正式文件、连接主机或启动PTY；验收结束仅停止本轮副本。动效使用Arc既有实现，未做逐帧量化、多DPI/IME或退出稳定性专项验收。
 
 未完成：选择后真实begin/respond/cancel连接续接、新建后自动连接、SSH终端、协商/转发工作台和双栏文件工作台；没有新增Alacritty依赖或声称终端完成。生产入口未切换，旧前端保留，桌宠暂缓。
+
+## R044：远程连接核验、认证与真实连接续接（2026-11-29）
+
+范围为远程方案P2。先核对旧SshConnectionFlow/SshHostKeyPrompt/RemoteSidebar以及原SshService的begin/respond/cancel、主机信任和connection_details实现。连接管理继续使用R043公共组件和同一份配置，不修改共享SSH服务或协议。
+
+- 选择已保存连接、新建/导入表单首次保存成功后调用原begin_connection；编辑保存只更新配置、不自动连接。连接成功再读取connection_details，持有本次transport_generation后才显示成功；不把缓存在线状态当成认证结果。远程成功不执行echo测试命令、不创建PTY，设置页的显式测试按钮继续保留原echo测试路径。
+- 共用主机核验与认证控制器，拆为flow/challenge、requests、layout和connection状态模块。核验显示目标/跳板、路由与端点、算法、指纹和本地格式有效期；必须勾选核验才可仅本次连接，后端can_save为真才显示保存并连接。认证支持私钥口令与多提示keyboard-interactive，echo=false使用masked输入，提交/取消/失败/替换挑战均清空响应；支持Enter提交。弹窗继续用Arc页内居中、轻遮罩、无阴影、焦点与动效，不使用Alert或蓝圈。
+- 连接状态区分连接中、待核验、待认证、已连接、失败、取消和断开；失败保留真实原因与重新连接按钮。每个Flow按实体身份隔离，校验connection/attempt/challenge、主机角色/路由与有效期；忽略旧响应并清理其挑战，旧流程不得覆盖新连接或关闭新弹窗。界面过期会阻止提交，后端仍为最终有效期/信任权限权威。
+- 在既有PagePlugin注册表增加可选on_deactivate，Host仅调用生命周期回调。离开远程/连接设置页取消待处理UI流程，保留已成功连接；返回远程页验证同一配置与transport代际，不以旧快照伪造在线。取消挑战使用原cancel_host_key或cancel_connection_attempt，未新增取消中心；网络请求已发出时保留结果回收控制器，迟到挑战收到后清理，不按连接ID粗暴断开其他消费者共享的transport。
+- 测试仅额外显式使用锁文件已有的russh 0.65.2/rand 0.10.2作为dev-dependencies，构建本机随机端口SSH夹具；没有新增产品依赖、替换配置存储、修改SSH认证/信任规则或提前接入Alacritty。
+
+验证：
+
+- 正常GPUI工作区23项相关回归通过：公共连接/挑战18项、远程流程3项、原设置Host表单1项与全设置分类挂载1项。新夹具只监听127.0.0.1随机端口，使用独立MemorySecretStore/测试数据库、临时known_hosts和内存生成的测试密钥；未读取正式凭据、连接外部主机或运行真实Shell。真实协议覆盖仅本次不持久化、保存信任写原store、拒绝/取消后重试、多提示MFA、加密私钥口令、响应清空、generation确认、断开复查和离开页面取消。夹具统计会话通道为0，远程成功未执行echo或创建PTY；过期/错误作用域/旧流程迟到的回归覆盖UI隔离。日志.tmp/gpui-remote-r044/{connection-delivery,remote-delivery,settings-host,routes}.log。
+- all-targets Clippy（-D warnings）、格式及diff检查通过。仅命令内应用dev/test opt-level=0与测试incremental开关，未改Cargo profiles、依赖版本或与源码快照共享target。新增直接测试依赖使用原锁定版本，Cargo.lock只追加本应用的两条dev依赖引用；未修改共享Rust行为或旧前端契约，未重复根workspace/Tauri/Vite构建。日志同目录{clippy,fmt}.log。
+- 正常工作区cargo build已完成编译/链接，但最后覆盖target/debug/deepagent-desktop-gpui.exe时被用户正在运行的旧进程11904锁定，命令最终失败（os error 5）；保留既有LNK4098链接提示。没有停止用户进程，也不把整条命令写为成功；采用本次同工作区新链接产物的隔离副本做窗口验收，默认cargo run入口待旧预览退出后更新。日志同目录build-delivery.log。
+- computer-use使用.tmp/gpui-remote-r044/user-data及独立workspace，配置只有本机关闭端口、测试用户名和临时不存在的密钥路径，不含正式凭据。核对真实配置列表、选择后发起请求、连接失败的原Notification/原因、保留选中名称、实际点击重新连接。窗口发现重试按钮受Arc默认self_start影响靠左，改为在状态区独立居中行，添加真实布局断言后3项远程回归通过。最终链接产物副本已复验按钮在内容区居中，点击后再次收到真实连接拒绝通知；验收结束仅停止本轮副本，保留用户旧窗口。主机核验/认证成功由上述真实SSH协议+GPUI控件回归覆盖，未在原生窗口填写凭据或保存信任，也未进行公网SSH、系统Agent、真实跳板/代理、多DPI/IME或逐帧动画专项验收。
+
+未完成：原生终端仿真/绘制与真实PTY、双栏文件工作台、协商/转发详细面板仍属P3及以后阶段。生产入口未切换，旧React/Tauri保留，桌宠暂缓。

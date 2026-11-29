@@ -16,5 +16,6 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     mount: |w, cx| cx.new(|cx| view::ModelsPage::new(w, cx)).into(),
     workspace_directory: false,
     toggle_directory: None,
+    on_deactivate: None,
     on_activate: None,
 };

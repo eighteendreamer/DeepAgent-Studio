@@ -96,6 +96,9 @@ impl DesktopHost {
             return;
         }
         if let Some(page) = registry::find(id) {
+            if let Some(deactivate) = registry::find(self.active_id).and_then(|p| p.on_deactivate) {
+                deactivate(&self.pages[self.active_id], window, cx);
+            }
             if id == "remote" {
                 self.remote_return_id = self.active_id;
             }

@@ -23,6 +23,7 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     mount: |window, cx| cx.new(|cx| view::UsagePage::new(window, cx)).into(),
     workspace_directory: false,
     toggle_directory: None,
+    on_deactivate: None,
     on_activate: Some(|page, window, cx| {
         page.clone()
             .downcast::<view::UsagePage>()

@@ -9,6 +9,12 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     mount: |w, cx| cx.new(|cx| ConnectionManager::new(w, cx)).into(),
     workspace_directory: false,
     toggle_directory: None,
+    on_deactivate: Some(|page, w, cx| {
+        page.clone()
+            .downcast::<ConnectionManager>()
+            .expect("connections mount contract")
+            .update(cx, |p, cx| p.cancel_connection(w, cx));
+    }),
     on_activate: Some(|page, w, cx| {
         page.clone()
             .downcast::<ConnectionManager>()
