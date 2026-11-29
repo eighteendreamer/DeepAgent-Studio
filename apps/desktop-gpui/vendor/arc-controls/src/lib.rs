@@ -26,3 +26,5 @@ pub(crate) fn floating_shadows(
         })
         .collect()
 }
+mod compact_input;
+pub use compact_input::CompactInput;

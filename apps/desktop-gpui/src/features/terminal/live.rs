@@ -20,6 +20,15 @@ pub struct LiveTerminal {
 }
 impl LiveTerminal {
     pub fn new(id: String, generation: u64, w: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_at(id, generation, String::new(), w, cx)
+    }
+    pub fn new_at(
+        id: String,
+        generation: u64,
+        cwd: String,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let terminal = cx.new(TerminalView::new);
         terminal.update(cx, |p, _| {
             p.live = true;
@@ -49,9 +58,12 @@ impl LiveTerminal {
             w,
             cx,
             move |s| {
-                Ok(s.ext
-                    .terminals()?
-                    .start(&s.async_runtime, id, generation, 100, 30))
+                let terminals = s.ext.terminals()?;
+                Ok(if cwd.is_empty() {
+                    terminals.start(&s.async_runtime, id, generation, 100, 30)
+                } else {
+                    terminals.start_at(&s.async_runtime, id, generation, cwd, (100, 30))
+                })
             },
             |p, result, w, cx| match result {
                 Ok((client, events)) => {

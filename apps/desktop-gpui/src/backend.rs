@@ -12,6 +12,7 @@ pub mod automation;
 pub mod connections;
 pub mod environment;
 mod extensions;
+pub mod files;
 pub mod hooks;
 pub mod knowledge;
 pub mod mcp;

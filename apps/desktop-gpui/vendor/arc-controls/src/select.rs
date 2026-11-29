@@ -782,6 +782,7 @@ impl RenderOnce for Select {
                             .id(menu_id)
                             .test_support()
                             .role(Role::ListBox)
+                            .occlude()
                             .track_focus(&focus_handle)
                             .on_key_down(move |event: &KeyDownEvent, window, cx| {
                                 if !is_open {

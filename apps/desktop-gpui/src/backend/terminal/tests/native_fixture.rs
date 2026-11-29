@@ -3,12 +3,20 @@ use crate::test_support::ssh_terminal::Server;
 #[test]
 #[ignore = "manual loopback native-window fixture; requires DEEPAGENT_NATIVE_TERMINAL_FIXTURE_DIR"]
 fn serve_native_terminal_fixture() {
+    serve_fixture("gpui-terminal-r046");
+}
+#[test]
+#[ignore = "manual loopback SFTP native-window fixture; requires DEEPAGENT_NATIVE_TERMINAL_FIXTURE_DIR"]
+fn serve_native_file_fixture() {
+    serve_fixture("gpui-files-r047");
+}
+fn serve_fixture(folder: &str) {
     let target = std::path::PathBuf::from(
         std::env::var_os("DEEPAGENT_NATIVE_TERMINAL_FIXTURE_DIR")
             .expect("explicit fixture directory"),
     );
     let expected = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.tmp/gpui-terminal-r046/native");
+        .join(format!("../../.tmp/{folder}/native"));
     std::fs::create_dir_all(&expected).unwrap();
     assert_eq!(
         target.canonicalize().unwrap(),

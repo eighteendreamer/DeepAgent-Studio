@@ -1025,3 +1025,23 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - computer-use 在独立数据目录与独立 workspace 的本次构建副本上，连接本机固定协议夹具，核对中文/emoji 网格、真实协商信息、文件/终端标签切换、侧栏收起/展开后的内容重排、显式关闭/重新打开、返回主窗口与窗口正常退出。没有通过终端 UI 输入命令、填写认证或改安全设置。窗口测试夹具初次误放在 `ssh/`，查证 UserPaths 后将测试配置放入 `deepagent-ssh/`，并修正夹具使用 UserPaths 派生路径；未修改产品数据目录逻辑。验收后仅关闭本轮副本和本机夹具，应用 stderr 无清理错误。
 
 未完成/边界：文件读写/双栏/传输、转发、多终端/多分栏、搜索/录制等仍待 P5～P8。当前终端颜色/字体沿 R045 默认值，完整主题/终端偏好投影未接。外部主机上的真实 Shell/TUI、实际 Windows IME 候选选择、跨屏 DPI、长期输出及断线性能尚未验收；本机协议夹具不代表这些场景通过。生产入口未切换，旧前端保留，桌宠暂缓。
+
+## R047：双栏只读文件工作台（2026-11-30）
+
+范围为 P5 的只读文件核心，入口“更多 → 远程连接 → 连接成功 → 文件工作台”，对照、边界见 [gpui-file-workspace.md](gpui-file-workspace.md)。保留第四步的单终端与原 React/Tauri。
+
+- 一个 FilePanel 复用两次，默认左本地/右当前 SSH，可分别搜索与选择已配置端点、输入路径、后退/前进/上级/刷新、收藏、筛选、按名称/精确大小/修改时间排序、勾选、复制首个选中项名称/路径及显示数量。目录双击进入，符号链接不自动跟随。键盘选择与滚动留在当前面板，不触发另侧导航。
+- 后端适配仅调用既有 list_endpoint/SshService，读取前后校验 transport generation；每侧一个进行中请求和一个最新待处理路径，序号/端点隔离迟到结果。失败保留旧列表上下文但禁用旧数据操作，使用既有 Notification 与明确错误状态，不使用 Alert 或加载蓝圈。首次本地路径沿旧 terminal_cwd 的当前项目规则，已有历史优先。
+- 虚拟列表只绘制可见行；历史 100/收藏 50 的边界沿旧版，按面板侧与端点保存到同一 DocumentStore 界面偏好，写入串行合并。文件双栏复用 Arc Resizable，CompactInput 依已发布 Arc Input 做 30px 工具栏适配；生产依赖未新增，测试直接引用锁文件已有的 russh-sftp 2.1.1，没有升级依赖版本。
+- SSH“在此打开终端”弹出内容区居中的普通 Arc Dialog，取消保留原会话，确认才替换当前单终端。规范路径/代际经原后端重新核验，cwd 通过原 TerminalOpenRequest 传递，不向现有 PTY 注入 cd 文本。原版新终端标签行为待 P7；中间复制按钮保留布局并禁用，传输/属性/修改/解压/外部编辑待 P6，文件预览待 P8。
+- 原生窗口查出公共 Arc Select 菜单没有阻挡底层鼠标命中，排序可能改变文件选择：在菜单真实 hitbox 增加 occlude，并补“排序不改变选择”回归。空目录提示移到列表顶部，排序弹出层保留能显示完整“修改时间”的宽度。未改其他页面业务。
+
+验证：
+
+- 正常 GPUI 工作区 `cargo test --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2 plugins::remote -- --nocapture --test-threads=1`：10 项通过。最后补齐当前项目默认路径后，再运行 `remote::files` 的 6 项，全部通过。覆盖真实本地/SFTP 列表、中文/长名/符号链接、u64 大小、筛选与排序、鼠标/键盘选择、剪贴板、历史导航、收藏保存、左右端点切换、慢请求迟到隔离、权限错误恢复、10,000 行虚拟化，以及目录 Shell 的弹窗取消/确认和会话隔离。日志 `.tmp/gpui-files-r047/{tests-verified,files-final}.log`。
+- 同次应用测试产物继续运行 terminal（27 项通过、2 个窗口夹具按设计忽略）、ssh_connections（18 项）、host::tests（10 项）、registry（1 项）、browser::tests（3 项），均通过；与上项去重后共 67 项不同回归。终端编码/租约、设置连接共享、导航和既有 Arc 下拉保存没有回归。日志同目录 `{terminal,connections,host,routes,browser}-verified.log`。
+- 最终正常工作区 `cargo build --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2` 完整通过，默认 exe 已更新。all-targets Clippy（`-D warnings`）、格式及 scoped diff 检查通过。仅为本次命令设置应用 dev/test opt-level=0 与测试 incremental，未改 Cargo profiles，未使用源码快照共享 target；保留既有 LNK4098 链接提示。日志同目录 `build-final.log`、`clippy-verified.log`、`fmt-final.log`。未改共享后端/旧 Tauri 契约，未重复根 workspace、Tauri/Vite 构建。
+- computer-use 使用本工作区新链接产物副本及独立数据根/临时工作目录，连接只读本机 SFTP 夹具；核对文件双栏、目录双击/后退、收藏展示、Arc 拖动分栏与侧栏收纳、长文件名截断、精确大小。发现菜单穿透和空态位置后，使用修正 UI 的新构建副本复验：排序后仍 0/4 选中、修改时间完整显示、空目录提示在列表顶部、目录终端确认框内容区居中并可取消。最后的当前项目默认路径调整由控件/接口回归覆盖，未重复同一布局的窗口验收。原生窗口没有输入终端命令、填写认证或改安全设置；确认执行目录 Shell 由协议控件测试覆盖。应用与本机夹具均已退出，stderr 无清理错误。
+- 测试初期修正了新测试宏的通配导入递归问题、异步输入/下拉退场时序，以及 `input("")` 不会删除已选中文字的测试辅助函数问题；没有为此修改产品等待时间或取消组件动画。窗口测试发现的问题按真实命中/布局边界修复后才完成验收。
+
+未完成/边界：P5 的本地“在此打开终端”尚未接入本地 PTY，入口禁用；实时跟随 Shell cwd 缺原生 metadata 消费端，未用初始路径冒充实时目录。这两项仍需补齐，不能将 P5 或旧版 FileWorkspace 整体标为完成。旧 SSH list_endpoint 先完整读取目录，本轮只能拒绝展示超过 10,000 项的结果，不宣称已实现网络流式分页/前置内存上限。真实外部 SFTP 服务、网络断线恢复性能、跨 DPI/系统 IME 和大目录呈现帧率未专项验收。生产入口未切换，桌宠暂缓。

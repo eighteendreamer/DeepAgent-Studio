@@ -15,6 +15,9 @@ pub struct Counts {
     pub sizes: Mutex<Vec<(u32, u32)>>,
     pub reject_shell: AtomicBool,
     pub delay_shell: AtomicBool,
+    pub file_reads: AtomicUsize,
+    pub slow_read_started: AtomicBool,
+    pub directory_shells: Mutex<Vec<String>>,
 }
 pub struct Server {
     pub port: u16,
@@ -28,6 +31,24 @@ struct Handler {
 }
 impl server::Handler for Handler {
     type Error = russh::Error;
+    async fn subsystem_request(
+        &mut self,
+        c: ChannelId,
+        name: &str,
+        s: &mut Session,
+    ) -> Result<(), Self::Error> {
+        if name != "sftp" {
+            s.channel_failure(c)?;
+            return Ok(());
+        }
+        s.channel_success(c)?;
+        let channel = self.channels.remove(&c).expect("SFTP fixture channel");
+        let counts = self.counts.clone();
+        tokio::spawn(async move {
+            russh_sftp::server::run(channel.into_stream(), super::sftp::Files::new(counts)).await;
+        });
+        Ok(())
+    }
     async fn auth_none(&mut self, _: &str) -> Result<Auth, Self::Error> {
         Ok(Auth::Reject {
             proceed_with_methods: Some(MethodSet::from([MethodKind::Password].as_slice())),
@@ -126,11 +147,25 @@ impl server::Handler for Handler {
     }
     async fn exec_request(
         &mut self,
-        _: ChannelId,
-        _: &[u8],
-        _: &mut Session,
+        c: ChannelId,
+        command: &[u8],
+        s: &mut Session,
     ) -> Result<(), Self::Error> {
-        panic!("fixture must only open a shell, never execute a command")
+        // Recognize the existing backend's quoted directory-shell request,
+        // acknowledge protocol only, and never execute a host command.
+        let command = String::from_utf8_lossy(command);
+        assert!(
+            command.starts_with("cd -- '") && command.ends_with("&& exec \"${SHELL:-/bin/sh}\" -l")
+        );
+        self.counts
+            .directory_shells
+            .lock()
+            .unwrap()
+            .push(command.into_owned());
+        self.counts.shells.fetch_add(1, Ordering::SeqCst);
+        s.channel_success(c)?;
+        s.data(c, "fixture directory$ 中文😀\r\n".as_bytes())?;
+        Ok(())
     }
 }
 impl Server {

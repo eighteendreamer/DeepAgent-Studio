@@ -2320,6 +2320,7 @@ dependencies = [
  "rand 0.10.2",
  "regex",
  "russh",
+ "russh-sftp",
  "serde",
  "serde_json",
  "tempfile",

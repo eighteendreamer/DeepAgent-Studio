@@ -132,6 +132,16 @@ impl NativeTerminals {
         cols: u16,
         rows: u16,
     ) -> (Client, Receiver<Event>) {
+        self.start_at(runtime, id, generation, String::new(), (cols, rows))
+    }
+    pub fn start_at(
+        &self,
+        runtime: &tokio::runtime::Runtime,
+        id: String,
+        generation: u64,
+        cwd: String,
+        size: (u16, u16),
+    ) -> (Client, Receiver<Event>) {
         let (send, events) = async_channel::bounded(2);
         let (commands, receive) = async_channel::bounded(64);
         let budget = Arc::new(AtomicUsize::new(0));
@@ -144,7 +154,7 @@ impl NativeTerminals {
             if token.is_cancelled() {
                 return;
             }
-            let result = open(&ssh, &*backend, id, generation, cols, rows).await;
+            let result = open(&ssh, &*backend, id, generation, cwd, size).await;
             match result {
                 Ok((session, lease)) => {
                     controls::run(
@@ -185,8 +195,8 @@ async fn open(
     backend: &dyn TerminalSessionBackend,
     id: String,
     generation: u64,
-    cols: u16,
-    rows: u16,
+    cwd: String,
+    (cols, rows): (u16, u16),
 ) -> Result<(TerminalSession, TerminalInputLease), String> {
     let details = ssh
         .connection_details(&id)
@@ -199,7 +209,7 @@ async fn open(
         .open(TerminalOpenRequest {
             target: TerminalTarget::Ssh { connection_id: id },
             run_id: format!("native-remote-{}", uuid_run()),
-            cwd: String::new(),
+            cwd,
             cols,
             rows,
             initial_holder: TerminalInputHolder::User,

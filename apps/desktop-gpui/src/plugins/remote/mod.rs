@@ -1,4 +1,5 @@
 mod empty_state;
+mod files;
 mod sidebar;
 #[cfg(test)]
 mod tests;
