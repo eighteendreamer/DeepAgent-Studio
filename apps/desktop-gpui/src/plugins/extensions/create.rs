@@ -111,6 +111,7 @@ impl Render for Create {
                     div().id("plugin-create-name").test_support().child(
                         Input::new(&self.name)
                             .aria_label("名称")
+                            .focus_bordered(false)
                             .disabled(self.busy),
                     ),
                 ),
@@ -119,6 +120,11 @@ impl Render for Create {
                 div().child(div().mb_2().child("说明")).child(
                     Textarea::new(&self.description)
                         .h(px(88.))
+                        .appearance(false)
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .rounded_md()
+                        .p_3()
                         .disabled(self.busy),
                 ),
             );
@@ -128,10 +134,12 @@ impl Render for Create {
         ] {
             body = body.child(
                 div().child(div().mb_2().child(label)).child(
-                    div()
-                        .id(id)
-                        .test_support()
-                        .child(Input::new(input).aria_label(label).disabled(self.busy)),
+                    div().id(id).test_support().child(
+                        Input::new(input)
+                            .aria_label(label)
+                            .focus_bordered(false)
+                            .disabled(self.busy),
+                    ),
                 ),
             );
         }

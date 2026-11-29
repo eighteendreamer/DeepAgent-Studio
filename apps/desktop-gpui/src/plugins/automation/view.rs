@@ -1,49 +1,114 @@
-use gpui_kit::{assets::IconName, prelude::*, *};
-pub struct AutomationPage;
-impl Render for AutomationPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::ui::page("automation-page", "自动化", "按计划或按需运行聊天。", cx)
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(crate::ui::unavailable(
-                        "automation-templates",
-                        "查看模板",
-                        IconName::LayoutGrid,
-                    ))
-                    .child(crate::ui::unavailable(
-                        "automation-new",
-                        "新建自动化",
-                        IconName::Plus,
-                    )),
-            )
-            .child(crate::ui::pending(
-                IconName::Clock,
-                "自动化任务尚未接入，请使用原桌面端。",
-                cx,
-            ))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_3()
-                    .child(crate::ui::unavailable(
-                        "automation-daily",
-                        "每日简报",
-                        IconName::Clock,
-                    ))
-                    .child(crate::ui::unavailable(
-                        "automation-weekly",
-                        "每周回顾",
-                        IconName::Clock,
-                    ))
-                    .child(crate::ui::unavailable(
-                        "automation-monitor",
-                        "项目监控",
-                        IconName::ChartColumnIncreasing,
-                    )),
-            )
+use super::model::{text, Template};
+use crate::backend::{self, automation};
+use deepagent_app_core::ScheduledTaskView;
+use gpui_kit::*;
+
+pub struct AutomationPage {
+    pub(super) tasks: Vec<ScheduledTaskView>,
+    pub(super) loading: bool,
+    pub(super) loaded: bool,
+    pub(super) error: Option<String>,
+    pub(super) busy: Option<String>,
+    pub(super) pending_delete: Option<String>,
+    pub(super) height: f32,
+    pub(super) scroll: ScrollHandle,
+    pub(super) focus: FocusHandle,
+}
+impl AutomationPage {
+    pub fn new(w: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut p = Self {
+            tasks: Vec::new(),
+            loading: false,
+            loaded: false,
+            error: None,
+            busy: None,
+            pending_delete: None,
+            height: 880.,
+            scroll: ScrollHandle::new(),
+            focus: cx.focus_handle(),
+        };
+        p.load(w, cx);
+        p
+    }
+    pub(super) fn load(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.loading {
+            return;
+        }
+        self.loading = true;
+        backend::run(w, cx, automation::list, |p, r, _, _| {
+            p.loading = false;
+            p.loaded = true;
+            match r {
+                Ok(tasks) => {
+                    p.tasks = tasks;
+                    p.error = None;
+                }
+                Err(error) => p.error = Some(error),
+            }
+        });
+        cx.notify();
+    }
+    pub(super) fn create_template(
+        &mut self,
+        template: Template,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy.is_some() {
+            return;
+        }
+        self.busy = Some(template.id.into());
+        self.error = None;
+        let prompt = text(&format!("prompts.{}", template.id)).to_string();
+        backend::run(
+            w,
+            cx,
+            move |s| automation::create(s, template.cron.into(), prompt, true),
+            |p, r, w, cx| {
+                p.busy = None;
+                match r {
+                    Ok(_) => {
+                        crate::feedback::success(text("created"), w, cx);
+                        p.load(w, cx);
+                    }
+                    Err(e) => {
+                        p.error = Some(e.clone());
+                        crate::feedback::error(e, w, cx);
+                    }
+                }
+            },
+        );
+        cx.notify();
+    }
+    pub(super) fn remove(&mut self, id: String, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy.is_some() {
+            return;
+        }
+        if self.pending_delete.as_deref() != Some(&id) {
+            self.pending_delete = Some(id);
+            cx.notify();
+            return;
+        }
+        self.busy = Some(id.clone());
+        backend::run(
+            w,
+            cx,
+            move |s| automation::delete(s, &id),
+            |p, r, w, cx| {
+                p.busy = None;
+                match r {
+                    Ok(_) => {
+                        p.pending_delete = None;
+                        crate::feedback::success(text("deleted"), w, cx);
+                        p.load(w, cx);
+                    }
+                    Err(e) => {
+                        p.error = Some(e.clone());
+                        crate::feedback::error(e, w, cx);
+                    }
+                }
+            },
+        );
+        cx.notify();
     }
 }

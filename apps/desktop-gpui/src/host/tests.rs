@@ -155,6 +155,38 @@ fn new_chat_is_an_action_that_focuses_start_and_preserves_unsent_draft(cx: &mut 
 }
 
 #[gpui_kit::test]
+async fn automation_compose_is_a_host_action_and_prefills_original_prompt_without_sending(
+    cx: &mut TestAppContext,
+) {
+    let (handle, host) = open_with_host(cx, 900.);
+    cx.update_window(handle, |_, w, cx| {
+        host.update(cx, |host, cx| host.select("automation", w, cx));
+        w.render_frame(cx);
+        w.click("automation-new", cx);
+        w.within("popup-menu").click(0usize, cx);
+    })
+    .unwrap();
+    use gpui_kit::test::TestAppContextExt;
+    cx.wait_for(handle, std::time::Duration::from_secs(5), |_, cx| {
+        host.read(cx).active_id == "chat"
+    })
+    .await;
+    cx.update_window(handle, |_, w, cx| {
+        w.render_frame(cx);
+        assert_eq!(host.read(cx).active_id, "chat");
+        let input = w.focused_input(cx).expect("original prompt focused");
+        let original: serde_json::Value =
+            serde_json::from_str(include_str!("../../../desktop/src/locales/zh.json")).unwrap();
+        assert_eq!(
+            input.value(cx).as_ref(),
+            original["automationView"]["chatPrompt"].as_str().unwrap()
+        );
+        assert_eq!(w.find("composer-send").disabled(), Some(true));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn search_is_a_modal_with_fresh_query_and_focus_restore(cx: &mut TestAppContext) {
     use gpui_kit::test::TestAppContextExt;
     use std::time::Duration;

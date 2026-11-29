@@ -25,6 +25,7 @@ serde = { version = "1", features = ["derive", "rc"] }
 deepagent-hooks = { path = "../../crates/deepagent-hooks" }
 deepagent-ssh = { path = "../../crates/deepagent-ssh" }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
+tokio-util = { version = "0.7", features = ["rt"] }
 async-channel = "2"
 base64 = "0.22"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }

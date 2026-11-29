@@ -260,6 +260,10 @@ impl Render for DesktopHost {
                     host.select(target, window, cx);
                 }),
             )
+            .on_action(cx.listener(|host, _: &actions::ComposeAutomation, w, cx| {
+                host.new_chat(w, cx);
+                crate::plugins::chat::compose_automation(&host.pages["chat"], w, cx);
+            }))
             .size_full()
             .relative()
             .flex()

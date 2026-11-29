@@ -46,7 +46,7 @@
 | F01 | 技能页面 | SkillsView | `src/plugins/skills/`、`src/backend/skills.rs` | 预览已验证（部分，R027） | 已接共享目录、市场搜索/分页、详情抽屉、ZIP 导入、安装审查/确认、卸载与密钥配置；真实公网安装和 AI 审查、跨 DPI/IME 仍待验收，详见 R027 | 旧页面 |
 | F02 | 知识库页面框架 | KnowledgeView、KnowledgeGraph | `src/plugins/knowledge/` | 预览已验证（框架） | 搜索输入、图谱/列表模式与动作位置；知识数据、图谱显示、编辑/审核、自动捕获设置均未迁移 | 旧页面 |
 | F03 | 插件管理 | PluginsViewReal | `src/plugins/extensions/`、`src/backend/plugins.rs` | 预览已验证（管理功能） | R029：真实列表/图标、来源分类与搜索、整页详情、启停/依赖确认、创建、目录/ZIP 扫描安装、个人卸载保留数据；共用 AppCore 及运行时准备。工作台内容、外部插件运行与生产切换仍分开验收 | 旧页面 |
-| F04 | 自动化页面框架 | AutomationView | `src/plugins/automation/` | 预览已验证（框架） | 标题、模板/新建入口和三类模板位置；任务列表、创建/删除、调度、帮助及编辑弹窗未迁移 | 旧页面 |
+| F04 | 自动化管理 | AutomationView | `src/plugins/automation/`、`src/backend/automation.rs` | 预览已验证（管理功能） | R030：空页/模板/帮助/自定义计划、真实列表/创建/二次删除、原调度器与退出取消适配；聊天入口仅预填，真实模型到点执行及退出稳定性待验收 | 旧页面 |
 | F05 | 远程连接页面框架 | RemoteSidebar、RemoteEmptyState | `src/plugins/remote/`、`src/ui/sidebar_layout.rs` | 预览已验证（框架） | 对齐返回主窗口、选择连接和原空状态；共用侧栏布局，收起/展开/调宽恢复，返回进入前页面；选择弹窗仅框架，创建/导入、SSH 配置/信任/连接、终端/传输均未接入 | 旧页面 |
 | C00 | 无限画布独立窗口入口 | `openStudioCanvasWindow` | `src/host/detached_window.rs`、`src/plugins/canvas/` | 预览已验证（窗口框架） | 独立窗口、已有窗口复用和关闭后重开；内容仅待迁移状态，不代表节点、平移缩放或画布内核已实现 | 旧画布 |
 | T01 | 终端：VT 仿真和显示 | `plugins/TerminalPlugin.tsx`（xterm） | — | 专项调研 | alacritty_terminal、gpui-terminal、bezel-terminal 候选；尚无原生终端 | xterm |
@@ -68,7 +68,7 @@
 | --- | --- | --- |
 | 开始 / 聊天 | StartView、ChatView、Composer、chat-timeline | 对话布局框架实现中（D01～D04）；真实项目/环境、附件/发送、消息/工具/审批/取消/replay 待迁移 |
 | 技能 / 插件 | SkillsView、PluginsViewReal | 技能发现、详情、市场和安装链见 R027（F01）；插件管理、详情、扫描安装/创建/启停、生命周期读取见 R029（F03），工作台与外部运行仍待验收 |
-| 自动化 / 知识库 | AutomationView、KnowledgeView、KnowledgeGraph | 页面框架已加入（F02/F04）；增删改查、运行、图谱、检索待迁移 |
+| 自动化 / 知识库 | AutomationView、KnowledgeView、KnowledgeGraph | 自动化管理与共享调度器见R030（F04），主聊天创建发送仍待完善；知识库图谱/检索业务仍待迁移（F02） |
 | 远程 / 文件 / Git | remote、FilesPlugin、FilePreviewPlugin、git | 远程页面框架已加入（F05）；SSH 信任、连接、传输、预览、diff 等待迁移 |
 | 设置：基础 | General、Personalize、Appearance、Shortcuts、About | General、Personalize 内容与服务接入见 R013；Appearance 见 R014；Shortcuts 本批内容与消费端缺项见 R015；About 缺项保留 |
 | 设置：运行与开发 | Models、Env、MCP、Hooks、Config、Computer、Browser、RuntimeResource、Git、Worktree | Config、Models、Browser、Git 已有内容及服务接入，Computer/Worktree 对齐原版现有行为；Env、MCP、Hooks、RuntimeResource 本批接入与验收见 R015 |
@@ -738,5 +738,27 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - 沿用已通过的 R028 隔离应用基线，仅复制本轮页面和共享适配文件，核心 path 依赖继续指向当前仓库；最终应用106通过、1项性能基准ignored。包含真实控件两列/窄屏、筛选、开关不进详情、详情返回及过期请求、Output Styles、居中创建、依赖确认取消、卸载和阻断安装。最终 all-targets Clippy及原生构建通过，保留既有 LNK4098 链接提示。验证副本应用 dev/test opt-level=0，Kit/Arc 保持原优化，不据此宣称性能基准。
 - computer-use 在独立“DeepAgent Studio · R029 插件验证”窗口验收：9个真实内置插件及图标，整页 Browser 详情与数量/信息，启用/禁用和状态反馈，创建弹窗居中/聚焦/Escape，以及公共项目侧栏展开。最终布局检查覆盖返回左对齐、原版卡片行高和36×20开关。隔离数据 `.tmp/gpui-migration-r029/user-data`，副本使用 MemorySecretStore；仅启用无外部进程的 Browser 宿主插件，未读取正式凭据或启动插件子进程/PTY。
 - 日志 `.tmp/gpui-plugins-{check,clippy,tests,final-ui-tests,final-backend-tests}.log`、`gpui-plugins-preview-{tests-final,clippy-final,build}.log`。未改共享 AppCore 公共契约和旧前端，未重跑根 Rust workspace、Tauri/Vite；跨DPI/IME、退出稳定性、真实外部插件/MCP连接、发行包资源和原生工作台能力仍待验收。管理页启用状态不等于 Browser/Terminal/Office 工作台内容已迁移。
+
+正式切换仍为0，桌宠继续暂缓。
+
+
+## R030：自动化管理功能与原调度链接入（2026-11-29）
+
+先读旧 `AutomationView.tsx` 全部交互、`api.ts` 的三项计划接口与聊天事件、`App.tsx` 事件消费方、中文文案、Tauri命令与 `cron_lifecycle`、共享 ChatService/CronService 和 schedule store。用户补充“功能支持即可，晚点会完善”，本轮完成管理功能，聊天发送继续随主聊天迁移，不擅自新增另一套聊天弹窗或执行器。
+
+- 自动化独立目录按 view（状态/异步）、layout（布局）、model（原模板/文案/时间）、templates（模板/帮助弹窗）、custom（新建表单）拆分。复用公共项目侧栏与总路由。中央标题说明、80px黑色时钟、三个快捷模板；右上查看模板与聊天创建下拉；任务列表672px限宽。原中文文案、模板cron与提示词直接对照旧版，未加入原版没有的编辑/立即执行等按钮。
+- 点击模板直接调用原接口创建重复任务；模板弹窗列出运行时间与创建按钮；自定义计划包含执行内容、五字段cron、重复开关与7天到期提示，空值禁用、4000 UTF-16上限不截断emoji。失败保留表单供重试，创建成功关闭并刷新。任务展示cron/重复或仅一次/真实下次时间；删除沿用原版第二次点击确认，不加新的确认弹窗。无常驻刷新按钮，仅加载失败显示重试。修复长错误信息挤走重试入口的问题。
+- 后端只调用 ChatService.list_scheduled_tasks / create_scheduled_task / delete_scheduled_task，沿用同一个 CronService、原文件路径、读写校验和跨进程文件锁。ChatService与CronService使用同一启动工作目录，保持Tauri边界，活动项目仍由原ProjectService处理。原生统计页与ChatService共用同一个CostService，定时运行沿用原预算检查和费用记录；没有新增任务存储、DTO、协议、审批或取消实现。
+- 原生宿主生命周期适配属于本地设计：复用旧Tauri同步退出等待的11秒预算，调用原 run_tick_loop / CancellationToken；因锁定GPUI退出future仅等待200ms，on_app_quit在返回future前同步等待原内核drain。失败保留失败结果，重复退出不冒充成功；Drop至少发送取消。测试默认不启动调度器，只有空任务的专门生命周期测试启动并退出。
+- “通过聊天创建”使用typed ComposeAutomation宿主动作，回主聊天并预填原版提示词；菜单portal先恢复页面焦点再派发，避免导航动作丢失。**主聊天发送未迁移，此入口不自动发模型请求，不能视为聊天创建闭环。** 不新增AI调用弹窗。旧版自动发送行为作为后续缺项记录。
+- 自动化按钮使用紧凑Arc/Kit组件，普通居中Dialog，错误沿用Notification，无Alert。创建中采用原版文字/禁用状态，不添加圆形加载提示。自动化表单/按钮及插件页输入框/开关/卡片关闭额外焦点光晕；无鼠标蓝圈绘制代码。实际截图仍可能出现随鼠标、在空白区域也出现的光斑，其系统/验收工具来源未定位，不能把关闭控件焦点框描述为消除所有系统指针效果。
+
+验证：
+
+- 主工作区cargo check、all-targets Clippy（-D warnings）、fmt检查通过；最终automation筛选9/9通过：模板与空布局、模板弹窗、真实下拉/自定义校验和重试、二次删除、损坏文件重试、4000 UTF-16/取消重开默认值、宿主预填、共享存储和生命周期。实际schedule读写在临时根，未触发模型或命令。最终文字颜色/焦点样式收尾由编译与实际窗口验证，不重复广泛测试。
+- R029隔离基线只复制本轮相关源码，AppCore等path依赖指向当前仓库；完整应用115通过、1项性能基准ignored。包括原插件5项与管理后端4项回归。副本使用MemorySecretStore，应用dev/test opt-level=0，Kit/Arc仍沿用原优化；不据此发布性能结论。all-targets Clippy和原生构建通过，保留已有LNK4098链接提示。
+- computer-use在“DeepAgent Studio · R030 自动化验证”窗口核对中央空页、时钟和原入口、模板时间/居中弹窗、创建菜单、自定义字段/默认值/禁用按钮/Escape，以及插件页无额外焦点框。初轮实际窗口发现主创建按钮继承了透明背景色导致白字不可见，改为旧版明确的白色文字，最终窗口已确认按钮文字/图标可见、聊天提示词预填和插件表单无额外焦点框。隔离数据与启动工作目录均为 `.tmp/gpui-migration-r030/user-data`，所有插件禁用，无既有计划，未操作生产任务或凭据。
+- 真实窗口Alt-F4关闭后再次复现既有 `accesskit_windows` HRESULT 0x80070578无效窗口句柄panic；**退出稳定性未通过**。空调度器取消/重复退出测试通过不等于实际窗口退出稳定。真实模型到点执行、长时调度、跨DPI/IME、发布包和完整聊天创建仍未验收。旧Tauri/React保留，未运行其构建或根Rust workspace测试，因为没有修改共享服务实现/旧桥接契约。
+- 日志 `.tmp/gpui-automation-{check,clippy,fmt,final-tests}.log`、`gpui-automation-preview-{tests,all-tests-final,clippy,build-final,stderr}.log`。迁移功能记录与旧端回退边界保留；其余并行设置/共享内核改动不包含在本轮提交。
 
 正式切换仍为0，桌宠继续暂缓。

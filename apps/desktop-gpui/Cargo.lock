@@ -2288,6 +2288,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-util",
  "ttf-parser",
  "woff2-patched",
  "zip 2.4.2",

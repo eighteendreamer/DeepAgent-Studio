@@ -35,7 +35,7 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 - `src/plugins/chat/view.rs`：对话右侧和底部终端均用 Arc-rs Resizable panels，底部使用同组件的纵向适配；公共左侧全高，上部对话/右区、下部跨两区。按钮、拖动和键盘共用组件状态；全部恢复舌片已移除。
 - `vendor/arc-resizable/`：从 Arc-rs `ef516f09` 提取的 MIT 组件，复用原 arc-motion 弹簧与 arc-tokens；分离 geometry、panel、state、view，补齐纵向、填满容器、外部保留状态、按钮收纳和像素尺寸。来源/适配范围与 LICENSE 随源码保留。
 - `src/plugins/chat/workspaces.rs`：右/底部框架子区域；未接入的业务入口禁用，不假装已启动终端或打开真实工具。
-- `src/plugins/skills/`、`knowledge/`、`extensions/`、`automation/`、`canvas/`、`remote/`：六个页面各自目录，经唯一总路由挂载。当前只完成框架；技能页签、知识图谱/列表模式和搜索字段状态在进程内保留，未接入真实列表和管理动作。
+- `src/plugins/skills/`、`knowledge/`、`extensions/`、`automation/`、`canvas/`、`remote/`：六个页面各自目录，经唯一总路由挂载。技能、插件管理与自动化管理的接入分别见 R027/R029/R030；知识库、画布及远程工作台仍有待迁移业务。
 - `src/plugins/chat/composer.rs`：可编辑多行草稿和输入区布局；不发送请求、不授权权限、不读取供应商配置。
 - `src/plugins/chat/tests.rs`：8 种显隐组合、三个分隔条真实控件拖动、尺寸恢复、页面保留和草稿保留测试。
 - `src/plugins/settings/about/`：关于设置的独立目录，保留原有组件、数据和交互实现。
@@ -69,6 +69,10 @@ Arc 分栏交互：1px 分隔线、13px 拖动范围；悬停/聚焦握柄弹簧
 组件依据：[Arc-rs Resizable panels 源码](https://github.com/eighteendreamer/Arc-rs/blob/ef516f09ab6a0d0b60285feb7a48fbff74786e52/crates/arc-ui/src/disclosure/resizable_panels.rs)。上游只有横向演示 API，纵向终端与现有按钮控制由本地适配补齐，未宣称是上游现成能力。
 
 ## 跟踪
+
+自动化在“更多 → 自动化”提供原版空页、三个快捷模板、模板弹窗、自定义计划、任务列表与二次点击删除；创建/读取/删除调用原 ChatService/CronService。计划仍存于**启动工作目录**的 `.deepagent/scheduled-tasks.json`，与旧 Tauri 的目录规则一致，不另建数据库或调度器。重复任务7天到期、一次性任务和文件锁均由原服务处理。启动目录不同会看到不同计划；隔离验收必须将工作目录也设为隔离目录，以免执行已有计划。
+
+“通过聊天创建”目前由宿主切回主聊天并预填原版提示词，主聊天发送尚未迁移，本轮不自动发送；按用户“功能支持即可，晚点完善”保留此缺项。定时执行已接原有运行链，但真实模型到点执行尚未验收；实际窗口关闭仍复现既有 AccessKit 无效句柄崩溃，不能视为稳定发行入口。表单、任务按钮及插件页已关闭额外焦点光晕，不添加鼠标蓝圈或圆形加载提示。
 
 插件管理已在“更多 → 插件”接入共享 AppCore：原版双列列表、搜索/来源分类、整页详情、启停、创建、目录/ZIP 扫描安装和个人插件卸载。安装先扫描并确认，高风险项显式确认、阻断错误禁止安装；内置/工作区/会话插件只禁用，个人插件卸载保留数据。普通居中 Dialog 和现有 Notification 承担确认/提示，未使用 Alert。公共项目侧栏沿用原宿主。
 

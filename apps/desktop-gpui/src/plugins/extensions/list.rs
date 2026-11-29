@@ -3,7 +3,7 @@ use arc_controls::{Button as ArcButton, ButtonSize, ButtonVariant};
 use deepagent_app_core::PluginSummaryDto;
 use gpui_kit::{
     assets::IconName,
-    base::Disableable as _,
+    base::{Disableable as _, FocusableExt as _},
     component::{
         button::{Button, ButtonVariants},
         input::Input,
@@ -323,6 +323,7 @@ impl ExtensionsPage {
                     p.id
                 )))
                 .ghost()
+                .focus_ring(false)
                 .accessibility_label(p.display_name.clone())
                 .flex_1()
                 .min_w_0()
@@ -337,6 +338,7 @@ impl ExtensionsPage {
                     p.id
                 )))
                 .checked(p.enabled)
+                .focus_ring(false)
                 .with_size(gpui_kit::component::Size::Medium)
                 .color(rgb(0x22c55e))
                 .disabled(self.busy.contains(&p.id) || !p.available)

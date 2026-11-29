@@ -1,6 +1,6 @@
 use gpui_kit::{App, ClipboardItem, SharedString, Window};
 
-gpui_kit::actions!(navigation, [ReturnFromRemote]);
+gpui_kit::actions!(navigation, [ReturnFromRemote, ComposeAutomation]);
 
 const PROJECT_URL: &str = "https://github.com/eighteendreamer/DeepAgent-Studio";
 

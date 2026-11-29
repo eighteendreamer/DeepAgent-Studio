@@ -31,6 +31,18 @@ impl ChatPage {
     pub fn focus_composer(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.draft.update(cx, |draft, cx| draft.focus(window, cx));
     }
+    pub fn compose_automation(&self, w: &mut Window, cx: &mut Context<Self>) {
+        let copy: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../desktop/src/locales/zh.json"))
+                .expect("existing locale");
+        let prompt = copy["automationView"]["chatPrompt"]
+            .as_str()
+            .expect("original automation prompt");
+        self.draft.update(cx, |draft, cx| {
+            draft.set_value(prompt, w, cx);
+            draft.focus(w, cx);
+        });
+    }
 
     fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()

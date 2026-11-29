@@ -8,6 +8,7 @@ use deepagent_persistence::Database;
 use gpui_kit::{Context, Global, Window};
 pub mod approvals;
 mod archive;
+pub mod automation;
 pub mod connections;
 mod extensions;
 pub mod hooks;
@@ -24,11 +25,12 @@ pub type Result<T> = std::result::Result<T, String>;
 pub struct Services {
     pub settings: Arc<SettingsService>,
     pub archives: ArchiveService,
-    pub costs: deepagent_app_core::CostService,
+    pub costs: Arc<deepagent_app_core::CostService>,
     pub trust: deepagent_app_core::TrustService,
     pub session_state: deepagent_app_core::session_state_service::SessionStateService,
     pub models: deepagent_app_core::harness_model_service::HarnessModelService,
     pub chat: Arc<deepagent_app_core::ChatService>,
+    pub automation: automation::Lifecycle,
     pub skills: skills::NativeSkills,
     pub async_runtime: tokio::runtime::Runtime,
     pub ext: extensions::Extensions,
@@ -60,17 +62,27 @@ impl Services {
             secrets.clone(),
         ));
         let projects = Arc::new(deepagent_app_core::ProjectService::new(db.clone()));
+        let costs = Arc::new(deepagent_app_core::CostService::from_settings(
+            db.clone(),
+            settings.clone(),
+        ));
         let skills = skills::NativeSkills::new(db.data_root(), secrets.clone())?;
         let skill_registry = skills.registry.clone();
         let ext = extensions::Extensions::new(db.clone(), secrets.clone(), projects.clone())?;
+        #[cfg(test)]
+        let workspace_root = db.data_root().to_owned();
+        #[cfg(not(test))]
+        let workspace_root =
+            std::env::current_dir().map_err(|e| format!("读取原自动化工作目录失败：{e}"))?;
         let chat = Arc::new(
             deepagent_app_core::ChatService::new(
                 db.clone(),
                 settings.clone(),
                 Arc::new(ReqwestTransport::default()),
-                db.data_root(),
+                &workspace_root,
             )
             .with_projects(projects)
+            .with_cost(costs.clone())
             .with_skills(skill_registry)
             .with_mcp(ext.mcp.clone())
             .with_plugins(ext.plugins()?),
@@ -80,6 +92,8 @@ impl Services {
             .enable_all()
             .build()
             .map_err(|e| format!("异步服务初始化失败：{e}"))?;
+        let (chat, automation) =
+            automation::Lifecycle::attach(chat, &workspace_root, &async_runtime, !cfg!(test));
         // Reuse the shared observer and readiness publisher. Tests never start
         // plugin processes, connect MCP, or inspect the user's plugin trees.
         #[cfg(not(test))]
@@ -98,9 +112,10 @@ impl Services {
                 Arc::new(ReqwestTransport::default()),
             ),
             chat,
+            automation,
             skills,
             async_runtime,
-            costs: deepagent_app_core::CostService::from_settings(db.clone(), settings.clone()),
+            costs,
             trust: deepagent_app_core::TrustService::new(db.clone()),
             session_state: deepagent_app_core::session_state_service::SessionStateService::new(
                 db.clone(),
@@ -170,6 +185,27 @@ pub fn stream<V: 'static, E: Send + 'static, T: Send + 'static>(
 #[derive(Clone, Default)]
 struct Backend(Arc<Mutex<Option<Arc<Services>>>>);
 impl Global for Backend {}
+
+pub fn init(cx: &mut gpui_kit::App) {
+    cx.on_app_quit(|cx| {
+        if let Some(backend) = cx.try_global::<Backend>() {
+            let services = match backend.0.lock() {
+                Ok(slot) => slot.clone(),
+                Err(error) => {
+                    eprintln!("native backend lock poisoned during shutdown: {error}");
+                    error.into_inner().clone()
+                }
+            };
+            if let Some(services) = services {
+                if let Err(error) = services.automation.shutdown(&services.async_runtime) {
+                    eprintln!("native automation shutdown unresolved: {error}");
+                }
+            }
+        }
+        async {}
+    })
+    .detach();
+}
 
 impl Backend {
     fn services(&self) -> Result<Arc<Services>> {

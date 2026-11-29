@@ -21,6 +21,7 @@ fn main() {
         .run(|cx| {
             gpui_kit::init(cx);
             theme::init(cx);
+            backend::init(cx);
             gpui_kit::open_window(
                 WindowOptions {
                     titlebar: Some(TitlebarOptions {
