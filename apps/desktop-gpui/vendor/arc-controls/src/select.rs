@@ -27,11 +27,11 @@
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
-use arc_motion::{
+use arc_gpui::motion::{
     ArcPresence, ArcPresenceConfig, BlurFallback, CubicBezier, arc_spring, arc_transition,
     is_reduced_motion, motion_now,
 };
-use arc_tokens::{ActiveArcTheme as _, Spacing, Typography, oklab_mix};
+use arc_gpui::tokens::{ActiveArcTheme as _, Spacing, Typography, oklab_mix};
 use gpui_kit::{
     App, Bounds, ElementId, FocusHandle, Hsla, IntoElement, KeyDownEvent, MouseButton,
     MouseDownEvent, ParentElement, PathBuilder, Pixels, RenderOnce, Role, SharedString, Styled,

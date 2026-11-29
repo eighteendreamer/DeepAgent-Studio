@@ -15,9 +15,7 @@ gpui-kit = "=0.11.0"
 serde_json = "1"
 arc-resizable = { path = "vendor/arc-resizable" }
 arc-controls = { path = "vendor/arc-controls" }
-arc-ui = { git = "https://github.com/eighteendreamer/Arc-rs.git", rev = "994c81e01037181f8cf0800544b71c3219541d23" }
-arc-tokens = { git = "https://github.com/eighteendreamer/Arc-rs.git", rev = "994c81e01037181f8cf0800544b71c3219541d23" }
-arc-motion = { git = "https://github.com/eighteendreamer/Arc-rs.git", rev = "994c81e01037181f8cf0800544b71c3219541d23" }
+arc-gpui = { version = "=0.1.0", default-features = false }
 deepagent-app-core = { path = "../../crates/deepagent-app-core", features = ["keychain", "web", "runtimes"] }
 deepagent-models = { path = "../../crates/deepagent-models", features = ["http"] }
 deepagent-persistence = { path = "../../crates/deepagent-persistence" }

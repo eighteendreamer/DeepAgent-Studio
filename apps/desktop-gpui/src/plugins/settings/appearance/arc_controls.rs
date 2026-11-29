@@ -1,12 +1,12 @@
 //! Bind Arc source components to the existing appearance controller.
 use super::view::AppearancePage;
-use arc_ui::{Slider, SliderValue};
+use arc_gpui::ui::{Slider, SliderValue};
 use gpui_kit::prelude::*;
 
 /// The existing theme palette stores opaque #RRGGBB. Composite Arc's alpha against its base.
 pub(super) fn opaque_color(value: &str, background: &str) -> crate::theme::model::Result<String> {
-    let color = arc_ui::parse_color(value, 0.).ok_or("颜色格式无效")?;
-    let rgb = arc_ui::hsv_to_rgb(color);
+    let color = arc_gpui::ui::parse_color(value, 0.).ok_or("颜色格式无效")?;
+    let rgb = arc_gpui::ui::hsv_to_rgb(color);
     let base = crate::theme::model::hex(background).ok_or("背景颜色格式无效")?;
     Ok(crate::theme::model::format(std::array::from_fn(|i| {
         let channel = [rgb.r, rgb.g, rgb.b][i] as f64 * 255.;

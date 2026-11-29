@@ -2,7 +2,7 @@
 
 独立 Rust workspace，固定 GPUI Kit 0.11.0。保留 `../desktop` 原 Tauri/React 入口；默认展示对话页框架，左下角齿轮弹出菜单，选择“设置”进入分类导航与内容框架，不是完整替代桌面端。
 
-外观页接入 Arc-rs 源码控件：`arc-ui`/`arc-motion`/`arc-tokens` 统一锁定 Git 提交 `994c81e01037181f8cf0800544b71c3219541d23`，不要求上游发布 SDK。按用户最新纠正，以原 Tauri 交互为准：`vendor/arc-controls` 局部适配紧凑圆角矩形按钮、普通 Select、分段和浮层 ColorPicker，保留 Arc 内核/动效；强度与对比度继续直接使用 Arc Slider，Switch 仍用上游组件。组件映射、许可和边界见 [Arc 控件接入](../../docs/ui/gpui-arc-controls.md)。
+Arc 组件现使用 [crates.io 的 arc-gpui 0.1.0](https://crates.io/crates/arc-gpui/0.1.0)：应用与 `vendor/arc-controls` 依赖主入口（关闭默认 `flow`），通过 `arc_gpui::ui`、`motion`、`tokens` 调用组件。双轴分栏适配仅依赖同版本的 `arc-motion` / `arc-tokens`。Cargo.lock 锁定 registry 来源和校验和，不再依赖 Arc Git checkout。以原 Tauri 交互为准，保留紧凑圆角矩形按钮、普通 Select、分段、浮层 ColorPicker 和无遮罩抽屉的局部适配；Slider / Switch 直接来自 SDK。组件映射、许可和边界见 [Arc 控件接入](../../docs/ui/gpui-arc-controls.md)。
 
 ## 运行与检查
 

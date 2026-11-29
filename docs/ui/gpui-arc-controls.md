@@ -1,5 +1,7 @@
 # 外观页 Arc 源码组件接入
 
+**2026-11-29 SDK 迁移**：当前依赖已改为 crates.io 发布包。应用与 `vendor/arc-controls` 使用 `arc-gpui = { version = "=0.1.0", default-features = false }`；组件入口为 `arc_gpui::ui`，动画为 `arc_gpui::motion`，主题为 `arc_gpui::tokens`。`vendor/arc-resizable` 使用同版本 `arc-motion` / `arc-tokens`，Cargo.lock 中不再有 Arc Git 源。`arc-flow` / `arc-flow-core` 尚未被页面使用，保持不启用。以下 R021/R022 内容为历史接入依据，当前来源以本段、Cargo.toml 和迁移台账为准。适配层保留原有样式和产品交互，不因 SDK 发版回退为展示页布局。
+
 **R022 更正**：用户要求旧 Tauri 交互优先，R021 直接采用展示页尺寸/内联展开不符合复现目标。按钮、普通 Select、分段与选色器现使用 [紧凑源码适配](../../apps/desktop-gpui/vendor/arc-controls/README.md)，仍锁定下述提交和同一 Arc 动画/token 依赖。选色器保持 32px 入口，通过浮层展开，不移动设置行；主题/字体改用普通下拉入口，避免原 MorphSelect 的省略和向下裁切。下表保留 R021 接入历史，以 R022 台账和适配 README 为当前行为依据。
 
 上游：[eighteendreamer/Arc-rs](https://github.com/eighteendreamer/Arc-rs/tree/994c81e01037181f8cf0800544b71c3219541d23)。锁定提交 `994c81e01037181f8cf0800544b71c3219541d23`，使用其 MIT 许可的 Rust crate 源码，未依赖假想的已发布 SDK。许可文本同仓库 `apps/desktop-gpui/vendor/arc-resizable/LICENSE`；后续分发须保留。

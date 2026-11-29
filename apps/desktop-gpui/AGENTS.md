@@ -2,11 +2,13 @@
 
 继承仓库根 AGENTS.md。当前用户指定 GPUI Kit，因此本目录基础控件来自 gpui-kit::component，不引入 React/shadcn 页面。
 
-用户后续指定分栏使用 Arc-rs Resizable panels：`vendor/arc-resizable` 为锁定上游组件的 MIT 适配版，动效复用固定提交的 arc-motion/arc-tokens。侧栏与底部终端统一使用该组件；不要恢复第二套分栏/收纳状态或另写页面专属动画。
+用户后续指定分栏使用 Arc-rs Resizable panels：`vendor/arc-resizable` 为上游组件的 MIT 双轴适配版，动效使用 crates.io 的 `arc-motion = "=0.1.0"` / `arc-tokens = "=0.1.0"`。侧栏与底部终端统一使用该组件；不要恢复第二套分栏/收纳状态或另写页面专属动画。
 
-用户后续指定外观页控件使用 Arc-rs：本页按钮、选色、主题/字体选择、开关、分段选择与滑块直接使用锁定 Git 提交的 `arc-ui`；不以 Kit 控件外面套同名包装代替。背景强度使用真正的 Arc Slider，复用原主题 Controller 的预览/提交。Arc 与 Kit 颜色由 `theme/arc.rs` 单向投影，不新增第二套偏好状态。Arc 源码控件依赖与分栏动画依赖锁定同一提交；未迁移的其他页面继续原控件。
+用户最新指定 Arc SDK 使用 crates.io：应用与紧凑控件适配层统一依赖 `arc-gpui = { version = "=0.1.0", default-features = false }`，通过 `arc_gpui::ui` / `motion` / `tokens` 使用已发布组件和内核；禁止恢复 Arc Git/rev 依赖。分栏仅依赖同版本的 motion/tokens，避免引入无关 UI。`flow` / `flow_core` 是 SDK 的可选画布能力，当前页面未使用，不因更换依赖源而默认启用。
 
-用户最新纠正：交互和布局以原 Tauri 页面为准，不能用 Arc 展示页的椭圆大按钮代替复现。`vendor/arc-controls` 是同一固定源码的局部紧凑适配（按钮、普通 Select、分段与浮层选色），保留 Arc 内核/动效；滑块和开关继续直接依赖。三个选色入口不撑高设置行，图片区域整体可点、支持预览/替换/删除；不恢复旧浏览器 1 MB 编码配额。异步保存不应禁用整页或重复重设主题/窗口材质。
+外观页继续使用 Arc 控件，不以 Kit 控件外面套同名包装代替。背景强度使用真正的 Arc Slider，复用原主题 Controller 的预览/提交。Arc 与 Kit 颜色由 `theme/arc.rs` 单向投影，不新增第二套偏好状态。升级版本时须核对已发布源码、GPUI Kit 兼容性、Cargo.lock 和实际窗口/交互回归。
+
+交互和布局以原 Tauri 页面为准，不能用 Arc 展示页的椭圆大按钮代替复现。`vendor/arc-controls` 保留原有局部紧凑适配（按钮、普通 Select、分段、浮层选色和抽屉），其内核/动效来自已发布 SDK；滑块和开关通过 SDK 直接使用。三个选色入口不撑高设置行，图片区域整体可点、支持预览/替换/删除；不恢复旧浏览器 1 MB 编码配额。异步保存不应禁用整页或重复重设主题/窗口材质。
 
 - 每个页面单独放 `src/plugins/<page>/`；一个代码文件不能实现多个页面的业务。
 - 每项设置独立放 `src/plugins/settings/<category>/`，通过 `src/plugins/registry.rs` 总路由注册与切换；分类名称、图标和挂载入口归该目录所有，导航从同一注册表派生，不另建分类表。

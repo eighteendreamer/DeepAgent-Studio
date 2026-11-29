@@ -4,9 +4,9 @@ use super::{
     view::{ConfigPage, PickSpec},
 };
 use crate::backend::{self, approvals::Approval};
-use arc_motion::{arc_spring, is_reduced_motion};
-use arc_tokens::ActiveArcTheme as _;
-use arc_ui::{
+use arc_gpui::motion::{arc_spring, is_reduced_motion};
+use arc_gpui::tokens::ActiveArcTheme as _;
+use arc_gpui::ui::{
     accordion_content_sample, Button as ArcButton, ButtonSize, ButtonVariant, MorphSelectAlign,
     MorphSelectOption, Switch as ArcSwitch,
 };

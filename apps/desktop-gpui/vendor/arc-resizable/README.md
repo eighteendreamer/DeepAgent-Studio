@@ -3,11 +3,12 @@
 Source: [Arc-rs Resizable panels](https://github.com/eighteendreamer/Arc-rs/blob/ef516f09ab6a0d0b60285feb7a48fbff74786e52/crates/arc-ui/src/disclosure/resizable_panels.rs).
 Pinned upstream commit: `ef516f09ab6a0d0b60285feb7a48fbff74786e52`.
 
-The extracted panel code retains that source baseline. Since R021 its `arc-motion`
-and `arc-tokens` dependencies are pinned to `994c81e01037181f8cf0800544b71c3219541d23`,
-the same revision as the appearance page's direct `arc-ui` source dependency.
-This avoids duplicate animation/token crates; no panel implementation was replaced
-by the newer gallery demo. Both-axis interaction regression checks remain required.
+The extracted panel code retains that source baseline. Its `arc-motion` and
+`arc-tokens` dependencies now use crates.io `=0.1.0`, the same published packages
+resolved by the application's `arc-gpui` facade. Cargo.lock contains one registry
+instance of each; there is no Arc Git dependency. The splitter does not require
+the facade's UI/flow modules. No panel implementation was replaced by the gallery
+demo. Both-axis interaction regression checks remain required.
 
 This is the MIT component extracted from Arc-rs, using its original `arc-motion`
 spring engine and `arc-tokens`. It is separate from application pages.

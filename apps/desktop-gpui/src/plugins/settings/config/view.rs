@@ -3,9 +3,9 @@ use super::{
     model::{self, Change, Snapshot},
 };
 use crate::backend;
-use arc_motion::{arc_transition, is_reduced_motion};
-use arc_tokens::ActiveArcTheme as _;
-use arc_ui::{MorphSearchable, MorphSelect, MorphSelectAlign, MorphSelectOption};
+use arc_gpui::motion::{arc_transition, is_reduced_motion};
+use arc_gpui::tokens::ActiveArcTheme as _;
+use arc_gpui::ui::{MorphSearchable, MorphSelect, MorphSelectAlign, MorphSelectOption};
 use gpui_kit::{
     component::{
         input::{InputEvent, InputState},

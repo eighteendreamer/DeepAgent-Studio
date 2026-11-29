@@ -368,6 +368,16 @@ dependencies = [
 name = "arc-controls"
 version = "0.1.0"
 dependencies = [
+ "arc-gpui",
+ "gpui-kit",
+]
+
+[[package]]
+name = "arc-gpui"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "053aef71a91fa51a2efc845d0fa4e060523fbb1170df483be0f0cd7695e0d90e"
+dependencies = [
  "arc-motion",
  "arc-tokens",
  "arc-ui",
@@ -377,7 +387,8 @@ dependencies = [
 [[package]]
 name = "arc-motion"
 version = "0.1.0"
-source = "git+https://github.com/eighteendreamer/Arc-rs.git?rev=994c81e01037181f8cf0800544b71c3219541d23#994c81e01037181f8cf0800544b71c3219541d23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "82c544b2a887a43a4ec57e0433391b4b994a94edc266a34a082d165bdae917f9"
 dependencies = [
  "arc-tokens",
  "gpui-kit",
@@ -406,7 +417,8 @@ dependencies = [
 [[package]]
 name = "arc-tokens"
 version = "0.1.0"
-source = "git+https://github.com/eighteendreamer/Arc-rs.git?rev=994c81e01037181f8cf0800544b71c3219541d23#994c81e01037181f8cf0800544b71c3219541d23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "affc1a7ce7afc5fd09a4f87f133aa842920b220a2a654f15ab2c935fdde22db9"
 dependencies = [
  "gpui-kit",
 ]
@@ -414,7 +426,8 @@ dependencies = [
 [[package]]
 name = "arc-ui"
 version = "0.1.0"
-source = "git+https://github.com/eighteendreamer/Arc-rs.git?rev=994c81e01037181f8cf0800544b71c3219541d23#994c81e01037181f8cf0800544b71c3219541d23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95e52a75bc41ea1e84d6ba92d53f6624f7a88931e8cb04503caaa4dbb107ebbd"
 dependencies = [
  "arc-motion",
  "arc-tokens",
@@ -2258,10 +2271,8 @@ name = "deepagent-desktop-gpui"
 version = "0.1.0"
 dependencies = [
  "arc-controls",
- "arc-motion",
+ "arc-gpui",
  "arc-resizable",
- "arc-tokens",
- "arc-ui",
  "async-channel",
  "base64 0.22.1",
  "deepagent-app-core",

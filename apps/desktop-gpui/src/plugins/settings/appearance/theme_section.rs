@@ -7,7 +7,7 @@ use crate::{
     },
 };
 use arc_controls::{ColorPicker, Segment, SegmentedControl, Select, SelectOption};
-use arc_ui::Switch;
+use arc_gpui::ui::Switch;
 use gpui_kit::{component::ActiveTheme, prelude::*, *};
 
 impl AppearancePage {

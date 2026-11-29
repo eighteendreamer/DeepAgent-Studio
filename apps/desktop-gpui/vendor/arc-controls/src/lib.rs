@@ -13,10 +13,10 @@ pub use select::{Select, SelectOption};
 /// GPUI fades individual primitives. Ramp shadows faster so they cannot show
 /// through the popup as a dark rectangle during the old popover enter motion.
 pub(crate) fn floating_shadows(
-    mode: arc_tokens::ThemeMode,
+    mode: arc_gpui::tokens::ThemeMode,
     progress: f32,
 ) -> Vec<gpui_kit::BoxShadow> {
-    arc_tokens::Shadows::floating(mode)
+    arc_gpui::tokens::Shadows::floating(mode)
         .into_iter()
         .map(|mut shadow| {
             shadow.color.a *= progress * progress * progress;

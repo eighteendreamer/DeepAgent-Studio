@@ -700,3 +700,23 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 验证日志：`.tmp/gpui-r027-tests-final.log`、`gpui-r027-skills-final.log`、`gpui-r027-isolated-clippy.log`、`gpui-r027-build-final.log`；原生窗口标题为“DeepAgent Studio · R027 验证”，合成数据位于 `.tmp/gpui-migration-r027/user-data`。最终 scoped rustfmt 与 diff whitespace 检查通过。原生构建仍有既有 LNK4098 提示。主工作区整包 Clippy 尝试被并行修改的 `settings/mcp/editor.rs` 两处和 `settings/controls.rs` 一处缺失 FocusableExt 导入阻塞（日志 `gpui-r027-clippy-final.log`）；未把这些未完成改动纳入本轮提交。隔离副本 all-targets Clippy 验证本轮代码，不能据此宣称当前混有并行改动的整个工作区已经通过检查。
 
 最终补验：全 workspace 应用97项通过、1项性能基准 ignored，分栏2项通过；最终技能/图标定向9项通过（含总数低报、安装确认与取消边界），all-targets Clippy -D warnings通过，原生构建通过。最终窗口再次确认了完整图标、单行摘要、市场圆形安装按钮与真实卡片，保留在技能市场供查看。AI审查仅复制报告快照，取消弹窗不会因模型响应占用临时下载目录。全部验证均未写入正式数据；上文列出的主工作区并行编译阻塞仍保留。
+
+## R028：Arc Git 源迁移到已发布 Rust SDK（2026-11-29）
+
+依据 crates.io API 与下载的 `arc-gpui/arc-ui/arc-motion/arc-tokens 0.1.0` 发布源码（MIT，gpui-kit 精确依赖0.11.0）。主入口包的 `src/lib.rs` 明确导出 `ui`、`motion`、`tokens`；`flow` 默认特性另引入 `arc-flow` / `arc-flow-core`，本轮没有画布接入需求，因此关闭。
+
+- 应用和 `vendor/arc-controls` 改用 `arc-gpui = { version = "=0.1.0", default-features = false }`，全部现有 Arc 调用通过主入口模块导入；分栏适配只依赖已发布的 `arc-motion = "=0.1.0"` / `arc-tokens = "=0.1.0"`。没有将未使用的 flow 包引入运行依赖。
+- Cargo.lock 改为 registry 来源与发布包校验和；`cargo metadata --locked --offline` 核验每个 Arc 运行包只有一份，没有 Arc Git 源、重复 motion/tokens 或 flow 特性。版本锁定避免0.1补丁更新无意改变样式。
+- `vendor/arc-controls` 与 `vendor/arc-resizable` 继续作为产品样式/双轴布局适配层，复用发布 SDK 的组件、颜色计算、弹簧与 presence；不回退为展示页布局，不重建交互状态。原始 MIT 许可和历史源码依据保留。应用初始化保留主题单向投影与原有 overlay 注册，不重复调用 facade 的整套初始化。
+- SDK 新增紧凑默认尺寸（如上游 Switch轨道36×20，原42×24），本地紧凑按钮/Select/分栏像素布局不重新实现；以回归和原生窗口检查确认兼容。旧前端、正式数据、权限与运行时接口均未迁移或删除。
+- 工作区已有未提交的设置与快捷键适配源码，其 Arc 导入同步更新以便当前工作区编译；提交仅包含本轮依赖、导入和文档差异，不包含其他业务改动及预先存在的未跟踪文件。
+
+验证结果：
+
+- 主工作区 `cargo check`、`cargo fmt --all -- --check`、最终 `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` 通过。`cargo metadata --locked --offline` 确认所有已使用 Arc 包均来自 registry，MIT 许可，只有一份 motion/tokens；没有 Arc Git 或 flow 包。
+- 主工作区完整测试：应用95项通过、2项失败、1项 ignored；适配层快捷键4项、分栏2项通过。失败是已有未提交修改涉及的 `r015_tests`：MCP仍查询已不存在的 `mcp-reload`，钩子测试在界面条件等待5秒后超时；本轮未扩展修改这些页面或声称该工作区全绿。日志 `.tmp/arc-sdk-tests.log`。
+- 使用上一轮已通过的 R027 隔离应用基线，仅切换本轮 SDK 依赖与导入（核心 path 依赖继续指向当前仓库）：应用97项通过、1项性能基准 ignored，分栏2项通过；workspace all-targets Clippy、原生构建通过。日志 `.tmp/arc-sdk-preview-clippy.log`、`arc-sdk-preview-tests.log`、`arc-sdk-preview-build.log`。构建保留已有 LNK4098 提示。验证副本应用 dev/test 优化级别为0，Kit/Arc仍为既有优化；主目录 Cargo profile未改，不据此发布性能结论。
+- 用 computer-use 技能在标题“DeepAgent Studio · R028 SDK 验证”的独立窗口实测：底部终端分栏默认收起、按钮展开、纵向拖动从约240px调大；外观选色浮层可开关且不挤动页面，主题方案下拉保持原交互；对比度滑块由45拖到63并更新主题预览，半透明侧栏开关关闭后材料同步；技能列表真实正文抽屉可打开并向右拖动关闭。分栏只有显示框架，未启动PTY或冒充终端内核完成。
+- 隔离数据 `.tmp/gpui-migration-r028/user-data`，验证副本使用MemorySecretStore避免读取正式凭据；未改正式主题、技能或数据库。源码许可与产品布局适配保留，未启用画布、新服务或权限边界。窗口保留在技能页供查看。跨DPI/IME、退出稳定性及真实业务外部调用不属于本轮依赖源迁移验收。
+
+正式切换仍为0。

@@ -1,5 +1,5 @@
 //! Project the existing theme into Arc's source components; retain upstream geometry/motion.
-use arc_tokens::{Accent, ArcTheme, ThemeMode};
+use arc_gpui::tokens::{Accent, ArcTheme, ThemeMode};
 use gpui_kit::{component::ActiveTheme, App};
 
 pub(super) fn apply(cx: &mut App) {

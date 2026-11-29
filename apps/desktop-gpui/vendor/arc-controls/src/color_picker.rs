@@ -21,8 +21,8 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use arc_motion::{is_reduced_motion, motion_now};
-use arc_tokens::{ActiveArcTheme as _, Radii, Spacing, Typography, oklab_mix};
+use arc_gpui::motion::{is_reduced_motion, motion_now};
+use arc_gpui::tokens::{ActiveArcTheme as _, Radii, Spacing, Typography, oklab_mix};
 use gpui_kit::component::{
     Sizable,
     input::{Input, InputEvent, InputState},
@@ -37,9 +37,9 @@ use gpui_kit::{
     px, size,
 };
 
-use arc_ui::TextMorph;
+use arc_gpui::ui::TextMorph;
 
-use arc_ui::inputs::color_picker::{
+use arc_gpui::ui::inputs::color_picker::{
     ColorFormat, ColorSwatch, ContrastGrade, Hsva, RgbaColor, color_to_hex, contrast_grade,
     contrast_ratio, format_color, hsv_to_rgb, parse_color, rgba_to_hsla,
 };

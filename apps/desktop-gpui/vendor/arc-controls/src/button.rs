@@ -22,12 +22,12 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use arc_motion::{
+use arc_gpui::motion::{
     ArcPresence, ArcPresenceConfig, CubicBezier, TransformOrigin, arc_spring,
     arc_spring_with_options, arc_transition, is_reduced_motion, motion_now, scaled_bounds,
     spring::SpringOptions,
 };
-use arc_tokens::{ActiveArcTheme as _, Shadows, Spacing, Typography, oklab_mix};
+use arc_gpui::tokens::{ActiveArcTheme as _, Shadows, Spacing, Typography, oklab_mix};
 use gpui_kit::{
     AnyElement, App, BorderStyle, ClickEvent, Corners, Edges, ElementId, FocusHandle, Hsla,
     IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, ParentElement, PathBuilder, Pixels,

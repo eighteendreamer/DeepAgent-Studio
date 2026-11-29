@@ -11,10 +11,10 @@
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use arc_motion::{
+use arc_gpui::motion::{
     EdgeFadeMask, EdgeFadeSide, LayoutSnapshot, layout::layout_scope_key, sample_shared_layout,
 };
-use arc_tokens::{ActiveArcTheme as _, Radii, Spacing, Typography};
+use arc_gpui::tokens::{ActiveArcTheme as _, Radii, Spacing, Typography};
 use gpui_kit::{
     App, BorderStyle, Bounds, ElementId, IntoElement, KeyDownEvent, ParentElement, Pixels,
     RenderOnce, ScrollEvent, SharedString, Styled, Window,

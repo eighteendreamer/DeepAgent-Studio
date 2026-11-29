@@ -1,12 +1,12 @@
 //! Style-free contained right Drawer adaptation of Arc-rs 994c81e0 (MIT).
 //! Arc owns presence, spring, rubber-band and fling math. Callers supply the
 //! header/body and surface; there is no gallery backdrop, shadow or radius.
-use arc_motion::{
+use arc_gpui::motion::{
     ArcPresence, ArcPresenceConfig, arc_spring, arc_spring_with_options, is_reduced_motion,
     motion_now, spring::SpringOptions,
 };
-use arc_tokens::ActiveArcTheme as _;
-use arc_ui::overlay::drawer::{
+use arc_gpui::tokens::ActiveArcTheme as _;
+use arc_gpui::ui::overlay::drawer::{
     DrawerSide, drawer_exit_opacity, drawer_pan_offset, drawer_should_dismiss,
 };
 use gpui_kit::{prelude::*, *};

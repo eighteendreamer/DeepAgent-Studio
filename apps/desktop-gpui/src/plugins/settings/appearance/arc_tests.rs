@@ -62,7 +62,7 @@ async fn arc_picker_real_hue_keys_save_and_theme_projection_tracks_palette(
         let variant = value.variant(theme::system_dark(cx));
         assert_ne!(value.palette(variant).accent, "#339CFF");
         value.validate().unwrap();
-        let arc = arc_tokens::ArcTheme::global(cx);
+        let arc = arc_gpui::tokens::ArcTheme::global(cx);
         assert_eq!(arc.colors.accent, cx.theme().primary);
         assert_eq!(arc.colors.foreground, cx.theme().foreground);
         assert_eq!(arc.colors.control_fill, cx.theme().primary);

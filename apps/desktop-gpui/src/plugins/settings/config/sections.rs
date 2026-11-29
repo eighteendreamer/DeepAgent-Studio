@@ -3,7 +3,7 @@ use super::{
     model::Change,
     view::{ConfigPage, PickSpec},
 };
-use arc_ui::{
+use arc_gpui::ui::{
     Button as ArcButton, ButtonSize, ButtonVariant, MorphSelectAlign, MorphSelectOption,
     Switch as ArcSwitch,
 };

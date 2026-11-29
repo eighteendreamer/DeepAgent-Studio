@@ -5,7 +5,7 @@ use crate::{
     theme::options::{DiffMarkers, Motion},
 };
 use arc_controls::{Segment, SegmentedControl};
-use arc_ui::Switch;
+use arc_gpui::ui::Switch;
 use gpui_kit::{
     base::Disableable,
     component::{input::NumberInput, ActiveTheme},
