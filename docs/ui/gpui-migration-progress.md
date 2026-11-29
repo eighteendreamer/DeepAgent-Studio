@@ -45,7 +45,7 @@
 | N03 | 更多入口菜单 | AppNavigationRail OVERFLOW_NAV | `src/host/more_menu.rs` | 预览已验证（框架） | 右侧弹出插件/自动化/无限画布/远程连接，切换及选中样式；原 SlidingPill/MorphingMenu 精确动效未等价迁移 | 旧应用 |
 | F01 | 技能页面 | SkillsView | `src/plugins/skills/`、`src/backend/skills.rs` | 预览已验证（部分，R027） | 已接共享目录、市场搜索/分页、详情抽屉、ZIP 导入、安装审查/确认、卸载与密钥配置；真实公网安装和 AI 审查、跨 DPI/IME 仍待验收，详见 R027 | 旧页面 |
 | F02 | 知识库页面框架 | KnowledgeView、KnowledgeGraph | `src/plugins/knowledge/` | 预览已验证（框架） | 搜索输入、图谱/列表模式与动作位置；知识数据、图谱显示、编辑/审核、自动捕获设置均未迁移 | 旧页面 |
-| F03 | 插件页面框架 | PluginsViewReal | `src/plugins/extensions/` | 预览已验证（框架） | 标题、搜索、已安装区域和管理按钮位置；真实列表、市场、安装/创建/启用、详情与生命周期未迁移 | 旧页面 |
+| F03 | 插件管理 | PluginsViewReal | `src/plugins/extensions/`、`src/backend/plugins.rs` | 预览已验证（管理功能） | R029：真实列表/图标、来源分类与搜索、整页详情、启停/依赖确认、创建、目录/ZIP 扫描安装、个人卸载保留数据；共用 AppCore 及运行时准备。工作台内容、外部插件运行与生产切换仍分开验收 | 旧页面 |
 | F04 | 自动化页面框架 | AutomationView | `src/plugins/automation/` | 预览已验证（框架） | 标题、模板/新建入口和三类模板位置；任务列表、创建/删除、调度、帮助及编辑弹窗未迁移 | 旧页面 |
 | F05 | 远程连接页面框架 | RemoteSidebar、RemoteEmptyState | `src/plugins/remote/`、`src/ui/sidebar_layout.rs` | 预览已验证（框架） | 对齐返回主窗口、选择连接和原空状态；共用侧栏布局，收起/展开/调宽恢复，返回进入前页面；选择弹窗仅框架，创建/导入、SSH 配置/信任/连接、终端/传输均未接入 | 旧页面 |
 | C00 | 无限画布独立窗口入口 | `openStudioCanvasWindow` | `src/host/detached_window.rs`、`src/plugins/canvas/` | 预览已验证（窗口框架） | 独立窗口、已有窗口复用和关闭后重开；内容仅待迁移状态，不代表节点、平移缩放或画布内核已实现 | 旧画布 |
@@ -67,7 +67,7 @@
 | 页面族 | 已盘点入口 | 当前状态 / 仍由旧前端提供 |
 | --- | --- | --- |
 | 开始 / 聊天 | StartView、ChatView、Composer、chat-timeline | 对话布局框架实现中（D01～D04）；真实项目/环境、附件/发送、消息/工具/审批/取消/replay 待迁移 |
-| 技能 / 插件 | SkillsView、PluginsViewReal | 技能发现、详情、市场和安装链见 R027（F01）；插件页仍为框架（F03），安装/启用、配置和生命周期待迁移 |
+| 技能 / 插件 | SkillsView、PluginsViewReal | 技能发现、详情、市场和安装链见 R027（F01）；插件管理、详情、扫描安装/创建/启停、生命周期读取见 R029（F03），工作台与外部运行仍待验收 |
 | 自动化 / 知识库 | AutomationView、KnowledgeView、KnowledgeGraph | 页面框架已加入（F02/F04）；增删改查、运行、图谱、检索待迁移 |
 | 远程 / 文件 / Git | remote、FilesPlugin、FilePreviewPlugin、git | 远程页面框架已加入（F05）；SSH 信任、连接、传输、预览、diff 等待迁移 |
 | 设置：基础 | General、Personalize、Appearance、Shortcuts、About | General、Personalize 内容与服务接入见 R013；Appearance 见 R014；Shortcuts 本批内容与消费端缺项见 R015；About 缺项保留 |
@@ -720,3 +720,23 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - 隔离数据 `.tmp/gpui-migration-r028/user-data`，验证副本使用MemorySecretStore避免读取正式凭据；未改正式主题、技能或数据库。源码许可与产品布局适配保留，未启用画布、新服务或权限边界。窗口保留在技能页供查看。跨DPI/IME、退出稳定性及真实业务外部调用不属于本轮依赖源迁移验收。
 
 正式切换仍为0。
+
+
+## R029：复现旧版插件管理与共享服务接入（2026-11-29）
+
+先读 `PluginsViewReal.tsx` 的列表、详情、来源/搜索、创建/扫描/依赖确认弹窗，以及旧 Tauri 插件命令、PluginService/PluginStorage、ChatService 的准备入口和 MCP/技能投影。页面业务留在 `plugins/extensions/`，按 list、detail、detail_sections、actions、create、install、presentation 拆分；公共项目侧栏继续复用宿主，旧 Tauri/React 保留。
+
+- 列表：1120px 容器、32px 内边距、768px 以下单列；真实图标、名称、状态、摘要、来源与前三项能力；32px 紧凑 Arc 操作按钮。复用已发布 SDK 的本地紧凑按钮适配；Kit Switch 用已核实的 36×20 轨道和原版绿色，避免修改全局主题。搜索匹配 ID/名称/说明/开发者/分类/关键词/能力，分类按旧顺序；“已启用 / 已安装”保持旧版独立于筛选的规则，未知分类只进入 Other 一次。
+- 详情是940px整页，点击后才读数据，返回保留列表滚动/搜索/来源；48px真实图标、启停/移除、长说明、六项数量、完整信息、Output Styles 原文预览、依赖和按严重性排序的诊断。异步请求归属详情实体，返回后旧结果不会覆盖新选择；刷新失败移除过期操作对象。返回按钮按原版左对齐。
+- 创建用普通居中 Kit Dialog：名称、说明、目录、分类，调用原 create_plugin，写既有安装账本并进入新插件详情。启停直接调用原 set_enabled；有已启用依赖时先确认。内置/工作区/会话条目只禁用，个人插件卸载先确认，调用 uninstall(false) 保留数据。
+- 目录/ZIP 先经原 scan_plugin 显示 Manifest、文件数量/字节、来源、组件概览、风险和错误；阻断错误禁止安装，高风险需“继续安装”。确认时重扫并核对报告，内容/策略变化要求重新扫描；安装仍由原安全目录和账本逻辑处理。ZIP 临时目录由弹窗所有，取消或过期异步结果自动清理。抽取原技能 ZIP 解压为共享 archive 模块，沿用路径/符号链接/10000文件/512MB实际解压预算，技能行为保持不变。
+- 后端初始化复用 prepare_builtin_plugins/官方资源定位，将资源种子放入原托管目录；PluginService 改为共享 Arc，交给同一 ChatService/McpService，复用 start_plugin_preparation 的观察、准备、取消和技能发布。页面仅轮询原子变化通知、变化后后台读摘要，渲染不扫描磁盘，不新增 watcher/runtime/store；原生管理写操作串行以免并发覆盖状态。所有提示沿用 Notification/普通 Dialog，未引入 Alert。
+
+验证：
+
+- 主工作区 `cargo check --locked --offline`、all-targets Clippy（-D warnings）通过；插件 UI 5/5、插件适配服务4/4通过，后端覆盖共享技能发布/禁用移除、托管内置资源、工作区切换、受保护卸载、创建/启停/保留数据、ZIP清理、阻断/变化/高风险确认。首轮带 plugins 筛选的广泛回归60通过、2失败，仍为已有 MCP测试找不到 mcp-reload 和钩子等待超时，未修改这些页面。
+- 沿用已通过的 R028 隔离应用基线，仅复制本轮页面和共享适配文件，核心 path 依赖继续指向当前仓库；最终应用106通过、1项性能基准ignored。包含真实控件两列/窄屏、筛选、开关不进详情、详情返回及过期请求、Output Styles、居中创建、依赖确认取消、卸载和阻断安装。最终 all-targets Clippy及原生构建通过，保留既有 LNK4098 链接提示。验证副本应用 dev/test opt-level=0，Kit/Arc 保持原优化，不据此宣称性能基准。
+- computer-use 在独立“DeepAgent Studio · R029 插件验证”窗口验收：9个真实内置插件及图标，整页 Browser 详情与数量/信息，启用/禁用和状态反馈，创建弹窗居中/聚焦/Escape，以及公共项目侧栏展开。最终布局检查覆盖返回左对齐、原版卡片行高和36×20开关。隔离数据 `.tmp/gpui-migration-r029/user-data`，副本使用 MemorySecretStore；仅启用无外部进程的 Browser 宿主插件，未读取正式凭据或启动插件子进程/PTY。
+- 日志 `.tmp/gpui-plugins-{check,clippy,tests,final-ui-tests,final-backend-tests}.log`、`gpui-plugins-preview-{tests-final,clippy-final,build}.log`。未改共享 AppCore 公共契约和旧前端，未重跑根 Rust workspace、Tauri/Vite；跨DPI/IME、退出稳定性、真实外部插件/MCP连接、发行包资源和原生工作台能力仍待验收。管理页启用状态不等于 Browser/Terminal/Office 工作台内容已迁移。
+
+正式切换仍为0，桌宠继续暂缓。

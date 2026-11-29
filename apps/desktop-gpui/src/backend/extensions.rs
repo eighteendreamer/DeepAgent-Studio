@@ -7,13 +7,15 @@ use deepagent_app_core::{
     McpService, PluginService, ProjectService, RuntimeBroker, RuntimeService,
 };
 use deepagent_persistence::Database;
-use std::sync::{Arc, OnceLock};
+use std::sync::{atomic::AtomicU64, Arc, Mutex, OnceLock};
 pub struct Extensions {
     pub runtime: Arc<RuntimeService>,
     pub mcp: Arc<McpService>,
     pub projects: Arc<ProjectService>,
     paths: UserPaths,
-    plugins: OnceLock<PluginService>,
+    plugins: Arc<PluginService>,
+    pub plugin_revision: Arc<AtomicU64>,
+    pub plugin_mutations: Mutex<()>,
     ssh: OnceLock<Arc<deepagent_ssh::SshService>>,
     db: Arc<Database>,
     secrets: Arc<dyn SecretStore>,
@@ -23,7 +25,7 @@ impl Extensions {
         db: Arc<Database>,
         secrets: Arc<dyn SecretStore>,
         projects: Arc<ProjectService>,
-    ) -> Self {
+    ) -> Result<Self> {
         let paths = UserPaths::under(db.data_root());
         let bundle = std::env::current_exe()
             .ok()
@@ -54,40 +56,62 @@ impl Extensions {
                     paths.mcp.join("js-reverse"),
                 ),
         );
-        Self {
-            runtime,
-            mcp,
-            projects,
-            paths,
-            plugins: OnceLock::new(),
-            ssh: OnceLock::new(),
-            db,
-            secrets,
-        }
-    }
-    pub fn plugins(&self) -> Result<&PluginService> {
+        #[cfg(test)]
+        let source: Option<std::path::PathBuf> = None;
+        #[cfg(not(test))]
+        let source = {
+            let development = cfg!(debug_assertions)
+                .then(|| {
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .ancestors()
+                        .map(|p| p.join("apps/desktop/src-tauri/resources/plugins"))
+                        .find(|p| p.is_dir())
+                })
+                .flatten();
+            Some(
+                deepagent_app_core::builtin_resources::locate_builtin_plugins_dir(
+                    &bundle,
+                    development.as_deref(),
+                ),
+            )
+        };
+        let builtin =
+            deepagent_app_core::plugin_storage::prepare_builtin_plugins(&paths, source.as_deref())
+                .map_err(|e| format!("准备内置插件失败：{e}"))?;
         #[cfg(test)]
         let session = Vec::new();
         #[cfg(not(test))]
         let session = deepagent_app_core::builtin_resources::session_plugin_roots_from_env();
+        let plugins = Arc::new(PluginService::new(
+            PluginRoots {
+                session,
+                builtin,
+                workspace: None,
+                personal: paths.plugins.clone(),
+            },
+            &paths.root,
+        ));
+        Ok(Self {
+            runtime,
+            mcp,
+            projects,
+            paths,
+            plugins,
+            plugin_revision: Arc::new(AtomicU64::new(1)),
+            plugin_mutations: Mutex::new(()),
+            ssh: OnceLock::new(),
+            db,
+            secrets,
+        })
+    }
+    pub fn plugins(&self) -> Result<Arc<PluginService>> {
         let root = self
             .projects
             .active()
             .map_err(|e| e.to_string())?
             .map(std::path::PathBuf::from);
-        let plugins = self.plugins.get_or_init(|| {
-            PluginService::new(
-                PluginRoots {
-                    session,
-                    builtin: self.paths.builtin_plugins.clone(),
-                    workspace: root.as_ref().map(|p| p.join(".deepagent/plugins")),
-                    personal: self.paths.plugins.clone(),
-                },
-                &self.paths.root,
-            )
-        });
-        plugins.set_active_workspace_root(root);
-        Ok(plugins)
+        self.plugins.set_active_workspace_root(root);
+        Ok(self.plugins.clone())
     }
     pub fn ssh(&self) -> Arc<deepagent_ssh::SshService> {
         self.ssh

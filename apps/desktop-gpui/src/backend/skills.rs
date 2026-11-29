@@ -10,8 +10,7 @@ use std::{
     time::Instant,
 };
 
-#[path = "skills_zip.rs"]
-mod archive;
+use super::archive;
 // Persisted key name shared with the existing Tauri shell.
 const KEYCHAIN_SKILLSMP_KEY_NAME: &str = "skillsmp_api_key";
 pub struct NativeSkills {

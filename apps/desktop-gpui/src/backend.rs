@@ -7,10 +7,12 @@ use deepagent_models::ReqwestTransport;
 use deepagent_persistence::Database;
 use gpui_kit::{Context, Global, Window};
 pub mod approvals;
+mod archive;
 pub mod connections;
 mod extensions;
 pub mod hooks;
 pub mod mcp;
+pub mod plugins;
 mod preferences;
 pub mod resources;
 #[cfg(test)]
@@ -60,29 +62,44 @@ impl Services {
         let projects = Arc::new(deepagent_app_core::ProjectService::new(db.clone()));
         let skills = skills::NativeSkills::new(db.data_root(), secrets.clone())?;
         let skill_registry = skills.registry.clone();
+        let ext = extensions::Extensions::new(db.clone(), secrets.clone(), projects.clone())?;
+        let chat = Arc::new(
+            deepagent_app_core::ChatService::new(
+                db.clone(),
+                settings.clone(),
+                Arc::new(ReqwestTransport::default()),
+                db.data_root(),
+            )
+            .with_projects(projects)
+            .with_skills(skill_registry)
+            .with_mcp(ext.mcp.clone())
+            .with_plugins(ext.plugins()?),
+        );
+        let async_runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .map_err(|e| format!("异步服务初始化失败：{e}"))?;
+        // Reuse the shared observer and readiness publisher. Tests never start
+        // plugin processes, connect MCP, or inspect the user's plugin trees.
+        #[cfg(not(test))]
+        {
+            let _enter = async_runtime.enter();
+            let revision = ext.plugin_revision.clone();
+            chat.start_plugin_preparation(Arc::new(move || {
+                revision.fetch_add(1, std::sync::atomic::Ordering::Release);
+            }));
+        }
         Ok(Self {
-            ext: extensions::Extensions::new(db.clone(), secrets.clone(), projects.clone()),
+            ext,
             models: deepagent_app_core::harness_model_service::HarnessModelService::new(
                 db.clone(),
                 secrets,
                 Arc::new(ReqwestTransport::default()),
             ),
-            chat: Arc::new(
-                deepagent_app_core::ChatService::new(
-                    db.clone(),
-                    settings.clone(),
-                    Arc::new(ReqwestTransport::default()),
-                    db.data_root(),
-                )
-                .with_projects(projects)
-                .with_skills(skill_registry),
-            ),
+            chat,
             skills,
-            async_runtime: tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .build()
-                .map_err(|e| format!("异步服务初始化失败：{e}"))?,
+            async_runtime,
             costs: deepagent_app_core::CostService::from_settings(db.clone(), settings.clone()),
             trust: deepagent_app_core::TrustService::new(db.clone()),
             session_state: deepagent_app_core::session_state_service::SessionStateService::new(

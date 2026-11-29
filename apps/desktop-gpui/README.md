@@ -70,6 +70,10 @@ Arc 分栏交互：1px 分隔线、13px 拖动范围；悬停/聚焦握柄弹簧
 
 ## 跟踪
 
+插件管理已在“更多 → 插件”接入共享 AppCore：原版双列列表、搜索/来源分类、整页详情、启停、创建、目录/ZIP 扫描安装和个人插件卸载。安装先扫描并确认，高风险项显式确认、阻断错误禁止安装；内置/工作区/会话插件只禁用，个人插件卸载保留数据。普通居中 Dialog 和现有 Notification 承担确认/提示，未使用 Alert。公共项目侧栏沿用原宿主。
+
+插件服务与 ChatService/McpService/SkillsService 共用实例，启动时复用已有内置资源准备流程，后台发布准备结果并更新管理页。管理开关生效不代表 Browser、PTY、Office 等原生工作台内容已经实现；真实运行时外部连接、发行包资源配置及完整生产切换仍需分别验收。验证范围见台账 R029。
+
 - [执行方案](../../docs/ui/gpui-migration-plan.md)
 - [页面和功能台账](../../docs/ui/gpui-migration-progress.md)
 - [终端和画布 Rust 库选型](../../docs/ui/gpui-terminal-canvas-research.md)
