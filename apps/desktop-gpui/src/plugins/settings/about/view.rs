@@ -1,9 +1,8 @@
 use gpui_kit::{
     assets::IconName,
-    base::{ElementExt as _, StyledExt as _},
+    base::{ElementExt as _, FocusableExt as _, StyledExt as _},
     component::{
         button::{Button, ButtonVariants},
-        menu::{DropdownMenu, PopupMenuItem},
         ActiveTheme, Icon,
     },
     prelude::*,
@@ -31,44 +30,6 @@ impl AboutPage {
             available_width: px(700.),
         }
     }
-    fn controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = cx.entity().downgrade();
-        div()
-            .flex()
-            .flex_wrap()
-            .justify_end()
-            .gap_2()
-            .child(
-                Button::new("about-language")
-                    .label(self.copy.language.clone())
-                    .dropdown_menu(move |mut menu, _, _| {
-                        for language in AboutCopy::languages() {
-                            let page = page.clone();
-                            menu = menu.item(PopupMenuItem::new(language.clone()).on_click(
-                                move |_, _, cx| {
-                                    if let Err(error) = page.update(cx, |page, cx| {
-                                        page.copy = AboutCopy::new(&language);
-                                        gpui_kit::component::set_locale(if language == "zh" {
-                                            "zh-CN"
-                                        } else {
-                                            &language
-                                        });
-                                        cx.notify();
-                                    }) {
-                                        eprintln!("About language change failed: {error}");
-                                    }
-                                },
-                            ));
-                        }
-                        menu
-                    }),
-            )
-            .child(
-                Button::new("about-theme")
-                    .label("Light / Dark")
-                    .on_click(|_, _, cx| crate::theme::toggle(cx)),
-            )
-    }
 }
 
 impl Render for AboutPage {
@@ -90,6 +51,8 @@ impl Render for AboutPage {
             .id("about-page")
             .test_support()
             .size_full()
+            .bg(crate::theme::workspace(cx))
+            .text_color(cx.theme().foreground)
             .on_prepaint(move |bounds, window, cx| {
                 if bounds.size.width != measured {
                     window.defer(cx, move |_, cx| {
@@ -108,6 +71,7 @@ impl Render for AboutPage {
                     .mx_auto()
                     .flex()
                     .flex_col()
+                    .pb(px(80.))
                     .child(
                         div()
                             .flex()
@@ -123,7 +87,7 @@ impl Render for AboutPage {
                                     .aria_label(concat!("v", env!("DEEPAGENT_PRODUCT_VERSION")))
                                     .text_xs()
                                     .text_color(muted)
-                                    .child(concat!("v", env!("DEEPAGENT_PRODUCT_VERSION"))),
+                                    .child(self.copy.text("project.version")),
                             ),
                     )
                     .child(
@@ -204,7 +168,11 @@ impl Render for AboutPage {
                     .child(
                         div().mt_10().flex().child(
                             Button::new("about-open-repository")
-                                .link()
+                                .text()
+                                .focus_ring(false)
+                                .text_color(muted)
+                                .text_xs()
+                                .h(px(20.))
                                 .px_0()
                                 .icon(Icon::new(IconName::CodeXml).size_4())
                                 .label(self.copy.text("contact.github"))
@@ -217,36 +185,6 @@ impl Render for AboutPage {
                                     )
                                 }),
                         ),
-                    )
-                    // Preview-only tools are separate from reproduced page content.
-                    .child(
-                        div()
-                            .mt_10()
-                            .pt_6()
-                            .border_t_1()
-                            .border_color(cx.theme().border)
-                            .flex()
-                            .flex_wrap()
-                            .justify_between()
-                            .gap_3()
-                            .child(
-                                Button::new("about-copy-repository")
-                                    .label(self.copy.text("contactDialog.clickToCopy"))
-                                    .on_click({
-                                        let confirmation = self.copy.text("contactDialog.copied");
-                                        move |_, window, cx| {
-                                            dispatch(
-                                                HostAction::CopyText {
-                                                    value: Repository::Project.url().into(),
-                                                    confirmation: confirmation.clone(),
-                                                },
-                                                window,
-                                                cx,
-                                            )
-                                        }
-                                    }),
-                            )
-                            .child(self.controls(cx)),
                     ),
             )
     }

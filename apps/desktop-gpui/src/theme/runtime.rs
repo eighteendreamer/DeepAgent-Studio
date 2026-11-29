@@ -35,6 +35,7 @@ pub fn try_controller(cx: &App) -> Option<Entity<Controller>> {
 pub fn controller(cx: &App) -> Entity<Controller> {
     try_controller(cx).expect("theme attached to host")
 }
+#[cfg(test)]
 pub fn snapshot(cx: &App) -> ThemeState {
     try_controller(cx)
         .map(|v| v.read(cx).value.clone())

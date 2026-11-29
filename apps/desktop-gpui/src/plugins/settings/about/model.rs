@@ -36,6 +36,7 @@ impl AboutCopy {
         }
     }
 
+    #[cfg(test)]
     pub fn languages() -> Vec<String> {
         CATALOG
             .as_object()

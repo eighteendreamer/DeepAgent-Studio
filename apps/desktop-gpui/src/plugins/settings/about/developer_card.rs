@@ -1,9 +1,9 @@
 use gpui_kit::{
-    base::StyledExt as _,
+    base::{FocusableExt as _, StyledExt as _},
     component::{
         avatar::Avatar,
         button::{Button, ButtonVariants},
-        ActiveTheme, IconName,
+        ActiveTheme, IconName, Sizable,
     },
     prelude::*,
     *,
@@ -51,7 +51,6 @@ pub fn card(
         .flex_shrink_0()
         .flex()
         .flex_col()
-        .gap_3()
         .border_t_1()
         .border_color(cx.theme().border)
         .pt_5()
@@ -59,6 +58,7 @@ pub fn card(
             div()
                 .flex()
                 .justify_between()
+                .mb_4()
                 .gap_3()
                 .child(
                     div()
@@ -82,6 +82,7 @@ pub fn card(
                 )
                 .child(
                     Avatar::new()
+                        .with_size(px(48.))
                         .name(copy.developer(developer, "name"))
                         .src(SharedString::from(developer.avatar())),
                 ),
@@ -100,7 +101,12 @@ pub fn card(
             Button::new(SharedString::from(format!("developer-repo-{id}")))
                 .self_start()
                 .px_0()
-                .link()
+                .text()
+                .focus_ring(false)
+                .text_color(cx.theme().muted_foreground)
+                .text_xs()
+                .h(px(20.))
+                .mt_4()
                 .icon(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::CodeXml).size_4())
                 .label(copy.text("contact.repository"))
                 .child(gpui_kit::component::Icon::new(IconName::ExternalLink).size_4())
@@ -116,11 +122,13 @@ pub fn card(
             div()
                 .flex()
                 .flex_wrap()
+                .mt_5()
                 .gap_2()
                 .child(
                     Button::new(SharedString::from(format!("developer-contact-{id}")))
                         .ghost()
-                        .icon(IconName::User)
+                        .focus_ring(false)
+                        .icon(IconName::CircleUser)
                         .bg(cx.theme().muted)
                         .track_focus(&controls.contact)
                         .label(copy.text("actions.contact"))
@@ -132,6 +140,7 @@ pub fn card(
                 .child(
                     Button::new(SharedString::from(format!("developer-support-{id}")))
                         .ghost()
+                        .focus_ring(false)
                         .icon(IconName::Star)
                         .bg(cx.theme().muted)
                         .track_focus(&controls.support)

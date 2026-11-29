@@ -44,7 +44,7 @@ fn open_about(cx: &mut TestAppContext, width: f32) -> gpui_kit::AnyWindowHandle 
 /// Exercise the real plugin mount, Root overlay host and button callbacks.
 /// This uses GPUI's test clipboard/browser; it launches no external app.
 #[gpui_kit::test]
-fn about_plugin_buttons_reach_clipboard_and_browser(cx: &mut TestAppContext) {
+fn about_has_only_original_actions_and_opens_project_repository(cx: &mut TestAppContext) {
     let window = cx.update(|cx| {
         gpui_kit::init(cx);
         crate::theme::init(cx);
@@ -77,14 +77,12 @@ fn about_plugin_buttons_reach_clipboard_and_browser(cx: &mut TestAppContext) {
             gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-1800.))),
             cx,
         );
-        let copy = window.find("about-copy-repository");
-        assert!(copy.visible());
-        assert!(copy.bounds().size.width > px(0.));
-        window.click("about-copy-repository", cx);
-        assert_eq!(
-            cx.read_from_clipboard().and_then(|item| item.text()),
-            Some("https://github.com/eighteendreamer/DeepAgent-Studio".into())
-        );
+        for removed in ["about-copy-repository", "about-language", "about-theme"] {
+            assert!(
+                window.try_find(removed).is_none(),
+                "preview control must be removed: {removed}"
+            );
+        }
         window.click("about-open-repository", cx);
     })
     .expect("interact with about plugin");
@@ -254,48 +252,37 @@ async fn contact_fields_and_support_dialogs_keep_modal_focus(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-async fn narrow_layout_language_and_dark_mode_are_interactive(cx: &mut TestAppContext) {
-    use gpui_kit::{component::Theme, test::TestAppContextExt};
-    use std::time::Duration;
+fn narrow_about_layout_keeps_original_actions_in_light_and_dark(cx: &mut TestAppContext) {
+    use gpui_kit::component::Theme;
     let handle = open_about(cx, 640.);
     cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        let first = window.find("developer-eighteen").bounds();
-        let second = window.find("developer-designer").bounds();
-        assert!(second.top() >= first.bottom(), "narrow cards must stack");
-        assert!(first.right() <= window.viewport_size().width);
-        // Preview controls live after the page, outside its reproduced content.
-        window.scroll(
-            "about-page",
-            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-1800.))),
-            cx,
-        );
-        window.click("about-theme", cx);
-        assert!(Theme::global(cx).mode.is_dark());
-        window.click("about-language", cx);
-        assert_eq!(window.within("popup-menu").find(0usize).label(), Some("en"));
-        window.within("popup-menu").click(0usize, cx);
-    })
-    .unwrap();
-    cx.wait_for(handle, Duration::from_secs(1), |window, _| {
-        window.try_find("popup-menu").is_none()
-    })
-    .await;
-    cx.update_window(handle, |_, window, cx| {
-        assert_eq!(window.find("about-language").label(), Some("en"));
-        assert_eq!(
-            window.find("developer-contact-eighteen").label(),
-            Some("Quick Contact")
-        );
-        // English text changes card heights. Scroll again after that reflow,
-        // rather than assuming footer coordinates remain at their old position.
-        window.scroll(
-            "about-page",
-            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-1800.))),
-            cx,
-        );
-        window.click("about-theme", cx);
-        assert!(!Theme::global(cx).mode.is_dark());
+        for dark in [false, true] {
+            if dark {
+                crate::theme::toggle(cx);
+            }
+            window.scroll(
+                "about-page",
+                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(1800.))),
+                cx,
+            );
+            window.render_frame(cx);
+            let first = window.find("developer-eighteen").bounds();
+            let second = window.find("developer-designer").bounds();
+            assert!(second.top() >= first.bottom(), "narrow cards must stack");
+            assert!(first.right() <= window.viewport_size().width);
+            assert_eq!(Theme::global(cx).mode.is_dark(), dark);
+            for removed in ["about-copy-repository", "about-language", "about-theme"] {
+                assert!(window.try_find(removed).is_none());
+            }
+            assert!(window.try_find("developer-contact-eighteen").is_some());
+            assert!(window.try_find("developer-support-designer").is_some());
+            window.scroll(
+                "about-page",
+                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-1800.))),
+                cx,
+            );
+            assert!(window.find("about-open-repository").visible());
+        }
     })
     .unwrap();
 }

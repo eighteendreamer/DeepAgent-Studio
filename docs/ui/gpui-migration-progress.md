@@ -797,3 +797,13 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - 补充本目录AGENTS和README：源码快照/隔离验收必须显式使用自己的 `--target-dir`，不能复用正常工作区target；不再靠触碰源码时间戳或改依赖版本绕过缓存。现有本地验收快照也配置了独立默认target，记录明确的独立构建调用方式。最终交付必须验证当前工作区实际build。
 - 验证：在用户正常目录 `apps/desktop-gpui` 的 `cargo build --locked --offline -j 2` 通过（默认开发profile，未改优化配置）；再次原命令构建也通过。保留已有链接器LNK4098提示；`git diff --check`通过。`cargo metadata --no-deps --format-version 1 --offline`已确认隔离快照默认target是其自身目录。
 - 日志 `.tmp/gpui-shortcut-repro.log`、`.tmp/gpui-shortcut-build-repro.log`、`.tmp/gpui-shortcut-build-fixed.log`。本轮为构建环境/验收流程修复，没有改产品Rust行为，不额外重复UI测试；未启动正式数据环境的应用或访问凭据。
+
+## R033：关于页移除额外预览工具并对齐旧版（2026-11-29）
+
+- 先读旧 `AboutSettings.tsx`、`CopyContactField.tsx`、原中文文案，以及原生关于页/Host动作/弹窗与测试。旧页没有独立的复制仓库、语言菜单或主题切换工具栏；项目链接打开外部浏览器，联系弹窗提供四项联系方式复制，项目支持展示对应开发者的两张二维码，不需要新后端接口。
+- 删除底部“点击复制 / zh / Light / Dark”与分隔线，清理仅由这些预览按钮使用的菜单代码、CopyText分派分支；主题预览toggle及snapshot改为测试专用，正式外观设置仍使用原Controller。没有移除联系弹窗内的复制。
+- 保留700px居中内容与窄窗单列：标题/项目说明/技术栈/开发者/项目链接顺序沿用旧版；显示原“桌面端”版本文案，技术栈继续如实显示GPUI Kit/Rust而非旧Tauri/React。开发者头像48px，简介/仓库/操作区域间距对照旧版，底部80px留白；关于页补齐现有workspace背景/foreground，避免透明内容透出桌面材质；仓库链接改为Kit文本按钮的灰色样式，无常驻蓝色下划线，联系/支持继续使用Kit按钮和居中普通Dialog。
+- 更新已有关于页回归：断言三个额外入口不存在、仓库链接仍打开原URL；保留两位开发者联系复制、二维码、重复复制计时、关闭/焦点恢复，窄窗单列和深浅主题通过测试环境切换验证。没有增加业务接口、修改原Tauri或全局主题设置。
+- 验证：最终关于页/Host路由相关6项测试通过（正常工作区，命令内仅将应用测试优化设为0）；包含旧预览入口不存在、项目URL、原locale/资源、两位开发者复制/二维码/模态焦点、重复复制计时、窄窗深浅主题和全部设置路由挂载。最终Clippy全目标与fmt检查通过，git diff --check通过。首轮完整工作区测试另有既存hooks超时和mcp-reload元素缺失，均处于本轮未修改的设置文件；本轮不宣称完整工作区全绿。日志 `.tmp/gpui-about-{regression,clippy,fmt,build}-final.log`。
+- 原生验收：使用computer-use检查独立测试数据窗口的居中内容、版本、灰色仓库链接、48px头像、两个操作按钮、底部无预览工具栏，以及联系/支持普通Dialog与Esc关闭。最终链接产物已复核：关于页背景正常、不再透出桌面模糊，底部无额外预览按钮。未在真实系统执行复制联系人、打开浏览器或付款，链接/剪贴板断言使用GPUI测试平台。
+- 原native进程仍在使用根目录`target/debug/deepagent-desktop-gpui.exe`，正常build在链接完成后的目标文件覆盖步骤报拒绝访问。未终止用户窗口；使用同次编译已链接的独立产物进行隔离原生验收。用户关闭旧窗口再运行`cargo run`后可使用新版。

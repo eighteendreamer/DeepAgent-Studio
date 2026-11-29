@@ -7,13 +7,17 @@ mod runtime;
 mod tests;
 mod tokens;
 pub mod wallpaper;
-pub use runtime::{attach, controller, snapshot, Controller};
+#[cfg(test)]
+pub use runtime::snapshot;
+pub use runtime::{attach, controller, Controller};
 pub use tokens::{
     card, code_surface, color, host_background, surface, system_dark, viewport, wallpaper_layer,
     workspace,
 };
 
-use gpui_kit::{component::ThemeMode, App};
+#[cfg(test)]
+use gpui_kit::component::ThemeMode;
+use gpui_kit::App;
 
 pub fn init(cx: &mut App) {
     arc_gpui::ui::install_overlay_layer(cx);
@@ -31,6 +35,7 @@ pub fn dialog(
     dialog.bg(Theme::global(cx).popover)
 }
 
+#[cfg(test)]
 pub fn toggle(cx: &mut App) {
     let mut value = snapshot(cx);
     let mode = if value.variant(tokens::system_dark(cx)) == model::Variant::Dark {
@@ -43,7 +48,7 @@ pub fn toggle(cx: &mut App) {
     } else {
         model::Mode::Light
     };
-    // About's developer preview uses the same live state, without persisting.
+    // Tests exercise the same live theme projection without persisting.
     let sample = if let Some(entity) = runtime::try_controller(cx) {
         let sample = entity.read(cx).sample.clone();
         entity.update(cx, |state, cx| {

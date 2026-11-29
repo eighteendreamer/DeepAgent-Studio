@@ -7,10 +7,6 @@ const PROJECT_URL: &str = "https://github.com/eighteendreamer/DeepAgent-Studio";
 /// A finite set of host actions. Runtime operations must reuse the existing
 /// permission/AppCore boundary, rather than adding arbitrary execution.
 pub enum HostAction {
-    CopyText {
-        value: SharedString,
-        confirmation: SharedString,
-    },
     OpenRepository(Repository),
 }
 
@@ -31,14 +27,8 @@ impl Repository {
     }
 }
 
-pub fn dispatch(action: HostAction, window: &mut Window, cx: &mut App) {
+pub fn dispatch(action: HostAction, _window: &mut Window, cx: &mut App) {
     match action {
-        HostAction::CopyText {
-            value,
-            confirmation,
-        } => {
-            copy_text(value, confirmation, window, cx);
-        }
         HostAction::OpenRepository(repository) => cx.open_url(repository.url()),
     }
 }
