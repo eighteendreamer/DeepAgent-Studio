@@ -89,6 +89,14 @@ gpui_kit::assets::icon_assets!(
 
 const FILES: &[(&str, &[u8])] = &[
     (
+        "connection-icons/laptop.svg",
+        include_bytes!("../assets/connection-icons/laptop.svg"),
+    ),
+    (
+        "connection-icons/server.svg",
+        include_bytes!("../assets/connection-icons/server.svg"),
+    ),
+    (
         "runtime-logos/node.svg",
         include_bytes!("../../desktop/src/runtime-logos/node.svg"),
     ),

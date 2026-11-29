@@ -11,6 +11,7 @@ mod importer;
 mod layout;
 mod options;
 mod routing;
+mod row_actions;
 #[cfg(test)]
 mod tests;
 mod trust;

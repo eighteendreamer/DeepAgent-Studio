@@ -1,168 +1,150 @@
-use super::{fields as f, flow, form, importer, trust, view::ConnectionsPage};
+use super::{flow, form, importer, view::ConnectionsPage};
 use arc_controls::{Button, ButtonSize, ButtonVariant};
-use arc_gpui::ui::{Badge, BadgeSize, BadgeTone};
 use deepagent_ssh::{SshConnectionDto, SshStatus};
-use gpui_kit::{
-    assets::IconName,
-    base::StyledExt as _,
-    component::{ActiveTheme, Icon},
-    prelude::*,
-    *,
-};
+use gpui_kit::{base::StyledExt as _, component::ActiveTheme, prelude::*, *};
+
+/// Same Font Awesome paths as the original desktop, embedded in StudioAssets.
+fn device_icon(name: &'static str, width: f32, height: f32, color: Hsla) -> impl IntoElement {
+    svg()
+        .path(format!("connection-icons/{name}.svg"))
+        .w(px(width))
+        .h(px(height))
+        .text_color(color)
+        .flex_shrink_0()
+}
 
 impl ConnectionsPage {
+    fn add_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        Button::new("ssh-create")
+            .size(ButtonSize::Sm)
+            .label("添加")
+            .disabled(self.busy)
+            .on_click(cx.listener(|p, _, w, cx| {
+                form::open(None, cx.entity().downgrade(), p.dialogs.clone(), w, cx)
+            }))
+    }
+
+    fn import_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        Button::new("ssh-import")
+            .size(ButtonSize::Sm)
+            .variant(ButtonVariant::Ghost)
+            .label("导入 OpenSSH 配置")
+            .disabled(self.busy)
+            .on_click(cx.listener(|p, _, w, cx| {
+                importer::open(cx.entity().downgrade(), p.dialogs.clone(), w, cx)
+            }))
+    }
+
     fn connection(
         &self,
         i: usize,
         c: &SshConnectionDto,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let edit = c.clone();
-        let trust = c.clone();
         let id = c.id.clone();
-        let remove = c.id.clone();
         let testing = self.testing.as_ref() == Some(&c.id);
-        let (label, tone) = match c.status {
-            SshStatus::Connected => ("在线", BadgeTone::Success),
-            SshStatus::Connecting => ("检查中", BadgeTone::Warning),
-            SshStatus::Error => ("未在线", BadgeTone::Danger),
-            SshStatus::Disconnected => ("未知", BadgeTone::Neutral),
+        let (status, color) = match c.status {
+            SshStatus::Connected => ("在线", cx.theme().success),
+            SshStatus::Connecting => ("检查中", cx.theme().muted_foreground),
+            SshStatus::Error => ("未在线", cx.theme().danger),
+            SshStatus::Disconnected => ("未连接", cx.theme().muted_foreground),
         };
-        f::card(cx)
+        div()
             .id(("ssh-connection", i))
             .test_support()
-            .p(px(16.))
+            .w_full()
+            .py(px(16.))
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
             .gap(px(12.))
             .child(
                 div()
+                    .flex_1()
+                    .min_w(px(150.))
                     .flex()
-                    .flex_wrap()
-                    .justify_between()
-                    .items_start()
-                    .gap(px(16.))
+                    .items_center()
+                    .gap(px(12.))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w(px(160.))
-                            .flex()
-                            .items_center()
-                            .gap(px(12.))
-                            .child(
-                                div()
-                                    .size(px(32.))
-                                    .flex_shrink_0()
-                                    .rounded(px(8.))
-                                    .bg(cx.theme().muted)
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child(Icon::new(IconName::Server).size(px(16.))),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(
-                                        div()
-                                            .text_size(px(13.))
-                                            .font_medium()
-                                            .child(c.name.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(12.))
-                                            .text_color(cx.theme().muted_foreground)
-                                            .child(format!("{}@{}:{}", c.username, c.host, c.port)),
-                                    )
-                                    .when_some(c.last_error.clone(), |d, e| {
-                                        d.child(
-                                            div()
-                                                .text_size(px(11.))
-                                                .text_color(cx.theme().danger)
-                                                .child(e),
-                                        )
-                                    }),
-                            ),
+                            .w(px(24.))
+                            .flex_shrink_0()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(device_icon("server", 18., 18., cx.theme().muted_foreground)),
                     )
                     .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(13.))
+                            .child(div().font_medium().child(c.name.clone()))
                             .child(
-                                Badge::new(
-                                    ("ssh-status", i),
-                                    if testing { "检查中" } else { label },
+                                div()
+                                    .mt(px(4.))
+                                    .text_size(px(12.))
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(format!("{}@{}:{}", c.username, c.host, c.port)),
+                            )
+                            .child(
+                                div()
+                                    .id(("ssh-status", i))
+                                    .test_support()
+                                    .mt(px(3.))
+                                    .text_size(px(12.))
+                                    .text_color(color)
+                                    .child(if testing { "检查中…" } else { status }),
+                            )
+                            .when_some(c.last_error.clone(), |d, e| {
+                                d.child(
+                                    div()
+                                        .mt(px(4.))
+                                        .text_size(px(11.))
+                                        .text_color(cx.theme().danger)
+                                        .child(e),
                                 )
-                                .tone(if testing { BadgeTone::Warning } else { tone })
-                                .size(BadgeSize::Sm)
-                                .pill(true),
-                            )
-                            .child(
-                                Button::new(("ssh-test", i))
-                                    .size(ButtonSize::Sm)
-                                    .label(if testing { "测试中…" } else { "测试" })
-                                    .disabled(self.busy || self.testing.is_some())
-                                    .on_click(cx.listener(move |p, _, w, cx| {
-                                        p.testing = Some(id.clone());
-                                        p.flow = Some(flow::start(
-                                            id.clone(),
-                                            cx.entity().downgrade(),
-                                            p.dialogs.clone(),
-                                            w,
-                                            cx,
-                                        ));
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new(("ssh-edit", i))
-                                    .size(ButtonSize::Sm)
-                                    .variant(ButtonVariant::Secondary)
-                                    .label("编辑")
-                                    .disabled(self.busy || testing)
-                                    .on_click(cx.listener(move |p, _, w, cx| {
-                                        form::open(
-                                            Some(edit.clone()),
-                                            cx.entity().downgrade(),
-                                            p.dialogs.clone(),
-                                            w,
-                                            cx,
-                                        )
-                                    })),
-                            )
-                            .child(
-                                Button::new(("ssh-delete", i))
-                                    .size(ButtonSize::Sm)
-                                    .variant(ButtonVariant::Danger)
-                                    .label("删除")
-                                    .disabled(self.busy || testing)
-                                    .on_click(cx.listener(move |p, _, w, cx| {
-                                        p.remove(remove.clone(), w, cx)
-                                    })),
-                            ),
+                            }),
                     ),
             )
             .child(
-                Button::new(("ssh-trust", i))
-                    .variant(ButtonVariant::Secondary)
-                    .label("主机信任")
-                    .disabled(self.busy || testing)
-                    .on_click(cx.listener(move |p, _, w, cx| {
-                        trust::open(
-                            trust.clone(),
-                            cx.entity().downgrade(),
-                            p.dialogs.clone(),
-                            w,
-                            cx,
-                        )
-                    })),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        Button::new(("ssh-test", i))
+                            .size(ButtonSize::Sm)
+                            .variant(ButtonVariant::Secondary)
+                            .label(if testing { "测试中…" } else { "测试" })
+                            .disabled(self.busy || self.testing.is_some())
+                            .on_click(cx.listener(move |p, _, w, cx| {
+                                p.testing = Some(id.clone());
+                                p.flow = Some(flow::start(
+                                    id.clone(),
+                                    cx.entity().downgrade(),
+                                    p.dialogs.clone(),
+                                    w,
+                                    cx,
+                                ));
+                                cx.notify();
+                            })),
+                    )
+                    .child(super::row_actions::menu(
+                        i,
+                        c.clone(),
+                        self.busy || testing,
+                        cx,
+                    )),
             )
     }
 }
+
 impl Render for ConnectionsPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut list = div().flex().flex_col().gap(px(12.));
+        let empty = self.items.is_empty();
+        let mut list = div().w_full().flex().flex_col();
         for (i, c) in self.items.iter().enumerate() {
             list = list.child(self.connection(i, c, cx));
         }
@@ -197,15 +179,40 @@ impl Render for ConnectionsPage {
                             )
                             .child(
                                 div()
-                                    .mb(px(16.))
-                                    .text_size(px(13.))
-                                    .font_medium()
-                                    .child("SSH 连接"),
+                                    .id("ssh-section-header")
+                                    .test_support()
+                                    .w_full()
+                                    .min_h(px(44.))
+                                    .pb(px(12.))
+                                    .border_b_1()
+                                    .border_color(cx.theme().border)
+                                    .flex()
+                                    .flex_wrap()
+                                    .justify_between()
+                                    .items_center()
+                                    .gap(px(12.))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .font_medium()
+                                            .child("来自此电脑的 SSH 连接"),
+                                    )
+                                    .when(!empty, |d| {
+                                        d.child(
+                                            div()
+                                                .flex()
+                                                .flex_wrap()
+                                                .items_center()
+                                                .gap(px(8.))
+                                                .child(self.import_button(cx))
+                                                .child(self.add_button(cx)),
+                                        )
+                                    }),
                             )
                             .when_some(self.error.clone(), |d, e| {
                                 d.child(
                                     div()
-                                        .mb(px(12.))
+                                        .mt(px(12.))
                                         .text_color(cx.theme().danger)
                                         .child(e)
                                         .child(
@@ -217,64 +224,68 @@ impl Render for ConnectionsPage {
                                         ),
                                 )
                             })
-                            .when(self.items.is_empty(), |d| {
+                            .when(empty, |d| {
                                 d.child(
-                                    f::card(cx)
-                                        .p(px(40.))
+                                    div()
+                                        .id("ssh-empty")
+                                        .test_support()
+                                        .w_full()
+                                        .py(px(28.))
                                         .flex()
+                                        .flex_col()
                                         .items_center()
-                                        .justify_center()
+                                        .gap(px(16.))
                                         .child(
                                             div()
                                                 .flex()
                                                 .items_center()
-                                                .gap(px(8.))
-                                                .child(Icon::new(IconName::Laptop))
+                                                .gap(px(6.))
+                                                .child(device_icon(
+                                                    "laptop",
+                                                    26.,
+                                                    21.,
+                                                    cx.theme().foreground,
+                                                ))
+                                                .child(
+                                                    div()
+                                                        .text_size(px(13.))
+                                                        .text_color(cx.theme().muted_foreground)
+                                                        .child("···"),
+                                                )
+                                                .child(device_icon(
+                                                    "server",
+                                                    21.,
+                                                    21.,
+                                                    cx.theme().foreground,
+                                                )),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(13.))
+                                                .text_color(cx.theme().muted_foreground)
                                                 .child(if self.busy {
                                                     "读取中…"
                                                 } else {
-                                                    "…"
-                                                })
-                                                .child(Icon::new(IconName::Server)),
+                                                    "通过 SSH 连接到远程设备"
+                                                }),
+                                        )
+                                        .child(
+                                            div()
+                                                .w_full()
+                                                .flex()
+                                                .justify_center()
+                                                .child(self.add_button(cx)),
+                                        )
+                                        .child(
+                                            div()
+                                                .w_full()
+                                                .flex()
+                                                .justify_center()
+                                                .child(self.import_button(cx)),
                                         ),
                                 )
                             })
-                            .child(list)
-                            .child(
-                                div()
-                                    .mt(px(12.))
-                                    .flex()
-                                    .flex_wrap()
-                                    .gap(px(8.))
-                                    .child(
-                                        Button::new("ssh-create")
-                                            .label("新建 SSH 连接")
-                                            .disabled(self.busy)
-                                            .on_click(cx.listener(|p, _, w, cx| {
-                                                form::open(
-                                                    None,
-                                                    cx.entity().downgrade(),
-                                                    p.dialogs.clone(),
-                                                    w,
-                                                    cx,
-                                                )
-                                            })),
-                                    )
-                                    .child(
-                                        Button::new("ssh-import")
-                                            .variant(ButtonVariant::Ghost)
-                                            .label("导入 OpenSSH 配置")
-                                            .disabled(self.busy)
-                                            .on_click(cx.listener(|p, _, w, cx| {
-                                                importer::open(
-                                                    cx.entity().downgrade(),
-                                                    p.dialogs.clone(),
-                                                    w,
-                                                    cx,
-                                                )
-                                            })),
-                                    ),
-                            ),
+                            .child(list),
                     ),
             )
             .child(self.dialogs.clone())

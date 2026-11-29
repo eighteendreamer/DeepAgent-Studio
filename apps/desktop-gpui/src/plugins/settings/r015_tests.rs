@@ -163,13 +163,14 @@ async fn ssh_editor_saves_then_reopens_all_sections_without_connecting(cx: &mut 
     })
     .unwrap();
     cx.wait_for(h, Duration::from_secs(5), |w, cx| {
-        !w.has_active_dialog(cx) && w.try_find(("ssh-edit", 0usize)).is_some()
+        !w.has_active_dialog(cx) && w.try_find(("ssh-more", 0usize)).is_some()
     })
     .await;
     cx.update_window(h, |_, w, cx| {
         let saved = backend::connections::list(&backend::test_services(cx)).unwrap();
         assert_eq!(saved.len(), 1);
         assert_eq!(saved[0].host, "fixture.invalid");
+        w.click(("ssh-more", 0usize), cx);
         w.click(("ssh-edit", 0usize), cx);
         w.click("ssh-advanced-toggle", cx);
         let modal = w
@@ -185,6 +186,7 @@ async fn ssh_editor_saves_then_reopens_all_sections_without_connecting(cx: &mut 
         );
         assert!(w.find("ssh-proxy-mode").visible());
         w.click("ssh-editor-cancel", cx);
+        w.click(("ssh-more", 0usize), cx);
         w.click(("ssh-trust", 0usize), cx);
     })
     .unwrap();

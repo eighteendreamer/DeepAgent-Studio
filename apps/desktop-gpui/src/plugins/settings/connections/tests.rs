@@ -95,6 +95,14 @@ async fn original_layout_arc_form_and_real_save_roundtrip(cx: &mut TestAppContex
     cx.update_window(h, |_, w, cx| {
         assert_eq!(w.find("connections-content").bounds().size.width, px(700.));
         assert!(w.try_find("ssh-refresh").is_none());
+        let header = w.find("ssh-section-header").bounds();
+        let add = w.find("ssh-create").bounds();
+        assert!(add.top() > header.bottom());
+        assert!(
+            (add.center().x - px(550.)).abs() < px(1.),
+            "add={add:?}, header={header:?}"
+        );
+        assert!(w.find("ssh-empty").visible());
         w.click("ssh-create", cx);
         let modal = w.find_all_by_role(Role::Dialog).pop().unwrap().bounds();
         assert_eq!(modal.size.width, px(460.));
@@ -122,10 +130,17 @@ async fn original_layout_arc_form_and_real_save_roundtrip(cx: &mut TestAppContex
     .unwrap();
     form_closed(cx, h).await;
     cx.wait_for(h, Duration::from_secs(10), |w, _| {
-        w.try_find(("ssh-edit", 0usize)).is_some()
+        w.try_find(("ssh-more", 0usize)).is_some()
     })
     .await;
     cx.update_window(h, |_, w, cx| {
+        assert!(w.try_find("ssh-empty").is_none());
+        let header = w.find("ssh-section-header").bounds();
+        let add = w.find("ssh-create").bounds();
+        assert!(add.top() >= header.top() && add.bottom() <= header.bottom());
+        assert!((add.right() - header.right()).abs() < px(1.));
+        assert!(w.try_find(("ssh-edit", 0usize)).is_none());
+        assert!(w.find(("ssh-connection", 0usize)).bounds().size.height < px(110.));
         let saved = backend::connections::list(&backend::test_services(cx)).unwrap();
         assert_eq!(saved[0].name, "测试主机");
         assert_eq!(saved[0].status, SshStatus::Disconnected);
@@ -133,6 +148,7 @@ async fn original_layout_arc_form_and_real_save_roundtrip(cx: &mut TestAppContex
             .unwrap()
             .contains("fixture-secret"));
         assert_eq!(w.notifications(cx).len(), 1);
+        w.click(("ssh-more", 0usize), cx);
         w.click(("ssh-edit", 0usize), cx);
         enter(w, "ssh-field-主机显示名称", "未保存", cx);
         w.click("ssh-editor-cancel", cx);
@@ -151,6 +167,7 @@ async fn original_layout_arc_form_and_real_save_roundtrip(cx: &mut TestAppContex
 async fn narrow_modal_scroll_footer_focus_and_authentication_menu(cx: &mut TestAppContext) {
     let (h, p) = open(cx, 440., 500., Some(request(None))).await;
     cx.update_window(h, |_, w, cx| {
+        w.click(("ssh-more", 0usize), cx);
         w.click(("ssh-edit", 0usize), cx);
         let bounds = w.find_all_by_role(Role::Dialog).pop().unwrap().bounds();
         assert!(bounds.left() >= px(16.) && bounds.right() <= px(424.));
@@ -179,7 +196,7 @@ async fn narrow_modal_scroll_footer_focus_and_authentication_menu(cx: &mut TestA
     .unwrap();
     form_closed(cx, h).await;
     cx.update_window(h, |_, w, _| {
-        assert_eq!(w.find(("ssh-edit", 0usize)).focused(), Some(true))
+        assert_eq!(w.find(("ssh-more", 0usize)).focused(), Some(true))
     })
     .unwrap();
 }
@@ -215,11 +232,17 @@ async fn openssh_preview_alias_apply_and_cancel_do_not_persist(cx: &mut TestAppC
     })
     .unwrap();
     form_closed(cx, h).await;
-    cx.update(|cx| {
+    cx.update_window(h, |_, w, cx| {
         assert!(backend::connections::list(&backend::test_services(cx))
             .unwrap()
-            .is_empty())
-    });
+            .is_empty());
+        assert!(w.find("ssh-empty").visible());
+        assert!(
+            w.find("ssh-create").bounds().top() > w.find("ssh-section-header").bounds().bottom()
+        );
+        assert!(w.try_find(("ssh-more", 0usize)).is_none());
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]
@@ -236,8 +259,11 @@ async fn host_trust_preview_requires_ack_import_audit_and_revoke_use_original_st
         Some(request(Some(path.to_string_lossy().into()))),
     )
     .await;
-    cx.update_window(h, |_, w, cx| w.click(("ssh-trust", 0usize), cx))
-        .unwrap();
+    cx.update_window(h, |_, w, cx| {
+        w.click(("ssh-more", 0usize), cx);
+        w.click(("ssh-trust", 0usize), cx);
+    })
+    .unwrap();
     cx.wait_for(h, Duration::from_secs(10), |w, _| {
         w.try_find("ssh-trust-reload")
             .is_some_and(|b| b.disabled() != Some(true))
@@ -333,8 +359,11 @@ async fn bulk_known_hosts_report_paginates_and_requires_explicit_ack(cx: &mut Te
         Some(request(Some(path.to_string_lossy().into()))),
     )
     .await;
-    cx.update_window(h, |_, w, cx| w.click(("ssh-trust", 0usize), cx))
-        .unwrap();
+    cx.update_window(h, |_, w, cx| {
+        w.click(("ssh-more", 0usize), cx);
+        w.click(("ssh-trust", 0usize), cx);
+    })
+    .unwrap();
     cx.wait_for(h, Duration::from_secs(10), |w, _| {
         w.try_find("ssh-trust-file-preview")
             .is_some_and(|b| b.disabled() != Some(true))
@@ -397,6 +426,7 @@ async fn rejected_save_keeps_draft_retry_and_delete_persist_without_connecting(
 ) {
     let (h, p) = open(cx, 1100., 900., Some(request(None))).await;
     cx.update_window(h, |_, w, cx| {
+        w.click(("ssh-more", 0usize), cx);
         w.click(("ssh-edit", 0usize), cx);
         enter(w, "ssh-field-主机显示名称", "保留草稿", cx);
         enter(w, "ssh-field-端口", "0", cx);
@@ -438,16 +468,23 @@ async fn rejected_save_keeps_draft_retry_and_delete_persist_without_connecting(
             backend::connections::list(&backend::test_services(cx)).unwrap()[0].port,
             2222
         );
+        w.click(("ssh-more", 0usize), cx);
         w.click(("ssh-delete", 0usize), cx);
     })
     .unwrap();
     cx.wait_for(h, Duration::from_secs(10), |_, cx| !p.read(cx).busy)
         .await;
-    cx.update(|cx| {
+    cx.update_window(h, |_, w, cx| {
         assert!(backend::connections::list(&backend::test_services(cx))
             .unwrap()
-            .is_empty())
-    });
+            .is_empty());
+        assert!(w.find("ssh-empty").visible());
+        assert!(
+            w.find("ssh-create").bounds().top() > w.find("ssh-section-header").bounds().bottom()
+        );
+        assert!(w.try_find(("ssh-more", 0usize)).is_none());
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]
@@ -482,6 +519,42 @@ async fn importer_file_picker_cancel_and_selection_use_the_actual_parser(cx: &mu
     cx.update_window(h, |_, w, cx| {
         assert!(w.find("ssh-import-alias-select").visible());
         w.press("escape", cx);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn more_actions_dismiss_keyboard_and_narrow_header_remain_usable(cx: &mut TestAppContext) {
+    let (h, p) = open(cx, 440., 700., Some(request(None))).await;
+    cx.update_window(h, |_, w, cx| {
+        let header = w.find("ssh-section-header").bounds();
+        let add = w.find("ssh-create").bounds();
+        assert!(add.right() <= header.right());
+        assert!(add.bottom() <= header.bottom());
+        w.click(("ssh-more", 0usize), cx);
+        let panel = w.find(("ssh-actions-panel", 0usize)).bounds();
+        assert!(panel.left() >= px(0.) && panel.right() <= px(440.));
+        w.press("escape", cx);
+        assert!(w.try_find(("ssh-edit", 0usize)).is_none());
+        assert_eq!(w.find(("ssh-more", 0usize)).focused(), Some(true));
+        w.press("enter", cx);
+        assert!(w.find(("ssh-edit", 0usize)).visible());
+        w.press("tab", cx);
+        assert_eq!(w.find(("ssh-edit", 0usize)).focused(), Some(true));
+        w.press("enter", cx);
+        assert!(w.find("ssh-editor-fields").visible());
+        assert!(w.try_find(("ssh-actions-panel", 0usize)).is_none());
+        w.press("escape", cx);
+    })
+    .unwrap();
+    form_closed(cx, h).await;
+    cx.update_window(h, |_, w, cx| {
+        assert!(!p.read(cx).dialogs.read(cx).is_open());
+        w.click("ssh-create", cx);
+        let editor = p.read(cx).dialogs.read(cx).top::<ConnectionForm>();
+        let draft = editor.read(cx).payload(cx).unwrap();
+        assert!(draft.name.is_empty() && draft.host.is_empty() && draft.username.is_empty());
+        w.click("ssh-editor-cancel", cx);
     })
     .unwrap();
 }
