@@ -1,4 +1,5 @@
 use gpui_kit::{
+    component::WindowExt,
     px,
     test::{TestAppContextExt, TestQueryExt, TestWindowExt},
     AppContext, TestAppContext,
@@ -96,6 +97,118 @@ async fn picker_ready(cx: &mut TestAppContext, h: gpui_kit::AnyWindowHandle) {
             .is_some_and(|b| b.disabled() != Some(true))
     })
     .await;
+}
+
+#[gpui_kit::test]
+async fn authenticated_remote_mounts_one_retained_terminal_and_reopens_after_close(
+    cx: &mut TestAppContext,
+) {
+    cx.dispatcher.allow_parking();
+    let h = crate::host::tests::open_with_height(cx, 1000.);
+    let (server, dir) = cx.update(|cx| {
+        let s = crate::backend::test_services(cx);
+        let server = s
+            .async_runtime
+            .block_on(crate::test_support::ssh_terminal::Server::start());
+        let dir = tempfile::tempdir().unwrap();
+        server.seed(&s, dir.path());
+        (server, dir)
+    });
+    cx.update_window(h, |_, w, cx| go_remote(w, cx)).unwrap();
+    picker_ready(cx, h).await;
+    cx.update_window(h, |_, w, cx| w.click(("remote-connection", 0usize), cx))
+        .unwrap();
+    cx.wait_for(h, Duration::from_secs(20), |w, _| {
+        w.try_find("live-terminal").is_some()
+            && w.try_find("terminal-state").is_none()
+            && w.find_all_by_role(gpui_kit::Role::Dialog).is_empty()
+    })
+    .await;
+    // The success toast occupies the top-right toolbar area. Dismiss it before
+    // exercising controls beneath it, rather than clicking through the overlay.
+    cx.update_window(h, |_, w, cx| w.clear_notifications(cx))
+        .unwrap();
+    cx.wait_for(h, Duration::from_secs(2), |w, _| {
+        w.try_find("notification").is_none()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        assert!(w.find("remote-negotiation").visible());
+        assert!(
+            w.find("remote-files-tab").bounds().bottom()
+                <= w.find("terminal-surface").bounds().top(),
+            "terminal surface must not overlap the workbench toolbar"
+        );
+        w.click("remote-files-tab", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(2), |w, _| {
+        w.try_find("terminal-surface").is_none()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        w.click("remote-terminal-tab", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(2), |w, _| {
+        w.try_find("terminal-surface").is_some_and(|b| b.visible())
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        w.click("remote-back", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find("chat-page").is_some()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| go_remote(w, cx)).unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find("live-terminal").is_some() && w.try_find("popup-menu").is_none()
+    })
+    .await;
+    assert_eq!(
+        server
+            .counts
+            .shells
+            .load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+    cx.update_window(h, |_, w, cx| {
+        let close = w.find("terminal-close");
+        let content = w.find("remote-content").bounds();
+        assert!(close.visible());
+        assert!(close.bounds().right() <= content.right());
+        assert_ne!(close.disabled(), Some(true));
+        assert!(
+            close.bounds().bottom() <= w.find("terminal-surface").bounds().top(),
+            "terminal surface overlaps its controls: {:?}",
+            w.find("terminal-surface").bounds()
+        );
+        w.click("terminal-close", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find("remote-reopen-terminal").is_some()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| w.click("remote-reopen-terminal", cx))
+        .unwrap();
+    cx.wait_for(h, Duration::from_secs(15), |_, _| {
+        server
+            .counts
+            .shells
+            .load(std::sync::atomic::Ordering::SeqCst)
+            == 2
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        w.click("terminal-close", cx);
+        let s = crate::backend::test_services(cx);
+        s.ext.shutdown_terminals(&s.async_runtime).unwrap();
+    })
+    .unwrap();
+    drop(dir);
 }
 
 #[gpui_kit::test]

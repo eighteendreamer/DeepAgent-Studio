@@ -129,6 +129,17 @@ impl Screen {
             self.cached = None;
         }
     }
+    pub fn finish(&mut self) -> Result<Vec<u8>, &'static str> {
+        if self.sync_deadline().is_some() {
+            self.parser.stop_sync(&mut self.term);
+            self.cached = None;
+        }
+        if self.boundary.finish() {
+            self.feed("�".as_bytes())
+        } else {
+            self.feed(&[])
+        }
+    }
     pub fn sync_deadline(&self) -> Option<std::time::Instant> {
         self.parser.sync_timeout().sync_timeout()
     }

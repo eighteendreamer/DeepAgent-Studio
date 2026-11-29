@@ -45,6 +45,6 @@ cargo run --manifest-path apps/desktop-gpui/Cargo.toml -j 2 -- --terminal-probe
 
 本轮实测结果在[迁移进度 R045](gpui-migration-progress.md)记录，未通过的项目不视作验收完成。
 
-P4 接入前仍需实现原 `TerminalSessionBackend` 的订阅/补读、cursor/gap/EOF、会话/transport generation、输入租约与续租/锁定/接管、写入排队、查询回复独立路由、真实 resize 和关闭。原 `terminalInputPolicy.ts` 的多行/控制字符/危险/超大粘贴检查与确认必须接回原输入边界；本探针只有编码样本，不能代替安全策略。
+R045交付时，P4 接入前仍需实现原 `TerminalSessionBackend` 的订阅/补读、cursor/gap/EOF、会话/transport generation、输入租约与续租/锁定/接管、写入排队、查询回复独立路由、真实 resize 和关闭。原 `terminalInputPolicy.ts` 的多行/控制字符/危险/超大粘贴检查与确认必须接回原输入边界；本探针只有编码样本，不能代替安全策略。R046已实现上述单SSH终端基础接入，实际范围/验证见[单SSH终端](gpui-ssh-terminal.md)，离线探针自身仍不连接真实会话。
 
 本次不宣称 Kitty 键盘、鼠标报告、Sixel/Kitty 图片、ZWJ emoji 全组合、完整搜索/链接、光标闪烁、多会话和真实 TUI 已兼容。固定深色探针不代表产品明暗主题已接入。实际 Windows 输入法候选选择、跨显示器 DPI、持续远程输出帧率和端到端键入延迟需专项验收；测试平台模拟缩放/组合输入不能替代这些结果。

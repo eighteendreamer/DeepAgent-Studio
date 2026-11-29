@@ -23,6 +23,9 @@ impl ConnectionPhase {
     }
 }
 impl ConnectionManager {
+    pub fn live_details(&self) -> Option<&deepagent_ssh::SshConnectionDetails> {
+        self.live.as_ref()
+    }
     pub fn phase(&self) -> ConnectionPhase {
         self.phase
     }

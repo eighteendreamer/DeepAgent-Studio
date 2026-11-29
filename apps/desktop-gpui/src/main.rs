@@ -11,6 +11,8 @@ mod theme;
 mod ui;
 
 #[cfg(test)]
+mod test_support;
+#[cfg(test)]
 mod tests;
 
 use gpui_kit::*;

@@ -21,6 +21,7 @@ pub mod resources;
 #[cfg(test)]
 mod settings_tests;
 pub mod skills;
+pub mod terminal;
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -197,6 +198,9 @@ pub fn init(cx: &mut gpui_kit::App) {
                 }
             };
             if let Some(services) = services {
+                if let Err(error) = services.ext.shutdown_terminals(&services.async_runtime) {
+                    eprintln!("native terminal shutdown unresolved: {error}");
+                }
                 if let Err(error) = services.automation.shutdown(&services.async_runtime) {
                     eprintln!("native automation shutdown unresolved: {error}");
                 }

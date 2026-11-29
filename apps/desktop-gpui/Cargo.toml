@@ -25,6 +25,8 @@ deepagent-core = { path = "../../crates/deepagent-core" }
 serde = { version = "1", features = ["derive", "rc"] }
 deepagent-hooks = { path = "../../crates/deepagent-hooks" }
 deepagent-ssh = { path = "../../crates/deepagent-ssh" }
+deepagent-terminal = { path = "../../crates/deepagent-terminal" }
+regex = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 async-channel = "2"
@@ -39,6 +41,7 @@ woff2-patched = "=0.4.0"
 ttf-parser = "0.25"
 
 [dev-dependencies]
+async-trait = "=0.1.92"
 russh = { version = "=0.65.2", default-features = false, features = ["rsa", "dsa", "flate2", "ring"] }
 rand = "=0.10.2"
 gpui-kit = { version = "=0.11.0", features = ["test-support"] }

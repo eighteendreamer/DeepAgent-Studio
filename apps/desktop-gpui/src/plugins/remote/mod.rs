@@ -3,6 +3,7 @@ mod sidebar;
 #[cfg(test)]
 mod tests;
 mod view;
+mod workbench;
 use super::PagePlugin;
 use gpui_kit::AppContext;
 pub const PLUGIN: PagePlugin = PagePlugin {

@@ -9,6 +9,7 @@ use arc_controls::{Button, ButtonVariant};
 pub fn render(
     select_focus: &FocusHandle,
     selected: Option<&deepagent_ssh::SshConnectionDto>,
+    details: Option<deepagent_ssh::SshConnectionDetails>,
     cx: &mut Context<super::view::RemotePage>,
 ) -> impl IntoElement {
     let label = selected
@@ -53,4 +54,21 @@ pub fn render(
                     .on_click(cx.listener(|p, _, w, cx| p.open_picker(w, cx))),
             ),
         )
+        .when_some(details.and_then(|d| d.algorithms), |d, a| {
+            d.child(
+                div()
+                    .id("remote-negotiation")
+                    .test_support()
+                    .text_size(px(11.))
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child("协商信息")
+                    .child(format!("密钥交换：{}", a.kex))
+                    .child(format!("主机密钥：{}", a.host_key))
+                    .child(format!("加密：{}", a.cipher))
+                    .child(format!("上行 MAC：{}", a.client_mac))
+                    .child(format!("下行 MAC：{}", a.server_mac)),
+            )
+        })
 }

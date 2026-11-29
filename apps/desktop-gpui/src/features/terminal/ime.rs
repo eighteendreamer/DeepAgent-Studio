@@ -21,6 +21,16 @@ pub(super) fn byte_range(text: &str, r: Range<usize>) -> Range<usize> {
     start..byte_at(text, r.end.max(r.start), true).max(start)
 }
 impl EntityInputHandler for TerminalView {
+    fn paste(&mut self, item: ClipboardItem, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(text) = item.text() {
+            if self.live && self.enabled {
+                cx.emit(super::TerminalEvent::Paste(text));
+            }
+        }
+    }
+    fn accepts_text_input(&self, _: &mut Window, _: &mut Context<Self>) -> bool {
+        self.enabled
+    }
     fn text_for_range(
         &mut self,
         r: Range<usize>,

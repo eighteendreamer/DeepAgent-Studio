@@ -110,8 +110,8 @@ pub fn key_bytes(key: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// Encoding only. Live-session paste inspection/approval belongs to the existing
-/// input-policy seam in P4; this probe has no live input sink or clipboard reader.
+/// Encoding only. `policy` and the session-scoped Arc confirmation run before
+/// live pastes reach this helper; the offline probe uses a fixed fixture.
 pub fn paste_bytes(text: &str, mode: TermMode) -> Vec<u8> {
     let clean = text.replace("\r\n", "\n").replace('\r', "\n");
     let clean: String = clean

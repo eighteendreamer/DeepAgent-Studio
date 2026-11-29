@@ -16,6 +16,9 @@ pub struct TerminalView {
     pub(super) input_bytes_total: u64,
     pub(super) last_reply: Vec<u8>,
     pub(super) error: Option<String>,
+    pub(super) live: bool,
+    pub(super) enabled: bool,
+    pub(super) visible: bool,
     wheel: f32,
     sync_timer: Option<std::time::Instant>,
 }
@@ -31,18 +34,47 @@ impl TerminalView {
             input_bytes_total: 0,
             last_reply: Vec::new(),
             error: None,
+            live: false,
+            enabled: true,
+            visible: true,
             wheel: 0.,
             sync_timer: None,
         }
     }
     pub fn feed(&mut self, bytes: &[u8], cx: &mut Context<Self>) {
+        let _ = self.feed_checked(bytes, false, cx);
+    }
+    pub(super) fn feed_checked(
+        &mut self,
+        bytes: &[u8],
+        eof: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.error = None;
         match self.screen.feed(bytes) {
             Ok(reply) => {
                 if !reply.is_empty() {
-                    self.last_reply = reply;
+                    if self.live {
+                        cx.emit(super::TerminalEvent::Reply(reply));
+                    } else {
+                        self.last_reply = reply;
+                    }
                 }
             }
             Err(error) => self.error = Some(error.into()),
+        }
+        if eof {
+            match self.screen.finish() {
+                Ok(reply) if !reply.is_empty() => {
+                    if self.live {
+                        cx.emit(super::TerminalEvent::Reply(reply));
+                    } else {
+                        self.last_reply = reply;
+                    }
+                }
+                Err(e) => self.error = Some(e.into()),
+                _ => {}
+            }
         }
         if let Some(deadline) = self
             .screen
@@ -65,7 +97,10 @@ impl TerminalView {
             })
             .detach();
         }
-        cx.notify();
+        if self.visible {
+            cx.notify();
+        }
+        self.error.clone().map_or(Ok(()), Err)
     }
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.screen = Screen::new(self.screen.size);
@@ -80,6 +115,12 @@ impl TerminalView {
         cx.notify();
     }
     pub(super) fn record_input(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
+        if self.live {
+            if self.enabled {
+                cx.emit(super::TerminalEvent::Input(bytes));
+            }
+            return;
+        }
         // Probe collector only. Never echo input as ANSI or forward it to any service.
         if bytes.len() > input::INPUT_LIMIT {
             self.error = Some("终端单次输入超过 64 KiB 上限".into());
@@ -95,6 +136,16 @@ impl TerminalView {
             return;
         }
         let k = &event.keystroke;
+        if k.modifiers.control && k.key == "v" {
+            if self.live && self.enabled {
+                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    cx.emit(super::TerminalEvent::Paste(text));
+                }
+            }
+            cx.stop_propagation();
+            w.prevent_default();
+            return;
+        }
         if k.modifiers.control && k.modifiers.shift && k.key == "c" {
             if let Some(text) = self.screen.selected_text() {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -119,6 +170,7 @@ impl TerminalView {
         self.geometry.map(|g| g.cell(p))
     }
 }
+impl EventEmitter<super::TerminalEvent> for TerminalView {}
 impl Focusable for TerminalView {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()

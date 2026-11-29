@@ -109,9 +109,16 @@ impl Element for TerminalElement {
             None,
         );
         let g = Geometry::measure(bounds, f32::from(probe.width), w.scale_factor());
-        let (frame, focused, composition) = self.0.update(cx, |p, _| {
+        let (frame, focused, composition) = self.0.update(cx, |p, cx| {
             p.geometry = Some(g);
+            let changed = p.screen.size != g.grid;
             p.screen.resize(g.grid);
+            if changed && p.live {
+                cx.emit(super::TerminalEvent::Resize(
+                    g.grid.cols as u16,
+                    g.grid.rows as u16,
+                ));
+            }
             p.screen.cell_pixels = (
                 (g.cell_w * w.scale_factor()).round() as u16,
                 (g.line_h * w.scale_factor()).round() as u16,

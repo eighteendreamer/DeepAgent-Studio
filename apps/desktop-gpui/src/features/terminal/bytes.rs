@@ -7,6 +7,9 @@ pub(super) struct ByteBoundary {
     tail: Vec<u8>,
 }
 impl ByteBoundary {
+    pub fn finish(&mut self) -> bool {
+        !std::mem::take(&mut self.tail).is_empty()
+    }
     pub fn push(&mut self, bytes: &[u8]) -> Vec<u8> {
         let mut ready = std::mem::take(&mut self.tail);
         ready.extend_from_slice(bytes);

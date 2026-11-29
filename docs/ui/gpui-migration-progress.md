@@ -1007,3 +1007,21 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - 既有可选performance::frame记录180个原生窗口CPU帧，首帧28.431ms；其后中位数4.370ms、p95 8.719ms、最大25.247ms。样本含工具栏/回滚/选区/最大化操作，不含真实网络、GPU呈现或端到端键入；不是稳定60fps或延迟达标证明。日志同目录native-stderr.log，仅包含CPU耗时，不记录终端输入/输出。
 
 未完成/边界：P4的TerminalSessionBackend真实输入输出、订阅/补读、cursor/gap/EOF、连接代际、输入租约/锁定/接管/排队和危险粘贴确认仍待接入；探针编码不能替代这些策略。文件工作台仍属P5以后。复杂ZWJ emoji、Kitty键盘/鼠标报告、图片协议、明暗主题投影、搜索/链接、光标闪烁、多会话与真实TUI未宣称兼容；实际Windows输入法候选选择/跨屏DPI和持续远程性能仍需专项验收。旧前端保留，生产入口未切换，桌宠暂缓。
+
+## R046：单个真实 SSH 原生终端（2026-11-30）
+
+范围为远程方案 P4，细节见 [gpui-ssh-terminal.md](gpui-ssh-terminal.md)。接通 R044 的认证连接与 R045 的 Alacritty 网格，旧 React/Tauri 入口保留；文件工作台继续留给 P5。
+
+- 新增 `backend/terminal` 有界工作者，复用同一个 SshService、SshTerminalSessionBackend、SqliteTerminalLeaseStore 与原 read/write/resize/close、订阅、锁和输入租约。没有新建 PTY、字节存储、权限或审批中心。打开前后核对 transport generation，取消迟到打开会清理其 session，关闭不按连接 ID 断开其他消费者。
+- 新增独立 LiveTerminal、会话内粘贴策略/普通 Arc Dialog 与单终端 Workbench。顶部文件/终端标签、离开返回保留同一会话，终端容器沿用 Arc Resizable；支持显式关闭/重新打开，左侧展示真实协商算法。锁定、显式接管、关闭/失败/退出有独立状态；密码提交、取消或隐藏后清空，错误走既有 Notification，不使用 Alert。
+- 输出先订阅再补读，解析 ACK 后推进 UI cursor，处理 gap/truncated、EOF 和不完整 UTF-8；有界事件队列防止无限堆积。隐藏视图继续解析但不触发无效重绘。输入批次 64 KiB、总预算 256 KiB，粘贴整次先预留再分块写；resize 合并最新尺寸。保留原 durable cursor 语义，不将 UI ACK 冒充后端持久化确认。
+
+验证：
+
+- 正常工作区 `cargo test --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2 terminal -- --nocapture --test-threads=1`：26 通过、1 个手动窗口夹具按设计忽略。覆盖原离线网格、真实 loopback SSH 的中文/emoji/Ctrl+C/查询响应、粘贴取消与确认、锁定/解锁、外部夺租约/显式接管、续租失败、resize、订阅/ACK/gap/EOF、拒绝 Shell、代际拒绝、取消迟到打开和关闭清理。日志 `.tmp/gpui-terminal-r046/tests-verified.log`。
+- 同一次测试编译产物继续运行共享连接 18 项、远程页 4 项、宿主 10 项和路由 1 项，全部通过；去除与 terminal 筛选重复的一项，共 58 项不同回归通过。日志同目录 `{connections,remote,host,routes}-verified.log`。仅设置本应用 dev/test opt-level=0 和测试 incremental，没有修改 Cargo profiles。
+- 集成测试最初抢在连接弹窗退场前点击，后续又点击了成功 Notification 覆盖的右上角关闭区域。按实际浮层生命周期等待/清理提示后通过；补充工具栏与终端区域不重叠的布局断言。撤掉调查期间的焦点调整与诊断代码，没有修改公共通知行为。
+- 当前正常工作区 `cargo build --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2` 完整通过，默认 exe 已更新；本轮没有遇到 R044/R045 的旧进程文件锁。all-targets Clippy（`-D warnings`）与格式检查通过，保留既有 LNK4098 链接提示。日志同目录 `{build,clippy,fmt}-verified.log`。未改共享后端/TypeScript 契约，未重复根 workspace 和旧 Tauri/Vite 构建。
+- computer-use 在独立数据目录与独立 workspace 的本次构建副本上，连接本机固定协议夹具，核对中文/emoji 网格、真实协商信息、文件/终端标签切换、侧栏收起/展开后的内容重排、显式关闭/重新打开、返回主窗口与窗口正常退出。没有通过终端 UI 输入命令、填写认证或改安全设置。窗口测试夹具初次误放在 `ssh/`，查证 UserPaths 后将测试配置放入 `deepagent-ssh/`，并修正夹具使用 UserPaths 派生路径；未修改产品数据目录逻辑。验收后仅关闭本轮副本和本机夹具，应用 stderr 无清理错误。
+
+未完成/边界：文件读写/双栏/传输、转发、多终端/多分栏、搜索/录制等仍待 P5～P8。当前终端颜色/字体沿 R045 默认值，完整主题/终端偏好投影未接。外部主机上的真实 Shell/TUI、实际 Windows IME 候选选择、跨屏 DPI、长期输出及断线性能尚未验收；本机协议夹具不代表这些场景通过。生产入口未切换，旧前端保留，桌宠暂缓。

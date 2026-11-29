@@ -17,6 +17,7 @@ pub struct Extensions {
     pub plugin_revision: Arc<AtomicU64>,
     pub plugin_mutations: Mutex<()>,
     ssh: OnceLock<Arc<deepagent_ssh::SshService>>,
+    terminals: OnceLock<Result<Arc<super::terminal::NativeTerminals>>>,
     db: Arc<Database>,
     secrets: Arc<dyn SecretStore>,
 }
@@ -100,6 +101,7 @@ impl Extensions {
             plugin_revision: Arc::new(AtomicU64::new(1)),
             plugin_mutations: Mutex::new(()),
             ssh: OnceLock::new(),
+            terminals: OnceLock::new(),
             db,
             secrets,
         })
@@ -130,5 +132,22 @@ impl Extensions {
                 )
             })
             .clone()
+    }
+    pub fn terminals(&self) -> Result<Arc<super::terminal::NativeTerminals>> {
+        self.terminals
+            .get_or_init(|| {
+                super::terminal::NativeTerminals::new(self.ssh(), self.db.clone()).map(Arc::new)
+            })
+            .clone()
+    }
+    pub fn shutdown_terminals(&self, runtime: &tokio::runtime::Runtime) -> Result<()> {
+        if let Some(Ok(host)) = &self.terminals.get() {
+            runtime.block_on(async {
+                tokio::time::timeout(std::time::Duration::from_secs(8), host.shutdown())
+                    .await
+                    .map_err(|_| "等待原生终端清理超时".to_string())
+            })?;
+        }
+        Ok(())
     }
 }
