@@ -6,7 +6,10 @@ use gpui_kit::{
     *,
 };
 
-pub fn render(cx: &App) -> impl IntoElement {
+pub fn render(selected: Option<&deepagent_ssh::SshConnectionDto>, cx: &App) -> impl IntoElement {
+    let title = selected
+        .map(|item| format!("已选择 {}", item.name))
+        .unwrap_or_else(|| "未选择连接".into());
     div()
         .id("remote-empty-state")
         .test_support()
@@ -25,18 +28,22 @@ pub fn render(cx: &App) -> impl IntoElement {
             div()
                 .id("remote-empty-title")
                 .test_support()
-                .aria_label("未选择连接")
+                .aria_label(title.clone())
                 .mt_4()
                 .mb_1p5()
                 .text_size(px(15.))
                 .font_medium()
-                .child("未选择连接"),
+                .child(title),
         )
         .child(
             div()
                 .text_size(px(13.))
                 .text_center()
                 .text_color(cx.theme().muted_foreground)
-                .child("从左侧选择一个 SSH 连接，或新建连接开始浏览远程文件"),
+                .child(if selected.is_some() {
+                    "连接配置已选择，主机核验与终端工作台将在下一阶段接入"
+                } else {
+                    "从左侧选择一个 SSH 连接，或新建连接开始浏览远程文件"
+                }),
         )
 }

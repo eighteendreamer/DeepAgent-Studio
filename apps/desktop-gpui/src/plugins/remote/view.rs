@@ -1,17 +1,38 @@
 use super::{empty_state, sidebar};
+use crate::features::ssh_connections::ConnectionManager;
 use arc_resizable::ResizableState;
 use gpui_kit::{prelude::*, *};
 
 pub struct RemotePage {
     split: Entity<ResizableState>,
     select_focus: FocusHandle,
+    connections: Entity<ConnectionManager>,
 }
 impl RemotePage {
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        Self {
+    pub fn new(w: &mut Window, cx: &mut Context<Self>) -> Self {
+        let connections = cx.new(|cx| ConnectionManager::picker(w, cx));
+        cx.observe(&connections, |_, _, cx| cx.notify()).detach();
+        let mut page = Self {
             split: cx.new(ResizableState::new),
             select_focus: cx.focus_handle(),
+            connections,
+        };
+        page.activate(w, cx);
+        page
+    }
+    pub fn activate(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.connections.read(cx).selected().is_some() {
+            self.connections.update(cx, |p, cx| p.refresh(w, cx));
+        } else {
+            self.open_picker(w, cx);
         }
+    }
+    pub(super) fn open_picker(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.connections.read(cx).is_managing(cx) {
+            return;
+        }
+        self.select_focus.focus(w, cx);
+        self.connections.update(cx, |p, cx| p.open_picker(w, cx));
     }
     pub fn toggle_directory(&mut self, cx: &mut Context<Self>) {
         self.split.update(cx, |state, cx| state.toggle(0, cx));
@@ -20,6 +41,15 @@ impl RemotePage {
 }
 impl Render for RemotePage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let selected = self.connections.read(cx).selected().cloned();
+        let content = div()
+            .id("remote-content")
+            .test_support()
+            .relative()
+            .size_full()
+            .bg(crate::theme::workspace(cx))
+            .child(empty_state::render(selected.as_ref(), cx))
+            .child(self.connections.clone());
         div().id("remote-page").test_support().size_full().child(
             crate::ui::sidebar_layout::SidebarLayout {
                 id: "remote-split",
@@ -28,8 +58,9 @@ impl Render for RemotePage {
                 default_collapsed: false,
                 width_range: px(200.)..px(420.),
                 min_content_width: px(240.),
-                sidebar: sidebar::render(&self.select_focus, cx).into_any_element(),
-                content: empty_state::render(cx).into_any_element(),
+                sidebar: sidebar::render(&self.select_focus, selected.as_ref(), cx)
+                    .into_any_element(),
+                content: content.into_any_element(),
             },
         )
     }

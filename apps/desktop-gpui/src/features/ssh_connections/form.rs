@@ -3,7 +3,7 @@ use super::{
     fields as f,
     options::OptionsForm,
     routing::{policy, Routing},
-    view::ConnectionsPage,
+    view::ConnectionManager,
 };
 use arc_controls::{Button, ButtonVariant};
 use deepagent_ssh::*;
@@ -30,11 +30,11 @@ pub(super) struct ConnectionForm {
     inspecting: bool,
     pub busy: Rc<Cell<bool>>,
     error: Option<String>,
-    parent: WeakEntity<ConnectionsPage>,
+    parent: WeakEntity<ConnectionManager>,
 }
 pub(super) fn open(
     dto: Option<SshConnectionDto>,
-    parent: WeakEntity<ConnectionsPage>,
+    parent: WeakEntity<ConnectionManager>,
     dialogs: Entity<super::dialogs::Dialogs>,
     w: &mut Window,
     cx: &mut App,
@@ -113,7 +113,7 @@ impl ConnectionForm {
     }
     pub fn new(
         dto: Option<SshConnectionDto>,
-        parent: WeakEntity<ConnectionsPage>,
+        parent: WeakEntity<ConnectionManager>,
         dialogs: Entity<super::dialogs::Dialogs>,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -376,7 +376,7 @@ impl Render for ConnectionForm {
 }
 pub(super) fn open_imported(
     import: SshConfigImportedConnection,
-    parent: WeakEntity<ConnectionsPage>,
+    parent: WeakEntity<ConnectionManager>,
     dialogs: Entity<super::dialogs::Dialogs>,
     w: &mut Window,
     cx: &mut App,

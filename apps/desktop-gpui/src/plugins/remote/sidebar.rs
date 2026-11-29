@@ -1,15 +1,19 @@
 use gpui_kit::{
     assets::IconName,
-    component::{
-        button::{Button, ButtonVariants},
-        ActiveTheme, Icon,
-    },
+    component::{ActiveTheme, Icon},
     prelude::*,
     *,
 };
 
-pub fn render(select_focus: &FocusHandle, cx: &App) -> impl IntoElement {
-    let focus = select_focus.clone();
+use arc_controls::{Button, ButtonVariant};
+pub fn render(
+    select_focus: &FocusHandle,
+    selected: Option<&deepagent_ssh::SshConnectionDto>,
+    cx: &mut Context<super::view::RemotePage>,
+) -> impl IntoElement {
+    let label = selected
+        .map(|item| item.name.clone())
+        .unwrap_or_else(|| "选择连接".into());
     div()
         .id("remote-directory")
         .test_support()
@@ -22,34 +26,31 @@ pub fn render(select_focus: &FocusHandle, cx: &App) -> impl IntoElement {
         .gap_4()
         .child(
             Button::new("remote-back")
-                .ghost()
+                .variant(ButtonVariant::Ghost)
                 .icon(IconName::ArrowLeft)
                 .label("返回主窗口")
-                .self_start()
                 .on_click(|_, window, cx| {
                     window.dispatch_action(Box::new(crate::host::actions::ReturnFromRemote), cx)
                 }),
         )
         .child(
-            Button::new("remote-select-connection")
-                .ghost()
-                .w_full()
-                .h(px(36.))
-                .track_focus(select_focus)
-                .accessibility_label("选择连接")
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(Icon::new(IconName::Server).size_4())
-                        .child(div().flex_1().text_left().child("选择连接"))
-                        .child(Icon::new(IconName::ChevronDown).size_4()),
-                )
-                .on_click(move |_, window, cx| {
-                    focus.focus(window, cx);
-                    super::connection_dialog::open(window, cx);
-                }),
+            div().w_full().h(px(36.)).flex_shrink_0().child(
+                Button::new("remote-select-connection")
+                    .variant(ButtonVariant::Ghost)
+                    .full_surface()
+                    .track_focus(select_focus)
+                    .accessibility_label("选择连接")
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(Icon::new(IconName::Server).size_4())
+                            .child(div().flex_1().text_left().truncate().child(label))
+                            .child(Icon::new(IconName::ChevronDown).size_4()),
+                    )
+                    .on_click(cx.listener(|p, _, w, cx| p.open_picker(w, cx))),
+            ),
         )
 }

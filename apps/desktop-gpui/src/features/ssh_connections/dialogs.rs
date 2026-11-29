@@ -1,4 +1,4 @@
-//! Connection-owned modal stack. No SSH state or business rules live in the host.
+//! Shared connection modal stack, scoped to its embedding page.
 use gpui_kit::{prelude::*, *};
 use std::rc::Rc;
 type Footer = Rc<dyn Fn(&App) -> AnyElement>;
@@ -67,26 +67,40 @@ impl Dialogs {
         cx.notify();
     }
     pub fn close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.entries.last().is_none_or(|e| (e.busy)(cx)) {
+        if self
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.open)
+            .is_none_or(|e| (e.busy)(cx))
+        {
             return;
         }
         self.dismiss(w, cx);
     }
     /// Completion paths already own their form, so do not reborrow it through its guard.
     pub fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(entry) = self.entries.last_mut() else {
+        let Some(entry) = self.entries.iter_mut().rev().find(|e| e.open) else {
             return;
         };
-        if !entry.open {
-            return;
-        }
         entry.open = false;
         let id = entry.id;
         if let Some(close) = entry.close.clone() {
             w.defer(cx, move |w, cx| close(w, cx));
         }
-        if let Some(previous) = entry.previous.clone() {
-            previous.focus(w, cx);
+        let previous = entry.previous.clone();
+        // A replaced import/editor may no longer own a rendered focus path.
+        // Return to the surviving parent modal; only the outer modal restores
+        // focus to its page trigger.
+        let restore = self
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.open)
+            .map(|e| e.focus.clone())
+            .or(previous);
+        if let Some(restore) = restore {
+            restore.focus(w, cx);
         }
         cx.spawn_in(w, async move |p, cx| {
             cx.background_executor()
@@ -101,12 +115,11 @@ impl Dialogs {
         cx.notify();
     }
     pub fn title(&mut self, title: &str, cx: &mut Context<Self>) {
-        if let Some(e) = self.entries.last_mut() {
+        if let Some(e) = self.entries.iter_mut().rev().find(|e| e.open) {
             e.title = title.into();
             cx.notify();
         }
     }
-    #[cfg(test)]
     pub fn is_open(&self) -> bool {
         self.entries.iter().any(|e| e.open)
     }
@@ -126,8 +139,13 @@ impl Dialogs {
 impl Render for Dialogs {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut layers = div().absolute().inset_0();
-        let len = self.entries.len();
+        let active = self.entries.iter().rposition(|e| e.open);
         for (i, e) in self.entries.iter().enumerate() {
+            // Suspend the selector while editing/importing; do not stack backdrops.
+            // Closing layers retain their exit animation above the restored parent.
+            if e.open && Some(i) != active {
+                continue;
+            }
             let owner = cx.entity().downgrade();
             let mut dialog = arc_controls::Dialog::new(
                 ("ssh-modal", e.id),
@@ -140,7 +158,7 @@ impl Render for Dialogs {
             )
             .width(e.width)
             .busy((e.busy)(cx))
-            .active(i + 1 == len)
+            .active(Some(i) == active)
             .open(e.open)
             .layer(i);
             if let Some(footer) = &e.footer {

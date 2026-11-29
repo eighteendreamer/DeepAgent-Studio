@@ -2,7 +2,7 @@ use super::dialogs::Dialogs;
 use crate::backend::{self, connections};
 use deepagent_ssh::SshConnectionDto;
 use gpui_kit::*;
-pub struct ConnectionsPage {
+pub struct ConnectionManager {
     pub(super) items: Vec<SshConnectionDto>,
     pub(super) busy: bool,
     pub(super) error: Option<String>,
@@ -10,8 +10,24 @@ pub struct ConnectionsPage {
     pub(super) testing: Option<String>,
     pub(super) flow: Option<Entity<super::flow::Flow>>,
     pub(super) pending_result: Option<(String, Result<u64, String>)>,
+    pub(super) picker_only: bool,
+    selected_id: Option<String>,
+    pub(super) confirming_delete: Option<String>,
 }
-impl ConnectionsPage {
+impl Render for ConnectionManager {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.picker_only {
+            div()
+                .absolute()
+                .inset_0()
+                .child(self.dialogs.clone())
+                .into_any_element()
+        } else {
+            self.settings_layout(cx)
+        }
+    }
+}
+impl ConnectionManager {
     pub fn new(w: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut p = Self {
             items: Vec::new(),
@@ -21,9 +37,45 @@ impl ConnectionsPage {
             testing: None,
             flow: None,
             pending_result: None,
+            picker_only: false,
+            selected_id: None,
+            confirming_delete: None,
         };
         p.load(w, cx);
         p
+    }
+    pub fn picker(w: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut manager = Self::new(w, cx);
+        manager.picker_only = true;
+        manager
+    }
+    pub fn selected(&self) -> Option<&SshConnectionDto> {
+        self.items
+            .iter()
+            .find(|item| Some(&item.id) == self.selected_id.as_ref())
+    }
+    pub fn refresh(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.busy && self.testing.is_none() {
+            self.load(w, cx);
+        }
+    }
+    pub fn open_picker(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.dialogs.read(cx).is_open() {
+            return;
+        }
+        self.refresh(w, cx);
+        super::picker::open(cx.entity().downgrade(), self.dialogs.clone(), w, cx);
+    }
+    pub fn is_managing(&self, cx: &App) -> bool {
+        self.dialogs.read(cx).is_open()
+    }
+    pub(super) fn select(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || self.error.is_some() || !self.items.iter().any(|item| item.id == id) {
+            return;
+        }
+        self.selected_id = Some(id.to_string());
+        self.dialogs.update(cx, |d, cx| d.close(w, cx));
+        cx.notify();
     }
     pub(super) fn load(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.busy = true;
@@ -47,6 +99,9 @@ impl ConnectionsPage {
                         }
                     }
                     p.items = items;
+                    if p.selected().is_none() {
+                        p.selected_id = None;
+                    }
                     p.error = None;
                 }
                 Err(e) => p.error = Some(e),
@@ -73,6 +128,9 @@ impl ConnectionsPage {
                 match r {
                     Ok(items) => {
                         p.items = items;
+                        if p.selected().is_none() {
+                            p.selected_id = None;
+                        }
                         p.error = None;
                         crate::feedback::success("SSH 连接已删除", w, cx);
                     }

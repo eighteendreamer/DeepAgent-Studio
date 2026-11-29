@@ -1,5 +1,5 @@
 //! One explicit settings test, resumed through the existing SSH challenge protocol.
-use super::{fields as f, view::ConnectionsPage};
+use super::{fields as f, view::ConnectionManager};
 use arc_controls::{Button, ButtonVariant};
 use arc_gpui::ui::{Checkbox, CheckboxState};
 use deepagent_ssh::*;
@@ -24,7 +24,7 @@ impl Step {
 }
 pub(super) fn start(
     id: String,
-    parent: WeakEntity<ConnectionsPage>,
+    parent: WeakEntity<ConnectionManager>,
     dialogs: Entity<super::dialogs::Dialogs>,
     w: &mut Window,
     cx: &mut App,
@@ -53,7 +53,7 @@ pub(super) struct Flow {
     dialogs: Entity<super::dialogs::Dialogs>,
     shown: bool,
     id: String,
-    parent: WeakEntity<ConnectionsPage>,
+    parent: WeakEntity<ConnectionManager>,
     step: Option<Step>,
     responses: Vec<Entity<InputState>>,
     ack: bool,

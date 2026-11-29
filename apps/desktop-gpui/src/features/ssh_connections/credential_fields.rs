@@ -1,8 +1,8 @@
 use super::{
-    super::controls as ui,
     credentials::{auth_key, methods, Credentials},
     fields as f,
 };
+use crate::ui::form_layout as ui;
 use arc_controls::{Button, ButtonVariant};
 use deepagent_ssh::*;
 use gpui_kit::{base::StyledExt as _, prelude::*, *};

@@ -1,4 +1,4 @@
-use super::{fields as f, form, view::ConnectionsPage};
+use super::{fields as f, form, view::ConnectionManager};
 use arc_controls::{Button, ButtonVariant};
 use deepagent_ssh::*;
 use gpui_kit::{
@@ -7,7 +7,7 @@ use gpui_kit::{
     *,
 };
 pub(super) fn open(
-    parent: WeakEntity<ConnectionsPage>,
+    parent: WeakEntity<ConnectionManager>,
     dialogs: Entity<super::dialogs::Dialogs>,
     w: &mut Window,
     cx: &mut App,
@@ -26,11 +26,11 @@ pub(super) struct Importer {
     preview: Option<SshConfigImportPreview>,
     busy: bool,
     error: Option<String>,
-    parent: WeakEntity<ConnectionsPage>,
+    parent: WeakEntity<ConnectionManager>,
 }
 impl Importer {
     fn new(
-        parent: WeakEntity<ConnectionsPage>,
+        parent: WeakEntity<ConnectionManager>,
         dialogs: Entity<super::dialogs::Dialogs>,
         w: &mut Window,
         cx: &mut Context<Self>,

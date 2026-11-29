@@ -9,7 +9,7 @@ fn now() -> i64 {
 }
 pub(super) fn open(
     connection: SshConnectionDto,
-    parent: WeakEntity<super::view::ConnectionsPage>,
+    parent: WeakEntity<super::view::ConnectionManager>,
     dialogs: Entity<super::dialogs::Dialogs>,
     w: &mut Window,
     cx: &mut App,
@@ -60,7 +60,7 @@ pub(super) fn open(
     dialogs.update(cx, |p, cx| p.push(panel, spec, w, cx));
 }
 pub(super) struct TrustPanel {
-    parent: WeakEntity<super::view::ConnectionsPage>,
+    parent: WeakEntity<super::view::ConnectionManager>,
     dialogs: Entity<super::dialogs::Dialogs>,
     revoking: Option<String>,
     audit_page: usize,

@@ -1,4 +1,3 @@
-mod connection_dialog;
 mod empty_state;
 mod sidebar;
 #[cfg(test)]
@@ -11,12 +10,17 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     label: "远程连接",
     settings_icon: None,
     workspace_directory: false,
-    mount: |_, cx| cx.new(view::RemotePage::new).into(),
+    mount: |w, cx| cx.new(|cx| view::RemotePage::new(w, cx)).into(),
     toggle_directory: Some(|page, _, cx| {
         page.clone()
             .downcast::<view::RemotePage>()
             .expect("remote plugin mount contract")
             .update(cx, |page, cx| page.toggle_directory(cx));
     }),
-    on_activate: None,
+    on_activate: Some(|page, w, cx| {
+        page.clone()
+            .downcast::<view::RemotePage>()
+            .expect("remote plugin mount contract")
+            .update(cx, |page, cx| page.activate(w, cx));
+    }),
 };

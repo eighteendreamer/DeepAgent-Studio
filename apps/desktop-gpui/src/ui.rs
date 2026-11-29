@@ -1,15 +1,13 @@
 #[cfg(test)]
 mod arc_panel_tests;
+pub mod form_layout;
 pub mod sidebar_layout;
 pub mod workspace_directory;
 
 use gpui_kit::{
     assets::IconName,
-    base::{Disableable as _, StyledExt as _},
-    component::{
-        button::{Button, ButtonVariants},
-        ActiveTheme, Icon,
-    },
+    base::StyledExt as _,
+    component::{ActiveTheme, Icon},
     prelude::*,
     *,
 };
@@ -58,15 +56,6 @@ pub fn pending(icon: IconName, message: &'static str, cx: &App) -> Div {
         .text_color(cx.theme().muted_foreground)
         .child(Icon::new(icon).size(px(36.)))
         .child(div().text_sm().text_center().child(message))
-}
-
-pub fn unavailable(id: &'static str, label: &'static str, icon: IconName) -> Button {
-    Button::new(id)
-        .ghost()
-        .icon(icon)
-        .label(label)
-        .disabled(true)
-        .tooltip("此功能尚未迁移，请使用原桌面端")
 }
 
 /// Plain Dialog has no implicit buttons in Kit 0.11; use its typed actions.

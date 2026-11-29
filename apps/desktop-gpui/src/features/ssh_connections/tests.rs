@@ -1,4 +1,4 @@
-use super::{form::ConnectionForm, view::ConnectionsPage};
+use super::{form::ConnectionForm, view::ConnectionManager};
 use crate::{backend, theme};
 use deepagent_ssh::*;
 use gpui_kit::{
@@ -38,7 +38,7 @@ async fn open(
     width: f32,
     height: f32,
     seed: Option<CreateSshConnectionRequest>,
-) -> (AnyWindowHandle, Entity<ConnectionsPage>) {
+) -> (AnyWindowHandle, Entity<ConnectionManager>) {
     let pair = cx.update(|cx| {
         gpui_kit::init(cx);
         theme::init(cx);
@@ -58,7 +58,7 @@ async fn open(
             cx,
             |w, cx| {
                 theme::attach(w, cx);
-                cx.new(|cx| ConnectionsPage::new(w, cx))
+                cx.new(|cx| ConnectionManager::new(w, cx))
             },
         )
         .unwrap()

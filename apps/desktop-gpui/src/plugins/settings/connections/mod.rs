@@ -1,31 +1,18 @@
-use gpui_kit::assets::IconName;
-use gpui_kit::AppContext;
-mod agent_manager;
-mod credential_fields;
-mod credentials;
-mod dialogs;
-mod fields;
-mod flow;
-mod form;
-mod importer;
-mod layout;
-mod options;
-mod routing;
-mod row_actions;
-#[cfg(test)]
-mod tests;
-mod trust;
-mod view;
+use crate::{features::ssh_connections::ConnectionManager, plugins::PagePlugin};
+use gpui_kit::{assets::IconName, AppContext};
 
-use crate::plugins::PagePlugin;
-
-/// Independent category entry; business implementation belongs in this directory.
+/// Settings owns its route; forms and configuration are shared with Remote.
 pub const PLUGIN: PagePlugin = PagePlugin {
     id: "settings.connections",
     label: "连接",
     settings_icon: Some(IconName::Link),
-    mount: |w, cx| cx.new(|cx| view::ConnectionsPage::new(w, cx)).into(),
+    mount: |w, cx| cx.new(|cx| ConnectionManager::new(w, cx)).into(),
     workspace_directory: false,
     toggle_directory: None,
-    on_activate: None,
+    on_activate: Some(|page, w, cx| {
+        page.clone()
+            .downcast::<ConnectionManager>()
+            .expect("connections mount contract")
+            .update(cx, |p, cx| p.refresh(w, cx));
+    }),
 };

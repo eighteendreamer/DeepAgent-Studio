@@ -1,4 +1,4 @@
-use super::{flow, form, importer, view::ConnectionsPage};
+use super::{flow, form, importer, view::ConnectionManager};
 use arc_controls::{Button, ButtonSize, ButtonVariant};
 use deepagent_ssh::{SshConnectionDto, SshStatus};
 use gpui_kit::{base::StyledExt as _, component::ActiveTheme, prelude::*, *};
@@ -13,7 +13,7 @@ fn device_icon(name: &'static str, width: f32, height: f32, color: Hsla) -> impl
         .flex_shrink_0()
 }
 
-impl ConnectionsPage {
+impl ConnectionManager {
     fn add_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         Button::new("ssh-create")
             .size(ButtonSize::Sm)
@@ -135,14 +135,14 @@ impl ConnectionsPage {
                         i,
                         c.clone(),
                         self.busy || testing,
-                        cx,
+                        &cx.entity(),
                     )),
             )
     }
 }
 
-impl Render for ConnectionsPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl ConnectionManager {
+    pub(super) fn settings_layout(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let empty = self.items.is_empty();
         let mut list = div().w_full().flex().flex_col();
         for (i, c) in self.items.iter().enumerate() {
@@ -273,5 +273,6 @@ impl Render for ConnectionsPage {
                     ),
             )
             .child(self.dialogs.clone())
+            .into_any_element()
     }
 }

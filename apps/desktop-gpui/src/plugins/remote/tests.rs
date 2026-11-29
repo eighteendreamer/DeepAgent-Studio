@@ -1,6 +1,6 @@
 use gpui_kit::{
     px,
-    test::{TestAppContextExt, TestWindowExt},
+    test::{TestAppContextExt, TestQueryExt, TestWindowExt},
     AppContext, TestAppContext,
 };
 use std::time::Duration;
@@ -14,7 +14,15 @@ async fn original_remote_frame_collapses_selects_and_returns_to_origin(cx: &mut 
         window.click("skills-market", cx);
         window.click("nav-more", cx);
         window.within("popup-menu").click(3usize, cx);
+        assert!(
+            window.try_find("remote-connection-dialog").is_some(),
+            "entering remote opens the real selector"
+        );
+        window.press("escape", cx);
         assert_eq!(window.find("remote-back").label(), Some("返回主窗口"));
+        let select = window.find("remote-select-connection").bounds();
+        assert!(select.size.height <= px(36.));
+        assert!(select.top() < window.find("remote-directory").bounds().top() + px(100.));
         assert_eq!(
             window.find("remote-select-connection").label(),
             Some("选择连接")
@@ -42,7 +50,7 @@ async fn original_remote_frame_collapses_selects_and_returns_to_origin(cx: &mut 
         assert!((window.find("remote-directory").bounds().size.width - resized).abs() <= px(2.));
         window.click("remote-select-connection", cx);
         assert!(window.find("remote-connection-dialog").visible());
-        assert_eq!(window.find("remote-new-connection").disabled(), Some(true));
+        // Loading temporarily disables mutation; real enabled controls are covered below.
         window.press("escape", cx);
     })
     .unwrap();
@@ -67,6 +75,256 @@ async fn original_remote_frame_collapses_selects_and_returns_to_origin(cx: &mut 
         assert!(window.find("skills-page").visible());
         assert_eq!(window.find("skills-content").label(), Some("技能市场"));
         assert!(window.find("chat-directory").visible());
+    })
+    .unwrap();
+}
+
+fn enter(w: &mut gpui_kit::Window, id: &'static str, value: &str, cx: &mut gpui_kit::App) {
+    w.click(id, cx);
+    w.press("ctrl-a", cx);
+    w.input(value, cx);
+}
+
+fn go_remote(w: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
+    w.click("nav-more", cx);
+    w.within("popup-menu").click(3usize, cx);
+}
+
+async fn picker_ready(cx: &mut TestAppContext, h: gpui_kit::AnyWindowHandle) {
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find("remote-new-connection")
+            .is_some_and(|b| b.disabled() != Some(true))
+    })
+    .await;
+}
+
+#[gpui_kit::test]
+async fn remote_picker_and_settings_share_real_configuration_and_forms(cx: &mut TestAppContext) {
+    let h = crate::host::tests::open_with_height(cx, 1000.);
+    cx.update(|cx| {
+        crate::backend::test_services(cx);
+    });
+    cx.update_window(h, |_, w, cx| {
+        w.render_frame(cx);
+        go_remote(w, cx);
+    })
+    .unwrap();
+    picker_ready(cx, h).await;
+    cx.update_window(h, |_, w, cx| {
+        assert!(w.find("remote-connections-empty").visible());
+        let content = w.find("remote-content").bounds();
+        let modal = w
+            .find_all_by_role(gpui_kit::Role::Dialog)
+            .pop()
+            .unwrap()
+            .bounds();
+        assert!((modal.center().x - content.center().x).abs() < px(1.));
+        assert_eq!(w.find_by_label("连接页面弹窗遮罩").bounds(), content);
+        w.click("remote-new-connection", cx);
+        assert!(w.try_find("remote-connection-dialog").is_none());
+        assert_eq!(w.find_all_by_role(gpui_kit::Role::Dialog).len(), 1);
+        w.click("ssh-editor-cancel", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find("ssh-editor-fields").is_none()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        assert!(w.find("remote-connection-dialog").visible());
+        w.click("remote-new-connection", cx);
+        for (id, value) in [
+            ("ssh-field-主机显示名称", "共享远程配置"),
+            ("ssh-field-主机地址", "fixture.invalid"),
+            ("ssh-field-用户名", "fixture"),
+            ("ssh-field-密码", "fixture-only-secret"),
+        ] {
+            enter(w, id, value, cx);
+        }
+        w.click("ssh-editor-save", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find("ssh-editor-fields").is_none()
+            && w.try_find(("remote-connection", 0usize)).is_some()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        let items = crate::backend::connections::list(&crate::backend::test_services(cx)).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].name, "共享远程配置");
+        assert_eq!(items[0].status, deepagent_ssh::SshStatus::Disconnected);
+        assert!(!serde_json::to_string(&items)
+            .unwrap()
+            .contains("fixture-only-secret"));
+        w.click(("remote-connection", 0usize), cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find("remote-connection-dialog").is_none()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        assert_eq!(
+            w.find("remote-empty-title").label(),
+            Some("已选择 共享远程配置")
+        );
+        w.click("remote-back", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find("chat-page").is_some()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        w.click("nav-settings", cx);
+        w.within("popup-menu").click(2usize, cx);
+        w.click("settings.connections", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find(("ssh-more", 0usize)).is_some()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        w.click(("ssh-more", 0usize), cx);
+        w.click(("ssh-edit", 0usize), cx);
+        enter(w, "ssh-field-主机显示名称", "从设置更新", cx);
+        enter(w, "ssh-field-密码", "fixture-only-secret", cx);
+        w.click("ssh-editor-save", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find("ssh-editor-fields").is_none()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| go_remote(w, cx)).unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.find("remote-empty-title").label() == Some("已选择 从设置更新")
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        assert!(
+            w.try_find("remote-connection-dialog").is_none(),
+            "retained selection does not reopen"
+        );
+        w.click("remote-select-connection", cx);
+    })
+    .unwrap();
+    picker_ready(cx, h).await;
+    cx.update_window(h, |_, w, cx| {
+        w.click(("ssh-more", 0usize), cx);
+        w.click(("ssh-delete", 0usize), cx);
+        assert_eq!(
+            crate::backend::connections::list(&crate::backend::test_services(cx))
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(w.find(("ssh-delete", 0usize)).visible());
+        w.click(("ssh-delete", 0usize), cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find("remote-connections-empty").is_some()
+    })
+    .await;
+    cx.update_window(h, |_, w, _| {
+        assert_eq!(w.find("remote-empty-title").label(), Some("未选择连接"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn remote_import_cancel_apply_and_activation_preserve_picker_lifecycle(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config");
+    std::fs::write(
+        &config,
+        "Host offline\n HostName imported.invalid\n User fixture\n Port 2202\n",
+    )
+    .unwrap();
+    let h = crate::host::tests::open_with_height(cx, 900.);
+    cx.update(|cx| {
+        crate::backend::test_services(cx);
+    });
+    cx.update_window(h, |_, w, cx| {
+        w.render_frame(cx);
+        go_remote(w, cx);
+    })
+    .unwrap();
+    picker_ready(cx, h).await;
+    cx.update_window(h, |_, w, cx| {
+        w.click("remote-import-connections", cx);
+        assert!(w.try_find("remote-connection-dialog").is_none());
+        assert_eq!(w.find_all_by_role(gpui_kit::Role::Dialog).len(), 1);
+        enter(
+            w,
+            "ssh-path-导入 OpenSSH 配置",
+            config.to_str().unwrap(),
+            cx,
+        );
+        enter(w, "ssh-field-Host 别名", "offline", cx);
+        w.click("ssh-import-preview", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find("ssh-import-apply").is_some()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        w.click("ssh-import-apply", cx);
+        assert!(w.try_find("remote-connection-dialog").is_none());
+        assert!(w.find("ssh-editor-fields").visible());
+        w.click("ssh-editor-save", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find("ssh-editor-fields").is_none()
+            && w.try_find(("remote-connection", 0usize)).is_some()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        let items = crate::backend::connections::list(&crate::backend::test_services(cx)).unwrap();
+        assert_eq!(items[0].host, "imported.invalid");
+        assert_eq!(items[0].port, 2202);
+        assert_eq!(items[0].status, deepagent_ssh::SshStatus::Disconnected);
+        w.press("escape", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find("remote-connection-dialog").is_none()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        w.render_frame(cx);
+        assert!(
+            w.try_find("remote-connection-dialog").is_none(),
+            "cancel must not reopen on render"
+        );
+        assert_eq!(w.find("remote-select-connection").focused(), Some(true));
+        w.click("remote-back", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find("chat-page").is_some()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| go_remote(w, cx)).unwrap();
+    picker_ready(cx, h).await;
+    cx.update_window(h, |_, w, cx| {
+        assert!(w.find(("remote-connection", 0usize)).visible());
+        w.click("toggle-directory", cx);
+        let page = w.find("remote-content").bounds();
+        let modal = w
+            .find_all_by_role(gpui_kit::Role::Dialog)
+            .pop()
+            .unwrap()
+            .bounds();
+        assert!((modal.center().x - page.center().x).abs() < px(1.));
+        assert_eq!(w.find_by_label("连接页面弹窗遮罩").bounds(), page);
     })
     .unwrap();
 }

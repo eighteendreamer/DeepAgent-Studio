@@ -1,5 +1,5 @@
 use super::*;
-use crate::plugins::settings::connections::fields as f;
+use crate::features::ssh_connections::fields as f;
 use arc_gpui::ui::{Checkbox, CheckboxState};
 use gpui_kit::component::ActiveTheme;
 
