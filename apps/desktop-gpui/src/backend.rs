@@ -10,6 +10,7 @@ pub mod approvals;
 mod archive;
 pub mod automation;
 pub mod connections;
+pub mod environment;
 mod extensions;
 pub mod hooks;
 pub mod knowledge;

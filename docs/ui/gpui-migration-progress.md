@@ -823,3 +823,22 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - 当前工作区以命令内dev应用opt-level=0编译、链接正常程序（未改项目配置），但用户已有原native窗口占用根 `target/debug/deepagent-desktop-gpui.exe`，Cargo覆盖该文件时报拒绝访问；未终止用户窗口。原生验收使用同次构建的独立已链接产物。关闭旧窗口再运行 `cargo run` 即可更新运行文件。仅使用当前工作区自身target，没有与源码快照共享构建缓存。
 
 正式切换仍为0；旧前端保留，桌宠继续暂缓。
+
+## R035：环境变量页复现与真实项目环境配置（2026-11-29）
+
+先核对旧 `EnvSettings.tsx`、Tabs/Breadcrumb/Textarea、中文文案、项目接口、ProjectService 与 DocumentStore。旧环境页没有保存接口，项目/路径是演示数据；用户本轮明确选择补齐真实项目、环境保存及自定义操作。旧Tauri/React保留，未引入新依赖。
+
+- 新版继续独立目录与总路由，拆分列表、详情、编辑、脚本、自定义操作、文件夹选择、状态与布局。700px内容居中，32px页面内边距，原标题/说明、浅灰项目行、项目卡片、名称300px、脚本区、操作区与右侧保存按钮沿用原顺序与留白；修正Kit按钮自带内容居中造成的项目名错位。
+- 按用户标注直接使用已发布 `arc_gpui::ui::{Breadcrumb,Tabs,Textarea}`；两个脚本区各自管理默认/macOS/Linux/Windows四份草稿，切换不串值。Tabs使用SDK选择动效、键盘导航和窄宽溢出处理；变量入口保留原提示。紧凑Arc操作按钮与Kit输入复用已有组件，不引入Alert、圆形加载提示或额外刷新工具栏。原“了解更多”只有空链接，补为普通居中说明Dialog。
+- 项目列表读取原 `ext.projects` 共享ProjectService，所有行和加号进入对应项目；真实文件夹选择复用原 `add_project`，同步知识库/插件项目上下文。添加沿用原服务“成为活动项目”的语义，不新增项目注册表。进入设置列表重新读取，编辑过程中不覆盖草稿；空列表、加载失败与重试均支持。
+- **本地设计**：原版缺少环境配置能力，因此在原ProjectService下新增环境定义接口，继续使用原数据库DocumentStore，collection为 `project_environments`，项目路径为键；schema版本1、递增revision及既有CAS写入防止多窗口覆盖。配置包含名称、两组四平台脚本、带稳定ID的自定义操作名称/脚本，不新增数据库表或另一套配置服务。空名称、重复操作、空操作脚本、NUL、未知版本/损坏文档与超过1MiB的配置拒绝保存，不静默重置；上限64项操作，名称最多100字符。
+- 创建/编辑可保存，未改动时禁用保存；成功回详情，显示环境名称和操作数量，重开读真实保存值。自定义操作行内新增/编辑/移除，点击页面保存统一提交；操作增删改在点击保存前不会改动数据库。失败保留全部草稿并显示Notification及行内原因，长页滚动到底时也能看到失败反馈。保存比较借用现有文本，避免每帧克隆整套脚本。
+
+验证：
+
+- 当前GPUI工作区环境页与资源/Host入口回归6/6通过：真实项目绑定、创建/保存/重开、四平台与两组脚本隔离、自定义操作增删改、过期版本保留草稿、440px窄窗、真实文件夹选择和取消。最终左对齐、居中帮助弹窗与页面入口另复核1/1通过。AppCore独立集成测试3/3通过，覆盖真实文件数据库重开、项目隔离、脚本不会执行、配置校验、陈旧写入、损坏/未来版本保护。日志 `.tmp/gpui-env-tests-round3.log`、`gpui-env-layout-test-final.log`、`gpui-env-help-test-final.log`、`gpui-env-core-integration-final.log`。
+- GPUI all-targets Clippy（-D warnings）、fmt检查与正常工作区实际程序编译/链接通过，保留既有LNK4098提示。命令内仅将GPUI应用dev/test优化设为0、AppCore集成测试debug信息设为0以控制编译资源，未改Cargo profiles；各工作区继续使用自己的target。日志 `.tmp/gpui-env-clippy-check.log`、`gpui-env-clippy-complete.log`、`gpui-env-fmt-delivery.log`、`gpui-env-build-delivery.log`、`gpui-env-build-complete.log`。
+- 根 `cargo test --workspace --locked --offline -j 2` 已尝试但未通过：既有 `subagent_resume_tests.rs:449` 初始化TrackedSubagent缺少view字段，并遇到rustc内存不足。AppCore lib单元测试也被同一既有字段错误阻塞；通过独立集成测试验证本轮接口。额外根AppCore Clippy依赖检查耗时较长，停止该追加检查；不将其描述为通过。没有修改上述无关测试或其他已存在的设置/SSH改动，未运行旧Tauri/Vite构建。
+- computer-use在 `.tmp/gpui-env-r035/user-data` 独立数据窗口检查真实列表、详情、Arc面包屑/四平台脚本、长页滚动、操作输入和保存反馈。通过实际窗口新增“构建”操作并保存，SQLite重读确认revision=1、操作脚本原样保存；没有执行脚本、模型、PTY或操作正式项目/凭据。原生移除操作未执行，由控件与存储回归覆盖。最终程序已核对项目左对齐与帮助入口；帮助Dialog的居中位置由最终控件测试复核。
+
+保留项：启动/清理/自定义脚本的执行、工作树变量注入、textarea拖拽改高、多DPI/IME及退出稳定性未在本轮接入或专项验收。配置按原项目路径绑定，项目重绑定目录后的定义迁移尚未实现；原Tauri环境页仍为旧演示实现。正式切换仍为0，桌宠继续暂缓。

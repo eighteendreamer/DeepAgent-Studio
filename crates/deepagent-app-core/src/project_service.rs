@@ -23,6 +23,11 @@ use serde::{Deserialize, Serialize};
 use crate::dto::ProjectDto;
 use crate::ArchiveService;
 
+mod environment;
+pub use environment::{
+    EnvironmentAction, EnvironmentScripts, EnvironmentSnapshot, ProjectEnvironment,
+};
+
 /// Document-store location for the project registry.
 const PROJECTS_COLLECTION: &str = "projects";
 const PROJECTS_ID: &str = "registry";

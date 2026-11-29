@@ -1,87 +1,48 @@
-use super::{detail, view::EnvironmentPage};
-use crate::plugins::settings::{controls as ui, copy};
-use gpui_kit::{
-    base::Disableable,
-    component::{
-        button::{Button, ButtonVariants},
-        input::{Input, Textarea},
-        Selectable,
-    },
-    prelude::*,
-    *,
-};
+use super::{detail, layout, view::EnvironmentPage};
+use crate::plugins::settings::copy;
+use arc_controls::{Button, ButtonVariant};
+use gpui_kit::{component::input::Input, prelude::*, *};
 impl EnvironmentPage {
     pub(super) fn editor(&self, cx: &mut Context<Self>) -> Div {
-        let mut body = div()
+        let Some(project) = &self.selected else {
+            return div();
+        };
+        div()
             .flex()
             .flex_col()
-            .gap_5()
-            .child(copy::text("settings.env.localEnv"))
-            .child(detail::project(cx))
-            .child(copy::text("settings.env.name"))
-            .child(div().max_w(px(300.)).child(Input::new(&self.name)));
-        for (kind, title, desc) in [
-            (
-                0,
-                "settings.env.setupScript",
-                "settings.env.setupScriptDesc",
-            ),
-            (
-                1,
-                "settings.env.cleanupScript",
-                "settings.env.cleanupScriptDesc",
-            ),
-        ] {
-            let mut tabs = div().flex().items_center().gap_1();
-            for (index, label) in ["默认", "macOS", "Linux", "Windows"]
-                .into_iter()
-                .enumerate()
-            {
-                tabs = tabs.child(
-                    Button::new(format!("env-platform-{kind}-{index}"))
-                        .ghost()
-                        .label(label)
-                        .selected(self.platform[kind] == index)
-                        .on_click(cx.listener(move |p, _, _, cx| {
-                            p.platform[kind] = index;
-                            cx.notify();
-                        })),
-                );
-            }
-            tabs = tabs.child(
-                Button::new(("env-vars", kind))
-                    .ghost()
-                    .label("变量")
-                    .tooltip("$CODEX_WORKTREE_PATH"),
-            );
-            body = body.child(copy::text(title)).child(copy::text(desc)).child(
-                ui::card(cx).child(tabs).child(
-                    div()
-                        .id(("env-script", kind))
-                        .test_support()
-                        .child(Textarea::new(&self.scripts[kind][self.platform[kind]]).h(px(140.))),
+            .gap(px(32.))
+            .child(
+                div()
+                    .child(layout::heading("settings.env.localEnv"))
+                    .child(div().mt(px(8.)).child(detail::project(project, cx))),
+            )
+            .child(
+                div().child(layout::heading("settings.env.name")).child(
+                    div().mt(px(8.)).w_full().max_w(px(300.)).child(
+                        Input::new(&self.name)
+                            .id("env-name")
+                            .aria_label(copy::text("settings.env.name"))
+                            .focus_bordered(false)
+                            .disabled(self.busy),
+                    ),
                 ),
-            );
-        }
-        body.child(ui::row(
-            copy::text("settings.env.actions"),
-            copy::text("settings.env.actionsDesc"),
-            Button::new("env-add-action")
-                .ghost()
-                .label(copy::text("settings.env.addAction"))
-                .disabled(true)
-                .tooltip("原版未绑定操作"),
-            cx,
-        ))
-        .child(ui::card(cx).child(div().p_4().child(copy::text("settings.env.addActionDesc"))))
-        .child(
-            div().flex().justify_end().child(
-                Button::new("env-save")
-                    .primary()
-                    .label(copy::text("settings.env.save"))
-                    .disabled(true)
-                    .tooltip("原版环境页尚无保存或执行接口"),
-            ),
-        )
+            )
+            .child(self.script_editor(0, cx))
+            .child(self.script_editor(1, cx))
+            .child(self.action_fields(cx))
+            .child(
+                div().pt(px(16.)).flex().justify_end().child(
+                    Button::new("env-save")
+                        .variant(ButtonVariant::Primary)
+                        .foreground(rgb(0xffffff).into())
+                        .label(copy::text("settings.env.save"))
+                        .disabled(
+                            self.busy
+                                || self.name.read(cx).value().trim().is_empty()
+                                || !self.changed(cx),
+                        )
+                        .on_click(cx.listener(|p, _, w, cx| p.save(w, cx))),
+                ),
+            )
     }
 }

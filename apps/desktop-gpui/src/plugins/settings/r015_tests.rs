@@ -195,7 +195,9 @@ async fn ssh_editor_saves_then_reopens_all_sections_without_connecting(cx: &mut 
 }
 
 #[gpui_kit::test]
-async fn resource_filters_search_and_env_navigation_preserve_demo_scripts(cx: &mut TestAppContext) {
+async fn resource_filters_search_and_env_navigation_use_registered_project(
+    cx: &mut TestAppContext,
+) {
     let h = host::tests::open_with_height(cx, 1600.);
     navigate(h, "settings.resources", cx);
     cx.wait_for(h, Duration::from_secs(5), |w, _| {
@@ -234,12 +236,47 @@ async fn resource_filters_search_and_env_navigation_preserve_demo_scripts(cx: &m
     cx.update_window(h, |_, w, cx| {
         w.click(("resource-filter", 3usize), cx);
         assert!(w.find("settings-resources").visible());
+        backend::test_services(cx)
+            .ext
+            .projects
+            .add_project("/work/Environment")
+            .unwrap();
         w.click("settings.env", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find(("env-project", 0usize)).is_some()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
         w.click(("env-project", 0usize), cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find("env-create")
+            .is_some_and(|b| b.disabled() != Some(true))
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
         w.click("env-create", cx);
-        w.click("env-platform-0-3", cx);
-        assert_eq!(w.find("env-save").disabled(), Some(true));
-        w.click("env-back", cx);
+        w.render_frame(cx);
+        w.click(
+            gpui_kit::ElementId::NamedChild(
+                gpui_kit::ElementId::from(("env-tabs", 0usize)).into(),
+                "tab-Windows".into(),
+            ),
+            cx,
+        );
+        w.render_frame(cx);
+        assert_ne!(w.find("env-save").disabled(), Some(true));
+        w.click(
+            gpui_kit::ElementId::NamedChild(
+                gpui_kit::ElementId::from("env-breadcrumb").into(),
+                "crumb-btn-0".into(),
+            ),
+            cx,
+        );
+        w.render_frame(cx);
         assert!(w.find(("env-project", 0usize)).visible());
     })
     .unwrap();
