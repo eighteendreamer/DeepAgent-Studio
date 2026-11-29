@@ -987,3 +987,23 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - computer-use使用.tmp/gpui-remote-r044/user-data及独立workspace，配置只有本机关闭端口、测试用户名和临时不存在的密钥路径，不含正式凭据。核对真实配置列表、选择后发起请求、连接失败的原Notification/原因、保留选中名称、实际点击重新连接。窗口发现重试按钮受Arc默认self_start影响靠左，改为在状态区独立居中行，添加真实布局断言后3项远程回归通过。最终链接产物副本已复验按钮在内容区居中，点击后再次收到真实连接拒绝通知；验收结束仅停止本轮副本，保留用户旧窗口。主机核验/认证成功由上述真实SSH协议+GPUI控件回归覆盖，未在原生窗口填写凭据或保存信任，也未进行公网SSH、系统Agent、真实跳板/代理、多DPI/IME或逐帧动画专项验收。
 
 未完成：原生终端仿真/绘制与真实PTY、双栏文件工作台、协商/转发详细面板仍属P3及以后阶段。生产入口未切换，旧React/Tauri保留，桌宠暂缓。
+
+## R045：Alacritty 原生终端离线探针（2026-11-29）
+
+范围为远程方案P3，说明见 [gpui-terminal-probe.md](gpui-terminal-probe.md)。没有接入真实Shell或提前启动PTY；远程连接、旧React/Tauri和桌宠范围保持既有约定。
+
+- 核对Alacritty 0.26.0正式发布包与Bezel 0.2.34的发布源码/依赖，锁定Apache-2.0的alacritty_terminal并关闭可选serde。Bezel依赖另一套bezel-gpui/theme/ui和媒体层，本轮采用当前GPUI的独立Element适配，不混用实体/窗口，也不宣称已跑双renderer性能比较。Cargo.lock新增7个包，没有升级已有依赖版本；所有Arc控件仍来自既有已发布SDK。
+- 新增中立features/terminal：分离原始字节、仿真、固定探针调色板、网格/块字符绘制、键盘编码、IME、交互视图和独立probe窗口。只绘制可见网格，ASCII合批、中文/emoji/组合字形按列定位，背景合并，常见块/象限字符几何对齐设备像素；支持基础颜色/真彩、反色、下划线、光标形态、回滚、拖选/词/行/矩形选择、复制、交替屏与resize/reflow。回滚上限10000行，网格上限500×300，解析内部分块/输入/查询回复有界，同步更新有结束/超时处理。
+- 新增--terminal-probe启动分支，在backend::init之前打开固定字节窗口，不读业务数据库/凭据、不连接网络或创建进程/PTY。Arc工具栏只控制固定样本；输入和查询回复分离，仅进入内存/底栏，不回显为ANSI、不写Shell或日志。终端输出触发的OSC52禁用，URL/标题/进程事件不授予OS访问。普通产品入口和远程成功后的待迁移状态未切换。
+- 字节边界回归实际发现VTE 0.15的advance_partial_utf8在恢复“· 中文”时可能消费后续空格而未打印，首轮split=22失败。读取发布源码定位后增加最多3字节的不完整UTF-8后缀缓冲，原始非法字节/ANSI仍原样传递，不改Cargo缓存或另写ANSI解析器；完整逐字节/每边界回归已通过。
+
+验证：
+
+- 当前正常GPUI工作区13项终端回归全部通过，另有3项远程页和1项全设置路由回归通过，共17项。覆盖跨块UTF-8/ANSI、宽字符/emoji/组合字符、颜色/宽字符光标覆盖/交替屏、查询响应和OSC52禁用、reflow、历史/快照上限、回复洪泛明确失败、同步更新超时、特殊键/修饰键/应用光标/bracketed paste、实际GPUI工具栏/滚轮/拖选/复制/提交和预编辑、UTF-16代理对、输入上限及1/1.25/1.5/2倍模拟缩放。日志.tmp/gpui-terminal-r045/{tests-final,remote,routes}.log。初次测试编译的Keystroke::parse静态生命周期标注已修正；tests-2中11项通过、1项边界失败，修正根因后才完成终端验证。
+- 离线固定样本观测：未优化test profile解析1843200字节117.262ms，4800个可见单元快照0.245ms。仅是本机一次CPU观测，不是发布性能、GPU/呈现帧率或端到端按键延迟承诺。
+- 当前工作区all-targets Clippy（-D warnings）与格式检查通过，日志同目录{clippy-final,fmt-final}.log。命令仅设置本应用dev/test opt-level=0及测试incremental，未改Cargo profiles或共享快照target；实际编译器rustc 1.100.0。没有改变共享后端/旧前端契约，未重复根workspace/Tauri/Vite构建。
+- 正常工作区cargo build完成产品编译/链接，生成acbe74bb9878ad5d/out/deepagent_desktop_gpui.exe（188434944字节）；命令最后因用户旧进程11904锁定target/debug/deepagent-desktop-gpui.exe而失败（os error 5），不能称整条build成功。保留既有LNK4098链接提示，不停止用户进程。使用该次新链接产物副本进行窗口验收，用户退出旧预览后可重新cargo run更新默认入口。日志同目录build.log。
+- computer-use核对独立离线窗口的中文/emoji/组合字符、颜色/反色/下划线、块/象限几何、光标、查询回复和固定bracketed paste字节、交替屏/主屏恢复、实际回滚与选区高亮、最大化/还原后内容保留。边缘拖动未触发窄窗resize，未将其计为窄窗原生验收；尺寸/reflow及多倍缩放由控件测试覆盖。未通过原生窗口输入凭据、执行命令或改安全设置；Windows真实IME候选选择仍未手动验收。结束只停止本轮副本。
+- 既有可选performance::frame记录180个原生窗口CPU帧，首帧28.431ms；其后中位数4.370ms、p95 8.719ms、最大25.247ms。样本含工具栏/回滚/选区/最大化操作，不含真实网络、GPU呈现或端到端键入；不是稳定60fps或延迟达标证明。日志同目录native-stderr.log，仅包含CPU耗时，不记录终端输入/输出。
+
+未完成/边界：P4的TerminalSessionBackend真实输入输出、订阅/补读、cursor/gap/EOF、连接代际、输入租约/锁定/接管/排队和危险粘贴确认仍待接入；探针编码不能替代这些策略。文件工作台仍属P5以后。复杂ZWJ emoji、Kitty键盘/鼠标报告、图片协议、明暗主题投影、搜索/链接、光标闪烁、多会话与真实TUI未宣称兼容；实际Windows输入法候选选择/跨屏DPI和持续远程性能仍需专项验收。旧前端保留，生产入口未切换，桌宠暂缓。

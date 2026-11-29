@@ -21,6 +21,11 @@ fn main() {
         .run(|cx| {
             gpui_kit::init(cx);
             theme::init(cx);
+            if std::env::args_os().any(|arg| arg == "--terminal-probe") {
+                features::terminal::probe::open(cx);
+                cx.activate(true);
+                return;
+            }
             backend::init(cx);
             gpui_kit::open_window(
                 WindowOptions {

@@ -1,6 +1,6 @@
 # 远程连接工作台：逐步复现方案
 
-初稿日期：2026-11-29。R042完成源码调研与计划；P0/P1的后续实施状态见第10节与迁移进度R043。
+初稿日期：2026-11-29。R042完成源码调研与计划；后续实施状态见第10节与迁移进度R043～R045。
 
 ## 1. 本轮范围与结论
 
@@ -8,7 +8,7 @@
 
 建议采用 **alacritty_terminal 0.26.0 仿真内核 + 当前 GPUI 的原生终端绘制 + 既有 TerminalSessionBackend**。周围按钮、表单、菜单、弹窗、标签和抽屉使用已发布 Arc SDK，侧栏及终端分栏沿用现有 Arc Resizable 适配。
 
-这是待 Windows 集成探针验证的技术选择，不代表已安装依赖或证明性能。现成 GPUI 终端候选使用不同 GPUI 类型来源，不能直接混用 Entity/Window；目前没有找到能在本应用直接接入且完整覆盖旧版能力的更优成品。
+R042阶段这是待 Windows 集成探针验证的技术选择；R045已新增固定版本的离线探针，具体实测与保留项见执行记录，不代表真实远程终端或端到端性能已验收。现成 GPUI 终端候选使用不同 GPUI 类型来源，不能直接混用 Entity/Window；目前没有找到能在本应用直接接入且完整覆盖旧版能力的更优成品。
 
 ## 2. 六张图对应的流程
 
@@ -43,9 +43,9 @@
 
 旧 UI 省略路径前缀的文件主要位于 apps/desktop/src/components/remote/ 和 terminal/；terminalSessionController.ts 位于 components/plugins/，fileWorkspaceApi.ts 与 remoteTransfersApi.ts 位于 apps/desktop/src/。实际迁移时再次读取对应调用链和测试，不把本表当 API 签名。
 
-当前原生 plugins/remote 只有分栏、侧栏和空态；connection_dialog.rs 的新建/导入仍不可用，on_activate 尚未接入。设置连接管理已接后端，并不表示远程工作台已经迁移。
+R042调研时原生 plugins/remote 只有分栏、侧栏和空态，connection_dialog.rs 的新建/导入仍不可用，on_activate 尚未接入。此项基线已由R043/R044的公共选择器和真实连接流程替代；终端及文件工作台仍分阶段迁移。
 
-设置 connections/flow.rs 当前把连接成功继续为 `echo ok` 测试；Remote 需要打开工作台，不能直接调用这套页面流程。表单还绑定 ConnectionsPage 的 WeakEntity，也应解除页面耦合。共享“连接资料与挑战”，保留各调用方自己的“成功后做什么”。
+R042时设置 connections/flow.rs 把连接成功继续为 `echo ok` 测试，表单也绑定 ConnectionsPage 的 WeakEntity。R043/R044已提取中立公共能力，共享“连接资料与挑战”，保留各调用方自己的“成功后做什么”；Remote成功只核对活动transport，设置页显式测试才继续执行 `echo ok`。
 
 原生 Services 已有 SSH 单例，但终端后端、传输协调器和外部编辑服务还需要按旧 Tauri 装配方式接入。每个服务只装配一份，不能每个面板或 render 创建一份。
 
@@ -202,3 +202,4 @@ R042调研阶段只完成方案文档，未新增终端依赖或运行终端探�
 - R042（2026-11-29）：完成上述研究与计划，未修改产品代码。
 - R043（2026-11-29）：执行P0/P1，连接设置与Remote复用公共features/ssh_connections及原配置；远程接通自动选择弹窗、列表、新建/编辑、OpenSSH导入、主机信任、二次确认删除和取消/焦点恢复。选择只保存配置选择状态；真实连接续接、创建后自动连接、终端与文件工作台仍待P2及后续阶段。具体实测与边界见迁移进度R043。
 - R044（2026-11-29）：执行P2，选择/首次保存继续原SSH连接流程，接主机核验、私钥口令/交互式认证、过期/取消/失败重试、迟到隔离与transport确认。R043“只选择配置”的阶段限制由本次替代；终端/文件工作台仍待P3以后，详细验证与边界见迁移进度R044。
+- R045（2026-11-29）：执行P3，新增Alacritty 0.26.0与当前GPUI的独立离线网格/输入探针；第三步的实现、验证与保留项见迁移进度R045及gpui-terminal-probe.md。P4真实会话/PTY和P5双栏文件工作台仍待后续接入。

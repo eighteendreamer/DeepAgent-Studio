@@ -10,6 +10,7 @@ Arc 组件现使用 [crates.io 的 arc-gpui 0.1.0](https://crates.io/crates/arc-
 
 ```powershell
 cargo run --manifest-path apps/desktop-gpui/Cargo.toml -j 2
+cargo run --manifest-path apps/desktop-gpui/Cargo.toml -j 2 -- --terminal-probe
 cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml -p deepagent-desktop-gpui -p arc-resizable -- --check
 cargo check --manifest-path apps/desktop-gpui/Cargo.toml -j 2
 cargo test --manifest-path apps/desktop-gpui/Cargo.toml -j 2
@@ -17,6 +18,8 @@ cargo clippy --manifest-path apps/desktop-gpui/Cargo.toml --all-targets -j 2 -- 
 ```
 
 当前构建会读取 `../desktop/package.json`、原有 locales 文案、原有头像/二维码、主题方案与内置字体资源，必须在完整源码树中构建。资源编入原生程序，运行不依赖当前工作目录或联网下载。没有要求安装 gpui-shell、Node 或 pnpm 来运行原生预览。
+
+`--terminal-probe` 打开 Alacritty 原生终端离线探针，使用固定字节验证绘制/回滚/选区/输入编码，不初始化业务服务、数据库或 SSH，不执行 Shell。该入口不表示真实远程终端已接入；范围、验证和保留项见 [P3 探针说明](../../docs/ui/gpui-terminal-probe.md)。
 
 源码快照和隔离验收 checkout 必须使用各自的构建目录。例如验证 `.tmp/native-snapshot/apps/desktop-gpui` 时，显式传入 `--target-dir <该快照绝对路径>/target`；不要将其 `CARGO_TARGET_DIR` 指向正常开发的 `apps/desktop-gpui/target`。项目数据隔离与构建产物隔离需要同时进行。
 
