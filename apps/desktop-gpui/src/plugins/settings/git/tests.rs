@@ -1,6 +1,7 @@
 use super::{model::GitPreferences, view::GitPage};
 use crate::{backend, theme};
 use gpui_kit::{
+    component::WindowExt,
     px, size,
     test::{TestAppContextExt, TestWindowExt},
     AnyWindowHandle, AppContext, Bounds, Entity, TestAppContext, WindowBounds, WindowOptions,
@@ -44,7 +45,7 @@ async fn ready(cx: &mut TestAppContext, h: AnyWindowHandle, page: &Entity<GitPag
 }
 
 #[gpui_kit::test]
-async fn original_card_components_save_all_fields_and_saved_copy_resets_on_edit(
+async fn original_card_components_save_all_fields_with_unified_notification(
     cx: &mut TestAppContext,
 ) {
     let (h, page) = open(cx, 1100., 900.).await;
@@ -87,7 +88,8 @@ async fn original_card_components_save_all_fields_and_saved_copy_resets_on_edit(
             saved.commit_instructions,
             "提交信息使用中文\n首行不超过 50 个字。"
         );
-        assert!(w.find("git-saved").visible());
+        assert!(w.try_find("git-saved").is_none());
+        assert_eq!(w.notifications(cx).len(), 1);
         assert_eq!(page.read(cx).prefix.read(cx).value(), "feature/");
         w.click("git-prefix", cx);
         w.input("next", cx);
@@ -99,10 +101,6 @@ async fn original_card_components_save_all_fields_and_saved_copy_resets_on_edit(
         );
     })
     .unwrap();
-    cx.wait_for(h, Duration::from_secs(5), |w, _| {
-        w.try_find("git-saved").is_none()
-    })
-    .await;
     let (_, fresh) = open(cx, 1100., 900.).await;
     cx.update(|cx| {
         assert_eq!(fresh.read(cx).prefix.read(cx).value(), "feature/");
@@ -143,6 +141,7 @@ async fn edits_during_background_save_stay_editable_and_are_not_overwritten(
             .unwrap();
         assert_eq!(saved.branch_prefix, "first/");
         assert!(!saved.batch_stage_all);
+        assert_eq!(w.notifications(cx).len(), 1);
         w.click("git-save", cx);
     })
     .unwrap();
@@ -153,7 +152,8 @@ async fn edits_during_background_save_stay_editable_and_are_not_overwritten(
             .unwrap();
         assert_eq!(saved.branch_prefix, "second/");
         assert!(saved.batch_stage_all);
-        assert!(w.find("git-saved").visible());
+        assert!(w.try_find("git-saved").is_none());
+        assert_eq!(w.notifications(cx).len(), 2);
     })
     .unwrap();
 }
@@ -211,7 +211,8 @@ async fn corrupt_load_can_retry_and_failed_write_preserves_draft(cx: &mut TestAp
             .as_ref()
             .unwrap()
             .contains("fixture rejected git write"));
-        assert!(!page.read(cx).saved);
+        assert!(w.try_find("git-saved").is_none());
+        assert_eq!(w.notifications(cx).len(), 1);
         assert_eq!(
             backend::test_services(cx)
                 .ui_preferences::<GitPreferences>("git")
@@ -229,6 +230,9 @@ async fn corrupt_load_can_retry_and_failed_write_preserves_draft(cx: &mut TestAp
     })
     .unwrap();
     ready(cx, h, &page).await;
-    cx.update_window(h, |_, w, _| assert!(w.find("git-saved").visible()))
-        .unwrap();
+    cx.update_window(h, |_, w, cx| {
+        assert!(w.try_find("git-saved").is_none());
+        assert_eq!(w.notifications(cx).len(), 2);
+    })
+    .unwrap();
 }

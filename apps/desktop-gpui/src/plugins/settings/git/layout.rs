@@ -4,9 +4,8 @@ use arc_gpui::ui::Switch;
 use gpui_kit::{
     base::StyledExt as _,
     component::{
-        button::{Button as SaveButton, ButtonVariants},
         input::{Input, Textarea},
-        ActiveTheme, Disableable,
+        ActiveTheme,
     },
     prelude::*,
     *,
@@ -80,7 +79,6 @@ impl GitPage {
                     .accessibility_label("上传前确认")
                     .on_checked_change(cx.listener(|p, v: &bool, _, cx| {
                         p.value.confirm_before_push = *v;
-                        p.saved = false;
                         cx.notify();
                     })),
                 cx,
@@ -95,7 +93,6 @@ impl GitPage {
                     .accessibility_label("批量提交自动暂存")
                     .on_checked_change(cx.listener(|p, v: &bool, _, cx| {
                         p.value.batch_stage_all = *v;
-                        p.saved = false;
                         cx.notify();
                     })),
                 cx,
@@ -135,21 +132,9 @@ impl GitPage {
             .justify_end()
             .gap(px(12.))
             .bg(crate::theme::workspace(cx))
-            .when(self.saved, |d| {
-                d.child(
-                    div()
-                        .id("git-saved")
-                        .test_support()
-                        .text_size(px(12.))
-                        .text_color(rgb(0x16a34a))
-                        .child("已保存"),
-                )
-            })
             .child(
-                SaveButton::new("git-save")
-                    .primary()
-                    .h(px(32.))
-                    .min_w(px(66.))
+                Button::new("git-save")
+                    .variant(ButtonVariant::Accent)
                     .label(if self.busy && self.loaded {
                         "保存中…"
                     } else {

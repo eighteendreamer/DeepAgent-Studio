@@ -1,6 +1,6 @@
 use super::{layout, view::EnvironmentPage};
 use crate::plugins::settings::copy;
-use arc_controls::{Button, ButtonSize, ButtonVariant};
+use arc_controls::{Button, ButtonVariant};
 use gpui_kit::{
     assets::IconName,
     base::StyledExt as _,
@@ -49,24 +49,19 @@ impl EnvironmentPage {
         let mut rows = div().flex().flex_col().gap(px(12.));
         for (i, project) in self.projects.iter().enumerate() {
             let selected = project.clone();
-            let from_plus = project.clone();
             rows = rows.child(
                 div()
                     .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .p(px(12.))
+                    .h(px(52.))
                     .rounded(px(12.))
+                    .overflow_hidden()
                     .bg(cx.theme().muted)
                     .child(
-                        KitButton::new(("env-project", i))
-                            .ghost()
-                            .flex_1()
-                            .min_w_0()
-                            .h(px(24.))
-                            .justify_start()
-                            .p_0()
+                        Button::new(("env-project", i))
+                            .variant(ButtonVariant::Ghost)
+                            .full_surface()
+                            .accessibility_label(format!("查看 {} 的环境", project.name))
+                            .disabled(self.busy)
                             .child(
                                 div()
                                     .id(("env-project-content", i))
@@ -83,26 +78,27 @@ impl EnvironmentPage {
                                     )
                                     .child(
                                         div()
+                                            .flex_1()
                                             .min_w_0()
                                             .text_ellipsis()
                                             .text_size(px(13.))
                                             .font_medium()
                                             .child(project.name.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .id(("env-project-add", i))
+                                            .test_support()
+                                            .flex_shrink_0()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .size(px(28.))
+                                            .child(Icon::new(IconName::Plus).size(px(14.))),
                                     ),
                             )
                             .on_click(
                                 cx.listener(move |p, _, w, cx| p.select(selected.clone(), w, cx)),
-                            ),
-                    )
-                    .child(
-                        Button::new(("env-project-add", i))
-                            .variant(ButtonVariant::Ghost)
-                            .size(ButtonSize::Sm)
-                            .icon(IconName::Plus)
-                            .accessibility_label(format!("查看 {} 的环境", project.name))
-                            .disabled(self.busy)
-                            .on_click(
-                                cx.listener(move |p, _, w, cx| p.select(from_plus.clone(), w, cx)),
                             ),
                     ),
             );

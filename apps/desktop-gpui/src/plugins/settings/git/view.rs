@@ -1,7 +1,7 @@
 use super::model::{normalize_prefix, GitPreferences};
 use crate::backend;
 use gpui_kit::{
-    component::input::{InputEvent, InputState, TextareaState},
+    component::input::{InputState, TextareaState},
     *,
 };
 
@@ -12,8 +12,6 @@ pub struct GitPage {
     pub(super) busy: bool,
     pub(super) loaded: bool,
     pub(super) error: Option<String>,
-    pub(super) saved: bool,
-    saved_snapshot: Option<GitPreferences>,
 }
 impl GitPage {
     pub fn new(w: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -29,34 +27,9 @@ impl GitPage {
             busy: false,
             loaded: false,
             error: None,
-            saved: false,
-            saved_snapshot: None,
         };
-        cx.subscribe(&page.prefix, |p, _, event, cx| {
-            if matches!(event, InputEvent::Change) {
-                p.edited(cx)
-            }
-        })
-        .detach();
-        cx.subscribe(&page.instructions, |p, _, event, cx| {
-            if matches!(event, InputEvent::Change) {
-                p.edited(cx)
-            }
-        })
-        .detach();
         page.load(w, cx);
         page
-    }
-    pub(super) fn edited(&mut self, cx: &mut Context<Self>) {
-        // Programmatic prefix normalization must not clear the successful-save message.
-        if !self
-            .saved_snapshot
-            .as_ref()
-            .is_some_and(|v| self.matches(v, cx))
-        {
-            self.saved = false;
-        }
-        cx.notify();
     }
     fn matches(&self, v: &GitPreferences, cx: &App) -> bool {
         self.prefix.read(cx).value().as_ref() == v.branch_prefix
@@ -70,7 +43,6 @@ impl GitPage {
         }
         self.busy = true;
         self.error = None;
-        self.saved = false;
         backend::run(
             w,
             cx,
@@ -87,7 +59,6 @@ impl GitPage {
                         p.value = v;
                         p.loaded = true;
                         p.error = None;
-                        p.saved_snapshot = None;
                     }
                     Err(e) => p.error = Some(e),
                 }
@@ -109,7 +80,6 @@ impl GitPage {
             ..source.clone()
         };
         self.busy = true;
-        self.saved = false;
         self.error = None;
         backend::run(
             w,
@@ -123,14 +93,13 @@ impl GitPage {
                 match r {
                     Ok(v) => {
                         let unchanged = p.matches(&source, cx);
-                        p.saved_snapshot = Some(v.clone());
                         if unchanged {
                             p.value = v.clone();
                             p.prefix
                                 .update(cx, |s, cx| s.set_value(v.branch_prefix, w, cx));
-                            p.saved = true;
                         }
                         p.error = None;
+                        crate::feedback::success("已保存", w, cx);
                     }
                     Err(e) => {
                         crate::feedback::error(e.clone(), w, cx);

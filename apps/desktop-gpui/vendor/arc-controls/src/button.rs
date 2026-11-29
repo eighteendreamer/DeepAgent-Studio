@@ -42,6 +42,8 @@ type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 pub enum ButtonVariant {
     #[default]
     Primary,
+    /// Theme accent primary with the same motion and compact geometry.
+    Accent,
     Secondary,
     Ghost,
     Danger,
@@ -164,7 +166,8 @@ impl Button {
         }
     }
 
-    /// Use the complete dropzone as the accessible button hit target.
+    /// Use the complete surface as one accessible hit target. Custom content
+    /// stretches across the available width; ordinary labels remain centered.
     pub fn full_surface(mut self) -> Self {
         self.full_surface = true;
         self
@@ -350,6 +353,7 @@ impl RenderOnce for Button {
 
         let snap = state.read(cx).clone();
         let inert = self.disabled || self.loading;
+        let stretch_content = self.full_surface && self.custom_child.is_some();
 
         // 1. Adaptive press scale (`whileTap` in button.tsx).
         let button_w = *snap.measured_button_width.borrow();
@@ -372,7 +376,8 @@ impl RenderOnce for Button {
 
         // 2. Label width morph (`useMorphWidth` in button.tsx).
         let measured_content_w = *snap.measured_content_width.borrow();
-        let morph_active = !reduced
+        let morph_active = !stretch_content
+            && !reduced
             && *snap.has_measured_content.borrow()
             && measured_content_w > 0.0
             && now <= snap.morph_armed_until_secs;
@@ -459,15 +464,14 @@ impl RenderOnce for Button {
         let is_hover = !inert && snap.hovered;
         let is_press = !inert && snap.pressed;
         let (mut bg, border, fg, show_shadow, root_opacity) = match self.variant {
-            ButtonVariant::Primary => {
+            ButtonVariant::Primary | ButtonVariant::Accent => {
+                let (fill, text) = if self.variant == ButtonVariant::Accent {
+                    (colors.accent, colors.accent_foreground)
+                } else {
+                    (colors.foreground, colors.background)
+                };
                 if self.disabled {
-                    (
-                        colors.foreground,
-                        colors.foreground,
-                        colors.background,
-                        false,
-                        0.52_f32,
-                    )
+                    (fill, fill, text, false, 0.52_f32)
                 } else {
                     let op = if is_press {
                         0.84
@@ -477,10 +481,10 @@ impl RenderOnce for Button {
                         1.0
                     };
                     (
-                        colors.foreground,
-                        colors.foreground,
-                        colors.background,
-                        is_hover && !is_press,
+                        fill,
+                        fill,
+                        text,
+                        self.variant == ButtonVariant::Primary && is_hover && !is_press,
                         op,
                     )
                 }
@@ -558,7 +562,8 @@ impl RenderOnce for Button {
                 }
             }
         };
-        if self.variant == ButtonVariant::Primary && root_opacity < 1.0 && !self.disabled {
+        let is_primary = matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Accent);
+        if is_primary && root_opacity < 1.0 && !self.disabled {
             bg.a *= root_opacity;
         }
 
@@ -618,6 +623,7 @@ impl RenderOnce for Button {
         let label_content = div()
             .relative()
             .flex_none()
+            .when(stretch_content, |this| this.w_full().min_w_0())
             .flex()
             .flex_row()
             .items_center()
@@ -636,6 +642,7 @@ impl RenderOnce for Button {
             .flex()
             .items_center()
             .justify_center()
+            .when(stretch_content, |this| this.flex_1().min_w_0())
             .when_some(morphed_slot_width, |this, w| {
                 this.w(px(w)).overflow_hidden()
             })
@@ -740,10 +747,7 @@ impl RenderOnce for Button {
             .rounded(px(6.0))
             .text_size(Typography::TEXT_SM)
             .text_color(self.foreground.unwrap_or(fg))
-            .when(
-                self.disabled && self.variant == ButtonVariant::Primary,
-                |this| this.opacity(0.52),
-            )
+            .when(self.disabled && is_primary, |this| this.opacity(0.52))
             .when(!inert, |this| this.cursor_pointer())
             .on_hover(move |hovered, window, cx| {
                 state_hover.update(cx, |s, _| {

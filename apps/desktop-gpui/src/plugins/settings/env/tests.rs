@@ -2,7 +2,7 @@ use super::view::{EnvironmentPage, Route};
 use crate::{backend, theme};
 use deepagent_app_core::project_service::ProjectEnvironment;
 use gpui_kit::{
-    px, size,
+    point, px, size,
     test::{TestAppContextExt, TestWindowExt},
     AnyWindowHandle, AppContext, Bounds, ElementId, Entity, TestAppContext, WindowBounds,
     WindowOptions,
@@ -42,6 +42,56 @@ async fn ready(cx: &mut TestAppContext, h: AnyWindowHandle, p: &Entity<Environme
     cx.wait_for(h, Duration::from_secs(10), |_, cx| !p.read(cx).busy)
         .await;
     cx.update_window(h, |_, w, cx| w.render_frame(cx)).unwrap();
+}
+
+#[gpui_kit::test]
+async fn project_row_padding_plus_and_keyboard_share_one_accessible_target(
+    cx: &mut TestAppContext,
+) {
+    let (h, p) = open(cx, 1100.).await;
+    cx.update_window(h, |_, w, cx| {
+        let row = w.find(("env-project", 0usize));
+        assert_eq!(row.bounds().size.width, px(700.));
+        assert_eq!(row.bounds().size.height, px(52.));
+        assert_eq!(row.role(), Some(gpui_kit::Role::Button));
+        assert_eq!(row.label(), Some("查看 Alpha 的环境"));
+        // Padding belongs to the row rather than an inert outer card.
+        w.click_at(("env-project", 0usize), point(px(4.), px(26.)), cx);
+    })
+    .unwrap();
+    ready(cx, h, &p).await;
+    cx.update_window(h, |_, w, cx| {
+        assert_eq!(p.read(cx).route, Route::Detail);
+        assert_eq!(p.read(cx).selected.as_ref().unwrap().path, "/work/Alpha");
+        p.update(cx, |p, cx| p.navigate(Route::List, cx));
+        w.render_frame(cx);
+        assert_ne!(
+            w.find(("env-project-add", 1usize)).role(),
+            Some(gpui_kit::Role::Button)
+        );
+        w.click(("env-project-add", 1usize), cx);
+    })
+    .unwrap();
+    ready(cx, h, &p).await;
+    for key in ["enter", "space"] {
+        cx.update_window(h, |_, w, cx| {
+            assert_eq!(p.read(cx).selected.as_ref().unwrap().path, "/work/Beta");
+            p.update(cx, |p, cx| p.navigate(Route::List, cx));
+            w.render_frame(cx);
+            for _ in 0..5 {
+                if w.find(("env-project", 1usize)).focused() == Some(true) {
+                    break;
+                }
+                w.focus_next(cx);
+                w.render_frame(cx);
+            }
+            assert_eq!(w.find(("env-project", 1usize)).focused(), Some(true));
+            w.press(key, cx);
+        })
+        .unwrap();
+        ready(cx, h, &p).await;
+        cx.update(|cx| assert_eq!(p.read(cx).route, Route::Detail));
+    }
 }
 fn crumb(i: usize) -> ElementId {
     ElementId::NamedChild(
@@ -95,7 +145,8 @@ async fn real_projects_breadcrumb_create_save_and_reopen_are_bound_to_selected_p
         w.render_frame(cx);
         assert!(
             (w.find(("env-project-content", 0usize)).bounds().left()
-                - w.find(("env-project", 0usize)).bounds().left())
+                - w.find(("env-project", 0usize)).bounds().left()
+                - px(12.))
             .abs()
                 < px(2.)
         );
