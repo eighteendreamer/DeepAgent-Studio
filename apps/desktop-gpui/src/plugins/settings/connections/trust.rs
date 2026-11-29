@@ -40,7 +40,6 @@ pub(super) fn open(
     let close = panel.downgrade();
     let stack = dialogs.clone();
     let mut spec = super::dialogs::Spec::new("主机信任", 620.);
-    spec.dim = true;
     spec.busy = std::rc::Rc::new(move |cx| guard.read(cx).busy);
     spec.close = Some(std::rc::Rc::new(move |w, cx| {
         let _ = close.update(cx, |p, cx| p.cancel_rotation(w, cx));

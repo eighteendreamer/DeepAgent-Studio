@@ -26,7 +26,6 @@ pub struct Dialog {
     open: bool,
     active: bool,
     busy: bool,
-    dim: bool,
     focus: FocusHandle,
     layer: usize,
     close: CloseHandler,
@@ -48,7 +47,6 @@ impl Dialog {
             open: true,
             active: true,
             busy: false,
-            dim: false,
             focus,
             layer: 0,
             close: Rc::new(close),
@@ -74,10 +72,6 @@ impl Dialog {
         self.busy = busy;
         self
     }
-    pub fn dim(mut self, dim: bool) -> Self {
-        self.dim = dim;
-        self
-    }
     pub fn layer(mut self, layer: usize) -> Self {
         self.layer = layer;
         self
@@ -97,11 +91,10 @@ impl RenderOnce for Dialog {
                 fade_on_reduced_motion: true,
             })
             .sample(w, cx);
-        let mut root = div().relative();
+        let mut root = div().absolute().inset_0();
         if !presence.should_render() {
             return root;
         }
-        let viewport = w.viewport_size();
         let offset = if reduced {
             0.
         } else {
@@ -123,17 +116,17 @@ impl RenderOnce for Dialog {
             .test_support()
             .role(Role::Dialog)
             .aria_label(self.title.clone())
-            .w(px(self
-                .width
-                .min((f32::from(viewport.width) - 32.).max(240.))))
-            .max_h(viewport.height * 0.9)
+            .w(px(self.width))
+            .max_w_full()
+            .max_h_full()
+            .min_w_0()
             .min_h_0()
             .flex()
             .flex_col()
             .mt(px(offset))
             .rounded(px(16.))
             .border_1()
-            .border_color(theme.colors.border)
+            .border_color(theme.colors.foreground.opacity(0.16))
             .bg(theme.colors.surface_raised)
             .text_color(theme.colors.foreground)
             .opacity(presence.progress.clamp(0., 1.))
@@ -197,22 +190,21 @@ impl RenderOnce for Dialog {
             card.into_any_element()
         };
         let layer = div()
-            .w(viewport.width)
-            .h(viewport.height)
+            .id((self.id.clone(), "backdrop"))
+            .test_support()
+            .aria_label("连接页面弹窗遮罩")
+            .absolute()
+            .inset_0()
+            .p(px(16.))
             .occlude()
             .flex()
             .items_center()
             .justify_center()
-            .when(self.dim, |d| {
-                d.bg(hsla(0., 0., 0., 0.2 * presence.progress))
-            })
+            .bg(hsla(0., 0., 0., 0.16 * presence.progress))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(card);
-        // Window coordinates avoid an initial frame offset from the page slot.
-        let layer = anchored()
-            .position_mode(AnchoredPositionMode::Window)
-            .position(point(px(0.), px(0.)))
-            .child(layer);
+        // Deferred preserves layout: the full-size page stack is the containing
+        // block, including on the first frame and after sidebar/window resizing.
         // Arc Select menus use priority 20; dialogs must sit below their child popups.
         root = root.child(deferred(layer).with_priority(10 + self.layer));
         root

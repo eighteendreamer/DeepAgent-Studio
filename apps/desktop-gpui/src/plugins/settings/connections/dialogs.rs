@@ -10,7 +10,6 @@ struct Entry {
     body: AnyView,
     footer: Option<Footer>,
     width: f32,
-    dim: bool,
     busy: Guard,
     close: Option<Close>,
     focus: FocusHandle,
@@ -25,7 +24,6 @@ pub(super) struct Dialogs {
 pub(super) struct Spec {
     pub title: &'static str,
     pub width: f32,
-    pub dim: bool,
     pub footer: Option<Footer>,
     pub busy: Guard,
     pub close: Option<Close>,
@@ -35,7 +33,6 @@ impl Spec {
         Self {
             title,
             width,
-            dim: false,
             footer: None,
             busy: Rc::new(|_| false),
             close: None,
@@ -61,7 +58,6 @@ impl Dialogs {
             body: body.into(),
             footer: spec.footer,
             width: spec.width,
-            dim: spec.dim,
             busy: spec.busy,
             close: spec.close,
             focus,
@@ -129,7 +125,7 @@ impl Dialogs {
 }
 impl Render for Dialogs {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut layers = div();
+        let mut layers = div().absolute().inset_0();
         let len = self.entries.len();
         for (i, e) in self.entries.iter().enumerate() {
             let owner = cx.entity().downgrade();
@@ -143,7 +139,6 @@ impl Render for Dialogs {
                 },
             )
             .width(e.width)
-            .dim(e.dim)
             .busy((e.busy)(cx))
             .active(i + 1 == len)
             .open(e.open)

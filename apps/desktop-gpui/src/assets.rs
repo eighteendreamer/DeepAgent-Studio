@@ -33,7 +33,6 @@ gpui_kit::assets::icon_assets!(
         Keyboard,
         Download,
         Server,
-        Laptop,
         Anchor,
         Link,
         GitBranch,

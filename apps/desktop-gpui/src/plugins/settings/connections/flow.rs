@@ -169,7 +169,6 @@ impl Flow {
             let guard = view.clone();
             let owner = view.downgrade();
             let mut spec = super::dialogs::Spec::new("确认 SSH 连接", 570.);
-            spec.dim = true;
             spec.busy = std::rc::Rc::new(move |cx| guard.read(cx).busy);
             spec.close = Some(std::rc::Rc::new(move |w, cx| {
                 let _ = owner.update(cx, |p, cx| {

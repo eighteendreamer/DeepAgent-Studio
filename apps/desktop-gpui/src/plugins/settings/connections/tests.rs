@@ -97,11 +97,11 @@ async fn original_layout_arc_form_and_real_save_roundtrip(cx: &mut TestAppContex
         assert!(w.try_find("ssh-refresh").is_none());
         let header = w.find("ssh-section-header").bounds();
         let add = w.find("ssh-create").bounds();
-        assert!(add.top() > header.bottom());
-        assert!(
-            (add.center().x - px(550.)).abs() < px(1.),
-            "add={add:?}, header={header:?}"
-        );
+        assert!(add.top() >= header.top() && add.bottom() <= header.bottom());
+        assert!((add.right() - header.right()).abs() < px(1.));
+        let import = w.find("ssh-import").bounds();
+        assert!(import.top() >= header.top() && import.bottom() <= header.bottom());
+        assert!(import.right() < add.left());
         assert!(w.find("ssh-empty").visible());
         w.click("ssh-create", cx);
         let modal = w.find_all_by_role(Role::Dialog).pop().unwrap().bounds();
@@ -238,7 +238,8 @@ async fn openssh_preview_alias_apply_and_cancel_do_not_persist(cx: &mut TestAppC
             .is_empty());
         assert!(w.find("ssh-empty").visible());
         assert!(
-            w.find("ssh-create").bounds().top() > w.find("ssh-section-header").bounds().bottom()
+            w.find("ssh-create").bounds().bottom()
+                <= w.find("ssh-section-header").bounds().bottom()
         );
         assert!(w.try_find(("ssh-more", 0usize)).is_none());
     })
@@ -480,7 +481,8 @@ async fn rejected_save_keeps_draft_retry_and_delete_persist_without_connecting(
             .is_empty());
         assert!(w.find("ssh-empty").visible());
         assert!(
-            w.find("ssh-create").bounds().top() > w.find("ssh-section-header").bounds().bottom()
+            w.find("ssh-create").bounds().bottom()
+                <= w.find("ssh-section-header").bounds().bottom()
         );
         assert!(w.try_find(("ssh-more", 0usize)).is_none());
     })
@@ -555,6 +557,68 @@ async fn more_actions_dismiss_keyboard_and_narrow_header_remain_usable(cx: &mut 
         let draft = editor.read(cx).payload(cx).unwrap();
         assert!(draft.name.is_empty() && draft.host.is_empty() && draft.username.is_empty());
         w.click("ssh-editor-cancel", cx);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn dialogs_center_and_occlude_only_the_active_settings_page(cx: &mut TestAppContext) {
+    let h = crate::host::tests::open_with_height(cx, 1100.);
+    cx.update_window(h, |_, w, cx| {
+        w.render_frame(cx);
+        w.click("nav-settings", cx);
+        w.within("popup-menu").click(2usize, cx);
+        w.click("settings.connections", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |w, _| {
+        w.try_find("ssh-create")
+            .is_some_and(|b| b.disabled() != Some(true))
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        for (trigger, title) in [
+            ("ssh-create", "新建 SSH 连接"),
+            ("ssh-import", "导入 OpenSSH 配置"),
+        ] {
+            w.click(trigger, cx);
+            let page = w.find("settings-connections").bounds();
+            let modal = w
+                .find_all_by_role(Role::Dialog)
+                .into_iter()
+                .find(|d| d.label() == Some(title))
+                .unwrap()
+                .bounds();
+            assert!(
+                (modal.center().x - page.center().x).abs() < px(1.),
+                "{modal:?} vs {page:?}"
+            );
+            assert!(
+                (modal.center().y - page.center().y).abs() < px(1.),
+                "{modal:?} vs {page:?}"
+            );
+            let backdrop = w.find_by_label("连接页面弹窗遮罩").bounds();
+            assert_eq!(backdrop, page);
+            assert!(
+                modal.left() >= page.left() + px(16.) && modal.right() <= page.right() - px(16.)
+            );
+            w.press("escape", cx);
+        }
+        w.click("ssh-create", cx);
+        w.click("settings.git", cx);
+        assert_eq!(w.find("settings-frame").label(), Some("Git"));
+        w.click("settings.connections", cx);
+        w.click("toggle-directory", cx);
+        let page = w.find("settings-connections").bounds();
+        let modal = w
+            .find_all_by_role(Role::Dialog)
+            .into_iter()
+            .find(|d| d.label() == Some("新建 SSH 连接"))
+            .unwrap()
+            .bounds();
+        assert!((modal.center().x - page.center().x).abs() < px(1.));
+        assert!((modal.center().y - page.center().y).abs() < px(1.));
+        w.press("escape", cx);
     })
     .unwrap();
 }

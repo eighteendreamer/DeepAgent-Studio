@@ -197,17 +197,15 @@ impl Render for ConnectionsPage {
                                             .font_medium()
                                             .child("来自此电脑的 SSH 连接"),
                                     )
-                                    .when(!empty, |d| {
-                                        d.child(
-                                            div()
-                                                .flex()
-                                                .flex_wrap()
-                                                .items_center()
-                                                .gap(px(8.))
-                                                .child(self.import_button(cx))
-                                                .child(self.add_button(cx)),
-                                        )
-                                    }),
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .child(self.import_button(cx))
+                                            .child(self.add_button(cx)),
+                                    ),
                             )
                             .when_some(self.error.clone(), |d, e| {
                                 d.child(
@@ -268,20 +266,6 @@ impl Render for ConnectionsPage {
                                                 } else {
                                                     "通过 SSH 连接到远程设备"
                                                 }),
-                                        )
-                                        .child(
-                                            div()
-                                                .w_full()
-                                                .flex()
-                                                .justify_center()
-                                                .child(self.add_button(cx)),
-                                        )
-                                        .child(
-                                            div()
-                                                .w_full()
-                                                .flex()
-                                                .justify_center()
-                                                .child(self.import_button(cx)),
                                         ),
                                 )
                             })
