@@ -842,3 +842,20 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - computer-use在 `.tmp/gpui-env-r035/user-data` 独立数据窗口检查真实列表、详情、Arc面包屑/四平台脚本、长页滚动、操作输入和保存反馈。通过实际窗口新增“构建”操作并保存，SQLite重读确认revision=1、操作脚本原样保存；没有执行脚本、模型、PTY或操作正式项目/凭据。原生移除操作未执行，由控件与存储回归覆盖。最终程序已核对项目左对齐与帮助入口；帮助Dialog的居中位置由最终控件测试复核。
 
 保留项：启动/清理/自定义脚本的执行、工作树变量注入、textarea拖拽改高、多DPI/IME及退出稳定性未在本轮接入或专项验收。配置按原项目路径绑定，项目重绑定目录后的定义迁移尚未实现；原Tauri环境页仍为旧演示实现。正式切换仍为0，桌宠继续暂缓。
+
+## R036：按旧版复现 Git 设置与手动保存交互（2026-11-29）
+
+用户文字沿用“环境变量”，本轮图片和四项标注实际为Git设置；按图片目标执行。先读取旧 `GitSettings.tsx`、`gitSettings.ts`、SettingsView外层宽度及GitBranchChip/GitPushPanel/GitProjectsPanel等消费方，核对原生GitPreferences和已有native_ui_preferences_v1存储。旧版页面使用localStorage，没有Tauri设置command；原生继续沿用现有Services偏好接口，不新建后端接口或存储。
+
+- Git分类仍为独立目录与总路由，布局拆到layout.rs，状态/异步在view.rs，字段契约与前缀规范化仍在model.rs。700px居中内容对齐旧SettingsView外壳，原标题说明、单张圆角卡片、四项内容、前三行分隔线、220px前缀输入、120px提交说明和右侧保存区按原版排布。窄窗允许输入行换行；内容滚动时保存区留在可见范围，宽/高足够时仍接在表单之后。
+- 按图使用Kit Input/Textarea/Button和已发布Arc Switch。两个开关使用原蓝色/灰色；保存使用Kit主题主按钮，保留悬停/点击状态与本地紧凑矩形风格。原生验收发现Arc默认主按钮为黑色后，改用Kit主按钮匹配原图蓝色。没有额外蓝圈、圆形加载提示或常驻重新加载按钮；仅首次读取失败显示重试。
+- 四项先编辑、点击保存后才写入，保留原camelCase字段、默认值和前缀trim/补斜杠规则。成功在按钮旁显示绿色“已保存”，继续编辑清除提示；不再用成功toast替代原提示。失败保留草稿、显示行内原因与既有Notification，不使用Alert。
+- 后台保存仅提交点击时的快照，按钮防重复提交，输入框和开关继续可编辑；旧请求完成后不会覆盖后续输入或把未保存草稿标为已保存。字段只在加载和确认未继续编辑的保存完成时回填，不在render里重新载入配置、重建表单或应用主题。
+
+验证：
+
+- 正常GPUI工作区相关6项全部通过：原字段/规范化契约、四项实际控件保存与新实体重读、已保存提示清理、保存中继续编辑不丢失、损坏偏好读取重试、SQLite写入失败与重试保留草稿、440×400窗口保存按钮可见，以及设置Host入口。测试使用独立内存数据库和原偏好接口；未进行产品内暂存、提交或上传操作。日志 `.tmp/gpui-git-tests-delivery.log`。
+- 当前工作区实际程序build、all-targets Clippy（-D warnings）、rustfmt与diff检查通过；保留既有LNK4098链接提示。仅命令内设置应用dev/test opt-level=0，不改项目profile，不与任何源码快照共享target。日志 `.tmp/gpui-git-build-delivery.log`、`gpui-git-clippy-delivery.log`、`gpui-git-fmt.log`。
+- 使用computer-use在 `.tmp/gpui-git-r036/user-data` 独立数据窗口检查四项布局、原蓝色开关/灰色关闭态、前缀输入、提交说明、无重新加载按钮、自然排列的保存区及“已保存”。实际输入qa并保存，SQLite重读确认保存为qa/。最终主按钮颜色另用新构建窗口核对；开关的实际切换和异步保存竞争由控件回归覆盖。未改正式Git偏好、读取正式凭据、创建业务分支或触发产品Git操作。
+
+保留项：旧WebView的deepagent.git.settings.v1尚未自动导入原生偏好；创建分支、批量提交、上传确认与提交说明消费仍属于后续Git工作台迁移，本轮完成设置页展示与持久化，不代表这些执行入口已经迁移。未修改共享AppCore或旧前端契约，本轮不重复根workspace/Tauri/Vite构建；多DPI/IME与退出稳定性未专项验收。旧前端保留，正式切换仍为0。

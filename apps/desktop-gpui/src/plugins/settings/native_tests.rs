@@ -539,7 +539,7 @@ async fn personalization_real_controls_persist_and_navigation_keeps_saved_value(
 }
 
 #[gpui_kit::test]
-async fn git_save_normalizes_prefix_and_reload_reads_the_persisted_value(cx: &mut TestAppContext) {
+async fn git_save_normalizes_prefix_and_persists_without_reload_button(cx: &mut TestAppContext) {
     let handle = crate::host::tests::open_with_height(cx, 1600.);
     cx.update_window(handle, |_, w, cx| {
         w.render_frame(cx);
@@ -568,15 +568,12 @@ async fn git_save_normalizes_prefix_and_reload_reads_the_persisted_value(cx: &mu
             == Some("native/")
     })
     .await;
-    cx.update_window(handle, |_, w, cx| {
-        w.click("git-reload", cx);
-    })
-    .unwrap();
     cx.wait_for(handle, Duration::from_secs(5), |w, _| {
         w.find("git-save").disabled() != Some(true)
     })
     .await;
     cx.update_window(handle, |_, w, cx| {
+        assert!(w.try_find("git-reload").is_none());
         w.click("git-prefix", cx);
         assert_eq!(w.focused_input(cx).unwrap().value(cx).as_ref(), "native/");
     })
