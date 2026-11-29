@@ -2,13 +2,47 @@ use super::{super::controls as ui, view::HooksPage};
 use crate::backend::{self, hooks};
 use gpui_kit::{
     base::Disableable,
-    component::{button::Button, WindowExt},
+    component::{button::Button, ActiveTheme, WindowExt},
     prelude::*,
     *,
 };
 impl HooksPage {
     pub(super) fn saved_list(&self, cx: &mut Context<Self>) -> Div {
-        let mut list = div().flex().flex_col().gap_3().child("已保存钩子");
+        let header = div()
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(
+                div()
+                    .id("hooks-saved-title")
+                    .test_support()
+                    .aria_label("已保存的钩子")
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("已保存的钩子"),
+            )
+            .when_some(self.saved.as_ref(), |d, saved| {
+                let count = format!("{} groups", saved.groups.len());
+                d.child(
+                    div()
+                        .id("hooks-saved-count")
+                        .test_support()
+                        .aria_label(count.clone())
+                        .flex_shrink_0()
+                        .text_size(px(11.))
+                        .text_color(cx.theme().muted_foreground)
+                        .child(count),
+                )
+            });
+        let mut list = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .text_size(px(12.))
+            .child(header);
         let Some(saved) = &self.saved else {
             return list.child("正在读取…");
         };
@@ -95,7 +129,15 @@ impl HooksPage {
             );
         }
         if saved.groups.is_empty() {
-            list = list.child("尚无用户或插件钩子");
+            list = list.child(
+                div()
+                    .id("hooks-saved-empty")
+                    .test_support()
+                    .aria_label("暂无保存的钩子")
+                    .py_2()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("暂无保存的钩子"),
+            );
         }
         for e in &saved.errors {
             list = list.child(e.clone());

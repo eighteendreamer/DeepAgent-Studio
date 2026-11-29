@@ -104,7 +104,7 @@ async fn hooks_format_append_and_delete_use_real_controls_without_running_comman
     let h = host::tests::open_with_height(cx, 1600.);
     navigate(h, "settings.hooks", cx);
     cx.wait_for(h, Duration::from_secs(5), |w, _| {
-        w.try_find("hook-refresh")
+        w.try_find("hooks-saved-count")
             .is_some_and(|b| b.disabled() != Some(true))
     })
     .await;
