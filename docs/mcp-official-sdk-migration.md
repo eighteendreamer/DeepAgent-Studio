@@ -53,7 +53,28 @@
 - `cargo test --workspace --offline -j 1` 已执行，编译受未修改的 `crates/deepagent-app-core/src/subagent_runner/subagent_resume_tests.rs:449` 阻塞：`TrackedSubagent` 初始化缺少 `view` 字段；本步没有修复该无关测试，不能宣称 workspace 全部通过。
 - 未执行 Desktop 构建/界面验收、真实 Cua/REA 连接、Rust 1.88 或 Linux/macOS 验证。本步未修改 Tauri command、前端类型或 UI。
 
-第 3–5 步尚未实施，不能将 stdio 迁移等同于全部 MCP 迁移完成。
+### 第 3 步：HTTP/SSE 生产连接迁移
+
+- HTTP 和原有 `sse` 配置统一使用 `rmcp::StreamableHttpClientTransport`。SDK 负责握手、session、协议版本 header、请求 ID/响应关联、GET 通知流、取消路由及关闭时的 DELETE；删除旧的 POST/session 管理、`parse_sse_response` 和手写取消通知。此处的 `sse` 延续原系统的 Streamable HTTP 含义，不是新增独立 endpoint 的旧 HTTP+SSE 协议。
+- 通过 SDK `StreamableHttpClient` 接口复用现有 reqwest 0.12 客户端；没有为 SDK 内置 reqwest 适配额外引入另一版 HTTP/TLS 栈。启用 `transport-streamable-http-client`，新增与 SDK 相同的 `sse-stream` 0.2.6（MIT OR Apache-2.0）解析依赖及 workspace 已有的 futures。
+- **本地设计：有界、无损 HTTP IO。** JSON、SSE、错误、202 通知和 DELETE 响应在解析或状态处理前计数。延续原来的整个 HTTP body 预算，SSE 也按累计原始字节拒绝超限，不将其放宽成无限数量的小 event；GET 通知流采用同一有限预算。JSON 直接使用 SDK custom result；SSE 在 SDK 类型解码前保留已准入请求的原始结果，在 transport receive 边界还原 custom result，避免未知 content/text/result/初始化字段丢失。该状态只存证据和准入阶段，不存响应发送端。
+- **本地设计：过滤无主 SSE 响应。** SDK 在 POST 流中收到首条 response 后会结束该流；宿主在交给 SDK 前排除不属于当前请求的 response，保留原实现按 ID 查找的行为，避免无关帧提前结束真正的响应。畸形 SSE 的错误只报告类别，不带响应体。
+- 明确关闭 SDK session 过期重试、SSE 自动重连/恢复、reqwest 自动重试与重定向；404 过期或丢失响应返回现有错误体系，由现有 `ReconnectingTransport` 为后续新调用恢复，业务请求不重放。初始化和运营请求均采用与 stdio 相同的 SDK 版本准入，支持已验证的旧协议和 Cua legacy 协议。
+- 取消立即结束用户等待；后台 SDK 清理最多 1 秒，期间保留并发名额与调用证据，排队取消不会发出请求或取消通知。1 秒预算覆盖底层连接器默认 300ms 的 IPv6/IPv4 回退等待，避免原先 100ms 导致 localhost 控制请求尚未建连就被取消。底层 HTTP future/流绑定连接生命周期；显式 close、丢弃或启动取消释放 IO，DELETE 自带有限超时。
+- **本地设计：启动阶段关闭。** rmcp 3.12 的 HTTP worker 在等待 initialized 时只等待消息通道，取消令牌不会打断该等待；协议拒绝时释放 SDK transport/sender，避免等待 SDK close 形成死锁。已进入 initialized 的连接继续等待 SDK 的有限关闭和 DELETE；拒绝未知协议的真实 HTTP 回归用于验证这一边界。
+- 配置入口、headers、response_limit_bytes、插件 owner、工具权限和审批保持现有边界；配置 header 标记为敏感，网络和解析错误不附带 URL、凭据或响应体。stdio 与 HTTP 复用同一个 SDK 通知 handler；没有新增 UI、Tauri command 或新旧后端开关。
+
+本步验证：
+
+- `cargo test -p deepagent-mcp --features http --offline -j 1 --target-dir target/mcp-sdk-step2 --quiet -- --test-threads=1`：184 项通过、2 项辅助测试按设计忽略。沿用现有独立构建目录，验证进程前置已验证的 Node v24.22.3，未更改全局环境。首轮已有 Windows Job Object 夹具启动超时，最终串行复查通过；没有更改该夹具或放宽其断言。
+- 真实 HTTP 新回归覆盖 JSON 与不结束的 SSE body、无主响应、未知扩展、同一连接只初始化一次、鉴权/session/version header、GET 通知、DELETE、已派发取消和共享连接复用、排队取消不发出请求或通知、404 后不重放与后续新调用恢复、畸形 SSE 脱敏，以及未知版本在 initialized 前被拒绝。既有 JSON/SSE/错误/202/chunked/伪造 Content-Length 的预算测试及丢失 HTTP 响应的 unknown outcome 回归通过。
+- `cargo clippy -p deepagent-mcp --all-targets --features http --offline -j 1 --target-dir target/mcp-sdk-step2 -- -D warnings` 通过。
+- `cargo check -p deepagent-mcp --no-default-features --offline -j 1 --target-dir target/mcp-sdk-step2` 通过，HTTP 依赖仍由 feature 控制。
+- 本次全部 Rust 文件的 `rustfmt --edition 2021 --check`、任务 diff 检查通过。`cargo fmt --all -- --check` 复查只报告其他并行工作中的 `crates/deepagent-app-core/src/cost_service/pricing_tests.rs:69` 格式差异，未修改该文件。
+- `cargo test --workspace --offline -j 1` 已尝试，编译至 AppCore 后以退出码 `-1` 结束，日志没有编译诊断或最终测试结果，原因未确认。本步不能宣称 workspace 全量通过；完整跨层验收仍需后续补跑。
+- 未执行 Desktop 构建/界面验收、外部真实 MCP/Cua/REA 服务、Rust 1.88 或 Linux/macOS 验证；本步没有 UI/Tauri 契约变更。
+
+第 4–5 步尚未实施，不能将两个 transport 的迁移等同于全部工具适配和跨层验收完成。
 
 ## 迁移中必须保留的边界
 

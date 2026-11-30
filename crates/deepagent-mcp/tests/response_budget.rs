@@ -220,9 +220,10 @@ mod http {
             );
             let t = deepagent_mcp::HttpTransport::connect(&c).unwrap();
             let server = tokio::spawn(async move {
-                for (id, size) in [(1, 2 * 1024 * 1024), (2, 16)] {
+                for size in [2 * 1024 * 1024, 16] {
                     let (mut s, _) = listener.accept().await.unwrap();
-                    request(&mut s).await;
+                    let req = request(&mut s).await;
+                    let id = &req["id"];
                     let body=serde_json::json!({"jsonrpc":"2.0","id":id,"result":{"payload":"x".repeat(size)}}).to_string();
                     let _=s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await;
                 }
@@ -261,7 +262,7 @@ mod http {
     }
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    async fn request(socket: &mut tokio::net::TcpStream) {
+    async fn request(socket: &mut tokio::net::TcpStream) -> serde_json::Value {
         let mut bytes = Vec::new();
         let mut chunk = [0u8; 1024];
         loop {
@@ -280,7 +281,7 @@ mod http {
                     })
                     .unwrap_or(0);
                 if bytes.len() >= p + 4 + n {
-                    return;
+                    return serde_json::from_slice(&bytes[p + 4..p + 4 + n]).unwrap();
                 }
             }
         }
@@ -355,7 +356,7 @@ mod http {
         for valid in [true, false] {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let body = if valid {
-                serde_json::json!({"jsonrpc":"2.0","id":1,"result":{"text":"合成"}}).to_string()
+                serde_json::json!({"jsonrpc":"2.0","id":0,"result":{"text":"合成"}}).to_string()
             } else {
                 format!("{{{MARKER}")
             };

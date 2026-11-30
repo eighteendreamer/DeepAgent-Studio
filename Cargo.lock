@@ -2356,11 +2356,13 @@ dependencies = [
  "async-trait",
  "deepagent-core",
  "deepagent-tools",
+ "futures",
  "reqwest 0.12.28",
  "rmcp",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sse-stream",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -8713,7 +8715,10 @@ version = "3.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc4fa9a7558c480e1817c0f02e9a73782001ac1f47fb9d26cc073915963282ea"
 dependencies = [
+ "base64 0.23.1",
+ "bytes",
  "futures",
+ "http",
  "indexmap 2.14.2",
  "jiff 1.0.3",
  "libc",
@@ -8722,6 +8727,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.0",
+ "sse-stream",
  "thiserror 2.0.18",
  "tokio",
  "tokio-stream",
@@ -9976,6 +9982,19 @@ name = "sptr"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b9b39299b249ad65f3b7e96443bad61c02ca5cd3589f46cb6d610a0fd6c0d6a"
+
+[[package]]
+name = "sse-stream"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c25ac7aff0abd1dbc474536e40416e1102c7dd9bfba0b9861c6d357f835dcfb4"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "http-body",
+ "http-body-util",
+ "pin-project-lite",
+]
 
 [[package]]
 name = "ssh-cipher"

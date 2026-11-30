@@ -15,7 +15,7 @@ async fn audit_http_initialization_retains_session_header() {
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
         let mut received = Vec::new();
-        for _ in 0..2 {
+        while received.len() < 3 {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut bytes = Vec::new();
             let header_end = loop {
@@ -26,6 +26,10 @@ async fn audit_http_initialization_retains_session_header() {
                 }
             };
             let headers = String::from_utf8_lossy(&bytes[..header_end]).to_ascii_lowercase();
+            if !headers.starts_with("post ") {
+                socket.write_all(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+                continue;
+            }
             let length: usize = headers
                 .lines()
                 .find_map(|line| {
@@ -56,6 +60,8 @@ async fn audit_http_initialization_retains_session_header() {
                     })
                     .to_string(),
                 )
+            } else if method == "notifications/initialized" {
+                ("202 Accepted", "", String::new())
             } else if has_session {
                 (
                     "200 OK",

@@ -7,6 +7,23 @@ use rmcp::model::{ClientJsonRpcMessage, ClientRequest, ProtocolVersion, RequestI
 use rmcp::service::{RoleClient, RxJsonRpcMessage, TxJsonRpcMessage};
 use rmcp::transport::Transport;
 
+/// One notification/configuration boundary for both SDK-backed transports.
+pub(crate) struct ClientNotifications {
+    pub config: rmcp::model::ClientConfig,
+    pub changes: tokio::sync::watch::Sender<u64>,
+}
+
+impl rmcp::ClientHandler for ClientNotifications {
+    fn get_info(&self) -> rmcp::model::ClientConfig {
+        self.config.clone()
+    }
+
+    async fn on_tool_list_changed(&self, _: rmcp::service::NotificationContext<RoleClient>) {
+        self.changes
+            .send_modify(|revision| *revision = revision.wrapping_add(1));
+    }
+}
+
 /// Admit only SDK-known legacy versions before the SDK emits `initialized`.
 /// Modern discovery must be enabled deliberately in a later integration step.
 /// rmcp 3.12's legacy startup accepts a server-selected unknown version, so

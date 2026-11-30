@@ -195,8 +195,7 @@ async fn observe(mode: &'static str) -> Observation {
     let report: Value =
         serde_json::from_str(&std::fs::read_to_string(report_path).unwrap()).unwrap();
     assert_eq!(report["initialize"], 1);
-    // stdio now advertises rmcp 3.12.0's LATEST_WITH_INITIALIZE; the legacy
-    // HTTP path still uses deepagent_mcp::protocol::MCP_PROTOCOL_VERSION.
+    // Both production transports advertise rmcp 3.12.0's LATEST_WITH_INITIALIZE.
     assert_eq!(report["requestedVersion"], "2025-11-25");
     if mode != "error" {
         assert_eq!(report["initializeResult"], probe_report["initializeResult"]);

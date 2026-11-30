@@ -1,137 +1,184 @@
-//! The HTTP / SSE MCP transport (only compiled with `--features http`).
-//!
-//! Implements MCP's **Streamable HTTP** transport: each JSON-RPC request is
-//! POSTed to the server URL with `Accept: application/json, text/event-stream`.
-//! The server may answer with either:
-//! - `application/json` — a single JSON-RPC response body, or
-//! - `text/event-stream` — one or more SSE `data:` frames; the frame whose JSON
-//!   carries the matching request `id` is the response (others are
-//!   notifications/server events and are skipped).
-//!
-//! Configured request `headers` (e.g. `Authorization: Bearer …`) are applied to
-//! every request, supporting token/OAuth-style auth. The same transport serves
-//! both the `http` and `sse` [`TransportType`]s — they differ only in how the
-//! server frames its reply, which this transport detects from the response
-//! content type.
-
-use std::sync::Mutex;
-use std::time::Duration;
-
-use async_trait::async_trait;
-
-use deepagent_core::error::{CoreError, Result};
-use deepagent_tools::ToolExecutionContext;
-
-use crate::config::McpServerConfig;
-use crate::protocol::{JsonRpcNotification, JsonRpcRequest, JSONRPC_VERSION};
-use crate::protocol::{JsonRpcResponse, SseFrames};
-use crate::transports::transport::{
-    McpTransport, MCP_CANCELLED_BEFORE_DISPATCH, MCP_CANCELLED_UNKNOWN_OUTCOME,
+//! Official SDK Streamable HTTP, with host-owned budgets and lossless results.
+use crate::{
+    config::McpServerConfig,
+    protocol::{JsonRpcRequest, JsonRpcResponse},
+    sdk::{ClientNotifications, LegacyVersionGuard},
+    transports::transport::{
+        McpTransport, MCP_CANCELLED_BEFORE_DISPATCH, MCP_CANCELLED_UNKNOWN_OUTCOME,
+    },
 };
+use async_trait::async_trait;
+use deepagent_core::{CoreError, Result};
+use deepagent_tools::ToolExecutionContext;
+use rmcp::{
+    model::{
+        ClientConfig, ClientNotification, ClientRequest, CustomNotification, CustomRequest,
+        Implementation, ProtocolVersion,
+    },
+    service::{Peer, PeerRequestOptions, RoleClient, RunningService, ServiceError},
+    transport::{
+        streamable_http_client::{
+            StreamableHttpClientTransport, StreamableHttpClientTransportConfig,
+        },
+        Transport,
+    },
+};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex as StdMutex},
+    time::Duration,
+};
+use tokio::sync::Mutex;
+#[path = "http_backend.rs"]
+mod backend;
+#[path = "http_state.rs"]
+mod state;
+use backend::BoundedClient;
+use state::{Evidence, HttpLease, HttpState, HttpWire, NoRetry};
+// Caller cancellation returns immediately; cleanup gets enough time for a
+// localhost IPv6/IPv4 connection fallback while remaining bounded.
+const CLEANUP_TIMEOUT: Duration = Duration::from_secs(1);
 
-/// HTTP/SSE transport backed by `reqwest`.
+/// Both existing `http` and `sse` settings select SDK Streamable HTTP.
 pub struct HttpTransport {
-    client: reqwest::Client,
-    url: String,
-    headers: Vec<(String, String)>,
-    /// Server-assigned Streamable HTTP session. It is connection state rather
-    /// than a configured credential, so it must be captured from initialize
-    /// responses and replayed on subsequent requests.
-    session_id: Mutex<Option<String>>,
-    response_limit: usize,
+    backend: BoundedClient,
+    config: StreamableHttpClientTransportConfig,
+    state: Arc<HttpState>,
+    session: Mutex<Session>,
+    changes: tokio::sync::watch::Sender<u64>,
 }
-
+#[derive(Default)]
+struct Session {
+    service: Option<RunningService<RoleClient, ClientNotifications>>,
+    initialized: bool,
+}
 impl HttpTransport {
-    /// Build a transport from a (validated, expanded) network server config.
     pub fn connect(config: &McpServerConfig) -> Result<Self> {
         config.validate()?;
-        let url = config
-            .url
-            .clone()
-            .ok_or_else(|| CoreError::invalid("network MCP transport requires 'url'"))?;
-
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(60))
-            .build()
-            .map_err(|e| CoreError::other(format!("failed to build HTTP client: {e}")))?;
-
-        let headers = config
-            .headers
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-
-        Ok(Self {
-            client,
-            url,
-            headers,
-            session_id: Mutex::new(None),
-            response_limit: config.response_limit()?,
-        })
+        Self::build(
+            config
+                .url
+                .as_deref()
+                .ok_or_else(|| CoreError::invalid("network MCP transport requires 'url'"))?,
+            config.headers.iter().map(|(k, v)| (k.clone(), v.clone())),
+            config.response_limit()?,
+        )
     }
-
-    /// Build directly from a url + headers (e.g. for tests against a local
-    /// server).
     pub fn with_url(url: impl Into<String>, headers: Vec<(String, String)>) -> Result<Self> {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(60))
-            .build()
-            .map_err(|e| CoreError::other(format!("failed to build HTTP client: {e}")))?;
-        Ok(Self {
-            client,
-            url: url.into(),
+        Self::build(
+            &url.into(),
             headers,
-            session_id: Mutex::new(None),
-            response_limit: crate::DEFAULT_MCP_RESPONSE_LIMIT_BYTES,
+            crate::DEFAULT_MCP_RESPONSE_LIMIT_BYTES,
+        )
+    }
+    fn build(
+        url: &str,
+        headers: impl IntoIterator<Item = (String, String)>,
+        limit: usize,
+    ) -> Result<Self> {
+        let mut custom = HashMap::new();
+        for (key, value) in headers {
+            let name = reqwest::header::HeaderName::from_bytes(key.as_bytes())
+                .map_err(|_| CoreError::invalid("invalid MCP HTTP header name"))?;
+            let mut value = reqwest::header::HeaderValue::from_str(&value)
+                .map_err(|_| CoreError::invalid("invalid MCP HTTP header value"))?;
+            value.set_sensitive(true);
+            custom.insert(name, value);
+        }
+        let mut config = StreamableHttpClientTransportConfig::with_uri(url);
+        config.custom_headers = custom;
+        config.allow_stateless = true;
+        config.reinit_on_expired_session = false;
+        config.retry_config = Arc::new(NoRetry);
+        config.control_request_timeout = CLEANUP_TIMEOUT;
+        config.max_sse_event_size = limit;
+        config.max_json_response_size = limit;
+        config.max_error_response_size = limit;
+        let state = Arc::new(HttpState::default());
+        let backend = BoundedClient::new(state.clone(), limit)?;
+        let (changes, _) = tokio::sync::watch::channel(0);
+        Ok(Self {
+            backend,
+            config,
+            state,
+            session: Mutex::new(Session::default()),
+            changes,
         })
     }
-}
-
-#[async_trait]
-impl McpTransport for HttpTransport {
-    async fn send(&self, request: &JsonRpcRequest) -> Result<JsonRpcResponse> {
-        let response = self
-            .post_json(request)
-            .send()
-            .await
-            .map_err(|e| CoreError::other(format!("MCP HTTP request failed: {e}")))?;
-
-        let status = response.status();
-        let headers = response.headers().clone();
-        let content_type = response
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .to_lowercase();
-
-        let bytes = self.read_body(response).await?;
-        if !status.is_success() {
-            return Err(CoreError::other(format!(
-                "MCP server returned {status}; response body omitted"
-            )));
-        }
-        self.capture_session_id(&headers);
-        let body = String::from_utf8(bytes)
-            .map_err(|_| CoreError::other("invalid UTF-8 in MCP response body"))?;
-
-        if content_type.contains("text/event-stream") {
-            parse_sse_response(&body, request.id)
-        } else {
-            // Plain JSON-RPC response.
-            let resp: JsonRpcResponse = serde_json::from_str(body.trim()).map_err(|e| {
-                CoreError::other(format!(
-                    "invalid JSON-RPC response: {:?} at line {} column {}; body omitted",
-                    e.classify(),
-                    e.line(),
-                    e.column()
-                ))
-            })?;
-            Ok(resp)
+    fn handler(&self, name: &str) -> ClientNotifications {
+        ClientNotifications {
+            config: ClientConfig::new(
+                Default::default(),
+                Implementation::new(name, env!("CARGO_PKG_VERSION")),
+            )
+            .with_protocol_version(ProtocolVersion::LATEST_WITH_INITIALIZE),
+            changes: self.changes.clone(),
         }
     }
-
-    async fn send_with_context(
+    fn wire(&self) -> LegacyVersionGuard<HttpWire> {
+        let lifetime = self.state.closed.child_token();
+        LegacyVersionGuard::new(HttpWire {
+            inner: Some(StreamableHttpClientTransport::with_client(
+                self.backend.with_lifetime(lifetime.clone()),
+                self.config.clone(),
+            )),
+            state: self.state.clone(),
+            first: true,
+            ready: false,
+            lifetime: Some(lifetime.drop_guard()),
+        })
+    }
+    async fn initialize(&self, name: &str) -> Result<serde_json::Value> {
+        self.state.check_open()?;
+        let mut session = self.session.lock().await;
+        if !session.initialized {
+            if session.service.is_some() {
+                return Err(CoreError::invalid(
+                    "cannot initialize after raw transport requests",
+                ));
+            }
+            let service = rmcp::service::serve_client(self.handler(name), self.wire())
+                .await
+                .map_err(|_| {
+                    self.state
+                        .initialization
+                        .error_or("MCP HTTP connection lost during SDK initialize")
+                })?;
+            session.service = Some(service);
+            session.initialized = true;
+        }
+        self.state
+            .initialization
+            .raw
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| CoreError::other("MCP SDK did not retain its initialize result"))
+    }
+    async fn peer(&self) -> Result<Peer<RoleClient>> {
+        self.state.check_open()?;
+        let mut session = self.session.lock().await;
+        // Raw IO callers still use the SDK. A failed bootstrap may be replaced
+        // for their next independent call; the failed call is never replayed.
+        if !session.initialized
+            && (self
+                .state
+                .bootstrap_failed
+                .swap(false, std::sync::atomic::Ordering::AcqRel)
+                || session.service.as_ref().is_some_and(|s| s.is_closed()))
+        {
+            session.service.take();
+        }
+        if session.service.is_none() {
+            session.service = Some(rmcp::service::serve_directly(
+                self.handler("deepagent-raw-transport"),
+                self.wire(),
+                None,
+            ));
+        }
+        Ok(session.service.as_ref().unwrap().peer().clone())
+    }
+    async fn request(
         &self,
         request: &JsonRpcRequest,
         context: ToolExecutionContext,
@@ -139,347 +186,113 @@ impl McpTransport for HttpTransport {
         if context.is_cancelled() {
             return Err(CoreError::other(MCP_CANCELLED_BEFORE_DISPATCH));
         }
-
-        tokio::select! {
-            biased;
-            _ = context.cancelled() => {
-                self.notify_cancelled(request.id);
-                Err(CoreError::other(MCP_CANCELLED_UNKNOWN_OUTCOME))
-            }
-            result = self.send(request) => result,
+        if request.method == "initialize" {
+            let name = request
+                .params
+                .as_ref()
+                .and_then(|p| p["clientInfo"]["name"].as_str())
+                .unwrap_or("deepagent-studio");
+            return Ok(JsonRpcResponse {
+                jsonrpc: "2.0".into(),
+                id: request.id,
+                result: Some(self.initialize(name).await?),
+                error: None,
+            });
+        }
+        let permit = self
+            .state
+            .permits
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| CoreError::invalid("MCP pending request limit exceeded"))?;
+        let evidence = Arc::new(Evidence::default());
+        let peer = tokio::select! { biased;
+            _ = context.cancelled() => return Err(CoreError::other(MCP_CANCELLED_BEFORE_DISPATCH)),
+            peer = self.peer() => peer?,
+        };
+        let mut message = CustomRequest::new(request.method.clone(), request.params.clone());
+        message.extensions.insert(evidence.clone());
+        let handle = peer
+            .send_cancellable_request(
+                ClientRequest::CustomRequest(message),
+                PeerRequestOptions::default(),
+            )
+            .await
+            .map_err(|_| CoreError::other("MCP HTTP connection lost"))?;
+        let mut lease = HttpLease::new(handle, evidence.clone(), self.state.clone(), permit);
+        let result = tokio::select! { biased;
+            _ = context.cancelled() => return Err(CoreError::other(lease.cancel())),
+            result = &mut lease.handle.as_mut().unwrap().rx => result,
+        };
+        lease.handle.take();
+        evidence.check()?;
+        match result.unwrap_or(Err(ServiceError::TransportClosed)) {
+            Ok(result) => Ok(JsonRpcResponse {
+                jsonrpc: "2.0".into(),
+                id: request.id,
+                result: Some(serde_json::to_value(result)?),
+                error: None,
+            }),
+            Err(ServiceError::McpError(error)) => Ok(JsonRpcResponse {
+                jsonrpc: "2.0".into(),
+                id: request.id,
+                result: None,
+                error: Some(serde_json::from_value(serde_json::to_value(error)?)?),
+            }),
+            Err(_) => Err(CoreError::other(
+                "MCP HTTP request failed; connection lost; response body omitted",
+            )),
         }
     }
-
+}
+#[async_trait]
+impl McpTransport for HttpTransport {
+    async fn initialize_session(&self, name: &str) -> Result<Option<serde_json::Value>> {
+        self.initialize(name).await.map(Some)
+    }
+    fn tool_list_changes(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        Some(self.changes.subscribe())
+    }
+    async fn send(&self, request: &JsonRpcRequest) -> Result<JsonRpcResponse> {
+        self.request(request, ToolExecutionContext::default()).await
+    }
+    async fn send_with_context(
+        &self,
+        request: &JsonRpcRequest,
+        context: ToolExecutionContext,
+    ) -> Result<JsonRpcResponse> {
+        self.request(request, context).await
+    }
     async fn notify(&self, method: &str, params: Option<serde_json::Value>) -> Result<()> {
-        let response = self
-            .post_json(&JsonRpcNotification::new(method, params))
-            .send()
-            .await
-            .map_err(|e| CoreError::other(format!("MCP HTTP notification failed: {e}")))?;
-        let status = response.status();
-        let headers = response.headers().clone();
-        self.read_body(response).await?;
-        if !status.is_success() {
-            return Err(CoreError::other(format!(
-                "MCP server rejected notification with {}",
-                status
-            )));
+        self.state.check_open()?;
+        if method == "notifications/initialized" && self.session.lock().await.initialized {
+            return Ok(());
         }
-        self.capture_session_id(&headers);
+        let evidence = Arc::new(Evidence::default());
+        let mut notification = CustomNotification::new(method, params);
+        notification.extensions.insert(evidence.clone());
+        self.peer()
+            .await?
+            .send_notification(ClientNotification::CustomNotification(notification))
+            .await
+            .map_err(|_| evidence.error_or("MCP HTTP notification failed; response body omitted"))
+    }
+    async fn close(&self) -> Result<()> {
+        self.state.closed.cancel();
+        if let Some(mut service) = self.session.lock().await.service.take() {
+            service
+                .close()
+                .await
+                .map_err(|_| CoreError::other("MCP SDK HTTP cleanup task failed"))?;
+        }
         Ok(())
     }
 }
-
-impl HttpTransport {
-    async fn read_body(&self, mut response: reqwest::Response) -> Result<Vec<u8>> {
-        let mut bytes = Vec::new();
-        // Count actual chunks, including absent/forged Content-Length and all
-        // JSON/SSE/error/notification bodies. Never drain an exceeded response.
-        while let Some(chunk) = response.chunk().await.map_err(|error| {
-            CoreError::other(format!(
-                "reading MCP response body failed: {}",
-                error.without_url()
-            ))
-        })? {
-            crate::response_budget::append(&mut bytes, &chunk, self.response_limit)?;
-        }
-        Ok(bytes)
-    }
-
-    fn post_json<T: serde::Serialize + ?Sized>(&self, body: &T) -> reqwest::RequestBuilder {
-        let mut builder = self
-            .client
-            .post(&self.url)
-            .header("content-type", "application/json")
-            .header("accept", "application/json, text/event-stream");
-        for (key, value) in &self.headers {
-            builder = builder.header(key.as_str(), value.as_str());
-        }
-        if let Some(session_id) = self
-            .session_id
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
-        {
-            builder = builder.header("mcp-session-id", session_id);
-        }
-        builder.json(body)
-    }
-
-    fn capture_session_id(&self, headers: &reqwest::header::HeaderMap) {
-        let Some(value) = headers.get("mcp-session-id") else {
-            return;
-        };
-        let Ok(value) = value.to_str() else {
-            tracing::debug!("MCP HTTP response carried an invalid session header");
-            return;
-        };
-        if value.is_empty() {
-            return;
-        }
-        *self
-            .session_id
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(value.to_owned());
-    }
-
-    /// Send a fire-and-forget MCP cancellation notification. It must not keep
-    /// the cancelled tool call waiting on a slow or unavailable HTTP endpoint.
-    fn notify_cancelled(&self, request_id: u64) {
-        let client = self.client.clone();
-        let url = self.url.clone();
-        let headers = self.headers.clone();
-        let session_id = self
-            .session_id
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
-        tokio::spawn(async move {
-            let notification = serde_json::json!({
-                "jsonrpc": JSONRPC_VERSION,
-                "method": "notifications/cancelled",
-                "params": {
-                    "requestId": request_id,
-                    "reason": "user requested cancellation"
-                }
-            });
-            let mut builder = client
-                .post(url)
-                .header("content-type", "application/json")
-                .header("accept", "application/json, text/event-stream");
-            for (key, value) in &headers {
-                builder = builder.header(key.as_str(), value.as_str());
-            }
-            if let Some(session_id) = session_id {
-                builder = builder.header("mcp-session-id", session_id);
-            }
-
-            match tokio::time::timeout(
-                Duration::from_millis(100),
-                builder.json(&notification).send(),
-            )
-            .await
-            {
-                Ok(Ok(response)) if response.status().is_success() => {}
-                Ok(Ok(response)) => tracing::debug!(
-                    request_id,
-                    status = %response.status(),
-                    "MCP HTTP cancellation notification was rejected"
-                ),
-                Ok(Err(error)) => tracing::debug!(
-                    request_id,
-                    %error,
-                    "could not send MCP HTTP cancellation notification"
-                ),
-                Err(_) => {
-                    tracing::debug!(request_id, "MCP HTTP cancellation notification timed out")
-                }
-            }
-        });
+impl Drop for HttpTransport {
+    fn drop(&mut self) {
+        self.state.closed.cancel();
     }
 }
-
-/// Parse an SSE body, returning the JSON-RPC response whose id matches `id`.
-fn parse_sse_response(body: &str, id: u64) -> Result<JsonRpcResponse> {
-    for data in SseFrames::parse(body) {
-        if let Ok(resp) = serde_json::from_str::<JsonRpcResponse>(&data) {
-            if resp.id == id {
-                return Ok(resp);
-            }
-        }
-    }
-    Err(CoreError::other(format!(
-        "no JSON-RPC response with id {id} found in SSE stream (jsonrpc {JSONRPC_VERSION})"
-    )))
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    async fn read_json_request(stream: &mut tokio::net::TcpStream) -> serde_json::Value {
-        let mut bytes = Vec::new();
-        let mut chunk = [0u8; 1024];
-        let (header_end, body_length) = loop {
-            let read = stream.read(&mut chunk).await.unwrap();
-            assert_ne!(read, 0, "HTTP peer closed before sending request");
-            bytes.extend_from_slice(&chunk[..read]);
-            if let Some(header_end) = bytes.windows(4).position(|window| window == b"\r\n\r\n") {
-                let headers = String::from_utf8_lossy(&bytes[..header_end]);
-                let body_length = headers
-                    .lines()
-                    .find_map(|line| {
-                        let (key, value) = line.split_once(':')?;
-                        key.eq_ignore_ascii_case("content-length")
-                            .then(|| value.trim().parse::<usize>().unwrap())
-                    })
-                    .expect("reqwest JSON request should have a content length");
-                if bytes.len() >= header_end + 4 + body_length {
-                    break (header_end, body_length);
-                }
-            }
-        };
-        serde_json::from_slice(&bytes[header_end + 4..header_end + 4 + body_length]).unwrap()
-    }
-
-    #[tokio::test]
-    async fn cancellation_interrupts_http_wait_and_notifies_server() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
-        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
-        let (cancelled_tx, cancelled_rx) = tokio::sync::oneshot::channel();
-        let server = tokio::spawn(async move {
-            let mut pending_requests = Vec::new();
-            let mut started_tx = Some(started_tx);
-            let mut cancelled_tx = Some(cancelled_tx);
-            loop {
-                let (mut stream, _) =
-                    tokio::time::timeout(Duration::from_secs(2), listener.accept())
-                        .await
-                        .expect("HTTP cancellation request should arrive")
-                        .unwrap();
-                let body = read_json_request(&mut stream).await;
-                match body["method"].as_str() {
-                    Some("tools/call") => {
-                        started_tx
-                            .take()
-                            .expect("only one active tool request")
-                            .send(())
-                            .unwrap();
-                        pending_requests.push(stream);
-                    }
-                    Some("notifications/cancelled") => {
-                        cancelled_tx
-                            .take()
-                            .expect("only one cancellation notification")
-                            .send(body)
-                            .unwrap();
-                        stream
-                            .write_all(
-                                b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                            )
-                            .await
-                            .unwrap();
-                        drop(pending_requests);
-                        return;
-                    }
-                    method => panic!("unexpected MCP HTTP method: {method:?}"),
-                }
-            }
-        });
-
-        let transport = std::sync::Arc::new(HttpTransport::with_url(url, Vec::new()).unwrap());
-        let context = ToolExecutionContext::default();
-        let cancel = context.cancel_flag();
-        let request =
-            JsonRpcRequest::new(41, "tools/call", Some(serde_json::json!({"name":"hold"})));
-        let call_transport = transport.clone();
-        let call =
-            tokio::spawn(async move { call_transport.send_with_context(&request, context).await });
-
-        tokio::time::timeout(Duration::from_secs(1), started_rx)
-            .await
-            .expect("tool request should be issued")
-            .unwrap();
-        cancel.store(true, std::sync::atomic::Ordering::Release);
-
-        let result = tokio::time::timeout(Duration::from_millis(200), call)
-            .await
-            .expect("HTTP tool wait must stop promptly")
-            .unwrap();
-        assert!(result.unwrap_err().to_string().contains("cancelled"));
-
-        let notification = tokio::time::timeout(Duration::from_secs(1), cancelled_rx)
-            .await
-            .expect("server should receive the cancellation notification")
-            .unwrap();
-        assert_eq!(notification["method"], "notifications/cancelled");
-        assert_eq!(notification["params"]["requestId"], 41);
-        assert!(notification.get("id").is_none());
-        server.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn initialized_notification_is_posted_without_jsonrpc_id() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let body = read_json_request(&mut stream).await;
-            stream
-                .write_all(
-                    b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                )
-                .await
-                .unwrap();
-            body
-        });
-
-        let transport = HttpTransport::with_url(url, Vec::new()).unwrap();
-        transport
-            .notify("notifications/initialized", None)
-            .await
-            .unwrap();
-        let body = tokio::time::timeout(Duration::from_secs(1), server)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(body["method"], "notifications/initialized");
-        assert_eq!(body["jsonrpc"], JSONRPC_VERSION);
-        assert!(body.get("id").is_none());
-        assert!(body.get("params").is_none());
-    }
-
-    #[test]
-    fn connect_requires_url() {
-        let cfg = McpServerConfig {
-            response_limit_bytes: None,
-            transport: Some(crate::config::TransportType::Http),
-            command: None,
-            args: vec![],
-            env: Default::default(),
-            cwd: None,
-            url: None,
-            headers: Default::default(),
-        };
-        assert!(HttpTransport::connect(&cfg).is_err());
-    }
-
-    #[test]
-    fn connect_rejects_insecure_url() {
-        let cfg = McpServerConfig {
-            response_limit_bytes: None,
-            transport: Some(crate::config::TransportType::Http),
-            command: None,
-            args: vec![],
-            env: Default::default(),
-            cwd: None,
-            url: Some("http://evil.example.com/mcp".into()),
-            headers: Default::default(),
-        };
-        assert!(HttpTransport::connect(&cfg).is_err());
-    }
-
-    #[test]
-    fn parse_sse_picks_matching_id() {
-        let body =
-            "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"ok\":true}}\n\n";
-        let resp = parse_sse_response(body, 7).unwrap();
-        assert_eq!(resp.id, 7);
-        assert_eq!(resp.result.unwrap()["ok"], true);
-    }
-
-    #[test]
-    fn parse_sse_skips_notifications() {
-        let body = "data: {\"jsonrpc\":\"2.0\",\"method\":\"notify\"}\n\ndata: {\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{}}\n\n";
-        let resp = parse_sse_response(body, 3).unwrap();
-        assert_eq!(resp.id, 3);
-    }
-
-    #[test]
-    fn parse_sse_errors_when_absent() {
-        let body = "data: {\"jsonrpc\":\"2.0\",\"id\":99,\"result\":{}}\n\n";
-        assert!(parse_sse_response(body, 1).is_err());
-    }
-}
+#[path = "http_tests.rs"]
+mod tests;

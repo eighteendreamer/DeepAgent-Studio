@@ -1,28 +1,14 @@
 //! Bounded native IO supplied to rmcp. No response waiter or request-id allocator.
 use super::*;
 use rmcp::model::{
-    ClientConfig, ClientJsonRpcMessage, ClientNotification, ClientRequest, CustomResult,
-    GetExtensions, InitializeResult, RequestId, ServerJsonRpcMessage, ServerResult,
+    ClientJsonRpcMessage, ClientNotification, ClientRequest, CustomResult, GetExtensions,
+    InitializeResult, RequestId, ServerJsonRpcMessage, ServerResult,
 };
-use rmcp::service::{NotificationContext, RoleClient, RxJsonRpcMessage, TxJsonRpcMessage};
+use rmcp::service::{RoleClient, RxJsonRpcMessage, TxJsonRpcMessage};
 use rmcp::transport::Transport;
 use std::future::Future;
 
-pub(super) struct Notifications {
-    pub config: ClientConfig,
-    pub changes: tokio::sync::watch::Sender<u64>,
-}
-
-impl rmcp::ClientHandler for Notifications {
-    fn get_info(&self) -> ClientConfig {
-        self.config.clone()
-    }
-
-    async fn on_tool_list_changed(&self, _: NotificationContext<RoleClient>) {
-        self.changes
-            .send_modify(|revision| *revision = revision.wrapping_add(1));
-    }
-}
+pub(super) use crate::sdk::ClientNotifications as Notifications;
 
 pub(super) struct WireTransport {
     pub io: Arc<StdioIo>,
