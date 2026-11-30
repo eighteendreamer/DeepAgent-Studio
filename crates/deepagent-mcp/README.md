@@ -1,4 +1,21 @@
-# MCP 响应字节预算
+# MCP 客户端与响应字节预算
+
+stdio 和 HTTP/SSE 的真实协议会话均使用固定版本的官方 `rmcp` SDK。宿主在
+`sdk` 边界统一客户端信息、初始化准入、无损结果和 JSON-RPC 错误投影；发现、分页、
+schema/参数准入、目录快照与刷新、工具命名/owner、权限和结果投影继续复用
+`McpClient` → `McpRegistry` → `McpToolAdapter` → 现有 `ToolRegistry`。
+普通调用和携带 run 取消控制的调用共用 registry 派发入口。
+
+自定义 `McpTransport` 返回 `initialize_session: None` 时，经 SDK 兼容适配完成握手，
+保留已有方法签名和原始初始化扩展；适配器只持有握手会话，不关闭仍供业务调用使用的
+宿主 transport。真实 stdio/HTTP 使用各自原生 SDK service，初始化失败直接返回错误。
+
+接口清理：已删除仓库内无调用方的 `SseFrames` / `protocol::SseFrames` 公共辅助类型与
+手写解析器测试。依赖该辅助 API 的外部代码需改用 SDK 或 `sse-stream`；其余现有
+客户端、传输和 registry 方法签名保留。`MCP_PROTOCOL_VERSION` 仅保留为历史兼容常量，
+生产版本协商使用 SDK 配置。
+
+## 响应预算
 
 DeepAgent 在 stdio/HTTP 读取边界限制原始响应，避免完整缓冲后才做结果裁剪。
 
@@ -35,7 +52,7 @@ stdio 还包括行末 LF/CRLF，HTTP 为实际返回的 body 字节。
 ## 超限后的行为
 
 - **stdio**：按有限块累加，超限立即停止 reader 并永久隔离该连接，不等 LF/EOF，
-  不丢弃部分数据后猜测下一帧。原 dispatcher 释放所有 pending waiter；等待/后续请求
+  不丢弃部分数据后猜测下一帧。SDK 释放所有 pending waiter；等待/后续请求
   发现超限时复用原 close/owned-process/job 关闭。无 waiter 的主动超限先隔离，仍由
   原 owner 的 close/drop 收尾。没有新增进程所有者或后台重启链。
 - **HTTP/SSE**：成功 JSON、SSE、非成功状态与通知回执共用实际 chunk 计数。

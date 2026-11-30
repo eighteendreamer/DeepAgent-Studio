@@ -1,8 +1,7 @@
 //! The compatibility API delegates lifecycle and response correlation to rmcp.
 use super::*;
 use rmcp::model::{
-    ClientConfig, ClientNotification, ClientRequest, CustomNotification, CustomRequest,
-    Implementation, ProtocolVersion, ServerJsonRpcMessage,
+    ClientNotification, ClientRequest, CustomNotification, CustomRequest, ServerJsonRpcMessage,
 };
 use rmcp::service::{Peer, PeerRequestOptions, RoleClient, RunningService, ServiceError};
 
@@ -24,14 +23,7 @@ impl Session {
 
 impl StdioTransport {
     fn handler(&self, client_name: &str) -> Notifications {
-        Notifications {
-            config: ClientConfig::new(
-                Default::default(),
-                Implementation::new(client_name, env!("CARGO_PKG_VERSION")),
-            )
-            .with_protocol_version(ProtocolVersion::LATEST_WITH_INITIALIZE),
-            changes: self.tool_changes.clone(),
-        }
+        Notifications::new(client_name, self.tool_changes.clone())
     }
 
     fn wire(&self, session: &mut Session) -> Result<crate::sdk::LegacyVersionGuard<WireTransport>> {
@@ -177,18 +169,10 @@ impl StdioTransport {
         }
         lease.complete();
         match result.unwrap_or(Err(ServiceError::TransportClosed)) {
-            Ok(result) => Ok(JsonRpcResponse {
-                jsonrpc: crate::protocol::JSONRPC_VERSION.into(),
-                id: request.id,
-                result: Some(serde_json::to_value(result)?),
-                error: None,
-            }),
-            Err(ServiceError::McpError(error)) => Ok(JsonRpcResponse {
-                jsonrpc: crate::protocol::JSONRPC_VERSION.into(),
-                id: request.id,
-                result: None,
-                error: Some(serde_json::from_value(serde_json::to_value(error)?)?),
-            }),
+            Ok(result) => crate::sdk::project_response(request.id, Ok(result)),
+            Err(ServiceError::McpError(error)) => {
+                crate::sdk::project_response(request.id, Err(error))
+            }
             Err(_) => match self.io.ledger.check_open() {
                 Err(error @ CoreError::McpResponseTooLarge { .. }) => {
                     Err(self.io.retire_response_limit(error).await)

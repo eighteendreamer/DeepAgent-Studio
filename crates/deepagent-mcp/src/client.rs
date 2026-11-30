@@ -12,7 +12,7 @@ use std::sync::Arc;
 use deepagent_core::error::{CoreError, Result};
 use deepagent_tools::ToolExecutionContext;
 
-use crate::protocol::{JsonRpcRequest, McpToolDef, ToolCallResult, MCP_PROTOCOL_VERSION};
+use crate::protocol::{JsonRpcRequest, McpToolDef, ToolCallResult};
 use crate::transports::transport::McpTransport;
 
 const MAX_TOOLS_LIST_PAGES: usize = 100;
@@ -28,50 +28,6 @@ struct ToolsListPage {
     tools: Vec<serde_json::Value>,
     #[serde(rename = "nextCursor", default)]
     next_cursor: Option<String>,
-}
-
-/// The required business result for the MCP initialize handshake.
-///
-/// Keep this DTO private to the handshake seam: callers still receive the raw
-/// result for optional fields such as `instructions`, while readiness is gated
-/// by one strongly typed validation path.
-#[derive(Debug, serde::Deserialize)]
-struct InitializeResult {
-    #[serde(rename = "protocolVersion")]
-    protocol_version: String,
-    capabilities: serde_json::Map<String, serde_json::Value>,
-    #[serde(rename = "serverInfo")]
-    server_info: InitializeServerInfo,
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct InitializeServerInfo {
-    name: String,
-    version: String,
-}
-
-fn validate_initialize_result(result: &serde_json::Value) -> Result<()> {
-    let InitializeResult {
-        protocol_version,
-        capabilities,
-        server_info: InitializeServerInfo { name, version },
-    } = serde_json::from_value(result.clone()).map_err(|error| {
-        CoreError::invalid(format!(
-            "MCP initialize result has an invalid shape: {error}"
-        ))
-    })?;
-
-    if protocol_version != MCP_PROTOCOL_VERSION {
-        return Err(CoreError::invalid(format!(
-            "MCP initialize protocol version mismatch: expected {MCP_PROTOCOL_VERSION}, got {protocol_version}"
-        )));
-    }
-
-    // The field types above are the protocol gate. Consume all required
-    // values so future DTO changes cannot accidentally leave a required field
-    // unchecked.
-    let _ = (capabilities, name, version);
-    Ok(())
 }
 
 /// An MCP client bound to one server via a transport.
@@ -138,47 +94,17 @@ impl McpClient {
     /// sent only after a valid initialize result arrives. Returns the server's
     /// `initialize` result.
     pub async fn initialize(&self, client_name: &str) -> Result<serde_json::Value> {
-        match self.transport.initialize_session(client_name).await {
-            Ok(Some(result)) => return Ok(result),
-            Ok(None) => {}
-            Err(error) => {
-                if let Err(cleanup) = self.transport.close().await {
-                    tracing::warn!(%cleanup, "failed to close SDK connection after initialization error");
-                }
-                return Err(error);
-            }
-        }
-        let params = serde_json::json!({
-            "protocolVersion": MCP_PROTOCOL_VERSION,
-            "capabilities": { "tools": {} },
-            "clientInfo": { "name": client_name, "version": env!("CARGO_PKG_VERSION") }
-        });
-        let result = match self.call("initialize", Some(params)).await {
-            Ok(result) => result,
-            Err(error) => {
-                if let Err(close_error) = self.transport.close().await {
-                    tracing::warn!(error = %close_error, "failed to close MCP transport after initialize error");
-                }
-                return Err(error);
-            }
+        let result = match self.transport.initialize_session(client_name).await {
+            Ok(Some(result)) => Ok(result),
+            Ok(None) => crate::sdk::initialize_compat(self.transport.clone(), client_name).await,
+            Err(error) => Err(error),
         };
-        if let Err(error) = validate_initialize_result(&result) {
-            if let Err(close_error) = self.transport.close().await {
-                tracing::warn!(error = %close_error, "failed to close MCP transport after invalid initialize result");
+        if result.is_err() {
+            if let Err(cleanup) = self.transport.close().await {
+                tracing::warn!(%cleanup,"failed to close MCP connection after initialization error");
             }
-            return Err(error);
         }
-        if let Err(error) = self
-            .transport
-            .notify("notifications/initialized", None)
-            .await
-        {
-            if let Err(close_error) = self.transport.close().await {
-                tracing::warn!(error = %close_error, "failed to close MCP transport after initialized notification error");
-            }
-            return Err(error);
-        }
-        Ok(result)
+        result
     }
 
     /// Discover the tools the server provides (`tools/list`).
@@ -294,7 +220,81 @@ impl McpClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::MCP_PROTOCOL_VERSION;
     use crate::transports::transport::MockTransport;
+
+    struct CustomInitialization {
+        fail: bool,
+        closes: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl McpTransport for CustomInitialization {
+        async fn send(&self, request: &JsonRpcRequest) -> Result<crate::protocol::JsonRpcResponse> {
+            if self.fail {
+                return Err(CoreError::McpResponseTooLarge {
+                    limit_bytes: 64,
+                    observed_bytes: 65,
+                });
+            }
+            let result = if request.method == "initialize" {
+                let params = request.params.as_ref().unwrap();
+                assert_eq!(params["protocolVersion"], "2025-11-25");
+                assert_eq!(params["clientInfo"]["name"], "compat-test");
+                serde_json::json!({"protocolVersion":"2025-06-18","capabilities":{},
+                    "serverInfo":{"name":"custom","version":"1"},"futureInit":{"n":31}})
+            } else {
+                serde_json::json!({})
+            };
+            Ok(crate::protocol::JsonRpcResponse {
+                jsonrpc: "2.0".into(),
+                id: request.id,
+                result: Some(result),
+                error: None,
+            })
+        }
+        async fn notify(&self, method: &str, _: Option<serde_json::Value>) -> Result<()> {
+            assert_eq!(method, "notifications/initialized");
+            assert!(!self.fail, "failed initialize cannot send initialized");
+            Ok(())
+        }
+        async fn close(&self) -> Result<()> {
+            self.closes.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn sdk_compat_keeps_custom_transport_open_and_preserves_initialize_extensions() {
+        let transport = Arc::new(CustomInitialization {
+            fail: false,
+            closes: 0.into(),
+        });
+        let client = McpClient::new(transport.clone());
+        let result = client.initialize("compat-test").await.unwrap();
+        assert_eq!(result["futureInit"]["n"], 31);
+        client.ping().await.unwrap();
+        assert_eq!(transport.closes.load(Ordering::Relaxed), 0);
+        client.close().await.unwrap();
+        assert_eq!(transport.closes.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn sdk_compat_keeps_typed_initialize_failure_and_closes_custom_owner_once() {
+        let transport = Arc::new(CustomInitialization {
+            fail: true,
+            closes: 0.into(),
+        });
+        let client = McpClient::new(transport.clone());
+        assert!(matches!(
+            client.initialize("compat-test").await,
+            Err(CoreError::McpResponseTooLarge {
+                limit_bytes: 64,
+                observed_bytes: 65
+            })
+        ));
+        assert_eq!(transport.closes.load(Ordering::Relaxed), 1);
+    }
 
     #[tokio::test]
     async fn h147_duplicate_raw_identity_on_later_page_rejects_the_entire_catalog() {

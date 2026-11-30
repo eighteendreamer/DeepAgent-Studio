@@ -11,10 +11,7 @@ use async_trait::async_trait;
 use deepagent_core::{CoreError, Result};
 use deepagent_tools::ToolExecutionContext;
 use rmcp::{
-    model::{
-        ClientConfig, ClientNotification, ClientRequest, CustomNotification, CustomRequest,
-        Implementation, ProtocolVersion,
-    },
+    model::{ClientNotification, ClientRequest, CustomNotification, CustomRequest},
     service::{Peer, PeerRequestOptions, RoleClient, RunningService, ServiceError},
     transport::{
         streamable_http_client::{
@@ -106,14 +103,7 @@ impl HttpTransport {
         })
     }
     fn handler(&self, name: &str) -> ClientNotifications {
-        ClientNotifications {
-            config: ClientConfig::new(
-                Default::default(),
-                Implementation::new(name, env!("CARGO_PKG_VERSION")),
-            )
-            .with_protocol_version(ProtocolVersion::LATEST_WITH_INITIALIZE),
-            changes: self.changes.clone(),
-        }
+        ClientNotifications::new(name, self.changes.clone())
     }
     fn wire(&self) -> LegacyVersionGuard<HttpWire> {
         let lifetime = self.state.closed.child_token();
@@ -227,18 +217,10 @@ impl HttpTransport {
         lease.handle.take();
         evidence.check()?;
         match result.unwrap_or(Err(ServiceError::TransportClosed)) {
-            Ok(result) => Ok(JsonRpcResponse {
-                jsonrpc: "2.0".into(),
-                id: request.id,
-                result: Some(serde_json::to_value(result)?),
-                error: None,
-            }),
-            Err(ServiceError::McpError(error)) => Ok(JsonRpcResponse {
-                jsonrpc: "2.0".into(),
-                id: request.id,
-                result: None,
-                error: Some(serde_json::from_value(serde_json::to_value(error)?)?),
-            }),
+            Ok(result) => crate::sdk::project_response(request.id, Ok(result)),
+            Err(ServiceError::McpError(error)) => {
+                crate::sdk::project_response(request.id, Err(error))
+            }
             Err(_) => Err(CoreError::other(
                 "MCP HTTP request failed; connection lost; response body omitted",
             )),

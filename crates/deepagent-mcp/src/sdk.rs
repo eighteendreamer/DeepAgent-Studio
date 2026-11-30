@@ -3,15 +3,64 @@
 
 use std::future::Future;
 
+use deepagent_core::{CoreError, Result};
 use rmcp::model::{ClientJsonRpcMessage, ClientRequest, ProtocolVersion, RequestId, ServerResult};
 use rmcp::service::{RoleClient, RxJsonRpcMessage, TxJsonRpcMessage};
 use rmcp::transport::Transport;
+use serde_json::Value;
 
 /// One notification/configuration boundary for both SDK-backed transports.
 pub(crate) struct ClientNotifications {
-    pub config: rmcp::model::ClientConfig,
-    pub changes: tokio::sync::watch::Sender<u64>,
+    config: rmcp::model::ClientConfig,
+    changes: tokio::sync::watch::Sender<u64>,
 }
+impl ClientNotifications {
+    pub(crate) fn new(name: &str, changes: tokio::sync::watch::Sender<u64>) -> Self {
+        Self {
+            config: rmcp::model::ClientConfig::new(
+                Default::default(),
+                rmcp::model::Implementation::new(name, env!("CARGO_PKG_VERSION")),
+            )
+            .with_protocol_version(ProtocolVersion::LATEST_WITH_INITIALIZE),
+            changes,
+        }
+    }
+}
+
+/// Typed initialization, lossless operational results: one SDK result seam.
+pub(crate) fn server_result(raw: Value, initialize: bool) -> ServerResult {
+    if initialize {
+        serde_json::from_value::<rmcp::model::InitializeResult>(raw.clone())
+            .map(ServerResult::InitializeResult)
+            .unwrap_or_else(|_| ServerResult::CustomResult(rmcp::model::CustomResult(raw)))
+    } else {
+        ServerResult::CustomResult(rmcp::model::CustomResult(raw))
+    }
+}
+
+/// Preserve the existing tool API's local id and JSON-RPC error envelope.
+pub(crate) fn project_response(
+    id: u64,
+    result: std::result::Result<ServerResult, rmcp::model::ErrorData>,
+) -> Result<crate::protocol::JsonRpcResponse> {
+    let (result, error) = match result {
+        Ok(result) => (Some(serde_json::to_value(result)?), None),
+        Err(error) => (
+            None,
+            Some(serde_json::from_value(serde_json::to_value(error)?)?),
+        ),
+    };
+    Ok(crate::protocol::JsonRpcResponse {
+        jsonrpc: crate::protocol::JSONRPC_VERSION.into(),
+        id,
+        result,
+        error,
+    })
+}
+
+#[path = "sdk_compat.rs"]
+mod compat;
+pub(crate) use compat::initialize_compat;
 
 impl rmcp::ClientHandler for ClientNotifications {
     fn get_info(&self) -> rmcp::model::ClientConfig {
@@ -48,7 +97,7 @@ impl<T: Transport<RoleClient>> Transport<RoleClient> for LegacyVersionGuard<T> {
     fn send(
         &mut self,
         message: TxJsonRpcMessage<RoleClient>,
-    ) -> impl Future<Output = Result<(), Self::Error>> + Send + 'static {
+    ) -> impl Future<Output = std::result::Result<(), Self::Error>> + Send + 'static {
         if let ClientJsonRpcMessage::Request(request) = &message {
             if matches!(request.request, ClientRequest::InitializeRequest(_)) {
                 self.initialize_id = Some(request.id.clone());
@@ -77,7 +126,7 @@ impl<T: Transport<RoleClient>> Transport<RoleClient> for LegacyVersionGuard<T> {
         Some(message)
     }
 
-    async fn close(&mut self) -> Result<(), Self::Error> {
+    async fn close(&mut self) -> std::result::Result<(), Self::Error> {
         self.inner.close().await
     }
 }

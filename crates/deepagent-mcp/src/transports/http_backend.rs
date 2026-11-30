@@ -4,10 +4,7 @@ use super::*;
 use futures::{stream::BoxStream, StreamExt};
 use reqwest::header::{HeaderName, HeaderValue};
 use rmcp::{
-    model::{
-        ClientJsonRpcMessage, CustomResult, GetExtensions, InitializeResult, RequestId,
-        ServerJsonRpcMessage, ServerResult,
-    },
+    model::{ClientJsonRpcMessage, GetExtensions, RequestId, ServerJsonRpcMessage},
     transport::streamable_http_client::{
         SseError, StreamableHttpClient, StreamableHttpError, StreamableHttpPostResponse,
     },
@@ -118,18 +115,14 @@ impl BoundedClient {
         let raw = response
             .result
             .ok_or_else(|| CoreError::other("MCP HTTP response has no result"))?;
-        let result = if initialize {
+        if initialize {
             evidence
                 .raw
                 .lock()
                 .unwrap()
                 .get_or_insert_with(|| raw.clone());
-            serde_json::from_value::<InitializeResult>(raw.clone())
-                .map(ServerResult::InitializeResult)
-                .unwrap_or_else(|_| ServerResult::CustomResult(CustomResult(raw)))
-        } else {
-            ServerResult::CustomResult(CustomResult(raw))
-        };
+        }
+        let result = crate::sdk::server_result(raw, initialize);
         Ok(ServerJsonRpcMessage::response(result, id))
     }
     fn sse(

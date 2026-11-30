@@ -3,9 +3,8 @@
 //! A [`McpTransport`] sends a JSON-RPC request and returns the response. The
 //! stdio transport spawns the server process and speaks newline-delimited
 //! JSON-RPC over stdin/stdout (the standard MCP stdio framing). Network
-//! transports (SSE/HTTP/WS) are represented by their config and wired to a real
-//! HTTP/WS client behind a feature in a later iteration; the trait keeps the
-//! client code transport-agnostic. A [`MockTransport`] enables full offline
+//! transports (HTTP/SSE) use the official SDK behind the `http` feature;
+//! the trait keeps client code transport-agnostic. A [`MockTransport`] enables offline
 //! testing of the client + registry.
 
 use std::collections::HashMap;
@@ -43,8 +42,9 @@ impl McpConnectionStatus {
 /// Sends JSON-RPC requests to an MCP server.
 #[async_trait]
 pub trait McpTransport: Send + Sync {
-    /// SDK-backed connections own their complete handshake. Other transports
-    /// retain the existing client lifecycle until their migration step.
+    /// SDK-backed connections own their complete handshake. Returning `None`
+    /// selects the SDK handshake adapter for a custom request/response transport;
+    /// it does not select a handwritten protocol implementation.
     async fn initialize_session(&self, _client_name: &str) -> Result<Option<serde_json::Value>> {
         Ok(None)
     }

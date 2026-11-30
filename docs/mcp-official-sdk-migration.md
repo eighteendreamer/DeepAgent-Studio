@@ -74,7 +74,23 @@
 - `cargo test --workspace --offline -j 1` 已尝试，编译至 AppCore 后以退出码 `-1` 结束，日志没有编译诊断或最终测试结果，原因未确认。本步不能宣称 workspace 全量通过；完整跨层验收仍需后续补跑。
 - 未执行 Desktop 构建/界面验收、外部真实 MCP/Cua/REA 服务、Rust 1.88 或 Linux/macOS 验证；本步没有 UI/Tauri 契约变更。
 
-第 4–5 步尚未实施，不能将两个 transport 的迁移等同于全部工具适配和跨层验收完成。
+### 第 4 步：统一工具适配与清理
+
+- SDK 客户端信息、协议广告版本和 list_changed handler 收敛到同一个构造入口；两种传输共用初始化/业务结果适配与 JSON-RPC 响应/错误投影。原始未知扩展继续交给现有 `ToolCallResult` 和宿主 metadata/image 投影，不直接序列化 SDK 的有损标准工具结果。
+- 删除 `McpClient` 内的旧握手 DTO、固定版本准入与手写 initialized 顺序。真实 stdio/HTTP 使用各自 SDK service；既有自定义 `McpTransport` 返回 `None` 时，使用 SDK 握手兼容适配，保留方法签名、原始初始化扩展与 typed transport 错误。兼容适配只关闭自己的握手 service，实际宿主连接留给后续业务调用；失败仍由现有 client 关闭 owner，没有旧协议实现 fallback。
+- 普通 registry 调用委托同一个携带 `ToolExecutionContext` 的派发入口；分页、schema/参数准入、owner/别名、目录快照与刷新、连接代际和重连继续复用已有 `McpClient`/`McpRegistry`/`ToolCatalog`/`ReconnectingTransport`，没有第二套工具注册或重试策略。
+- 删除无仓库调用方的手写 `SseFrames` 解析器、公共导出及仅测试旧解析器的三项测试。**辅助 API 兼容性变化：** 外部代码若引用 `deepagent_mcp::SseFrames` 或 `protocol::SseFrames`，需切换到 SDK/`sse-stream`；仓库内已全局检查，没有遗漏消费方。`MCP_PROTOCOL_VERSION` 留作历史兼容常量，生产协商使用 SDK。其余客户端、registry 和传输公共方法签名保持。
+- 新增同一合成 RPC 服务在 stdio/HTTP 两种真实连接上的工具链回归，经过 registry、adapter 和现有 ToolRegistry：验证分页与坏 schema 隔离、opaque cursor、插件式 owner 与稳定别名、Network 权限拒绝与参数拒绝不派发、deferred/source、图片宿主存储引用、私有 metadata/未知扩展、业务 `_meta`、JSON-RPC/工具错误、目录更新与冻结快照、运行取消及断连后的 unknown outcome 不重放、跨连接分页不发布混合目录。
+- README 同步到 SDK 架构与接口清理；配置、权限档位、审批、RunStore、插件管理和 UI 没有新增实现。
+
+本步验证：
+
+- `cargo test -p deepagent-mcp --features http --offline -j 1 --target-dir target/mcp-sdk-step2 --quiet -- --test-threads=1`：186 项通过、2 项辅助测试按设计忽略。新工具链回归的三组测试均实际执行 stdio 与 HTTP 两种模式；另有自定义 transport 初始化扩展/所有权、typed 超限失败保留与 owner 只关闭一次的回归。
+- `cargo clippy -p deepagent-mcp --all-targets --features http --offline -j 1 --target-dir target/mcp-sdk-step2 -- -D warnings`、`cargo check -p deepagent-mcp --no-default-features --offline -j 1 --target-dir target/mcp-sdk-step2`、`cargo fmt --all -- --check` 和本次 Rust 文件的单独格式检查通过。
+- 先执行 `cargo test -p deepagent-app-core --features web --offline -j 1 --test kernel_v2_e2e mcp_`，在 LLVM 编译该集成测试时内存不足，未运行到用例；同一时段 MCP 构建出现 Windows 页面文件不足（os error 1455）。随后单独、串行重跑 MCP 全套通过，未调整系统内存/页面文件、未停止其他任务进程或修改测试断言。
+- `cargo test --workspace --offline -j 1 --quiet -- --test-threads=1` 已执行，编译 `deepagent-app-core` 库时出现 `memory allocation of 1280 bytes failed`，命令退出码 101，未完成全仓测试；不能宣称 workspace 全量通过。未执行 Desktop 构建/界面验收、实际 Cua/REA、Rust 1.88 或 Linux/macOS；图片门槛在 MCP 层使用宿主 image store 测试实现验证引用与顺序，不能替代 AppCore 真实附件入库/模型发送的最终验收。
+
+第 5 步的完整跨层与交付验收仍需单独完成。
 
 ## 迁移中必须保留的边界
 

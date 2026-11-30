@@ -1,8 +1,8 @@
 //! Bounded native IO supplied to rmcp. No response waiter or request-id allocator.
 use super::*;
 use rmcp::model::{
-    ClientJsonRpcMessage, ClientNotification, ClientRequest, CustomResult, GetExtensions,
-    InitializeResult, RequestId, ServerJsonRpcMessage, ServerResult,
+    ClientJsonRpcMessage, ClientNotification, ClientRequest, GetExtensions, RequestId,
+    ServerJsonRpcMessage,
 };
 use rmcp::service::{RoleClient, RxJsonRpcMessage, TxJsonRpcMessage};
 use rmcp::transport::Transport;
@@ -168,16 +168,13 @@ pub(super) async fn read_messages(
                 };
                 ServerJsonRpcMessage::error(error, Some(id))
             } else if let Some(result) = response.result {
-                let sdk_result = if initialization {
+                if initialization {
                     *ledger.initialize_result.lock().unwrap() = Some(result.clone());
-                    match serde_json::from_value::<InitializeResult>(result.clone()) {
-                        Ok(result) => ServerResult::InitializeResult(result),
-                        Err(_) => ServerResult::CustomResult(CustomResult(result)),
-                    }
-                } else {
-                    ServerResult::CustomResult(CustomResult(result))
-                };
-                ServerJsonRpcMessage::response(sdk_result, id)
+                }
+                ServerJsonRpcMessage::response(
+                    crate::sdk::server_result(result, initialization),
+                    id,
+                )
             } else {
                 continue;
             };

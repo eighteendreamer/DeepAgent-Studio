@@ -66,7 +66,7 @@ pub use liveness::{
     LivenessConfig, LivenessProbe, DEFAULT_PING_FAILURE_LIMIT, DEFAULT_PING_INTERVAL,
     DEFAULT_PING_TIMEOUT,
 };
-pub use protocol::{McpToolDef, SseFrames, ToolCallResult, ToolsListResult};
+pub use protocol::{McpToolDef, ToolCallResult, ToolsListResult};
 pub use reconnect::{
     is_transport_closed_error, ConfigReconnectFactory, ReconnectFactory, ReconnectingTransport,
     DEFAULT_RECONNECT_BACKOFF,

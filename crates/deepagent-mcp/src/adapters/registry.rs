@@ -360,22 +360,7 @@ impl McpRegistry {
         namespaced: &str,
         arguments: serde_json::Value,
     ) -> Result<ToolCallResult> {
-        if !namespaced.starts_with("mcp__") {
-            return Err(CoreError::invalid(format!(
-                "not an MCP tool name: {namespaced}"
-            )));
-        }
-        let tool = self
-            .registered_tool(namespaced)
-            .ok_or_else(|| CoreError::not_found(format!("MCP tool '{namespaced}'")))?;
-        validate_tool_arguments(namespaced, &tool.input_schema, &arguments)?;
-        let connected = self
-            .servers
-            .get(&tool.server)
-            .ok_or_else(|| CoreError::not_found(format!("MCP server '{}'", tool.server)))?;
-        connected
-            .client
-            .call_tool(&tool.local_name, arguments)
+        self.invoke_with_context(namespaced, arguments, ToolExecutionContext::default())
             .await
     }
 
