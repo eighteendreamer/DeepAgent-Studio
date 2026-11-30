@@ -1,3 +1,6 @@
+#[path = "support/cny_pricing.rs"]
+mod cny_pricing_fixture;
+
 #[cfg(test)]
 #[path = "../../deepagent-models/tests/support/metadata.rs"]
 mod metadata_fixture;

@@ -105,7 +105,7 @@ async fn h87_corrupt_current_document_is_not_replaced_from_a_warm_cache() {
 }
 
 #[tokio::test]
-async fn h87_sequential_refresh_keeps_normal_preferences_and_prices() {
+async fn h87_sequential_refresh_keeps_normal_preferences_without_seeding_prices() {
     let (_directory, first, _second) = pair().await;
     first.set_sandbox_mode(SandboxMode::ReadOnly).unwrap();
     first.set_welcome_name("normal control").unwrap();
@@ -117,7 +117,7 @@ async fn h87_sequential_refresh_keeps_normal_preferences_and_prices() {
     let view = first.view().unwrap().unwrap();
     assert!(view.configured);
     assert_eq!(view.sandbox_mode, "read_only");
-    assert!(!view.pricing_catalog.models.is_empty());
+    assert!(view.pricing_catalog.models.is_empty());
     assert_eq!(first.welcome_name().unwrap(), "normal control");
 }
 

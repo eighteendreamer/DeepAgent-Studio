@@ -8084,24 +8084,12 @@ pub fn run() {
             }
 
             // Cost tracking: records per-run token cost over the shared DB and
-            // enforces optional daily/monthly budget limits. Read the same settings
-            // snapshot for first login, configured startup and later refreshes.
+            // enforces optional daily/monthly budget limits using persisted rates.
+            // No built-in prices are populated at startup.
             let cost = Arc::new(CostService::from_settings(
                 service.shared_database(),
                 settings_arc.clone(),
             ));
-
-            // Asynchronously refresh pricing in the background (non-blocking).
-            // Failure leaves the persisted catalog intact; a later login does
-            // not depend on this one-shot task to activate its prices.
-            {
-                let settings_for_pricing = settings_arc.clone();
-                tauri::async_runtime::spawn(async move {
-                    if let Err(error) = settings_for_pricing.refresh_pricing().await {
-                        eprintln!("startup pricing refresh unavailable: {error}");
-                    }
-                });
-            }
 
             // Archived conversations: app-level visibility index, separate from
             // the append-only event log.

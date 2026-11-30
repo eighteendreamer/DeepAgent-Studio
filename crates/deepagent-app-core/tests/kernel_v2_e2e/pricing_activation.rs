@@ -1,18 +1,16 @@
-//! First-login pricing activation through the same services the desktop owns.
+//! Startup/login/model discovery must not recreate the removed built-in CNY prices.
 
 use super::*;
-use deepagent_app_core::{BudgetConfig, CostSummary};
+use deepagent_app_core::CostSummary;
 use deepagent_persistence::cost_store::{CostStore, HistoricalCost};
 
 const MODEL: &str = "deepseek-flash";
-const EXPECTED_IDLE_COST: f64 = 0.000616;
 
 #[derive(Debug, Clone, Copy)]
 enum Activation {
     ConfiguredStartup,
     FirstLogin,
-    RefreshAfterLogin,
-    StartupRefreshAfterLogin,
+    ModelRefreshAfterLogin,
     FailedLoginRetry,
     LoginAgain,
     LegacyEmptyStartup,
@@ -38,10 +36,10 @@ impl HttpTransport for DiscoveryTransport {
 }
 
 #[derive(Debug, Default)]
-struct PricedUsageModel(Mutex<Vec<String>>);
+struct UsageModel(Mutex<Vec<String>>);
 
 #[async_trait]
-impl HttpTransport for PricedUsageModel {
+impl HttpTransport for UsageModel {
     async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
         let body: serde_json::Value = serde_json::from_str(&request.body)?;
         self.0
@@ -122,18 +120,6 @@ async fn observe_activation(activation: Activation) -> PricingObservation {
     // The production binding is shared by desktop startup and this regression.
     // Never manually deliver a catalog to CostService in this fixture.
     let cost = Arc::new(CostService::from_settings(db.clone(), settings.clone()));
-    if !matches!(
-        activation,
-        Activation::StartupRefreshAfterLogin | Activation::ConfiguredStartup
-    ) {
-        if let Err(error) = settings.refresh_pricing().await {
-            assert!(!matches!(
-                activation,
-                Activation::ConfiguredStartup | Activation::LegacyEmptyStartup
-            ));
-            assert!(error.to_string().contains("settings not initialized"));
-        }
-    }
 
     if matches!(activation, Activation::FailedLoginRetry) {
         discovery.0.store(true, Ordering::SeqCst);
@@ -164,15 +150,8 @@ async fn observe_activation(activation: Activation) -> PricingObservation {
             .model_name,
         MODEL
     );
-    let price = persisted.pricing_catalog.models.get(MODEL).unwrap();
-    assert!((price.calculate(1000, 100, 800, 200) - EXPECTED_IDLE_COST).abs() < 1e-12);
-    if matches!(
-        activation,
-        Activation::RefreshAfterLogin | Activation::StartupRefreshAfterLogin
-    ) {
-        settings.refresh_pricing().await.unwrap();
-    }
-    if matches!(activation, Activation::RefreshAfterLogin) {
+    assert!(persisted.pricing_catalog.models.is_empty());
+    if matches!(activation, Activation::ModelRefreshAfterLogin) {
         settings
             .harness_models()
             .fetch_models("deepseek")
@@ -185,12 +164,7 @@ async fn observe_activation(activation: Activation) -> PricingObservation {
             .await
             .unwrap();
     }
-    cost.set_budget(BudgetConfig {
-        daily_limit: Some(0.0005),
-        monthly_limit: None,
-    })
-    .unwrap();
-    let model = Arc::new(PricedUsageModel::default());
+    let model = Arc::new(UsageModel::default());
     let chat =
         ChatService::new(db.clone(), settings, model.clone(), root.path()).with_cost(cost.clone());
     let cost_events = Arc::new(Mutex::new(Vec::new()));
@@ -257,52 +231,85 @@ async fn observe_activation(activation: Activation) -> PricingObservation {
     assert_eq!(observed.first_summary.cache_miss_tokens, 200);
     assert_eq!(observed.first_rows.len(), 1);
     let row = &observed.first_rows[0];
-    assert_eq!(row.input_cache_hit_price, Some(0.02));
-    assert_eq!(row.input_cache_miss_price, Some(1.0));
-    assert_eq!(row.output_price, Some(4.0));
-    assert_eq!(
-        row.pricing_source.as_deref(),
-        Some("https://api-docs.deepseek.com/zh-cn/quick_start/pricing")
-    );
+    assert_eq!(row.input_cache_hit_price, None);
+    assert_eq!(row.input_cache_miss_price, None);
+    assert_eq!(row.output_price, None);
+    assert_eq!(row.pricing_source, None);
     assert!(observed.wire_models.iter().all(|model| model == MODEL));
+    let estimates = cost.session_usage_totals(&session).unwrap();
+    assert_eq!(estimates.input, 2000);
+    assert_eq!(estimates.unpriced_requests, 0);
+    assert!(
+        estimates.cost_usd.is_some_and(|amount| amount > 0.0),
+        "USD estimates remain available independently"
+    );
     eprintln!("pricing activation audit: activation={activation:?} observed={observed:?}");
     observed
 }
 
-fn assert_priced_and_next_run_blocked(observed: &PricingObservation) {
-    assert!(
-        (observed.first_summary.session_cost - EXPECTED_IDLE_COST).abs() < 1e-12
-            && observed.first_rows[0].cost_yuan == Some(EXPECTED_IDLE_COST)
-            && observed.cost_events == [Some(EXPECTED_IDLE_COST)]
-            && observed.wire_models == [MODEL]
-            && observed
-                .second_error
-                .as_deref()
-                .is_some_and(|error| error.contains("daily budget exhausted")),
-        "successful settings activation did not reach the live cost/budget owner: {observed:?}"
-    );
+fn assert_usage_is_saved_without_builtin_prices(observed: &PricingObservation) {
+    assert_eq!(observed.first_summary.session_cost, 0.0);
+    assert_eq!(observed.first_rows[0].cost_yuan, None);
+    assert_eq!(observed.cost_events, [None, None]);
+    assert_eq!(observed.wire_models, [MODEL, MODEL]);
+    assert!(observed.second_error.is_none());
 }
 
 #[tokio::test]
-async fn configured_startup_and_explicit_pricing_refresh_book_usage_and_enforce_budget() {
-    for activation in [Activation::ConfiguredStartup, Activation::RefreshAfterLogin] {
-        assert_priced_and_next_run_blocked(&observe_activation(activation).await);
+async fn configured_startup_and_model_refresh_do_not_seed_prices() {
+    for activation in [
+        Activation::ConfiguredStartup,
+        Activation::ModelRefreshAfterLogin,
+    ] {
+        assert_usage_is_saved_without_builtin_prices(&observe_activation(activation).await);
     }
 }
 
 #[tokio::test]
-async fn audit_first_login_activates_pricing_before_the_first_model_call() {
-    assert_priced_and_next_run_blocked(&observe_activation(Activation::FirstLogin).await);
+async fn first_login_records_tokens_without_inventing_cny_prices() {
+    assert_usage_is_saved_without_builtin_prices(&observe_activation(Activation::FirstLogin).await);
 }
 
 #[tokio::test]
-async fn pricing_activation_handles_late_refresh_failure_retry_relogin_and_legacy_startup() {
+async fn retry_relogin_and_legacy_startup_do_not_recreate_prices() {
     for activation in [
-        Activation::StartupRefreshAfterLogin,
         Activation::FailedLoginRetry,
         Activation::LoginAgain,
         Activation::LegacyEmptyStartup,
     ] {
-        assert_priced_and_next_run_blocked(&observe_activation(activation).await);
+        assert_usage_is_saved_without_builtin_prices(&observe_activation(activation).await);
     }
+}
+
+#[tokio::test]
+async fn existing_explicit_catalog_remains_compatible_without_auto_refresh() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(Database::open(root.path().join("state.sqlite")).unwrap());
+    let settings = SettingsService::new(
+        db.clone(),
+        Arc::new(MockTransport::with_get_json(DISCOVERY)),
+        Arc::new(MemorySecretStore::new()),
+    );
+    crate::registry_fixture::configure(&settings, "offline-audit-placeholder")
+        .await
+        .unwrap();
+    assert!(settings
+        .load()
+        .unwrap()
+        .unwrap()
+        .pricing_catalog
+        .models
+        .is_empty());
+    crate::cny_pricing_fixture::install(&db);
+    let before = settings.load().unwrap().unwrap().pricing_catalog;
+    settings
+        .harness_models()
+        .fetch_models("deepseek")
+        .await
+        .unwrap();
+    settings
+        .set_welcome_name("normal preference change")
+        .unwrap();
+    assert_eq!(settings.load().unwrap().unwrap().pricing_catalog, before);
+    assert_eq!(before.source_url, "synthetic-test-fixture");
 }

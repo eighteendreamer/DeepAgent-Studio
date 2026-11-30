@@ -110,6 +110,7 @@ async fn observe_route(
         .harness_models()
         .select_model("deepseek", primary)
         .unwrap();
+    crate::cny_pricing_fixture::install(&db);
     let prices = settings.load().unwrap().unwrap().pricing_catalog.models;
     assert_eq!(prices[FLASH].calculate(1000, 100, 800, 200), 0.000616);
     assert_eq!(prices[PRO].calculate(1000, 100, 800, 200), 0.002370);

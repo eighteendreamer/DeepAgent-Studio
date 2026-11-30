@@ -55,48 +55,6 @@ impl ModelPricing {
     }
 }
 
-/// Emergency fallback DeepSeek pricing snapshot (RMB / 1M tokens).
-///
-/// This snapshot is used when dynamic official pricing refresh is unavailable.
-/// The UI never reads these constants directly.
-pub fn default_pricing() -> HashMap<String, ModelPricing> {
-    let mut m = HashMap::new();
-    m.insert(
-        "deepseek-v4-flash".into(),
-        ModelPricing {
-            input_cache_hit_per_million: 0.02,
-            input_cache_miss_per_million: 1.0,
-            output_per_million: 2.0,
-        },
-    );
-    m.insert(
-        "deepseek-v4-pro".into(),
-        ModelPricing {
-            input_cache_hit_per_million: 0.025,
-            input_cache_miss_per_million: 3.0,
-            output_per_million: 6.0,
-        },
-    );
-    m.insert(
-        "deepseek-reasoner".into(),
-        ModelPricing {
-            input_cache_hit_per_million: 0.02,
-            input_cache_miss_per_million: 4.0,
-            output_per_million: 16.0,
-        },
-    );
-    // Deprecated aliases are mapped to the currently compatible v4 roles.
-    m.insert(
-        "deepseek-chat".into(),
-        ModelPricing {
-            input_cache_hit_per_million: 0.02,
-            input_cache_miss_per_million: 1.0,
-            output_per_million: 2.0,
-        },
-    );
-    m
-}
-
 /// Budget configuration (optional limits, RMB/CNY).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct BudgetConfig {
@@ -390,7 +348,7 @@ impl CostService {
             input_cache_hit_price: snapshot.map(|s| s.0),
             input_cache_miss_price: snapshot.map(|s| s.1),
             output_price: snapshot.map(|s| s.2),
-            pricing_source: Some("https://api-docs.deepseek.com/zh-cn/quick_start/pricing"),
+            pricing_source: snapshot.map(|_| "configured-cny-pricing"),
         })
     }
 
@@ -461,11 +419,10 @@ impl CostService {
             return Ok(pricing);
         }
 
-        // No fuzzy fallback: if the exact model isn't in the official catalog,
-        // billing cannot proceed. This enforces "pricing must come from official
-        // dynamic data, never hardcoded guesses".
+        // CNY ledger prices must be explicitly available. Keep unpriced token
+        // usage rather than synthesizing a price from the USD estimate table.
         Err(CoreError::invalid(format!(
-            "no official pricing for model '{model}'; refresh pricing via settings"
+            "no configured CNY pricing for model '{model}'"
         )))
     }
 
@@ -768,6 +725,23 @@ mod tests {
         }
     }
 
+    // Synthetic rates for ledger tests, deliberately unavailable to production.
+    fn fixture_pricing() -> HashMap<String, ModelPricing> {
+        ["deepseek-v4-flash", "deepseek-chat"]
+            .into_iter()
+            .map(|model| {
+                (
+                    model.into(),
+                    ModelPricing {
+                        input_cache_hit_per_million: 0.02,
+                        input_cache_miss_per_million: 1.0,
+                        output_per_million: 2.0,
+                    },
+                )
+            })
+            .collect()
+    }
+
     #[test]
     fn pricing_calculation() {
         let p = ModelPricing {
@@ -783,7 +757,7 @@ mod tests {
     #[test]
     fn record_and_summary() {
         let svc = service();
-        svc.set_pricing(default_pricing());
+        svc.set_pricing(fixture_pricing());
         let cost = svc
             .record(CostRecordRequest {
                 session_id: "ses_1".to_string(),
@@ -808,7 +782,7 @@ mod tests {
     #[test]
     fn budget_enforcement() {
         let svc = service();
-        svc.set_pricing(default_pricing());
+        svc.set_pricing(fixture_pricing());
         svc.set_budget(BudgetConfig {
             daily_limit: Some(0.001),
             monthly_limit: None,
@@ -836,7 +810,7 @@ mod tests {
     #[test]
     fn deprecated_chat_alias_uses_flash_pricing() {
         let svc = service();
-        svc.set_pricing(default_pricing());
+        svc.set_pricing(fixture_pricing());
         let cost = svc
             .record(CostRecordRequest {
                 session_id: "ses_1".to_string(),

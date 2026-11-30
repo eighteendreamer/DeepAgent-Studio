@@ -140,6 +140,7 @@ async fn hook_settings(db: Arc<Database>, kind: HookKind) -> Arc<SettingsService
     crate::registry_fixture::configure(&settings, "offline-audit-placeholder")
         .await
         .unwrap();
+    crate::cny_pricing_fixture::install(&db);
     settings
         .harness_models()
         .select_model("deepseek", MODEL)
