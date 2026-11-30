@@ -57,6 +57,13 @@ pub fn identity() -> String {
     )
 }
 impl Node {
+    pub fn empty() -> Self {
+        Self::Pane {
+            id: identity(),
+            tabs: vec![],
+            active: String::new(),
+        }
+    }
     pub fn pane(tab: String) -> Self {
         Self::Pane {
             id: identity(),
@@ -89,7 +96,7 @@ impl Node {
         self.panes()
             .into_iter()
             .filter_map(|p| match p {
-                Self::Pane { active, .. } => Some(active.as_str()),
+                Self::Pane { active, .. } if !active.is_empty() => Some(active.as_str()),
                 _ => None,
             })
             .collect()
@@ -257,8 +264,16 @@ impl Node {
 }
 impl Saved {
     pub fn validate(&self) -> Result<(), String> {
-        if self.version != 1 || self.tabs.is_empty() || self.tabs.len() > MAX_TABS {
+        if self.version != 1 || self.tabs.len() > MAX_TABS {
             return Err("终端布局版本或标签数量无效".into());
+        }
+        if self.tabs.is_empty() {
+            return if matches!(&self.layout, Node::Pane {id, tabs, active} if !id.is_empty() && id.len() <= 100 && tabs.is_empty() && active.is_empty())
+            {
+                Ok(())
+            } else {
+                Err("空终端布局无效".into())
+            };
         }
         let mut specs = BTreeSet::new();
         for tab in &self.tabs {
@@ -340,7 +355,11 @@ impl Saved {
                 Node::Pane { tabs, active, .. } => Node::Pane {
                     id: identity(),
                     tabs: tabs.iter().map(|id| ids[id].clone()).collect(),
-                    active: ids[active].clone(),
+                    active: if active.is_empty() {
+                        String::new()
+                    } else {
+                        ids[active].clone()
+                    },
                 },
                 Node::Split {
                     axis,
@@ -471,5 +490,20 @@ mod tests {
         assert!(matches!(moved.panes()[1],Node::Pane{tabs,..} if tabs==&["a","d"]));
         assert!(moved.move_tab("external", &pane, None).is_err());
         assert!(moved.move_tab("a", "missing", None).is_err());
+    }
+    #[test]
+    fn terminal_layout_accepts_only_one_empty_root_without_orphan_tabs() {
+        let mut saved = Saved {
+            version: 1,
+            tabs: vec![],
+            layout: Node::empty(),
+        };
+        saved.validate().unwrap();
+        assert!(saved.layout.active_tabs().is_empty());
+        saved.remap().validate().unwrap();
+        saved
+            .layout
+            .append(saved.layout.id().to_string().as_str(), "orphan".into());
+        assert!(saved.validate().is_err());
     }
 }

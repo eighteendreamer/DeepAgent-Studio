@@ -4,6 +4,16 @@ use crate::features::terminal::layout::{Direction, MAX_TABS};
 impl Workspace {
     pub fn add(&mut self, direction: Option<Direction>, w: &mut Window, cx: &mut Context<Self>) {
         let Some(spec) = self.specs.iter().find(|s| s.id == self.focused).cloned() else {
+            if self.tabs.is_empty() {
+                self.add_at(
+                    self.default_connection.0.clone(),
+                    self.default_connection.1,
+                    String::new(),
+                    None,
+                    w,
+                    cx,
+                );
+            }
             return;
         };
         let Some(generation) = self.generations.get(&self.focused).copied() else {
@@ -131,18 +141,16 @@ impl Workspace {
         cx.notify();
     }
     pub fn request_close(&mut self, id: String, w: &mut Window, cx: &mut Context<Self>) {
-        if self.tabs.len() <= 1 || !self.tabs.contains_key(&id) || self.busy || self.retired {
+        if !self.tabs.contains_key(&id) || self.busy || self.retired {
             return;
         }
         self.open_prompt(Prompt::Close(id), w, cx);
     }
     pub fn confirm_close(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        if self.tabs.len() <= 1 {
+        if !self.tabs.contains_key(id) {
             return;
         }
-        let Some(layout) = self.layout.clone().remove(id) else {
-            return;
-        };
+        let layout = self.layout.clone().remove(id).unwrap_or_else(Node::empty);
         if let Some(view) = self.tabs.remove(id) {
             view.update(cx, |p, cx| p.close(w, cx));
         }
@@ -150,7 +158,13 @@ impl Workspace {
         self.specs.retain(|s| s.id != id);
         self.layout = layout;
         if self.focused == id {
-            self.focused = self.layout.active_tabs()[0].into();
+            self.focused = self
+                .layout
+                .active_tabs()
+                .first()
+                .copied()
+                .unwrap_or_default()
+                .into();
         }
         self.changed(w, cx);
     }
@@ -212,7 +226,13 @@ impl Workspace {
                         p.generations = generations;
                         p.layout = requested.layout;
                         p.specs = requested.tabs;
-                        p.focused = p.layout.active_tabs()[0].into();
+                        p.focused = p
+                            .layout
+                            .active_tabs()
+                            .first()
+                            .copied()
+                            .unwrap_or_default()
+                            .into();
                         p.saved = None;
                         for spec in &p.specs {
                             let view = p.mount(spec, p.generations[&spec.id], w, cx);

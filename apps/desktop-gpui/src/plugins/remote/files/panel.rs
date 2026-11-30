@@ -26,6 +26,7 @@ pub(super) struct FilePanel {
     pub scroll: UniformListScrollHandle,
     pub list_focus: FocusHandle,
     focused_row: Option<usize>,
+    pub(super) context_row: Option<usize>,
     pub saved: BTreeMap<String, Saved>,
     pub busy: bool,
     pub error: Option<String>,
@@ -39,7 +40,31 @@ pub(super) struct FilePanel {
 }
 impl EventEmitter<OpenTerminal> for FilePanel {}
 impl EventEmitter<super::Requested> for FilePanel {}
+impl EventEmitter<super::PanelInteracted> for FilePanel {}
 impl FilePanel {
+    pub(super) fn menu_revision(&self) -> u64 {
+        self.revision
+    }
+    pub(super) fn context_select(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.retired || self.busy || self.error.is_some() {
+            return;
+        }
+        let Some(entry) = self
+            .listing
+            .as_ref()
+            .and_then(|l| l.files.entries.get(index))
+        else {
+            return;
+        };
+        if !self.selected.contains(&entry.path) {
+            self.select(index, false, cx);
+        } else {
+            self.focused_row = Some(index);
+            cx.emit(super::PanelInteracted);
+        }
+        self.context_row = Some(index);
+        cx.notify();
+    }
     pub fn selection(&self) -> Option<backend::file_ops::Selection> {
         if self.retired || self.busy || self.error.is_some() {
             return None;
@@ -82,6 +107,7 @@ impl FilePanel {
             scroll: UniformListScrollHandle::new(),
             list_focus: cx.focus_handle(),
             focused_row: None,
+            context_row: None,
             saved: BTreeMap::new(),
             busy: true,
             error: None,
@@ -314,6 +340,7 @@ impl FilePanel {
         cx.notify();
     }
     fn reorder(&mut self, cx: &App) {
+        self.context_row = None;
         self.visible = self
             .listing
             .as_ref()
@@ -339,6 +366,8 @@ impl FilePanel {
         };
         let path = e.path.clone();
         self.focused_row = Some(index);
+        self.context_row = None;
+        cx.emit(super::PanelInteracted);
         if !multiple {
             self.selected.clear();
             self.selected.insert(path);

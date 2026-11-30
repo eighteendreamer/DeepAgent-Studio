@@ -117,7 +117,7 @@ impl Workspace {
             ContextMenuItem::new("close", "关闭终端标签")
                 .icon(IconName::X)
                 .destructive(true)
-                .disabled(locked || self.tabs.len() <= 1)
+                .disabled(locked)
                 .on_select(move |_, w, cx| {
                     let _ = owner.update(cx, |p, cx| p.request_close(target.clone(), w, cx));
                 }),
@@ -163,6 +163,7 @@ impl Workspace {
                                 let tab = spec.id.clone();
                                 let pane = pane.clone();
                                 let before = tab.clone();
+                                let close = tab.clone();
                                 let drag = TabDrag {
                                     tab: tab.clone(),
                                     workspace,
@@ -194,6 +195,9 @@ impl Workspace {
                                     .px_2()
                                     .flex()
                                     .items_center()
+                                    .gap_1()
+                                    .border_1()
+                                    .border_color(cx.theme().border)
                                     .cursor_pointer()
                                     .flex_shrink_0()
                                     .when(spec.id == active, |d| d.bg(cx.theme().secondary))
@@ -207,13 +211,35 @@ impl Workspace {
                                     .on_drop(cx.listener(move |p, drag: &TabDrag, w, cx| {
                                         if drag.workspace == cx.entity_id() {
                                             p.move_tab(&drag.tab, &pane, Some(&before), w, cx);
+                                            cx.stop_propagation();
                                         }
                                     }))
                                     .child(div().max_w(px(160.)).truncate().child(label))
+                                    .child(
+                                        div()
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                                cx.stop_propagation()
+                                            })
+                                            .child(
+                                                Button::new(format!(
+                                                    "terminal-tab-close-{}",
+                                                    spec.id
+                                                ))
+                                                .variant(ButtonVariant::Ghost)
+                                                .size(ButtonSize::Sm)
+                                                .icon(IconName::X)
+                                                .accessibility_label(format!("关闭 {}", spec.name))
+                                                .disabled(busy)
+                                                .on_click(cx.listener(move |p, _, w, cx| {
+                                                    cx.stop_propagation();
+                                                    p.request_close(close.clone(), w, cx);
+                                                })),
+                                            ),
+                                    )
                             }),
                     ),
             )
-            .child(self.menu(active, cx))
+            .when(!tabs.is_empty(), |d| d.child(self.menu(active, cx)))
             .child(
                 Button::new(format!("terminal-new-{id}"))
                     .variant(ButtonVariant::Ghost)
@@ -257,7 +283,17 @@ impl Workspace {
                     .flex_1()
                     .min_h_0()
                     .relative()
-                    .child(self.tabs[active].clone()),
+                    .when_some(self.tabs.get(active).cloned(), |d, view| d.child(view))
+                    .when(tabs.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .id("terminal-empty")
+                                .test_support()
+                                .p_4()
+                                .text_sm()
+                                .child("暂无终端，点击 + 新建"),
+                        )
+                    }),
             )
             .into_any_element()
     }

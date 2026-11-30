@@ -1,4 +1,5 @@
 mod conflicts;
+mod context_menu;
 mod decision_view;
 mod editor_view;
 mod model;
@@ -25,6 +26,7 @@ pub(super) enum PanelAction {
     Editor,
 }
 pub(super) struct Requested(pub PanelAction);
+pub(super) struct PanelInteracted;
 #[derive(Clone)]
 pub(super) enum Decision {
     File(
@@ -87,6 +89,15 @@ impl FileWorkspace {
             .detach();
         }
         for (panel, from_left) in [(&left, true), (&right, false)] {
+            cx.subscribe(panel, move |p, _, _: &PanelInteracted, cx| {
+                let other = if from_left { &p.right } else { &p.left };
+                other.update(cx, |p, cx| {
+                    if p.context_row.take().is_some() {
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
             cx.subscribe_in(panel, w, move |p, _, e: &Requested, w, cx| {
                 p.request(from_left, e.0, w, cx)
             })

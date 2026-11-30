@@ -151,7 +151,7 @@ impl FilePanel {
         let entry = &self.listing.as_ref().unwrap().files.entries[index];
         let selected = self.selected.contains(&entry.path);
         let side = self.side;
-        div()
+        let row = div()
             .id(format!("{side}-file-row-{index}"))
             .test_support()
             .h(px(32.))
@@ -161,6 +161,14 @@ impl FilePanel {
             .gap_1()
             .px_1()
             .rounded(px(4.))
+            // Arc's default primary-click trigger must not replace row selection.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |p, _, _, cx| {
+                    p.context_select(index, cx);
+                }),
+            )
             .when(selected, |d| d.bg(cx.theme().secondary))
             .child(
                 arc_gpui::ui::Checkbox::new(format!("{side}-file-check-{index}"))
@@ -216,11 +224,10 @@ impl FilePanel {
                                 .child(format!("{} B", entry.size_bytes.as_deref().unwrap_or("?"))),
                         )
                     }),
-            )
-            .into_any_element()
+            );
+        self.context_menu(index, row, cx).into_any_element()
     }
     fn footer(&self, cx: &Context<Self>) -> AnyElement {
-        let disabled = self.selected.is_empty() || self.busy || self.error.is_some();
         div()
             .flex()
             .items_center()
@@ -229,43 +236,7 @@ impl FilePanel {
             .border_color(cx.theme().border)
             .p_1()
             .flex_shrink_0()
-            .child(
-                Button::new(self.id("copy-name"))
-                    .variant(ButtonVariant::Ghost)
-                    .size(ButtonSize::Sm)
-                    .label("复制名称")
-                    .disabled(disabled)
-                    .on_click(cx.listener(|p, _, _, cx| p.copy(false, cx))),
-            )
-            .child(
-                Button::new(self.id("copy-path"))
-                    .variant(ButtonVariant::Ghost)
-                    .size(ButtonSize::Sm)
-                    .label("复制路径")
-                    .disabled(disabled)
-                    .on_click(cx.listener(|p, _, _, cx| p.copy(true, cx))),
-            )
             .child(div().flex_1())
-            .children(
-                [
-                    ("properties", "属性", super::PanelAction::Properties),
-                    ("extract", "解压", super::PanelAction::Extract),
-                    ("editor", "外部编辑", super::PanelAction::Editor),
-                ]
-                .into_iter()
-                .map(|(id, label, action)| {
-                    Button::new(self.id(id))
-                        .variant(ButtonVariant::Ghost)
-                        .size(ButtonSize::Sm)
-                        .label(label)
-                        .disabled(
-                            disabled
-                                || self.selected.len() != 1
-                                || self.endpoint == FileEndpoint::Local,
-                        )
-                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(super::Requested(action))))
-                }),
-            )
             .child(
                 div()
                     .id(self.id("count"))

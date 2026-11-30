@@ -5,7 +5,7 @@ use crate::backend::{
 use gpui_kit::{
     component::WindowExt,
     px, size,
-    test::{TestAppContextExt, TestWindowExt},
+    test::{TestAppContextExt, TestEventExt, TestQueryExt, TestWindowExt},
     AnyWindowHandle, App, AppContext, Bounds, ElementId, Entity, ScrollStrategy, TestAppContext,
     Window, WindowBounds, WindowOptions,
 };
@@ -122,6 +122,41 @@ fn option(id: &str, value: &str) -> ElementId {
         format!("option-{value}").into(),
     )
 }
+async fn context_action(
+    cx: &mut TestAppContext,
+    h: AnyWindowHandle,
+    panel: &Entity<super::panel::FilePanel>,
+    index: usize,
+    action: &str,
+) {
+    let root = cx
+        .update_window(h, |_, w, cx| {
+            let p = panel.read(cx);
+            let position = w
+                .find(format!("{}-file-entry-{index}", p.side))
+                .bounds()
+                .center();
+            let root = p.menu_id(index);
+            w.pointer_down(position, gpui_kit::MouseButton::Right, cx);
+            w.pointer_up(position, gpui_kit::MouseButton::Right, cx);
+            root
+        })
+        .unwrap();
+    let item = ElementId::NamedChild(
+        ElementId::from(root.clone()).into(),
+        format!("item-{action}").into(),
+    );
+    cx.wait_for(h, Duration::from_secs(3), |w, _| {
+        w.try_find(item.clone()).is_some_and(|e| e.visible())
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| w.click(item.clone(), cx))
+        .unwrap();
+    cx.wait_for(h, Duration::from_secs(3), |w, _| {
+        w.try_find(item.clone()).is_none()
+    })
+    .await;
+}
 
 #[gpui_kit::test]
 async fn native_file_ops_ui_copy_preview_progress_and_property_dialog(cx: &mut TestAppContext) {
@@ -187,25 +222,27 @@ async fn native_file_ops_ui_copy_preview_progress_and_property_dialog(cx: &mut T
             .is_some_and(|l| l.files.entries.iter().any(|e| e.name == "本地.txt"))
     })
     .await;
-    cx.update_window(h, |_, w, cx| {
-        assert!(w.try_find("files-transfer-list").is_none());
-        w.click("files-transfer-toggle", cx);
-        assert!(p.read(cx).expanded);
-        let right = p.read(cx).right.clone();
-        let index = right
-            .read(cx)
-            .listing
-            .as_ref()
-            .unwrap()
-            .files
-            .entries
-            .iter()
-            .position(|e| e.name == "中文.txt")
-            .unwrap();
-        w.click(format!("right-file-entry-{index}"), cx);
-        w.click("right-properties", cx);
-    })
-    .unwrap();
+    let (right, index) = cx
+        .update_window(h, |_, w, cx| {
+            assert!(w.try_find("files-transfer-list").is_none());
+            w.click("files-transfer-toggle", cx);
+            assert!(p.read(cx).expanded);
+            let right = p.read(cx).right.clone();
+            let index = right
+                .read(cx)
+                .listing
+                .as_ref()
+                .unwrap()
+                .files
+                .entries
+                .iter()
+                .position(|e| e.name == "中文.txt")
+                .unwrap();
+            w.click(format!("right-file-entry-{index}"), cx);
+            (right, index)
+        })
+        .unwrap();
+    context_action(cx, h, &right, index, "properties").await;
     cx.wait_for(h, Duration::from_secs(10), |_, cx| {
         p.read(cx)
             .dialog
@@ -360,12 +397,30 @@ async fn file_workspace_browses_both_endpoints_selects_copies_and_persists(
             .position(|e| e.name == "中文.txt")
             .unwrap();
         w.click(format!("right-file-entry-{index}"), cx);
-        w.click("right-copy-name", cx);
+    })
+    .unwrap();
+    let right = cx.update(|cx| p.read(cx).right.clone());
+    let index = cx.update(|cx| {
+        right
+            .read(cx)
+            .listing
+            .as_ref()
+            .unwrap()
+            .files
+            .entries
+            .iter()
+            .position(|e| e.name == "中文.txt")
+            .unwrap()
+    });
+    context_action(cx, h, &right, index, "copy-name").await;
+    cx.update(|cx| {
         assert_eq!(
             cx.read_from_clipboard().unwrap().text().as_deref(),
             Some("中文.txt")
         );
-        w.click("right-copy-path", cx);
+    });
+    context_action(cx, h, &right, index, "copy-path").await;
+    cx.update_window(h, |_, w, cx| {
         assert_eq!(
             cx.read_from_clipboard().unwrap().text().as_deref(),
             Some("/home/fixture/中文.txt")
@@ -517,6 +572,160 @@ async fn file_workspace_browses_both_endpoints_selects_copies_and_persists(
 }
 
 #[gpui_kit::test]
+async fn file_context_menu_right_click_targets_both_panels_without_changing_primary_clicks(
+    cx: &mut TestAppContext,
+) {
+    let (h, p, _server, _dir) = open(cx).await;
+    for side in ["left", "right"] {
+        let panel = cx.update(|cx| {
+            if side == "left" {
+                p.read(cx).left.clone()
+            } else {
+                p.read(cx).right.clone()
+            }
+        });
+        let (file, directory) = cx.update(|cx| {
+            let entries = &panel.read(cx).listing.as_ref().unwrap().files.entries;
+            (
+                entries
+                    .iter()
+                    .position(|e| !e.is_dir && !e.is_symlink && e.name.ends_with(".txt"))
+                    .unwrap(),
+                entries
+                    .iter()
+                    .position(|e| e.is_dir && !e.is_symlink)
+                    .unwrap(),
+            )
+        });
+        cx.update_window(h, |_, w, cx| {
+            for old in ["copy-name", "copy-path", "properties", "extract", "editor"] {
+                assert!(w.try_find(format!("{side}-{old}")).is_none());
+            }
+            w.click(format!("{side}-file-entry-{file}"), cx);
+            let menu = ElementId::NamedChild(
+                ElementId::from(panel.read(cx).menu_id(file)).into(),
+                "menu".into(),
+            );
+            assert!(
+                w.try_find(menu).is_none(),
+                "a primary click selects without opening the menu"
+            );
+        })
+        .unwrap();
+        // Right-clicking an unselected directory changes only this panel's target.
+        context_action(cx, h, &panel, directory, "copy-path").await;
+        cx.update_window(h, |_, w, cx| {
+            let path = panel.read(cx).listing.as_ref().unwrap().files.entries[directory]
+                .path
+                .clone();
+            assert_eq!(
+                cx.read_from_clipboard().unwrap().text().as_deref(),
+                Some(path.as_str())
+            );
+            assert_eq!(
+                panel.read(cx).selected,
+                std::collections::BTreeSet::from([path])
+            );
+            let point = w
+                .find(format!("{side}-file-entry-{directory}"))
+                .bounds()
+                .center();
+            w.pointer_down(point, gpui_kit::MouseButton::Right, cx);
+            w.pointer_up(point, gpui_kit::MouseButton::Right, cx);
+        })
+        .unwrap();
+        let root = cx.update(|cx| panel.read(cx).menu_id(directory));
+        let item = |key: &str| {
+            ElementId::NamedChild(
+                ElementId::from(root.clone()).into(),
+                format!("item-{key}").into(),
+            )
+        };
+        cx.wait_for(h, Duration::from_secs(3), |w, _| {
+            w.try_find(item("extract")).is_some_and(|e| e.visible())
+        })
+        .await;
+        cx.update_window(h, |_, w, cx| {
+            // Arc renders MenuItem rather than Button; verify disabled behavior
+            // through real clicks instead of assuming a Button disabled attribute.
+            w.click(item("extract"), cx);
+            w.click(item("editor"), cx);
+            if side == "left" {
+                w.click(item("properties"), cx);
+            }
+            assert!(p.read(cx).dialog.is_none());
+            let bounds = w.find(format!("{side}-file-entry-{directory}")).bounds();
+            let outside = gpui_kit::point(bounds.left() + px(8.), bounds.center().y);
+            w.pointer_down(outside, gpui_kit::MouseButton::Left, cx);
+            w.pointer_up(outside, gpui_kit::MouseButton::Left, cx);
+        })
+        .unwrap();
+        cx.wait_for(h, Duration::from_secs(3), |w, _| {
+            w.try_find(item("extract")).is_none()
+        })
+        .await;
+        context_action(cx, h, &panel, file, "copy-name").await;
+        // A directory reload retires the keyed menu rather than reusing it for another row.
+        cx.update_window(h, |_, w, cx| {
+            let point = w
+                .find(format!("{side}-file-entry-{file}"))
+                .bounds()
+                .center();
+            w.pointer_down(point, gpui_kit::MouseButton::Right, cx);
+            w.pointer_up(point, gpui_kit::MouseButton::Right, cx);
+        })
+        .unwrap();
+        let root = cx.update(|cx| panel.read(cx).menu_id(file));
+        let stale = ElementId::NamedChild(ElementId::from(root).into(), "item-copy-name".into());
+        cx.wait_for(h, Duration::from_secs(3), |w, _| {
+            w.try_find(stale.clone()).is_some_and(|e| e.visible())
+        })
+        .await;
+        cx.update_window(h, |_, w, cx| panel.update(cx, |p, cx| p.refresh(w, cx)))
+            .unwrap();
+        cx.wait_for(h, Duration::from_secs(10), |w, cx| {
+            !panel.read(cx).busy && w.try_find(stale.clone()).is_none()
+        })
+        .await;
+    }
+    // Opening another row/panel replaces the previous menu, including without a left click.
+    for (left, index) in [(true, 0), (true, 1), (false, 0)] {
+        cx.update_window(h, |_, w, cx| {
+            let side = if left { "left" } else { "right" };
+            let bounds = w.find(format!("{side}-file-entry-{index}")).bounds();
+            let point = if left && index == 1 {
+                gpui_kit::point(bounds.left() + px(8.), bounds.center().y)
+            } else {
+                bounds.center()
+            };
+            w.pointer_down(point, gpui_kit::MouseButton::Right, cx);
+            w.pointer_up(point, gpui_kit::MouseButton::Right, cx);
+        })
+        .unwrap();
+        cx.wait_for(h, Duration::from_secs(3), |w, cx| {
+            let panel = if left {
+                &p.read(cx).left
+            } else {
+                &p.read(cx).right
+            };
+            let menu = ElementId::NamedChild(
+                ElementId::from(panel.read(cx).menu_id(index)).into(),
+                "menu".into(),
+            );
+            w.try_find(menu).is_some_and(|e| e.visible())
+                && w.find_all_by_role(gpui_kit::Role::Menu).len() == 1
+        })
+        .await;
+    }
+    cx.update_window(h, |_, w, cx| w.click("left-file-entry-0", cx))
+        .unwrap();
+    cx.wait_for(h, Duration::from_secs(3), |w, _| {
+        w.find_all_by_role(gpui_kit::Role::Menu).is_empty()
+    })
+    .await;
+}
+
+#[gpui_kit::test]
 async fn file_workspace_rejects_late_results_errors_recover_and_virtualizes_10000_rows(
     cx: &mut TestAppContext,
 ) {
@@ -559,7 +768,8 @@ async fn file_workspace_rejects_late_results_errors_recover_and_virtualizes_1000
     })
     .await;
     cx.update_window(h, |_, w, cx| {
-        assert!(w.find("right-copy-path").disabled().unwrap());
+        assert!(p.read(cx).right.read(cx).selection().is_none());
+        assert!(w.try_find("right-copy-path").is_none());
         w.clear_notifications(cx);
         enter(w, "right-path", "/many", cx);
     })

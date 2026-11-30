@@ -77,6 +77,94 @@ fn send(
     });
 }
 #[gpui_kit::test]
+async fn native_terminal_workspace_tag_close_buttons_preserve_other_sessions_and_allow_empty(
+    cx: &mut TestAppContext,
+) {
+    let (h, p, server, _dir, _) = open(cx).await;
+    let first = cx
+        .update_window(h, |_, w, cx| {
+            let first = p.read(cx).focused.clone();
+            p.update(cx, |p, cx| p.add(None, w, cx));
+            first
+        })
+        .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |_, cx| {
+        p.read(cx)
+            .tabs
+            .values()
+            .all(|t| t.read(cx).state() == backend::terminal::State::Running)
+    })
+    .await;
+    let survivor = cx.update(|cx| p.read(cx).focused.clone());
+    cx.update_window(h, |_, w, cx| {
+        w.click(format!("terminal-tab-close-{first}"), cx);
+        assert_eq!(
+            p.read(cx).focused,
+            survivor,
+            "closing a background tab must not activate it"
+        );
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(3), |w, _| {
+        w.try_find("terminal-workspace-dialog")
+            .is_some_and(|d| d.visible())
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| w.click("terminal-workspace-cancel", cx))
+        .unwrap();
+    cx.wait_for(h, Duration::from_secs(3), |_, cx| {
+        p.read(cx).prompt.is_none()
+    })
+    .await;
+    assert_eq!(server.counts.shell_closed.load(Ordering::SeqCst), 0);
+    for tab in [first, survivor] {
+        cx.update_window(h, |_, w, cx| {
+            w.click(format!("terminal-tab-close-{tab}"), cx)
+        })
+        .unwrap();
+        cx.wait_for(h, Duration::from_secs(3), |w, _| {
+            w.try_find("terminal-workspace-dialog")
+                .is_some_and(|d| d.visible())
+        })
+        .await;
+        cx.update_window(h, |_, w, cx| w.click("terminal-workspace-confirm", cx))
+            .unwrap();
+        cx.wait_for(h, Duration::from_secs(3), |_, cx| {
+            p.read(cx).prompt.is_none()
+        })
+        .await;
+    }
+    cx.wait_for(h, Duration::from_secs(10), |w, cx| {
+        p.read(cx).tabs.is_empty()
+            && w.try_find("terminal-empty").is_some()
+            && server.counts.shell_closed.load(Ordering::SeqCst) == 2
+            && !p.read(cx).saving
+            && p.read(cx).persisted.as_ref().is_some_and(|body| {
+                serde_json::from_str::<crate::features::terminal::layout::Saved>(body)
+                    .unwrap()
+                    .tabs
+                    .is_empty()
+            })
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        let pane = p.read(cx).layout.id().to_string();
+        w.click(format!("terminal-new-{pane}"), cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |_, cx| {
+        p.read(cx).tabs.len() == 1
+            && p.read(cx)
+                .tabs
+                .values()
+                .all(|t| t.read(cx).state() == backend::terminal::State::Running)
+    })
+    .await;
+    assert_eq!(server.counts.shells.load(Ordering::SeqCst), 3);
+    cx.update_window(h, |_, w, cx| p.update(cx, |p, cx| p.retire(w, cx)))
+        .unwrap();
+}
+#[gpui_kit::test]
 async fn native_terminal_workspace_tabs_splits_move_preserve_sessions_and_query_routes(
     cx: &mut TestAppContext,
 ) {
@@ -393,7 +481,8 @@ async fn native_terminal_workspace_arc_menu_split_and_drag_controls(cx: &mut Tes
             .pane_for(&p.read(cx).focused)
             .unwrap()
             .to_string();
-        let source = w.find(format!("terminal-tab-{first}")).bounds().center();
+        let tab = w.find(format!("terminal-tab-{first}")).bounds();
+        let source = gpui_kit::point(tab.left() + px(10.), tab.center().y);
         let target = w
             .find(format!("terminal-pane-{destination}"))
             .bounds()

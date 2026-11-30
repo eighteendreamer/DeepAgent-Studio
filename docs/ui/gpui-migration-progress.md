@@ -1092,3 +1092,20 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - 日志位于 `.tmp/gpui-terminals-r049/`：`clippy-current.log`、`forwarding-current.log`、各筛选 `*-current.log`、`fmt-current.log`、`build-current.log`；原生/夹具日志在 native/。本地验收产物不提交。没有修改共享后端或 TypeScript/Tauri 契约，未运行根 workspace、旧 Tauri/Vite 全量构建。
 
 保留项：P7 的搜索、快捷命令、历史、高亮、广播、全部终端批量锁定、录制/回放、ZMODEM、Shell metadata/终端偏好仍未迁移；P5 的本地目录终端、实时跟随 Shell cwd 和 P8 文件预览/辅助面板继续独立实施。当前 Arc 拖动使用 96px 最小尺寸，保存时比例校验收敛到旧版 15%～85%。真实外部 SSH/TUI、长时多终端大输出、跨进程异常退出恢复、DPI/IME 与定量帧率仍未专项验收，桌宠暂缓。
+
+## R050（2026-11-30）：文件右键菜单与可关闭终端标签
+
+- 两侧文件栏的复制名称、复制路径、属性、解压、外部编辑从底栏移到已发布 Arc ContextMenu；底栏只保留选中/总数。菜单随鼠标右键定位文件/文件夹，左键选择和双击进入目录保留。右键未选中行会选中该行，右键已选中项保留多选；单项操作遵守原接口限制，本地未接入的属性/解压/外部编辑继续禁用，目录/链接不开放解压或外部编辑。
+- 菜单复用原 FilePanel::copy 与 Requested → FileWorkspace::request → 原操作 Dialog/后端链，没有复制执行器。Arc 原组件默认支持左键打开，本地仅在文件行阻断该左键触发，保留 SDK 的菜单呈现/进退场和悬停动效。面板只记录当前菜单目标，不持有第二套菜单动画；切换行/面板仅显示一个菜单，左键选择、筛选/排序、重新加载会撤销旧目标，revision 防止旧目录回调误操作新列表。菜单代码独立在 files/context_menu.rs，原底栏五个按钮已删除。
+- 终端标签改为类似可删除 Tag 的紧凑圆角矩形，新增独立 Arc × 按钮，保留拖放/排序和活动态。× 复用原关闭确认与会话关闭/租约释放，后台标签关闭不先激活它，取消不关 Shell，其他标签和回滚保持原实体。不是自由文本 TagInput，键入内容仍送原终端，不把退格解释为删会话。
+- 最后一个标签也可关闭，保留空态和 + 新建入口，不自动新开 Shell。布局模型仅允许单个空根节点表示无标签，保存/校验/恢复沿同一 DocumentStore 文档；空态新建仍走工作台当前连接及原 generation 校验。旧非空布局继续读取，未新增服务、依赖、协议或持久化集合。
+
+实际验证：
+
+- 最终正常工作区 all-targets Clippy（`-D warnings`）、`cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check` 和 scoped diff 检查通过。默认 `cargo build --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2` 最初已链接但无法覆盖被 PID 2600 占用的 exe；用户确认退出后重试通过，默认 exe 已更新。没有结束用户进程或强制关闭正式 SSH，会话验证使用隔离夹具。保留原 LNK4098 链接提示。
+- 最终测试产物运行 remote 22 项、terminal 36 项（另有 4 个手动窗口夹具按设计忽略）、native_file_ops 8 项、ssh_connections 18 项、host::tests 10 项、registry 4 项、browser::tests 3 项，全部通过，去重共 **92 项 Rust 回归**。覆盖两侧文件/目录真实右键、左键不弹菜单、菜单复制/SSH 属性链、禁用项不执行、跨行/跨栏单菜单、点击列表关闭、刷新废弃菜单、虚拟列表，以及后台标签 × 取消/确认、最后标签关闭/保存空布局/重新新建、原拖放与会话隔离。
+- 首轮菜单测试使用了普通按钮的 disabled 元数据，核对 Arc SDK 后改为真实点击验证禁用项不执行；点击禁用项后的 Escape 焦点场景未作为本轮通过项，关闭由点击列表验证。旧终端拖放测试原来从标签中心起拖，新增 × 后中心命中了按钮，调整为标签文字区。未修改产品延时或 SDK 动画以迁就测试。
+- computer-use 使用本次默认构建副本、独立数据根/临时 cwd 和有界 loopback SSH/SFTP 夹具，实际核对标签 × → 子页面居中确认 → 关闭最后标签 → 空态 + 新建；两侧底栏操作移除、左侧文件/右侧目录及文件右键菜单、跨栏/跨行菜单替换、目录禁用项与点击复制后收起。真实 SSH 属性及文件操作接口由上述控件/协议测试覆盖；夹具按预设 480 秒退出时侧栏明确显示连接失效。未在 UI 输入终端命令、填写认证或修改安全设置；本轮应用/夹具均已退出，应用 stderr 无清理错误。
+- 日志在 `.tmp/gpui-context-r050/`：`context-final.log`、各筛选 `*-verified.log`、`clippy-verified.log`、`fmt-verified.log`、`build-retry.log`；原生运行日志在 native/。本次测试/Clippy 使用命令级应用 opt-level=0/test incremental，默认构建未使用覆盖；未改 Cargo profiles。未修改共享 Rust 后端或旧 TypeScript/Tauri 契约，未重复根 workspace、旧 Tauri/Vite 全量构建。
+
+保留项：P7/P8 和本地文件操作的原有缺口不变；本轮仅调整右键菜单与终端标签。原 Tauri/React 入口保留，生产入口未切换，桌宠继续暂缓。

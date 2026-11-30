@@ -15,6 +15,7 @@ use gpui_kit::{prelude::*, *};
 use std::collections::BTreeMap;
 pub(super) struct Workspace {
     scope: String,
+    default_connection: (String, u64),
     specs: Vec<TabSpec>,
     tabs: BTreeMap<String, Entity<LiveTerminal>>,
     generations: BTreeMap<String, u64>,
@@ -54,7 +55,8 @@ impl Workspace {
         let view = cx.new(|cx| LiveTerminal::new(key.0.clone(), key.1, w, cx));
         view.update(cx, |p, cx| p.workspace_visibility(true, true, w, cx));
         let mut p = Self {
-            scope: key.0,
+            scope: key.0.clone(),
+            default_connection: key.clone(),
             specs: vec![spec],
             tabs: BTreeMap::from([(id.clone(), view.clone())]),
             generations: BTreeMap::from([(id.clone(), key.1)]),
