@@ -823,9 +823,13 @@ impl McpService {
         dto: McpServerDto,
         startup_timeout: Duration,
     ) -> Result<McpConnectionStatusDto> {
-        let mut cfg = dto.to_config()?;
-        cfg.expand_with(&|var| std::env::var(var).ok());
-        Ok(Self::probe_with_timeout(&dto.name, &cfg, startup_timeout).await)
+        let mut config = McpConfig {
+            servers: BTreeMap::from([(dto.name.clone(), dto.to_config()?)]),
+        };
+        // A settings-page probe must use the same global runtime environment
+        // and project selection as the saved server's startup path.
+        self.prepare_runtime_config(&mut config);
+        Ok(Self::probe_with_timeout(&dto.name, &config.servers[&dto.name], startup_timeout).await)
     }
 
     /// Read the host-published status of every saved server. This call never

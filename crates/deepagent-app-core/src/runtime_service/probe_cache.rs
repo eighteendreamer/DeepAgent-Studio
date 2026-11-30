@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
-const SCHEMA_VERSION: u32 = 1;
+// v1 could cache version text from a failed shim invocation as a valid runtime.
+const SCHEMA_VERSION: u32 = 2;
 const MAX_RECORD_BYTES: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

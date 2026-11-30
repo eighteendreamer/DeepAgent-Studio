@@ -787,7 +787,14 @@ impl RuntimeService {
                     }
                 }
             }
-            if let Some(path) = find_executable_on_path(requirement.kind.command()) {
+            let managed = self.managed_runtime_candidates(requirement.kind);
+            for path in executables_on_path(requirement.kind.command()) {
+                // A prior child/process environment may already contain our
+                // managed bin directory. It must not become a "local" runtime
+                // and hide a compatible user installation later on PATH.
+                if managed.iter().any(|candidate| same_path(candidate, &path)) {
+                    continue;
+                }
                 if let Some(found) = self.probes.inspect(&path, &requirement.version) {
                     return Ok(resolution(
                         found,
@@ -804,7 +811,7 @@ impl RuntimeService {
         }
 
         if requirement.preference != RuntimePreference::LocalOnly {
-            if let Some(path) = self.managed_runtime_executable(requirement.kind) {
+            for path in self.managed_runtime_candidates(requirement.kind) {
                 if let Some(found) = self.probes.inspect(&path, &requirement.version) {
                     return Ok(resolution(
                         found,
@@ -853,9 +860,10 @@ impl RuntimeService {
         .map(|runtime| runtime.executable)
     }
 
-    /// Environment inherited by every DeepAgent-owned local process. Existing
-    /// PATH entries remain first; managed SDK directories are appended only as
-    /// fallbacks. Absolute executable variables make plugin launch deterministic.
+    /// Environment inherited by every DeepAgent-owned local process. Validated
+    /// project/user runtimes win, with managed SDKs selected only as fallback.
+    /// Selected SDK bins precede rejected shims for shell commands and sibling
+    /// launchers (npm/npx, pip, javac), matching the absolute runtime variables.
     pub fn build_process_environment(
         &self,
         project_root: Option<&Path>,
@@ -866,8 +874,8 @@ impl RuntimeService {
             RuntimeRequirement::prefer_local(RuntimeKind::Python, ">=3.11"),
             RuntimeRequirement::prefer_local(RuntimeKind::Java, ">=17"),
         ];
-        let mut project_bins = Vec::new();
-        let mut managed_bins = Vec::new();
+        let mut selected_bins: Vec<PathBuf> = Vec::new();
+        let mut fallback_bins: Vec<PathBuf> = Vec::new();
         let mut sources = Vec::new();
         for requirement in requirements {
             if let Ok(runtime) = self.resolve_runtime(&requirement, project_root, None) {
@@ -880,26 +888,61 @@ impl RuntimeService {
                     RuntimeSource::Managed => "managed",
                 });
                 if let Some(parent) = runtime.executable.parent() {
-                    if runtime.reason == "project runtime" {
-                        project_bins.push(parent.to_path_buf());
-                    } else if runtime.source == RuntimeSource::Managed {
-                        managed_bins.push(parent.to_path_buf());
+                    if !selected_bins.iter().any(|path| same_path(path, parent)) {
+                        selected_bins.push(parent.to_path_buf());
                     }
                 }
+            }
+            for candidate in self.managed_runtime_candidates(requirement.kind) {
+                if self
+                    .probes
+                    .inspect(&candidate, &requirement.version)
+                    .is_some()
+                {
+                    if let Some(parent) = candidate.parent() {
+                        if !fallback_bins.iter().any(|path| same_path(path, parent)) {
+                            fallback_bins.push(parent.to_path_buf());
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        // A standalone local interpreter need not ship its package manager.
+        // Keep usable user companion tools ahead of internal fallbacks, while
+        // rejecting wrappers whose --version invocation itself fails.
+        for companion in ["npm", "npx", "pip", "pip3", "javac"] {
+            for candidate in executables_on_path(companion) {
+                let Some(parent) = candidate.parent() else {
+                    continue;
+                };
+                if fallback_bins.iter().any(|path| same_path(path, parent)) {
+                    continue;
+                }
+                if self.probes.inspect(&candidate, &None).is_some() {
+                    if !selected_bins.iter().any(|path| same_path(path, parent)) {
+                        selected_bins.push(parent.to_path_buf());
+                    }
+                    break;
+                }
+            }
+        }
+        for path in fallback_bins {
+            if !selected_bins
+                .iter()
+                .any(|selected| same_path(selected, &path))
+            {
+                selected_bins.push(path);
             }
         }
         let mut paths = std::env::var_os("PATH")
             .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
             .unwrap_or_default();
-        for path in project_bins.into_iter().rev() {
-            if !paths.iter().any(|existing| same_path(existing, &path)) {
-                paths.insert(0, path);
-            }
-        }
-        for path in managed_bins {
-            if !paths.iter().any(|existing| same_path(existing, &path)) {
-                paths.push(path);
-            }
+        // Move even existing entries: appending or leaving the selected SDK
+        // behind an unusable version-manager shim makes the fallback ineffective.
+        for path in selected_bins.into_iter().rev() {
+            paths.retain(|existing| !same_path(existing, &path));
+            paths.insert(0, path);
         }
         if let Ok(path) = std::env::join_paths(paths) {
             env.insert("PATH".to_string(), path.to_string_lossy().into_owned());
@@ -930,20 +973,28 @@ impl RuntimeService {
         env
     }
 
-    fn managed_runtime_executable(&self, kind: RuntimeKind) -> Option<PathBuf> {
-        let entry = self
+    fn managed_runtime_candidates(&self, kind: RuntimeKind) -> Vec<PathBuf> {
+        let Some(entry) = self
             .registry
             .iter()
-            .find(|entry| entry.id == kind.managed_id())?;
+            .find(|entry| entry.id == kind.managed_id())
+        else {
+            return Vec::new();
+        };
         let probe = entry
             .artifact()
             .and_then(|artifact| artifact.probe.as_deref())
             .unwrap_or(&entry.probe);
-        let artifact = entry.artifact()?;
-        self.lookup_roots.iter().find_map(|root| {
-            let executable = root.join(&artifact.dest_subdir).join(probe);
-            executable.is_file().then_some(executable)
-        })
+        let Some(artifact) = entry.artifact() else {
+            return Vec::new();
+        };
+        self.lookup_roots
+            .iter()
+            .filter_map(|root| {
+                let executable = root.join(&artifact.dest_subdir).join(probe);
+                executable.is_file().then_some(executable)
+            })
+            .collect()
     }
 
     /// List all known runtimes with their status (for the UI catalog).
@@ -1392,6 +1443,11 @@ fn probe_runtime_version(executable: &Path) -> Option<String> {
         command.creation_flags(0x08000000);
     }
     let output = command.output().ok()?;
+    // Version managers can include a perfectly valid version in an error such
+    // as "Node v24.18.1 is not installed". Failure is never version evidence.
+    if !output.status.success() {
+        return None;
+    }
     let text = format!(
         "{} {}",
         String::from_utf8_lossy(&output.stdout),
@@ -1497,11 +1553,21 @@ fn project_runtime_candidates(kind: RuntimeKind, root: &Path) -> Vec<PathBuf> {
 }
 
 fn find_executable_on_path(command: &str) -> Option<PathBuf> {
+    executables_on_path(command).into_iter().next()
+}
+
+fn executables_on_path(command: &str) -> Vec<PathBuf> {
     let command_path = Path::new(command);
-    if command_path.is_absolute() && command_path.is_file() {
-        return Some(command_path.to_path_buf());
+    if command_path.is_absolute() {
+        return command_path
+            .is_file()
+            .then(|| command_path.to_path_buf())
+            .into_iter()
+            .collect();
     }
-    let paths = std::env::var_os("PATH")?;
+    let Some(paths) = std::env::var_os("PATH") else {
+        return Vec::new();
+    };
     let extensions: Vec<OsString> = if cfg!(target_os = "windows") {
         if Path::new(command).extension().is_some() {
             vec![OsString::new()]
@@ -1520,17 +1586,18 @@ fn find_executable_on_path(command: &str) -> Option<PathBuf> {
     } else {
         vec![OsString::new()]
     };
+    let mut candidates: Vec<PathBuf> = Vec::new();
     for dir in std::env::split_paths(&paths) {
         for extension in &extensions {
             let mut file = OsString::from(command);
             file.push(extension);
             let candidate = dir.join(file);
-            if candidate.is_file() {
-                return Some(candidate);
+            if candidate.is_file() && !candidates.iter().any(|path| same_path(path, &candidate)) {
+                candidates.push(candidate);
             }
         }
     }
-    None
+    candidates
 }
 
 /// Run an installer silently into `dest_dir` (the managed runtime directory).
