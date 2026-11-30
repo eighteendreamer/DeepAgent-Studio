@@ -292,3 +292,5 @@ pub use model_runtime::build_chat_model_client;
 #[cfg(feature = "keychain")]
 pub use secret_store::KeychainStore;
 pub use secret_store::KEYCHAIN_SERVICE;
+
+pub mod computer_control;

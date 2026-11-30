@@ -454,6 +454,7 @@ fn h242_saved_surface_uses_existing_compaction_replacement_and_native_item_proje
         persist: true,
         background: false,
         armed: true,
+        view: None,
         surface: Some(crate::context_runtime::SessionSurfaceStore {
             db: db.clone(),
             session_id: session.id(),

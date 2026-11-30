@@ -528,6 +528,7 @@ pub(crate) struct MainRunToolsetRequest<'a, R>
 where
     R: deepagent_builtins::SubagentRunner + 'static,
 {
+    pub(crate) computer_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     pub(crate) base: ToolRegistryBuildRequest<'a>,
     pub(crate) mcp: Option<&'a McpService>,
     pub(crate) plugin_projection: Option<&'a PluginRuntimeProjection>,
@@ -599,9 +600,14 @@ where
     register_task_tool(&mut registry, request.task_runner, request.task_agent_types)?;
     register_plan_execute_tool(&mut registry, request.plan_executor)?;
     register_memory_tools(&mut registry, request.memory_backend)?;
-    for tool in [request.browser_tool, request.pet_tool, request.goal_tool]
-        .into_iter()
-        .flatten()
+    for tool in [
+        request.browser_tool,
+        request.pet_tool,
+        request.goal_tool,
+        request.computer_tool,
+    ]
+    .into_iter()
+    .flatten()
     {
         registry.register(tool)?;
     }

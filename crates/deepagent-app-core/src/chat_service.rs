@@ -101,6 +101,7 @@ use crate::tool_runtime::{
 /// Orchestrates streamed chat runs over the kernel.
 #[derive(Clone)]
 pub struct ChatService {
+    computer_control: Option<Arc<crate::computer_control::ComputerControlService>>,
     browser_tool: Option<Arc<DesktopBrowserToolFactory>>,
     pet_tool: Option<Arc<DesktopPetToolFactory>>,
     db: Arc<Database>,
@@ -335,6 +336,7 @@ impl ChatService {
             .attach(settings.clone() as Arc<dyn crate::approval_bridge::CommandPrefixSource>);
         Self {
             db: db.clone(),
+            computer_control: None,
             settings,
             transport,
             workspace,
@@ -928,6 +930,28 @@ impl ChatService {
         attachment: Option<deepagent_core::message::MessageAttachment>,
     ) -> Option<Arc<dyn deepagent_tools::Tool>> {
         Some(self.pet_tool.as_ref()?(attachment))
+    }
+
+    /// Supply run-scoped computer tools for eligible local sessions.
+    pub fn with_computer_control(
+        mut self,
+        service: Arc<crate::computer_control::ComputerControlService>,
+    ) -> Self {
+        self.computer_control = Some(service);
+        self
+    }
+
+    pub(crate) fn computer_tool_for_run(
+        &self,
+        session: &str,
+        run: &str,
+        policy: crate::settings::ApprovalPolicy,
+        local: bool,
+        images: bool,
+    ) -> Option<Arc<dyn deepagent_tools::Tool>> {
+        self.computer_control
+            .as_ref()?
+            .tool_for_run(session, run, policy, local, images)
     }
 
     /// Supply the host browser tool for an eligible local session.

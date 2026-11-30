@@ -714,7 +714,11 @@ pub struct SettingsService {
     transport: Arc<dyn HttpTransport>,
     secrets: Arc<dyn SecretStore>,
     settings_cache: Mutex<Option<(String, AppSettings)>>,
+    access_changes: tokio::sync::watch::Sender<u64>,
 }
+
+#[path = "computer_control/settings.rs"]
+mod computer_settings;
 
 /// The command prefixes `rules` allows, minus any fenced by an `ask`/`deny` rule.
 fn granted_prefixes(rules: &PermissionRules) -> Vec<String> {
@@ -837,6 +841,7 @@ impl SettingsService {
             transport,
             secrets,
             settings_cache: Mutex::new(None),
+            access_changes: tokio::sync::watch::channel(0).0,
         }
     }
 

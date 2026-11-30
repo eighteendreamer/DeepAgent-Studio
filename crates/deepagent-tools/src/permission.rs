@@ -30,6 +30,10 @@ pub enum Permission {
     Sandbox,
     /// Spawn sub-agents (delegated nested agent runs via the `task` tool).
     Subagent,
+    /// Observe an explicitly authorized native application.
+    ComputerObserve,
+    /// Send background input to an explicitly authorized native application.
+    ComputerControl,
 }
 
 /// How dangerous a tool invocation is. Drives whether human approval is needed.

@@ -1967,6 +1967,35 @@ export async function mcpStatusCheckedSubscribe(onChecked: () => void): Promise<
   return listen("deepagent:mcp-status-checked", onChecked);
 }
 
+export async function computerStatus(refresh = false): Promise<import("./types").ComputerControlStatus> {
+  const invoke = getInvoke();
+  if (invoke) return invoke(refresh ? "computer_refresh" : "computer_status");
+  return { supported: false, plugin_enabled: false, policy_allowed: false, driver_verified: false,
+    driver_version: "0.69.0", grant: null, stopped: false, active_runs: [], error: null };
+}
+
+export async function computerAuthorize(executable: string, control: boolean): Promise<import("./types").ComputerControlStatus> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("desktop app required");
+  return invoke("computer_authorize", { executable, control });
+}
+
+export async function computerRevoke(): Promise<import("./types").ComputerControlStatus> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("desktop app required");
+  return invoke("computer_revoke");
+}
+
+export async function computerSubscribe(onChange: () => void, onApproval: (request: import("./types").ApprovalRequest) => void): Promise<() => void> {
+  if (!isTauri()) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  const changed = await listen("computer:changed", onChange);
+  try {
+    const approval = await listen<import("./types").ApprovalRequest>("computer:approval", event => onApproval(event.payload));
+    return () => { changed(); approval(); };
+  } catch (error) { changed(); throw error; }
+}
+
 // ---- permission rules (declarative allow/ask/deny) ------------------------
 
 export async function getPermissionRules(): Promise<PermissionRules> {

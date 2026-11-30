@@ -849,20 +849,54 @@ impl McpService {
         cfg: &McpServerConfig,
         phase: Option<&tokio::sync::watch::Sender<String>>,
     ) -> Result<(Arc<McpClient>, Option<String>)> {
+        Self::connect_one_progress(name, cfg, phase, true, None, None).await
+    }
+
+    async fn connect_one_progress(
+        name: &str,
+        cfg: &McpServerConfig,
+        phase: Option<&tokio::sync::watch::Sender<String>>,
+        reconnect: bool,
+        capture: Option<&(dyn Fn(Arc<dyn deepagent_mcp::McpTransport>) + Send + Sync)>,
+        cancellation: Option<&deepagent_runtime::CancellationTree>,
+    ) -> Result<(Arc<McpClient>, Option<String>)> {
         let transport = deepagent_mcp::lifecycle::connect::connect_transport_async(cfg).await?;
+        if let Some(capture) = capture {
+            capture(transport.clone());
+        }
         let physical = transport.clone();
         let factory = Arc::new(deepagent_mcp::ConfigReconnectFactory::new(
             cfg.clone(),
             "deepagent-studio",
         ));
-        let resilient: Arc<dyn deepagent_mcp::McpTransport> = Arc::new(
-            deepagent_mcp::ReconnectingTransport::new(transport, factory),
-        );
+        let resilient: Arc<dyn deepagent_mcp::McpTransport> = if reconnect {
+            Arc::new(deepagent_mcp::ReconnectingTransport::new(
+                transport, factory,
+            ))
+        } else {
+            transport
+        };
         let client = Arc::new(McpClient::new(resilient));
         if let Some(phase) = phase {
             phase.send_replace(physical.startup_phase().into());
         }
-        let init = client.initialize("deepagent-studio").await?;
+        let initialize = async {
+            tokio::time::timeout(
+                cfg.startup_timeout()?,
+                client.initialize("deepagent-studio"),
+            )
+            .await
+            .unwrap_or_else(|_| Err(CoreError::other("MCP initialize timed out")))
+        };
+        let init = if let Some(cancellation) = cancellation {
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => return Err(CoreError::other("managed MCP preparation cancelled")),
+                result = initialize => result?,
+            }
+        } else {
+            initialize.await?
+        };
         let instructions = init
             .get("instructions")
             .and_then(|value| value.as_str())

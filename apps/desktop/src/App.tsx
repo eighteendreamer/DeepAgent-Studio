@@ -3040,7 +3040,7 @@ export function App() {
             {(view === "plugins" || visitedViews.includes("plugins")) && (
               <div key="plugins" data-surface="plugins" hidden={view !== "plugins"} className={view === "plugins" ? "view-frame" : "hidden"}>
                 <SurfaceVisibility.Provider value={view === "plugins"}>
-                <PluginsView />
+                <PluginsView onConfigureComputer={() => { setActiveSettingsCategory("computer"); navigateTo(activeId, "settings"); }} />
                 </SurfaceVisibility.Provider>
               </div>
             )}
@@ -3056,7 +3056,7 @@ export function App() {
             )}
             {(view === "settings" || visitedViews.includes("settings")) && (
               <div key="settings" data-surface="settings" hidden={view !== "settings"} className={view === "settings" ? "view-frame" : "hidden"}>
-                <SettingsView activeCategoryId={activeSettingsCategory} visible={view === "settings"} onCreatePet={openPetDraft} />
+                <SettingsView activeCategoryId={activeSettingsCategory} visible={view === "settings"} onCreatePet={openPetDraft} onConfigureComputer={() => setActiveSettingsCategory("computer")} />
               </div>
             )}
           </Suspense>

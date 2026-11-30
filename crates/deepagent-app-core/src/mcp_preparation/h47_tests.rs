@@ -242,6 +242,18 @@ async fn h47_cancelled_or_dropped_plugin_waiter_does_not_own_shared_startup() {
         fixture.entered("a1").await;
         fixture.put(&service, "a", "a1");
         service.start_preparation();
+        // Startup is intentionally off-thread. The host must acquire its
+        // ownership before this test drops the plugin's last ownership.
+        wait_for(|| {
+            service
+                .preparation
+                .owners
+                .lock()
+                .unwrap()
+                .get("host")
+                .is_some_and(|names| names.contains("a"))
+        })
+        .await;
         if drop_waiter {
             pending.abort();
             assert!(matches!(pending.await, Err(error) if error.is_cancelled()));

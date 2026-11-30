@@ -300,6 +300,28 @@ impl McpService {
         Ok(())
     }
 
+    /// Private managed providers must revoke borrowed clients as well as slots.
+    pub(crate) async fn close_managed_server(&self, name: &str) -> Result<()> {
+        let slot = self
+            .preparation
+            .slots
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(name)
+            .cloned();
+        if let Some(slot) = &slot {
+            slot.close_managed().await?;
+        }
+        let registry = slot
+            .and_then(|slot| slot.result())
+            .and_then(std::result::Result::ok);
+        self.retire_server(name).await?;
+        if let Some(registry) = registry {
+            registry.close_all().await?;
+        }
+        Ok(())
+    }
+
     pub(crate) async fn reconcile_owner(&self, owner: &str, names: BTreeSet<String>) -> Result<()> {
         self.reconcile_owner_now(owner, names);
         Ok(())
@@ -338,11 +360,39 @@ impl McpService {
         cancellation: Option<deepagent_runtime::CancellationTree>,
         retry_failed: bool,
     ) -> Result<Arc<McpRegistry>> {
-        let status_identity = self.status_identity(name, &cfg).await?;
+        self.prepare_server_slot(name, cfg, cancellation, retry_failed, false)
+            .await
+    }
+
+    pub(crate) async fn prepare_managed_server(
+        &self,
+        name: &str,
+        cfg: McpServerConfig,
+        cancellation: deepagent_runtime::CancellationTree,
+    ) -> Result<Arc<McpRegistry>> {
+        self.prepare_server_slot(name, cfg, Some(cancellation), false, true)
+            .await
+    }
+
+    async fn prepare_server_slot(
+        &self,
+        name: &str,
+        cfg: McpServerConfig,
+        cancellation: Option<deepagent_runtime::CancellationTree>,
+        retry_failed: bool,
+        managed: bool,
+    ) -> Result<Arc<McpRegistry>> {
+        let status_identity = if managed {
+            None
+        } else {
+            Some(self.status_identity(name, &cfg).await?)
+        };
         let mut config = McpConfig {
             servers: BTreeMap::from([(name.to_owned(), cfg)]),
         };
-        config = self.prepare_runtime_config(config).await?;
+        if !managed {
+            config = self.prepare_runtime_config(config).await?;
+        }
         let cfg = config
             .servers
             .remove(name)
@@ -381,6 +431,7 @@ impl McpService {
                     cfg,
                     fingerprint,
                     semaphore,
+                    managed,
                     #[cfg(test)]
                     self.preparation.startup_attempts.clone(),
                 );
@@ -396,7 +447,9 @@ impl McpService {
             .unwrap_or_else(|p| p.into_inner())
             .get(name)
             .is_some_and(|current| Arc::ptr_eq(current, &slot));
-        if current && (result.is_ok() || !slot.is_cancelled()) {
+        if let Some(status_identity) =
+            status_identity.filter(|_| current && (result.is_ok() || !slot.is_cancelled()))
+        {
             if let Err(error) = self
                 .save_checked_status(status_identity, self.cached_status(name))
                 .await
@@ -1003,8 +1056,25 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
         )));
 
         service.start_preparation();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while service.preparation.generation.load(Ordering::Acquire) == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("background host preparation must publish its generation");
         let generation = service.preparation.generation.load(Ordering::Acquire);
         service.start_preparation();
+        // Await the configuration task itself, so the no-op assertion cannot
+        // pass merely because a newly queued task has not run yet.
+        let worker = service.clone();
+        let handle = tokio::runtime::Handle::current();
+        tokio::task::spawn_blocking(move || {
+            let _entered = handle.enter();
+            worker.start_preparation_blocking(&handle);
+        })
+        .await
+        .unwrap();
 
         assert_eq!(generation, 1);
         assert_eq!(

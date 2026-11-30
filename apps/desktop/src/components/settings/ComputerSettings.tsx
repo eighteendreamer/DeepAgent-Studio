@@ -1,134 +1,125 @@
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { X } from "lucide-react";
-
+import { Monitor, RefreshCw, ShieldCheck, Square } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Dialog,
-  DialogClose,
-  DialogCloseIcon,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "../shadcn/dialog";
+import { computerAuthorize, computerRevoke, computerStatus, computerSubscribe, resolveApproval,
+  runtimeCancel, runtimeInstall, runtimeProgressSubscribe, setPluginEnabled } from "../../api";
+import type { ApprovalRequest, ComputerControlStatus, RuntimeProgress } from "../../types";
+import { ApprovalDialog } from "../ApprovalDialog";
+import { Button } from "../shadcn/button";
+import { Input } from "../shadcn/input";
+import { Label } from "../shadcn/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
+
+const DRIVER = "cua-driver-0.69.0";
+const PLUGIN = "computer-control@builtin";
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return <section data-app-surface="card" className="rounded-xl border border-border-theme p-4">
+    <h2 className="mb-3 text-sm font-medium text-text-base">{title}</h2>{children}
+  </section>;
+}
 
 export function ComputerSettings() {
   const { t } = useTranslation();
+  const text = (key: string) => t(`settings.computer.${key}`);
+  const [status, setStatus] = useState<ComputerControlStatus | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [installing, setInstalling] = useState(false);
+  const [progress, setProgress] = useState<RuntimeProgress | null>(null);
+  const [path, setPath] = useState("");
+  const [access, setAccess] = useState("observe");
+  const [approval, setApproval] = useState<ApprovalRequest | null>(null);
+  const mounted = useRef(true);
+  const request = useRef(0);
 
-  return (
-    <Dialog>
-      <div className="pb-20">
-        <div className="mb-10 max-w-[700px]">
-          <h1 className="text-2xl font-semibold text-text-base mb-1">{t("settings.computer.title")}</h1>
-          <div className="text-[13px] text-text-secondary">
-            {t("settings.computer.desc")}
-          </div>
-        </div>
+  async function read(active = false) {
+    const ticket = ++request.current;
+    try {
+      const value = await computerStatus(active);
+      if (mounted.current && ticket === request.current) { setStatus(value); setError(""); }
+    } catch (cause) { if (mounted.current && ticket === request.current) setError(String(cause)); }
+  }
+  useEffect(() => {
+    mounted.current = true;
+    let stop: (() => void) | undefined;
+    void computerSubscribe(() => { void read(); }, req => { if (mounted.current) setApproval(req); })
+      .then(unlisten => { if (!mounted.current) unlisten(); else { stop = unlisten; void read(); } })
+      .catch(cause => { if (mounted.current) setError(String(cause)); });
+    void read();
+    return () => { mounted.current = false; request.current++; stop?.(); };
+  }, []);
 
-        <div className="max-w-[700px]">
-          <h2 className="text-[14px] font-medium text-text-base mb-3">{t("settings.computer.control")}</h2>
-          
-          <div className="border border-border-theme rounded-xl p-4 flex items-center justify-between bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)] mb-8">
-            <div className="flex items-center">
-              <div className="relative mr-4">
-                <div className="w-10 h-10 flex items-center justify-center">
-                  <FontAwesomeIcon icon={["fab", "chrome"]} className="text-[32px] text-blue-500" style={{
-                    // Approximate Chrome colors with a gradient or just blue for simplicity
-                    background: "-webkit-linear-gradient(45deg, #4285F4, #34A853, #FBBC05, #EA4335)",
-                    WebkitBackgroundClip: "text",
-                    WebkitTextFillColor: "transparent"
-                  }} />
-                </div>
-                {/* Small overlay icon */}
-                <div className="absolute bottom-0 right-0 translate-x-1 translate-y-1">
-                  <FontAwesomeIcon icon={["fas", "puzzle-piece"]} className="text-[16px] text-gray-500 drop-shadow-sm" />
-                </div>
-              </div>
-              <div>
-                <div className="text-[14px] font-medium text-text-base mb-0.5">Google Chrome</div>
-                <div className="text-[12px] text-text-secondary flex items-center">
-                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 mr-1.5"></span>
-                  {t("settings.computer.extensionNotConnected")}
-                </div>
-              </div>
-            </div>
-            <DialogTrigger
-              className="px-4 py-1.5 bg-black/5 hover:bg-black/5 rounded-full text-[12px] font-medium text-text-base transition-colors"
-            >
-              {t("settings.computer.install")}
-            </DialogTrigger>
-          </div>
+  async function act(action: () => Promise<unknown>) {
+    setBusy(true); setError("");
+    try { await action(); await read(); }
+    catch (cause) { if (mounted.current) setError(String(cause)); }
+    finally { if (mounted.current) { setBusy(false); setApproval(null); } }
+  }
+  async function install() {
+    setInstalling(true); setProgress(null); setError("");
+    let stop: (() => void) | undefined;
+    try {
+      stop = await runtimeProgressSubscribe(DRIVER, value => { if (mounted.current) setProgress(value); });
+      await runtimeInstall(DRIVER); await read(true);
+    } catch (cause) { if (mounted.current) setError(String(cause)); }
+    finally { stop?.(); if (mounted.current) setInstalling(false); }
+  }
+  async function answer(approved: boolean) {
+    if (!approval) return;
+    try { await resolveApproval(approval.call_id, approved, "single_call"); setApproval(null); }
+    catch (cause) { setError(String(cause)); }
+  }
+  const stateLabel = !status ? text("loading") : !status.supported ? text("unsupported")
+    : !status.plugin_enabled ? text("pluginDisabled") : !status.driver_verified ? text("notInstalled")
+    : !status.policy_allowed ? text("policyBlocked") : !status.grant || status.grant.expires_at <= Date.now() ? text("notAuthorized")
+    : status.stopped ? text("stopped") : status.active_runs.length ? text("controlling") : text("ready");
+  const diagnostic = error || status?.error;
 
-          <h2 className="text-[14px] font-medium text-text-base mb-3">{t("settings.computer.alwaysAllowed")}</h2>
-          
-          <div className="border border-border-theme rounded-xl p-4 bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)] flex justify-center items-center h-[60px]">
-            <span className="text-[13px] text-text-secondary">{t("settings.computer.none")}</span>
-          </div>
+  return <div className="space-y-5 pb-20">
+    <div><h1 className="mb-1 text-2xl font-semibold text-text-base">{text("title")}</h1>
+      <p className="text-sm text-text-secondary">{text("desc")}</p></div>
+    {diagnostic && <div role="alert" className="rounded-lg border border-red-200 p-3 text-sm text-red-600">{diagnostic}</div>}
+    <Section title={text("component")}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3"><Monitor className="h-6 w-6 text-primary" />
+          <div><p className="text-sm font-medium">Cua Driver {status?.driver_version ?? "0.69.0"}</p>
+            <p role="status" className="text-sm text-text-secondary">{stateLabel}</p></div></div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" disabled={busy || installing} onClick={() => void act(() => read(true))}><RefreshCw className="mr-1 h-4 w-4" />{text("refresh")}</Button>
+          <Button size="sm" variant="secondary" disabled={!status?.supported || busy} onClick={() => void act(() => setPluginEnabled(PLUGIN, !status?.plugin_enabled))}>{status?.plugin_enabled ? text("disablePlugin") : text("enablePlugin")}</Button>
+          <Button size="sm" disabled={!status?.supported || busy || installing} onClick={() => void install()}>{installing ? text("installing") : status?.driver_verified ? text("repair") : text("download")}</Button>
+          {installing && <Button size="sm" variant="outline" onClick={() => void runtimeCancel(DRIVER).catch(cause => setError(String(cause)))}>{text("cancelDownload")}</Button>}
         </div>
       </div>
-
-      <DialogContent className="max-w-[560px]" aria-label={t("settings.computer.installChrome")}>
-        <DialogHeader className="shrink-0 border-b border-border-theme">
-          <div className="flex min-w-0 items-center gap-3">
-            <FontAwesomeIcon icon={["fab", "chrome"]} className="shrink-0 text-[28px] text-blue-500" aria-hidden="true" />
-            <div className="min-w-0">
-              <DialogTitle>{t("settings.computer.installChrome")}</DialogTitle>
-              <DialogDescription>{t("settings.computer.developedBy")}</DialogDescription>
-            </div>
-          </div>
-          <DialogCloseIcon aria-label={t("settings.computer.close")}>
-            <X className="h-4 w-4" aria-hidden="true" />
-          </DialogCloseIcon>
-        </DialogHeader>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-          <div className="rounded-xl border border-border-theme bg-white p-5">
-            <div className="mb-4">
-              <div className="mb-1 flex items-center">
-                <span className="mr-2 text-[14px] font-medium text-text-base">Chrome</span>
-                <span className="rounded border border-border-theme px-2 py-0.5 text-[11px] text-text-secondary">openai-bundled</span>
-              </div>
-              <div className="mb-0.5 text-[12px] text-text-secondary">{t("settings.computer.providedBy")}</div>
-              <div className="text-[12px] text-text-secondary">{t("settings.computer.category")}</div>
-            </div>
-
-            <div className="mb-4">
-              <h3 className="mb-2 text-[13px] font-medium text-text-base">{t("settings.computer.about")}</h3>
-              <p className="text-[12px] leading-relaxed text-text-secondary">
-                Chrome lets Codex use your Chrome browser for tasks that need your existing browser state, including open tabs, page content, and websites you're already signed into. It can navigate, view, click, type, and take screenshots while working. You stay in control: Codex asks before interacting with new sites, you can stop actions at any time, and you can manage or remove Chrome access in settings. Browser content may include sensitive information from logged-in sites. Browser data from using this plugin may be used for training, subject to your OpenAI account data controls.
-              </p>
-            </div>
-
-            <div className="mb-4">
-              <h3 className="mb-2 text-[13px] font-medium text-text-base">{t("settings.computer.includes")}</h3>
-              <div className="mb-2">
-                <div className="mb-1 text-[12px] text-text-secondary">{t("settings.computer.browserExtension")}</div>
-                <span className="inline-block rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-[12px] text-text-secondary">Codex Chrome Extension</span>
-              </div>
-              <div>
-                <div className="mb-1 text-[12px] text-text-secondary">{t("settings.computer.skills")}</div>
-                <span className="inline-block rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-[12px] text-text-secondary">Chrome</span>
-              </div>
-            </div>
-
-            <div>
-              <h3 className="mb-2 text-[13px] font-medium text-text-base">{t("settings.computer.features")}</h3>
-              <div className="flex gap-2">
-                <span className="rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-[12px] text-text-secondary">Interactive</span>
-                <span className="rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-[12px] text-text-secondary">Read</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <DialogFooter className="shrink-0 border-t border-border-theme">
-          <DialogClose className="w-full rounded-xl bg-black py-2.5 text-[14px] font-medium text-white transition-colors hover:bg-gray-800">
-            {t("settings.computer.installChrome")}
-          </DialogClose>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
+      {installing && progress && <p className="mt-2 text-xs text-text-secondary">{progress.total ? `${Math.round(progress.downloaded / progress.total * 100)}%` : `${Math.round(progress.downloaded / 1024)} KB`}</p>}
+      <p className="mt-3 text-xs leading-relaxed text-text-secondary">{text("backgroundInfo")}</p>
+    </Section>
+    <Section title={text("application")}>
+      <p className="mb-3 text-sm text-text-secondary">{text("applicationInfo")}</p>
+      <Label htmlFor="computer-executable">{text("executable")}</Label>
+      <Input id="computer-executable" value={path} onChange={event => setPath(event.target.value)} placeholder="C:\Windows\System32\notepad.exe" className="mt-1" disabled={busy} />
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Select value={access} onValueChange={value => { if (value) setAccess(value); }}>
+          <SelectTrigger aria-label={text("access")} className="w-48" disabled={busy}><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="observe">{text("observe")}</SelectItem><SelectItem value="control">{text("observeAndControl")}</SelectItem></SelectContent>
+        </Select>
+        <Button disabled={busy || !path.trim() || !status?.plugin_enabled || !status.driver_verified || !status.policy_allowed} onClick={() => void act(() => computerAuthorize(path.trim(), access === "control"))}><ShieldCheck className="mr-1 h-4 w-4" />{text("authorize")}</Button>
+      </div>
+      <p className="mt-3 text-xs text-text-secondary">{text("policyInfo")}</p>
+      {approval && <div className="mt-4"><ApprovalDialog request={approval} onApprove={() => void answer(true)} onReject={() => void answer(false)} /></div>}
+    </Section>
+    <Section title={text("authorization")}>
+      {status?.grant ? <div className="space-y-2 text-sm">
+        <p className="break-all font-mono">{status.grant.executable}</p>
+        <p className="text-text-secondary">{status.grant.control ? text("observeAndControl") : text("observe")} · {text("expires")} {new Date(status.grant.expires_at).toLocaleString()}</p>
+        <Button size="sm" variant="outline" onClick={() => void act(computerRevoke)}>{text("revoke")}</Button>
+      </div> : <p className="text-sm text-text-secondary">{text("none")}</p>}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border-theme pt-3">
+        <p className="text-sm text-text-secondary">{status?.active_runs.length ? `${text("activeRuns")} ${status.active_runs.length}` : text("noControl")}</p>
+        <Button variant="destructive" size="sm" onClick={() => void act(computerRevoke)}><Square className="mr-1 h-3 w-3" />{text("stopAll")}</Button>
+      </div>
+    </Section>
+    <Section title={text("browser")}><p className="text-sm text-text-secondary">{text("browserInfo")}</p></Section>
+  </div>;
 }

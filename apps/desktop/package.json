@@ -21,7 +21,7 @@
     "test:approval": "node --test scripts/check-approval-card.test.cjs",
     "test:session-usage": "node --test scripts/check-session-usage.test.cjs scripts/check-provider-balance.test.cjs scripts/check-usage-statistics.test.cjs scripts/audit-live-reload-turn-usage.test.cjs",
     "test:session-control": "node --test scripts/check-session-control.test.cjs scripts/check-run-replay.test.cjs",
-    "test:mcp-response-budget": "node --test scripts/check-mcp-response-budget.test.cjs scripts/check-mcp-json-import.test.cjs",
+    "test:mcp-response-budget": "node --test scripts/check-mcp-response-budget.test.cjs scripts/check-mcp-json-import.test.cjs scripts/check-computer-control.test.cjs",
     "test:session-search": "node --test scripts/check-session-search.test.cjs",
     "test:number-format": "node --test scripts/check-number-format.test.cjs",
     "test:knowledge-kinds": "node --test scripts/check-knowledge-kinds.test.cjs",

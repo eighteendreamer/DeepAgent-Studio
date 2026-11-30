@@ -332,6 +332,13 @@ impl RunAssembler<'_> {
                 as Arc<dyn deepagent_tools::Tool>
         });
         let tools = self.prepare_main_run_tools(MainRunPreparationRequest {
+            computer_tool: self.service.computer_tool_for_run(
+                session_id,
+                run_id,
+                environment.policy,
+                effective_env_mode != Some("remote") && environment.sandbox_backend.is_none(),
+                accepts_tool_images,
+            ),
             browser_tool,
             pet_tool,
             goal_tool,

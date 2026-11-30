@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod cron_lifecycle;
+mod computer_control;
 mod desktop_notifications;
 mod desktop_preferences;
 mod dictation;
@@ -361,6 +362,7 @@ mod run_event_notifier_tests {
 }
 
 struct AppState {
+    computer_control: Arc<deepagent_app_core::computer_control::ComputerControlService>,
     service: Arc<Mutex<AppService>>,
     settings: Arc<SettingsService>,
     secrets: Arc<dyn SecretStore>,
@@ -1411,6 +1413,10 @@ async fn set_plugin_enabled(
         .plugins
         .set_enabled(&id, enabled)
         .map_err(|e| e.to_string())?;
+    if id == deepagent_app_core::computer_control::PLUGIN_ID {
+        if !enabled { state.computer_control.revoke().await.map_err(|e| e.to_string())?; }
+        let _ = state.computer_control.refresh().await;
+    }
     sync_plugin_runtime_after_change(state.inner()).await?;
     Ok(plugin)
 }
@@ -3811,10 +3817,15 @@ fn set_skill_install_ai_review_model(
 async fn list_mcp_servers(state: State<'_, AppState>) -> Result<Vec<McpServerDto>, String> {
     let plugins = state.plugins.clone();
     let mcp = state.mcp.clone();
+    let computer = state.computer_control.status();
     run_blocking(move || {
         let projection = plugins.configured_projection().map_err(|e| e.to_string())?;
-        mcp.list_with_plugin_overlay(projection.mcp_config, &projection.mcp_server_sources)
-            .map_err(|e| e.to_string())
+        let mut rows = mcp.list_with_plugin_overlay(projection.mcp_config, &projection.mcp_server_sources).map_err(|e| e.to_string())?;
+        if computer.plugin_enabled {
+            rows.push(serde_json::from_value(serde_json::json!({"name":"Computer Control","transport":"stdio","enabled":true,"source":"plugin",
+                "source_plugin_id":"computer-control@builtin","source_plugin_name":"电脑控制","read_only":true})).map_err(|e|e.to_string())?);
+        }
+        Ok(rows)
     })
     .await
 }
@@ -3880,7 +3891,7 @@ async fn mcp_connection_status(
     let plugins = state.plugins.clone();
     let mcp = state.mcp.clone();
     let runtime = tokio::runtime::Handle::current();
-    run_blocking(move || {
+    let mut statuses = run_blocking(move || {
         let projection = plugins.configured_projection().map_err(|e| e.to_string())?;
         runtime
             .block_on(async {
@@ -3900,7 +3911,15 @@ async fn mcp_connection_status(
             })
             .map_err(|e| e.to_string())
     })
-    .await
+    .await?;
+    let computer = state.computer_control.status();
+    if computer.plugin_enabled {
+        statuses.push(deepagent_app_core::McpConnectionStatusDto {
+            name:"Computer Control".into(),status:if !computer.active_runs.is_empty(){"connected"}else{"disabled"}.into(),
+            error:computer.error,tools:Vec::new(),lifecycle:Default::default(),
+        });
+    }
+    Ok(statuses)
 }
 
 // ---- permission rules + hooks.json ----------------------------------------
@@ -7265,6 +7284,9 @@ async fn runtime_install(
     app: tauri::AppHandle,
     id: String,
 ) -> Result<RuntimeStatusDto, String> {
+    if id == deepagent_app_core::computer_control::resource::ID {
+        state.computer_control.stop_all().await.map_err(|e| e.to_string())?;
+    }
     let runtime = state.runtime.clone();
     let id_for_progress = id.clone();
     let progress: std::sync::Arc<deepagent_app_core::runtime_service::ProgressFn> =
@@ -7279,10 +7301,12 @@ async fn runtime_install(
                 },
             );
         });
-    runtime
+    let result = runtime
         .install(&id, progress)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string());
+    if id == deepagent_app_core::computer_control::resource::ID { let _ = state.computer_control.refresh().await; }
+    result
 }
 
 #[tauri::command]
@@ -7291,8 +7315,14 @@ async fn runtime_cancel(state: State<'_, AppState>, id: String) -> Result<bool, 
 }
 
 #[tauri::command]
-fn runtime_uninstall(state: State<'_, AppState>, id: String) -> Result<bool, String> {
-    state.runtime.uninstall(&id).map_err(|e| e.to_string())
+async fn runtime_uninstall(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    if id == deepagent_app_core::computer_control::resource::ID {
+        state.computer_control.revoke().await.map_err(|e|e.to_string())?;
+    }
+    let runtime = state.runtime.clone(); let computer = state.computer_control.clone(); let is_computer = id == deepagent_app_core::computer_control::resource::ID;
+    let result = run_blocking(move || runtime.uninstall(&id).map_err(|e| e.to_string())).await;
+    if is_computer { let _ = computer.refresh().await; }
+    result
 }
 
 // ---- speech (office-agent: transcription + meeting minutes) ---------------
@@ -8112,6 +8142,26 @@ pub fn run() {
                 }
             }
 
+            let computer_control = {
+                // setup runs on the UI thread, outside a Tokio context. Only
+                // schedule the access watcher here; verification stays async.
+                let _runtime = rt.enter();
+                deepagent_app_core::computer_control::ComputerControlService::new(
+                    settings_arc.clone(), plugins.clone(), runtime.clone(), mcp.clone(), paths.root.join("computer-control"),
+                )
+            };
+            {
+                let computer = computer_control.clone(); let emitter = app.handle().clone();
+                let mut changes = computer.subscribe_changes();
+                rt.spawn(async move {
+                    if let Err(error) = computer.refresh().await { eprintln!("computer provider startup verification failed: {error}"); }
+                    while changes.changed().await.is_ok() {
+                        let _ = changes.borrow_and_update();
+                        let _ = emitter.emit("computer:changed", ());
+                    }
+                });
+            }
+
             // Cost tracking: records per-run token cost over the shared DB and
             // enforces optional daily/monthly budget limits using persisted rates.
             // Official USD prices are seeded once by database migrations.
@@ -8276,6 +8326,7 @@ pub fn run() {
                     .with_desktop_browser_tool(move |session, images| {
                         browser.tool(&browser_app, &browser_attachments, session, images)
                     })
+                    .with_computer_control(computer_control.clone())
                     .with_desktop_pet_tool(move |reference| {
                         Arc::new(pet_workflow::PetWorkflow::new(
                             pet_root.clone(), pet_runtime.clone(), pet_gateway.clone(),
@@ -8453,6 +8504,7 @@ pub fn run() {
             let run_events = RunEventNotifier::new();
 
             app.manage(AppState {
+                computer_control,
                 service: Arc::new(Mutex::new(service)),
                 settings: settings_arc,
                 secrets: sqlite_secrets,
@@ -8508,6 +8560,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(pet::limit_invoke(tauri::generate_handler![
+            computer_control::computer_status,
+            computer_control::computer_refresh,
+            computer_control::computer_authorize,
+            computer_control::computer_revoke,
             pet::pet_get_state,
             pet::pet_install_custom,
             pet::pet_discard_preview,

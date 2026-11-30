@@ -137,7 +137,7 @@ async fn h137_disable_and_replacement_reject_late_refreshes_but_keep_borrowed_ro
         } else {
             service.set_enabled("catalog", false).unwrap();
             service.start_preparation();
-            assert_eq!(service.ready_registry().server_count(), 0);
+            until(|| service.ready_registry().server_count() == 0).await;
         }
         fixture.release("old");
         until(|| fixture.marker("old", ".released").exists()).await;

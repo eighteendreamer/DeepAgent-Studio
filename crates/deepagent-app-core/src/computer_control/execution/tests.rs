@@ -1,0 +1,141 @@
+//! Exercise dispatch gates without launching a Driver or observing the desktop.
+use super::*;
+use crate::{plugin_loader::PluginRoots, MemorySecretStore};
+use deepagent_models::transport::MockTransport;
+use deepagent_persistence::Database;
+
+fn fixture() -> (tempfile::TempDir, Arc<ComputerControlService>, ComputerTool) {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(Database::open(root.path().join("app.sqlite")).unwrap());
+    let settings = Arc::new(SettingsService::new(
+        db.clone(),
+        Arc::new(MockTransport::default()),
+        Arc::new(MemorySecretStore::new()),
+    ));
+    let plugins = Arc::new(PluginService::new(
+        PluginRoots {
+            session: Vec::new(),
+            builtin: root.path().join("builtin"),
+            workspace: None,
+            personal: root.path().join("personal"),
+        },
+        root.path(),
+    ));
+    let runtime = Arc::new(RuntimeService::with_registry(
+        &[root.path().join("runtimes")],
+        Arc::new(crate::runtime_service::UnavailableDownloader),
+        Vec::new(),
+    ));
+    let host = ComputerControlService::new(
+        settings,
+        plugins,
+        runtime,
+        Arc::new(McpService::new(db)),
+        root.path().join("control"),
+    );
+    // These synthetic identities must never reach verification or process spawn.
+    let grant = ComputerGrant {
+        provider: "cua-driver".into(),
+        provider_version: resource::VERSION.into(),
+        host: host.host_identity(),
+        executable: root.path().join("never-open.exe").display().to_string(),
+        sha256: "0".repeat(64),
+        control: true,
+        expires_at: now_ms() + 60_000,
+        revision: "test-revision".into(),
+    };
+    host.state.lock().unwrap().grant = Some(grant.clone());
+    host.state.lock().unwrap().plugin_enabled = true;
+    let lease = RunLease::new(
+        &host,
+        "session",
+        "run",
+        grant,
+        root.path().join("never-launch.exe"),
+        false,
+    );
+    (root, host, ComputerTool(lease))
+}
+
+#[tokio::test]
+async fn cancellation_wins_over_idle_scheduler_and_retires_the_run() {
+    let (root, _host, tool) = fixture();
+    let context = ToolExecutionContext::default();
+    context.cancellation_token().cancel();
+    let error = tool
+        .invoke_with_context(json!({"action":"windows"}), context)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("cancelled before dispatch"));
+    assert!(tool.0.cancel.is_cancelled());
+    assert!(tool.validate_input(json!({"action":"windows"})).is_err());
+    assert!(!root.path().join("control").exists());
+}
+
+#[tokio::test]
+async fn cancellation_while_queued_does_not_wait_for_another_run() {
+    let (root, host, tool) = fixture();
+    let _busy = host.serial.lock().await;
+    let context = ToolExecutionContext::default();
+    let cancel = context.cancellation_token();
+    let invocation = tool.invoke_with_context(json!({"action":"windows"}), context);
+    tokio::pin!(invocation);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), &mut invocation)
+            .await
+            .is_err()
+    );
+    cancel.cancel();
+    let error = tokio::time::timeout(Duration::from_secs(1), invocation)
+        .await
+        .expect("a queued run must stop while another run still holds the scheduler")
+        .unwrap_err();
+    assert!(error.to_string().contains("cancelled before dispatch"));
+    assert!(tool.0.cancel.is_cancelled());
+    assert!(!root.path().join("control").exists());
+}
+
+#[tokio::test]
+async fn deadline_includes_scheduler_queue_time() {
+    let (root, host, tool) = fixture();
+    let _busy = host.serial.lock().await;
+    let context = ToolExecutionContext::default().with_timeout(Duration::from_millis(20));
+    let error = tokio::time::timeout(
+        Duration::from_secs(1),
+        tool.invoke_with_context(json!({"action":"windows"}), context),
+    )
+    .await
+    .expect("queue time is part of the tool deadline")
+    .unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("deadline exceeded before dispatch"));
+    assert!(tool.0.cancel.is_cancelled());
+    assert!(!root.path().join("control").exists());
+}
+
+#[tokio::test]
+async fn end_closes_its_lease_without_reporting_an_interruption() {
+    let (root, _host, tool) = fixture();
+    let output = tool.invoke(json!({"action":"end"})).await.unwrap();
+    assert!(output.ok);
+    assert_eq!(output.value, json!({"stopped":true}));
+    assert!(tool.0.cancel.is_cancelled());
+    assert!(!root.path().join("control").exists());
+}
+
+#[tokio::test]
+async fn input_without_observing_the_exact_window_never_dispatches() {
+    for observed in [None, Some((1, 3))] {
+        let (root, _host, tool) = fixture();
+        *tool.0.observed_window.lock().unwrap() = observed;
+        let error = tool
+            .invoke(json!({"action":"type","pid":1,"window_id":2,"text":"test"}))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("observe this exact window"));
+        assert!(tool.0.observed_window.lock().unwrap().is_none());
+        assert!(!root.path().join("control").exists());
+        assert!(tool.0.cancel.is_cancelled());
+    }
+}

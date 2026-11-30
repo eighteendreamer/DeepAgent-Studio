@@ -322,6 +322,7 @@ impl Default for PluginState {
 }
 
 pub struct PluginService {
+    access_changes: tokio::sync::watch::Sender<u64>,
     roots: PluginRoots,
     active_workspace_root: Mutex<Option<PathBuf>>,
     state_path: PathBuf,
@@ -446,6 +447,7 @@ impl PluginService {
         let plugin_data = state_root.join("plugins");
         let ledger = LedgerStore::at(state_root.clone(), state_root.join(LEDGER_FILE));
         let service = Self {
+            access_changes: tokio::sync::watch::channel(0).0,
             roots,
             active_workspace_root: Mutex::new(None),
             state_path: plugin_data.join("state.json"),
@@ -864,6 +866,28 @@ impl PluginService {
         self.invalidate_plugin_caches();
         self.read(id)?
             .ok_or_else(|| CoreError::not_found(format!("plugin {id}")))
+    }
+
+    pub(crate) fn subscribe_access_changes(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.access_changes.subscribe()
+    }
+
+    /// Trust is assigned by the host to this exact bundled manifest and origin,
+    /// never inferred from an installed plugin's name or MCP server name.
+    pub(crate) fn computer_provider_enabled(&self) -> Result<bool> {
+        let Some(plugin) = self.read(crate::computer_control::PLUGIN_ID)? else {
+            return Ok(false);
+        };
+        if !plugin.enabled {
+            return Ok(false);
+        }
+        let root = self.roots.builtin.join("computer-control");
+        let manifest = std::fs::read(root.join(".codex-plugin/plugin.json"))
+            .map_err(|e| CoreError::invalid(format!("computer provider manifest: {e}")))?;
+        if manifest != include_bytes!("../../../apps/desktop/src-tauri/resources/plugins/computer-control/.codex-plugin/plugin.json") {
+            return Err(CoreError::invalid("built-in computer provider identity mismatch"));
+        }
+        Ok(true)
     }
 
     pub fn create_plugin(&self, draft: CreatePluginDraftDto) -> Result<PluginDto> {
@@ -2223,6 +2247,8 @@ impl PluginService {
     }
 
     fn invalidate_plugin_caches(&self) {
+        self.access_changes
+            .send_modify(|revision| *revision = revision.wrapping_add(1));
         self.invalidate_runtime_cache();
         if let Ok(mut cache) = self.list_cache.lock() {
             *cache = None;

@@ -20,10 +20,11 @@ import { Input } from "../shadcn/input";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "../shadcn/item";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../shadcn/tooltip";
 
-const groups = ["运行环境", "语音输入", "多媒体与文档", "其他资源"] as const;
+const groups = ["运行环境", "电脑控制", "语音输入", "多媒体与文档", "其他资源"] as const;
 type ResourceGroup = typeof groups[number];
 
 const resourceVisuals: Partial<Record<string, readonly [ResourceGroup, string]>> = {
+  "computer-control": ["电脑控制", new URL("../../runtime-logos/cua.svg", import.meta.url).href],
   "node": ["运行环境", new URL("../../runtime-logos/node.svg", import.meta.url).href],
   "python": ["运行环境", new URL("../../runtime-logos/python.svg", import.meta.url).href],
   "java": ["运行环境", new URL("../../runtime-logos/temurin.png", import.meta.url).href],

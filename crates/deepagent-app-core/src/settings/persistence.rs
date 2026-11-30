@@ -97,6 +97,13 @@ impl SettingsService {
                 }
                 None => (serde_json::json!({}), None),
             };
+            let access_before = prior.as_ref().map(|settings| {
+                (
+                    settings.approval_policy,
+                    settings.sandbox_mode,
+                    settings.active_permission_preset,
+                )
+            });
             let settings = edit(prior)?;
             // Extend the current object, rather than rebuilding the document:
             // fields unknown to this version must survive ordinary edits.
@@ -124,6 +131,16 @@ impl SettingsService {
                 None => store.insert_if_absent(SETTINGS_COLLECTION, SETTINGS_ID, &body, now)?,
             };
             if committed {
+                if access_before
+                    != Some((
+                        settings.approval_policy,
+                        settings.sandbox_mode,
+                        settings.active_permission_preset,
+                    ))
+                {
+                    self.access_changes
+                        .send_modify(|revision| *revision = revision.wrapping_add(1));
+                }
                 *cache = Some((body, settings.clone()));
                 return Ok(settings);
             }

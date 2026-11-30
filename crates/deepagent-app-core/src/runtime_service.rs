@@ -723,6 +723,10 @@ impl RuntimeService {
             }
         }
 
+        // Managed control providers never adopt arbitrary executables on PATH.
+        if entry.capability == "computer-control" {
+            return None;
+        }
         // 2. Check system probe paths (winget / brew / apt / manual installs).
         if !entry.system_probe_paths.is_empty() {
             if let Some(dir) = find_in_system_paths(&entry.probe, &entry.system_probe_paths)
@@ -2389,6 +2393,7 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
     ]);
 
     vec![
+        crate::computer_control::resource::entry(),
         RuntimeEntry {
             id: "node-24".to_string(),
             name: "Node.js".to_string(),

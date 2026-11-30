@@ -639,6 +639,29 @@ export interface McpConnectionStatus {
   tools: McpToolInfo[];
 }
 
+export interface ComputerGrant {
+  provider: string;
+  provider_version: string;
+  host: string;
+  executable: string;
+  sha256: string;
+  control: boolean;
+  expires_at: number;
+  revision: string;
+}
+
+export interface ComputerControlStatus {
+  supported: boolean;
+  plugin_enabled: boolean;
+  policy_allowed: boolean;
+  driver_verified: boolean;
+  driver_version: string;
+  grant: ComputerGrant | null;
+  stopped: boolean;
+  active_runs: string[];
+  error: string | null;
+}
+
 /** How much a plugin load-time finding affects usability (Agent Plugins §11.3). */
 export type PluginDiagnosticSeverity = "info" | "warning" | "error";
 

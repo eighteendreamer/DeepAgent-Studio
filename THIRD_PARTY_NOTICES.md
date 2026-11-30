@@ -94,6 +94,18 @@ Commons Clause forbids selling, sublicensing or redistributing the component
 itself, alone or as a port, so it must not be republished as a standalone
 component or in a component library.
 
+## Computer Control / Cua Driver
+
+The `computer-control` plugin is an Apache-2.0 DeepAgent wrapper with the Cua
+MIT license notice retained in `resources/plugins/computer-control/LICENSE-CUA`.
+Cua Driver 0.69.0 is downloaded on demand from the official trycua/cua release
+at revision `4faf963cb8744a104d920ad1a822a13d02a219d3`. The resource registry pins
+the ZIP and installed file SHA-256 values. No Driver binary, Spaces, Bench,
+optional perception extension or model artifact is bundled in the installer.
+Source and license: https://github.com/trycua/cua/tree/4faf963cb8744a104d920ad1a822a13d02a219d3
+
+Plugin source content hash: `sha256:efc1c861e8139f9b28142c4eb727ee56114cc5230221daba98856f2fae95bf2e`.
+
 ## Reference material
 
 `借鉴/` holds upstream projects consulted during development. It is a reference

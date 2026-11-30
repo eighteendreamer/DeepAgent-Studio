@@ -14,6 +14,8 @@ pub(super) struct ServerSlot {
     cancellation: deepagent_runtime::CancellationTree,
     state: watch::Sender<StartupState>,
     phase: watch::Sender<String>,
+    startup_done: watch::Sender<bool>,
+    startup_transport: Arc<Mutex<Option<Arc<dyn deepagent_mcp::McpTransport>>>>,
 }
 
 impl ServerSlot {
@@ -22,31 +24,49 @@ impl ServerSlot {
         cfg: McpServerConfig,
         fingerprint: String,
         semaphore: Arc<Semaphore>,
+        managed: bool,
         #[cfg(test)] attempts: Arc<std::sync::atomic::AtomicUsize>,
     ) -> Arc<Self> {
         let (state, _) = watch::channel(StartupState::Pending);
         let (phase, _) = watch::channel("queued".into());
+        let (startup_done, _) = watch::channel(false);
         let slot = Arc::new(Self {
             fingerprint,
             cancellation: Default::default(),
             state,
             phase,
+            startup_done,
+            startup_transport: Arc::new(Mutex::new(None)),
         });
         let cancellation = slot.cancellation.clone();
         let state = slot.state.clone();
         let phase = slot.phase.clone();
+        let done = slot.startup_done.clone();
+        let transport = slot.startup_transport.clone();
         // Capture neither the slot nor the service: their last owner can drop
         // and cancel startup even while this task is queued or handshaking.
         tokio::spawn(async move {
+            struct Finished(watch::Sender<bool>);
+            impl Drop for Finished {
+                fn drop(&mut self) {
+                    self.0.send_replace(true);
+                }
+            }
+            let _finished = Finished(done);
             let startup = async {
-                let _permit = semaphore
-                    .acquire_owned()
-                    .await
-                    .map_err(|error| CoreError::other(error.to_string()))?;
+                let _permit = tokio::select! {
+                    _ = cancellation.cancelled() => return Err(CoreError::other("MCP preparation cancelled")),
+                    permit = semaphore.acquire_owned() => permit.map_err(|error| CoreError::other(error.to_string()))?,
+                };
                 #[cfg(test)]
                 attempts.fetch_add(1, Ordering::AcqRel);
                 let timeout = cfg.startup_timeout()?;
-                tokio::time::timeout(timeout, connect(&name, &cfg, phase))
+                if managed {
+                    // Complete native spawn ownership before cancellation can
+                    // release the managed instance's state directory.
+                    return connect(&name, &cfg, phase, Some((&cancellation, &transport))).await;
+                }
+                tokio::time::timeout(timeout, connect(&name, &cfg, phase, None))
                     .await
                     .unwrap_or_else(|_| {
                         Err(CoreError::other(format!(
@@ -55,10 +75,14 @@ impl ServerSlot {
                         )))
                     })
             };
-            let result = tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => return,
-                result = startup => result,
+            let result = if managed {
+                startup.await
+            } else {
+                tokio::select! {
+                    biased;
+                    _ = cancellation.cancelled() => return,
+                    result = startup => result,
+                }
             };
             if cancellation.is_cancelled() {
                 return;
@@ -81,6 +105,25 @@ impl ServerSlot {
 
     pub(super) fn is_cancelled(&self) -> bool {
         self.cancellation.is_cancelled()
+    }
+
+    pub(super) async fn close_managed(&self) -> Result<()> {
+        self.retire();
+        let mut done = self.startup_done.subscribe();
+        while !*done.borrow_and_update() {
+            done.changed()
+                .await
+                .map_err(|e| CoreError::other(format!("managed MCP startup completion: {e}")))?;
+        }
+        let transport = self
+            .startup_transport
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        if let Some(transport) = transport {
+            transport.close().await?;
+        }
+        Ok(())
     }
 
     pub(super) fn reusable(&self, fingerprint: &str, retry_failed: bool) -> bool {
@@ -152,6 +195,10 @@ async fn connect(
     name: &str,
     cfg: &McpServerConfig,
     phase: watch::Sender<String>,
+    managed: Option<(
+        &deepagent_runtime::CancellationTree,
+        &Arc<Mutex<Option<Arc<dyn deepagent_mcp::McpTransport>>>>,
+    )>,
 ) -> Result<Arc<McpRegistry>> {
     phase.send_replace(
         if cfg.launches_npx() {
@@ -161,17 +208,43 @@ async fn connect(
         }
         .into(),
     );
-    let (client, instructions) =
-        McpService::connect_one_resilient_progress(name, cfg, Some(&phase)).await?;
+    let capture = |value| {
+        if let Some((_, slot)) = managed {
+            *slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(value);
+        }
+    };
+    let (client, instructions) = McpService::connect_one_progress(
+        name,
+        cfg,
+        Some(&phase),
+        managed.is_none(),
+        Some(&capture),
+        managed.map(|(cancel, _)| cancel),
+    )
+    .await?;
     phase.send_replace("discovering".into());
     let mut registry = McpRegistry::new();
-    if let Err(error) = registry
-        .register_with_instructions(name, client.clone(), instructions)
-        .await
-    {
+    let discovery = tokio::time::timeout(
+        cfg.startup_timeout()?,
+        registry.register_with_instructions(name, client.clone(), instructions),
+    );
+    let result = if let Some((cancel, _)) = managed {
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Err(CoreError::other("managed MCP discovery cancelled")),
+            result = discovery => result.unwrap_or_else(|_|Err(CoreError::other("MCP tool discovery timed out"))),
+        }
+    } else {
+        discovery
+            .await
+            .unwrap_or_else(|_| Err(CoreError::other("MCP tool discovery timed out")))
+    };
+    if let Err(error) = result {
         let _ = client.close().await;
         return Err(error);
     }
-    registry.enable_liveness(deepagent_mcp::LivenessConfig::default());
+    if managed.is_none() {
+        registry.enable_liveness(deepagent_mcp::LivenessConfig::default());
+    }
     Ok(Arc::new(registry))
 }

@@ -1,0 +1,442 @@
+//! Host-owned Cua provider. No agent loop, tool registry, or approval store lives here.
+use crate::settings::ApprovalPolicy;
+use crate::{McpService, PluginService, RuntimeService, SettingsService};
+use deepagent_core::{
+    clock::{Clock, SystemClock},
+    CoreError, Result,
+};
+use deepagent_runtime::{ApprovalGate, ApprovalRequest};
+use deepagent_tools::Tool;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, Weak},
+    time::Duration,
+};
+
+mod execution;
+mod native;
+pub mod resource;
+use execution::{ComputerTool, RunLease};
+
+pub const PLUGIN_ID: &str = "computer-control@builtin";
+pub const AUTHORIZE_TOOL: &str = "computer_control_authorize";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComputerGrant {
+    pub provider: String,
+    pub provider_version: String,
+    pub host: String,
+    pub executable: String,
+    pub sha256: String,
+    pub control: bool,
+    pub expires_at: i64,
+    pub revision: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ComputerStatus {
+    pub supported: bool,
+    pub plugin_enabled: bool,
+    pub policy_allowed: bool,
+    pub driver_verified: bool,
+    pub driver_version: String,
+    pub grant: Option<ComputerGrant>,
+    pub stopped: bool,
+    pub active_runs: Vec<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Default)]
+struct State {
+    plugin_enabled: bool,
+    policy_allowed: bool,
+    driver: Option<PathBuf>,
+    grant: Option<ComputerGrant>,
+    stopped: bool,
+    error: Option<String>,
+    runs: Vec<Weak<RunLease>>,
+    generation: u64,
+}
+
+pub struct ComputerControlService {
+    settings: Arc<SettingsService>,
+    plugins: Arc<PluginService>,
+    runtime: Arc<RuntimeService>,
+    mcp: Arc<McpService>,
+    state_root: PathBuf,
+    state: Mutex<State>,
+    // One host hardware scheduler. Run/input ownership stays in the Kernel.
+    serial: tokio::sync::Mutex<()>,
+    authorization: tokio::sync::Mutex<()>,
+    changes: tokio::sync::watch::Sender<u64>,
+}
+
+pub(crate) fn now_ms() -> i64 {
+    SystemClock.now().as_millis()
+}
+
+pub(crate) fn file_hash(path: &Path) -> Result<String> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)
+        .map_err(|e| CoreError::other(format!("computer file identity: {e}")))?;
+    let mut hash = Sha256::new();
+    let mut buffer = [0u8; 65536];
+    loop {
+        let n = file
+            .read(&mut buffer)
+            .map_err(|e| CoreError::other(format!("computer file identity: {e}")))?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+    }
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+impl ComputerControlService {
+    fn host_identity(&self) -> String {
+        format!(
+            "{:x}",
+            Sha256::digest(
+                format!(
+                    "{}:{}:{}",
+                    std::env::consts::OS,
+                    std::env::var("COMPUTERNAME").unwrap_or_default(),
+                    self.state_root.display()
+                )
+                .as_bytes()
+            )
+        )
+    }
+    pub fn new(
+        settings: Arc<SettingsService>,
+        plugins: Arc<PluginService>,
+        runtime: Arc<RuntimeService>,
+        mcp: Arc<McpService>,
+        state_root: PathBuf,
+    ) -> Arc<Self> {
+        let service = Arc::new(Self {
+            settings,
+            plugins,
+            runtime,
+            mcp,
+            state_root,
+            state: Mutex::new(State::default()),
+            serial: tokio::sync::Mutex::new(()),
+            authorization: tokio::sync::Mutex::new(()),
+            changes: tokio::sync::watch::channel(0).0,
+        });
+        let weak = Arc::downgrade(&service);
+        let mut settings = service.settings.subscribe_access_changes();
+        let mut plugins = service.plugins.subscribe_access_changes();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    result = settings.changed() => if result.is_err() { break; },
+                    result = plugins.changed() => if result.is_err() { break; },
+                }
+                let Some(service) = weak.upgrade() else {
+                    break;
+                };
+                let worker = service.clone();
+                let projection = tokio::task::spawn_blocking(move || {
+                    Ok::<_, CoreError>((
+                        worker.settings.computer_grant()?,
+                        worker
+                            .settings
+                            .effective_permission_profile()?
+                            .approval_policy
+                            .is_automatic(),
+                        worker.plugins.computer_provider_enabled()?,
+                    ))
+                })
+                .await;
+                match projection {
+                    Ok(Ok((grant, allowed, enabled))) => {
+                        let mut state = service.state.lock().unwrap_or_else(|p| p.into_inner());
+                        state.grant = grant;
+                        state.policy_allowed = allowed;
+                        state.plugin_enabled = enabled;
+                    }
+                    error => {
+                        tracing::warn!(?error, "computer access projection failed");
+                        let mut state = service.state.lock().unwrap_or_else(|p| p.into_inner());
+                        state.policy_allowed = false;
+                    }
+                }
+                service.changed();
+            }
+        });
+        service
+    }
+
+    pub fn status(&self) -> ComputerStatus {
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        ComputerStatus {
+            supported: cfg!(all(windows, target_arch = "x86_64")),
+            plugin_enabled: state.plugin_enabled,
+            policy_allowed: state.policy_allowed,
+            driver_verified: state.driver.is_some(),
+            driver_version: resource::VERSION.into(),
+            grant: state.grant.clone(),
+            stopped: state.stopped,
+            active_runs: state
+                .runs
+                .iter()
+                .filter_map(Weak::upgrade)
+                .filter(|run| run.started() && !run.cancel.is_cancelled())
+                .map(|run| run.run.clone())
+                .collect(),
+            error: state.error.clone(),
+        }
+    }
+
+    pub fn subscribe_changes(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+    fn changed(&self) {
+        self.changes
+            .send_modify(|revision| *revision = revision.wrapping_add(1));
+    }
+
+    /// Startup/manual/resource-change verification only, never called by assembly.
+    pub async fn refresh(self: &Arc<Self>) -> Result<ComputerStatus> {
+        let service = self.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let enabled = service.plugins.computer_provider_enabled()?;
+            let driver = service
+                .runtime
+                .installed_executable(resource::ID)
+                .map(|path| resource::verify(&path).map(|()| path))
+                .transpose()?;
+            let grant = service.settings.computer_grant()?;
+            let policy = service
+                .settings
+                .effective_permission_profile()?
+                .approval_policy
+                .is_automatic();
+            Ok::<_, CoreError>((enabled, driver, grant, policy))
+        })
+        .await
+        .map_err(|e| CoreError::other(format!("computer verification task: {e}")))?;
+        let (enabled, driver, grant, policy) = match result {
+            Ok(result) => result,
+            Err(error) => {
+                let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+                state.driver = None;
+                state.error = Some(error.to_string());
+                drop(state);
+                self.changed();
+                return Err(error);
+            }
+        };
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        state.plugin_enabled = enabled;
+        state.driver = driver;
+        state.grant = grant;
+        state.error = None;
+        state.policy_allowed = policy;
+        drop(state);
+        self.changed();
+        Ok(self.status())
+    }
+
+    /// Caller uses the existing ChannelApprovalGate and PendingApprovals.
+    /// The exact target identity, scope and TTL are fixed before approval.
+    pub async fn authorize(
+        self: &Arc<Self>,
+        executable: String,
+        control: bool,
+        gate: &dyn ApprovalGate,
+    ) -> Result<ComputerStatus> {
+        let _authorization = self.authorization.lock().await;
+        let generation = self
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .generation;
+        if !cfg!(all(windows, target_arch = "x86_64")) {
+            return Err(CoreError::invalid("computer control requires Windows x64"));
+        }
+        let service = self.clone();
+        let grant = tokio::task::spawn_blocking(move || {
+            if !service.plugins.computer_provider_enabled()? {
+                return Err(CoreError::invalid(
+                    "enable the built-in Computer Control plugin first",
+                ));
+            }
+            if !service
+                .settings
+                .effective_permission_profile()?
+                .approval_policy
+                .is_automatic()
+            {
+                return Err(CoreError::invalid(
+                    "computer control is disabled in request-approval mode",
+                ));
+            }
+            let path = PathBuf::from(executable)
+                .canonicalize()
+                .map_err(|e| CoreError::invalid(format!("application executable: {e}")))?;
+            native::validate_application(&path)?;
+            Ok::<_, CoreError>(ComputerGrant {
+                provider: "cua-driver".into(),
+                provider_version: resource::VERSION.into(),
+                host: service.host_identity(),
+                sha256: file_hash(&path)?,
+                executable: path.display().to_string(),
+                control,
+                expires_at: now_ms() + 8 * 60 * 60 * 1000,
+                revision: deepagent_core::id::EventId::new().to_string(),
+            })
+        })
+        .await
+        .map_err(|e| CoreError::other(format!("computer authorization task: {e}")))??;
+        let mut settings_changes = self.settings.subscribe_access_changes();
+        let mut plugin_changes = self.plugins.subscribe_access_changes();
+        let approved = tokio::select! {
+            _ = settings_changes.changed() => false,
+            _ = plugin_changes.changed() => false,
+            result = tokio::time::timeout(Duration::from_secs(180), gate.request(ApprovalRequest {
+                call_id: deepagent_core::id::EventId::new().to_string(), tool: AUTHORIZE_TOOL.into(), risk: "high".into(),
+                reason: "Authorize this application for 8 hours. Background input only; window contents may be sent to the configured model. This does not authorize browsers or the whole desktop.".into(),
+                arguments: serde_json::to_value(&grant)?,
+            })) => result.is_ok_and(|decision| decision.is_allowed())
+        };
+        if !approved {
+            return Err(CoreError::invalid(
+                "computer resource authorization declined, expired or invalidated",
+            ));
+        }
+        if self
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .generation
+            != generation
+            || settings_changes.has_changed().unwrap_or(true)
+            || plugin_changes.has_changed().unwrap_or(true)
+        {
+            return Err(CoreError::invalid(
+                "computer authorization invalidated during approval",
+            ));
+        }
+        self.stop_all().await?;
+        let service = self.clone();
+        let saved = grant.clone();
+        tokio::task::spawn_blocking(move || {
+            if !service.plugins.computer_provider_enabled()?
+                || !service
+                    .settings
+                    .effective_permission_profile()?
+                    .approval_policy
+                    .is_automatic()
+            {
+                return Err(CoreError::invalid("computer authorization changed"));
+            }
+            if file_hash(Path::new(&saved.executable))? != saved.sha256 {
+                return Err(CoreError::invalid("application changed during approval"));
+            }
+            service.settings.save_computer_grant(Some(&saved))
+        })
+        .await
+        .map_err(|e| CoreError::other(format!("computer grant commit: {e}")))??;
+        let unchanged = {
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            if state.generation != generation.wrapping_add(1) {
+                false
+            } else {
+                state.grant = Some(grant);
+                state.stopped = false;
+                true
+            }
+        };
+        if !unchanged {
+            let service = self.clone();
+            tokio::task::spawn_blocking(move || service.settings.save_computer_grant(None))
+                .await
+                .map_err(|e| CoreError::other(format!("computer authorization rollback: {e}")))??;
+            return Err(CoreError::invalid(
+                "computer control stopped during authorization; authorize again",
+            ));
+        }
+        self.refresh().await
+    }
+
+    pub async fn revoke(self: &Arc<Self>) -> Result<ComputerStatus> {
+        self.stop_all().await?;
+        let service = self.clone();
+        tokio::task::spawn_blocking(move || service.settings.save_computer_grant(None))
+            .await
+            .map_err(|e| CoreError::other(format!("computer revoke: {e}")))??;
+        self.state.lock().unwrap_or_else(|p| p.into_inner()).grant = None;
+        self.changed();
+        Ok(self.status())
+    }
+
+    pub async fn stop_all(&self) -> Result<ComputerStatus> {
+        let runs = {
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            state.stopped = true;
+            state.generation = state.generation.wrapping_add(1);
+            let runs: Vec<_> = state.runs.iter().filter_map(Weak::upgrade).collect();
+            for run in &runs {
+                run.cancel.cancel();
+            }
+            state.runs.clear();
+            runs
+        };
+        let mut failed = None;
+        for run in runs {
+            if let Err(error) = run.close().await {
+                tracing::error!(%error,"computer stop cleanup failed");
+                let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+                state.runs.push(Arc::downgrade(&run));
+                state.error = Some(error.to_string());
+                failed = Some(error);
+            }
+        }
+        self.changed();
+        if let Some(error) = failed {
+            return Err(error);
+        }
+        Ok(self.status())
+    }
+
+    /// Reads only this service's published state. No disk, probes or handshake.
+    pub fn tool_for_run(
+        self: &Arc<Self>,
+        session: &str,
+        run: &str,
+        policy: ApprovalPolicy,
+        local: bool,
+        accepts_images: bool,
+    ) -> Option<Arc<dyn Tool>> {
+        if !local || !policy.is_automatic() || !cfg!(all(windows, target_arch = "x86_64")) {
+            return None;
+        }
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let grant = state.grant.as_ref()?.clone();
+        if grant.provider != "cua-driver"
+            || grant.provider_version != resource::VERSION
+            || grant.host != self.host_identity()
+        {
+            return None;
+        }
+        if !state.plugin_enabled
+            || !state.policy_allowed
+            || state.stopped
+            || grant.expires_at <= now_ms()
+        {
+            return None;
+        }
+        let binary = state.driver.clone()?;
+        let lease = RunLease::new(self, session, run, grant, binary, accepts_images);
+        state.runs.retain(|run| run.strong_count() > 0);
+        state.runs.push(Arc::downgrade(&lease));
+        Some(Arc::new(ComputerTool(lease)))
+    }
+}

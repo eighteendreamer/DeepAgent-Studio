@@ -80,6 +80,9 @@ impl ApprovalScope {
     /// prefix can stand in for (see [`deepagent_builtins::command_prefix_for`]),
     /// so no button ever offers something that silently does nothing.
     pub fn offered(tool: &str, command: Option<&str>) -> Vec<Self> {
+        if tool == "computer_control_authorize" || tool == "computer" {
+            return vec![Self::SingleCall];
+        }
         if tool == crate::settings::WORKSPACE_BROWSER_TOOL {
             return vec![Self::SingleCall];
         }
@@ -589,7 +592,10 @@ impl ApprovalGate for ChannelApprovalGate {
         // UI: a grant for this tool this process (`a`), or a standing allowance
         // for this command prefix (`p`). This is the only place a prompt is
         // suppressed, so policy handling stays in `PolicyGate` above it.
-        if self.pending.grants().contains(&request.tool, &request.risk) {
+        if request.tool != "computer_control_authorize"
+            && request.tool != "computer"
+            && self.pending.grants().contains(&request.tool, &request.risk)
+        {
             tracing::debug!(
                 tool = %request.tool,
                 risk = %request.risk,

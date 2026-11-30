@@ -1,0 +1,193 @@
+//! Small host protocol. Driver fields are mapped only after schema discovery.
+use super::*;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ComputerCall {
+    pub action: String,
+    pub pid: Option<u32>,
+    pub window_id: Option<u64>,
+    pub element_token: Option<String>,
+    pub capture_id: Option<String>,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub text: Option<String>,
+    pub key: Option<String>,
+    pub direction: Option<String>,
+    pub amount: Option<u64>,
+    pub screenshot: Option<bool>,
+}
+
+impl ComputerCall {
+    pub(super) fn validate(&self) -> Result<()> {
+        if self.action == "end" {
+            return Ok(());
+        }
+        self.remote_name()?;
+        if self.action != "windows"
+            && (self.pid.is_none_or(|pid| pid == 0) || self.window_id.is_none_or(|id| id == 0))
+        {
+            return Err(CoreError::invalid(
+                "an exact authorized pid and window_id are required",
+            ));
+        }
+        if self.text.as_ref().is_some_and(|text| text.len() > 64000) {
+            return Err(CoreError::invalid("computer input text is too long"));
+        }
+        Ok(())
+    }
+    pub(super) fn mutates(&self) -> bool {
+        matches!(self.action.as_str(), "click" | "type" | "key" | "scroll")
+    }
+    pub(super) fn remote_name(&self) -> Result<&'static str> {
+        match self.action.as_str() {
+            "windows" => Ok("list_windows"),
+            "observe" => Ok("get_window_state"),
+            "click" => Ok("click"),
+            "type" => Ok("type_text"),
+            "key" => Ok("press_key"),
+            "scroll" => Ok("scroll"),
+            _ => Err(CoreError::invalid("unsupported computer action")),
+        }
+    }
+    pub(super) fn arguments(
+        &self,
+        schema: &serde_json::Value,
+        session: &str,
+        images: bool,
+    ) -> Result<serde_json::Value> {
+        let pid = self
+            .pid
+            .filter(|p| *p > 0)
+            .ok_or_else(|| CoreError::invalid("select a pid from authorized windows"))?;
+        let window_id = self
+            .window_id
+            .filter(|id| *id > 0)
+            .ok_or_else(|| CoreError::invalid("select an exact window_id"))?;
+        let properties = schema["properties"]
+            .as_object()
+            .ok_or_else(|| CoreError::invalid("unsupported Driver input schema"))?;
+        let mut args = json!({});
+        if self.action == "observe" || !properties.contains_key("target") {
+            args["pid"] = pid.into();
+            args["window_id"] = window_id.into();
+        } else {
+            args["target"] = json!({"kind":"window","pid":pid,"window_id":window_id});
+        }
+        if properties.contains_key("session") {
+            args["session"] = session.into();
+        }
+        if self.mutates() && properties.contains_key("delivery_mode") {
+            args["delivery_mode"] = "background".into();
+        }
+        match self.action.as_str() {
+            "observe" => {
+                if self.screenshot == Some(true) && !images {
+                    return Err(CoreError::invalid(
+                        "the selected model does not accept tool images; use text observation",
+                    ));
+                }
+                args["include_screenshot"] = self.screenshot.unwrap_or(false).into();
+                args["include_accessibility_tree"] = true.into();
+            }
+            "click" => {
+                if let Some(token) = &self.element_token {
+                    if self.x.is_some() || self.y.is_some() || self.capture_id.is_some() {
+                        return Err(CoreError::invalid(
+                            "choose an element or captured coordinates",
+                        ));
+                    }
+                    args["element_token"] = token.clone().into();
+                } else {
+                    args["x"] = self
+                        .x
+                        .ok_or_else(|| CoreError::invalid("click requires x"))?
+                        .into();
+                    args["y"] = self
+                        .y
+                        .ok_or_else(|| CoreError::invalid("click requires y"))?
+                        .into();
+                    args["capture_id"] = self
+                        .capture_id
+                        .as_ref()
+                        .ok_or_else(|| {
+                            CoreError::invalid("coordinate clicks require a fresh capture_id")
+                        })?
+                        .clone()
+                        .into();
+                }
+            }
+            "type" => {
+                args["text"] = self
+                    .text
+                    .as_ref()
+                    .ok_or_else(|| CoreError::invalid("type requires text"))?
+                    .clone()
+                    .into();
+            }
+            "key" => {
+                args["key"] = self
+                    .key
+                    .as_ref()
+                    .ok_or_else(|| CoreError::invalid("key action requires key"))?
+                    .clone()
+                    .into();
+            }
+            "scroll" => {
+                args["direction"] = self
+                    .direction
+                    .as_ref()
+                    .filter(|d| ["up", "down", "left", "right"].contains(&d.as_str()))
+                    .ok_or_else(|| CoreError::invalid("invalid scroll direction"))?
+                    .clone()
+                    .into();
+                args["x"] = self
+                    .x
+                    .ok_or_else(|| CoreError::invalid("scroll requires x"))?
+                    .into();
+                args["y"] = self
+                    .y
+                    .ok_or_else(|| CoreError::invalid("scroll requires y"))?
+                    .into();
+                args["amount"] = self.amount.unwrap_or(3).clamp(1, 100).into();
+            }
+            _ => return Err(CoreError::invalid("unsupported computer action")),
+        }
+        if matches!(self.action.as_str(), "type" | "key") {
+            if let Some(token) = &self.element_token {
+                if !properties.contains_key("element_token") {
+                    return Err(CoreError::invalid(
+                        "Driver does not support element-specific input for this action",
+                    ));
+                }
+                args["element_token"] = token.clone().into();
+            }
+        }
+        if args
+            .as_object()
+            .unwrap()
+            .keys()
+            .any(|key| !properties.contains_key(key))
+        {
+            return Err(CoreError::invalid(
+                "Driver schema differs from reviewed computer adapter",
+            ));
+        }
+        Ok(args)
+    }
+
+    pub(super) fn schema(control: bool) -> serde_json::Value {
+        let actions = if control {
+            vec![
+                "windows", "observe", "click", "type", "key", "scroll", "end",
+            ]
+        } else {
+            vec!["windows", "observe", "end"]
+        };
+        json!({"type":"object","required":["action"],"additionalProperties":false,"properties":{
+            "action":{"type":"string","enum":actions},"pid":{"type":"integer","minimum":1},"window_id":{"type":"integer","minimum":1},
+            "element_token":{"type":"string"},"capture_id":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},
+            "text":{"type":"string","maxLength":16000},"key":{"type":"string"},"direction":{"type":"string","enum":["up","down","left","right"]},
+            "amount":{"type":"integer","minimum":1,"maximum":100},"screenshot":{"type":"boolean","default":false}}})
+    }
+}
