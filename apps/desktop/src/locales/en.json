@@ -634,6 +634,18 @@
       "back": "Back",
       "connectCustom": "Connect to custom MCP",
       "connectCustomDesc": "Configure an external MCP server (stdio or streaming HTTP).",
+      "importJson": "Import JSON",
+      "closeImport": "Collapse",
+      "importDesc": "Have a configuration? Paste JSON to fill in the form below.",
+      "jsonConfig": "JSON configuration",
+      "applyJson": "Fill in form",
+      "selectImport": "Multiple servers found. Choose one to fill in the form:",
+      "importErrors": {
+        "invalidJson": "Invalid JSON. Check quotes, commas and brackets.",
+        "invalidShape": "Paste an mcpServers configuration, a named server map or a single connection configuration.",
+        "invalidField": "Unknown fields or invalid field types. Check command, arguments, environment, headers and response limit.",
+        "unsupportedTransport": "Supported connection types are stdio, http and sse."
+      },
       "name": "Name",
       "streamingHttp": "Streaming HTTP",
       "startCommand": "Start command",

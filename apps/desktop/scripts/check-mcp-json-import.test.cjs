@@ -1,0 +1,146 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const Module = require("node:module");
+const test = require("node:test");
+const ts = require("typescript");
+
+const filename = path.resolve(__dirname, "../src/components/settings/MCPSettings.tsx");
+function load(file, mocks = {}) {
+  const compiled = ts.transpileModule(fs.readFileSync(file, "utf8"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+  });
+  const loaded = new Module(file, module);
+  loaded.filename = file;
+  loaded.paths = Module._nodeModulePaths(path.dirname(file));
+  const nativeRequire = loaded.require.bind(loaded);
+  loaded.require = specifier => {
+    if (specifier in mocks) return mocks[specifier];
+    if (specifier === "./mcpConfigImport") return importer;
+    return nativeRequire(specifier);
+  };
+  loaded._compile(compiled.outputText, file);
+  return loaded.exports;
+}
+const importer = load(path.join(path.dirname(filename), "mcpConfigImport.ts"));
+const parse = importer.parseMcpConfigImport;
+const mysql = {
+  type: "stdio", command: "cmd.exe", args: ["/d", "/c", "npx", "-y", "mysql-server", ""],
+  env: { MYSQL_HOST: "127.0.0.1", MYSQL_PASS: "synthetic-password", ALLOW_INSERT_OPERATION: "false" },
+  cwd: "C:\\synthetic folder", response_limit_bytes: 4096,
+};
+
+test("pasted MySQL configuration retains arguments, credentials, cwd and budget without execution", () => {
+  const [server] = parse(JSON.stringify({ mcpServers: { mysql } }));
+  assert.equal(server.name, "mysql");
+  assert.equal(server.transport, "stdio");
+  for (const key of ["command", "args", "env", "cwd", "response_limit_bytes"]) assert.deepEqual(server[key], mysql[key]);
+  assert.equal(server.source, "user");
+  assert.equal(server.read_only, false);
+});
+
+test("named maps, single connections, HTTP headers, SSE and disabled entries project to user DTOs", () => {
+  const [server] = parse(JSON.stringify({ remote: { url: "https://example.invalid/mcp", headers: { Authorization: "Bearer synthetic" }, enabled: false } }));
+  assert.equal(server.transport, "http");
+  assert.equal(server.enabled, false);
+  assert.deepEqual(server.headers, { Authorization: "Bearer synthetic" });
+  assert.equal(parse('{"type":"sse","url":"https://example.invalid/mcp"}', "current-name")[0].name, "current-name");
+  assert.equal(parse('{"name":"one","command":"node"}')[0].name, "one");
+  assert.deepEqual(parse(JSON.stringify({ mcpServers: { mysql, remote: { url: "https://example.invalid" } } })).map(s => s.name), ["mysql", "remote"]);
+});
+
+test("invalid paste rejects unsupported or lossy configurations without quoting input secrets", () => {
+  const invalid = [
+    '{"secret":"DO_NOT_ECHO",', "null", "[]", "{}", '{"mcpServers":[]}',
+    '{"mcpServers":{}}', '{"mcpServers":{},"command":"node"}',
+    '{"one":{"command":"node"}," one ":{"command":"node"}}',
+    ...[
+      { command: "node", args: [42] }, { command: "node", env: { PASSWORD: 123 } },
+      { url: "https://example.invalid", headers: [] }, { command: "node", enabled: "false" },
+      { type: "ws", url: "wss://example.invalid" }, { type: "stdio", url: "https://example.invalid" },
+      { type: "http", transport: "stdio", command: "node" }, { command: "node", cwd: 42 },
+      { command: "node", response_limit_bytes: 0 }, { command: "node", response_limit_bytes: 67108865 },
+      { command: "node", response_limit_bytes: 1.5 }, { command: "node", source: "plugin" },
+    ].map(value => JSON.stringify({ one: value })),
+  ];
+  for (const value of invalid) {
+    assert.throws(() => parse(value), error => error instanceof importer.McpConfigImportError && !error.message.includes("DO_NOT_ECHO"));
+  }
+  assert.deepEqual(parse('{"command":"node","env":{"__proto__":"safe"}}')[0].env, JSON.parse('{"__proto__":"safe"}'));
+});
+
+async function mount() {
+  const cells = [], effects = [], saves = [], probes = [];
+  let cursor = 0, first = true, tree;
+  const api = {
+    listMcpServers: async () => [], mcpConnectionStatus: async () => [],
+    saveMcpServer: async value => { saves.push(value); },
+    testMcpServer: async value => { probes.push(value); return { name: value.name, status: "connected", tools: [] }; },
+  };
+  const { MCPSettings } = load(filename, {
+    react: {
+      useState(initial) { const index = cursor++; if (!(index in cells)) cells[index] = typeof initial === "function" ? initial() : initial; return [cells[index], value => { cells[index] = typeof value === "function" ? value(cells[index]) : value; }]; },
+      useEffect(effect) { if (first) effects.push(effect); },
+    },
+    "react-i18next": { useTranslation: () => ({ t: key => key }) },
+    "../ui/HoverInfo": { HoverInfo: "HoverInfo" },
+    "../shadcn/button": { Button: "Button" },
+    "../shadcn/textarea": { Textarea: "Textarea" },
+    "../../api": api,
+  });
+  function render() { cursor = 0; tree = MCPSettings(); first = false; }
+  function nodes() { const all = []; function visit(node) { if (Array.isArray(node)) return node.forEach(visit); if (!node?.props) return; all.push(node); visit(node.props.children); } visit(tree); return all; }
+  const button = label => {
+    const node = nodes().find(n => ["button", "Button"].includes(n.type) && (n.props.children === label || (Array.isArray(n.props.children) && n.props.children.includes(label))));
+    assert.ok(node, label); return node.props;
+  };
+  render(); effects.forEach(effect => effect()); await new Promise(resolve => setImmediate(resolve)); render();
+  button("settings.mcp.addServer").onClick(); render();
+  return {
+    saves, probes, render, button, nodes,
+    paste(text) { button("settings.mcp.importJson").onClick(); render(); this.change(text); },
+    change(text) { nodes().find(n => n.props.id === "mcp-import-json").props.onChange({ target: { value: text } }); render(); },
+    apply() { button("settings.mcp.applyJson").onClick(); render(); },
+  };
+}
+
+test("production UI paste fills the form and reuses the actual connection-test and save payload", async () => {
+  const ui = await mount();
+  ui.paste(JSON.stringify({ mcpServers: { mysql } }));
+  assert.equal(ui.button("settings.mcp.save").disabled, true, "unapplied paste cannot save a stale draft");
+  ui.apply();
+  assert.equal(ui.saves.length, 0); assert.equal(ui.probes.length, 0);
+  assert.equal(ui.button("settings.mcp.save").disabled, false);
+  assert.equal(ui.nodes().find(n => n.props.placeholder === "MCP server name").props.value, "mysql");
+  await ui.button("settings.mcp.testConnection").onClick(); ui.render();
+  await ui.button("settings.mcp.save").onClick(); ui.render();
+  assert.deepEqual(ui.probes[0], ui.saves[0]);
+  assert.deepEqual(ui.saves[0].args, mysql.args);
+  assert.deepEqual(ui.saves[0].env, mysql.env);
+  assert.equal(ui.saves[0].cwd, mysql.cwd); assert.equal(ui.saves[0].response_limit_bytes, 4096);
+});
+
+test("multi-server paste requires selection, HTTP headers survive, and edited paste invalidates candidates", async () => {
+  const ui = await mount();
+  ui.paste(JSON.stringify({ mcpServers: { mysql, remote: { url: "https://example.invalid", headers: { Authorization: "synthetic" } } } }));
+  ui.apply(); assert.equal(ui.probes.length + ui.saves.length, 0);
+  ui.change("{invalid"); ui.apply();
+  assert.equal(ui.nodes().filter(n => n.props.role === "alert").length, 1);
+  assert.equal(ui.nodes().filter(n => n.props.children === "remote").length, 0);
+  ui.change(JSON.stringify({ mcpServers: { mysql, remote: { url: "https://example.invalid", headers: { Authorization: "synthetic" } } } }));
+  ui.apply(); ui.button("remote").onClick(); ui.render();
+  await ui.button("settings.mcp.save").onClick();
+  assert.equal(ui.saves[0].name, "remote");
+  assert.deepEqual(ui.saves[0].headers, { Authorization: "synthetic" });
+});
+
+test("invalid JSON preserves the existing form and closing import discards the pasted document", async () => {
+  const ui = await mount();
+  ui.nodes().find(n => n.props.placeholder === "MCP server name").props.onChange({ target: { value: "keep-me" } }); ui.render();
+  ui.paste('{"PASSWORD":"DO_NOT_ECHO",'); ui.apply();
+  assert.equal(ui.nodes().find(n => n.props.placeholder === "MCP server name").props.value, "keep-me");
+  assert.equal(ui.nodes().find(n => n.props.role === "alert").props.children, "settings.mcp.importErrors.invalidJson");
+  ui.button("settings.mcp.closeImport").onClick(); ui.render();
+  ui.button("settings.mcp.importJson").onClick(); ui.render();
+  assert.equal(ui.nodes().find(n => n.props.id === "mcp-import-json").props.value, "");
+});

@@ -633,6 +633,18 @@
       "back": "返回",
       "connectCustom": "连接至自定义 MCP",
       "connectCustomDesc": "配置一个外部 MCP 服务器（stdio 或流式 HTTP）。",
+      "importJson": "从 JSON 导入",
+      "closeImport": "收起",
+      "importDesc": "已有配置？粘贴 JSON 即可填入下方表单。",
+      "jsonConfig": "JSON 配置",
+      "applyJson": "填入表单",
+      "selectImport": "检测到多个服务器，选择一个填入表单：",
+      "importErrors": {
+        "invalidJson": "JSON 格式无效，请检查引号、逗号和括号。",
+        "invalidShape": "请粘贴 mcpServers 配置、服务器名称映射或单个连接配置。",
+        "invalidField": "配置包含未知字段或无效字段类型，请检查命令、参数、环境变量、请求头和响应限额。",
+        "unsupportedTransport": "支持 stdio、http 和 sse 连接类型。"
+      },
       "name": "名称",
       "streamingHttp": "流式 HTTP",
       "startCommand": "启动命令",

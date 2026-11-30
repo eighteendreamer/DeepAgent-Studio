@@ -3,6 +3,9 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../shadcn/button";
+import { Textarea } from "../shadcn/textarea";
+import { McpConfigImportError, parseMcpConfigImport } from "./mcpConfigImport";
 import type { McpServer, McpConnectionStatus } from "../../types";
 import {
   listMcpServers,
@@ -101,6 +104,37 @@ export function MCPSettings() {
   // Add-view "test connection" state.
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<McpConnectionStatus | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState("");
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importCandidates, setImportCandidates] = useState<McpServer[]>([]);
+
+  function closeImport() {
+    setImportOpen(false);
+    setImportText("");
+    setImportError(null);
+    setImportCandidates([]);
+  }
+
+  function applyImported(server: McpServer) {
+    setDraft(server);
+    setEnvPairs(Object.entries(server.env).map(([key, value]) => ({ key, value })));
+    setError(null);
+    setTestResult(null);
+    closeImport();
+  }
+
+  function onImport() {
+    try {
+      const candidates = parseMcpConfigImport(importText, draft.name);
+      setImportError(null);
+      if (candidates.length === 1) applyImported(candidates[0]);
+      else setImportCandidates(candidates);
+    } catch (cause) {
+      setImportError(t(`settings.mcp.importErrors.${cause instanceof McpConfigImportError ? cause.reason : "invalidShape"}`));
+      setImportCandidates([]);
+    }
+  }
 
   async function refresh() {
     try {
@@ -145,6 +179,7 @@ export function MCPSettings() {
     setEnvPairs(Object.entries(d.env).map(([key, value]) => ({ key, value })));
     setError(null);
     setTestResult(null);
+    closeImport();
     setView("add");
   }
 
@@ -164,10 +199,7 @@ export function MCPSettings() {
   }
 
   function draftPayload(): McpServer {
-    const env: Record<string, string> = {};
-    for (const { key, value } of envPairs) {
-      if (key.trim()) env[key.trim()] = value;
-    }
+    const env = Object.fromEntries(envPairs.filter(pair => pair.key.trim()).map(({ key, value }) => [key.trim(), value]));
     return {
       ...draft,
       source: "user",
@@ -178,7 +210,7 @@ export function MCPSettings() {
       read_only: false,
       conflict: null,
       env,
-      args: draft.args.filter((a) => a.trim() !== ""),
+      args: draft.args,
       command: draft.transport === "stdio" ? draft.command : null,
       url: draft.transport !== "stdio" ? draft.url : null,
     };
@@ -211,13 +243,14 @@ export function MCPSettings() {
   if (view === "add") {
     const isStdio = draft.transport === "stdio";
     const canSave =
+      !importOpen &&
       draft.name.trim() !== "" &&
       (isStdio ? (draft.command ?? "").trim() !== "" : (draft.url ?? "").trim() !== "");
     return (
       <div className="max-w-[700px]">
         <button
           className="flex items-center text-[13px] text-text-secondary hover:text-text-base transition-colors mb-6"
-          onClick={() => setView("list")}
+          onClick={() => { closeImport(); setView("list"); }}
         >
           <FontAwesomeIcon icon={["fas", "arrow-left"]} className="mr-2 text-[12px]" /> {t("settings.mcp.back")}
         </button>
@@ -228,6 +261,36 @@ export function MCPSettings() {
         </div>
 
         <div className="space-y-6">
+          <div className="rounded-xl border border-border-theme p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-[13px] text-text-secondary">{t("settings.mcp.importDesc")}</div>
+              <Button variant="outline" size="sm" disabled={testing} onClick={() => importOpen ? closeImport() : setImportOpen(true)}>
+                {t(importOpen ? "settings.mcp.closeImport" : "settings.mcp.importJson")}
+              </Button>
+            </div>
+            {importOpen && (
+              <div className="mt-4 space-y-3">
+                <label htmlFor="mcp-import-json" className="block text-[13px] font-medium text-text-base">{t("settings.mcp.jsonConfig")}</label>
+                <Textarea id="mcp-import-json" rows={9} spellCheck={false} autoComplete="off"
+                  value={importText} aria-invalid={!!importError} aria-describedby={importError ? "mcp-import-error" : undefined}
+                  placeholder={'{\n  "mcpServers": {\n    "mysql": { "command": "node", "args": ["server.js"] }\n  }\n}'}
+                  className="font-mono text-[12px]"
+                  onChange={event => { setImportText(event.target.value); setImportError(null); setImportCandidates([]); }} />
+                {importError && <div id="mcp-import-error" role="alert" className="text-[12px] text-red-500">{importError}</div>}
+                {importCandidates.length > 1 && (
+                  <div className="space-y-2">
+                    <div className="text-[12px] text-text-secondary">{t("settings.mcp.selectImport")}</div>
+                    <div className="flex flex-wrap gap-2">
+                      {importCandidates.map(server => <Button key={server.name} variant="outline" size="sm" onClick={() => applyImported(server)}>{server.name}</Button>)}
+                    </div>
+                  </div>
+                )}
+                <div className="flex justify-end">
+                  <Button size="sm" disabled={!importText.trim() || testing} onClick={onImport}>{t("settings.mcp.applyJson")}</Button>
+                </div>
+              </div>
+            )}
+          </div>
           {/* 名称 */}
           <div>
             <div className="text-[13px] font-medium text-text-base mb-2">{t("settings.mcp.name")}</div>

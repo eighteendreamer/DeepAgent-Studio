@@ -49,6 +49,23 @@ pnpm build        # type-check + production bundle (verified in CI)
 pnpm tauri dev    # full desktop app (requires the Tauri toolchain + system webview)
 ```
 
+## Paste MCP configuration
+
+In Settings → MCP → Add Server, choose **Import JSON**, paste the configuration,
+then choose **Fill in form**. Accepted shapes are `{ "mcpServers": { name: config } }`,
+a named server map, or a single connection object. If a document contains multiple
+servers, select one to edit. A single unnamed connection uses the name already in
+the form; enter one before saving if it is blank.
+
+Import fills the existing form without connecting or saving. Use **Test connection**
+or **Save** afterwards. Arguments (including empty arguments), environment values,
+working directory, HTTP headers and the optional response budget are retained.
+Invalid JSON, unsupported transports and unknown or incorrectly typed fields are
+rejected without replacing the current draft. Closing import clears its pasted text.
+
+Run the importer and existing response-budget regressions with
+`pnpm test:mcp-response-budget`.
+
 ## Build status
 
 - ✅ Frontend builds (`pnpm build`: tsc typecheck + vite bundle).
