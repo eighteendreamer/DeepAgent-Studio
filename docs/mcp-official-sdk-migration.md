@@ -34,7 +34,26 @@
 - `cargo fmt --all -- --check` 通过；`cargo clippy -p deepagent-mcp --all-targets --features http --offline -- -D warnings` 通过；文档本地链接检查通过。
 - 未执行实际 Rust 1.88、Linux/macOS、真实 Cua/REA 连接、workspace 全量测试或 Desktop 构建。本步仅增加 SDK 准备边界及契约探针，生产连接尚未切换；这些后续验证分配到第 2–5 步。
 
-第 2–5 步尚未实施，不能将本步的 SDK 探针通过等同于生产迁移完成。
+### 第 2 步：stdio 生产连接迁移
+
+- stdio 的真实握手、wire ID、响应等待与关联、取消通知路由及连接循环交给 `rmcp::service`。`McpClient` 的既有调用接口通过 `initialize_session` 适配 SDK，重复初始化读取同一连接的结果；重连工厂继续复用这一入口。客户端本地 ID 仍服务现有 HTTP/mock 契约，与 SDK 的 wire ID 分离。
+- 删除 stdio 的旧 `ResponseDispatcher`、响应 oneshot 分发表和 wire ID 分配器。宿主仅保留有界 IO、环境白名单、脱敏 stderr、Windows Job Object，以及派发阶段/取消控制；后者不保存响应发送端，不替代 SDK 的响应关联。
+- **本地设计：无损 IO 适配。** SDK 标准结果类型不能完整保存未知扩展，因此通过官方 `Transport<RoleClient>`、`CustomRequest`、`CustomResult` 扩展点接入现有无损 DTO。初始化交给 SDK 的类型校验，另保存原始结果；业务响应使用 custom result 交还现有工具投影。解析前仍执行消息预算，重复/无主响应不进入结果缓存。用真实子进程验证 `_meta`、未知 content、text 扩展、structuredContent 与初始化扩展不丢失。
+- **本地设计：原生 IO 与 SDK 生命周期衔接。** 保留原有 Windows 写入/flush 边界与最后 owner 的进程清理能力，避免 SDK 的 EOF 清理提前终止仍由宿主持有的后代进程。公开的底层 raw transport 测试接口使用 SDK `serve_directly`，正常 App/registry 连接使用 SDK 完整握手；没有旧 stdio fallback。
+- 取消继续区分未派发与远端结果未知；排队取消用原子准入阻止未发请求进入写入，部分 frame 中断使连接失效。调用 future 被丢弃后，SDK 独立持有 writer：完整 flush 后只取消该请求，保持共享连接；未完成写入仍使连接失效。清理名额保留到 SDK 等待项退出，超时终止连接以释放残留状态。
+- 首连、重连均验证一次 initialize/initialized；stdio 采用 SDK 的 `LATEST_WITH_INITIALIZE`（固定版本中为 `2025-11-25`）发起协商，同时接受已验证的 `2024-11-05` 和 Cua legacy `2025-06-18`。AppCore 的握手契约断言同步到 SDK 广告版本，HTTP 的旧版本常量不变。Cua 使用协议夹具验证，没有运行真实 Cua/REA。业务调用断连后不重放，仅为后续新调用恢复连接。
+- HTTP/SSE 仍使用原实现与原握手验证，留待第 3 步；工具 registry/adapter、权限、插件、设置和 UI 没有在本步迁移。
+
+本步验证：
+
+- `cargo test -p deepagent-mcp --features http --offline -j 1 --target-dir target/mcp-sdk-step2 --quiet`：181 项通过、2 项辅助测试按设计忽略；验证进程使用与第 1 步相同的 Node v24.22.3，未修改全局 PATH。
+- `cargo clippy -p deepagent-mcp --all-targets --features http --offline -j 1 --target-dir target/mcp-sdk-step2 -- -D warnings`、`git diff --cached --check` 和文档本地链接检查通过。全仓库格式检查前次通过；收尾复查时其他并行工作新增的 `deepagent-persistence/src/model_pricing.rs` 等文件有格式差异。本次修改的全部 Rust 文件单独 `rustfmt --edition 2021 --check` 通过，没有格式化其他任务文件。
+- `cargo test -p deepagent-app-core --offline -j 1 --test mcp_stdio_dispatch --test mcp_environment`：2 项通过、1 项子进程辅助测试按设计忽略。
+- 随后执行 `cargo test -p deepagent-app-core --offline -j 1 --test kernel_v2_e2e mcp_`，被其他并行修改产生的 AppCore 编译错误阻塞，未运行到测试：包括 `cost_service.rs`/`run_finalizer.rs` 的 `cost_usd`、`cost_yuan`/价格字段契约不一致，以及 `service.rs:764` 的 tuple/Option 分支不匹配。Kernel 的 MCP 集成验收仍待仓库恢复可编译后补跑；没有将这些无关文件纳入本步修复或提交。
+- `cargo test --workspace --offline -j 1` 已执行，编译受未修改的 `crates/deepagent-app-core/src/subagent_runner/subagent_resume_tests.rs:449` 阻塞：`TrackedSubagent` 初始化缺少 `view` 字段；本步没有修复该无关测试，不能宣称 workspace 全部通过。
+- 未执行 Desktop 构建/界面验收、真实 Cua/REA 连接、Rust 1.88 或 Linux/macOS 验证。本步未修改 Tauri command、前端类型或 UI。
+
+第 3–5 步尚未实施，不能将 stdio 迁移等同于全部 MCP 迁移完成。
 
 ## 迁移中必须保留的边界
 

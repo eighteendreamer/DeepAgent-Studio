@@ -1,39 +1,37 @@
-//! The stdio MCP transport: spawn a local server process and speak
-//! newline-delimited JSON-RPC 2.0 over its stdin/stdout.
-//!
-//! This is the most common MCP transport (npx-packaged servers, custom local
-//! servers). A single reader dispatches stdout responses to pending requests by
-//! id. Request waiters never own the reader. The child is terminated on
-//! [`McpTransport::close`].
-
-use std::collections::{HashMap, VecDeque};
-use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex as StdMutex};
-use std::time::Duration;
-
-use async_trait::async_trait;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout};
-use tokio::sync::{oneshot, Mutex};
-
-use deepagent_core::error::{CoreError, Result};
-use deepagent_core::redaction::{is_secret_key, scrub_secret_literals};
-use deepagent_tools::ToolExecutionContext;
-
+//! Local MCP processes: rmcp owns lifecycle and response correlation.
+//! The host supplies bounded native IO and operating-system process ownership.
 use crate::config::McpServerConfig;
 use crate::protocol::{JsonRpcNotification, JsonRpcRequest, JsonRpcResponse};
 use crate::transports::transport::{
     McpTransport, MCP_CANCELLED_BEFORE_DISPATCH, MCP_CANCELLED_UNKNOWN_OUTCOME,
 };
-
+use async_trait::async_trait;
+use deepagent_core::error::{CoreError, Result};
+use deepagent_core::redaction::{is_secret_key, scrub_secret_literals};
+use deepagent_tools::ToolExecutionContext;
+use std::collections::{HashMap, VecDeque};
+use std::process::Stdio;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStdin, ChildStdout};
+use tokio::sync::Mutex;
+#[path = "stdio_sdk.rs"]
+mod sdk_io;
+#[path = "stdio_session.rs"]
+mod session;
+#[path = "stdio_state.rs"]
+mod state;
 #[cfg(windows)]
 #[path = "stdio_windows_job.rs"]
 mod windows_job;
+use sdk_io::{Notifications, WireTransport};
+use session::Session;
+use state::*;
 const STDERR_LIMIT: usize = 8 * 1024;
 const MAX_PENDING_REQUESTS: usize = 1024;
 const CANCELLATION_CLEANUP_TIMEOUT: Duration = Duration::from_millis(50);
-
 // Runtime base only, not a heuristic over secret-looking names. Other variables
 // (including proxy/CA configuration) require an explicit config.env entry.
 // Adapted to this host from Codex's local MCP base environment; this is not an
@@ -86,8 +84,6 @@ const STDIO_BASE_ENV: &[&str] = &[
     "TZ",
 ];
 
-type ResponseSender = oneshot::Sender<std::result::Result<JsonRpcResponse, DispatchFailure>>;
-
 #[derive(Clone, Debug)]
 enum DispatchFailure {
     Connection(String),
@@ -112,235 +108,36 @@ impl DispatchFailure {
     }
 }
 
-#[derive(Default)]
-struct ResponseDispatcher {
-    state: StdMutex<DispatchState>,
-}
-
-#[derive(Default)]
-struct DispatchState {
-    pending: HashMap<u64, PendingResponse>,
-    terminal_error: Option<DispatchFailure>,
-}
-
-struct PendingResponse {
-    sender: ResponseSender,
-    identity: Arc<()>,
-}
-
-impl ResponseDispatcher {
-    fn register(&self, id: u64, sender: ResponseSender) -> Result<PendingRequest<'_>> {
-        let mut state = self.state.lock().expect("MCP dispatcher poisoned");
-        if let Some(reason) = &state.terminal_error {
-            return Err(reason.clone().into_error());
-        }
-        if state.pending.contains_key(&id) {
-            return Err(CoreError::invalid("duplicate pending MCP request id"));
-        }
-        if state.pending.len() >= MAX_PENDING_REQUESTS {
-            return Err(CoreError::invalid("MCP pending request limit exceeded"));
-        }
-        let identity = Arc::new(());
-        state.pending.insert(
-            id,
-            PendingResponse {
-                sender,
-                identity: identity.clone(),
-            },
-        );
-        Ok(PendingRequest {
-            dispatcher: self,
-            id,
-            identity,
-        })
-    }
-
-    fn check_open(&self) -> Result<()> {
-        let state = self.state.lock().expect("MCP dispatcher poisoned");
-        match &state.terminal_error {
-            Some(reason) => Err(reason.clone().into_error()),
-            None => Ok(()),
-        }
-    }
-
-    fn deliver(&self, response: JsonRpcResponse) {
-        let sender = self
-            .state
-            .lock()
-            .expect("MCP dispatcher poisoned")
-            .pending
-            .remove(&response.id);
-        if let Some(pending) = sender {
-            let _ = pending.sender.send(Ok(response));
-        }
-        // Unknown and late ids are discarded, never buffered for a future request.
-    }
-
-    fn finish(&self, reason: &str) {
-        self.finish_with_failure(DispatchFailure::Connection(reason.to_owned()));
-    }
-
-    fn finish_with_failure(&self, failure: DispatchFailure) {
-        let pending = {
-            let mut state = self.state.lock().expect("MCP dispatcher poisoned");
-            if state.terminal_error.is_some() {
-                return;
-            }
-            state.terminal_error = Some(failure.clone());
-            std::mem::take(&mut state.pending)
-        };
-        for (_, pending) in pending {
-            let _ = pending.sender.send(Err(failure.clone()));
-        }
-    }
-}
-
-/// Removing a waiter must also happen when its future is dropped by a caller's
-/// timeout/abort, without spawning cleanup or cancelling other requests.
-struct PendingRequest<'a> {
-    dispatcher: &'a ResponseDispatcher,
-    id: u64,
-    identity: Arc<()>,
-}
-
-impl Drop for PendingRequest<'_> {
-    fn drop(&mut self) {
-        let mut state = self
-            .dispatcher
-            .state
-            .lock()
-            .expect("MCP dispatcher poisoned");
-        if state
-            .pending
-            .get(&self.id)
-            .is_some_and(|pending| Arc::ptr_eq(&pending.identity, &self.identity))
-        {
-            state.pending.remove(&self.id);
-        }
-    }
-}
-
-/// A partially written JSON line cannot be resumed by another request. Retire
-/// this connection if a write future is dropped before write+flush completes.
 struct MessageWrite<'a> {
-    dispatcher: &'a ResponseDispatcher,
+    ledger: &'a CallLedger,
     flushed: bool,
 }
-
 impl Drop for MessageWrite<'_> {
     fn drop(&mut self) {
         if !self.flushed {
-            self.dispatcher
+            self.ledger
                 .finish("MCP connection lost during message write");
         }
     }
 }
-
-async fn dispatch_responses(
-    stdout: ChildStdout,
-    dispatcher: Arc<ResponseDispatcher>,
-    limit: usize,
-    tool_changes: tokio::sync::watch::Sender<u64>,
-) {
-    let mut reader = BufReader::new(stdout);
-    loop {
-        let mut line = Vec::new();
-        let read = async {
-            loop {
-                let available = reader.fill_buf().await.map_err(|error| {
-                    CoreError::other(format!("read from MCP server failed: {error}"))
-                })?;
-                if available.is_empty() {
-                    return Ok(!line.is_empty());
-                }
-                let end = available.iter().position(|byte| *byte == b'\n');
-                let count = end.map_or(available.len(), |end| end + 1);
-                crate::response_budget::append(&mut line, &available[..count], limit)?;
-                reader.consume(count);
-                if end.is_some() {
-                    return Ok(true);
-                }
-            }
-        }
-        .await;
-        match read {
-            Ok(false) => {
-                dispatcher.finish("MCP server closed the connection");
-                return;
-            }
-            Err(CoreError::McpResponseTooLarge {
-                limit_bytes,
-                observed_bytes,
-            }) => {
-                tracing::warn!(
-                    limit_bytes,
-                    observed_bytes,
-                    "MCP stdout frame exceeds budget; connection isolated"
-                );
-                dispatcher.finish_with_failure(DispatchFailure::ResponseTooLarge {
-                    limit_bytes,
-                    observed_bytes,
-                });
-                return; // Never drain or resynchronize an untrusted partial frame.
-            }
-            Err(error) => {
-                dispatcher.finish(&error.to_string());
-                return;
-            }
-            Ok(true) => {
-                let Ok(line) = String::from_utf8(line) else {
-                    dispatcher.finish("read from MCP server failed: invalid UTF-8");
-                    return;
-                };
-                // Preserve typed response decoding, including duplicate-field
-                // rejection. Parsing responses through Value first would widen
-                // the existing admission contract by collapsing duplicate keys.
-                if let Ok(response) = serde_json::from_str::<JsonRpcResponse>(line.trim()) {
-                    dispatcher.deliver(response);
-                    continue;
-                }
-                let Ok(notification) = serde_json::from_str::<JsonRpcNotification>(line.trim())
-                else {
-                    continue;
-                };
-                let Ok(message) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
-                    continue;
-                };
-                if message.get("id").is_none()
-                    && notification.jsonrpc == crate::protocol::JSONRPC_VERSION
-                    && notification.method == "notifications/tools/list_changed"
-                    && message.get("result").is_none()
-                    && message.get("error").is_none()
-                    && message
-                        .get("params")
-                        .is_none_or(serde_json::Value::is_object)
-                {
-                    // Reader never performs discovery or waits for a consumer.
-                    // The signal conveys no server-provided payload/authority.
-                    tool_changes.send_modify(|revision| *revision = revision.wrapping_add(1));
-                }
-            }
-        }
-    }
-}
-
-/// A stdio transport backed by a spawned child process.
-pub struct StdioTransport {
-    tool_changes: tokio::sync::watch::Sender<u64>,
+struct StdioIo {
+    ledger: Arc<CallLedger>,
     child: Mutex<Child>,
     #[cfg(windows)]
     process_job: windows_job::ProcessJob,
     stdin: Mutex<ChildStdin>,
-    dispatcher: Arc<ResponseDispatcher>,
     reader_task: tokio::task::JoinHandle<()>,
-    next_wire_id: AtomicU64,
     stderr: Arc<StdMutex<VecDeque<u8>>>,
     stderr_task: Mutex<tokio::task::JoinHandle<()>>,
     secrets: Vec<String>,
 }
-
+/// A local process with one official SDK service per physical connection.
+pub struct StdioTransport {
+    io: Arc<StdioIo>,
+    session: Mutex<Session>,
+    tool_changes: tokio::sync::watch::Sender<u64>,
+}
 impl StdioTransport {
-    /// Spawn the server described by `config` (must be a stdio config).
     pub fn spawn(config: &McpServerConfig) -> Result<Self> {
         let response_limit = config.response_limit()?;
         let command = config
@@ -418,34 +215,35 @@ impl StdioTransport {
         secrets.sort_by_key(|value| std::cmp::Reverse(value.len()));
         secrets.dedup();
 
-        let dispatcher = Arc::new(ResponseDispatcher::default());
+        let ledger = Arc::new(CallLedger::default());
+        let (outgoing, incoming) = tokio::sync::mpsc::channel(64);
         let (tool_changes, _) = tokio::sync::watch::channel(0);
-        let reader_task = tokio::spawn(dispatch_responses(
+        let reader_task = tokio::spawn(sdk_io::read_messages(
             stdout,
-            dispatcher.clone(),
+            ledger.clone(),
             response_limit,
-            tool_changes.clone(),
+            outgoing,
         ));
-        Ok(Self {
-            tool_changes,
+        let io = Arc::new(StdioIo {
+            ledger,
             child: Mutex::new(child),
             #[cfg(windows)]
             process_job,
             stdin: Mutex::new(stdin),
-            dispatcher,
             reader_task,
-            next_wire_id: AtomicU64::new(1),
             stderr,
             stderr_task: Mutex::new(stderr_task),
             secrets,
+        });
+        Ok(Self {
+            io,
+            tool_changes,
+            session: Mutex::new(Session::new(incoming)),
         })
     }
-
-    async fn disconnect_error(
-        &self,
-        reason: &str,
-        context: Option<&ToolExecutionContext>,
-    ) -> CoreError {
+}
+impl StdioIo {
+    async fn disconnect_error(&self, reason: &str, context: Option<&CallControl>) -> CoreError {
         let diagnostic = self.collect_disconnect_error(reason);
         match context {
             Some(context) => tokio::select! {
@@ -511,36 +309,13 @@ impl StdioTransport {
         })
     }
 
-    async fn send_cancelled_notification(&self, request_id: u64, reason: &str) -> Result<()> {
-        self.write_notification(
-            "notifications/cancelled",
-            Some(serde_json::json!({ "requestId": request_id, "reason": reason })),
-        )
-        .await
-    }
-
-    async fn notify_cancelled_bounded(&self, request_id: u64, deadline: tokio::time::Instant) {
-        match tokio::time::timeout_at(
-            deadline,
-            self.send_cancelled_notification(request_id, "user requested cancellation"),
-        )
-        .await
-        {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => {
-                tracing::debug!(%error, request_id, "could not send MCP cancellation notification")
-            }
-            Err(_) => tracing::debug!(request_id, "MCP cancellation notification write timed out"),
-        }
-    }
-
     /// Return a cleanup deadline only when cancellation interrupted the flush.
     /// The same budget must then cover both completing this frame and notifying
     /// its peer. Never finish an incomplete write_all after cancellation.
     async fn write_message<T: serde::Serialize + Sync>(
         &self,
         message: &T,
-        context: Option<&ToolExecutionContext>,
+        context: Option<&CallControl>,
     ) -> Result<Option<tokio::time::Instant>> {
         let mut line = serde_json::to_string(message)?;
         line.push('\n');
@@ -556,12 +331,15 @@ impl StdioTransport {
             _ = &mut cancelled => return Err(CoreError::other(MCP_CANCELLED_BEFORE_DISPATCH)),
             stdin = self.stdin.lock() => stdin,
         };
-        self.dispatcher.check_open()?;
-        if context.is_some_and(ToolExecutionContext::is_cancelled) {
+        self.ledger.check_open()?;
+        if context.is_some_and(CallControl::is_cancelled) {
             return Err(CoreError::other(MCP_CANCELLED_BEFORE_DISPATCH));
         }
+        if let Some(control) = context {
+            control.admit_write()?;
+        }
         let mut write = MessageWrite {
-            dispatcher: &self.dispatcher,
+            ledger: &self.ledger,
             flushed: false,
         };
         let result = tokio::select! {
@@ -570,13 +348,16 @@ impl StdioTransport {
             result = stdin.write_all(line.as_bytes()) => result,
         };
         if let Err(error) = result {
-            self.dispatcher
+            self.ledger
                 .finish("write to MCP server failed; connection lost");
             return Err(self
                 .disconnect_error(&format!("write to MCP server failed: {error}"), context)
                 .await);
         }
         let (result, deadline) = {
+            if let Some(control) = context {
+                control.set_phase(FLUSHING);
+            }
             let flush = stdin.flush();
             tokio::pin!(flush);
             tokio::select! {
@@ -599,148 +380,21 @@ impl StdioTransport {
             }
         };
         if let Err(error) = result {
-            self.dispatcher
+            self.ledger
                 .finish("flush to MCP server failed; connection lost");
             return Err(self
                 .disconnect_error(&format!("flush to MCP server failed: {error}"), context)
                 .await);
         }
         write.flushed = true;
+        if let Some(control) = context {
+            control.set_phase(FLUSHED);
+        }
         Ok(deadline)
     }
 
-    async fn write_notification(
-        &self,
-        method: &str,
-        params: Option<serde_json::Value>,
-    ) -> Result<()> {
-        self.write_message(&JsonRpcNotification::new(method, params), None)
-            .await
-            .map(|_| ())
-    }
-
-    async fn send_request(
-        &self,
-        request: &JsonRpcRequest,
-        context: ToolExecutionContext,
-    ) -> Result<JsonRpcResponse> {
-        if context.is_cancelled() {
-            return Err(CoreError::other(MCP_CANCELLED_BEFORE_DISPATCH));
-        }
-        // Different clients (including reconnect initialization) can share a
-        // transport. Allocate ids per connection so a late response cannot
-        // satisfy a new caller that reused a client-local id.
-        // Keep checked allocation compatible with Rust 1.88 while avoiding
-        // fetch_update, which is deprecated on newer toolchains.
-        let mut wire_id = self.next_wire_id.load(Ordering::Relaxed);
-        loop {
-            let next = wire_id
-                .checked_add(1)
-                .ok_or_else(|| CoreError::other("MCP request id space exhausted"))?;
-            match self.next_wire_id.compare_exchange_weak(
-                wire_id,
-                next,
-                Ordering::Relaxed,
-                Ordering::Relaxed,
-            ) {
-                Ok(_) => break,
-                Err(current) => wire_id = current,
-            }
-        }
-        let mut wire_request = request.clone();
-        wire_request.id = wire_id;
-        tracing::trace!(
-            request_id = request.id,
-            wire_id,
-            "MCP stdio request correlation"
-        );
-        let (sender, receiver) = oneshot::channel();
-        let pending = match self.dispatcher.register(wire_id, sender) {
-            Ok(pending) => pending,
-            Err(CoreError::Other(reason)) => {
-                return Err(self.disconnect_error(&reason, None).await)
-            }
-            Err(error @ CoreError::McpResponseTooLarge { .. }) => {
-                return Err(self.retire_response_limit(error).await)
-            }
-            Err(error) => return Err(error),
-        };
-        let cleanup_deadline = match self.write_message(&wire_request, Some(&context)).await {
-            Err(error @ CoreError::McpResponseTooLarge { .. }) => {
-                return Err(self.retire_response_limit(error).await)
-            }
-            result => result?,
-        };
-        let deadline = match cleanup_deadline {
-            Some(deadline) => deadline,
-            None => tokio::select! {
-                biased;
-                _ = context.cancelled() => tokio::time::Instant::now() + CANCELLATION_CLEANUP_TIMEOUT,
-                response = receiver => {
-                    return match response {
-                        Ok(Ok(mut response)) => {
-                            response.id = request.id;
-                            Ok(response)
-                        }
-                        Ok(Err(DispatchFailure::Connection(reason))) => Err(self.disconnect_error(&reason, Some(&context)).await),
-                        Ok(Err(failure)) => Err(self.retire_response_limit(failure.into_error()).await),
-                        Err(_) => Err(CoreError::other(
-                            "MCP response dispatcher closed the connection",
-                        )),
-                    };
-                },
-            },
-        };
-        drop(pending);
-        // Only a fully flushed frame reaches this boundary. A queued request
-        // was never issued; a partial/stalled/aborted frame retires the stream.
-        self.notify_cancelled_bounded(wire_id, deadline).await;
-        Err(CoreError::other(MCP_CANCELLED_UNKNOWN_OUTCOME))
-    }
-}
-
-impl Drop for StdioTransport {
-    fn drop(&mut self) {
-        self.dispatcher
-            .finish("MCP transport closed the connection");
-        self.reader_task.abort();
-        self.stderr_task.get_mut().abort();
-        #[cfg(windows)]
-        if let Err(error) = self.process_job.terminate() {
-            tracing::error!(%error, "failed to terminate owned MCP job on drop");
-        }
-        // Dropping the last client during cancellation or config replacement
-        // must not orphan its child process.
-        let _ = self.child.get_mut().start_kill();
-    }
-}
-
-#[async_trait]
-impl McpTransport for StdioTransport {
-    fn tool_list_changes(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
-        Some(self.tool_changes.subscribe())
-    }
-
-    async fn send(&self, request: &JsonRpcRequest) -> Result<JsonRpcResponse> {
-        self.send_request(request, ToolExecutionContext::default())
-            .await
-    }
-
-    async fn send_with_context(
-        &self,
-        request: &JsonRpcRequest,
-        context: ToolExecutionContext,
-    ) -> Result<JsonRpcResponse> {
-        self.send_request(request, context).await
-    }
-
-    async fn notify(&self, method: &str, params: Option<serde_json::Value>) -> Result<()> {
-        self.write_notification(method, params).await
-    }
-
     async fn close(&self) -> Result<()> {
-        self.dispatcher
-            .finish("MCP transport closed the connection");
+        self.ledger.finish("MCP transport closed the connection");
         self.reader_task.abort();
         #[cfg(windows)]
         {
@@ -757,8 +411,25 @@ impl McpTransport for StdioTransport {
         self.stderr_task.lock().await.abort();
         Ok(())
     }
+    fn terminate(&self) {
+        self.ledger.finish("MCP transport closed the connection");
+        self.reader_task.abort();
+        #[cfg(windows)]
+        if let Err(error) = self.process_job.terminate() {
+            tracing::error!(%error, "failed to terminate owned MCP job");
+        }
+        if let Ok(mut child) = self.child.try_lock() {
+            let _ = child.start_kill();
+        }
+    }
 }
-
+impl Drop for StdioIo {
+    fn drop(&mut self) {
+        self.terminate();
+        self.stderr_task.get_mut().abort();
+        let _ = self.child.get_mut().start_kill();
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -809,14 +480,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
         // request. Both responses still have to reach their original callers.
         tokio::time::timeout(Duration::from_secs(2), async {
             loop {
-                if !transport
-                    .dispatcher
-                    .state
-                    .lock()
-                    .unwrap()
-                    .pending
-                    .is_empty()
-                {
+                if !transport.io.ledger.pending.lock().unwrap().is_empty() {
                     break;
                 }
                 tokio::task::yield_now().await;

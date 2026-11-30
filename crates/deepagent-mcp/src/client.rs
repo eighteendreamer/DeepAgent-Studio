@@ -1,8 +1,9 @@
 //! The MCP client: drives the JSON-RPC lifecycle over a [`McpTransport`].
 //!
 //! Lifecycle (per the MCP spec / Claude Code): `initialize` → `tools/list`
-//! (discovery) → `tools/call` (invocation). The client assigns monotonic
-//! request ids and unwraps JSON-RPC errors into [`CoreError`].
+//! (discovery) → `tools/call` (invocation). The client assigns local request ids
+//! and unwraps JSON-RPC errors into [`CoreError`]. SDK-backed transports own
+//! their handshake, wire ids and response correlation.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -137,6 +138,16 @@ impl McpClient {
     /// sent only after a valid initialize result arrives. Returns the server's
     /// `initialize` result.
     pub async fn initialize(&self, client_name: &str) -> Result<serde_json::Value> {
+        match self.transport.initialize_session(client_name).await {
+            Ok(Some(result)) => return Ok(result),
+            Ok(None) => {}
+            Err(error) => {
+                if let Err(cleanup) = self.transport.close().await {
+                    tracing::warn!(%cleanup, "failed to close SDK connection after initialization error");
+                }
+                return Err(error);
+            }
+        }
         let params = serde_json::json!({
             "protocolVersion": MCP_PROTOCOL_VERSION,
             "capabilities": { "tools": {} },

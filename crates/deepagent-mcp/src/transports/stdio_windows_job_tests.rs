@@ -384,12 +384,13 @@ async fn cancelled_and_concurrent_public_close_retain_the_original_member_handle
     let worker = observe_process(ready["worker"].as_u64().unwrap() as u32);
     // The real root Child lock guarantees a cancellable boundary even on a
     // machine where every member finishes exiting during the first poll.
-    let child_guard = transport.child.lock().await;
+    let child_guard = transport.io.child.lock().await;
     let mut close = Box::pin(transport.close());
     let first_poll =
         std::future::poll_fn(|cx| std::task::Poll::Ready(close.as_mut().poll(cx))).await;
     assert!(first_poll.is_pending());
     let retained: Vec<_> = transport
+        .io
         .process_job
         .shutdown_members
         .get()
@@ -406,6 +407,7 @@ async fn cancelled_and_concurrent_public_close_retain_the_original_member_handle
     first.unwrap();
     second.unwrap();
     let retried: Vec<_> = transport
+        .io
         .process_job
         .shutdown_members
         .get()

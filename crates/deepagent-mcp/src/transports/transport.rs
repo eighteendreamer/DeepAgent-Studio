@@ -43,6 +43,12 @@ impl McpConnectionStatus {
 /// Sends JSON-RPC requests to an MCP server.
 #[async_trait]
 pub trait McpTransport: Send + Sync {
+    /// SDK-backed connections own their complete handshake. Other transports
+    /// retain the existing client lifecycle until their migration step.
+    async fn initialize_session(&self, _client_name: &str) -> Result<Option<serde_json::Value>> {
+        Ok(None)
+    }
+
     /// A bounded, coalescing invalidation signal, not a tool catalog or an RPC
     /// request. Static/request-only transports have no unsolicited feed.
     fn tool_list_changes(&self) -> Option<tokio::sync::watch::Receiver<u64>> {

@@ -17,9 +17,9 @@
 //! restart. That design fits Grok's `rmcp`-backed `RunningService` with a
 //! background service loop and an ACP event bus.
 //!
-//! This system's [`McpTransport`] is a **synchronous request/response** trait
-//! with no background service loop and no event bus, so a proactive poller has
-//! nothing to poll. Instead we reconnect **reactively**: when a `send` fails
+//! This system's [`McpTransport`] exposes an asynchronous request/response
+//! interface; stdio now has an SDK service loop behind that interface. Recovery
+//! policy stays with this host wrapper: when a `send` fails
 //! with a transport-closed error, we rebuild the transport (bounded backoff)
 //! before a subsequent request is dispatched. A failed business request is
 //! never replayed: its remote outcome may be unknown. Only the protocol's
@@ -419,6 +419,11 @@ impl ReconnectingTransport {
 
 #[async_trait]
 impl McpTransport for ReconnectingTransport {
+    async fn initialize_session(&self, client_name: &str) -> Result<Option<serde_json::Value>> {
+        let transport = self.state().transport.clone();
+        transport.initialize_session(client_name).await
+    }
+
     fn connection_generation(&self) -> u64 {
         self.state().generation
     }

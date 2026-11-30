@@ -2363,6 +2363,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "tokio-util",
  "tracing",
  "windows-sys 0.59.0",
 ]

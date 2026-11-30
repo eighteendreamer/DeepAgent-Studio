@@ -1,5 +1,7 @@
 use super::*;
 use crate::protocol::JsonRpcError;
+use std::future::Future;
+use tokio::sync::oneshot;
 
 const DEADLINE: Duration = Duration::from_secs(5);
 
@@ -53,7 +55,7 @@ fn spawn_server(script: &str) -> (tempfile::TempDir, Arc<StdioTransport>) {
 }
 
 fn pending_count(transport: &StdioTransport) -> usize {
-    transport.dispatcher.state.lock().unwrap().pending.len()
+    transport.io.ledger.pending.lock().unwrap().len()
 }
 
 async fn send(transport: &StdioTransport, id: u64, method: &str) -> Result<JsonRpcResponse> {
@@ -187,7 +189,44 @@ async fn dropped_waiter_does_not_cancel_reader_or_other_pending_request() {
     transport.notify("release", None).await.unwrap();
     let response = send(&transport, 10, "ping").await.unwrap();
     assert_eq!(response.result.unwrap()["held"], 0);
-    assert!(!transport.reader_task.is_finished());
+    assert!(!transport.io.reader_task.is_finished());
+    transport.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn dropped_waiter_with_blocked_cancellation_retires_sdk_state_within_budget() {
+    let (_dir, transport) = spawn_server(HOLD_SERVER);
+    let call = tokio::spawn({
+        let transport = transport.clone();
+        async move { send(&transport, 1, "hold").await }
+    });
+    tokio::time::timeout(DEADLINE, async {
+        while send(&transport, 2, "ping").await.unwrap().result.unwrap()["held"] != 1 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let stdin = transport.io.stdin.lock().await;
+    call.abort();
+    assert!(call.await.unwrap_err().is_cancelled());
+    assert_eq!(pending_count(&transport), 0);
+    assert_eq!(
+        transport.io.ledger.permits.available_permits(),
+        MAX_PENDING_REQUESTS - 1
+    );
+    tokio::time::timeout(DEADLINE, transport.io.ledger.finished.cancelled())
+        .await
+        .expect("unsettled SDK cleanup must retire the connection");
+    assert!(transport.io.ledger.check_open().is_err());
+    tokio::time::timeout(DEADLINE, async {
+        while transport.io.ledger.permits.available_permits() != MAX_PENDING_REQUESTS {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(stdin);
     transport.close().await.unwrap();
 }
 
@@ -248,25 +287,25 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         fence = transport.notify("fence", None) => fence.unwrap(),
     }
     let child = if hold_child_lock {
-        Some(transport.child.lock().await)
+        Some(transport.io.child.lock().await)
     } else {
         None
     };
     let stderr = if hold_child_lock {
         None
     } else {
-        Some(transport.stderr_task.lock().await)
+        Some(transport.io.stderr_task.lock().await)
     };
     transport.notify("disconnect", None).await.unwrap();
     tokio::time::timeout(DEADLINE, async {
-        while !transport.reader_task.is_finished() {
+        while !transport.io.reader_task.is_finished() {
             tokio::task::yield_now().await;
         }
     })
     .await
     .expect("real peer EOF must reach the response dispatcher");
     if !hold_child_lock {
-        let mut child = transport.child.lock().await;
+        let mut child = transport.io.child.lock().await;
         tokio::time::timeout(DEADLINE, child.wait())
             .await
             .unwrap()
@@ -292,7 +331,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         MCP_CANCELLED_UNKNOWN_OUTCOME
     );
     assert_eq!(pending_count(&transport), 0);
-    assert!(transport.dispatcher.check_open().is_err());
+    assert!(transport.io.ledger.check_open().is_err());
 }
 
 #[cfg(windows)]
@@ -312,8 +351,8 @@ async fn assert_cancellable_write_diagnostics(payload_bytes: usize, expected_sta
     let (_dir, transport) = spawn_server("process.exit(23);");
     // Hold off the EOF reader to isolate the real broken-pipe write/flush
     // diagnostic. Otherwise EOF can win first and reject dispatch entirely.
-    transport.reader_task.abort();
-    let mut child = transport.child.lock().await;
+    transport.io.reader_task.abort();
+    let mut child = transport.io.child.lock().await;
     tokio::time::timeout(DEADLINE, child.wait())
         .await
         .unwrap()
@@ -325,12 +364,16 @@ async fn assert_cancellable_write_diagnostics(payload_bytes: usize, expected_sta
         "closed_pipe",
         Some(serde_json::json!({"payload": "x".repeat(payload_bytes)})),
     );
-    let mut call = transport.send_with_context(&request, context);
+    // Test the native write/diagnostic boundary directly. Aborting the IO
+    // receiver intentionally ends an SDK service; it no longer represents a
+    // live dispatcher whose reader can be independently removed.
+    let control = CallControl::new(context);
+    let mut call = Box::pin(transport.io.write_message(&request, Some(&control)));
     let stage = tokio::select! {
         result = &mut call => panic!("diagnostic must wait for its held lock: {result:?}"),
         stage = tokio::time::timeout(DEADLINE, async {
             loop {
-                if let Some(reason) = transport.dispatcher.state.lock().unwrap().terminal_error.clone() {
+                if let Some(reason) = transport.io.ledger.terminal_error.lock().unwrap().clone() {
                     break reason;
                 }
                 tokio::task::yield_now().await;
@@ -353,7 +396,7 @@ async fn assert_cancellable_write_diagnostics(payload_bytes: usize, expected_sta
         MCP_CANCELLED_UNKNOWN_OUTCOME
     );
     assert_eq!(pending_count(&transport), 0);
-    assert!(transport.dispatcher.check_open().is_err());
+    assert!(transport.io.ledger.check_open().is_err());
 }
 
 #[tokio::test]
@@ -416,28 +459,17 @@ readline.createInterface({input:process.stdin}).on('line', line => {
 }
 
 #[test]
-fn pending_limit_duplicate_rejection_and_drop_cleanup_are_bounded() {
-    let dispatcher = ResponseDispatcher::default();
-    let mut guards = Vec::new();
-    let mut receivers = Vec::new();
-    for id in 0..MAX_PENDING_REQUESTS as u64 {
-        let (sender, receiver) = oneshot::channel();
-        guards.push(dispatcher.register(id, sender).unwrap());
-        receivers.push(receiver);
-    }
-    let (sender, _) = oneshot::channel();
-    assert!(dispatcher.register(0, sender).is_err());
-    let (sender, _) = oneshot::channel();
-    assert!(dispatcher
-        .register(MAX_PENDING_REQUESTS as u64, sender)
-        .is_err());
-    guards.clear();
-    assert!(dispatcher.state.lock().unwrap().pending.is_empty());
-    let (sender, _) = oneshot::channel();
-    let guard = dispatcher.register(0, sender).unwrap();
-    dispatcher.finish("closed");
-    drop(guard);
-    assert!(dispatcher.check_open().is_err());
+fn pending_admission_is_bounded_and_terminal_errors_are_sticky() {
+    let ledger = CallLedger::default();
+    let permits = (0..MAX_PENDING_REQUESTS)
+        .map(|_| ledger.permits.clone().try_acquire_owned().unwrap())
+        .collect::<Vec<_>>();
+    assert!(ledger.permits.clone().try_acquire_owned().is_err());
+    drop(permits);
+    assert!(ledger.permits.clone().try_acquire_owned().is_ok());
+    ledger.finish("closed");
+    ledger.finish("later");
+    assert_eq!(ledger.check_open().unwrap_err().to_string(), "closed");
 }
 
 async fn wait_for_marker(path: &std::path::Path) {
@@ -524,7 +556,7 @@ async fn aborting_blocked_write_retires_connection_instead_of_appending_a_new_js
     });
     tokio::time::timeout(DEADLINE, async {
         loop {
-            if transport.stdin.try_lock().is_err() {
+            if transport.io.stdin.try_lock().is_err() {
                 break;
             }
             tokio::task::yield_now().await;
@@ -536,7 +568,8 @@ async fn aborting_blocked_write_retires_connection_instead_of_appending_a_new_js
     assert!(writing.await.unwrap_err().is_cancelled());
     assert_eq!(pending_count(&transport), 0);
     assert!(transport
-        .dispatcher
+        .io
+        .ledger
         .check_open()
         .unwrap_err()
         .to_string()
@@ -560,7 +593,7 @@ async fn cancelling_queued_write_never_notifies_an_unissued_request_or_cancels_s
     .await
     .unwrap();
 
-    let stdin = transport.stdin.lock().await;
+    let stdin = transport.io.stdin.lock().await;
     let context = ToolExecutionContext::default();
     let cancel = context.cancellation_token();
     let request = JsonRpcRequest::new(3, "hold", None);
@@ -635,7 +668,7 @@ async fn precancelled_request_has_no_wire_effect_and_keeps_connection_usable() {
     assert_eq!(peer["held"], 0);
     assert!(peer["cancelled"].is_null());
     assert_eq!(
-        peer["wire_id"], 1,
+        peer["wire_id"], 0,
         "precancellation must not even allocate a wire id"
     );
 }
@@ -731,7 +764,7 @@ setTimeout(() => process.exit(2), 15000);
         );
     }
     assert_eq!(pending_count(&transport), 0);
-    assert!(transport.dispatcher.check_open().is_err());
+    assert!(transport.io.ledger.check_open().is_err());
 }
 
 #[cfg(windows)]
@@ -853,7 +886,7 @@ async fn assert_windows_flush_boundary(defer_flush_poll: bool) {
 
 #[cfg(windows)]
 #[tokio::test]
-async fn dropping_unpolled_windows_flush_still_retires_the_stream() {
+async fn dropping_caller_after_sdk_owned_flush_preserves_the_stream() {
     let (dir, transport) = spawn_server(FLUSH_SERVER);
     let context = ToolExecutionContext::default();
     let request = JsonRpcRequest::new(1, "hold", None);
@@ -864,16 +897,20 @@ async fn dropping_unpolled_windows_flush_still_retires_the_stream() {
     })
     .await;
     wait_for_marker(&dir.path().join("started")).await;
+    // SDK owns and polls the writer independently of the caller. Fence the
+    // complete flush before dropping only the response waiter.
+    transport.notify("fence", None).await.unwrap();
     drop(call);
     let pending = pending_count(&transport);
     let probe = transport.notify("probe", None).await;
+    wait_for_marker(&dir.path().join("cancelled")).await;
     transport.close().await.unwrap();
     assert_eq!(pending, 0);
-    assert!(probe
-        .unwrap_err()
-        .to_string()
-        .contains("during message write"));
-    assert!(!dir.path().join("cancelled").exists());
+    probe.unwrap();
+    assert_eq!(
+        std::fs::read(dir.path().join("started")).unwrap(),
+        std::fs::read(dir.path().join("cancelled")).unwrap(),
+    );
 }
 
 #[cfg(windows)]
@@ -892,7 +929,10 @@ fn h236_stalled_flush_cleanup_remains_bounded_and_retires_the_stream() {
         let context = ToolExecutionContext::default();
         let cancel = context.cancellation_token();
         let request = JsonRpcRequest::new(1, "hold", None);
-        let mut call = transport.send_with_context(&request, context);
+        // Drive native IO directly so the test controls the exact flush poll.
+        // A public SDK caller no longer owns or polls that writer future.
+        let control = CallControl::new(context);
+        let mut call = Box::pin(transport.io.write_message(&request, Some(&control)));
         std::future::poll_fn(|cx| {
             assert!(call.as_mut().poll(cx).is_pending());
             std::task::Poll::Ready(())
