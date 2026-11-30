@@ -155,3 +155,10 @@ async fn scroll_amount_matches_reviewed_driver_contract_without_starting_a_proce
     }
     assert!(!root.path().join("control").exists());
 }
+
+#[cfg(windows)]
+#[test]
+fn visual_window_identity_rejects_missing_or_wrong_owner() {
+    assert!(native::validate_visual_window(std::process::id(), 0).is_err());
+    assert!(native::validate_visual_window(0, u64::MAX).is_err());
+}

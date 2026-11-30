@@ -112,7 +112,11 @@ impl RunLease {
         Ok(host)
     }
 
-    async fn check_identity(&self, pid: Option<u32>) -> Result<Vec<u32>> {
+    async fn check_identity(
+        &self,
+        pid: Option<u32>,
+        visual_window: Option<u64>,
+    ) -> Result<Vec<u32>> {
         let host = self.current()?;
         let grant = self.grant.clone();
         let binary = self.binary.clone();
@@ -135,7 +139,12 @@ impl RunLease {
                 ));
             }
             match pid {
-                Some(pid) if native::process_path(pid)? == path => Ok(vec![pid]),
+                Some(pid) if native::process_path(pid)? == path => {
+                    if let Some(window) = visual_window {
+                        native::validate_visual_window(pid, window)?;
+                    }
+                    Ok(vec![pid])
+                }
                 Some(_) => Err(CoreError::invalid(
                     "target process is outside the authorized application",
                 )),
@@ -250,7 +259,11 @@ impl RunLease {
                 ));
             }
         }
-        let pids = self.check_identity(call.pid).await?;
+        let visual_window = ((call.action == "observe" && call.screenshot == Some(true))
+            || (call.action == "click" && call.element_token.is_none()))
+        .then_some(call.window_id)
+        .flatten();
+        let pids = self.check_identity(call.pid, visual_window).await?;
         let registry = self.registry().await?;
         self.current()?;
         let name = call.remote_name()?;
@@ -344,7 +357,7 @@ impl Tool for ComputerTool {
         if self.0.grant.control {
             permissions = permissions.with(Permission::ComputerControl);
         }
-        ToolDescriptor { name: "computer".into(), description: format!("Control only the authorized application {}. First list windows, then observe the exact window; use fresh element/capture references and verify after every action. Background input only; background_unavailable requires stopping, never a foreground retry. The user must open the application. Use end when finished. Browser, shell and whole-desktop actions are unavailable.", self.0.grant.executable),
+        ToolDescriptor { name: "computer".into(), description: format!("Control only the authorized application {}. First list windows, then observe the exact window; use fresh element/capture references and verify after every action. Visual screenshot and coordinate actions require a per-monitor DPI-aware window with this Driver; on computer_visual_target_unsupported use text observation and element_token actions. Background input only; background_unavailable requires stopping, never a foreground retry. The user must open the application. Use end when finished. Browser, shell and whole-desktop actions are unavailable.", self.0.grant.executable),
             parameters: ComputerCall::schema(self.0.grant.control), risk: RiskLevel::Medium, required_permissions: permissions }
     }
     fn validate_input(&self, arguments: serde_json::Value) -> Result<serde_json::Value> {

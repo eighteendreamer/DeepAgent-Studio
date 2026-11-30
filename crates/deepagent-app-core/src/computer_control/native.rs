@@ -1,6 +1,38 @@
 //! OS identity inspection only. Cua retains native observation/input ownership.
 use super::*;
 
+/// The fixed 0.69.0 artifact's legacy GDI captures do not share an assured
+/// pixel space with input. This is a host capability limit, not a DPI repair.
+/// Text/UIA operations remain available; a future artifact must re-qualify it.
+#[cfg(windows)]
+pub(super) fn validate_visual_window(pid: u32, window_id: u64) -> Result<()> {
+    use windows_sys::Win32::UI::{
+        HiDpi::{
+            GetAwarenessFromDpiAwarenessContext, GetWindowDpiAwarenessContext,
+            DPI_AWARENESS_PER_MONITOR_AWARE,
+        },
+        WindowsAndMessaging::GetWindowThreadProcessId,
+    };
+    let window = window_id as usize as *mut std::ffi::c_void;
+    let mut owner = 0;
+    if unsafe { GetWindowThreadProcessId(window, &mut owner) } == 0 || owner != pid {
+        return Err(CoreError::invalid(
+            "computer target window is unavailable or belongs to another process",
+        ));
+    }
+    let awareness =
+        unsafe { GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(window)) };
+    if awareness != DPI_AWARENESS_PER_MONITOR_AWARE {
+        return Err(CoreError::invalid("computer_visual_target_unsupported: Cua Driver 0.69.0 screenshot/pixel geometry is not verified for this window's DPI mode; use text observation and fresh element_token actions, never foreground input"));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub(super) fn validate_visual_window(_: u32, _: u64) -> Result<()> {
+    Err(CoreError::invalid("computer visuals require Windows"))
+}
+
 pub(super) fn validate_application(path: &Path) -> Result<()> {
     let text = path.to_string_lossy().to_ascii_lowercase();
     if !path.is_file()

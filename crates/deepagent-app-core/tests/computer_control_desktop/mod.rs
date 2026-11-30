@@ -210,5 +210,6 @@ fn retired(host: &Fixture, processes: &[processes::Process]) {
 }
 
 mod actions;
+mod candidate;
 mod lifecycle;
 mod pixels;
