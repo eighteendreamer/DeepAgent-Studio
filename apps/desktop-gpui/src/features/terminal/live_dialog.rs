@@ -27,28 +27,14 @@ pub(super) fn toolbar(p: &LiveTerminal, cx: &mut Context<LiveTerminal>) -> impl 
                     "锁定"
                 })
                 .disabled(!running && p.state != State::Locked)
-                .on_click(cx.listener(|p, _, w, cx| {
-                    p.password.update(cx, |s, cx| s.set_value("", w, cx));
-                    p.dialog = Some(if p.state == State::Locked {
-                        Prompt::Unlock
-                    } else {
-                        Prompt::Lock
-                    });
-                    p.dialog_focus.focus(w, cx);
-                    p.password.read(cx).focus_handle(cx).focus(w, cx);
-                    cx.notify();
-                })),
+                .on_click(cx.listener(|p, _, w, cx| p.request_lock(w, cx))),
         )
         .when(p.state == State::ControlLost, |d| {
             d.child(
                 Button::new("terminal-takeover")
                     .variant(ButtonVariant::Secondary)
                     .label("接管输入")
-                    .on_click(cx.listener(|p, _, w, cx| {
-                        p.dialog = Some(Prompt::Takeover);
-                        p.dialog_focus.focus(w, cx);
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(|p, _, w, cx| p.request_takeover(w, cx))),
             )
         })
         .child(div().flex_1())

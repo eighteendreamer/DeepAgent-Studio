@@ -8,6 +8,7 @@ pub struct RemotePage {
     select_focus: FocusHandle,
     connections: Entity<ConnectionManager>,
     workbench: Option<Entity<super::workbench::Workbench>>,
+    forwarding: Option<Entity<super::forwarding::Panel>>,
     active: bool,
 }
 impl RemotePage {
@@ -25,13 +26,25 @@ impl RemotePage {
             select_focus: cx.focus_handle(),
             connections,
             workbench: None,
+            forwarding: None,
             active: true,
         };
+        cx.observe_in(&page.split, w, |p, _, w, cx| {
+            if let Some(panel) = &p.forwarding {
+                panel.update(cx, |panel, cx| {
+                    panel.visible(p.active && p.split.read(cx).is_open(0), w, cx)
+                });
+            }
+        })
+        .detach();
         page.activate(w, cx);
         page
     }
     pub fn activate(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.active = true;
+        if let Some(panel) = &self.forwarding {
+            panel.update(cx, |p, cx| p.visible(self.split.read(cx).is_open(0), w, cx));
+        }
         if let Some(workbench) = &self.workbench {
             workbench.update(cx, |p, cx| p.visible(true, w, cx));
         }
@@ -46,6 +59,9 @@ impl RemotePage {
     }
     pub fn deactivate(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.active = false;
+        if let Some(panel) = &self.forwarding {
+            panel.update(cx, |p, cx| p.visible(false, w, cx));
+        }
         if let Some(workbench) = &self.workbench {
             workbench.update(cx, |p, cx| p.visible(false, w, cx));
         }
@@ -67,8 +83,13 @@ impl RemotePage {
         self.select_focus.focus(w, cx);
         self.connections.update(cx, |p, cx| p.open_picker(w, cx));
     }
-    pub fn toggle_directory(&mut self, cx: &mut Context<Self>) {
+    pub fn toggle_directory(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.split.update(cx, |state, cx| state.toggle(0, cx));
+        if let Some(panel) = &self.forwarding {
+            panel.update(cx, |p, cx| {
+                p.visible(self.active && self.split.read(cx).is_open(0), w, cx)
+            });
+        }
         cx.notify();
     }
     fn sync_workbench(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -88,7 +109,15 @@ impl RemotePage {
         if let Some(old) = self.workbench.take() {
             old.update(cx, |p, cx| p.retire(w, cx));
         }
+        if let Some(old) = self.forwarding.take() {
+            old.update(cx, |p, _| p.retire());
+        }
         if let Some(key) = key {
+            let panel = cx.new(|cx| super::forwarding::Panel::new(key.clone(), w, cx));
+            panel.update(cx, |p, cx| {
+                p.visible(self.active && self.split.read(cx).is_open(0), w, cx)
+            });
+            self.forwarding = Some(panel);
             let view = cx.new(|cx| super::workbench::Workbench::new(key, w, cx));
             cx.observe(&view, |p, _, cx| {
                 if p.active {
@@ -134,7 +163,7 @@ impl Render for RemotePage {
                 sidebar: sidebar::render(
                     &self.select_focus,
                     selected.as_ref(),
-                    self.connections.read(cx).live_details().cloned(),
+                    self.forwarding.clone(),
                     cx,
                 )
                 .into_any_element(),

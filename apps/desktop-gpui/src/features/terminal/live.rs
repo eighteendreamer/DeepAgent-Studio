@@ -17,6 +17,8 @@ pub struct LiveTerminal {
     pub(super) dialog_focus: FocusHandle,
     pub(super) password: Entity<gpui_kit::component::input::InputState>,
     visible: bool,
+    managed: bool,
+    autofocus: bool,
 }
 impl LiveTerminal {
     pub fn new(id: String, generation: u64, w: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -53,6 +55,8 @@ impl LiveTerminal {
             dialog_focus: cx.focus_handle(),
             password,
             visible: true,
+            managed: false,
+            autofocus: true,
         };
         backend::run(
             w,
@@ -116,7 +120,7 @@ impl LiveTerminal {
             cx.notify();
         }
     }
-    pub(super) fn input(&mut self, event: &TerminalEvent, w: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn input(&mut self, event: &TerminalEvent, w: &mut Window, cx: &mut Context<Self>) {
         match event {
             TerminalEvent::Input(bytes) => {
                 if self.state == State::Running && self.dialog.is_none() {
@@ -193,7 +197,11 @@ impl LiveTerminal {
                         p.composition.clear();
                         p.composition_selection = 0..0;
                     });
-                    if state == State::Running && self.visible && self.dialog.is_none() {
+                    if state == State::Running
+                        && self.visible
+                        && self.autofocus
+                        && self.dialog.is_none()
+                    {
                         self.terminal.read(cx).focus.clone().focus(w, cx);
                     }
                     if let Some(e) = error {
@@ -225,6 +233,48 @@ impl LiveTerminal {
     }
     pub fn stopped(&self) -> bool {
         matches!(self.state, State::Closed | State::Exited | State::Failed)
+    }
+    pub fn state(&self) -> State {
+        self.state
+    }
+    pub fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.terminal.read(cx).focus.clone()
+    }
+    pub fn workspace_visibility(
+        &mut self,
+        visible: bool,
+        focused: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.managed = true;
+        self.autofocus = focused;
+        self.visible(visible, w, cx);
+        if visible && focused && self.dialog.is_none() {
+            self.focus_handle(cx).focus(w, cx);
+        }
+    }
+    pub fn request_lock(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.state, State::Running | State::Locked) {
+            return;
+        }
+        self.password.update(cx, |s, cx| s.set_value("", w, cx));
+        self.dialog = Some(if self.state == State::Locked {
+            live_dialog::Prompt::Unlock
+        } else {
+            live_dialog::Prompt::Lock
+        });
+        self.dialog_focus.focus(w, cx);
+        self.password.read(cx).focus_handle(cx).focus(w, cx);
+        cx.notify();
+    }
+    pub fn request_takeover(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.state != State::ControlLost {
+            return;
+        }
+        self.dialog = Some(live_dialog::Prompt::Takeover);
+        self.dialog_focus.focus(w, cx);
+        cx.notify();
     }
     fn paste(&mut self, text: &str, w: &mut Window, cx: &mut Context<Self>) {
         if self.state != State::Running {
@@ -271,7 +321,7 @@ impl Render for LiveTerminal {
             .size_full()
             .flex()
             .flex_col()
-            .child(live_dialog::toolbar(self, cx))
+            .when(!self.managed, |d| d.child(live_dialog::toolbar(self, cx)))
             .when(!label.is_empty(), |d| {
                 d.child(
                     div()

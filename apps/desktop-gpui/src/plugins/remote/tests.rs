@@ -100,7 +100,7 @@ async fn picker_ready(cx: &mut TestAppContext, h: gpui_kit::AnyWindowHandle) {
 }
 
 #[gpui_kit::test]
-async fn authenticated_remote_mounts_one_retained_terminal_and_reopens_after_close(
+async fn authenticated_remote_mounts_one_terminal_and_retains_across_navigation(
     cx: &mut TestAppContext,
 ) {
     cx.dispatcher.allow_parking();
@@ -174,36 +174,11 @@ async fn authenticated_remote_mounts_one_retained_terminal_and_reopens_after_clo
             .load(std::sync::atomic::Ordering::SeqCst),
         1
     );
+    // The workspace owns tab controls now. Standalone live-terminal controls
+    // must not survive as a duplicate toolbar; close/reopen is covered there.
     cx.update_window(h, |_, w, cx| {
-        let close = w.find("terminal-close");
-        let content = w.find("remote-content").bounds();
-        assert!(close.visible());
-        assert!(close.bounds().right() <= content.right());
-        assert_ne!(close.disabled(), Some(true));
-        assert!(
-            close.bounds().bottom() <= w.find("terminal-surface").bounds().top(),
-            "terminal surface overlaps its controls: {:?}",
-            w.find("terminal-surface").bounds()
-        );
-        w.click("terminal-close", cx);
-    })
-    .unwrap();
-    cx.wait_for(h, Duration::from_secs(10), |w, _| {
-        w.try_find("remote-reopen-terminal").is_some()
-    })
-    .await;
-    cx.update_window(h, |_, w, cx| w.click("remote-reopen-terminal", cx))
-        .unwrap();
-    cx.wait_for(h, Duration::from_secs(15), |_, _| {
-        server
-            .counts
-            .shells
-            .load(std::sync::atomic::Ordering::SeqCst)
-            == 2
-    })
-    .await;
-    cx.update_window(h, |_, w, cx| {
-        w.click("terminal-close", cx);
+        assert!(w.try_find("terminal-close").is_none());
+        assert_eq!(w.find_all_by_role(gpui_kit::Role::Tab).len(), 1);
         let s = crate::backend::test_services(cx);
         s.ext.shutdown_terminals(&s.async_runtime).unwrap();
     })

@@ -589,7 +589,7 @@ async fn file_workspace_rejects_late_results_errors_recover_and_virtualizes_1000
 }
 
 #[gpui_kit::test]
-async fn file_workspace_open_terminal_confirms_directory_and_preserves_session_on_cancel(
+async fn file_workspace_open_directory_adds_tab_and_preserves_existing_shell(
     cx: &mut TestAppContext,
 ) {
     cx.dispatcher.allow_parking();
@@ -616,7 +616,7 @@ async fn file_workspace_open_terminal_confirms_directory_and_preserves_session_o
         .unwrap();
         (server, dir, c.id, connected.connection_generation.unwrap())
     });
-    let (h, _p) = cx.update(|cx| {
+    let (h, p) = cx.update(|cx| {
         gpui_kit::open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -632,7 +632,12 @@ async fn file_workspace_open_terminal_confirms_directory_and_preserves_session_o
         .unwrap()
     });
     cx.wait_for(h, Duration::from_secs(10), |w, _| {
-        w.try_find("terminal-state").is_none()
+        server
+            .counts
+            .shells
+            .load(std::sync::atomic::Ordering::SeqCst)
+            == 1
+            && w.try_find("terminal-state").is_none()
     })
     .await;
     cx.update_window(h, |_, w, cx| w.click("remote-files-tab", cx))
@@ -647,49 +652,34 @@ async fn file_workspace_open_terminal_confirms_directory_and_preserves_session_o
         w.click("right-open-terminal", cx);
     })
     .unwrap();
-    cx.wait_for(h, Duration::from_secs(2), |w, _| {
-        w.try_find("file-open-terminal-dialog")
-            .is_some_and(|b| b.visible())
-    })
-    .await;
-    cx.update_window(h, |_, w, cx| {
-        let modal = w.find("file-open-terminal-dialog").bounds();
-        let page = w.find("remote-workbench").bounds();
-        assert!((modal.center().x - page.center().x).abs() < px(2.));
-        w.click("file-open-terminal-cancel", cx);
-        assert_eq!(
-            server
+    cx.wait_for(h, Duration::from_secs(15), |w, _| {
+        w.try_find("remote-terminal-workspace").is_some()
+            && !server.counts.directory_shells.lock().unwrap().is_empty()
+            && server
                 .counts
                 .shells
-                .load(std::sync::atomic::Ordering::SeqCst),
-            1
-        );
-        w.click("right-open-terminal", cx);
-    })
-    .unwrap();
-    cx.wait_for(h, Duration::from_secs(2), |w, _| {
-        w.try_find("file-open-terminal-dialog")
-            .is_some_and(|b| b.visible())
-    })
-    .await;
-    cx.update_window(h, |_, w, cx| w.click("file-open-terminal-confirm", cx))
-        .unwrap();
-    cx.wait_for(h, Duration::from_secs(15), |w, _| {
-        w.try_find("terminal-surface").is_some()
-            && w.try_find("terminal-state").is_none()
-            && !server.counts.directory_shells.lock().unwrap().is_empty()
+                .load(std::sync::atomic::Ordering::SeqCst)
+                == 2
     })
     .await;
     assert_eq!(
         server.counts.directory_shells.lock().unwrap()[0],
         "cd -- '/home/fixture' && exec \"${SHELL:-/bin/sh}\" -l"
     );
-    cx.update_window(h, |_, w, cx| {
-        w.click("terminal-close", cx);
+    assert_eq!(
+        server
+            .counts
+            .shell_closed
+            .load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "adding a directory terminal must retain the existing Shell"
+    );
+    cx.update_window(h, |_, w, cx| p.update(cx, |p, cx| p.retire(w, cx)))
+        .unwrap();
+    cx.update(|cx| {
         let s = backend::test_services(cx);
         s.ext.shutdown_terminals(&s.async_runtime).unwrap();
-    })
-    .unwrap();
+    });
     drop(dir);
 }
 

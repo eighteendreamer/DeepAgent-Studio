@@ -1070,3 +1070,25 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - 日志位于 `.tmp/gpui-files-r048/`：`tests-final-current.log`、`build-final.log`、`clippy-final.log`，以及各项 `*-final.log`；原生运行日志在 native/。格式检查无输出且退出码为 0。这些为本地验收产物，不提交。
 
 保留项：真实外部 SSH 的 SCP/rsync、真实桌面编辑器及远端 Python 环境、长时断网/跨进程恢复、DPI/IME 与帧率专项尚未验收；未运行根 workspace 和旧 Tauri/Vite 全量构建，本轮未修改它们的业务实现或契约。P5 的本地目录终端与实时 Shell cwd、P7 多终端/转发、高级终端能力、P8 文件预览及辅助面板继续单独迁移；桌宠仍暂缓，不能把第六步视为整个旧工作台全部完成。
+
+## R049（2026-11-30）：P7.1 多终端工作区与端口转发
+
+入口：更多 → 远程连接 → 连接 → 终端。第七步按功能分批交付，本批不表示 P7 全部完成。对照与实现见 [gpui-terminal-workspace.md](gpui-terminal-workspace.md)，旧 React/Tauri 和生产入口保留。
+
+- 新增终端标签、上下左右分栏、标签拖放/排序、关闭确认与空栏合并、结束后重开、锁定/解锁和显式接管入口。每标签保留同一个 LiveTerminal/原 Shell，复用原 SshTerminalSessionBackend、SQLite 租约与输入/查询响应路径；标签移动和分隔条拖动不重建会话。
+- Arc Resizable 唯一持有横/纵分隔条状态与动效；模型只保存布局树与比例。沿旧版最多 24 标签、8 分栏、64KiB，校验节点/深度/身份/活动标签/路径和比例。布局保存复用 DocumentStore 的 native_ui_preferences_v1，500ms 合并、串行写入、CAS 拒绝旧窗口覆盖；读取/写入失败明确反馈并可重新读取。
+- 恢复已保存布局必须普通 Arc Dialog 确认，先检查所有连接的活动 transport，失败保留当前 Shell，确认通过后创建新会话；锁定时禁止恢复，不静默认证或恢复旧进程。关闭/恢复弹窗相对终端子页面居中、轻遮罩、无阴影，保留进退场并恢复到存活终端焦点。隐藏标签继续消费输出但不绘制。
+- 文件目录“在此打开终端”按旧版改为新增标签并保留原 Shell，删除原单终端替换确认和重复工具栏逻辑。独立终端与工作区菜单共用同一锁定/接管方法；工作台只组合文件/终端，不再持有第二套终端布局。
+- 左侧栏接真实协商信息与 local/remote/dynamic 转发，完整监听/目标/非回环表单、实际分配端口、任务状态/通道/累计字节、事件展开和停止。调用原 SshService，不新增 registry；修改监听地址清除非回环勾选，服务端继续校验代际与开放范围。普通提示使用 Notification，没有 Alert 或新增蓝圈。
+- 转发每 5 秒串行读取，启动/停止后立即刷新，revision/mutation/ticket 隔离迟到结果与重复定时循环；按钮或拖动收起侧栏、隐藏页面、连接更换均停止旧观察，不因收起而取消用户的转发任务；断开清理由原 transport 负责。
+
+实际验证：
+
+- 当前正常工作区 all-targets Clippy（`-D warnings`）、`cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check` 与 scoped diff 检查通过；最终默认配置 `cargo build --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2` 通过，正常 target 的默认可执行文件已更新。测试/Clippy 仅通过命令环境将本应用 opt-level 设为 0 并开启测试 incremental；最终 build 移除 dev 覆盖，未改 Cargo profiles/依赖。保留既有 LNK4098 链接提示。
+- 最终 `cargo test --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2 native_forwarding -- --nocapture --test-threads=1`：3 项通过，真实 SSH direct-tcpip、forwarded-tcpip 和 SOCKS5 验证数据双向往返、正常 EOF 后字节结算、停止、代际拒绝与断开；控件测试覆盖启动/停止、事件、修改监听清除勾选与隐藏停止轮询。夹具只绑定回环随机端口，不连接请求中的外部主机。
+- 同一最终应用测试产物运行 remote（20 项）、terminal（34 项通过、4 个手动窗口夹具忽略）、native_file_ops（8 项）、ssh_connections（18 项）、host::tests（10 项）、registry（4 项）、browser::tests（3 项），全部通过；去重共 **89 项不同 Rust 回归**。新增测试覆盖真实 Arc 菜单/分隔条/标签拖放、会话身份保留、键盘输入与仿真器查询隔离、关闭取消/确认后焦点、结束后重开、确认恢复新身份、恢复失败保留原 Shell、保存冲突与明确重新读取；P4/P5/P6 共享链路一并回归。
+- computer-use 在正常工作区默认构建副本、独立数据根与临时 cwd 上，核对新增标签、横/纵分栏实际拖动、跨栏标签移动、关闭确认的居中/取消/确认、保存布局恢复入口/普通弹窗/取消、侧栏收纳，以及真实转发启动后分配端口、事件展开和停止状态。保存布局只作为隔离夹具偏好播种，确认后重建会话由上述控件/协议测试覆盖；未宣称本次原生窗口完成成功恢复的全流程。夹具两次达到预设 480 秒自动退出时，页面明确显示连接失效，没有伪装运行；第一次退出后使用新隔离数据库复验转发。UI 未输入终端命令、填写认证或修改安全设置，应用及夹具均已退出，正常关闭 stderr 无清理错误。
+- 首轮转发测试发现夹具 echo 没有发送写侧 EOF，立即 stop 会按原服务取消规则结算为 0；补齐夹具 shutdown 并等待真实结算。另将输入状态订阅的异步断言改为等待实际 Change，不修改产品事件/动画时间迁就测试。复核后补齐跨栏插入顺序、关闭后有效焦点、过期弹窗退场隔离与转发 mutation 后迟到读取拒绝，最终整组回归通过。
+- 日志位于 `.tmp/gpui-terminals-r049/`：`clippy-current.log`、`forwarding-current.log`、各筛选 `*-current.log`、`fmt-current.log`、`build-current.log`；原生/夹具日志在 native/。本地验收产物不提交。没有修改共享后端或 TypeScript/Tauri 契约，未运行根 workspace、旧 Tauri/Vite 全量构建。
+
+保留项：P7 的搜索、快捷命令、历史、高亮、广播、全部终端批量锁定、录制/回放、ZMODEM、Shell metadata/终端偏好仍未迁移；P5 的本地目录终端、实时跟随 Shell cwd 和 P8 文件预览/辅助面板继续独立实施。当前 Arc 拖动使用 96px 最小尺寸，保存时比例校验收敛到旧版 15%～85%。真实外部 SSH/TUI、长时多终端大输出、跨进程异常退出恢复、DPI/IME 与定量帧率仍未专项验收，桌宠暂缓。

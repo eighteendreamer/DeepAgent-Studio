@@ -4,6 +4,7 @@ mod element;
 mod glyph;
 mod ime;
 mod input;
+pub mod layout;
 pub mod live;
 mod live_dialog;
 #[cfg(test)]

@@ -14,6 +14,7 @@ pub mod environment;
 mod extensions;
 pub mod file_ops;
 pub mod files;
+pub mod forwarding;
 pub mod hooks;
 pub mod knowledge;
 pub mod mcp;
@@ -24,6 +25,7 @@ pub mod resources;
 mod settings_tests;
 pub mod skills;
 pub mod terminal;
+pub mod terminal_layout;
 
 pub type Result<T> = std::result::Result<T, String>;
 

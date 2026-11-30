@@ -1,6 +1,8 @@
 mod empty_state;
 mod files;
+mod forwarding;
 mod sidebar;
+mod terminals;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -13,11 +15,11 @@ pub const PLUGIN: PagePlugin = PagePlugin {
     settings_icon: None,
     workspace_directory: false,
     mount: |w, cx| cx.new(|cx| view::RemotePage::new(w, cx)).into(),
-    toggle_directory: Some(|page, _, cx| {
+    toggle_directory: Some(|page, w, cx| {
         page.clone()
             .downcast::<view::RemotePage>()
             .expect("remote plugin mount contract")
-            .update(cx, |page, cx| page.toggle_directory(cx));
+            .update(cx, |page, cx| page.toggle_directory(w, cx));
     }),
     on_deactivate: Some(|page, w, cx| {
         page.clone()

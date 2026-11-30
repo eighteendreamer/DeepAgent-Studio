@@ -23,6 +23,9 @@ pub struct Counts {
     pub memory_modes: Mutex<std::collections::BTreeMap<String, u32>>,
     pub pause_writes: AtomicBool,
     pub writes_started: AtomicBool,
+    pub forward_requests: Mutex<Vec<(String, u32)>>,
+    pub shell_closed: AtomicUsize,
+    pub per_channel_received: Mutex<std::collections::BTreeMap<String, Vec<u8>>>,
 }
 pub struct Server {
     pub port: u16,
@@ -30,12 +33,43 @@ pub struct Server {
     pub counts: Arc<Counts>,
     task: tokio::task::JoinHandle<()>,
 }
-struct Handler {
-    counts: Arc<Counts>,
+pub(super) struct Handler {
+    pub(super) counts: Arc<Counts>,
     channels: std::collections::HashMap<ChannelId, Channel<server::Msg>>,
+    pub(super) forward_tasks: tokio::task::JoinSet<()>,
+    pub(super) forward_listeners:
+        std::collections::HashMap<(String, u32), tokio_util::sync::CancellationToken>,
 }
 impl server::Handler for Handler {
     type Error = russh::Error;
+    async fn channel_open_direct_tcpip(
+        &mut self,
+        channel: Channel<server::Msg>,
+        host: &str,
+        port: u32,
+        _: &str,
+        _: u32,
+        reply: server::ChannelOpenHandle,
+        _: &mut Session,
+    ) -> Result<(), Self::Error> {
+        self.direct_forward(channel, host, port, reply).await
+    }
+    async fn tcpip_forward(
+        &mut self,
+        address: &str,
+        port: &mut u32,
+        session: &mut Session,
+    ) -> Result<bool, Self::Error> {
+        self.remote_forward(address, port, session).await
+    }
+    async fn cancel_tcpip_forward(
+        &mut self,
+        address: &str,
+        port: u32,
+        _: &mut Session,
+    ) -> Result<bool, Self::Error> {
+        Ok(self.cancel_forward(address, port))
+    }
     async fn subsystem_request(
         &mut self,
         c: ChannelId,
@@ -123,6 +157,16 @@ impl server::Handler for Handler {
         data: &[u8],
         s: &mut Session,
     ) -> Result<(), Self::Error> {
+        if !self.channels.contains_key(&c) {
+            return Ok(());
+        }
+        self.counts
+            .per_channel_received
+            .lock()
+            .unwrap()
+            .entry(format!("{c:?}"))
+            .or_default()
+            .extend_from_slice(data);
         self.counts.received.lock().unwrap().extend_from_slice(data);
         match data {
             b"fixture-exit" => {
@@ -146,6 +190,9 @@ impl server::Handler for Handler {
         Ok(())
     }
     async fn channel_close(&mut self, c: ChannelId, _: &mut Session) -> Result<(), Self::Error> {
+        if self.channels.contains_key(&c) {
+            self.counts.shell_closed.fetch_add(1, Ordering::SeqCst);
+        }
         self.channels.remove(&c);
         self.counts.closed.fetch_add(1, Ordering::SeqCst);
         Ok(())
@@ -193,7 +240,7 @@ impl Server {
             let mut sessions = tokio::task::JoinSet::new();
             loop {
                 tokio::select! {
-                    result=listener.accept()=>{let Ok((stream,_))=result else {break;};let config=config.clone();let handler=Handler {counts:data.clone(),channels:Default::default()};sessions.spawn(async move {if let Ok(session)=server::run_stream(config,stream,handler).await {let _=session.await;}});},
+                    result=listener.accept()=>{let Ok((stream,_))=result else {break;};let config=config.clone();let handler=Handler {counts:data.clone(),channels:Default::default(),forward_tasks:tokio::task::JoinSet::new(),forward_listeners:Default::default()};sessions.spawn(async move {if let Ok(session)=server::run_stream(config,stream,handler).await {let _=session.await;}});},
                     _=sessions.join_next(),if !sessions.is_empty()=>{}
                 }
             }
