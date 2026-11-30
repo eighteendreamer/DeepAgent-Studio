@@ -18,6 +18,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod cron_lifecycle;
+mod desktop_notifications;
+mod desktop_preferences;
+mod dictation;
+mod git_preferences;
 mod pet;
 mod pet_creation;
 mod pet_store;
@@ -2075,6 +2079,10 @@ async fn start_chat_v2(
             event_notifier.bump();
         };
         let on_approval = move |approval| {
+            desktop_notifications::notify(
+                &approval_emitter,
+                desktop_notifications::Notice::Permission,
+            );
             let _ = approval_emitter.emit(
                 "chat://approval",
                 RunEventEnvelope {
@@ -2120,12 +2128,14 @@ async fn start_chat_v2(
                 SessionCompletedPayload {
                     run_id: run_id.clone(),
                     session_id: Some(session_id.clone()),
-                    status: if cancelled { "cancelled".to_string() } else { "failed".to_string() },
-                    error: Some(
-                        failure_reason.unwrap_or_else(|| "cancelled by user".to_string()),
-                    ),
+                    status: if cancelled {
+                        "cancelled".to_string()
+                    } else {
+                        "failed".to_string()
+                    },
+                    error: Some(failure_reason.unwrap_or_else(|| "cancelled by user".to_string())),
                 }
-            },
+            }
             Ok(session_id) => SessionCompletedPayload {
                 run_id: run_id.clone(),
                 session_id: Some(session_id.clone()),
@@ -2144,6 +2154,7 @@ async fn start_chat_v2(
         // missed during a WebView refresh.
         run_events_notifier.bump();
         pet::notify_completion(&completion_emitter, &completed.status);
+        desktop_notifications::completion(&completion_emitter, &completed.status);
         let _ = completion_emitter.emit("session://completed", completed);
         if let Ok(session_id) = result {
             match chat
@@ -3144,6 +3155,10 @@ async fn start_workflow(
                     event_notifier.bump();
                 },
                 move |approval| {
+                    desktop_notifications::notify(
+                        &approval_emitter,
+                        desktop_notifications::Notice::Permission,
+                    );
                     let _ = approval_emitter.emit(
                         "chat://approval",
                         RunEventEnvelope {
@@ -3160,12 +3175,14 @@ async fn start_workflow(
                 SessionCompletedPayload {
                     run_id: run_id.clone(),
                     session_id: Some(session_id.clone()),
-                    status: if cancelled { "cancelled".to_string() } else { "failed".to_string() },
-                    error: Some(
-                        failure_reason.unwrap_or_else(|| "cancelled by user".to_string()),
-                    ),
+                    status: if cancelled {
+                        "cancelled".to_string()
+                    } else {
+                        "failed".to_string()
+                    },
+                    error: Some(failure_reason.unwrap_or_else(|| "cancelled by user".to_string())),
                 }
-            },
+            }
             Ok(session_id) => SessionCompletedPayload {
                 run_id: run_id.clone(),
                 session_id: Some(session_id.clone()),
@@ -3181,6 +3198,7 @@ async fn start_workflow(
         };
         run_events_notifier.bump();
         pet::notify_completion(&completion_emitter, &completed.status);
+        desktop_notifications::completion(&completion_emitter, &completed.status);
         let _ = completion_emitter.emit("session://completed", completed);
     });
     Ok(acknowledgement)
@@ -6839,9 +6857,12 @@ async fn git_commit(
 async fn git_commit_message_draft(
     state: State<'_, AppState>,
     path: String,
+    instructions: Option<String>,
 ) -> Result<GitCommitMessageDraftDto, String> {
     let git = Arc::clone(&state.git);
-    run_blocking(move || git.commit_message_draft(&path).map_err(|e| e.to_string())).await
+    let draft =
+        run_blocking(move || git.commit_message_draft(&path).map_err(|e| e.to_string())).await?;
+    git_preferences::apply_instructions(&state.chat, draft, instructions.as_deref()).await
 }
 
 #[tauri::command]
@@ -7721,12 +7742,17 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, shortcut, event| {
+            dictation::shortcut_event(app, shortcut, event.state);
+        }).build())
         .plugin(tauri_plugin_decorum::init())
         .manage(workspace_browser::WorkspaceBrowser::default())
         .manage(Mutex::new(SplashGate::default()))
         .setup(|app| {
             // Main-window chrome is rendered by React, including after a reload.
             let paths = prepare_data_root(app.handle())?;
+            app.manage(desktop_notifications::DesktopNotifications::load(paths.root.join("desktop-notifications.json"))?);
             let attachments_dir = paths.attachments.clone();
             let recordings_dir = paths.recordings.clone();
             let plugins_dir = paths.plugins.clone();
@@ -8273,6 +8299,7 @@ pub fn run() {
                     .with_question_notifier({
                         let emitter = app.handle().clone();
                         move |question: deepagent_app_core::QuestionRequestDto| {
+                            desktop_notifications::notify(&emitter, desktop_notifications::Notice::Question);
                             let _ = emitter.emit("chat://question", question);
                         }
                     })
@@ -8312,6 +8339,7 @@ pub fn run() {
                 runtime.clone(),
                 chat.clone(),
             ));
+            app.manage(dictation::Dictation::start(app.handle(), &paths.root, recording.clone(), speech.clone())?);
 
             // Keep a SQLite metadata projection of every managed file while
             // leaving file contents on disk. Built-in and workspace roots are
@@ -8842,6 +8870,12 @@ pub fn run() {
             runtime_cancel,
             runtime_uninstall,
             speech_transcribe_file,
+            dictation::dictation_snapshot,
+            dictation::dictation_save,
+            dictation::dictation_clear_history,
+            dictation::dictation_shortcut_capture,
+            desktop_notifications::desktop_notification_settings,
+            desktop_notifications::desktop_notification_save,
             speech_model_installed,
             speech_engine_installed,
             speech_generate_meeting_minutes,

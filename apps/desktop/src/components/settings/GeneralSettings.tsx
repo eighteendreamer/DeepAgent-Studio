@@ -1,3 +1,5 @@
+import { DictationSettingsSection } from "./DictationSettingsSection";
+import { NotificationSettingsSection } from "./NotificationSettingsSection";
 import { OPEN_TARGET_OPTIONS } from "../openTargets";
 import { changeSidebarPreferences, loadSidebarPreferences, useSidebarPreferences } from "../sidebarPreferences";
 import { message } from "../message";
@@ -511,13 +513,10 @@ export function GeneralSettings() {
   };
 
   const [appLanguage, setAppLanguage] = useState(mapLangToTitle(i18n.language));
-  const [notificationSetting, setNotificationSetting] = useState(t("settings.general.notifications.unfocused"));
   
   const [longTextPrompt, setLongTextPrompt] = useState(false);
   const [suggestPrompt, setSuggestPrompt] = useState(true);
   const [noProjectChat, setNoProjectChat] = useState(false);
-  const [notifyPermission, setNotifyPermission] = useState(true);
-  const [notifyIssue, setNotifyIssue] = useState(true);
   
   const [followBehavior, setFollowBehavior] = useState<"queue" | "guide">("queue");
   const [codeReviewView, setCodeReviewView] = useState<"inline" | "split">("inline");
@@ -922,80 +921,8 @@ export function GeneralSettings() {
         </div>
       </div>
 
-      {/* Section: 听写 */}
-      <div className="mb-12 max-w-[700px]">
-        <h2 className="text-[15px] font-medium text-text-base mb-4">{t("settings.general.dictation.title")}</h2>
-        <div className="border border-border-theme rounded-xl overflow-hidden bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
-            <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.dictation.hold")}</div>
-              <div className="text-[12px] text-text-secondary">{t("settings.general.dictation.holdDesc")}</div>
-            </div>
-            <div className="flex items-center">
-              <span className="text-[12px] text-text-secondary mr-3">{t("settings.general.dictation.off")}</span>
-              <button className="px-3 py-1.5 bg-black/5 hover:bg-black/5 rounded-lg text-[12px] font-medium text-text-base transition-colors">{t("settings.general.dictation.set")}</button>
-            </div>
-          </div>
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
-            <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.dictation.toggle")}</div>
-              <div className="text-[12px] text-text-secondary">{t("settings.general.dictation.toggleDesc")}</div>
-            </div>
-            <div className="flex items-center">
-              <span className="text-[12px] text-text-secondary mr-3">{t("settings.general.dictation.off")}</span>
-              <button className="px-3 py-1.5 bg-black/5 hover:bg-black/5 rounded-lg text-[12px] font-medium text-text-base transition-colors">{t("settings.general.dictation.set")}</button>
-            </div>
-          </div>
-          <div className="flex items-center justify-between p-4 border-b border-border-theme cursor-pointer hover:bg-black/5 transition-colors">
-            <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.dictation.dictionary")}</div>
-              <div className="text-[12px] text-text-secondary">{t("settings.general.dictation.dictionaryDesc")}</div>
-            </div>
-            <FontAwesomeIcon icon={["fas", "chevron-down"]} className="text-[10px] text-text-secondary ml-3" />
-          </div>
-          <div className="p-4">
-            <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.dictation.recent")}</div>
-            <div className="text-[12px] text-text-secondary">{t("settings.general.dictation.recentDesc")}</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Section: 通知 */}
-      <div className="mb-12 max-w-[700px]">
-        <h2 className="text-[15px] font-medium text-text-base mb-4">{t("settings.general.notifications.title")}</h2>
-        <div className="border border-border-theme rounded-xl overflow-hidden bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
-            <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.notifications.turnDone")}</div>
-              <div className="text-[12px] text-text-secondary">{t("settings.general.notifications.turnDoneDesc")}</div>
-            </div>
-            <ComplexDropdown 
-              options={[{ title: t("settings.general.notifications.always") }, { title: t("settings.general.notifications.unfocused") }, { title: t("settings.general.notifications.never") }]} 
-              selectedTitle={notificationSetting} 
-              onChange={setNotificationSetting} 
-              dropdownWidth="w-[200px]"
-            />
-          </div>
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
-            <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.notifications.permission")}</div>
-              <div className="text-[12px] text-text-secondary">{t("settings.general.notifications.permissionDesc")}</div>
-            </div>
-            <div>
-              <ToggleSwitch checked={notifyPermission} onChange={() => setNotifyPermission(!notifyPermission)} />
-            </div>
-          </div>
-          <div className="flex items-center justify-between p-4">
-            <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.notifications.issue")}</div>
-              <div className="text-[12px] text-text-secondary">{t("settings.general.notifications.issueDesc")}</div>
-            </div>
-            <div>
-              <ToggleSwitch checked={notifyIssue} onChange={() => setNotifyIssue(!notifyIssue)} />
-            </div>
-          </div>
-        </div>
-      </div>
+      <DictationSettingsSection />
+      <NotificationSettingsSection />
     </>
   );
 }

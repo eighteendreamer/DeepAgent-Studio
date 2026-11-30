@@ -350,9 +350,15 @@ export function ConnectionsSettings() {
       </div>
 
       <div className="mb-6 max-w-[800px]">
-        <h2 className="mb-4 text-[13px] font-medium text-text-base">
-          {t("settings.connections.sshConnections")}
-        </h2>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-[13px] font-medium text-text-base">
+            {t("settings.connections.sshConnections")}
+          </h2>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => openCreate()}>{t("settings.connections.newSsh")}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setImportOpen(true)}>{t("settings.connections.configImport.title")}</Button>
+          </div>
+        </div>
 
         {connections.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-xl border border-border-theme bg-white p-10 shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
@@ -371,7 +377,7 @@ export function ConnectionsSettings() {
                 key={conn.id}
                 className="rounded-xl border border-border-theme bg-white p-4 shadow-[0_1px_2px_rgb(0,0,0,0.02)]"
               >
-                <div className="flex items-start justify-between gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="flex min-w-0 items-center space-x-3">
                     <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black/5 text-gray-600">
                       <FontAwesomeIcon icon={["fas", "server"]} />
@@ -391,13 +397,16 @@ export function ConnectionsSettings() {
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center space-x-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={`rounded-full px-2 py-0.5 text-[11px] ${statusClassName(conn.status)}`}
                     >
                       {statusLabel(conn.status)}
                     </span>
-                    <button
+                    <Button size="sm" variant="outline" onClick={() => setTrustConnection(conn)}>
+                      {t("settings.connections.trustManager.title")}
+                    </Button>
+                    <Button size="sm"
                       className="rounded-full bg-black px-3 py-1 text-[12px] text-white hover:bg-gray-800 disabled:opacity-60"
                       onClick={() => handleTest(conn.id)}
                       disabled={testingId === conn.id}
@@ -405,19 +414,19 @@ export function ConnectionsSettings() {
                       {testingId === conn.id
                         ? t("settings.connections.testing")
                         : t("settings.connections.test")}
-                    </button>
-                    <button
+                    </Button>
+                    <Button size="sm" variant="secondary"
                       className="rounded-full bg-black/5 px-3 py-1 text-[12px] hover:bg-black/5"
                       onClick={() => openEdit(conn)}
                     >
                       {t("settings.connections.edit")}
-                    </button>
-                    <button
+                    </Button>
+                    <Button size="sm" variant="ghost"
                       className="rounded-full bg-red-50 px-3 py-1 text-[12px] text-red-600 hover:bg-red-100"
                       onClick={() => handleRemove(conn.id)}
                     >
                       {t("settings.connections.delete")}
-                    </button>
+                    </Button>
                   </div>
                 </div>
 
@@ -430,18 +439,11 @@ export function ConnectionsSettings() {
                     {testMessage(conn.id)}
                   </div>
                 )}
-                <Button className="mt-3" size="sm" variant="outline" onClick={() => setTrustConnection(conn)}>
-                  {t("settings.connections.trustManager.title")}
-                </Button>
               </div>
             ))}
 
           </div>
         )}
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button onClick={() => openCreate()}>{t("settings.connections.newSsh")}</Button>
-          <Button variant="ghost" onClick={() => setImportOpen(true)}>{t("settings.connections.configImport.title")}</Button>
-        </div>
       </div>
 
       {isModalOpen && <SshConnectionDialog

@@ -7,6 +7,7 @@ import { gitCommit, gitCommitMessageDraft, gitStage, gitUnstage } from "../../ap
 import type { GitChangedFile, GitChanges } from "../../types";
 import { GitDiffViewer } from "./GitDiffViewer";
 import { Checkbox } from "../shadcn/checkbox";
+import { getGitUiSettings } from "./gitSettings";
 
 interface Props {
   projectPath: string;
@@ -268,7 +269,7 @@ export function GitChangesPanel({ projectPath, changes, loading = false, onRefre
     setOperationError(null);
     setDraftSource(null);
     try {
-      const draft = await gitCommitMessageDraft(projectPath);
+      const draft = await gitCommitMessageDraft(projectPath, getGitUiSettings().commitInstructions);
       if (draft.blocked_reason) {
         setOperationError(draft.blocked_reason);
         return;

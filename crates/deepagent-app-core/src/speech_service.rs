@@ -43,6 +43,17 @@ pub trait TranscriptionEngine: Send + Sync {
         model_path: &Path,
         engine_dir: Option<&Path>,
     ) -> Result<Vec<TranscriptSegmentDto>>;
+
+    /// Optional recognition context. Existing engines remain compatible.
+    fn transcribe_with_prompt(
+        &self,
+        wav_path: &Path,
+        model_path: &Path,
+        engine_dir: Option<&Path>,
+        _prompt: &str,
+    ) -> Result<Vec<TranscriptSegmentDto>> {
+        self.transcribe(wav_path, model_path, engine_dir)
+    }
 }
 
 /// Engine used when the `whisper` feature is off — always errors with guidance.
@@ -83,6 +94,16 @@ impl TranscriptionEngine for WhisperSidecarEngine {
         model_path: &Path,
         engine_dir: Option<&Path>,
     ) -> Result<Vec<TranscriptSegmentDto>> {
+        self.transcribe_with_prompt(wav_path, model_path, engine_dir, "")
+    }
+
+    fn transcribe_with_prompt(
+        &self,
+        wav_path: &Path,
+        model_path: &Path,
+        engine_dir: Option<&Path>,
+        prompt: &str,
+    ) -> Result<Vec<TranscriptSegmentDto>> {
         let engine_dir = engine_dir.ok_or_else(|| {
             CoreError::Other(
                 "speech engine not installed — download runtime 'whisper-cli' first".to_string(),
@@ -116,6 +137,10 @@ impl TranscriptionEngine for WhisperSidecarEngine {
             .arg(DEFAULT_TRANSCRIPTION_LANGUAGE)
             .current_dir(exe.parent().unwrap_or(engine_dir));
         configure_hidden_process(&mut cmd);
+        // whisper.cpp CLI's documented initial-context flag, not a shell command.
+        if !prompt.is_empty() {
+            cmd.arg("--prompt").arg(prompt);
+        }
         let output = cmd
             .output()
             .map_err(|e| CoreError::Other(format!("run whisper-cli: {e}")))?;
@@ -188,6 +213,15 @@ impl SpeechService {
     /// to the audio as `<stem>_转写.json`. Errors clearly when the model is not
     /// installed (so the UI can offer to download it) or the engine is absent.
     pub fn transcribe_file(&self, wav_path: &str) -> Result<Vec<TranscriptSegmentDto>> {
+        self.transcribe_file_with_prompt(wav_path, "")
+    }
+
+    /// Reuses the managed engine/model for short desktop dictation vocabulary.
+    pub fn transcribe_file_with_prompt(
+        &self,
+        wav_path: &str,
+        prompt: &str,
+    ) -> Result<Vec<TranscriptSegmentDto>> {
         let model_dir = self
             .runtime
             .resolve(SPEECH_MODEL_CAPABILITY)
@@ -205,9 +239,12 @@ impl SpeechService {
         }
 
         let engine_dir = self.runtime.resolve(SPEECH_ENGINE_CAPABILITY);
-        let segments =
-            self.engine
-                .transcribe(Path::new(wav_path), &model_path, engine_dir.as_deref())?;
+        let segments = self.engine.transcribe_with_prompt(
+            Path::new(wav_path),
+            &model_path,
+            engine_dir.as_deref(),
+            prompt,
+        )?;
 
         // Persist alongside the audio: <stem>_转写.json
         let transcript_path = transcript_path_for(wav_path);

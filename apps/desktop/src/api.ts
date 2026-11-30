@@ -2532,9 +2532,10 @@ export async function gitCommit(path: string, message: string, files?: string[])
   return { ok: true, command: "git commit", stdout: "mock commit", stderr: "" };
 }
 
-export async function gitCommitMessageDraft(path: string): Promise<GitCommitMessageDraft> {
+export async function gitCommitMessageDraft(path: string, instructions?: string): Promise<GitCommitMessageDraft> {
   const invoke = getInvoke();
-  if (invoke) return invoke<GitCommitMessageDraft>("git_commit_message_draft", { path });
+  if (invoke) return invoke<GitCommitMessageDraft>("git_commit_message_draft", { path, instructions: instructions?.trim() || null });
+  if (instructions?.trim()) throw new Error("使用提交说明生成草稿需要在 Tauri 桌面端运行。");
   return mockGitCommitMessageDraft(path);
 }
 

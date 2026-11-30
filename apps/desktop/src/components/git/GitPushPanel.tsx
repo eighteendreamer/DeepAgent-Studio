@@ -1,3 +1,4 @@
+import { useGitConfirmation } from "./useGitConfirmation";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useCallback, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -57,6 +58,7 @@ function writeGitPushPanelCache(
 
 export function GitPushPanel({ projectPath, onRefresh }: Props) {
   const { t } = useTranslation();
+  const confirmation = useGitConfirmation(projectPath);
   const cached = readGitPushPanelCache(projectPath);
   const [preview, setPreview] = useState<GitPushPreview | null>(() => cached?.preview ?? null);
   const [riskScan, setRiskScan] = useState<GitPushRiskScan | null>(() => cached?.riskScan ?? null);
@@ -101,11 +103,11 @@ export function GitPushPanel({ projectPath, onRefresh }: Props) {
     const target = `${preview.remote ?? "origin"}/${preview.remote_branch ?? preview.current_branch ?? ""}`;
     const highRisks = riskScan?.risks.filter((risk) => risk.severity === "high") ?? [];
     if (highRisks.length > 0) {
-      const ok = window.confirm(t("git.pushPanel.confirmHighRisk", { count: highRisks.length }));
+      const ok = await confirmation.confirm(t("git.pushPanel.confirmHighRisk", { count: highRisks.length }));
       if (!ok) return;
     }
     if (settings.confirmBeforePush) {
-      const ok = window.confirm(t("git.pushPanel.confirmPush", { count: preview.ahead, target }));
+      const ok = await confirmation.confirm(t("git.pushPanel.confirmPush", { count: preview.ahead, target }));
       if (!ok) return;
     }
     setPushing(true);
@@ -132,6 +134,7 @@ export function GitPushPanel({ projectPath, onRefresh }: Props) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
+      {confirmation.dialog}
       <div className="flex h-11 flex-shrink-0 items-center justify-between border-b border-border-theme px-4">
         <div className="flex min-w-0 items-center">
           <FontAwesomeIcon icon={["fas", "upload"]} className="mr-2 text-text-secondary" />

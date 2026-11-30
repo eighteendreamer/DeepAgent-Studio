@@ -204,6 +204,20 @@ impl RecordingService {
         Ok(map.get(session_id).and_then(|s| s.dto.audio_path.clone()))
     }
 
+    /// Release a finished transient session (e.g. dictation). Artifact ownership
+    /// stays with the caller; active capture must be stopped first.
+    pub fn forget_finished(&self, session_id: &str) -> Result<()> {
+        let mut sessions = self.sessions.lock().map_err(lock_err)?;
+        if sessions
+            .get(session_id)
+            .is_some_and(|s| matches!(s.dto.status.as_str(), "recording" | "paused"))
+        {
+            return Err(CoreError::invalid("cannot forget active recording"));
+        }
+        sessions.remove(session_id);
+        Ok(())
+    }
+
     fn transition(
         &self,
         session_id: &str,
@@ -296,6 +310,16 @@ mod cpal_impl {
 
     struct Handle {
         tx: Sender<Ctl>,
+        thread: std::thread::JoinHandle<Result<()>>,
+    }
+
+    impl Handle {
+        fn stop(self) -> Result<()> {
+            let _ = self.tx.send(Ctl::Stop);
+            self.thread
+                .join()
+                .map_err(|_| CoreError::Other("recorder thread panicked".into()))?
+        }
     }
 
     /// Real microphone recorder using cpal + hound. Each session owns a
@@ -333,24 +357,22 @@ mod cpal_impl {
             let (tx, rx) = mpsc::channel::<Ctl>();
             let (ready_tx, ready_rx) = mpsc::channel::<Result<()>>();
 
-            std::thread::spawn(move || {
+            let thread = std::thread::spawn(move || {
                 let paused = Arc::new(AtomicBool::new(false));
                 let build = build_stream(&path, paused.clone());
                 let (stream, writer) = match build {
-                    Ok(v) => {
-                        let _ = ready_tx.send(Ok(()));
-                        v
-                    }
+                    Ok(v) => v,
                     Err(e) => {
                         let _ = ready_tx.send(Err(e));
-                        return;
+                        return Ok(());
                     }
                 };
                 if let Err(e) = stream.play() {
                     let _ = writer.lock().map(|mut w| w.take());
                     let _ = ready_tx.send(Err(CoreError::Other(format!("stream play: {e}"))));
-                    return;
+                    return Ok(());
                 }
+                let _ = ready_tx.send(Ok(()));
                 // Block on control messages; drop the stream + finalize on Stop.
                 loop {
                     match rx.recv() {
@@ -360,17 +382,19 @@ mod cpal_impl {
                     }
                 }
                 drop(stream);
-                let final_writer = writer.lock().ok().and_then(|mut g| g.take());
+                let final_writer = writer.lock().map_err(lock_err)?.take();
                 if let Some(w) = final_writer {
-                    let _ = w.finalize();
+                    w.finalize()
+                        .map_err(|e| CoreError::Other(format!("finalize recording WAV: {e}")))?;
                 }
+                Ok(())
             });
 
             // Wait for the thread to confirm the stream built/started.
             match ready_rx.recv() {
                 Ok(Ok(())) => {
                     let mut map = self.handles.lock().map_err(lock_err)?;
-                    map.insert(session_id.to_string(), Handle { tx });
+                    map.insert(session_id.to_string(), Handle { tx, thread });
                     Ok(())
                 }
                 Ok(Err(e)) => Err(e),
@@ -390,7 +414,7 @@ mod cpal_impl {
                 map.remove(session_id)
             };
             if let Some(h) = handle {
-                let _ = h.tx.send(Ctl::Stop);
+                h.stop()?;
             }
             Ok(())
         }
@@ -404,6 +428,44 @@ mod cpal_impl {
                     .map_err(|e| CoreError::Other(format!("control send: {e}")))?;
             }
             Ok(())
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn stop_waits_for_wav_finalization_and_reports_worker_errors() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("dictation.wav");
+            let target = path.clone();
+            let (tx, rx) = mpsc::channel();
+            let thread = std::thread::spawn(move || {
+                let mut writer = hound::WavWriter::create(
+                    target,
+                    hound::WavSpec {
+                        channels: 1,
+                        sample_rate: 16000,
+                        bits_per_sample: 16,
+                        sample_format: hound::SampleFormat::Int,
+                    },
+                )
+                .unwrap();
+                writer.write_sample(123_i16).unwrap();
+                let _ = rx.recv();
+                writer.finalize().unwrap();
+                Ok(())
+            });
+            Handle { tx, thread }.stop().unwrap();
+            assert_eq!(hound::WavReader::open(path).unwrap().duration(), 1);
+            let (tx, _rx) = mpsc::channel();
+            let thread =
+                std::thread::spawn(|| Err(CoreError::Other("fixture finalization failure".into())));
+            assert!(Handle { tx, thread }
+                .stop()
+                .unwrap_err()
+                .to_string()
+                .contains("fixture finalization failure"));
         }
     }
 
@@ -601,6 +663,18 @@ mod tests {
         let (svc, _d) = service();
         let err = svc.stop_recording("nope").unwrap_err();
         assert!(err.to_string().contains("unknown recording"));
+    }
+
+    #[test]
+    fn transient_sessions_are_only_forgotten_after_capture_stops() {
+        let (svc, _dir) = service();
+        let session = svc.start_recording("dictation").unwrap();
+        assert!(svc.forget_finished(&session.id).is_err());
+        assert!(svc.session(&session.id).unwrap().is_some());
+        svc.stop_recording(&session.id).unwrap();
+        svc.forget_finished(&session.id).unwrap();
+        assert!(svc.session(&session.id).unwrap().is_none());
+        svc.forget_finished(&session.id).unwrap();
     }
 
     #[test]

@@ -1,4 +1,5 @@
 import { mapConversationPart } from "./components/chat-timeline/conversationParts";
+import { DictationStatus } from "./components/DictationStatus";
 import { mergeSubagentEvent } from "./components/chat-timeline/subagentData";
 import {
   adoptConversationModePreview,
@@ -2862,6 +2863,7 @@ export function App() {
   return (
     <div className="bg-sidebar-bg text-text-base font-sans h-screen w-full overflow-hidden flex flex-col relative">
       <AppContextMenu />
+      <DictationStatus />
       <SidebarSectionDialog open={sectionDialogFor !== null} onClose={() => setSectionDialogFor(null)}
         onCreate={(name) => changeSidebarPreferences({ type: "create_section", name, session_id: sectionDialogFor?.session ?? null })}/>
       <TrustDialog projectPath={activeProjectPath} />

@@ -1,3 +1,4 @@
+import { useGitConfirmation } from "./useGitConfirmation";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -7,6 +8,7 @@ import {
   gitBatchCommit,
   gitBatchPush,
   gitBatchCommitPreview,
+  gitCommitMessageDraft,
   gitCompareRefs,
   gitFetch,
   gitPullUpdate,
@@ -26,9 +28,10 @@ import type {
   GitRefCompare,
   Project,
 } from "../../types";
-import { getGitUiSettings } from "./gitSettings";
+import { getGitUiSettings, subscribeGitUiSettings } from "./gitSettings";
 import { DiffText } from "./GitDiffViewer";
 import { Checkbox } from "../shadcn/checkbox";
+import { Button } from "../shadcn/button";
 
 interface Props {
   activeProjectPath: string;
@@ -67,6 +70,7 @@ interface BatchPushRiskSummary {
 
 export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
   const { t } = useTranslation();
+  const confirmation = useGitConfirmation(activeProjectPath);
   const { loading, refreshing, projects, statuses, error, refresh } = useGitProjects();
   const [busyGroup, setBusyGroup] = useState<string | null>(null);
   const [operationError, setOperationError] = useState<string | null>(null);
@@ -166,19 +170,19 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
       });
       const highRiskCount = risks.filter((risk) => risk.severity === "high").length;
       if (highRiskCount > 0) {
-        const okRisk = window.confirm(
+        const okRisk = await confirmation.confirm(
           t("git.projectsPanel.confirm.pushRiskHigh", { findings: highRiskCount, targets: riskScans.length }),
         );
         if (!okRisk) return;
       } else if (risks.length > 0) {
-        const okRisk = window.confirm(
+        const okRisk = await confirmation.confirm(
           t("git.projectsPanel.confirm.pushRiskAny", { findings: risks.length, targets: riskScans.length }),
         );
         if (!okRisk) return;
       }
       const totalCommits = pushable.reduce((sum, item) => sum + item.preview.ahead, 0);
       if (getGitUiSettings().confirmBeforePush) {
-        const ok = window.confirm(
+        const ok = await confirmation.confirm(
           t("git.projectsPanel.confirm.pushBranchGroup", {
             commits: totalCommits,
             targets: pushable.length,
@@ -211,7 +215,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
       setOperationError(t("git.projectsPanel.errors.noGitRepositoriesToFetch"));
       return;
     }
-    const ok = window.confirm(t("git.projectsPanel.confirm.fetchRepos", { count: candidates.length }));
+    const ok = await confirmation.confirm(t("git.projectsPanel.confirm.fetchRepos", { count: candidates.length }));
     if (!ok) return;
     setBusyGroup("fetch-all");
     setOperationError(null);
@@ -251,7 +255,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
       setOperationError(t("git.projectsPanel.errors.noBehindCommits"));
       return;
     }
-    const ok = window.confirm(t("git.projectsPanel.confirm.updateBranchGroup", { count: candidates.length, branch: group.branch }));
+    const ok = await confirmation.confirm(t("git.projectsPanel.confirm.updateBranchGroup", { count: candidates.length, branch: group.branch }));
     if (!ok) return;
     setBusyGroup(`update:${group.key}`);
     setOperationError(null);
@@ -305,6 +309,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
+      {confirmation.dialog}
       <div className="flex h-11 flex-shrink-0 items-center justify-between border-b border-border-theme px-4">
         <div className="flex min-w-0 items-center">
           <FontAwesomeIcon icon={["fas", "folder-tree"]} className="mr-2 text-text-secondary" />
@@ -760,7 +765,9 @@ function BatchCommitPanel({
   onDone: () => Promise<void> | void;
 }) {
   const { t } = useTranslation();
-  const settings = useMemo(() => getGitUiSettings(), []);
+  const confirmation = useGitConfirmation(targets.map(row => row.status.project_path).join("\0"));
+  const [settings, setSettings] = useState(getGitUiSettings);
+  useEffect(() => subscribeGitUiSettings(() => setSettings(getGitUiSettings())), []);
   const [preview, setPreview] = useState<GitBatchCommitPreviewItem[]>([]);
   const [message, setMessage] = useState("");
   const [stageAll, setStageAll] = useState(settings.batchStageAll);
@@ -821,7 +828,7 @@ function BatchCommitPanel({
     const risks = scans.flatMap((scan) => scan.risks);
     const highRisks = risks.filter((risk) => risk.severity === "high").length;
     if (risks.length > 0) {
-      const okRisk = window.confirm(
+      const okRisk = await confirmation.confirm(
         highRisks > 0
           ? t("git.projectsPanel.confirm.continuePushingHighRisk", { findings: highRisks, targets: pushTargets.length })
           : t("git.projectsPanel.confirm.continuePushingRisk", { findings: risks.length, targets: pushTargets.length }),
@@ -834,8 +841,8 @@ function BatchCommitPanel({
         );
       }
     }
-    if (settings.confirmBeforePush) {
-      const ok = window.confirm(t("git.projectsPanel.confirm.pushCommittedTargets", { count: pushTargets.length }));
+    if (getGitUiSettings().confirmBeforePush) {
+      const ok = await confirmation.confirm(t("git.projectsPanel.confirm.pushCommittedTargets", { count: pushTargets.length }));
       if (!ok) {
         return committed.map((result) =>
           pushTargets.includes(result.project_path)
@@ -879,7 +886,7 @@ function BatchCommitPanel({
     }
     const pushAfterCommit = mode === "commit-push";
     if (pushAfterCommit) {
-      const ok = window.confirm(t("git.projectsPanel.confirm.commitThenPushRiskScan", { count: targets.length }));
+      const ok = await confirmation.confirm(t("git.projectsPanel.confirm.commitThenPushRiskScan", { count: targets.length }));
       if (!ok) return;
     }
     setBusy(true);
@@ -922,8 +929,26 @@ function BatchCommitPanel({
   const blockedCount = preview.filter((item) => effectiveBatchBlockedReason(item, stageAll)).length;
   const changedCount = preview.reduce((sum, item) => sum + item.files_changed, 0);
 
+  const generateDrafts = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next: Record<string, string> = {};
+      for (const path of paths) {
+        const draft = await gitCommitMessageDraft(path, getGitUiSettings().commitInstructions);
+        if (draft.blocked_reason) throw new Error(`${path}: ${draft.blocked_reason}`);
+        next[path] = [draft.title, draft.body].filter(Boolean).join("\n\n");
+      }
+      // Keep distinct project drafts; never reuse one repository's description for another.
+      setOverrides(next);
+      setMessage(next[paths[0]] ?? "");
+    } catch (error) { setError(String(error)); }
+    finally { setBusy(false); }
+  };
+
   return (
     <div className="overflow-hidden rounded-lg border border-border-theme bg-white">
+      {confirmation.dialog}
       <div className="flex items-center justify-between border-b border-border-theme px-3 py-2">
         <div>
           <div className="text-[13px] font-medium text-text-base">
@@ -948,11 +973,12 @@ function BatchCommitPanel({
       </div>
       <div className="grid gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0">
+          <div className="mb-2 flex justify-end"><Button size="sm" variant="secondary" disabled={busy || loading || paths.length === 0} onClick={() => void generateDrafts()}>{busy ? t("git.draftingMessage") : t("git.draftMessage")}</Button></div>
           <textarea
             value={message}
             onChange={(event) => setMessage(event.target.value)}
             className="h-24 w-full resize-none rounded-md bg-black/5px-3 py-2 text-[13px] text-text-base outline-none focus:border-text-secondary"
-            placeholder={settings.commitInstructions || t("git.commitMessage")}
+            placeholder={t("git.commitMessage")}
           />
           <label className="mt-2 flex items-center gap-2 text-[12px] text-text-secondary">
             <Checkbox
