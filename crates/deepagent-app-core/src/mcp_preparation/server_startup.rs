@@ -41,12 +41,13 @@ impl ServerSlot {
                     .map_err(|error| CoreError::other(error.to_string()))?;
                 #[cfg(test)]
                 attempts.fetch_add(1, Ordering::AcqRel);
-                tokio::time::timeout(MCP_STARTUP_TIMEOUT, connect(&name, &cfg))
+                let timeout = cfg.startup_timeout()?;
+                tokio::time::timeout(timeout, connect(&name, &cfg))
                     .await
                     .unwrap_or_else(|_| {
                         Err(CoreError::other(format!(
                             "MCP startup timed out after {} seconds",
-                            MCP_STARTUP_TIMEOUT.as_secs()
+                            timeout.as_secs()
                         )))
                     })
             };

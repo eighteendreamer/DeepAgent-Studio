@@ -22,6 +22,8 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tracing.workspace = true
+fs2.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true }
 tokio-util.workspace = true
 rmcp = { workspace = true, features = ["client", "transport-async-rw"] }
@@ -44,6 +46,3 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Kernel",
     "Win32_System_Threading",
 ] }
-
-[dev-dependencies]
-tempfile.workspace = true

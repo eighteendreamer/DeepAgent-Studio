@@ -70,6 +70,15 @@ impl StdioTransport {
                 }
             }
         }
+        if let Some(cache) = self
+            .io
+            .npx_cache
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_mut()
+        {
+            cache.mark_ready()?;
+        }
         self.io
             .ledger
             .initialize_result

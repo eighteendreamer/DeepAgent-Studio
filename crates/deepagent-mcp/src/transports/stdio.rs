@@ -17,6 +17,8 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::sync::Mutex;
+#[path = "stdio_npx_cache.rs"]
+mod npx_cache;
 #[path = "stdio_sdk.rs"]
 mod sdk_io;
 #[path = "stdio_session.rs"]
@@ -130,6 +132,7 @@ struct StdioIo {
     stderr: Arc<StdMutex<VecDeque<u8>>>,
     stderr_task: Mutex<tokio::task::JoinHandle<()>>,
     secrets: Vec<String>,
+    npx_cache: StdMutex<Option<npx_cache::NpxCache>>,
 }
 /// A local process with one official SDK service per physical connection.
 pub struct StdioTransport {
@@ -165,6 +168,10 @@ impl StdioTransport {
         );
         if let Some(cwd) = &config.cwd {
             cmd.current_dir(cwd);
+        }
+        let npx_cache = npx_cache::NpxCache::acquire(config)?;
+        if let Some(cache) = &npx_cache {
+            cmd.env("NPM_CONFIG_CACHE", cache.npm_path()?);
         }
         #[cfg(windows)]
         let (mut child, process_job) = windows_job::ProcessJob::spawn(&mut cmd).map_err(|e| {
@@ -234,6 +241,7 @@ impl StdioTransport {
             stderr,
             stderr_task: Mutex::new(stderr_task),
             secrets,
+            npx_cache: StdMutex::new(npx_cache),
         });
         Ok(Self {
             io,
@@ -409,6 +417,17 @@ impl StdioIo {
             .await
             .map_err(|e| CoreError::other(format!("wait for MCP server shutdown: {e}")))?;
         self.stderr_task.lock().await.abort();
+        // Release/publish-or-discard only after the owned process tree has exited.
+        let cache = self
+            .npx_cache
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        if let Some(cache) = cache {
+            tokio::task::spawn_blocking(move || cache.finish())
+                .await
+                .map_err(|e| CoreError::other(format!("MCP npx cleanup task failed: {e}")))??;
+        }
         Ok(())
     }
     fn terminate(&self) {

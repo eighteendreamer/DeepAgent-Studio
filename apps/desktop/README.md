@@ -66,6 +66,28 @@ rejected without replacing the current draft. Closing import clears its pasted t
 Run the importer and existing response-budget regressions with
 `pnpm test:mcp-response-budget`.
 
+### Local MCP startup and interrupted installs
+
+Recognized `npx` launches (including `cmd.exe /d /c npx ...`) default to a
+180-second startup deadline; other servers default to 30 seconds. Override the
+deadline per server through the existing environment editor or imported JSON:
+
+```json
+"env": { "DEEPAGENT_MCP_STARTUP_TIMEOUT_SECS": "240" }
+```
+
+The value must be an integer from 1 to 3600. Connection tests, background startup
+and reconnects use the same policy. Existing runtime selection still prefers a
+working local runtime before the internal fallback.
+
+Implicit npx installations use the application's `cache/mcp-npx` directory.
+Only a successfully initialized installation is reusable. Interrupted attempts
+are discarded after process termination, and simultaneous connections lease
+separate installations. This host cache policy is a local design using the
+existing file-lock and staged-payload pattern; it is not an MCP protocol field.
+Explicit `NPM_CONFIG_CACHE` values remain user-managed and are never deleted by
+this mechanism. Existing shared npm caches are not modified or migrated.
+
 ## Build status
 
 - ✅ Frontend builds (`pnpm build`: tsc typecheck + vite bundle).

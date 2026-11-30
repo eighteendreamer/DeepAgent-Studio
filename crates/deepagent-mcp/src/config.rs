@@ -18,6 +18,9 @@ use serde::{Deserialize, Serialize};
 
 use deepagent_core::error::{CoreError, Result};
 
+/// Host-owned cache boundary; never points at the user's shared npm cache.
+pub const NPX_CACHE_ROOT_ENV: &str = "DEEPAGENT_MCP_NPX_CACHE_ROOT";
+
 /// The top-level `.mcp.json` document: `{ "mcpServers": { name: config } }`.
 ///
 /// Claude Code also accepts a bare `{ name: config }` map; [`McpConfig::parse`]
@@ -117,6 +120,54 @@ pub enum TransportType {
 }
 
 impl McpServerConfig {
+    /// Host startup policy; npx can install dependencies before starting stdio.
+    pub fn startup_timeout(&self) -> Result<std::time::Duration> {
+        let seconds = match self.env.get("DEEPAGENT_MCP_STARTUP_TIMEOUT_SECS") {
+            Some(value) => value
+                .parse::<u64>()
+                .ok()
+                .filter(|value| (1..=3600).contains(value))
+                .ok_or_else(|| {
+                    CoreError::invalid("DEEPAGENT_MCP_STARTUP_TIMEOUT_SECS must be 1..3600")
+                })?,
+            None if self.launches_npx() => 180,
+            None => 30,
+        };
+        Ok(std::time::Duration::from_secs(seconds))
+    }
+
+    /// Recognize executable argv, without interpreting arbitrary shell strings.
+    pub fn launches_npx(&self) -> bool {
+        fn executable(value: &str) -> &str {
+            value.rsplit(['/', '\\']).next().unwrap_or(value)
+        }
+        fn npx(value: &str) -> bool {
+            matches!(
+                executable(value).to_ascii_lowercase().as_str(),
+                "npx" | "npx.cmd" | "npx.exe"
+            )
+        }
+        let command = self.command.as_deref().unwrap_or_default();
+        if npx(command) {
+            return true;
+        }
+        if !matches!(
+            executable(command).to_ascii_lowercase().as_str(),
+            "cmd" | "cmd.exe"
+        ) {
+            return false;
+        }
+        let mut args = self.args.iter();
+        while let Some(arg) = args.next() {
+            match arg.to_ascii_lowercase().as_str() {
+                "/d" | "/s" => {}
+                "/c" => return args.next().is_some_and(|arg| npx(arg)),
+                _ => return false,
+            }
+        }
+        false
+    }
+
     /// Resolve the one transport-level budget before opening a connection.
     pub fn response_limit(&self) -> Result<usize> {
         crate::response_budget::validate_limit(
@@ -144,6 +195,7 @@ impl McpServerConfig {
     /// Validate that required fields for the (effective) type are present, and
     /// that network URLs use secure schemes.
     pub fn validate(&self) -> Result<()> {
+        self.startup_timeout()?;
         self.response_limit()?;
         match self.effective_type()? {
             TransportType::Stdio => {
@@ -229,6 +281,41 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_budget_recognizes_npx_argv_and_validates_explicit_override() {
+        for (command, args, expected) in [
+            ("npx", vec!["-y", "fixture"], 180),
+            ("C:\\node\\npx.cmd", vec!["-y", "fixture"], 180),
+            ("cmd.exe", vec!["/d", "/c", "npx", "-y", "fixture"], 180),
+            ("cmd.exe", vec!["/s", "/c", "C:\\node\\npx.cmd"], 180),
+            ("cmd.exe", vec!["/c", "echo", "npx"], 30),
+            ("cmd.exe", vec!["/c", "npx -y fixture"], 30),
+            ("node", vec!["server.js"], 30),
+        ] {
+            let mut config = McpConfig::parse(
+                &serde_json::json!({
+                    "mcpServers":{"fixture":{"command":command,"args":args}}
+                })
+                .to_string(),
+            )
+            .unwrap()
+            .servers
+            .remove("fixture")
+            .unwrap();
+            assert_eq!(config.startup_timeout().unwrap().as_secs(), expected);
+            config
+                .env
+                .insert("DEEPAGENT_MCP_STARTUP_TIMEOUT_SECS".into(), "240".into());
+            assert_eq!(config.startup_timeout().unwrap().as_secs(), 240);
+            for bad in ["0", "3601", "-1", "1.5", "invalid"] {
+                config
+                    .env
+                    .insert("DEEPAGENT_MCP_STARTUP_TIMEOUT_SECS".into(), bad.into());
+                assert!(config.validate().is_err());
+            }
+        }
+    }
 
     #[test]
     fn expansion_preserves_unicode_paths_and_values_on_repeated_passes() {

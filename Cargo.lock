@@ -2356,6 +2356,7 @@ dependencies = [
  "async-trait",
  "deepagent-core",
  "deepagent-tools",
+ "fs2",
  "futures",
  "reqwest 0.12.28",
  "rmcp",

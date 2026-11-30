@@ -33,6 +33,7 @@ mod preparation;
 /// Document-store location for the MCP config.
 const MCP_COLLECTION: &str = "mcp";
 const MCP_ID: &str = "servers";
+#[cfg(test)]
 pub(super) const MCP_STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 const MCP_PROBE_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -362,6 +363,19 @@ impl McpService {
             }
         });
         for server in config.servers.values_mut() {
+            if server.launches_npx() {
+                // One managed boundary for settings probes, host startup and reconnects.
+                // The transport preserves explicit NPM_CONFIG_CACHE overrides.
+                server.env.insert(
+                    deepagent_mcp::config::NPX_CACHE_ROOT_ENV.into(),
+                    self.db
+                        .data_root()
+                        .join("cache")
+                        .join("mcp-npx")
+                        .display()
+                        .to_string(),
+                );
+            }
             let preference = server
                 .env
                 .get("DEEPAGENT_RUNTIME_PREFERENCE")
@@ -814,14 +828,13 @@ impl McpService {
     /// connection. Connection problems never error — they are captured as a
     /// `"failed"` status so the "test connection" button can render the reason.
     pub async fn test_server(&self, dto: McpServerDto) -> Result<McpConnectionStatusDto> {
-        self.test_server_with_timeout(dto, MCP_STARTUP_TIMEOUT)
-            .await
+        self.test_server_with_timeout(dto, None).await
     }
 
     async fn test_server_with_timeout(
         &self,
         dto: McpServerDto,
-        startup_timeout: Duration,
+        startup_timeout: Option<Duration>,
     ) -> Result<McpConnectionStatusDto> {
         let mut config = McpConfig {
             servers: BTreeMap::from([(dto.name.clone(), dto.to_config()?)]),
@@ -829,7 +842,11 @@ impl McpService {
         // A settings-page probe must use the same global runtime environment
         // and project selection as the saved server's startup path.
         self.prepare_runtime_config(&mut config);
-        Ok(Self::probe_with_timeout(&dto.name, &config.servers[&dto.name], startup_timeout).await)
+        let cfg = &config.servers[&dto.name];
+        let timeout = startup_timeout
+            .map(Ok)
+            .unwrap_or_else(|| cfg.startup_timeout())?;
+        Ok(Self::probe_with_timeout(&dto.name, cfg, timeout).await)
     }
 
     /// Read the host-published status of every saved server. This call never
@@ -1330,7 +1347,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
             release.to_string_lossy().into_owned(),
         ];
         let probe = tokio::spawn(async move {
-            svc.test_server_with_timeout(dto, Duration::from_secs(2))
+            svc.test_server_with_timeout(dto, Some(Duration::from_secs(2)))
                 .await
         });
 
@@ -1419,7 +1436,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
             release.to_string_lossy().into_owned(),
         ];
         let probe = tokio::spawn(async move {
-            svc.test_server_with_timeout(dto, Duration::from_secs(2))
+            svc.test_server_with_timeout(dto, Some(Duration::from_secs(2)))
                 .await
         });
 

@@ -136,9 +136,21 @@ impl ReconnectFactory for ConfigReconnectFactory {
         // Re-run the handshake on the fresh transport before it is used. The
         // temporary client only borrows the Arc; the same transport is then
         // returned ready for `tools/call`.
-        McpClient::new(transport.clone())
-            .initialize(&self.client_name)
-            .await?;
+        let client = McpClient::new(transport.clone());
+        match tokio::time::timeout(
+            self.config.startup_timeout()?,
+            client.initialize(&self.client_name),
+        )
+        .await
+        {
+            Ok(result) => {
+                result?;
+            }
+            Err(_) => {
+                let _ = client.close().await;
+                return Err(CoreError::other("MCP reconnect startup timed out"));
+            }
+        }
         Ok(transport)
     }
 }
