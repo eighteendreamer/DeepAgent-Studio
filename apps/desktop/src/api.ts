@@ -1304,7 +1304,7 @@ const EMPTY_COST_SUMMARY: CostSummary = {
   today_cost: 0,
   month_cost: 0,
   total_cost: 0,
-  currency: "CNY",
+  currency: "USD",
   budget: { daily_limit: null, monthly_limit: null },
   input_tokens: 0,
   output_tokens: 0,
@@ -1330,7 +1330,7 @@ export async function getSessionUsageTotals(sessionId: string): Promise<UsageCou
   return invoke ? invoke<UsageCounts>("get_session_usage_totals", { sessionId }) : null;
 }
 
-/** Persist the ledger's daily/monthly budget (CNY); null explicitly clears a limit.
+/** Persist the ledger's daily/monthly budget (USD); null explicitly clears a limit.
  * Desktop failures reject the Promise, including policy persistence/recovery errors.
  */
 export async function setBudget(

@@ -31,6 +31,7 @@ mod harness_registry_store_tests;
 mod harness_registry_tests;
 pub mod managed_file_store;
 pub mod migrations;
+pub mod model_pricing;
 pub mod run_control;
 pub mod run_store;
 pub mod runtime_log_store;

@@ -86,10 +86,10 @@ async fn observe_rebuild(expected_budget: BudgetConfig, reapply: bool) -> Lifecy
         crate::registry_fixture::configure(&settings, "offline-audit-placeholder")
             .await
             .unwrap();
-        crate::cny_pricing_fixture::install(&db);
-        let pricing = settings.load().unwrap().unwrap().pricing_catalog.models;
+        crate::usd_pricing_fixture::install(&db);
+        let pricing = crate::usd_pricing_fixture::prices(&db);
         assert_eq!(pricing[MODEL].calculate(1000, 100, 0, 1000), CALL_COST);
-        let cost = Arc::new(CostService::from_settings(db.clone(), settings.clone()));
+        let cost = Arc::new(CostService::new(db.clone()));
         cost.set_budget(expected_budget.clone()).unwrap();
         assert_eq!(cost.summary("").unwrap().budget, expected_budget);
         let model = Arc::new(UsageModel::default());
@@ -127,7 +127,7 @@ async fn observe_rebuild(expected_budget: BudgetConfig, reapply: bool) -> Lifecy
     // external credential store); no old settings/cost/database handle is reused.
     let db = Arc::new(Database::open(&path).unwrap());
     let settings = Arc::new(SettingsService::new(db.clone(), discovery, secrets));
-    let cost = Arc::new(CostService::from_settings(db.clone(), settings.clone()));
+    let cost = Arc::new(CostService::new(db.clone()));
     assert_eq!(
         settings
             .harness_models()
@@ -248,8 +248,8 @@ async fn corrupt_policy_refuses_formal_admission_but_does_not_lose_incurred_usag
     crate::registry_fixture::configure(&settings, "synthetic-budget-fixture")
         .await
         .unwrap();
-    crate::cny_pricing_fixture::install(&db);
-    let cost = Arc::new(CostService::from_settings(db.clone(), settings.clone()));
+    crate::usd_pricing_fixture::install(&db);
+    let cost = Arc::new(CostService::new(db.clone()));
     cost.set_budget(BudgetConfig {
         daily_limit: Some(1.0),
         monthly_limit: None,
@@ -312,7 +312,7 @@ async fn run_budget_process_phase(root: &std::path::Path, phase: &str) {
         )),
         Arc::new(MemorySecretStore::new()),
     ));
-    let cost = Arc::new(CostService::from_settings(db.clone(), settings.clone()));
+    let cost = Arc::new(CostService::new(db.clone()));
     let restored_before_login = cost.budget().unwrap();
     // Each fresh process owns a new synthetic credential store and performs a
     // deliberate credential change. Ledger scope must not be reset by login.
@@ -320,7 +320,7 @@ async fn run_budget_process_phase(root: &std::path::Path, phase: &str) {
         .await
         .unwrap();
     if phase == "establish" {
-        crate::cny_pricing_fixture::install(&db);
+        crate::usd_pricing_fixture::install(&db);
     }
     assert_eq!(cost.budget().unwrap(), restored_before_login);
     let expected = BudgetConfig {
@@ -376,7 +376,7 @@ async fn run_budget_process_phase(root: &std::path::Path, phase: &str) {
                 .session_costs_detailed(&session)
                 .unwrap();
             assert_eq!(rows.len(), 2);
-            assert_eq!(rows[0].cost_yuan, Some(CALL_COST));
+            assert_eq!(rows[0].cost_usd, Some(CALL_COST));
             assert_eq!(
                 CostStore::new(&db)
                     .session_usage(&session)

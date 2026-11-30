@@ -26,7 +26,7 @@ pub struct RunCallUsage<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RecordedCallCost {
     pub ledger_id: Option<i64>,
-    pub cost_yuan: Option<f64>,
+    pub cost_usd: Option<f64>,
     pub inserted: bool,
 }
 
@@ -37,13 +37,14 @@ pub struct RunCallReceipt {
     pub call_id: String,
     pub report: Value,
     pub ledger_id: Option<i64>,
-    pub cost_yuan: Option<f64>,
+    #[serde(default)]
+    pub cost_usd: Option<f64>,
 }
 
 fn decode(body: &str) -> Result<RunCallReceipt> {
     let receipt: RunCallReceipt = serde_json::from_str(body)
         .map_err(|_| CoreError::Persistence("invalid model call usage receipt".into()))?;
-    if receipt.version != 1 {
+    if !matches!(receipt.version, 1 | 2) {
         return Err(CoreError::Persistence(
             "unsupported model call usage receipt".into(),
         ));
@@ -125,19 +126,19 @@ impl CostStore<'_> {
                             return Err(CoreError::invalid("conflicting model call receipt"));
                         }
                         return Ok(RecordedCallCost {
-                            ledger_id: old.ledger_id, cost_yuan: old.cost_yuan, inserted: false,
+                            ledger_id: old.ledger_id, cost_usd: old.cost_usd, inserted: false,
                         });
                     }
                 }
                 drop(stmt);
                 let ledger_id = entry.map(|entry| insert_entry(conn, entry)).transpose()?;
-                let cost_yuan = entry.and_then(|entry| entry.cost_yuan);
+                let cost_usd = entry.and_then(|entry| entry.cost_usd);
                 let receipt = serde_json::json!({
-                    "version":1, "session_id":call.session_id, "call_id":call.call_id,
-                    "report":call.report, "ledger_id":ledger_id, "cost_yuan":cost_yuan,
+                    "version":2, "session_id":call.session_id, "call_id":call.call_id,
+                    "report":call.report, "ledger_id":ledger_id, "cost_usd":cost_usd,
                 });
                 insert_run_event(conn, call.run_id, call.timestamp, &phase, EVENT_TYPE, &receipt)?;
-                Ok(RecordedCallCost { ledger_id, cost_yuan, inserted: true })
+                Ok(RecordedCallCost { ledger_id, cost_usd, inserted: true })
             })();
             match result {
                 Ok(value) => {

@@ -291,7 +291,6 @@ export interface ConversationUsage {
   prompt_cache_miss_tokens: number;
   duration_ms: number;
   raw_responses_usage?: unknown;
-  cost_yuan?: number;
   cost_usd?: number;
   /** Newest physical request, separate from the aggregate turn total. */
   last_request?: ConversationUsageBuckets;
@@ -325,8 +324,6 @@ export interface TokenUsage {
   cacheMissTokens: number;
   /** Newest physical request, used for context pressure diagnostics. */
   lastRequest?: TokenUsageRequest;
-  /** Cost in CNY/RMB for this turn. undefined when pricing unavailable. */
-  costYuan?: number;
   /** Estimated USD; unavailable when any request in the turn has no price. */
   costUsd?: number;
 }

@@ -64,10 +64,12 @@ async fn observe_budget(budget: BudgetConfig, rows: &[(i64, f64)]) -> BudgetObse
                 cache_hit_tokens: 0,
                 cache_miss_tokens: 1,
                 total_tokens: 1,
-                cost_yuan: Some(amount),
+                cost_usd: Some(amount),
                 input_cache_hit_price: None,
                 input_cache_miss_price: None,
                 output_price: None,
+                cache_write_price: None,
+                cache_write_long_price: None,
                 pricing_source: Some("audit-synthetic-historical-cost"),
             })
             .unwrap();

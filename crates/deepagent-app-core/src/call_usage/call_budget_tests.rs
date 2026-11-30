@@ -14,7 +14,8 @@ fn price(cost: &CostService) {
             input_cache_miss_per_million: 1000.0,
             output_per_million: 0.0,
         },
-    )]));
+    )]))
+    .unwrap();
 }
 
 fn settle(sink: &Arc<OwnedCallUsage>, measured: Option<Usage>) {
@@ -38,7 +39,7 @@ fn main_and_side_attempts_share_each_period_gate_but_not_the_turn_projection() {
         let main = owner.main_loop();
         let side = owner.invocation("summary".into(), "compaction");
         main.before_call().unwrap();
-        settle(&main, Some(usage())); // cache-aware CNY 0.28
+        settle(&main, Some(usage())); // cache-aware USD 0.28
         side.before_call().unwrap();
         settle(&side, Some(usage()));
         for sink in [&main, &side] {
@@ -67,7 +68,7 @@ fn main_and_side_attempts_share_each_period_gate_but_not_the_turn_projection() {
         );
         let main_receipts = main.main_receipts().unwrap();
         assert_eq!(main_receipts.len(), 1);
-        assert_eq!(main_receipts[0].cost_yuan, Some(0.28));
+        assert_eq!(main_receipts[0].cost_usd, Some(0.28));
         let notifications = events.0.lock().unwrap();
         assert_eq!(
             notifications.len(),
@@ -78,7 +79,7 @@ fn main_and_side_attempts_share_each_period_gate_but_not_the_turn_projection() {
             notifications[0],
             RuntimeEvent::CostRecorded {
                 origin: CostOrigin::SideCall,
-                cost_yuan: Some(0.28),
+                cost_usd: Some(0.28),
                 ..
             }
         ));
@@ -113,7 +114,7 @@ fn incomplete_usage_or_price_is_not_zero_spend_when_a_budget_is_configured() {
             }
             let receipts = main.main_receipts().unwrap();
             assert_eq!(receipts.len(), 1);
-            assert_eq!(receipts[0].cost_yuan, None);
+            assert_eq!(receipts[0].cost_usd, None);
             assert_eq!(receipts[0].ledger_id.is_some(), reported);
             assert_eq!(
                 CostStore::new(&owner.db)
@@ -218,7 +219,7 @@ fn paid_usage_survives_owner_reopen_and_limits_other_runs_and_connections() {
         events: Arc::downgrade(&events),
     };
     assert_eq!(
-        reopened.main_loop().main_receipts().unwrap()[0].cost_yuan,
+        reopened.main_loop().main_receipts().unwrap()[0].cost_usd,
         Some(0.28)
     );
     RunStore::new(&db)

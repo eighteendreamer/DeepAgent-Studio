@@ -70,10 +70,7 @@ impl Services {
             secrets.clone(),
         ));
         let projects = Arc::new(deepagent_app_core::ProjectService::new(db.clone()));
-        let costs = Arc::new(deepagent_app_core::CostService::from_settings(
-            db.clone(),
-            settings.clone(),
-        ));
+        let costs = Arc::new(deepagent_app_core::CostService::new(db.clone()));
         let skills = skills::NativeSkills::new(db.data_root(), secrets.clone())?;
         let skill_registry = skills.registry.clone();
         let ext = extensions::Extensions::new(db.clone(), secrets.clone(), projects.clone())?;

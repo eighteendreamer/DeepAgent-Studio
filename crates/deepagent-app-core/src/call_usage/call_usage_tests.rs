@@ -104,7 +104,7 @@ fn failed_cancelled_and_successful_attempts_share_ownership_without_raw_secrets(
         event,
         RuntimeEvent::CostRecorded {
             origin: CostOrigin::SideCall,
-            cost_yuan: None,
+            cost_usd: None,
             ..
         }
     )));
@@ -212,7 +212,8 @@ fn owned_hook_rows_do_not_steal_the_next_legacy_turn_cost_after_reopen() {
             input_cache_miss_per_million: 1.0,
             output_per_million: 1.0,
         },
-    )]));
+    )]))
+    .unwrap();
     let mut session = Session::create(&db, &SystemClock, Some("legacy replay")).unwrap();
     let sid = session.id().to_string();
     RunStore::new(&db).create("run", &sid, None, 1).unwrap();
@@ -282,7 +283,7 @@ fn owned_hook_rows_do_not_steal_the_next_legacy_turn_cost_after_reopen() {
         .session_conversation(&sid)
         .unwrap()
         .into_iter()
-        .filter_map(|message| message.usage.map(|usage| usage.cost_yuan))
+        .filter_map(|message| message.usage.map(|usage| usage.cost_usd))
         .collect();
     assert_eq!(costs, vec![Some(0.000110), Some(0.000220)]);
 }

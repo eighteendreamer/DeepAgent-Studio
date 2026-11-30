@@ -178,7 +178,8 @@ async fn observe(scenario: Scenario, sample: Option<Value>) {
                 )
             })
             .collect(),
-    );
+    )
+    .unwrap();
     if matches!(scenario, Scenario::RetryBudget) {
         cost.set_budget(BudgetConfig {
             daily_limit: Some(0.001),
@@ -634,7 +635,8 @@ async fn h144_legacy_workflow_chat_cannot_complete_a_node_from_interrupted_text_
                     input_cache_miss_per_million: 1000.0,
                     output_per_million: 20.0,
                 },
-            )]));
+            )]))
+            .unwrap();
             let owner = RunCallUsageOwner {
                 db: db.clone(),
                 cost: Some(cost.clone()),

@@ -64,7 +64,8 @@ async fn observe(usage: Value) -> Observation {
             input_cache_miss_per_million: 1000.0,
             output_per_million: 0.0,
         },
-    )]));
+    )]))
+    .unwrap();
     let transport = Arc::new(UsageTransport {
         usage,
         calls: AtomicUsize::new(0),
@@ -90,8 +91,8 @@ async fn observe(usage: Value) -> Observation {
                 RuntimeEvent::Usage { .. } => {
                     usage_counter.fetch_add(1, Ordering::SeqCst);
                 }
-                RuntimeEvent::CostRecorded { cost_yuan, .. } => {
-                    captured_costs.lock().unwrap().push(cost_yuan);
+                RuntimeEvent::CostRecorded { cost_usd, .. } => {
+                    captured_costs.lock().unwrap().push(cost_usd);
                 }
                 _ => {}
             },
@@ -217,7 +218,7 @@ fn assert_tool_loop_live_usage(live: &[Value], samples: &[Value; 2], with_detail
         .filter(|event| event["type"] == "cost_recorded")
         .collect();
     assert_eq!(costs.len(), 1);
-    assert_eq!(costs[0]["cost_yuan"], expected_cost);
+    assert_eq!(costs[0]["cost_usd"], expected_cost);
 }
 
 fn assert_tool_loop_session_usage(
@@ -327,7 +328,8 @@ async fn observe_tool_loop_usage(with_details: bool) {
             input_cache_miss_per_million: 4.0,
             output_per_million: 8.0,
         },
-    )]));
+    )]))
+    .unwrap();
     let mut samples = [
         json!({"input_tokens":100,"output_tokens":20,"total_tokens":120}),
         json!({"input_tokens":300,"output_tokens":30,"total_tokens":330}),

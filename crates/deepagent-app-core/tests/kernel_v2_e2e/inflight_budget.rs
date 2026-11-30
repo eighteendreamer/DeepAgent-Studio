@@ -111,7 +111,7 @@ async fn budget_services(
         .await
         .unwrap();
     let cost = Arc::new(CostService::new(db.clone()));
-    // Exactly CNY 1 per fixture response, not a claim about official prices.
+    // Exactly USD 1 per fixture response, not a claim about official prices.
     cost.set_pricing(std::collections::HashMap::from([(
         MODEL.to_string(),
         ModelPricing {
@@ -119,7 +119,8 @@ async fn budget_services(
             input_cache_miss_per_million: 1000.0,
             output_per_million: 0.0,
         },
-    )]));
+    )]))
+    .unwrap();
     cost.set_budget(BudgetConfig {
         daily_limit: (!monthly).then_some(limit),
         monthly_limit: monthly.then_some(limit),
@@ -178,8 +179,8 @@ async fn observe_case(monthly: bool, limit: f64, prebook: bool, final_answer: bo
                     assert_eq!((prompt_tokens, completion_tokens), (1000, 10));
                     counter.fetch_add(1, Ordering::SeqCst);
                 }
-                RuntimeEvent::CostRecorded { cost_yuan, .. } => {
-                    captured.lock().unwrap().push(cost_yuan);
+                RuntimeEvent::CostRecorded { cost_usd, .. } => {
+                    captured.lock().unwrap().push(cost_usd);
                 }
                 _ => {}
             },
@@ -317,7 +318,7 @@ async fn assert_no_dispatch_after_measured_limit(monthly: bool, limit: f64) {
     assert_eq!(
         observed.dispatches.len(),
         1,
-        "first response already measured CNY 1 >= limit {limit}; do not dispatch another paid call"
+        "first response already measured USD 1 >= limit {limit}; do not dispatch another paid call"
     );
     assert!(observed.first_error.as_deref().unwrap().contains(category));
     assert_eq!(observed.terminals, ["budget_exceeded"]);
@@ -507,7 +508,7 @@ async fn assert_delegated_budget(child_loop: bool) {
             );
             assert!(receipts
                 .iter()
-                .all(|r| r.ledger_id.is_some() && r.cost_yuan == Some(1.0)));
+                .all(|r| r.ledger_id.is_some() && r.cost_usd == Some(1.0)));
             let events = live.lock().unwrap();
             assert_eq!(
                 events
@@ -521,9 +522,9 @@ async fn assert_delegated_budget(child_loop: bool) {
                 .filter_map(|e| match e {
                     RuntimeEvent::CostRecorded {
                         origin: CostOrigin::Run,
-                        cost_yuan,
+                        cost_usd,
                         ..
-                    } => Some(*cost_yuan),
+                    } => Some(*cost_usd),
                     _ => None,
                 })
                 .collect();
@@ -535,7 +536,7 @@ async fn assert_delegated_budget(child_loop: bool) {
                         e,
                         RuntimeEvent::CostRecorded {
                             origin: CostOrigin::SideCall,
-                            cost_yuan: Some(1.0),
+                            cost_usd: Some(1.0),
                             ..
                         }
                     ))
@@ -564,9 +565,9 @@ async fn assert_delegated_budget(child_loop: bool) {
                 .filter_map(|event| match &event.payload {
                     EventPayload::RunCostRecorded {
                         ledger_ids,
-                        cost_yuan,
+                        cost_usd,
                         ..
-                    } => Some((ledger_ids.len(), *cost_yuan)),
+                    } => Some((ledger_ids.len(), *cost_usd)),
                     _ => None,
                 })
                 .collect();

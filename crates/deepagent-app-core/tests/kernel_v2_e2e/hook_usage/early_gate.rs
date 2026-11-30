@@ -18,9 +18,8 @@ async fn assert_rejected_prompt_is_billed(kind: HookKind, expected_calls: usize)
             .to_string(),
         )
         .unwrap();
-    let unit = settings.load().unwrap().unwrap().pricing_catalog.models[MODEL]
-        .calculate(1000, 100, 800, 200);
-    let cost = Arc::new(CostService::from_settings(db.clone(), settings.clone()));
+    let unit = crate::usd_pricing_fixture::prices(&db)[MODEL].calculate(1000, 100, 800, 200);
+    let cost = Arc::new(CostService::new(db.clone()));
     cost.set_budget(BudgetConfig {
         daily_limit: Some(unit * (expected_calls as f64 - 0.5)),
         monthly_limit: None,
@@ -71,7 +70,7 @@ async fn assert_rejected_prompt_is_billed(kind: HookKind, expected_calls: usize)
     drop(db);
     let db = Arc::new(Database::open(&path).unwrap());
     let settings = hook_settings(db.clone(), HookKind::None).await;
-    let cost = Arc::new(CostService::from_settings(db.clone(), settings.clone()));
+    let cost = Arc::new(CostService::new(db.clone()));
     assert_eq!(
         cost.summary(&session).unwrap().input_tokens,
         summary.input_tokens

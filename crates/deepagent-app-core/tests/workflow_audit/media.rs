@@ -2565,9 +2565,9 @@ async fn embedding_pending_response_cancellation_uses_shared_terminal_boundary()
             EventPayload::RunCostRecorded {
                 run_id: id,
                 ledger_ids,
-                cost_yuan,
+                cost_usd,
                 ..
-            } if id == run_id => Some((ledger_ids, cost_yuan)),
+            } if id == run_id => Some((ledger_ids, cost_usd)),
             _ => None,
         })
         .collect();

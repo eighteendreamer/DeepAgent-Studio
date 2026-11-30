@@ -47,7 +47,7 @@ async fn measured_daily_and_monthly_spend_stops_the_next_workflow_node() {
         let notices: Vec<_> = events
             .iter()
             .filter_map(|event| match event {
-                RuntimeEvent::CostRecorded { cost_yuan, .. } => Some(*cost_yuan),
+                RuntimeEvent::CostRecorded { cost_usd, .. } => Some(*cost_usd),
                 _ => None,
             })
             .collect();

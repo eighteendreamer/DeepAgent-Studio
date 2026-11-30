@@ -35,14 +35,16 @@ pub struct CostEntry<'a> {
     pub cache_miss_tokens: u32,
     /// Total tokens reported by the provider.
     pub total_tokens: u32,
-    /// Computed cost in CNY / RMB. None when pricing unavailable.
-    pub cost_yuan: Option<f64>,
-    /// Pricing snapshot: input cache-hit price per million tokens (RMB).
+    /// Computed cost in USD. None when pricing unavailable.
+    pub cost_usd: Option<f64>,
+    /// Pricing snapshot: input cache-hit price per million tokens (USD).
     pub input_cache_hit_price: Option<f64>,
-    /// Pricing snapshot: input cache-miss price per million tokens (RMB).
+    /// Pricing snapshot: input cache-miss price per million tokens (USD).
     pub input_cache_miss_price: Option<f64>,
-    /// Pricing snapshot: output price per million tokens (RMB).
+    /// Pricing snapshot: output price per million tokens (USD).
     pub output_price: Option<f64>,
+    pub cache_write_price: Option<f64>,
+    pub cache_write_long_price: Option<f64>,
     /// Pricing source URL (audit trail).
     pub pricing_source: Option<&'a str>,
 }
@@ -52,14 +54,16 @@ pub struct CostEntry<'a> {
 pub struct HistoricalCost {
     /// Stable identity in the existing ledger.
     pub id: i64,
-    /// Computed cost in CNY / RMB. None when pricing unavailable.
-    pub cost_yuan: Option<f64>,
-    /// Pricing snapshot: input cache-hit price per million tokens (RMB).
+    /// Computed cost in USD. None when pricing unavailable.
+    pub cost_usd: Option<f64>,
+    /// Pricing snapshot: input cache-hit price per million tokens (USD).
     pub input_cache_hit_price: Option<f64>,
-    /// Pricing snapshot: input cache-miss price per million tokens (RMB).
+    /// Pricing snapshot: input cache-miss price per million tokens (USD).
     pub input_cache_miss_price: Option<f64>,
-    /// Pricing snapshot: output price per million tokens (RMB).
+    /// Pricing snapshot: output price per million tokens (USD).
     pub output_price: Option<f64>,
+    pub cache_write_price: Option<f64>,
+    pub cache_write_long_price: Option<f64>,
     /// Pricing source URL (audit trail).
     pub pricing_source: Option<String>,
 }
@@ -85,11 +89,11 @@ impl<'db> CostStore<'db> {
         self.db.with_conn(|c| insert_entry(c, entry))
     }
 
-    /// Sum of `cost_yuan` for a single session.
+    /// Sum of `cost_usd` for a single session.
     pub fn session_total(&self, session_id: &str) -> Result<f64> {
         self.db.with_conn(|c| {
             c.query_row(
-                "SELECT COALESCE(SUM(cost_yuan), 0.0) FROM costs WHERE session_id = ?1",
+                "SELECT COALESCE(SUM(cost_usd), 0.0) FROM costs WHERE session_id = ?1",
                 params![session_id],
                 |row| row.get(0),
             )
@@ -101,7 +105,7 @@ impl<'db> CostStore<'db> {
     pub fn session_costs(&self, session_id: &str) -> Result<Vec<f64>> {
         self.db.with_conn(|c| {
             let mut stmt = c
-                .prepare("SELECT cost_yuan FROM costs WHERE session_id = ?1 ORDER BY id ASC")
+                .prepare("SELECT cost_usd FROM costs WHERE session_id = ?1 ORDER BY id ASC")
                 .map_err(map_sqlite)?;
             let rows = stmt
                 .query_map(params![session_id], |row| row.get::<_, Option<f64>>(0))
@@ -119,20 +123,22 @@ impl<'db> CostStore<'db> {
         self.db.with_conn(|c| {
             let mut stmt = c
                 .prepare(
-                    "SELECT cost_yuan, input_cache_hit_price, input_cache_miss_price, \
-                     output_price, pricing_source, id \
+                    "SELECT cost_usd, input_cache_hit_price, input_cache_miss_price, \
+                     output_price, cache_write_price, cache_write_long_price, pricing_source, id \
                      FROM costs WHERE session_id = ?1 ORDER BY id ASC",
                 )
                 .map_err(map_sqlite)?;
             let rows = stmt
                 .query_map(params![session_id], |row| {
                     Ok(HistoricalCost {
-                        id: row.get(5)?,
-                        cost_yuan: row.get(0)?,
+                        id: row.get(7)?,
+                        cost_usd: row.get(0)?,
                         input_cache_hit_price: row.get(1)?,
                         input_cache_miss_price: row.get(2)?,
                         output_price: row.get(3)?,
-                        pricing_source: row.get(4)?,
+                        cache_write_price: row.get(4)?,
+                        cache_write_long_price: row.get(5)?,
+                        pricing_source: row.get(6)?,
                     })
                 })
                 .map_err(map_sqlite)?;
@@ -143,11 +149,11 @@ impl<'db> CostStore<'db> {
             Ok(out)
         })
     }
-    /// Sum of `cost_yuan` for all records at or after `since` (unix millis).
+    /// Sum of `cost_usd` for all records at or after `since` (unix millis).
     pub fn total_since(&self, since: i64) -> Result<f64> {
         self.db.with_conn(|c| {
             c.query_row(
-                "SELECT COALESCE(SUM(cost_yuan), 0.0) FROM costs WHERE timestamp >= ?1",
+                "SELECT COALESCE(SUM(cost_usd), 0.0) FROM costs WHERE timestamp >= ?1",
                 params![since],
                 |row| row.get(0),
             )
@@ -155,11 +161,11 @@ impl<'db> CostStore<'db> {
         })
     }
 
-    /// All-time sum of `cost_yuan`.
+    /// All-time sum of `cost_usd`.
     pub fn total(&self) -> Result<f64> {
         self.db.with_conn(|c| {
             c.query_row(
-                "SELECT COALESCE(SUM(cost_yuan), 0.0) FROM costs",
+                "SELECT COALESCE(SUM(cost_usd), 0.0) FROM costs",
                 [],
                 |row| row.get(0),
             )
@@ -210,9 +216,9 @@ pub struct SessionUsageTotals {
 fn insert_entry(c: &rusqlite::Connection, entry: &CostEntry<'_>) -> Result<i64> {
     c.execute(
         "INSERT INTO costs (session_id, timestamp, model, input_tokens, output_tokens, \
-         cache_hit_tokens, cache_miss_tokens, total_tokens, cost_yuan, \
-         input_cache_hit_price, input_cache_miss_price, output_price, pricing_source) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+         cache_hit_tokens, cache_miss_tokens, total_tokens, cost_usd, \
+         input_cache_hit_price, input_cache_miss_price, output_price, cache_write_price, cache_write_long_price, pricing_source) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             entry.session_id,
             entry.timestamp,
@@ -222,10 +228,12 @@ fn insert_entry(c: &rusqlite::Connection, entry: &CostEntry<'_>) -> Result<i64> 
             entry.cache_hit_tokens,
             entry.cache_miss_tokens,
             entry.total_tokens,
-            entry.cost_yuan,
+            entry.cost_usd,
             entry.input_cache_hit_price,
             entry.input_cache_miss_price,
             entry.output_price,
+            entry.cache_write_price,
+            entry.cache_write_long_price,
             entry.pricing_source,
         ],
     )
@@ -247,10 +255,12 @@ mod tests {
             cache_hit_tokens: 0,
             cache_miss_tokens: 100,
             total_tokens: 150,
-            cost_yuan: Some(cost),
+            cost_usd: Some(cost),
             input_cache_hit_price: Some(0.02),
             input_cache_miss_price: Some(1.0),
             output_price: Some(4.0),
+            cache_write_price: None,
+            cache_write_long_price: None,
             pricing_source: Some("https://api-docs.deepseek.com/zh-cn/quick_start/pricing"),
         }
     }

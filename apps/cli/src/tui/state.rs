@@ -441,7 +441,7 @@ mod tests {
             total_tokens: prompt + completion,
             prompt_cache_hit_tokens: cache_hit,
             prompt_cache_miss_tokens: prompt.saturating_sub(cache_hit),
-            cost_yuan: None,
+            cost_usd: None,
             raw_responses_usage: None,
         }
     }

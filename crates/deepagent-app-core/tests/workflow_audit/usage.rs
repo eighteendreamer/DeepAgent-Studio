@@ -221,7 +221,7 @@ impl Fixture {
                 )
             })
             .collect::<HashMap<_, _>>();
-        self.cost.set_pricing(pricing);
+        self.cost.set_pricing(pricing).unwrap();
         format!("{}::{model}", saved.id)
     }
 
@@ -416,10 +416,10 @@ async fn multiple_models_reach_existing_ledger_ui_projection_and_reopened_sqlite
         .filter_map(|event| match event {
             RuntimeEvent::CostRecorded {
                 model,
-                cost_yuan,
+                cost_usd,
                 origin,
                 ..
-            } => Some((model, cost_yuan, origin)),
+            } => Some((model, cost_usd, origin)),
             _ => None,
         })
         .collect();
@@ -460,7 +460,7 @@ async fn multiple_models_reach_existing_ledger_ui_projection_and_reopened_sqlite
         (150, 30, 80, 70)
     );
     let rows: Vec<(String,u32,u32,Option<f64>)> = db.with_conn(|conn| {
-        let mut query=conn.prepare("SELECT model,input_tokens,output_tokens,cost_yuan FROM costs WHERE session_id=?1 ORDER BY model")
+        let mut query=conn.prepare("SELECT model,input_tokens,output_tokens,cost_usd FROM costs WHERE session_id=?1 ORDER BY model")
             .map_err(|e| deepagent_core::error::CoreError::other(e.to_string()))?;
         let rows=query.query_map([&session], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)))
             .map_err(|e| deepagent_core::error::CoreError::other(e.to_string()))?;
@@ -487,10 +487,10 @@ async fn multiple_models_reach_existing_ledger_ui_projection_and_reopened_sqlite
         (50, 30, 17)
     );
     assert!(
-        ui.cost_yuan
+        ui.cost_usd
             .is_some_and(|cost| (cost - 0.000310).abs() < 0.000000001),
         "reloaded workflow footer must retain the whole run's multi-model cost, got {:?}",
-        ui.cost_yuan
+        ui.cost_usd
     );
     assert_terminal(&db, "usage-multi", "succeeded");
 }
@@ -513,7 +513,7 @@ async fn partly_unreported_workflow_usage_must_not_publish_a_complete_measured_c
     let receipts: Vec<_> = live
         .iter()
         .filter_map(|event| match event {
-            RuntimeEvent::CostRecorded { cost_yuan, .. } => Some(*cost_yuan),
+            RuntimeEvent::CostRecorded { cost_usd, .. } => Some(*cost_usd),
             _ => None,
         })
         .collect();
@@ -537,7 +537,7 @@ async fn partly_unreported_workflow_usage_must_not_publish_a_complete_measured_c
         .next_back()
         .unwrap();
     assert_eq!(
-        ui.cost_yuan, None,
+        ui.cost_usd, None,
         "reloaded partial usage must remain unknown"
     );
 }
@@ -586,7 +586,7 @@ async fn workflow_cost_receipt_survives_fork_and_does_not_shift_a_legacy_cost_ro
         .filter_map(|message| message.usage.as_ref())
         .next_back()
         .unwrap()
-        .cost_yuan
+        .cost_usd
         .unwrap();
     assert!((cost - 0.000310).abs() < 0.000000001);
     assert_eq!(
@@ -648,7 +648,7 @@ async fn workflow_cost_receipt_survives_fork_and_does_not_shift_a_legacy_cost_ro
         .conversation
         .iter()
         .filter_map(|message| message.usage.as_ref())
-        .map(|usage| usage.cost_yuan)
+        .map(|usage| usage.cost_usd)
         .collect();
     assert_eq!(costs.len(), 2);
     assert!((costs[0].unwrap() - 0.000310).abs() < 0.000000001);
@@ -667,7 +667,7 @@ async fn partly_unpriced_workflow_keeps_usage_but_does_not_publish_a_partial_tot
     let receipts: Vec<_> = live
         .iter()
         .filter_map(|event| match event {
-            RuntimeEvent::CostRecorded { cost_yuan, .. } => Some(*cost_yuan),
+            RuntimeEvent::CostRecorded { cost_usd, .. } => Some(*cost_usd),
             _ => None,
         })
         .collect();
@@ -678,7 +678,7 @@ async fn partly_unpriced_workflow_keeps_usage_but_does_not_publish_a_partial_tot
     let unpriced: u32 = db
         .with_conn(|conn| {
             conn.query_row(
-                "SELECT COUNT(*) FROM costs WHERE session_id=?1 AND model='audit-unpriced' AND cost_yuan IS NULL",
+                "SELECT COUNT(*) FROM costs WHERE session_id=?1 AND model='audit-unpriced' AND cost_usd IS NULL",
                 [&session],
                 |row| row.get(0),
             )

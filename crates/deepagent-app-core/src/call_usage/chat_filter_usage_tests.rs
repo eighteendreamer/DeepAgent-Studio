@@ -57,7 +57,8 @@ async fn observe(sample: Option<Value>, filtered: bool) {
             input_cache_miss_per_million: 1000.0,
             output_per_million: 20.0,
         },
-    )]));
+    )]))
+    .unwrap();
     let has_usage = sample.as_ref().is_some_and(|value| !value.is_null());
     if has_usage {
         cost.set_budget(BudgetConfig {

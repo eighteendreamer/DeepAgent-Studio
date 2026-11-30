@@ -117,7 +117,10 @@ async fn h87_sequential_refresh_keeps_normal_preferences_without_seeding_prices(
     let view = first.view().unwrap().unwrap();
     assert!(view.configured);
     assert_eq!(view.sandbox_mode, "read_only");
-    assert!(view.pricing_catalog.models.is_empty());
+    assert!(serde_json::to_value(&view)
+        .unwrap()
+        .get("pricing_catalog")
+        .is_none());
     assert_eq!(first.welcome_name().unwrap(), "normal control");
 }
 

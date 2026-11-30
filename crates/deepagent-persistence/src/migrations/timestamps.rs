@@ -45,6 +45,11 @@ pub(super) fn install(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// V28 adds a price table after the original audit-timestamp migration.
+pub(super) fn install_usd_prices(conn: &Connection) -> Result<()> {
+    install_table(conn, "model_usd_prices", None, None)
+}
+
 fn install_table(
     conn: &Connection,
     table: &str,

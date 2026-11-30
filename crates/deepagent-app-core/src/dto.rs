@@ -645,9 +645,7 @@ pub struct ConversationUsageDto {
     /// Raw Responses usage object(s) returned by the provider, if present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raw_responses_usage: Option<serde_json::Value>,
-    /// Backend-computed RMB cost for this assistant turn.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cost_yuan: Option<f64>,
+    /// Backend-computed USD cost for this assistant turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost_usd: Option<f64>,
     /// Usage from the newest physical provider request, when the runtime can

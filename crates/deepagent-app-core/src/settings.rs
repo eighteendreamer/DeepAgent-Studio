@@ -1,7 +1,6 @@
 //! General application settings. Provider/model configuration and credentials
 //! are owned by the SQLite harness registry and SecretStore respectively.
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -15,7 +14,6 @@ use deepagent_models::ReasoningEffort;
 use deepagent_persistence::document_store::DocumentStore;
 use deepagent_persistence::Database;
 
-use crate::cost_service::ModelPricing;
 use crate::secret_store::SecretStore;
 
 /// The document-store collection + id the (non-secret) settings live under.
@@ -525,10 +523,6 @@ pub struct AppSettings {
     /// vars still force-enable regardless (power-user / CI override).
     #[serde(default)]
     pub execution_features: ExecutionFeatures,
-    /// Optional persisted CNY rates, retained for compatibility with existing
-    /// configuration and cost-ledger clients. Empty by default; never auto-seeded.
-    #[serde(default)]
-    pub pricing_catalog: PricingCatalog,
 }
 
 /// User preferences shared by desktop and headless conversation assembly.
@@ -617,20 +611,6 @@ impl Default for AppSettings {
         settings.tool_search_mode = SettingsService::DEFAULT_TOOL_SEARCH_MODE;
         settings
     }
-}
-
-/// Optional persisted CNY pricing. There is no built-in catalog or refresh task.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct PricingCatalog {
-    /// Pricing by model ID (e.g. "deepseek-flash", "deepseek-v4-pro").
-    #[serde(default)]
-    pub models: HashMap<String, ModelPricing>,
-    /// When this catalog was fetched (Unix ms). 0 means never refreshed.
-    #[serde(default)]
-    pub fetched_at: i64,
-    /// Source URL (for audit trail).
-    #[serde(default)]
-    pub source_url: String,
 }
 
 /// Opt-in advanced execution safeguards, all default OFF (自创机制默认从宽:
@@ -726,9 +706,6 @@ pub struct SettingsView {
     /// Selected built-in output style (§7.1): `default`/`explanatory`/`learning`.
     #[serde(default)]
     pub output_style: String,
-    /// Optional persisted CNY catalog; no rates are supplied by the application.
-    #[serde(default)]
-    pub pricing_catalog: PricingCatalog,
 }
 
 /// General settings share the existing database and provider service.
@@ -1601,7 +1578,6 @@ impl SettingsService {
             web_search: normalized_web_search_settings(settings.web_search.clone()),
             execution_features: settings.execution_features,
             output_style: settings.output_style.as_str().to_string(),
-            pricing_catalog: settings.pricing_catalog.clone(),
         })
     }
 

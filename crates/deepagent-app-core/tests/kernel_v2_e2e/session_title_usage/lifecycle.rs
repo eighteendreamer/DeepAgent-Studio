@@ -266,7 +266,7 @@ async fn title_failed_ledger_write_never_saves_title_or_rewrites_main_success() 
 async fn missing_price_keeps_title_tokens_and_unknown_price_blocks_the_next_optional_dispatch() {
     let root = tempfile::tempdir().unwrap();
     let (db, chat, cost, model, session, parent) = prepared(root.path()).await;
-    cost.set_pricing(std::collections::HashMap::new());
+    cost.set_pricing(std::collections::HashMap::new()).unwrap();
     *model.behavior.lock().unwrap() = TitleBehavior::Empty;
     assert!(chat
         .maybe_generate_session_title_for_run(&session, RUN)

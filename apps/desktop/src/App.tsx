@@ -328,7 +328,6 @@ function mapConversationToChatMessages(conversation: ConversationMessage[]): Cha
               prompt_cache_hit_tokens: m.usage.prompt_cache_hit_tokens,
               prompt_cache_miss_tokens: m.usage.prompt_cache_miss_tokens,
             }),
-            costYuan: m.usage.cost_yuan,
             costUsd: m.usage.cost_usd,
           }
         : undefined,
@@ -1819,7 +1818,6 @@ export function App() {
         reasoning: number;
         cacheHit: number;
         cacheMiss: number;
-        costYuan?: number;
       }) => {
         updateTranscript((prev) => {
           const next = [...prev];
@@ -1851,7 +1849,6 @@ export function App() {
                 cacheHitTokens: u.cacheHit,
                 cacheMissTokens: u.cacheMiss,
               },
-              costYuan: u.costYuan ?? cur.costYuan,
             },
           };
           return next;
@@ -2273,7 +2270,6 @@ export function App() {
               reasoning: Number(event.reasoning_tokens ?? 0),
               cacheHit: Number(event.prompt_cache_hit_tokens ?? 0),
               cacheMiss: Math.max(0, Number(event.prompt_tokens ?? 0) - Number(event.prompt_cache_hit_tokens ?? 0)),
-              costYuan: typeof event.cost_yuan === "number" ? event.cost_yuan : undefined,
             });
             break;
           }
@@ -2281,18 +2277,17 @@ export function App() {
             // Side calls belong to the session ledger, not this turn's
             // sampling-loop cost. SessionUsageBar refreshes them separately.
             if (String(event.origin ?? "run") !== "side_call") {
-              // The run's cost was persisted. Update only the costYuan field without
+              // The run's cost was persisted. Update only the costUsd field without
               // touching any token counts (which were already delivered via "usage").
               updateTranscript((prev) => {
                 const next = [...prev];
                 const lastIdx = next.length - 1;
                 if (lastIdx < 0 || next[lastIdx].role !== "assistant") return prev;
                 const msg = next[lastIdx];
-                const costYuan = typeof event.cost_yuan === "number" ? event.cost_yuan : undefined;
                 const costUsd = typeof event.cost_usd === "number" ? event.cost_usd : undefined;
                 next[lastIdx] = {
                   ...msg,
-                  usage: msg.usage ? { ...msg.usage, costYuan, costUsd } : undefined,
+                  usage: msg.usage ? { ...msg.usage, costUsd } : undefined,
                 };
                 return next;
               });

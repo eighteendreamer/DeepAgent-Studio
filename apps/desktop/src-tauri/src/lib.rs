@@ -8085,11 +8085,8 @@ pub fn run() {
 
             // Cost tracking: records per-run token cost over the shared DB and
             // enforces optional daily/monthly budget limits using persisted rates.
-            // No built-in prices are populated at startup.
-            let cost = Arc::new(CostService::from_settings(
-                service.shared_database(),
-                settings_arc.clone(),
-            ));
+            // Official USD prices are seeded once by database migrations.
+            let cost = Arc::new(CostService::new(service.shared_database()));
 
             // Archived conversations: app-level visibility index, separate from
             // the append-only event log.

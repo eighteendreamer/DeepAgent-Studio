@@ -8,6 +8,7 @@ use crate::map_sqlite;
 /// Old rows remain readable, without inferring which legacy turn owned them.
 pub struct UsageLedgerRow {
     pub id: i64,
+    pub cost_usd: Option<f64>,
     pub timestamp: i64,
     pub model: String,
     pub input: u64,
@@ -42,14 +43,14 @@ impl CostStore<'_> {
                  )
                  SELECT c.id, COALESCE(r.turn_start,c.timestamp), c.model,
                    c.input_tokens, c.output_tokens, c.cache_hit_tokens,
-                   COALESCE(r.written,0), COALESCE(r.written_hour,0)
+                   COALESCE(r.written,0), COALESCE(r.written_hour,0), c.cost_usd
                  FROM costs c LEFT JOIN receipts r ON r.ledger_id=c.id AND r.session_id=c.session_id
                  WHERE (?1 IS NULL OR c.session_id=?1)
                    AND (?4 IS NULL OR c.id IN (SELECT value FROM json_each(?4)))
                    AND COALESCE(r.turn_start,c.timestamp)>=?2 AND COALESCE(r.turn_start,c.timestamp)<?3"
             ).map_err(map_sqlite)?;
             let rows = stmt.query_map(params![session,start,end,ids], |row| Ok(UsageLedgerRow {
-                id:row.get(0)?, timestamp:row.get(1)?, model:row.get(2)?, input:row.get(3)?,
+                id:row.get(0)?, cost_usd:row.get(8)?, timestamp:row.get(1)?, model:row.get(2)?, input:row.get(3)?,
                 output:row.get(4)?, cache_read:row.get(5)?, cache_write:row.get(6)?, cache_write_hour:row.get(7)?,
             })).map_err(map_sqlite)?;
             rows.map(|row| row.map_err(map_sqlite)).collect()

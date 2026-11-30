@@ -26,10 +26,12 @@ fn entry(session: &str) -> CostEntry<'_> {
         cache_hit_tokens: 800,
         cache_miss_tokens: 200,
         total_tokens: 1100,
-        cost_yuan: Some(0.001),
+        cost_usd: Some(0.001),
         input_cache_hit_price: None,
         input_cache_miss_price: None,
         output_price: None,
+        cache_write_price: None,
+        cache_write_long_price: None,
         pricing_source: None,
     }
 }
@@ -149,16 +151,16 @@ fn missing_quote_is_unknown_but_unreported_usage_does_not_fabricate_a_row() {
     let store = CostStore::new(&db);
     let report = json!({"usage_complete":true});
     let mut unknown = entry(&session);
-    unknown.cost_yuan = None;
+    unknown.cost_usd = None;
     let measured = store
         .record_run_call(&call(&session, &report), Some(&unknown))
         .unwrap();
-    assert!(measured.ledger_id.is_some() && measured.cost_yuan.is_none());
+    assert!(measured.ledger_id.is_some() && measured.cost_usd.is_none());
     let unreported = json!({"usage_complete":false});
     let mut missing = call(&session, &unreported);
     missing.call_id = "call-2";
     let result = store.record_run_call(&missing, None).unwrap();
-    assert!(result.ledger_id.is_none() && result.cost_yuan.is_none());
+    assert!(result.ledger_id.is_none() && result.cost_usd.is_none());
     assert_eq!(store.session_costs_detailed(&session).unwrap().len(), 1);
     assert_eq!(
         RunStore::new(&db).events_after("run", None).unwrap().len(),

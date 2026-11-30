@@ -9,16 +9,16 @@ test("auxiliary call cost refreshes session totals without replacing main-turn c
   const source = read("App.tsx");
   const body = source.slice(source.indexOf('case "cost_recorded":'), source.indexOf('case "run_completed":', source.indexOf('case "cost_recorded":')));
   const dispatch = new Function("event", "updateTranscript", `switch (event.type) { ${body} }`);
-  const original = [{ role: "assistant", usage: { prompt: 1000, costYuan: 0.2 } }];
+  const original = [{ role: "assistant", usage: { prompt: 1000, costUsd: 0.2 } }];
   let updates = 0;
   let state = original;
   const update = (fn) => { updates++; state = fn(state); };
-  dispatch({ type: "cost_recorded", origin: "side_call", cost_yuan: 0.1 }, update);
+  dispatch({ type: "cost_recorded", origin: "side_call", cost_usd: 0.1 }, update);
   assert.equal(updates, 0);
   assert.equal(state, original);
   for (const origin of ["run", undefined]) {
-    dispatch({ type: "cost_recorded", origin, cost_yuan: 0.3, cost_usd: 0.04 }, update);
-    assert.deepEqual(state[0].usage, { prompt: 1000, costYuan: 0.3, costUsd: 0.04 });
+    dispatch({ type: "cost_recorded", origin, cost_usd: 0.04 }, update);
+    assert.deepEqual(state[0].usage, { prompt: 1000, costUsd: 0.04 });
   }
 });
 
@@ -256,7 +256,7 @@ test("workflow persisted usage reaches the production mapper and rendered footer
     id: "workflow", role: "assistant", content: "answer", parts: [],
     usage: { prompt_tokens: 50, completion_tokens: 30, reasoning_tokens: 17,
       total_tokens: 60, prompt_cache_hit_tokens: 20, prompt_cache_miss_tokens: 30,
-      duration_ms: 12, cost_yuan: 0.000310, cost_usd: 0.000043 },
+      duration_ms: 12, cost_usd: 0.000043 },
   }]);
   assert.deepEqual(message.usage, {
     promptTokens: 50, completionTokens: 30, reasoningTokens: 17, totalTokens: 80,
@@ -265,7 +265,7 @@ test("workflow persisted usage reaches the production mapper and rendered footer
       promptTokens: 50, completionTokens: 30, reasoningTokens: 17, totalTokens: 80,
       cacheHitTokens: 20, cacheMissTokens: 30,
     },
-    costYuan: 0.000310, costUsd: 0.000043,
+    costUsd: 0.000043,
   });
   assert.equal(message.runMs, 12);
   const React = require("react");
@@ -305,7 +305,7 @@ test("one aggregate workflow cost receipt preserves the production turn projecti
   assert.ok(ts.isBlock(block));
   const body = block.statements.filter((node) => !ts.isBreakStatement(node)).map((node) => node.getText(ast)).join("\n");
   new Function("updateTranscript", "event", compile(body))(updateTranscript, {
-    type: "cost_recorded", model: "workflow", origin: "run", cost_yuan: 0.000310, cost_usd: 0.000043,
+    type: "cost_recorded", model: "workflow", origin: "run", cost_usd: 0.000043,
   });
-  assert.deepEqual(messages[0].usage, { ...before, costYuan: 0.000310, costUsd: 0.000043 });
+  assert.deepEqual(messages[0].usage, { ...before, costUsd: 0.000043 });
 });

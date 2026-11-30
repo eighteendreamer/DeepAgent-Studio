@@ -1204,7 +1204,7 @@ pub(super) mod tests {
                 total_tokens: 1200,
                 prompt_cache_hit_tokens: 750,
                 prompt_cache_miss_tokens: 250,
-                cost_yuan: None,
+                cost_usd: None,
                 raw_responses_usage: None,
             });
         let line = joined(&app.status_line());

@@ -155,7 +155,6 @@ impl FakeRoots {
 /// this integration test too.
 fn settings_default() -> AppSettings {
     AppSettings {
-        pricing_catalog: Default::default(),
         approval_policy: Default::default(),
         sandbox_mode: Default::default(),
         terminal_shell: Default::default(),

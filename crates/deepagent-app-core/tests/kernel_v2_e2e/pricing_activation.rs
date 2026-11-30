@@ -1,4 +1,4 @@
-//! Startup/login/model discovery must not recreate the removed built-in CNY prices.
+//! Installation seeds official USD prices; login and discovery never overwrite them.
 
 use super::*;
 use deepagent_app_core::CostSummary;
@@ -119,7 +119,7 @@ async fn observe_activation(activation: Activation) -> PricingObservation {
 
     // The production binding is shared by desktop startup and this regression.
     // Never manually deliver a catalog to CostService in this fixture.
-    let cost = Arc::new(CostService::from_settings(db.clone(), settings.clone()));
+    let cost = Arc::new(CostService::new(db.clone()));
 
     if matches!(activation, Activation::FailedLoginRetry) {
         discovery.0.store(true, Ordering::SeqCst);
@@ -150,7 +150,10 @@ async fn observe_activation(activation: Activation) -> PricingObservation {
             .model_name,
         MODEL
     );
-    assert!(persisted.pricing_catalog.models.is_empty());
+    assert!(serde_json::to_value(&persisted)
+        .unwrap()
+        .get("pricing_catalog")
+        .is_none());
     if matches!(activation, Activation::ModelRefreshAfterLogin) {
         settings
             .harness_models()
@@ -187,10 +190,10 @@ async fn observe_activation(activation: Activation) -> PricingObservation {
                 Some(&run_id),
                 move |event| {
                     if let deepagent_runtime::events::RuntimeEvent::CostRecorded {
-                        cost_yuan, ..
+                        cost_usd, ..
                     } = event
                     {
-                        captured.lock().unwrap().push(cost_yuan);
+                        captured.lock().unwrap().push(cost_usd);
                     }
                 },
                 |_| {},
@@ -231,43 +234,51 @@ async fn observe_activation(activation: Activation) -> PricingObservation {
     assert_eq!(observed.first_summary.cache_miss_tokens, 200);
     assert_eq!(observed.first_rows.len(), 1);
     let row = &observed.first_rows[0];
-    assert_eq!(row.input_cache_hit_price, None);
-    assert_eq!(row.input_cache_miss_price, None);
-    assert_eq!(row.output_price, None);
-    assert_eq!(row.pricing_source, None);
+    assert_eq!(row.input_cache_hit_price, Some(0.006));
+    assert_eq!(row.input_cache_miss_price, Some(0.3));
+    assert_eq!(row.output_price, Some(1.2));
+    assert_eq!(
+        row.pricing_source.as_deref(),
+        Some("https://api-docs.deepseek.com/quick_start/pricing")
+    );
     assert!(observed.wire_models.iter().all(|model| model == MODEL));
     let estimates = cost.session_usage_totals(&session).unwrap();
     assert_eq!(estimates.input, 2000);
     assert_eq!(estimates.unpriced_requests, 0);
     assert!(
         estimates.cost_usd.is_some_and(|amount| amount > 0.0),
-        "USD estimates remain available independently"
+        "statistics use the same persisted USD snapshots"
     );
     eprintln!("pricing activation audit: activation={activation:?} observed={observed:?}");
     observed
 }
 
-fn assert_usage_is_saved_without_builtin_prices(observed: &PricingObservation) {
-    assert_eq!(observed.first_summary.session_cost, 0.0);
-    assert_eq!(observed.first_rows[0].cost_yuan, None);
-    assert_eq!(observed.cost_events, [None, None]);
+fn assert_official_usd_is_booked(observed: &PricingObservation) {
+    assert_eq!(observed.first_summary.currency, "USD");
+    assert!((observed.first_summary.session_cost - 0.0001848).abs() < 1e-12);
+    assert!((observed.first_rows[0].cost_usd.unwrap() - 0.0001848).abs() < 1e-12);
+    assert_eq!(observed.cost_events.len(), 2);
+    assert!(observed
+        .cost_events
+        .iter()
+        .all(|amount| amount.is_some_and(|value| (value - 0.0001848).abs() < 1e-12)));
     assert_eq!(observed.wire_models, [MODEL, MODEL]);
     assert!(observed.second_error.is_none());
 }
 
 #[tokio::test]
-async fn configured_startup_and_model_refresh_do_not_seed_prices() {
+async fn configured_startup_and_model_refresh_use_installed_usd_prices() {
     for activation in [
         Activation::ConfiguredStartup,
         Activation::ModelRefreshAfterLogin,
     ] {
-        assert_usage_is_saved_without_builtin_prices(&observe_activation(activation).await);
+        assert_official_usd_is_booked(&observe_activation(activation).await);
     }
 }
 
 #[tokio::test]
-async fn first_login_records_tokens_without_inventing_cny_prices() {
-    assert_usage_is_saved_without_builtin_prices(&observe_activation(Activation::FirstLogin).await);
+async fn first_login_uses_official_usd_catalog() {
+    assert_official_usd_is_booked(&observe_activation(Activation::FirstLogin).await);
 }
 
 #[tokio::test]
@@ -277,12 +288,12 @@ async fn retry_relogin_and_legacy_startup_do_not_recreate_prices() {
         Activation::LoginAgain,
         Activation::LegacyEmptyStartup,
     ] {
-        assert_usage_is_saved_without_builtin_prices(&observe_activation(activation).await);
+        assert_official_usd_is_booked(&observe_activation(activation).await);
     }
 }
 
 #[tokio::test]
-async fn existing_explicit_catalog_remains_compatible_without_auto_refresh() {
+async fn database_edits_survive_model_refresh_and_preference_changes() {
     let root = tempfile::tempdir().unwrap();
     let db = Arc::new(Database::open(root.path().join("state.sqlite")).unwrap());
     let settings = SettingsService::new(
@@ -293,15 +304,8 @@ async fn existing_explicit_catalog_remains_compatible_without_auto_refresh() {
     crate::registry_fixture::configure(&settings, "offline-audit-placeholder")
         .await
         .unwrap();
-    assert!(settings
-        .load()
-        .unwrap()
-        .unwrap()
-        .pricing_catalog
-        .models
-        .is_empty());
-    crate::cny_pricing_fixture::install(&db);
-    let before = settings.load().unwrap().unwrap().pricing_catalog;
+    crate::usd_pricing_fixture::install(&db);
+    let before = crate::usd_pricing_fixture::prices(&db);
     settings
         .harness_models()
         .fetch_models("deepseek")
@@ -310,6 +314,5 @@ async fn existing_explicit_catalog_remains_compatible_without_auto_refresh() {
     settings
         .set_welcome_name("normal preference change")
         .unwrap();
-    assert_eq!(settings.load().unwrap().unwrap().pricing_catalog, before);
-    assert_eq!(before.source_url, "synthetic-test-fixture");
+    assert_eq!(crate::usd_pricing_fixture::prices(&db), before);
 }

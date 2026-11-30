@@ -51,7 +51,7 @@ async fn observe(sample: Option<Value>, success: bool, limit: Option<f64>) {
         .await
         .unwrap();
     let cost = Arc::new(CostService::new(db.clone()));
-    // Synthetic rates; the complete fixture costs exactly CNY 0.00544.
+    // Synthetic rates; the complete fixture costs exactly USD 0.00544.
     cost.set_pricing(std::collections::HashMap::from([(
         MODEL.into(),
         ModelPricing {
@@ -59,7 +59,8 @@ async fn observe(sample: Option<Value>, success: bool, limit: Option<f64>) {
             input_cache_miss_per_million: 1000.0,
             output_per_million: 20.0,
         },
-    )]));
+    )]))
+    .unwrap();
     cost.set_budget(BudgetConfig {
         daily_limit: limit,
         monthly_limit: None,

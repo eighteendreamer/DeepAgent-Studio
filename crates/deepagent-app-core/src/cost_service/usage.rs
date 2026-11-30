@@ -1,5 +1,4 @@
-//! USD estimates over the existing provider usage ledger. The configured CNY
-//! budget remains a separate enforcement policy, never converted or relabeled.
+//! Project persisted USD snapshots. Token-only history stays unpriced.
 use std::collections::{BTreeMap, HashMap};
 
 use deepagent_core::error::{CoreError, Result};
@@ -20,7 +19,7 @@ pub struct UsageTotals {
     pub cache_read: u64,
     pub cache_miss: u64,
     pub cache_write: u64,
-    /// Sum of priced rows only; null means no available estimate.
+    /// Sum of priced rows only; null means no persisted USD amount.
     pub cost_usd: Option<f64>,
     pub unpriced_requests: u64,
 }
@@ -32,7 +31,7 @@ impl UsageTotals {
         self.cache_read += bucket.read;
         self.cache_miss += row.input - bucket.read;
         self.cache_write += bucket.write;
-        if let Some(cost) = bucket.estimate(&row.model, row.output) {
+        if let Some(cost) = row.cost_usd {
             self.cost_usd = Some(self.cost_usd.unwrap_or(0.0) + cost);
         } else {
             self.unpriced_requests += 1;
@@ -48,101 +47,28 @@ pub struct DailyUsage {
 }
 
 struct UsageBuckets {
-    fresh: u64,
     read: u64,
     write: u64,
-    write_hour: u64,
 }
 impl UsageBuckets {
     fn new(row: &UsageLedgerRow) -> Self {
         let read = row.cache_read.min(row.input);
         let write = row.cache_write.min(row.input - read);
-        Self {
-            fresh: row.input - read - write,
-            read,
-            write,
-            write_hour: row.cache_write_hour.min(write),
-        }
-    }
-    fn estimate(&self, model: &str, output: u64) -> Option<f64> {
-        let [input_price, output_price, read_price, write_price] = prices(model)?;
-        // CC Switch treats a 1h Anthropic write as 1.6 times a 5m write.
-        let write_price = if write_price == 0.0 {
-            input_price
-        } else {
-            write_price
-        };
-        Some(
-            (self.fresh as f64 * input_price
-                + output as f64 * output_price
-                + self.read as f64 * read_price
-                + (self.write - self.write_hour) as f64 * write_price
-                + self.write_hour as f64 * write_price * 1.6)
-                / 1_000_000.0,
-        )
+        Self { read, write }
     }
 }
 
-pub(crate) fn estimate_usage_usd(
-    model: &str,
-    usage: &deepagent_runtime::agent::RunUsage,
-) -> Option<f64> {
-    let read = usage
-        .billed_cache_hit_tokens
-        .min(usage.billed_prompt_tokens);
-    UsageBuckets {
-        fresh: (usage.billed_prompt_tokens - read).into(),
-        read: read.into(),
-        write: 0,
-        write_hour: 0,
-    }
-    .estimate(model, usage.completion_tokens.into())
-}
-
-// USD per million: input, output, cached input, cache write. Standard tier
-// estimates from the local CC Switch pricing catalog. Match an exact ID (or
-// an explicitly priced dated variant); a gateway's actual charge can differ.
-fn prices(model: &str) -> Option<[f64; 4]> {
-    let name = model.to_ascii_lowercase();
-    let name = name.rsplit('/').next()?;
-    let exact = match name {
-        "deepseek-flash" | "deepseek-v4-flash" | "deepseek-v4.1-flash" => [0.3, 1.2, 0.006, 0.0],
-        "deepseek-chat" | "deepseek-reasoner" => [0.44, 1.32, 0.014, 0.0],
-        "deepseek-v4-pro" => [1.32, 3.96, 0.044, 0.0],
-        "gpt-6-astra" => [10.0, 50.0, 1.0, 12.5],
-        "gpt-6-sol" => [2.0, 10.0, 0.20, 2.50],
-        "gpt-6.1-sol" => [2.0, 10.0, 0.10, 2.50],
-        "gpt-6.1-terra" => [1.0, 5.0, 0.05, 1.25],
-        "gpt-6-luna" => [0.10, 0.50, 0.01, 0.125],
-        "gpt-5.6-sol" | "gpt-5.6" => [4.0, 20.0, 0.40, 5.0],
-        "gpt-5.6-terra" => [2.0, 12.0, 0.20, 2.50],
-        "gpt-5.4-mini" => [0.75, 4.50, 0.075, 0.0],
-        "claude-opus-5-5" => [4.0, 20.0, 0.20, 5.0],
-        "claude-opus-5" | "claude-opus-4-8" | "claude-opus-4-7" | "claude-opus-4-6" => {
-            [5.0, 25.0, 0.50, 6.25]
-        }
-        "claude-sonnet-5-5" => [2.0, 10.0, 0.10, 2.50],
-        "claude-sonnet-5" => [2.0, 10.0, 0.20, 2.50],
-        "claude-haiku-5-5" => [0.10, 0.50, 0.01, 0.125],
-        "kimi-k2.6" => [0.95, 4.0, 0.16, 0.0],
-        "glm-5" => [1.0, 3.2, 0.2, 0.0],
-        "qwen3.5-plus" => [0.26, 1.56, 0.052, 0.0],
-        "grok-4.3" => [1.25, 2.50, 0.20, 0.0],
-        _ => return None,
-    };
-    Some(exact)
-}
-
-pub(crate) struct SessionUsageEstimates {
+pub(crate) struct SessionUsageCosts {
     costs: HashMap<i64, Option<f64>>,
     pub(crate) totals: UsageTotals,
 }
 
-impl SessionUsageEstimates {
+impl SessionUsageCosts {
     pub(crate) fn load(db: &Database, session: &str) -> Result<Self> {
         Self::load_rows(CostStore::new(db).usage_rows(Some(session), i64::MIN, i64::MAX, None)?)
     }
 
+    #[cfg(test)]
     pub(crate) fn load_turn(db: &Database, session: &str, ids: &[i64]) -> Result<Self> {
         Self::load_rows(CostStore::new(db).usage_rows(
             Some(session),
@@ -157,7 +83,7 @@ impl SessionUsageEstimates {
         let mut totals = UsageTotals::default();
         for row in rows {
             let bucket = UsageBuckets::new(&row);
-            costs.insert(row.id, bucket.estimate(&row.model, row.output));
+            costs.insert(row.id, row.cost_usd);
             totals.add(&row, bucket);
         }
         Ok(Self { costs, totals })
@@ -174,7 +100,7 @@ impl SessionUsageEstimates {
 
 impl CostService {
     pub fn session_usage_totals(&self, session: &str) -> Result<UsageTotals> {
-        Ok(SessionUsageEstimates::load(&self.db, session)?.totals)
+        Ok(SessionUsageCosts::load(&self.db, session)?.totals)
     }
 
     pub fn daily_usage(&self, start: i64, end: i64, timezone: &str) -> Result<Vec<DailyUsage>> {
@@ -245,10 +171,12 @@ mod tests {
                 cache_hit_tokens: hit,
                 cache_miss_tokens: input - hit,
                 total_tokens: input + output,
-                cost_yuan: None,
+                cost_usd: Some(0.001),
                 input_cache_hit_price: None,
                 input_cache_miss_price: None,
                 output_price: None,
+                cache_write_price: None,
+                cache_write_long_price: None,
                 pricing_source: None,
             };
             let call = RunCallUsage {
@@ -267,7 +195,7 @@ mod tests {
             );
             assert!(!store.record_run_call(&call, Some(&entry)).unwrap().inserted);
         }
-        let estimated = SessionUsageEstimates::load_turn(&db, &session, &ids)
+        let estimated = SessionUsageCosts::load_turn(&db, &session, &ids)
             .unwrap()
             .turn(&ids)
             .unwrap();
@@ -293,9 +221,10 @@ mod tests {
     }
 
     #[test]
-    fn cache_writes_are_not_charged_twice_and_unpriced_is_not_zero() {
+    fn snapshots_are_preserved_and_unpriced_is_not_zero() {
         let row = UsageLedgerRow {
             id: 1,
+            cost_usd: Some(0.002275),
             timestamp: 0,
             model: "claude-sonnet-5".into(),
             input: 1000,
@@ -319,6 +248,7 @@ mod tests {
         assert!((totals.cost_usd.unwrap() - 0.002275).abs() < 1e-12);
         let unknown = UsageLedgerRow {
             model: "private-model".into(),
+            cost_usd: None,
             ..row
         };
         totals.add(&unknown, UsageBuckets::new(&unknown));

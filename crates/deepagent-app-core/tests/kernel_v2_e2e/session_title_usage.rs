@@ -142,7 +142,7 @@ async fn services(
         .await
         .unwrap();
     let cost = Arc::new(CostService::new(db.clone()));
-    // Explicit synthetic price: one CNY per million for every category.
+    // Explicit synthetic price: one USD per million for every category.
     cost.set_pricing(std::collections::HashMap::from([(
         "deepseek-flash".into(),
         ModelPricing {
@@ -150,7 +150,8 @@ async fn services(
             input_cache_miss_per_million: 1.0,
             output_per_million: 1.0,
         },
-    )]));
+    )]))
+    .unwrap();
     let transport = Arc::new(TitleModel::default());
     let chat = ChatService::new(db, settings, transport.clone(), workspace).with_cost(cost.clone());
     (chat, cost, transport)
@@ -596,7 +597,10 @@ async fn retry_is_a_distinct_paid_call_and_missing_pricing_does_not_erase_tokens
         .is_err());
     fixture.assert_settled("failed", true);
     *fixture.transport.behavior.lock().unwrap() = TitleBehavior::Normal;
-    fixture.cost.set_pricing(std::collections::HashMap::new());
+    fixture
+        .cost
+        .set_pricing(std::collections::HashMap::new())
+        .unwrap();
     assert!(fixture
         .chat
         .maybe_generate_session_title_for_run(&fixture.session, "audit-title-main")
@@ -616,8 +620,8 @@ async fn retry_is_a_distinct_paid_call_and_missing_pricing_does_not_erase_tokens
     );
     let rows = store.session_costs_detailed(&fixture.session).unwrap();
     assert_eq!(rows.len(), 3);
-    assert!(rows[0].cost_yuan.is_some() && rows[1].cost_yuan.is_some());
-    assert!(rows[2].cost_yuan.is_none());
+    assert!(rows[0].cost_usd.is_some() && rows[1].cost_usd.is_some());
+    assert!(rows[2].cost_usd.is_none());
     let events = fixture.chat.run_events("audit-title-main", None).unwrap();
     let receipts: Vec<_> = events
         .iter()

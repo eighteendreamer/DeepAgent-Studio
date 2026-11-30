@@ -1,5 +1,3 @@
-const CNY_SYMBOL = "\uFFE5";
-
 export function formatMs(ms: number): string {
   if (ms < 1000) return `${ms}ms`;
   const seconds = ms / 1000;
@@ -28,21 +26,13 @@ function formatUnit(value: number): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
-export function formatCny(n: number): string {
-  if (n <= 0) return `${CNY_SYMBOL}0`;
-  if (n < 0.01) return `${CNY_SYMBOL}${n.toFixed(6)}`;
-  if (n < 1) return `${CNY_SYMBOL}${n.toFixed(4)}`;
-  return `${CNY_SYMBOL}${n.toFixed(2)}`;
-}
 
 export function formatUsd(amount: number): string {
   if (amount > 0 && amount < 0.000001) return "<$0.000001";
   return `$${amount.toFixed(amount < 0.01 && amount > 0 ? 6 : amount < 1 && amount > 0 ? 4 : 2)}`;
 }
 
-export const cnySymbol = CNY_SYMBOL;
-
-/** A provider balance's unit is independent of the session's CNY ledger. */
+/** A provider balance's unit is independent of the session's USD ledger. */
 export function formatBalanceAmount(currency: string, value: string, unlimited = false): string {
   const symbols: Record<string, string> = { CNY: "¥", RMB: "¥", USD: "$", EUR: "€", GBP: "£" };
   const unit = currency.trim();

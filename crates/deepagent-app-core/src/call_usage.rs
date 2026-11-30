@@ -105,7 +105,7 @@ impl CallUsageSink for OwnedCallUsage {
             .run_call_receipts(&self.owner.session_id, &self.owner.run_id)?;
         let accounting_complete = !receipts.iter().any(|receipt| {
             receipt.report["ledger_available"] == true
-                && (receipt.ledger_id.is_none() || receipt.cost_yuan.is_none())
+                && (receipt.ledger_id.is_none() || receipt.cost_usd.is_none())
         });
         cost.check_budget_accounting(accounting_complete)
     }
@@ -157,8 +157,7 @@ impl CallUsageSink for OwnedCallUsage {
                     if let Some(events) = self.owner.events.upgrade() {
                         events.emit(RuntimeEvent::CostRecorded {
                             model: report.model_id,
-                            cost_yuan: recorded.cost_yuan,
-                            cost_usd: None,
+                            cost_usd: recorded.cost_usd,
                             origin: CostOrigin::SideCall,
                         });
                     }

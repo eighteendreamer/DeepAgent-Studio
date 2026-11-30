@@ -110,8 +110,8 @@ async fn observe_route(
         .harness_models()
         .select_model("deepseek", primary)
         .unwrap();
-    crate::cny_pricing_fixture::install(&db);
-    let prices = settings.load().unwrap().unwrap().pricing_catalog.models;
+    crate::usd_pricing_fixture::install(&db);
+    let prices = crate::usd_pricing_fixture::prices(&db);
     assert_eq!(prices[FLASH].calculate(1000, 100, 800, 200), 0.000616);
     assert_eq!(prices[PRO].calculate(1000, 100, 800, 200), 0.002370);
     let first_call_cost = prices[primary].calculate(1000, 100, 800, 200);
@@ -126,7 +126,7 @@ async fn observe_route(
     if stop_after_first {
         assert!(tool_first && first_call_cost >= limit);
     }
-    let cost = Arc::new(CostService::from_settings(db.clone(), settings.clone()));
+    let cost = Arc::new(CostService::new(db.clone()));
     cost.set_budget(BudgetConfig {
         daily_limit: Some(limit),
         monthly_limit: None,
@@ -159,11 +159,11 @@ async fn observe_route(
                 move |event| {
                     if let deepagent_runtime::events::RuntimeEvent::CostRecorded {
                         model,
-                        cost_yuan,
+                        cost_usd,
                         ..
                     } = event
                     {
-                        events.lock().unwrap().push((model, cost_yuan));
+                        events.lock().unwrap().push((model, cost_usd));
                     }
                 },
                 |_| {},
@@ -246,9 +246,9 @@ async fn observe_route(
                     EventPayload::RunCostRecorded {
                         run_id,
                         ledger_ids,
-                        cost_yuan,
+                        cost_usd,
                         ..
-                    } => Some((run_id, ledger_ids, cost_yuan)),
+                    } => Some((run_id, ledger_ids, cost_usd)),
                     _ => None,
                 })
                 .collect();
@@ -306,7 +306,7 @@ async fn observe_route(
     let turn_costs: Vec<_> = before_reopen
         .iter()
         .filter_map(|message| message.usage.as_ref())
-        .map(|usage| usage.cost_yuan)
+        .map(|usage| usage.cost_usd)
         .collect();
     assert_eq!(turn_costs.len(), 1 + usize::from(second_error.is_none()));
     assert!(turn_costs[0].is_some_and(|cost| (cost - expected_cost).abs() < 1e-12));
@@ -327,10 +327,7 @@ async fn observe_route(
         Arc::new(MockTransport::new(vec![])),
         secrets,
     ));
-    let cost = Arc::new(CostService::from_settings(
-        reopened.clone(),
-        settings.clone(),
-    ));
+    let cost = Arc::new(CostService::new(reopened.clone()));
     let app = deepagent_app_core::AppService::from_shared(reopened.clone());
     let _chat = ChatService::new(reopened, settings, model, root.path()).with_cost(cost.clone());
     assert_eq!(app.session_conversation(&session).unwrap(), before_reopen);
@@ -355,7 +352,7 @@ async fn observe_route(
 
 fn assert_route_cost(observed: &RouteObservation) {
     assert_eq!(observed.cost_events.len(), 1, "one whole-run UI cost event");
-    let ledger_total: Option<f64> = observed.rows.iter().map(|row| row.cost_yuan).sum();
+    let ledger_total: Option<f64> = observed.rows.iter().map(|row| row.cost_usd).sum();
     let event_total: Option<f64> = observed.cost_events.iter().map(|(_, cost)| *cost).sum();
     let cost_matches = (observed.summary.session_cost - observed.expected_cost).abs() < 1e-12
         && ledger_total.is_some_and(|cost| (cost - observed.expected_cost).abs() < 1e-12)

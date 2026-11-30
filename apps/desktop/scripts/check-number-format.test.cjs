@@ -6,7 +6,7 @@ const ts = require("typescript");
 
 const sourceRoot = path.resolve(__dirname, "../src");
 const formatPath = path.join(sourceRoot, "components/chat-timeline/format.ts");
-const CNY = "￥"; // full-width sign, same as format.ts
+const USD = "$";
 
 function sourceFiles(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -27,7 +27,7 @@ function loadFormatters() {
   return module.exports;
 }
 
-const { formatTokens, formatCny } = loadFormatters();
+const { formatTokens, formatUsd } = loadFormatters();
 
 test("token counts keep one decimal at every magnitude", () => {
   assert.equal(formatTokens(999), "999");
@@ -43,11 +43,11 @@ test("token counts keep one decimal at every magnitude", () => {
 });
 
 test("money keeps tiered precision", () => {
-  assert.equal(formatCny(0), `${CNY}0`);
+  assert.equal(formatUsd(0), `${USD}0.00`);
   // The totals bar used to truncate this to ¥0.0012.
-  assert.equal(formatCny(0.001203), `${CNY}0.001203`);
-  assert.equal(formatCny(0.5), `${CNY}0.5000`);
-  assert.equal(formatCny(93.7), `${CNY}93.70`);
+  assert.equal(formatUsd(0.001203), `${USD}0.001203`);
+  assert.equal(formatUsd(0.5), `${USD}0.5000`);
+  assert.equal(formatUsd(93.7), `${USD}93.70`);
 });
 
 test("token and money formatting exist in exactly one place", () => {
@@ -58,8 +58,8 @@ test("token and money formatting exist in exactly one place", () => {
     if (/function\s+formatTokens\b|const\s+formatTokens\s*=/.test(text)) {
       offenders.push(`${path.relative(sourceRoot, file)}:formatTokens`);
     }
-    if (/function\s+formatCny\b|const\s+formatCny\s*=/.test(text)) {
-      offenders.push(`${path.relative(sourceRoot, file)}:formatCny`);
+    if (/function\s+formatUsd\b|const\s+formatUsd\s*=/.test(text)) {
+      offenders.push(`${path.relative(sourceRoot, file)}:formatUsd`);
     }
   }
   assert.deepEqual(offenders, []);

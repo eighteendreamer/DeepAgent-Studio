@@ -135,7 +135,7 @@ fn corrupt_or_unknown_policies_fail_closed_without_rewriting_the_document() {
         invalid.push(missing.to_string());
         let mut unsupported = valid.clone();
         unsupported[field] = match field {
-            "version" => serde_json::json!(2),
+            "version" => serde_json::json!(99),
             "daily_limit" | "monthly_limit" => serde_json::json!(-0.01),
             _ => serde_json::json!("SENSITIVE_SYNTHETIC_CONFIG"),
         };
@@ -323,14 +323,16 @@ fn measured_call_counts_against_budget_before_run_finalization() {
         Ok(())
     }).unwrap();
     let service = CostService::new(db);
-    service.set_pricing(HashMap::from([(
-        "model".to_string(),
-        ModelPricing {
-            input_cache_hit_per_million: 0.0,
-            input_cache_miss_per_million: 1000.0,
-            output_per_million: 0.0,
-        },
-    )]));
+    service
+        .set_pricing(HashMap::from([(
+            "model".to_string(),
+            ModelPricing {
+                input_cache_hit_per_million: 0.0,
+                input_cache_miss_per_million: 1000.0,
+                output_per_million: 0.0,
+            },
+        )]))
+        .unwrap();
     service.set_budget(limits(0.5, 10.0)).unwrap();
     let runs = deepagent_persistence::run_store::RunStore::new(&service.db);
     runs.create("budget-pending", "ses_1", None, 0).unwrap();

@@ -2473,7 +2473,7 @@ impl CallUsageSink for MainUsageSink {
                 total_tokens: usage.total_tokens,
                 prompt_cache_hit_tokens: usage.prompt_cache_hit_tokens,
                 prompt_cache_miss_tokens: usage.prompt_cache_miss_tokens,
-                cost_yuan: None,
+                cost_usd: None,
                 raw_responses_usage: report.raw_usage,
             });
         }

@@ -145,7 +145,6 @@ mod tests {
     /// helper to keep up.
     fn settings_default() -> AppSettings {
         AppSettings {
-            pricing_catalog: Default::default(),
             approval_policy: crate::settings::ApprovalPolicy::default(),
             sandbox_mode: crate::settings::SandboxMode::default(),
             terminal_shell: crate::settings::TerminalShell::default(),

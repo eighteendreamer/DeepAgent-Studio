@@ -1,16 +1,17 @@
 //! Cost tracking and budget enforcement.
 //!
-//! Records per-request token cost in RMB/CNY, persists it to the `costs` table,
+//! Records per-request token cost in USD, persists it to the `costs` table,
 //! and enforces optional daily/monthly budget limits. Token counts come from the
 //! provider's `usage` payload; pricing is centralized here so the UI only
 //! displays authoritative backend-calculated values.
 
+#[path = "cost_service/usage.rs"]
 mod usage;
-pub(crate) use usage::{estimate_usage_usd, SessionUsageEstimates};
+pub(crate) use usage::SessionUsageCosts;
 pub use usage::{DailyUsage, UsageTotals};
 
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 use deepagent_core::clock::{Clock, SystemClock};
 use deepagent_core::error::{CoreError, Result};
@@ -20,9 +21,9 @@ use deepagent_persistence::Database;
 use jiff::{tz::TimeZone, Timestamp, Zoned};
 use serde::{Deserialize, Serialize};
 
-use crate::settings::SettingsService;
+use deepagent_persistence::model_pricing::{ModelPricingStore, UsdModelPrice};
 
-/// Pricing for one model, in RMB per million tokens.
+/// Pricing for one model, in USD per million tokens.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelPricing {
     /// Cost per million cache-hit prompt tokens.
@@ -34,34 +35,49 @@ pub struct ModelPricing {
 }
 
 impl ModelPricing {
-    /// Calculate the RMB cost for a single request.
+    /// Calculate the USD cost for a single request.
     pub fn calculate(
         &self,
         input_tokens: u32,
         output_tokens: u32,
         cache_hit_tokens: u32,
-        cache_miss_tokens: u32,
+        _cache_miss_tokens: u32,
     ) -> f64 {
-        let miss_tokens = if cache_miss_tokens > 0 {
-            cache_miss_tokens
-        } else {
-            input_tokens.saturating_sub(cache_hit_tokens)
-        };
-        let cost = (cache_hit_tokens as f64 * self.input_cache_hit_per_million
-            + miss_tokens as f64 * self.input_cache_miss_per_million
-            + output_tokens as f64 * self.output_per_million)
-            / 1_000_000.0;
-        (cost * 1_000_000.0).round() / 1_000_000.0
+        self.as_usd_price(String::new())
+            .calculate(
+                input_tokens.into(),
+                output_tokens.into(),
+                cache_hit_tokens.into(),
+                0,
+                0,
+            )
+            .unwrap_or(f64::NAN)
+    }
+
+    fn as_usd_price(&self, model: String) -> UsdModelPrice {
+        UsdModelPrice {
+            model,
+            min_input_tokens: 0,
+            max_input_tokens: None,
+            input: self.input_cache_miss_per_million,
+            output: self.output_per_million,
+            cache_read: self.input_cache_hit_per_million,
+            cache_write: self.input_cache_miss_per_million,
+            cache_write_long: self.input_cache_miss_per_million,
+            source_url: "explicit-database-catalog".into(),
+            verified_at: "explicit".into(),
+            rate_scope: "explicit".into(),
+        }
     }
 }
 
-/// Budget configuration (optional limits, RMB/CNY).
+/// Budget configuration (optional limits, USD).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct BudgetConfig {
-    /// Maximum daily spend in RMB (None = unlimited).
+    /// Maximum daily spend in USD (None = unlimited).
     #[serde(default)]
     pub daily_limit: Option<f64>,
-    /// Maximum monthly spend in RMB (None = unlimited).
+    /// Maximum monthly spend in USD (None = unlimited).
     #[serde(default)]
     pub monthly_limit: Option<f64>,
 }
@@ -97,8 +113,8 @@ where
 impl BudgetPolicy {
     fn new(budget: BudgetConfig) -> Self {
         Self {
-            version: 1,
-            currency: "CNY".into(),
+            version: 2,
+            currency: "USD".into(),
             period: "calendar-day/month".into(),
             timezone: "host-local".into(),
             scope: "cost-ledger".into(),
@@ -108,8 +124,8 @@ impl BudgetPolicy {
     }
 
     fn into_budget(self) -> Result<BudgetConfig> {
-        if self.version != 1
-            || self.currency != "CNY"
+        if self.version != 2
+            || self.currency != "USD"
             || self.period != "calendar-day/month"
             || self.timezone != "host-local"
             || self.scope != "cost-ledger"
@@ -150,8 +166,8 @@ pub struct CostRecord {
     pub cache_hit_tokens: u32,
     pub cache_miss_tokens: u32,
     pub total_tokens: u32,
-    /// Cost in RMB/CNY, persisted in the historical `cost_yuan` column.
-    pub cost_yuan: f64,
+    /// Cost in USD, persisted in the historical `cost_usd` column.
+    pub cost_usd: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -193,43 +209,24 @@ pub struct CostSummary {
 /// Cost tracking service.
 pub struct CostService {
     db: Arc<Database>,
-    pricing: RwLock<PricingSource>,
-}
-
-enum PricingSource {
-    Explicit(HashMap<String, ModelPricing>),
-    Settings(Arc<SettingsService>),
 }
 
 impl CostService {
-    /// Build a standalone ledger with no initial pricing. Use `set_pricing`
-    /// for an explicit catalog, or `from_settings` for a settings-owned host.
+    /// All hosts read the same database-owned USD catalog.
     pub fn new(db: Arc<Database>) -> Self {
-        Self {
-            db,
-            pricing: RwLock::new(PricingSource::Explicit(HashMap::new())),
-        }
+        Self { db }
     }
 
-    /// Bind to the host's settings owner instead of copying its pricing.
-    /// Successful initialization/refresh is immediately visible to billing;
-    /// no background notification or ordering-sensitive `set_pricing` is needed.
-    pub fn from_settings(db: Arc<Database>, settings: Arc<SettingsService>) -> Self {
-        Self {
-            db,
-            pricing: RwLock::new(PricingSource::Settings(settings)),
-        }
+    /// Explicitly replace the database catalog. Primarily used by isolated
+    /// accounting fixtures; production initialization belongs to migrations.
+    pub fn set_pricing(&self, pricing: HashMap<String, ModelPricing>) -> Result<()> {
+        let rows = pricing
+            .into_iter()
+            .map(|(model, price)| price.as_usd_price(model))
+            .collect::<Vec<_>>();
+        ModelPricingStore::new(&self.db).replace_all(&rows)
     }
 
-    /// Select an explicit catalog (also opts out of a settings binding).
-    /// Settings-owned production hosts should not call this method.
-    pub fn set_pricing(&self, pricing: HashMap<String, ModelPricing>) {
-        *self.pricing.write().unwrap_or_else(|p| p.into_inner()) = PricingSource::Explicit(pricing);
-    }
-
-    /// Atomically replace the ledger's durable policy. Success means committed;
-    /// concurrent replacements use last-committed-write wins, not a field merge.
-    /// Explicit `None` clears a limit; zero blocks new runs immediately.
     pub fn set_budget(&self, budget: BudgetConfig) -> Result<()> {
         validate_budget(&budget)?;
         let body = serde_json::to_string(&BudgetPolicy::new(budget))
@@ -265,16 +262,16 @@ impl CostService {
     }
 
     /// Record a cost entry for a completed model call. Returns the calculated
-    /// RMB cost when pricing is available, or None when pricing is unavailable.
+    /// USD cost when pricing is available, or None when pricing is unavailable.
     /// Token usage is always saved; cost unavailability is marked explicitly.
     pub fn record(&self, request: CostRecordRequest) -> Result<Option<f64>> {
         self.record_with_id(request).map(|(_, cost)| cost)
     }
 
     pub(crate) fn record_with_id(&self, request: CostRecordRequest) -> Result<(i64, Option<f64>)> {
-        self.with_priced_entry(&request, |entry| {
+        self.with_priced_entry(&request, None, |entry| {
             let id = CostStore::new(&self.db).insert_with_id(entry)?;
-            Ok((id, entry.cost_yuan))
+            Ok((id, entry.cost_usd))
         })
     }
 
@@ -285,9 +282,9 @@ impl CostService {
     ) -> Result<deepagent_persistence::cost_store::RecordedCallCost> {
         let store = CostStore::new(&self.db);
         match request {
-            Some(request) => {
-                self.with_priced_entry(&request, |entry| store.record_run_call(call, Some(entry)))
-            }
+            Some(request) => self.with_priced_entry(&request, Some(call.report), |entry| {
+                store.record_run_call(call, Some(entry))
+            }),
             None => store.record_run_call(call, None),
         }
     }
@@ -296,9 +293,11 @@ impl CostService {
     fn with_priced_entry<T>(
         &self,
         request: &CostRecordRequest,
+        report: Option<&serde_json::Value>,
         write: impl FnOnce(&CostEntry<'_>) -> Result<T>,
     ) -> Result<T> {
-        let pricing_result = self.pricing_for_model(&request.model);
+        let catalog = ModelPricingStore::new(&self.db).catalog()?;
+        let pricing = catalog.find(&request.model, request.input_tokens.into());
         let effective_cache_miss = if request.cache_miss_tokens > 0 {
             request.cache_miss_tokens
         } else {
@@ -308,32 +307,25 @@ impl CostService {
         };
         let now = SystemClock.now().as_millis();
 
-        let (cost_yuan, snapshot) = match pricing_result {
-            Ok(pricing) => {
-                let cost = pricing.calculate(
-                    request.input_tokens,
-                    request.output_tokens,
-                    request.cache_hit_tokens,
-                    effective_cache_miss,
-                );
-                (
-                    Some(cost),
-                    Some((
-                        pricing.input_cache_hit_per_million,
-                        pricing.input_cache_miss_per_million,
-                        pricing.output_per_million,
-                    )),
-                )
-            }
-            Err(error) => {
-                tracing::warn!(
-                    model = %request.model,
-                    %error,
-                    "no pricing available; saving token usage without cost"
-                );
-                (None, None)
-            }
-        };
+        let cache_write = report
+            .and_then(|report| report.pointer("/raw_usage/cache_creation_input_tokens"))
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
+        let cache_write_hour = report
+            .and_then(|report| {
+                report.pointer("/raw_usage/cache_creation/ephemeral_1h_input_tokens")
+            })
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
+        let cost_usd = pricing.and_then(|price| {
+            price.calculate(
+                request.input_tokens.into(),
+                request.output_tokens.into(),
+                request.cache_hit_tokens.into(),
+                cache_write,
+                cache_write_hour,
+            )
+        });
 
         write(&CostEntry {
             session_id: &request.session_id,
@@ -344,11 +336,13 @@ impl CostService {
             cache_hit_tokens: request.cache_hit_tokens,
             cache_miss_tokens: effective_cache_miss,
             total_tokens: request.total_tokens,
-            cost_yuan,
-            input_cache_hit_price: snapshot.map(|s| s.0),
-            input_cache_miss_price: snapshot.map(|s| s.1),
-            output_price: snapshot.map(|s| s.2),
-            pricing_source: snapshot.map(|_| "configured-cny-pricing"),
+            cost_usd,
+            input_cache_hit_price: pricing.map(|price| price.cache_read),
+            input_cache_miss_price: pricing.map(|price| price.input),
+            output_price: pricing.map(|price| price.output),
+            cache_write_price: pricing.map(|price| price.cache_write),
+            cache_write_long_price: pricing.map(|price| price.cache_write_long),
+            pricing_source: pricing.map(|price| price.source_url.as_str()),
         })
     }
 
@@ -396,34 +390,13 @@ impl CostService {
             today_cost,
             month_cost,
             total_cost,
-            currency: "CNY".to_string(),
+            currency: "USD".to_string(),
             budget,
             input_tokens: usage.input_tokens,
             output_tokens: usage.output_tokens,
             cache_hit_tokens: usage.cache_hit_tokens,
             cache_miss_tokens: usage.cache_miss_tokens,
         })
-    }
-
-    fn pricing_for_model(&self, model: &str) -> Result<ModelPricing> {
-        let source = self.pricing.read().unwrap_or_else(|p| p.into_inner());
-        let pricing = match &*source {
-            PricingSource::Explicit(pricing) => pricing.get(model).cloned(),
-            PricingSource::Settings(settings) => settings
-                .load()?
-                .and_then(|settings| settings.pricing_catalog.models.get(model).cloned()),
-        };
-
-        // Exact match first (e.g. "deepseek-flash", "deepseek-v4-pro")
-        if let Some(pricing) = pricing {
-            return Ok(pricing);
-        }
-
-        // CNY ledger prices must be explicitly available. Keep unpriced token
-        // usage rather than synthesizing a price from the USD estimate table.
-        Err(CoreError::invalid(format!(
-            "no configured CNY pricing for model '{model}'"
-        )))
     }
 
     /// Check admission against measured, committed ledger spend. This same
@@ -458,7 +431,7 @@ impl CostService {
         if let Some(daily) = summary.budget.daily_limit {
             if summary.today_cost >= daily {
                 return Ok(Some(format!(
-                    "daily budget exhausted (￥{:.2} / ￥{:.2})",
+                    "daily budget exhausted (US$ {:.2} / US$ {:.2})",
                     summary.today_cost, daily
                 )));
             }
@@ -466,7 +439,7 @@ impl CostService {
         if let Some(monthly) = summary.budget.monthly_limit {
             if summary.month_cost >= monthly {
                 return Ok(Some(format!(
-                    "monthly budget exhausted (￥{:.2} / ￥{:.2})",
+                    "monthly budget exhausted (US$ {:.2} / US$ {:.2})",
                     summary.month_cost, monthly
                 )));
             }
@@ -485,6 +458,10 @@ impl std::fmt::Debug for CostService {
 #[cfg(test)]
 #[path = "cost_service/budget_tests.rs"]
 mod budget_tests;
+
+#[cfg(test)]
+#[path = "cost_service/pricing_tests.rs"]
+mod pricing_tests;
 
 #[cfg(test)]
 mod tests {
@@ -537,10 +514,12 @@ mod tests {
                     cache_hit_tokens: 0,
                     cache_miss_tokens: 1,
                     total_tokens: 1,
-                    cost_yuan: Some(amount),
+                    cost_usd: Some(amount),
                     input_cache_hit_price: None,
                     input_cache_miss_price: None,
                     output_price: None,
+                    cache_write_price: None,
+                    cache_write_long_price: None,
                     pricing_source: Some("synthetic-calendar-boundary"),
                 })
                 .unwrap();
@@ -560,7 +539,7 @@ mod tests {
             if day == month { 26.0 } else { 30.0 },
             "{now}"
         );
-        assert_eq!(summary.currency, "CNY");
+        assert_eq!(summary.currency, "USD");
         assert_eq!(summary.budget, BudgetConfig::default());
         assert_eq!(summary.input_tokens, 5);
         assert_eq!(summary.cache_miss_tokens, 5);
@@ -757,7 +736,7 @@ mod tests {
     #[test]
     fn record_and_summary() {
         let svc = service();
-        svc.set_pricing(fixture_pricing());
+        svc.set_pricing(fixture_pricing()).unwrap();
         let cost = svc
             .record(CostRecordRequest {
                 session_id: "ses_1".to_string(),
@@ -776,13 +755,13 @@ mod tests {
         let summary = svc.summary("ses_1").unwrap();
         assert_eq!(summary.session_cost, cost);
         assert!(summary.total_cost >= cost);
-        assert_eq!(summary.currency, "CNY");
+        assert_eq!(summary.currency, "USD");
     }
 
     #[test]
     fn budget_enforcement() {
         let svc = service();
-        svc.set_pricing(fixture_pricing());
+        svc.set_pricing(fixture_pricing()).unwrap();
         svc.set_budget(BudgetConfig {
             daily_limit: Some(0.001),
             monthly_limit: None,
@@ -810,7 +789,7 @@ mod tests {
     #[test]
     fn deprecated_chat_alias_uses_flash_pricing() {
         let svc = service();
-        svc.set_pricing(fixture_pricing());
+        svc.set_pricing(fixture_pricing()).unwrap();
         let cost = svc
             .record(CostRecordRequest {
                 session_id: "ses_1".to_string(),

@@ -559,6 +559,10 @@ const MIGRATIONS: &[&str] = &[
     // V27: missing audit timestamps are installed by the shared helper below.
     // It is also used when disposable search projections are rebuilt.
     "",
+    // V28: USD-only accounting and a database-owned, officially sourced price catalog.
+    include_str!("migrations/028_usd_pricing.sql"),
+    // V29: verified official USD initialization data; never a runtime fallback.
+    include_str!("migrations/029_official_usd_prices.sql"),
 ];
 
 #[path = "migrations/timestamps.rs"]
@@ -601,11 +605,21 @@ pub fn run(conn: &Connection) -> Result<()> {
                     "SELECT EXISTS(SELECT 1 FROM pragma_table_info('harness_providers') WHERE name = 'website_url')",
                     [], |row| row.get::<_, bool>(0),
                 ).map_err(map_sqlite)?;
-            if !website_exists {
+            // Projection recovery can lower user_version. Never erase an
+            // already-migrated USD ledger or its new budgets on such a replay.
+            let usd_exists = matches!(next, 21 | 28)
+                && conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM pragma_table_info('costs') WHERE name = 'cost_usd')",
+                    [], |row| row.get::<_, bool>(0),
+                ).map_err(map_sqlite)?;
+            if !website_exists && !usd_exists {
                 conn.execute_batch(script).map_err(map_sqlite)?;
             }
-            if next == 27 {
+            if matches!(next, 27 | 28) {
                 timestamps::install(conn)?;
+            }
+            if next == 28 {
+                timestamps::install_usd_prices(conn)?;
             }
             // user_version does not accept bound params; format is safe (i64).
             conn.execute_batch(&format!("PRAGMA user_version = {next};"))
@@ -667,6 +681,10 @@ fn ensure_session_search_projection(conn: &Connection) -> Result<()> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/usd_migration_tests.rs"]
+mod usd_migration_tests;
 
 #[cfg(test)]
 mod tests {

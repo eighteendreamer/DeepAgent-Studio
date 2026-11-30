@@ -140,7 +140,7 @@ async fn hook_settings(db: Arc<Database>, kind: HookKind) -> Arc<SettingsService
     crate::registry_fixture::configure(&settings, "offline-audit-placeholder")
         .await
         .unwrap();
-    crate::cny_pricing_fixture::install(&db);
+    crate::usd_pricing_fixture::install(&db);
     settings
         .harness_models()
         .select_model("deepseek", MODEL)
@@ -233,8 +233,8 @@ fn live_totals(events: &[RuntimeEvent]) -> (f64, u64) {
     let event_cost = events
         .iter()
         .filter_map(|event| match event {
-            RuntimeEvent::CostRecorded { cost_yuan, .. } => {
-                Some(cost_yuan.expect("active official pricing"))
+            RuntimeEvent::CostRecorded { cost_usd, .. } => {
+                Some(cost_usd.expect("active official pricing"))
             }
             _ => None,
         })
@@ -280,11 +280,11 @@ async fn observe_run(kind: HookKind, budget_calls: f64, budget_stopped: bool) ->
     std::fs::write(workspace.join("fixture.txt"), "AUDIT_HOOK_USAGE_FILE").unwrap();
     let db = Arc::new(Database::open(temporary.path().join("state.sqlite")).unwrap());
     let settings = hook_settings(db.clone(), kind).await;
-    let pricing = settings.load().unwrap().unwrap().pricing_catalog.models;
+    let pricing = crate::usd_pricing_fixture::prices(&db);
     let unit_cost = pricing[MODEL].calculate(1000, 100, 800, 200);
     assert!(unit_cost > 0.0);
     let limit = unit_cost * budget_calls;
-    let cost = Arc::new(CostService::from_settings(db.clone(), settings.clone()));
+    let cost = Arc::new(CostService::new(db.clone()));
     cost.set_budget(BudgetConfig {
         daily_limit: Some(limit),
         monthly_limit: None,
@@ -389,7 +389,7 @@ async fn observe_run(kind: HookKind, budget_calls: f64, budget_stopped: bool) ->
         .unwrap();
     let ledger_cost = rows
         .iter()
-        .map(|row| row.cost_yuan.expect("active pricing in historical ledger"))
+        .map(|row| row.cost_usd.expect("active pricing in historical ledger"))
         .sum();
     let answered = parent_calls + hook_calls;
     let followup = tokio::time::timeout(

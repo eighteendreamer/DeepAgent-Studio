@@ -225,7 +225,8 @@ async fn actual_agent_retry_and_prompt_override_price_each_physical_route_once()
         .set_pricing(std::collections::HashMap::from([
             ("flash".into(), price(1.0)),
             ("pro".into(), price(10.0)),
-        ]));
+        ]))
+        .unwrap();
     let (agent, requests) = executor(owner.clone(), Answer::RetryMeasured);
     agent
         .execute(&action(HookActionType::Agent), json!({}))
@@ -267,7 +268,8 @@ async fn measured_agent_failure_reaches_the_budget_before_any_retry() {
             input_cache_miss_per_million: 1.0,
             output_per_million: 1.0,
         },
-    )]));
+    )]))
+    .unwrap();
     cost.set_budget(crate::cost_service::BudgetConfig {
         daily_limit: Some(0.001),
         monthly_limit: None,

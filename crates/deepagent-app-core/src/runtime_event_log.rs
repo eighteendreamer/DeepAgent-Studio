@@ -610,11 +610,11 @@ fn runtime_event_message(event: &RuntimeEvent) -> String {
         RuntimeEvent::Usage { total_tokens, .. } => format!("usage total_tokens={total_tokens}"),
         RuntimeEvent::CostRecorded {
             model,
-            cost_yuan,
+            cost_usd,
             origin,
             ..
-        } => match cost_yuan {
-            Some(cost) => format!("cost recorded for {model} origin={origin:?}: ¥{cost:.6}"),
+        } => match cost_usd {
+            Some(cost) => format!("cost recorded for {model} origin={origin:?}: US${cost:.6}"),
             None => format!("cost recorded for {model} origin={origin:?}: pricing unavailable"),
         },
         RuntimeEvent::WorkflowNode { event } => {

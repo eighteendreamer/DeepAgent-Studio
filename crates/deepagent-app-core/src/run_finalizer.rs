@@ -100,10 +100,9 @@ pub(crate) fn record_usage_cost(
     sink: &dyn RuntimeEventSink,
 ) {
     match write_usage_cost(cost, session_id, model_name, &usage) {
-        Ok((_, cost_yuan)) => sink.emit(RuntimeEvent::CostRecorded {
+        Ok((_, cost_usd)) => sink.emit(RuntimeEvent::CostRecorded {
             model: model_name.to_string(),
-            cost_yuan,
-            cost_usd: crate::cost_service::estimate_usage_usd(model_name, &usage),
+            cost_usd,
             origin,
         }),
         Err(error) => tracing::warn!(error = %error, "failed to record run cost"),
@@ -119,8 +118,8 @@ fn write_usage_cost(
     usage: &RunUsage,
 ) -> Result<(i64, Option<f64>)> {
     let result = cost.record_with_id(cost_request_for(session_id, model_name, usage))?;
-    if let Some(cny) = result.1 {
-        tracing::info!(model = model_name, cost_yuan = cny, "recorded run cost");
+    if let Some(usd) = result.1 {
+        tracing::info!(model = model_name, cost_usd = usd, "recorded run cost");
     } else {
         tracing::warn!(
             model = model_name,
@@ -316,7 +315,7 @@ impl AppRunFinalizer {
                 if let Some(id) = receipt.ledger_id {
                     ledger_ids.push(id);
                 }
-                total = total.zip(receipt.cost_yuan).map(|(sum, value)| sum + value);
+                total = total.zip(receipt.cost_usd).map(|(sum, value)| sum + value);
             }
         } else if let Some(cost) = &self.cost {
             for measured in models {
@@ -347,28 +346,13 @@ impl AppRunFinalizer {
             .map(|id| id.parse::<deepagent_core::id::TaskId>())
             .transpose()?;
         let booked = !ledger_ids.is_empty();
-        let cost_usd = if booked {
-            match crate::cost_service::SessionUsageEstimates::load_turn(
-                &self.db,
-                &session_id,
-                &ledger_ids,
-            ) {
-                Ok(estimate) => estimate.turn(&ledger_ids),
-                Err(error) => {
-                    tracing::warn!(%error, "could not project turn USD estimate");
-                    None
-                }
-            }
-        } else {
-            None
-        };
         session.append(EventPayload::RunCostRecorded {
-            version: 1,
+            version: 2,
             run_id: run_id.into(),
             task_id,
             ledger_session_id: session_id,
             ledger_ids,
-            cost_yuan: total,
+            cost_usd: total,
         })?;
         if booked {
             // Notify the UI once, only after all model rows are durable.
@@ -378,8 +362,7 @@ impl AppRunFinalizer {
                 } else {
                     multi_model_label.into()
                 },
-                cost_yuan: total,
-                cost_usd,
+                cost_usd: total,
                 origin: CostOrigin::Run,
             });
         }
@@ -958,7 +941,7 @@ mod tests {
                     },
                 );
             }
-            cost.set_pricing(pricing);
+            cost.set_pricing(pricing).unwrap();
             let mut session = Session::create(&db, &SystemClock, Some("routes and side")).unwrap();
             let session_id = session.id().to_string();
             let usage = RunUsage::from(provider_call(1000, 100, 800, 200));
@@ -1006,10 +989,10 @@ mod tests {
                 .session_costs_detailed(&session_id)
                 .unwrap();
             assert_eq!(rows.len(), 3);
-            assert_eq!(rows[0].cost_yuan, Some(0.0011));
-            assert_eq!(rows[1].cost_yuan, (!missing_price).then_some(0.011));
+            assert_eq!(rows[0].cost_usd, Some(0.0011));
+            assert_eq!(rows[1].cost_usd, (!missing_price).then_some(0.011));
             assert_eq!(
-                rows[2].cost_yuan,
+                rows[2].cost_usd,
                 Some(0.00096),
                 "side call retains primary pricing"
             );
@@ -1017,10 +1000,10 @@ mod tests {
                 .filter_map(|event| match event {
                     RuntimeEvent::CostRecorded {
                         model,
-                        cost_yuan,
+                        cost_usd,
                         origin,
                         ..
-                    } => Some((model, cost_yuan, origin)),
+                    } => Some((model, cost_usd, origin)),
                     _ => None,
                 })
                 .collect();
@@ -1043,9 +1026,9 @@ mod tests {
                 .filter_map(|event| match event.payload {
                     EventPayload::RunCostRecorded {
                         ledger_ids,
-                        cost_yuan,
+                        cost_usd,
                         ..
-                    } => Some((ledger_ids, cost_yuan)),
+                    } => Some((ledger_ids, cost_usd)),
                     _ => None,
                 })
                 .collect();

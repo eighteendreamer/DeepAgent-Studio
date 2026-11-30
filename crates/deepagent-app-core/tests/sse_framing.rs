@@ -338,7 +338,8 @@ async fn h131_real_http_progress_succeeds_once_but_actual_idle_failure_stays_fai
                 input_cache_miss_per_million: 1000.0,
                 output_per_million: 20.0,
             },
-        )]));
+        )]))
+        .unwrap();
         let chat = ChatService::new(db.clone(), settings.clone(), transport, root.path())
             .with_cost(cost.clone());
         let session = chat.create_session(None).unwrap();

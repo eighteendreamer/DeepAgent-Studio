@@ -99,7 +99,8 @@ async fn observe(panel: bool, stall: bool, exhausted_after_answer: bool) {
             input_cache_miss_per_million: 1.0,
             output_per_million: 1.0,
         },
-    )]));
+    )]))
+    .unwrap();
     if exhausted_after_answer {
         cost.set_budget(BudgetConfig {
             daily_limit: Some(0.000028),

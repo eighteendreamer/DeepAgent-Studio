@@ -300,7 +300,8 @@ pub enum EventPayload {
         task_id: Option<TaskId>,
         ledger_session_id: String,
         ledger_ids: Vec<i64>,
-        cost_yuan: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cost_usd: Option<f64>,
     },
 
     /// One or more deferred tools were discovered via the `tool_search`
@@ -426,20 +427,36 @@ mod tests {
     #[test]
     fn versioned_run_cost_receipt_roundtrips_unknown_without_a_measured_zero() {
         let receipt = EventPayload::RunCostRecorded {
-            version: 1,
+            version: 2,
             run_id: "synthetic-run".into(),
             task_id: Some(TaskId::new()),
             ledger_session_id: "synthetic-session".into(),
             ledger_ids: vec![11, 12],
-            cost_yuan: None,
+            cost_usd: None,
         };
         assert_eq!(receipt.kind(), "run_cost_recorded");
         let json = serde_json::to_value(&receipt).unwrap();
-        assert!(json["cost_yuan"].is_null());
+        assert!(json["cost_usd"].is_null());
         assert_eq!(
             serde_json::from_value::<EventPayload>(json).unwrap(),
             receipt
         );
+    }
+
+    #[test]
+    fn legacy_cny_receipt_retains_attribution_without_relabeling_money() {
+        let legacy = serde_json::json!({
+            "type":"run_cost_recorded", "version":1, "run_id":"legacy-run",
+            "task_id":null, "ledger_session_id":"legacy-session", "ledger_ids":[42],
+            "cost_yuan":12.5
+        });
+        let receipt: EventPayload = serde_json::from_value(legacy).unwrap();
+        assert!(
+            matches!(&receipt, EventPayload::RunCostRecorded { cost_usd: None, ledger_ids, .. } if ledger_ids == &[42])
+        );
+        let encoded = serde_json::to_value(receipt).unwrap();
+        assert!(encoded.get("cost_yuan").is_none());
+        assert!(encoded.get("cost_usd").is_none());
     }
 
     #[test]

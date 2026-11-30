@@ -434,9 +434,9 @@ pub enum RuntimeEvent {
         prompt_cache_hit_tokens: u32,
         /// Prompt tokens NOT served from cache (a "miss").
         prompt_cache_miss_tokens: u32,
-        /// Backend-computed RMB cost for the completed run, when available.
+        /// Backend-computed USD cost for the completed run, when available.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        cost_yuan: Option<f64>,
+        cost_usd: Option<f64>,
         /// Raw provider Responses usage object for this call, preserved as
         /// returned by DeepSeek / OpenAI-compatible Responses endpoints.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -444,16 +444,13 @@ pub enum RuntimeEvent {
     },
     /// The run's cost was persisted to the cost ledger. Carries only the cost so
     /// consumers attach it to the turn without re-counting any token fields
-    /// already delivered through [`RuntimeEvent::Usage`]. `cost_yuan` is `None`
+    /// already delivered through [`RuntimeEvent::Usage`]. `cost_usd` is `None`
     /// when no official pricing exists for the model (usage is still recorded).
     CostRecorded {
         /// Model id the cost was billed against; `workflow` for an aggregate
         /// multi-model run receipt. Ledger rows retain the exact model ids.
         model: String,
-        /// Backend-computed RMB cost, or `None` when pricing is unavailable.
-        #[serde(default)]
-        cost_yuan: Option<f64>,
-        /// Estimated USD for display, independent of budget enforcement.
+        /// USD cost from the database price table and persisted ledger.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cost_usd: Option<f64>,
         /// Which spend landed, so a consumer can tell "the run I am watching is
