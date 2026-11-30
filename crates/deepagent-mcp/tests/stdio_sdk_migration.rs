@@ -17,8 +17,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
  fs.appendFileSync(log, JSON.stringify({method:r.method,id:r.id,pid:process.pid})+'\n');
  if(r.method==='initialize') {
   name=r.params.clientInfo.name;
-  reply(r.id,{protocolVersion:version,capabilities:{tools:{}},serverInfo:{name:'sdk-migration',version:'1'},
-   instructions:'fixture instructions',_meta:{host:'private'},futureInit:{id:17}});
+  const init={protocolVersion:version,capabilities:{tools:{}},serverInfo:{name:'sdk-migration',version:'1'},
+   instructions:'fixture instructions',_meta:{host:'private'},futureInit:{id:17}};
+  if(process.env.INVALID_INIT==='missing-server-info')delete init.serverInfo;
+  if(process.env.INVALID_INIT==='invalid-capabilities')init.capabilities=[];
+  if(process.env.INVALID_INIT==='missing-version')delete init.protocolVersion;
+  reply(r.id,init);
   if(process.env.DUPLICATE_INIT==='1') reply(r.id, {protocolVersion:version,capabilities:{},
    serverInfo:{name:'duplicate',version:'1'},futureInit:{id:999}});
  } else if(r.method==='notifications/initialized') ready=true;
@@ -183,18 +187,41 @@ async fn sdk_initialize_preserves_typed_response_budget_failure() {
 
 #[tokio::test]
 async fn sdk_stdio_refuses_unknown_protocol_before_initialized() {
-    let root = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join("server.cjs"), SERVER).unwrap();
-    let client = McpClient::new(Arc::new(
-        StdioTransport::spawn(&config(root.path(), "2099-01-01")).unwrap(),
-    ));
-    assert!(
-        tokio::time::timeout(DEADLINE, client.initialize("migration-client"))
-            .await
-            .unwrap()
-            .is_err()
-    );
-    client.close().await.unwrap();
-    let requests = std::fs::read_to_string(root.path().join("requests.jsonl")).unwrap();
-    assert_eq!(requests.lines().count(), 1);
+    for version in ["2099-01-01", "2026-07-28"] {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("server.cjs"), SERVER).unwrap();
+        let client = McpClient::new(Arc::new(
+            StdioTransport::spawn(&config(root.path(), version)).unwrap(),
+        ));
+        assert!(
+            tokio::time::timeout(DEADLINE, client.initialize("migration-client"))
+                .await
+                .unwrap()
+                .is_err(),
+            "{version} must not enter this host's legacy MCP integration"
+        );
+        client.close().await.unwrap();
+        let requests = std::fs::read_to_string(root.path().join("requests.jsonl")).unwrap();
+        assert_eq!(requests.lines().count(), 1);
+    }
+}
+
+#[tokio::test]
+async fn sdk_stdio_refuses_malformed_initialize_before_initialized() {
+    for invalid in [
+        "missing-server-info",
+        "invalid-capabilities",
+        "missing-version",
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("server.cjs"), SERVER).unwrap();
+        let mut cfg = config(root.path(), "2025-06-18");
+        cfg.env.insert("INVALID_INIT".into(), invalid.into());
+        let client = McpClient::new(Arc::new(StdioTransport::spawn(&cfg).unwrap()));
+        let result = tokio::time::timeout(DEADLINE, client.initialize("migration-client")).await;
+        client.close().await.unwrap();
+        assert!(result.unwrap().is_err(), "{invalid}");
+        let requests = std::fs::read_to_string(root.path().join("requests.jsonl")).unwrap();
+        assert_eq!(requests.lines().count(), 1, "{invalid}");
+    }
 }
