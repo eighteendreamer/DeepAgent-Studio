@@ -1954,10 +1954,17 @@ export async function testMcpServer(
   return { name: server.name, status: "failed", error: "desktop app required", tools: [] };
 }
 
-export async function mcpConnectionStatus(): Promise<McpConnectionStatus[]> {
+export async function mcpConnectionStatus(refresh = false): Promise<McpConnectionStatus[]> {
   const invoke = getInvoke();
-  if (invoke) return invoke<McpConnectionStatus[]>("mcp_connection_status");
+  if (invoke) return invoke<McpConnectionStatus[]>("mcp_connection_status", { refresh });
   return mockMcpConnectionStatus();
+}
+
+/** Completion only: startup checks and explicit settings refreshes, no polling. */
+export async function mcpStatusCheckedSubscribe(onChecked: () => void): Promise<() => void> {
+  if (!isTauri()) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen("deepagent:mcp-status-checked", onChecked);
 }
 
 // ---- permission rules (declarative allow/ask/deny) ------------------------

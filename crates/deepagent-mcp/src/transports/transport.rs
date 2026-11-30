@@ -66,6 +66,11 @@ pub trait McpTransport: Send + Sync {
         McpConnectionStatus::Ready
     }
 
+    /// Observed startup work, without inventing npm download percentages.
+    fn startup_phase(&self) -> &'static str {
+        "handshaking"
+    }
+
     /// Park a lifecycle-managed local connection after repeated ping timeouts.
     /// Network and simple transports retain their existing recovery policy.
     async fn park_after_liveness_failure(&self, _reason: &str) {}

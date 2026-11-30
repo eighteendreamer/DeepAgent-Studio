@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 // v1 could cache version text from a failed shim invocation as a valid runtime.
@@ -68,12 +68,28 @@ struct ProbeRecord {
     schema_version: u32,
     executable: ExecutableIdentity,
     version: String,
+    #[serde(default)]
+    failed_at: Option<SystemTime>,
+}
+
+impl ProbeRecord {
+    fn usable(&self) -> bool {
+        !self.version.is_empty()
+            || self.failed_at.is_some_and(|time| {
+                time.elapsed()
+                    .is_ok_and(|elapsed| elapsed < std::time::Duration::from_secs(60))
+            })
+    }
+    fn result(&self) -> Option<String> {
+        (!self.version.is_empty()).then(|| self.version.clone())
+    }
 }
 
 pub(super) struct RuntimeProbeCache {
     directory: PathBuf,
     /// Also joins concurrent first probes. Never shared with run-owned objects.
     entries: Mutex<HashMap<PathBuf, ProbeRecord>>,
+    gates: Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>,
 }
 
 impl RuntimeProbeCache {
@@ -81,6 +97,7 @@ impl RuntimeProbeCache {
         Self {
             directory,
             entries: Mutex::new(HashMap::new()),
+            gates: Mutex::new(HashMap::new()),
         }
     }
 
@@ -105,18 +122,34 @@ impl RuntimeProbeCache {
             // resolver's previous behavior rather than reusing an unsafe hint.
             return probe_runtime_version(executable);
         };
-        let mut entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(record) = entries.get(&identity.canonical_path) {
-            if record.executable == identity {
-                return Some(record.version.clone());
-            }
+        let gate = self
+            .gates
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .entry(identity.canonical_path.clone())
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone();
+        // Slow probes share only their own executable's gate. Cached SDK reads
+        // never queue behind a different broken version-manager wrapper.
+        let _gate = gate.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(record) = self
+            .entries
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&identity.canonical_path)
+            .filter(|record| record.executable == identity && record.usable())
+        {
+            return record.result();
         }
         let digest = Sha256::digest(identity.canonical_path.as_os_str().as_encoded_bytes());
         let path = self.directory.join(format!("{digest:x}.json"));
         if let Some(record) = read_record(&path, &identity) {
-            let version = record.version.clone();
-            entries.insert(identity.canonical_path, record);
-            return Some(version);
+            let version = record.result();
+            self.entries
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(identity.canonical_path, record);
+            return version;
         }
 
         // A record per executable avoids lost updates between hosts resolving
@@ -134,13 +167,16 @@ impl RuntimeProbeCache {
         };
         if guard.is_some() {
             if let Some(record) = read_record(&path, &identity) {
-                let version = record.version.clone();
-                entries.insert(identity.canonical_path, record);
-                return Some(version);
+                let version = record.result();
+                self.entries
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .insert(identity.canonical_path, record);
+                return version;
             }
         }
         let started = std::time::Instant::now();
-        let version = probe_runtime_version(executable)?;
+        let version = probe_runtime_version(executable);
         if ExecutableIdentity::capture(executable).as_ref() != Some(&identity) {
             tracing::warn!("runtime executable changed during version probe; discarding result");
             return None;
@@ -148,7 +184,8 @@ impl RuntimeProbeCache {
         let record = ProbeRecord {
             schema_version: SCHEMA_VERSION,
             executable: identity,
-            version: version.clone(),
+            version: version.clone().unwrap_or_default(),
+            failed_at: version.is_none().then(SystemTime::now),
         };
         if guard.is_some() {
             let result = serde_json::to_vec(&record)
@@ -162,8 +199,11 @@ impl RuntimeProbeCache {
             elapsed_ms = started.elapsed().as_millis(),
             "runtime version probed"
         );
-        entries.insert(record.executable.canonical_path.clone(), record);
-        Some(version)
+        self.entries
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(record.executable.canonical_path.clone(), record);
+        version
     }
 }
 
@@ -183,5 +223,6 @@ fn read_record(path: &Path, identity: &ExecutableIdentity) -> Option<ProbeRecord
             return None;
         }
     };
-    (record.schema_version == SCHEMA_VERSION && record.executable == *identity).then_some(record)
+    (record.schema_version == SCHEMA_VERSION && record.executable == *identity && record.usable())
+        .then_some(record)
 }

@@ -17,7 +17,7 @@ use std::time::Duration;
 use deepagent_core::clock::{Clock, SystemClock};
 use deepagent_core::error::{CoreError, Result};
 use deepagent_mcp::config::{McpServerConfig, TransportType};
-use deepagent_mcp::{connect_transport, McpClient, McpConfig, McpRegistry};
+use deepagent_mcp::{McpClient, McpConfig, McpRegistry};
 use deepagent_persistence::document_store::DocumentStore;
 use deepagent_persistence::Database;
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,8 @@ use crate::{ProjectService, RuntimeBroker};
 
 #[path = "mcp_preparation.rs"]
 mod preparation;
+#[path = "mcp_status.rs"]
+mod status_feed;
 
 /// Document-store location for the MCP config.
 const MCP_COLLECTION: &str = "mcp";
@@ -244,7 +246,31 @@ pub struct McpToolInfoDto {
 /// `status` is one of `"connected"` | `"failed"` | `"disabled"`, kept as a
 /// plain string so the React UI can switch on it directly.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct McpStatusDetail {
+    pub phase: String,
+    pub checked_at: Option<i64>,
+    pub last_status: Option<String>,
+    pub stale: bool,
+    pub tool_count: usize,
+}
+
+impl Default for McpStatusDetail {
+    fn default() -> Self {
+        Self {
+            phase: "queued".into(),
+            checked_at: None,
+            last_status: None,
+            stale: false,
+            tool_count: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpConnectionStatusDto {
+    #[serde(default)]
+    pub lifecycle: McpStatusDetail,
     /// Server name (matches the [`McpServerDto`] key).
     pub name: String,
     /// `"connected"` | `"failed"` | `"disabled"` | `"preparing"`.
@@ -265,11 +291,13 @@ pub struct McpService {
     builtin_mcp_root: Option<PathBuf>,
     builtin_mcp_data: Option<PathBuf>,
     preparation: preparation::McpPreparation,
+    status_feed: Arc<status_feed::StatusFeed>,
 }
 
 impl McpService {
     /// Build over the shared database.
     pub fn new(db: Arc<Database>) -> Self {
+        let status_feed = Arc::new(status_feed::StatusFeed::load(&db));
         Self {
             db,
             runtime: None,
@@ -277,6 +305,7 @@ impl McpService {
             builtin_mcp_root: None,
             builtin_mcp_data: None,
             preparation: preparation::McpPreparation::default(),
+            status_feed,
         }
     }
 
@@ -334,126 +363,133 @@ impl McpService {
         Ok(config)
     }
 
-    fn prepare_runtime_config(&self, config: &mut McpConfig) {
-        let project_root = self
-            .projects
-            .as_ref()
-            .and_then(|projects| projects.active().ok().flatten())
-            .map(std::path::PathBuf::from);
-        let environment = self
-            .runtime
-            .as_ref()
-            .map(|runtime| runtime.build_process_environment(project_root.as_deref()))
-            .unwrap_or_default();
-        let builtin_data = self
-            .builtin_mcp_data
-            .as_ref()
-            .map(|path| path.display().to_string());
-        // Expand placeholders before resolving plugin-declared requirements.
-        config.expand_with(&|var| {
-            if var == "DEEPAGENT_PROJECT_ROOT" {
-                project_root.as_ref().map(|root| root.display().to_string())
-            } else if var == "DEEPAGENT_MCP_DATA" {
-                builtin_data.clone()
-            } else {
-                environment
-                    .get(var)
-                    .cloned()
-                    .or_else(|| std::env::var(var).ok())
-            }
-        });
-        for server in config.servers.values_mut() {
-            if server.launches_npx() {
-                // One managed boundary for settings probes, host startup and reconnects.
-                // The transport preserves explicit NPM_CONFIG_CACHE overrides.
-                server.env.insert(
-                    deepagent_mcp::config::NPX_CACHE_ROOT_ENV.into(),
-                    self.db
-                        .data_root()
-                        .join("cache")
-                        .join("mcp-npx")
-                        .display()
-                        .to_string(),
-                );
-            }
-            let preference = server
-                .env
-                .get("DEEPAGENT_RUNTIME_PREFERENCE")
-                .and_then(|value| RuntimePreference::parse(value))
-                .unwrap_or(RuntimePreference::PreferLocal);
-            let declared = [
-                (
-                    RuntimeKind::Node,
-                    "DEEPAGENT_RUNTIME_NODE_REQUIREMENT",
-                    "node",
-                ),
-                (
-                    RuntimeKind::Python,
-                    "DEEPAGENT_RUNTIME_PYTHON_REQUIREMENT",
-                    "python",
-                ),
-                (
-                    RuntimeKind::Java,
-                    "DEEPAGENT_RUNTIME_JAVA_REQUIREMENT",
-                    "java",
-                ),
-            ];
-            if let Some(runtime) = self.runtime.as_ref() {
-                for (kind, requirement_key, label) in declared {
-                    let Some(version) = server.env.get(requirement_key).cloned() else {
-                        continue;
-                    };
-                    let requirement = RuntimeRequirement {
-                        kind,
-                        version: Some(version),
-                        preference,
-                    };
-                    match runtime.resolve(&requirement, project_root.as_deref(), None) {
-                        Ok(resolution) => {
-                            server.command = Some(resolution.executable.display().to_string())
+    async fn prepare_runtime_config(&self, mut config: McpConfig) -> Result<McpConfig> {
+        let projects = self.projects.clone();
+        let runtime = self.runtime.clone();
+        let builtin_data_path = self.builtin_mcp_data.clone();
+        let db = self.db.clone();
+        tokio::task::spawn_blocking(move || {
+            let project_root = projects
+                .as_ref()
+                .and_then(|projects| projects.active().ok().flatten())
+                .map(std::path::PathBuf::from);
+            let environment = runtime
+                .as_ref()
+                .map(|runtime| runtime.build_process_environment(project_root.as_deref()))
+                .unwrap_or_default();
+            let builtin_data = builtin_data_path
+                .as_ref()
+                .map(|path| path.display().to_string());
+            // Expand placeholders before resolving plugin-declared requirements.
+            config.expand_with(&|var| {
+                if var == "DEEPAGENT_PROJECT_ROOT" {
+                    project_root.as_ref().map(|root| root.display().to_string())
+                } else if var == "DEEPAGENT_MCP_DATA" {
+                    builtin_data.clone()
+                } else {
+                    environment
+                        .get(var)
+                        .cloned()
+                        .or_else(|| std::env::var(var).ok())
+                }
+            });
+            for server in config.servers.values_mut() {
+                if server.launches_npx() {
+                    // One managed boundary for settings probes, host startup and reconnects.
+                    // The transport preserves explicit NPM_CONFIG_CACHE overrides.
+                    server.env.insert(
+                        deepagent_mcp::config::NPX_CACHE_ROOT_ENV.into(),
+                        db.data_root()
+                            .join("cache")
+                            .join("mcp-npx")
+                            .display()
+                            .to_string(),
+                    );
+                }
+                let preference = server
+                    .env
+                    .get("DEEPAGENT_RUNTIME_PREFERENCE")
+                    .and_then(|value| RuntimePreference::parse(value))
+                    .unwrap_or(RuntimePreference::PreferLocal);
+                let declared = [
+                    (
+                        RuntimeKind::Node,
+                        "DEEPAGENT_RUNTIME_NODE_REQUIREMENT",
+                        "node",
+                    ),
+                    (
+                        RuntimeKind::Python,
+                        "DEEPAGENT_RUNTIME_PYTHON_REQUIREMENT",
+                        "python",
+                    ),
+                    (
+                        RuntimeKind::Java,
+                        "DEEPAGENT_RUNTIME_JAVA_REQUIREMENT",
+                        "java",
+                    ),
+                ];
+                if let Some(runtime) = runtime.as_ref() {
+                    for (kind, requirement_key, label) in declared {
+                        let Some(version) = server.env.get(requirement_key).cloned() else {
+                            continue;
+                        };
+                        let requirement = RuntimeRequirement {
+                            kind,
+                            version: Some(version),
+                            preference,
+                        };
+                        match runtime.resolve(&requirement, project_root.as_deref(), None) {
+                            Ok(resolution) => {
+                                server.command = Some(resolution.executable.display().to_string())
+                            }
+                            Err(error) => {
+                                server.command =
+                                    Some(format!("__deepagent_missing_{label}_runtime__"));
+                                server.env.insert(
+                                    "DEEPAGENT_RUNTIME_ERROR".to_string(),
+                                    error.to_string(),
+                                );
+                            }
                         }
-                        Err(error) => {
-                            server.command = Some(format!("__deepagent_missing_{label}_runtime__"));
-                            server
-                                .env
-                                .insert("DEEPAGENT_RUNTIME_ERROR".to_string(), error.to_string());
-                        }
+                        break;
                     }
-                    break;
+                }
+                let Some(command) = server.command.as_deref() else {
+                    continue;
+                };
+                if let Some(executable) = [
+                    ("node", "DEEPAGENT_NODE"),
+                    ("python", "DEEPAGENT_PYTHON"),
+                    ("python3", "DEEPAGENT_PYTHON"),
+                    ("java", "DEEPAGENT_JAVA"),
+                ]
+                .iter()
+                .find_map(|(name, key)| {
+                    command
+                        .eq_ignore_ascii_case(name)
+                        .then(|| environment.get(*key))
+                })
+                .flatten()
+                {
+                    server.command = Some(executable.clone());
+                }
+                for (key, value) in &environment {
+                    server
+                        .env
+                        .entry(key.clone())
+                        .or_insert_with(|| value.clone());
+                }
+                if let Some(root) = project_root.as_ref() {
+                    server
+                        .env
+                        .entry("DEEPAGENT_PROJECT_ROOT".to_string())
+                        .or_insert_with(|| root.display().to_string());
                 }
             }
-            let Some(command) = server.command.as_deref() else {
-                continue;
-            };
-            if let Some(executable) = [
-                ("node", "DEEPAGENT_NODE"),
-                ("python", "DEEPAGENT_PYTHON"),
-                ("python3", "DEEPAGENT_PYTHON"),
-                ("java", "DEEPAGENT_JAVA"),
-            ]
-            .iter()
-            .find_map(|(name, key)| {
-                command
-                    .eq_ignore_ascii_case(name)
-                    .then(|| environment.get(*key))
-            })
-            .flatten()
-            {
-                server.command = Some(executable.clone());
-            }
-            for (key, value) in &environment {
-                server
-                    .env
-                    .entry(key.clone())
-                    .or_insert_with(|| value.clone());
-            }
-            if let Some(root) = project_root.as_ref() {
-                server
-                    .env
-                    .entry("DEEPAGENT_PROJECT_ROOT".to_string())
-                    .or_insert_with(|| root.display().to_string());
-            }
-        }
+            config
+        })
+        .await
+        .map_err(|e| CoreError::other(format!("MCP environment preparation task: {e}")))
     }
 
     fn load_state(&self) -> Result<McpState> {
@@ -702,7 +738,7 @@ impl McpService {
         &self,
         mut config: McpConfig,
     ) -> Result<(McpRegistry, Vec<(String, String)>)> {
-        self.prepare_runtime_config(&mut config);
+        config = self.prepare_runtime_config(config).await?;
 
         // Connect (spawn + initialize) every server concurrently: the process
         // cold-start (npx/node) dominates, so fanning out turns a "sum of
@@ -805,7 +841,16 @@ impl McpService {
         name: &str,
         cfg: &McpServerConfig,
     ) -> Result<(Arc<McpClient>, Option<String>)> {
-        let transport = connect_transport(cfg)?;
+        Self::connect_one_resilient_progress(name, cfg, None).await
+    }
+
+    async fn connect_one_resilient_progress(
+        name: &str,
+        cfg: &McpServerConfig,
+        phase: Option<&tokio::sync::watch::Sender<String>>,
+    ) -> Result<(Arc<McpClient>, Option<String>)> {
+        let transport = deepagent_mcp::lifecycle::connect::connect_transport_async(cfg).await?;
+        let physical = transport.clone();
         let factory = Arc::new(deepagent_mcp::ConfigReconnectFactory::new(
             cfg.clone(),
             "deepagent-studio",
@@ -814,6 +859,9 @@ impl McpService {
             deepagent_mcp::ReconnectingTransport::new(transport, factory),
         );
         let client = Arc::new(McpClient::new(resilient));
+        if let Some(phase) = phase {
+            phase.send_replace(physical.startup_phase().into());
+        }
         let init = client.initialize("deepagent-studio").await?;
         let instructions = init
             .get("instructions")
@@ -841,7 +889,7 @@ impl McpService {
         };
         // A settings-page probe must use the same global runtime environment
         // and project selection as the saved server's startup path.
-        self.prepare_runtime_config(&mut config);
+        config = self.prepare_runtime_config(config).await?;
         let cfg = &config.servers[&dto.name];
         let timeout = startup_timeout
             .map(Ok)
@@ -879,13 +927,14 @@ impl McpService {
             .map(|entry| {
                 if !entry.dto.enabled || entry.dto.conflict.is_some() {
                     McpConnectionStatusDto {
+                        lifecycle: Default::default(),
                         name: entry.dto.name,
                         status: "disabled".into(),
                         error: entry.dto.conflict,
                         tools: Vec::new(),
                     }
                 } else {
-                    self.cached_status(&entry.dto.name)
+                    self.displayed_status(&entry)
                 }
             })
             .collect())
@@ -900,12 +949,14 @@ impl McpService {
         startup_timeout: Duration,
     ) -> McpConnectionStatusDto {
         let failed = |e: CoreError| McpConnectionStatusDto {
+            lifecycle: Default::default(),
             name: name.to_string(),
             status: "failed".into(),
             error: Some(e.to_string()),
             tools: Vec::new(),
         };
-        let transport = match connect_transport(cfg) {
+        let transport = match deepagent_mcp::lifecycle::connect::connect_transport_async(cfg).await
+        {
             Ok(transport) => transport,
             Err(error) => return failed(error),
         };
@@ -941,6 +992,10 @@ impl McpService {
                 failed(CoreError::other(close_error.expect("checked above")))
             }
             Ok(Ok(defs)) => McpConnectionStatusDto {
+                lifecycle: McpStatusDetail {
+                    phase: "connected".into(),
+                    ..Default::default()
+                },
                 name: name.to_string(),
                 status: "connected".into(),
                 error: None,

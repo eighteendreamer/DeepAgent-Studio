@@ -44,7 +44,6 @@ use deepagent_tools::ToolExecutionContext;
 
 use crate::client::McpClient;
 use crate::config::{McpServerConfig, TransportType};
-use crate::lifecycle::connect::connect_transport;
 use crate::protocol::{JsonRpcRequest, JsonRpcResponse};
 use crate::transports::transport::{
     McpConnectionStatus, McpTransport, MCP_CANCELLED_BEFORE_DISPATCH, MCP_CANCELLED_UNKNOWN_OUTCOME,
@@ -132,7 +131,7 @@ impl ReconnectFactory for ConfigReconnectFactory {
     }
 
     async fn reconnect(&self) -> Result<Arc<dyn McpTransport>> {
-        let transport = connect_transport(&self.config)?;
+        let transport = crate::lifecycle::connect::connect_transport_async(&self.config).await?;
         // Re-run the handshake on the fresh transport before it is used. The
         // temporary client only borrows the Arc; the same transport is then
         // returned ready for `tools/call`.
@@ -458,8 +457,9 @@ impl McpTransport for ReconnectingTransport {
     }
 
     fn connection_status(&self) -> McpConnectionStatus {
-        match &self.state().phase {
-            ConnectionPhase::Ready => McpConnectionStatus::Ready,
+        let state = self.state();
+        match &state.phase {
+            ConnectionPhase::Ready => state.transport.connection_status(),
             ConnectionPhase::Recovering { .. } => McpConnectionStatus::Recovering,
             ConnectionPhase::Unavailable { attempts, reason } => McpConnectionStatus::Unavailable {
                 recovery_attempts: *attempts,

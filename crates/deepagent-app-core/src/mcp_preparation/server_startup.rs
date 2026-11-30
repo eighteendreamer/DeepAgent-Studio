@@ -13,6 +13,7 @@ pub(super) struct ServerSlot {
     fingerprint: String,
     cancellation: deepagent_runtime::CancellationTree,
     state: watch::Sender<StartupState>,
+    phase: watch::Sender<String>,
 }
 
 impl ServerSlot {
@@ -24,13 +25,16 @@ impl ServerSlot {
         #[cfg(test)] attempts: Arc<std::sync::atomic::AtomicUsize>,
     ) -> Arc<Self> {
         let (state, _) = watch::channel(StartupState::Pending);
+        let (phase, _) = watch::channel("queued".into());
         let slot = Arc::new(Self {
             fingerprint,
             cancellation: Default::default(),
             state,
+            phase,
         });
         let cancellation = slot.cancellation.clone();
         let state = slot.state.clone();
+        let phase = slot.phase.clone();
         // Capture neither the slot nor the service: their last owner can drop
         // and cancel startup even while this task is queued or handshaking.
         tokio::spawn(async move {
@@ -42,7 +46,7 @@ impl ServerSlot {
                 #[cfg(test)]
                 attempts.fetch_add(1, Ordering::AcqRel);
                 let timeout = cfg.startup_timeout()?;
-                tokio::time::timeout(timeout, connect(&name, &cfg))
+                tokio::time::timeout(timeout, connect(&name, &cfg, phase))
                     .await
                     .unwrap_or_else(|_| {
                         Err(CoreError::other(format!(
@@ -69,6 +73,14 @@ impl ServerSlot {
 
     pub(super) fn matches(&self, fingerprint: &str) -> bool {
         self.fingerprint == fingerprint && !self.cancellation.is_cancelled()
+    }
+
+    pub(super) fn phase(&self) -> String {
+        self.phase.borrow().clone()
+    }
+
+    pub(super) fn is_cancelled(&self) -> bool {
+        self.cancellation.is_cancelled()
     }
 
     pub(super) fn reusable(&self, fingerprint: &str, retry_failed: bool) -> bool {
@@ -136,8 +148,22 @@ impl Drop for ServerSlot {
     }
 }
 
-async fn connect(name: &str, cfg: &McpServerConfig) -> Result<Arc<McpRegistry>> {
-    let (client, instructions) = McpService::connect_one_resilient(name, cfg).await?;
+async fn connect(
+    name: &str,
+    cfg: &McpServerConfig,
+    phase: watch::Sender<String>,
+) -> Result<Arc<McpRegistry>> {
+    phase.send_replace(
+        if cfg.launches_npx() {
+            "installing"
+        } else {
+            "handshaking"
+        }
+        .into(),
+    );
+    let (client, instructions) =
+        McpService::connect_one_resilient_progress(name, cfg, Some(&phase)).await?;
+    phase.send_replace("discovering".into());
     let mut registry = McpRegistry::new();
     if let Err(error) = registry
         .register_with_instructions(name, client.clone(), instructions)

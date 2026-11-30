@@ -1432,6 +1432,13 @@ fn resolution(
 }
 
 fn probe_runtime_version(executable: &Path) -> Option<String> {
+    probe_runtime_version_with_timeout(executable, std::time::Duration::from_secs(3))
+}
+
+fn probe_runtime_version_with_timeout(
+    executable: &Path,
+    timeout: std::time::Duration,
+) -> Option<String> {
     if !executable.is_file() {
         return None;
     }
@@ -1442,17 +1449,39 @@ fn probe_runtime_version(executable: &Path) -> Option<String> {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000);
     }
-    let output = command.output().ok()?;
+    use std::io::{Seek, SeekFrom};
+    use std::process::Stdio;
+    let mut stdout = tempfile::tempfile().ok()?;
+    let mut stderr = tempfile::tempfile().ok()?;
+    command
+        .stdout(Stdio::from(stdout.try_clone().ok()?))
+        .stderr(Stdio::from(stderr.try_clone().ok()?));
+    let mut child = command.spawn().ok()?;
+    let started = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < timeout => {
+                std::thread::sleep(std::time::Duration::from_millis(10))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                tracing::warn!("runtime version probe timed out or failed; candidate rejected");
+                return None;
+            }
+        }
+    };
     // Version managers can include a perfectly valid version in an error such
     // as "Node v24.18.1 is not installed". Failure is never version evidence.
-    if !output.status.success() {
+    if !status.success() {
         return None;
     }
-    let text = format!(
-        "{} {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    stdout.seek(SeekFrom::Start(0)).ok()?;
+    stderr.seek(SeekFrom::Start(0)).ok()?;
+    let mut text = String::new();
+    stdout.take(64 * 1024).read_to_string(&mut text).ok()?;
+    stderr.take(64 * 1024).read_to_string(&mut text).ok()?;
     extract_version(&text)
 }
 

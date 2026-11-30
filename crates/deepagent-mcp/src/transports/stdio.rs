@@ -133,6 +133,7 @@ struct StdioIo {
     stderr_task: Mutex<tokio::task::JoinHandle<()>>,
     secrets: Vec<String>,
     npx_cache: StdMutex<Option<npx_cache::NpxCache>>,
+    installing: bool,
 }
 /// A local process with one official SDK service per physical connection.
 pub struct StdioTransport {
@@ -173,6 +174,10 @@ impl StdioTransport {
         if let Some(cache) = &npx_cache {
             cmd.env("NPM_CONFIG_CACHE", cache.npm_path()?);
         }
+        let installing = config.launches_npx()
+            && !npx_cache
+                .as_ref()
+                .is_some_and(|cache| cache.is_completed_install());
         #[cfg(windows)]
         let (mut child, process_job) = windows_job::ProcessJob::spawn(&mut cmd).map_err(|e| {
             CoreError::other(format!(
@@ -242,6 +247,7 @@ impl StdioTransport {
             stderr_task: Mutex::new(stderr_task),
             secrets,
             npx_cache: StdMutex::new(npx_cache),
+            installing,
         });
         Ok(Self {
             io,

@@ -1,7 +1,7 @@
 import { HoverInfo } from "../ui/HoverInfo";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconProp } from "@fortawesome/fontawesome-svg-core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../shadcn/button";
 import { Textarea } from "../shadcn/textarea";
@@ -14,9 +14,10 @@ import {
   setMcpServerEnabled,
   testMcpServer,
   mcpConnectionStatus,
+  mcpStatusCheckedSubscribe,
 } from "../../api";
 
-function StatusBadge({ status }: { status: McpConnectionStatus["status"] }) {
+function StatusBadge({ status, phase }: { status: McpConnectionStatus["status"]; phase?: string }) {
   const { t } = useTranslation();
   const cfg: Record<McpConnectionStatus["status"], { cls: string; icon: IconProp; label: string }> = {
     connected: {
@@ -44,7 +45,7 @@ function StatusBadge({ status }: { status: McpConnectionStatus["status"] }) {
   return (
     <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${c.cls}`}>
       <FontAwesomeIcon icon={c.icon} spin={status === "preparing"} className="mr-1 text-[10px]" />
-      {c.label}
+      {status === "preparing" && phase ? t(`settings.mcp.phases.${phase}`, c.label) : c.label}
     </span>
   );
 }
@@ -100,6 +101,11 @@ export function MCPSettings() {
   const [envPairs, setEnvPairs] = useState<{ key: string; value: string }[]>([]);
   const [statuses, setStatuses] = useState<Record<string, McpConnectionStatus>>({});
   const [checking, setChecking] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState(false);
+  const [statusError, setStatusError] = useState(false);
+  const request = useRef(0);
+  const manualPending = useRef(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // Add-view "test connection" state.
   const [testing, setTesting] = useState(false);
@@ -139,28 +145,42 @@ export function MCPSettings() {
   async function refresh() {
     try {
       setServers(await listMcpServers());
+      setListError(false);
     } catch {
-      setServers([]);
+      setListError(true);
+    } finally {
+      setLoading(false);
     }
   }
 
-  async function refreshStatuses() {
-    setChecking(true);
+  async function refreshStatuses(activeCheck = false) {
+    if (activeCheck && manualPending.current) return;
+    const ticket = ++request.current;
+    if (activeCheck) { manualPending.current = true; setChecking(true); }
     try {
-      const list = await mcpConnectionStatus();
-      const map: Record<string, McpConnectionStatus> = {};
-      for (const s of list) map[s.name] = s;
-      setStatuses(map);
+      const list = await mcpConnectionStatus(activeCheck);
+      if (request.current !== ticket) return;
+      setStatuses(Object.fromEntries(list.map(status => [status.name, status])));
+      setStatusError(false);
     } catch {
-      setStatuses({});
+      if (request.current === ticket) setStatusError(true);
     } finally {
-      setChecking(false);
+      if (activeCheck) { manualPending.current = false; setChecking(false); }
     }
   }
 
   useEffect(() => {
-    refresh();
-    refreshStatuses();
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void refresh();
+    void mcpStatusCheckedSubscribe(() => { if (!disposed) void refreshStatuses(); })
+      .then(stop => {
+        if (disposed) stop();
+        else { unlisten = stop; void refreshStatuses(); }
+      }).catch(() => { if (!disposed) setStatusError(true); });
+    // A read on mount plus completion events. No timer or online polling.
+    void refreshStatuses();
+    return () => { disposed = true; unlisten?.(); request.current++; };
   }, []);
 
   function toggleExpanded(name: string) {
@@ -510,13 +530,17 @@ export function MCPSettings() {
       </div>
 
       <div className="max-w-[700px]">
+        {(listError || statusError) && <div role="alert" className="mb-3 text-[12px] text-red-600">
+          {t(listError ? "settings.mcp.loadFailed" : "settings.mcp.statusFailedToLoad")}
+          <Button variant="ghost" size="sm" onClick={() => { void refresh(); void refreshStatuses(); }}>{t("settings.mcp.retry")}</Button>
+        </div>}
         <div className="flex items-center justify-between mb-4">
           <div className="text-[14px] font-medium text-text-base">{t("settings.mcp.servers")}</div>
           <div className="flex items-center space-x-2">
             {servers.length > 0 && (
               <HoverInfo content={t("settings.mcp.refreshStatus")}><button
                 className="flex items-center px-3 py-1 bg-black/5 hover:bg-black/5 rounded-full text-[12px] font-medium text-text-base transition-colors disabled:opacity-50"
-                onClick={refreshStatuses}
+                onClick={() => { void refresh(); void refreshStatuses(true); }}
                 disabled={checking}
 
               >
@@ -539,7 +563,7 @@ export function MCPSettings() {
 
         {servers.length === 0 ? (
           <div className="border border-dashed border-border-theme rounded-xl p-8 text-center text-[13px] text-text-secondary">
-            {t("settings.mcp.noServers")}
+            {loading ? t("settings.mcp.loading") : listError ? t("settings.mcp.loadFailed") : t("settings.mcp.noServers")}
           </div>
         ) : (
           <div className="border border-border-theme rounded-xl bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)] divide-y divide-border-theme">
@@ -556,7 +580,7 @@ export function MCPSettings() {
                         <span className="text-[13px] font-mono text-text-base font-medium truncate">
                           {s.name}
                         </span>
-                        {st && <StatusBadge status={st.status} />}
+                        {st && <StatusBadge status={st.status} phase={st.lifecycle?.phase} />}
                         <HoverInfo content={s.source_path ?? undefined}><span
                           className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${
                             s.source === "plugin"
@@ -586,6 +610,10 @@ export function MCPSettings() {
                           </button>
                         )}
                       </div>
+                      {st?.lifecycle?.checked_at && <div className="mt-1 text-[11px] text-text-secondary">
+                        {t(st.lifecycle.stale ? "settings.mcp.previousCheck" : "settings.mcp.lastCheck", { time: new Date(st.lifecycle.checked_at).toLocaleString() })}
+                        {st.lifecycle.stale && st.lifecycle.last_status && <span className="ml-2">{t(`settings.mcp.previous.${st.lifecycle.last_status}`)}</span>}
+                      </div>}
                       {st?.status === "failed" && st.error && (
                         <HoverInfo content={st.error}><div className="text-[11px] text-red-500 truncate mt-0.5" >
                           {st.error}

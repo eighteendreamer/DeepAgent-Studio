@@ -671,6 +671,14 @@
       "statusFailed": "连接失败",
       "statusDisabled": "已禁用",
       "statusPreparing": "准备中",
+      "loading": "正在读取已保存配置…",
+      "loadFailed": "配置读取失败，已保留当前列表。",
+      "statusFailedToLoad": "状态读取失败，已保留最近结果。",
+      "retry": "重试",
+      "lastCheck": "最近检查：{{time}}",
+      "previousCheck": "上次检查：{{time}} · 本次启动正在确认",
+      "previous": {"connected": "上次已连接", "failed": "上次连接失败", "disabled": "上次已禁用"},
+      "phases": {"queued": "排队中", "installing": "准备依赖", "handshaking": "正在握手", "discovering": "发现工具", "recovering": "恢复连接"},
       "toolsFound": "{{count}} 个工具"
     },
     "personalize": {

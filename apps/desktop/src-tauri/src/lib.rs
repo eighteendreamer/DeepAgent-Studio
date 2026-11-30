@@ -674,7 +674,11 @@ async fn list_scheduled_tasks(
     state: State<'_, AppState>,
 ) -> Result<Vec<deepagent_app_core::ScheduledTaskView>, String> {
     let chat = Arc::clone(&state.chat);
-    run_blocking(move || chat.list_scheduled_tasks().map_err(|error| error.to_string())).await
+    run_blocking(move || {
+        chat.list_scheduled_tasks()
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -695,7 +699,11 @@ async fn create_scheduled_task(
 #[tauri::command]
 async fn delete_scheduled_task(state: State<'_, AppState>, id: String) -> Result<usize, String> {
     let chat = Arc::clone(&state.chat);
-    run_blocking(move || chat.delete_scheduled_task(&id).map_err(|error| error.to_string())).await
+    run_blocking(move || {
+        chat.delete_scheduled_task(&id)
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1204,25 +1212,21 @@ async fn test_web_search_engine(
         .await
         .map_err(|error| error.to_string())?;
     state.run_events.bump();
-    let _ = app.emit(
-        "session://completed",
-        {
-            let (cancelled, failure_reason) =
-                run_terminal_outcome(&state.chat, &result.run_id);
-            SessionCompletedPayload {
-                run_id,
-                session_id: Some(result.session_id.clone()),
-                status: if cancelled {
-                    "cancelled".into()
-                } else if failure_reason.is_some() {
-                    "failed".into()
-                } else {
-                    "completed".into()
-                },
-                error: failure_reason,
-            }
-        },
-    );
+    let _ = app.emit("session://completed", {
+        let (cancelled, failure_reason) = run_terminal_outcome(&state.chat, &result.run_id);
+        SessionCompletedPayload {
+            run_id,
+            session_id: Some(result.session_id.clone()),
+            status: if cancelled {
+                "cancelled".into()
+            } else if failure_reason.is_some() {
+                "failed".into()
+            } else {
+                "completed".into()
+            },
+            error: failure_reason,
+        }
+    });
     Ok(result)
 }
 
@@ -3804,61 +3808,57 @@ fn set_skill_install_ai_review_model(
 // ---- MCP server management (visual config) --------------------------------
 
 #[tauri::command]
-fn list_mcp_servers(state: State<'_, AppState>) -> Result<Vec<McpServerDto>, String> {
-    let projection = state
-        .plugins
-        .runtime_projection()
-        .map_err(|e| e.to_string())?;
-    let mcp_config = projection.mcp_config;
-    let mcp_server_sources = projection.mcp_server_sources;
-    state
-        .mcp
-        .list_with_plugin_overlay(mcp_config, &mcp_server_sources)
-        .map_err(|e| e.to_string())
+async fn list_mcp_servers(state: State<'_, AppState>) -> Result<Vec<McpServerDto>, String> {
+    let plugins = state.plugins.clone();
+    let mcp = state.mcp.clone();
+    run_blocking(move || {
+        let projection = plugins.configured_projection().map_err(|e| e.to_string())?;
+        mcp.list_with_plugin_overlay(projection.mcp_config, &projection.mcp_server_sources)
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
-fn save_mcp_server(
+async fn save_mcp_server(
     state: State<'_, AppState>,
     server: McpServerDto,
 ) -> Result<McpServerDto, String> {
-    let result = state.mcp.upsert(server).map_err(|e| e.to_string())?;
     let mcp = state.mcp.clone();
-    state.rt.spawn(async move {
+    run_blocking(move || {
+        let result = mcp.upsert(server).map_err(|e| e.to_string())?;
         mcp.start_preparation();
-    });
-    Ok(result)
+        Ok(result)
+    })
+    .await
 }
 
 #[tauri::command]
-fn remove_mcp_server(state: State<'_, AppState>, name: String) -> Result<bool, String> {
-    let result = state.mcp.remove(&name).map_err(|e| e.to_string())?;
+async fn remove_mcp_server(state: State<'_, AppState>, name: String) -> Result<bool, String> {
     let mcp = state.mcp.clone();
-    state.rt.spawn(async move {
+    run_blocking(move || {
+        let result = mcp.remove(&name).map_err(|e| e.to_string())?;
         mcp.start_preparation();
-    });
-    Ok(result)
+        Ok(result)
+    })
+    .await
 }
 
 #[tauri::command]
-fn set_mcp_server_enabled(
+async fn set_mcp_server_enabled(
     state: State<'_, AppState>,
     name: String,
     enabled: bool,
 ) -> Result<bool, String> {
-    let result = state
-        .mcp
-        .set_enabled(&name, enabled)
-        .map_err(|e| e.to_string())?;
     let mcp = state.mcp.clone();
-    state.rt.spawn(async move {
+    run_blocking(move || {
+        let result = mcp.set_enabled(&name, enabled).map_err(|e| e.to_string())?;
         mcp.start_preparation();
-    });
-    Ok(result)
+        Ok(result)
+    })
+    .await
 }
 
-/// Test-connect a single server config (may be an unsaved draft): runs the
-/// initialize + tools/list handshake and returns its live status + tool list.
 #[tauri::command]
 async fn test_mcp_server(
     state: State<'_, AppState>,
@@ -3871,23 +3871,36 @@ async fn test_mcp_server(
         .map_err(|e| e.to_string())
 }
 
-/// Live connection status of every saved server (disabled ones reported
-/// without connecting), each with its discovered tools.
+/// Read configured rows and existing lifecycle snapshots; never starts a probe.
 #[tauri::command]
 async fn mcp_connection_status(
     state: State<'_, AppState>,
+    refresh: Option<bool>,
 ) -> Result<Vec<deepagent_app_core::McpConnectionStatusDto>, String> {
-    let projection = state
-        .plugins
-        .runtime_projection()
-        .map_err(|e| e.to_string())?;
-    let mcp_config = projection.mcp_config;
-    let mcp_server_sources = projection.mcp_server_sources;
-    state
-        .mcp
-        .connection_status_with_plugin_overlay(mcp_config, &mcp_server_sources)
-        .await
-        .map_err(|e| e.to_string())
+    let plugins = state.plugins.clone();
+    let mcp = state.mcp.clone();
+    let runtime = tokio::runtime::Handle::current();
+    run_blocking(move || {
+        let projection = plugins.configured_projection().map_err(|e| e.to_string())?;
+        runtime
+            .block_on(async {
+                if refresh.unwrap_or(false) {
+                    mcp.refresh_connection_status_with_plugin_overlay(
+                        projection.mcp_config,
+                        &projection.mcp_server_sources,
+                    )
+                    .await
+                } else {
+                    mcp.connection_status_with_plugin_overlay(
+                        projection.mcp_config,
+                        &projection.mcp_server_sources,
+                    )
+                    .await
+                }
+            })
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 // ---- permission rules + hooks.json ----------------------------------------
@@ -7194,8 +7207,9 @@ fn runtime_prepare_for_update(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn runtime_list(state: State<'_, AppState>) -> Result<Vec<RuntimeStatusDto>, String> {
-    Ok(state.runtime.list())
+async fn runtime_list(state: State<'_, AppState>) -> Result<Vec<RuntimeStatusDto>, String> {
+    let runtime = state.runtime.clone();
+    run_blocking(move || Ok(runtime.list())).await
 }
 
 #[tauri::command]
@@ -7234,11 +7248,12 @@ fn runtime_migrate_resources(state: State<'_, AppState>) -> Result<Vec<RuntimeSt
 }
 
 #[tauri::command]
-fn runtime_status(
+async fn runtime_status(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<Option<RuntimeStatusDto>, String> {
-    Ok(state.runtime.status(&id))
+    let runtime = state.runtime.clone();
+    run_blocking(move || Ok(runtime.status(&id))).await
 }
 
 /// Download + verify + install a managed runtime, emitting `runtime:progress`
@@ -8033,11 +8048,15 @@ pub fn run() {
                 .with_state_root(&paths.root),
             );
             let runtime_broker = Arc::new(RuntimeBroker::new(runtime.clone()));
-            // This changes only DeepAgent's process environment. Every child
-            // process inherits it; the Windows user/system PATH is untouched.
-            for (key, value) in runtime_broker.build_process_environment(None) {
-                std::env::set_var(key, value);
-            }
+            // Preserve process-wide runtime fallback for child launchers, but
+            // resolve it off the window/setup thread. Broker-aware launchers
+            // also receive explicit per-project environments.
+            let warm_broker = runtime_broker.clone();
+            rt.spawn_blocking(move || {
+                for (key, value) in warm_broker.build_process_environment(None) {
+                    std::env::set_var(key, value);
+                }
+            });
             let terminal = Arc::new(TerminalService::new(
                 projects.clone(),
                 workspace_root.to_string_lossy().into_owned(),
@@ -8065,6 +8084,16 @@ pub fn run() {
                     .with_runtime(runtime_broker.clone(), projects.clone())
                     .with_builtin_mcp(builtin_mcp_root.clone(), builtin_mcp_data.clone()),
             );
+            {
+                let mut changes = mcp.subscribe_status_changes();
+                let emitter = app.handle().clone();
+                rt.spawn(async move {
+                    while changes.changed().await.is_ok() {
+                        let revision = *changes.borrow_and_update();
+                        let _ = emitter.emit("deepagent:mcp-status-checked", revision);
+                    }
+                });
+            }
             let bundled_sandboxie_installer = app
                 .path()
                 .resource_dir()

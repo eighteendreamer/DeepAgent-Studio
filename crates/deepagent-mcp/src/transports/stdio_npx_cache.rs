@@ -194,6 +194,14 @@ impl NpxCache {
         Ok(self.path.clone())
     }
 
+    pub(super) fn is_completed_install(&self) -> bool {
+        self.path.join("_npx").read_dir().is_ok_and(|entries| {
+            entries
+                .filter_map(|e| e.ok())
+                .any(|e| e.path().join("package.json").is_file())
+        })
+    }
+
     pub(super) fn mark_ready(&mut self) -> Result<()> {
         if !self.ready {
             std::fs::write(self.path.join(READY), MARKER)

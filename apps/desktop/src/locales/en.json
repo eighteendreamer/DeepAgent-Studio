@@ -672,6 +672,14 @@
       "statusFailed": "Failed",
       "statusDisabled": "Disabled",
       "statusPreparing": "Preparing",
+      "loading": "Reading saved configuration…",
+      "loadFailed": "Could not load configuration. The current list is retained.",
+      "statusFailedToLoad": "Could not load status. The latest result is retained.",
+      "retry": "Retry",
+      "lastCheck": "Last checked: {{time}}",
+      "previousCheck": "Previous check: {{time}} · Verifying this startup",
+      "previous": {"connected": "Previously connected", "failed": "Previously failed", "disabled": "Previously disabled"},
+      "phases": {"queued": "Queued", "installing": "Preparing dependencies", "handshaking": "Handshaking", "discovering": "Discovering tools", "recovering": "Recovering connection"},
       "toolsFound": "{{count}} tool(s)"
     },
     "personalize": {

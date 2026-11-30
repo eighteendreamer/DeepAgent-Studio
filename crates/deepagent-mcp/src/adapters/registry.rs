@@ -209,6 +209,16 @@ impl McpRegistry {
         self.servers.len()
     }
 
+    /// Explicit health check on an existing connection; no tool rediscovery.
+    pub async fn ping_server(&self, name: &str) -> Result<()> {
+        self.servers
+            .get(name)
+            .ok_or_else(|| CoreError::not_found("MCP server"))?
+            .client
+            .ping()
+            .await
+    }
+
     /// Combine already discovered entries without performing network I/O.
     /// Connections and their liveness probes stay shared by immutable snapshots.
     pub fn extend_ready(&mut self, other: &Self) -> Result<()> {

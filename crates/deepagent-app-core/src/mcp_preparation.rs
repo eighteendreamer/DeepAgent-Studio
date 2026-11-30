@@ -219,12 +219,14 @@ impl McpService {
             .get(name)
             .cloned();
         let mut result = McpConnectionStatusDto {
+            lifecycle: Default::default(),
             name: name.to_owned(),
             status: "preparing".into(),
             error: None,
             tools: Vec::new(),
         };
         if let Some(slot) = slot {
+            result.lifecycle.phase = slot.phase();
             match slot.result() {
                 Some(Err(error)) => {
                     result.status = "failed".into();
@@ -252,6 +254,7 @@ impl McpService {
                         }
                         Some(deepagent_mcp::McpConnectionStatus::Recovering) => {
                             result.status = "preparing".into();
+                            result.lifecycle.phase = "recovering".into();
                         }
                         _ => result.status = "connected".into(),
                     }
@@ -267,6 +270,10 @@ impl McpService {
                 None => {}
             }
         }
+        if result.status != "preparing" {
+            result.lifecycle.phase = result.status.clone();
+        }
+        result.lifecycle.tool_count = result.tools.len();
         result
     }
 
@@ -331,10 +338,11 @@ impl McpService {
         cancellation: Option<deepagent_runtime::CancellationTree>,
         retry_failed: bool,
     ) -> Result<Arc<McpRegistry>> {
+        let status_identity = self.status_identity(name, &cfg).await?;
         let mut config = McpConfig {
             servers: BTreeMap::from([(name.to_owned(), cfg)]),
         };
-        self.prepare_runtime_config(&mut config);
+        config = self.prepare_runtime_config(config).await?;
         let cfg = config
             .servers
             .remove(name)
@@ -380,7 +388,23 @@ impl McpService {
                 slot
             }
         };
-        slot.wait(cancellation).await
+        let result = slot.wait(cancellation).await;
+        let current = self
+            .preparation
+            .slots
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(name)
+            .is_some_and(|current| Arc::ptr_eq(current, &slot));
+        if current && (result.is_ok() || !slot.is_cancelled()) {
+            if let Err(error) = self
+                .save_checked_status(status_identity, self.cached_status(name))
+                .await
+            {
+                tracing::warn!(%error,"could not persist MCP startup result");
+            }
+        }
+        result
     }
 
     fn cache_preparation_failure(&self, name: &str, fingerprint: &str, error: String) {
@@ -500,6 +524,22 @@ impl McpService {
     /// Start configured user servers independently of the bundled payload.
     /// Slow bundle verification cannot delay other servers or conversation.
     pub fn start_preparation(self: &Arc<Self>) {
+        let service = self.clone();
+        tokio::spawn(async move {
+            // Serialize configuration I/O off both the caller and async workers.
+            let handle = tokio::runtime::Handle::current();
+            if let Err(error) = tokio::task::spawn_blocking(move || {
+                let _entered = handle.enter();
+                service.start_preparation_blocking(&handle);
+            })
+            .await
+            {
+                tracing::error!(%error, "MCP host preparation task failed");
+            }
+        });
+    }
+
+    fn start_preparation_blocking(self: &Arc<Self>, handle: &tokio::runtime::Handle) {
         // Serialize the config read and owner reconciliation. Older background
         // views may not retire owners registered by a newer configuration.
         let mut active = self
@@ -545,7 +585,13 @@ impl McpService {
             }
             config.servers.insert(name, server);
         }
-        self.prepare_runtime_config(&mut config);
+        config = match handle.block_on(self.prepare_runtime_config(config)) {
+            Ok(config) => config,
+            Err(error) => {
+                tracing::error!(%error,"MCP runtime preparation failed");
+                return;
+            }
+        };
         let config_fingerprint = match serde_json::to_string(&config) {
             Ok(fingerprint) => fingerprint,
             Err(error) => {

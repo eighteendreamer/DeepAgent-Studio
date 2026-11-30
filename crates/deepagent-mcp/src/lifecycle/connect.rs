@@ -26,6 +26,18 @@ pub fn connect_transport(config: &McpServerConfig) -> Result<Arc<dyn McpTranspor
     }
 }
 
+/// Filesystem scans and native process creation must not occupy async workers.
+pub async fn connect_transport_async(config: &McpServerConfig) -> Result<Arc<dyn McpTransport>> {
+    let config = config.clone();
+    let handle = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        let _entered = handle.enter();
+        connect_transport(&config)
+    })
+    .await
+    .map_err(|e| CoreError::other(format!("MCP transport preparation task failed: {e}")))?
+}
+
 #[cfg(feature = "http")]
 fn connect_network(config: &McpServerConfig) -> Result<Arc<dyn McpTransport>> {
     Ok(Arc::new(crate::transports::http::HttpTransport::connect(config)?))

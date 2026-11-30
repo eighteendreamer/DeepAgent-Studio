@@ -206,6 +206,21 @@ impl Drop for StdioTransport {
 
 #[async_trait]
 impl McpTransport for StdioTransport {
+    fn startup_phase(&self) -> &'static str {
+        if self.io.ledger.initialize_result.lock().unwrap().is_some() || !self.io.installing {
+            "handshaking"
+        } else {
+            "installing"
+        }
+    }
+
+    fn connection_status(&self) -> crate::McpConnectionStatus {
+        if self.io.ledger.finished.is_cancelled() {
+            crate::McpConnectionStatus::Closed
+        } else {
+            crate::McpConnectionStatus::Ready
+        }
+    }
     async fn initialize_session(&self, name: &str) -> Result<Option<serde_json::Value>> {
         self.initialize_sdk(name).await.map(Some)
     }

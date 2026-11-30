@@ -69,17 +69,19 @@ test("invalid paste rejects unsupported or lossy configurations without quoting 
   assert.deepEqual(parse('{"command":"node","env":{"__proto__":"safe"}}')[0].env, JSON.parse('{"__proto__":"safe"}'));
 });
 
-async function mount() {
+async function mount(options = {}) {
   const cells = [], effects = [], saves = [], probes = [];
   let cursor = 0, first = true, tree;
   const api = {
     listMcpServers: async () => [], mcpConnectionStatus: async () => [],
+      mcpStatusCheckedSubscribe: async () => () => {}, ...options.api,
     saveMcpServer: async value => { saves.push(value); },
     testMcpServer: async value => { probes.push(value); return { name: value.name, status: "connected", tools: [] }; },
   };
   const { MCPSettings } = load(filename, {
     react: {
       useState(initial) { const index = cursor++; if (!(index in cells)) cells[index] = typeof initial === "function" ? initial() : initial; return [cells[index], value => { cells[index] = typeof value === "function" ? value(cells[index]) : value; }]; },
+      useRef(initial) { const index = cursor++; if (!(index in cells)) cells[index] = { current: initial }; return cells[index]; },
       useEffect(effect) { if (first) effects.push(effect); },
     },
     "react-i18next": { useTranslation: () => ({ t: key => key }) },
@@ -95,7 +97,7 @@ async function mount() {
     assert.ok(node, label); return node.props;
   };
   render(); effects.forEach(effect => effect()); await new Promise(resolve => setImmediate(resolve)); render();
-  button("settings.mcp.addServer").onClick(); render();
+  if (options.openAdd !== false) { button("settings.mcp.addServer").onClick(); render(); }
   return {
     saves, probes, render, button, nodes,
     paste(text) { button("settings.mcp.importJson").onClick(); render(); this.change(text); },
@@ -143,4 +145,50 @@ test("invalid JSON preserves the existing form and closing import discards the p
   ui.button("settings.mcp.closeImport").onClick(); ui.render();
   ui.button("settings.mcp.importJson").onClick(); ui.render();
   assert.equal(ui.nodes().find(n => n.props.id === "mcp-import-json").props.value, "");
+});
+
+test("settings reads saved status, updates on check completion and only actively probes on manual refresh", async () => {
+  let onChecked, status = "preparing", listFailure = false;
+  const checks = [];
+  const ui = await mount({ openAdd: false, api: {
+    listMcpServers: async () => { if (listFailure) throw new Error("offline"); return [{ ...mysql, name: "mysql", transport: "stdio", enabled: true }]; },
+    mcpStatusCheckedSubscribe: async callback => { onChecked = callback; return () => {}; },
+    mcpConnectionStatus: async active => { checks.push(active); if (listFailure) throw new Error("offline"); if (active) status = "failed"; return [{ name: "mysql", status, error: null, tools: [] }]; },
+  }});
+  assert.ok(checks.length > 0);
+  assert.ok(checks.every(active => active === false), "opening settings cannot initiate a connection");
+  status = "connected"; onChecked(); await new Promise(resolve => setImmediate(resolve)); ui.render();
+  assert.ok(ui.nodes().some(node => node.props.status === "connected"));
+  await ui.button("settings.mcp.refreshStatus").onClick();
+  await new Promise(resolve => setImmediate(resolve)); ui.render();
+  assert.equal(checks.filter(active => active === true).length, 1);
+  assert.ok(ui.nodes().some(node => node.props.status === "failed"));
+  listFailure = true;
+  await ui.button("settings.mcp.refreshStatus").onClick();
+  await new Promise(resolve => setImmediate(resolve)); ui.render();
+  assert.ok(ui.nodes().some(node => node.props.children === "mysql"), "load failure retains the configured row");
+  assert.ok(ui.nodes().some(node => node.props.status === "failed"), "load failure retains the latest result");
+  assert.ok(ui.nodes().some(node => node.props.role === "alert"));
+});
+
+test("completed rows update while another manual health check is still pending", async () => {
+  let onChecked, complete, status = "connected";
+  const pending = new Promise(resolve => { complete = resolve; });
+  const ui = await mount({ openAdd: false, api: {
+    listMcpServers: async () => [{ ...mysql, name: "mysql", transport: "stdio", enabled: true }],
+    mcpStatusCheckedSubscribe: async callback => { onChecked = callback; return () => {}; },
+    mcpConnectionStatus: async active => {
+      if (active) await pending;
+      return [{ name: "mysql", status, error: null, tools: [] }];
+    },
+  }});
+  ui.button("settings.mcp.refreshStatus").onClick();
+  status = "failed";
+  onChecked();
+  await new Promise(resolve => setImmediate(resolve)); ui.render();
+  assert.ok(ui.nodes().some(node => node.props.status === "failed"));
+  assert.equal(ui.button("settings.mcp.refreshStatus").disabled, true);
+  complete();
+  await new Promise(resolve => setImmediate(resolve)); ui.render();
+  assert.equal(ui.button("settings.mcp.refreshStatus").disabled, false);
 });

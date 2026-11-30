@@ -626,6 +626,13 @@ export interface McpToolInfo {
 
 /** Host-published connection status of an MCP server (mirrors McpConnectionStatusDto). */
 export interface McpConnectionStatus {
+  lifecycle?: {
+    phase: string;
+    checked_at: number | null;
+    last_status: string | null;
+    stale: boolean;
+    tool_count: number;
+  };
   name: string;
   status: "connected" | "failed" | "disabled" | "preparing";
   error: string | null;
