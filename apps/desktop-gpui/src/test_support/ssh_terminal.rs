@@ -18,6 +18,11 @@ pub struct Counts {
     pub file_reads: AtomicUsize,
     pub slow_read_started: AtomicBool,
     pub directory_shells: Mutex<Vec<String>>,
+    pub memory_files: Mutex<std::collections::BTreeMap<String, Vec<u8>>>,
+    pub memory_dirs: Mutex<std::collections::BTreeSet<String>>,
+    pub memory_modes: Mutex<std::collections::BTreeMap<String, u32>>,
+    pub pause_writes: AtomicBool,
+    pub writes_started: AtomicBool,
 }
 pub struct Server {
     pub port: u16,

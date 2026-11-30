@@ -18,6 +18,7 @@ pub struct Extensions {
     pub plugin_mutations: Mutex<()>,
     ssh: OnceLock<Arc<deepagent_ssh::SshService>>,
     terminals: OnceLock<Result<Arc<super::terminal::NativeTerminals>>>,
+    files: OnceLock<Result<Arc<super::file_ops::NativeFiles>>>,
     db: Arc<Database>,
     secrets: Arc<dyn SecretStore>,
 }
@@ -102,6 +103,7 @@ impl Extensions {
             plugin_mutations: Mutex::new(()),
             ssh: OnceLock::new(),
             terminals: OnceLock::new(),
+            files: OnceLock::new(),
             db,
             secrets,
         })
@@ -139,6 +141,28 @@ impl Extensions {
                 super::terminal::NativeTerminals::new(self.ssh(), self.db.clone()).map(Arc::new)
             })
             .clone()
+    }
+    pub fn files(&self) -> Result<Arc<super::file_ops::NativeFiles>> {
+        self.files
+            .get_or_init(|| {
+                super::file_ops::NativeFiles::new(
+                    self.db.clone(),
+                    self.ssh(),
+                    self.paths.root.clone(),
+                )
+                .map(Arc::new)
+            })
+            .clone()
+    }
+    pub fn shutdown_files(&self, rt: &tokio::runtime::Runtime) -> Result<()> {
+        if let Some(Ok(files)) = self.files.get() {
+            rt.block_on(async {
+                tokio::time::timeout(std::time::Duration::from_secs(8), files.shutdown())
+                    .await
+                    .map_err(|_| "等待文件任务清理超时".to_string())?
+            })?;
+        }
+        Ok(())
     }
     pub fn shutdown_terminals(&self, runtime: &tokio::runtime::Runtime) -> Result<()> {
         if let Some(Ok(host)) = &self.terminals.get() {

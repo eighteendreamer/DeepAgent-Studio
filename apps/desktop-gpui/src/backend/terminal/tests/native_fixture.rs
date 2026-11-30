@@ -10,6 +10,11 @@ fn serve_native_terminal_fixture() {
 fn serve_native_file_fixture() {
     serve_fixture("gpui-files-r047");
 }
+#[test]
+#[ignore = "manual loopback transfer native-window fixture; requires explicit fixture directory"]
+fn serve_native_file_operations_fixture() {
+    serve_fixture("gpui-files-r048");
+}
 fn serve_fixture(folder: &str) {
     let target = std::path::PathBuf::from(
         std::env::var_os("DEEPAGENT_NATIVE_TERMINAL_FIXTURE_DIR")

@@ -38,7 +38,31 @@ pub(super) struct FilePanel {
     pending: Option<(String, Option<usize>)>,
 }
 impl EventEmitter<OpenTerminal> for FilePanel {}
+impl EventEmitter<super::Requested> for FilePanel {}
 impl FilePanel {
+    pub fn selection(&self) -> Option<backend::file_ops::Selection> {
+        if self.retired || self.busy || self.error.is_some() {
+            return None;
+        }
+        let l = self.listing.as_ref()?;
+        Some(backend::file_ops::Selection {
+            endpoint: self.endpoint.clone(),
+            generation: l.generation,
+            cwd: l.files.path.clone(),
+            entries: l
+                .files
+                .entries
+                .iter()
+                .filter(|e| self.selected.contains(&e.path))
+                .map(|e| backend::file_ops::Entry {
+                    name: e.name.clone(),
+                    path: e.path.clone(),
+                    directory: e.is_dir,
+                    symlink: e.is_symlink,
+                })
+                .collect(),
+        })
+    }
     pub fn new(
         side: &'static str,
         endpoint: FileEndpoint,

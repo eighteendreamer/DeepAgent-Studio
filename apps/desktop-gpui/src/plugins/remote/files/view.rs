@@ -246,6 +246,26 @@ impl FilePanel {
                     .on_click(cx.listener(|p, _, _, cx| p.copy(true, cx))),
             )
             .child(div().flex_1())
+            .children(
+                [
+                    ("properties", "属性", super::PanelAction::Properties),
+                    ("extract", "解压", super::PanelAction::Extract),
+                    ("editor", "外部编辑", super::PanelAction::Editor),
+                ]
+                .into_iter()
+                .map(|(id, label, action)| {
+                    Button::new(self.id(id))
+                        .variant(ButtonVariant::Ghost)
+                        .size(ButtonSize::Sm)
+                        .label(label)
+                        .disabled(
+                            disabled
+                                || self.selected.len() != 1
+                                || self.endpoint == FileEndpoint::Local,
+                        )
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(super::Requested(action))))
+                }),
+            )
             .child(
                 div()
                     .id(self.id("count"))
@@ -416,15 +436,19 @@ impl Render for FilePanel {
                             Button::new("files-copy-right")
                                 .variant(ButtonVariant::Secondary)
                                 .icon(IconName::ArrowRight)
-                                .accessibility_label("向右复制（第六步接入）")
-                                .disabled(true),
+                                .accessibility_label("向右复制")
+                                .on_click(cx.listener(|_, _, _, cx| {
+                                    cx.emit(super::Requested(super::PanelAction::CopyRight))
+                                })),
                         )
                         .child(
                             Button::new("files-copy-left")
                                 .variant(ButtonVariant::Secondary)
                                 .icon(IconName::ArrowLeft)
-                                .accessibility_label("向左复制（第六步接入）")
-                                .disabled(true),
+                                .accessibility_label("向左复制")
+                                .on_click(cx.listener(|_, _, _, cx| {
+                                    cx.emit(super::Requested(super::PanelAction::CopyLeft))
+                                })),
                         ),
                 )
             })

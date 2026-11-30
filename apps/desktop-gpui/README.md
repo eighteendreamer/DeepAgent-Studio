@@ -2,6 +2,8 @@
 
 独立 Rust workspace，固定 GPUI Kit 0.11.0。保留 `../desktop` 原 Tauri/React 入口；默认展示对话页框架，左下角齿轮弹出菜单，选择“设置”进入分类导航与内容框架，不是完整替代桌面端。
 
+远程连接 → 文件工作台的 P6 文件操作与传输已接入原持久队列，覆盖双向复制、上传下载、冲突确认、属性/权限、解压及外部编辑回传；具体能力、验证和外部验收边界见 [文件操作说明](../../docs/ui/gpui-file-operations.md)。传输任务默认收起，离开文件页不取消任务。
+
 Arc 组件现使用 [crates.io 的 arc-gpui 0.1.0](https://crates.io/crates/arc-gpui/0.1.0)：应用与 `vendor/arc-controls` 依赖主入口（关闭默认 `flow`），通过 `arc_gpui::ui`、`motion`、`tokens` 调用组件。双轴分栏适配仅依赖同版本的 `arc-motion` / `arc-tokens`。Cargo.lock 锁定 registry 来源和校验和，不再依赖 Arc Git checkout。以原 Tauri 交互为准，保留紧凑圆角矩形按钮、普通 Select、分段、浮层 ColorPicker 和无遮罩抽屉的局部适配；Slider / Switch 直接来自 SDK。组件映射、许可和边界见 [Arc 控件接入](../../docs/ui/gpui-arc-controls.md)。
 
 ## 运行与检查

@@ -12,6 +12,7 @@ pub mod automation;
 pub mod connections;
 pub mod environment;
 mod extensions;
+pub mod file_ops;
 pub mod files;
 pub mod hooks;
 pub mod knowledge;
@@ -199,6 +200,9 @@ pub fn init(cx: &mut gpui_kit::App) {
                 }
             };
             if let Some(services) = services {
+                if let Err(error) = services.ext.shutdown_files(&services.async_runtime) {
+                    eprintln!("native file operations shutdown unresolved: {error}");
+                }
                 if let Err(error) = services.ext.shutdown_terminals(&services.async_runtime) {
                     eprintln!("native terminal shutdown unresolved: {error}");
                 }

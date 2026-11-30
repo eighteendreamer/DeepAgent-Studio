@@ -45,6 +45,9 @@ impl Workbench {
     }
     pub fn visible(&mut self, visible: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.visible = visible;
+        if let Some(files) = &self.file_workspace {
+            files.update(cx, |p, cx| p.visible(visible && self.files, w, cx));
+        }
         if !visible {
             self.open_request = None;
         }
@@ -75,6 +78,9 @@ impl Workbench {
             self.file_workspace = Some(workspace);
         }
         self.files = files;
+        if let Some(workspace) = &self.file_workspace {
+            workspace.update(cx, |p, cx| p.visible(self.visible && files, w, cx));
+        }
         self.terminal
             .update(cx, |p, cx| p.visible(!files && self.visible, w, cx));
         cx.notify();

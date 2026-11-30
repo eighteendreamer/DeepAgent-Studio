@@ -1,6 +1,6 @@
 # 远程连接工作台：逐步复现方案
 
-初稿日期：2026-11-29。R042完成源码调研与计划；后续实施状态见第10节与迁移进度R043～R046。
+初稿日期：2026-11-29。R042完成源码调研与计划；后续实施状态见第10节与迁移进度R043～R048。
 
 ## 1. 本轮范围与结论
 
@@ -47,7 +47,7 @@ R042调研时原生 plugins/remote 只有分栏、侧栏和空态，connection_d
 
 R042时设置 connections/flow.rs 把连接成功继续为 `echo ok` 测试，表单也绑定 ConnectionsPage 的 WeakEntity。R043/R044已提取中立公共能力，共享“连接资料与挑战”，保留各调用方自己的“成功后做什么”；Remote成功只核对活动transport，设置页显式测试才继续执行 `echo ok`。
 
-R042时原生 Services 只有 SSH 单例。R046已按旧 Tauri 装配惰性单例SshTerminalSessionBackend与原SqliteTerminalLeaseStore；传输协调器和外部编辑服务仍待后续接入。每个服务只装配一份，不能每个面板或 render 创建一份。
+R042时原生 Services 只有 SSH 单例。R046已按旧 Tauri 装配惰性单例SshTerminalSessionBackend与原SqliteTerminalLeaseStore；R048继续接入同一原TransferCoordinator与ExternalEditorService。每个服务只装配一份，不能每个面板或 render 创建一份。
 
 ## 4. 终端库调研
 
@@ -205,3 +205,4 @@ R042调研阶段只完成方案文档，未新增终端依赖或运行终端探�
 - R045（2026-11-29）：执行P3，新增Alacritty 0.26.0与当前GPUI的独立离线网格/输入探针；第三步的实现、验证与保留项见迁移进度R045及gpui-terminal-probe.md。P4真实会话/PTY和P5双栏文件工作台仍待后续接入。
 - R046（2026-11-30）：执行P4，接通共享SSH终端后端、单终端工作台、输入/输出/resize/租约/锁定/接管/关闭和会话内粘贴确认；真实协议夹具与窗口验收、保留项见迁移进度R046和gpui-ssh-terminal.md。P5双栏文件与P7多终端/转发等继续独立实施。
 - R047（2026-11-30）：执行 P5 双栏只读文件核心，接入原本地/SSH 列表、独立端点/路径历史/收藏/筛选/排序/选择/复制信息、可见行虚拟化、Arc 分栏，以及确认后的 SSH 目录终端。P5 的本地终端入口与实时跟随 Shell cwd 仍有缺口，不能视为旧版文件工作台全部完成；P6 文件修改/传输、P7 多终端与 metadata、P8 预览继续按阶段实施。细节见 gpui-file-workspace.md 与迁移台账 R047。
+- R048（2026-11-30）：执行 P6，接入原持久传输队列和外部编辑服务，补齐左右复制、上传下载、冲突决策、进度/取消/重试/清理、属性与权限、安全解压和编辑回传/恢复。UI 按职责拆分，普通 Arc 弹窗在文件内容区居中，任务默认收起；旧前端保留。验证与外部专项边界见 gpui-file-operations.md 与迁移台账 R048；P5 保留项、P7/P8 继续分步实施。

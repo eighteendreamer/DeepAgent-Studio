@@ -124,6 +124,197 @@ fn option(id: &str, value: &str) -> ElementId {
 }
 
 #[gpui_kit::test]
+async fn native_file_ops_ui_copy_preview_progress_and_property_dialog(cx: &mut TestAppContext) {
+    let (h, p, server, _dir) = open(cx).await;
+    cx.wait_for(h, Duration::from_secs(10), |_, cx| p.read(cx).observed)
+        .await;
+    cx.update_window(h, |_, w, cx| {
+        let left = p.read(cx).left.clone();
+        let index = left
+            .read(cx)
+            .listing
+            .as_ref()
+            .unwrap()
+            .files
+            .entries
+            .iter()
+            .position(|e| e.name == "本地.txt")
+            .unwrap();
+        w.click(format!("left-file-entry-{index}"), cx);
+        w.click("files-copy-right", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(3), |w, _| {
+        w.try_find("file-operation-dialog")
+            .is_some_and(|e| e.visible())
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        let page = w.find("remote-file-workspace").bounds();
+        let modal = w.find("file-operation-dialog").bounds();
+        assert!((page.center().x - modal.center().x).abs() < px(2.));
+        assert!((page.center().y - modal.center().y).abs() < px(2.));
+        assert_eq!(w.find("file-operation-confirm").disabled(), Some(true));
+        w.click("file-operation-preview", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |_, cx| {
+        p.read(cx)
+            .dialog
+            .as_ref()
+            .is_some_and(|d| d.read(cx).plan.is_some())
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| w.click("file-operation-confirm", cx))
+        .unwrap();
+    cx.wait_for(h, Duration::from_secs(15), |_, cx| {
+        p.read(cx).dialog.is_none()
+            && p.read(cx).tasks.iter().any(|t| {
+                t.state == deepagent_app_core::file_transfer_service::TransferState::Completed
+            })
+    })
+    .await;
+    assert_eq!(
+        server.counts.memory_files.lock().unwrap()["/home/fixture/本地.txt"],
+        b"abc"
+    );
+    cx.wait_for(h, Duration::from_secs(10), |_, cx| {
+        p.read(cx)
+            .right
+            .read(cx)
+            .listing
+            .as_ref()
+            .is_some_and(|l| l.files.entries.iter().any(|e| e.name == "本地.txt"))
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        assert!(w.try_find("files-transfer-list").is_none());
+        w.click("files-transfer-toggle", cx);
+        assert!(p.read(cx).expanded);
+        let right = p.read(cx).right.clone();
+        let index = right
+            .read(cx)
+            .listing
+            .as_ref()
+            .unwrap()
+            .files
+            .entries
+            .iter()
+            .position(|e| e.name == "中文.txt")
+            .unwrap();
+        w.click(format!("right-file-entry-{index}"), cx);
+        w.click("right-properties", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |_, cx| {
+        p.read(cx)
+            .dialog
+            .as_ref()
+            .is_some_and(|d| d.read(cx).metadata.is_some())
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        w.click("file-realpath", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |_, cx| {
+        p.read(cx)
+            .dialog
+            .as_ref()
+            .is_some_and(|d| d.read(cx).canonical.is_some())
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| w.press("escape", cx))
+        .unwrap();
+    cx.wait_for(h, Duration::from_secs(3), |_, cx| {
+        p.read(cx).dialog.is_none()
+    })
+    .await;
+    assert!(
+        super::transfer_view::percent("9007199254740993", Some("18014398509481986"))
+            .is_some_and(|n| n == 50.)
+    );
+}
+
+#[gpui_kit::test]
+async fn native_file_ops_ui_partial_submission_never_resubmits_accepted_prefix(
+    cx: &mut TestAppContext,
+) {
+    use crate::backend::file_ops::{Admission, Plan};
+    use deepagent_app_core::file_transfer_service::{TransferKind, TransferRequest};
+    use deepagent_ssh::{
+        DirectoryConflictPolicy, FileConflictPolicy, FileTransferDirection, FileTransferRequest,
+    };
+    let (h, p, _server, dir) = open(cx).await;
+    let dialog = cx
+        .update_window(h, |_, w, cx| {
+            let selection = p.read(cx).right.read(cx).selection().unwrap();
+            let target = selection.target().unwrap();
+            p.update(cx, |p, cx| {
+                p.open_operation(
+                    super::operations::Action::Transfer {
+                        target,
+                        direction: FileTransferDirection::Upload,
+                    },
+                    w,
+                    cx,
+                )
+            });
+            let dialog = p.read(cx).dialog.as_ref().unwrap().clone();
+            let id = match selection.endpoint {
+                FileEndpoint::Ssh { connection_id } => connection_id,
+                _ => unreachable!(),
+            };
+            let request = TransferRequest {
+                connection_id: id,
+                kind: TransferKind::File,
+                directory_conflict: DirectoryConflictPolicy::Ask,
+                transfer: FileTransferRequest {
+                    direction: FileTransferDirection::Upload,
+                    local_path: dir.path().join("本地.txt").to_string_lossy().into(),
+                    remote_path: "/home/fixture/partial.txt".into(),
+                    conflict: FileConflictPolicy::Ask,
+                },
+            };
+            let mut invalid = request.clone();
+            invalid.connection_id.clear();
+            dialog.update(cx, |d, cx| {
+                d.plan = Some(Plan {
+                    items: vec![Admission::Transfer(request), Admission::Transfer(invalid)],
+                    details: vec!["测试部分入队".into()],
+                    blocked: false,
+                    guards: vec![],
+                });
+                d.confirm(w, cx);
+            });
+            dialog
+        })
+        .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |_, cx| {
+        dialog.read(cx).submitted == 1 && !dialog.read(cx).busy && dialog.read(cx).error.is_some()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        assert!(dialog.read(cx).locked());
+        dialog.update(cx, |d, cx| d.confirm(w, cx));
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |_, cx| !dialog.read(cx).busy)
+        .await;
+    cx.update(|cx| {
+        assert_eq!(dialog.read(cx).submitted, 1);
+        let s = backend::test_services(cx);
+        assert_eq!(
+            s.async_runtime
+                .block_on(s.ext.files().unwrap().queue.snapshot())
+                .unwrap()
+                .len(),
+            1
+        );
+    });
+}
+
+#[gpui_kit::test]
 async fn file_workspace_browses_both_endpoints_selects_copies_and_persists(
     cx: &mut TestAppContext,
 ) {
@@ -500,4 +691,122 @@ async fn file_workspace_open_terminal_confirms_directory_and_preserves_session_o
     })
     .unwrap();
     drop(dir);
+}
+
+#[gpui_kit::test]
+async fn native_file_ops_ui_directory_merge_then_file_replace_requires_confirmation(
+    cx: &mut TestAppContext,
+) {
+    use crate::backend::file_ops;
+    use deepagent_ssh::{FileConflictPolicy, ServerCopyMethod};
+    let (h, p, server, dir) = open(cx).await;
+    std::fs::create_dir(dir.path().join("tree")).unwrap();
+    std::fs::write(dir.path().join("tree/a.txt"), b"new content").unwrap();
+    server
+        .counts
+        .memory_dirs
+        .lock()
+        .unwrap()
+        .insert("/home/fixture/tree".into());
+    server
+        .counts
+        .memory_files
+        .lock()
+        .unwrap()
+        .insert("/home/fixture/tree/a.txt".into(), b"old content".to_vec());
+    let task = cx.update(|cx| {
+        let destination = p.read(cx).right.read(cx).selection().unwrap();
+        let mut source = p.read(cx).left.read(cx).selection().unwrap();
+        source.entries = vec![file_ops::Entry {
+            name: "tree".into(),
+            path: dir.path().join("tree").to_string_lossy().into(),
+            directory: true,
+            symlink: false,
+        }];
+        let s = backend::test_services(cx);
+        let plan = file_ops::copy(
+            &s,
+            source,
+            destination,
+            FileConflictPolicy::Ask,
+            ServerCopyMethod::Relay,
+        )
+        .unwrap();
+        file_ops::submit(&s, &plan, 0).unwrap()
+    });
+    cx.wait_for(h, Duration::from_secs(10), |_, cx| {
+        p.read(cx)
+            .tasks
+            .iter()
+            .any(|t| t.id == task.id && t.pending_directory_conflict.is_some())
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        w.click("files-transfer-toggle", cx);
+        w.click(format!("directory-conflict-{}-Merge", task.id), cx);
+        assert!(
+            p.read(cx).decision.is_none(),
+            "merge follows original one-click interaction"
+        );
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |_, cx| {
+        !p.read(cx).queue_busy
+            && p.read(cx)
+                .tasks
+                .iter()
+                .any(|t| t.id == task.id && t.pending_file_conflict.is_some())
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        w.click(format!("file-conflict-{}-Replace", task.id), cx);
+        assert!(p.read(cx).decision_open);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(3), |w, _| {
+        w.try_find("files-decision-dialog")
+            .is_some_and(|d| d.visible())
+    })
+    .await;
+    assert_eq!(
+        server.counts.memory_files.lock().unwrap()["/home/fixture/tree/a.txt"],
+        b"old content"
+    );
+    cx.update_window(h, |_, w, cx| {
+        let modal = w.find("files-decision-dialog").bounds();
+        let page = w.find("remote-file-workspace").bounds();
+        assert!((modal.center().x - page.center().x).abs() < px(2.));
+        w.click("files-decision-cancel", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(3), |_, cx| {
+        p.read(cx).decision.is_none()
+    })
+    .await;
+    assert_eq!(
+        server.counts.memory_files.lock().unwrap()["/home/fixture/tree/a.txt"],
+        b"old content"
+    );
+    cx.update_window(h, |_, w, cx| {
+        w.click(format!("file-conflict-{}-Replace", task.id), cx)
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(3), |w, _| {
+        w.try_find("files-decision-dialog")
+            .is_some_and(|d| d.visible())
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| w.click("files-decision-confirm", cx))
+        .unwrap();
+    cx.wait_for(h, Duration::from_secs(10), |_, cx| {
+        p.read(cx).tasks.iter().any(|t| {
+            t.id == task.id
+                && t.state == deepagent_app_core::file_transfer_service::TransferState::Completed
+        })
+    })
+    .await;
+    assert_eq!(
+        server.counts.memory_files.lock().unwrap()["/home/fixture/tree/a.txt"],
+        b"new content"
+    );
 }

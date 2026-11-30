@@ -1045,3 +1045,28 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - 测试初期修正了新测试宏的通配导入递归问题、异步输入/下拉退场时序，以及 `input("")` 不会删除已选中文字的测试辅助函数问题；没有为此修改产品等待时间或取消组件动画。窗口测试发现的问题按真实命中/布局边界修复后才完成验收。
 
 未完成/边界：P5 的本地“在此打开终端”尚未接入本地 PTY，入口禁用；实时跟随 Shell cwd 缺原生 metadata 消费端，未用初始路径冒充实时目录。这两项仍需补齐，不能将 P5 或旧版 FileWorkspace 整体标为完成。旧 SSH list_endpoint 先完整读取目录，本轮只能拒绝展示超过 10,000 项的结果，不宣称已实现网络流式分页/前置内存上限。真实外部 SFTP 服务、网络断线恢复性能、跨 DPI/系统 IME 和大目录呈现帧率未专项验收。生产入口未切换，桌宠暂缓。
+
+## R048（2026-11-30）：P6 文件操作与传输闭环
+
+入口：更多 → 远程连接 → 选择并连接 → 文件工作台。实现和边界见 [gpui-file-operations.md](gpui-file-operations.md)。旧 React/Tauri 保留，生产入口未切换。
+
+本轮接入：
+
+- backend/file_ops 按原 Tauri 装配惰性单例 TransferCoordinator + ExternalEditorService，复用同一 SSH、SQLite remote_transfers_v1 与原取消树；没有创建第二份队列、存储、权限或外部编辑回传链。
+- 左右复制、本地↔SSH 文件/目录上传下载、SSH↔SSH 中转复制和原直连 probe/SCP/rsync 入口；保留 16 项批次、链接限制、目录合并、generation/fingerprint、Ask 冲突阻断、部分入队前缀和剩余项续交。本地→本地明确提示不支持。
+- 默认收起的传输列表，真实进度/状态/速度/数量/目标回执/清理警告、取消、普通传输重试、清理已结束任务；运行中文件/目录冲突原样回复 version/id/attempt，剩余文件范围随 nonce 重置。跳过/合并等保持旧版直接操作；覆盖与整个目录替换使用普通 Arc Dialog 再确认。
+- 属性默认 lstat、显式 realpath、八进制 chmod/递归预览确认、安全解压预览与入队；上传/下载表单区分文件保存路径与目录父路径。解压展示安全配额、总量及前 50 项摘要。
+- 外部编辑程序选择、默认关闭自动回传、真实文件观察/条件上传、暂停/恢复、另存为、重新下载、覆盖远程及关闭恢复；关闭保留本地文件并通知恢复路径。打开成功后偏好保存失败单独提示，不把它当成编辑启动失败。
+- 操作、任务、冲突与编辑会话分文件组织；Arc 紧凑按钮/输入/Select/Checkbox/普通 Dialog，子页面居中、轻遮罩、无阴影、进退场动画和焦点恢复，提示使用 Notification。隐藏页不做无效刷新；终态合并刷新目录；离开页只停止观察；退出应用有界等待原队列取消清理。
+
+实际验证：
+
+- 当前正常工作区 `cargo check --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline --tests -j 2`、all-targets Clippy（`-D warnings`）、`cargo fmt --manifest-path apps/desktop-gpui/Cargo.toml --all -- --check`、scoped diff whitespace 检查通过。最终实际 `cargo build --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2` 通过，正常 target 的可执行文件已更新。仅对命令设置应用 dev/test opt-level=0 与 test incremental，未改 Cargo profiles/依赖；保留既有 LNK4098 链接提示。
+- `cargo test --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 2 native_file_ops -- --nocapture --test-threads=1`：最终 8 项通过。5 项后端真实协议测试覆盖文件上传/下载与内容哈希、冲突/保留两者重试、目录合并与 nonce 拒绝、取消/暂存清理、观察退出不取消任务、SSH 中转/fingerprint、lstat/realpath/chmod/旧代际拒绝、清理记录不删文件、外部编辑自动回传/远程冲突/另存为恢复/重新下载备份/关闭保留文件。3 项 GPUI 控件测试覆盖真实复制预览/入队/目录刷新/属性与居中、部分提交不重复前缀、目录合并直接执行及覆盖确认/取消。
+- 外部编辑测试使用已编译测试程序的 list-only 模式作为无编辑行为的进程替身，没有启动用户编辑器或执行 Shell；下载、观察、条件回传、队列和恢复文件均为真实服务。新测试曾错误假设 save_as 即时返回 task_id，核对原服务后改为等待既有观察器与真实发布结果，没有修改产品轮询周期来迁就测试。
+- 安全解压原内核的 Linux Python 测试 11 项全部通过，覆盖路径穿越、重复/类型冲突、符号链接/特殊项/稀疏文件、配额、预览后源/目标变化、跳过/覆盖、Unicode/二进制/空目录、tar gzip 与清理。使用本机已有容器镜像，关闭网络、只读挂载两个源文件、只读根目录，临时文件仅写 tmpfs；按旧测试预期的导入布局挂载 helper，未改共享 Python/Rust 后端。
+- computer-use 使用正常工作区构建副本、独立数据根及临时工作目录，本机 SFTP 夹具。实际核对属性/lstat、显式 realpath、子页面居中、关闭、复制预览、下载入队、目录自动刷新、默认收起/展开任务列表；实际下载中文.txt 的 3 字节为 abc，任务显示已完成、100% 和 SHA256 回执。首轮夹具达到 480 秒自动退出时，界面明确报 connection lost 且未伪装入队；重启夹具/独立数据后完成下载复验。未在 UI 输入终端命令、填写认证或修改安全设置，应用及本轮夹具已退出，正常关闭 stderr 无清理错误。
+- 最终同一应用测试产物继续运行 remote（13 项）、terminal（27 项通过、3 个手动窗口夹具忽略）、ssh_connections（18 项）、host::tests（10 项）、registry（4 项）、browser::tests（3 项），全部通过；连同上述 8 项去重后共 78 项不同 Rust 回归，另有 11 项 Linux 解压测试。终端/目录代际、共享连接、导航和 Arc 输入默认行为没有回归。
+- 日志位于 `.tmp/gpui-files-r048/`：`tests-final-current.log`、`build-final.log`、`clippy-final.log`，以及各项 `*-final.log`；原生运行日志在 native/。格式检查无输出且退出码为 0。这些为本地验收产物，不提交。
+
+保留项：真实外部 SSH 的 SCP/rsync、真实桌面编辑器及远端 Python 环境、长时断网/跨进程恢复、DPI/IME 与帧率专项尚未验收；未运行根 workspace 和旧 Tauri/Vite 全量构建，本轮未修改它们的业务实现或契约。P5 的本地目录终端与实时 Shell cwd、P7 多终端/转发、高级终端能力、P8 文件预览及辅助面板继续单独迁移；桌宠仍暂缓，不能把第六步视为整个旧工作台全部完成。
