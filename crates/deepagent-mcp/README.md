@@ -85,9 +85,16 @@ HTTP 在追加前检查实际 chunk；不会宣称底层网络栈完全不预读
 ```powershell
 cargo test -p deepagent-mcp --offline
 cargo test -p deepagent-mcp --features http --offline
+cargo test -p deepagent-app-core --features web --test mcp_kernel_e2e --offline -j 1
 cargo test -p deepagent-app-core --lib h126_ --offline
 pnpm -C apps/desktop test:mcp-response-budget
 ```
+
+`mcp_kernel_e2e` 复用既有跨层测试模块，验证真实 stdio 服务经 AppCore 的发现、
+审批、取消、持久化、图片附件与模型请求投影。它是独立测试入口，不要求先编译全部
+`kernel_v2_e2e` 用例。内存紧张时可在命令上增加
+`--config profile.test.package.deepagent-app-core.debug=0`，仅关闭该 crate 的测试调试符号，
+不更改功能、权限或测试断言。
 
 原审计 1 MiB 阈值不是产品默认；原探针现在显式配置 1 MiB，保留小响应对照并断言大响应
 被 typed error 拒绝。原始未修复失败和完整验收/未验范围保存在

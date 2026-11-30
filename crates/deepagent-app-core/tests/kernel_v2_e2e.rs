@@ -37,15 +37,9 @@ use persisted_responses::PersistedResponsesFixture;
 #[path = "../../deepagent-models/tests/support/sequence.rs"]
 pub mod sequence_fixture;
 
-/// Capability snapshots content-address canonical JSON, not insertion order.
-/// Keep this oracle independent of the private production recorder while
-/// retaining array order (including the real tool order).
-fn canonical_schema_hash(value: &serde_json::Value) -> String {
-    use sha2::{Digest, Sha256};
-    let mut value = value.clone();
-    value.sort_all_objects();
-    format!("{:x}", Sha256::digest(serde_json::to_vec(&value).unwrap()))
-}
+#[path = "support/canonical_schema_hash.rs"]
+mod schema_hash_fixture;
+use schema_hash_fixture::canonical_schema_hash;
 
 #[test]
 fn canonical_schema_hash_sorts_objects_without_reordering_arrays() {
@@ -135,32 +129,11 @@ mod native_output_items;
 #[path = "kernel_v2_e2e/stream_identity.rs"]
 mod stream_identity;
 
-#[path = "kernel_v2_e2e/mcp_image_output.rs"]
-mod mcp_image_output;
-
 #[path = "kernel_v2_e2e/session_title_usage.rs"]
 mod session_title_usage;
 
 #[path = "kernel_v2_e2e/completion_check_usage.rs"]
 mod completion_check_usage;
-
-#[path = "kernel_v2_e2e/mcp_cancellation.rs"]
-mod mcp_cancellation;
-
-#[path = "kernel_v2_e2e/mcp_unknown_outcome.rs"]
-mod mcp_unknown_outcome;
-
-#[path = "kernel_v2_e2e/mcp_catalog_change.rs"]
-mod mcp_catalog_change;
-
-#[path = "kernel_v2_e2e/mcp_initialize_contract.rs"]
-mod mcp_initialize_contract;
-
-#[path = "kernel_v2_e2e/mcp_discovery_restore.rs"]
-mod mcp_discovery_restore;
-
-#[path = "kernel_v2_e2e/mcp_tool_names.rs"]
-mod mcp_tool_names;
 
 #[path = "kernel_v2_e2e/post_tool_hook_commit.rs"]
 mod post_tool_hook_commit;
@@ -179,12 +152,6 @@ mod hook_usage;
 
 #[path = "kernel_v2_e2e/hook_cancellation.rs"]
 mod hook_cancellation;
-
-#[path = "kernel_v2_e2e/mcp_hook_cancellation.rs"]
-mod mcp_hook_cancellation;
-
-#[path = "kernel_v2_e2e/mcp_hook_decision_size.rs"]
-mod mcp_hook_decision_size;
 
 #[path = "kernel_v2_e2e/hook_permissions.rs"]
 mod hook_permissions;

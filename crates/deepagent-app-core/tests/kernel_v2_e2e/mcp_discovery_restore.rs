@@ -767,9 +767,21 @@ async fn check_discovery_reopen(native: bool) {
         let server = report(&report_path);
         assert_eq!(server["initialize"], 1);
         assert_eq!(server["list"], 1);
+        let calls = server["calls"].as_array().unwrap();
         assert_eq!(
-            server["calls"],
-            serde_json::json!([{"name":"inspect", "arguments":{"value":CANARY}}])
+            calls.len(),
+            1,
+            "discovery must execute the tool exactly once"
+        );
+        let mut call = calls[0].clone();
+        // rmcp's cancellable requests add protocol progress metadata. Validate
+        // it explicitly before comparing the unchanged business payload.
+        let metadata = call.as_object_mut().unwrap().remove("_meta").unwrap();
+        assert_eq!(metadata.as_object().unwrap().len(), 1);
+        assert!(metadata["progressToken"].as_u64().is_some());
+        assert_eq!(
+            call,
+            serde_json::json!({"name":"inspect", "arguments":{"value":CANARY}})
         );
         eprintln!(
             "discovery host 1: requests={}, server={}, discovery={discovered:?}",

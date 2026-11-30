@@ -90,7 +90,26 @@
 - 先执行 `cargo test -p deepagent-app-core --features web --offline -j 1 --test kernel_v2_e2e mcp_`，在 LLVM 编译该集成测试时内存不足，未运行到用例；同一时段 MCP 构建出现 Windows 页面文件不足（os error 1455）。随后单独、串行重跑 MCP 全套通过，未调整系统内存/页面文件、未停止其他任务进程或修改测试断言。
 - `cargo test --workspace --offline -j 1 --quiet -- --test-threads=1` 已执行，编译 `deepagent-app-core` 库时出现 `memory allocation of 1280 bytes failed`，命令退出码 101，未完成全仓测试；不能宣称 workspace 全量通过。未执行 Desktop 构建/界面验收、实际 Cua/REA、Rust 1.88 或 Linux/macOS；图片门槛在 MCP 层使用宿主 image store 测试实现验证引用与顺序，不能替代 AppCore 真实附件入库/模型发送的最终验收。
 
-第 5 步的完整跨层与交付验收仍需单独完成。
+### 第 5 步：跨层验证和交付
+
+- 复查真实连接选择、首次/重连初始化及工具发布链路：stdio 和 HTTP/SSE 均进入官方 SDK；自定义 transport 的握手兼容层也使用 SDK。宿主保留的无损 DTO、有界 IO、进程 owner、权限/审批与 catalog 不构成第二套协议会话；未发现隐式旧生产实现 fallback。
+- 原 `kernel_v2_e2e` 整体编译再次触发 LLVM 内存不足。先通过命令行 `--config profile.test.package.deepagent-app-core.debug=0` 关闭 AppCore 测试调试符号，库编译成功，整体测试程序仍超限；于是将九个既有 MCP 模块移到独立 `mcp_kernel_e2e` 测试入口，复用原模块与夹具，不复制用例或重复注册。原 canonical schema hash 测试 oracle 提取到共享 support；其他 kernel 测试保留原入口。不更改仓库 profile、系统页面文件或其他任务进程。
+- 新入口首次实际运行发现两项旧 wire 精确断言不接受 SDK 自动添加的 `_meta.progressToken`。依据本机 rmcp 3.12.0 `Peer::send_cancellable_request` 的统一请求路径与数值 token provider，明确检查 metadata 仅包含数值 progressToken，再严格比对原工具名、业务参数和恰好一次调用；没有删除生产 metadata、跳过用例或放宽业务行为断言。
+
+本步验证：
+
+- `cargo test -p deepagent-app-core --features web --offline -j 1 --config profile.test.package.deepagent-app-core.debug=0 --test mcp_kernel_e2e --test mcp_stdio_dispatch --test mcp_environment -- --test-threads=1`：**41 项通过、1 项子进程辅助测试按设计忽略**。其中 39 项独立 kernel MCP 回归全部通过，覆盖初始化拒绝与发布门槛、目录变化/冻结、发现与冷恢复、owner/alias/审批、真实 stdio 调用和取消、unknown outcome 不重放与持久化、图片真实入库/顺序/冷恢复后的 typed 模型输入、私有 metadata 隔离。Windows 链接器有既有 `LNK4098` 默认库冲突警告，但命令退出码为 0。
+- 最终串行复查 `cargo test -p deepagent-mcp --features http --offline -j 1 --target-dir target/mcp-sdk-step2 --quiet -- --test-threads=1`：186 项通过、2 项辅助测试按设计忽略；`cargo clippy -p deepagent-mcp --all-targets --features http --offline -j 1 --target-dir target/mcp-sdk-step2 -- -D warnings` 严格检查通过。
+- 对本次 workspace 命令刚编译的剩余 `kernel_v2_e2e` 程序直接执行 `mcp --test-threads=1`，另有 5 项通过、1 项 audit 按默认忽略，覆盖 instructions、名称冲突、静态 hook 拒绝与 schema 准入；随后显式执行 `pending_host_mcp_initialization_does_not_block_conversations --exact --ignored --test-threads=1` 也通过。本步 AppCore MCP 相关用例共 **47 项实际通过**；唯一未直接运行的是已由父用例启动的环境隔离子进程辅助入口。
+- `pnpm test:mcp-response-budget`：1 项通过；`node node_modules/typescript/bin/tsc --noEmit` 与 `node node_modules/vite/bin/vite.js build` 通过，Vite 的浏览器外置模块与大 chunk 警告保留，未调整打包策略。
+- `pnpm build` 已执行，在 `check-bundled-plugin-logos.test.cjs:16` 处因插件清单实际 9、断言预期 10 失败，后续链式检查未执行；该无关清单没有在本轮修改，不能将独立 TypeScript/Vite 成功描述为完整 build 通过。机器默认 pnpm/Node shim 指向未安装的 v24.18.1，验证改用已存在的 bundled pnpm 与 Node v24.22.3，只前置当前进程 PATH，未修改全局环境。
+- `cargo test --workspace --offline -j 1 --config profile.test.package.deepagent-app-core.debug=0 --quiet -- --test-threads=1` 已执行；降低调试符号并拆分 MCP 用例后，剩余 kernel 集成程序也完成编译/链接，但 AppCore 的 lib test 编译被既有 `subagent_runner/subagent_resume_tests.rs:449` 阻塞：构造 `TrackedSubagent` 缺少 `view` 字段（E0063）。命令退出码 101，未运行到全仓测试；该无关子代理测试未修改，不能宣称 workspace 全量通过。
+- `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --offline -j 1` 通过，实际检查 SDK MCP、AppCore 和 Tauri shell；桌面依赖启用 `web` 并选中 HTTP 支持，独立桌面 lockfile 也解析为 rmcp 3.12.0 与 sse-stream 0.2.6。此结果不是完整 Tauri 打包或运行交互验收。
+- `cargo fmt --all -- --check` 通过；`cargo tree -p deepagent-mcp --features http --offline -i rmcp` 确认单一 `rmcp 3.12.0`。任务 diff 与文档本地链接检查通过。
+- AppCore 定向严格 Clippy（`--test mcp_kernel_e2e --test kernel_v2_e2e -- -D warnings`）在现有 `src/subagent_view.rs:302` 的 `clippy::single_char_add_str` 告警处失败，未修改该无关代码；后续仅为诊断新测试入口显式豁免这一 lint 的检查不能等同于严格 Clippy 全通过。
+- `cargo clippy -p deepagent-app-core --features web --test mcp_kernel_e2e --offline -j 1 -- -D warnings -A clippy::single_char_add_str` 通过，记录为“显式豁免单项既有 lint 的定向诊断”，不将该豁免写入源码、CI 或仓库配置。
+
+未进行真实外部 Cua/REA 服务连接、桌面交互验收、Rust 1.88 或 Linux/macOS 构建；本轮不新增 computer-use 功能或权限档位。自动化夹具与生产宿主链路的成功不代表这些外部环境已经验收。
 
 ## 迁移中必须保留的边界
 
