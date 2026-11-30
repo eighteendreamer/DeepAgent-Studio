@@ -1,0 +1,214 @@
+//! Opt-in P2 acceptance. Only an owned synthetic native application receives input.
+use super::*;
+use deepagent_tools::{Tool, ToolOutput};
+use serde_json::Value;
+use std::process::{Child, Command};
+mod processes;
+
+struct NativeFixture {
+    child: Child,
+    root: tempfile::TempDir,
+    executable: PathBuf,
+    command_sequence: AtomicUsize,
+}
+
+impl NativeFixture {
+    fn launch() -> Self {
+        Self::launch_with_dpi("legacy")
+    }
+
+    fn launch_with_dpi(dpi: &str) -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let executable = root.path().join("fixture-editor.exe");
+        let compiler = PathBuf::from(std::env::var_os("WINDIR").unwrap())
+            .join("Microsoft.NET/Framework64/v4.0.30319/csc.exe");
+        std::fs::write(
+            root.path().join("fixture.cs"),
+            include_str!("../support/computer_desktop_fixture.cs"),
+        )
+        .unwrap();
+        let output = Command::new(compiler)
+            .current_dir(root.path())
+            .args(["/nologo", "/target:winexe", "/platform:x64"])
+            .arg(format!("/out:{}", executable.display()))
+            .args([
+                "/reference:System.Windows.Forms.dll",
+                "/reference:System.Drawing.dll",
+                "/reference:System.Web.Extensions.dll",
+            ])
+            .arg("fixture.cs")
+            .output()
+            .expect("P2 requires the Windows .NET Framework C# compiler");
+        assert!(
+            output.status.success(),
+            "fixture compile: {} {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let child = Command::new(&executable)
+            .arg(root.path())
+            .arg(dpi)
+            .spawn()
+            .unwrap();
+        Self {
+            child,
+            root,
+            executable,
+            command_sequence: AtomicUsize::new(0),
+        }
+    }
+
+    async fn state(&self) -> Value {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Ok(bytes) = std::fs::read(self.root.path().join("state.json")) {
+                    if let Ok(state) = serde_json::from_slice::<Value>(&bytes) {
+                        return state;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("native fixture must publish a state sample")
+    }
+
+    async fn until(&self, predicate: impl Fn(&Value) -> bool) -> Value {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let state = self.state().await;
+                if predicate(&state) {
+                    return state;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| {
+            panic!(
+                "native effect did not reach the independent oracle: {}",
+                std::fs::read_to_string(self.root.path().join("state.json")).unwrap_or_default()
+            )
+        })
+    }
+
+    async fn host(&self) -> Fixture {
+        self.state().await;
+        let mut fixture = Fixture::new(Some(PathBuf::from(
+            std::env::var_os("DEEPAGENT_CUA_TEST_ARCHIVE").expect("select verified official ZIP"),
+        )));
+        fixture.target = self.executable.clone();
+        fixture
+            .runtime
+            .install(resource::ID, Arc::new(|_, _| {}))
+            .await
+            .unwrap();
+        fixture.permit(true).await.unwrap();
+        fixture
+    }
+
+    async fn command(&self, command: &str) {
+        // Publish an immutable message: neither side rewrites a file while
+        // the other has it open (Windows does not allow that sharing race).
+        let sequence = self.command_sequence.fetch_add(1, Ordering::Relaxed);
+        let temporary = self.root.path().join(format!("command-{sequence:08}.tmp"));
+        let published = self.root.path().join(format!("command-{sequence:08}.txt"));
+        std::fs::write(&temporary, command).unwrap();
+        std::fs::rename(temporary, published).unwrap();
+        self.until(|state| state["applied"] == command).await;
+    }
+}
+
+impl Drop for NativeFixture {
+    fn drop(&mut self) {
+        // Only the Child handle created by this fixture is terminated.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+async fn call(tool: &dyn Tool, args: Value) -> ToolOutput {
+    let output = tool
+        .invoke(args.clone())
+        .await
+        .unwrap_or_else(|error| panic!("action {} rejected: {error}", args["action"]));
+    assert!(
+        output.ok,
+        "action {} failed: {}",
+        args["action"], output.value
+    );
+    if matches!(args["action"].as_str(), Some("type" | "key" | "click")) {
+        let receipt = structured(&output);
+        println!(
+            "synthetic native action receipt: action={} effect={} route={}",
+            args["action"], receipt["effect"], receipt["route"]
+        );
+    }
+    output
+}
+
+fn structured(output: &ToolOutput) -> &Value {
+    output
+        .value
+        .get("structuredContent")
+        .expect("preserve Driver structured content")
+}
+
+async fn observe(tool: &dyn Tool, pid: u32, window: u64) -> ToolOutput {
+    call(
+        tool,
+        json!({"action":"observe","pid":pid,"window_id":window}),
+    )
+    .await
+}
+
+fn token(output: &ToolOutput, label: &str) -> String {
+    let state = structured(output);
+    // Upstream's default is compact markdown. Its documented address is
+    // <snapshot_id>:<row index>; structured elements are an optional view.
+    let row = state["tree_markdown"]
+        .as_str()
+        .unwrap()
+        .lines()
+        .find(|row| row.contains(&format!("\"{label}\"")))
+        .expect("synthetic label must appear in the real accessibility tree");
+    let index = row
+        .split_once("- [")
+        .expect("actionable row")
+        .1
+        .split_once(']')
+        .unwrap()
+        .0
+        .parse::<u32>()
+        .unwrap();
+    format!("{}:{index}", state["snapshot_id"].as_str().unwrap())
+}
+
+fn unchanged(before: &Value, after: &Value) {
+    assert_eq!(
+        after["foreground"], before["foreground"],
+        "background operation must not steal focus"
+    );
+    assert_eq!(
+        after["cursor"], before["cursor"],
+        "background operation must not move the pointer"
+    );
+}
+
+fn retired(host: &Fixture, processes: &[processes::Process]) {
+    assert!(host.service.status().active_runs.is_empty());
+    assert!(
+        processes.iter().all(|process| !process.running()),
+        "all owned Driver/helper processes must exit before cleanup returns"
+    );
+    assert_eq!(
+        std::fs::read_dir(host.root.path().join("control"))
+            .unwrap()
+            .count(),
+        0
+    );
+}
+
+mod actions;
+mod lifecycle;
+mod pixels;

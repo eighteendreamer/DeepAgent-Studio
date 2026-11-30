@@ -1,6 +1,7 @@
 //! Host authorization/ownership regression tests. Real Cua tests never read a
-//! user's desktop: the authorized executable is a non-running temporary copy.
+//! user's desktop. P2 native input tests run only against an owned synthetic app.
 #![cfg(windows)]
+mod computer_control_desktop;
 use async_trait::async_trait;
 use deepagent_app_core::{
     approval_bridge::{ApprovalScope, ChannelApprovalGate, PendingApprovals},
@@ -233,6 +234,42 @@ async fn pending_authorization_is_cancelled_by_stop_and_cannot_be_widened() {
     let _ = pending.resolve_approved(&request.call_id, true);
     assert!(authorization.await.unwrap().is_err());
     assert!(f.settings.computer_grant().unwrap().is_none());
+}
+
+#[tokio::test]
+#[ignore = "requires the verified official Driver archive; no windows are opened"]
+async fn scroll_limits_reject_out_of_contract_amount_before_driver_startup() {
+    let f = Fixture::new(Some(PathBuf::from(
+        std::env::var_os("DEEPAGENT_CUA_TEST_ARCHIVE").unwrap(),
+    )));
+    f.runtime
+        .install(resource::ID, Arc::new(|_, _| {}))
+        .await
+        .unwrap();
+    f.permit(true).await.unwrap();
+    let tool = f
+        .service
+        .tool_for_run(
+            "p2",
+            "scroll-contract",
+            ApprovalPolicy::FullAccess,
+            true,
+            false,
+        )
+        .unwrap();
+    // Reviewed 0.69.0 platform-windows/src/tools/scroll.rs declares maximum=50.
+    assert_eq!(
+        tool.descriptor().parameters["properties"]["amount"]["maximum"],
+        50
+    );
+    for amount in [0, 51, 100] {
+        assert!(tool.validate_input(json!({"action":"scroll","pid":1,"window_id":1,"direction":"down","amount":amount,"x":1,"y":1})).is_err(),"reject amount {amount} before dispatch");
+    }
+    for amount in [1, 50] {
+        assert!(tool.validate_input(json!({"action":"scroll","pid":1,"window_id":1,"direction":"down","amount":amount,"x":1,"y":1})).is_ok());
+    }
+    assert!(f.service.status().active_runs.is_empty());
+    assert!(!f.root.path().join("control").exists());
 }
 
 #[tokio::test]

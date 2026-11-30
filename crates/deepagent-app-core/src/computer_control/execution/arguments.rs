@@ -1,6 +1,9 @@
 //! Small host protocol. Driver fields are mapped only after schema discovery.
 use super::*;
 
+// Fixed Driver 0.69.0: platform-windows/src/tools/scroll.rs input schema.
+const MAX_SCROLL_AMOUNT: u64 = 50;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ComputerCall {
@@ -33,6 +36,12 @@ impl ComputerCall {
         }
         if self.text.as_ref().is_some_and(|text| text.len() > 64000) {
             return Err(CoreError::invalid("computer input text is too long"));
+        }
+        if self
+            .amount
+            .is_some_and(|amount| !(1..=MAX_SCROLL_AMOUNT).contains(&amount))
+        {
+            return Err(CoreError::invalid("scroll amount must be between 1 and 50"));
         }
         Ok(())
     }
@@ -149,7 +158,7 @@ impl ComputerCall {
                     .y
                     .ok_or_else(|| CoreError::invalid("scroll requires y"))?
                     .into();
-                args["amount"] = self.amount.unwrap_or(3).clamp(1, 100).into();
+                args["amount"] = self.amount.unwrap_or(3).into();
             }
             _ => return Err(CoreError::invalid("unsupported computer action")),
         }
@@ -188,6 +197,6 @@ impl ComputerCall {
             "action":{"type":"string","enum":actions},"pid":{"type":"integer","minimum":1},"window_id":{"type":"integer","minimum":1},
             "element_token":{"type":"string"},"capture_id":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},
             "text":{"type":"string","maxLength":16000},"key":{"type":"string"},"direction":{"type":"string","enum":["up","down","left","right"]},
-            "amount":{"type":"integer","minimum":1,"maximum":100},"screenshot":{"type":"boolean","default":false}}})
+            "amount":{"type":"integer","minimum":1,"maximum":MAX_SCROLL_AMOUNT},"screenshot":{"type":"boolean","default":false}}})
     }
 }

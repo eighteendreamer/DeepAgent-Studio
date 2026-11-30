@@ -1,0 +1,150 @@
+// Owned native UI test target, never shipped. Cua is the only input driver.
+using System;
+using System.Drawing;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+[assembly: AssemblyTitle("Native acceptance fixture")]
+[assembly: AssemblyProduct("Native acceptance fixture")]
+[assembly: AssemblyVersion("1.0.0.0")]
+
+sealed class ProbeEditor : TextBox
+{
+    public string BlockWriteMarker;
+    public int WriteDispatches;
+    protected override void WndProc(ref Message message)
+    {
+        if (message.Msg == 0x000C) WriteDispatches++; // Native write oracle.
+        if (message.Msg == 0x000C && BlockWriteMarker != null) { // WM_SETTEXT
+            string marker = BlockWriteMarker; BlockWriteMarker = null;
+            File.WriteAllText(marker, "input-dispatched");
+            System.Threading.Thread.Sleep(8000);
+        }
+        base.WndProc(ref message);
+    }
+}
+
+sealed class TestWindow : Form
+{
+    public readonly ProbeEditor Editor;
+    public readonly Label Result;
+    public readonly Button Calculate;
+    public readonly Panel PixelMarker;
+    public int Clicks;
+    public string BlockMarker;
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override void WndProc(ref Message message)
+    {
+        if (message.Msg == 0x003D && BlockMarker != null) { // WM_GETOBJECT
+            string marker = BlockMarker; BlockMarker = null;
+            File.WriteAllText(marker, "entered");
+            System.Threading.Thread.Sleep(8000); // Bounded unresponsive UIA target.
+        }
+        base.WndProc(ref message);
+    }
+
+    public TestWindow(int index)
+    {
+        Text = "Cua acceptance - identical title";
+        StartPosition = FormStartPosition.Manual;
+        Location = new Point(40 + index * 460, 90);
+        ClientSize = new Size(430, 260);
+        Editor = new ProbeEditor {
+            Name = "editor", AccessibleName = "Synthetic editor", Multiline = true,
+            AcceptsReturn = true, ScrollBars = ScrollBars.Vertical,
+            Bounds = new Rectangle(15, 15, 395, 135), Text = "seed-" + index
+        };
+        Calculate = new Button {
+            Name = "calculate", AccessibleName = "Calculate 18 plus 24",
+            Text = "18 + 24", Bounds = new Rectangle(15, 170, 160, 36)
+        };
+        Result = new Label { Text = "Pending", Bounds = new Rectangle(190, 175, 180, 30) };
+        PixelMarker = new Panel { BackColor = Color.Magenta, Bounds = new Rectangle(350, 210, 35, 25) };
+        Calculate.Click += delegate { Clicks++; Result.Text = (18 + 24).ToString(); };
+        Controls.Add(Editor); Controls.Add(Calculate); Controls.Add(Result); Controls.Add(PixelMarker);
+    }
+}
+
+static class Program
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct Point { public int x; public int y; }
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+
+    [STAThread]
+    static void Main(string[] args)
+    {
+        // Only files below the fresh directory supplied by this test are used.
+        string root = Path.GetFullPath(args[0]);
+        if (args.Length > 1 && args[1] == "aware" && !SetProcessDpiAwarenessContext(new IntPtr(-4)))
+            throw new InvalidOperationException("fixture could not enter per-monitor V2 DPI awareness");
+        Application.EnableVisualStyles();
+        var windows = new[] { new TestWindow(0), new TestWindow(1) };
+        var context = new ApplicationContext();
+        foreach (var window in windows) window.Show();
+        var cover = new TestWindow(2);
+        cover.Text = "Synthetic occluder";
+        cover.Location = windows[0].Location;
+        cover.ClientSize = windows[0].ClientSize;
+        var json = new JavaScriptSerializer();
+        string applied = "";
+        var timer = new Timer { Interval = 50 };
+        timer.Tick += delegate {
+            string[] commands = Directory.GetFiles(root, "command-*.txt");
+            Array.Sort(commands, StringComparer.Ordinal);
+            if (commands.Length > 0) {
+                string command = File.ReadAllText(commands[commands.Length - 1]);
+                if (command != applied) {
+                    var parts = command.Split(':');
+                    int index = Int32.Parse(parts[1]);
+                    if (parts[0] == "minimize") windows[index].WindowState = FormWindowState.Minimized;
+                    else if (parts[0] == "restore") windows[index].WindowState = FormWindowState.Normal;
+                    else if (parts[0] == "close") windows[index].Close();
+                    else if (parts[0] == "cover") cover.Show();
+                    else if (parts[0] == "uncover") cover.Hide();
+                    else if (parts[0] == "block") windows[index].BlockMarker = Path.Combine(root, "blocked");
+                    else if (parts[0] == "block-input") windows[index].Editor.BlockWriteMarker = Path.Combine(root, "blocked");
+                    else if (parts[0] == "monitor") {
+                        var bounds = Screen.AllScreens[Int32.Parse(parts[2])].WorkingArea;
+                        windows[index].Location = new System.Drawing.Point(bounds.Left + 25, bounds.Top + 80);
+                    }
+                    applied = command;
+                }
+            }
+            Point cursor; GetCursorPos(out cursor);
+            var rows = new object[windows.Length];
+            for (int i = 0; i < windows.Length; i++) {
+                var window = windows[i];
+                Rectangle button = window.IsDisposed ? Rectangle.Empty : window.Calculate.RectangleToScreen(window.Calculate.ClientRectangle);
+                Rectangle marker = window.IsDisposed ? Rectangle.Empty : window.PixelMarker.RectangleToScreen(window.PixelMarker.ClientRectangle);
+                rows[i] = new { hwnd = window.IsDisposed ? 0 : window.Handle.ToInt64(),
+                    text = window.Editor.IsDisposed ? "" : window.Editor.Text,
+                    result = window.Result.IsDisposed ? "" : window.Result.Text,
+                    clicks = window.Clicks, writes = window.Editor.WriteDispatches, minimized = window.WindowState == FormWindowState.Minimized,
+                    closed = window.IsDisposed,
+                    bounds = new { x = window.Left, y = window.Top, width = window.Width, height = window.Height },
+                    button = new { x = button.Left + button.Width / 2, y = button.Top + button.Height / 2 },
+                    marker = new { x = marker.Left + marker.Width / 2, y = marker.Top + marker.Height / 2 }
+                };
+            }
+            float dpi;
+            using (var graphics = windows[1].CreateGraphics()) dpi = graphics.DpiX;
+            string state = json.Serialize(new {
+                pid = System.Diagnostics.Process.GetCurrentProcess().Id,
+                windows = rows, applied = applied,
+                foreground = GetForegroundWindow().ToInt64(), cursor = new[] { cursor.x, cursor.y },
+                dpi = dpi, monitors = Screen.AllScreens.Length
+            });
+            try { File.WriteAllText(Path.Combine(root, "state.json"), state); }
+            catch (IOException) { /* Reader retries the next atomic logical sample. */ }
+        };
+        timer.Start();
+        Application.Run(context);
+        timer.Dispose();
+    }
+}

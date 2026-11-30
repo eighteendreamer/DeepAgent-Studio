@@ -139,3 +139,19 @@ async fn input_without_observing_the_exact_window_never_dispatches() {
         assert!(tool.0.cancel.is_cancelled());
     }
 }
+
+#[tokio::test]
+async fn scroll_amount_matches_reviewed_driver_contract_without_starting_a_process() {
+    let (root, _host, tool) = fixture();
+    assert_eq!(
+        tool.descriptor().parameters["properties"]["amount"]["maximum"],
+        50
+    );
+    for amount in [0, 51, 100] {
+        assert!(tool.validate_input(json!({"action":"scroll","pid":1,"window_id":2,"direction":"down","amount":amount,"x":1,"y":1})).is_err());
+    }
+    for amount in [1, 50] {
+        assert!(tool.validate_input(json!({"action":"scroll","pid":1,"window_id":2,"direction":"down","amount":amount,"x":1,"y":1})).is_ok());
+    }
+    assert!(!root.path().join("control").exists());
+}
