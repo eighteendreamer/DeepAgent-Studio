@@ -80,14 +80,13 @@ export function ComputerSettings() {
     : status.stopped ? text("stopped") : status.active_runs.length ? text("controlling") : text("ready");
   const diagnostic = error || status?.error;
 
-  return <div className="space-y-5 pb-20">
-    <div><h1 className="mb-1 text-2xl font-semibold text-text-base">{text("title")}</h1>
-      <p className="text-sm text-text-secondary">{text("desc")}</p></div>
+  return <div className="space-y-4 pb-8">
+    <h1 className="text-2xl font-semibold text-text-base">{text("title")}</h1>
     {diagnostic && <div role="alert" className="rounded-lg border border-red-200 p-3 text-sm text-red-600">{diagnostic}</div>}
     <Section title={text("component")}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3"><Monitor className="h-6 w-6 text-primary" />
-          <div><p className="text-sm font-medium">Cua Driver {status?.driver_version ?? "0.69.0"}</p>
+        <div className="flex min-w-0 items-center gap-3"><Monitor className="h-6 w-6 shrink-0 text-primary" />
+          <div className="min-w-0"><p className="break-words text-sm font-medium">Cua Driver {status?.driver_version ?? "0.69.0"}</p>
             <p role="status" className="text-sm text-text-secondary">{stateLabel}</p></div></div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" disabled={busy || installing} onClick={() => void act(() => read(true))}><RefreshCw className="mr-1 h-4 w-4" />{text("refresh")}</Button>
@@ -97,59 +96,72 @@ export function ComputerSettings() {
         </div>
       </div>
       {installing && progress && <p className="mt-2 text-xs text-text-secondary">{progress.total ? `${Math.round(progress.downloaded / progress.total * 100)}%` : `${Math.round(progress.downloaded / 1024)} KB`}</p>}
-      <p className="mt-3 text-xs leading-relaxed text-text-secondary">{text("backgroundInfo")}</p>
     </Section>
     <Section title={text("application")}>
-      <p className="mb-3 text-sm text-text-secondary">{text("applicationInfo")}</p>
-      <Label htmlFor="computer-executable">{text("executable")}</Label>
-      <Input id="computer-executable" value={path} onChange={event => setPath(event.target.value)} placeholder="C:\Windows\System32\notepad.exe" className="mt-1" disabled={busy} />
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Select value={access} onValueChange={value => { if (value) setAccess(value); }}>
-          <SelectTrigger aria-label={text("access")} className="w-48" disabled={busy}><SelectValue placeholder={access === "control" ? text("observeAndControl") : text("observe")} /></SelectTrigger>
-          <SelectContent><SelectItem value="observe">{text("observe")}</SelectItem><SelectItem value="control">{text("observeAndControl")}</SelectItem></SelectContent>
-        </Select>
-        <Button disabled={busy || !path.trim() || !status?.plugin_enabled || !status.driver_verified || !status.policy_allowed} onClick={() => void act(() => computerAuthorize(path.trim(), access === "control"))}><ShieldCheck className="mr-1 h-4 w-4" />{text("authorize")}</Button>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-0 flex-[1_1_18rem] space-y-1.5">
+          <Label htmlFor="computer-executable">{text("executable")}</Label>
+          <Input id="computer-executable" value={path} onChange={event => setPath(event.target.value)} placeholder="C:\Windows\System32\notepad.exe" disabled={busy} />
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="w-44 space-y-1.5">
+            <Label htmlFor="computer-access">{text("access")}</Label>
+            <Select value={access} onValueChange={value => { if (value) setAccess(value); }}>
+              <SelectTrigger id="computer-access" aria-label={text("access")} className="h-10 w-full" disabled={busy}><SelectValue placeholder={access === "control" ? text("observeAndControl") : text("observe")} /></SelectTrigger>
+              <SelectContent><SelectItem value="observe">{text("observe")}</SelectItem><SelectItem value="control">{text("observeAndControl")}</SelectItem></SelectContent>
+            </Select>
+          </div>
+          <Button className="h-10" disabled={busy || !path.trim() || !status?.plugin_enabled || !status.driver_verified || !status.policy_allowed} onClick={() => void act(() => computerAuthorize(path.trim(), access === "control"))}><ShieldCheck className="h-4 w-4" />{text("authorize")}</Button>
+        </div>
       </div>
-      <p className="mt-3 text-xs text-text-secondary">{text("policyInfo")}</p>
-    </Section>
-    <Section title={text("authorization")}>
-      {status?.grant ? <div className="space-y-2 text-sm">
-        <p className="break-all font-mono">{status.grant.executable}</p>
-        <p className="text-text-secondary">{status.grant.control ? text("observeAndControl") : text("observe")} · {text("expires")} {new Date(status.grant.expires_at).toLocaleString()}</p>
+      {status?.grant && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border-theme pt-3 text-sm">
+        <div className="min-w-0 space-y-1">
+          <p className="break-all font-mono">{status.grant.executable}</p>
+          <p className="text-text-secondary">{status.grant.control ? text("observeAndControl") : text("observe")} · {text("expires")} {new Date(status.grant.expires_at).toLocaleString()}</p>
+        </div>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => computerRevoke("desktop"))}>{text("revoke")}</Button>
-      </div> : <p className="text-sm text-text-secondary">{text("none")}</p>}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border-theme pt-3">
-        <p className="text-sm text-text-secondary">{status?.active_runs.length ? `${text("activeRuns")} ${status.active_runs.length}` : text("noControl")}</p>
-        <Button variant="destructive" size="sm" onClick={() => void act(() => computerRevoke())}><Square className="mr-1 h-3 w-3" />{text("stopAll")}</Button>
-      </div>
+      </div>}
     </Section>
     <Section title={text("browser")}>
-      <p className="mb-3 text-sm text-text-secondary">{text("browserInfo")}</p>
-      <Label htmlFor="computer-browser-executable">{text("browserExecutable")}</Label>
-      <Input id="computer-browser-executable" value={browserPath} onChange={event => setBrowserPath(event.target.value)}
-        placeholder="C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" className="mt-1 mb-3" disabled={busy} />
-      <Label htmlFor="computer-browser-origins">{text("origins")}</Label>
-      <Textarea id="computer-browser-origins" value={origins} onChange={event => setOrigins(event.target.value)}
-        placeholder={"https://example.com\nhttp://localhost:8023"} className="mt-1 min-h-24 font-mono text-sm" disabled={busy} />
-      <p className="mt-2 text-xs text-text-secondary">{text("originsInfo")}</p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Select value={browserAccess} onValueChange={value => { if (value) setBrowserAccess(value); }}>
-          <SelectTrigger aria-label={text("browserAccess")} className="w-48" disabled={busy}><SelectValue placeholder={browserAccess === "control" ? text("observeAndControl") : text("observe")} /></SelectTrigger>
-          <SelectContent><SelectItem value="observe">{text("observe")}</SelectItem><SelectItem value="control">{text("observeAndControl")}</SelectItem></SelectContent>
-        </Select>
-        <Button disabled={busy || !browserPath.trim() || !origins.trim() || !status?.plugin_enabled || !status.driver_verified || !status.policy_allowed}
-          onClick={() => void act(() => computerAuthorize(browserPath.trim(), browserAccess === "control", origins.split(/\r?\n/).map(value => value.trim()).filter(Boolean)))}>
-          <ShieldCheck className="mr-1 h-4 w-4" />{text("authorizeBrowser")}
-        </Button>
+      <div className="space-y-1.5">
+        <Label htmlFor="computer-browser-executable">{text("browserExecutable")}</Label>
+        <Input id="computer-browser-executable" value={browserPath} onChange={event => setBrowserPath(event.target.value)}
+          placeholder="C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" disabled={busy} />
       </div>
-      {status?.browser_grant ? <div className="mt-4 space-y-2 border-t border-border-theme pt-3 text-sm">
-        <p className="break-all font-mono">{status.browser_grant.executable}</p>
-        <p className="text-text-secondary">{text("isolatedProfile")} · {status.browser_grant.control ? text("observeAndControl") : text("observe")}</p>
-        <ul className="space-y-1">{status.browser_grant.origins.map(origin => <li key={origin} className="break-all font-mono">{origin}</li>)}</ul>
-        <p className="text-text-secondary">{text("expires")} {new Date(status.browser_grant.expires_at).toLocaleString()}</p>
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <div className="min-w-0 flex-[1_1_18rem] space-y-1.5">
+          <Label htmlFor="computer-browser-origins">{text("origins")}</Label>
+          <Textarea id="computer-browser-origins" value={origins} onChange={event => setOrigins(event.target.value)}
+            placeholder={"https://example.com\nhttp://localhost:8023"} className="min-h-24 font-mono text-sm" disabled={busy} />
+        </div>
+        <div className="w-48 max-w-full space-y-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="computer-browser-access">{text("browserAccess")}</Label>
+            <Select value={browserAccess} onValueChange={value => { if (value) setBrowserAccess(value); }}>
+              <SelectTrigger id="computer-browser-access" aria-label={text("browserAccess")} className="h-10 w-full" disabled={busy}><SelectValue placeholder={browserAccess === "control" ? text("observeAndControl") : text("observe")} /></SelectTrigger>
+              <SelectContent><SelectItem value="observe">{text("observe")}</SelectItem><SelectItem value="control">{text("observeAndControl")}</SelectItem></SelectContent>
+            </Select>
+          </div>
+          <Button className="h-10 w-full" disabled={busy || !browserPath.trim() || !origins.trim() || !status?.plugin_enabled || !status.driver_verified || !status.policy_allowed}
+            onClick={() => void act(() => computerAuthorize(browserPath.trim(), browserAccess === "control", origins.split(/\r?\n/).map(value => value.trim()).filter(Boolean)))}>
+            <ShieldCheck className="h-4 w-4" />{text("authorizeBrowser")}
+          </Button>
+        </div>
+      </div>
+      {status?.browser_grant && <div className="mt-4 flex flex-wrap items-start justify-between gap-3 border-t border-border-theme pt-3 text-sm">
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="break-all font-mono">{status.browser_grant.executable}</p>
+          <p className="text-text-secondary">{text("isolatedProfile")} · {status.browser_grant.control ? text("observeAndControl") : text("observe")}</p>
+          <ul className="space-y-1">{status.browser_grant.origins.map(origin => <li key={origin} className="break-all font-mono">{origin}</li>)}</ul>
+          <p className="text-text-secondary">{text("expires")} {new Date(status.browser_grant.expires_at).toLocaleString()}</p>
+        </div>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => computerRevoke("browser"))}>{text("revokeBrowser")}</Button>
-      </div> : <p className="mt-3 text-sm text-text-secondary">{text("none")}</p>}
+      </div>}
     </Section>
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-theme pt-4">
+      <p role="status" className="text-sm text-text-secondary">{status?.active_runs.length ? `${text("activeRuns")} ${status.active_runs.length}` : text("noControl")}</p>
+      <Button variant="destructive" size="sm" onClick={() => void act(() => computerRevoke())}><Square className="h-3 w-3" />{text("stopAll")}</Button>
+    </div>
     {approval && <ApprovalDialog request={approval} onApprove={() => void answer(true)} onReject={() => void answer(false)} />}
   </div>;
 }
