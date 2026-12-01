@@ -54,7 +54,7 @@ function StandardToolRow({ tool }: { tool: ToolCall }) {
       {summary.kind === "read" && summary.description && <span className="shrink-0 text-[11px] text-text-secondary">{summary.description}</span>}
       <span className="ml-auto flex shrink-0 items-center gap-2 text-[11px]">
         <span className={status.className}>{status.label}</span>
-        {typeof tool.durationMs === "number" && <span className="tabular-nums text-text-secondary/70">{formatMs(tool.durationMs)}</span>}
+        {typeof tool.durationMs === "number" && <span className="tabular-nums text-text-secondary">{formatMs(tool.durationMs)}</span>}
         {canOpen && <ChevronRight size={12} className={"text-text-secondary/60 transition-transform " + (open ? "rotate-90" : "")} />}
       </span>
     </Button>

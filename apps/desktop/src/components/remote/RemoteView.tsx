@@ -212,7 +212,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
   const tabButtonClassName = (active: boolean) =>
     `flex h-[26px] shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12px] transition-colors ${
       active
-        ? "bg-white text-text-base shadow-sm"
+        ? "bg-bg-base text-text-base shadow-sm"
         : "text-text-secondary hover:bg-hover-bg hover:text-text-base"
     }`;
 

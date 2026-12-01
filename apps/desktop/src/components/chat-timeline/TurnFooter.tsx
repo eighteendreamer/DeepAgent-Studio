@@ -37,7 +37,7 @@ export function TurnFooter({
 
   return (
     <>
-      <div className="mt-2 flex min-h-7 items-center justify-between gap-3 text-[11.5px] text-text-secondary opacity-80 transition group-hover/message:opacity-100">
+      <div className="mt-2 flex min-h-7 items-center justify-between gap-3 text-[11.5px] text-text-secondary">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
           {usage && (
             <>

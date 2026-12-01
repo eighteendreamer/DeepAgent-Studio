@@ -113,7 +113,7 @@ export function ToolLauncherPanel<T extends ToolLauncherCard>({
                   </div>
                   <span className="truncate text-[13px] font-medium text-text-base">{translatedTitle}</span>
                   {shortcut ? (
-                    <span className="font-mono text-[11px] tracking-wide text-text-secondary/60">{shortcut}</span>
+                    <span className="font-mono text-[11px] tracking-wide text-text-secondary">{shortcut}</span>
                   ) : (
                     <span className="w-0" />
                   )}
@@ -169,7 +169,7 @@ export function ToolLauncherPanel<T extends ToolLauncherCard>({
                     </div>
                     <div className="flex items-center justify-end gap-2">
                       {shortcut && (
-                        <span className="hidden text-[11px] font-mono tracking-wide text-text-secondary/60 xl:inline">
+                        <span className="hidden text-[11px] font-mono tracking-wide text-text-secondary xl:inline">
                           {shortcut}
                         </span>
                       )}

@@ -36,6 +36,7 @@ function group(file) {
   return '其他共享及独立组件';
 }
 const grayToken = /^(?:text-(?:text-(?:secondary|tertiary|muted)|muted-foreground|(?:gray|slate|zinc|neutral|stone)-[1-9]00)(?:\/[^\s]+)?|text-\[(?:#(?:[0-9a-f]{3,8})|(?:rgba?|color-mix)\()[^\s]*\])$/i;
+const configuredColors = new Set(Object.keys(load('../tailwind.config.js').default.theme.extend.colors));
 const rows = [];
 for (const file of files) {
   const text = fs.readFileSync(file, 'utf8');
@@ -67,7 +68,10 @@ for (const file of files) {
       if (baseGray.length && hover.length) add(node.getStart(), 'interaction_darkens', [...baseGray,...hover].join(' '), element);
       if (opacity.length) add(node.getStart(), 'opacity_site', opacity.join(' '), element);
       if (baseGray.length && opacity.some(token => !token.includes(':'))) add(node.getStart(), 'gray_plus_opacity', [...baseGray,...opacity].join(' '), element);
-      const unknown = tokens.filter(token=>/^text-text-(?:tertiary|muted)(?:\/|$)/.test(token.split(':').at(-1)));
+      const unknown = tokens.filter(token => {
+        const base = token.split(':').at(-1).split('/')[0];
+        return /^text-text-(?:tertiary|muted)$/.test(base) && !configuredColors.has(base.slice(5));
+      });
       if (unknown.length) add(node.getStart(), 'unconfigured_token', unknown.join(' '), element);
     }
     ts.forEachChild(node, visit);
@@ -95,8 +99,8 @@ for (const preset of BUILTIN_PRESETS) for (const [variant,palette] of Object.ent
   const tokens=paletteToTokens(palette), muted=tokens['--theme-text-secondary'];
   const rgb=colorUtils.parseHex(muted), bg=colorUtils.parseHex(palette.background);
   const opacityColor=a=>colorUtils.formatHex({r:rgb.r*a+bg.r*(1-a),g:rgb.g*a+bg.g*(1-a),b:rgb.b*a+bg.b*(1-a)});
-  contrast.push({preset:preset.id,variant,foreground:palette.foreground,muted,background:palette.background,
-    main:colorUtils.contrastRatio(palette.foreground,palette.background),secondary:colorUtils.contrastRatio(muted,palette.background),
+  contrast.push({preset:preset.id,variant,foreground:tokens['--theme-fg'],muted,background:palette.background,
+    main:colorUtils.contrastRatio(tokens['--theme-fg'],palette.background),secondary:colorUtils.contrastRatio(muted,palette.background),
     secondary80:colorUtils.contrastRatio(opacityColor(.8),palette.background),secondary60:colorUtils.contrastRatio(opacityColor(.6),palette.background)});
 }
 fs.mkdirSync(out,{recursive:true});

@@ -1,4 +1,4 @@
-import { mixHex, parseHex } from "./colorUtils";
+import { formatHex, mixHex, parseHex, relativeLuminance } from "./colorUtils";
 import { fontStack } from "./themeFonts";
 import type { ThemePalette, ThemePreferences } from "./themeTypes";
 
@@ -24,6 +24,39 @@ function contrastBlend(
 
 function semanticColor(value?: string): string {
   return value && parseHex(value) ? value : "";
+}
+
+// Local design: preserve readable inks, otherwise find the nearest blend toward
+// black/white that works on the theme's text surfaces. Run only on theme changes.
+function readableText(color: string, surfaces: string[]): string {
+  const ink = parseHex(color);
+  if (!ink) return color;
+  const backgrounds = surfaces.map(parseHex).filter(value => value !== null)
+    .map(relativeLuminance);
+  const score = (rgb: typeof ink) => {
+    const luminance = relativeLuminance(rgb);
+    return Math.min(...backgrounds.map(background =>
+      (Math.max(luminance, background) + 0.05) / (Math.min(luminance, background) + 0.05)));
+  };
+  let best = color;
+  let bestScore = score(ink);
+  if (bestScore >= 4.5) return color;
+  // Bounded, quantized to 8-bit colors; also handles custom themes whose chosen
+  // foreground is itself unreadable. Do not mutate the user's saved palette.
+  for (let step = 1; step <= 255; step++) {
+    for (const endpoint of [0, 255]) {
+      const blend = (channel: number) => Math.round(channel + (endpoint - channel) * step / 255);
+      const candidate = { r: blend(ink.r), g: blend(ink.g), b: blend(ink.b) };
+      const ratio = score(candidate);
+      if (ratio >= 4.5) return formatHex(candidate);
+      if (ratio > bestScore) {
+        best = formatHex(candidate);
+        bestScore = ratio;
+      }
+    }
+  }
+  // Contradictory custom surface colors may have no common compliant ink.
+  return best;
 }
 
 export function paletteToTokens(palette: ThemePalette): Record<string, string> {
@@ -68,14 +101,15 @@ export function paletteToTokens(palette: ThemePalette): Record<string, string> {
     0.12,
     0.35,
   );
+  const textSurfaces = [background, sidebar, palette.elevated, hover, selection];
   return {
     "--theme-accent": palette.accent,
     "--theme-accent-hover": palette.accentHover,
     "--theme-bg": palette.background,
     "--theme-sidebar": sidebar,
     "--theme-elevated": palette.elevated,
-    "--theme-fg": palette.foreground,
-    "--theme-text-secondary": foregroundMuted,
+    "--theme-fg": readableText(foreground, textSurfaces),
+    "--theme-text-secondary": readableText(foregroundMuted, textSurfaces),
     "--theme-border": border,
     "--theme-hover": hover,
     "--theme-selection": selection,

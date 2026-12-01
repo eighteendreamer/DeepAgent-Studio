@@ -100,7 +100,7 @@ export function SidebarPluginHeader({
               const title = explicitLabel(tab.title, tab.type) ||
                 t(`chatView.tools.${tab.type}`, { defaultValue: toolLabel(tab.type) });
               if (tab.subagent) return (
-                <div key={tab.id} className={`group flex h-6 shrink-0 items-center gap-0.5 rounded-md ${active ? "bg-ui-tint text-text-base" : "text-text-secondary hover:bg-ui-tint"}`}>
+                <div key={tab.id} className={`group flex h-6 shrink-0 items-center gap-0.5 rounded-md text-text-base ${active ? "bg-ui-tint" : "hover:bg-ui-tint"}`}>
                   <Button variant="ghost" aria-pressed={active} onClick={() => onSelectTab(tab.id)}
                     className="h-6 max-w-[145px] gap-1.5 rounded-md px-2 py-0 text-[12px] hover:bg-transparent">
                     <Bot className="size-3.5 shrink-0" aria-hidden="true" /><span className="truncate">{title}</span>
@@ -118,7 +118,7 @@ export function SidebarPluginHeader({
                   className={`group relative flex h-6 min-w-[74px] max-w-[180px] flex-shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors ${
                     active
                       ? "bg-ui-tint font-medium text-text-base"
-                      : "text-text-secondary hover:bg-ui-tint hover:text-text-base"
+                      : "text-text-base hover:bg-ui-tint"
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={1.8} aria-hidden="true" />

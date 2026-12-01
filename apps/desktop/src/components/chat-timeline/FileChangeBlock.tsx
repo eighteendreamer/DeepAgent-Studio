@@ -35,7 +35,7 @@ export function FileChangeBlock({ change, path }: { change: FileChange; path: st
     {diff ? <CodeBlockContent aria-label="代码变更">
       {diff.lines.map((item, index) => <CodeBlockLine key={index}
         variant={item.kind === "context" ? "default" : item.kind}
-        gutter={<span aria-hidden="true" className="mr-3 inline-flex shrink-0 select-none gap-2 text-right tabular-nums text-text-secondary/60">
+        gutter={<span aria-hidden="true" className="mr-3 inline-flex shrink-0 select-none gap-2 text-right tabular-nums text-text-secondary">
           {change.startLine !== undefined && <><span className="w-7">{line(item.old_line)}</span><span className="w-7">{line(item.new_line)}</span></>}
           <span className="w-3">{item.kind === "added" ? "+" : item.kind === "removed" ? "−" : " "}</span>
         </span>}>{item.content}</CodeBlockLine>)}

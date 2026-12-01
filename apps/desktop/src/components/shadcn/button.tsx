@@ -16,9 +16,9 @@ const variantClasses: Record<ButtonVariant, string> = {
   // hard-coded text-white / hover:bg-black renders an unreadable white pill
   // on light-on-dark foreground tokens.
   default: "bg-text-base text-[color:var(--theme-bg)] shadow-sm hover:opacity-90 focus-visible:opacity-90",
-  secondary: "bg-gray-100 text-text-base hover:bg-gray-200 focus-visible:bg-gray-200",
-  outline: "border border-border-theme bg-white text-text-base shadow-sm hover:bg-gray-50 focus-visible:bg-gray-50",
-  ghost: "text-text-secondary hover:bg-gray-100 hover:text-text-base focus-visible:bg-ui-tint-strong focus-visible:text-text-base",
+  secondary: "bg-hover-bg text-text-base hover:bg-ui-tint-strong focus-visible:bg-ui-tint-strong",
+  outline: "border border-border-theme bg-bg-base text-text-base shadow-sm hover:bg-hover-bg focus-visible:bg-hover-bg",
+  ghost: "text-text-base hover:bg-hover-bg focus-visible:bg-ui-tint-strong",
   destructive: "bg-red-600 text-white shadow-sm hover:bg-red-700 focus-visible:bg-red-700",
 };
 
@@ -39,6 +39,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         "inline-flex shrink-0 items-center justify-center gap-2 rounded-lg font-medium outline-none transition-colors disabled:pointer-events-none disabled:opacity-45",
         variantClasses[variant],
         sizeClasses[size],
+        variant === "ghost" && size === "icon" && "text-text-secondary hover:text-text-base focus-visible:text-text-base",
         className,
       )}
       {...props}

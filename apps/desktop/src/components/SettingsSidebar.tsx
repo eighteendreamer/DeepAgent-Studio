@@ -77,7 +77,7 @@ export function SettingsSidebar({ onBack, activeCategoryId, onSelectCategory }: 
       <div className="px-3 pt-4 pb-4">
         <button
           onClick={onBack}
-          className="flex items-center text-text-secondary hover:text-text-base transition-colors text-[13px] font-medium px-2"
+          className="flex items-center text-text-base transition-colors text-[13px] font-medium px-2"
         >
           <ArrowLeft className="mr-2 h-4 w-4" />
           {t("settings.tabs.back")}

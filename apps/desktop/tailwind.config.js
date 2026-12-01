@@ -8,8 +8,11 @@ export default {
         primary: "var(--theme-accent, #111827)",
         "primary-hover": "var(--theme-accent-hover, #000000)",
         "bg-base": "var(--theme-bg, #ffffff)",
-        "text-base": "var(--theme-fg, #1F2937)",
-        "text-secondary": "var(--theme-text-secondary, #6B7280)",
+        "text-base": "color-mix(in srgb, var(--theme-fg, #1F2937) calc(<alpha-value> * 100%), transparent)",
+        "text-secondary": "color-mix(in srgb, var(--theme-text-secondary, #6B7280) calc(<alpha-value> * 100%), transparent)",
+        // Small supporting text shares the readable secondary ink. Hierarchy is
+        // expressed with size/weight rather than another reduction in contrast.
+        "text-tertiary": "color-mix(in srgb, var(--theme-text-secondary, #6B7280) calc(<alpha-value> * 100%), transparent)",
         "border-theme": "var(--theme-border, #E5E7EB)",
         "sidebar-bg": "var(--theme-sidebar, #F9F8F6)",
         "elevated-bg": "var(--theme-elevated, #FFFFFF)",
