@@ -1,5 +1,6 @@
 import { memo, useEffect, useState } from "react";
 import { MarkdownLoading } from "./MarkdownLoading";
+import { isFileReference } from "./messageTargets";
 
 import {
   useMarkdownComponents,
@@ -9,6 +10,7 @@ import {
 
 type MathMarkdownRuntime = {
   ReactMarkdown: typeof import("react-markdown").default;
+  defaultUrlTransform: typeof import("react-markdown").defaultUrlTransform;
   rehypeKatex: typeof import("rehype-katex").default;
   remarkGfm: typeof import("remark-gfm").default;
   remarkMath: typeof import("remark-math").default;
@@ -32,6 +34,7 @@ export function loadMathMarkdownRuntime() {
     await import("katex/contrib/mhchem/mhchem.js");
     mathRuntime = {
       ReactMarkdown: ReactMarkdownModule.default,
+      defaultUrlTransform: ReactMarkdownModule.defaultUrlTransform,
       rehypeKatex: rehypeKatexModule.default,
       remarkGfm: remarkGfmModule.default,
       remarkMath: remarkMathModule.default,
@@ -77,6 +80,7 @@ export const MathMarkdownText = memo(function MathMarkdownText({
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex]}
         components={components}
+        urlTransform={(value, key) => key === "href" && onOpenUrl && isFileReference(value) ? value : runtime.defaultUrlTransform(value)}
       >
         {text}
       </ReactMarkdown>

@@ -21,12 +21,12 @@ function blockHasError(block: ChatBlock): boolean {
   return block.kind === "tool" && (block.tool.status === "error" || block.tool.status === "blocked");
 }
 
-function ProcessBlockDetail({ block }: { block: ChatBlock }) {
+function ProcessBlockDetail({ block, onOpenUrl }: { block: ChatBlock; onOpenUrl?: (target: string) => void }) {
   if (block.kind === "reasoning") {
-    return <MarkdownText text={block.text} className="text-[13.5px] text-text-secondary" />;
+    return <MarkdownText text={block.text} className="text-[13.5px] text-text-secondary" onOpenUrl={onOpenUrl} />;
   }
   if (block.kind === "assistant") {
-    return <MarkdownText text={block.text} tone={block.tone} className="text-[13.5px]" />;
+    return <MarkdownText text={block.text} tone={block.tone} className="text-[13.5px]" onOpenUrl={onOpenUrl} />;
   }
   if (block.kind === "tool") {
     return <ProcessToolRow tool={block.tool} />;
@@ -36,11 +36,11 @@ function ProcessBlockDetail({ block }: { block: ChatBlock }) {
 
 /** Assistant narration between tool calls reads as prose, so it is laid out
  * flat instead of behind a collapsible header of its own. */
-function ProcessOutputRow({ section }: { section: ProcessSection }) {
+function ProcessOutputRow({ section, onOpenUrl }: { section: ProcessSection; onOpenUrl?: (target: string) => void }) {
   return (
     <div className="flex min-w-0 flex-col gap-1 px-1 py-0.5">
       {section.blocks.map((block) => (
-        <ProcessBlockDetail key={block.id} block={block} />
+        <ProcessBlockDetail key={block.id} block={block} onOpenUrl={onOpenUrl} />
       ))}
     </div>
   );
@@ -49,9 +49,11 @@ function ProcessOutputRow({ section }: { section: ProcessSection }) {
 function ProcessCollapsibleRow({
   section,
   processing,
+  onOpenUrl,
 }: {
   section: ProcessSection;
   processing: boolean;
+  onOpenUrl?: (target: string) => void;
 }) {
   const hasError = section.blocks.some(blockHasError);
   const active = processing && section.blocks.some((block) => block.kind === "tool" && block.tool.status === "running");
@@ -85,7 +87,7 @@ function ProcessCollapsibleRow({
     >
         <div className="flex min-w-0 flex-col gap-0.5">
           {section.blocks.map((block) => (
-            <ProcessBlockDetail key={block.id} block={block} />
+            <ProcessBlockDetail key={block.id} block={block} onOpenUrl={onOpenUrl} />
           ))}
         </div>
       </CollapseBlurPanel>
@@ -96,12 +98,14 @@ function ProcessCollapsibleRow({
 export function ProcessSectionRow({
   section,
   processing,
+  onOpenUrl,
 }: {
   section: ProcessSection;
   processing: boolean;
+  onOpenUrl?: (target: string) => void;
 }) {
   const onlyBlock = section.blocks.length === 1 ? section.blocks[0] : undefined;
   if (onlyBlock?.kind === "tool") return <ProcessToolRow tool={onlyBlock.tool} />;
-  if (section.kind === "output") return <ProcessOutputRow section={section} />;
-  return <ProcessCollapsibleRow section={section} processing={processing} />;
+  if (section.kind === "output") return <ProcessOutputRow section={section} onOpenUrl={onOpenUrl} />;
+  return <ProcessCollapsibleRow section={section} processing={processing} onOpenUrl={onOpenUrl} />;
 }

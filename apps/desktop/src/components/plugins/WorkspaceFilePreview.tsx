@@ -4,6 +4,7 @@ import type { PreviewResult } from "../../types";
 import { MarkdownText } from "../MarkdownText";
 import { SyntaxHighlightedCode } from "../SyntaxHighlightedCode";
 import styles from "./WorkspaceFilePreview.module.css";
+import { HtmlFilePreview } from "./HtmlFilePreview";
 
 function parseDelimited(text: string, sep: string): string[][] {
   return text.split(/\r?\n/).filter(line => line.length > 0).slice(0, 200).map(line => line.split(sep));
@@ -30,6 +31,9 @@ export function WorkspaceFilePreview({
 }) {
   const { t } = useTranslation();
   const { kind, ext } = preview.metadata;
+  if (/^html?$/i.test(ext) && preview.text != null && enhancedViewEnabled) {
+    return <HtmlFilePreview html={preview.text} fileName={preview.metadata.name} />;
+  }
 
   if (kind === "image") {
     if (!imageUrl) {

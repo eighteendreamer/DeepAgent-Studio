@@ -2,6 +2,8 @@ import { lazy, Suspense, useMemo } from "react";
 
 import { SiteCardBlock } from "./SiteCardBlock";
 import { SlashPanelBlock } from "./SlashPanelBlock";
+import { isFileReference } from "./messageTargets";
+import { Button } from "./shadcn/button";
 
 const EChartsBlock = lazy(() =>
   import("./EChartsBlock").then((module) => ({ default: module.EChartsBlock })),
@@ -14,6 +16,7 @@ export interface MarkdownTextProps {
   text: string;
   tone?: "normal" | "error";
   className?: string;
+  /** Explicit message navigation: web URLs or file references. */
   onOpenUrl?: (url: string) => void;
 }
 
@@ -59,6 +62,12 @@ function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
         return <SlashPanelBlock content={content} />;
       }
 
+      if (isInlineCode && onOpenUrl && isFileReference(content)) {
+        return <Button variant="ghost" onClick={() => onOpenUrl(content)}
+          title={`打开 ${content}`} className="h-auto max-w-full rounded-md border border-border-theme px-1.5 py-0 align-baseline font-mono text-[0.92em] text-blue-600 hover:underline">
+          {children}
+        </Button>;
+      }
       return !isInlineCode ? (
         <div className="markdown-code-surface relative mb-4 mt-2 overflow-hidden rounded-lg border border-border-theme bg-hover-bg">
           <div className="flex items-center justify-between border-b border-border-theme px-4 py-1.5 text-xs text-text-secondary">
@@ -139,15 +148,16 @@ function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
     },
     a({ children, href, ...props }: any) {
       const isWebUrl = typeof href === "string" && /^https?:\/\//i.test(href);
+      const handled = onOpenUrl && typeof href === "string" && (isWebUrl || isFileReference(href));
       return (
         <a
           href={href}
-          target={onOpenUrl && isWebUrl ? undefined : "_blank"}
+          target={handled ? undefined : "_blank"}
           rel="noreferrer"
           className="text-blue-600 dark:text-blue-400 hover:underline"
           {...props}
           onClick={(event) => {
-            if (!onOpenUrl || !isWebUrl || !href) return;
+            if (!handled || !href) return;
             event.preventDefault();
             onOpenUrl(href);
           }}

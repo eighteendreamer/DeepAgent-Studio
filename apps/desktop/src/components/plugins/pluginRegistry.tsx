@@ -144,7 +144,7 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
     fallbackTitle: "File Preview",
     fallbackDesc: "Preview office and project files",
     getTabTitle: ({ t }) => t?.("chatView.tools.file_preview", { defaultValue: "File Preview" }) || "File Preview",
-    render: () => renderLazyPlugin(<FilePreviewPlugin />),
+    render: ({ tab }) => renderLazyPlugin(<FilePreviewPlugin initialPath={tab.filePath} />),
   },
 ];
 
@@ -232,6 +232,7 @@ export function createPluginTab(
     title,
     icon: definition?.icon ?? ["far", "square"],
     url: options.url,
+    filePath: options.filePath,
   };
 }
 

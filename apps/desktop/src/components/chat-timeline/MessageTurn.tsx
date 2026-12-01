@@ -12,6 +12,7 @@ import { WorkMetaRow } from "./WorkMetaRow";
 import { SubagentGroup } from "./SubagentGroup";
 import { WorkingOrb } from "./WorkingOrb";
 import { CollapseBlurPanel } from "./CollapseBlurPanel";
+import { FileGenerationRow } from "./FileGenerationRow";
 import { ProcessDetailsContext, useTurnDisclosure } from "./ProcessDisclosureContext";
 
 function totalToolMs(turn: Turn): number {
@@ -72,8 +73,9 @@ function MessageTurnComponent({
             <ProcessDetailsContext.Provider value={detailsContext}>
               <div className="flex min-w-0 flex-col gap-1">
                 {sections.map((section) => (
-                  <ProcessSectionRow key={section.id} section={section} processing={processing} />
+                  <ProcessSectionRow key={section.id} section={section} processing={processing} onOpenUrl={onOpenUrl} />
                 ))}
+                <FileGenerationRow processing={processing} progress={turn.activity?.progress} />
                 {!!agents?.length && <SubagentGroup agents={agents} />}
               </div>
             </ProcessDetailsContext.Provider>

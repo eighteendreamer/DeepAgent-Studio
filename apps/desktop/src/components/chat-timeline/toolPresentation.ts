@@ -52,7 +52,7 @@ export function presentTool(tool: ToolCall): ToolPresentation {
     command: "运行命令", search: "搜索", git: "检查 Git", planning: "更新计划", agent: "委派任务",
   };
   const result: ToolPresentation = {
-    kind, label: labels[kind] || tool.name, target: compact(path), description: "",
+    kind, label: name === "write_file" ? "写入文件" : labels[kind] || tool.name, target: compact(path), description: "",
     raw: rawText(tool.output ?? tool.detail ?? args), changes: [],
     matches: Array.isArray(data.matches) ? data.matches.filter((v): v is string => typeof v === "string") : [],
   };

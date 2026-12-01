@@ -1,0 +1,141 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+const root = path.resolve(__dirname, '..');
+function load(file, requireFn = require) {
+  const module = { exports: {} };
+  const output = ts.transpileModule(fs.readFileSync(path.join(root, file), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  vm.runInNewContext(output, { module, exports: module.exports, require: requireFn, URL,
+    fetch: async () => ({ blob: async () => ({ size: 20 }) }) });
+  return module.exports;
+}
+test('message targets resolve local files against the actual project and keep web URLs separate', () => {
+  const { resolveMessageTarget: resolve } = load('src/components/messageTargets.ts');
+  assert.equal(resolve('pelican-cycling.html', 'D:\\code\\cs-test').path, 'D:/code/cs-test/pelican-cycling.html');
+  assert.equal(resolve('file:///D:/code/cs-test/a%20b.html').path, 'D:/code/cs-test/a b.html');
+  assert.equal(resolve('D:\\code\\cs-test\\a.html').kind, 'file');
+  assert.equal(resolve('https://example.com/a?q=1').kind, 'web');
+  assert.equal(resolve('https://example.com/a?q=1').url, 'https://example.com/a?q=1');
+  assert.equal(resolve('//example.com/a').url, 'https://example.com/a');
+  assert.equal(resolve('pelican.html'), null, 'relative files require a project root');
+  assert.equal(resolve('src/lib.rs#L12', 'D:/code/project').path, 'D:/code/project/src/lib.rs');
+  assert.equal(resolve('../other/a.txt', 'D:/code/project').path, 'D:/code/other/a.txt');
+  for (const input of ['javascript:alert(1)', 'data:text/html,x', 'command:run', 'https://user:pass@example.com', 'ordinary words', 'v1.0', '\u0000a.html']) {
+    assert.equal(resolve(input, 'D:/code/project'), null, input);
+  }
+});
+
+test('a late file read cannot replace the newer clicked file or update a closed preview', async () => {
+  const cells = [], effects = [], pending = []; let cursor = 0, tree;
+  const hooks = {
+    memo: fn => fn,
+    useState(value) {
+      const index = cursor++;
+      if (!(index in cells)) cells[index] = typeof value === 'function' ? value() : value;
+      return [cells[index], next => { cells[index] = typeof next === 'function' ? next(cells[index]) : next; }];
+    },
+    useRef(value) { return hooks.useState(() => ({ current: value }))[0]; },
+    useCallback(fn) { return hooks.useState(() => fn)[0]; },
+    useEffect(fn, deps) {
+      const [previous, set] = hooks.useState(null);
+      if (!previous || deps.some((dep, i) => dep !== previous.deps[i])) {
+        previous?.cleanup?.(); effects.push(() => set({ deps, cleanup: fn() }));
+      }
+    },
+  };
+  const { FilePreviewPlugin } = load('src/components/plugins/FilePreviewPlugin.tsx', id => {
+    if (id === 'react') return hooks;
+    if (id === 'react-i18next') return { useTranslation: () => ({ t: text => text }) };
+    if (id === '../../api') return { previewOpenFile: path => new Promise(resolve => pending.push({ path, resolve })) };
+    if (id === '@tauri-apps/api/core') return { convertFileSrc: value => value };
+    if (id === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
+    return {};
+  });
+  function render(path) { cursor = 0; tree = FilePreviewPlugin({ initialPath: path }); effects.splice(0).forEach(fn => fn()); return tree; }
+  const result = name => ({ metadata: { name, path: name, size_bytes: 20, ext: 'html', kind: 'text' } });
+  render('A.html'); render('B.html');
+  pending[1].resolve(result('B.html')); await new Promise(setImmediate);
+  render('B.html'); assert.match(JSON.stringify(tree), /B.html/);
+  pending[0].resolve(result('A.html')); await new Promise(setImmediate);
+  render('B.html'); assert.doesNotMatch(JSON.stringify(tree), /A.html/);
+  render('C.html'); cells.filter(cell => cell?.cleanup).forEach(cell => cell.cleanup());
+  const before = JSON.stringify(cells); pending[2].resolve(result('C.html')); await new Promise(setImmediate);
+  assert.equal(JSON.stringify(cells), before);
+});
+test('markdown file links and inline filenames use the same click handler; code blocks remain code', () => {
+  const { isFileReference } = load('src/components/messageTargets.ts');
+  const handlers = load('src/components/MarkdownText.shared.tsx', id => {
+    if (id === 'react') return { lazy: () => 'Lazy', useMemo: fn => fn(), Suspense: 'Suspense' };
+    if (id === './messageTargets') return { isFileReference };
+    if (id === './shadcn/button') return { Button: 'Button' };
+    if (id === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
+    return {};
+  }).useMarkdownComponents(value => opened.push(value));
+  const opened = []; let prevented = 0;
+  handlers.a({ href: 'pelican-cycling.html', children: 'file' }).props.onClick({ preventDefault: () => prevented++ });
+  const inline = handlers.code({ inline: true, children: 'D:\\code\\a.html' });
+  inline.props.onClick();
+  assert.deepEqual(opened, ['pelican-cycling.html', 'D:\\code\\a.html']);
+  assert.equal(prevented, 1);
+  const block = handlers.code({ className: 'language-html', children: '<p>code</p>\n' });
+  assert.equal(block.props.onClick, undefined);
+  assert.equal(handlers.code({ inline: true, children: 'some_variable' }).type, 'code');
+});
+test('file generation has a visible draft row and is removed when actual execution starts', () => {
+  const { FileGenerationRow } = load('src/components/chat-timeline/FileGenerationRow.tsx', id => {
+    if (id === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
+    return {};
+  });
+  const props = { processing: true, progress: { kind: 'tool_arguments', name: 'write_file', argumentChars: 2526 } };
+  const row = FileGenerationRow(props);
+  assert.ok(row);
+  assert.match(JSON.stringify(row), /2,526/);
+  assert.equal(FileGenerationRow({ ...props, processing: false }), null);
+  assert.equal(FileGenerationRow({ ...props, progress: { kind: 'tool', name: 'write_file' } }), null);
+  assert.equal(FileGenerationRow({ ...props, progress: { kind: 'tool_arguments', name: 'read_file' } }), null);
+});
+
+test('message clicks select an internal tab, reuse it, and never resolve SSH paths on the host', () => {
+  const { resolveMessageTarget } = load('src/components/messageTargets.ts');
+  const source = fs.readFileSync(path.join(root, 'src/components/ChatView.tsx'), 'utf8');
+  const ast = ts.createSourceFile('ChatView.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let initializer;
+  function visit(node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(ast) === 'openMessageTarget') initializer = node.initializer.getText(ast);
+    ts.forEachChild(node, visit);
+  }
+  visit(ast); assert.ok(initializer);
+  let tabs = [], active, visible = false; const errors = [];
+  const context = {
+    resolveMessageTarget, useCallback: fn => fn, activeProjectPath: 'D:/code/cs-test', envMode: 'local', selectedConnection: null, sessionId: 's', t: text => text,
+    toast: { error: text => errors.push(text) },
+    createPluginTab: (type, _, options) => ({ type, ...options }),
+    setSidebarTabs: fn => { tabs = fn(tabs); }, setActiveSidebarTabId: id => { active = id; }, setIsRightSidebarOpen: value => { visible = value; },
+  };
+  const open = vm.runInNewContext(ts.transpileModule(initializer, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText, context);
+  open('pelican-cycling.html'); open('pelican-cycling.html');
+  assert.equal(tabs.length, 1); assert.equal(tabs[0].filePath, 'D:/code/cs-test/pelican-cycling.html');
+  assert.equal(visible, true); assert.equal(active, tabs[0].id);
+  open('https://example.com'); assert.equal(tabs[1].type, 'browser'); assert.equal(tabs[1].url, 'https://example.com/');
+  context.envMode = 'remote'; open('/home/user/private.txt'); assert.equal(tabs.length, 2); assert.equal(errors.length, 1);
+});
+
+test('HTML preview allows animation scripts without granting the parent origin', () => {
+  const { HtmlFilePreview } = load('src/components/plugins/HtmlFilePreview.tsx', id => {
+    if (id === 'react') return { useState: value => [value, () => {}] };
+    if (id === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
+    return {};
+  });
+  const tree = HtmlFilePreview({ html: '<script>window.animation = 1</script>', fileName: 'animation.html' });
+  const frame = tree.props.children.find(node => node?.type === 'iframe');
+  assert.equal(frame.props.sandbox, 'allow-scripts');
+  assert.match(frame.props.srcDoc, /Content-Security-Policy/);
+  assert.match(frame.props.srcDoc, /connect-src 'none'/);
+  assert.ok(frame.props.srcDoc.indexOf('Content-Security-Policy') < frame.props.srcDoc.indexOf('<script>'));
+  assert.equal(frame.props.src, undefined);
+});

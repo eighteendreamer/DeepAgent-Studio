@@ -53,6 +53,7 @@ import { SubagentWorkbenchContext } from "./chat-timeline/SubagentGroup";
 import { useSettledBackgroundSubagents } from "./chat-timeline/useSettledBackgroundSubagents";
 import { useTimelineScroll } from "./chat-timeline/useTimelineScroll";
 import { SessionUsageBar } from "./SessionUsageBar";
+import { resolveMessageTarget } from "./messageTargets";
 
 const PROJECT_MAP_OPEN_EVENT = "deepagent:open-project-map";
 const PROJECT_MAP_TAB_ID = "project-map";
@@ -711,14 +712,6 @@ function OfficeContextBubble({ office }: { office: OfficeContextView }) {
   );
 }
 
-function normalizeBrowserUrl(input: string): string {
-  const trimmed = input.trim();
-  if (!trimmed) return "";
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (/^(localhost|127\.0\.0\.1)(:\d+)?(\/.*)?$/i.test(trimmed)) return `http://${trimmed}`;
-  return `https://${trimmed}`;
-}
-
 export function ChatView({
   sessionId = null,
   messages,
@@ -1027,11 +1020,26 @@ export function ChatView({
     };
   }, [activeProjectPath]);
 
-  const openUrlInSidebarBrowser = useCallback((rawUrl: string) => {
-    const url = normalizeBrowserUrl(rawUrl);
-    if (!url) return;
-    window.open(url, "_blank", "noopener,noreferrer");
-  }, []);
+  const openMessageTarget = useCallback((value: string) => {
+    const target = resolveMessageTarget(value, activeProjectPath);
+    if (!target) {
+      toast.error("无法解析链接，请确认文件路径及当前项目目录");
+      return;
+    }
+    if (target.kind === "file" && envMode === "remote") {
+      toast.error("当前为远程会话，请在远程文件面板中查看该文件");
+      return;
+    }
+    const type = target.kind === "web" ? "browser" : "file_preview";
+    const id = `message-target:${sessionId ?? "new"}:${type}:${target.kind === "web" ? target.url : target.path}`;
+    const tab = createPluginTab(type, { activeProjectPath, envMode, selectedConnection, t }, {
+      id,
+      ...(target.kind === "web" ? { url: target.url } : { filePath: target.path, title: target.path.split("/").pop() }),
+    });
+    setSidebarTabs(tabs => tabs.some(existing => existing.id === id) ? tabs : [...tabs, tab]);
+    setActiveSidebarTabId(id);
+    setIsRightSidebarOpen(true);
+  }, [activeProjectPath, envMode, selectedConnection, sessionId, t]);
 
   const handleResend = useCallback(
     (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => {
@@ -1146,7 +1154,7 @@ export function ChatView({
                   gitWorkspaceFilesChanged={gitWorkspaceFilesChanged}
                   messages={messages}
                   onOpenGitWorkbench={() => setIsGitWorkbenchOpen(true)}
-                  onOpenUrl={openUrlInSidebarBrowser}
+                  onOpenUrl={openMessageTarget}
                   onEnvironmentChange={(mode, connectionId, connection) => {
                     setEnvMode(mode);
                     setSelectedConnectionId(connectionId);
@@ -1181,7 +1189,7 @@ export function ChatView({
               key={sessionId ?? "pending"}
               messages={messages}
               busy={busy}
-              onOpenUrl={openUrlInSidebarBrowser}
+              onOpenUrl={openMessageTarget}
               onResend={handleResend}
               scrollContainer={timelineScroller}
               railHost={timelineRailHost}

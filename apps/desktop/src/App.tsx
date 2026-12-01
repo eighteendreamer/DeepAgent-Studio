@@ -1660,7 +1660,7 @@ export function App() {
         },
         {
           id: `${runId}:assistant`,
-          turn: { id: runId, phase: "working", generation: 0, startedAt: runStart },
+          turn: { id: runId, phase: "working", generation: 0, startedAt: runStart, progress: { kind: "waiting" } },
           role: "assistant",
           content: "",
           parts: [],

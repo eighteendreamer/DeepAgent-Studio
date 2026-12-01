@@ -1,0 +1,22 @@
+import { useState } from "react";
+import { Button } from "../shadcn/button";
+import { SyntaxHighlightedCode } from "../SyntaxHighlightedCode";
+
+// Generated documents are separate-origin content, never part of the app DOM.
+// Inline scripts support self-contained animations; external subresources are denied.
+const PREVIEW_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
+
+export function HtmlFilePreview({ html, fileName }: { html: string; fileName: string }) {
+  const [source, setSource] = useState(false);
+  return <div className="flex h-full min-h-0 flex-col" data-html-preview>
+    <div className="flex shrink-0 gap-1 border-b border-border-theme px-3 py-1">
+      <Button variant="ghost" size="sm" aria-pressed={!source} onClick={() => setSource(false)}>预览</Button>
+      <Button variant="ghost" size="sm" aria-pressed={source} onClick={() => setSource(true)}>源码</Button>
+    </div>
+    {source ? <div className="min-h-0 flex-1 overflow-auto p-4">
+      <SyntaxHighlightedCode language="html" content={html} showLineNumbers />
+    </div> : <iframe title={fileName} sandbox="allow-scripts" referrerPolicy="no-referrer"
+      className="min-h-0 w-full flex-1 border-0 bg-white"
+      srcDoc={`<!doctype html><meta http-equiv="Content-Security-Policy" content="${PREVIEW_POLICY}">${html}`} />}
+  </div>;
+}

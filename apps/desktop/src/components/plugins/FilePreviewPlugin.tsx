@@ -1,5 +1,5 @@
 import { HoverInfo } from "../ui/HoverInfo";
-import { memo, useState, useEffect } from "react";
+import { memo, useState, useEffect, useCallback, useRef } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,8 @@ import type { PreviewResult } from "../../types";
 import { pickPreviewFile, previewOpenFile, previewReadDataUrl } from "../../api";
 import type { PluginDefinition } from "./pluginTypes";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { HtmlFilePreview } from "./HtmlFilePreview";
+import { Button } from "../shadcn/button";
 
 /** Human-readable size. */
 function formatSize(bytes: number): string {
@@ -101,21 +103,18 @@ const FILE_PREVIEW_RENDERER_CSS = `
 }
 `;
 
-export function FilePreviewPlugin() {
+export function FilePreviewPlugin({ initialPath }: { initialPath?: string } = {}) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewResult | null>(null);
   const [fileBlob, setFileBlob] = useState<Blob | null>(null);
   const [fileName, setFileName] = useState<string>("");
+  const requestRef = useRef(0);
 
-  const choose = async () => {
+  const open = useCallback(async (path: string) => {
+    const request = ++requestRef.current;
     setError(null);
-    const path = await pickPreviewFile().catch((e) => {
-      setError(String(e));
-      return null;
-    });
-    if (!path) return;
     setLoading(true);
     setPreview(null);
     setFileBlob(null);
@@ -123,6 +122,7 @@ export function FilePreviewPlugin() {
     try {
       // 1. 获取文件元数据和文本提取。
       const result = await previewOpenFile(path);
+      if (request !== requestRef.current) return;
       setPreview(result);
       setFileName(result.metadata.name);
 
@@ -148,25 +148,39 @@ export function FilePreviewPlugin() {
         blob = await response.blob();
       }
 
-      setFileBlob(blob);
+      if (request === requestRef.current) setFileBlob(blob);
     } catch (e) {
-      setError(String(e));
+      if (request === requestRef.current) setError(String(e));
     } finally {
-      setLoading(false);
+      if (request === requestRef.current) setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    if (initialPath) void open(initialPath);
+    return () => { requestRef.current += 1; };
+  }, [initialPath, open]);
+
+  const choose = async () => {
+    const request = requestRef.current;
+    const path = await pickPreviewFile().catch((e) => {
+      if (request === requestRef.current) setError(String(e));
+      return null;
+    });
+    if (path && request === requestRef.current) void open(path);
   };
 
   return (
     <div className="w-full h-full flex flex-col bg-white">
       <div className="flex items-center justify-between border-b border-border-theme px-4 py-2 flex-shrink-0">
-        <button
+        <Button variant="outline"
           type="button"
           onClick={choose}
           className="flex flex-shrink-0 whitespace-nowrap items-center text-[13px] text-text-base px-3 py-1.5 rounded-lg border border-border-theme hover:border-primary/50 hover:text-primary transition-colors"
         >
           <FontAwesomeIcon icon={["far", "folder-open"]} className="mr-2" />
           {t("plugins.filePreview.choose")}
-        </button>
+        </Button>
         {preview && (
           <div className="flex items-center min-w-0 ml-3">
             <div className="flex items-center min-w-0 text-[12px] text-text-secondary">
@@ -222,7 +236,27 @@ export const filePreviewPluginDefinition: PluginDefinition = {
 };
 
 // 远程文件预览等外部场景复用：接收 Blob + 文件名，走 file-viewer 全格式矩阵。
-export const PreviewBody = memo(function PreviewBody({
+export const PreviewBody = memo(function PreviewBody(props: { fileBlob: Blob; fileName: string }) {
+  return /\.html?$/i.test(props.fileName) ? <HtmlBlobPreview {...props} /> : <FileViewerBody {...props} />;
+});
+
+function HtmlBlobPreview({ fileBlob, fileName }: { fileBlob: Blob; fileName: string }) {
+  const [document, setDocument] = useState<{ blob: Blob; text?: string; error?: string }>();
+  useEffect(() => {
+    let disposed = false;
+    void fileBlob.text().then(text => {
+      if (!disposed) setDocument({ blob: fileBlob, text });
+    }).catch(error => {
+      if (!disposed) setDocument({ blob: fileBlob, error: String(error) });
+    });
+    return () => { disposed = true; };
+  }, [fileBlob]);
+  if (document?.blob !== fileBlob) return <div role="status" className="p-4 text-sm text-text-secondary">正在读取 HTML…</div>;
+  if (document.error) return <div role="alert" className="p-4 text-sm text-red-600">{document.error}</div>;
+  return <HtmlFilePreview key={fileName} html={document.text ?? ""} fileName={fileName} />;
+}
+
+const FileViewerBody = memo(function FileViewerBody({
   fileBlob,
   fileName,
 }: {
