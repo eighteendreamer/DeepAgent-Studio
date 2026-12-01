@@ -4,6 +4,7 @@ use deepagent_tools::{Tool, ToolOutput};
 use serde_json::Value;
 use std::process::{Child, Command};
 mod processes;
+mod resources;
 
 struct NativeFixture {
     child: Child,

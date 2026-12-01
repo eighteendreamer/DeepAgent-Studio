@@ -87,6 +87,7 @@ static class Program
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out Rect rect, int size);
 
     static object PhysicalGeometry(TestWindow window)
@@ -191,6 +192,7 @@ static class Program
                     focused_hwnd = unfocusedEditor ? (long?)GetFocus().ToInt64() : null,
                     native_inputs = unfocusedEditor ? (int?)(window.InputDispatches + window.Editor.InputDispatches) : null,
                     closed = window.IsDisposed,
+                    window_dpi = window.IsDisposed ? 0 : GetDpiForWindow(window.Handle),
                     physical = PhysicalGeometry(window),
                     bounds = new { x = window.Left, y = window.Top, width = window.Width, height = window.Height },
                     button = new { x = button.Left + button.Width / 2, y = button.Top + button.Height / 2 },

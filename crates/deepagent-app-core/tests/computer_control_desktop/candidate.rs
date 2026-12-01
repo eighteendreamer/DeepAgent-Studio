@@ -156,6 +156,20 @@ async fn check_candidate_frame(
 ) -> std::result::Result<(), &'static str> {
     let pid = native.child.id();
     let before = native.state().await;
+    if let Ok(scale) = std::env::var("DEEPAGENT_CUA_EXPECTED_SCALE_PERCENT") {
+        let scale: u64 = scale.parse().expect("expected scale must be an integer");
+        assert!(
+            [100, 150, 200].contains(&scale),
+            "unsupported scale test row"
+        );
+        if matches!(dpi, "permonitor" | "aware") {
+            assert_eq!(
+                before["windows"][0]["window_dpi"].as_u64(),
+                Some(96 * scale / 100),
+                "system scale did not take effect on monitor {monitor}"
+            );
+        }
+    }
     let window = before["windows"][0]["hwnd"].as_u64().unwrap();
     let reply = candidate_observation(client, pid, window).await;
     let content = reply["content"]
@@ -198,7 +212,7 @@ async fn check_candidate_frame(
     assert!(sum.2 > 50);
     let actual = (sum.0 as f64 / sum.2 as f64, sum.1 as f64 / sum.2 as f64);
     let expected = map(&geometry["marker"]);
-    println!("candidate dpi={dpi} monitor={monitor} covered={covered} marker={actual:?} expected={expected:?}");
+    println!("candidate dpi={dpi} monitor={monitor} window_dpi={} covered={covered} marker={actual:?} expected={expected:?}", before["windows"][0]["window_dpi"]);
     if (actual.0 - expected.0).abs() >= 2. || (actual.1 - expected.1).abs() >= 2. {
         return Err("candidate pixels disagree with geometry");
     }

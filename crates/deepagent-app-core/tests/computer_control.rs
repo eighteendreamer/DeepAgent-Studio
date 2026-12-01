@@ -274,10 +274,11 @@ async fn scroll_limits_reject_out_of_contract_amount_before_driver_startup() {
 }
 
 #[tokio::test]
-#[ignore = "requires DEEPAGENT_CUA_TEST_ARCHIVE pointing to the verified official 0.69.0 Windows x64 ZIP"]
+#[ignore = "requires DEEPAGENT_CUA_TEST_ARCHIVE pointing to the pinned DeepAgent Windows x64 release ZIP"]
 async fn real_driver_is_private_run_bound_revocable_and_released() {
     let f = Fixture::new(Some(PathBuf::from(
-        std::env::var_os("DEEPAGENT_CUA_TEST_ARCHIVE").expect("select the official Driver ZIP"),
+        std::env::var_os("DEEPAGENT_CUA_TEST_ARCHIVE")
+            .expect("select the pinned Driver release ZIP"),
     )));
     f.runtime
         .install(resource::ID, Arc::new(|_, _| {}))

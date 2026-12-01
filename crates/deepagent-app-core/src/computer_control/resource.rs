@@ -1,43 +1,39 @@
-//! Fixed official artifact; no PATH fallback or first-use trust for executable code.
+//! Fixed reviewed DeepAgent build; no PATH fallback or first-use trust for executable code.
 use super::*;
 use crate::runtime_service::{ArchiveKind, Platform, RuntimeArtifact, RuntimeEntry};
+// Published archive was re-downloaded and matched the reviewed release hash.
 pub const ID: &str = "cua-driver-0.69.0";
-pub const VERSION: &str = "0.69.0";
-pub const ARCHIVE_SHA256: &str = "5c15c75b7c9e3d675dd68a4bb3b619ce4c64afee55cfd1d4c537b9dce9299088";
+pub const VERSION: &str = "0.69.0+deepagent.p2.1";
+pub const ARCHIVE_SHA256: &str = "59b2f7c6014788815d5b0a47365461ddd2e822992a06d62337c4112768ad7b98";
 const FILES: &[(&str, &str)] = &[
     (
         "cua-driver.exe",
-        "71c6a8f85f42b5c46c657e2eb277516d44e540b0eeddf197ac4ed6a60dc9b70f",
-    ),
-    (
-        "cua-driver-uia.exe",
-        "ef011755a930af02eb422b211a60aef814e11bc6e0b4bd34e9fcf6aa083fcdee",
+        "8586cb87744fa0f59a8491c55781b25df81d615d29f1762d10b2ae0eb01b9896",
     ),
     (
         "cua-cursor-theme.exe",
-        "73617be02fbf147089c128f78d13b2c3d3b09d36b3da3c58e513f3044c42e23f",
+        "a049150f51ee1a16143e45e199534e59bb5b21df6fdb646612850f43193351a9",
     ),
     (
-        "cua_driver_sdk.dll",
-        "9dfdb996824b2b4c0e44531effc48fc97ce13c4515a3726e17abf87d8b1ca55a",
-    ),
-    (
-        "cua_driver_node_runtime.node",
-        "ba35da058f04629e7d14e2c7b398bd524bedbbe9564b59beb6bd122fc9630d16",
-    ),
-    (
-        "cua_driver_abi.h",
-        "c17169f41da321baa5e7e953323c3ad660b00790176ba381e93189fba3506587",
+        "cua-driver-uia.exe",
+        "f47d055f46eddc0356e6e0a53a3ec96bab9a1b002bcd57e302b04bafbfec7e40",
     ),
 ];
 
 pub fn entry() -> RuntimeEntry {
-    RuntimeEntry { id: ID.into(), name: "Cua Driver".into(), version: VERSION.into(), capability: "computer-control".into(), size_bytes: 32782123,
-        probe: "cua-driver.exe".into(), system_probe_paths: Vec::new(), artifacts: [(Platform::WindowsX64, RuntimeArtifact {
-            url: "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.69.0/cua-driver-rs-0.69.0-windows-x86_64-binary.zip".into(),
-            mirror_urls: Vec::new(), sha256: Some(ARCHIVE_SHA256.into()), dest_subdir: "computer-control/cua-0.69.0".into(),
-            file_name: "cua-driver.zip".into(), archive: ArchiveKind::Zip, probe: None, files: Vec::new(), allow_unpinned_files: false,
-        })].into_iter().collect() }
+    RuntimeEntry {
+        id: ID.into(), name: "Cua Driver (DeepAgent)".into(), version: VERSION.into(),
+        capability: "computer-control".into(), size_bytes: 25897656,
+        probe: "cua-driver.exe".into(), system_probe_paths: Vec::new(),
+        artifacts: [(Platform::WindowsX64, RuntimeArtifact {
+            url: "https://github.com/eighteendreamer/DeepAgent-Studio/releases/download/cua-driver-deepagent-v0.69.0-p2.1/deepagent-cua-driver-0.69.0-p2.1-windows-x64.zip".into(),
+            mirror_urls: Vec::new(), sha256: Some(ARCHIVE_SHA256.into()),
+            dest_subdir: "computer-control/cua-0.69.0-deepagent-p2.1".into(),
+            file_name: "cua-driver.zip".into(), archive: ArchiveKind::Zip,
+            probe: Some("runtime/cua-driver.exe".into()), files: Vec::new(),
+            allow_unpinned_files: false,
+        })].into_iter().collect(),
+    }
 }
 
 pub fn verify(binary: &Path) -> Result<()> {

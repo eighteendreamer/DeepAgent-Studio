@@ -348,7 +348,7 @@ impl Tool for ComputerTool {
         if self.0.grant.control {
             permissions = permissions.with(Permission::ComputerControl);
         }
-        ToolDescriptor { name: "computer".into(), description: format!("Control only the authorized application {}. First list windows, then observe the exact window; use fresh element/capture references and verify after every action. Visual screenshot and coordinate actions require a per-monitor DPI-aware window with this Driver; on computer_visual_target_unsupported use text observation and element_token actions. Background input only; background_unavailable requires stopping, never a foreground retry. The user must open the application. Use end when finished. Browser, shell and whole-desktop actions are unavailable.", self.0.grant.executable),
+        ToolDescriptor { name: "computer".into(), description: format!("Control only the authorized application {}. First list windows, then observe the exact window; use fresh element/capture references and verify after every action. Screenshot coordinate actions require a fresh capture_id from that window; minimized or unavailable captures cannot authorize coordinates. Background input only; background_unavailable requires stopping, never a foreground retry. The user must open the application. Use end when finished. Browser, shell and whole-desktop actions are unavailable.", self.0.grant.executable),
             parameters: ComputerCall::schema(self.0.grant.control), risk: RiskLevel::Medium, required_permissions: permissions }
     }
     fn validate_input(&self, arguments: serde_json::Value) -> Result<serde_json::Value> {

@@ -92,3 +92,5 @@ $env:CARGO_TARGET_DIR = Join-Path (Get-Location) 'target/cua-p2-release-target'
 四次记事本文字操作的前台采样分别为 59/82/45/76 次，均未激活目标，线程焦点均为空；回执仍为 synthetic_events / unverifiable，不伪造 confirmed。另一个 pending ValuePattern 用例通过，39 次前台采样，保持 unverifiable 且未重放原生输入。测试后候选 runtime/Driver/helper 与系统应用启动夹具残留为零；ZIP 和实际 exe 的 SHA-256 再核对均未变。所有日志均在忽略的 target 目录，输入内容仅为合成文本。
 
 P2 全量仍需要生产受管资源接入、完整 100%/150%/200% 系统缩放矩阵及最终宿主回归；本次四种 DPI awareness 不能替代三种系统缩放测试。Windows Sandbox 当前未启用，本轮未启用组件、重启或改变宿主显示缩放。未运行全 workspace 测试、全量 clippy 或前端构建，本轮只改测试与文档。P3 尚未开始。
+
+后续更新：完整 100%/150%/200% 系统缩放矩阵已在同一发行 exe 上通过，并恢复宿主原配置，见 [完整缩放与生产接入](2026-12-01-cua-p2-scale-and-production.md)。生产接入和发布状态以该后续报告为准。

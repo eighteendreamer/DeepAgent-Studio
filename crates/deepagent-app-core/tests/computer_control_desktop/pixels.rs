@@ -2,74 +2,45 @@
 use super::*;
 
 #[tokio::test]
-#[ignore = "P2: successful text observations cannot grant unsupported pixel authority"]
-async fn legacy_visual_actions_are_refused_after_text_observation() {
+#[ignore = "P2: successful text observations cannot grant stale or unverified pixel authority"]
+async fn text_observation_does_not_authorize_unverified_coordinates() {
     let native = NativeFixture::launch_with_dpi("legacy");
     let host = native.host().await;
     let before = native.state().await;
     let pid = native.child.id();
     let window = before["windows"][0]["hwnd"].as_u64().unwrap();
-    for (run, args) in [
-        (
-            "legacy-screenshot",
-            json!({"action":"observe","pid":pid,"window_id":window,"screenshot":true}),
-        ),
-        (
-            "legacy-pixel",
-            json!({"action":"click","pid":pid,"window_id":window,"capture_id":"unverified","x":20,"y":20}),
-        ),
-    ] {
-        let tool = host
-            .service
-            .tool_for_run("p2", run, ApprovalPolicy::FullAccess, true, true)
-            .unwrap();
-        // A successful text observation must not grant pixel authority.
-        observe(&*tool, pid, window).await;
-        let output = tool.invoke(args).await;
-        let message = match output {
-            Err(error) => error.to_string(),
-            Ok(output) => {
-                assert!(
-                    !output.ok,
-                    "unverified legacy screenshot/pixel path must fail closed"
-                );
-                assert!(
-                    output.content.is_empty(),
-                    "do not publish a known-invalid image"
-                );
-                output.value.to_string()
-            }
-        };
-        assert!(
-            message.contains("computer_visual_target_unsupported"),
-            "typed rejection: {message}"
-        );
-    }
+    let tool = host
+        .service
+        .tool_for_run(
+            "p2",
+            "unverified-pixel",
+            ApprovalPolicy::FullAccess,
+            true,
+            true,
+        )
+        .unwrap();
+    observe(&*tool, pid, window).await;
+    let output = tool.invoke(json!({"action":"click","pid":pid,"window_id":window,"capture_id":"unverified","x":20,"y":20})).await;
+    let message = match output {
+        Err(error) => error.to_string(),
+        Ok(output) => {
+            assert!(
+                !output.ok,
+                "unverified captured coordinates must fail closed"
+            );
+            assert!(output.content.is_empty());
+            output.value.to_string()
+        }
+    };
+    assert!(message.contains("capture"), "capture rejection: {message}");
     assert_eq!(native.state().await["windows"], before["windows"]);
     host.service.stop_all().await.unwrap();
 }
 
 #[tokio::test]
-#[ignore = "P2: legacy screenshot must be rejected even before starting the first Driver"]
-async fn legacy_screenshot_does_not_start_driver_or_create_image_attachments() {
-    let native = NativeFixture::launch_with_dpi("legacy");
-    let host = native.host().await;
-    let state = native.state().await;
-    let tool = host
-        .service
-        .tool_for_run("p2", "legacy-first", ApprovalPolicy::FullAccess, true, true)
-        .unwrap();
-    let result=tool.invoke(json!({"action":"observe","pid":native.child.id(),"window_id":state["windows"][0]["hwnd"],"screenshot":true})).await;
-    assert!(
-        result.is_err(),
-        "refuse known-invalid visual target before dispatch"
-    );
-    assert!(result
-        .unwrap_err()
-        .to_string()
-        .contains("computer_visual_target_unsupported"));
-    assert!(!host.root.path().join("control").exists());
-    assert!(!host.root.path().join("files/attachments").exists());
+#[ignore = "P2: reviewed WGC release must ground legacy-window screenshots and background input"]
+async fn legacy_capture_matches_pixels_and_native_coordinates() {
+    pixel_scenario("legacy").await;
 }
 
 #[tokio::test]
@@ -128,7 +99,7 @@ async fn pixel_scenario(dpi: &str) {
             image.height() as u64,
             meta["screenshot_height"].as_u64().unwrap()
         );
-        let geometry = &before["windows"][0];
+        let geometry = &before["windows"][0]["physical"];
         let x = (geometry["button"]["x"].as_f64().unwrap()
             - geometry["bounds"]["x"].as_f64().unwrap())
             * image.width() as f64
@@ -170,7 +141,7 @@ async fn pixel_scenario(dpi: &str) {
             )
             .unwrap();
         }
-        if (actual_x - marker_x).abs() >= 12. || (actual_y - marker_y).abs() >= 12. {
+        if (actual_x - marker_x).abs() >= 2. || (actual_y - marker_y).abs() >= 2. {
             let processes = processes::owned(&host.root.path().join("runtimes"));
             call(&*tool, json!({"action":"end"})).await;
             retired(&host, &processes);

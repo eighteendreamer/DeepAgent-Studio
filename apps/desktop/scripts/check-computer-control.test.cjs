@@ -6,6 +6,16 @@ const test = require("node:test");
 const ts = require("typescript");
 const filename = path.resolve(__dirname, "../src/components/settings/ComputerSettings.tsx");
 
+test("computer resource installation uses the backend's stable registry identity", () => {
+  const component = fs.readFileSync(filename, "utf8");
+  const resource = fs.readFileSync(path.resolve(__dirname,
+    "../../../crates/deepagent-app-core/src/computer_control/resource.rs"), "utf8");
+  const frontend = component.match(/const DRIVER = "([^"]+)"/);
+  const backend = resource.match(/pub const ID: &str = "([^"]+)"/);
+  assert.ok(frontend && backend, "both resource consumers must expose their registry identity");
+  assert.equal(frontend[1], backend[1]);
+});
+
 async function mount() {
   const cells = [], effects = [], calls = [];
   let cursor = 0, first = true, tree, changed, approve, finish;

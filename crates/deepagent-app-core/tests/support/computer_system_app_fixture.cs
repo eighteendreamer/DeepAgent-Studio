@@ -145,6 +145,7 @@ static class Program
         Process owned = null;
         object manager = null;
         System.Windows.Forms.Form backgroundWitness = null;
+        bool backgroundReady = false;
         try {
             bool notepad = args[1].StartsWith("notepad-classic", StringComparison.Ordinal);
             string seed = args[1] == "notepad-classic-seeded" ? "p2-seed:" : "";
@@ -228,20 +229,24 @@ static class Program
                             rows.Add(new { hwnd = content.ToInt64(), foreground_window = hwnd.ToInt64(), buttons = buttons, result = result });
                     }
                     if (rows.Count > 0) {
-                        if (notepad && backgroundWitness == null) {
+                        if (notepad && !backgroundReady) {
                             // Classic Notepad may activate itself even when started
                             // hidden. Establish a background precondition explicitly
                             // before publishing readiness, using only our own window.
-                            backgroundWitness = new System.Windows.Forms.Form {
-                                Text = "P2 background input witness",
-                                ShowInTaskbar = false,
-                                Width = 280, Height = 100
-                            };
-                            backgroundWitness.Show();
-                            backgroundWitness.Activate();
-                            System.Windows.Forms.Application.DoEvents();
-                            if (GetForegroundWindow() != backgroundWitness.Handle)
+                            if (OwnedWindows(pid).Contains(GetForegroundWindow())) {
+                                backgroundWitness = new System.Windows.Forms.Form {
+                                    Text = "P2 background input witness",
+                                    ShowInTaskbar = false,
+                                    Width = 280, Height = 100
+                                };
+                                backgroundWitness.Show();
+                                backgroundWitness.Activate();
+                                System.Windows.Forms.Application.DoEvents();
+                            }
+                            if (OwnedWindows(pid).Contains(GetForegroundWindow()))
                                 throw new InvalidOperationException("could not establish the owned background witness");
+                            // One-time setup only: never hide later Driver activation.
+                            backgroundReady = true;
                         }
                         var state = new { pid = pid, executable = executable, windows = rows,
                             foreground = GetForegroundWindow().ToInt64() };
