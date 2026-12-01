@@ -10,10 +10,16 @@ fn calculator_window(state: &Value, window: u64) -> &Value {
         .expect("selected frame must belong to the independently qualified Calculator")
 }
 
-async fn with_foreground_witness<T>(
+pub(super) async fn with_foreground_witness<T>(
     window: u64,
     action: impl std::future::Future<Output = T>,
 ) -> (T, u64) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetAncestor, GetForegroundWindow, GA_ROOT};
+    let target = unsafe { GetAncestor(window as usize as *mut std::ffi::c_void, GA_ROOT) };
+    assert!(
+        !target.is_null(),
+        "foreground witness needs a live target root"
+    );
     let finished = tokio_util::sync::CancellationToken::new();
     let work = async {
         let output = action.await;
@@ -23,10 +29,9 @@ async fn with_foreground_witness<T>(
     let witness = async {
         let mut samples = 0;
         loop {
-            let foreground =
-                unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+            let foreground = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) };
             assert_ne!(
-                foreground as usize as u64, window,
+                foreground, target,
                 "background UIA must not activate the selected system app"
             );
             samples += 1;
@@ -189,11 +194,23 @@ async fn manual_system_notepad_background_unicode_and_newlines() {
             initial["windows"][0]["editor_name"].as_str().unwrap(),
         );
         let text = "程序员Eighteen\r\n后台记事本验收";
+        let before = native.state().await;
+        println!(
+            "P2 Notepad addressing before: editor={} queue_focus={} window={window}",
+            before["windows"][0]["editor_hwnd"], before["windows"][0]["focused_hwnd"]
+        );
         let action = call(
             &*tool,
             json!({"action":"type","pid":pid,"window_id":window,"element_token":editor,"text":text}),
         );
         let (_, samples) = with_foreground_witness(window, action).await;
+        let after = native.state().await;
+        println!(
+            "P2 Notepad addressing after: editor={} queue_focus={} text_matches={}",
+            after["windows"][0]["editor_hwnd"],
+            after["windows"][0]["focused_hwnd"],
+            after["windows"][0]["text"].as_str().unwrap().contains(text)
+        );
         let expected = format!("{seed}{text}").replace("\r\n", "\n");
         native
             .until(|state| {

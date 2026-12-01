@@ -8,7 +8,6 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Automation;
-using System.Windows.Automation.Text;
 
 [assembly: AssemblyTitle("Native system application acceptance fixture")]
 [assembly: AssemblyProduct("Native acceptance fixture")]
@@ -31,6 +30,16 @@ static class Program
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int capacity);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int command);
+    [StructLayout(LayoutKind.Sequential)]
+    struct GuiThreadInfo {
+        public uint size, flags;
+        public IntPtr active, focus, capture, menuOwner, moveSize, caret;
+        public int left, top, right, bottom;
+    }
+    [DllImport("user32.dll", SetLastError=true)] static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wparam, IntPtr lparam,
+        uint flags, uint timeout, out UIntPtr result);
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     static extern bool QueryFullProcessImageName(IntPtr process, uint flags, System.Text.StringBuilder path, ref uint size);
 
@@ -89,15 +98,25 @@ static class Program
             else continue;
             if (!caretReady) {
                 if (text != seed) continue;
-                if (!peer.TryGetCurrentPattern(TextPattern.Pattern, out pattern))
-                    throw new InvalidOperationException("fixture cannot establish a known caret position");
-                var end = ((TextPattern)pattern).DocumentRange;
-                end.MoveEndpointByRange(TextPatternRangeEndpoint.Start, end, TextPatternRangeEndpoint.End);
-                end.Select();
+                // TextPatternRange.Select can focus/activate this real provider.
+                // Initialize only the known classic Edit's selection via EM_SETSEL;
+                // no SetFocus, thread attachment or physical input is involved.
+                if (peer.Current.ClassName != "Edit" || peer.Current.NativeWindowHandle == 0)
+                    throw new InvalidOperationException("fixture requires an exact classic Edit HWND");
+                UIntPtr result;
+                if (SendMessageTimeout(new IntPtr(peer.Current.NativeWindowHandle), 0x00B1,
+                    new IntPtr(seed.Length), new IntPtr(seed.Length), 3, 500, out result) == IntPtr.Zero)
+                    throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
                 caretReady = true;
             }
+            uint owner;
+            uint thread = GetWindowThreadProcessId(hwnd, out owner);
+            var queue = new GuiThreadInfo { size = (uint)Marshal.SizeOf(typeof(GuiThreadInfo)) };
+            if (!GetGUIThreadInfo(thread, ref queue))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
             return new { hwnd = hwnd.ToInt64(), foreground_window = hwnd.ToInt64(), text = text,
-                editor_name = peer.Current.Name, editor_id = peer.Current.AutomationId, editor_class = peer.Current.ClassName };
+                editor_name = peer.Current.Name, editor_id = peer.Current.AutomationId, editor_class = peer.Current.ClassName,
+                editor_hwnd = peer.Current.NativeWindowHandle, focused_hwnd = queue.focus.ToInt64() };
         }
         return null;
     }

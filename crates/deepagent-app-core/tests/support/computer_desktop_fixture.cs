@@ -15,9 +15,13 @@ sealed class ProbeEditor : TextBox
 {
     public string BlockWriteMarker;
     public int WriteDispatches;
+    public bool RejectSetValue;
+    public int InputDispatches;
     protected override void WndProc(ref Message message)
     {
+        if (message.Msg == 0x0100 || message.Msg == 0x0101 || message.Msg == 0x0102) InputDispatches++;
         if (message.Msg == 0x000C) WriteDispatches++; // Native write oracle.
+        if (message.Msg == 0x000C && RejectSetValue) return;
         if (message.Msg == 0x000C && BlockWriteMarker != null) { // WM_SETTEXT
             string marker = BlockWriteMarker; BlockWriteMarker = null;
             File.WriteAllText(marker, "input-dispatched");
@@ -35,9 +39,11 @@ sealed class TestWindow : Form
     public readonly Panel PixelMarker;
     public int Clicks;
     public string BlockMarker;
+    public int InputDispatches;
     protected override bool ShowWithoutActivation { get { return true; } }
     protected override void WndProc(ref Message message)
     {
+        if (message.Msg == 0x0100 || message.Msg == 0x0101 || message.Msg == 0x0102) InputDispatches++;
         if (message.Msg == 0x003D && BlockMarker != null) { // WM_GETOBJECT
             string marker = BlockMarker; BlockMarker = null;
             File.WriteAllText(marker, "entered");
@@ -75,6 +81,8 @@ static class Program
     [StructLayout(LayoutKind.Sequential)]
     struct Rect { public int left; public int top; public int right; public int bottom; }
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern IntPtr GetFocus();
+    [DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr window);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -137,6 +145,7 @@ static class Program
         cover.ClientSize = windows[0].ClientSize;
         var json = new JavaScriptSerializer();
         string applied = "";
+        bool unfocusedEditor = false;
         var timer = new Timer { Interval = 50 };
         timer.Tick += delegate {
             string[] commands = Directory.GetFiles(root, "command-*.txt");
@@ -156,6 +165,11 @@ static class Program
                     else if (parts[0] == "uncover") cover.Hide();
                     else if (parts[0] == "block") windows[index].BlockMarker = Path.Combine(root, "blocked");
                     else if (parts[0] == "block-input") windows[index].Editor.BlockWriteMarker = Path.Combine(root, "blocked");
+                    else if (parts[0] == "unfocus-editor") {
+                        windows[index].Editor.Select(windows[index].Editor.TextLength, 0);
+                        windows[index].Editor.RejectSetValue = true;
+                        unfocusedEditor = true;
+                    }
                     else if (parts[0] == "monitor") {
                         var bounds = Screen.AllScreens[Int32.Parse(parts[2])].WorkingArea;
                         windows[index].Location = new System.Drawing.Point(bounds.Left + 25, bounds.Top + 80);
@@ -163,6 +177,7 @@ static class Program
                     applied = command;
                 }
             }
+            if (unfocusedEditor) SetFocus(IntPtr.Zero); // This fixture's GUI thread only.
             Point cursor; GetCursorPos(out cursor);
             var rows = new object[windows.Length];
             for (int i = 0; i < windows.Length; i++) {
@@ -173,6 +188,8 @@ static class Program
                     text = window.Editor.IsDisposed ? "" : window.Editor.Text,
                     result = window.Result.IsDisposed ? "" : window.Result.Text,
                     clicks = window.Clicks, writes = window.Editor.WriteDispatches, minimized = window.WindowState == FormWindowState.Minimized,
+                    focused_hwnd = unfocusedEditor ? (long?)GetFocus().ToInt64() : null,
+                    native_inputs = unfocusedEditor ? (int?)(window.InputDispatches + window.Editor.InputDispatches) : null,
                     closed = window.IsDisposed,
                     physical = PhysicalGeometry(window),
                     bounds = new { x = window.Left, y = window.Top, width = window.Width, height = window.Height },

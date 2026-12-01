@@ -18,7 +18,10 @@ $repoRoot = Split-Path $PSScriptRoot -Parent
 $revision = '4faf963cb8744a104d920ad1a822a13d02a219d3'
 $expectedLock = '293b1d2223226ea015c11d0a05d72ce5ebc4412e57c0d7f1ec32df5abf127da4'
 $source = (Resolve-Path -LiteralPath $SourceRepository).Path
-$patch = Join-Path $repoRoot 'docs/patches/cua-driver-0.69.0-legacy-dpi-wgc.patch'
+$patches = @(
+    'docs/patches/cua-driver-0.69.0-legacy-dpi-wgc.patch',
+    'docs/patches/cua-driver-0.69.0-exact-text-target.patch'
+) | ForEach-Object { Join-Path $repoRoot $_ }
 $stage = Join-Path $repoRoot ('target/cua-p2-build-' + [guid]::NewGuid().ToString('N'))
 $previousRevision = [Environment]::GetEnvironmentVariable('CUA_DRIVER_GIT_SHA')
 
@@ -43,10 +46,12 @@ try {
         # git apply resolves paths from the owning repository root. The explicit
         # prefix confines this patch to the newly exported directory.
         $relativeStage = [IO.Path]::GetRelativePath($repoRoot, $stage).Replace('\', '/')
-        Invoke-Checked git @('-C', $repoRoot, 'apply', '--check', "--directory=$relativeStage", $patch)
-        Invoke-Checked git @('-C', $repoRoot, 'apply', "--directory=$relativeStage", $patch)
+        foreach ($patch in $patches) {
+            Invoke-Checked git @('-C', $repoRoot, 'apply', '--check', "--directory=$relativeStage", $patch)
+            Invoke-Checked git @('-C', $repoRoot, 'apply', "--directory=$relativeStage", $patch)
+        }
     }
-    $suffix = if ($Baseline) { '' } else { '+deepagent-wgc-probe' }
+    $suffix = if ($Baseline) { '' } else { '+deepagent-wgc-text-probe' }
     $env:CUA_DRIVER_GIT_SHA = $revision + $suffix
     $compiler = & rustc "+$Toolchain" --version
     if ($LASTEXITCODE -ne 0) { throw 'Selected Rust toolchain unavailable' }
@@ -71,7 +76,9 @@ try {
         baseline = [bool]$Baseline
         rustc = ($compiler -join "`n")
         lockSHA256 = $expectedLock
-        patchSHA256 = if ($Baseline) { $null } else { (Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash.ToLowerInvariant() }
+        patches = if ($Baseline) { @() } else { @($patches | ForEach-Object {
+            [ordered]@{ path = [IO.Path]::GetRelativePath($repoRoot, $_).Replace('\', '/'); sha256 = (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant() }
+        }) }
         binary = $binary
         binarySHA256 = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant()
     }

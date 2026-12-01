@@ -1,0 +1,223 @@
+diff --git a/libs/cua-driver/rust/crates/platform-windows/src/uia/snapshot.rs b/libs/cua-driver/rust/crates/platform-windows/src/uia/snapshot.rs
+--- a/libs/cua-driver/rust/crates/platform-windows/src/uia/snapshot.rs
++++ b/libs/cua-driver/rust/crates/platform-windows/src/uia/snapshot.rs
+@@ -37,6 +37,26 @@ impl RetainedElement {
+ }
+
+ impl RetainedElement {
++    /// Resolve an exact admitted native message target without setting focus.
++    /// A windowless or foreign element must never fall back to thread focus.
++    pub fn native_background_message_target(&self, owner: u64, pid: u32) -> anyhow::Result<u64> {
++        use windows::Win32::Foundation::HWND;
++        use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsChild};
++        let target = self.native_window_handle().ok_or_else(|| {
++            anyhow::anyhow!("background_unavailable: exact element has no native keyboard target")
++        })?;
++        let native = HWND(target as *mut _);
++        let mut target_pid = 0;
++        let thread = unsafe { GetWindowThreadProcessId(native, Some(&mut target_pid)) };
++        if thread == 0
++            || target_pid != pid
++            || (target != owner && !unsafe { IsChild(HWND(owner as *mut _), native).as_bool() })
++        {
++            anyhow::bail!("background_unavailable: exact element's native keyboard target is outside the admitted window");
++        }
++        Ok(target)
++    }
++
+     pub fn as_ptr(&self) -> usize {
+         self.ptr
+     }
+diff --git a/libs/cua-driver/rust/crates/platform-windows/src/input/keyboard.rs b/libs/cua-driver/rust/crates/platform-windows/src/input/keyboard.rs
+--- a/libs/cua-driver/rust/crates/platform-windows/src/input/keyboard.rs
++++ b/libs/cua-driver/rust/crates/platform-windows/src/input/keyboard.rs
+@@ -338,6 +338,57 @@ pub fn post_type_text_with_delay(hwnd: u64, text: &str, inter_char_ms: u64) -> R
+     post_text_messages(h, text, inter_char_ms)
+ }
+
++/// Write to an admitted native control; never resolve another focused child.
++pub fn post_text_to_hwnd(hwnd: u64, text: &str, inter_char_ms: u64) -> Result<()> {
++    if let Some(msg) = crate::input::post_message_blocked_by_uipi(hwnd) {
++        anyhow::bail!(msg);
++    }
++    let native = HWND(hwnd as *mut _);
++    let mut name = [0u16; 64];
++    let length = unsafe { GetClassNameW(native, &mut name) };
++    if inter_char_ms == 0
++        && length > 0
++        && String::from_utf16_lossy(&name[..length as usize]).eq_ignore_ascii_case("Edit")
++    {
++        // Standard Edit supports focus-independent selection replacement. Use
++        // one ordered insertion instead of mixing posted WM_CHAR with Return
++        // key messages that TranslateMessage appends later to the same queue.
++        // Like win32/combo.rs, this system message marshals its string across
++        // processes. A timeout has unknown effects and is never replayed here.
++        use windows::Win32::UI::WindowsAndMessaging::{
++            SendMessageTimeoutW, SMTO_ABORTIFHUNG, SMTO_BLOCK,
++        };
++        let mut buffer = Vec::new();
++        for unit in text_units(text) {
++            match unit {
++                TextUnit::Return => buffer.extend_from_slice(&[13u16, 10]),
++                TextUnit::Tab => buffer.push(9),
++                TextUnit::Packet(code) => buffer.push(code),
++            }
++        }
++        buffer.push(0);
++        let mut result = 0;
++        let sent = unsafe {
++            SendMessageTimeoutW(
++                native,
++                0x00C2,
++                WPARAM(1),
++                LPARAM(buffer.as_ptr() as isize),
++                SMTO_ABORTIFHUNG | SMTO_BLOCK,
++                1000,
++                Some(&mut result),
++            )
++        };
++        if sent.0 == 0 {
++            anyhow::bail!(
++                "exact Edit insertion outcome unknown; inspect the field before retrying"
++            );
++        }
++        return Ok(());
++    }
++    post_text_messages(native, text, inter_char_ms)
++}
++
+ fn post_text_messages(h: HWND, text: &str, inter_char_ms: u64) -> Result<()> {
+     let units = text_units(text);
+     let batched = type_pacing::is_batched(inter_char_ms);
+@@ -1909,6 +1960,29 @@ mod type_text_bench {
+         }
+     }
+
++    #[test]
++    #[ignore = "P2 explicitly selected native EDIT regression; no window is shown"]
++    fn exact_edit_text_needs_no_thread_focus_and_preserves_line_order() {
++        let edit = Edit::new();
++        let mut owner = 0;
++        let thread = unsafe { GetWindowThreadProcessId(edit.hwnd, Some(&mut owner)) };
++        let mut queue = GUITHREADINFO {
++            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
++            ..Default::default()
++        };
++        unsafe { GetGUIThreadInfo(thread, &mut queue) }.unwrap();
++        assert!(queue.hwndFocus.0.is_null());
++        let mut expected = String::new();
++        for _ in 0..4 {
++            let text = "无焦点中文\r\n下一行😀\r\n";
++            post_text_to_hwnd(edit.hwnd.0 as u64, text, 0).unwrap();
++            expected.push_str(text);
++            assert_eq!(edit.text(), expected);
++            unsafe { GetGUIThreadInfo(thread, &mut queue) }.unwrap();
++            assert!(queue.hwndFocus.0.is_null());
++        }
++    }
++
+     #[test]
+     #[ignore = "benchmark; needs an interactive Windows desktop session"]
+     fn bench_post_type_text() {
+diff --git a/libs/cua-driver/rust/crates/platform-windows/src/tools/press_key.rs b/libs/cua-driver/rust/crates/platform-windows/src/tools/press_key.rs
+--- a/libs/cua-driver/rust/crates/platform-windows/src/tools/press_key.rs
++++ b/libs/cua-driver/rust/crates/platform-windows/src/tools/press_key.rs
+@@ -16,33 +16,6 @@ use super::impl_::{
+     position_keyboard_cursor, resolve_onscreen_point_with_scroll, ToolState,
+ };
+
+-/// Resolve only the admitted control's native message target. UIA SetFocus
+-/// is not a background preparation step: providers can activate their frame.
+-fn native_background_key_target(
+-    element: &crate::uia::snapshot::RetainedElement,
+-    owner: u64,
+-    pid: u32,
+-) -> anyhow::Result<u64> {
+-    use windows::Win32::Foundation::HWND;
+-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsChild};
+-
+-    let target = element.native_window_handle().ok_or_else(|| {
+-        anyhow::anyhow!("background_unavailable: exact element has no native keyboard target")
+-    })?;
+-    let native = HWND(target as *mut _);
+-    let mut target_pid = 0;
+-    let thread = unsafe { GetWindowThreadProcessId(native, Some(&mut target_pid)) };
+-    if thread == 0
+-        || target_pid != pid
+-        || (target != owner && !unsafe { IsChild(HWND(owner as *mut _), native).as_bool() })
+-    {
+-        anyhow::bail!(
+-            "background_unavailable: exact element's native keyboard target is outside the admitted window"
+-        );
+-    }
+-    Ok(target)
+-}
+-
+ /// Whether a background element key belongs to an embedded WebView rather
+ /// than a native control beside it. `native` is the element's nearest HWND:
+ /// its own, or a windowless element's nearest windowed ancestor. Only an HWND
+@@ -385,7 +358,7 @@ impl Tool for PressKeyTool {
+                     let element = admitted.as_ref().ok_or_else(|| {
+                         anyhow::anyhow!("background_unavailable: missing admitted keyboard element")
+                     })?;
+-                    let target = native_background_key_target(element, hwnd, pid)?;
++                    let target = element.native_background_message_target(hwnd, pid)?;
+                     crate::input::keyboard::post_key_to_hwnd(target, &key, &m)
+                 } else {
+                     crate::input::post_key(hwnd, &key, &m)
+diff --git a/libs/cua-driver/rust/crates/platform-windows/src/tools/type_text.rs b/libs/cua-driver/rust/crates/platform-windows/src/tools/type_text.rs
+--- a/libs/cua-driver/rust/crates/platform-windows/src/tools/type_text.rs
++++ b/libs/cua-driver/rust/crates/platform-windows/src/tools/type_text.rs
+@@ -575,9 +575,25 @@ impl Tool for TypeTextTool {
+                     Some(_) => read_cached_element_value(&admitted),
+                     None => read_focused_value_uia(verify_pid),
+                 };
++                let target = if verify_idx.is_some() {
++                    let element = admitted.as_ref().ok_or_else(|| {
++                        anyhow::anyhow!("background_unavailable: missing admitted text element")
++                    });
++                    match element
++                        .and_then(|element| element.native_background_message_target(hwnd, pid))
++                    {
++                        Ok(target) => Some(target),
++                        Err(error) => return (Err(error), None, None, false),
++                    }
++                } else {
++                    None
++                };
++                let post = |text: &str, delay| match target {
++                    Some(target) => crate::input::keyboard::post_text_to_hwnd(target, text, delay),
++                    None => crate::input::post_type_text_with_delay(hwnd, text, delay),
++                };
+                 let before = read(verify_idx);
+-                let mut post_res =
+-                    crate::input::post_type_text_with_delay(hwnd, &text_for_post, delay_ms);
++                let mut post_res = post(&text_for_post, delay_ms);
+                 std::thread::sleep(std::time::Duration::from_millis(40));
+                 let mut after = read(verify_idx);
+                 // Read the field back, wait for it to settle, and retype only
+@@ -596,8 +612,7 @@ impl Tool for TypeTextTool {
+                         TailPlan::Retype(tail) => {
+                             // A target that took only part of the batch gets
+                             // the rest one paced key at a time.
+-                            post_res = crate::input::post_type_text_with_delay(
+-                                hwnd,
++                            post_res = post(
+                                 &tail,
+                                 delay_ms.max(cua_driver_core::type_pacing::TAIL_DELAY_MS),
+                             );
+@@ -675,6 +690,14 @@ impl Tool for TypeTextTool {
+                     })),
+                 }
+             }
++            Ok((Err(e), _, _, _)) if e.to_string().starts_with("background_unavailable:") => {
++                cua_driver_core::delivery::background_unavailable_result(
++                    format!("{e}; no text input was sent"),
++                    "background_unavailable",
++                    "exact-control background text delivery is unavailable",
++                    json!({"window_id": hwnd, "event_kind": "text_input"}),
++                )
++            }
+             Ok((Err(e), _, _, _)) => ToolResult::error(e.to_string()),
+             Err(e) => ToolResult::error(format!("Task error: {e}")),
+         }

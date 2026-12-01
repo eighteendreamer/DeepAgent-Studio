@@ -22,7 +22,12 @@ async fn candidate_capture_pixels_match_native_geometry() {
         let native = NativeFixture::launch_with_dpi(dpi);
         let initial = native.state().await;
         let files = tempfile::tempdir().unwrap();
-        let config = candidate_config(&binary, &native, files.path());
+        let config = candidate_config(
+            &binary,
+            &native.executable,
+            files.path(),
+            &["get_window_state", "click"],
+        );
         let client = McpClient::new(Arc::new(StdioTransport::spawn(&config).unwrap()));
         let result = tokio::time::timeout(
             Duration::from_secs(180),
@@ -37,26 +42,31 @@ async fn candidate_capture_pixels_match_native_geometry() {
     }
 }
 
-fn candidate_config(binary: &Path, native: &NativeFixture, directory: &Path) -> McpServerConfig {
+pub(super) fn candidate_config(
+    binary: &Path,
+    target: &Path,
+    directory: &Path,
+    tools: &[&str],
+) -> McpServerConfig {
     let manifest = directory.join("manifest.json");
     let policy = directory.join("policy.yaml");
     let capabilities = json!({
         "version": 3,
         "expires_after": "5m",
         "idle_timeout": "2m",
-        "allow": { "tools": ["get_window_state", "click"] },
+        "allow": { "tools": tools },
         "resources": {
-            "apps": [{ "executable": native.executable, "windows": "all", "launch": false }],
+            "apps": [{ "executable": target, "windows": "all", "launch": false }],
             "desktop": { "display": false }
         }
     });
     let rules = json!({
         "allow": {
             "tools": ["get_window_state"],
-            "rules": [{
-                "tool": "click",
+            "rules": tools.iter().filter(|name| **name != "get_window_state").map(|name| json!({
+                "tool": name,
                 "constraints": { "delivery_mode": { "optional": true, "allowed": ["background"] } }
-            }]
+            })).collect::<Vec<_>>()
         }
     });
     std::fs::write(&manifest, serde_json::to_vec(&capabilities).unwrap()).unwrap();
