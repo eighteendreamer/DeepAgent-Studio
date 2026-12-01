@@ -20,6 +20,18 @@ use serde::{Deserialize, Serialize};
 /// `None` marks a boundary; `Some` reports elapsed milliseconds for a phase.
 pub type PreparationObserver = std::sync::Arc<dyn Fn(&'static str, Option<u64>) + Send + Sync>;
 
+/// Bounded, live-only code tails. Not a write receipt or executable arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelFileDraft {
+    pub path: Option<String>,
+    pub before: String,
+    pub after: String,
+    pub before_start_line: usize,
+    pub after_start_line: usize,
+    pub edit_index: usize,
+    pub truncated: bool,
+}
+
 /// Which spend a ledger row came from. The sampling loop's own calls and the
 /// calls made on the run's behalf (compaction summaries, session-note passes)
 /// are separate rows on purpose; a consumer that has to decide whether the
@@ -143,7 +155,7 @@ pub enum RuntimeEvent {
         /// Total milliseconds spent inside the provider streaming request.
         elapsed_ms: u64,
     },
-    /// Content-free progress while the model assembles a tool invocation.
+    /// Progress while the model assembles a tool invocation.
     /// This is not an executable or approved tool call.
     ModelToolProgress {
         step: usize,
@@ -152,6 +164,9 @@ pub enum RuntimeEvent {
         name: String,
         argument_chars: usize,
         complete: bool,
+        /// Display only; omitted from durable progress and diagnostic bodies.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file_draft: Option<ModelFileDraft>,
     },
     /// A blocking host verification phase has begun.
     VerificationStarted {

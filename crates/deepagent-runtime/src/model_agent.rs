@@ -11,6 +11,7 @@
 
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+mod file_draft;
 mod tool_progress;
 
 #[cfg(test)]
@@ -3773,7 +3774,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tool_argument_progress_arrives_before_executable_tool_request_without_content() {
+    async fn file_argument_draft_arrives_before_executable_tool_request() {
         let arguments = r#"{"path":"fixture.html","content":"private-canary🙂"}"#;
         let mut stream = response_function_call_done("draft", "write_file", arguments);
         let mut added: serde_json::Value = serde_json::from_str(&stream[0]).unwrap();
@@ -3803,9 +3804,11 @@ mod tests {
         assert!(
             matches!(progress.last().unwrap(),RuntimeEvent::ModelToolProgress {complete:true,argument_chars,..} if *argument_chars == arguments.chars().count())
         );
-        assert!(!serde_json::to_string(&progress)
-            .unwrap()
-            .contains("private-canary"));
+        assert!(
+            progress.iter().any(|event| matches!(event,
+            RuntimeEvent::ModelToolProgress { file_draft: Some(draft), .. }
+            if draft.path.as_deref() == Some("fixture.html") && draft.after == "private-canary🙂"))
+        );
     }
 
     fn response_web_search_then_text(id: &str, status: &str, text: &str) -> Vec<String> {

@@ -88,16 +88,58 @@ test('markdown file links and inline filenames use the same click handler; code 
 });
 test('file generation has a visible draft row and is removed when actual execution starts', () => {
   const { FileGenerationRow } = load('src/components/chat-timeline/FileGenerationRow.tsx', id => {
+    if (id === 'react') return { useState: value => [value, () => {}], useRef: () => ({current: null}), useLayoutEffect: () => {} };
     if (id === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
     return {};
   });
-  const props = { processing: true, progress: { kind: 'tool_arguments', name: 'write_file', argumentChars: 2526 } };
+  const props = { processing: true, progress: { kind: 'tool_arguments', name: 'write_file', argumentChars: 2526,
+    draft: { path: 'live.html', before: 'old snippet', after: '<svg>partial code', after_start_line: 1 } } };
   const row = FileGenerationRow(props);
   assert.ok(row);
   assert.match(JSON.stringify(row), /2,526/);
+  assert.match(JSON.stringify(row), /partial code/);
+  assert.match(JSON.stringify(row), /live.html/);
+  assert.match(JSON.stringify(row), /old snippet/);
   assert.equal(FileGenerationRow({ ...props, processing: false }), null);
   assert.equal(FileGenerationRow({ ...props, progress: { kind: 'tool', name: 'write_file' } }), null);
   assert.equal(FileGenerationRow({ ...props, progress: { kind: 'tool_arguments', name: 'read_file' } }), null);
+});
+
+test('streamed file drafts remain visible across narration, match concurrent calls, and clear on retry or execution', () => {
+  const { projectTurnProgress, advanceTurnActivity } = load('src/components/chat-timeline/processDisclosure.ts');
+  let activity = { id: 'r', phase: 'working', generation: 0 };
+  const event = (id, index, after) => ({ step: 2, index, call_id: id, name: 'write_file', argument_chars: 100,
+    file_draft: { path: `${id}.html`, before: '', after, before_start_line: 1, after_start_line: 1, edit_index: 0, truncated: false } });
+  activity = projectTurnProgress(activity, 'model_tool_progress', event('a', 0, '<h1>live'), 1);
+  assert.equal(activity.fileDrafts[0].draft.after, '<h1>live');
+  activity = projectTurnProgress(activity, 'content_delta', {}, 2);
+  assert.equal(activity.fileDrafts.length, 1, 'narration must not hide an unfinished file');
+  activity = projectTurnProgress(activity, 'model_tool_progress', event('b', 1, 'second'), 3);
+  activity = projectTurnProgress(activity, 'tool_started', { call_id: 'a', name: 'write_file' }, 4);
+  assert.equal(activity.fileDrafts.length, 1); assert.equal(activity.fileDrafts[0].callId, 'b');
+  activity = projectTurnProgress(activity, 'model_attempt_reset', { step: 2 }, 5);
+  assert.equal(activity.fileDrafts.length, 0);
+  activity = projectTurnProgress(activity, 'model_tool_progress', event('c', 0, 'retry'), 6);
+  activity = projectTurnProgress(activity, 'model_request_started', { step: 3 }, 7);
+  assert.equal(activity.fileDrafts.length, 0);
+  activity = projectTurnProgress(activity, 'model_tool_progress', { ...event('d', 0, 'draft'), step: 3 }, 8);
+  const settled = advanceTurnActivity(activity, 'settled');
+  assert.equal(settled.fileDrafts, undefined); assert.equal(settled.progress, undefined);
+  activity = projectTurnProgress(activity, 'tool_blocked', { name: 'write_file' }, 9);
+  assert.equal(activity.fileDrafts.length, 0);
+});
+
+test('file preview controls can render in the existing header instead of taking a second row', () => {
+  const target = {};
+  const { HtmlFilePreview } = load('src/components/plugins/HtmlFilePreview.tsx', id => {
+    if (id === 'react') return { useState: value => [value, () => {}] };
+    if (id === 'react-dom') return { createPortal: (content, container) => ({ portal: true, container, content }) };
+    if (id === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
+    return {};
+  });
+  const tree = HtmlFilePreview({ html: '<p>hello</p>', fileName: 'a.html', controlsTarget: target });
+  assert.equal(tree.props.children[0].portal, true);
+  assert.equal(tree.props.children[0].container, target);
 });
 
 test('message clicks select an internal tab, reuse it, and never resolve SSH paths on the host', () => {

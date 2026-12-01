@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "../shadcn/button";
 import { SyntaxHighlightedCode } from "../SyntaxHighlightedCode";
 
@@ -6,13 +7,17 @@ import { SyntaxHighlightedCode } from "../SyntaxHighlightedCode";
 // Inline scripts support self-contained animations; external subresources are denied.
 const PREVIEW_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
 
-export function HtmlFilePreview({ html, fileName }: { html: string; fileName: string }) {
+export function HtmlFilePreview({ html, fileName, controlsTarget }: {
+  html: string; fileName: string; controlsTarget?: HTMLElement | null;
+}) {
   const [source, setSource] = useState(false);
+  const controls = <div className="flex shrink-0 gap-1" data-html-preview-controls>
+    <Button variant="ghost" size="sm" aria-pressed={!source} onClick={() => setSource(false)}>预览</Button>
+    <Button variant="ghost" size="sm" aria-pressed={source} onClick={() => setSource(true)}>源码</Button>
+  </div>;
   return <div className="flex h-full min-h-0 flex-col" data-html-preview>
-    <div className="flex shrink-0 gap-1 border-b border-border-theme px-3 py-1">
-      <Button variant="ghost" size="sm" aria-pressed={!source} onClick={() => setSource(false)}>预览</Button>
-      <Button variant="ghost" size="sm" aria-pressed={source} onClick={() => setSource(true)}>源码</Button>
-    </div>
+    {controlsTarget ? createPortal(controls, controlsTarget) :
+      <div className="shrink-0 border-b border-border-theme px-3 py-1">{controls}</div>}
     {source ? <div className="min-h-0 flex-1 overflow-auto p-4">
       <SyntaxHighlightedCode language="html" content={html} showLineNumbers />
     </div> : <iframe title={fileName} sandbox="allow-scripts" referrerPolicy="no-referrer"

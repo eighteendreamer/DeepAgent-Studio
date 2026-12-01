@@ -111,6 +111,7 @@ export function FilePreviewPlugin({ initialPath }: { initialPath?: string } = {}
   const [fileBlob, setFileBlob] = useState<Blob | null>(null);
   const [fileName, setFileName] = useState<string>("");
   const requestRef = useRef(0);
+  const [htmlControlsTarget, setHtmlControlsTarget] = useState<HTMLDivElement | null>(null);
 
   const open = useCallback(async (path: string) => {
     const request = ++requestRef.current;
@@ -172,7 +173,7 @@ export function FilePreviewPlugin({ initialPath }: { initialPath?: string } = {}
 
   return (
     <div className="w-full h-full flex flex-col bg-white">
-      <div className="flex items-center justify-between border-b border-border-theme px-4 py-2 flex-shrink-0">
+      <div className="flex min-w-0 items-center gap-3 border-b border-border-theme px-4 py-2 flex-shrink-0" data-file-preview-toolbar>
         <Button variant="outline"
           type="button"
           onClick={choose}
@@ -181,8 +182,9 @@ export function FilePreviewPlugin({ initialPath }: { initialPath?: string } = {}
           <FontAwesomeIcon icon={["far", "folder-open"]} className="mr-2" />
           {t("plugins.filePreview.choose")}
         </Button>
+        <div ref={setHtmlControlsTarget} className="flex shrink-0 items-center" data-file-preview-controls-slot />
         {preview && (
-          <div className="flex items-center min-w-0 ml-3">
+          <div className="ml-auto flex items-center min-w-0">
             <div className="flex items-center min-w-0 text-[12px] text-text-secondary">
               <FontAwesomeIcon icon={kindIcon(preview.metadata.kind)} className="mr-2 flex-shrink-0" />
               <HoverInfo content={preview.metadata.path}><span className="truncate" >
@@ -215,7 +217,7 @@ export function FilePreviewPlugin({ initialPath }: { initialPath?: string } = {}
         )}
 
         {!loading && !error && preview && fileBlob && (
-          <PreviewBody fileBlob={fileBlob} fileName={fileName} />
+          <PreviewBody fileBlob={fileBlob} fileName={fileName} htmlControlsTarget={htmlControlsTarget} />
         )}
       </div>
     </div>
@@ -236,11 +238,13 @@ export const filePreviewPluginDefinition: PluginDefinition = {
 };
 
 // 远程文件预览等外部场景复用：接收 Blob + 文件名，走 file-viewer 全格式矩阵。
-export const PreviewBody = memo(function PreviewBody(props: { fileBlob: Blob; fileName: string }) {
+type PreviewBodyProps = { fileBlob: Blob; fileName: string; htmlControlsTarget?: HTMLElement | null };
+
+export const PreviewBody = memo(function PreviewBody(props: PreviewBodyProps) {
   return /\.html?$/i.test(props.fileName) ? <HtmlBlobPreview {...props} /> : <FileViewerBody {...props} />;
 });
 
-function HtmlBlobPreview({ fileBlob, fileName }: { fileBlob: Blob; fileName: string }) {
+function HtmlBlobPreview({ fileBlob, fileName, htmlControlsTarget }: PreviewBodyProps) {
   const [document, setDocument] = useState<{ blob: Blob; text?: string; error?: string }>();
   useEffect(() => {
     let disposed = false;
@@ -253,7 +257,7 @@ function HtmlBlobPreview({ fileBlob, fileName }: { fileBlob: Blob; fileName: str
   }, [fileBlob]);
   if (document?.blob !== fileBlob) return <div role="status" className="p-4 text-sm text-text-secondary">正在读取 HTML…</div>;
   if (document.error) return <div role="alert" className="p-4 text-sm text-red-600">{document.error}</div>;
-  return <HtmlFilePreview key={fileName} html={document.text ?? ""} fileName={fileName} />;
+  return <HtmlFilePreview key={fileName} html={document.text ?? ""} fileName={fileName} controlsTarget={htmlControlsTarget} />;
 }
 
 const FileViewerBody = memo(function FileViewerBody({

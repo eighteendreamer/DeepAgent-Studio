@@ -313,6 +313,14 @@ impl PersistentEventSink {
         // Product events are replayed by the UI, so bodies stay intact — but
         // secrets (bearer tokens, sk- keys, secret-named fields) must never
         // reach the database (Phase F unified redaction layer).
+        let mut data = data;
+        // Live code tails would duplicate large draft bodies at every update.
+        // Persist progress metadata only; completed tools own durable file diffs.
+        if event_type == "model_tool_progress" {
+            if let Some(object) = data.as_object_mut() {
+                object.remove("file_draft");
+            }
+        }
         let data = crate::redaction::scrub_secrets_value(data);
         RunStore::new(&self.db)
             .append_event(

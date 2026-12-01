@@ -75,13 +75,15 @@ function MessageTurnComponent({
                 {sections.map((section) => (
                   <ProcessSectionRow key={section.id} section={section} processing={processing} onOpenUrl={onOpenUrl} />
                 ))}
-                <FileGenerationRow processing={processing} progress={turn.activity?.progress} />
                 {!!agents?.length && <SubagentGroup agents={agents} />}
               </div>
             </ProcessDetailsContext.Provider>
           </CollapseBlurPanel>
         </div>
       )}
+      {processing && (turn.activity?.fileDrafts ??
+        (turn.activity?.progress?.kind === "tool_arguments" ? [turn.activity.progress] : []))
+        .map(draft => <FileGenerationRow key={`${draft.step ?? 0}:${draft.index ?? 0}`} processing progress={draft} />)}
       {assistantContentBlocks.map((block) => (
         <AssistantMessageBubble
           key={block.id}

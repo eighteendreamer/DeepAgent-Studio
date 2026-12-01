@@ -116,7 +116,10 @@ pub(crate) fn redact_runtime_log_value(value: serde_json::Value) -> serde_json::
         serde_json::Value::Object(map) => serde_json::Value::Object(
             map.into_iter()
                 .map(|(key, value)| {
-                    let redacted = if key == "client_metadata" || is_secret_log_key(&key) {
+                    let redacted = if key == "client_metadata"
+                        || key == "file_draft"
+                        || is_secret_log_key(&key)
+                    {
                         serde_json::Value::String("<redacted>".into())
                     } else if is_prompt_log_key(&key) {
                         redact_text_payload(value)
@@ -736,6 +739,11 @@ mod tests {
         assert_eq!(redacted["nested"]["message"], "safe text");
         assert_eq!(redacted["array"][0], "<redacted>");
         assert_eq!(redacted["array"][1]["content"]["redacted"], true);
+        let draft = redact_runtime_log_value(
+            serde_json::json!({"file_draft":{"after":"draft-code-canary"}}),
+        );
+        assert_eq!(draft["file_draft"], "<redacted>");
+        assert!(!draft.to_string().contains("draft-code-canary"));
     }
 
     #[test]

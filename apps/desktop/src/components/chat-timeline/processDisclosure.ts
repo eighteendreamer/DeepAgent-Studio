@@ -7,6 +7,7 @@ export interface TurnActivity {
   generation: number;
   startedAt?: number;
   progress?: TurnProgress;
+  fileDrafts?: TurnProgress[];
   /** Undefined infers the answer from text; null marks a turn with no answer. */
   finalAnswer?: string | null;
   subagents?: import("../../types").SubagentSummary[];
@@ -18,9 +19,35 @@ export interface TurnProgress {
   name?: string;
   argumentChars?: number;
   complete?: boolean;
+  index?: number;
+  callId?: string;
+  draft?: ModelFileDraft;
 }
 
-/** One content-free activity projection for both live and durable events. */
+export interface ModelFileDraft {
+  path?: string | null;
+  before: string;
+  after: string;
+  before_start_line: number;
+  after_start_line: number;
+  edit_index: number;
+  truncated: boolean;
+}
+
+function readFileDraft(value: unknown): ModelFileDraft | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const draft = value as Record<string, unknown>;
+  if (typeof draft.before !== "string" || typeof draft.after !== "string") return undefined;
+  return {
+    path: typeof draft.path === "string" ? draft.path.slice(0, 2048) : undefined,
+    before: draft.before.slice(-8192), after: draft.after.slice(-8192),
+    before_start_line: Math.max(1, Number(draft.before_start_line) || 1),
+    after_start_line: Math.max(1, Number(draft.after_start_line) || 1),
+    edit_index: Math.max(0, Number(draft.edit_index) || 0), truncated: draft.truncated === true,
+  };
+}
+
+/** Durable metadata and live-only bounded file code share the activity owner. */
 export function projectTurnProgress(activity: TurnActivity | undefined, type: string,
   data: Record<string, unknown>, timestamp: number): TurnActivity | undefined {
   if (!activity || activity.phase === "settled") return activity;
@@ -28,20 +55,35 @@ export function projectTurnProgress(activity: TurnActivity | undefined, type: st
   const step = typeof data.step === "number" ? data.step : previous?.step;
   if (step !== undefined && previous?.step !== undefined && step < previous.step) return activity;
   let progress: TurnProgress;
+  let fileDrafts = activity.fileDrafts;
   switch (type) {
-    case "model_request_started": case "model_attempt_reset": progress = {kind:"waiting",step}; break;
+    case "model_request_started": case "model_attempt_reset":
+      progress = {kind:"waiting",step}; fileDrafts = []; break;
     case "reasoning_delta": case "reasoning_delta_batch": progress = {kind:"reasoning",step}; break;
     case "content_delta": case "content_delta_batch": progress = {kind:"content",step}; break;
     case "model_tool_progress": progress = {kind:"tool_arguments",step,
       name: typeof data.name === "string" ? data.name : undefined,
       argumentChars: typeof data.argument_chars === "number" ? Math.max(0,data.argument_chars) : 0,
-      complete: data.complete === true}; break;
-    case "tool_started": progress = {kind:"tool",step,name:typeof data.name === "string" ? data.name : undefined}; break;
+      complete: data.complete === true,
+      index: typeof data.index === "number" ? data.index : 0,
+      callId: typeof data.call_id === "string" ? data.call_id : undefined,
+      draft: readFileDraft(data.file_draft)};
+      if (["write_file", "edit_file", "multi_edit"].includes(progress.name ?? "")) {
+        const drafts = fileDrafts?.filter(draft => draft.step === step) ?? [];
+        const index = drafts.findIndex(draft => draft.index === progress.index);
+        fileDrafts = index < 0 ? [...drafts, progress] : drafts.map((draft, i) => i === index ? progress : draft);
+      }
+      break;
+    case "tool_started": case "tool_blocked":
+      progress = {kind:"tool",step,name:typeof data.name === "string" ? data.name : undefined};
+      fileDrafts = fileDrafts?.filter(draft => draft.callId && typeof data.call_id === "string"
+        ? draft.callId !== data.call_id : draft.name !== data.name);
+      break;
     case "verification_started": progress = {kind:"verification",step,name:typeof data.kind === "string" ? data.kind : undefined}; break;
     default: return activity;
   }
-  if (previous && Object.keys(progress).every(key => progress[key as keyof TurnProgress] === previous[key as keyof TurnProgress])) return activity;
-  return {...activity,startedAt:activity.startedAt ?? timestamp,progress};
+  if (previous && fileDrafts === activity.fileDrafts && Object.keys(progress).every(key => progress[key as keyof TurnProgress] === previous[key as keyof TurnProgress])) return activity;
+  return {...activity,startedAt:activity.startedAt ?? timestamp,progress,fileDrafts};
 }
 
 export function progressLabel(progress?: TurnProgress): string {
@@ -63,7 +105,8 @@ export function advanceTurnActivity(
   reset = false,
 ): TurnActivity | undefined {
   if (!activity || activity.phase === "settled" || (!reset && activity.phase === phase)) return activity;
-  return { ...activity, phase, generation: activity.generation + 1 };
+  return { ...activity, phase, generation: activity.generation + 1,
+    ...(phase === "settled" ? { fileDrafts: undefined, progress: undefined } : {}) };
 }
 
 /**

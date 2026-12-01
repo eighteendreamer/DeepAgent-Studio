@@ -91,6 +91,7 @@ fn content_free_tool_progress_replays_in_order_without_publishing_a_tool_action(
             name: "write_file".into(),
             argument_chars,
             complete,
+            file_draft: None,
         });
     }
     sink.checkpoint().unwrap();
@@ -116,6 +117,47 @@ fn content_free_tool_progress_replays_in_order_without_publishing_a_tool_action(
             .count(),
         3
     );
+}
+
+#[test]
+fn live_file_draft_reaches_ui_without_replicating_code_into_progress_ledger() {
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let live = Arc::new(Live::default());
+    let sink = sink(db.clone(), live.clone());
+    sink.emit(RuntimeEvent::ModelToolProgress {
+        step: 0,
+        index: 0,
+        call_id: Some("draft".into()),
+        name: "write_file".into(),
+        argument_chars: 50,
+        complete: false,
+        file_draft: Some(crate::events::ModelFileDraft {
+            path: Some("draft.html".into()),
+            before: String::new(),
+            after: "draft-body-canary".into(),
+            before_start_line: 1,
+            after_start_line: 1,
+            edit_index: 0,
+            truncated: false,
+        }),
+    });
+    sink.checkpoint().unwrap();
+    let rows = events(&db);
+    let row = rows
+        .iter()
+        .find(|row| row.event_type == "model_tool_progress")
+        .unwrap();
+    assert_eq!(row.data["argument_chars"], 50);
+    assert!(row.data.get("file_draft").is_none());
+    assert!(!serde_json::to_string(&rows)
+        .unwrap()
+        .contains("draft-body-canary"));
+    assert!(live.0.lock().unwrap().iter().any(|event| matches!(event,
+        RuntimeEvent::ModelToolProgress { file_draft: Some(draft), .. } if draft.after == "draft-body-canary")));
+    assert!(RunStore::new(&db)
+        .tool_completions("fault-run")
+        .unwrap()
+        .is_empty());
 }
 
 #[test]

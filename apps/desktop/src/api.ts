@@ -1350,6 +1350,8 @@ export async function setBudget(
 
 /** A live runtime event mirroring deepagent-runtime::RuntimeEvent. */
 export interface RuntimeEvent {
+  /** Live-only display projection. Never used as executable tool arguments. */
+  file_draft?: import("./components/chat-timeline/processDisclosure").ModelFileDraft;
   /** Optional provider diagnostics; not the durable run-events cursor. */
   sequence_number?: number;
   sequence_gap?: number;

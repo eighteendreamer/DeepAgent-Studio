@@ -416,7 +416,7 @@ function replayRunEvents(base: ChatMessage[], events: StoredRunEvent[], runId: s
   let subagentActivity: ChatMessage["turn"];
   for (const event of events) {
     const data = dataObject(event.data);
-    if (["model_request_started","model_attempt_reset","model_tool_progress","tool_started","verification_started","reasoning_delta_batch","content_delta_batch"].includes(event.event_type)) {
+    if (["model_request_started","model_attempt_reset","model_tool_progress","tool_started","tool_blocked","verification_started","reasoning_delta_batch","content_delta_batch"].includes(event.event_type)) {
       const assistant = ensureAssistant();
       assistant.turn = projectTurnProgress(assistant.turn,event.event_type,data,event.timestamp);
     }
@@ -2038,7 +2038,7 @@ export function App() {
       };
 
       const onEvent = (event: RuntimeEvent) => {
-        if (["model_request_started","model_attempt_reset","model_tool_progress","tool_started","verification_started","reasoning_delta","content_delta"].includes(event.type)) {
+        if (["model_request_started","model_attempt_reset","model_tool_progress","tool_started","tool_blocked","verification_started","reasoning_delta","content_delta"].includes(event.type)) {
           updateTranscript((previous) => {
             const last = previous[previous.length-1];
             if (last?.role !== "assistant") return previous;
