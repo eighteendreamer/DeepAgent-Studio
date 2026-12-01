@@ -22,6 +22,30 @@ use crate::tool_manifest::{prepare_tool_manifest, DiscoveredToolSet, ToolManifes
 pub(crate) type CommandExecutorFactory =
     Arc<dyn Fn(String) -> Arc<dyn deepagent_builtins::bash_tool::CommandExecutor> + Send + Sync>;
 
+/// Main-run computer capabilities come only from the already gated tool face.
+/// Network stays governed by the existing developer profile and runtime policy.
+pub(crate) fn main_run_permissions(
+    registry: &ToolRegistry,
+    policy: crate::settings::ApprovalPolicy,
+) -> PermissionSet {
+    let mut granted = PermissionSet::developer();
+    if policy.is_automatic() {
+        for name in ["computer", "computer_browser"] {
+            if let Some(tool) = registry.get(name) {
+                for permission in [
+                    deepagent_tools::Permission::ComputerObserve,
+                    deepagent_tools::Permission::ComputerControl,
+                ] {
+                    if tool.descriptor.required_permissions.contains(permission) {
+                        granted = granted.with(permission);
+                    }
+                }
+            }
+        }
+    }
+    granted
+}
+
 pub(crate) type RemoteOpsFactory =
     Arc<dyn Fn(String) -> Arc<dyn deepagent_builtins::RemoteOpsBackend> + Send + Sync>;
 
@@ -528,7 +552,8 @@ pub(crate) struct MainRunToolsetRequest<'a, R>
 where
     R: deepagent_builtins::SubagentRunner + 'static,
 {
-    pub(crate) computer_tool: Option<Arc<dyn deepagent_tools::Tool>>,
+    pub(crate) policy: crate::settings::ApprovalPolicy,
+    pub(crate) computer_tools: Vec<Arc<dyn deepagent_tools::Tool>>,
     pub(crate) base: ToolRegistryBuildRequest<'a>,
     pub(crate) mcp: Option<&'a McpService>,
     pub(crate) plugin_projection: Option<&'a PluginRuntimeProjection>,
@@ -600,15 +625,13 @@ where
     register_task_tool(&mut registry, request.task_runner, request.task_agent_types)?;
     register_plan_execute_tool(&mut registry, request.plan_executor)?;
     register_memory_tools(&mut registry, request.memory_backend)?;
-    for tool in [
-        request.browser_tool,
-        request.pet_tool,
-        request.goal_tool,
-        request.computer_tool,
-    ]
-    .into_iter()
-    .flatten()
+    for tool in [request.browser_tool, request.pet_tool, request.goal_tool]
+        .into_iter()
+        .flatten()
     {
+        registry.register(tool)?;
+    }
+    for tool in request.computer_tools {
         registry.register(tool)?;
     }
     #[cfg(all(
@@ -627,11 +650,13 @@ where
     // context by dropping clearly-finished earlier segments. Registered
     // unconditionally; the ModelAgent applies the removal to the live window.
     let _ = registry.register(Arc::new(deepagent_builtins::SnipHistoryTool::new()));
+    let granted = main_run_permissions(&registry, request.policy);
     let manifest = prepare_tool_manifest(
         &mut registry,
         request.tool_search_mode,
         request.tool_search_discovered,
         request.tool_search_threshold,
+        &granted,
     )?;
     Ok(MainRunToolset {
         registry,

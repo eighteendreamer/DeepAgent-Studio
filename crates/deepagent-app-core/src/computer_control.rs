@@ -47,6 +47,7 @@ pub struct ComputerStatus {
     pub driver_verified: bool,
     pub driver_version: String,
     pub grant: Option<ComputerGrant>,
+    pub browser_grant: Option<BrowserGrant>,
     pub stopped: bool,
     pub active_runs: Vec<String>,
     pub error: Option<String>,
@@ -188,6 +189,7 @@ impl ComputerControlService {
             driver_verified: state.driver.is_some(),
             driver_version: resource::VERSION.into(),
             grant: state.grant.clone(),
+            browser_grant: state.browser_grant.clone(),
             stopped: state.stopped,
             active_runs: state
                 .runs
@@ -421,19 +423,42 @@ impl ComputerControlService {
     }
 
     pub async fn revoke(self: &Arc<Self>) -> Result<ComputerStatus> {
+        self.revoke_scope(None).await
+    }
+
+    pub async fn revoke_browser(self: &Arc<Self>) -> Result<ComputerStatus> {
+        self.revoke_scope(Some(true)).await
+    }
+
+    pub async fn revoke_desktop(self: &Arc<Self>) -> Result<ComputerStatus> {
+        self.revoke_scope(Some(false)).await
+    }
+
+    async fn revoke_scope(self: &Arc<Self>, browser: Option<bool>) -> Result<ComputerStatus> {
         self.stop_all().await?;
         let service = self.clone();
         tokio::task::spawn_blocking(move || {
-            service.settings.save_computer_grant(None)?;
-            service.settings.save_browser_grant(None)
+            if browser != Some(true) {
+                service.settings.save_computer_grant(None)?;
+            }
+            if browser != Some(false) {
+                service.settings.save_browser_grant(None)?;
+            }
+            Ok::<_, CoreError>(())
         })
         .await
         .map_err(|e| CoreError::other(format!("computer revoke: {e}")))??;
-        self.state.lock().unwrap_or_else(|p| p.into_inner()).grant = None;
-        self.state
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .browser_grant = None;
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if browser != Some(true) {
+            state.grant = None;
+        }
+        if browser != Some(false) {
+            state.browser_grant = None;
+        }
+        // Existing leases were cancelled. A remaining separately authorized
+        // scope can be used on a fresh run without silently reauthorizing it.
+        state.stopped = browser.is_none();
+        drop(state);
         self.changed();
         Ok(self.status())
     }
@@ -468,6 +493,24 @@ impl ComputerControlService {
     }
 
     /// Reads only this service's published state. No disk, probes or handshake.
+    pub fn tools_for_run(
+        self: &Arc<Self>,
+        session: &str,
+        run: &str,
+        policy: ApprovalPolicy,
+        local: bool,
+        accepts_images: bool,
+    ) -> Vec<Arc<dyn Tool>> {
+        [
+            self.tool_for_run(session, run, policy, local, accepts_images),
+            self.browser_tool_for_run(session, run, policy, local),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    /// Single native-application tool; retained for existing host integrations.
     pub fn tool_for_run(
         self: &Arc<Self>,
         session: &str,

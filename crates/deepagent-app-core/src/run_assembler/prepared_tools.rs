@@ -108,7 +108,8 @@ impl PlanExecutor for RunToolServices {
 }
 
 pub(super) struct MainRunPreparationRequest<'a> {
-    pub(super) computer_tool: Option<Arc<dyn deepagent_tools::Tool>>,
+    pub(super) policy: crate::settings::ApprovalPolicy,
+    pub(super) computer_tools: Vec<Arc<dyn deepagent_tools::Tool>>,
     pub(super) base: ToolRegistryBuildRequest<'a>,
     pub(super) sub_base: ToolRegistryBuildRequest<'a>,
     #[cfg(all(
@@ -171,7 +172,8 @@ impl RunAssembler<'_> {
             );
         }
         let toolset = build_main_run_toolset(MainRunToolsetRequest {
-            computer_tool: request.computer_tool,
+            policy: request.policy,
+            computer_tools: request.computer_tools,
             base: request.base,
             mcp: self.mcp.as_deref(),
             plugin_projection: request.plugin_projection,

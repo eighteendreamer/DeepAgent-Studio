@@ -22,6 +22,7 @@ pub(super) async fn computer_authorize(
     app: tauri::AppHandle,
     executable: String,
     control: bool,
+    origins: Option<Vec<String>>,
 ) -> Result<ComputerStatus, String> {
     let gate = ChannelApprovalGate::new(
         state.chat.pending_approvals(),
@@ -29,18 +30,33 @@ pub(super) async fn computer_authorize(
             let _ = app.emit("computer:approval", request);
         }),
     );
-    state
-        .computer_control
-        .authorize(executable, control, &gate)
-        .await
-        .map_err(|e| e.to_string())
+    match origins {
+        Some(origins) => {
+            state
+                .computer_control
+                .authorize_browser(executable, origins, control, &gate)
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(state.computer_control.status())
+        }
+        None => state
+            .computer_control
+            .authorize(executable, control, &gate)
+            .await
+            .map_err(|e| e.to_string()),
+    }
 }
 
 #[tauri::command]
-pub(super) async fn computer_revoke(state: State<'_, AppState>) -> Result<ComputerStatus, String> {
-    state
-        .computer_control
-        .revoke()
-        .await
-        .map_err(|e| e.to_string())
+pub(super) async fn computer_revoke(
+    state: State<'_, AppState>,
+    scope: Option<String>,
+) -> Result<ComputerStatus, String> {
+    match scope.as_deref() {
+        Some("browser") => state.computer_control.revoke_browser().await,
+        Some("desktop") => state.computer_control.revoke_desktop().await,
+        None => state.computer_control.revoke().await,
+        Some(_) => return Err("unsupported computer authorization scope".into()),
+    }
+    .map_err(|e| e.to_string())
 }

@@ -941,17 +941,18 @@ impl ChatService {
         self
     }
 
-    pub(crate) fn computer_tool_for_run(
+    pub(crate) fn computer_tools_for_run(
         &self,
         session: &str,
         run: &str,
         policy: crate::settings::ApprovalPolicy,
         local: bool,
         images: bool,
-    ) -> Option<Arc<dyn deepagent_tools::Tool>> {
+    ) -> Vec<Arc<dyn deepagent_tools::Tool>> {
         self.computer_control
-            .as_ref()?
-            .tool_for_run(session, run, policy, local, images)
+            .as_ref()
+            .map(|service| service.tools_for_run(session, run, policy, local, images))
+            .unwrap_or_default()
     }
 
     /// Supply the host browser tool for an eligible local session.

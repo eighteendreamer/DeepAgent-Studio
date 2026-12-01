@@ -8,6 +8,7 @@ import { ApprovalDialog } from "../ApprovalDialog";
 import { Button } from "../shadcn/button";
 import { Input } from "../shadcn/input";
 import { Label } from "../shadcn/label";
+import { Textarea } from "../shadcn/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
 
 const DRIVER = "cua-driver-0.69.0";
@@ -29,6 +30,9 @@ export function ComputerSettings() {
   const [progress, setProgress] = useState<RuntimeProgress | null>(null);
   const [path, setPath] = useState("");
   const [access, setAccess] = useState("observe");
+  const [browserPath, setBrowserPath] = useState("");
+  const [origins, setOrigins] = useState("");
+  const [browserAccess, setBrowserAccess] = useState("observe");
   const [approval, setApproval] = useState<ApprovalRequest | null>(null);
   const mounted = useRef(true);
   const request = useRef(0);
@@ -72,7 +76,7 @@ export function ComputerSettings() {
   }
   const stateLabel = !status ? text("loading") : !status.supported ? text("unsupported")
     : !status.plugin_enabled ? text("pluginDisabled") : !status.driver_verified ? text("notInstalled")
-    : !status.policy_allowed ? text("policyBlocked") : !status.grant || status.grant.expires_at <= Date.now() ? text("notAuthorized")
+    : !status.policy_allowed ? text("policyBlocked") : ![status.grant, status.browser_grant].some(grant => grant && grant.expires_at > Date.now()) ? text("notAuthorized")
     : status.stopped ? text("stopped") : status.active_runs.length ? text("controlling") : text("ready");
   const diagnostic = error || status?.error;
 
@@ -101,25 +105,51 @@ export function ComputerSettings() {
       <Input id="computer-executable" value={path} onChange={event => setPath(event.target.value)} placeholder="C:\Windows\System32\notepad.exe" className="mt-1" disabled={busy} />
       <div className="mt-3 flex flex-wrap gap-2">
         <Select value={access} onValueChange={value => { if (value) setAccess(value); }}>
-          <SelectTrigger aria-label={text("access")} className="w-48" disabled={busy}><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label={text("access")} className="w-48" disabled={busy}><SelectValue placeholder={access === "control" ? text("observeAndControl") : text("observe")} /></SelectTrigger>
           <SelectContent><SelectItem value="observe">{text("observe")}</SelectItem><SelectItem value="control">{text("observeAndControl")}</SelectItem></SelectContent>
         </Select>
         <Button disabled={busy || !path.trim() || !status?.plugin_enabled || !status.driver_verified || !status.policy_allowed} onClick={() => void act(() => computerAuthorize(path.trim(), access === "control"))}><ShieldCheck className="mr-1 h-4 w-4" />{text("authorize")}</Button>
       </div>
       <p className="mt-3 text-xs text-text-secondary">{text("policyInfo")}</p>
-      {approval && <div className="mt-4"><ApprovalDialog request={approval} onApprove={() => void answer(true)} onReject={() => void answer(false)} /></div>}
     </Section>
     <Section title={text("authorization")}>
       {status?.grant ? <div className="space-y-2 text-sm">
         <p className="break-all font-mono">{status.grant.executable}</p>
         <p className="text-text-secondary">{status.grant.control ? text("observeAndControl") : text("observe")} · {text("expires")} {new Date(status.grant.expires_at).toLocaleString()}</p>
-        <Button size="sm" variant="outline" onClick={() => void act(computerRevoke)}>{text("revoke")}</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => computerRevoke("desktop"))}>{text("revoke")}</Button>
       </div> : <p className="text-sm text-text-secondary">{text("none")}</p>}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border-theme pt-3">
         <p className="text-sm text-text-secondary">{status?.active_runs.length ? `${text("activeRuns")} ${status.active_runs.length}` : text("noControl")}</p>
-        <Button variant="destructive" size="sm" onClick={() => void act(computerRevoke)}><Square className="mr-1 h-3 w-3" />{text("stopAll")}</Button>
+        <Button variant="destructive" size="sm" onClick={() => void act(() => computerRevoke())}><Square className="mr-1 h-3 w-3" />{text("stopAll")}</Button>
       </div>
     </Section>
-    <Section title={text("browser")}><p className="text-sm text-text-secondary">{text("browserInfo")}</p></Section>
+    <Section title={text("browser")}>
+      <p className="mb-3 text-sm text-text-secondary">{text("browserInfo")}</p>
+      <Label htmlFor="computer-browser-executable">{text("browserExecutable")}</Label>
+      <Input id="computer-browser-executable" value={browserPath} onChange={event => setBrowserPath(event.target.value)}
+        placeholder="C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" className="mt-1 mb-3" disabled={busy} />
+      <Label htmlFor="computer-browser-origins">{text("origins")}</Label>
+      <Textarea id="computer-browser-origins" value={origins} onChange={event => setOrigins(event.target.value)}
+        placeholder={"https://example.com\nhttp://localhost:8023"} className="mt-1 min-h-24 font-mono text-sm" disabled={busy} />
+      <p className="mt-2 text-xs text-text-secondary">{text("originsInfo")}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Select value={browserAccess} onValueChange={value => { if (value) setBrowserAccess(value); }}>
+          <SelectTrigger aria-label={text("browserAccess")} className="w-48" disabled={busy}><SelectValue placeholder={browserAccess === "control" ? text("observeAndControl") : text("observe")} /></SelectTrigger>
+          <SelectContent><SelectItem value="observe">{text("observe")}</SelectItem><SelectItem value="control">{text("observeAndControl")}</SelectItem></SelectContent>
+        </Select>
+        <Button disabled={busy || !browserPath.trim() || !origins.trim() || !status?.plugin_enabled || !status.driver_verified || !status.policy_allowed}
+          onClick={() => void act(() => computerAuthorize(browserPath.trim(), browserAccess === "control", origins.split(/\r?\n/).map(value => value.trim()).filter(Boolean)))}>
+          <ShieldCheck className="mr-1 h-4 w-4" />{text("authorizeBrowser")}
+        </Button>
+      </div>
+      {status?.browser_grant ? <div className="mt-4 space-y-2 border-t border-border-theme pt-3 text-sm">
+        <p className="break-all font-mono">{status.browser_grant.executable}</p>
+        <p className="text-text-secondary">{text("isolatedProfile")} · {status.browser_grant.control ? text("observeAndControl") : text("observe")}</p>
+        <ul className="space-y-1">{status.browser_grant.origins.map(origin => <li key={origin} className="break-all font-mono">{origin}</li>)}</ul>
+        <p className="text-text-secondary">{text("expires")} {new Date(status.browser_grant.expires_at).toLocaleString()}</p>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => computerRevoke("browser"))}>{text("revokeBrowser")}</Button>
+      </div> : <p className="mt-3 text-sm text-text-secondary">{text("none")}</p>}
+    </Section>
+    {approval && <ApprovalDialog request={approval} onApprove={() => void answer(true)} onReject={() => void answer(false)} />}
   </div>;
 }

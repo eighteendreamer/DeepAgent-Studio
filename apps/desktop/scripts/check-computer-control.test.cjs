@@ -20,7 +20,7 @@ async function mount() {
   const cells = [], effects = [], calls = [];
   let cursor = 0, first = true, tree, changed, approve, finish;
   let status = { supported: true, plugin_enabled: true, policy_allowed: true, driver_verified: true,
-    driver_version: "0.69.0", grant: null, stopped: false, active_runs: [], error: null };
+    driver_version: "0.69.0", grant: null, browser_grant: null, stopped: false, active_runs: [], error: null };
   const compiled = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
     compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
   });
@@ -39,9 +39,9 @@ async function mount() {
       computerStatus: async active => { calls.push(["status", active]); return status; },
       computerSubscribe: async (callback, approval) => { changed = callback; approve = approval; return () => {}; },
       setPluginEnabled: async (...args) => calls.push(["plugin", ...args]),
-      computerAuthorize: (executable, control) => { calls.push(["authorize", executable, control]); approve({ call_id: "resource", scopes: ["single_call"] }); return new Promise(resolve => { finish = resolve; }); },
+      computerAuthorize: (executable, control, origins) => { calls.push(["authorize", executable, control, origins]); approve({ call_id: "resource", scopes: ["single_call"] }); return new Promise(resolve => { finish = resolve; }); },
       resolveApproval: async (...args) => { calls.push(["answer", ...args]); finish(); return true; },
-      computerRevoke: async () => { calls.push(["revoke"]); status = { ...status, grant: null, stopped: true }; },
+      computerRevoke: async scope => { calls.push(["revoke", scope]); status = { ...status, grant: scope === "browser" ? status.grant : null, browser_grant: scope === "desktop" ? status.browser_grant : null, stopped: true }; },
       runtimeProgressSubscribe: async () => () => {}, runtimeInstall: async () => {}, runtimeCancel: async () => {},
     };
     return native(id);
@@ -87,4 +87,31 @@ test("published startup or refresh failures remain visible after cached status r
   await new Promise(setImmediate); ui.render();
   assert.equal(ui.nodes().find(node => node.props.role === "alert")?.props.children,
     "Driver integrity mismatch; repair the resource");
+});
+
+test("isolated browser authorization uses exact origins and the same approval surface", async () => {
+  const ui = await mount();
+  ui.nodes().find(n => n.props.id === "computer-browser-executable").props.onChange({target:{value:"C:\\synthetic\\msedge.exe"}});
+  ui.nodes().find(n => n.props.id === "computer-browser-origins").props.onChange({target:{value:"https://example.com\nhttp://localhost:8023"}});
+  ui.render();
+  assert.equal(ui.button("settings.computer.authorizeBrowser").disabled, false);
+  ui.button("settings.computer.authorizeBrowser").onClick(); await new Promise(setImmediate); ui.render();
+  assert.deepEqual(ui.calls.find(c => c[0] === "authorize").slice(1), ["C:\\synthetic\\msedge.exe", false, ["https://example.com", "http://localhost:8023"]]);
+  const approval = ui.nodes().filter(n => n.type === "ApprovalDialog"); assert.equal(approval.length, 1);
+  approval[0].props.onApprove(); await new Promise(setImmediate); ui.render();
+  assert.deepEqual(ui.calls.find(c => c[0] === "answer"), ["answer", "resource", true, "single_call"]);
+  ui.setStatus({policy_allowed:false}); await new Promise(setImmediate); ui.render();
+  assert.equal(ui.button("settings.computer.authorizeBrowser").disabled, true);
+  assert.ok(ui.calls.filter(c => c[0] === "status").every(c => c[1] === false), "authorization reuses cached status reads");
+});
+
+test("browser scope and expiry are cached and revocation does not clear the native grant", async () => {
+  const ui = await mount();
+  ui.setStatus({grant:{executable:"native.exe",control:false,expires_at:Date.now()+60000}, browser_grant:{executable:"msedge.exe",profile:"isolated_new",control:true,origins:["https://example.com"],expires_at:Date.now()+60000}});
+  await new Promise(setImmediate); ui.render();
+  assert.ok(ui.nodes().some(n => n.props.children === "https://example.com"));
+  ui.button("settings.computer.revokeBrowser").onClick(); await new Promise(setImmediate); ui.render();
+  assert.deepEqual(ui.calls.find(c => c[0] === "revoke"), ["revoke", "browser"]);
+  assert.ok(ui.nodes().some(n => n.props.children === "native.exe"));
+  assert.ok(ui.calls.filter(c => c[0] === "status").every(c => c[1] === false));
 });

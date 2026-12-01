@@ -1971,19 +1971,19 @@ export async function computerStatus(refresh = false): Promise<import("./types")
   const invoke = getInvoke();
   if (invoke) return invoke(refresh ? "computer_refresh" : "computer_status");
   return { supported: false, plugin_enabled: false, policy_allowed: false, driver_verified: false,
-    driver_version: "0.69.0", grant: null, stopped: false, active_runs: [], error: null };
+    driver_version: "0.69.0", grant: null, browser_grant: null, stopped: false, active_runs: [], error: null };
 }
 
-export async function computerAuthorize(executable: string, control: boolean): Promise<import("./types").ComputerControlStatus> {
+export async function computerAuthorize(executable: string, control: boolean, origins?: string[]): Promise<import("./types").ComputerControlStatus> {
   const invoke = getInvoke();
   if (!invoke) throw new Error("desktop app required");
-  return invoke("computer_authorize", { executable, control });
+  return invoke("computer_authorize", { executable, control, origins: origins ?? null });
 }
 
-export async function computerRevoke(): Promise<import("./types").ComputerControlStatus> {
+export async function computerRevoke(scope?: "browser" | "desktop"): Promise<import("./types").ComputerControlStatus> {
   const invoke = getInvoke();
   if (!invoke) throw new Error("desktop app required");
-  return invoke("computer_revoke");
+  return invoke("computer_revoke", { scope: scope ?? null });
 }
 
 export async function computerSubscribe(onChange: () => void, onApproval: (request: import("./types").ApprovalRequest) => void): Promise<() => void> {

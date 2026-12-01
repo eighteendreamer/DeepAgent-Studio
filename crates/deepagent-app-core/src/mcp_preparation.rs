@@ -863,6 +863,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
             deepagent_builtins::ToolSearchMode::Enabled,
             discovered.clone(),
             0,
+            &deepagent_tools::PermissionSet::developer(),
         )
         .unwrap();
         assert_eq!(manifest.deferred_tool_names, ["mcp__schema__healthy"]);

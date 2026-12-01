@@ -228,6 +228,54 @@ async fn h219_prepared_services_reject_before_binding_and_forward_every_existing
 #[derive(Default)]
 struct NeverTransport(AtomicUsize);
 
+struct MainOnlyComputer(&'static str);
+#[async_trait]
+impl deepagent_tools::Tool for MainOnlyComputer {
+    fn descriptor(&self) -> deepagent_tools::ToolDescriptor {
+        deepagent_tools::ToolDescriptor {
+            name: self.0.into(),
+            description: "assembly-only computer fixture".into(),
+            parameters: serde_json::json!({"type":"object"}),
+            risk: deepagent_tools::RiskLevel::Medium,
+            required_permissions: deepagent_tools::PermissionSet::from_iter_perms([
+                deepagent_tools::Permission::ComputerObserve,
+                deepagent_tools::Permission::ComputerControl,
+            ]),
+        }
+    }
+    async fn invoke(&self, _: serde_json::Value) -> Result<deepagent_tools::ToolOutput> {
+        panic!("registry preparation cannot invoke computer tools")
+    }
+}
+
+#[test]
+fn isolated_browser_permissions_follow_main_registry_and_automatic_policy() {
+    use deepagent_tools::{Permission, ToolRegistry};
+    let mut registry = ToolRegistry::new();
+    registry
+        .register(Arc::new(MainOnlyComputer("computer_browser")))
+        .unwrap();
+    for policy in [
+        crate::settings::ApprovalPolicy::AutoReview,
+        crate::settings::ApprovalPolicy::FullAccess,
+    ] {
+        let granted = crate::tool_runtime::main_run_permissions(&registry, policy);
+        assert!(granted.contains(Permission::ComputerObserve));
+        assert!(granted.contains(Permission::ComputerControl));
+    }
+    let ask = crate::tool_runtime::main_run_permissions(
+        &registry,
+        crate::settings::ApprovalPolicy::AlwaysAsk,
+    );
+    assert!(!ask.contains(Permission::ComputerObserve));
+    assert!(!ask.contains(Permission::ComputerControl));
+    let absent = crate::tool_runtime::main_run_permissions(
+        &ToolRegistry::new(),
+        crate::settings::ApprovalPolicy::FullAccess,
+    );
+    assert!(!absent.contains(Permission::ComputerObserve));
+}
+
 #[async_trait]
 impl HttpTransport for NeverTransport {
     async fn stream(
@@ -280,7 +328,11 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
     };
     let prepared = assembler
         .prepare_main_run_tools(MainRunPreparationRequest {
-            computer_tool: None,
+            policy: crate::settings::ApprovalPolicy::FullAccess,
+            computer_tools: vec![
+                Arc::new(MainOnlyComputer("computer")),
+                Arc::new(MainOnlyComputer("computer_browser")),
+            ],
             browser_tool: None,
             pet_tool: None,
             goal_tool: None,
@@ -325,6 +377,19 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
             .any(|tool| tool.function.name == name));
     }
     assert!(prepared.sub_registry.get("task").is_none());
+    for name in ["computer", "computer_browser"] {
+        assert!(prepared.toolset.registry.get(name).is_some());
+        assert!(prepared
+            .toolset
+            .manifest
+            .tools
+            .iter()
+            .any(|tool| tool.function.name == name));
+        assert!(
+            prepared.sub_registry.get(name).is_none(),
+            "computer grants never enter subagent registry"
+        );
+    }
     for (name, arguments) in [
         (
             "task",

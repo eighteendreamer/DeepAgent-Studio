@@ -853,12 +853,7 @@ impl<'a> RunAssembler<'a> {
         // run, even though MCP connections only change between runs.
         let mcp_instructions_entries = toolset.mcp_instructions_entries;
         let tools = tool_manifest.tools.clone();
-        let mut granted = PermissionSet::developer();
-        if registry.get("computer").is_some() && policy.is_automatic() {
-            granted = granted
-                .with(deepagent_tools::Permission::ComputerObserve)
-                .with(deepagent_tools::Permission::ComputerControl);
-        }
+        let granted = crate::tool_runtime::main_run_permissions(&registry, policy);
         append_runtime_log(
             self.runtime_logs,
             NewRuntimeLogEntry::info("runtime", "registry_ready")

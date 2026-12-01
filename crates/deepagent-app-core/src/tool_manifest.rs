@@ -30,12 +30,12 @@ pub(crate) fn prepare_tool_manifest(
     mode: deepagent_builtins::ToolSearchMode,
     discovered: DiscoveredToolSet,
     auto_threshold_chars: usize,
+    granted: &PermissionSet,
 ) -> Result<ToolManifest> {
     let mode = effective_tool_search_mode(registry, mode, auto_threshold_chars);
     let deferred_tool_names =
         register_tool_search_into(registry, mode, discovered.clone(), auto_threshold_chars)?;
-    let tools =
-        build_visible_tool_schemas(registry, &PermissionSet::developer(), mode, &discovered);
+    let tools = build_visible_tool_schemas(registry, granted, mode, &discovered);
     let undiscovered_deferred_sources =
         undiscovered_deferred_sources(registry, &deferred_tool_names, &discovered);
     Ok(ToolManifest {
@@ -260,6 +260,7 @@ mod tests {
             ToolSearchMode::Auto,
             Arc::default(),
             usize::MAX,
+            &PermissionSet::developer(),
         )
         .unwrap();
         assert_eq!(manifest.tools.len(), 1);
@@ -277,6 +278,7 @@ mod tests {
             ToolSearchMode::Auto,
             discovered.clone(),
             8_000,
+            &PermissionSet::developer(),
         )
         .unwrap();
         assert_eq!(manifest.tools.len(), 1);
@@ -290,6 +292,7 @@ mod tests {
             ToolSearchMode::Enabled,
             Arc::default(),
             8_000,
+            &PermissionSet::developer(),
         )
         .unwrap();
         assert_eq!(

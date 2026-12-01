@@ -597,6 +597,7 @@ impl ApprovalGate for ChannelApprovalGate {
         // suppressed, so policy handling stays in `PolicyGate` above it.
         if request.tool != "computer_control_authorize"
             && request.tool != "computer"
+            && request.tool != "computer_browser"
             && self.pending.grants().contains(&request.tool, &request.risk)
         {
             tracing::debug!(
@@ -709,6 +710,29 @@ mod tests {
             risk: "high".into(),
             arguments: serde_json::json!({"command": "git push"}),
         }
+    }
+
+    #[tokio::test]
+    async fn isolated_browser_cannot_reuse_a_standing_session_grant() {
+        let pending = PendingApprovals::new();
+        pending.grants().grant("computer_browser", "high");
+        let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
+        let gate = ChannelApprovalGate::new(
+            pending.clone(),
+            Arc::new(move |request| {
+                send.send(request).unwrap();
+            }),
+        );
+        let mut request = req("browser-standing");
+        request.tool = "computer_browser".into();
+        let answer = tokio::spawn(async move { gate.request(request).await });
+        let request = tokio::time::timeout(std::time::Duration::from_secs(1), receive.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(request.scopes, vec!["single_call"]);
+        pending.resolve_approved(&request.call_id, false);
+        assert_eq!(answer.await.unwrap(), ApprovalDecision::Deny);
     }
 
     #[tokio::test]

@@ -217,6 +217,19 @@ fn serve(
                 &generation.load(Ordering::SeqCst).to_string(),
             ),
         )
+    } else if route.starts_with("GET /frames ") {
+        let src = redirect.expect("frame fixture requires a selected synthetic destination");
+        (
+            "200 OK",
+            String::new(),
+            format!(
+                "{}<iframe title='external frame' src='{src}'></iframe>",
+                PAGE.replace("__P3_GENERATION__", "0")
+            ),
+        )
+    } else if route.starts_with("GET /foreign ") {
+        reads.fetch_add(1, Ordering::Relaxed);
+        ("200 OK", String::new(), "<!doctype html><title>foreign</title><p>P3_FOREIGN_FRAME_CANARY</p><button aria-label='P3_FOREIGN_ACTION'>Forbidden</button>".to_owned())
     } else if route.starts_with("GET /generation ") {
         (
             "200 OK",

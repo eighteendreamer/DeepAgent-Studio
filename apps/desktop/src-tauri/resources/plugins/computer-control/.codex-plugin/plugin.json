@@ -1,18 +1,18 @@
 {
   "name": "computer-control",
   "version": "0.1.0",
-  "description": "Observe and control one authorized native Windows application with Cua Driver.",
+  "description": "Observe authorized Windows applications and isolated browser main pages with Cua Driver.",
   "author": {"name": "DeepAgent Studio"},
   "license": "Apache-2.0",
   "skills": "skills",
   "interface": {
     "displayName": "电脑控制",
-    "shortDescription": "控制你授权的桌面应用",
-    "longDescription": "通过受管理的 Cua Driver 观察单个已授权应用并发送后台输入。在电脑操控设置中授权、撤销和停止。驱动按需下载；仅支持自动审核和完全访问模式。",
+    "shortDescription": "控制已授权应用和隔离浏览器",
+    "longDescription": "通过受管理的 Cua Driver 观察已授权应用，或在临时隔离浏览器中操作已授权站点的主页面。在电脑操控设置中分别授权、撤销和停止；不接入已有登录 Profile。驱动按需下载；仅支持自动审核和完全访问模式。",
     "developerName": "DeepAgent Studio",
     "category": "Productivity",
     "capabilities": ["MCP", "Read", "Interactive"],
-    "permissions": ["computer.observe", "computer.control"],
+    "permissions": ["computer.observe", "computer.control", "network"],
     "brandColor": "#2563eb",
     "composerIcon": "./assets/icon.svg",
     "logo": "./assets/icon.svg"

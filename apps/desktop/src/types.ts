@@ -657,9 +657,15 @@ export interface ComputerControlStatus {
   driver_verified: boolean;
   driver_version: string;
   grant: ComputerGrant | null;
+  browser_grant: BrowserGrant | null;
   stopped: boolean;
   active_runs: string[];
   error: string | null;
+}
+
+export interface BrowserGrant extends ComputerGrant {
+  profile: "isolated_new";
+  origins: string[];
 }
 
 /** How much a plugin load-time finding affects usability (Agent Plugins §11.3). */

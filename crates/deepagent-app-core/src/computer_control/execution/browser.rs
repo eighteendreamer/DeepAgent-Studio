@@ -18,42 +18,50 @@ impl OwnedBrowser {
         json!({"session": session, "target_id": self.target, "tab_id": self.tab})
     }
 
-    fn project_observation(&mut self, mut state: serde_json::Value) -> Result<ToolOutput> {
+    fn project_observation(&mut self, state: serde_json::Value) -> Result<ToolOutput> {
         let scope = deepagent_core::id::EventId::new().to_string();
-        let mut replacements = Vec::new();
         let mut index = 0;
+        let mut excluded_frames = false;
+        let mut projection = json!({
+            "status": "ok", "page": state["page"], "scope": "main_frame",
+            "snapshot_format": "semantic_v2", "refs": [], "content_refs": []
+        });
+        let mut outline = Vec::new();
         for field in ["refs", "content_refs"] {
-            let Some(rows) = state[field].as_array_mut() else {
-                if field == "refs" {
-                    return Err(CoreError::invalid("browser observation omitted typed refs"));
-                }
-                continue;
-            };
+            let rows = state[field].as_array().ok_or_else(|| {
+                CoreError::invalid("browser observation omitted typed frame evidence")
+            })?;
             for row in rows {
+                // The reviewed Driver attests frame kind, but does not expose a
+                // per-frame origin grant. This adapter admits main-frame rows only.
+                // Never return its combined outline or opaque child-frame content.
+                if row["frame"] != "main" {
+                    excluded_frames = true;
+                    continue;
+                }
                 let remote = opaque(&row["ref"])?;
                 let reference = format!("br-{scope}:{index}");
                 index += 1;
                 if field == "refs" {
-                    self.refs.insert(reference.clone(), remote.clone());
+                    self.refs.insert(reference.clone(), remote);
                 }
-                row["ref"] = reference.clone().into();
-                replacements.push((remote, reference));
+                let row = json!({
+                    "ref":reference,"role":row["role"],"name":row["name"],
+                    "value":row["value"],"states":row["states"],"actions":row["actions"],
+                    "frame":"main", "visibility":row["visibility"]
+                });
+                outline.push(serde_json::to_string(&row)?);
+                projection[field]
+                    .as_array_mut()
+                    .expect("projection arrays initialized")
+                    .push(row);
             }
         }
-        // Keep the semantic outline and structured rows in the same host ref
-        // vocabulary; raw Driver page indices are never action capabilities.
-        replacements.sort_by_key(|(remote, _)| std::cmp::Reverse(remote.len()));
-        let mut outline = state["outline"].as_str().unwrap_or_default().to_owned();
-        for (remote, reference) in replacements {
-            outline = outline.replace(&remote, &reference);
-        }
-        state["outline"] = outline.clone().into();
-        if let Some(state) = state.as_object_mut() {
-            state.remove("target_id");
-            state.remove("tab_id");
-        }
+        projection["excluded_frames"] = excluded_frames.into();
+        projection["outline"] = outline.join("\n").into();
+        // No arbitrary raw response fields: they may contain joined iframe text.
         Ok(ToolOutput::success(
-            json!({"structuredContent":state,"text":outline}),
+            json!({"text":projection["outline"],"structuredContent":projection}),
         ))
     }
 }

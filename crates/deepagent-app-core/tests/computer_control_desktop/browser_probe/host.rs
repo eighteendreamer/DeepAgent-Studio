@@ -2,6 +2,79 @@
 use super::*;
 use futures::FutureExt;
 
+#[tokio::test]
+#[ignore = "P3 frame scope: verified release, disposable browser, synthetic loopback pages only"]
+async fn ungranted_frame_contents_never_enter_host_observation() {
+    assert_eq!(
+        std::env::var("DEEPAGENT_CUA_BROWSER_ACCEPTANCE").as_deref(),
+        Ok("1")
+    );
+    let foreign = fixture::Server::start(None);
+    let allowed = fixture::Server::start(Some(foreign.url("/foreign")));
+    let f = Fixture::new(Some(PathBuf::from(
+        std::env::var_os("DEEPAGENT_CUA_TEST_ARCHIVE").unwrap(),
+    )));
+    f.runtime
+        .install(resource::ID, Arc::new(|_, _| {}))
+        .await
+        .unwrap();
+    f.settings
+        .set_active_permission_preset(PermissionPreset::AutoReview)
+        .unwrap();
+    f.service.refresh().await.unwrap();
+    f.service
+        .authorize_browser(
+            edge(),
+            vec![allowed.origin.clone()],
+            true,
+            &CountingGate::allow(),
+        )
+        .await
+        .unwrap();
+    let tool = f
+        .service
+        .browser_tool_for_run("frame-test", "run", ApprovalPolicy::AutoReview, true)
+        .unwrap();
+    let checked = std::panic::AssertUnwindSafe(async {
+        assert!(
+            tool.invoke(json!({"action":"navigate","url":allowed.url("/frames")}))
+                .await
+                .unwrap()
+                .ok
+        );
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while foreign.page_reads() == 0 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let observed = tool.invoke(json!({"action":"observe"})).await.unwrap();
+        assert!(observed.ok, "main-frame observation remains available");
+        let evidence = serde_json::to_string(&observed).unwrap();
+        assert!(
+            !evidence.contains("P3_FOREIGN_FRAME_CANARY"),
+            "ungranted subframe content leaked into host observation"
+        );
+        assert!(
+            !evidence.contains("P3_FOREIGN_ACTION"),
+            "ungranted subframe action leaked into host refs"
+        );
+        assert!(observed.value["structuredContent"]["refs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["frame"] == "main"));
+        assert!(!named_ref(&observed.value["structuredContent"], "P3 increment").is_empty());
+    })
+    .catch_unwind()
+    .await;
+    f.service.stop_all().await.unwrap();
+    if let Err(panic) = checked {
+        std::panic::resume_unwind(panic);
+    }
+}
+
 fn edge() -> String {
     PathBuf::from(std::env::var_os("ProgramFiles(x86)").unwrap())
         .join("Microsoft/Edge/Application/msedge.exe")
@@ -60,6 +133,7 @@ async fn browser_authorization_is_separate_persisted_and_exact() {
         .unwrap();
     assert_eq!(grant.origins.len(), 2);
     assert_eq!(f.settings.browser_grant().unwrap(), Some(grant.clone()));
+    assert_eq!(f.service.status().browser_grant.as_ref(), Some(&grant));
     assert!(f.settings.computer_grant().unwrap().is_none());
     assert!(
         f.service
@@ -73,6 +147,9 @@ async fn browser_authorization_is_separate_persisted_and_exact() {
     );
     f.permit(false).await.unwrap();
     assert_eq!(f.settings.browser_grant().unwrap(), Some(grant));
+    assert!(f.settings.computer_grant().unwrap().is_some());
+    f.service.revoke_browser().await.unwrap();
+    assert!(f.settings.browser_grant().unwrap().is_none());
     assert!(f.settings.computer_grant().unwrap().is_some());
     f.service.revoke().await.unwrap();
     assert!(f.settings.browser_grant().unwrap().is_none());
@@ -331,6 +408,25 @@ async fn browser_read_only_cancel_and_old_grant_fail_before_startup() {
         )
         .await
         .unwrap();
+    let tools = f
+        .service
+        .tools_for_run("s", "assembly", ApprovalPolicy::AutoReview, true, false);
+    assert_eq!(
+        tools
+            .iter()
+            .map(|tool| tool.descriptor().name)
+            .collect::<Vec<_>>(),
+        vec!["computer_browser"]
+    );
+    assert!(f
+        .service
+        .tools_for_run("s", "remote", ApprovalPolicy::FullAccess, false, false)
+        .is_empty());
+    assert!(f
+        .service
+        .tools_for_run("s", "ask", ApprovalPolicy::AlwaysAsk, true, false)
+        .is_empty());
+    assert!(f.service.status().active_runs.is_empty());
     let tool = f
         .service
         .browser_tool_for_run("s", "observe-only", ApprovalPolicy::AutoReview, true)
