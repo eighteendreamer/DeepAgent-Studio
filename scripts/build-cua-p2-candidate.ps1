@@ -9,7 +9,8 @@ pwsh -File scripts/build-cua-p2-candidate.ps1 -SourceRepository D:/sources/cua
 param(
     [Parameter(Mandatory)][string]$SourceRepository,
     [string]$Toolchain = 'stable',
-    [switch]$Baseline
+    [switch]$Baseline,
+    [switch]$ReleaseCandidate
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,6 +25,12 @@ $patches = @(
 ) | ForEach-Object { Join-Path $repoRoot $_ }
 $stage = Join-Path $repoRoot ('target/cua-p2-build-' + [guid]::NewGuid().ToString('N'))
 $previousRevision = [Environment]::GetEnvironmentVariable('CUA_DRIVER_GIT_SHA')
+$previousEncodedFlags = [Environment]::GetEnvironmentVariable('CARGO_ENCODED_RUSTFLAGS')
+$previousTargetDir = [Environment]::GetEnvironmentVariable('CARGO_TARGET_DIR')
+
+if ($ReleaseCandidate -and ($Baseline -or $Toolchain -ne '1.97.1')) {
+    throw 'Release candidate requires patched sources and explicit -Toolchain 1.97.1'
+}
 
 function Invoke-Checked([string]$Program, [string[]]$Arguments) {
     & $Program @Arguments
@@ -55,35 +62,76 @@ try {
     $env:CUA_DRIVER_GIT_SHA = $revision + $suffix
     $compiler = & rustc "+$Toolchain" --version
     if ($LASTEXITCODE -ne 0) { throw 'Selected Rust toolchain unavailable' }
-    # Run at the host root, matching the recorded development experiment.
-    # This debug executable is NOT a statically linked release/distribution.
-    Push-Location $repoRoot
-    try {
-        Invoke-Checked cargo @("+$Toolchain", 'build', '--manifest-path',
-            (Join-Path $driverRoot 'Cargo.toml'), '--locked', '-p', 'cua-driver',
-            '-j', '1', '--config', 'profile.dev.debug=0')
-    } finally { Pop-Location }
+    if ($ReleaseCandidate -and $compiler -notmatch '^rustc 1\.97\.1 ') {
+        throw 'Release compiler does not match the fixed upstream toolchain'
+    }
     $targetOverride = [Environment]::GetEnvironmentVariable('CARGO_TARGET_DIR')
     $targetRoot = if ([string]::IsNullOrWhiteSpace($targetOverride)) {
         Join-Path $driverRoot 'target'
     } else {
         [IO.Path]::GetFullPath($targetOverride, $repoRoot)
     }
-    $binary = Join-Path $targetRoot 'debug/cua-driver.exe'
+    $env:CARGO_TARGET_DIR = $targetRoot
+    if ($ReleaseCandidate) {
+        # Cargo gives encoded flags precedence, even when the value is empty.
+        # Explicitly set its documented unit-separated argument list; converting
+        # $null through SetEnvironmentVariable can leave an empty override.
+        $env:CARGO_ENCODED_RUSTFLAGS = '-C' + [char]0x1f + 'target-feature=+crt-static'
+    }
+    # Development preserves the recorded host-root experiment. Release uses
+    # the upstream workspace configuration and explicit static target flags.
+    Push-Location $(if ($ReleaseCandidate) { $driverRoot } else { $repoRoot })
+    try {
+        $buildArguments = @("+$Toolchain", 'build', '--manifest-path',
+            (Join-Path $driverRoot 'Cargo.toml'), '--locked', '-p', 'cua-driver',
+            '-j', '1')
+        if ($ReleaseCandidate) {
+            $buildArguments += @('-p', 'cursor-theme-cli', '-p', 'cua-driver-uia', '-p', 'cua-driver-sdk',
+                '--release', '--target', 'x86_64-pc-windows-msvc')
+        } else { $buildArguments += @('--config', 'profile.dev.debug=0') }
+        Invoke-Checked cargo $buildArguments
+    } finally { Pop-Location }
+    $outputDir = if ($ReleaseCandidate) { Join-Path $targetRoot 'x86_64-pc-windows-msvc/release' } else { Join-Path $targetRoot 'debug' }
+    $binary = Join-Path $outputDir 'cua-driver.exe'
+    $crtChecks = @()
+    if ($ReleaseCandidate) {
+        $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+        $vsLocation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if ($LASTEXITCODE -ne 0 -or -not $vsLocation) { throw 'MSVC installation unavailable for dependency inspection' }
+        $dumpbin = Get-ChildItem -Path (Join-Path $vsLocation 'VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe') |
+            Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName
+        foreach ($name in @('cua-driver.exe', 'cua-cursor-theme.exe', 'cua-driver-uia.exe', 'cua_driver_sdk.dll')) {
+            $crtChecks += & (Join-Path $PSScriptRoot 'check-cua-static-crt.ps1') -Binary (Join-Path $outputDir $name) -Dumpbin $dumpbin
+        }
+    }
     $metadata = [ordered]@{
-        purpose = 'P2 development experiment only; not installed or production trusted'
+        purpose = if ($ReleaseCandidate) { 'P2 unsigned release candidate; not installed or production trusted' } else { 'P2 development experiment only; not installed or production trusted' }
+        buildProfile = if ($ReleaseCandidate) { 'release' } else { 'dev' }
         sourceRevision = $revision
         baseline = [bool]$Baseline
         rustc = ($compiler -join "`n")
+        targetRustFlags = if ($ReleaseCandidate) { @('-C', 'target-feature=+crt-static') } else { @() }
         lockSHA256 = $expectedLock
         patches = if ($Baseline) { @() } else { @($patches | ForEach-Object {
             [ordered]@{ path = [IO.Path]::GetRelativePath($repoRoot, $_).Replace('\', '/'); sha256 = (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant() }
         }) }
         binary = $binary
         binarySHA256 = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant()
+        staticCrtChecks = $crtChecks
     }
-    $metadata | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage 'build.json') -Encoding utf8NoBOM
-    $metadata | ConvertTo-Json
+    $metadata | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $stage 'build.json') -Encoding utf8NoBOM
+    $metadata | ConvertTo-Json -Depth 6
 } finally {
-    [Environment]::SetEnvironmentVariable('CUA_DRIVER_GIT_SHA', $previousRevision)
+    $restore = @{
+        CUA_DRIVER_GIT_SHA = $previousRevision
+        CARGO_ENCODED_RUSTFLAGS = $previousEncodedFlags
+        CARGO_TARGET_DIR = $previousTargetDir
+    }
+    foreach ($entry in $restore.GetEnumerator()) {
+        if ($null -eq $entry.Value) {
+            Remove-Item -LiteralPath "Env:$($entry.Key)" -ErrorAction SilentlyContinue
+        } else {
+            Set-Item -LiteralPath "Env:$($entry.Key)" -Value $entry.Value
+        }
+    }
 }
