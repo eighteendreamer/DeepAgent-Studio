@@ -5,6 +5,7 @@ import "./icons";
 import "./styles.css";
 import { bootstrapTheme } from "./theme/themeBootstrap";
 import { ThemeProvider } from "./theme/ThemeProvider";
+import { ViewLoadBoundary } from "./components/ViewLoadBoundary";
 
 bootstrapTheme();
 
@@ -38,15 +39,17 @@ function isOnboardingPending(): boolean {
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <ThemeProvider>
-      <Suspense
-        fallback={
-          isOnboardingPending()
-            ? <div className="onboarding-overlay onboarding-suspense-cover h-screen w-full" aria-busy="true" />
-            : <div className="h-screen w-full bg-sidebar-bg" />
-        }
-      >
-        {resolveRootView()}
-      </Suspense>
+      <ViewLoadBoundary>
+        <Suspense
+          fallback={
+            isOnboardingPending()
+              ? <div className="onboarding-overlay onboarding-suspense-cover h-screen w-full" aria-busy="true" />
+              : <div className="h-screen w-full bg-sidebar-bg" />
+          }
+        >
+          {resolveRootView()}
+        </Suspense>
+      </ViewLoadBoundary>
     </ThemeProvider>
   </React.StrictMode>
 );

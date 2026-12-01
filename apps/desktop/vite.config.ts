@@ -30,6 +30,9 @@ export default defineConfig(({ command }) => ({
     stripFileViewerFromUtilityWindows(),
   ],
   base: "./",
+  // Standalone preview servers otherwise share node_modules/.vite and can
+  // replace dependencies still referenced by the live multi-window desktop.
+  cacheDir: fileURLToPath(new URL("./node_modules/.vite-desktop", import.meta.url)),
   clearScreen: false,
   server: {
     port: 1420,

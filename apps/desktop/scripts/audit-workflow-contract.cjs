@@ -10,7 +10,7 @@ const ts = require("typescript");
 function loadTypeScript(relativePath, imports = {}) {
   const filename = path.resolve(__dirname, relativePath);
   const compiled = ts.transpileModule(readFileSync(filename, "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
     fileName: filename,
   });
   const loaded = new Module(filename, module);

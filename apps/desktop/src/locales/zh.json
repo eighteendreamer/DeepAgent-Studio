@@ -1,4 +1,5 @@
 {
+  "viewLoading": { "failed": "界面加载失败", "reload": "重新加载" },
   "userMessage": { "expand": "展开全文", "collapse": "收起" },
   "conversationRail": {
     "label": "对话轮次导航",

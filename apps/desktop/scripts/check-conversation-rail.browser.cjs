@@ -11,7 +11,9 @@ async function main() {
   fs.mkdirSync(output, { recursive: true });
   fs.writeFileSync(path.join(output, "index.html"), '<!doctype html><html><head><meta charset="UTF-8"></head><body><div id="root"></div><script type="module" src="../../scripts/conversation-rail-verification.tsx"></script></body></html>');
   const { createServer } = await import("vite");
-  const server = await createServer({ root, server: { host: "127.0.0.1", port: 1437, strictPort: true } });
+  const server = await createServer({ root, cacheDir: path.join(output, "vite-cache"),
+    optimizeDeps: { entries: [path.join(output, "index.html")] },
+    server: { host: "127.0.0.1", port: 1437, strictPort: true } });
   await server.listen();
   let browser;
   let page;

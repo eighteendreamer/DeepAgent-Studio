@@ -1,0 +1,31 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+
+test("a standalone preview cannot overwrite the desktop dependency optimizer cache", async () => {
+  const { resolveConfig, optimizeDeps } = await import("vite");
+  const project = await resolveConfig({ configFile: path.resolve(__dirname, "../vite.config.ts") }, "serve");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "deepagent-vite-cache-"));
+  try {
+    // Reproduce the actual desktop/standalone-preview cache layout only in a disposable root.
+    const desktopCache = path.join(root, "node_modules", path.basename(project.cacheDir));
+    const previewCache = path.join(root, "node_modules", ".vite");
+    const options = (cacheDir, dependency) => ({
+      configFile: false, root, cacheDir, logLevel: "silent",
+      optimizeDeps: { noDiscovery: true, include: [dependency] },
+      resolve: { alias: [{ find: dependency, replacement: require.resolve(dependency) }] },
+    });
+    await optimizeDeps(await resolveConfig(options(desktopCache, "react"), "serve"));
+    const metadataPath = path.join(desktopCache, "deps/_metadata.json");
+    const original = await fs.readFile(metadataPath, "utf8");
+    await optimizeDeps(await resolveConfig(options(previewCache, "react/jsx-runtime"), "serve"));
+    assert.equal(await fs.readFile(metadataPath, "utf8"), original,
+      "starting a different preview must not replace metadata used by the running desktop");
+    assert.ok(JSON.parse(original).optimized.react);
+    assert.notEqual(path.resolve(desktopCache), path.resolve(previewCache));
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

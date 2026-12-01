@@ -1,4 +1,5 @@
 {
+  "viewLoading": { "failed": "Unable to load this view", "reload": "Reload" },
   "userMessage": { "expand": "Show more", "collapse": "Show less" },
   "conversationRail": {
     "label": "Conversation navigation",
