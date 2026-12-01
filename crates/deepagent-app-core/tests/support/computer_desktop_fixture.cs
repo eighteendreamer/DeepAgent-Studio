@@ -72,23 +72,67 @@ static class Program
 {
     [StructLayout(LayoutKind.Sequential)]
     struct Point { public int x; public int y; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Rect { public int left; public int top; public int right; public int bottom; }
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out Rect rect, int size);
+
+    static object PhysicalGeometry(TestWindow window)
+    {
+        if (window.IsDisposed) return null;
+        IntPtr previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        if (previous == IntPtr.Zero) throw new InvalidOperationException("physical geometry context unavailable");
+        try {
+            Rect bounds, frame, button, marker;
+            if (!GetWindowRect(window.Handle, out bounds) ||
+                !GetWindowRect(window.Calculate.Handle, out button) ||
+                !GetWindowRect(window.PixelMarker.Handle, out marker))
+                throw new InvalidOperationException("physical window geometry unavailable");
+            // Match the declared capture frame: visible DWM bounds, inset one
+            // physical pixel. Child centers come directly from OS geometry,
+            // independently of Driver output and WinForms logical scaling.
+            if (DwmGetWindowAttribute(window.Handle, 9, out frame, Marshal.SizeOf(typeof(Rect))) == 0 &&
+                frame.left + 1 >= bounds.left && frame.top + 1 >= bounds.top &&
+                frame.right - 1 <= bounds.right && frame.bottom - 1 <= bounds.bottom &&
+                frame.right - frame.left > 2 && frame.bottom - frame.top > 2) {
+                bounds.left = frame.left + 1; bounds.top = frame.top + 1;
+                bounds.right = frame.right - 1; bounds.bottom = frame.bottom - 1;
+            }
+            return new {
+                bounds = new { x = bounds.left, y = bounds.top, width = bounds.right - bounds.left, height = bounds.bottom - bounds.top },
+                button = new { x = (button.left + button.right - 1) / 2.0, y = (button.top + button.bottom - 1) / 2.0 },
+                marker = new { x = (marker.left + marker.right - 1) / 2.0, y = (marker.top + marker.bottom - 1) / 2.0 }
+            };
+        } finally { SetThreadDpiAwarenessContext(previous); }
+    }
 
     [STAThread]
     static void Main(string[] args)
     {
         // Only files below the fresh directory supplied by this test are used.
         string root = Path.GetFullPath(args[0]);
-        if (args.Length > 1 && args[1] == "aware" && !SetProcessDpiAwarenessContext(new IntPtr(-4)))
-            throw new InvalidOperationException("fixture could not enter per-monitor V2 DPI awareness");
+        string dpiMode = args.Length > 1 ? args[1] : "legacy";
+        int dpiContext;
+        switch (dpiMode) {
+            case "legacy": dpiContext = 0; break;
+            case "system": dpiContext = -2; break;
+            case "permonitor": dpiContext = -3; break;
+            case "aware": dpiContext = -4; break;
+            default: throw new ArgumentException("unknown fixture DPI mode");
+        }
+        if (dpiContext != 0 && !SetProcessDpiAwarenessContext(new IntPtr(dpiContext)))
+            throw new InvalidOperationException("fixture could not enter requested DPI awareness");
         Application.EnableVisualStyles();
         var windows = new[] { new TestWindow(0), new TestWindow(1) };
         var context = new ApplicationContext();
         foreach (var window in windows) window.Show();
         var cover = new TestWindow(2);
         cover.Text = "Synthetic occluder";
+        cover.PixelMarker.BackColor = Color.Cyan;
         cover.Location = windows[0].Location;
         cover.ClientSize = windows[0].ClientSize;
         var json = new JavaScriptSerializer();
@@ -105,7 +149,10 @@ static class Program
                     if (parts[0] == "minimize") windows[index].WindowState = FormWindowState.Minimized;
                     else if (parts[0] == "restore") windows[index].WindowState = FormWindowState.Normal;
                     else if (parts[0] == "close") windows[index].Close();
-                    else if (parts[0] == "cover") cover.Show();
+                    else if (parts[0] == "cover") {
+                        cover.Bounds = windows[index].Bounds;
+                        cover.Show();
+                    }
                     else if (parts[0] == "uncover") cover.Hide();
                     else if (parts[0] == "block") windows[index].BlockMarker = Path.Combine(root, "blocked");
                     else if (parts[0] == "block-input") windows[index].Editor.BlockWriteMarker = Path.Combine(root, "blocked");
@@ -127,6 +174,7 @@ static class Program
                     result = window.Result.IsDisposed ? "" : window.Result.Text,
                     clicks = window.Clicks, writes = window.Editor.WriteDispatches, minimized = window.WindowState == FormWindowState.Minimized,
                     closed = window.IsDisposed,
+                    physical = PhysicalGeometry(window),
                     bounds = new { x = window.Left, y = window.Top, width = window.Width, height = window.Height },
                     button = new { x = button.Left + button.Width / 2, y = button.Top + button.Height / 2 },
                     marker = new { x = marker.Left + marker.Width / 2, y = marker.Top + marker.Height / 2 }

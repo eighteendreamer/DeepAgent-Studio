@@ -1,0 +1,29 @@
+diff --git a/libs/cua-driver/rust/crates/platform-windows/src/capture.rs b/libs/cua-driver/rust/crates/platform-windows/src/capture.rs
+index e6485c65..3c5c29db 100644
+--- a/libs/cua-driver/rust/crates/platform-windows/src/capture.rs
++++ b/libs/cua-driver/rust/crates/platform-windows/src/capture.rs
+@@ -553,4 +553,24 @@ pub(crate) fn screenshot_window_click_target(
+ fn screenshot_window_mapped(hwnd: u64) -> Result<(Vec<u8>, bool, Option<FrameGeometry>)> {
++    // PrintWindow can render legacy DPI content at its logical size into a
++    // physical-sized bitmap. The returned dimensions alone cannot detect that
++    // mismatch. Use the compositor frame for non-per-monitor targets and fail
++    // closed if it cannot be mapped to the current physical window geometry.
++    // Do not retry GDI or desktop-region capture after this qualification.
++    use windows::Win32::UI::HiDpi::{
++        GetAwarenessFromDpiAwarenessContext, GetWindowDpiAwarenessContext,
++        DPI_AWARENESS_PER_MONITOR_AWARE,
++    };
++    let awareness = unsafe {
++        GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(HWND(hwnd as *mut _)))
++    };
++    if awareness != DPI_AWARENESS_PER_MONITOR_AWARE {
++        let (pixels, width, height, geometry) = screenshot_window_via_wgc_checked(hwnd)?;
++        return Ok((
++            cua_driver_core::image_utils::encode_bgra_to_png(&pixels, width, height)?,
++            false,
++            Some(geometry),
++        ));
++    }
+     match unsafe { screenshot_window_bytes_with_occlusion_unsafe(hwnd) } {
+         Ok(capture) => Ok(capture),
+         Err(primary_error) => {
