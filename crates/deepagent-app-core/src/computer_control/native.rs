@@ -1,6 +1,9 @@
 //! OS identity inspection only. Cua retains native observation/input ownership.
 use super::*;
 
+#[cfg(windows)]
+mod security;
+
 /// The fixed 0.69.0 artifact's legacy GDI captures do not share an assured
 /// pixel space with input. This is a host capability limit, not a DPI repair.
 /// Text/UIA operations remain available; a future artifact must re-qualify it.
@@ -138,22 +141,31 @@ fn version_identity(_: &Path) -> Result<String> {
 
 #[cfg(windows)]
 pub(super) fn process_path(pid: u32) -> Result<PathBuf> {
-    use windows_sys::Win32::{
-        Foundation::CloseHandle,
-        System::Threading::{
-            OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
-        },
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if handle.is_null() {
-        return Err(CoreError::invalid("target process unavailable"));
+        return Err(CoreError::invalid(format!(
+            "computer_target_security_unavailable: target process unavailable: {}",
+            std::io::Error::last_os_error()
+        )));
     }
+    let handle = unsafe { OwnedHandle::from_raw_handle(handle.cast()) };
+    // Discovery and every exact-PID dispatch share this qualification. Keep
+    // the process handle through token and image inspection to pin identity.
+    security::ensure_standard_process(handle.as_raw_handle().cast())?;
     let mut buffer = vec![0u16; 32768];
     let mut len = buffer.len() as u32;
-    let ok = unsafe { QueryFullProcessImageNameW(handle, 0, buffer.as_mut_ptr(), &mut len) };
-    unsafe {
-        CloseHandle(handle);
-    }
+    let ok = unsafe {
+        QueryFullProcessImageNameW(
+            handle.as_raw_handle().cast(),
+            0,
+            buffer.as_mut_ptr(),
+            &mut len,
+        )
+    };
     if ok == 0 {
         return Err(CoreError::invalid("target process identity unavailable"));
     }

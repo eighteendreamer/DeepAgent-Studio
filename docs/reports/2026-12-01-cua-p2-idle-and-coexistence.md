@@ -36,7 +36,7 @@
 
 新增人工测试后，非人工批量验收必须显式排除它，例如：
 
-    cargo test -p deepagent-app-core --test computer_control --offline -j 1 -- --include-ignored --skip candidate_capture --skip human_mouse_activity --nocapture --test-threads=1
+    cargo test -p deepagent-app-core --test computer_control --offline -j 1 -- --include-ignored --skip candidate_capture --skip human_mouse_activity --skip manual_admin_target --nocapture --test-threads=1
 
 其中全局鼠标/焦点相等项仍要求用户静置；人工并行测试单独运行，不能放进无人值守验收自动计绿。
 

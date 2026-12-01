@@ -10,6 +10,7 @@ struct NativeFixture {
     root: tempfile::TempDir,
     executable: PathBuf,
     command_sequence: AtomicUsize,
+    cooperative_shutdown: bool,
 }
 
 impl NativeFixture {
@@ -39,6 +40,14 @@ impl NativeFixture {
             "system",
             include_str!("../support/computer_wpf_fixture.cs"),
             &references,
+        )
+    }
+
+    fn launch_elevated() -> Self {
+        Self::launch_source(
+            "elevated-launch",
+            include_str!("../support/computer_admin_fixture.cs"),
+            &[],
         )
     }
 
@@ -81,12 +90,19 @@ impl NativeFixture {
             root,
             executable,
             command_sequence: AtomicUsize::new(0),
+            cooperative_shutdown: dpi == "elevated-launch",
         }
     }
 
     async fn state(&self) -> Value {
-        tokio::time::timeout(Duration::from_secs(10), async {
+        let deadline = if self.cooperative_shutdown { 60 } else { 10 };
+        tokio::time::timeout(Duration::from_secs(deadline), async {
             loop {
+                if self.cooperative_shutdown {
+                    if let Ok(code) = std::fs::read_to_string(self.root.path().join("fixture-launch-error")) {
+                        panic!("synthetic admin fixture launch refused/cancelled (Windows error {code})");
+                    }
+                }
                 if let Ok(bytes) = std::fs::read(self.root.path().join("state.json")) {
                     if let Ok(state) = serde_json::from_slice::<Value>(&bytes) {
                         return state;
@@ -147,6 +163,16 @@ impl NativeFixture {
 
 impl Drop for NativeFixture {
     fn drop(&mut self) {
+        if self.cooperative_shutdown {
+            let _ = std::fs::write(self.root.path().join("fixture-stop"), "stop");
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                if self.child.try_wait().ok().flatten().is_some() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
         // Only the Child handle created by this fixture is terminated.
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -240,3 +266,4 @@ mod candidate;
 mod compatibility;
 mod lifecycle;
 mod pixels;
+mod security;

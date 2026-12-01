@@ -4,6 +4,8 @@
 
 最新进展：Spectre 构建阻塞已解除；WGC 开发候选通过四种 DPI awareness、双屏、遮挡与最小化的严格测试。用户确认旧鼠标/焦点失败受人工输入干扰；静置宿主回归现已 15 项全通过，另通过 WPF 后台拒绝及人工并行元素输入验收。候选尚未接入生产资源，P2 不记为完成。详见 [WGC 候选验证](reports/2026-12-01-cua-p2-wgc-candidate.md) 与 [静置/并行验收](reports/2026-12-01-cua-p2-idle-and-coexistence.md)。
 
+管理员验收补充：已通过真实 UAC 目标的 TDD 红绿验证，在宿主身份边界拒绝提升权限/高于 Medium 完整性的目标；指定 PID 与窗口发现共用此规则，未提升 Driver 或放宽授权。详见 [管理员目标边界](reports/2026-12-01-cua-p2-admin-boundary.md)。
+
 ## 1. 结论与本轮范围
 
 采用 **Computer Control 第一方插件 + 电脑操控设置 + Cua Driver Rust 可执行程序 + 既有 MCP/Tool/Approval/RunStore**。第一阶段支持 Windows x64，桌面原生应用和外部 Chrome/Edge 分阶段交付；既有内嵌 Browser 插件保留原来的语义。

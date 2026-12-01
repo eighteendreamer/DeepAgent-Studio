@@ -62,7 +62,7 @@ No spectre-mitigated libs were found. Please modify the VS Installation to add t
 
 ```powershell
 $env:DEEPAGENT_CUA_TEST_ARCHIVE = (Resolve-Path target/cua-p0-official-0.69.0/verified-driver.zip).Path
-cargo test -p deepagent-app-core --test computer_control --offline -j 1 -- --include-ignored --skip candidate_capture --skip human_mouse_activity --nocapture --test-threads=1
+cargo test -p deepagent-app-core --test computer_control --offline -j 1 -- --include-ignored --skip candidate_capture --skip human_mouse_activity --skip manual_admin_target --nocapture --test-threads=1
 
 # 原始 Driver/未来候选的独立验收；当前官方产物应保留 DPI 红灯。
 $env:DEEPAGENT_CUA_CANDIDATE_BINARY = (Resolve-Path target/cua-p0-official-0.69.0/verified/cua-driver.exe).Path
