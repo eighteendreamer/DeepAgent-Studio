@@ -7,6 +7,7 @@ mod host;
 #[cfg(all(feature = "keychain", feature = "web"))]
 mod live;
 mod navigation;
+mod tabs;
 
 const SESSION: &str = "deepagent-p3-owned-probe";
 const TOOLS: &[&str] = &[

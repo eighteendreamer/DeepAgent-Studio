@@ -20,29 +20,31 @@ test("generated payload exclusion preserves the source integrity check", (t) => 
   assert.notEqual(pluginDirectoryContentHash(root, excluded), sourceHash);
 });
 
-for (const autocrlf of ["true", "false"]) {
-  test(`WEDecode checkout preserves its recorded hash with core.autocrlf=${autocrlf}`, (t) => {
-    const repoRoot = path.resolve(__dirname, "..", "..", "..");
-    const pluginPath = "apps/desktop/src-tauri/resources/plugins/wedecode";
-    const manifest = JSON.parse(fs.readFileSync(
-      path.join(repoRoot, "apps/desktop/src-tauri/bundled-plugins.json"), "utf8",
-    ));
-    const recorded = manifest.bundledThirdParty.find((entry) => entry.name === "wedecode");
-    assert.ok(recorded, "WEDecode must retain its reviewed source hash");
-    const files = execFileSync("git", ["ls-files", "-z", "--", pluginPath], {
-      cwd: repoRoot, encoding: "utf8",
-    }).split("\0").filter(Boolean);
-    assert.ok(files.length > 0, "exercise the actual tracked plugin bundle");
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-checkout-"));
-    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-    execFileSync("git", [
-      "-c", `core.autocrlf=${autocrlf}`, "checkout-index",
-      `--prefix=${root.split(path.sep).join("/")}/`, "--", ...files,
-    ], { cwd: repoRoot, stdio: "pipe" });
-    const checkedOut = path.join(root, pluginPath);
-    assert.equal(pluginDirectoryContentHash(checkedOut), recorded.contentHash);
-    fs.appendFileSync(path.join(checkedOut, "commands/unpack.md"), "\nchanged source\n");
-    assert.notEqual(pluginDirectoryContentHash(checkedOut), recorded.contentHash,
-      "source changes must still fail the integrity check");
-  });
+for (const plugin of ["wedecode", "computer-control"]) {
+  for (const autocrlf of ["true", "false"]) {
+    test(`${plugin} checkout preserves its recorded hash with core.autocrlf=${autocrlf}`, (t) => {
+      const repoRoot = path.resolve(__dirname, "..", "..", "..");
+      const pluginPath = `apps/desktop/src-tauri/resources/plugins/${plugin}`;
+      const manifest = JSON.parse(fs.readFileSync(
+        path.join(repoRoot, "apps/desktop/src-tauri/bundled-plugins.json"), "utf8",
+      ));
+      const recorded = manifest.bundledThirdParty.find((entry) => entry.name === plugin);
+      assert.ok(recorded, `${plugin} must retain its reviewed source hash`);
+      const files = execFileSync("git", ["ls-files", "-z", "--", pluginPath], {
+        cwd: repoRoot, encoding: "utf8",
+      }).split("\0").filter(Boolean);
+      assert.ok(files.length > 0, "exercise the actual tracked plugin bundle");
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-checkout-"));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      execFileSync("git", [
+        "-c", `core.autocrlf=${autocrlf}`, "checkout-index",
+        `--prefix=${root.split(path.sep).join("/")}/`, "--", ...files,
+      ], { cwd: repoRoot, stdio: "pipe" });
+      const checkedOut = path.join(root, pluginPath);
+      assert.equal(pluginDirectoryContentHash(checkedOut), recorded.contentHash);
+      fs.appendFileSync(path.join(checkedOut, recorded.licenseFile), "\nchanged source\n");
+      assert.notEqual(pluginDirectoryContentHash(checkedOut), recorded.contentHash,
+        "source changes must still fail the integrity check");
+    });
+  }
 }

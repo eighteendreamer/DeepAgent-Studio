@@ -1,7 +1,8 @@
-//! Typed single-tab route. All native/CDP addresses come from this run's owned launch.
+//! Typed browser route. All native/CDP addresses come from this run's owned launch.
 use super::*;
 use std::collections::HashMap;
 mod arguments;
+mod tabs;
 pub(super) use arguments::BrowserCall;
 
 pub(super) struct OwnedBrowser {
@@ -11,6 +12,7 @@ pub(super) struct OwnedBrowser {
     target: String,
     tab: String,
     refs: HashMap<String, String>,
+    tab_refs: HashMap<String, tabs::TabAddress>,
 }
 
 impl OwnedBrowser {
@@ -218,6 +220,7 @@ impl RunLease {
             target: binding.1,
             tab: binding.2,
             refs: HashMap::new(),
+            tab_refs: HashMap::new(),
         })
     }
 
@@ -246,6 +249,14 @@ impl RunLease {
             .as_mut()
             .expect("prepared browser published before action");
         owned.process.ensure_alive()?;
+        if call.action == "tabs" {
+            return self.list_browser_tabs(&registry, owned, context).await;
+        }
+        if call.action == "select_tab" {
+            return self
+                .select_browser_tab(&registry, owned, call.tab_ref.as_deref().unwrap(), context)
+                .await;
+        }
         self.check_identity(Some(owned.pid), Some(owned.window))
             .await?;
         owned.process.ensure_alive()?;
@@ -253,6 +264,7 @@ impl RunLease {
         let name = match call.action.as_str() {
             "navigate" => {
                 owned.refs.clear();
+                owned.tab_refs.clear();
                 args["url"] = call.url.clone().unwrap().into();
                 "browser_navigate"
             }
@@ -263,6 +275,7 @@ impl RunLease {
                 "get_browser_state"
             }
             "click" | "type" => {
+                owned.tab_refs.clear();
                 let refs = std::mem::take(&mut owned.refs);
                 let Some(reference) = refs.get(call.reference.as_deref().unwrap()) else {
                     return Ok(ToolOutput::failure("browser_ref_stale: observe this tab and use a fresh authorized ref before every input"));
@@ -270,8 +283,8 @@ impl RunLease {
                 args["ref"] = reference.clone().into();
                 if call.action == "click" {
                     args["delivery_mode"] = "background".into();
-                    // Explicitly synthetic, with independent post-observation required.
-                    args["input_route"] = "dom_event".into();
+                    // Never retry a dispatched click using another route.
+                    args["input_route"] = call.input_route.as_deref().unwrap_or("dom_event").into();
                     "browser_click"
                 } else {
                     args["text"] = call.text.clone().unwrap().into();

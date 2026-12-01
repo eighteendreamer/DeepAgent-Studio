@@ -435,6 +435,16 @@ async fn browser_read_only_cancel_and_old_grant_fail_before_startup() {
         .descriptor()
         .required_permissions
         .contains(Permission::ComputerControl));
+    assert!(tool.validate_input(json!({"action":"tabs"})).is_ok());
+    assert!(tool
+        .validate_input(json!({"action":"select_tab","tab_ref":"host-ref"}))
+        .is_ok());
+    assert!(tool
+        .validate_input(json!({"action":"click","ref":"untrusted","input_route":"trusted"}))
+        .is_err());
+    assert!(tool
+        .validate_input(json!({"action":"observe","screenshot":true}))
+        .is_err());
     assert!(tool
         .validate_input(json!({"action":"click","ref":"untrusted"}))
         .is_err());

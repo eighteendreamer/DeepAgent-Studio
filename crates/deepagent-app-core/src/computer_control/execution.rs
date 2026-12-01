@@ -416,7 +416,7 @@ impl Tool for ComputerTool {
         if let Some(grant) = self.0.grant.browser() {
             return ToolDescriptor {
                 name: "computer_browser".into(),
-                description: "Navigate and observe one new isolated browser tab within the explicitly authorized exact origins. The host owns its process, profile, window and tab; existing profiles cannot be selected. Observe before each input, use only fresh refs, then observe to verify the effect. Text tree only. Background input only; never retry via foreground, shell, scripts or generic desktop tools. On unknown outcome do not replay. Use end to release the browser and profile.".into(),
+                description: "Navigate and observe authorized main pages in this run's new isolated browser. Use tabs then select_tab with a fresh host tab_ref to change the tool's target without activating a native window. The host owns all process/profile/window/tab identities; existing profiles cannot be selected. Observe before each input, use only fresh refs, then observe to verify the effect. Click defaults to synthetic dom_event; explicitly request input_route=trusted for background trust-gated controls or links. Never replay an unknown click or fall back to foreground, shell, scripts or generic desktop tools. Text tree only; embedded frames and screenshots are unavailable. Use end to release the browser and profile.".into(),
                 parameters: BrowserCall::schema(grant.application.control),
                 risk: RiskLevel::Medium,
                 required_permissions: permissions.with(Permission::Network),

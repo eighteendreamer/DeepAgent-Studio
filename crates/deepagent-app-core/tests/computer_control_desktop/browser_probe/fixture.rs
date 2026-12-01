@@ -207,7 +207,7 @@ fn serve(
             format!("Location: {}\r\n", redirect.unwrap()),
             "redirect".to_owned(),
         )
-    } else if route.starts_with("GET /page ") {
+    } else if route.starts_with("GET /page ") || route.starts_with("GET /popup ") {
         reads.fetch_add(1, Ordering::Relaxed);
         (
             "200 OK",
@@ -217,6 +217,11 @@ fn serve(
                 &generation.load(Ordering::SeqCst).to_string(),
             ),
         )
+    } else if route.starts_with("GET /links ") {
+        ("200 OK", String::new(), format!(
+            "<!doctype html><title>P3 links</title><a aria-label='P3 new tab' href='/page' target='_blank'>Open tab</a><a aria-label='P3 foreign tab' href='{}' target='_blank'>Foreign tab</a><button aria-label='P3 new window' onclick=\"window.open('/popup','p3-owned-popup','popup,width=500,height=400')\">Open window</button>",
+            redirect.as_deref().unwrap_or("/foreign")
+        ))
     } else if route.starts_with("GET /frames ") {
         let src = redirect.expect("frame fixture requires a selected synthetic destination");
         (
@@ -229,7 +234,7 @@ fn serve(
         )
     } else if route.starts_with("GET /foreign ") {
         reads.fetch_add(1, Ordering::Relaxed);
-        ("200 OK", String::new(), "<!doctype html><title>foreign</title><p>P3_FOREIGN_FRAME_CANARY</p><button aria-label='P3_FOREIGN_ACTION'>Forbidden</button>".to_owned())
+        ("200 OK", String::new(), "<!doctype html><title>foreign</title><body style='margin:0;background:rgb(215,25,32)'><p>P3_FOREIGN_FRAME_CANARY</p><button aria-label='P3_FOREIGN_ACTION'>Forbidden</button></body>".to_owned())
     } else if route.starts_with("GET /generation ") {
         (
             "200 OK",
