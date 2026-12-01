@@ -52,6 +52,18 @@ impl NativeFixture {
     }
 
     fn launch_calculator() -> Self {
+        Self::launch_system_app("calculator")
+    }
+
+    fn launch_notepad(seeded: bool) -> Self {
+        Self::launch_system_app(if seeded {
+            "notepad-classic-seeded"
+        } else {
+            "notepad-classic"
+        })
+    }
+
+    fn launch_system_app(mode: &str) -> Self {
         let framework = PathBuf::from(std::env::var_os("WINDIR").unwrap())
             .join("Microsoft.NET/Framework64/v4.0.30319/WPF");
         let references = [
@@ -61,8 +73,8 @@ impl NativeFixture {
         ]
         .map(|name| framework.join(name));
         Self::launch_source(
-            "calculator",
-            include_str!("../support/computer_calculator_fixture.cs"),
+            mode,
+            include_str!("../support/computer_system_app_fixture.cs"),
             &references,
         )
     }
@@ -106,7 +118,10 @@ impl NativeFixture {
             root,
             executable,
             command_sequence: AtomicUsize::new(0),
-            cooperative_shutdown: matches!(dpi, "elevated-launch" | "calculator"),
+            cooperative_shutdown: matches!(
+                dpi,
+                "elevated-launch" | "calculator" | "notepad-classic" | "notepad-classic-seeded"
+            ),
         }
     }
 
@@ -154,17 +169,19 @@ impl NativeFixture {
 
     async fn host(&self) -> Fixture {
         self.state().await;
-        let mut fixture = Fixture::new(Some(PathBuf::from(
-            std::env::var_os("DEEPAGENT_CUA_TEST_ARCHIVE").expect("select verified official ZIP"),
-        )));
-        fixture.target = self.executable.clone();
-        fixture
-            .runtime
-            .install(resource::ID, Arc::new(|_, _| {}))
-            .await
-            .unwrap();
-        fixture.permit(true).await.unwrap();
-        fixture
+        host_for_target(&self.executable).await
+    }
+
+    async fn close_system_app(&mut self) {
+        std::fs::write(self.root.path().join("fixture-stop"), "stop").unwrap();
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while self.child.try_wait().unwrap().is_none() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("owned system app launcher must finish cleanup");
+        assert!(self.root.path().join("fixture-closed").is_file());
     }
 
     async fn command(&self, command: &str) {
@@ -177,6 +194,20 @@ impl NativeFixture {
         std::fs::rename(temporary, published).unwrap();
         self.until(|state| state["applied"] == command).await;
     }
+}
+
+async fn host_for_target(target: &Path) -> Fixture {
+    let mut fixture = Fixture::new(Some(PathBuf::from(
+        std::env::var_os("DEEPAGENT_CUA_TEST_ARCHIVE").expect("select verified official ZIP"),
+    )));
+    fixture.target = target.to_path_buf();
+    fixture
+        .runtime
+        .install(resource::ID, Arc::new(|_, _| {}))
+        .await
+        .unwrap();
+    fixture.permit(true).await.unwrap();
+    fixture
 }
 
 impl Drop for NativeFixture {

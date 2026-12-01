@@ -1,4 +1,4 @@
-// Opt-in real Calculator acceptance. Never attaches to an existing Calculator.
+// Opt-in system app acceptance. Only a newly created process is observed/terminated.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -8,8 +8,9 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Automation;
+using System.Windows.Automation.Text;
 
-[assembly: AssemblyTitle("Native calculator acceptance fixture")]
+[assembly: AssemblyTitle("Native system application acceptance fixture")]
 [assembly: AssemblyProduct("Native acceptance fixture")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
@@ -28,6 +29,78 @@ static class Program
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, WindowVisitor visitor, IntPtr context);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int capacity);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int command);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern bool QueryFullProcessImageName(IntPtr process, uint flags, System.Text.StringBuilder path, ref uint size);
+
+    static string ProcessImage(Process process)
+    {
+        var path = new System.Text.StringBuilder(32768);
+        uint size = (uint)path.Capacity;
+        if (!QueryFullProcessImageName(process.Handle, 0, path, ref size))
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        return path.ToString();
+    }
+
+    static Process LaunchClassicNotepad(string root, string seed)
+    {
+        string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        string executable = Path.Combine(root, "notepad.exe");
+        // System32's real classic image is redirected by exact-path IFEO filters
+        // on this host. Refuse a global redirect/debugger before copying it.
+        using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+            @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\notepad.exe")) {
+            if (key != null) {
+                if (!String.IsNullOrEmpty(Convert.ToString(key.GetValue("Debugger", ""))) ||
+                    Convert.ToInt32(key.GetValue("AppExecutionAliasRedirect", 0)) != 0)
+                    throw new InvalidOperationException("global Notepad launch redirection is unsupported by this fixture");
+                if (Convert.ToInt32(key.GetValue("UseFilter", 0)) != 1)
+                    throw new InvalidOperationException("Notepad isolation requires path-filtered IFEO");
+                foreach (string name in key.GetSubKeyNames()) using (var filter = key.OpenSubKey(name)) {
+                    if (String.Equals(Convert.ToString(filter.GetValue("FilterFullPath", "")), executable, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("test executable matches a Notepad redirect filter");
+                }
+            }
+        }
+        File.Copy(Path.Combine(system, "notepad.exe"), executable);
+        foreach (string language in new[] { "zh-CN", "en-US" }) {
+            string resource = Path.Combine(system, language, "notepad.exe.mui");
+            if (!File.Exists(resource)) continue;
+            Directory.CreateDirectory(Path.Combine(root, language));
+            File.Copy(resource, Path.Combine(root, language, "notepad.exe.mui"));
+        }
+        string document = Path.Combine(root, "p2-synthetic.txt");
+        File.WriteAllText(document, seed, new System.Text.UTF8Encoding(true));
+        return Process.Start(new ProcessStartInfo {
+            FileName = executable, Arguments = "\"" + document + "\"",
+            UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden
+        });
+    }
+
+    static object EditorRow(IntPtr hwnd, AutomationElementCollection peers, string seed, ref bool caretReady)
+    {
+        foreach (AutomationElement peer in peers) {
+            if (peer.Current.ControlType != ControlType.Edit && peer.Current.ControlType != ControlType.Document) continue;
+            object pattern;
+            string text;
+            if (peer.TryGetCurrentPattern(ValuePattern.Pattern, out pattern)) text = ((ValuePattern)pattern).Current.Value;
+            else if (peer.TryGetCurrentPattern(TextPattern.Pattern, out pattern)) text = ((TextPattern)pattern).DocumentRange.GetText(-1);
+            else continue;
+            if (!caretReady) {
+                if (text != seed) continue;
+                if (!peer.TryGetCurrentPattern(TextPattern.Pattern, out pattern))
+                    throw new InvalidOperationException("fixture cannot establish a known caret position");
+                var end = ((TextPattern)pattern).DocumentRange;
+                end.MoveEndpointByRange(TextPatternRangeEndpoint.Start, end, TextPatternRangeEndpoint.End);
+                end.Select();
+                caretReady = true;
+            }
+            return new { hwnd = hwnd.ToInt64(), foreground_window = hwnd.ToInt64(), text = text,
+                editor_name = peer.Current.Name, editor_id = peer.Current.AutomationId, editor_class = peer.Current.ClassName };
+        }
+        return null;
+    }
 
     static List<IntPtr> OwnedWindows(uint pid)
     {
@@ -53,6 +126,16 @@ static class Program
         Process owned = null;
         object manager = null;
         try {
+            bool notepad = args[1].StartsWith("notepad-classic", StringComparison.Ordinal);
+            string seed = args[1] == "notepad-classic-seeded" ? "p2-seed:" : "";
+            bool caretReady = false;
+            uint pid;
+            if (notepad) {
+                owned = LaunchClassicNotepad(root, seed);
+                pid = (uint)owned.Id;
+                if (!String.Equals(ProcessImage(owned), Path.Combine(root, "notepad.exe"), StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("classic Notepad activation escaped the test root");
+            } else {
             // Identity, absence and creation-time checks precede any observation/input.
             foreach (var process in Process.GetProcessesByName("CalculatorApp")) {
                 process.Dispose();
@@ -60,19 +143,20 @@ static class Program
             }
             DateTime started = DateTime.UtcNow;
             manager = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("45ba127d-10a8-46ea-8ab7-56ea9078943c")));
-            uint pid;
             ((ActivationManager)manager).ActivateApplication("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "", 0, out pid);
             var candidate = Process.GetProcessById((int)pid);
             // Retain the OS handle so cleanup cannot target a reused numeric PID.
             IntPtr handle = candidate.Handle;
-            string executable = candidate.MainModule.FileName;
+            string calculatorExecutable = ProcessImage(candidate);
             if (candidate.StartTime.ToUniversalTime() < started ||
-                !String.Equals(Path.GetFileName(executable), "CalculatorApp.exe", StringComparison.OrdinalIgnoreCase) ||
-                executable.IndexOf("Microsoft.WindowsCalculator_", StringComparison.OrdinalIgnoreCase) < 0) {
+                !String.Equals(Path.GetFileName(calculatorExecutable), "CalculatorApp.exe", StringComparison.OrdinalIgnoreCase) ||
+                calculatorExecutable.IndexOf("Microsoft.WindowsCalculator_", StringComparison.OrdinalIgnoreCase) < 0) {
                 candidate.Dispose();
                 throw new InvalidOperationException("activation did not create a new packaged Calculator process");
             }
             owned = candidate;
+            }
+            string executable = ProcessImage(owned);
             var json = new JavaScriptSerializer();
             var lifetime = Stopwatch.StartNew();
             while (Directory.Exists(root) && !File.Exists(Path.Combine(root, "fixture-stop")) &&
@@ -82,6 +166,15 @@ static class Program
                     // UWP's top-level HWND may belong to ApplicationFrameHost.
                     // Resolve by native child ownership before reading any UIA tree.
                     foreach (IntPtr hwnd in OwnedWindows(pid)) {
+                        if (notepad) {
+                            var appClass = new System.Text.StringBuilder(256);
+                            GetClassName(hwnd, appClass, appClass.Capacity);
+                            if (appClass.ToString() != "Notepad") continue;
+                        }
+                        if (notepad && !IsWindowVisible(hwnd)) {
+                            // SW_SHOWNOACTIVATE: make only the new test window visible.
+                            ShowWindowAsync(hwnd, 4); continue;
+                        }
                         var window = AutomationElement.FromHandle(hwnd);
                         IntPtr content = hwnd;
                         uint owner; GetWindowThreadProcessId(hwnd, out owner);
@@ -96,6 +189,11 @@ static class Program
                         }, IntPtr.Zero);
                         var buttons = new Dictionary<string, string>();
                         var peers = window.FindAll(TreeScope.Descendants, Condition.TrueCondition);
+                        if (notepad) {
+                            var editor = EditorRow(hwnd, peers, seed, ref caretReady);
+                            if (editor != null) rows.Add(editor);
+                            continue;
+                        }
                         string result = "";
                         foreach (AutomationElement peer in peers) {
                             string id = peer.Current.AutomationId;

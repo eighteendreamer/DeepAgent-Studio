@@ -10,6 +10,36 @@ fn calculator_window(state: &Value, window: u64) -> &Value {
         .expect("selected frame must belong to the independently qualified Calculator")
 }
 
+async fn with_foreground_witness<T>(
+    window: u64,
+    action: impl std::future::Future<Output = T>,
+) -> (T, u64) {
+    let finished = tokio_util::sync::CancellationToken::new();
+    let work = async {
+        let output = action.await;
+        finished.cancel();
+        output
+    };
+    let witness = async {
+        let mut samples = 0;
+        loop {
+            let foreground =
+                unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+            assert_ne!(
+                foreground as usize as u64, window,
+                "background UIA must not activate the selected system app"
+            );
+            samples += 1;
+            tokio::select! {
+                _ = finished.cancelled() => break,
+                _ = tokio::time::sleep(Duration::from_millis(5)) => {}
+            }
+        }
+        samples
+    };
+    tokio::join!(work, witness)
+}
+
 #[tokio::test]
 #[ignore = "P2 real Calculator: explicit human opt-in; close existing Calculator first"]
 async fn manual_system_calculator_background_buttons_produce_42() {
@@ -21,15 +51,7 @@ async fn manual_system_calculator_background_buttons_produce_42() {
     let mut native = NativeFixture::launch_calculator();
     let initial = native.state().await;
     let pid = initial["pid"].as_u64().unwrap() as u32;
-    let mut host = Fixture::new(Some(PathBuf::from(
-        std::env::var_os("DEEPAGENT_CUA_TEST_ARCHIVE").unwrap(),
-    )));
-    host.target = PathBuf::from(initial["executable"].as_str().unwrap());
-    host.runtime
-        .install(resource::ID, Arc::new(|_, _| {}))
-        .await
-        .unwrap();
-    host.permit(true).await.unwrap();
+    let host = host_for_target(Path::new(initial["executable"].as_str().unwrap())).await;
     let tool = host
         .service
         .tool_for_run(
@@ -70,7 +92,6 @@ async fn manual_system_calculator_background_buttons_produce_42() {
     native
         .until(|state| state["foreground"] != foreground_window)
         .await;
-    let finished = tokio_util::sync::CancellationToken::new();
     let input = async {
         for id in [
             "clearButton",
@@ -94,26 +115,8 @@ async fn manual_system_calculator_background_buttons_produce_42() {
             assert_eq!(structured(&receipt)["route"], "accessibility");
             assert_ne!(native.state().await["foreground"], foreground_window);
         }
-        finished.cancel();
     };
-    let witness = async {
-        let mut samples = 0;
-        loop {
-            let foreground =
-                unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
-            assert_ne!(
-                foreground as usize as u64, foreground_window,
-                "background UIA must not activate Calculator"
-            );
-            samples += 1;
-            tokio::select! {
-                _ = finished.cancelled() => break,
-                _ = tokio::time::sleep(Duration::from_millis(5)) => {}
-            }
-        }
-        samples
-    };
-    let (_, samples) = tokio::join!(input, witness);
+    let (_, samples) = with_foreground_witness(foreground_window, input).await;
     println!("P2 real Calculator background foreground samples: {samples}");
     let actual = native
         .until(|state| {
@@ -134,15 +137,80 @@ async fn manual_system_calculator_background_buttons_produce_42() {
     let processes = processes::owned(&host.root.path().join("runtimes"));
     call(&*tool, json!({"action":"end"})).await;
     retired(&host, &processes);
-    std::fs::write(native.root.path().join("fixture-stop"), "stop").unwrap();
-    tokio::time::timeout(Duration::from_secs(8), async {
-        while native.child.try_wait().unwrap().is_none() {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("owned calculator launcher must finish cleanup");
-    assert!(native.root.path().join("fixture-closed").is_file());
+    native.close_system_app().await;
+}
+
+#[tokio::test]
+#[ignore = "P2 real classic Notepad: explicit human opt-in; isolated Windows image and synthetic file only"]
+async fn manual_system_notepad_background_unicode_and_newlines() {
+    assert_eq!(
+        std::env::var("DEEPAGENT_CUA_SYSTEM_APPS_ACCEPTANCE").as_deref(),
+        Ok("1")
+    );
+    for seeded in [false, true] {
+        let mut native = NativeFixture::launch_notepad(seeded);
+        let seed = if seeded { "p2-seed:" } else { "" };
+        let initial = native
+            .until(|state| state["windows"][0]["text"] == seed)
+            .await;
+        let executable = Path::new(initial["executable"].as_str().unwrap());
+        assert_eq!(executable.parent().unwrap(), native.root.path());
+        assert_eq!(
+            std::fs::read(executable).unwrap(),
+            std::fs::read(
+                PathBuf::from(std::env::var_os("WINDIR").unwrap()).join("System32/notepad.exe")
+            )
+            .unwrap(),
+            "test the actual unmodified Windows application image"
+        );
+        let host = host_for_target(executable).await;
+        let tool = host
+            .service
+            .tool_for_run(
+                "p2",
+                "system-notepad",
+                ApprovalPolicy::FullAccess,
+                true,
+                false,
+            )
+            .unwrap();
+        let pid = initial["pid"].as_u64().unwrap() as u32;
+        let window = initial["windows"][0]["hwnd"].as_u64().unwrap();
+        let windows = call(&*tool, json!({"action":"windows"})).await;
+        assert!(windows.value["windows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["pid"] == pid && row["window_id"] == window));
+        native.until(|state| state["foreground"] != window).await;
+        let observed = observe(&*tool, pid, window).await;
+        let editor = token(
+            &observed,
+            initial["windows"][0]["editor_name"].as_str().unwrap(),
+        );
+        let text = "程序员Eighteen\r\n后台记事本验收";
+        let action = call(
+            &*tool,
+            json!({"action":"type","pid":pid,"window_id":window,"element_token":editor,"text":text}),
+        );
+        let (_, samples) = with_foreground_witness(window, action).await;
+        let expected = format!("{seed}{text}").replace("\r\n", "\n");
+        native
+            .until(|state| {
+                state["windows"][0]["text"]
+                    .as_str()
+                    .is_some_and(|actual| actual.replace("\r\n", "\n") == expected)
+            })
+            .await;
+        let observed = observe(&*tool, pid, window).await;
+        let tree = structured(&observed)["tree_markdown"].as_str().unwrap();
+        assert!(tree.contains("程序员Eighteen") && tree.contains("后台记事本验收"));
+        let processes = processes::owned(&host.root.path().join("runtimes"));
+        call(&*tool, json!({"action":"end"})).await;
+        retired(&host, &processes);
+        native.close_system_app().await;
+        println!("P2 real classic Notepad: seeded={seeded}; exact Unicode/newlines verified; {samples} foreground samples; owned app and Driver retired");
+    }
 }
 
 #[tokio::test]
