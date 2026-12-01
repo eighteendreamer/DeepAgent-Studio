@@ -66,7 +66,7 @@
       "version": "0.1.0",
       "license": "MIT",
       "licenseFile": "LICENSE-CUA",
-      "contentHash": "sha256:8dc509bb9f340f1cfa26c364b7bb3fe0b97bff2b55ad80dd68526764abf57f4e",
+      "contentHash": "sha256:b9b5de73dbe07823d9e21be146f0e8c7fd9cdf1d8e9b7635a63e0f34d0d3a83f",
       "upstream": "https://github.com/trycua/cua",
       "notes": [
         "Apache-2.0 host wrapper; fixed MIT Cua Driver 0.69.0 is downloaded on demand, not bundled.",

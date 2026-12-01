@@ -2,6 +2,7 @@
 //! native windows. P2 native input tests use owned fixtures, or separately
 //! opted-in newly created system applications without opening user documents.
 #![cfg(windows)]
+mod computer_control_all_apps;
 mod computer_control_desktop;
 use async_trait::async_trait;
 use deepagent_app_core::{
@@ -153,9 +154,12 @@ impl ApprovalGate for CountingGate {
     async fn request(&self, request: ApprovalRequest) -> ApprovalDecision {
         self.calls.fetch_add(1, Ordering::SeqCst);
         assert_eq!(request.tool, "computer_control_authorize");
-        assert!(request.arguments["sha256"]
-            .as_str()
-            .is_some_and(|hash| hash.len() == 64));
+        assert!(
+            request.arguments["all_applications"] == true
+                || request.arguments["sha256"]
+                    .as_str()
+                    .is_some_and(|hash| hash.len() == 64)
+        );
         ApprovalDecision::from_approved(self.approved)
     }
 }

@@ -170,7 +170,7 @@ impl RunLease {
             loop {
                 let windows = tokio::task::spawn_blocking({
                     let executable = executable.clone();
-                    move || native::authorized_windows(&[pid], &executable)
+                    move || native::authorized_windows(&[pid], Some(&executable))
                 })
                 .await
                 .map_err(|e| CoreError::other(format!("browser window identity task: {e}")))??;

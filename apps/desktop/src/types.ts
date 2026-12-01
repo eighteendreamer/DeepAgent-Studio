@@ -640,6 +640,7 @@ export interface McpConnectionStatus {
 }
 
 export interface ComputerGrant {
+  all_applications?: boolean;
   provider: string;
   provider_version: string;
   host: string;

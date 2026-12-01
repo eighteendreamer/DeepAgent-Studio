@@ -102,7 +102,7 @@ the ZIP and installed file SHA-256 values. No Driver binary, Spaces, Bench,
 optional perception extension or model artifact is bundled in the installer.
 Source and license: https://github.com/trycua/cua/tree/4faf963cb8744a104d920ad1a822a13d02a219d3
 
-Plugin source content hash: `sha256:8dc509bb9f340f1cfa26c364b7bb3fe0b97bff2b55ad80dd68526764abf57f4e`.
+Plugin source content hash: `sha256:b9b5de73dbe07823d9e21be146f0e8c7fd9cdf1d8e9b7635a63e0f34d0d3a83f`.
 
 ## Reference material
 

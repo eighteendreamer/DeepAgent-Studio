@@ -35,6 +35,7 @@ fn fixture() -> (tempfile::TempDir, Arc<ComputerControlService>, ComputerTool) {
     );
     // These synthetic identities must never reach verification or process spawn.
     let grant = ComputerGrant {
+        all_applications: false,
         provider: "cua-driver".into(),
         provider_version: resource::VERSION.into(),
         host: host.host_identity(),

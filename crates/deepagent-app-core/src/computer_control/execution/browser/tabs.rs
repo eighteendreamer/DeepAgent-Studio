@@ -19,10 +19,11 @@ impl RunLease {
         owned.tab_refs.clear();
         let executable = PathBuf::from(&self.grant.identity().executable);
         let pid = owned.pid;
-        let windows =
-            tokio::task::spawn_blocking(move || native::authorized_windows(&[pid], &executable))
-                .await
-                .map_err(|e| CoreError::other(format!("owned browser windows task: {e}")))??;
+        let windows = tokio::task::spawn_blocking(move || {
+            native::authorized_windows(&[pid], Some(&executable))
+        })
+        .await
+        .map_err(|e| CoreError::other(format!("owned browser windows task: {e}")))??;
         let grant = self
             .grant
             .browser()

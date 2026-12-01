@@ -13,7 +13,7 @@ mod windows;
 pub(super) use windows::authorized_windows;
 
 #[cfg(not(windows))]
-pub(super) fn authorized_windows(_: &[u32], _: &Path) -> Result<Vec<serde_json::Value>> {
+pub(super) fn authorized_windows(_: &[u32], _: Option<&Path>) -> Result<Vec<serde_json::Value>> {
     Err(CoreError::invalid(
         "native computer control requires Windows",
     ))
@@ -144,6 +144,16 @@ fn version_identity(_: &Path) -> Result<String> {
 
 #[cfg(windows)]
 pub(super) fn process_path(pid: u32) -> Result<PathBuf> {
+    process_image(pid, true)
+}
+
+#[cfg(windows)]
+pub(super) fn process_image_path(pid: u32) -> Result<PathBuf> {
+    process_image(pid, false)
+}
+
+#[cfg(windows)]
+fn process_image(pid: u32, standard_only: bool) -> Result<PathBuf> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -158,7 +168,9 @@ pub(super) fn process_path(pid: u32) -> Result<PathBuf> {
     let handle = unsafe { OwnedHandle::from_raw_handle(handle.cast()) };
     // Discovery and every exact-PID dispatch share this qualification. Keep
     // the process handle through token and image inspection to pin identity.
-    security::ensure_standard_process(handle.as_raw_handle().cast())?;
+    if standard_only {
+        security::ensure_standard_process(handle.as_raw_handle().cast())?;
+    }
     let mut buffer = vec![0u16; 32768];
     let mut len = buffer.len() as u32;
     let ok = unsafe {
@@ -182,6 +194,11 @@ pub(super) fn process_path(_: u32) -> Result<PathBuf> {
     Err(CoreError::invalid(
         "native computer control requires Windows",
     ))
+}
+
+#[cfg(not(windows))]
+pub(super) fn process_image_path(pid: u32) -> Result<PathBuf> {
+    process_path(pid)
 }
 
 #[cfg(windows)]

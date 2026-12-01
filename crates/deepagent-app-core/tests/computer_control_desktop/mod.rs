@@ -3,6 +3,7 @@ use super::*;
 use deepagent_tools::{Tool, ToolOutput};
 use serde_json::Value;
 use std::process::{Child, Command};
+mod all_apps;
 mod processes;
 mod resources;
 

@@ -39,7 +39,7 @@ async function mount({ refreshStatus } = {}) {
       computerStatus: async active => { calls.push(["status", active]); return active && refreshStatus ? refreshStatus() : status; },
       computerSubscribe: async (callback, approval) => { changed = callback; approve = approval; return () => {}; },
       setPluginEnabled: async (...args) => calls.push(["plugin", ...args]),
-      computerAuthorize: (executable, control, origins) => { calls.push(["authorize", executable, control, origins]); approve({ call_id: "resource", scopes: ["single_call"] }); return new Promise(resolve => { finish = resolve; }); },
+      computerAuthorize: (executable, control, origins, scope) => { calls.push(["authorize", executable, control, origins, ...(scope ? [scope] : [])]); approve({ call_id: "resource", scopes: ["single_call"] }); return new Promise(resolve => { finish = resolve; }); },
       resolveApproval: async (...args) => { calls.push(["answer", ...args]); finish(); return true; },
       computerRevoke: async scope => { calls.push(["revoke", scope]); status = { ...status, grant: scope === "browser" ? status.grant : null, browser_grant: scope === "desktop" ? status.browser_grant : null, stopped: true }; },
       runtimeProgressSubscribe: async () => () => {}, runtimeInstall: async () => {}, runtimeCancel: async () => {},
@@ -68,18 +68,18 @@ test("opening computer settings reads published state without probing or install
 test("manual refresh keeps the form usable, retains drafts and coalesces repeated clicks", async () => {
   let finish;
   const ui = await mount({ refreshStatus: () => new Promise(resolve => { finish = resolve; }) });
-  ui.nodes().find(n => n.props.id === "computer-executable").props.onChange({target:{value:"C:\\synthetic\\editor.exe"}});
+  ui.nodes().find(n => n.props.id === "computer-browser-executable").props.onChange({target:{value:"C:\\synthetic\\editor.exe"}});
   ui.render();
   const cachedReads = ui.calls.filter(call => call[0] === "status" && !call[1]).length;
   const refresh = ui.button("settings.computer.refresh");
   refresh.onClick();
   ui.render();
-  assert.equal(ui.nodes().find(n => n.props.id === "computer-executable").props.disabled, false,
+  assert.equal(ui.nodes().find(n => n.props.id === "computer-browser-executable").props.disabled, false,
     "refresh must not fade and disable the entire form");
   assert.equal(ui.button("settings.computer.refresh")["aria-busy"], true);
   assert.equal(ui.button("settings.computer.authorize").disabled, false);
   assert.equal(ui.button("settings.computer.disablePlugin").disabled, false);
-  assert.equal(ui.nodes().find(n => n.props.id === "computer-executable").props.value, "C:\\synthetic\\editor.exe");
+  assert.equal(ui.nodes().find(n => n.props.id === "computer-browser-executable").props.value, "C:\\synthetic\\editor.exe");
   refresh.onClick();
   assert.equal(ui.calls.filter(call => call[0] === "status" && call[1]).length, 1);
   finish({supported:true,plugin_enabled:true,policy_allowed:true,driver_verified:false,
@@ -89,7 +89,7 @@ test("manual refresh keeps the form usable, retains drafts and coalesces repeate
   assert.equal(ui.calls.filter(call => call[0] === "status" && !call[1]).length, cachedReads,
     "the active refresh response must not trigger another redundant cached read");
   assert.equal(ui.button("settings.computer.authorize").disabled, true, "apply the refreshed resource state");
-  assert.equal(ui.nodes().find(n => n.props.id === "computer-executable").props.value, "C:\\synthetic\\editor.exe");
+  assert.equal(ui.nodes().find(n => n.props.id === "computer-browser-executable").props.value, "C:\\synthetic\\editor.exe");
 });
 
 test("manual refresh failure stays visible and permits retry without losing cached fields", async () => {
@@ -103,7 +103,7 @@ test("manual refresh failure stays visible and permits retry without losing cach
   await new Promise(setImmediate); ui.render();
   assert.match(ui.nodes().find(n => n.props.role === "alert")?.props.children ?? "", /synthetic refresh failure/);
   assert.equal(ui.button("settings.computer.refresh").disabled, false);
-  assert.equal(ui.nodes().find(n => n.props.id === "computer-executable").props.disabled, false);
+  assert.equal(ui.nodes().find(n => n.props.id === "computer-browser-executable").props.disabled, false);
   ui.button("settings.computer.refresh").onClick();
   await new Promise(setImmediate); ui.render();
   assert.equal(attempts, 2);
@@ -112,9 +112,10 @@ test("manual refresh failure stays visible and permits retry without losing cach
 
 test("authorization uses the unified approval card and stop remains available", async () => {
   const ui = await mount();
-  ui.nodes().find(n => n.props.id === "computer-executable").props.onChange({target:{value:"C:\\synthetic\\editor.exe"}}); ui.render();
+  assert.equal(ui.nodes().some(n => n.props.id === "computer-executable"),false,"all-app authorization must not require a path");
+  assert.equal(ui.button("settings.computer.authorize").disabled,false);
   ui.button("settings.computer.authorize").onClick(); await new Promise(setImmediate); ui.render();
-  assert.equal(ui.calls.find(call => call[0] === "authorize")[2], false);
+  assert.deepEqual(ui.calls.find(call => call[0] === "authorize").slice(1),["",true,undefined,"all_applications"]);
   const approval = ui.nodes().find(n => n.type === "ApprovalDialog"); assert.ok(approval);
   approval.props.onApprove(); await new Promise(setImmediate); ui.render();
   assert.deepEqual(ui.calls.find(call => call[0] === "answer"), ["answer", "resource", true, "single_call"]);

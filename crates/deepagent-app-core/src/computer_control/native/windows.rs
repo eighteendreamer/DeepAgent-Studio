@@ -1,7 +1,7 @@
 //! Project OS window ownership onto already-qualified application PIDs.
 //! UWP frames are accepted only from the actual system ApplicationFrameHost;
 //! returned targets are the app-owned CoreWindow, preserving exact PID/HWND checks.
-use super::{process_path, CoreError, Result};
+use super::{process_image_path, process_path, CoreError, Result};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use windows_sys::Win32::{
@@ -25,7 +25,7 @@ fn class_is(window: HWND, expected: &str) -> bool {
     length > 0 && String::from_utf16_lossy(&buffer[..length as usize]) == expected
 }
 
-fn authorized_window(owner: u32, window_id: u64, allowed: &[u32]) -> Option<(u32, HWND)> {
+fn authorized_window(owner: u32, window_id: u64, allowed: Option<&[u32]>) -> Option<(u32, HWND)> {
     let window = window_id as usize as HWND;
     let mut current_owner = 0;
     if unsafe { GetWindowThreadProcessId(window, &mut current_owner) } == 0
@@ -33,7 +33,9 @@ fn authorized_window(owner: u32, window_id: u64, allowed: &[u32]) -> Option<(u32
     {
         return None;
     }
-    if allowed.contains(&owner) {
+    if allowed.is_some_and(|pids| pids.contains(&owner))
+        || (allowed.is_none() && !class_is(window, "ApplicationFrameWindow"))
+    {
         return Some((owner, window));
     }
     if !class_is(window, "ApplicationFrameWindow") {
@@ -78,14 +80,14 @@ fn authorized_window(owner: u32, window_id: u64, allowed: &[u32]) -> Option<(u32
     };
     unsafe { EnumChildWindows(window, Some(child), &mut scan as *mut Scan as LPARAM) };
     scan.app
-        .filter(|(pid, _)| !scan.ambiguous && allowed.contains(pid))
+        .filter(|(pid, _)| !scan.ambiguous && allowed.is_none_or(|pids| pids.contains(pid)))
 }
 
 /// Discovery belongs to the host application-identity boundary: no UIA tree,
 /// pixels or input are read here. Metadata is read only after qualification.
 pub(in crate::computer_control) fn authorized_windows(
     allowed: &[u32],
-    executable: &Path,
+    executable: Option<&Path>,
 ) -> Result<Vec<Value>> {
     struct DpiContext(DPI_AWARENESS_CONTEXT);
     impl Drop for DpiContext {
@@ -103,7 +105,7 @@ pub(in crate::computer_control) fn authorized_windows(
     let _context = DpiContext(previous);
     struct Scan<'a> {
         allowed: &'a [u32],
-        executable: &'a Path,
+        executable: Option<&'a Path>,
         windows: Vec<Value>,
     }
     unsafe extern "system" fn window(hwnd: HWND, context: LPARAM) -> BOOL {
@@ -115,11 +117,23 @@ pub(in crate::computer_control) fn authorized_windows(
         if GetWindowThreadProcessId(hwnd, &mut owner) == 0 {
             return 1;
         }
-        let Some((pid, target)) = authorized_window(owner, hwnd as usize as u64, scan.allowed)
-        else {
+        let selection = authorized_window(
+            owner,
+            hwnd as usize as u64,
+            scan.executable.map(|_| scan.allowed),
+        );
+        let Some((pid, target)) = selection else {
             return 1;
         };
-        if !process_path(pid).is_ok_and(|path| path == scan.executable) {
+        let identity = if scan.executable.is_some() {
+            process_path(pid)
+        } else {
+            process_image_path(pid)
+        };
+        let Ok(path) = identity else {
+            return 1;
+        };
+        if scan.executable.is_some_and(|executable| path != executable) {
             return 1;
         }
         if scan
@@ -137,7 +151,7 @@ pub(in crate::computer_control) fn authorized_windows(
         }
         scan.windows.push(json!({
             "window_id": target as usize as u64, "pid": pid,
-            "app_name": scan.executable.file_stem().unwrap_or_default().to_string_lossy(),
+            "app_name": path.file_stem().unwrap_or_default().to_string_lossy(),
             "title": String::from_utf16_lossy(&title[..length as usize]),
             "bounds": {"x": bounds.left, "y": bounds.top,
                 "width": bounds.right - bounds.left, "height": bounds.bottom - bounds.top},

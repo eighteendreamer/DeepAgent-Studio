@@ -29,8 +29,7 @@ export function ComputerSettings() {
   const [refreshing, setRefreshing] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState<RuntimeProgress | null>(null);
-  const [path, setPath] = useState("");
-  const [access, setAccess] = useState("observe");
+  const [access, setAccess] = useState("control");
   const [browserPath, setBrowserPath] = useState("");
   const [origins, setOrigins] = useState("");
   const [browserAccess, setBrowserAccess] = useState("observe");
@@ -111,10 +110,7 @@ export function ComputerSettings() {
     </Section>
     <Section title={text("application")}>
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0 flex-[1_1_18rem] space-y-1.5">
-          <Label htmlFor="computer-executable">{text("executable")}</Label>
-          <Input id="computer-executable" value={path} onChange={event => setPath(event.target.value)} placeholder="C:\Windows\System32\notepad.exe" disabled={busy} />
-        </div>
+        <p className="min-w-0 flex-1 self-center text-sm font-medium">{text("allApplications")}</p>
         <div className="flex flex-wrap items-end gap-2">
           <div className="w-44 space-y-1.5">
             <Label htmlFor="computer-access">{text("access")}</Label>
@@ -123,12 +119,12 @@ export function ComputerSettings() {
               <SelectContent><SelectItem value="observe">{text("observe")}</SelectItem><SelectItem value="control">{text("observeAndControl")}</SelectItem></SelectContent>
             </Select>
           </div>
-          <Button className="h-10" disabled={busy || !path.trim() || !status?.plugin_enabled || !status.driver_verified || !status.policy_allowed} onClick={() => void act(() => computerAuthorize(path.trim(), access === "control"))}><ShieldCheck className="h-4 w-4" />{text("authorize")}</Button>
+          <Button className="h-10" disabled={busy || !status?.plugin_enabled || !status.driver_verified || !status.policy_allowed} onClick={() => void act(() => computerAuthorize("", access === "control", undefined, "all_applications"))}><ShieldCheck className="h-4 w-4" />{text("authorize")}</Button>
         </div>
       </div>
       {status?.grant && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border-theme pt-3 text-sm">
         <div className="min-w-0 space-y-1">
-          <p className="break-all font-mono">{status.grant.executable}</p>
+          <p className={status.grant.all_applications ? "font-medium" : "break-all font-mono"}>{status.grant.all_applications ? text("allApplications") : status.grant.executable}</p>
           <p className="text-text-secondary">{status.grant.control ? text("observeAndControl") : text("observe")} · {text("expires")} {new Date(status.grant.expires_at).toLocaleString()}</p>
         </div>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => computerRevoke("desktop"))}>{text("revoke")}</Button>

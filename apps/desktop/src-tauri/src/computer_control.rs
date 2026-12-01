@@ -23,6 +23,7 @@ pub(super) async fn computer_authorize(
     executable: String,
     control: bool,
     origins: Option<Vec<String>>,
+    scope: Option<String>,
 ) -> Result<ComputerStatus, String> {
     let gate = ChannelApprovalGate::new(
         state.chat.pending_approvals(),
@@ -30,6 +31,17 @@ pub(super) async fn computer_authorize(
             let _ = app.emit("computer:approval", request);
         }),
     );
+    match scope.as_deref() {
+        Some("all_applications") if origins.is_none() && executable.is_empty() => {
+            return state
+                .computer_control
+                .authorize_all_applications(control, &gate)
+                .await
+                .map_err(|e| e.to_string());
+        }
+        None => {}
+        Some(_) => return Err("invalid computer authorization scope or conflicting target".into()),
+    }
     match origins {
         Some(origins) => {
             state

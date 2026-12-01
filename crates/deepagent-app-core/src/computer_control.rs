@@ -33,6 +33,8 @@ pub struct ComputerGrant {
     pub provider_version: String,
     pub host: String,
     pub executable: String,
+    #[serde(default)]
+    pub all_applications: bool,
     pub sha256: String,
     pub control: bool,
     pub expires_at: i64,
@@ -262,7 +264,17 @@ impl ComputerControlService {
         control: bool,
         gate: &dyn ApprovalGate,
     ) -> Result<ComputerStatus> {
-        self.authorize_resource(executable, control, None, gate)
+        self.authorize_resource(executable, control, None, false, gate)
+            .await?;
+        self.refresh().await
+    }
+
+    pub async fn authorize_all_applications(
+        self: &Arc<Self>,
+        control: bool,
+        gate: &dyn ApprovalGate,
+    ) -> Result<ComputerStatus> {
+        self.authorize_resource(String::new(), control, None, true, gate)
             .await?;
         self.refresh().await
     }
@@ -276,7 +288,7 @@ impl ComputerControlService {
     ) -> Result<BrowserGrant> {
         let origins = grants::exact_origins(origins)?;
         match self
-            .authorize_resource(executable, control, Some(origins), gate)
+            .authorize_resource(executable, control, Some(origins), false, gate)
             .await?
         {
             ResourceGrant::Browser(grant) => {
@@ -294,6 +306,7 @@ impl ComputerControlService {
         executable: String,
         control: bool,
         origins: Option<Vec<String>>,
+        all_applications: bool,
         gate: &dyn ApprovalGate,
     ) -> Result<ResourceGrant> {
         let _authorization = self.authorization.lock().await;
@@ -322,20 +335,35 @@ impl ComputerControlService {
                     "computer control is disabled in request-approval mode",
                 ));
             }
-            let path = PathBuf::from(executable)
-                .canonicalize()
-                .map_err(|e| CoreError::invalid(format!("application executable: {e}")))?;
-            if origins.is_some() {
-                native::validate_browser_application(&path)?;
+            let path = if all_applications {
+                None
             } else {
-                native::validate_application(&path)?;
+                Some(
+                    PathBuf::from(executable)
+                        .canonicalize()
+                        .map_err(|e| CoreError::invalid(format!("application executable: {e}")))?,
+                )
+            };
+            if let Some(path) = &path {
+                if origins.is_some() {
+                    native::validate_browser_application(path)?;
+                } else {
+                    native::validate_application(path)?;
+                }
             }
             let identity = ComputerGrant {
                 provider: "cua-driver".into(),
                 provider_version: resource::VERSION.into(),
                 host: service.host_identity(),
-                sha256: file_hash(&path)?,
-                executable: path.display().to_string(),
+                sha256: path
+                    .as_deref()
+                    .map(file_hash)
+                    .transpose()?
+                    .unwrap_or_default(),
+                executable: path
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_default(),
+                all_applications,
                 control,
                 expires_at: now_ms() + 8 * 60 * 60 * 1000,
                 revision: deepagent_core::id::EventId::new().to_string(),
@@ -358,7 +386,7 @@ impl ComputerControlService {
             _ = plugin_changes.changed() => false,
             result = tokio::time::timeout(Duration::from_secs(180), gate.request(ApprovalRequest {
                 call_id: deepagent_core::id::EventId::new().to_string(), tool: AUTHORIZE_TOOL.into(), risk: "high".into(),
-                reason: if grant.browser().is_some() { "Authorize a new disposable isolated browser and these exact origins for 8 hours. Page content may be sent to the configured model. Existing profiles, foreground input and desktop fallback are excluded." } else { "Authorize this application for 8 hours. Background input only; window contents may be sent to the configured model. This does not authorize browsers or the whole desktop." }.into(),
+                reason: if grant.browser().is_some() { "Authorize a new disposable isolated browser and these exact origins for 8 hours. Page content may be sent to the configured model. Existing profiles, foreground input and desktop fallback are excluded." } else if grant.identity().all_applications { "Authorize all local application windows for 8 hours, subject to the active permission policy. Background input only; software/OS restrictions may refuse an action. Window content may be sent to the configured model." } else { "Authorize this application for 8 hours. Background input only; window contents may be sent to the configured model." }.into(),
                 arguments: grant.arguments()?,
             })) => result.is_ok_and(|decision| decision.is_allowed())
         };
@@ -393,7 +421,9 @@ impl ComputerControlService {
             {
                 return Err(CoreError::invalid("computer authorization changed"));
             }
-            if file_hash(Path::new(&saved.identity().executable))? != saved.identity().sha256 {
+            if !saved.identity().all_applications
+                && file_hash(Path::new(&saved.identity().executable))? != saved.identity().sha256
+            {
                 return Err(CoreError::invalid("application changed during approval"));
             }
             saved.save(&service.settings, true)
@@ -563,6 +593,9 @@ impl ComputerControlService {
             return None;
         }
         if let Some(grant) = scope.browser() {
+            if grant.application.all_applications {
+                return None;
+            }
             if grants::exact_origins(grant.origins.clone()).ok().as_ref() != Some(&grant.origins) {
                 return None;
             }

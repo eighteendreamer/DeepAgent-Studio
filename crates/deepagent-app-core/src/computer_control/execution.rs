@@ -18,6 +18,7 @@ const OBSERVE: &[&str] = &["list_windows", "get_window_state"];
 const INPUT: &[&str] = &["click", "type_text", "press_key", "scroll"];
 
 struct Instance {
+    application: Option<(PathBuf, String)>,
     registry: Option<Arc<McpRegistry>>,
     files: tempfile::TempDir,
 }
@@ -213,6 +214,18 @@ impl RunLease {
                 return Err(CoreError::invalid("computer permission changed"));
             }
             resource::verify(&binary)?;
+            if grant.identity().all_applications {
+                return match pid {
+                    Some(pid) => {
+                        native::process_image_path(pid)?;
+                        if let Some(window) = visual_window {
+                            native::validate_visual_window(pid, window)?;
+                        }
+                        Ok(vec![pid])
+                    }
+                    None => Ok(Vec::new()),
+                };
+            }
             let path = PathBuf::from(&grant.identity().executable);
             if file_hash(&path)? != grant.identity().sha256 {
                 return Err(CoreError::invalid(
@@ -238,7 +251,35 @@ impl RunLease {
     }
 
     async fn registry(&self) -> Result<Arc<McpRegistry>> {
+        self.registry_for_application(None).await
+    }
+
+    async fn registry_for_application(&self, pid: Option<u32>) -> Result<Arc<McpRegistry>> {
+        let application = if self.grant.identity().all_applications {
+            let pid =
+                pid.ok_or_else(|| CoreError::invalid("select an exact application window first"))?;
+            Some(
+                tokio::task::spawn_blocking(move || {
+                    let path = native::process_image_path(pid)?;
+                    let hash = file_hash(&path)?;
+                    Ok::<_, CoreError>((path, hash))
+                })
+                .await
+                .map_err(|e| CoreError::other(format!("application identity task: {e}")))??,
+            )
+        } else {
+            None
+        };
         let mut instance = self.instance.lock().await;
+        if instance
+            .as_ref()
+            .is_some_and(|current| current.application != application)
+        {
+            self.mcp.close_managed_server(&self.name()).await?;
+            if let Some(old) = instance.take() {
+                old.close().await?;
+            }
+        }
         if let Some(registry) = instance
             .as_ref()
             .and_then(|instance| instance.registry.as_ref())
@@ -247,7 +288,12 @@ impl RunLease {
         }
         let host = self.current()?;
         let state_root = host.state_root.clone();
-        let grant = self.grant.clone();
+        let mut grant = self.grant.clone();
+        if let (Some((path, hash)), ResourceGrant::Desktop(target)) = (&application, &mut grant) {
+            target.all_applications = false;
+            target.executable = path.display().to_string();
+            target.sha256 = hash.clone();
+        }
         let binary = self.binary.clone();
         let session = self.session.clone();
         let run = self.run.clone();
@@ -262,6 +308,7 @@ impl RunLease {
             .reconcile_owner(&name, [name.clone()].into_iter().collect())
             .await?;
         *instance = Some(Instance {
+            application,
             registry: None,
             files,
         });
@@ -324,8 +371,16 @@ impl RunLease {
         .then_some(call.window_id)
         .flatten();
         let pids = self.check_identity(call.pid, visual_window).await?;
-        let registry = self.registry().await?;
         self.current()?;
+        if call.action == "windows" && self.grant.identity().all_applications {
+            let windows =
+                tokio::task::spawn_blocking(move || native::authorized_windows(&[], None))
+                    .await
+                    .map_err(|e| CoreError::other(format!("computer window discovery: {e}")))??;
+            self.current()?;
+            return Ok(ToolOutput::success(json!({"windows":windows})));
+        }
+        let registry = self.registry_for_application(call.pid).await?;
         let name = call.remote_name()?;
         let remote = registry
             .all_tools()
@@ -339,12 +394,11 @@ impl RunLease {
             // boundary. Driver's PID-only discovery loses UWP frames, while its
             // unscoped list requires a broader desktop observation capability.
             let executable = PathBuf::from(&self.grant.identity().executable);
-            let windows =
-                tokio::task::spawn_blocking(move || native::authorized_windows(&pids, &executable))
-                    .await
-                    .map_err(|e| {
-                        CoreError::other(format!("computer window identity task: {e}"))
-                    })??;
+            let windows = tokio::task::spawn_blocking(move || {
+                native::authorized_windows(&pids, Some(&executable))
+            })
+            .await
+            .map_err(|e| CoreError::other(format!("computer window identity task: {e}")))??;
             self.current()?;
             // Return only authorized structured records, never a frontmost-app warning.
             return Ok(ToolOutput::success(json!({"windows":windows})));
@@ -422,7 +476,12 @@ impl Tool for ComputerTool {
                 required_permissions: permissions.with(Permission::Network),
             };
         }
-        ToolDescriptor { name: "computer".into(), description: format!("Control only the authorized application {}. First list windows, then observe the exact window; use fresh element/capture references and verify after every action. Screenshot coordinate actions require a fresh capture_id from that window; minimized or unavailable captures cannot authorize coordinates. Background input only; background_unavailable requires stopping, never a foreground retry. The user must open the application. Use end when finished. Browser, shell and whole-desktop actions are unavailable.", self.0.grant.identity().executable),
+        let target = if self.0.grant.identity().all_applications {
+            "all local applications"
+        } else {
+            &self.0.grant.identity().executable
+        };
+        ToolDescriptor { name: "computer".into(), description: format!("Control {target} under the active permission policy. First list windows, then observe the exact window; use fresh element/capture references and verify after every action. Screenshot coordinate actions require a fresh capture_id from that window; minimized or unavailable captures cannot authorize coordinates. Background input only; software/OS restrictions or background_unavailable require stopping, never a foreground retry. The user must open the application. Use end when finished."),
             parameters: ComputerCall::schema(self.0.grant.identity().control), risk: RiskLevel::Medium, required_permissions: permissions }
     }
     fn validate_input(&self, arguments: serde_json::Value) -> Result<serde_json::Value> {
