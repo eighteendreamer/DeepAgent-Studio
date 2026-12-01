@@ -24,7 +24,9 @@ function productionReplay() {
     { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } },
   ).outputText;
   const module = { exports: {} };
-  new Function("module", "exports", output)(module, module.exports);
+  const progressModule = {exports:{}};
+  new Function("module","exports",ts.transpileModule(fs.readFileSync(path.resolve(__dirname,"../src/components/chat-timeline/processDisclosure.ts"),"utf8"),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText)(progressModule,progressModule.exports);
+  new Function("module", "exports", "projectTurnProgress", output)(module, module.exports,progressModule.exports.projectTurnProgress);
   return module.exports.replayRunEvents;
 }
 
@@ -69,7 +71,26 @@ test("durable replay restores text, reasoning and tools without duplicating tool
   assert.equal(assistant.parts[2].tool.args, '{\n  "path": "README.md"\n}');
 });
 
-test("the reconciliation path skips replay when the live transcript already owns the prefix", () => {
-  assert.match(source, /const hasLiveTranscript = Boolean\(base\)/);
-  assert.match(source, /hasLiveTranscript && previousCursor === undefined/);
+test("a locally owned live run never reapplies its durable suffix", () => {
+  const replay = productionReplay();
+  const runId = "live-run";
+  const base = [{role:"assistant",content:"A+B",parts:[{kind:"text",text:"A+B"}],turn:{id:runId,phase:"answering",generation:0}}];
+  const suffix = [{run_id:runId,sequence:11,event_type:"content_delta_batch",data:{text:"+B"}}];
+  assert.equal(replay(base,suffix,runId,true),base,"live owner is authoritative, including after the first reconciliation");
+  assert.equal(base[0].parts[0].text,"A+B");
+});
+
+test("recovered runs preserve intentional repeated text across distinct sequences", () => {
+  const replay = productionReplay();
+  const rows = [1,2].map(sequence=>({run_id:"recovered",sequence,event_type:"content_delta_batch",data:{text:"again"}}));
+  assert.equal(replay([],rows,"recovered")[0].content,"againagain");
+  assert.match(source,/!runPhaseRef\.current\.has\(run\.run_id\)/,"only recovered runs read the durable suffix");
+});
+
+test("durable progress restores the activity without creating an executable tool card",()=>{
+  const replay=productionReplay();
+  const message=replay([],[{run_id:"r",sequence:1,timestamp:1000,event_type:"model_tool_progress",data:{step:2,index:0,name:"write_file",argument_chars:2048,complete:false}}],"r")[0];
+  assert.equal(message.turn.progress.argumentChars,2048);
+  assert.equal(message.turn.startedAt,1000);
+  assert.equal(message.parts?.length??0,0);
 });

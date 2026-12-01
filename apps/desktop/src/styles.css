@@ -1336,3 +1336,8 @@ button#decorum-tb-close:hover {
   color: #fff !important;
   background-color: #e81123 !important;
 }
+[data-process-turn] .process-details-enter { animation: process-details-enter 100ms ease-out; }
+@keyframes process-details-enter { from { opacity: .6; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  [data-process-turn] .process-details-enter { animation: none; }
+}

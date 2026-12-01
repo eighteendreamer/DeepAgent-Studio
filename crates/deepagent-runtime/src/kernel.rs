@@ -526,6 +526,7 @@ fn phase_for_event(event: &RuntimeEvent) -> (RunPhase, &'static str) {
         | RuntimeEvent::ModelRequestStarted { .. }
         | RuntimeEvent::ModelSamplingResolved { .. }
         | RuntimeEvent::ModelFirstToken { .. }
+        | RuntimeEvent::ModelToolProgress { .. }
         | RuntimeEvent::ModelRequestCompleted { .. }
         | RuntimeEvent::ModelAttemptReset { .. }
         | RuntimeEvent::ResponsesStreamEvent { .. }
@@ -548,9 +549,9 @@ fn phase_for_event(event: &RuntimeEvent) -> (RunPhase, &'static str) {
         | RuntimeEvent::WorktreeCreated { .. }
         | RuntimeEvent::WorktreeRemoved { .. }
         | RuntimeEvent::WorkflowNode { .. } => (RunPhase::ExecutingTools, "progress"),
-        RuntimeEvent::Verification { .. } | RuntimeEvent::CompletionEvidence { .. } => {
-            (RunPhase::Verifying, "progress")
-        }
+        RuntimeEvent::Verification { .. }
+        | RuntimeEvent::VerificationStarted { .. }
+        | RuntimeEvent::CompletionEvidence { .. } => (RunPhase::Verifying, "progress"),
         RuntimeEvent::RunCompleted { .. }
         | RuntimeEvent::RunAwaitingApproval { .. }
         | RuntimeEvent::RunFailed { .. }

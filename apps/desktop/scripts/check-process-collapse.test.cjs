@@ -17,7 +17,7 @@ function load(relative, importer = require) {
   return module.exports;
 }
 
-const { ProcessDisclosureStore, advanceTurnActivity, turnEpoch } = load(timeline + "processDisclosure.ts");
+const { ProcessDisclosureStore, advanceTurnActivity, turnEpoch, projectTurnProgress } = load(timeline + "processDisclosure.ts");
 const { deriveTurnSections } = load(timeline + "deriveTurnSections.ts");
 const { chatMessagesToBlocks } = load(timeline + "chatMessageMapper.ts");
 const { groupTurns, stableTurnKey } = load(timeline + "groupTurns.ts");
@@ -162,7 +162,7 @@ function liveAccumulator() {
   let running = new Set(["session-a"]);
   let stopping = new Set(["run-a"]);
   const context = vm.createContext({
-    liveTranscripts, runKey: "session-a", runId: "run-a", runStart: Date.now(), advanceTurnActivity,
+    liveTranscripts, runKey: "session-a", runId: "run-a", runStart: Date.now(), advanceTurnActivity, projectTurnProgress,
     activeRunIdsRef: activeRuns, pendingKey: "pending-a",
     goal: undefined, requestedPlanMode: false, approvedPlan: undefined,
     activePendingRunKeyRef: { current: null },

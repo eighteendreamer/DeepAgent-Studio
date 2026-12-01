@@ -38,7 +38,51 @@ pub(crate) fn discover_verification_plan(
     if steps.is_empty() {
         return None;
     }
-    Some(VerificationPlan::new(steps, runner))
+    let mut plan = VerificationPlan::new(steps, runner);
+    plan.select_steps = Some(select_changed_steps);
+    Some(plan)
+}
+
+/// Select build systems from changed artifacts, not merely the workspace type.
+fn select_changed_steps(paths: &[String], steps: &[VerificationStep]) -> Vec<VerificationStep> {
+    steps
+        .iter()
+        .filter(|step| {
+            paths.iter().any(|path| {
+                let path = Path::new(path);
+                let name = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or_default();
+                let ext = path
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .unwrap_or_default();
+                match step.command.program.as_str() {
+                    "cargo" => ext == "rs" || matches!(name, "Cargo.toml" | "Cargo.lock"),
+                    "tsc" => {
+                        matches!(ext, "ts" | "tsx" | "js" | "jsx")
+                            || matches!(name, "tsconfig.json" | "package.json")
+                    }
+                    "go" => ext == "go" || matches!(name, "go.mod" | "go.sum"),
+                    "mvn" => matches!(ext, "java" | "kt") || name == "pom.xml",
+                    "dotnet" => matches!(ext, "cs" | "csproj" | "sln" | "props" | "targets"),
+                    "python" => {
+                        ext == "py"
+                            || matches!(name, "pyproject.toml" | "requirements.txt" | "setup.py")
+                    }
+                    "npm" => {
+                        matches!(
+                            ext,
+                            "ts" | "tsx" | "js" | "jsx" | "html" | "css" | "vue" | "svelte"
+                        ) || name == "package.json"
+                    }
+                    _ => false,
+                }
+            })
+        })
+        .cloned()
+        .collect()
 }
 
 /// Build-system detection, first match wins per ecosystem; all steps are
@@ -118,6 +162,17 @@ mod audit_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn html_changes_do_not_trigger_cargo_and_rust_changes_do() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("Cargo.toml"), "[package]").unwrap();
+        let plan = discover_verification_plan(tmp.path()).unwrap();
+        let select = plan.select_steps.unwrap();
+        assert!(select(&["pelican.html".into()], &plan.steps).is_empty());
+        assert_eq!(select(&["src/lib.rs".into()], &plan.steps).len(), 1);
+        assert_eq!(select(&["Cargo.toml".into()], &plan.steps).len(), 1);
+    }
 
     fn discover_verification_plan(root: &Path) -> Option<VerificationPlan> {
         super::discover_verification_plan(root, Arc::new(deepagent_verification::MockRunner::new()))

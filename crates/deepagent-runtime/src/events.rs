@@ -143,6 +143,20 @@ pub enum RuntimeEvent {
         /// Total milliseconds spent inside the provider streaming request.
         elapsed_ms: u64,
     },
+    /// Content-free progress while the model assembles a tool invocation.
+    /// This is not an executable or approved tool call.
+    ModelToolProgress {
+        step: usize,
+        index: usize,
+        call_id: Option<String>,
+        name: String,
+        argument_chars: usize,
+        complete: bool,
+    },
+    /// A blocking host verification phase has begun.
+    VerificationStarted {
+        kind: String,
+    },
     /// A streaming attempt failed after publishing visible deltas. Consumers
     /// must discard those deltas before rendering the retry, otherwise users
     /// see duplicated/contradictory partial answers.
@@ -678,6 +692,8 @@ impl RuntimeEvent {
             RuntimeEvent::ModelSamplingResolved { .. } => "model_sampling_resolved",
             RuntimeEvent::ModelFirstToken { .. } => "model_first_token",
             RuntimeEvent::ModelRequestCompleted { .. } => "model_request_completed",
+            RuntimeEvent::ModelToolProgress { .. } => "model_tool_progress",
+            RuntimeEvent::VerificationStarted { .. } => "verification_started",
             RuntimeEvent::ModelAttemptReset { .. } => "model_attempt_reset",
             RuntimeEvent::ReasoningDelta { .. } => "reasoning_delta",
             RuntimeEvent::ContentDelta { .. } => "content_delta",

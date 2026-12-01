@@ -26,6 +26,15 @@ pub(crate) struct RunHookDefinitions {
 }
 
 impl RunConfigOverlay {
+    pub(crate) fn verification_policy(
+        &self,
+        default: crate::settings::VerificationPolicy,
+    ) -> Result<crate::settings::VerificationPolicy> {
+        Ok(
+            parse_overlay_enum(&self.value, &["verification_policy", "verificationPolicy"])?
+                .unwrap_or(default),
+        )
+    }
     pub(crate) fn load(root: &Path, run_overrides: serde_json::Value) -> Self {
         let overlay = ConfigLoader::new(root)
             .with_run_overrides(run_overrides)
@@ -845,5 +854,30 @@ mod tests {
 
         assert_eq!(overlay.provider_override(), Some("deepseek"));
         assert_eq!(overlay.reasoning_effort_override(), Some("high"));
+    }
+
+    #[test]
+    fn verification_override_is_explicit_and_validated_without_prompt_keyword_matching() {
+        use crate::settings::VerificationPolicy;
+        let disabled =
+            RunConfigOverlay::from_value(serde_json::json!({"verification_policy":"disabled"}));
+        assert_eq!(
+            disabled
+                .verification_policy(VerificationPolicy::Strict)
+                .unwrap(),
+            VerificationPolicy::Disabled
+        );
+        let invalid =
+            RunConfigOverlay::from_value(serde_json::json!({"verification_policy":"invented"}));
+        assert!(invalid
+            .verification_policy(VerificationPolicy::Enabled)
+            .is_err());
+        let absent = RunConfigOverlay::from_value(serde_json::json!({}));
+        assert_eq!(
+            absent
+                .verification_policy(VerificationPolicy::Strict)
+                .unwrap(),
+            VerificationPolicy::Strict
+        );
     }
 }

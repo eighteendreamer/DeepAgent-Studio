@@ -11,6 +11,7 @@
 
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+mod tool_progress;
 
 #[cfg(test)]
 use deepagent_models::WireMode;
@@ -737,6 +738,7 @@ pub struct ModelAgent {
     /// Stall/laziness classifier for final answers (§2.3, Grok
     /// `laziness_classifier.rs`). `None` disables the check entirely.
     stall_classifier: Option<Arc<dyn StallClassifier>>,
+    stall_run_constraint: Option<Arc<AtomicBool>>,
     /// Advisory stall nudges already injected this run (cap:
     /// [`MAX_STALL_NUDGES_PER_RUN`]).
     stall_nudges_used: u32,
@@ -837,6 +839,7 @@ impl ModelAgent {
             // is the effective gate for the first reminder.
             turns_since_todo_reminder: TODO_REMINDER_TURN_THRESHOLD,
             stall_classifier: None,
+            stall_run_constraint: None,
             stall_nudges_used: 0,
             tool_calls_made: 0,
             run_started_at: std::time::Instant::now(),
@@ -1296,6 +1299,13 @@ impl ModelAgent {
     /// `None`.
     pub fn with_stall_classifier(mut self, classifier: Arc<dyn StallClassifier>) -> Self {
         self.stall_classifier = Some(classifier);
+        self
+    }
+
+    /// Desktop runs audit executed work, not ordinary no-tool conversation.
+    /// Shares the explicit per-run verification opt-out with the host.
+    pub fn with_stall_run_constraint(mut self, disabled: Arc<AtomicBool>) -> Self {
+        self.stall_run_constraint = Some(disabled);
         self
     }
 
@@ -2489,6 +2499,8 @@ struct SinkObserver<'a> {
     request_started_at: std::time::Instant,
     first_token_seen: bool,
     stream_activity_seen: bool,
+    tool_progress: tool_progress::ToolProgress,
+    chat_metadata_seen: bool,
     usage: CallUsageObserver,
 }
 
@@ -2510,6 +2522,14 @@ impl DeltaObserver for SinkObserver<'_> {
                 item_type,
                 delta_chars,
             } => {
+                // Chat chunks carry no lifecycle/sequence information. Publish
+                // one diagnostic marker per physical attempt, not one per token.
+                if event_type == "chat.completion.chunk" {
+                    if self.chat_metadata_seen {
+                        return;
+                    }
+                    self.chat_metadata_seen = true;
+                }
                 if let Some(sink) = &self.sink {
                     sink.emit(RuntimeEvent::ResponsesStreamEvent {
                         event_type,
@@ -2536,11 +2556,20 @@ impl DeltaObserver for SinkObserver<'_> {
                 }
             }
             ModelStreamEvent::ToolCallCompleted {
+                index,
                 id,
                 name,
                 arguments,
                 ..
             } => {
+                if let Some(sink) = &self.sink {
+                    sink.emit(self.tool_progress.complete(
+                        self.step,
+                        index,
+                        id.clone(),
+                        name.clone(),
+                    ));
+                }
                 // Speculative read-only work must not cross an uncommitted
                 // token batch or an earlier structured-event failure.
                 if self
@@ -2577,9 +2606,20 @@ impl DeltaObserver for SinkObserver<'_> {
             ModelStreamEvent::Usage { usage } => {
                 self.usage.on_event(ModelStreamEvent::Usage { usage });
             }
-            ModelStreamEvent::ToolCallStarted { .. }
-            | ModelStreamEvent::ToolArgumentsDelta { .. }
-            | ModelStreamEvent::Finished { .. } => {}
+            ModelStreamEvent::ToolCallStarted { index, id, name } => {
+                self.emit_first_token_once("tool_arguments");
+                if let Some(sink) = &self.sink {
+                    sink.emit(self.tool_progress.start(self.step, index, id, name));
+                }
+            }
+            ModelStreamEvent::ToolArgumentsDelta { index, delta } => {
+                if let Some(event) = self.tool_progress.delta(self.step, index, &delta) {
+                    if let Some(sink) = &self.sink {
+                        sink.emit(event);
+                    }
+                }
+            }
+            ModelStreamEvent::Finished { .. } => {}
         }
     }
     // Tool-call start is emitted by the loop engine (with args + call_id) at the
@@ -2627,6 +2667,8 @@ async fn stream_model_attempt<'a>(
         request_started_at: started_at,
         first_token_seen: false,
         stream_activity_seen: false,
+        tool_progress: Default::default(),
+        chat_metadata_seen: false,
     };
     let result = if let Some(cancel) = cancel {
         client
@@ -3300,6 +3342,11 @@ impl ModelAgent {
         cancel: Option<Arc<AtomicBool>>,
     ) -> Option<String> {
         let classifier = self.stall_classifier.clone()?;
+        if self.stall_run_constraint.as_ref().is_some_and(|disabled| {
+            self.tool_calls_made == 0 || disabled.load(std::sync::atomic::Ordering::Acquire)
+        }) {
+            return None;
+        }
         // Budget pre-check: once spent, skip the classifier call entirely so a
         // post-nudge final answer completes with zero added latency.
         if self.stall_nudges_used >= MAX_STALL_NUDGES_PER_RUN {
@@ -3725,6 +3772,42 @@ mod tests {
         ]
     }
 
+    #[tokio::test]
+    async fn tool_argument_progress_arrives_before_executable_tool_request_without_content() {
+        let arguments = r#"{"path":"fixture.html","content":"private-canary🙂"}"#;
+        let mut stream = response_function_call_done("draft", "write_file", arguments);
+        let mut added: serde_json::Value = serde_json::from_str(&stream[0]).unwrap();
+        added["item"]["arguments"] = "".into();
+        stream[0] = added.to_string();
+        stream.insert(1,serde_json::json!({"type":"response.function_call_arguments.delta","item_id":"item_draft","delta":arguments}).to_string());
+        let (sink, mut rx) = crate::events::ChannelSink::new();
+        let mut agent =
+            ModelAgent::new(client(stream), "model", "system", "create fixture", vec![])
+                .with_events(Arc::new(sink));
+        assert!(matches!(
+            agent.think(0, &[]).await.unwrap(),
+            AgentDecision::CallTool(_)
+        ));
+        let mut observed = Vec::new();
+        while let Ok(event) = rx.try_recv() {
+            observed.push(event);
+        }
+        assert!(!observed
+            .iter()
+            .any(|event| matches!(event, RuntimeEvent::ToolStarted { .. })));
+        let progress: Vec<_> = observed
+            .iter()
+            .filter(|event| matches!(event, RuntimeEvent::ModelToolProgress { .. }))
+            .collect();
+        assert!(progress.len() >= 2);
+        assert!(
+            matches!(progress.last().unwrap(),RuntimeEvent::ModelToolProgress {complete:true,argument_chars,..} if *argument_chars == arguments.chars().count())
+        );
+        assert!(!serde_json::to_string(&progress)
+            .unwrap()
+            .contains("private-canary"));
+    }
+
     fn response_web_search_then_text(id: &str, status: &str, text: &str) -> Vec<String> {
         let item = serde_json::json!({
             "type": "web_search_call",
@@ -4066,6 +4149,37 @@ mod tests {
             confidence,
             evidence: "final message claims tests ran but no bash call appears".to_string(),
         }
+    }
+
+    #[tokio::test]
+    async fn desktop_conversation_and_explicit_opt_out_skip_blocking_stall_model() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let client = Arc::new(ModelClient::new(
+            Arc::new(AttemptTransport {
+                attempts: Mutex::new(VecDeque::new()),
+                requests: Mutex::new(Vec::new()),
+            }),
+            ModelConfig::deepseek("test"),
+        ));
+        let disabled = Arc::new(AtomicBool::new(false));
+        let mut agent = ModelAgent::new(client, "model", "system", "hello", vec![])
+            .with_stall_classifier(Arc::new(ScriptedStallClassifier {
+                verdict: stall_verdict(
+                    crate::stall_detector::StallCategory::StalledFalseCompletion,
+                    0.9,
+                ),
+                calls: calls.clone(),
+            }))
+            .with_stall_run_constraint(disabled.clone());
+        assert!(agent.maybe_stall_nudge(0, None).await.is_none());
+        assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire), 0);
+        agent.tool_calls_made = 1;
+        disabled.store(true, std::sync::atomic::Ordering::Release);
+        assert!(agent.maybe_stall_nudge(1, None).await.is_none());
+        assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire), 0);
+        disabled.store(false, std::sync::atomic::Ordering::Release);
+        assert!(agent.maybe_stall_nudge(2, None).await.is_some());
+        assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire), 1);
     }
 
     #[tokio::test]

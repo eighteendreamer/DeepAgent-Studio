@@ -79,6 +79,46 @@ fn completed() -> RuntimeEvent {
 }
 
 #[test]
+fn content_free_tool_progress_replays_in_order_without_publishing_a_tool_action() {
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let live = Arc::new(Live::default());
+    let sink = sink(db.clone(), live.clone());
+    for (argument_chars, complete) in [(0, false), (2048, false), (4096, true)] {
+        sink.emit(RuntimeEvent::ModelToolProgress {
+            step: 2,
+            index: 0,
+            call_id: Some("draft".into()),
+            name: "write_file".into(),
+            argument_chars,
+            complete,
+        });
+    }
+    sink.checkpoint().unwrap();
+    let rows: Vec<_> = events(&db)
+        .into_iter()
+        .filter(|event| event.event_type == "model_tool_progress")
+        .collect();
+    assert_eq!(rows.len(), 3);
+    assert!(rows
+        .iter()
+        .all(|event| event.event_type == "model_tool_progress"));
+    assert_eq!(rows[2].data["argument_chars"], 4096);
+    assert!(RunStore::new(&db)
+        .tool_completions("fault-run")
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        live.0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|event| matches!(event, RuntimeEvent::ModelToolProgress { .. }))
+            .count(),
+        3
+    );
+}
+
+#[test]
 fn file_change_client_receipt_survives_persistence_and_secret_redaction() {
     let db = Arc::new(Database::open_in_memory().unwrap());
     let live = Arc::new(Live::default());

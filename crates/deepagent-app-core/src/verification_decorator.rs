@@ -54,6 +54,7 @@ pub struct VerificationDecorator {
     /// (zero overhead). `Strict` flips `ok = false` on confirmed `Failed`
     /// outcomes so the runtime's reflection / recovery path triggers.
     policy: VerificationPolicy,
+    disabled: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl VerificationDecorator {
@@ -71,10 +72,19 @@ impl VerificationDecorator {
         policy: VerificationPolicy,
     ) -> Self {
         Self {
+            disabled: None,
             dispatcher,
             workspace_root,
             policy,
         }
+    }
+
+    pub(crate) fn with_run_constraint(
+        mut self,
+        disabled: Arc<std::sync::atomic::AtomicBool>,
+    ) -> Self {
+        self.disabled = Some(disabled);
+        self
     }
 
     /// Erase to a runtime-friendly trait object.
@@ -102,7 +112,12 @@ impl VerificationDecorator {
 #[async_trait]
 impl ToolResultDecorator for VerificationDecorator {
     async fn decorate(&self, tool_name: &str, output: &mut ToolOutput) {
-        if !self.policy.is_enabled() {
+        if !self.policy.is_enabled()
+            || self
+                .disabled
+                .as_ref()
+                .is_some_and(|disabled| disabled.load(std::sync::atomic::Ordering::Acquire))
+        {
             return;
         }
         if !VERIFIED_TOOLS.contains(&tool_name) {
@@ -251,6 +266,26 @@ mod tests {
             }),
             truncated: false,
         }
+    }
+
+    #[tokio::test]
+    async fn run_opt_out_stops_existing_post_edit_verifier_without_changing_write_receipt() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fixture.json");
+        std::fs::write(&path, "{}").unwrap();
+        let verifier = Arc::new(CannedVerifier::new(
+            "json",
+            vec![VerificationOutcome::Passed],
+        ));
+        let dispatcher = Arc::new(VerificationDispatcher::new(vec![verifier.clone()]));
+        let disabled = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let decorator = VerificationDecorator::new(dispatcher, Some(dir.path().to_path_buf()))
+            .with_run_constraint(disabled);
+        let mut output = ok_write(&path);
+        decorator.decorate("write_file", &mut output).await;
+        assert!(output.ok);
+        assert!(output.value.get("_system_reminder").is_none());
+        assert_eq!(verifier.outcomes.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

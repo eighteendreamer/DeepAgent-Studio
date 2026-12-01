@@ -19,6 +19,7 @@ import { MessageSendMotionContext, useMessageSendMotionController } from "./comp
 import { ProcessStoreContext } from "./components/chat-timeline/ProcessDisclosureContext";
 import {
   advanceTurnActivity,
+  projectTurnProgress,
   ProcessDisclosureStore,
 } from "./components/chat-timeline/processDisclosure";
 import { useTranslation } from "react-i18next";
@@ -338,7 +339,8 @@ function mapConversationToChatMessages(conversation: ConversationMessage[]): Cha
   return mapped;
 }
 
-function replayRunEvents(base: ChatMessage[], events: StoredRunEvent[], runId: string): ChatMessage[] {
+function replayRunEvents(base: ChatMessage[], events: StoredRunEvent[], runId: string, locallyOwned = false): ChatMessage[] {
+  if (locallyOwned) return base;
   const next: ChatMessage[] = base.map((message) => ({
     ...message,
     parts: message.parts?.map((part) => part.kind === "tool"
@@ -414,6 +416,10 @@ function replayRunEvents(base: ChatMessage[], events: StoredRunEvent[], runId: s
   let subagentActivity: ChatMessage["turn"];
   for (const event of events) {
     const data = dataObject(event.data);
+    if (["model_request_started","model_attempt_reset","model_tool_progress","tool_started","verification_started","reasoning_delta_batch","content_delta_batch"].includes(event.event_type)) {
+      const assistant = ensureAssistant();
+      assistant.turn = projectTurnProgress(assistant.turn,event.event_type,data,event.timestamp);
+    }
     if (event.event_type === "subagent_started" || event.event_type === "subagent_completed" || event.event_type === "subagent_cancelled") {
       const assistant = ensureAssistant();
       const activity = assistant.turn!;
@@ -1026,14 +1032,22 @@ export function App() {
         // replayed once from its session projection, then only its new event
         // suffix is fetched by sequence.
         const recovered = await Promise.all(
-          observed.map(async (run) => {
+          observed.filter((run) => {
+            const transcript = liveTranscripts.current.get(run.session_id);
+            const tail = transcript?.[transcript.length - 1];
+            return !runPhaseRef.current.has(run.run_id) &&
+              !(tail?.turn?.id === run.run_id && tail.turn.phase === "settled");
+          }).map(async (run) => {
             const previousCursor = activeRunEventCursorsRef.current.get(run.run_id);
             let base = liveTranscripts.current.get(run.session_id);
-            const hasLiveTranscript = Boolean(base);
+            const baseline = base;
             if (!base && previousCursor === undefined) {
               try {
                 const detail = await getSessionDetail(run.session_id);
-                base = mapConversationToChatMessages(detail.conversation ?? []);
+                // The current run's partial assistant projection overlaps the
+                // ledger prefix. Rebuild that run once, keeping older turns.
+                base = mapConversationToChatMessages(detail.conversation ?? [])
+                  .filter(message => message.role !== "assistant" || message.turn?.id !== run.run_id);
               } catch {
                 base = [];
               }
@@ -1042,27 +1056,19 @@ export function App() {
               run.run_id,
               previousCursor === undefined ? undefined : Math.max(0, previousCursor),
             );
-            if (events.length > 0) {
-              const cursor = Math.max(...events.map((event) => event.sequence));
-              activeRunEventCursorsRef.current.set(run.run_id, cursor);
-            } else if (previousCursor === undefined) {
-              // Sequence zero is the durable admission event. Keep a valid
-              // cursor even when a transient read returned no suffix.
-              activeRunEventCursorsRef.current.set(run.run_id, 0);
-            }
-            // A live transcript already contains every event delivered through
-            // `chat://event`. Establish the durable cursor without replaying
-            // that prefix, otherwise the first reconciliation poll duplicates
-            // streamed text and tool cards. A reload has no live transcript,
-            // so it replays the complete durable suffix above.
-            const messages = hasLiveTranscript && previousCursor === undefined
-              ? base ?? []
-              : replayRunEvents(base ?? [], events, run.run_id);
-            return { sessionId: run.session_id, messages };
+            const messages = replayRunEvents(base ?? [], events, run.run_id, runPhaseRef.current.has(run.run_id));
+            const cursor = events.length ? Math.max(...events.map((event) => event.sequence)) : previousCursor ?? 0;
+            return { runId: run.run_id, sessionId: run.session_id, messages, baseline, cursor };
           })
         );
         if (disposed) return;
         for (const result of recovered) {
+          // A live callback or a newer run may have taken ownership during IPC.
+          // Only advance the durable cursor together with its accepted projection.
+          if (runPhaseRef.current.has(result.runId) ||
+            activeRunIdsRef.current.get(result.sessionId) !== result.runId ||
+            liveTranscripts.current.get(result.sessionId) !== result.baseline) continue;
+          activeRunEventCursorsRef.current.set(result.runId, result.cursor);
           liveTranscripts.current.set(result.sessionId, result.messages);
           if (activeIdRef.current === result.sessionId) {
             messagesRef.current = result.messages;
@@ -1072,7 +1078,8 @@ export function App() {
 
         // The persisted conversation is authoritative after a reload. Refresh
         // active sessions and sessions whose run just reached a terminal state.
-        const detailIds = [...new Set([...changedSessionIds, ...finalizedSessionIds])];
+        const detailIds = [...new Set([...changedSessionIds, ...finalizedSessionIds])]
+          .filter((sessionId) => !runPhaseRef.current.has(effectiveMap.get(sessionId) ?? ""));
         const details = await Promise.all(
           detailIds.map(async (sessionId) => {
             try {
@@ -1133,13 +1140,10 @@ export function App() {
     };
 
     const waitForAnyRun = async () => {
-      const runIds = [...new Set(activeRunIdsRef.current.values())];
+      const runIds = [...new Set(activeRunIdsRef.current.values())]
+        .filter((runId) => !runPhaseRef.current.has(runId));
       if (runIds.length === 0) {
-        // A newly admitted run can be visible in React state one render before
-        // its acknowledgement has populated the ref. Give that synchronous
-        // hand-off a turn, then re-read active runs once.
-        await new Promise((resolve) => window.setTimeout(resolve, 50));
-        return;
+        return false;
       }
       await Promise.race(
         runIds.map((runId) =>
@@ -1149,12 +1153,13 @@ export function App() {
         // A renderer refresh can cancel an in-flight invoke. The next loop
         // iteration will establish a fresh durable cursor.
       });
+      return true;
     };
 
     const reconcile = async () => {
       await pollActiveRuns();
       while (!disposed) {
-        await waitForAnyRun();
+        if (!await waitForAnyRun()) break;
         if (!disposed) await pollActiveRuns();
       }
     };
@@ -1646,7 +1651,7 @@ export function App() {
         ...prior,
         {
           id: `${runId}:user`,
-          turn: { id: runId, phase: "working", generation: 0 },
+          turn: { id: runId, phase: "working", generation: 0, startedAt: runStart },
           role: "user",
           content: visibleUserContent,
           attachments,
@@ -1655,7 +1660,7 @@ export function App() {
         },
         {
           id: `${runId}:assistant`,
-          turn: { id: runId, phase: "working", generation: 0 },
+          turn: { id: runId, phase: "working", generation: 0, startedAt: runStart },
           role: "assistant",
           content: "",
           parts: [],
@@ -2033,9 +2038,14 @@ export function App() {
       };
 
       const onEvent = (event: RuntimeEvent) => {
-        // Debug: Log ALL events to catch run_cancelled
-        console.log("[DEBUG] RuntimeEvent received:", event.type, event);
-
+        if (["model_request_started","model_attempt_reset","model_tool_progress","tool_started","verification_started","reasoning_delta","content_delta"].includes(event.type)) {
+          updateTranscript((previous) => {
+            const last = previous[previous.length-1];
+            if (last?.role !== "assistant") return previous;
+            const turn = projectTurnProgress(last.turn,event.type,event,Date.now());
+            return turn === last.turn ? previous : [...previous.slice(0,-1),{...last,turn}];
+          });
+        }
         switch (event.type) {
           case "run_started":
             if (goalInput && runKey !== pendingKey) refreshSessionGoal(runKey);

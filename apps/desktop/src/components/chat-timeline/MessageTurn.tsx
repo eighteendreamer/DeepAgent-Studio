@@ -58,11 +58,13 @@ function MessageTurnComponent({
   return (
     <div className="flex min-w-0 flex-col gap-4" data-process-turn={turnKey}>
       {turn.user && (onResend ? <UserMessageBubble block={turn.user} busy={busy} onResend={onResend} /> : <UserMessageReadOnlyBubble block={turn.user} />)}
-      {hasProcess && (
+      {(hasProcess || (processing && turn.activity?.progress)) && (
         <div className="flex min-w-0 flex-col gap-1 pb-1">
           <WorkMetaRow
             processing={processing}
             totalMs={totalMs}
+            activity={turn.activity}
+            collapsible={hasProcess}
             expanded={expanded}
             onToggle={() => setOpen(!expanded)}
           />
@@ -100,7 +102,7 @@ function MessageTurnComponent({
       {markerBlocks.map((block) => (
         <SessionMarkerRow key={block.id} block={block} />
       ))}
-      {processing && !hasProcess && assistantContentBlocks.length === 0 && (
+      {processing && !hasProcess && !turn.activity?.progress && assistantContentBlocks.length === 0 && (
         <div className="flex w-fit items-center gap-2 py-0.5 text-[14px] font-medium text-text-secondary">
           <WorkingOrb active />
           深度探索

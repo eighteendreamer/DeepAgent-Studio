@@ -42,6 +42,12 @@ pub(crate) struct KernelRuntimeConfig {
 pub(crate) fn build_kernel_runtime_config(
     request: KernelRuntimeConfigRequest<'_>,
 ) -> Result<KernelRuntimeConfig> {
+    if !request.verification_policy.is_enabled() {
+        request
+            .todo_store
+            .verification_disabled()
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
     let checkpoint = Arc::new(CheckpointManager::new(
         request.db.clone(),
         request.run_id.to_string(),
@@ -54,6 +60,7 @@ pub(crate) fn build_kernel_runtime_config(
     per_tool_max_tokens.insert(deepagent_builtins::SKILL_TOOL_NAME.to_string(), 24_000);
 
     let mut config = RuntimeConfig {
+        verification_disabled: Some(request.todo_store.verification_disabled()),
         fire_session_start: request.fire_session_start,
         permissions: request.granted,
         // Completion is no longer gated on prompt-derived filesystem
@@ -97,7 +104,8 @@ pub(crate) fn build_kernel_runtime_config(
             ),
             Some(request.root.to_path_buf()),
             request.verification_policy,
-        ),
+        )
+        .with_run_constraint(request.todo_store.verification_disabled()),
     );
     config.tool_result_decorator = Some(Arc::new({
         let mut chain = deepagent_runtime::ChainDecorator::new();

@@ -49,7 +49,9 @@ export function deriveTurnSections(turn: Turn, _isProcessing: boolean): TurnSect
   const finalAnswer = turn.activity?.finalAnswer?.trim();
   const inferFinalAnswer = !finalAnswer && turn.activity?.finalAnswer !== null;
   const candidate = turn.blocks[finalAssistantContentIndex];
-  const finalBlock = finalAnswer && candidate?.kind === "assistant" && candidate.text.trim() === finalAnswer
+  const hasLaterTool = turn.blocks.slice(finalAssistantContentIndex + 1)
+    .some(block => block.kind === "tool" && block.tool.meta?.isHook !== true);
+  const finalBlock = finalAnswer && !hasLaterTool && candidate?.kind === "assistant" && candidate.text.trim() === finalAnswer
     ? candidate
     : undefined;
 

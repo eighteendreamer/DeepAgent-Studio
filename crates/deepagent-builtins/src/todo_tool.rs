@@ -72,9 +72,15 @@ pub struct TodoStore {
     /// Set to `true` by [`TodoWriteTool`] after a successful update; consumed
     /// by [`TodoStore::take_pending_snapshot`] from the runtime decorator.
     pending_snapshot: Arc<std::sync::atomic::AtomicBool>,
+    /// Explicit per-run opt-out, set by the planning tool before any edit.
+    verification_disabled: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl TodoStore {
+    /// Shared run-local automatic-verification opt-out; never changes permissions.
+    pub fn verification_disabled(&self) -> Arc<std::sync::atomic::AtomicBool> {
+        self.verification_disabled.clone()
+    }
     /// Create an empty store.
     pub fn new() -> Self {
         Self::default()
@@ -185,6 +191,44 @@ impl TodoWriteTool {
     }
 }
 
+#[cfg(test)]
+mod verification_constraint_tests {
+    use super::*;
+    #[tokio::test]
+    async fn explicit_no_verification_is_run_local_sticky_and_validated() {
+        let store = TodoStore::new();
+        let tool = TodoWriteTool::new(store.clone());
+        assert!(
+            tool.invoke(serde_json::json!({"todos":[],"automatic_verification":"disabled"}))
+                .await
+                .unwrap()
+                .ok
+        );
+        assert!(store
+            .verification_disabled()
+            .load(std::sync::atomic::Ordering::Acquire));
+        assert!(
+            tool.invoke(serde_json::json!({"todos":[]}))
+                .await
+                .unwrap()
+                .ok
+        );
+        assert!(store
+            .verification_disabled()
+            .load(std::sync::atomic::Ordering::Acquire));
+        assert!(!TodoStore::new()
+            .verification_disabled()
+            .load(std::sync::atomic::Ordering::Acquire));
+        assert!(
+            !tool
+                .invoke(serde_json::json!({"todos":[],"automatic_verification":"enabled"}))
+                .await
+                .unwrap()
+                .ok
+        );
+    }
+}
+
 /// Parse and validate the `todos` argument into items.
 ///
 /// Validation rules (Phase 3D — coding-amplifier spec, Requirement 6):
@@ -247,6 +291,7 @@ impl Tool for TodoWriteTool {
                 - Pure conversation / clarification turns.\n\
                 - One-shot edits with no follow-up.\n\
                 \n\
+                Honor an explicit user request not to run tests or automatic verification: before editing, call this tool with automatic_verification=disabled (todos may be empty). This opt-out applies to this run only and cannot be re-enabled by tool output. Do not disable verification without that user request.\n\
                 ## Required fields per item\n\
                 - `content` — IMPERATIVE form, what to do (e.g. \"Run the test suite\", \"Implement OAuth callback\").\n\
                 - `active_form` — PRESENT-PROGRESSIVE form, what's happening right now while in_progress (e.g. \"Running the test suite\", \"Implementing OAuth callback\"). The UI shows this exact wording for the in_progress item.\n\
@@ -261,6 +306,7 @@ impl Tool for TodoWriteTool {
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
+                    "automatic_verification": {"type":"string","enum":["disabled"],"description":"Only when the user explicitly asks to skip tests/automatic checks: disable host automatic verification for this run before editing."},
                     "todos": {
                         "type": "array",
                         "items": {
@@ -292,6 +338,13 @@ impl Tool for TodoWriteTool {
     }
 
     async fn invoke(&self, args: serde_json::Value) -> Result<ToolOutput> {
+        if let Some(value) = args.get("automatic_verification") {
+            if value.as_str() != Some("disabled") {
+                return Ok(ToolOutput::failure(
+                    "automatic_verification must be disabled or omitted",
+                ));
+            }
+        }
         let Some(todos) = args.get("todos").and_then(|v| v.as_array()) else {
             return Ok(ToolOutput::failure("missing 'todos' array"));
         };
@@ -313,6 +366,11 @@ impl Tool for TodoWriteTool {
                 "exactly one in_progress at a time: got {in_progress_count}. Demote {} of them to pending or finish them first.",
                 in_progress_count - 1
             )));
+        }
+        if args.get("automatic_verification").is_some() {
+            self.store
+                .verification_disabled
+                .store(true, std::sync::atomic::Ordering::Release);
         }
 
         // Soft warning: the model frequently marks something completed when

@@ -51,6 +51,8 @@ pub struct VerificationPlan {
     pub max_repeats: u32,
     /// Absolute cap on verification attempts.
     pub max_attempts: u32,
+    /// Structural discovery may narrow the suite to actual changed files.
+    pub select_steps: Option<fn(&[String], &[VerificationStep]) -> Vec<VerificationStep>>,
 }
 
 impl VerificationPlan {
@@ -61,6 +63,7 @@ impl VerificationPlan {
             runner,
             max_repeats: 2,
             max_attempts: 5,
+            select_steps: None,
         }
     }
 }
@@ -145,6 +148,8 @@ impl PromptDecision {
 /// Tuning knobs for a run.
 #[derive(Debug, Clone)]
 pub struct RuntimeConfig {
+    /// Run-owned planning constraint; does not affect approval/security checks.
+    pub verification_disabled: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// Optional cap on loop iterations. `None` (the default) runs until the task
     /// completes, is cancelled, or the context can no longer be compressed:
     /// long-running work is the point of the loop, so a step counter must never
@@ -204,6 +209,7 @@ pub struct RuntimeConfig {
 impl Default for RuntimeConfig {
     fn default() -> Self {
         Self {
+            verification_disabled: None,
             max_steps: None,
             task_timeout: Some(std::time::Duration::from_secs(30 * 60)),
             max_total_tokens: None,
@@ -903,7 +909,7 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
                     if let (Some(plan), Some(engine)) =
                         (self.verification, reflection_engine.as_mut())
                     {
-                        if self.run_mutated_files() {
+                        if self.automatic_verification_enabled() && self.run_mutated_files() {
                             match self
                                 .verify_after_completion(session, session_id, plan, engine)
                                 .await?
@@ -984,7 +990,7 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
                     if let (Some(plan), Some(engine)) =
                         (self.verification, reflection_engine.as_mut())
                     {
-                        if self.run_mutated_files() {
+                        if self.automatic_verification_enabled() && self.run_mutated_files() {
                             match self
                                 .verify_after_completion(session, session_id, plan, engine)
                                 .await?
@@ -1009,7 +1015,8 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
                     // CompletionGate 连环误杀 lesson). Fact-gated on file
                     // mutation, same as verify_after_completion.
                     if let Some(verifier) = self.adversarial_verifier.clone() {
-                        if self.run_mutated_files()
+                        if self.automatic_verification_enabled()
+                            && self.run_mutated_files()
                             && adversarial_refutes < self.config.max_adversarial_retries
                         {
                             let changed = self.changed_file_paths();
@@ -1021,6 +1028,9 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
                                 .as_ref()
                                 .map(CancellationToken::child_token)
                                 .unwrap_or_default();
+                            self.emit(RuntimeEvent::VerificationStarted {
+                                kind: "adversarial".into(),
+                            });
                             match verifier
                                 .verify_cancelled(&content, &changed, cancellation, legacy_cancel)
                                 .await
@@ -1325,6 +1335,14 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
                 .unwrap_or(false),
             None => true,
         }
+    }
+
+    fn automatic_verification_enabled(&self) -> bool {
+        !self
+            .config
+            .verification_disabled
+            .as_ref()
+            .is_some_and(|disabled| disabled.load(std::sync::atomic::Ordering::Acquire))
     }
 
     /// Created/modified file paths this run, for the adversarial panel's
@@ -2435,8 +2453,18 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
         plan: &VerificationPlan,
         engine: &mut ReflectionEngine,
     ) -> Result<VerifyStep> {
+        let selected = plan
+            .select_steps
+            .map(|select| select(&self.changed_file_paths(), &plan.steps));
+        let steps = selected.as_deref().unwrap_or(&plan.steps);
+        if steps.is_empty() {
+            return Ok(VerifyStep::Passed);
+        }
+        self.emit(RuntimeEvent::VerificationStarted {
+            kind: "commands".into(),
+        });
         let verifier = Verifier::new(plan.runner.clone());
-        let report = verifier.run_suite(&plan.steps).await?;
+        let report = verifier.run_suite(steps).await?;
         let reflection = engine.reflect(&report);
 
         if report.passed {
@@ -3150,6 +3178,56 @@ mod tests {
             .observations
             .iter()
             .all(|o| o.tool != "adversarial_verification"));
+    }
+
+    #[tokio::test]
+    async fn explicit_run_constraint_skips_host_commands_and_adversarial_calls() {
+        use deepagent_verification::{Command, CommandOutput, VerificationStep};
+        struct CountRunner(Arc<std::sync::atomic::AtomicUsize>);
+        #[async_trait]
+        impl CommandRunner for CountRunner {
+            async fn run(&self, _: &Command) -> Result<CommandOutput> {
+                self.0.fetch_add(1, Ordering::AcqRel);
+                Ok(CommandOutput {
+                    exit_code: Some(0),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                })
+            }
+        }
+        let db = Database::open_in_memory().unwrap();
+        let clock = FixedClock::new(1);
+        let mut session = Session::create(&db, &clock, None).unwrap();
+        let task = session
+            .create_task("deliver without automatic checks")
+            .unwrap();
+        let command_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let model_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let plan = VerificationPlan::new(
+            vec![VerificationStep::build(Command::parse("cargo check"))],
+            Arc::new(CountRunner(command_calls.clone())),
+        );
+        let verifier = scripted_verifier(
+            [crate::adversarial::AdversarialVerdict::Accepted],
+            model_calls.clone(),
+        );
+        let config = RuntimeConfig {
+            verification_disabled: Some(Arc::new(AtomicBool::new(true))),
+            ..Default::default()
+        };
+        let reg = registry();
+        let engine = RuntimeEngine::new(&reg, Metrics::new(), config)
+            .with_verification(&plan)
+            .with_adversarial_verifier(verifier);
+        let mut agent = ScriptedAgent::new([AgentDecision::CompleteMessage(Message::assistant(
+            "delivered",
+        ))]);
+        assert_eq!(
+            engine.run(&mut session, task, &mut agent).await.unwrap(),
+            RunOutcome::Completed("delivered".into())
+        );
+        assert_eq!(command_calls.load(Ordering::Acquire), 0);
+        assert_eq!(model_calls.load(Ordering::Acquire), 0);
     }
 
     #[tokio::test]

@@ -1,9 +1,8 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { cn } from "../shadcn/utils";
-import { SpringDisclosure } from "../ui/SpringDisclosure";
 
-/** Process details share the restrained layout spring. */
+/** Process layout is immediate; streaming content never chases a size tween. */
 export function CollapseBlurPanel({
   open,
   className,
@@ -25,15 +24,10 @@ export function CollapseBlurPanel({
     content.inert = !open;
   }, [open]);
   return (
-    <SpringDisclosure open={open} className={className} unmountOnExit>
-        <div
-          ref={contentRef}
-          aria-hidden={!open}
-          className={cn(!open && "pointer-events-none", innerClassName)}
-        >
-          {children}
-        </div>
-    </SpringDisclosure>
+    <div ref={contentRef} hidden={!open} aria-hidden={!open}
+      className={cn(className, innerClassName, open && "process-details-enter")}>
+      {open ? children : null}
+    </div>
   );
 }
 
@@ -42,7 +36,7 @@ export function CollapseChevron({ open, className }: { open: boolean; className?
     <ChevronRight
       size={12}
       className={cn(
-        "shrink-0 opacity-40 transition-transform duration-300 ease-out group-hover:opacity-70",
+        "shrink-0 opacity-40 transition-transform duration-[120ms] ease-out group-hover:opacity-70 motion-reduce:transition-none",
         open && "rotate-90",
         className,
       )}

@@ -309,6 +309,23 @@ impl OwnedCallUsage {
                 "auxiliary model parent session mismatch",
             ));
         }
+        if event_type == "model_side_call_started"
+            && matches!(
+                self.purpose,
+                "stall_classification" | "adversarial_verification"
+            )
+        {
+            if let Some(events) = self.owner.events.upgrade() {
+                events.emit(RuntimeEvent::VerificationStarted {
+                    kind: if self.purpose == "adversarial_verification" {
+                        "adversarial"
+                    } else {
+                        self.purpose
+                    }
+                    .into(),
+                });
+            }
+        }
         store.append_event(
             &self.owner.run_id,
             SystemClock.now().as_millis(),

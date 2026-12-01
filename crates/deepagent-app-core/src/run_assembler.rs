@@ -1547,13 +1547,16 @@ impl<'a> RunAssembler<'a> {
         ));
 
         if execution_features.stall_detector || crate::stall_classifier::stall_detector_enabled() {
-            agent = agent.with_stall_classifier(Arc::new(
-                crate::stall_classifier::ModelStallClassifier::new(stall_client, stall_model)
-                    .with_call_usage(call_owner.clone()),
-            ));
+            agent = agent
+                .with_stall_classifier(Arc::new(
+                    crate::stall_classifier::ModelStallClassifier::new(stall_client, stall_model)
+                        .with_call_usage(call_owner.clone()),
+                ))
+                .with_stall_run_constraint(todo_store.verification_disabled());
         }
 
-        let verification_policy = self.settings.verification_policy().unwrap_or_default();
+        let verification_policy =
+            run_config.verification_policy(self.settings.verification_policy()?)?;
         append_run_preparation_phase(
             self.runtime_logs,
             &run_id,
@@ -2098,7 +2101,8 @@ impl<'a> RunAssembler<'a> {
             tool_results_dir: self.tool_results_dir,
             workflow_plan: Some(plan),
             todo_store,
-            verification_policy: crate::settings::VerificationPolicy::default(),
+            verification_policy: workflow_config
+                .verification_policy(self.settings.verification_policy()?)?,
             fire_session_start: true,
             // Only the Agent's canonical deferred calls need the confined
             // code capability. The legacy generic tool-node adapter above

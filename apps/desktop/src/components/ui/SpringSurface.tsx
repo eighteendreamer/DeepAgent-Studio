@@ -29,7 +29,7 @@ export function usePopupMotionRoot(externalActions?: Ref<PopupActions | null>) {
 }
 
 type Props = HTMLAttributes<HTMLDivElement> & {
-  motionTone?: "menu" | "hint";
+  motionTone?: "menu" | "hint" | "compact";
   anchor?: { current: HTMLElement | null };
   openingPointer?: { current: boolean };
   onMotionExit?: () => void;
@@ -184,7 +184,9 @@ export const SpringSurface = forwardRef<HTMLDivElement, Props>(function SpringSu
         gsap.set(surface, { visibility: "hidden" });
         return;
       }
-      if (motionTone === "hint") {
+      if (motionTone === "hint" || motionTone === "compact") {
+        faceReady = open;
+        enablePointer();
         if (prefersReducedMotion()) {
           gsap.set(node, { autoAlpha: open ? 1 : 0 });
           if (!open) finishExit();
@@ -193,7 +195,7 @@ export const SpringSurface = forwardRef<HTMLDivElement, Props>(function SpringSu
         if (open) gsap.set(node, { opacity: 0, scale: 0.98, y: 2 });
         timeline = gsap.timeline({ onComplete: open ? undefined : finishExit });
         timeline.to(node, { autoAlpha: open ? 1 : 0, scale: open ? 1 : 0.98,
-          y: open ? 0 : 2, duration: open ? 0.18 : 0.12, ease: "power2.out" });
+          y: open ? 0 : 2, duration: motionTone === "compact" ? open ? 0.14 : 0.1 : open ? 0.18 : 0.12, ease: "power2.out" });
         return;
       }
       const triggerRect = trigger?.getBoundingClientRect();
@@ -257,7 +259,7 @@ export const SpringSurface = forwardRef<HTMLDivElement, Props>(function SpringSu
     observer.observe(node, { attributes: true, attributeFilter: ["data-state", "data-open", "data-closed"] });
     let rendered = dimensions();
     const retarget = () => {
-      if (!isOpen() || motionTone === "hint" || disposed) return;
+      if (!isOpen() || motionTone !== "menu" || disposed) return;
       const width = dimensions().width;
       body.style.width = `${Math.max(0, width - paddingX - borderX)}px`;
       const contentHeight = body.offsetHeight + paddingY + borderY;

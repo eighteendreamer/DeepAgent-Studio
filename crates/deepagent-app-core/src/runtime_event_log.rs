@@ -330,6 +330,7 @@ fn runtime_event_category(event: &RuntimeEvent) -> &'static str {
         RuntimeEvent::ModelRequestStarted { .. }
         | RuntimeEvent::ModelSamplingResolved { .. }
         | RuntimeEvent::ModelFirstToken { .. }
+        | RuntimeEvent::ModelToolProgress { .. }
         | RuntimeEvent::ModelRequestCompleted { .. }
         | RuntimeEvent::ModelAttemptReset { .. }
         | RuntimeEvent::ReasoningDelta { .. }
@@ -357,9 +358,9 @@ fn runtime_event_category(event: &RuntimeEvent) -> &'static str {
         | RuntimeEvent::RunCompleted { .. }
         | RuntimeEvent::RunAwaitingApproval { .. }
         | RuntimeEvent::RunFailed { .. } => "runtime",
-        RuntimeEvent::Verification { .. } | RuntimeEvent::CompletionEvidence { .. } => {
-            "verification"
-        }
+        RuntimeEvent::Verification { .. }
+        | RuntimeEvent::VerificationStarted { .. }
+        | RuntimeEvent::CompletionEvidence { .. } => "verification",
         RuntimeEvent::ContextUsage { .. }
         | RuntimeEvent::ContextCompacted { .. }
         | RuntimeEvent::RelevantMemoriesInjected { .. }
@@ -456,6 +457,9 @@ fn runtime_event_message(event: &RuntimeEvent) -> String {
         RuntimeEvent::ModelRequestCompleted { step, elapsed_ms } => {
             format!("model request completed step={step} elapsed={elapsed_ms}ms")
         }
+        RuntimeEvent::ModelToolProgress {step,index,name,argument_chars,complete,..} =>
+            format!("tool arguments step={step} index={index} name={name} chars={argument_chars} complete={complete}"),
+        RuntimeEvent::VerificationStarted {kind} => format!("verification started kind={kind}"),
         RuntimeEvent::ModelAttemptReset {
             step,
             attempt,
