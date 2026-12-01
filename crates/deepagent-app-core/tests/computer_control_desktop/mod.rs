@@ -312,6 +312,7 @@ fn retired(host: &Fixture, processes: &[processes::Process]) {
 }
 
 mod actions;
+mod browser_probe;
 mod candidate;
 mod candidate_text;
 mod compatibility;
