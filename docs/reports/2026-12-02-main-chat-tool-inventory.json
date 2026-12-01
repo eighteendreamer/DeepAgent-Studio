@@ -1,0 +1,125 @@
+{
+  "base": {
+    "files": [
+      "read_file",
+      "write_file",
+      "edit_file",
+      "multi_edit",
+      "delete_path",
+      "move_path",
+      "list_dir",
+      "glob",
+      "grep"
+    ],
+    "shell": [
+      "bash"
+    ],
+    "git": [
+      "git_status",
+      "git_diff",
+      "git_log",
+      "git_commit"
+    ],
+    "worktree": [
+      "enter_worktree",
+      "exit_worktree"
+    ],
+    "checklist": [
+      "todo_write",
+      "task_list"
+    ],
+    "session": [
+      "session_search"
+    ],
+    "question": [
+      "ask_user_question"
+    ],
+    "codegraph": [
+      "codegraph_search",
+      "codegraph_explore",
+      "codegraph_callers",
+      "codegraph_callees",
+      "codegraph_impact",
+      "codegraph_node",
+      "codegraph_locate"
+    ],
+    "agent": [
+      "task"
+    ],
+    "context": [
+      "snip_history"
+    ]
+  },
+  "conditional": {
+    "web": [
+      "web_fetch",
+      "web_search"
+    ],
+    "knowledge": [
+      "knowledge_search",
+      "knowledge_write"
+    ],
+    "cron": [
+      "cron_create",
+      "cron_delete"
+    ],
+    "project_map": [
+      "code_map_overview",
+      "code_map_search",
+      "code_map_neighbors",
+      "code_map_impact",
+      "code_map_refresh"
+    ],
+    "office": [
+      "office_read",
+      "office_docx_create",
+      "office_xlsx_create"
+    ],
+    "plan": [
+      "plan_execute"
+    ],
+    "memory": [
+      "memory_write",
+      "memory_recall"
+    ],
+    "skill": [
+      "skill"
+    ],
+    "browser": [
+      "workspace_browser"
+    ],
+    "pet": [
+      "pet_create"
+    ],
+    "goal": [
+      "update_session_goal"
+    ],
+    "screen": [
+      "screen_capture"
+    ],
+    "computer": [
+      "computer",
+      "computer_browser"
+    ],
+    "discovery": [
+      "tool_search"
+    ]
+  },
+  "remote": [
+    "remote_probe",
+    "remote_push_file",
+    "remote_push_bundle",
+    "remote_require",
+    "remote_install"
+  ],
+  "base_count": 29,
+  "local_conditional_upper_bound": 54,
+  "remote_conditional_upper_bound": 57,
+  "union_count": 59,
+  "claude_documented_entries": 54,
+  "caveat": "Source assembly counts, not active runtime or success rate. Remote excludes the two local computer tools. MCP/WASM/workflow/mobile not counted.",
+  "audit_date": "2026-12-02",
+  "scope": "Tauri main-chat source assembly; conditional-name union, not one active session",
+  "codex_reference_commit": "59ac39addb",
+  "claude_tool_reference": "https://code.claude.com/docs/en/tools-reference"
+}
