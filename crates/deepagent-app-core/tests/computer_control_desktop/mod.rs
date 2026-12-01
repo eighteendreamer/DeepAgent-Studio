@@ -18,15 +18,36 @@ impl NativeFixture {
     }
 
     fn launch_with_dpi(dpi: &str) -> Self {
+        Self::launch_source(
+            dpi,
+            include_str!("../support/computer_desktop_fixture.cs"),
+            &[],
+        )
+    }
+
+    fn launch_wpf() -> Self {
+        let framework = PathBuf::from(std::env::var_os("WINDIR").unwrap())
+            .join("Microsoft.NET/Framework64/v4.0.30319");
+        let references = [
+            "WPF/PresentationFramework.dll",
+            "WPF/PresentationCore.dll",
+            "WPF/WindowsBase.dll",
+            "System.Xaml.dll",
+        ]
+        .map(|relative| framework.join(relative));
+        Self::launch_source(
+            "system",
+            include_str!("../support/computer_wpf_fixture.cs"),
+            &references,
+        )
+    }
+
+    fn launch_source(dpi: &str, source: &str, references: &[PathBuf]) -> Self {
         let root = tempfile::tempdir().unwrap();
         let executable = root.path().join("fixture-editor.exe");
         let compiler = PathBuf::from(std::env::var_os("WINDIR").unwrap())
             .join("Microsoft.NET/Framework64/v4.0.30319/csc.exe");
-        std::fs::write(
-            root.path().join("fixture.cs"),
-            include_str!("../support/computer_desktop_fixture.cs"),
-        )
-        .unwrap();
+        std::fs::write(root.path().join("fixture.cs"), source).unwrap();
         let output = Command::new(compiler)
             .current_dir(root.path())
             .args(["/nologo", "/target:winexe", "/platform:x64"])
@@ -36,6 +57,11 @@ impl NativeFixture {
                 "/reference:System.Drawing.dll",
                 "/reference:System.Web.Extensions.dll",
             ])
+            .args(
+                references
+                    .iter()
+                    .map(|path| format!("/reference:{}", path.display())),
+            )
             .arg("fixture.cs")
             .output()
             .expect("P2 requires the Windows .NET Framework C# compiler");
@@ -211,5 +237,6 @@ fn retired(host: &Fixture, processes: &[processes::Process]) {
 
 mod actions;
 mod candidate;
+mod compatibility;
 mod lifecycle;
 mod pixels;

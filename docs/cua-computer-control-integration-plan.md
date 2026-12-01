@@ -2,7 +2,7 @@
 
 日期：2026-11-30；2026-12-01 更新。状态：P0/P1 相关测试通过；P2 原生后台控制与停止回收已实测，当前对未验证的旧式 DPI 截图/像素路径明确拒绝，Driver 缺陷与完整 P2 验收仍未解决；P3 未实施。详见 [P0](reports/2026-11-30-cua-p0.md)、[P1](reports/2026-11-30-cua-p1.md)、[P2 TDD](reports/2026-12-01-cua-p2-tdd.md) 与 [P2 视觉资格及构建阻塞](reports/2026-12-01-cua-p2-visual-qualification.md)。
 
-最新进展：Spectre 构建阻塞已解除；WGC 开发候选通过四种 DPI awareness、双屏、遮挡与最小化的严格测试。候选尚未接入生产资源，宿主回归仍有鼠标/焦点断言失败待确认，P2 不记为完成。详见 [WGC 候选验证](reports/2026-12-01-cua-p2-wgc-candidate.md)。
+最新进展：Spectre 构建阻塞已解除；WGC 开发候选通过四种 DPI awareness、双屏、遮挡与最小化的严格测试。用户确认旧鼠标/焦点失败受人工输入干扰；静置宿主回归现已 15 项全通过，另通过 WPF 后台拒绝及人工并行元素输入验收。候选尚未接入生产资源，P2 不记为完成。详见 [WGC 候选验证](reports/2026-12-01-cua-p2-wgc-candidate.md) 与 [静置/并行验收](reports/2026-12-01-cua-p2-idle-and-coexistence.md)。
 
 ## 1. 结论与本轮范围
 
