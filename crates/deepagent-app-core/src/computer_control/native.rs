@@ -1,8 +1,21 @@
-//! OS identity inspection only. Cua retains native observation/input ownership.
+//! Scoped OS identities and window metadata. Cua owns UIA, capture and input.
 use super::*;
 
 #[cfg(windows)]
 mod security;
+
+#[cfg(windows)]
+mod windows;
+
+#[cfg(windows)]
+pub(super) use windows::authorized_windows;
+
+#[cfg(not(windows))]
+pub(super) fn authorized_windows(_: &[u32], _: &Path) -> Result<Vec<serde_json::Value>> {
+    Err(CoreError::invalid(
+        "native computer control requires Windows",
+    ))
+}
 
 /// The fixed 0.69.0 artifact's legacy GDI captures do not share an assured
 /// pixel space with input. This is a host capability limit, not a DPI repair.

@@ -6,6 +6,8 @@
 
 管理员验收补充：已通过真实 UAC 目标的 TDD 红绿验证，在宿主身份边界拒绝提升权限/高于 Medium 完整性的目标；指定 PID 与窗口发现共用此规则，未提升 Driver 或放宽授权。详见 [管理员目标边界](reports/2026-12-01-cua-p2-admin-boundary.md)。
 
+真实系统应用补充：计算器 18 + 24 后台按钮验收已得到 42，7 次 UIA 操作及 3075 次前台采样通过，测试实例和 Driver/helper 均回收。修复了 UWP 应用 PID 与系统外壳 PID 不同导致的窗口发现缺失，返回应用自身拥有的内容 HWND，保留精确 PID/HWND 校验和原授权边界；同名未授权应用过滤通过。详见 [系统应用与 UWP 身份](reports/2026-12-01-cua-p2-system-apps.md)。记事本、完整缩放矩阵与正式 WGC 分发仍待完成。
+
 ## 1. 结论与本轮范围
 
 采用 **Computer Control 第一方插件 + 电脑操控设置 + Cua Driver Rust 可执行程序 + 既有 MCP/Tool/Approval/RunStore**。第一阶段支持 Windows x64，桌面原生应用和外部 Chrome/Edge 分阶段交付；既有内嵌 Browser 插件保留原来的语义。

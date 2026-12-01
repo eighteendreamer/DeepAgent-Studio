@@ -1,4 +1,4 @@
-//! Opt-in P2 acceptance. Only an owned synthetic native application receives input.
+//! Opt-in P2 acceptance. Input targets are owned fixtures or explicitly selected system apps.
 use super::*;
 use deepagent_tools::{Tool, ToolOutput};
 use serde_json::Value;
@@ -51,6 +51,22 @@ impl NativeFixture {
         )
     }
 
+    fn launch_calculator() -> Self {
+        let framework = PathBuf::from(std::env::var_os("WINDIR").unwrap())
+            .join("Microsoft.NET/Framework64/v4.0.30319/WPF");
+        let references = [
+            "UIAutomationClient.dll",
+            "UIAutomationTypes.dll",
+            "WindowsBase.dll",
+        ]
+        .map(|name| framework.join(name));
+        Self::launch_source(
+            "calculator",
+            include_str!("../support/computer_calculator_fixture.cs"),
+            &references,
+        )
+    }
+
     fn launch_source(dpi: &str, source: &str, references: &[PathBuf]) -> Self {
         let root = tempfile::tempdir().unwrap();
         let executable = root.path().join("fixture-editor.exe");
@@ -90,7 +106,7 @@ impl NativeFixture {
             root,
             executable,
             command_sequence: AtomicUsize::new(0),
-            cooperative_shutdown: dpi == "elevated-launch",
+            cooperative_shutdown: matches!(dpi, "elevated-launch" | "calculator"),
         }
     }
 
@@ -99,8 +115,10 @@ impl NativeFixture {
         tokio::time::timeout(Duration::from_secs(deadline), async {
             loop {
                 if self.cooperative_shutdown {
-                    if let Ok(code) = std::fs::read_to_string(self.root.path().join("fixture-launch-error")) {
-                        panic!("synthetic admin fixture launch refused/cancelled (Windows error {code})");
+                    if let Ok(code) =
+                        std::fs::read_to_string(self.root.path().join("fixture-launch-error"))
+                    {
+                        panic!("owned native fixture launch failed: {code}");
                     }
                 }
                 if let Ok(bytes) = std::fs::read(self.root.path().join("state.json")) {
@@ -267,3 +285,4 @@ mod compatibility;
 mod lifecycle;
 mod pixels;
 mod security;
+mod system_apps;

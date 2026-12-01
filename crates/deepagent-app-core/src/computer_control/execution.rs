@@ -275,26 +275,17 @@ impl RunLease {
                 CoreError::invalid("required computer tool unavailable in the bounded runtime")
             })?;
         if call.action == "windows" {
-            let mut windows = Vec::new();
-            for pid in pids {
-                let result = registry
-                    .invoke_with_context(
-                        &remote.namespaced_name,
-                        json!({"pid":pid}),
-                        context.clone(),
-                    )
-                    .await?;
-                if result.is_error {
-                    return Err(CoreError::other("authorized window discovery failed"));
-                }
-                let rows = result
-                    .extra
-                    .get("structuredContent")
-                    .and_then(|v| v.get("windows"))
-                    .and_then(|v| v.as_array())
-                    .ok_or_else(|| CoreError::invalid("unexpected Cua window result contract"))?;
-                windows.extend(rows.iter().filter(|row| row["pid"] == pid).cloned());
-            }
+            // Discover handles through the host's qualified application identity
+            // boundary. Driver's PID-only discovery loses UWP frames, while its
+            // unscoped list requires a broader desktop observation capability.
+            let executable = PathBuf::from(&self.grant.executable);
+            let windows =
+                tokio::task::spawn_blocking(move || native::authorized_windows(&pids, &executable))
+                    .await
+                    .map_err(|e| {
+                        CoreError::other(format!("computer window identity task: {e}"))
+                    })??;
+            self.current()?;
             // Return only authorized structured records, never a frontmost-app warning.
             return Ok(ToolOutput::success(json!({"windows":windows})));
         }

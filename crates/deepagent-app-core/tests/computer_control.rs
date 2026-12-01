@@ -1,5 +1,6 @@
-//! Host authorization/ownership regression tests. Real Cua tests never read a
-//! user's desktop. P2 native input tests run only against an owned synthetic app.
+//! Host authorization/ownership regression tests. Default tests do not inspect
+//! native windows. P2 native input tests use owned fixtures, or separately
+//! opted-in newly created system applications without opening user documents.
 #![cfg(windows)]
 mod computer_control_desktop;
 use async_trait::async_trait;
