@@ -8,9 +8,12 @@ use deepagent_tools::{
 use tokio::sync::{watch, Mutex as AsyncMutex};
 
 mod arguments;
+mod browser;
+mod configuration;
 #[cfg(test)]
 mod tests;
 use arguments::ComputerCall;
+use browser::{BrowserCall, OwnedBrowser};
 const OBSERVE: &[&str] = &["list_windows", "get_window_state"];
 const INPUT: &[&str] = &["click", "type_text", "press_key", "scroll"];
 
@@ -19,17 +22,46 @@ struct Instance {
     files: tempfile::TempDir,
 }
 
+impl Instance {
+    async fn close(self) -> Result<()> {
+        if let Some(registry) = self.registry {
+            registry.close_all().await?;
+        }
+        // Disposable browser profiles can contain many files. Keep recursive
+        // cleanup off the async worker, just like resource preparation.
+        tokio::task::spawn_blocking(move || self.files.close())
+            .await
+            .map_err(|e| CoreError::other(format!("computer cleanup task: {e}")))?
+            .map_err(|e| CoreError::other(format!("computer state cleanup: {e}")))
+    }
+}
+
+enum ControlCall {
+    Desktop(ComputerCall),
+    Browser(BrowserCall),
+}
+
+impl ControlCall {
+    fn ends(&self) -> bool {
+        match self {
+            Self::Desktop(call) => call.action == "end",
+            Self::Browser(call) => call.ends(),
+        }
+    }
+}
+
 pub(super) struct RunLease {
     host: Weak<ComputerControlService>,
     mcp: Arc<McpService>,
     pub(super) run: String,
     server_name: String,
     session: String,
-    grant: ComputerGrant,
+    grant: ResourceGrant,
     binary: PathBuf,
     images: bool,
     started: std::sync::atomic::AtomicBool,
     observed_window: Mutex<Option<(u32, u64)>>,
+    browser: AsyncMutex<Option<OwnedBrowser>>,
     pub(super) cancel: deepagent_runtime::CancellationTree,
     settings: watch::Receiver<u64>,
     plugins: watch::Receiver<u64>,
@@ -39,11 +71,58 @@ pub(super) struct RunLease {
 }
 
 impl RunLease {
+    fn parse(&self, arguments: serde_json::Value) -> Result<ControlCall> {
+        if let Some(grant) = self.grant.browser() {
+            let call: BrowserCall = serde_json::from_value(arguments)?;
+            call.validate(grant)?;
+            Ok(ControlCall::Browser(call))
+        } else {
+            let call: ComputerCall = serde_json::from_value(arguments)?;
+            call.validate()?;
+            Ok(ControlCall::Desktop(call))
+        }
+    }
+
     pub(super) fn new(
         host: &Arc<ComputerControlService>,
         session: &str,
         run: &str,
         grant: ComputerGrant,
+        binary: PathBuf,
+        images: bool,
+    ) -> Arc<Self> {
+        Self::new_scoped(
+            host,
+            session,
+            run,
+            ResourceGrant::Desktop(grant),
+            binary,
+            images,
+        )
+    }
+
+    pub(super) fn new_browser(
+        host: &Arc<ComputerControlService>,
+        session: &str,
+        run: &str,
+        grant: BrowserGrant,
+        binary: PathBuf,
+    ) -> Arc<Self> {
+        Self::new_scoped(
+            host,
+            session,
+            run,
+            ResourceGrant::Browser(grant),
+            binary,
+            false,
+        )
+    }
+
+    fn new_scoped(
+        host: &Arc<ComputerControlService>,
+        session: &str,
+        run: &str,
+        grant: ResourceGrant,
         binary: PathBuf,
         images: bool,
     ) -> Arc<Self> {
@@ -57,6 +136,7 @@ impl RunLease {
             images,
             started: std::sync::atomic::AtomicBool::new(false),
             observed_window: Mutex::new(None),
+            browser: AsyncMutex::new(None),
             server_name: format!("managed_computer__{}", deepagent_core::id::EventId::new()),
             cancel: Default::default(),
             settings: host.settings.subscribe_access_changes(),
@@ -68,7 +148,8 @@ impl RunLease {
         let weak = Arc::downgrade(&lease);
         let mut settings = lease.settings.clone();
         let mut plugins = lease.plugins.clone();
-        let ttl = Duration::from_millis((lease.grant.expires_at - now_ms()).max(0) as u64);
+        let ttl =
+            Duration::from_millis((lease.grant.identity().expires_at - now_ms()).max(0) as u64);
         let cancel = lease.cancel.clone();
         tokio::spawn(async move {
             tokio::select! { _ = cancel.cancelled() => return, _ = settings.changed() => {}, _ = plugins.changed() => {}, _ = tokio::time::sleep(ttl) => {} }
@@ -93,7 +174,7 @@ impl RunLease {
         if self.cancel.is_cancelled()
             || self.settings.has_changed().unwrap_or(true)
             || self.plugins.has_changed().unwrap_or(true)
-            || now_ms() >= self.grant.expires_at
+            || now_ms() >= self.grant.identity().expires_at
         {
             return Err(CoreError::invalid(
                 "computer authorization expired, stopped or changed; authorize again",
@@ -105,7 +186,7 @@ impl RunLease {
             .ok_or_else(|| CoreError::invalid("computer host closed"))?;
         {
             let state = host.state.lock().unwrap_or_else(|p| p.into_inner());
-            if state.stopped || !state.plugin_enabled || state.grant.as_ref() != Some(&self.grant) {
+            if state.stopped || !state.plugin_enabled || !self.grant.current(&state) {
                 return Err(CoreError::invalid("computer authorization revoked"));
             }
         }
@@ -127,13 +208,13 @@ impl RunLease {
                     .effective_permission_profile()?
                     .approval_policy
                     .is_automatic()
-                || host.settings.computer_grant()?.as_ref() != Some(&grant)
+                || !grant.persisted(&host.settings)?
             {
                 return Err(CoreError::invalid("computer permission changed"));
             }
             resource::verify(&binary)?;
-            let path = PathBuf::from(&grant.executable);
-            if file_hash(&path)? != grant.sha256 {
+            let path = PathBuf::from(&grant.identity().executable);
+            if file_hash(&path)? != grant.identity().sha256 {
                 return Err(CoreError::invalid(
                     "application executable changed; authorize again",
                 ));
@@ -148,6 +229,7 @@ impl RunLease {
                 Some(_) => Err(CoreError::invalid(
                     "target process is outside the authorized application",
                 )),
+                None if grant.browser().is_some() => Ok(Vec::new()),
                 None => native::matching_processes(&path),
             }
         })
@@ -170,27 +252,10 @@ impl RunLease {
         let session = self.session.clone();
         let run = self.run.clone();
         let (files, config) = tokio::task::spawn_blocking(move || {
-            std::fs::create_dir_all(&state_root).map_err(|e| CoreError::other(format!("computer state directory: {e}")))?;
-            let files = tempfile::Builder::new().prefix("control-").tempdir_in(&state_root)
-                .map_err(|e| CoreError::other(format!("computer instance directory: {e}")))?;
-            let ttl = ((grant.expires_at - now_ms()) / 1000).clamp(1, 8*60*60);
-            let mut tools = OBSERVE.to_vec(); if grant.control { tools.extend_from_slice(INPUT); }
-            let manifest = json!({"version":3,"expires_after":format!("{ttl}s"),"idle_timeout":"5m",
-                "allow":{"tools":tools},"resources":{"apps":[{"executable":grant.executable,"windows":"all","launch":false}],"desktop":{"display":false}}});
-            let mut rules = Vec::new();
-            if grant.control { for tool in INPUT { rules.push(json!({"tool":tool,"constraints":{"delivery_mode":{"optional":true,"allowed":["background"]}}})); } }
-            let policy = json!({"allow":{"tools":OBSERVE,"rules":rules}});
-            let manifest_path = files.path().join("manifest.json"); let policy_path = files.path().join("policy.yaml");
-            std::fs::write(&manifest_path, serde_json::to_vec(&manifest)?).map_err(|e| CoreError::other(format!("computer manifest: {e}")))?;
-            // JSON is a YAML subset; upstream's YAML parser is the single policy implementation.
-            std::fs::write(&policy_path, serde_json::to_vec(&policy)?).map_err(|e| CoreError::other(format!("computer policy: {e}")))?;
-            let cfg: McpServerConfig = serde_json::from_value(json!({"command":binary,"args":["mcp"],"cwd":files.path(),"response_limit_bytes":16*1024*1024,
-                "env":{"CUA_DRIVER_RS_HOME":files.path().join("state"),"CUA_DRIVER_PERMISSION_MODE":"bounded",
-                    "CUA_DRIVER_CAPABILITY_MANIFEST_FILE":manifest_path,"CUA_DRIVER_CAPABILITY_MANIFEST_APPROVED":"1",
-                    "CUA_DRIVER_POLICY_FILE":policy_path,"CUA_DRIVER_RS_UPDATE_CHECK":"0","CUA_DRIVER_RS_TELEMETRY_ENABLED":"0","DO_NOT_TRACK":"1",
-                    "DEEPAGENT_CHAT_SESSION":session,"DEEPAGENT_RUN_ID":run}}))?;
-            Ok::<_, CoreError>((files,cfg))
-        }).await.map_err(|e| CoreError::other(format!("computer instance preparation: {e}")))??;
+            configuration::prepare(&state_root, &grant, &binary, &session, &run)
+        })
+        .await
+        .map_err(|e| CoreError::other(format!("computer instance preparation: {e}")))??;
         self.current()?;
         let name = self.name();
         self.mcp
@@ -218,14 +283,9 @@ impl RunLease {
         self.cancel.cancel();
         let _closing = self.closing.lock().await;
         self.mcp.close_managed_server(&self.name()).await?;
+        self.browser.lock().await.take();
         if let Some(instance) = self.instance.lock().await.take() {
-            if let Some(registry) = instance.registry {
-                registry.close_all().await?;
-            }
-            instance
-                .files
-                .close()
-                .map_err(|e| CoreError::other(format!("computer state cleanup: {e}")))?;
+            instance.close().await?;
         }
         self.mcp
             .reconcile_owner(&self.name(), Default::default())
@@ -242,7 +302,7 @@ impl RunLease {
         context: ToolExecutionContext,
     ) -> Result<ToolOutput> {
         let host = self.current()?;
-        if !self.grant.control && call.mutates() {
+        if !self.grant.identity().control && call.mutates() {
             return Err(CoreError::invalid(
                 "application is authorized for observation only",
             ));
@@ -278,7 +338,7 @@ impl RunLease {
             // Discover handles through the host's qualified application identity
             // boundary. Driver's PID-only discovery loses UWP frames, while its
             // unscoped list requires a broader desktop observation capability.
-            let executable = PathBuf::from(&self.grant.executable);
+            let executable = PathBuf::from(&self.grant.identity().executable);
             let windows =
                 tokio::task::spawn_blocking(move || native::authorized_windows(&pids, &executable))
                     .await
@@ -306,6 +366,17 @@ impl RunLease {
         }
         Ok(output)
     }
+
+    async fn execute_call(
+        &self,
+        call: ControlCall,
+        context: ToolExecutionContext,
+    ) -> Result<ToolOutput> {
+        match call {
+            ControlCall::Desktop(call) => self.execute(call, context).await,
+            ControlCall::Browser(call) => self.execute_browser(call, context).await,
+        }
+    }
 }
 
 impl Drop for RunLease {
@@ -318,13 +389,7 @@ impl Drop for RunLease {
             let result = async {
                 mcp.close_managed_server(&name).await?;
                 if let Some(instance) = instance {
-                    if let Some(registry) = instance.registry {
-                        registry.close_all().await?;
-                    }
-                    instance
-                        .files
-                        .close()
-                        .map_err(|e| CoreError::other(format!("computer cleanup: {e}")))?;
+                    instance.close().await?;
                 }
                 mcp.reconcile_owner(&name, Default::default()).await
             }
@@ -345,16 +410,24 @@ impl Tool for ComputerTool {
     }
     fn descriptor(&self) -> ToolDescriptor {
         let mut permissions = PermissionSet::from_iter_perms([Permission::ComputerObserve]);
-        if self.0.grant.control {
+        if self.0.grant.identity().control {
             permissions = permissions.with(Permission::ComputerControl);
         }
-        ToolDescriptor { name: "computer".into(), description: format!("Control only the authorized application {}. First list windows, then observe the exact window; use fresh element/capture references and verify after every action. Screenshot coordinate actions require a fresh capture_id from that window; minimized or unavailable captures cannot authorize coordinates. Background input only; background_unavailable requires stopping, never a foreground retry. The user must open the application. Use end when finished. Browser, shell and whole-desktop actions are unavailable.", self.0.grant.executable),
-            parameters: ComputerCall::schema(self.0.grant.control), risk: RiskLevel::Medium, required_permissions: permissions }
+        if let Some(grant) = self.0.grant.browser() {
+            return ToolDescriptor {
+                name: "computer_browser".into(),
+                description: "Navigate and observe one new isolated browser tab within the explicitly authorized exact origins. The host owns its process, profile, window and tab; existing profiles cannot be selected. Observe before each input, use only fresh refs, then observe to verify the effect. Text tree only. Background input only; never retry via foreground, shell, scripts or generic desktop tools. On unknown outcome do not replay. Use end to release the browser and profile.".into(),
+                parameters: BrowserCall::schema(grant.application.control),
+                risk: RiskLevel::Medium,
+                required_permissions: permissions.with(Permission::Network),
+            };
+        }
+        ToolDescriptor { name: "computer".into(), description: format!("Control only the authorized application {}. First list windows, then observe the exact window; use fresh element/capture references and verify after every action. Screenshot coordinate actions require a fresh capture_id from that window; minimized or unavailable captures cannot authorize coordinates. Background input only; background_unavailable requires stopping, never a foreground retry. The user must open the application. Use end when finished. Browser, shell and whole-desktop actions are unavailable.", self.0.grant.identity().executable),
+            parameters: ComputerCall::schema(self.0.grant.identity().control), risk: RiskLevel::Medium, required_permissions: permissions }
     }
     fn validate_input(&self, arguments: serde_json::Value) -> Result<serde_json::Value> {
         self.0.current()?;
-        let call: ComputerCall = serde_json::from_value(arguments.clone())?;
-        call.validate()?;
+        self.0.parse(arguments.clone())?;
         Ok(arguments)
     }
     async fn invoke(&self, arguments: serde_json::Value) -> Result<ToolOutput> {
@@ -372,8 +445,7 @@ impl Tool for ComputerTool {
                 "computer action cancelled before dispatch",
             ));
         }
-        let call: ComputerCall = serde_json::from_value(arguments)?;
-        call.validate()?;
+        let call = self.0.parse(arguments)?;
         let host = self.0.current()?;
         let deadline = tokio::time::sleep(context.timeout());
         tokio::pin!(deadline);
@@ -394,7 +466,7 @@ impl Tool for ComputerTool {
         };
         // Ending deliberately cancels this lease. Complete cleanup outside the
         // interruption race so our own stop signal cannot replace its result.
-        if call.action == "end" {
+        if call.ends() {
             self.0.close().await?;
             return Ok(ToolOutput::success(json!({"stopped":true})));
         }
@@ -406,7 +478,7 @@ impl Tool for ComputerTool {
             _ = settings.changed() => None,
             _ = plugins.changed() => None,
             _ = &mut deadline => Some(Err(CoreError::other("computer deadline exceeded; dispatched input outcome may be unknown; do not replay"))),
-            result = self.0.execute(call, context.clone()) => Some(result),
+            result = self.0.execute_call(call, context.clone()) => Some(result),
         };
         match result {
             Some(Ok(output)) => Ok(output),

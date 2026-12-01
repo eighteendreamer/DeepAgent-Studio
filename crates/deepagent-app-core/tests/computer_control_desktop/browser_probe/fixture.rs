@@ -14,6 +14,41 @@ use windows_sys::Win32::{
 
 pub(super) struct OwnedProcess(OwnedHandle);
 
+pub(super) fn browser_children(parent: u32) -> Vec<OwnedProcess> {
+    use windows_sys::Win32::{
+        Foundation::INVALID_HANDLE_VALUE,
+        System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+            TH32CS_SNAPPROCESS,
+        },
+    };
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    assert_ne!(snapshot, INVALID_HANDLE_VALUE);
+    let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot.cast()) };
+    let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+    entry.dwSize = std::mem::size_of_val(&entry) as u32;
+    let mut found = Vec::new();
+    let mut more = unsafe { Process32FirstW(snapshot.as_raw_handle().cast(), &mut entry) };
+    while more != 0 {
+        let length = entry
+            .szExeFile
+            .iter()
+            .position(|unit| *unit == 0)
+            .unwrap_or(entry.szExeFile.len());
+        let name = String::from_utf16_lossy(&entry.szExeFile[..length]);
+        if entry.th32ParentProcessID == parent
+            && matches!(
+                name.to_ascii_lowercase().as_str(),
+                "msedge.exe" | "chrome.exe"
+            )
+        {
+            found.push(OwnedProcess::witness(entry.th32ProcessID));
+        }
+        more = unsafe { Process32NextW(snapshot.as_raw_handle().cast(), &mut entry) };
+    }
+    found
+}
+
 impl OwnedProcess {
     // Call only with the PID just returned by our private Driver's isolated launch.
     // Hold the handle so PID reuse cannot make the cleanup assertion pass falsely.
@@ -32,6 +67,7 @@ pub(super) struct Server {
     pub origin: String,
     state: Arc<Mutex<Value>>,
     reads: Arc<AtomicUsize>,
+    generation: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -43,15 +79,19 @@ impl Server {
         let origin = format!("http://{}", listener.local_addr().unwrap());
         let state = Arc::new(Mutex::new(json!({"ready": false, "clicks": 0, "text": ""})));
         let reads = Arc::new(AtomicUsize::new(0));
+        let generation = Arc::new(AtomicUsize::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
             let state = state.clone();
             let reads = reads.clone();
+            let generation = generation.clone();
             let stop = stop.clone();
             std::thread::spawn(move || {
                 while !stop.load(Ordering::Relaxed) {
                     match listener.accept() {
-                        Ok((stream, _)) => serve(stream, &state, &reads, redirect.as_deref()),
+                        Ok((stream, _)) => {
+                            serve(stream, &state, &reads, &generation, redirect.as_deref())
+                        }
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                             std::thread::sleep(Duration::from_millis(10));
                         }
@@ -64,6 +104,7 @@ impl Server {
             origin,
             state,
             reads,
+            generation,
             stop,
             thread: Some(thread),
         }
@@ -79,6 +120,10 @@ impl Server {
         self.reads.load(Ordering::Relaxed)
     }
 
+    pub fn reload(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+    }
+
     pub async fn until(&self, predicate: impl Fn(&Value) -> bool) {
         tokio::time::timeout(Duration::from_secs(10), async {
             while !predicate(&self.state()) {
@@ -86,7 +131,13 @@ impl Server {
             }
         })
         .await
-        .unwrap_or_else(|_| panic!("loopback oracle: {}", self.state()));
+        .unwrap_or_else(|_| {
+            panic!(
+                "loopback oracle (page reads={}): {}",
+                self.page_reads(),
+                self.state()
+            )
+        });
     }
 }
 
@@ -97,7 +148,13 @@ impl Drop for Server {
     }
 }
 
-fn serve(mut stream: TcpStream, state: &Mutex<Value>, reads: &AtomicUsize, redirect: Option<&str>) {
+fn serve(
+    mut stream: TcpStream,
+    state: &Mutex<Value>,
+    reads: &AtomicUsize,
+    generation: &AtomicUsize,
+    redirect: Option<&str>,
+) {
     stream
         .set_read_timeout(Some(Duration::from_millis(500)))
         .unwrap();
@@ -143,18 +200,31 @@ fn serve(mut stream: TcpStream, state: &Mutex<Value>, reads: &AtomicUsize, redir
         {
             *state.lock().unwrap() = value;
         }
-        ("200 OK", String::new(), "ok")
+        ("200 OK", String::new(), "ok".to_owned())
     } else if route.starts_with("GET /redirect ") {
         (
             "302 Found",
             format!("Location: {}\r\n", redirect.unwrap()),
-            "redirect",
+            "redirect".to_owned(),
         )
     } else if route.starts_with("GET /page ") {
         reads.fetch_add(1, Ordering::Relaxed);
-        ("200 OK", String::new(), PAGE)
+        (
+            "200 OK",
+            String::new(),
+            PAGE.replace(
+                "__P3_GENERATION__",
+                &generation.load(Ordering::SeqCst).to_string(),
+            ),
+        )
+    } else if route.starts_with("GET /generation ") {
+        (
+            "200 OK",
+            String::new(),
+            generation.load(Ordering::SeqCst).to_string(),
+        )
     } else {
-        ("404 Not Found", String::new(), "missing")
+        ("404 Not Found", String::new(), "missing".to_owned())
     };
     let response = format!("HTTP/1.1 {status}\r\n{extra}Content-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{body}", body.len());
     let _ = stream.write_all(response.as_bytes());
@@ -164,13 +234,15 @@ const PAGE: &str = r#"<!doctype html><html><meta charset="utf-8"><title>P3 owned
 <button aria-label="P3 increment" id="increment">Increment</button>
 <input aria-label="P3 input" id="entry"><p id="count">0</p>
 <script>
-let clicks=0;
+let clicks=0; const generation=__P3_GENERATION__;
 const entry=document.getElementById('entry'), count=document.getElementById('count');
 let pending=Promise.resolve();
-function report(){ const body=JSON.stringify({ready:true,clicks,text:entry.value});
+function report(){ const body=JSON.stringify({ready:true,clicks,text:entry.value,generation});
 pending=pending.then(()=>fetch('/event',{method:'POST',body})); }
 document.getElementById('increment').onclick=()=>{count.textContent=++clicks;report();};
 entry.oninput=report;report();
+setInterval(async()=>{const current=Number(await fetch('/generation').then(r=>r.text()));
+if(current!==generation)location.reload();},100);
 </script></html>"#;
 
 pub(super) fn windows(pid: u32) -> Vec<u64> {

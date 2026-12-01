@@ -3,6 +3,7 @@ use super::*;
 use deepagent_mcp::{McpClient, McpServerConfig, StdioTransport};
 use sha2::{Digest, Sha256};
 mod fixture;
+mod host;
 
 const SESSION: &str = "deepagent-p3-owned-probe";
 const TOOLS: &[&str] = &[

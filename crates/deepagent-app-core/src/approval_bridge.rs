@@ -80,7 +80,10 @@ impl ApprovalScope {
     /// prefix can stand in for (see [`deepagent_builtins::command_prefix_for`]),
     /// so no button ever offers something that silently does nothing.
     pub fn offered(tool: &str, command: Option<&str>) -> Vec<Self> {
-        if tool == "computer_control_authorize" || tool == "computer" {
+        if matches!(
+            tool,
+            "computer_control_authorize" | "computer" | "computer_browser"
+        ) {
             return vec![Self::SingleCall];
         }
         if tool == crate::settings::WORKSPACE_BROWSER_TOOL {

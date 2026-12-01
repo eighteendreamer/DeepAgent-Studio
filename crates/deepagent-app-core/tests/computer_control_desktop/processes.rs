@@ -17,6 +17,7 @@ use windows_sys::Win32::{
 
 pub(super) struct Process {
     pub name: String,
+    pub pid: u32,
     handle: OwnedHandle,
 }
 
@@ -73,6 +74,7 @@ pub(super) fn owned(root: &Path) -> Vec<Process> {
                     .is_ok_and(|path| path.starts_with(&root))
                 {
                     found.push(Process {
+                        pid: entry.th32ProcessID,
                         name: path.file_name().unwrap().to_string_lossy().into_owned(),
                         handle,
                     });

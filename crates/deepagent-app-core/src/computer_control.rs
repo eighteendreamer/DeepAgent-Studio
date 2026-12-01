@@ -17,9 +17,12 @@ use std::{
 };
 
 mod execution;
+mod grants;
 mod native;
 pub mod resource;
 use execution::{ComputerTool, RunLease};
+use grants::ResourceGrant;
+pub use grants::{BrowserGrant, BrowserProfile};
 
 pub const PLUGIN_ID: &str = "computer-control@builtin";
 pub const AUTHORIZE_TOOL: &str = "computer_control_authorize";
@@ -55,6 +58,7 @@ struct State {
     policy_allowed: bool,
     driver: Option<PathBuf>,
     grant: Option<ComputerGrant>,
+    browser_grant: Option<BrowserGrant>,
     stopped: bool,
     error: Option<String>,
     runs: Vec<Weak<RunLease>>,
@@ -145,6 +149,7 @@ impl ComputerControlService {
                 let projection = tokio::task::spawn_blocking(move || {
                     Ok::<_, CoreError>((
                         worker.settings.computer_grant()?,
+                        worker.settings.browser_grant()?,
                         worker
                             .settings
                             .effective_permission_profile()?
@@ -155,9 +160,10 @@ impl ComputerControlService {
                 })
                 .await;
                 match projection {
-                    Ok(Ok((grant, allowed, enabled))) => {
+                    Ok(Ok((grant, browser, allowed, enabled))) => {
                         let mut state = service.state.lock().unwrap_or_else(|p| p.into_inner());
                         state.grant = grant;
+                        state.browser_grant = browser;
                         state.policy_allowed = allowed;
                         state.plugin_enabled = enabled;
                     }
@@ -213,16 +219,17 @@ impl ComputerControlService {
                 .map(|path| resource::verify(&path).map(|()| path))
                 .transpose()?;
             let grant = service.settings.computer_grant()?;
+            let browser = service.settings.browser_grant()?;
             let policy = service
                 .settings
                 .effective_permission_profile()?
                 .approval_policy
                 .is_automatic();
-            Ok::<_, CoreError>((enabled, driver, grant, policy))
+            Ok::<_, CoreError>((enabled, driver, grant, browser, policy))
         })
         .await
         .map_err(|e| CoreError::other(format!("computer verification task: {e}")))?;
-        let (enabled, driver, grant, policy) = match result {
+        let (enabled, driver, grant, browser, policy) = match result {
             Ok(result) => result,
             Err(error) => {
                 let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -237,6 +244,7 @@ impl ComputerControlService {
         state.plugin_enabled = enabled;
         state.driver = driver;
         state.grant = grant;
+        state.browser_grant = browser;
         state.error = None;
         state.policy_allowed = policy;
         drop(state);
@@ -252,6 +260,40 @@ impl ComputerControlService {
         control: bool,
         gate: &dyn ApprovalGate,
     ) -> Result<ComputerStatus> {
+        self.authorize_resource(executable, control, None, gate)
+            .await?;
+        self.refresh().await
+    }
+
+    pub async fn authorize_browser(
+        self: &Arc<Self>,
+        executable: String,
+        origins: Vec<String>,
+        control: bool,
+        gate: &dyn ApprovalGate,
+    ) -> Result<BrowserGrant> {
+        let origins = grants::exact_origins(origins)?;
+        match self
+            .authorize_resource(executable, control, Some(origins), gate)
+            .await?
+        {
+            ResourceGrant::Browser(grant) => {
+                self.refresh().await?;
+                Ok(grant)
+            }
+            ResourceGrant::Desktop(_) => {
+                unreachable!("browser authorization selects browser grant")
+            }
+        }
+    }
+
+    async fn authorize_resource(
+        self: &Arc<Self>,
+        executable: String,
+        control: bool,
+        origins: Option<Vec<String>>,
+        gate: &dyn ApprovalGate,
+    ) -> Result<ResourceGrant> {
         let _authorization = self.authorization.lock().await;
         let generation = self
             .state
@@ -281,8 +323,12 @@ impl ComputerControlService {
             let path = PathBuf::from(executable)
                 .canonicalize()
                 .map_err(|e| CoreError::invalid(format!("application executable: {e}")))?;
-            native::validate_application(&path)?;
-            Ok::<_, CoreError>(ComputerGrant {
+            if origins.is_some() {
+                native::validate_browser_application(&path)?;
+            } else {
+                native::validate_application(&path)?;
+            }
+            let identity = ComputerGrant {
                 provider: "cua-driver".into(),
                 provider_version: resource::VERSION.into(),
                 host: service.host_identity(),
@@ -291,6 +337,14 @@ impl ComputerControlService {
                 control,
                 expires_at: now_ms() + 8 * 60 * 60 * 1000,
                 revision: deepagent_core::id::EventId::new().to_string(),
+            };
+            Ok::<_, CoreError>(match origins {
+                Some(origins) => ResourceGrant::Browser(BrowserGrant {
+                    application: identity,
+                    profile: BrowserProfile::IsolatedNew,
+                    origins,
+                }),
+                None => ResourceGrant::Desktop(identity),
             })
         })
         .await
@@ -302,8 +356,8 @@ impl ComputerControlService {
             _ = plugin_changes.changed() => false,
             result = tokio::time::timeout(Duration::from_secs(180), gate.request(ApprovalRequest {
                 call_id: deepagent_core::id::EventId::new().to_string(), tool: AUTHORIZE_TOOL.into(), risk: "high".into(),
-                reason: "Authorize this application for 8 hours. Background input only; window contents may be sent to the configured model. This does not authorize browsers or the whole desktop.".into(),
-                arguments: serde_json::to_value(&grant)?,
+                reason: if grant.browser().is_some() { "Authorize a new disposable isolated browser and these exact origins for 8 hours. Page content may be sent to the configured model. Existing profiles, foreground input and desktop fallback are excluded." } else { "Authorize this application for 8 hours. Background input only; window contents may be sent to the configured model. This does not authorize browsers or the whole desktop." }.into(),
+                arguments: grant.arguments()?,
             })) => result.is_ok_and(|decision| decision.is_allowed())
         };
         if !approved {
@@ -337,10 +391,10 @@ impl ComputerControlService {
             {
                 return Err(CoreError::invalid("computer authorization changed"));
             }
-            if file_hash(Path::new(&saved.executable))? != saved.sha256 {
+            if file_hash(Path::new(&saved.identity().executable))? != saved.identity().sha256 {
                 return Err(CoreError::invalid("application changed during approval"));
             }
-            service.settings.save_computer_grant(Some(&saved))
+            saved.save(&service.settings, true)
         })
         .await
         .map_err(|e| CoreError::other(format!("computer grant commit: {e}")))??;
@@ -349,30 +403,37 @@ impl ComputerControlService {
             if state.generation != generation.wrapping_add(1) {
                 false
             } else {
-                state.grant = Some(grant);
+                grant.clone().publish(&mut state);
                 state.stopped = false;
                 true
             }
         };
         if !unchanged {
             let service = self.clone();
-            tokio::task::spawn_blocking(move || service.settings.save_computer_grant(None))
+            tokio::task::spawn_blocking(move || grant.save(&service.settings, false))
                 .await
                 .map_err(|e| CoreError::other(format!("computer authorization rollback: {e}")))??;
             return Err(CoreError::invalid(
                 "computer control stopped during authorization; authorize again",
             ));
         }
-        self.refresh().await
+        Ok(grant)
     }
 
     pub async fn revoke(self: &Arc<Self>) -> Result<ComputerStatus> {
         self.stop_all().await?;
         let service = self.clone();
-        tokio::task::spawn_blocking(move || service.settings.save_computer_grant(None))
-            .await
-            .map_err(|e| CoreError::other(format!("computer revoke: {e}")))??;
+        tokio::task::spawn_blocking(move || {
+            service.settings.save_computer_grant(None)?;
+            service.settings.save_browser_grant(None)
+        })
+        .await
+        .map_err(|e| CoreError::other(format!("computer revoke: {e}")))??;
         self.state.lock().unwrap_or_else(|p| p.into_inner()).grant = None;
+        self.state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .browser_grant = None;
         self.changed();
         Ok(self.status())
     }
@@ -415,26 +476,63 @@ impl ComputerControlService {
         local: bool,
         accepts_images: bool,
     ) -> Option<Arc<dyn Tool>> {
+        self.scoped_tool_for_run(session, run, policy, local, accepts_images, false)
+    }
+
+    /// Cached-only assembly, with a separate immutable browser grant and runtime.
+    pub fn browser_tool_for_run(
+        self: &Arc<Self>,
+        session: &str,
+        run: &str,
+        policy: ApprovalPolicy,
+        local: bool,
+    ) -> Option<Arc<dyn Tool>> {
+        self.scoped_tool_for_run(session, run, policy, local, false, true)
+    }
+
+    fn scoped_tool_for_run(
+        self: &Arc<Self>,
+        session: &str,
+        run: &str,
+        policy: ApprovalPolicy,
+        local: bool,
+        images: bool,
+        browser: bool,
+    ) -> Option<Arc<dyn Tool>> {
         if !local || !policy.is_automatic() || !cfg!(all(windows, target_arch = "x86_64")) {
             return None;
         }
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        let grant = state.grant.as_ref()?.clone();
-        if grant.provider != "cua-driver"
-            || grant.provider_version != resource::VERSION
-            || grant.host != self.host_identity()
-        {
-            return None;
-        }
+        let scope = if browser {
+            ResourceGrant::Browser(state.browser_grant.as_ref()?.clone())
+        } else {
+            ResourceGrant::Desktop(state.grant.as_ref()?.clone())
+        };
+        let identity = scope.identity();
         if !state.plugin_enabled
             || !state.policy_allowed
             || state.stopped
-            || grant.expires_at <= now_ms()
+            || identity.provider != "cua-driver"
+            || identity.provider_version != resource::VERSION
+            || identity.host != self.host_identity()
+            || identity.expires_at <= now_ms()
         {
             return None;
         }
+        if let Some(grant) = scope.browser() {
+            if grants::exact_origins(grant.origins.clone()).ok().as_ref() != Some(&grant.origins) {
+                return None;
+            }
+        }
         let binary = state.driver.clone()?;
-        let lease = RunLease::new(self, session, run, grant, binary, accepts_images);
+        let lease = match scope {
+            ResourceGrant::Desktop(grant) => {
+                RunLease::new(self, session, run, grant, binary, images)
+            }
+            ResourceGrant::Browser(grant) => {
+                RunLease::new_browser(self, session, run, grant, binary)
+            }
+        };
         state.runs.retain(|run| run.strong_count() > 0);
         state.runs.push(Arc::downgrade(&lease));
         Some(Arc::new(ComputerTool(lease)))
