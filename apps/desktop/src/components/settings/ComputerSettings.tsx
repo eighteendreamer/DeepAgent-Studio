@@ -26,6 +26,7 @@ export function ComputerSettings() {
   const [status, setStatus] = useState<ComputerControlStatus | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState<RuntimeProgress | null>(null);
   const [path, setPath] = useState("");
@@ -36,6 +37,7 @@ export function ComputerSettings() {
   const [approval, setApproval] = useState<ApprovalRequest | null>(null);
   const mounted = useRef(true);
   const request = useRef(0);
+  const refreshPending = useRef(false);
 
   async function read(active = false) {
     const ticket = ++request.current;
@@ -59,6 +61,16 @@ export function ComputerSettings() {
     try { await action(); await read(); }
     catch (cause) { if (mounted.current) setError(String(cause)); }
     finally { if (mounted.current) { setBusy(false); setApproval(null); } }
+  }
+  async function refresh() {
+    if (refreshPending.current) return;
+    refreshPending.current = true;
+    setRefreshing(true);
+    try { await read(true); }
+    finally {
+      refreshPending.current = false;
+      if (mounted.current) setRefreshing(false);
+    }
   }
   async function install() {
     setInstalling(true); setProgress(null); setError("");
@@ -89,7 +101,7 @@ export function ComputerSettings() {
           <div className="min-w-0"><p className="break-words text-sm font-medium">Cua Driver {status?.driver_version ?? "0.69.0"}</p>
             <p role="status" className="text-sm text-text-secondary">{stateLabel}</p></div></div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" disabled={busy || installing} onClick={() => void act(() => read(true))}><RefreshCw className="mr-1 h-4 w-4" />{text("refresh")}</Button>
+          <Button size="sm" variant="outline" disabled={busy || installing || refreshing} aria-busy={refreshing} onClick={() => void refresh()}><RefreshCw className={`mr-1 h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />{text("refresh")}</Button>
           <Button size="sm" variant="secondary" disabled={!status?.supported || busy} onClick={() => void act(() => setPluginEnabled(PLUGIN, !status?.plugin_enabled))}>{status?.plugin_enabled ? text("disablePlugin") : text("enablePlugin")}</Button>
           <Button size="sm" disabled={!status?.supported || busy || installing} onClick={() => void install()}>{installing ? text("installing") : status?.driver_verified ? text("repair") : text("download")}</Button>
           {installing && <Button size="sm" variant="outline" onClick={() => void runtimeCancel(DRIVER).catch(cause => setError(String(cause)))}>{text("cancelDownload")}</Button>}

@@ -16,7 +16,7 @@ test("computer resource installation uses the backend's stable registry identity
   assert.equal(frontend[1], backend[1]);
 });
 
-async function mount() {
+async function mount({ refreshStatus } = {}) {
   const cells = [], effects = [], calls = [];
   let cursor = 0, first = true, tree, changed, approve, finish;
   let status = { supported: true, plugin_enabled: true, policy_allowed: true, driver_verified: true,
@@ -36,7 +36,7 @@ async function mount() {
     if (id.startsWith("../shadcn/")) return new Proxy({}, { get: (_, key) => String(key) });
     if (id === "../ApprovalDialog") return { ApprovalDialog: "ApprovalDialog" };
     if (id === "../../api") return {
-      computerStatus: async active => { calls.push(["status", active]); return status; },
+      computerStatus: async active => { calls.push(["status", active]); return active && refreshStatus ? refreshStatus() : status; },
       computerSubscribe: async (callback, approval) => { changed = callback; approve = approval; return () => {}; },
       setPluginEnabled: async (...args) => calls.push(["plugin", ...args]),
       computerAuthorize: (executable, control, origins) => { calls.push(["authorize", executable, control, origins]); approve({ call_id: "resource", scopes: ["single_call"] }); return new Promise(resolve => { finish = resolve; }); },
@@ -63,6 +63,51 @@ test("opening computer settings reads published state without probing or install
   assert.ok(ui.calls.every(call => call[0] === "status" && call[1] === false));
   ui.button("settings.computer.refresh").onClick(); await new Promise(setImmediate); ui.render();
   assert.equal(ui.calls.filter(call => call[0] === "status" && call[1] === true).length, 1);
+});
+
+test("manual refresh keeps the form usable, retains drafts and coalesces repeated clicks", async () => {
+  let finish;
+  const ui = await mount({ refreshStatus: () => new Promise(resolve => { finish = resolve; }) });
+  ui.nodes().find(n => n.props.id === "computer-executable").props.onChange({target:{value:"C:\\synthetic\\editor.exe"}});
+  ui.render();
+  const cachedReads = ui.calls.filter(call => call[0] === "status" && !call[1]).length;
+  const refresh = ui.button("settings.computer.refresh");
+  refresh.onClick();
+  ui.render();
+  assert.equal(ui.nodes().find(n => n.props.id === "computer-executable").props.disabled, false,
+    "refresh must not fade and disable the entire form");
+  assert.equal(ui.button("settings.computer.refresh")["aria-busy"], true);
+  assert.equal(ui.button("settings.computer.authorize").disabled, false);
+  assert.equal(ui.button("settings.computer.disablePlugin").disabled, false);
+  assert.equal(ui.nodes().find(n => n.props.id === "computer-executable").props.value, "C:\\synthetic\\editor.exe");
+  refresh.onClick();
+  assert.equal(ui.calls.filter(call => call[0] === "status" && call[1]).length, 1);
+  finish({supported:true,plugin_enabled:true,policy_allowed:true,driver_verified:false,
+    driver_version:"refreshed",grant:null,browser_grant:null,stopped:false,active_runs:[],error:null});
+  await new Promise(setImmediate); ui.render();
+  assert.equal(ui.button("settings.computer.refresh")["aria-busy"], false);
+  assert.equal(ui.calls.filter(call => call[0] === "status" && !call[1]).length, cachedReads,
+    "the active refresh response must not trigger another redundant cached read");
+  assert.equal(ui.button("settings.computer.authorize").disabled, true, "apply the refreshed resource state");
+  assert.equal(ui.nodes().find(n => n.props.id === "computer-executable").props.value, "C:\\synthetic\\editor.exe");
+});
+
+test("manual refresh failure stays visible and permits retry without losing cached fields", async () => {
+  let attempts = 0;
+  const ui = await mount({ refreshStatus: async () => {
+    if (++attempts === 1) throw new Error("synthetic refresh failure");
+    return {supported:true,plugin_enabled:true,policy_allowed:true,driver_verified:true,
+      driver_version:"recovered",grant:null,browser_grant:null,stopped:false,active_runs:[],error:null};
+  } });
+  ui.button("settings.computer.refresh").onClick();
+  await new Promise(setImmediate); ui.render();
+  assert.match(ui.nodes().find(n => n.props.role === "alert")?.props.children ?? "", /synthetic refresh failure/);
+  assert.equal(ui.button("settings.computer.refresh").disabled, false);
+  assert.equal(ui.nodes().find(n => n.props.id === "computer-executable").props.disabled, false);
+  ui.button("settings.computer.refresh").onClick();
+  await new Promise(setImmediate); ui.render();
+  assert.equal(attempts, 2);
+  assert.equal(ui.nodes().some(n => n.props.role === "alert"), false);
 });
 
 test("authorization uses the unified approval card and stop remains available", async () => {
