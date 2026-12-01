@@ -144,6 +144,7 @@ static class Program
         string root = Path.GetFullPath(args[0]);
         Process owned = null;
         object manager = null;
+        System.Windows.Forms.Form backgroundWitness = null;
         try {
             bool notepad = args[1].StartsWith("notepad-classic", StringComparison.Ordinal);
             string seed = args[1] == "notepad-classic-seeded" ? "p2-seed:" : "";
@@ -180,6 +181,7 @@ static class Program
             var lifetime = Stopwatch.StartNew();
             while (Directory.Exists(root) && !File.Exists(Path.Combine(root, "fixture-stop")) &&
                 lifetime.Elapsed.TotalSeconds < 120 && !owned.HasExited) {
+                System.Windows.Forms.Application.DoEvents();
                 try {
                     var rows = new List<object>();
                     // UWP's top-level HWND may belong to ApplicationFrameHost.
@@ -226,6 +228,21 @@ static class Program
                             rows.Add(new { hwnd = content.ToInt64(), foreground_window = hwnd.ToInt64(), buttons = buttons, result = result });
                     }
                     if (rows.Count > 0) {
+                        if (notepad && backgroundWitness == null) {
+                            // Classic Notepad may activate itself even when started
+                            // hidden. Establish a background precondition explicitly
+                            // before publishing readiness, using only our own window.
+                            backgroundWitness = new System.Windows.Forms.Form {
+                                Text = "P2 background input witness",
+                                ShowInTaskbar = false,
+                                Width = 280, Height = 100
+                            };
+                            backgroundWitness.Show();
+                            backgroundWitness.Activate();
+                            System.Windows.Forms.Application.DoEvents();
+                            if (GetForegroundWindow() != backgroundWitness.Handle)
+                                throw new InvalidOperationException("could not establish the owned background witness");
+                        }
                         var state = new { pid = pid, executable = executable, windows = rows,
                             foreground = GetForegroundWindow().ToInt64() };
                         File.WriteAllText(Path.Combine(root, "state.json"), json.Serialize(state));
@@ -237,6 +254,7 @@ static class Program
         } catch (Exception error) {
             File.WriteAllText(Path.Combine(root, "fixture-launch-error"), error.ToString());
         } finally {
+            if (backgroundWitness != null) backgroundWitness.Dispose();
             if (owned != null) {
                 if (!owned.HasExited) { owned.Kill(); owned.WaitForExit(5000); }
                 owned.Dispose();

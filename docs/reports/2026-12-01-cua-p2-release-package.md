@@ -65,10 +65,30 @@ $env:CARGO_TARGET_DIR = Join-Path (Get-Location) 'target/cua-p2-release-target'
 
 实际 ZIP 为 target/cua-p2-release-candidate/deepagent-cua-driver-0.69.0-p2.1-windows-x64.zip，25,897,656 字节，SHA-256 为 59b2f7c6014788815d5b0a47365461ddd2e822992a06d62337c4112768ad7b98。重新校验归档 hash 后解压到 target/cua-p2-release-unpacked，逐个重新检查三份 runtime PE 与 provenance hash；591 个文件、329 个依赖、14 份源码包均与打包预检一致，JSON 未包含本机路径，MPL 正文字节 hash 未变。.gitattributes 固定这份许可证和两份补丁为 LF，实际补丁字节与当前已提交版本相同，没有为统一换行改写补丁内容。
 
-产物身份与打包检查已经通过；桌面行为验收单独记录。实际从解压目录运行现有宿主验收夹具（本轮未改生产 Rust 或夹具）：未知结果不重放通过，42 次前台采样；真实记事本首次测试在 type_text 之前的前台前提断言失败，未执行文字输入。该失败不能被记为文字成功，也尚不足以归因于 Driver 输入抢焦点。日志 target/cua-p2-release-text-acceptance.log；自有测试进程已回收，继续区分启动、观察及人工切换。
+产物身份与打包检查已经通过；桌面行为验收单独记录。首次从解压目录运行原宿主验收夹具：未知结果不重放通过，42 次前台采样；真实记事本在 type_text 之前的前台前提断言失败，未执行文字输入。日志 target/cua-p2-release-text-acceptance.log；该失败的根因及后续验收见下节，不能归因于 Driver 文字输入。
 
 宿主预编译验收夹具的默认测试为 2 通过、22 显式忽略（target/cua-p2-release-host-default.log，0.71 秒）。没有重编带其他任务 WIP 的 AppCore，也没有运行全 workspace、clippy 或前端构建；本轮主项目生产 Rust/Tauri/前端契约均未改变。
 
 当前活动资源注册仍指向已验证的官方 ZIP；没有把不存在的发布 URL、未审查的本地 exe 或“首次下载即信任”加入生产配置。新包的 downloadUrl=null、signed=false，未安装、未公开发布。正式生产接入仍需完成候选桌面验收与真实发布地址，再单独更新受管资源 pin 和完整文件验证契约。
 
-P2 全量还需要发行产物的宿主回归、完整 100%/150%/200% 系统缩放矩阵。Windows Sandbox 当前未启用，本轮未替用户启用组件、重启或改变宿主显示缩放。P3 不因打包脚本就自动视为可开始。
+## 静置复测与记事本测试前提修复
+
+用户确认可暂停键鼠后，使用同一 ZIP 解压 exe 静置复测。截图用例通过，文字用例仍在输入前失败；不再将这次失败归因于人工操作，也不靠重复运行碰运气。随后把启动夹具单独编译并运行，完全不启动 Driver，分别对空文档和已有文本采样 88/90 次：从第一份状态起全部显示测试记事本已在前台，证明测试原来的“隐藏启动即保证后台”假设不成立。诊断只读测试自己的 state.json，没有读取用户应用内容。
+
+本地测试设计：computer_system_app_fixture.cs 在自有经典记事本就绪后创建一个自有 WinForms 见证窗口，仅在发布 ready 前 Show/Activate 一次，并确认该窗口确为前台。后续不重复激活，测试期间通过消息循环维持该窗口响应，结束在 finally 中 Dispose。此举只建立后台操作测试的初始条件，不属于 Driver 的操作能力，也不能拿它证明应用启动全程不抢焦点。candidate_text.rs 增加 Driver 启动前的后台断言，保留原来观察之后及输入全程的前台检查、独立全文读回、native fallback route 与结果未知不重放断言。
+
+先验证夹具修复：仍不启动 Driver，两场景首次样本均在后台，87/88 次采样中目标成为前台次数均为零；两次均正常回收。红绿日志分别为 target/cua-p2-notepad-launch-diagnostic.log 与 target/cua-p2-notepad-background-fixture.log。没有修改发行 Driver、重新打包、改变 hash 或放宽生产信任。
+
+为避免编译其他任务的 AppCore WIP，本轮用 rustc 1.100.0 重编当前测试源码，逐项匹配原验收程序记录的依赖 fingerprint，复用 551 份对应编译产物。第一次链接诊断为缺少 Windows SDK 绑定的 windows.0.53.0.lib 搜索路径，补上实际 registry 原生库目录后成功；测试 runner 链接器保留一条 LNK4098 默认 CRT 库冲突警告，没有添加 /NODEFAULTLIB。此 runner 属于开发测试，不进入发行包；不能把手工重编记录冒充本轮 cargo test 或完整 AppCore 重建。日志 target/cua-p2-release-fixture-build.log，runner 为 target/cua-p2-release-fixture-acceptance.exe。
+
+| 实际验证 | 结果 | 日志 |
+| --- | --- | --- |
+| 修复前静置文字 | 1 通过、1 在输入前失败，4.98 秒 | cua-p2-release-idle-text.log |
+| release 截图/坐标/后台点击 | 1 通过，48.07 秒；4 种 DPI awareness × 2 屏 × 遮挡/无遮挡，共 16 帧/点击，另逐种检查最小化拒绝 | cua-p2-release-idle-capture.log |
+| 修复夹具后的实际 release 文字 | 2 通过，16.96 秒；空文档/已有内容各追加两次，中文、换行、emoji 全文独立读回一致 | cua-p2-release-text-background-green.log |
+| 重编 runner 的默认回归 | 2 通过、22 显式忽略，0.45 秒 | cua-p2-release-fixture-default.log |
+| cargo fmt --all -- --check | 通过 | cua-p2-release-idle-format.log |
+
+四次记事本文字操作的前台采样分别为 59/82/45/76 次，均未激活目标，线程焦点均为空；回执仍为 synthetic_events / unverifiable，不伪造 confirmed。另一个 pending ValuePattern 用例通过，39 次前台采样，保持 unverifiable 且未重放原生输入。测试后候选 runtime/Driver/helper 与系统应用启动夹具残留为零；ZIP 和实际 exe 的 SHA-256 再核对均未变。所有日志均在忽略的 target 目录，输入内容仅为合成文本。
+
+P2 全量仍需要生产受管资源接入、完整 100%/150%/200% 系统缩放矩阵及最终宿主回归；本次四种 DPI awareness 不能替代三种系统缩放测试。Windows Sandbox 当前未启用，本轮未启用组件、重启或改变宿主显示缩放。未运行全 workspace 测试、全量 clippy 或前端构建，本轮只改测试与文档。P3 尚未开始。

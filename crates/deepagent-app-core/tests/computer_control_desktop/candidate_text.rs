@@ -20,6 +20,10 @@ async fn candidate_text_token_reaches_notepad_editor() {
     for seeded in [false, true] {
         let mut native = NativeFixture::launch_notepad(seeded);
         let initial = native.state().await;
+        assert_ne!(
+            initial["foreground"], initial["windows"][0]["hwnd"],
+            "fixture must establish the background precondition before starting Driver"
+        );
         let target = Path::new(initial["executable"].as_str().unwrap());
         assert_eq!(target.parent().unwrap(), native.root.path());
         let files = tempfile::tempdir().unwrap();
