@@ -92,19 +92,26 @@ export function RuntimeResourceSettings() {
   const [filter, setFilter] = useState<ResourceFilter>("全部");
   const [query, setQuery] = useState("");
   const [progress, setProgress] = useState<Record<string, RuntimeProgress>>({});
+  const refreshSequence = useRef(0);
 
   const refresh = () => {
+    const sequence = ++refreshSequence.current;
     setLoading(true);
     Promise.all([runtimeList(), runtimeRoots()])
       .then(([items, nextRoots]) => {
+        if (sequence !== refreshSequence.current) return;
         setRuntimes(items);
         setRoots(nextRoots);
+        setFailedIds((ids) => new Set([...ids].filter((id) =>
+          !items.some((item) => item.id === id && item.installed),
+        )));
       })
       .catch((e) => {
+        if (sequence !== refreshSequence.current) return;
         console.error("runtime resources failed:", e);
         message.error("资源列表加载失败");
       })
-      .finally(() => setLoading(false));
+      .finally(() => { if (sequence === refreshSequence.current) setLoading(false); });
   };
 
   useEffect(() => {
@@ -139,7 +146,7 @@ export function RuntimeResourceSettings() {
     let unlisten: (() => void) | undefined;
     try {
       unlisten = await runtimeProgressSubscribe(runtime.id, (p) => {
-        if (!transfer.started) return;
+        if (!transfer.started || activeDownloads.current.get(runtime.id) !== transfer) return;
         if (!transfer.ready) {
           transfer.ready = true;
           if (transfer.cancelRequested) void interruptDownload(runtime, transfer);
@@ -152,16 +159,21 @@ export function RuntimeResourceSettings() {
       }
       transfer.started = true;
       const installed = await runtimeInstall(runtime.id);
+      if (installed.id !== runtime.id || !installed.installed) {
+        throw new Error("安装后未检测到可用资源，请刷新状态或重试");
+      }
       setRuntimes((items) => items.map((item) => item.id === installed.id ? installed : item));
+      setFailedIds((ids) => new Set([...ids].filter((id) => id !== runtime.id)));
       message.success(`${runtime.name} 已安装`);
       refresh();
     } catch (error) {
-      if (String(error) === "download cancelled") {
+      const reason = error instanceof Error ? error.message : String(error);
+      if (reason === "download cancelled") {
         message.info(`${runtime.name} 已取消下载`);
       } else {
         console.error("runtime_install failed:", error);
         setFailedIds((ids) => new Set(ids).add(runtime.id));
-        message.error(`${runtime.name} 安装失败`);
+        message.error(`${runtime.name} 安装失败：${reason}`);
       }
     } finally {
       unlisten?.();
@@ -185,6 +197,7 @@ export function RuntimeResourceSettings() {
       } else {
         message.info(`${runtime.name} 没有可卸载的安装`);
       }
+      setFailedIds((ids) => new Set([...ids].filter((id) => id !== runtime.id)));
       setUninstallTarget(null);
       refresh();
     } catch (error) {
