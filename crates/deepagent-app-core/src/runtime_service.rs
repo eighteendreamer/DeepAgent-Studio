@@ -36,6 +36,7 @@ use crate::dto::{RuntimeProgressDto, RuntimeStatusDto};
 
 mod migration;
 pub use migration::copy_legacy_runtime_dir;
+pub mod language_servers;
 
 #[path = "runtime_service/probe_cache.rs"]
 mod probe_cache;
@@ -112,6 +113,10 @@ impl Platform {
 pub enum ArchiveKind {
     /// A zip archive extracted into the destination subdir.
     Zip,
+    /// One named ZIP member, excluding unused editor/debug payloads.
+    ZipSingleFile,
+    /// Pinned tar.gz packages, each extracted under its declared file path.
+    TarGzBundle,
     /// A gzip-compressed tar archive extracted into the destination subdir.
     TarGz,
     /// An xz-compressed tar archive extracted into the destination subdir.
@@ -194,6 +199,14 @@ pub enum RuntimeKind {
 }
 
 impl RuntimeKind {
+    fn from_capability(capability: &str) -> Option<Self> {
+        match capability {
+            "node" => Some(Self::Node),
+            "python" => Some(Self::Python),
+            "java" => Some(Self::Java),
+            _ => None,
+        }
+    }
     fn command(self) -> &'static str {
         match self {
             Self::Node => "node",
@@ -374,9 +387,15 @@ impl RuntimeEntry {
     fn probe_is_compatible(&self, probe: &Path, probes: &RuntimeProbeCache) -> bool {
         let sdk = [RuntimeKind::Node, RuntimeKind::Python, RuntimeKind::Java]
             .into_iter()
-            .find(|kind| kind.managed_id() == self.id);
+            .find(|kind| {
+                kind.managed_id() == self.id
+                    || RuntimeKind::from_capability(&self.capability) == Some(*kind)
+            });
         match sdk {
             Some(_) => probes.inspect(probe, &Some(self.version.clone())).is_some(),
+            None if self.id == language_servers::LanguageServer::Rust.resource_id() => {
+                probes.inspect(probe, &None).is_some()
+            }
             None => probe.exists(),
         }
     }
@@ -688,6 +707,17 @@ impl RuntimeService {
         Some(root.join(probe))
     }
 
+    /// Existing user installations, without adopting a managed directory as local.
+    pub fn system_resource_dir(&self, id: &str) -> Option<PathBuf> {
+        let entry = self.registry.iter().find(|e| e.id == id)?;
+        if entry.capability == "computer-control" {
+            return None;
+        }
+        let usable = |probe: &Path| entry.probe_is_compatible(probe, &self.probes);
+        find_in_system_paths(&entry.probe, &entry.system_probe_paths, &usable)
+            .or_else(|| find_binary_on_path(&entry.probe, &usable))
+    }
+
     fn installed_location(&self, id: &str) -> Option<(PathBuf, &'static str)> {
         let entry = self.registry.iter().find(|e| e.id == id)?;
 
@@ -723,26 +753,8 @@ impl RuntimeService {
             }
         }
 
-        // Managed control providers never adopt arbitrary executables on PATH.
-        if entry.capability == "computer-control" {
-            return None;
-        }
-        // 2. Check system probe paths (winget / brew / apt / manual installs).
-        if !entry.system_probe_paths.is_empty() {
-            if let Some(dir) = find_in_system_paths(&entry.probe, &entry.system_probe_paths)
-                .filter(|dir| entry.probe_is_compatible(&dir.join(&entry.probe), &self.probes))
-            {
-                return Some((dir, "system"));
-            }
-        }
-
-        // 3. Check PATH lookup (works for any installed binary).
-        if let Some(dir) = find_binary_on_path(&entry.probe)
-            .filter(|dir| entry.probe_is_compatible(&dir.join(&entry.probe), &self.probes))
-        {
-            return Some((dir, "system"));
-        }
-        None
+        // Reuse the same usability check for every explicit/PATH candidate.
+        self.system_resource_dir(id).map(|dir| (dir, "system"))
     }
 
     /// Resolve a capability to its installed runtime dir (Tier R), or `None`
@@ -978,25 +990,21 @@ impl RuntimeService {
     }
 
     fn managed_runtime_candidates(&self, kind: RuntimeKind) -> Vec<PathBuf> {
-        let Some(entry) = self
-            .registry
+        self.registry
             .iter()
-            .find(|entry| entry.id == kind.managed_id())
-        else {
-            return Vec::new();
-        };
-        let probe = entry
-            .artifact()
-            .and_then(|artifact| artifact.probe.as_deref())
-            .unwrap_or(&entry.probe);
-        let Some(artifact) = entry.artifact() else {
-            return Vec::new();
-        };
-        self.lookup_roots
-            .iter()
-            .filter_map(|root| {
-                let executable = root.join(&artifact.dest_subdir).join(probe);
-                executable.is_file().then_some(executable)
+            .filter(|entry| {
+                entry.id == kind.managed_id()
+                    || RuntimeKind::from_capability(&entry.capability) == Some(kind)
+            })
+            .flat_map(|entry| {
+                entry.artifact().into_iter().flat_map(move |artifact| {
+                    self.lookup_roots.iter().filter_map(move |root| {
+                        let executable = root
+                            .join(&artifact.dest_subdir)
+                            .join(artifact.probe.as_deref().unwrap_or(&entry.probe));
+                        executable.is_file().then_some(executable)
+                    })
+                })
             })
             .collect()
     }
@@ -1238,7 +1246,7 @@ impl RuntimeService {
         let id = &entry.id;
         let cancel = &op.token;
         if !artifact.files.is_empty() {
-            self.install_multi_file_artifact(id, artifact, staging, op, progress)
+            self.install_multi_file_artifact(entry, artifact, staging, op, progress)
                 .await?;
             self.record_install(entry, artifact, &artifact.url, artifact.sha256.as_deref())?;
             return self
@@ -1307,6 +1315,12 @@ impl RuntimeService {
             ArchiveKind::TarXz => extract_tar_xz_into(&tmp, &dest_dir),
             ArchiveKind::Raw => copy_raw(&tmp, &dest_dir, &artifact.file_name),
             ArchiveKind::Installer => run_installer_silent(&tmp, &dest_dir),
+            ArchiveKind::ZipSingleFile => {
+                let stage = staging.join("payload");
+                extract_zip_member(&tmp, &stage, &artifact.file_name)?;
+                crate::plugin_service::replace_plugin_dir(&stage, &dest_dir, &self.active_root)
+            }
+            ArchiveKind::TarGzBundle => Err(CoreError::invalid("tar bundle requires pinned parts")),
         };
         install_result?;
         let probe = dest_dir.join(artifact.probe.as_deref().unwrap_or(&entry.probe));
@@ -1330,12 +1344,13 @@ impl RuntimeService {
 
     async fn install_multi_file_artifact(
         &self,
-        id: &str,
+        entry: &RuntimeEntry,
         artifact: &RuntimeArtifact,
         staging: &Path,
         op: &RuntimeDownload,
         progress: Arc<ProgressFn>,
     ) -> Result<()> {
+        let id = &entry.id;
         if !artifact_integrity_pinned(artifact) {
             return Err(CoreError::Other(format!(
                 "'{id}' does not have a pinned runtime snapshot - refusing to install"
@@ -1362,7 +1377,11 @@ impl RuntimeService {
             }
 
             let rel = safe_relative_path(&file.path)?;
-            let out = stage_dir.join(rel);
+            let out = if artifact.archive == ArchiveKind::TarGzBundle {
+                staging.join(format!("part-{}.tgz", completed))
+            } else {
+                stage_dir.join(&rel)
+            };
             if let Some(parent) = out.parent() {
                 std::fs::create_dir_all(parent)
                     .map_err(|e| CoreError::Other(format!("create model file parent: {e}")))?;
@@ -1389,22 +1408,27 @@ impl RuntimeService {
                 }
             }
 
-            completed = completed.saturating_add(file.size_bytes.unwrap_or_else(|| {
-                std::fs::metadata(&out)
-                    .map(|meta| meta.len())
-                    .unwrap_or_default()
-            }));
+            let downloaded_bytes = std::fs::metadata(&out)
+                .map(|meta| meta.len())
+                .map_err(|e| CoreError::other(format!("inspect downloaded runtime part: {e}")))?;
+            if artifact.archive == ArchiveKind::TarGzBundle {
+                extract_tar_gz_into(&out, &stage_dir.join(&rel))?;
+                std::fs::remove_file(&out)
+                    .map_err(|e| CoreError::other(format!("clean downloaded runtime part: {e}")))?;
+            }
+            completed = completed.saturating_add(file.size_bytes.unwrap_or(downloaded_bytes));
             progress(completed, total);
         }
 
-        op.begin_installing()?;
-        let _ = std::fs::remove_dir_all(&dest_dir);
-        if let Some(parent) = dest_dir.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| CoreError::Other(format!("create runtime parent: {e}")))?;
+        if artifact.archive == ArchiveKind::TarGzBundle {
+            let probe = safe_relative_path(artifact.probe.as_deref().unwrap_or(&entry.probe))?;
+            if !stage_dir.join(probe).is_file() {
+                return Err(CoreError::other(format!("language bundle '{id}' is missing its launch entry; previous installation preserved")));
+            }
         }
-        std::fs::rename(&stage_dir, &dest_dir)
-            .map_err(|e| CoreError::Other(format!("install runtime directory: {e}")))?;
+        op.begin_installing()?;
+        // Reuse the existing managed-directory rollback boundary.
+        crate::plugin_service::replace_plugin_dir(&stage_dir, &dest_dir, &self.active_root)?;
         Ok(())
     }
 }
@@ -1803,18 +1827,18 @@ fn shell_execute_path(path: &Path) -> PathBuf {
 /// Search for a binary on the system PATH by iterating the PATH environment
 /// variable directly (no subprocess — avoids console window flashing on
 /// Windows). Returns the parent directory of the found binary.
-fn find_binary_on_path(binary_name: &str) -> Option<PathBuf> {
+fn find_binary_on_path(binary_name: &str, usable: &impl Fn(&Path) -> bool) -> Option<PathBuf> {
     let path_env = std::env::var_os("PATH")?;
     for dir in std::env::split_paths(&path_env) {
         let candidate = dir.join(binary_name);
-        if candidate.is_file() {
+        if candidate.is_file() && usable(&candidate) {
             return Some(dir);
         }
         // On Windows also try with `.exe` extension if not already present.
         #[cfg(target_os = "windows")]
         if !binary_name.ends_with(".exe") {
             let candidate_exe = dir.join(format!("{binary_name}.exe"));
-            if candidate_exe.is_file() {
+            if candidate_exe.is_file() && usable(&candidate_exe) {
                 return Some(dir);
             }
         }
@@ -1824,10 +1848,14 @@ fn find_binary_on_path(binary_name: &str) -> Option<PathBuf> {
 
 /// Search for a binary in a list of explicit filesystem paths.
 /// Returns the first directory that contains the probe file.
-fn find_in_system_paths(probe: &str, paths: &[String]) -> Option<PathBuf> {
+fn find_in_system_paths(
+    probe: &str,
+    paths: &[String],
+    usable: &impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
     for path_str in paths {
         let dir = expand_system_probe_path(path_str);
-        if dir.join(probe).is_file() {
+        if dir.join(probe).is_file() && usable(&dir.join(probe)) {
             return Some(dir);
         }
     }
@@ -2058,6 +2086,32 @@ fn extract_zip_into(zip_path: &Path, dest_dir: &Path) -> Result<()> {
                 .map_err(|e| CoreError::Other(format!("write file: {e}")))?;
         }
     }
+    Ok(())
+}
+
+fn extract_zip_member(zip_path: &Path, dest_dir: &Path, file_name: &str) -> Result<()> {
+    let relative = safe_relative_path(file_name)?;
+    let file = std::fs::File::open(zip_path)
+        .map_err(|e| CoreError::other(format!("open language server archive: {e}")))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|e| CoreError::other(format!("read language server archive: {e}")))?;
+    let mut entry = archive
+        .by_name(file_name)
+        .map_err(|e| CoreError::other(format!("language server member missing: {e}")))?;
+    if entry.is_dir() || entry.enclosed_name().as_deref() != Some(relative.as_path()) {
+        return Err(CoreError::invalid("invalid language server archive member"));
+    }
+    let target = dest_dir.join(relative);
+    std::fs::create_dir_all(
+        target
+            .parent()
+            .ok_or_else(|| CoreError::invalid("language server destination missing"))?,
+    )
+    .map_err(|e| CoreError::other(format!("create language server destination: {e}")))?;
+    let mut file = std::fs::File::create(&target)
+        .map_err(|e| CoreError::other(format!("create language server executable: {e}")))?;
+    std::io::copy(&mut entry, &mut file)
+        .map_err(|e| CoreError::other(format!("extract language server executable: {e}")))?;
     Ok(())
 }
 
@@ -2392,7 +2446,7 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
         ),
     ]);
 
-    vec![
+    let mut entries=vec![
         crate::computer_control::resource::entry(),
         RuntimeEntry {
             id: "node-24".to_string(),
@@ -2583,7 +2637,9 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
                 "C:\\Program Files\\LibreOffice\\program".to_string(),
             ],
         },
-    ]
+    ];
+    entries.extend(language_servers::entries());
+    entries
 }
 
 /// Build a per-platform artifact map from `(platform, url, dest, file, archive)`

@@ -20,7 +20,7 @@ import { Input } from "../shadcn/input";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "../shadcn/item";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../shadcn/tooltip";
 
-const groups = ["运行环境", "电脑控制", "语音输入", "多媒体与文档", "其他资源"] as const;
+const groups = ["运行环境", "语言服务", "电脑控制", "语音输入", "多媒体与文档", "其他资源"] as const;
 type ResourceGroup = typeof groups[number];
 
 const resourceVisuals: Partial<Record<string, readonly [ResourceGroup, string]>> = {
@@ -37,6 +37,7 @@ const resourceVisuals: Partial<Record<string, readonly [ResourceGroup, string]>>
 };
 
 function resourceVisual(runtime: RuntimeStatus): readonly [ResourceGroup, string?] {
+  if (runtime.capability === "language-server") return ["语言服务"];
   return resourceVisuals[runtime.capability] ?? ["其他资源"];
 }
 

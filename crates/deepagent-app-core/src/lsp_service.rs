@@ -12,7 +12,7 @@ use deepagent_tools::ToolExecutionContext;
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     ops::ControlFlow,
     path::{Path, PathBuf},
     process::Stdio,
@@ -21,7 +21,10 @@ use std::{
 };
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
+mod managed;
+mod readiness;
 mod wire;
+use crate::runtime_service::language_servers::LanguageServer;
 
 /// Explicit host configuration, following Claude Code's extension mapping.
 #[derive(Debug, Clone, Deserialize)]
@@ -43,6 +46,7 @@ pub struct LspService {
     root: PathBuf,
     servers: BTreeMap<String, LspServerConfig>,
     runtime: Option<Arc<crate::RuntimeBroker>>,
+    auto: BTreeSet<LanguageServer>,
 }
 impl LspService {
     /// Validate configuration without probing executables or launching servers.
@@ -88,7 +92,16 @@ impl LspService {
             root: root.as_ref().to_path_buf(),
             servers,
             runtime,
+            auto: BTreeSet::new(),
         })
+    }
+
+    /// Enable host presets without probing or spawning anything during run preparation.
+    pub fn with_auto_detection(mut self, allowed: BTreeSet<LanguageServer>) -> Self {
+        if self.runtime.is_some() {
+            self.auto = allowed;
+        }
+        self
     }
 
     async fn execute(&self, query: LspQuery, context: &ToolExecutionContext) -> Result<Value> {
@@ -101,23 +114,25 @@ impl LspService {
                 .unwrap_or_default()
         )
         .to_ascii_lowercase();
-        let (name, config, language) = self
-            .servers
-            .iter()
-            .find_map(|(name, config)| {
-                config
-                    .extension_to_language
-                    .iter()
-                    .find(|(e, _)| e.eq_ignore_ascii_case(&extension))
-                    .map(|(_, language)| (name, config, language.clone()))
-            })
+        let configured = self.servers.iter().find_map(|(name, config)| {
+            config
+                .extension_to_language
+                .iter()
+                .find(|(e, _)| e.eq_ignore_ascii_case(&extension))
+                .map(|(_, language)| (name.clone(), config.clone(), language.clone()))
+        });
+        let automatic =
+            LanguageServer::for_path(&query.path).filter(|kind| self.auto.contains(kind));
+        let name = configured
+            .as_ref()
+            .map(|(name, _, _)| name.clone())
+            .or_else(|| automatic.map(|kind| kind.name().into()))
             .ok_or_else(|| {
                 CoreError::invalid("no host-configured language server for this extension")
             })?;
         let root = self.root.clone();
         let runtime = self.runtime.clone();
-        let config = config.clone();
-        let options = config.initialization_options.clone();
+        let source = query.path.clone();
         let launch = context.child();
         let _launch_drop = launch.cancellation_token().drop_guard();
         let deadline = tokio::time::Instant::now() + context.timeout();
@@ -125,9 +140,34 @@ impl LspService {
             if launch.is_cancelled() {
                 return Err(CoreError::other("LSP cancelled before runtime resolution"));
             }
+            let (config, language, scratch) = match configured {
+                Some((_, config, language)) => (config, language, None),
+                None => {
+                    let kind = automatic
+                        .ok_or_else(|| CoreError::invalid("automatic LSP selection missing"))?;
+                    let resolved = managed::resolve(
+                        kind,
+                        &source,
+                        &root,
+                        runtime
+                            .as_deref()
+                            .ok_or_else(|| CoreError::invalid("runtime broker unavailable"))?,
+                    )?;
+                    (
+                        resolved.config,
+                        kind.language_id(&source).to_owned(),
+                        resolved.scratch,
+                    )
+                }
+            };
+            let options = config.initialization_options.clone();
             let (program, env) = match runtime {
                 Some(runtime) => (
-                    runtime.resolve_command(&config.command, Some(&root))?,
+                    if Path::new(&config.command).is_absolute() {
+                        PathBuf::from(&config.command)
+                    } else {
+                        runtime.resolve_command(&config.command, Some(&root))?
+                    },
                     runtime.build_process_environment(Some(&root)),
                 ),
                 None => (PathBuf::from(config.command), BTreeMap::new()),
@@ -144,10 +184,12 @@ impl LspService {
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .kill_on_drop(true);
-            Process::spawn(&mut command)
-                .map_err(|e| CoreError::other(format!("launch configured LSP server: {e}")))
+            let mut process = Process::spawn(&mut command)
+                .map_err(|e| CoreError::other(format!("launch configured LSP server: {e}")))?;
+            process.scratch = scratch;
+            Ok::<_, CoreError>((process, language, options))
         });
-        let mut process = tokio::select! {
+        let (mut process, language, options) = tokio::select! {
             biased;
             _=context.cancelled()=>return Err(CoreError::other("LSP cancelled before launch completed")),
             _=tokio::time::sleep_until(deadline)=>return Err(CoreError::other("LSP launch timed out")),
@@ -179,8 +221,13 @@ impl LspService {
             )
             .await
         }));
+        let (status, mut readiness) = tokio::sync::watch::channel(None);
         let (mainloop, server) = async_lsp::MainLoop::new_client(|_| {
-            let mut router = Router::new(());
+            let mut router = Router::new(status);
+            router.notification::<readiness::ServerStatusNotification>(|status, params| {
+                status.send_replace(Some(params));
+                ControlFlow::Continue(())
+            });
             router.unhandled_notification(|_, _| ControlFlow::Continue(()));
             router.request::<req::WorkspaceConfiguration, _>(|_, params| async move {
                 Ok(vec![Value::Null; params.items.len()])
@@ -203,7 +250,7 @@ impl LspService {
                 Ok(Ok(()))=>"LSP server closed stdout before responding".into(),
                 Err(_)=>"LSP framed input task failed".into(),
             })),
-            result=self.request(&server,query,language,options)=>result,
+            result=self.request(&server,query,language,options,&mut readiness)=>result,
         };
         // On success shutdown/exit must actually flush before we return.
         if result.is_ok() {
@@ -240,6 +287,7 @@ impl LspService {
         query: LspQuery,
         language: String,
         options: Option<Value>,
+        readiness: &mut tokio::sync::watch::Receiver<Option<readiness::ServerStatus>>,
     ) -> Result<Value> {
         let root_uri = lsp::Url::from_directory_path(&self.root)
             .map_err(|_| CoreError::invalid("invalid LSP workspace path"))?;
@@ -254,6 +302,11 @@ impl LspService {
                 }]),
                 initialization_options: options,
                 capabilities: lsp::ClientCapabilities {
+                    window: Some(lsp::WindowClientCapabilities {
+                        work_done_progress: Some(true),
+                        ..Default::default()
+                    }),
+                    experimental: Some(serde_json::json!({"serverStatusNotification":true})),
                     general: Some(lsp::GeneralClientCapabilities {
                         position_encodings: Some(vec![lsp::PositionEncodingKind::UTF16]),
                         ..Default::default()
@@ -287,6 +340,18 @@ impl LspService {
                 },
             })
             .map_err(lsp_error)?;
+        // rust-analyzer may answer workspace/symbol with [] before loading the
+        // workspace. Its documented quiescent notification is the readiness
+        // boundary, not a delay or a retry of a possibly legitimate empty result.
+        // Parsing one document does not require the project's semantic index.
+        if initialized
+            .server_info
+            .as_ref()
+            .is_some_and(|info| info.name == "rust-analyzer")
+            && !matches!(query.operation, LspOperation::DocumentSymbols)
+        {
+            readiness::wait(readiness).await?;
+        }
         let position = serde_json::json!({"textDocument":{"uri":uri},"position":{"line":query.line,"character":query.character}});
         macro_rules! request {
             ($method:ty,$params:expr) => {
@@ -343,18 +408,24 @@ struct Process {
     child: tokio::process::Child,
     #[cfg(windows)]
     job: deepagent_mcp::transports::stdio::ProcessJob,
+    scratch: Option<tempfile::TempDir>,
 }
 impl Process {
     fn spawn(command: &mut tokio::process::Command) -> std::io::Result<Self> {
         #[cfg(windows)]
         {
             let (child, job) = deepagent_mcp::transports::stdio::ProcessJob::spawn(command)?;
-            Ok(Self { child, job })
+            Ok(Self {
+                child,
+                job,
+                scratch: None,
+            })
         }
         #[cfg(not(windows))]
         {
             Ok(Self {
                 child: command.spawn()?,
+                scratch: None,
             })
         }
     }

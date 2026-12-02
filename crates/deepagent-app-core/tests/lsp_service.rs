@@ -11,17 +11,18 @@ fn fixture_mode(mode: &str) -> (tempfile::TempDir, LspTool) {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("lsp-fixture.cjs");
     std::fs::write(&script,r#"
-const fs=require('node:fs');let buffer=Buffer.alloc(0),ready=false,opened=false;
+const fs=require('node:fs');let buffer=Buffer.alloc(0),ready=false,opened=false,indexed=false;
 const children=process.platform==='win32'?[require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'}).pid]:[];
 fs.writeFileSync('owned-pids',JSON.stringify([process.pid,...children]));
 const reply=(id,result)=>{const body=JSON.stringify({jsonrpc:'2.0',id,result});process.stdout.write('Content-Length: '+Buffer.byteLength(body)+'\r\n\r\n'+body);};
+const status=quiescent=>{const body=JSON.stringify({jsonrpc:'2.0',method:'experimental/serverStatus',params:{health:'ok',quiescent}});process.stdout.write('Content-Length: '+Buffer.byteLength(body)+'\r\n\r\n'+body);};
 process.stdin.on('data',data=>{buffer=Buffer.concat([buffer,data]);while(true){const end=buffer.indexOf('\r\n\r\n');if(end<0)return;const size=Number(/Content-Length: (\d+)/i.exec(buffer.subarray(0,end).toString())[1]);if(buffer.length<end+4+size)return;const req=JSON.parse(buffer.subarray(end+4,end+4+size));buffer=buffer.subarray(end+4+size);
  fs.appendFileSync('observed-methods',req.method+'\n');
- if(req.method==='initialize')reply(req.id,{capabilities:{hoverProvider:true,definitionProvider:true,referencesProvider:true,implementationProvider:true,workspaceSymbolProvider:true,documentSymbolProvider:true,textDocumentSync:1}});
- else if(req.method==='initialized')ready=true;
+ if(req.method==='initialize')reply(req.id,{serverInfo:{name:process.argv[2].startsWith('index')?'rust-analyzer':'fixture'},capabilities:{hoverProvider:true,definitionProvider:true,referencesProvider:true,implementationProvider:true,workspaceSymbolProvider:true,documentSymbolProvider:true,textDocumentSync:1}});
+ else if(req.method==='initialized'){ready=true;if(process.argv[2].startsWith('index')){status(false);if(process.argv[2]==='index')setTimeout(()=>{indexed=true;status(true);},80);}}
  else if(req.method==='textDocument/didOpen'){if(!ready)throw Error('not initialized');opened=true;}
  else if(req.method==='textDocument/hover'){if(!opened)throw Error('document not open');if(process.argv[2]==='oversize')process.stdout.write('Content-Length: 1073741824\r\n\r\n');else if(process.argv[2]!=='stall')reply(req.id,{contents:{kind:'plaintext',value:'fixture documentation'}});}
- else if(['textDocument/definition','textDocument/references','textDocument/implementation','textDocument/documentSymbol','workspace/symbol'].includes(req.method)){if(!opened)throw Error('document not open');if(req.method==='textDocument/references'&&req.params.context.includeDeclaration!==true)throw Error('missing reference context');reply(req.id,[]);}
+ else if(['textDocument/definition','textDocument/references','textDocument/implementation','textDocument/documentSymbol','workspace/symbol'].includes(req.method)){if(!opened)throw Error('document not open');if(req.method==='textDocument/references'&&req.params.context.includeDeclaration!==true)throw Error('missing reference context');reply(req.id,req.method==='workspace/symbol'&&indexed?[{name:'indexed_target',kind:12,location:{uri:require('node:url').pathToFileURL(require('node:path').resolve('main.rs')).href,range:{start:{line:0,character:0},end:{line:0,character:1}}}}]:[]);}
  else if(req.method==='shutdown')reply(req.id,null);
  else if(req.method==='exit')process.exit(0);
 }});
@@ -40,6 +41,44 @@ process.stdin.on('data',data=>{buffer=Buffer.concat([buffer,data]);while(true){c
     .unwrap();
     let tool = LspTool::new(WorkspaceRoot::new(dir.path()), Arc::new(service));
     (dir, tool)
+}
+
+#[tokio::test]
+async fn semantic_queries_wait_for_rust_analyzer_workspace_readiness() {
+    let (dir, tool) = fixture_mode("index");
+    let output = tool
+        .invoke_with_context(
+            json!({"operation":"workspace_symbols","path":"main.rs","query":"indexed_target"}),
+            ToolExecutionContext::default().with_timeout(Duration::from_secs(5)),
+        )
+        .await
+        .unwrap();
+    assert!(
+        output.value["result"]
+            .to_string()
+            .contains("indexed_target"),
+        "{output:?}"
+    );
+    assert_owned_processes_exited(dir.path());
+}
+
+#[tokio::test]
+async fn indexing_is_bounded_by_the_query_deadline_and_reaps_the_tree() {
+    let (dir, tool) = fixture_mode("index-stall");
+    let error = tool
+        .invoke_with_context(
+            json!({"operation":"workspace_symbols","path":"main.rs","query":"target"}),
+            ToolExecutionContext::default().with_timeout(Duration::from_millis(500)),
+        )
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("timed out"), "{error}");
+    let observed = std::fs::read_to_string(dir.path().join("observed-methods")).unwrap();
+    assert!(
+        !observed.lines().any(|line| line == "workspace/symbol"),
+        "{observed}"
+    );
+    assert_owned_processes_exited(dir.path());
 }
 
 #[tokio::test]
@@ -216,5 +255,51 @@ async fn real_rust_analyzer_returns_document_symbols() {
     assert!(
         result.value["result"].to_string().contains("greet"),
         "actual server must analyze the source: {result:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires verified rust-analyzer; indexes a synthetic 512-module project"]
+async fn real_rust_analyzer_indexes_a_large_workspace_before_returning_workspace_symbols() {
+    let program = std::env::var("DEEPAGENT_TEST_RUST_ANALYZER").expect("verified executable path");
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("src")).unwrap();
+    std::fs::write(dir.path().join("Cargo.toml"),"[package]\nname=\"deepagent_large_lsp_fixture\"\nversion=\"0.1.0\"\nedition=\"2021\"\n[workspace]\n").unwrap();
+    let mut root = String::new();
+    for index in 0..512 {
+        root.push_str(&format!("pub mod module_{index};\n"));
+        let mut source = String::new();
+        for function in 0..64 {
+            source.push_str(&format!(
+                "pub fn indexed_{index}_{function}() -> i32 {{ {function} }}\n"
+            ));
+        }
+        if index == 511 {
+            source.push_str("pub fn needle_index_target() -> i32 { 42 }\n");
+        }
+        std::fs::write(dir.path().join(format!("src/module_{index}.rs")), source).unwrap();
+    }
+    std::fs::write(dir.path().join("src/lib.rs"), root).unwrap();
+    let config =
+        serde_json::from_value(json!({"command":program,"extensionToLanguage":{".rs":"rust"}}))
+            .unwrap();
+    let backend = LspService::new(
+        dir.path(),
+        [("rust".into(), config)].into_iter().collect(),
+        None,
+    )
+    .unwrap();
+    let tool = LspTool::new(WorkspaceRoot::new(dir.path()), Arc::new(backend));
+    let start = std::time::Instant::now();
+    let output=tool.invoke_with_context(json!({"operation":"workspace_symbols","path":"src/lib.rs","query":"needle_index_target"}),ToolExecutionContext::default().with_timeout(Duration::from_secs(60))).await.unwrap();
+    assert!(
+        output.value["result"]
+            .to_string()
+            .contains("needle_index_target"),
+        "an empty early index must not be presented as the final result: {output:?}"
+    );
+    println!(
+        "512 modules / 32769 functions indexed in {:?}",
+        start.elapsed()
     );
 }

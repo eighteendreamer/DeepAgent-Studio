@@ -139,7 +139,13 @@ impl Render for ResourcesPage {
             })
             .cloned()
             .collect::<Vec<_>>();
-        for category in ["运行环境", "语音输入", "多媒体与文档", "其他资源"] {
+        for category in [
+            "运行环境",
+            "语言服务",
+            "语音输入",
+            "多媒体与文档",
+            "其他资源",
+        ] {
             let mut list = div().flex().flex_col().gap_2();
             let mut count = 0;
             for r in visible.iter().filter(|r| group(&r.capability) == category) {
@@ -182,6 +188,7 @@ impl Render for ResourcesPage {
 pub(super) fn group(capability: &str) -> &'static str {
     match capability {
         "node" | "python" | "java" => "运行环境",
+        "language-server" => "语言服务",
         "speech-model" | "speech-engine" => "语音输入",
         "video-media-tools" | "doc-convert" | "pdf-render" | "office-suite" => "多媒体与文档",
         _ => "其他资源",

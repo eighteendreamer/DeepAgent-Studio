@@ -130,3 +130,46 @@
 - `cargo fmt --all -- --check`：当前工作区通过。前端 `check-tool-presentation.test.cjs` 10/10，通过实际生产投影及已有行展开测试；可用 Node 直接执行 `tsc --noEmit`、`vite build` 通过。Vite 仍报告依赖 externalization / chunk size 警告，未做桌面实机 UI 验收。
 - 完整 `pnpm build` 在旧 Node v24.18.1 绑定处失败，未修改机器配置或重新安装用户环境；上述类型与生产构建是直接执行对应入口的结果，不将其描述为完整 pnpm 流水线通过。
 - strict Clippy 已运行但未通过：先被 `loop_engine.rs` 的既有 type_complexity 阻塞；加 `--no-deps` 检查本轮相关 crate 后，AppCore 仍有 `mcp_preparation/server_startup.rs`、`subagent_view.rs`、`computer_control/native/windows.rs`、`computer_control/native.rs` 的既有告警。没有修改这些文件、加 lint allow 或绕过门禁。本轮没有宣称全量 lint / 全量测试通过。
+
+## 第三批：四语言资源管理与大型索引
+
+本节更新第二批“需手写配置”的首版边界。Rust、TS/JS、Python、Java 现在由同一 RuntimeService 目录管理，Tauri 与 GPUI 的原资源页增加“语言服务”分类；没有新增下载服务、工具注册表或审批机制。
+
+- 启动 run 时只生成语言选择配置，不检测环境、扫描缓存、联网、启动服务器或预热索引。首次真正调用 `lsp` 才在阻塞任务里解析可执行文件并启动。
+- 显式 user / managed `lspServers` 优先；项目配置不能提供服务器代码。用户层 `{ "lspServers": null }` 禁用全部自动服务；`{ "lspServers": { "python": null } }` 禁用该自动默认。变更在下一次 run 生效。
+- 自动模式优先主机安装：Rust 使用可运行的 PATH 服务器；TS/Python 识别主机全局 npm 包；Java 识别 `JDTLS_HOME`。不采用项目目录中的服务器包。失效 shim 不应阻断后续候选。
+- 缺失资源时明确报告资源 ID，在“设置 → 按需下载资源”点下载；工具调用不隐式联网安装。下载、校验、取消、失败重试、卸载与安装账本均使用原 RuntimeService。所有发行包固定 SHA-256；TS 的服务器和编译器分包验证并一起发布。
+- TS / Pyright 共用现有 RuntimeBroker 的 Node；JDT LS 使用 Java ≥25，本机版本不兼容时可安装同目录中的 `jdk-25`，不改系统 PATH / JAVA_HOME，也不替换原 JDK17。
+- 进程按调用持有，成功 shutdown / exit，取消或超时回收 Windows Job Object 进程树。Java 配置与工作数据放在独立临时目录，结束清理；初版仍不复用跨调用索引。这样没有常驻服务器，但连续语义查询仍承担冷索引成本。
+- 大型 Rust 索引曾真实返回空成功结果。依据固定版本的官方 `experimental/serverStatus` / `serverStatusNotification` / `quiescent` 扩展，语义查询等待后台就绪；只解析文档符号无需等待全项目索引。等待受同一个工具 deadline / cancellation 管控，不通过固定睡眠或重试空结果伪装就绪。其他服务器没有被套用 Rust 扩展。
+- 权限边界保持第二批：仅本地 Direct 主 run；ReadOnly + ShellSafe / High 风险；拒绝 applyEdit，不提升服务器权限，不从隔离或远程环境回退宿主。
+
+### 固定发行版与体积
+
+以下是 Windows x64 发行资源实测；MiB = 1,048,576 字节，安装大小为文件内容合计，不含文件系统分配开销和项目索引。
+
+|资源|固定版本|下载|安装|额外运行环境|
+|---|---|---:|---:|---|
+|rust-analyzer|2026-11-30|17.3 MiB|38.2 MiB|项目 Rust toolchain / Cargo|
+|typescript-language-server + TypeScript|6.1.0 + 6.0.3|4.8 MiB|25.6 MiB|Node ≥22.22.2|
+|Pyright|1.1.414|4.0 MiB|18.6 MiB|Node ≥14；项目 Python 环境用于包解析|
+|Eclipse JDT LS|1.63.0|48.8 MiB|52.3 MiB|Java ≥25|
+|Temurin JDK25（可选）|25.0.5.1+2|134.7 MiB|290.1 MiB|仅本机缺兼容 Java 时安装|
+
+四服务器合计下载约 74.9 MiB，安装约 134.6 MiB；Rust 不安装 PDB。Node 为共享 SDK，按已有资源目录另计。磁盘体积不是常驻内存；本地 Java 启动策略设堆上限 1 GiB，不代表 JVM 进程的内存上限。当前 Rust / Java / JDK25 提供 Windows x64 下载资源；TS/Python 包为可移植 JS 分发，其他平台的真实桌面验收未完成。
+
+### 查证与验收
+
+参考 Claude Code `services/lsp/LSPServerInstance.ts` 的生命周期与初始化边界、async-lsp 0.2.4 `examples/client_builder.rs` 的索引等待示例；扩展字段核对 [固定版 rust-analyzer 协议说明](https://github.com/rust-lang/rust-analyzer/blob/2026-11-30/docs/book/src/contributing/lsp-extensions.md#server-status)。TS 版本选择依据 [官方服务器说明](https://github.com/typescript-language-server/typescript-language-server)，固定 TypeScript 6 的 tsserver；Java 参数核对 [Eclipse 官方说明](https://github.com/eclipse-jdtls/eclipse.jdt.ls) 和发行包自带 `bin/jdtls.py`；JDK 固定 Adoptium 发行包。
+
+TDD 与真实验收记录：
+
+1. catalog / 新解压类型、自动语言选择方法先 RED，再实现。四种实际发行包经真实安装器、SHA 校验和账本写入后，以空手写配置查询真实符号全部通过：Rust 5.89s、TS 1.39s、Python 0.86s、Java 10.16s。这里是小样本冷查询，不是大型项目性能保证。
+2. TS 真服务器 initialize 失败，定位 Windows 混合路径分隔符令 tsserver 找不到 package.json；规范化 compiler 路径后真实复测通过。
+3. 512 模块、32,769 函数的 Rust 项目首次 workspace_symbols 返回空数组，RED；补后台就绪等待后约 56.6s 找到最后模块目标函数。全部 8 项 LSP 集成测试通过，包括就绪等待超时、六类请求、取消、帧长度拒绝、父子进程退出及真实解析。
+4. 本机首候选失效、第二候选可用的测试先 RED；探测规则改为逐候选验证可用性，同一规则服务自动启动与资源状态。
+5. 不完整语言包先 RED（安装返回成功但缺入口）；入口在 staging 中验证通过才发布。缺入口与第二分包 hash 错误均保留旧安装、清理临时目录，回归通过。
+6. 最终三个集成目标共 15/15 通过，真实四服务器与大型索引都以 `--include-ignored` 实际执行。大型 Rust 项目末轮复测 8.25s，首轮修复验证 56.6s；服务器仍按调用重启，差异包含系统/工具链缓存，不能据此承诺固定首次索引耗时。根 workspace 格式、GPUI workspace 格式、前端资源可用性 4/4、可用 Node 直接执行的 `tsc --noEmit` / Vite 生产构建通过；Vite 保留外部依赖与 chunk 警告。
+7. AppCore `run_config::` 18/18、同一库测试产物的 `runtime_service::` 32 项（另 1 个 child-entry 按设计 ignored）和 `run_assembler::prepared_tools::tests::` 3/3 通过。严格 Clippy `-p deepagent-app-core --lib --no-deps -- -D warnings` 仍被第二批已记录的同 4 项既有告警阻塞；本轮文件未报告告警，没有加 allow 绕过。
+8. `cargo test --workspace --exclude async-openai-macros --offline -j 1 --lib lsp_ -- --test-threads=1` 通过，库目标编译、名称筛选后的 2 项配置边界实际执行。排除项沿用第二批的参考依赖 DLL 限制；没有把名称筛选当作完整 workspace 测试。
+9. 正常 GPUI 工作区构建成功；同步独立 Cargo.lock 后 `cargo build --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 1` 再次通过，仅保留原 LNK4098 提示。computer-use 在独立 data root / cwd 的实际窗口中验证四语言分组、中文搜索、已安装筛选；移开临时 Rust 二进制后刷新从 1 项变为 0 项，恢复后刷新又为 1 项。UI 没有执行真实下载/安装/卸载，发行包安装由前述真实后端验收覆盖。窗口正常退出，stderr 无错误；正式入口未切换。

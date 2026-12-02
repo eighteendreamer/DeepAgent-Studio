@@ -339,15 +339,18 @@ impl RunAssembler<'_> {
             environment.local_execution_mode,
         );
         let lsp_tool = if host_process_tools {
-            let servers = environment.config.lsp_servers()?;
-            if servers.is_empty() {
+            let configuration = environment.config.lsp_configuration()?;
+            if configuration.servers.is_empty()
+                && (self.runtime_broker.is_none() || configuration.auto.is_empty())
+            {
                 None
             } else {
                 let backend = crate::lsp_service::LspService::new(
                     root,
-                    servers,
+                    configuration.servers,
                     self.runtime_broker.clone(),
-                )?;
+                )?
+                .with_auto_detection(configuration.auto);
                 Some(Arc::new(deepagent_builtins::lsp_tools::LspTool::new(
                     deepagent_builtins::WorkspaceRoot::new(root).with_access(environment.access),
                     Arc::new(backend),

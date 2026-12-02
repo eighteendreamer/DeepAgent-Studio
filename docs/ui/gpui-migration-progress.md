@@ -1117,3 +1117,10 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - 日志在 `.tmp/gpui-context-r050/`：`context-final.log`、各筛选 `*-verified.log`、`clippy-verified.log`、`fmt-verified.log`、`build-retry.log`；原生运行日志在 native/。本次测试/Clippy 使用命令级应用 opt-level=0/test incremental，默认构建未使用覆盖；未改 Cargo profiles。未修改共享 Rust 后端或旧 TypeScript/Tauri 契约，未重复根 workspace、旧 Tauri/Vite 全量构建。
 
 保留项：P7/P8 和本地文件操作的原有缺口不变；本轮仅调整右键菜单与终端标签。原 Tauri/React 入口保留，生产入口未切换，桌宠继续暂缓。
+
+## LSP 四语言资源接入（2026-12-02）
+
+- 原“按需下载资源”页增加语言服务分组，显示 rust-analyzer、TypeScript/JavaScript、Pyright、JDT LS；JDK25 在运行环境分组。继续使用共享 RuntimeService 的目录、校验下载、进度、取消、安装账本和卸载，不新增原生服务或持久化。
+- 同步独立 Cargo.lock，使原生宿主包含共享后端已经采用的 async-lsp / diffy / rmcp 依赖。正常工作区 `cargo build --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 1` 和本工作区格式检查通过；保留原 LNK4098 提示，没有改 profile 或复用其他 checkout 的 target。
+- computer-use 在新构建、独立 data root / cwd 上实测四语言分组、中文搜索、已安装筛选和手动刷新。临时 Rust 二进制移开后刷新为 0 项，恢复后刷新为 1 项；窗口正常退出，stderr 无错误。未在 UI 点击下载、安装或卸载，实际四服务器发行包的安装、校验、账本及查询由共享后端真实集成测试覆盖。临时数据目录的清理被自动审批拒绝（blocked by policy），保留在 `target/lsp-gpui-acceptance/data`；测试进程已退出。
+- 自动检测只在 LSP 工具实际调用时进行，未加入每轮准备、页面 render 或常驻预热。当前每次查询仍拥有并回收服务器，不复用跨调用索引；Java 临时工作区随进程结束清理。权限、可信配置和完整测试边界见 [工具升级记录](../plans/2026-12-02-tool-runtime-upgrade.md#第三批四语言资源管理与大型索引)。正式入口保持原状，本项不代表 GPUI 整体切换。

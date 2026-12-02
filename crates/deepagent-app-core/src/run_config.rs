@@ -28,13 +28,21 @@ pub(crate) struct RunHookDefinitions {
     pub(crate) project: HookDefinitions,
 }
 
+pub(crate) struct LspConfiguration {
+    pub(crate) servers: std::collections::BTreeMap<String, crate::lsp_service::LspServerConfig>,
+    pub(crate) auto:
+        std::collections::BTreeSet<crate::runtime_service::language_servers::LanguageServer>,
+}
+
 impl RunConfigOverlay {
     /// Executable configuration requires a host origin; merged project values
     /// cannot replace commands even when the project has higher precedence.
-    pub(crate) fn lsp_servers(
-        &self,
-    ) -> Result<std::collections::BTreeMap<String, crate::lsp_service::LspServerConfig>> {
+    pub(crate) fn lsp_configuration(&self) -> Result<LspConfiguration> {
         let mut servers = std::collections::BTreeMap::new();
+        use crate::runtime_service::language_servers::LanguageServer;
+        let mut auto = LanguageServer::ALL
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>();
         for layer in &self.layers {
             let Some(value) = layer.value.get("lspServers") else {
                 continue;
@@ -45,6 +53,7 @@ impl RunConfigOverlay {
             }
             if value.is_null() {
                 servers.clear();
+                auto.clear();
                 continue;
             }
             let configs = value.as_object().ok_or_else(|| {
@@ -53,6 +62,12 @@ impl RunConfigOverlay {
             for (name, config) in configs {
                 if config.is_null() {
                     servers.remove(name);
+                    if let Some(kind) = LanguageServer::ALL
+                        .into_iter()
+                        .find(|kind| kind.name() == name)
+                    {
+                        auto.remove(&kind);
+                    }
                     continue;
                 }
                 let config = serde_json::from_value(config.clone()).map_err(|e| {
@@ -61,7 +76,7 @@ impl RunConfigOverlay {
                 servers.insert(name.clone(), config);
             }
         }
-        Ok(servers)
+        Ok(LspConfiguration { servers, auto })
     }
 
     pub(crate) fn verification_policy(
