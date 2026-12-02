@@ -21,7 +21,7 @@ const { ProcessDisclosureStore, advanceTurnActivity, turnEpoch, projectTurnProgr
 const { deriveTurnSections } = load(timeline + "deriveTurnSections.ts");
 const { chatMessagesToBlocks } = load(timeline + "chatMessageMapper.ts");
 const { groupTurns, stableTurnKey } = load(timeline + "groupTurns.ts");
-const { syncFileDraftParts, upsertTimelineTool } = load(timeline + "orderedToolParts.ts");
+const { rewindModelAttemptParts, syncFileDraftParts, upsertTimelineTool } = load(timeline + "orderedToolParts.ts");
 
 // Render the shipped turn layout, including its actual child order and keyed
 // parents. Leaf components stand in for syntax highlighting, not for layout.
@@ -114,8 +114,8 @@ test("parallel file drafts update and become executable tools in their original 
   assert.equal(after[0].tool.call_id, "a");
 });
 
-test("unexecuted file drafts disappear on retry, cancellation and completion", () => {
-  for (const terminal of ["model_attempt_reset", "run_cancelled", "run_completed"]) {
+test("unexecuted file drafts clear on cancellation and completion", () => {
+  for (const terminal of ["run_cancelled", "run_completed"]) {
     const live = liveAccumulator();
     live.dispatch({ type: "model_request_started", step: 0 });
     live.dispatch({ type: "model_tool_progress", step: 0, index: 0, name: "write_file", argument_chars: 100 });
@@ -123,6 +123,72 @@ test("unexecuted file drafts disappear on retry, cancellation and completion", (
     live.dispatch({ type: terminal, message: "Done" });
     assert.equal(live.latest().parts.some(part => part.kind === "tool_draft"), false);
   }
+});
+
+test("a stalled file preview survives the actual idle-timeout retry and replaces in place", () => {
+  const live = liveAccumulator();
+  live.dispatch({ type: "model_request_started", step: 3 });
+  live.dispatch({ type: "reasoning_delta", text: "failed attempt reasoning" });
+  live.dispatch({ type: "model_tool_progress", step: 3, index: 0, call_id: "old", name: "write_file",
+    argument_chars: 2940, file_draft: { path: "pelican.html", before: "", after: "<svg>unfinished", after_start_line: 1 } });
+  const before = currentTurn(live).blocks.find(block => block.kind === "tool_draft");
+  live.dispatch({ type: "model_attempt_reset", step: 3, attempt: 1, reason: "model SSE idle timeout" });
+  const waiting = live.latest().parts.find(part => part.kind === "tool_draft");
+  assert.ok(waiting, "the last preview must remain visible while reconnecting");
+  assert.equal(waiting.progress.draft.after, "<svg>unfinished");
+  assert.equal(waiting.progress.argumentChars, 2940);
+  assert.equal(waiting.progress.retry.attempt, 1);
+  assert.equal(waiting.progress.retry.reason, "模型响应超时");
+  assert.equal(live.latest().parts.some(part => part.text === "failed attempt reasoning"), false,
+    "failed model output still rewinds; the preview is display-only");
+  live.dispatch({ type: "model_tool_progress", step: 3, index: 0, call_id: "new", name: "write_file", argument_chars: 0,
+    file_draft: { before: "", after: "" } });
+  assert.equal(live.latest().parts.find(part => part.kind === "tool_draft").progress.draft.after, "<svg>unfinished");
+  live.dispatch({ type: "model_tool_progress", step: 3, index: 0, call_id: "new", name: "write_file", argument_chars: 100,
+    file_draft: { path: "pelican.html", before: "", after: "<svg>new attempt" } });
+  const resumed = currentTurn(live).blocks.find(block => block.kind === "tool_draft");
+  assert.equal(resumed.id, before.id);
+  assert.equal(resumed.progress.retry, undefined);
+  assert.equal(resumed.progress.argumentChars, 100);
+  assert.equal(resumed.progress.draft.after, "<svg>new attempt");
+  live.dispatch({ type: "tool_started", name: "write_file", call_id: "new" });
+  assert.equal(currentTurn(live).blocks.find(block => block.kind === "tool").id, before.id);
+  assert.equal(live.latest().parts.some(part => part.kind === "tool_draft"), false);
+});
+
+test("consecutive retries retain parallel previews and show only safe reasons", () => {
+  const live = liveAccumulator();
+  live.dispatch({ type: "model_request_started", step: 0 });
+  for (const index of [0, 1]) live.dispatch({ type: "model_tool_progress", step: 0, index,
+    call_id: `old-${index}`, name: "write_file", argument_chars: 100,
+    file_draft: { path: `${index}.html`, before: "", after: `preview-${index}` } });
+  live.dispatch({ type: "model_attempt_reset", step: 0, attempt: 1, reason: "model SSE idle timeout" });
+  live.dispatch({ type: "model_attempt_reset", step: 0, attempt: 2,
+    reason: "request failed: error sending request for url (https://private.example/?api_key=secret-value) | caused by: client error (Connect) | caused by: operation timed out" });
+  const drafts = live.latest().parts.filter(part => part.kind === "tool_draft");
+  assert.equal(drafts.length, 2);
+  assert.deepEqual(Array.from(drafts, part => part.progress.draft.after), ["preview-0", "preview-1"]);
+  assert.ok(drafts.every(part => part.progress.retry.attempt === 2));
+  assert.equal(live.latest().turn.progress.retry.reason, "连接模型服务超时");
+  assert.doesNotMatch(JSON.stringify(live.latest()), /private\.example|secret-value/);
+  live.dispatch({ type: "run_cancelled" });
+  live.dispatch({ type: "model_tool_progress", step: 0, index: 0, name: "write_file", argument_chars: 999 });
+  assert.equal(live.latest().parts.some(part => part.kind === "tool_draft"), false);
+});
+
+test("a repeated request-start for the same step does not restore an older retry preview", () => {
+  const live = liveAccumulator();
+  live.dispatch({ type: "model_request_started", step: 0 });
+  const progress = after => live.dispatch({ type: "model_tool_progress", step: 0, index: 0,
+    call_id: after, name: "write_file", argument_chars: 100, file_draft: { before: "", after } });
+  progress("first preview");
+  live.dispatch({ type: "model_attempt_reset", step: 0, attempt: 1, reason: "model SSE idle timeout" });
+  live.dispatch({ type: "model_request_started", step: 0 });
+  progress("second preview");
+  live.dispatch({ type: "model_attempt_reset", step: 0, attempt: 2, reason: "model SSE idle timeout" });
+  const part = live.latest().parts.find(part => part.kind === "tool_draft");
+  assert.equal(part.progress.draft.after, "second preview");
+  assert.equal(part.progress.retry.attempt, 2);
 });
 
 test("missing call IDs consume one draft and late progress cannot resurrect it", () => {
@@ -278,7 +344,7 @@ function liveAccumulator() {
   let stopping = new Set(["run-a"]);
   const context = vm.createContext({
     liveTranscripts, runKey: "session-a", runId: "run-a", runStart: Date.now(), advanceTurnActivity, projectTurnProgress,
-    syncFileDraftParts, upsertTimelineTool,
+    rewindModelAttemptParts, syncFileDraftParts, upsertTimelineTool,
     activeRunIdsRef: activeRuns, pendingKey: "pending-a",
     goal: undefined, requestedPlanMode: false, approvedPlan: undefined,
     activePendingRunKeyRef: { current: null },

@@ -5,7 +5,11 @@ import type { TurnActivity } from "./processDisclosure";
 export function syncFileDraftParts(
   parts: MessagePart[], activity: TurnActivity | undefined, eventType: string,
 ): MessagePart[] {
-  if (eventType === "model_request_started" || eventType === "model_attempt_reset") {
+  if (eventType === "model_attempt_reset") {
+    return parts.map(part => part.kind === "tool_draft"
+      ? {...part,progress:{...part.progress,complete:false,retry:activity?.progress?.retry}} : part);
+  }
+  if (eventType === "model_request_started" && !activity?.progress?.retry) {
     return parts.filter(part => part.kind !== "tool_draft");
   }
   const progress = activity?.progress;
@@ -17,9 +21,24 @@ export function syncFileDraftParts(
   if (parts.some(part => part.kind === "tool" &&
     (part.timelineId === timelineId || (progress.callId && part.tool.call_id === progress.callId)))) return parts;
   const index = parts.findIndex(part => part.kind === "tool_draft" && part.timelineId === timelineId);
-  const draft: MessagePart = { kind: "tool_draft", timelineId, progress };
+  const display = activity?.fileDrafts?.find(draft => draft.step === progress.step && draft.index === progress.index) ?? progress;
+  const draft: MessagePart = { kind: "tool_draft", timelineId, progress: display };
   if (index < 0) return [...parts, draft];
   return parts.map((part, i) => i === index ? draft : part);
+}
+
+/** Rewind invalid model prose while retaining bounded, explicitly pending previews. */
+export function rewindModelAttemptParts(parts: MessagePart[], snapshot: MessagePart[]): MessagePart[] {
+  return [
+    ...snapshot.map(part => {
+      if (part.kind === "tool_draft") {
+        return parts.find(current => current.kind === "tool_draft" && current.timelineId === part.timelineId) ?? part;
+      }
+      return part.kind === "tool" ? {...part,tool:{...part.tool}} : {...part};
+    }),
+    ...parts.slice(snapshot.length).filter(part =>
+      part.kind === "tool_draft" || part.kind === "compact_boundary" || part.kind === "memories"),
+  ];
 }
 
 /** Live events and replay share the same in-place draft → execution transition. */

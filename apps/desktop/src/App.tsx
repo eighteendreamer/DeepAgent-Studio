@@ -1,7 +1,7 @@
 import { mapConversationPart } from "./components/chat-timeline/conversationParts";
 import { DictationStatus } from "./components/DictationStatus";
 import { mergeSubagentEvent } from "./components/chat-timeline/subagentData";
-import { syncFileDraftParts, upsertTimelineTool } from "./components/chat-timeline/orderedToolParts";
+import { rewindModelAttemptParts, syncFileDraftParts, upsertTimelineTool } from "./components/chat-timeline/orderedToolParts";
 import {
   adoptConversationModePreview,
   settlePlanPreview,
@@ -395,6 +395,12 @@ function replayRunEvents(base: ChatMessage[], events: StoredRunEvent[], runId: s
       const assistant = ensureAssistant();
       assistant.turn = projectTurnProgress(assistant.turn,event.event_type,data,event.timestamp);
       assistant.parts = syncFileDraftParts(assistant.parts ?? [], assistant.turn, event.event_type);
+      if (event.event_type === "model_request_started") {
+        assistant.replayAttemptBaseParts = [...assistant.parts];
+      } else if (event.event_type === "model_attempt_reset" && assistant.replayAttemptBaseParts) {
+        assistant.parts = rewindModelAttemptParts(assistant.parts, assistant.replayAttemptBaseParts);
+        assistant.content = assistant.parts.flatMap(part => part.kind === "text" ? [part.text] : []).join("");
+      }
     }
     if (event.event_type === "subagent_started" || event.event_type === "subagent_completed" || event.event_type === "subagent_cancelled") {
       const assistant = ensureAssistant();
@@ -2027,23 +2033,7 @@ export function App() {
             mutateParts((parts) => parts, "working", true);
             if (modelAttemptBaseParts) {
               const snapshot = modelAttemptBaseParts;
-              mutateParts((parts) => {
-                // A retry rewinds the turn to its pre-attempt shape. Markers that
-                // the attempt itself produced (compaction recovered an overflow,
-                // memories injected) are real events and must survive the rewind,
-                // or the row disappears until the session is reloaded.
-                const markers = parts.filter(
-                  (part) => part.kind === "compact_boundary" || part.kind === "memories",
-                );
-                return [
-                  ...snapshot.map((part) =>
-                    part.kind === "tool"
-                      ? { ...part, tool: { ...part.tool } }
-                      : { ...part },
-                  ),
-                  ...markers,
-                ];
-              });
+              mutateParts((parts) => rewindModelAttemptParts(parts, snapshot));
             }
             break;
           case "model_request_completed":

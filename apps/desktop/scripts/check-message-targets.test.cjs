@@ -103,9 +103,16 @@ test('file generation has a visible draft row and is removed when actual executi
   assert.equal(FileGenerationRow({ ...props, processing: false }), null);
   assert.equal(FileGenerationRow({ ...props, progress: { kind: 'tool', name: 'write_file' } }), null);
   assert.equal(FileGenerationRow({ ...props, progress: { kind: 'tool_arguments', name: 'read_file' } }), null);
+  const retry = FileGenerationRow({ ...props, progress: { ...props.progress,
+    retry: { attempt: 2, reason: '连接模型服务超时' } } });
+  assert.match(JSON.stringify(retry), /生成中断/);
+  assert.match(JSON.stringify(retry), /第 2 次重试/);
+  assert.match(JSON.stringify(retry), /尚未写入/);
+  assert.match(JSON.stringify(retry), /连接模型服务超时/);
+  assert.match(JSON.stringify(retry), /partial code/);
 });
 
-test('streamed file drafts remain visible across narration, match concurrent calls, and clear on retry or execution', () => {
+test('streamed file drafts remain visible across narration and retry, and clear on new steps or execution', () => {
   const { projectTurnProgress, advanceTurnActivity } = load('src/components/chat-timeline/processDisclosure.ts');
   let activity = { id: 'r', phase: 'working', generation: 0 };
   const event = (id, index, after) => ({ step: 2, index, call_id: id, name: 'write_file', argument_chars: 100,
@@ -118,7 +125,9 @@ test('streamed file drafts remain visible across narration, match concurrent cal
   activity = projectTurnProgress(activity, 'tool_started', { call_id: 'a', name: 'write_file' }, 4);
   assert.equal(activity.fileDrafts.length, 1); assert.equal(activity.fileDrafts[0].callId, 'b');
   activity = projectTurnProgress(activity, 'model_attempt_reset', { step: 2 }, 5);
-  assert.equal(activity.fileDrafts.length, 0);
+  assert.equal(activity.fileDrafts.length, 1);
+  assert.equal(activity.fileDrafts[0].retry.attempt, 1);
+  assert.equal(activity.fileDrafts[0].draft.after, 'second');
   activity = projectTurnProgress(activity, 'model_tool_progress', event('c', 0, 'retry'), 6);
   activity = projectTurnProgress(activity, 'model_request_started', { step: 3 }, 7);
   assert.equal(activity.fileDrafts.length, 0);

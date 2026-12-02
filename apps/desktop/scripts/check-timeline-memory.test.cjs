@@ -15,6 +15,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const ts = require("typescript");
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (relative) =>
@@ -75,9 +76,21 @@ test("markers survive a model-attempt retry", () => {
   // marker forward the row vanishes until the session is reloaded.
   assert.match(
     APP_TSX,
-    /case "model_attempt_reset"[\s\S]{0,900}part\.kind === "compact_boundary"/,
+    /case "model_attempt_reset"[\s\S]{0,300}rewindModelAttemptParts/,
     "attempt reset rewinds away the compaction/memory marker",
   );
+  const module = { exports: {} };
+  new Function("module", "exports", ts.transpileModule(read("src/components/chat-timeline/orderedToolParts.ts"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText)(module, module.exports);
+  const baseline = [{kind:"text",text:"earlier"}, {kind:"memories",count:1,ids:["existing"]}];
+  const result = module.exports.rewindModelAttemptParts([
+    ...baseline, {kind:"reasoning",text:"withdrawn"},
+    {kind:"compact_boundary",summary:"retained",tokensBefore:20,tokensAfter:10,strategy:"summary"},
+    {kind:"tool_draft",timelineId:"draft",progress:{kind:"tool_arguments",retry:{attempt:1}}},
+  ], baseline);
+  assert.deepEqual(result.map(part => part.kind), ["text", "memories", "compact_boundary", "tool_draft"]);
+  assert.equal(result[2].summary, "retained");
 });
 
 test("every part kind has a TypeScript shape and a block", () => {

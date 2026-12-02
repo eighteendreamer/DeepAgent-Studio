@@ -31,9 +31,9 @@ function productionReplay() {
     "../src/components/chat-timeline/orderedToolParts.ts"), "utf8"), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText)(orderedModule, orderedModule.exports);
-  new Function("module", "exports", "projectTurnProgress", "syncFileDraftParts", "upsertTimelineTool", output)(
+  new Function("module", "exports", "projectTurnProgress", "syncFileDraftParts", "upsertTimelineTool", "rewindModelAttemptParts", output)(
     module, module.exports, progressModule.exports.projectTurnProgress,
-    orderedModule.exports.syncFileDraftParts, orderedModule.exports.upsertTimelineTool);
+    orderedModule.exports.syncFileDraftParts, orderedModule.exports.upsertTimelineTool, orderedModule.exports.rewindModelAttemptParts);
   return module.exports.replayRunEvents;
 }
 
@@ -117,4 +117,41 @@ test("replayed progress and parallel tool starts preserve the original chronolog
   assert.deepEqual(parts.map(part => part.kind), ["text", "tool", "text", "tool"]);
   assert.equal(parts[1].tool.call_id, "a");
   assert.equal(parts[3].tool.call_id, "b");
+});
+
+test("replay retains interrupted draft metadata and rewinds failed prose before retry", () => {
+  const replay = productionReplay();
+  const rows = [
+    ["content_delta_batch", { text: "Earlier explanation" }],
+    ["model_request_started", { step: 3 }],
+    ["content_delta_batch", { text: "Withdrawn output" }],
+    ["model_tool_progress", { step: 3, index: 0, call_id: "old", name: "write_file", argument_chars: 2940 }],
+    ["model_attempt_reset", { step: 3, attempt: 1, reason: "model SSE idle timeout" }],
+    ["model_attempt_reset", { step: 3, attempt: 2, reason: "operation timed out (Connect)" }],
+  ].map(([event_type, data], sequence) => ({ run_id: "r", sequence, timestamp: sequence * 1000, event_type, data }));
+  const assistant = replay([], rows, "r")[0];
+  assert.equal(assistant.turn.progress.retry.attempt, 2);
+  assert.equal(assistant.turn.progress.retry.reason, "连接模型服务超时");
+  assert.deepEqual(assistant.parts.map(part => part.kind), ["text", "tool_draft"]);
+  assert.equal(assistant.parts[0].text, "Earlier explanation");
+  assert.equal(assistant.content, "Earlier explanation");
+  assert.equal(assistant.parts[1].progress.argumentChars, 2940);
+  assert.equal(assistant.parts[1].progress.draft, undefined, "replay never invents unpersisted file code");
+});
+
+test("retry recovery behaves identically when durable events arrive in separate suffixes", () => {
+  const replay = productionReplay();
+  const rows = [
+    ["content_delta_batch", { text: "Earlier" }],
+    ["model_request_started", { step: 3 }],
+    ["content_delta_batch", { text: "Withdrawn" }],
+    ["model_tool_progress", { step: 3, index: 0, name: "write_file", argument_chars: 2940 }],
+    ["model_attempt_reset", { step: 3, attempt: 1, reason: "model SSE idle timeout" }],
+  ].map(([event_type, data], sequence) => ({ run_id: "r", sequence, event_type, data }));
+  let messages = [];
+  for (const row of rows) messages = replay(messages, [row], "r");
+  const parts = messages[0].parts;
+  assert.equal(parts[0].text, "Earlier");
+  assert.equal(parts[1].progress.retry.attempt, 1);
+  assert.equal(parts[1].progress.argumentChars, 2940);
 });

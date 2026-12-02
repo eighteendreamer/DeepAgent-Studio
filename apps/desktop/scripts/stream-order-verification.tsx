@@ -20,7 +20,7 @@ function Fixture() {
   const [store] = useState(() => new ProcessDisclosureStore());
   const [startedAt] = useState(Date.now);
   useEffect(() => {
-    if (stage !== 1) return;
+    if (stage !== 1 && stage !== 6) return;
     const timer = window.setInterval(() => setCount(value => value + 137), 150);
     return () => window.clearInterval(timer);
   }, [stage]);
@@ -33,12 +33,17 @@ function Fixture() {
     if (stage >= 1) {
       const progressActivity = projectTurnProgress({ ...activity, phase: "working" }, "model_tool_progress", {
         step: 0, index: 0, call_id: "write", name: "write_file", argument_chars: count,
-        file_draft: { path: "example.html", before: "", after: "<h1>③ 正在生成页面</h1>", after_start_line: 1, before_start_line: 1 },
+        file_draft: { path: "example.html", before: "", after: stage === 6 ? "<h1>③ 新尝试正在生成页面</h1>" : "<h1>③ 正在生成页面</h1>", after_start_line: 1, before_start_line: 1 },
       }, Date.now());
       ordered = syncFileDraftParts(ordered, progressActivity, "model_tool_progress");
-      if (stage === 1) activity = progressActivity;
+      if (stage === 1 || stage >= 4) activity = progressActivity;
+      if (stage === 4 || stage === 5) {
+        activity = projectTurnProgress(activity, "model_attempt_reset", { step: 0, attempt: stage === 5 ? 2 : 1,
+          reason: stage === 5 ? "operation timed out (Connect)" : "model SSE idle timeout" }, Date.now());
+        ordered = syncFileDraftParts(ordered, activity, "model_attempt_reset");
+      }
     }
-    if (stage >= 2) {
+    if (stage === 2 || stage === 3) {
       ordered = upsertTimelineTool(ordered, "write", { name: "write_file", args: '{"path":"example.html","content":"<h1>③ 页面</h1>"}', status: "ok" });
       ordered.push({ kind: "text", text: "④ 文件已保存，完成。" });
       activity = { ...activity!, phase: stage === 3 ? "settled" : "answering", finalAnswer: stage === 3 ? "④ 文件已保存，完成。" : undefined };
@@ -51,7 +56,7 @@ function Fixture() {
   return <ProcessStoreContext.Provider value={store}>
     <main className="mx-auto max-w-3xl p-6">
       <div className="mb-6 flex gap-2">
-        {["初始说明", "生成文件", "执行完成", "结束收起"].map((label, index) =>
+        {["初始说明", "生成文件", "执行完成", "结束收起", "模拟断流", "再次超时", "恢复生成"].map((label, index) =>
           <Button key={label} variant={stage === index ? "default" : "outline"} onClick={() => setStage(index)}>{label}</Button>)}
       </div>
       <MessageTurn turn={turn} processing={stage !== 3} busy={stage !== 3} onResend={noResend} />

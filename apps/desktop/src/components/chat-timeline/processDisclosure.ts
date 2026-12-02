@@ -22,6 +22,22 @@ export interface TurnProgress {
   index?: number;
   callId?: string;
   draft?: ModelFileDraft;
+  /** Display-only retry metadata; raw provider errors never enter the view. */
+  retry?: { attempt: number; reason: string };
+}
+
+function retrySummary(data: Record<string, unknown>): NonNullable<TurnProgress["retry"]> {
+  const error = typeof data.reason === "string" ? data.reason.slice(0, 4096).toLowerCase() : "";
+  let reason = "模型请求中断";
+  if (error.includes("idle timeout")) reason = "模型响应超时";
+  else if (/timeout|timed out/.test(error)) reason = /connect|error sending request/.test(error)
+    ? "连接模型服务超时" : "模型请求超时";
+  else if (/rate.?limit|\b429\b/.test(error)) reason = "模型服务请求限流";
+  else if (/connect|network|eof|closed|reset/.test(error)) reason = "模型连接中断";
+  else if (/\b5\d\d\b|server error/.test(error)) reason = "模型服务暂时不可用";
+  const attempt = typeof data.attempt === "number" && Number.isFinite(data.attempt)
+    ? Math.max(1, Math.floor(data.attempt)) : 1;
+  return { attempt, reason };
 }
 
 export interface ModelFileDraft {
@@ -57,10 +73,19 @@ export function projectTurnProgress(activity: TurnActivity | undefined, type: st
   let progress: TurnProgress;
   let fileDrafts = activity.fileDrafts;
   switch (type) {
-    case "model_request_started": case "model_attempt_reset":
-      progress = {kind:"waiting",step}; fileDrafts = []; break;
-    case "reasoning_delta": case "reasoning_delta_batch": progress = {kind:"reasoning",step}; break;
-    case "content_delta": case "content_delta_batch": progress = {kind:"content",step}; break;
+    case "model_request_started":
+      progress = {kind:"waiting",step,
+        retry: step === previous?.step ? previous?.retry : undefined};
+      if (!progress.retry) fileDrafts = [];
+      break;
+    case "model_attempt_reset": {
+      const retry = retrySummary(data);
+      progress = {kind:"waiting",step,retry};
+      fileDrafts = fileDrafts?.map(draft => ({...draft,complete:false,retry}));
+      break;
+    }
+    case "reasoning_delta": case "reasoning_delta_batch": progress = {kind:"reasoning",step,retry:previous?.retry}; break;
+    case "content_delta": case "content_delta_batch": progress = {kind:"content",step,retry:previous?.retry}; break;
     case "model_tool_progress": progress = {kind:"tool_arguments",step,
       name: typeof data.name === "string" ? data.name : undefined,
       argumentChars: typeof data.argument_chars === "number" ? Math.max(0,data.argument_chars) : 0,
@@ -71,7 +96,15 @@ export function projectTurnProgress(activity: TurnActivity | undefined, type: st
       if (["write_file", "edit_file", "multi_edit"].includes(progress.name ?? "")) {
         const drafts = fileDrafts?.filter(draft => draft.step === step) ?? [];
         const index = drafts.findIndex(draft => draft.index === progress.index);
-        fileDrafts = index < 0 ? [...drafts, progress] : drafts.map((draft, i) => i === index ? progress : draft);
+        const old = drafts[index];
+        // Initial packets contain an empty draft. Keep the interrupted preview
+        // explicitly labelled until the replacement actually has file content.
+        const hasContent = !!(progress.draft?.before || progress.draft?.after || progress.complete ||
+          (!progress.draft && progress.argumentChars));
+        const display = old?.retry && !hasContent
+          ? {...old,callId:progress.callId ?? old.callId} : progress;
+        progress = {...progress,retry:display.retry};
+        fileDrafts = index < 0 ? [...drafts, display] : drafts.map((draft, i) => i === index ? display : draft);
       }
       break;
     case "tool_started": case "tool_blocked":
@@ -87,6 +120,7 @@ export function projectTurnProgress(activity: TurnActivity | undefined, type: st
 }
 
 export function progressLabel(progress?: TurnProgress): string {
+  if (progress?.retry) return `正在重试（第 ${progress.retry.attempt} 次）`;
   switch (progress?.kind) {
     case "waiting": return "等待模型响应";
     case "reasoning": return "正在思考";

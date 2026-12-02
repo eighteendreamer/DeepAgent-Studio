@@ -43,6 +43,7 @@ export function WorkMetaRow({
         <WorkingOrb active={processing} />
       </span>
       <span role={processing ? "status" : undefined}>{processing ? progressLabel(activity?.progress) : "深度探索"}</span>
+      {processing && activity?.progress?.retry && <span className="truncate text-xs font-normal">{activity.progress.retry.reason}</span>}
       {processing && activity?.progress?.kind === "tool_arguments" && !!activity.progress.argumentChars &&
         <span className="text-xs font-normal tabular-nums">已接收 {activity.progress.argumentChars.toLocaleString()} 字符</span>}
       {(processing || elapsed > 0) && <span data-elapsed-time

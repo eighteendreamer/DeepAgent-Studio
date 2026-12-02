@@ -512,6 +512,8 @@ export interface ChatMessage {
    * tools/reasoning/content fields (used by replayed timeline messages).
    */
   parts?: MessagePart[];
+  /** Local recovery checkpoint across durable event suffixes; never persisted. */
+  replayAttemptBaseParts?: MessagePart[];
   /** Accumulated token usage for this turn (shown under the final answer). */
   usage?: TokenUsage;
   /** Wall-clock duration of the run that produced this turn, in ms. */
