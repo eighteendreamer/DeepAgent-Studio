@@ -116,6 +116,9 @@ importers:
       mediabunny:
         specifier: 1.29.1
         version: 1.29.1
+      mermaid:
+        specifier: 11.16.1
+        version: 11.16.1
       ogl:
         specifier: ^1.0.11
         version: 1.0.11

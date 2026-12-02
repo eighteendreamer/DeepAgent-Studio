@@ -5,11 +5,12 @@ import type { FileEndpoint } from "./filePanelModel";
 import { Button } from "../shadcn/button";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useEffect, useState } from "react";
-import { FileText, Loader2, Server, Terminal, X } from "lucide-react";
+import { FileText, Loader2, PanelRightOpen, Server, Terminal, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { TerminalWorkspace, type TerminalOpenIntent } from "../terminal/TerminalWorkspace";
 import { PreviewBody } from "../plugins/FilePreviewPlugin";
-import { FloatingChat } from "./FloatingChat";
+import { RemoteChatPanel } from "./RemoteChatPanel";
+import { ResizablePanel, ResizablePanels } from "../arc/resizable-panels/resizable-panels";
 import { SyntaxHighlightedCode } from "../SyntaxHighlightedCode";
 import {
   ContextMenu,
@@ -87,6 +88,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
   const [fileTabs, setFileTabs] = useState<FileTab[]>([]);
   const [activeKey, setActiveKey] = useState<string>("terminal-1");
   const [fileStates, setFileStates] = useState<Record<string, FileTabState>>({});
+  const [chatOpen, setChatOpen] = useState(true);
 
   const connectionId = connection?.id ?? null;
   const connected = connection?.status === "connected";
@@ -217,105 +219,118 @@ export function RemoteView({ connection }: RemoteViewProps) {
     }`;
 
   return (
-    <div className="flex h-full w-full flex-col">
-      <div
-        className="flex h-[34px] shrink-0 items-center gap-1 overflow-x-auto border-b border-border-theme bg-elevated-bg px-1.5"
-        data-custom-contextmenu="1"
-      >
-        <Button variant="ghost" size="sm" onClick={() => setActiveKey("files")}>{t("remote.files.title")}</Button>
-        <Button size="sm" variant={isTerminalTab(activeKey) ? "secondary" : "ghost"} onClick={() => setActiveKey("terminal-1")}><Terminal className="h-3.5 w-3.5" />{t("remote.tabTerminal")}</Button>
-        {fileTabs.map((tab) => (
-          <ContextMenu key={tab.id}>
-            <ContextMenuTrigger asChild>
-              <HoverInfo content={tab.path}><Button
-                variant={activeKey === tab.id ? "secondary" : "ghost"}
-                size="sm"
-                className={tabButtonClassName(activeKey === tab.id)}
-                onClick={() => setActiveKey(tab.id)}
-              >
-                <FileText className="h-3.5 w-3.5 shrink-0" />
-                <span className="max-w-[160px] truncate">{tab.name}</span>
-                <span
-                  role="button"
-                  tabIndex={-1}
-                  aria-label="close"
-                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full hover:bg-black/10"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    closeTab(tab.id);
-                  }}
-                >
-                  <X className="h-3 w-3" />
-                </span>
-              </Button></HoverInfo>
-            </ContextMenuTrigger>
-            <ContextMenuContent>
-              <ContextMenuItem onSelect={() => closeTab(tab.id)}>
-                {t("remote.tabClose")}
-              </ContextMenuItem>
-            </ContextMenuContent>
-          </ContextMenu>
-        ))}
-      </div>
-      <div className="min-h-0 flex-1">
-        <div className="h-full" style={{ display: activeKey === "files" ? undefined : "none" }}><FileWorkspace key={connection.id} connection={connection} terminalDirectory={terminalDirectory} onOpenTerminal={(endpoint, cwd) => addTerminalTab(endpoint, cwd)} onOpenFile={openEndpointFile} onCopy={(source, destination) => setFileAction({ kind: "copy", source, destination })} onExternalEdit={(connectionId, path) => setFileAction({ kind: "editor", connectionId, path })} onExtract={(connectionId, path, directory) => setFileAction({ kind: "extract", connectionId, path, directory })} /></div>
-        <div className="h-full" style={{ display: isTerminalTab(activeKey) ? undefined : "none" }}>
-          <TerminalWorkspace key={connection.id} mode="remote" highContrastText connectionId={connection.id} connectionName={connection.name} active={isTerminalTab(activeKey)} openIntent={terminalIntent} onDirectoryChange={(endpoint, path) => setTerminalDirectory({ endpoint, path, token: Date.now() })} />
-        </div>
-        {activeTab && !isTerminalTab(activeKey) && (
-          <div className="flex h-full flex-col overflow-hidden">
-            {activeState?.status === "loading" && (
-              <div className="flex flex-1 items-center justify-center text-text-secondary">
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                <span className="text-[13px]">{t("remote.previewLoading")}</span>
-              </div>
-            )}
-            {activeState?.status === "error" && (
-              <div className="flex flex-1 items-center justify-center px-8 text-center">
-                <div>
-                  <div className="mb-1 text-[13px] text-red-500">
-                    {t("remote.previewLoadFailed")}
-                  </div>
-                  <div className="text-[12px] text-text-secondary break-all">
-                    {activeState.message}
-                  </div>
-                </div>
-              </div>
-            )}
-            {activeState?.status === "tooLarge" && (
-              <div className="flex flex-1 items-center justify-center px-8 text-center">
-                <div className="text-[13px] text-text-secondary">
-                  {t("remote.previewTooLarge")}
-                </div>
-              </div>
-            )}
-            {activeState?.status === "loaded" && activeState.kind === "text" && (
-              <>
-                {activeState.truncated && (
-                  <div className="shrink-0 bg-amber-50 px-3 py-1 text-[11px] text-amber-600">
-                    {t("remote.previewTruncated")}
+    <ResizablePanels label="远程工作台与 AI 对话" className="remote-workbench-split" overlayBelow={760}>
+      <ResizablePanel id="remote-workspace" label="远程工作台" defaultSize={68} minSize={360}>
+        <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
+          <div
+            className="flex h-[34px] shrink-0 items-center gap-1 overflow-x-auto border-b border-border-theme bg-elevated-bg px-1.5"
+            data-custom-contextmenu="1"
+          >
+            <Button variant="ghost" size="sm" onClick={() => setActiveKey("files")}>{t("remote.files.title")}</Button>
+            <Button size="sm" variant={isTerminalTab(activeKey) ? "secondary" : "ghost"} onClick={() => setActiveKey("terminal-1")}><Terminal className="h-3.5 w-3.5" />{t("remote.tabTerminal")}</Button>
+            {fileTabs.map((tab) => (
+              <ContextMenu key={tab.id}>
+                <ContextMenuTrigger asChild>
+                  <HoverInfo content={tab.path}><Button
+                    variant={activeKey === tab.id ? "secondary" : "ghost"}
+                    size="sm"
+                    className={tabButtonClassName(activeKey === tab.id)}
+                    onClick={() => setActiveKey(tab.id)}
+                  >
+                    <FileText className="h-3.5 w-3.5 shrink-0" />
+                    <span className="max-w-[160px] truncate">{tab.name}</span>
+                    <span
+                      role="button"
+                      tabIndex={-1}
+                      aria-label="close"
+                      className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full hover:bg-black/10"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        closeTab(tab.id);
+                      }}
+                    >
+                      <X className="h-3 w-3" />
+                    </span>
+                  </Button></HoverInfo>
+                </ContextMenuTrigger>
+                <ContextMenuContent>
+                  <ContextMenuItem onSelect={() => closeTab(tab.id)}>
+                    {t("remote.tabClose")}
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
+            ))}
+            <HoverInfo content={chatOpen ? "收起 AI 对话" : "展开 AI 对话"}>
+              <Button variant="ghost" size="icon" className="ml-auto size-7 shrink-0" aria-label="切换 AI 对话" aria-expanded={chatOpen}
+                aria-controls="remote-assistant" onClick={() => setChatOpen((open) => !open)}>
+                <PanelRightOpen className="size-4" />
+              </Button>
+            </HoverInfo>
+          </div>
+          <div className="min-h-0 flex-1">
+            <div className="h-full" style={{ display: activeKey === "files" ? undefined : "none" }}><FileWorkspace key={connection.id} connection={connection} terminalDirectory={terminalDirectory} onOpenTerminal={(endpoint, cwd) => addTerminalTab(endpoint, cwd)} onOpenFile={openEndpointFile} onCopy={(source, destination) => setFileAction({ kind: "copy", source, destination })} onExternalEdit={(connectionId, path) => setFileAction({ kind: "editor", connectionId, path })} onExtract={(connectionId, path, directory) => setFileAction({ kind: "extract", connectionId, path, directory })} /></div>
+            <div className="h-full" style={{ display: isTerminalTab(activeKey) ? undefined : "none" }}>
+              <TerminalWorkspace key={connection.id} mode="remote" highContrastText connectionId={connection.id} connectionName={connection.name} active={isTerminalTab(activeKey)} openIntent={terminalIntent} onDirectoryChange={(endpoint, path) => setTerminalDirectory({ endpoint, path, token: Date.now() })} />
+            </div>
+            {activeTab && !isTerminalTab(activeKey) && (
+              <div className="flex h-full flex-col overflow-hidden">
+                {activeState?.status === "loading" && (
+                  <div className="flex flex-1 items-center justify-center text-text-secondary">
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    <span className="text-[13px]">{t("remote.previewLoading")}</span>
                   </div>
                 )}
-                <div className="min-h-0 flex-1 overflow-auto p-3">
-                  <SyntaxHighlightedCode
-                    language={languageForFile(activeTab.name)}
-                    content={activeState.content}
-                    theme="light"
-                  />
-                </div>
-              </>
-            )}
-            {activeState?.status === "loaded" && activeState.kind === "binary" && (
-              <div className="min-h-0 flex-1 overflow-hidden bg-white">
-                <PreviewBody fileBlob={activeState.blob} fileName={activeTab.name} />
+                {activeState?.status === "error" && (
+                  <div className="flex flex-1 items-center justify-center px-8 text-center">
+                    <div>
+                      <div className="mb-1 text-[13px] text-red-500">
+                        {t("remote.previewLoadFailed")}
+                      </div>
+                      <div className="text-[12px] text-text-secondary break-all">
+                        {activeState.message}
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {activeState?.status === "tooLarge" && (
+                  <div className="flex flex-1 items-center justify-center px-8 text-center">
+                    <div className="text-[13px] text-text-secondary">
+                      {t("remote.previewTooLarge")}
+                    </div>
+                  </div>
+                )}
+                {activeState?.status === "loaded" && activeState.kind === "text" && (
+                  <>
+                    {activeState.truncated && (
+                      <div className="shrink-0 bg-amber-50 px-3 py-1 text-[11px] text-amber-600">
+                        {t("remote.previewTruncated")}
+                      </div>
+                    )}
+                    <div className="min-h-0 flex-1 overflow-auto p-3">
+                      <SyntaxHighlightedCode
+                        language={languageForFile(activeTab.name)}
+                        content={activeState.content}
+                        theme="light"
+                      />
+                    </div>
+                  </>
+                )}
+                {activeState?.status === "loaded" && activeState.kind === "binary" && (
+                  <div className="min-h-0 flex-1 overflow-hidden bg-white">
+                    <PreviewBody fileBlob={activeState.blob} fileName={activeTab.name} />
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
-      </div>
-      <FloatingChat connectionId={connection.id} connected={connected} />
-      <ExternalEditorPanel />
-      {fileAction && <FileOperationDialog key={JSON.stringify(fileAction)} action={fileAction} onClose={() => setFileAction(null)} />}
-    </div>
+          <ExternalEditorPanel />
+          {fileAction && <FileOperationDialog key={JSON.stringify(fileAction)} action={fileAction} onClose={() => setFileAction(null)} />}
+        </div>
+      </ResizablePanel>
+      <ResizablePanel id="remote-assistant" label="AI 对话" defaultSize={32} minSize={320} overlaySize={420}
+        collapsible collapsed={!chatOpen} onCollapsedChange={(collapsed) => setChatOpen(!collapsed)}>
+        <RemoteChatPanel connectionId={connection.id} connected={connected} onClose={() => setChatOpen(false)} />
+      </ResizablePanel>
+    </ResizablePanels>
   );
 }

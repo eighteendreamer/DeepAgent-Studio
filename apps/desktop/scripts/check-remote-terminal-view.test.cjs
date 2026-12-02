@@ -21,22 +21,28 @@ function production(name, context) {
 test('inactive terminal tabs stay mounted when a file preview is selected', () => {
   for (const active of ['terminal-1', 'terminal-2', '/fixture.txt']) {
     let index = 0;
-    const states = [null, undefined, undefined, [{ id: '/fixture.txt', connectionId: 'fixture', path: '/fixture.txt', name: 'fixture.txt' }], active, { '/fixture.txt': { status: 'loaded', kind: 'text', content: 'fixture text', truncated: false } }];
+    const states = [null, undefined, undefined, [{ id: '/fixture.txt', connectionId: 'fixture', path: '/fixture.txt', name: 'fixture.txt' }], active, { '/fixture.txt': { status: 'loaded', kind: 'text', content: 'fixture text', truncated: false } }, true];
     const pass = ({ children }) => React.createElement('div', null, children);
     const context = {
       React, useState: () => [states[index++], () => {}], useRef: () => ({ current: 1 }), useEffect() {}, useTranslation: () => ({ t: key => key }),
       HoverInfo: pass, ContextMenu: pass, ContextMenuTrigger: pass, ContextMenuContent: pass, ContextMenuItem: pass,
       Button: pass, TerminalWorkspace: ({ connectionId, active }) => React.createElement('output', { 'data-connection': connectionId, 'data-active': active }, 'terminal fixture'),
       FileWorkspace: () => null, FileOperationDialog: () => null, ExternalEditorPanel: () => null,
-      FloatingChat: () => null, SyntaxHighlightedCode: () => null, PreviewBody: () => null, languageForFile: () => 'text',
+      ResizablePanels: ({ children }) => React.createElement('section', { 'data-remote-split': true }, children),
+      ResizablePanel: ({ children, id }) => React.createElement('section', { 'data-pane': id }, children),
+      RemoteChatPanel: () => React.createElement('aside', { 'data-remote-chat': true }),
+      SyntaxHighlightedCode: () => null, PreviewBody: () => null, languageForFile: () => 'text',
       RemoteEmptyState: () => null,
     };
-    for (const name of ['Server', 'Terminal', 'Plus', 'X', 'FileText', 'Loader2']) context[name] = () => null;
+    for (const name of ['Server', 'Terminal', 'Plus', 'X', 'FileText', 'Loader2', 'PanelRightOpen']) context[name] = () => null;
     const View = production('RemoteView', context);
     const html = renderToStaticMarkup(React.createElement(View, { connection: { id: 'fixture', status: 'connected' } }));
     assert.equal((html.match(/data-connection="fixture"/g) ?? []).length, 1);
     assert.equal((html.match(/data-active="true"/g) ?? []).length, active.startsWith('terminal-') ? 1 : 0);
     assert.doesNotMatch(html, /data-forwarding/);
+    assert.match(html, /data-remote-split/);
+    assert.match(html, /data-pane="remote-workspace"[\s\S]*data-pane="remote-assistant"/);
+    assert.equal((html.match(/data-remote-chat/g) ?? []).length, 1);
   }
 });
 

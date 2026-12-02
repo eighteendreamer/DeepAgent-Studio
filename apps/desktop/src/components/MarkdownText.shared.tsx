@@ -8,6 +8,9 @@ import { Button } from "./shadcn/button";
 const EChartsBlock = lazy(() =>
   import("./EChartsBlock").then((module) => ({ default: module.EChartsBlock })),
 );
+const MermaidBlock = lazy(() =>
+  import("./MermaidBlock").then((module) => ({ default: module.MermaidBlock })),
+);
 const SyntaxHighlightedCode = lazy(() =>
   import("./SyntaxHighlightedCode").then((module) => ({ default: module.SyntaxHighlightedCode })),
 );
@@ -55,6 +58,13 @@ function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
           </Suspense>
         );
       }
+      if (!isInlineCode && language === "mermaid") {
+        return (
+          <Suspense fallback={<div role="status" className="my-3 text-text-secondary">正在加载图表…</div>}>
+            <MermaidBlock content={content} />
+          </Suspense>
+        );
+      }
       if (!isInlineCode && language === "site-card") {
         return <SiteCardBlock content={content} />;
       }
@@ -94,9 +104,13 @@ function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
         </code>
       );
     },
+    pre({ children }: any) {
+      // Fenced blocks provide their own surface, including charts and code <pre>.
+      return <>{children}</>;
+    },
     table({ children, ...props }: any) {
       return (
-        <div className="my-5 w-full">
+        <div className="my-5 w-full max-w-full overflow-x-auto">
           <table className="w-full text-left text-[14px] m-0" {...props}>
             {children}
           </table>

@@ -1,14 +1,15 @@
-import { HoverInfo } from "../ui/HoverInfo";
 import { Button } from "../shadcn/button";
-import { Input } from "../shadcn/input";
+import { Textarea } from "../shadcn/textarea";
+import { MarkdownText } from "../MarkdownText";
 import { useEffect, useRef, useState } from "react";
 import { Send, X, Wrench } from "lucide-react";
-import { startChatV2, sshPtyWrite } from "../../api";
+import { startChatV2 } from "../../api";
 import type { RuntimeEvent } from "../../api";
 
-interface FloatingChatProps {
+interface RemoteChatPanelProps {
   connectionId: string | null;
   connected: boolean;
+  onClose: () => void;
 }
 
 interface ToolCallDisplay {
@@ -26,8 +27,7 @@ interface ChatMessage {
 
 const RUN_TIMEOUT_MS = 120_000;
 
-export function FloatingChat({ connectionId, connected }: FloatingChatProps) {
-  const [open, setOpen] = useState(false);
+export function RemoteChatPanel({ connectionId, connected, onClose }: RemoteChatPanelProps) {
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sending, setSending] = useState(false);
@@ -43,12 +43,12 @@ export function FloatingChat({ connectionId, connected }: FloatingChatProps) {
   const abortRef = useRef(false);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    messagesEndRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
   }, [messages, currentAssistant, currentTools, sending]);
 
   const handleSend = async () => {
     const text = input.trim();
-    if (!text || !connectionId || sending) return;
+    if (!text || !connectionId || !connected || sending) return;
     setSending(true);
     setInput("");
     setCurrentAssistant("");
@@ -152,7 +152,6 @@ export function FloatingChat({ connectionId, connected }: FloatingChatProps) {
       let summary = "";
       if (toolName === "bash" && toolInput.command) {
         summary = String(toolInput.command);
-        if (connectionId) sshPtyWrite(connectionId, summary + "\r").catch(() => {});
       } else if (toolName === "read_file" && toolInput.path) {
         summary = String(toolInput.path);
       } else if (toolName === "list_dir" && toolInput.path) {
@@ -180,127 +179,82 @@ export function FloatingChat({ connectionId, connected }: FloatingChatProps) {
     }
   };
 
-  if (!connected) return null;
-
   return (
-    <>
-      {/* FAB */}
-      <HoverInfo content="远程 AI 助手"><Button
-        variant="outline"
-        size="icon"
-        onClick={() => setOpen(true)}
-        className="fixed bottom-6 right-6 z-50 h-12 w-12 rounded-full bg-bg-base shadow-lg transition-transform hover:scale-105 active:scale-95"
-      >
-        <img src="/logo.png" alt="logo" className="h-7 w-7" />
-      </Button></HoverInfo>
-
-      {/* Backdrop */}
-      {open && (
-        <div className="fixed inset-0 z-50 bg-black/20" onClick={() => setOpen(false)} />
-      )}
-
-      {/* Drawer */}
-      <div
-        className={`fixed bottom-4 right-4 z-50 flex w-[380px] flex-col overflow-hidden rounded-xl border border-border-theme bg-bg-base shadow-2xl transition-transform duration-300 ${
-          open ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0 pointer-events-none"
-        }`}
-        style={{ height: "min(480px, 50vh)" }}
-      >
-        {/* Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-border-theme px-4 py-3">
-          <div className="flex items-center gap-2">
-            <img src="/logo.png" alt="logo" className="h-5 w-5" />
-            <span className="text-[14px] font-medium">远程 AI 助手</span>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setOpen(false)}
-            className="h-7 w-7 rounded-full"
-          >
-            <X className="h-4 w-4" />
-          </Button>
+    <section aria-label="远程 AI 助手" className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-bg-base text-text-base">
+      {/* Header */}
+      <div className="flex shrink-0 items-center justify-between border-b border-border-theme px-4 py-3">
+        <div className="flex items-center gap-2">
+          <img src="/logo.png" alt="logo" className="h-5 w-5" />
+          <span className="text-[14px] font-medium">远程 AI 助手</span>
         </div>
-
-        {/* Messages */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-3">
-          {messages.map((msg, i) => (
-            <MessageBubble key={i} msg={msg} />
-          ))}
-          {(sending || currentAssistant || currentTools.length > 0) && (
-            <div className="flex justify-start">
-              <div className="max-w-[85%] rounded-lg bg-elevated-bg px-3 py-2 text-[13px] text-text-base">
-                {currentTools.length > 0 && (
-                  <div className="space-y-1 mb-1.5">
-                    {currentTools.map((tc, j) => (
-                      <div key={j} className="flex items-center gap-1.5 text-[12px]">
-                        <Wrench className="h-3 w-3 text-blue-500" />
-                        <span className="text-primary font-mono truncate max-w-[200px]">
-                          {tc.name}
-                        </span>
-                        <span className="text-text-secondary truncate max-w-[120px]">
-                          {tc.summary}
-                        </span>
-                        {tc.status === "running" && (
-                          <span className="text-yellow-500">⏳</span>
-                        )}
-                        {tc.status === "done" && (
-                          <span className="text-green-500">✓</span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {currentAssistant && (
-                  <div className="whitespace-pre-wrap break-words">{currentAssistant}</div>
-                )}
-                {!currentAssistant && currentTools.length === 0 && (
-                  <span className="text-text-secondary">思考中…</span>
-                )}
-              </div>
-            </div>
-          )}
-          <div ref={messagesEndRef} />
-        </div>
-
-        {/* Input */}
-        <div className="flex shrink-0 items-center gap-2 border-t border-border-theme px-4 py-3">
-          <Input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void handleSend();
-              }
-            }}
-            placeholder="描述你想做什么…"
-            className="h-9 flex-1 border-border-theme bg-bg-base px-3 py-2 text-[13px] shadow-none focus:border-border-theme focus:ring-0"
-          />
-          <Button
-            variant="default"
-            size="icon"
-            onClick={() => void handleSend()}
-            disabled={!input.trim() || sending}
-            className="h-9 w-9 rounded-lg"
-          >
-            <Send className="h-4 w-4" />
-          </Button>
-        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onClose}
+          aria-label="收起 AI 对话"
+          className="h-7 w-7 rounded-full"
+        >
+          <X className="h-4 w-4" />
+        </Button>
       </div>
-    </>
+
+      {/* Messages */}
+      <div role="log" aria-label="远程对话记录" aria-live="off" className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-5">
+        {messages.length === 0 && !sending && (
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
+            <img src="/logo.png" alt="" className="size-8" />
+            <p className="text-sm font-medium">有什么可以帮你？</p>
+          </div>
+        )}
+        {messages.map((msg, i) => (
+          <MessageBubble key={i} msg={msg} />
+        ))}
+        {(sending || currentAssistant || currentTools.length > 0) && (
+          <MessageBubble msg={{ role: "assistant", text: currentAssistant, toolCalls: currentTools }} pending={sending} />
+        )}
+        <div ref={messagesEndRef} />
+      </div>
+
+      {/* Input */}
+      <div className="flex shrink-0 items-end gap-2 border-t border-border-theme p-3">
+        <Textarea
+          aria-label="消息内容"
+          rows={2}
+          disabled={!connected}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void handleSend();
+            }
+          }}
+          placeholder="描述你想做什么…"
+          className="min-h-16 max-h-40 min-w-0 flex-1 resize-none bg-elevated-bg shadow-none"
+        />
+        <Button
+          variant="default"
+          size="icon"
+          onClick={() => void handleSend()}
+          aria-label="发送消息"
+          disabled={!connected || !input.trim() || sending}
+          className="h-9 w-9 rounded-lg"
+        >
+          <Send className="h-4 w-4" />
+        </Button>
+      </div>
+    </section>
   );
 }
 
-function MessageBubble({ msg }: { msg: ChatMessage }) {
+function MessageBubble({ msg, pending = false }: { msg: ChatMessage; pending?: boolean }) {
   return (
     <div className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
       <div
-        className={`max-w-[85%] rounded-lg px-3 py-2 text-[13px] ${
+        className={`min-w-0 text-[13px] ${
           msg.role === "user"
-            ? "bg-text-base text-white"
-            : "bg-elevated-bg text-text-base"
+            ? "max-w-[90%] rounded-xl bg-hover-bg px-3 py-2 text-text-base"
+            : "w-full text-text-base"
         }`}
       >
         {msg.toolCalls && msg.toolCalls.length > 0 && (
@@ -314,14 +268,20 @@ function MessageBubble({ msg }: { msg: ChatMessage }) {
                 <span className="text-text-secondary truncate max-w-[120px]">
                   {tc.summary}
                 </span>
-                <span className="text-green-500">✓</span>
+                <span aria-label={tc.status === "running" ? "执行中" : tc.status === "done" ? "执行成功" : "执行失败"}
+                  className={tc.status === "error" ? "text-red-500" : tc.status === "done" ? "text-green-600" : "text-text-secondary"}>
+                  {tc.status === "running" ? "…" : tc.status === "done" ? "✓" : "×"}
+                </span>
               </div>
             ))}
           </div>
         )}
         {msg.text && (
-          <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+          msg.role === "assistant"
+            ? <MarkdownText text={msg.text} className="min-w-0 break-words !text-[13px] [&_pre]:max-w-full" />
+            : <div className="whitespace-pre-wrap break-words">{msg.text}</div>
         )}
+        {pending && !msg.text && !msg.toolCalls?.length && <p role="status" className="text-text-secondary">等待模型响应…</p>}
       </div>
     </div>
   );

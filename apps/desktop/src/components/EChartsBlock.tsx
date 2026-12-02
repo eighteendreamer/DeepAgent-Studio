@@ -111,7 +111,7 @@ export function EChartsBlock({ content }: EChartsBlockProps) {
     if (!parsedOptions || !chartRef.current) return;
 
     let cancelled = false;
-    let removeResizeHandler: (() => void) | null = null;
+    let resizeObserver: ResizeObserver | null = null;
 
     const renderChart = async () => {
       try {
@@ -124,11 +124,10 @@ export function EChartsBlock({ content }: EChartsBlockProps) {
         }
 
         chartInstance.current.setOption(parsedOptions, true);
-        const resizeHandler = () => {
+        resizeObserver = new ResizeObserver(() => {
           chartInstance.current?.resize();
-        };
-        window.addEventListener("resize", resizeHandler);
-        removeResizeHandler = () => window.removeEventListener("resize", resizeHandler);
+        });
+        resizeObserver.observe(chartRef.current);
       } catch (err: any) {
         if (!cancelled) {
           setError(`ECharts error: ${err.message}`);
@@ -140,7 +139,7 @@ export function EChartsBlock({ content }: EChartsBlockProps) {
 
     return () => {
       cancelled = true;
-      removeResizeHandler?.();
+      resizeObserver?.disconnect();
     };
   }, [parsedOptions]);
 
