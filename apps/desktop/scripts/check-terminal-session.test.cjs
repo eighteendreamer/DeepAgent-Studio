@@ -24,11 +24,13 @@ test('chat admission transports the versioned terminal binding without changing 
   const calls = [];
   const start = production('startChatV2', async (command, args) => { calls.push({ command, args }); return { run_id: args.runId, session_id: args.sessionId }; });
   const binding = { version: 2, session: { ...session, backend: 'ssh', connectionGeneration: 9 }, lease: { ...lease, holder: 'runtime' }, bracketedPaste: true, context: 'visible screen' };
-  await start('use existing up', { runId: 'fixture-run', sessionId: 'fixture-chat', connectionId: 'fixture-ssh', envMode: 'remote', remoteTerminal: binding });
+  const attachments = [{ type: 'image', id: 'image', path: 'C:/fixture/paste.png', media_type: 'image/png' }];
+  await start('use existing up', { runId: 'fixture-run', sessionId: 'fixture-chat', connectionId: 'fixture-ssh', envMode: 'remote', remoteTerminal: binding, attachments });
   assert.equal(calls[0].command, 'start_chat_v2');
   assert.equal(calls[0].args.remoteTerminal, binding);
   assert.equal(calls[0].args.prompt, 'use existing up');
   assert.equal(calls[0].args.connectionId, 'fixture-ssh');
+  assert.equal(calls[0].args.attachments, attachments);
   await start('legacy', { runId: 'legacy' });
   assert.equal(calls[1].args.remoteTerminal, null);
 });

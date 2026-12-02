@@ -8,9 +8,16 @@ const filename = path.resolve(__dirname, "../src/components/chat-timeline/toolPr
 const moduleUnderTest = { exports: {} };
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(filename, "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-}).outputText, { module: moduleUnderTest, exports: moduleUnderTest.exports });
+}).outputText, { module: moduleUnderTest, exports: moduleUnderTest.exports, require });
 const { presentTool } = moduleUnderTest.exports;
 const tool = (fields) => ({ call_id: "one", name: "skill", args: "{}", status: "ok", ...fields });
+
+test("terminal cards hide ANSI protocol in persisted output and preserve multilingual text", () => {
+  const raw = "\x1b[7msu - postgres\x1b[27m\x1b[A\x1b[C\x1b[?2004l\r\n\x1b]0;private-title\x07服务已停止🙂\r\n";
+  const result = presentTool(tool({ name: "bash", args: JSON.stringify({ command: "down" }), output: { stdout: raw } }));
+  assert.equal(result.command.stdout, "su - postgres\n服务已停止🙂\n");
+  assert.equal(raw.includes("\x1b"), true);
+});
 
 test("a successful patch renders its committed change receipt", () => {
   const result = presentTool(tool({ name: "apply_patch", toolKind: "file_change",

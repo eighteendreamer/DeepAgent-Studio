@@ -1,4 +1,10 @@
 import type { ToolCall } from "../../types";
+import stripAnsi from "strip-ansi";
+
+// Historical PTY results contain terminal protocol, not ordinary text. New
+// shared-terminal results are projected server-side; this also covers replay.
+const terminalText = (value: string): string => stripAnsi(value).replace(/\r\n?/g, "\n")
+  .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, "");
 
 type RecordValue = Record<string, unknown>;
 export type FileChange = { before: string; after: string; startLine?: number; scope: string };
@@ -84,9 +90,9 @@ export function presentTool(tool: ToolCall): ToolPresentation {
   } else if (kind === "command") {
     const command = string(data.command) || string(args.command) || string(args.cmd) || string(meta.command);
     result.target = compact(command);
-    result.command = { command, stdout: string(data.stdout), stderr: string(data.stderr) || string(data.error), exitCode: number(data.exit_code) };
+    result.command = { command, stdout: terminalText(string(data.stdout)), stderr: terminalText(string(data.stderr) || string(data.error)), exitCode: number(data.exit_code) };
     if (!result.command.stdout && !result.command.stderr && !Object.keys(data).length && tool.output != null) {
-      result.command.stdout = rawText(tool.output);
+      result.command.stdout = terminalText(rawText(tool.output));
     }
   } else if (kind === "change" && tool.status === "ok") {
     const preview = record(record(meta.client_metadata).file_change);

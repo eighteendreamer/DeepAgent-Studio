@@ -59,5 +59,6 @@ test("model-only Composer retains the main editor, model picker and submit but n
   assert.ok(nodes.some(node => node.type === "ModelThinkingSelector"));
   assert.ok(nodes.some(node => node.props["aria-label"] === "composer.send"));
   assert.ok(nodes.every(node => !["ComposerAttachButton", "ContextCapacityIndicator", "ComposerSuggestPanel"].includes(node.type)));
-  assert.ok(nodes.filter(node => node.type === "textarea").every(node => node.props.onPaste === undefined));
+  assert.ok(nodes.filter(node => node.type === "textarea").every(node => typeof node.props.onPaste === "function"));
+  assert.ok(nodes.some(node => node.type === "ComposerAttachmentList"));
 });

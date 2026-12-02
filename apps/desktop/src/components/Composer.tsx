@@ -938,12 +938,14 @@ export function Composer({
   }, [overlayCloseSignal]);
 
   const draftText = stripSkillMarkers(draftValue).trim();
+  const attachmentsBlocked = !fullControls && attachments.some(item => item.status !== "ready");
   const hasComposerContent = mode === "goal"
     ? Boolean(draftText)
     : Boolean(draftText || attachments.length || selectedSkills.length || selectedMentions.length);
 
   const submitWithAttachments = () => {
     if (!hasComposerContent) return;
+    if (attachmentsBlocked) return;
     // A standalone slash command must still reach the dispatcher without a mode context prefix.
     // Keep unrecognized slash-prefixed text and drafts with attached context as normal input.
     const petDescription = fullControls ? parsePetCommand(draftText) : null;
@@ -1179,13 +1181,16 @@ export function Composer({
 
   const onPaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const text = event.clipboardData.getData("text/plain");
-    const files = Array.from(event.clipboardData.files);
-    if (files.length > 0) {
+    const clipboardFiles = Array.from(event.clipboardData.files);
+    const files = clipboardFiles.length ? clipboardFiles : Array.from(event.clipboardData.items)
+      .filter(item => item.kind === "file").flatMap(item => { const file = item.getAsFile(); return file ? [file] : []; });
+    const acceptedFiles = fullControls ? files : files.filter(file => file.type.startsWith("image/"));
+    if (acceptedFiles.length > 0) {
       event.preventDefault();
-      void addFiles(files, "paste");
+      void addFiles(acceptedFiles, "paste");
       return;
     }
-    if (text.length > LONG_TEXT_ATTACHMENT_THRESHOLD) {
+    if (fullControls && text.length > LONG_TEXT_ATTACHMENT_THRESHOLD) {
       event.preventDefault();
       void addTextAttachment(text, "paste");
     }
@@ -1606,7 +1611,7 @@ export function Composer({
           </div>
         )}
       />}
-      {fullControls && <ComposerAttachmentList attachments={attachments} onRemove={removeAttachment} />}
+      <ComposerAttachmentList attachments={attachments} onRemove={removeAttachment} />
 
       <div className="relative w-full">
         <div
@@ -1637,7 +1642,7 @@ export function Composer({
           placeholder={editorPlaceholder}
           value={editorValue}
           onChange={handleEditorChange}
-          onPaste={fullControls ? onPaste : undefined}
+          onPaste={onPaste}
           onCopy={handleCopy}
           onCut={handleCut}
           onKeyDown={onKeyDown}
@@ -1873,7 +1878,7 @@ export function Composer({
                 submitWithAttachments();
               }
             }}
-            disabled={busy ? !onStop || stopping : !hasComposerContent}
+            disabled={busy ? !onStop || stopping : !hasComposerContent || attachmentsBlocked}
             aria-label={busy ? t(stopping ? "composer.stopping" : "composer.stop") : t("composer.send")}
 
             className={cn(

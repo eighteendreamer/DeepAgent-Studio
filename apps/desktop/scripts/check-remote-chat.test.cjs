@@ -30,6 +30,7 @@ async function mount({ startError, prepareError } = {}) {
     if (id === '@tauri-apps/api/event') return { listen: async (name, fn) => { listeners.set(name, fn); return () => listeners.delete(name); } };
     if (id === '../MarkdownText') return { MarkdownText: 'MarkdownText' };
     if (id === '../Composer') return { Composer: 'Composer' };
+    if (id === '../ImagePreviewTrigger') return { ImagePreviewTrigger: 'ImagePreviewTrigger' };
     if (id === '../chat-timeline/ProcessToolRow') return { ProcessToolRow: 'ProcessToolRow' };
     if (id === '../chat-timeline/ProcessDisclosureContext') return { ProcessStoreContext: { Provider: 'Provider' } };
     if (id === '../chat-timeline/processDisclosure') return { ProcessDisclosureStore: class {} };
@@ -69,9 +70,9 @@ async function mount({ startError, prepareError } = {}) {
   }
   render(); effects.forEach(effect => effect());
   return { calls, render, nodes, binding, get returns() { return returns; },
-    async send() {
-      nodes().find(node => node.type === 'Composer').props.onChange('inspect remotely'); render();
-      nodes().find(node => node.type === 'Composer').props.onSubmit();
+    async send(attachments = [], text = 'inspect remotely') {
+      nodes().find(node => node.type === 'Composer').props.onChange(text); render();
+      nodes().find(node => node.type === 'Composer').props.onSubmit(attachments);
       await settle(); render();
     },
     event(payload, runId = calls[0][1].runId) { listeners.get('chat://event')({ payload: { run_id: runId, payload } }); render(); },
@@ -85,6 +86,17 @@ test('the assistant is an in-flow panel with an accessible multiline composer', 
   assert.ok(nodes.some(node => node.props['aria-label'] === '远程 AI 助手'));
   assert.ok(nodes.some(node => node.type === 'Composer' && node.props.controls === 'model-only'));
   assert.ok(nodes.every(node => !/\bfixed\b|bg-black\/20/.test(node.props.className ?? '')));
+});
+
+test('remote turns carry persisted images to the model and retain a user preview, including image-only input', async () => {
+  const ui = await mount();
+  const image = { id: 'paste-image', kind: 'image', name: 'screenshot.png', mime: 'image/png', size: 42,
+    status: 'ready', source: 'paste', originalPath: 'C:/fixture/screenshot.png', dataUrl: 'data:image/png;base64,fixture', sha256: 'fixture-hash' };
+  await ui.send([image], '');
+  assert.equal(ui.calls.length, 1);
+  assert.deepEqual(ui.calls[0][1].attachments, [{ type: 'image', id: image.id, path: image.originalPath, media_type: image.mime, sha256: image.sha256 }]);
+  assert.ok(ui.nodes().some(node => node.type === 'ImagePreviewTrigger' && node.props.src === image.dataUrl));
+  await ui.complete();
 });
 
 test('streamed and settled replies share the full Markdown renderer and remote routing', async () => {

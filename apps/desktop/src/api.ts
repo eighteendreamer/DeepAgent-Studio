@@ -2045,6 +2045,7 @@ export async function startChatV2(
     envMode?: string | null;
     connectionId?: string | null;
     remoteTerminal?: RemoteTerminalBinding;
+    attachments?: RunAttachment[];
     preflightTools?: PreflightToolCall[];
     preflightAbortMessage?: string | null;
     initialPlanMode?: boolean;
@@ -2059,6 +2060,7 @@ export async function startChatV2(
     envMode: options.envMode ?? null,
     connectionId: options.connectionId ?? null,
     remoteTerminal: options.remoteTerminal ?? null,
+    attachments: options.attachments ?? [],
     runId,
     preflightTools: options.preflightTools ?? [],
     preflightAbortMessage: options.preflightAbortMessage ?? null,

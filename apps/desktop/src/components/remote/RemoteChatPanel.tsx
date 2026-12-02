@@ -1,9 +1,10 @@
 import { Button } from "../shadcn/button";
 import { Composer } from "../Composer";
 import { MarkdownText } from "../MarkdownText";
+import { ImagePreviewTrigger } from "../ImagePreviewTrigger";
 import { ProcessToolRow } from "../chat-timeline/ProcessToolRow";
 import { projectRemoteTranscript } from "./remoteTranscript";
-import type { MessagePart } from "../../types";
+import type { ComposerAttachment, MessagePart, RunAttachment } from "../../types";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { cancelRun, startChatV2 } from "../../api";
@@ -21,6 +22,7 @@ interface ChatMessage {
   role: "user" | "assistant";
   text?: string;
   parts?: MessagePart[];
+  images?: ComposerAttachment[];
 }
 
 const RUN_TIMEOUT_MS = 120_000;
@@ -57,9 +59,13 @@ export function RemoteChatPanel({ connectionId, connected, terminal, onClose }: 
     }
   };
 
-  const handleSend = async () => {
+  const handleSend = async (attachments: ComposerAttachment[] = []) => {
     const text = input.trim();
-    if (!text || !connectionId || !connected || runIdRef.current) return;
+    const images = attachments.filter(item => item.kind === "image" && item.status === "ready" && item.originalPath);
+    if ((!text && !images.length) || !connectionId || !connected || runIdRef.current) return;
+    const runAttachments: RunAttachment[] = images.map(image => ({
+      type: "image", id: image.id, path: image.originalPath!, media_type: image.mime, sha256: image.sha256 ?? null,
+    }));
     setSending(true);
     setInput("");
     setCurrentParts([]);
@@ -67,7 +73,7 @@ export function RemoteChatPanel({ connectionId, connected, terminal, onClose }: 
     failureRef.current = null;
     abortRef.current = false;
 
-    const userMsg: ChatMessage = { role: "user", text };
+    const userMsg: ChatMessage = { role: "user", text, images };
     setMessages((prev) => [...prev, userMsg]);
 
     const runId = crypto.randomUUID();
@@ -110,11 +116,12 @@ export function RemoteChatPanel({ connectionId, connected, terminal, onClose }: 
         abortRef.current = true;
       }, RUN_TIMEOUT_MS);
 
-      const ack = await startChatV2(text, {
+      const ack = await startChatV2(text || "请查看附图。", {
         sessionId: sessionIdRef.current,
         envMode: "remote",
         connectionId,
         remoteTerminal,
+        attachments: runAttachments,
         runId,
       });
       if (ack.session_id) sessionIdRef.current = ack.session_id;
@@ -207,7 +214,7 @@ export function RemoteChatPanel({ connectionId, connected, terminal, onClose }: 
       </div>
 
       <div className="shrink-0 p-3">
-        <Composer value={input} onChange={setInput} onSubmit={() => void handleSend()} controls="model-only"
+        <Composer value={input} onChange={setInput} onSubmit={attachments => void handleSend(attachments)} controls="model-only"
           busy={sending || !connected} onStop={sending ? () => void stop() : undefined} stopping={stopping}
           placeholder="描述你想做什么…" textareaMaxHeight={180} />
       </div>
@@ -225,7 +232,12 @@ function MessageBubble({ msg, pending = false }: { msg: ChatMessage; pending?: b
             : "w-full text-text-base"
         }`}
       >
-        {msg.role === "user" ? <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+        {msg.role === "user" ? <>
+          {!!msg.images?.length && <div className="mb-2 flex flex-wrap gap-2">{msg.images.map(image => <ImagePreviewTrigger
+            key={image.id} src={image.dataUrl ?? ""} alt={image.name}
+            triggerClassName="rounded-lg border border-border-theme" imageClassName="max-h-32 max-w-full object-contain" />)}</div>}
+          <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+        </>
           : msg.parts?.map((part, index) => part.kind === "text"
             ? <MarkdownText key={index} text={part.text} tone={part.tone} className="min-w-0 break-words !text-[13px] [&_pre]:max-w-full" />
             : part.kind === "tool" ? <ProcessToolRow key={part.tool.call_id} tool={part.tool} /> : null)}

@@ -34,6 +34,38 @@ pub struct BorrowedTerminal {
 struct ReadCursor {
     position: u64,
     utf8_tail: Vec<u8>,
+    ansi: vte::Parser,
+    after_cr: bool,
+}
+
+// Text projection only: the SSH backend retains the untouched PTY stream for
+// xterm. VTE owns protocol parsing, including sequences split across reads.
+#[derive(Default)]
+struct PlainText {
+    output: String,
+    after_cr: bool,
+}
+
+impl vte::Perform for PlainText {
+    fn print(&mut self, ch: char) {
+        if !ch.is_control() {
+            self.output.push(ch);
+            self.after_cr = false;
+        }
+    }
+
+    fn execute(&mut self, byte: u8) {
+        match byte {
+            b'\r' => self.output.push('\n'),
+            b'\n' if !self.after_cr => self.output.push('\n'),
+            b'\t' => self.output.push('\t'),
+            8 | 127 => {
+                self.output.pop();
+            }
+            _ => {}
+        }
+        self.after_cr = byte == b'\r';
+    }
 }
 
 impl ReadCursor {
@@ -52,7 +84,14 @@ impl ReadCursor {
                 }
             }
         }
-        String::from_utf8_lossy(&bytes).into_owned()
+        let mut text = PlainText {
+            after_cr: self.after_cr,
+            ..Default::default()
+        };
+        self.ansi
+            .advance(&mut text, String::from_utf8_lossy(&bytes).as_bytes());
+        self.after_cr = text.after_cr;
+        text.output
     }
 }
 
@@ -163,6 +202,9 @@ impl BorrowedTerminal {
                     return Err(TerminalError::Backend("terminal has exited".into()));
                 }
                 drained += chunk.data.len();
+                // Retain decoder/protocol state even for history omitted from
+                // this observation; the current end may split UTF-8 or ANSI.
+                let _ = cursor.decode(chunk.data.clone(), false);
                 if chunk.data.is_empty() {
                     break;
                 }
@@ -205,6 +247,8 @@ impl BorrowedTerminal {
                 .saturating_sub(chunk.data.len().saturating_sub(remaining) as u64);
             if chunk.truncated {
                 cursor.utf8_tail.clear();
+                cursor.ansi = vte::Parser::new();
+                cursor.after_cr = false;
             }
             let cancelled = cancel.load(Ordering::SeqCst);
             if chunk.truncated
@@ -295,5 +339,26 @@ mod tests {
             let second = cursor.decode(bytes[split..].to_vec(), false);
             assert_eq!(format!("{first}{second}"), "中文🙂");
         }
+    }
+
+    #[test]
+    fn terminal_sequences_split_across_observations_never_leak_to_text() {
+        let bytes = "\x1b[7m中文🙂\x1b[27m\r\n\x1b]0;hidden\x1b\\\x1bPsecret\x1b\\done".as_bytes();
+        for split in 0..bytes.len() {
+            let mut cursor = ReadCursor::default();
+            let first = cursor.decode(bytes[..split].to_vec(), false);
+            let last = cursor.decode(bytes[split..].to_vec(), true);
+            assert_eq!(format!("{first}{last}"), "中文🙂\ndone", "split {split}");
+        }
+    }
+
+    #[test]
+    fn oversized_control_string_stays_bounded_and_does_not_become_model_text() {
+        let mut cursor = ReadCursor::default();
+        assert!(cursor.decode(b"\x1b]0;".to_vec(), false).is_empty());
+        for _ in 0..10 {
+            assert!(cursor.decode(vec![b'x'; 4096], false).is_empty());
+        }
+        assert_eq!(cursor.decode(b"\x07done".to_vec(), true), "done");
     }
 }

@@ -148,6 +148,74 @@ impl TerminalSessionBackend for Fixture {
 }
 
 #[tokio::test]
+async fn discarded_screen_history_still_initializes_the_terminal_decoder() {
+    let (backend, session, lease) = Fixture::new();
+    *backend.bytes.lock().unwrap() = b"\x1b]0;hidden-title-".to_vec();
+    let borrowed = BorrowedTerminal::claim(backend.clone(), session, lease, false, |_| {})
+        .await
+        .unwrap();
+    let first = borrowed
+        .execute(
+            "up",
+            Arc::new(AtomicBool::new(false)),
+            Duration::from_millis(40),
+        )
+        .await
+        .unwrap();
+    assert!(
+        first.output.is_empty(),
+        "OSC began before the AI claimed the stream"
+    );
+    backend
+        .bytes
+        .lock()
+        .unwrap()
+        .extend_from_slice("\x07真正输出🙂".as_bytes());
+    let next = borrowed
+        .read(Arc::new(AtomicBool::new(false)), Duration::from_millis(40))
+        .await
+        .unwrap();
+    assert_eq!(next.output, "真正输出🙂");
+    borrowed.restore().await.unwrap();
+}
+
+#[tokio::test]
+async fn tool_text_removes_terminal_protocol_bytes_but_preserves_raw_shared_history() {
+    let (backend, session, lease) = Fixture::new();
+    let borrowed = BorrowedTerminal::claim(backend.clone(), session.clone(), lease, false, |_| {})
+        .await
+        .unwrap();
+    let _ = borrowed
+        .execute(
+            "up",
+            Arc::new(AtomicBool::new(false)),
+            Duration::from_millis(50),
+        )
+        .await
+        .unwrap();
+    let raw =
+        "\x1b[7m命令\x1b[27m\x1b[A\x1b[C\x1b[?2004l\r\n\x1b]0;hidden-title\x07服务已停止🙂\r\n";
+    backend
+        .bytes
+        .lock()
+        .unwrap()
+        .extend_from_slice(raw.as_bytes());
+    let output = borrowed
+        .read(Arc::new(AtomicBool::new(false)), Duration::from_millis(100))
+        .await
+        .unwrap();
+    assert!(
+        output.output.contains("命令\n服务已停止🙂\n"),
+        "{:?}",
+        output.output
+    );
+    assert!(!output.output.contains('\x1b'));
+    assert!(!output.output.contains("hidden-title"));
+    assert!(String::from_utf8_lossy(&backend.bytes.lock().unwrap()).contains(raw));
+    borrowed.restore().await.unwrap();
+}
+
+#[tokio::test]
 async fn capped_final_output_stays_readable_before_reporting_eof() {
     let (backend, session, lease) = Fixture::new();
     let expected = "x".repeat(256 * 1024) + "中文尾部";
@@ -231,10 +299,13 @@ async fn borrowed_execution_is_once_and_both_readers_observe_the_same_output() {
         .await
         .unwrap();
     assert_eq!(result.exit_code, None);
-    assert_eq!(result.output, "中文 stdout\r\nstderr\r\n");
+    assert_eq!(result.output, "中文 stdout\nstderr\n");
     assert_eq!(backend.writes.load(Ordering::SeqCst), 1);
     let bytes = backend.bytes.lock().unwrap().clone();
-    assert!(String::from_utf8(bytes).unwrap().contains(&result.output));
+    assert!(String::from_utf8(bytes)
+        .unwrap()
+        .replace("\r\n", "\n")
+        .contains(&result.output));
     assert_eq!(backend.read(&session, 0).await.unwrap().data, b"old");
     borrowed.restore().await.unwrap();
     assert_eq!(backend.closes.load(Ordering::SeqCst), 0);
