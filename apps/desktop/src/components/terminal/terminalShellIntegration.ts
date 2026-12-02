@@ -1,13 +1,6 @@
 export type IntegrationShell = "bash" | "zsh" | "powershell";
 function base64(text: string): string { return btoa(String.fromCharCode(...new TextEncoder().encode(text))); }
 
-/** Select inside the existing shell, without a separate SSH environment scan. */
-export function remoteShellIntegrationCommand(nonce: string): string {
-  const bash = shellIntegrationCommand("bash", nonce).replace(/\r$/, "");
-  const zsh = shellIntegrationCommand("zsh", nonce).replace(/\r$/, "");
-  return `if [ -n "\${BASH_VERSION-}" ]; then ${bash}; elif [ -n "\${ZSH_VERSION-}" ]; then ${zsh}; else printf '\\033]777;deepagent;${nonce};unsupported\\007'; fi\r`;
-}
-
 /** Explicitly installed in the current interactive shell; no rc/profile files are written. */
 export function shellIntegrationCommand(shell: IntegrationShell, nonce: string): string {
   if (!/^[a-f0-9-]{36}$/.test(nonce)) throw new Error("Invalid shell integration nonce");

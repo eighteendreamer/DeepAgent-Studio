@@ -3015,10 +3015,9 @@ export interface TerminalInputLease {
 
 /** Transient run binding. Lease tokens never enter model context or history. */
 export interface RemoteTerminalBinding {
-  version: 1;
+  version: 2;
   session: TerminalSession;
   lease: TerminalInputLease;
-  nonce: string;
   bracketedPaste: boolean;
   context: string;
 }

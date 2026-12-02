@@ -10,7 +10,7 @@ async function mount({ startError, prepareError } = {}) {
   const cells = [], effects = [], calls = [], listeners = new Map();
   let cursor = 0, first = true, tree;
   let returns = 0;
-  const binding = { version: 1, session: { sessionId: 'ssh:connection:visible', runId: 'ui-owner', backend: 'ssh', connectionGeneration: 3 }, lease: { leaseId: 'transient', holder: 'runtime' }, nonce: 'fixture-nonce', bracketedPaste: true, context: 'visible output' };
+  const binding = { version: 2, session: { sessionId: 'ssh:connection:visible', runId: 'ui-owner', backend: 'ssh', connectionGeneration: 3 }, lease: { leaseId: 'transient', holder: 'runtime' }, bracketedPaste: true, context: 'visible output' };
   const terminal = { prepareForAi: async () => { if (prepareError) throw prepareError; return binding; }, returnControl: async () => { returns++; } };
   const useState = initial => {
     const index = cursor++;
@@ -106,7 +106,7 @@ test('streamed and settled replies share the full Markdown renderer and remote r
   assert.ok(ui.nodes().some(node => node.type === 'ProcessToolRow' && node.props.tool.status === 'error'));
 });
 
-test('a busy or partially typed terminal never falls back to independent SSH execution', async () => {
+test('an unavailable terminal never falls back to independent SSH execution', async () => {
   const ui = await mount({ prepareError: new Error('terminal busy') });
   await ui.send();
   assert.equal(ui.calls.length, 0);

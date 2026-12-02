@@ -34,6 +34,14 @@ pub trait CommandExecutor: Send + Sync {
     fn is_remote(&self) -> bool {
         false
     }
+    /// A persistent terminal reports observed output independently of command exit.
+    fn is_interactive_session(&self) -> bool {
+        false
+    }
+    /// Optional run-scoped I/O adapters over that same terminal, not a new backend.
+    fn session_tools(&self) -> Vec<Arc<dyn Tool>> {
+        Vec::new()
+    }
     /// Run `command` in `cwd` (workspace root), capturing output.
     async fn run(&self, command: &str, cwd: &str) -> Result<CommandOutcome>;
 
@@ -167,6 +175,12 @@ pub struct CommandOutcome {
 /// can be substituted into the generic bash/git tool constructors.
 #[async_trait]
 impl CommandExecutor for Box<dyn CommandExecutor> {
+    fn is_interactive_session(&self) -> bool {
+        self.as_ref().is_interactive_session()
+    }
+    fn session_tools(&self) -> Vec<Arc<dyn Tool>> {
+        self.as_ref().session_tools()
+    }
     fn is_remote(&self) -> bool {
         self.as_ref().is_remote()
     }
@@ -225,6 +239,12 @@ impl CommandExecutor for Box<dyn CommandExecutor> {
 
 #[async_trait]
 impl CommandExecutor for std::sync::Arc<dyn CommandExecutor> {
+    fn is_interactive_session(&self) -> bool {
+        self.as_ref().is_interactive_session()
+    }
+    fn session_tools(&self) -> Vec<Arc<dyn Tool>> {
+        self.as_ref().session_tools()
+    }
     fn is_remote(&self) -> bool {
         self.as_ref().is_remote()
     }
@@ -1013,7 +1033,10 @@ impl<E: CommandExecutor> Tool for BashTool<E> {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
             name: "bash".into(),
-            description: "Run an allow-listed shell command in the workspace. Args: { command }.\n\
+            description: if self.executor.is_interactive_session() {
+                "Send a command once to the bound persistent remote terminal and read a bounded snapshot of its output. The existing cwd, environment, aliases and functions persist. No initialization scripts or end markers are sent. session_id is visible; use read_process to continue reading and write_stdin for explicit interactive input. An unknown exit_code is not failure or proof of completion: examine actual output, do not resubmit a running command. Wait/read before sending a new command if the foreground program is still running. Existing permission and approval rules apply.".into()
+            } else {
+                "Run an allow-listed shell command in the workspace. Args: { command }.\n\
                 \n\
                 ## Tool priority — prefer dedicated tools when one fits\n\
                 - read a file → use `read_file` (NOT `cat` / `head` / `tail`)\n\
@@ -1054,7 +1077,8 @@ impl<E: CommandExecutor> Tool for BashTool<E> {
                 - The call returns as soon as the shell exits. Anything you left running KEEPS running, but its later output is not captured by the tool — redirect it to a file you can read afterwards.\n\
                 - PowerShell: `$p = Start-Process cargo -ArgumentList 'run','-p','api' -NoNewWindow -PassThru -RedirectStandardOutput server.log -RedirectStandardError server.err; $p.Id | Out-File server.pid`\n\
                 - POSIX: `nohup <command> >server.log 2>&1 & echo $! > server.pid`\n\
-                - Then read `server.log` with `read_file`, probe the port it listens on, and stop it when you are done (`Stop-Process -Id (Get-Content server.pid)`, or `kill $(cat server.pid)`). Never leave a server running unannounced in your final answer.".into(),
+                - Then read `server.log` with `read_file`, probe the port it listens on, and stop it when you are done (`Stop-Process -Id (Get-Content server.pid)`, or `kill $(cat server.pid)`). Never leave a server running unannounced in your final answer.".into()
+            },
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -1137,7 +1161,9 @@ impl<E: CommandExecutor> Tool for BashTool<E> {
             .await
         {
             Ok(out) => {
-                let mut ok = out.exit_code == Some(0);
+                let interactive = self.executor.is_interactive_session();
+                let mut ok = out.exit_code == Some(0)
+                    || (interactive && out.exit_code.is_none() && !context.is_cancelled());
                 let remote = self.executor.is_remote();
                 let verification = if remote {
                     None
@@ -1149,7 +1175,7 @@ impl<E: CommandExecutor> Tool for BashTool<E> {
                         ok = false;
                     }
                 }
-                let value = serde_json::json!({
+                let mut value = serde_json::json!({
                     "command": command,
                     "shell": shell.label(),
                     "resolved_shell": if remote { "ssh" } else { shell.resolved_label() },
@@ -1159,6 +1185,11 @@ impl<E: CommandExecutor> Tool for BashTool<E> {
                     "stderr": out.stderr,
                     "verification": verification,
                 });
+                if interactive {
+                    value["completion"] = "output_observed".into();
+                    value["session_id"] = "visible".into();
+                    value["process_may_be_running"] = true.into();
+                }
                 Ok(ToolOutput {
                     client_metadata: None,
                     content: Vec::new(),
@@ -1276,6 +1307,47 @@ mod tests {
     struct RecordingExecutor {
         ran: Mutex<Vec<String>>,
         remote: bool,
+    }
+
+    struct InteractiveFixture;
+    #[async_trait]
+    impl CommandExecutor for InteractiveFixture {
+        fn is_remote(&self) -> bool {
+            true
+        }
+        fn is_interactive_session(&self) -> bool {
+            true
+        }
+        async fn run(&self, _: &str, _: &str) -> Result<CommandOutcome> {
+            Ok(CommandOutcome {
+                exit_code: None,
+                stdout: "server is still producing output".into(),
+                stderr: String::new(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn persistent_terminal_observation_is_not_a_failed_command_or_a_fabricated_exit() {
+        let executor: Arc<dyn CommandExecutor> = Arc::new(InteractiveFixture);
+        let tool = BashTool::new(executor, "/host-only", ["up".into()]);
+        let output = tool
+            .invoke(serde_json::json!({"command":"up"}))
+            .await
+            .unwrap();
+        assert!(
+            output.ok,
+            "tool accepted input and observed output; command exit is unknown"
+        );
+        assert!(output.value["exit_code"].is_null());
+        assert_eq!(output.value["completion"], "output_observed");
+        assert_eq!(output.value["session_id"], "visible");
+        assert_eq!(output.value["process_may_be_running"], true);
+        assert!(tool.descriptor().description.contains("read_process"));
+        assert!(!tool
+            .descriptor()
+            .description
+            .contains("reset every invocation"));
     }
 
     #[async_trait]

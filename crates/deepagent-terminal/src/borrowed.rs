@@ -1,52 +1,72 @@
-//! A run borrows an existing terminal; it never owns or closes its process.
-//! Completion uses the existing OSC 777 shell integration, not echoed input.
+//! Borrow an existing interactive terminal as a raw input/output stream.
+//! No shell startup scripts, hooks or per-command sentinels are installed.
 use crate::{
     TerminalError, TerminalInputHolder, TerminalInputLease, TerminalResult, TerminalSession,
     TerminalSessionBackend,
 };
-use base64::{engine::general_purpose::STANDARD, Engine};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 const OUTPUT_LIMIT: usize = 256 * 1024;
+const QUIET_WINDOW: Duration = Duration::from_millis(200);
+const OBSERVE_WINDOW: Duration = Duration::from_secs(1);
 
 pub struct BorrowedTerminalOutput {
     pub exit_code: Option<i32>,
     pub output: String,
+    pub eof: bool,
+    pub truncated: bool,
+    pub cancelled: bool,
 }
 
 pub struct BorrowedTerminal {
     backend: Arc<dyn TerminalSessionBackend>,
     session: TerminalSession,
     lease: TerminalInputLease,
-    nonce: String,
     bracketed_paste: bool,
-    serial: tokio::sync::Mutex<()>,
+    cursor: tokio::sync::Mutex<ReadCursor>,
     restored: AtomicBool,
-    uncertain: AtomicBool,
     on_lease: Arc<dyn Fn(TerminalInputLease) + Send + Sync>,
 }
 
+#[derive(Default)]
+struct ReadCursor {
+    position: u64,
+    utf8_tail: Vec<u8>,
+}
+
+impl ReadCursor {
+    fn decode(&mut self, mut bytes: Vec<u8>, eof: bool) -> String {
+        if !self.utf8_tail.is_empty() {
+            let mut combined = std::mem::take(&mut self.utf8_tail);
+            combined.append(&mut bytes);
+            bytes = combined;
+        }
+        if !eof {
+            if let Some(start) = bytes.iter().rposition(|byte| byte & 0xc0 != 0x80) {
+                if std::str::from_utf8(&bytes[start..])
+                    .is_err_and(|error| error.error_len().is_none())
+                {
+                    self.utf8_tail = bytes.split_off(start);
+                }
+            }
+        }
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+}
+
 impl BorrowedTerminal {
-    /// Consume the offered runtime generation exactly once. The terminal keeps
-    /// its original UI owner/run; this object is only the current run's handle.
     pub async fn claim(
         backend: Arc<dyn TerminalSessionBackend>,
         session: TerminalSession,
         offered: TerminalInputLease,
-        nonce: String,
         bracketed_paste: bool,
         on_lease: impl Fn(TerminalInputLease) + Send + Sync + 'static,
     ) -> TerminalResult<Self> {
         if offered.holder != TerminalInputHolder::Runtime
             || offered.session_id != session.session_id
             || offered.run_id != session.run_id
-            || nonce.len() < 8
-            || nonce.len() > 128
-            || !nonce
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
         {
             return Err(TerminalError::InvalidLease);
         }
@@ -58,11 +78,9 @@ impl BorrowedTerminal {
             backend,
             session,
             lease,
-            nonce,
             bracketed_paste,
-            serial: Default::default(),
+            cursor: Default::default(),
             restored: AtomicBool::new(false),
-            uncertain: AtomicBool::new(false),
             on_lease: Arc::new(on_lease),
         })
     }
@@ -73,16 +91,6 @@ impl BorrowedTerminal {
         cancel: Arc<AtomicBool>,
         timeout: Duration,
     ) -> TerminalResult<BorrowedTerminalOutput> {
-        let _serial = self.serial.lock().await;
-        if self.restored.load(Ordering::SeqCst) {
-            return Err(TerminalError::InvalidLease);
-        }
-        if self.uncertain.load(Ordering::SeqCst) {
-            return Err(TerminalError::Backend(
-                "previous command completion is unknown; return control to the user".into(),
-            ));
-        }
-        self.backend.renew(&self.session, &self.lease).await?;
         if command.trim().is_empty()
             || command.len() > 8192
             || command.contains(['\0', '\x1b', '\r'])
@@ -94,88 +102,128 @@ impl BorrowedTerminal {
                 "multiline input requires bracketed paste support".into(),
             ));
         }
-        let deadline = tokio::time::Instant::now() + timeout;
-        let mut subscription = self.backend.subscribe_output(&self.session).await?;
-        let mut cursor = 0;
-        // Cursor reads are independent: draining here does not consume UI data.
-        let mut drained = 0;
-        loop {
-            let chunk = self.backend.read(&self.session, cursor).await?;
-            cursor = chunk.cursor;
-            if chunk.eof {
-                return Err(TerminalError::Backend("terminal has exited".into()));
-            }
-            if chunk.data.is_empty() {
-                break;
-            }
-            drained += chunk.data.len();
-            if drained > OUTPUT_LIMIT
-                || tokio::time::Instant::now() >= deadline
-                || cancel.load(Ordering::SeqCst)
-            {
-                return Err(TerminalError::Backend(
-                    "terminal is not ready for command input".into(),
-                ));
-            }
-        }
-        self.backend.renew(&self.session, &self.lease).await?;
-        if cancel.load(Ordering::SeqCst) || tokio::time::Instant::now() >= deadline {
-            return Err(TerminalError::Backend(
-                "cancelled before terminal input".into(),
-            ));
-        }
         let input = if self.bracketed_paste {
             format!("\x1b[200~{command}\x1b[201~\r")
         } else {
             format!("{command}\r")
         };
-        // Any failure after dispatch leaves command completion unknown. Only a
-        // complete integration frame permits another command on this binding.
-        self.uncertain.store(true, Ordering::SeqCst);
-        self.backend
-            .write(&self.session, &self.lease, input.as_bytes())
-            .await?;
-        let mut frame = CommandFrame::new(&self.nonce, command);
+        self.exchange(Some(input.as_bytes()), cancel, timeout).await
+    }
+
+    /// Raw input supports interactive programs and Ctrl+C under the same lease
+    /// and permission path. Only caller-supplied bytes are sent.
+    pub async fn input(
+        &self,
+        bytes: &[u8],
+        cancel: Arc<AtomicBool>,
+        timeout: Duration,
+    ) -> TerminalResult<BorrowedTerminalOutput> {
+        if bytes.len() > 64 * 1024 {
+            return Err(TerminalError::Backend(
+                "terminal input limit exceeded".into(),
+            ));
+        }
+        self.exchange(Some(bytes), cancel, timeout).await
+    }
+
+    pub async fn read(
+        &self,
+        cancel: Arc<AtomicBool>,
+        timeout: Duration,
+    ) -> TerminalResult<BorrowedTerminalOutput> {
+        self.exchange(None, cancel, timeout).await
+    }
+
+    async fn exchange(
+        &self,
+        input: Option<&[u8]>,
+        cancel: Arc<AtomicBool>,
+        timeout: Duration,
+    ) -> TerminalResult<BorrowedTerminalOutput> {
+        let mut cursor = self.cursor.lock().await;
+        if self.restored.load(Ordering::SeqCst) {
+            return Err(TerminalError::InvalidLease);
+        }
+        self.backend.renew(&self.session, &self.lease).await?;
+        if cancel.load(Ordering::SeqCst) {
+            return Err(TerminalError::Backend(
+                "cancelled before terminal input".into(),
+            ));
+        }
+        let deadline = tokio::time::Instant::now() + timeout.min(OBSERVE_WINDOW);
+        let mut subscription = self.backend.subscribe_output(&self.session).await?;
+        // Start at the current end on the first write; older output already
+        // exists in the visible screen snapshot. Never drain away later output.
+        if input.is_some() && cursor.position == 0 {
+            let mut drained = 0;
+            loop {
+                let chunk = self.backend.read(&self.session, cursor.position).await?;
+                cursor.position = chunk.cursor;
+                if chunk.eof {
+                    return Err(TerminalError::Backend("terminal has exited".into()));
+                }
+                drained += chunk.data.len();
+                if chunk.data.is_empty() {
+                    break;
+                }
+                if drained > OUTPUT_LIMIT || tokio::time::Instant::now() >= deadline {
+                    return Err(TerminalError::Backend(
+                        "terminal output is busy; read before sending input".into(),
+                    ));
+                }
+            }
+        }
+        if let Some(input) = input {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(TerminalError::Backend(
+                    "cancelled before terminal input".into(),
+                ));
+            }
+            self.backend
+                .write(&self.session, &self.lease, input)
+                .await?;
+        }
+        let mut bytes = Vec::new();
         let mut revision = 0;
+        let mut last_output = tokio::time::Instant::now();
         let mut next_renew = tokio::time::Instant::now() + Duration::from_secs(1);
         loop {
-            let chunk = self.backend.read(&self.session, cursor).await?;
-            cursor = chunk.cursor;
-            frame.bytes.extend_from_slice(&chunk.data);
-            if !chunk.truncated {
-                if let Some(result) = frame.completed() {
-                    self.uncertain.store(false, Ordering::SeqCst);
-                    return Ok(result);
-                }
-            }
-            let reason = if chunk.truncated {
-                Some("terminal output history was truncated")
-            } else if chunk.eof {
-                Some("terminal closed without command completion")
-            } else if frame.bytes.len() > OUTPUT_LIMIT {
-                Some("terminal output limit reached")
-            } else if cancel.load(Ordering::SeqCst) {
-                Some("command cancelled; user shell preserved")
-            } else if tokio::time::Instant::now() >= deadline {
-                Some("command timed out; user shell preserved")
-            } else {
-                None
-            };
-            if let Some(reason) = reason {
-                return Ok(frame.incomplete(reason));
-            }
             if tokio::time::Instant::now() >= next_renew {
-                if self
-                    .backend
-                    .renew(&self.session, &self.lease)
-                    .await
-                    .is_err()
-                {
-                    return Ok(
-                        frame.incomplete("terminal control changed; AI stopped sending input")
-                    );
-                }
+                self.backend.renew(&self.session, &self.lease).await?;
                 next_renew = tokio::time::Instant::now() + Duration::from_secs(1);
+            }
+            let chunk = self.backend.read(&self.session, cursor.position).await?;
+            if !chunk.data.is_empty() {
+                last_output = tokio::time::Instant::now();
+            }
+            let remaining = OUTPUT_LIMIT - bytes.len();
+            let capped = chunk.data.len() > remaining;
+            bytes.extend_from_slice(&chunk.data[..chunk.data.len().min(remaining)]);
+            // Keep unread capped bytes in the existing backend history.
+            cursor.position = chunk
+                .cursor
+                .saturating_sub(chunk.data.len().saturating_sub(remaining) as u64);
+            if chunk.truncated {
+                cursor.utf8_tail.clear();
+            }
+            let cancelled = cancel.load(Ordering::SeqCst);
+            if chunk.truncated
+                || capped
+                || bytes.len() == OUTPUT_LIMIT
+                || chunk.eof
+                || cancelled
+                || tokio::time::Instant::now() >= deadline
+                || (!bytes.is_empty() && last_output.elapsed() >= QUIET_WINDOW)
+            {
+                let truncated = chunk.truncated || capped || bytes.len() == OUTPUT_LIMIT;
+                let eof = chunk.eof && !capped;
+                return Ok(BorrowedTerminalOutput {
+                    exit_code: None,
+                    output: cursor.decode(bytes, eof),
+                    eof,
+                    truncated,
+                    cancelled,
+                });
             }
             if chunk.data.is_empty() {
                 let wait = Duration::from_millis(50)
@@ -235,131 +283,17 @@ impl Drop for BorrowedTerminal {
     }
 }
 
-struct CommandFrame {
-    bytes: Vec<u8>,
-    prefix: Vec<u8>,
-    command: Vec<u8>,
-    scan: usize,
-    started: Option<usize>,
-    ended: Option<(usize, Option<i32>)>,
-}
-
-impl CommandFrame {
-    fn new(nonce: &str, command: &str) -> Self {
-        Self {
-            bytes: Vec::new(),
-            prefix: format!("\x1b]777;deepagent;{nonce};").into_bytes(),
-            command: command.as_bytes().to_vec(),
-            scan: 0,
-            started: None,
-            ended: None,
-        }
-    }
-    fn completed(&mut self) -> Option<BorrowedTerminalOutput> {
-        while self.scan < self.bytes.len() {
-            let Some(relative) = self.bytes[self.scan..]
-                .windows(self.prefix.len())
-                .position(|part| part == self.prefix)
-            else {
-                self.scan = self.bytes.len().saturating_sub(self.prefix.len());
-                return None;
-            };
-            let at = self.scan + relative;
-            let payload = at + self.prefix.len();
-            let end = payload + self.bytes[payload..].iter().position(|b| *b == 7)?;
-            let fields = std::str::from_utf8(&self.bytes[payload..end]).ok()?;
-            if let Some(encoded) = fields.strip_prefix("begin;") {
-                if self.started.is_none()
-                    && STANDARD.decode(encoded).ok().as_deref() == Some(self.command.as_slice())
-                {
-                    self.started = Some(end + 1);
-                }
-            } else if let Some(fields) = fields
-                .strip_prefix("end;")
-                .filter(|_| self.started.is_some())
-            {
-                let status = fields.split_once(';')?.0;
-                let exit_code = status
-                    .parse::<i32>()
-                    .ok()
-                    .filter(|status| (0..=255).contains(status));
-                self.ended = Some((at, exit_code));
-            } else if let Some(fields) = fields.strip_prefix("prompt;") {
-                let prompt_status = fields
-                    .split_once(';')?
-                    .0
-                    .parse::<i32>()
-                    .ok()
-                    .filter(|status| (0..=255).contains(status));
-                let (end, exit_code) = self.ended.unwrap_or((at, prompt_status));
-                // A prompt also completes commands omitted by history privacy
-                // rules (e.g. repeated commands under HISTCONTROL=ignoredups).
-                return Some(BorrowedTerminalOutput {
-                    exit_code,
-                    output: String::from_utf8_lossy(&self.bytes[self.started.unwrap_or(0)..end])
-                        .into_owned(),
-                });
-            }
-            self.scan = end + 1;
-        }
-        None
-    }
-    fn incomplete(&self, reason: &str) -> BorrowedTerminalOutput {
-        let output = self
-            .started
-            .map(|start| String::from_utf8_lossy(&self.bytes[start..]).into_owned())
-            .unwrap_or_default();
-        BorrowedTerminalOutput {
-            exit_code: None,
-            output: format!("{output}\n[{reason}]"),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
-    fn integration_frames_survive_every_byte_split_and_ignore_input_echo() {
-        let nonce = "fixture-nonce";
-        let prefix = format!("\x1b]777;deepagent;{nonce};");
-        let bytes =
-            format!("up\r\n{prefix}begin;dXA=\x07中文\r\n{prefix}end;7;L3RtcA==\x07{prefix}prompt;7;L3RtcA==\x07").into_bytes();
+    fn output_observation_preserves_utf8_split_across_separate_reads() {
+        let bytes = "中文🙂".as_bytes();
         for split in 0..bytes.len() {
-            let mut frame = CommandFrame::new(nonce, "up");
-            frame.bytes.extend_from_slice(&bytes[..split]);
-            assert!(frame.completed().is_none(), "split {split}");
-            frame.bytes.extend_from_slice(&bytes[split..]);
-            let result = frame.completed().expect("complete frame");
-            assert_eq!(result.exit_code, Some(7));
-            assert_eq!(result.output, "中文\r\n");
+            let mut cursor = ReadCursor::default();
+            let first = cursor.decode(bytes[..split].to_vec(), false);
+            let second = cursor.decode(bytes[split..].to_vec(), false);
+            assert_eq!(format!("{first}{second}"), "中文🙂");
         }
-    }
-
-    #[test]
-    fn prompt_completion_preserves_failure_when_history_did_not_emit_a_begin_event() {
-        let mut frame = CommandFrame::new("fixture-nonce", "false");
-        frame
-            .bytes
-            .extend_from_slice(b"false\r\n\x1b]777;deepagent;foreign;prompt;0;Lw==\x07");
-        assert!(frame.completed().is_none());
-        frame
-            .bytes
-            .extend_from_slice(b"\x1b]777;deepagent;fixture-nonce;prompt;1;Lw==\x07");
-        assert_eq!(frame.completed().unwrap().exit_code, Some(1));
-    }
-
-    #[test]
-    fn end_event_alone_does_not_leave_a_stale_prompt_for_the_next_command() {
-        let mut frame = CommandFrame::new("fixture-nonce", "up");
-        frame.bytes.extend_from_slice(b"\x1b]777;deepagent;fixture-nonce;begin;dXA=\x07result\x1b]777;deepagent;fixture-nonce;end;7;Lw==\x07");
-        assert!(frame.completed().is_none());
-        frame.bytes.extend_from_slice(
-            b"existing-prompt-hook\x1b]777;deepagent;fixture-nonce;prompt;7;Lw==\x07",
-        );
-        let result = frame.completed().unwrap();
-        assert_eq!(result.exit_code, Some(7));
-        assert_eq!(result.output, "result");
     }
 }

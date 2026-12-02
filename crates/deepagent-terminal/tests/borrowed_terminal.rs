@@ -3,22 +3,21 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use base64::{engine::general_purpose::STANDARD, Engine};
 use deepagent_terminal::{
     BorrowedTerminal, TerminalError, TerminalInputHolder, TerminalInputLease,
     TerminalLeaseRegistry, TerminalOpenRequest, TerminalOutputSignal, TerminalOutputSubscription,
     TerminalReadChunk, TerminalResult, TerminalSession, TerminalSessionBackend, TerminalSignal,
 };
 
-const NONCE: &str = "12345678-1234-1234-1234-123456789abc";
-
 struct Fixture {
     leases: TerminalLeaseRegistry,
     bytes: Mutex<Vec<u8>>,
     writes: AtomicUsize,
     closes: AtomicUsize,
-    complete: AtomicBool,
+    inputs: Mutex<Vec<Vec<u8>>>,
     output: TerminalOutputSignal,
+    chunk_size: AtomicUsize,
+    eof: AtomicBool,
 }
 
 impl Fixture {
@@ -28,8 +27,10 @@ impl Fixture {
             bytes: Mutex::new(b"old user output\n".to_vec()),
             writes: AtomicUsize::new(0),
             closes: AtomicUsize::new(0),
-            complete: AtomicBool::new(true),
+            inputs: Mutex::new(Vec::new()),
             output: TerminalOutputSignal::default(),
+            chunk_size: AtomicUsize::new(3),
+            eof: AtomicBool::new(false),
         });
         let session = TerminalSession {
             session_id: "ssh:fixture:visible".into(),
@@ -74,21 +75,11 @@ impl TerminalSessionBackend for Fixture {
     ) -> TerminalResult<()> {
         self.leases.validate_input(lease)?;
         self.writes.fetch_add(1, Ordering::SeqCst);
-        let input = String::from_utf8_lossy(data);
-        let command = input.trim_end_matches('\r');
-        let mut bytes = self.bytes.lock().unwrap();
-        bytes.extend_from_slice(
-            format!(
-                "{input}\r\n\x1b]777;deepagent;{NONCE};begin;{}\x07中文 stdout\r\nstderr\r\n",
-                STANDARD.encode(command)
-            )
-            .as_bytes(),
-        );
-        if self.complete.load(Ordering::SeqCst) {
-            bytes.extend_from_slice(
-                format!("\x1b]777;deepagent;{NONCE};end;7;L3RtcA==\x07\x1b]777;deepagent;{NONCE};prompt;7;L3RtcA==\x07").as_bytes(),
-            );
-        }
+        self.inputs.lock().unwrap().push(data.to_vec());
+        self.bytes
+            .lock()
+            .unwrap()
+            .extend_from_slice("中文 stdout\r\nstderr\r\n".as_bytes());
         self.output.notify();
         Ok(())
     }
@@ -104,12 +95,12 @@ impl TerminalSessionBackend for Fixture {
             .validate_scope(&session.session_id, &session.run_id)?;
         let bytes = self.bytes.lock().unwrap();
         let start = (after as usize).min(bytes.len());
-        let end = (start + 3).min(bytes.len());
+        let end = (start + self.chunk_size.load(Ordering::SeqCst)).min(bytes.len());
         Ok(TerminalReadChunk {
             cursor: end as u64,
             data: bytes[start..end].to_vec(),
             truncated: false,
-            eof: false,
+            eof: self.eof.load(Ordering::SeqCst),
         })
     }
     async fn subscribe_output(
@@ -157,18 +148,80 @@ impl TerminalSessionBackend for Fixture {
 }
 
 #[tokio::test]
+async fn capped_final_output_stays_readable_before_reporting_eof() {
+    let (backend, session, lease) = Fixture::new();
+    let expected = "x".repeat(256 * 1024) + "中文尾部";
+    *backend.bytes.lock().unwrap() = expected.as_bytes().to_vec();
+    backend.chunk_size.store(expected.len(), Ordering::SeqCst);
+    backend.eof.store(true, Ordering::SeqCst);
+    let borrowed = BorrowedTerminal::claim(backend.clone(), session, lease, false, |_| {})
+        .await
+        .unwrap();
+    let first = borrowed
+        .read(Arc::new(AtomicBool::new(false)), Duration::ZERO)
+        .await
+        .unwrap();
+    assert!(first.truncated);
+    assert!(!first.eof, "unread output remains in the shared backend");
+    let last = borrowed
+        .read(Arc::new(AtomicBool::new(false)), Duration::ZERO)
+        .await
+        .unwrap();
+    assert!(last.eof);
+    assert!(!last.truncated);
+    assert_eq!(first.output + &last.output, expected);
+    assert_eq!(backend.writes.load(Ordering::SeqCst), 0);
+    borrowed.restore().await.unwrap();
+}
+
+#[tokio::test]
+async fn raw_stream_writes_only_user_command_without_requiring_shell_integration() {
+    let (backend, session, lease) = Fixture::new();
+    let borrowed = BorrowedTerminal::claim(backend.clone(), session, lease, false, |_| {})
+        .await
+        .unwrap();
+    let result = borrowed
+        .execute(
+            "up",
+            Arc::new(AtomicBool::new(false)),
+            Duration::from_millis(100),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        backend.inputs.lock().unwrap().as_slice(),
+        &[b"up\r".to_vec()]
+    );
+    assert_eq!(
+        result.exit_code, None,
+        "raw PTY has no per-command SSH exit status"
+    );
+    let writes = backend.writes.load(Ordering::SeqCst);
+    backend
+        .bytes
+        .lock()
+        .unwrap()
+        .extend_from_slice(b"late server output");
+    backend.output.notify();
+    let later = borrowed
+        .read(Arc::new(AtomicBool::new(false)), Duration::from_millis(100))
+        .await
+        .unwrap();
+    assert!(later.output.contains("late server output"));
+    assert_eq!(
+        backend.writes.load(Ordering::SeqCst),
+        writes,
+        "reading output must not submit another command"
+    );
+    borrowed.restore().await.unwrap();
+}
+
+#[tokio::test]
 async fn borrowed_execution_is_once_and_both_readers_observe_the_same_output() {
     let (backend, session, lease) = Fixture::new();
-    let borrowed = BorrowedTerminal::claim(
-        backend.clone(),
-        session.clone(),
-        lease,
-        NONCE.into(),
-        false,
-        |_| {},
-    )
-    .await
-    .unwrap();
+    let borrowed = BorrowedTerminal::claim(backend.clone(), session.clone(), lease, false, |_| {})
+        .await
+        .unwrap();
     let result = borrowed
         .execute(
             "up",
@@ -177,7 +230,7 @@ async fn borrowed_execution_is_once_and_both_readers_observe_the_same_output() {
         )
         .await
         .unwrap();
-    assert_eq!(result.exit_code, Some(7));
+    assert_eq!(result.exit_code, None);
     assert_eq!(result.output, "中文 stdout\r\nstderr\r\n");
     assert_eq!(backend.writes.load(Ordering::SeqCst), 1);
     let bytes = backend.bytes.lock().unwrap().clone();
@@ -192,28 +245,22 @@ async fn claiming_rotates_the_runtime_token_and_rejects_replay_and_wrong_scope()
     let (backend, session, lease) = Fixture::new();
     let mut wrong = session.clone();
     wrong.run_id = "another-owner".into();
-    assert!(BorrowedTerminal::claim(
-        backend.clone(),
-        wrong,
-        lease.clone(),
-        NONCE.into(),
-        false,
-        |_| {}
-    )
-    .await
-    .is_err());
+    assert!(
+        BorrowedTerminal::claim(backend.clone(), wrong, lease.clone(), false, |_| {})
+            .await
+            .is_err()
+    );
     let borrowed = BorrowedTerminal::claim(
         backend.clone(),
         session.clone(),
         lease.clone(),
-        NONCE.into(),
         false,
         |_| {},
     )
     .await
     .unwrap();
     assert!(
-        BorrowedTerminal::claim(backend.clone(), session, lease, NONCE.into(), false, |_| {})
+        BorrowedTerminal::claim(backend.clone(), session, lease, false, |_| {})
             .await
             .is_err()
     );
@@ -224,11 +271,9 @@ async fn claiming_rotates_the_runtime_token_and_rejects_replay_and_wrong_scope()
 async fn cancellation_and_timeout_preserve_the_user_shell_and_return_partial_output() {
     for cancelled in [false, true] {
         let (backend, session, lease) = Fixture::new();
-        backend.complete.store(false, Ordering::SeqCst);
-        let borrowed =
-            BorrowedTerminal::claim(backend.clone(), session, lease, NONCE.into(), false, |_| {})
-                .await
-                .unwrap();
+        let borrowed = BorrowedTerminal::claim(backend.clone(), session, lease, false, |_| {})
+            .await
+            .unwrap();
         let cancel = Arc::new(AtomicBool::new(false));
         if cancelled {
             let token = cancel.clone();
@@ -243,17 +288,12 @@ async fn cancellation_and_timeout_preserve_the_user_shell_and_return_partial_out
             .unwrap();
         assert_eq!(result.exit_code, None);
         assert!(result.output.contains("中文 stdout"));
-        assert!(result
-            .output
-            .contains(if cancelled { "cancelled" } else { "timed out" }));
-        assert!(borrowed
-            .execute(
-                "must-not-retry",
-                Arc::new(AtomicBool::new(false)),
-                Duration::from_secs(1)
-            )
+        assert_eq!(result.cancelled, cancelled);
+        let later = borrowed
+            .read(Arc::new(AtomicBool::new(false)), Duration::ZERO)
             .await
-            .is_err());
+            .unwrap();
+        assert!(later.output.is_empty());
         assert_eq!(backend.writes.load(Ordering::SeqCst), 1);
         borrowed.restore().await.unwrap();
         assert_eq!(backend.closes.load(Ordering::SeqCst), 0);
@@ -265,16 +305,9 @@ async fn cancellation_before_dispatch_never_writes_input_and_drop_returns_contro
     let (backend, session, lease) = Fixture::new();
     let returned = Arc::new(Mutex::new(Vec::new()));
     let changes = returned.clone();
-    let borrowed = BorrowedTerminal::claim(
-        backend.clone(),
-        session,
-        lease,
-        NONCE.into(),
-        false,
-        move |lease| {
-            changes.lock().unwrap().push(lease);
-        },
-    )
+    let borrowed = BorrowedTerminal::claim(backend.clone(), session, lease, false, move |lease| {
+        changes.lock().unwrap().push(lease);
+    })
     .await
     .unwrap();
     assert!(borrowed
@@ -298,16 +331,9 @@ async fn cancellation_before_dispatch_never_writes_input_and_drop_returns_contro
 #[tokio::test]
 async fn user_takeover_fences_ai_and_restore_never_overwrites_the_new_owner() {
     let (backend, session, lease) = Fixture::new();
-    let borrowed = BorrowedTerminal::claim(
-        backend.clone(),
-        session.clone(),
-        lease,
-        NONCE.into(),
-        false,
-        |_| {},
-    )
-    .await
-    .unwrap();
+    let borrowed = BorrowedTerminal::claim(backend.clone(), session.clone(), lease, false, |_| {})
+        .await
+        .unwrap();
     let user = backend
         .takeover(&session, TerminalInputHolder::User)
         .await

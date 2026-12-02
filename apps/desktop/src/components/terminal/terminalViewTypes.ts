@@ -2,7 +2,7 @@ import type { IntegrationShell } from "./terminalShellIntegration";
 import type { ZmodemNotice } from "./terminalZmodem";
 import type { TerminalControllerState } from "../plugins/terminalSessionController";
 import type { RemoteTerminalBinding, TerminalInputHolder } from "../../api";
-export type TerminalViewStatus = { state: TerminalControllerState; locked: boolean; hideOutput: boolean; recording: boolean; hasRecording: boolean; zmodem: ZmodemNotice; control?: TerminalInputHolder; aiReady?: boolean };
+export type TerminalViewStatus = { state: TerminalControllerState; locked: boolean; hideOutput: boolean; recording: boolean; hasRecording: boolean; zmodem: ZmodemNotice; control?: TerminalInputHolder };
 export interface TerminalViewHandle {
   prepareForAi(): Promise<RemoteTerminalBinding>;
   returnControl(binding: RemoteTerminalBinding): Promise<void>;

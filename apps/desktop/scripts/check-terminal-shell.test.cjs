@@ -5,7 +5,7 @@ const { spawnSync } = require('node:child_process');
 const { terminalLoader } = require('./terminal-test-loader.cjs');
 const nonce = '12345678-1234-1234-1234-123456789abc';
 const bash = process.env.DA_TEST_BASH || (process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : '/bin/bash');
-const { shellIntegrationCommand, remoteShellIntegrationCommand } = terminalLoader()('terminalShellIntegration');
+const { shellIntegrationCommand } = terminalLoader()('terminalShellIntegration');
 function observe(setup, commands) {
   const input = setup+'\n'+shellIntegrationCommand('bash',nonce).replace(/\r$/,'\n')+commands.join('\n')+'\nexit\n';
   const result=spawnSync(bash,['--noprofile','--norc','-i'],{input,encoding:'utf8',timeout:5000,env:{...process.env,TERM:'dumb'}});
@@ -39,18 +39,8 @@ test('integration validates its nonce and keeps shell bootstraps below the line 
   assert.ok(shellIntegrationCommand('bash',nonce).length<3900);
   assert.ok(shellIntegrationCommand('zsh',nonce).length<3900);
   assert.ok(shellIntegrationCommand('powershell',nonce).length<3900);
-  assert.ok(remoteShellIntegrationCommand(nonce).length<3900);
-  assert.throws(()=>remoteShellIntegrationCommand("'; bad"), /nonce/);
 });
 
-test('remote auto-selection installs into the current Bash without an environment probe', {skip:!fs.existsSync(bash)}, () => {
-  const input = "PROMPT_COMMAND='printf preserved-prompt'\n" + remoteShellIntegrationCommand(nonce).replace(/\r$/, '\n') + 'false\nexit\n';
-  const result = spawnSync(bash, ['--noprofile', '--norc', '-i'], { input, encoding: 'utf8', timeout: 5000, env: { ...process.env, TERM: 'dumb', HISTFILE: '/dev/null' } });
-  assert.equal(result.status, 1);
-  assert.ok(result.stdout.includes(`;${nonce};ready;bash`), result.stderr);
-  assert.ok(result.stdout.includes(`;${nonce};prompt;1;`));
-  assert.ok(result.stdout.includes('preserved-prompt'));
-});
 test('PowerShell wrapper preserves the existing history privacy decision and emits only accepted command boundaries', () => {
   const command = shellIntegrationCommand('powershell',nonce).replace(/\r$/, '\n');
   const script = "Import-Module PSReadLine -ErrorAction Stop\nSet-PSReadLineOption -HistorySaveStyle SaveNothing -AddToHistoryHandler {param($line) if($line -eq 'private'){return 'SkipAdding'}; return 'MemoryAndFile'}\n" + command + "\n$handler=(Get-PSReadLineOption).AddToHistoryHandler\n$accepted=$handler.Invoke('echo fixture')\n$null=prompt\n$filtered=$handler.Invoke('private')\nif([string]$accepted -ne 'MemoryAndFile' -or [string]$filtered -ne 'SkipAdding'){throw 'history decision changed'}\n";

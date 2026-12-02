@@ -240,6 +240,9 @@ pub(crate) fn build_base_tool_registry(
         request.connection_id,
         request.executor_factory.as_ref(),
     )? {
+        for tool in executor.session_tools() {
+            registry.register(tool)?;
+        }
         config = config.with_command_executor(executor);
     } else if request.env_mode != Some("remote") {
         let use_sandbox = request.force_sandbox_backend

@@ -95,13 +95,12 @@ impl server::Handler for ShellServer {
     }
 }
 
-async fn prompt(
+async fn wait_output(
     backend: &SshTerminalSessionBackend,
     session: &TerminalSession,
     cursor: &mut u64,
-    nonce: &str,
+    needle: &str,
 ) {
-    let needle = format!("\x1b]777;deepagent;{nonce};prompt;");
     tokio::time::timeout(Duration::from_secs(10), async {
         let mut bytes = Vec::new();
         loop {
@@ -122,12 +121,10 @@ async fn prompt(
 }
 
 #[tokio::test]
-#[ignore = "set DA_TEST_BASH and DA_TEST_INTEGRATION_FILE to the generated frontend bootstrap"]
-async fn real_bash_shares_user_state_output_and_nonzero_status_through_production_ssh() {
+#[ignore = "set DA_TEST_BASH to an installed Bash; loopback only, no shell integration"]
+async fn real_bash_shares_persistent_input_output_without_shell_integration() {
     tokio::time::timeout(Duration::from_secs(30), async {
         let bash = std::env::var("DA_TEST_BASH").unwrap();
-        let integration = std::fs::read_to_string(std::env::var("DA_TEST_INTEGRATION_FILE").unwrap()).unwrap();
-        let nonce = "12345678-1234-1234-1234-123456789abc";
         let data = tempfile::tempdir().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap(); let address = listener.local_addr().unwrap();
         let key = russh::keys::PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap();
@@ -149,19 +146,29 @@ async fn real_bash_shares_user_state_output_and_nonzero_status_through_productio
         service.connect(&connection.id).await.unwrap();
         let backend = Arc::new(SshTerminalSessionBackend::for_service(service.clone(), None));
         let (session, user) = backend.open(TerminalOpenRequest { target: TerminalTarget::Ssh { connection_id: connection.id.clone() }, run_id: "ui-terminal:fixture".into(), cwd: String::new(), cols: 100, rows: 30, initial_holder: TerminalInputHolder::User }).await.unwrap();
-        backend.write(&session, &user, format!("PROMPT_COMMAND='printf original-prompt'; {integration}").as_bytes()).await.unwrap();
         let mut cursor = 0;
-        prompt(&backend, &session, &mut cursor, nonce).await;
-        backend.write(&session, &user, b"cd /tmp; export DA_FIXTURE_ACTIVE=activated; alias up='printf \"fixture-up:%s:%s\\n\" \"$PWD\" \"$DA_FIXTURE_ACTIVE\"'\r").await.unwrap();
-        prompt(&backend, &session, &mut cursor, nonce).await;
+        backend.write(&session, &user, b"cd /tmp; export DA_FIXTURE_ACTIVE=activated; alias up='printf \"fixture-up:%s:%s\\n\" \"$PWD\" \"$DA_FIXTURE_ACTIVE\"'; printf fixture-user-ready\r").await.unwrap();
+        wait_output(&backend, &session, &mut cursor, "fixture-user-ready").await;
         let offered = backend.release(&session, &user, TerminalInputHolder::Runtime).await.unwrap();
         let leases = Arc::new(Mutex::new(Vec::<TerminalInputLease>::new())); let changes = leases.clone();
-        let borrowed = BorrowedTerminal::claim(backend.clone(), session.clone(), offered, nonce.into(), false, move |lease| { changes.lock().unwrap().push(lease); }).await.unwrap();
+        let borrowed = BorrowedTerminal::claim(backend.clone(), session.clone(), offered, false, move |lease| { changes.lock().unwrap().push(lease); }).await.unwrap();
         let result = borrowed.execute("up", Arc::new(AtomicBool::new(false)), Duration::from_secs(5)).await.unwrap();
-        assert_eq!(result.exit_code, Some(0));
+        assert_eq!(result.exit_code, None);
         assert!(result.output.contains("fixture-up:/tmp:activated"), "{}", result.output);
         let failure = borrowed.execute("printf stdout; printf stderr >&2; (exit 7)", Arc::new(AtomicBool::new(false)), Duration::from_secs(5)).await.unwrap();
-        assert_eq!(failure.exit_code, Some(7)); assert!(failure.output.contains("stdoutstderr"));
+        assert_eq!(failure.exit_code, None); assert!(failure.output.contains("stdoutstderr"));
+        let pending = borrowed.execute("sleep 1.4; printf 'late-%s' server-output", Arc::new(AtomicBool::new(false)), Duration::from_secs(5)).await.unwrap();
+        assert!(!pending.output.contains("late-server-output"));
+        let later = borrowed.read(Arc::new(AtomicBool::new(false)), Duration::from_secs(5)).await.unwrap();
+        let mut late_output = later.output;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !late_output.contains("late-server-output") {
+                late_output.push_str(&borrowed.read(Arc::new(AtomicBool::new(false)), Duration::from_secs(1)).await.unwrap().output);
+            }
+        }).await.expect("later output remains readable without resubmission");
+        borrowed.execute("read -r reply; printf 'answer:%s' \"$reply\"", Arc::new(AtomicBool::new(false)), Duration::from_millis(100)).await.unwrap();
+        let answer = borrowed.input(b"hello\r", Arc::new(AtomicBool::new(false)), Duration::from_secs(2)).await.unwrap();
+        assert!(answer.output.contains("answer:hello"));
         borrowed.restore().await.unwrap();
         let restored = leases.lock().unwrap().last().unwrap().clone();
         assert_eq!(restored.holder, TerminalInputHolder::User);
@@ -169,7 +176,8 @@ async fn real_bash_shares_user_state_output_and_nonzero_status_through_productio
         loop { let chunk = backend.read(&session, read_cursor).await.unwrap(); read_cursor = chunk.cursor; if chunk.data.is_empty() { break; } visible.extend(chunk.data); }
         let visible = String::from_utf8_lossy(&visible);
         assert_eq!(visible.matches("fixture-up:/tmp:activated").count(), 1);
-        assert!(visible.contains("original-prompt"));
+        assert!(!visible.contains("base64 -d"));
+        assert!(!visible.contains("777;deepagent"));
         assert!(backend.recovery_status(&session).await.unwrap().available);
         backend.close(&session, &restored).await.unwrap(); service.disconnect(&connection.id).await.unwrap(); server.abort();
     }).await.expect("loopback acceptance must be bounded");

@@ -30,10 +30,9 @@ async function main() {
   `);
   const transport = `
     const fixture = window.__terminalFixture = { sessions: [], writes: [], closed: [], sizes: [] };
-    const buffers = new Map(), wakes = new Map(), leases = new Map(), leaseListeners = new Map();
+    const leases = new Map(), leaseListeners = new Map();
     export async function setWindowTranslucent() {}
     export async function sshStatus() { return { name: '测试服务器', username: 'fixture', host: '127.0.0.1', port: 22 }; }
-    export async function sshRemoteProbe() { return { shell: '/bin/bash' }; }
     export async function terminalSessionOpen(runId, cols, rows, target) {
       const sessionId = 'fixture-' + (fixture.sessions.length + 1);
       const session = { sessionId, runId, cols, rows, backend: target.kind };
@@ -43,10 +42,10 @@ async function main() {
     }
     export async function terminalSessionRead(session, cursor) {
       const text = '\\x1b]0;C:\\\\WINDOWS\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe\\x07PS D:\\\\code> ';
-      const bytes = new TextEncoder().encode(text + (buffers.get(session.sessionId) || ''));
+      const bytes = new TextEncoder().encode(text);
       return { cursor: bytes.length, data: Array.from(bytes.slice(cursor)), truncated: false, eof: false };
     }
-    export async function terminalSessionSubscribe(session, wake) { wakes.set(session.sessionId, wake); return () => wakes.delete(session.sessionId); }
+    export async function terminalSessionSubscribe() { return () => {}; }
     export async function terminalSessionWatchLease(session, onLease) { leaseListeners.set(session.sessionId, onLease); return () => leaseListeners.delete(session.sessionId); }
     export async function terminalSessionRelease(session, lease, holder) {
       if (leases.get(session.sessionId).leaseId !== lease.leaseId) throw Error('stale lease');
@@ -56,12 +55,6 @@ async function main() {
     export async function terminalSessionTakeover(session, holder) { return terminalSessionRelease(session, leases.get(session.sessionId), holder); }
     export async function terminalSessionWrite(session, lease, data) {
       fixture.writes.push({ id: session.sessionId, data });
-      const encoded = data.match(/printf '%s' '([^']+)'/);
-      const nonce = encoded && atob(encoded[1]).match(/deepagent;([a-f0-9-]+);/);
-      if (nonce) {
-        buffers.set(session.sessionId, (buffers.get(session.sessionId) || '') + '\\x1b]777;deepagent;' + nonce[1] + ';ready;bash\\x07\\x1b]777;deepagent;' + nonce[1] + ';prompt;0;L3RtcA==\\x07');
-        wakes.get(session.sessionId)?.();
-      }
     }
     export async function terminalSessionWriteBytes() {}
     export async function terminalSessionLock() {}
@@ -113,8 +106,11 @@ async function main() {
       await checkGeometry(mode);
       await page.screenshot({ path: path.join(output, mode + '.png') });
       if (mode === 'remote') {
+        assert.equal(await page.evaluate(() => window.__terminalFixture.writes.length), 0, 'opening a remote terminal must not inject commands or shell integration');
         const binding = await page.evaluate(() => window.__activeTerminal.prepareForAi());
         assert.equal(binding.lease.holder, 'runtime');
+        assert.equal(await page.evaluate(() => window.__terminalFixture.writes.length), 0, 'AI binding must not inject initialization either');
+        assert.equal(binding.version, 2);
         assert.equal(binding.session.sessionId, 'fixture-1');
         await page.getByRole('button', { name: '接管终端', exact: true }).waitFor();
         await page.screenshot({ path: path.join(output, 'remote-ai-control.png') });

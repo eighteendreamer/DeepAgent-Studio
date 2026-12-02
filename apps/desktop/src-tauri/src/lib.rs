@@ -2069,7 +2069,6 @@ async fn start_chat_v2(
             state.ssh_terminal_sessions.clone(),
             binding.session,
             binding.lease,
-            binding.nonce,
             binding.bracketed_paste,
             move |lease| {
                 let _ = emitter.emit("terminal://lease", lease);

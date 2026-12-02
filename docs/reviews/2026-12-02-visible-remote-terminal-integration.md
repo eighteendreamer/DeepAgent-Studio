@@ -1,5 +1,7 @@
 # 远程 AI 绑定可见终端：接入与验收
 
+> 此文记录 b567c1c6 的历史实现。后续按用户要求移除了自动 Shell 集成及其前置条件；当前方案见 `2026-12-02-remote-terminal-stream-correction.md`。
+
 日期：2026-12-02。前置实验：`2026-12-02-remote-shell-feasibility.md`。
 
 ## 本轮行为
