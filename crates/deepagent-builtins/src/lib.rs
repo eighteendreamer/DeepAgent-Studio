@@ -66,9 +66,11 @@ pub mod plan_execute;
 pub mod plan_mode;
 pub mod project_map_tools;
 pub mod remote_tools;
+mod search;
 pub mod skill_tool;
 pub mod snip_tool;
 pub mod task_tool;
+pub mod terminal_tools;
 pub mod todo_tool;
 pub mod tool_search;
 pub mod web_search;
@@ -163,6 +165,7 @@ pub use task_tool::{
     BackgroundSubagent, SubagentOutcome, SubagentRequest, SubagentRunner, SubagentStatus,
     TaskAgentType, TaskTool, UnavailableSubagentRunner, TASK_TOOL_NAME,
 };
+pub use terminal_tools::terminal_tools;
 pub use todo_tool::{TaskListTool, TodoItem, TodoStatus, TodoStore, TodoWriteTool};
 pub use tool_search::{
     is_deferred_tool, parse_tool_name, score_tool, DeferredToolSnapshot, ToolSearchMode,

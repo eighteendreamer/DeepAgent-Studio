@@ -253,6 +253,7 @@ pub(crate) fn build_base_tool_registry(
         request.remote_ops_factory,
     )?;
 
+    crate::tool_manifest::defer_optional_builtins(&mut registry)?;
     Ok((registry, todo_store))
 }
 
@@ -552,6 +553,7 @@ pub(crate) struct MainRunToolsetRequest<'a, R>
 where
     R: deepagent_builtins::SubagentRunner + 'static,
 {
+    pub(crate) terminal_tools: Vec<Arc<dyn Tool>>,
     pub(crate) policy: crate::settings::ApprovalPolicy,
     pub(crate) computer_tools: Vec<Arc<dyn deepagent_tools::Tool>>,
     pub(crate) base: ToolRegistryBuildRequest<'a>,
@@ -609,6 +611,9 @@ where
     #[cfg(feature = "wasm")]
     let wasm_tools_root = request.base.root.to_path_buf();
     let (mut registry, todo_store) = build_base_tool_registry(request.base)?;
+    for tool in request.terminal_tools {
+        registry.register(tool)?;
+    }
     // Untrusted WASM tools (D9): register any `.deepagent/wasm-tools/*.wasm`
     // modules as capability-sandboxed tools. Compiled only with `--features wasm`.
     #[cfg(feature = "wasm")]

@@ -153,35 +153,7 @@ impl Tool for ToolSearchTool {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
             name: TOOL_SEARCH_TOOL_NAME.to_string(),
-            description: "Discover and load deferred tools so they can be called.\n\
-                \n\
-                Additional tools (especially MCP server tools) are available from the sources in `<available-tool-sources>`. Their individual definitions are withheld until needed. Search by task keywords and source name; do not guess names or arguments. Matching schemas become available on the next model request in the same task.\n\
-                \n\
-                ## Args\n\
-                - `query` (string, required) — what to discover.\n\
-                - `max_results` (int, optional, default 5, max 20) — only used by keyword search.\n\
-                \n\
-                ## Three query syntaxes\n\
-                \n\
-                **Direct selection** — `select:Name1,Name2,Name3`\n\
-                Pass the exact tool names you want. Found names are loaded; missing names are reported back in `missing`.\n\
-                \n\
-                **Keyword search** — `notebook jupyter`\n\
-                Free-text query. Each whitespace-separated term is matched against tool name parts (snake / camelCase / `mcp__server__action` are all split correctly) and descriptions. Results are ranked by name match > description match. Returns up to `max_results`.\n\
-                \n\
-                **Required terms** — `+slack send message`\n\
-                A `+`-prefixed term is REQUIRED — candidates that don't contain it are filtered out before ranking. Use this when you know one term is unambiguous (e.g. server name) and want the rest to disambiguate within that subset.\n\
-                \n\
-                ## Result\n\
-                ```json\n\
-                {\n\
-                  \"matches\": [{\"name\": \"...\", \"description\": \"...\"}],\n\
-                  \"query\": \"<original query>\",\n\
-                  \"total_deferred_tools\": <int>,\n\
-                  \"missing\": [\"...\"]   // only present when select: had unknown names\n\
-                }\n\
-                ```\n\
-                An empty `matches` array is a normal `ok` result, not a failure — it just means nothing matched.".into(),
+            description: "Discover and load tools from <available-tool-sources>. Search by task keywords and source name; do not guess arguments. Matching schemas become callable on the next model request in this task. Query forms: select:Name1,Name2 loads exact names; free-text keywords rank names and descriptions; +required terms filter candidates. max_results defaults to 5 (max 20) for keyword search, ignored by select:. Returns matches [{name,description}], query, total_deferred_tools and optional missing names. Empty matches is a successful no-match result. Discovery grants no additional permissions.".into(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {

@@ -112,6 +112,76 @@ pub struct DirectTerminalSessionBackend {
 }
 
 impl DirectTerminalSessionBackend {
+    async fn open_owned(
+        &self,
+        request: TerminalOpenRequest,
+        command: Option<&str>,
+    ) -> deepagent_terminal::TerminalResult<(TerminalSession, TerminalInputLease)> {
+        if !matches!(request.target, deepagent_terminal::TerminalTarget::Local) {
+            return Err(TerminalError::UnsupportedCapability {
+                backend: "direct".into(),
+                capability: "ssh_target".into(),
+            });
+        }
+        let service = self.service.clone();
+        let leases = self.leases.clone();
+        let backend_id = self.backend_id.clone();
+        let command = command.map(str::to_owned);
+        let shell = self.shell;
+        tokio::task::spawn_blocking(move || {
+            let session = TerminalSession {
+                session_id: if command.is_some() {
+                    // Model runs own separate services; durable cursor identity
+                    // must not restart at local-pty-1 in each of those services.
+                    format!("command-pty-{}", uuid::Uuid::new_v4())
+                } else {
+                    service.allocate_pty_id()
+                },
+                run_id: request.run_id,
+                backend: "direct".into(),
+                cols: request.cols,
+                rows: request.rows,
+                connection_generation: None,
+            };
+            let lease =
+                leases.register(&session.session_id, &session.run_id, request.initial_holder)?;
+            let owner = PtyOwner::Shared {
+                backend_id,
+                run_id: session.run_id.clone(),
+            };
+            let spawned = (|| {
+                let environment = service
+                    .runtime
+                    .as_ref()
+                    .map(|r| r.build_process_environment(Some(std::path::Path::new(&request.cwd))))
+                    .unwrap_or_default();
+                let builder = terminal_command_for_execution(
+                    shell,
+                    &request.cwd,
+                    &environment,
+                    command.as_deref(),
+                )?;
+                spawn_pty_command(builder, request.cols, request.rows, owner)
+            })();
+            match spawned {
+                Ok(state) => {
+                    service
+                        .ptys
+                        .blocking_write()
+                        .insert(session.session_id.clone(), Arc::new(state));
+                }
+                Err(error) => {
+                    leases.remove(&lease).map_err(|cleanup| {
+                        TerminalError::Backend(format!("{error}; lease cleanup failed: {cleanup}"))
+                    })?;
+                    return Err(pty_error(error));
+                }
+            }
+            Ok((session, lease))
+        })
+        .await
+        .map_err(pty_error)?
+    }
     pub fn new(service: Arc<TerminalService>, shell: TerminalShell) -> Self {
         Self::with_lease_persistence(service, shell, None)
     }
@@ -237,6 +307,64 @@ impl DirectTerminalSessionBackend {
         })
         .await
         .map_err(pty_error)?
+    }
+}
+
+#[cfg(test)]
+mod command_session_tests {
+    use super::*;
+
+    #[test]
+    fn command_sessions_never_bypass_an_isolated_or_remote_environment() {
+        use crate::sandbox_backend::SandboxBackendKind;
+        use crate::settings::LocalExecutionMode;
+        assert!(command_sessions_available(
+            false,
+            None,
+            LocalExecutionMode::Direct
+        ));
+        assert!(!command_sessions_available(
+            true,
+            None,
+            LocalExecutionMode::Direct
+        ));
+        assert!(!command_sessions_available(
+            false,
+            Some(SandboxBackendKind::Sandboxie),
+            LocalExecutionMode::Direct
+        ));
+        assert!(!command_sessions_available(
+            false,
+            Some(SandboxBackendKind::WindowsSandbox),
+            LocalExecutionMode::Direct
+        ));
+    }
+
+    #[test]
+    fn one_shot_shell_arguments_do_not_start_interactive_or_profile_shells() {
+        let env = Default::default();
+        let cmd = terminal_command_for_execution(
+            TerminalShell::PowerShell,
+            ".",
+            &env,
+            Some("echo sentinel"),
+        )
+        .unwrap();
+        let args = cmd.get_argv();
+        assert!(args.iter().any(|a| a == "-NoProfile"));
+        assert!(args.iter().any(|a| a == "-Command"));
+        if find_git_bash_exe().is_none() {
+            return;
+        }
+        let cmd = terminal_command_for_execution(
+            TerminalShell::GitBash,
+            ".",
+            &env,
+            Some("echo sentinel"),
+        )
+        .unwrap();
+        assert!(!cmd.get_argv().iter().any(|a| a == "-i" || a == "--login"));
+        assert!(cmd.get_argv().iter().any(|a| a == "--norc"));
     }
 }
 
@@ -648,46 +776,15 @@ impl TerminalSessionBackend for DirectTerminalSessionBackend {
         &self,
         request: TerminalOpenRequest,
     ) -> deepagent_terminal::TerminalResult<(TerminalSession, TerminalInputLease)> {
-        if !matches!(request.target, deepagent_terminal::TerminalTarget::Local) {
-            return Err(TerminalError::UnsupportedCapability {
-                backend: "direct".into(),
-                capability: "ssh_target".into(),
-            });
-        }
-        let session = TerminalSession {
-            session_id: self.service.allocate_pty_id(),
-            run_id: request.run_id,
-            backend: self.backend_kind().into(),
-            cols: request.cols,
-            rows: request.rows,
-            connection_generation: None,
-        };
-        // Do not start a process until durable ownership exists. A failed lease
-        // acquisition can no longer leave an unpublished, uncontrollable child.
-        let lease =
-            self.leases
-                .register(&session.session_id, &session.run_id, request.initial_holder)?;
-        let owner = self.owner(&session)?;
-        if let Err(error) = self
-            .service
-            .pty_spawn_owned_in(
-                session.session_id.clone(),
-                self.shell,
-                &request.cwd,
-                request.cols,
-                request.rows,
-                owner,
-            )
-            .await
-        {
-            if let Err(release) = self.leases.remove(&lease) {
-                return Err(TerminalError::Backend(format!(
-                    "{error}; failed-open lease release failed: {release}"
-                )));
-            }
-            return Err(pty_error(error));
-        }
-        Ok((session, lease))
+        self.open_owned(request, None).await
+    }
+
+    async fn open_command(
+        &self,
+        request: TerminalOpenRequest,
+        command: &str,
+    ) -> deepagent_terminal::TerminalResult<(TerminalSession, TerminalInputLease)> {
+        self.open_owned(request, Some(command)).await
     }
 
     async fn write(
@@ -920,6 +1017,20 @@ fn spawn_local_pty(
     environment: &std::collections::BTreeMap<String, String>,
     owner: PtyOwner,
 ) -> Result<LocalPtyState> {
+    spawn_pty_command(
+        terminal_command(shell, cwd, environment)?,
+        cols,
+        rows,
+        owner,
+    )
+}
+
+fn spawn_pty_command(
+    cmd: CommandBuilder,
+    cols: u16,
+    rows: u16,
+    owner: PtyOwner,
+) -> Result<LocalPtyState> {
     let pty_system = native_pty_system();
     let pair = pty_system
         .openpty(PtySize {
@@ -930,7 +1041,6 @@ fn spawn_local_pty(
         })
         .map_err(|e| CoreError::other(format!("open pty failed: {e}")))?;
 
-    let cmd = terminal_command(shell, cwd, environment)?;
     let mut child = pair
         .slave
         .spawn_command(cmd)
@@ -1029,10 +1139,22 @@ fn terminal_command(
     cwd: &str,
     environment: &std::collections::BTreeMap<String, String>,
 ) -> Result<CommandBuilder> {
+    terminal_command_for_execution(shell, cwd, environment, None)
+}
+
+fn terminal_command_for_execution(
+    shell: TerminalShell,
+    cwd: &str,
+    environment: &std::collections::BTreeMap<String, String>,
+    command: Option<&str>,
+) -> Result<CommandBuilder> {
     let mut cmd = match shell {
         TerminalShell::PowerShell => {
             let mut cmd = CommandBuilder::new("powershell.exe");
             cmd.arg("-NoLogo");
+            if command.is_some() {
+                cmd.arg("-NoProfile");
+            }
             cmd
         }
         TerminalShell::CommandPrompt => CommandBuilder::new("cmd.exe"),
@@ -1040,8 +1162,11 @@ fn terminal_command(
             let bash = find_git_bash_exe()
                 .ok_or_else(|| CoreError::not_found("Git Bash was not found on this computer"))?;
             let mut cmd = CommandBuilder::new(bash);
-            cmd.arg("--login");
-            cmd.arg("-i");
+            if command.is_some() {
+                cmd.args(["--noprofile", "--norc"]);
+            } else {
+                cmd.args(["--login", "-i"]);
+            }
             cmd
         }
         TerminalShell::Wsl => {
@@ -1053,6 +1178,16 @@ fn terminal_command(
             cmd
         }
     };
+    if let Some(command) = command {
+        match shell {
+            TerminalShell::CommandPrompt => cmd.args(["/d", "/c", command]),
+            TerminalShell::PowerShell => cmd.args(["-Command", command]),
+            TerminalShell::GitBash => cmd.args(["-c", command]),
+            TerminalShell::Wsl => {
+                cmd.args(["--exec", "bash", "--noprofile", "--norc", "-c", command])
+            }
+        }
+    }
     cmd.cwd(cwd);
     for (key, value) in environment {
         cmd.env(key, value);
@@ -1715,4 +1850,18 @@ mod tests {
         assert!(!res.blocked);
         assert!(exec.ran.lock().unwrap().is_empty());
     }
+}
+
+/// Direct host PTYs must never replace a selected sandbox or SSH environment.
+pub(crate) fn command_sessions_available(
+    remote: bool,
+    backend: Option<crate::sandbox_backend::SandboxBackendKind>,
+    local_mode: crate::settings::LocalExecutionMode,
+) -> bool {
+    !remote
+        && match backend {
+            Some(crate::sandbox_backend::SandboxBackendKind::Direct) => true,
+            Some(_) => false,
+            None => local_mode == crate::settings::LocalExecutionMode::Direct,
+        }
 }

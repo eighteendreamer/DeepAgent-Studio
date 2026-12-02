@@ -328,6 +328,22 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
     };
     let prepared = assembler
         .prepare_main_run_tools(MainRunPreparationRequest {
+            terminal_tools: deepagent_builtins::terminal_tools(
+                Arc::new(
+                    crate::DirectTerminalSessionBackend::with_sqlite_lease_store(
+                        Arc::new(crate::TerminalService::with_executor(
+                            Arc::new(crate::ProjectService::new(db.clone())),
+                            root.path().to_string_lossy(),
+                            Arc::new(deepagent_builtins::SystemExecutor),
+                        )),
+                        crate::settings::TerminalShell::CommandPrompt,
+                        db.clone(),
+                    )
+                    .unwrap(),
+                ),
+                deepagent_builtins::WorkspaceRoot::new(root.path()),
+                "prepare-only-run",
+            ),
             policy: crate::settings::ApprovalPolicy::FullAccess,
             computer_tools: vec![
                 Arc::new(MainOnlyComputer("computer")),
@@ -377,6 +393,66 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
             .any(|tool| tool.function.name == name));
     }
     assert!(prepared.sub_registry.get("task").is_none());
+    assert!(prepared
+        .sub_registry
+        .get("codegraph_search")
+        .unwrap()
+        .tool
+        .should_defer());
+    let mut lazy_registry = prepared.toolset.registry.clone();
+    let granted = crate::tool_runtime::main_run_permissions(
+        &lazy_registry,
+        crate::settings::ApprovalPolicy::FullAccess,
+    );
+    let before_schema_bytes = serde_json::to_string(&prepared.toolset.manifest.tools)
+        .unwrap()
+        .len();
+    let lazy = crate::tool_manifest::prepare_tool_manifest(
+        &mut lazy_registry,
+        deepagent_builtins::ToolSearchMode::Enabled,
+        Arc::default(),
+        0,
+        &granted,
+    )
+    .unwrap();
+    let after = serde_json::to_string(&lazy.tools).unwrap().len();
+    eprintln!(
+        "main registry schema before={before_schema_bytes} after={after}; tools {} -> {}",
+        prepared.toolset.manifest.tools.len(),
+        lazy.tools.len()
+    );
+    assert!(
+        after < before_schema_bytes,
+        "discovery must reduce the real main-run manifest"
+    );
+    for name in [
+        "exec_command",
+        "read_process",
+        "write_stdin",
+        "stop_process",
+    ] {
+        assert!(prepared.toolset.registry.get(name).is_some());
+        assert!(prepared
+            .toolset
+            .manifest
+            .tools
+            .iter()
+            .any(|tool| tool.function.name == name));
+        assert!(
+            prepared.sub_registry.get(name).is_none(),
+            "PTY lease must not enter child runs"
+        );
+    }
+    db.with_conn(|conn| {
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM execution_leases", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 0, "preparing tools must not open a terminal");
+        Ok(())
+    })
+    .unwrap();
     for name in ["computer", "computer_browser"] {
         assert!(prepared.toolset.registry.get(name).is_some());
         assert!(prepared

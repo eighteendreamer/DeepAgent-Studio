@@ -475,6 +475,19 @@ pub trait TerminalSessionBackend: Send + Sync {
         request: TerminalOpenRequest,
     ) -> TerminalResult<(TerminalSession, TerminalInputLease)>;
 
+    /// Start exactly one approved command, rather than an unrestricted shell.
+    /// Backends must opt in; an unsupported sandbox must never fall back to host.
+    async fn open_command(
+        &self,
+        _request: TerminalOpenRequest,
+        _command: &str,
+    ) -> TerminalResult<(TerminalSession, TerminalInputLease)> {
+        Err(TerminalError::UnsupportedCapability {
+            backend: self.backend_kind().into(),
+            capability: "command_session".into(),
+        })
+    }
+
     async fn write(
         &self,
         session: &TerminalSession,

@@ -627,7 +627,7 @@ fn prefix_matches(argv: &[&str], prefix: &str) -> bool {
 
 /// The tool names that execute a shell command line.
 pub fn is_command_tool(name: &str) -> bool {
-    name == "bash" || name == "shell"
+    matches!(name, "bash" | "shell" | "exec_command")
 }
 
 /// Whether an existing rule prefix already stands in for `candidate`.

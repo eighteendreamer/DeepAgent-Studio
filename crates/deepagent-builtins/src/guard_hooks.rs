@@ -375,6 +375,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn command_sessions_share_shell_approval_and_readonly_guards() {
+        let guard = BashGuardHook::new(["git".to_owned()]);
+        for command in ["unlisted-command", "git push origin main"] {
+            assert!(guard
+                .run(&tool_ctx(
+                    "exec_command",
+                    serde_json::json!({"command":command})
+                ))
+                .await
+                .unwrap()
+                .is_ask());
+        }
+        let readonly =
+            BashGuardHook::new(["echo".to_owned()]).with_sandbox_mode(FsAccess::ReadOnly);
+        assert!(readonly
+            .run(&tool_ctx(
+                "exec_command",
+                serde_json::json!({"command":"echo content > output.txt"})
+            ))
+            .await
+            .unwrap()
+            .is_deny());
+    }
+
+    #[tokio::test]
     async fn bash_guard_full_access_allows_everything() {
         let guard = BashGuardHook::new(["git".to_string()]).with_full_access(true);
         let out = guard

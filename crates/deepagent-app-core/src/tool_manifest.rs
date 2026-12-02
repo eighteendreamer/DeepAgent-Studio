@@ -32,6 +32,7 @@ pub(crate) fn prepare_tool_manifest(
     auto_threshold_chars: usize,
     granted: &PermissionSet,
 ) -> Result<ToolManifest> {
+    defer_optional_builtins(registry)?;
     let mode = effective_tool_search_mode(registry, mode, auto_threshold_chars);
     let deferred_tool_names =
         register_tool_search_into(registry, mode, discovered.clone(), auto_threshold_chars)?;
@@ -43,6 +44,89 @@ pub(crate) fn prepare_tool_manifest(
         deferred_tool_names,
         undiscovered_deferred_sources,
     })
+}
+
+/// Native optional families share the existing discovery channel. This wrapper
+/// changes exposure metadata only; execution, projection and permission data
+/// stay with the original capability. No second catalog or execution route.
+pub(crate) fn defer_optional_builtins(registry: &mut ToolRegistry) -> Result<()> {
+    let optional: Vec<_> = registry
+        .iter_specs()
+        .filter_map(|spec| {
+            if spec.tool.should_defer() || spec.tool.always_load() {
+                return None;
+            }
+            let name = spec.descriptor.name.as_str();
+            let source = match name {
+                "office_read" | "office_docx_create" | "office_xlsx_create" => "Office documents",
+                "code_map_overview" | "code_map_search" | "code_map_neighbors"
+                | "code_map_impact" | "code_map_refresh" => "Code map",
+                "codegraph_search" | "codegraph_explore" | "codegraph_callers"
+                | "codegraph_callees" | "codegraph_impact" | "codegraph_node"
+                | "codegraph_locate" => "Code graph",
+                "knowledge_search" | "knowledge_write" => "Knowledge base",
+                "remote_probe" | "remote_push_file" | "remote_push_bundle" | "remote_require"
+                | "remote_install" => "Remote environments",
+                "cron_create" | "cron_delete" => "Scheduled tasks",
+                _ => return None,
+            };
+            Some(Arc::new(OptionalBuiltin {
+                inner: spec.tool.clone(),
+                source,
+            }) as Arc<dyn deepagent_tools::Tool>)
+        })
+        .collect();
+    for tool in optional {
+        registry.try_replace(tool)?;
+    }
+    Ok(())
+}
+
+struct OptionalBuiltin {
+    inner: Arc<dyn deepagent_tools::Tool>,
+    source: &'static str,
+}
+#[async_trait::async_trait]
+impl deepagent_tools::Tool for OptionalBuiltin {
+    fn descriptor(&self) -> deepagent_tools::ToolDescriptor {
+        self.inner.descriptor()
+    }
+    async fn invoke(&self, args: serde_json::Value) -> Result<deepagent_tools::ToolOutput> {
+        self.inner.invoke(args).await
+    }
+    async fn invoke_with_context(
+        &self,
+        args: serde_json::Value,
+        context: deepagent_tools::ToolExecutionContext,
+    ) -> Result<deepagent_tools::ToolOutput> {
+        self.inner.invoke_with_context(args, context).await
+    }
+    fn bounded_by_run_timeout(&self) -> bool {
+        self.inner.bounded_by_run_timeout()
+    }
+    fn validate_input(&self, args: serde_json::Value) -> Result<serde_json::Value> {
+        self.inner.validate_input(args)
+    }
+    fn is_concurrency_safe(&self, args: &serde_json::Value) -> bool {
+        self.inner.is_concurrency_safe(args)
+    }
+    fn read_only_projection(self: Arc<Self>) -> Option<Arc<dyn deepagent_tools::Tool>> {
+        self.inner.clone().read_only_projection().map(|inner| {
+            Arc::new(Self {
+                inner,
+                source: self.source,
+            }) as Arc<dyn deepagent_tools::Tool>
+        })
+    }
+    fn should_defer(&self) -> bool {
+        true
+    }
+    fn discovery_source(&self) -> Option<&str> {
+        Some(self.source)
+    }
+    fn always_load(&self) -> bool {
+        self.inner.always_load()
+    }
 }
 
 /// Resolve Auto once, before both discovery registration and schema filtering.
@@ -101,7 +185,10 @@ pub(crate) fn register_tool_search_into(
         .filter(|spec| deepagent_builtins::is_deferred_tool(spec.tool.as_ref(), mode))
         .map(|spec| deepagent_builtins::DeferredToolSnapshot {
             name: spec.descriptor.name.clone(),
-            description: spec.descriptor.description.clone(),
+            description: match spec.tool.discovery_source() {
+                Some(source) => format!("{source}: {}", spec.descriptor.description),
+                None => spec.descriptor.description.clone(),
+            },
         })
         .collect();
     if deferred.is_empty() {
@@ -206,6 +293,173 @@ mod tests {
     use super::*;
     use deepagent_builtins::ToolSearchMode;
     use deepagent_tools::{RiskLevel, Tool, ToolDescriptor, ToolOutput};
+
+    #[test]
+    fn auto_keeps_a_small_optional_catalog_visible_without_discovery_overhead() {
+        let mut registry = ToolRegistry::new();
+        registry
+            .register(Arc::new(deepagent_builtins::OfficeReadTool::new(
+                UnusedOffice,
+            )))
+            .unwrap();
+        let before = build_visible_tool_schemas(
+            &registry,
+            &PermissionSet::developer(),
+            ToolSearchMode::Disabled,
+            &Arc::default(),
+        );
+        let manifest = prepare_tool_manifest(
+            &mut registry,
+            ToolSearchMode::Auto,
+            Arc::default(),
+            8000,
+            &PermissionSet::developer(),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(&manifest.tools).unwrap(),
+            serde_json::to_value(&before).unwrap()
+        );
+        assert!(registry.get("tool_search").is_none());
+        assert!(manifest.deferred_tool_names.is_empty());
+    }
+
+    #[tokio::test]
+    async fn optional_builtin_discovery_reduces_schema_without_changing_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tools, _) = deepagent_builtins::builtin_tools(deepagent_builtins::BuiltinConfig::new(
+            deepagent_builtins::WorkspaceRoot::new(dir.path()),
+            ["git".into()],
+        ));
+        let mut registry = ToolRegistry::new();
+        for tool in tools {
+            registry.register(tool).unwrap();
+        }
+        registry
+            .register(Arc::new(deepagent_builtins::OfficeReadTool::new(
+                UnusedOffice,
+            )))
+            .unwrap();
+        registry
+            .register(Arc::new(deepagent_builtins::OfficeDocxCreateTool::new(
+                UnusedOffice,
+            )))
+            .unwrap();
+        registry
+            .register(Arc::new(deepagent_builtins::OfficeXlsxCreateTool::new(
+                UnusedOffice,
+            )))
+            .unwrap();
+        let before_tools = build_visible_tool_schemas(
+            &registry,
+            &PermissionSet::developer(),
+            ToolSearchMode::Disabled,
+            &Arc::default(),
+        );
+        let before = serde_json::to_string(&before_tools).unwrap().len();
+        let discovered: DiscoveredToolSet = Arc::default();
+        let manifest = prepare_tool_manifest(
+            &mut registry,
+            ToolSearchMode::Enabled,
+            discovered.clone(),
+            0,
+            &PermissionSet::developer(),
+        )
+        .unwrap();
+        assert!(manifest
+            .tools
+            .iter()
+            .any(|t| t.function.name == "read_file"));
+        assert!(!manifest
+            .tools
+            .iter()
+            .any(|t| t.function.name == "office_read"));
+        assert!(manifest
+            .undiscovered_deferred_sources
+            .iter()
+            .any(|s| s.contains("Office")));
+        let by_source = registry
+            .get("tool_search")
+            .unwrap()
+            .tool
+            .invoke(serde_json::json!({"query":"+Office +documents"}))
+            .await
+            .unwrap();
+        assert_eq!(by_source.value["matches"].as_array().unwrap().len(), 3);
+        registry
+            .get("tool_search")
+            .unwrap()
+            .tool
+            .invoke(serde_json::json!({"query":"select:office_read"}))
+            .await
+            .unwrap();
+        let after = build_visible_tool_schemas(
+            &registry,
+            &PermissionSet::developer(),
+            ToolSearchMode::Enabled,
+            &discovered,
+        );
+        assert!(after.iter().any(|t| t.function.name == "office_read"));
+        let initial = serde_json::to_string(&manifest.tools).unwrap().len();
+        eprintln!("builtin schema before={before} initial={initial}");
+        assert!(initial < before);
+        assert_eq!(
+            registry.get("office_read").unwrap().descriptor.risk,
+            RiskLevel::Safe
+        );
+        let readonly = build_visible_tool_schemas(
+            &registry,
+            &PermissionSet::read_only(),
+            ToolSearchMode::Enabled,
+            &discovered,
+        );
+        assert!(!readonly
+            .iter()
+            .any(|t| t.function.name == "office_xlsx_create"));
+        registry
+            .get("tool_search")
+            .unwrap()
+            .tool
+            .invoke(serde_json::json!({"query":"select:office_xlsx_create"}))
+            .await
+            .unwrap();
+        assert!(
+            !build_visible_tool_schemas(
+                &registry,
+                &PermissionSet::read_only(),
+                ToolSearchMode::Enabled,
+                &discovered
+            )
+            .iter()
+            .any(|t| t.function.name == "office_xlsx_create"),
+            "discovery never grants write permission"
+        );
+    }
+
+    struct UnusedOffice;
+    #[async_trait::async_trait]
+    impl deepagent_builtins::OfficeBackend for UnusedOffice {
+        async fn read_text(&self, _: &str) -> Result<serde_json::Value> {
+            unreachable!()
+        }
+        async fn create_docx_from_markdown(
+            &self,
+            _: &str,
+            _: Option<String>,
+            _: &str,
+            _: bool,
+        ) -> Result<serde_json::Value> {
+            unreachable!()
+        }
+        async fn create_xlsx(
+            &self,
+            _: serde_json::Value,
+            _: &str,
+            _: bool,
+        ) -> Result<serde_json::Value> {
+            unreachable!()
+        }
+    }
 
     struct CatalogTool {
         name: String,

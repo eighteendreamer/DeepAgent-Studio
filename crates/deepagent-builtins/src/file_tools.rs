@@ -881,14 +881,14 @@ impl Tool for GlobTool {
     }
 }
 
-/// `grep` — search file contents for a literal substring under the workspace.
+/// Workspace text search with literal compatibility and regex/ignore support.
 pub struct GrepTool {
     root: WorkspaceRoot,
     max_results: usize,
 }
 
 impl GrepTool {
-    /// Build over a workspace root.
+    /// Build over the same physical authorization boundary as read_file.
     pub fn new(root: WorkspaceRoot) -> Self {
         Self {
             root,
@@ -902,93 +902,29 @@ impl Tool for GrepTool {
     fn read_only_projection(self: Arc<Self>) -> Option<Arc<dyn Tool>> {
         Some(self)
     }
-
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
             name: "grep".into(),
-            description:
-                "Search file contents for a literal substring. Args: { query, glob? (default **) }. For code symbols, prefer codegraph_search first; use grep for comments, config text, non-symbol literals, or when codegraph is unavailable."
-                    .into(),
-            parameters: serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "query": { "type": "string" },
-                    "glob": { "type": "string" }
-                },
-                "required": ["query"]
-            }),
-            risk: RiskLevel::Safe,
-            required_permissions: PermissionSet::read_only(),
+            description: "Search authorized workspace text with ignore rules. Use query for a literal substring or pattern for regex; supports case_sensitive, multiline, context, output_mode and head_limit. Results report explicit truncation and skipped files. For symbols prefer codegraph_search.".into(),
+            parameters: crate::search::schema(), risk:RiskLevel::Safe,
+            required_permissions:PermissionSet::read_only(),
         }
     }
-
     async fn invoke(&self, args: serde_json::Value) -> Result<ToolOutput> {
-        let Some(query) = arg_str(&args, "query") else {
-            return Ok(ToolOutput::failure("missing 'query'"));
-        };
-        let pattern = arg_str(&args, "glob").unwrap_or("**").to_owned();
-        let root = self.root.clone();
-        let files = tokio::task::spawn_blocking(move || {
-            let mut files = Vec::new();
-            walk_collect(&root, &pattern, &mut files, 5000)?;
-            Ok::<_, std::io::Error>(files)
-        })
-        .await
-        .map_err(|error| {
-            deepagent_core::error::CoreError::other(format!("grep traversal join failed: {error}"))
-        })?;
-        let files = match files {
-            Ok(files) => files,
-            Err(error) => {
-                return Ok(ToolOutput::failure(format!(
-                    "grep traversal failed: {error}"
-                )))
-            }
-        };
-        let mut hits = Vec::new();
-        for rel in &files {
-            if hits.len() >= self.max_results {
-                break;
-            }
-            let root = self.root.clone();
-            let path = root.path().join(rel);
-            // Keep the established per-file async boundary: abandoning grep
-            // must not leave a worker reading all remaining file contents.
-            let content = tokio::task::spawn_blocking(move || {
-                let mut file = root.open_read(&path)?;
-                let mut content = String::new();
-                file.read_to_string(&mut content)?;
-                Ok::<_, std::io::Error>(content)
-            })
+        self.invoke_with_context(args, ToolExecutionContext::default())
             .await
-            .map_err(|error| {
-                deepagent_core::error::CoreError::other(format!("grep read join failed: {error}"))
-            })?;
-            // Preserve the established skip-unreadable/non-UTF8 policy.
-            let Ok(content) = content else { continue };
-            for (i, line) in content.lines().enumerate() {
-                if line.contains(query) {
-                    hits.push(serde_json::json!({
-                        "file": rel,
-                        "line": i + 1,
-                        "text": line.chars().take(200).collect::<String>(),
-                    }));
-                    if hits.len() >= self.max_results {
-                        break;
-                    }
-                }
-            }
-        }
-        Ok(ToolOutput::success(serde_json::json!({
-            "query": query,
-            "hits": hits,
-            "truncated": hits.len() >= self.max_results,
-        })))
+    }
+    async fn invoke_with_context(
+        &self,
+        args: serde_json::Value,
+        context: ToolExecutionContext,
+    ) -> Result<ToolOutput> {
+        crate::search::invoke(self.root.clone(), self.max_results, args, context).await
     }
 }
 
 /// Directories never descended into during glob/grep.
-const SKIP_DIRS: &[&str] = &[
+pub(crate) const SKIP_DIRS: &[&str] = &[
     ".git",
     "target",
     "node_modules",
@@ -1007,6 +943,26 @@ fn walk_collect(
     out: &mut Vec<String>,
     limit: usize,
 ) -> std::io::Result<()> {
+    walk_files(
+        root,
+        |_, _| Ok(true),
+        |path| {
+            let rel = root.relativize(path);
+            if glob_match(pattern, &rel) {
+                out.push(rel);
+            }
+            Ok(out.len() < limit)
+        },
+    )
+}
+
+/// Shared authorized traversal for glob and search. Filters run before descent;
+/// all directory snapshots and file identities keep the existing physical guard.
+pub(crate) fn walk_files(
+    root: &WorkspaceRoot,
+    mut include: impl FnMut(&std::path::Path, bool) -> std::io::Result<bool>,
+    mut visit: impl FnMut(&std::path::Path) -> std::io::Result<bool>,
+) -> std::io::Result<()> {
     enum Step {
         Visit(std::path::PathBuf, bool, bool),
         Leave(std::path::PathBuf),
@@ -1014,9 +970,6 @@ fn walk_collect(
     let mut pending = vec![Step::Visit(root.path().to_owned(), true, false)];
     let mut ancestry = HashSet::new();
     while let Some(step) = pending.pop() {
-        if out.len() >= limit {
-            break;
-        }
         let (path, is_dir, is_link) = match step {
             Step::Leave(identity) => {
                 ancestry.remove(&identity);
@@ -1037,6 +990,11 @@ fn walk_collect(
             if !is_root && (SKIP_DIRS.contains(&name.as_ref()) || name.starts_with('.')) {
                 continue;
             }
+        }
+        if !include(&path, is_dir)? {
+            continue;
+        }
+        if is_dir {
             let mut snapshot = match root.read_directory(&path) {
                 Ok(snapshot) => snapshot,
                 Err(error) if is_root => return Err(error),
@@ -1054,11 +1012,8 @@ fn walk_collect(
                     entry.is_link,
                 ));
             }
-        } else {
-            let rel = root.relativize(&path);
-            if glob_match(pattern, &rel) {
-                out.push(rel);
-            }
+        } else if !visit(&path)? {
+            break;
         }
     }
     Ok(())

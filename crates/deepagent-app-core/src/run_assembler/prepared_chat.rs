@@ -331,7 +331,42 @@ impl RunAssembler<'_> {
             Arc::new(crate::goal_mode::GoalUpdateTool(run.clone()))
                 as Arc<dyn deepagent_tools::Tool>
         });
+        // The direct PTY backend is never a fallback for an isolated or remote
+        // execution environment. Other backends must opt in explicitly later.
+        let terminal_tools = if crate::terminal_service::command_sessions_available(
+            effective_env_mode == Some("remote"),
+            environment.sandbox_backend,
+            environment.local_execution_mode,
+        ) {
+            let projects = self
+                .projects
+                .clone()
+                .unwrap_or_else(|| Arc::new(ProjectService::new(self.db.clone())));
+            let service = match self.runtime_broker.as_ref() {
+                Some(runtime) => {
+                    crate::TerminalService::new(projects, root.to_string_lossy(), runtime.clone())
+                }
+                None => crate::TerminalService::with_executor(
+                    projects,
+                    root.to_string_lossy(),
+                    Arc::new(deepagent_builtins::SystemExecutor),
+                ),
+            };
+            let backend = crate::DirectTerminalSessionBackend::with_sqlite_lease_store(
+                Arc::new(service),
+                self.settings.terminal_shell()?,
+                self.db.clone(),
+            )?;
+            deepagent_builtins::terminal_tools(
+                Arc::new(backend),
+                deepagent_builtins::WorkspaceRoot::new(root).with_access(environment.access),
+                run_id,
+            )
+        } else {
+            Vec::new()
+        };
         let tools = self.prepare_main_run_tools(MainRunPreparationRequest {
+            terminal_tools,
             policy: environment.policy,
             computer_tools: self.service.computer_tools_for_run(
                 session_id,

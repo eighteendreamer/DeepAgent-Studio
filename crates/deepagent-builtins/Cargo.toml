@@ -22,6 +22,7 @@ deepagent-persistence.workspace = true
 deepagent-codegraph.workspace = true
 deepagent-security.workspace = true
 deepagent-tools.workspace = true
+deepagent-terminal.workspace = true
 deepagent-hooks.workspace = true
 # `skill_tool` (channel B of the skill-marketplace auto-activation design)
 # delegates to `SkillRegistry::body_for_invoke` from the skills crate. The
@@ -37,6 +38,8 @@ tokio = { workspace = true }
 tokio-util.workspace = true
 time.workspace = true
 futures.workspace = true
+ignore.workspace = true
+regex = "1"
 tempfile.workspace = true
 reqwest = { version = "0.12", default-features = false, features = [
     "rustls-tls",
