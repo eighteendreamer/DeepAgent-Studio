@@ -22,6 +22,35 @@ use crate::tool_manifest::{prepare_tool_manifest, DiscoveredToolSet, ToolManifes
 pub(crate) type CommandExecutorFactory =
     Arc<dyn Fn(String) -> Arc<dyn deepagent_builtins::bash_tool::CommandExecutor> + Send + Sync>;
 
+fn remote_command_executor(
+    env_mode: Option<&str>,
+    connection_id: Option<&str>,
+    factory: Option<&CommandExecutorFactory>,
+) -> Result<Option<Arc<dyn deepagent_builtins::bash_tool::CommandExecutor>>> {
+    if env_mode != Some("remote") {
+        return Ok(None);
+    }
+    let id = connection_id
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| CoreError::other("Remote execution requires an SSH connection"))?;
+    let factory = factory.ok_or_else(|| {
+        CoreError::other("Remote execution has no SSH executor; local fallback is forbidden")
+    })?;
+    Ok(Some(factory(id.to_string())))
+}
+
+#[cfg(test)]
+mod remote_executor_tests {
+    use super::*;
+
+    #[test]
+    fn remote_execution_never_falls_back_to_a_local_executor() {
+        assert!(remote_command_executor(Some("remote"), None, None).is_err());
+        assert!(remote_command_executor(Some("remote"), Some("server"), None).is_err());
+        assert!(remote_command_executor(None, None, None).unwrap().is_none());
+    }
+}
+
 /// Main-run computer capabilities come only from the already gated tool face.
 /// Network stays governed by the existing developer profile and runtime policy.
 pub(crate) fn main_run_permissions(
@@ -206,12 +235,12 @@ pub(crate) fn build_base_tool_registry(
     )
     .with_bash_external_safety_gate(request.bash_external_safety_gate);
 
-    if let (Some("remote"), Some(factory), Some(conn_id)) = (
+    if let Some(executor) = remote_command_executor(
         request.env_mode,
-        request.executor_factory.as_ref(),
         request.connection_id,
-    ) {
-        config = config.with_command_executor(factory(conn_id.to_string()));
+        request.executor_factory.as_ref(),
+    )? {
+        config = config.with_command_executor(executor);
     } else if request.env_mode != Some("remote") {
         let use_sandbox = request.force_sandbox_backend
             || !matches!(request.local_exec_mode, Some(LocalExecutionMode::Direct));

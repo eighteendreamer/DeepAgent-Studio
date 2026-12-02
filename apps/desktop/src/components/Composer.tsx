@@ -180,6 +180,8 @@ function findActiveAtToken(value: string, cursor: number): AtToken | null {
 }
 
 interface Props {
+  /** Reuse the main editor with only model selection for remote conversations. */
+  controls?: "full" | "model-only";
   value: string;
   onChange: (v: string) => void;
   onSubmit: (
@@ -216,6 +218,7 @@ interface Props {
 }
 
 export function Composer({
+  controls = "full",
   value,
   onChange,
   onSubmit,
@@ -234,6 +237,7 @@ export function Composer({
   overlayCloseSignal = 0,
   onOverlayOpenChange,
 }: Props) {
+  const fullControls = controls === "full";
   const { t } = useTranslation();
   const attachmentLimitMessage = t("composer.attachments.limit", {
     count: MAX_COMPOSER_ATTACHMENTS,
@@ -283,6 +287,7 @@ export function Composer({
   // Load the skill registry for the slash-command candidate list, and refresh
   // when settings change (catches install / uninstall / reload mid-session).
   useEffect(() => {
+    if (!fullControls) return;
     let cancelled = false;
     const load = () => {
       listSkills()
@@ -303,7 +308,7 @@ export function Composer({
       cancelled = true;
       window.removeEventListener(SETTINGS_CHANGED_EVENT, onSettingsChanged);
     };
-  }, []);
+  }, [fullControls]);
 
   useEffect(() => {
     if (value === pendingDraftValueRef.current) return;
@@ -343,6 +348,7 @@ export function Composer({
 
   // Load the current backend permission preset and reflethe dropdown.
   useEffect(() => {
+    if (!fullControls) return;
     let cancelled = false;
     getActivePermissionPreset()
       .then((preset) => {
@@ -358,7 +364,7 @@ export function Composer({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [fullControls]);
 
   // Apply the chosen permission preset to the backend, then reflect it locally.
   const chooseApproval = async (opt: (typeof ALL_APPROVAL_OPTIONS)[number]) => {
@@ -375,6 +381,7 @@ export function Composer({
   };
 
   useEffect(() => {
+    if (!fullControls) return;
     const updateVisibleOptions = async () => {
       try {
         const vis = await getPermissionPresetVisibility();
@@ -397,7 +404,7 @@ export function Composer({
     updateVisibleOptions();
     window.addEventListener("approvalMenuChanged", updateVisibleOptions);
     return () => window.removeEventListener("approvalMenuChanged", updateVisibleOptions);
-  }, []);
+  }, [fullControls]);
 
   const slashSections = useMemo<SlashSection[]>(() => {
     const systemCommands = slashResults.filter((cmd) => cmd.skillName === undefined);
@@ -435,7 +442,7 @@ export function Composer({
     [cursorPos, draftValue],
   );
 
-  const hasSlashInput = draftValue.startsWith("/") || activeSlashToken !== null;
+  const hasSlashInput = fullControls && (draftValue.startsWith("/") || activeSlashToken !== null);
   useEffect(() => {
     if (!hasSlashInput) return;
     let currentRequest = 0;
@@ -458,7 +465,7 @@ export function Composer({
   }, [activeProjectPath, hasSlashInput]);
 
   const slashTitles = useMemo(() => new Set(slashCommands.map((command) => command.title)), [slashCommands]);
-  const committedSlash = findCommittedSlash(draftValue, slashTitles);
+  const committedSlash = fullControls ? findCommittedSlash(draftValue, slashTitles) : null;
   const slashPrefix = committedSlash?.prefix ?? "";
   const editorValue = projectSlashDraft(draftValue, slashPrefix);
 
@@ -484,11 +491,11 @@ export function Composer({
   };
 
   const activeAtToken = useMemo(
-    () => findActiveAtToken(draftValue, cursorPos),
-    [cursorPos, draftValue],
+    () => fullControls ? findActiveAtToken(draftValue, cursorPos) : null,
+    [cursorPos, draftValue, fullControls],
   );
 
-  const slashOpen = Boolean((draftValue.startsWith("/") || activeSlashToken) && slashEntries.length > 0);
+  const slashOpen = fullControls && Boolean((draftValue.startsWith("/") || activeSlashToken) && slashEntries.length > 0);
   const atOpen = Boolean(!slashOpen && activeAtToken && atEntries.length > 0);
   const hasAtToken = activeAtToken !== null;
   useEffect(() => {
@@ -939,7 +946,7 @@ export function Composer({
     if (!hasComposerContent) return;
     // A standalone slash command must still reach the dispatcher without a mode context prefix.
     // Keep unrecognized slash-prefixed text and drafts with attached context as normal input.
-    const petDescription = parsePetCommand(draftText);
+    const petDescription = fullControls ? parsePetCommand(draftText) : null;
     const readyAttachments = attachments.filter((item) => item.status === "ready");
     if (petDescription !== null) {
       if (attachments.some(item => item.status === "processing")) return;
@@ -1526,10 +1533,10 @@ export function Composer({
         data-message-composer-surface
         className="flex flex-col overflow-visible rounded-[24px] shadow-[0_8px_24px_rgba(31,38,48,0.09)] focus-within:shadow-[0_10px_30px_rgba(31,38,48,0.13)]"
         onDragOver={(event) => event.preventDefault()}
-        onDrop={onDrop}
+        onDrop={fullControls ? onDrop : undefined}
       >
         <div className="relative flex w-full flex-col p-3.5 pb-2.5">
-      <ComposerSuggestPanel
+      {fullControls && <ComposerSuggestPanel
         id={`${suggestId}-at`}
         open={atOpen}
         sections={atSections}
@@ -1560,8 +1567,8 @@ export function Composer({
             </span>
           </div>
         )}
-      />
-      <ComposerSuggestPanel
+      />}
+      {fullControls && <ComposerSuggestPanel
         id={`${suggestId}-slash`}
         open={slashOpen}
         sections={slashSections}
@@ -1598,8 +1605,8 @@ export function Composer({
             </span>
           </div>
         )}
-      />
-      <ComposerAttachmentList attachments={attachments} onRemove={removeAttachment} />
+      />}
+      {fullControls && <ComposerAttachmentList attachments={attachments} onRemove={removeAttachment} />}
 
       <div className="relative w-full">
         <div
@@ -1630,7 +1637,7 @@ export function Composer({
           placeholder={editorPlaceholder}
           value={editorValue}
           onChange={handleEditorChange}
-          onPaste={onPaste}
+          onPaste={fullControls ? onPaste : undefined}
           onCopy={handleCopy}
           onCut={handleCut}
           onKeyDown={onKeyDown}
@@ -1655,6 +1662,7 @@ export function Composer({
 
       <div className="composer-toolbar mt-2.5 flex h-8 items-center gap-3">
         <div className="composer-primary-tools flex min-w-0 flex-1 items-center gap-1.5 overflow-visible">
+          {fullControls && <>
           <input
             ref={fileInputRef}
             type="file"
@@ -1809,10 +1817,11 @@ export function Composer({
               </Button>
             </HoverInfo>
           )}
+          </>}
         </div>
 
         <div className="composer-model-tools flex h-8 shrink-0 items-center gap-2">
-          <ContextCapacityIndicator
+          {fullControls && <ContextCapacityIndicator
             snapshot={contextUsage}
             contextWindow={
               modelOptions.find((model) => model.id === selectedModel)?.contextWindow
@@ -1827,9 +1836,10 @@ export function Composer({
               }
               setIsContextPopoverOpen(next);
             }}
-          />
+          />}
           <div className="relative flex h-8 items-center" ref={dropdownRef}>
             <ModelThinkingSelector
+              modelOnly={!fullControls}
               open={isModelDropdownOpen}
               disabled={busy && !onStop}
               switching={switching}

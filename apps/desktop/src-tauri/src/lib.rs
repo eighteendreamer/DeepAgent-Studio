@@ -17,8 +17,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-mod cron_lifecycle;
 mod computer_control;
+mod cron_lifecycle;
 mod desktop_notifications;
 mod desktop_preferences;
 mod dictation;
@@ -27,6 +27,7 @@ mod pet;
 mod pet_creation;
 mod pet_store;
 mod pet_workflow;
+mod remote_shell;
 mod ssh_lifecycle;
 
 use deepagent_app_core::{
@@ -124,6 +125,11 @@ async fn build_remote_context(
     if let Some(user) = &probe.user {
         lines.push(format!("User: {user}"));
     }
+    if let Some(shell) = &probe.shell {
+        lines.push(format!("Remote login shell: {shell}"));
+    }
+    lines.push("Command execution uses independent SSH exec channels on this connection, with bash/zsh login profiles initialized. It does not inherit later cd, conda activation, aliases or variables from the visible terminal. Use an explicit cd for a non-default remote directory.".into());
+    lines.push("For an operational request, prefer existing shell functions, aliases, project scripts and documented startup entry points. Inspect those entry points before broad service discovery or new installation; execute the smallest authorized action and verify its result.".into());
     if let Some(cwd) = &probe.cwd {
         lines.push(format!("Working directory: {cwd}"));
     }
@@ -167,6 +173,9 @@ async fn build_remote_context(
 
 #[async_trait::async_trait]
 impl deepagent_builtins::bash_tool::CommandExecutor for SshExecutor {
+    fn is_remote(&self) -> bool {
+        true
+    }
     async fn run(
         &self,
         command: &str,
@@ -177,9 +186,21 @@ impl deepagent_builtins::bash_tool::CommandExecutor for SshExecutor {
             self.ssh.connect(&self.connection_id).await.map_err(|e| {
                 deepagent_core::error::CoreError::other(format!("SSH connect: {e}"))
             })?;
+        let probe = self
+            .ssh
+            .remote_probe(&self.connection_id, false)
+            .await
+            .map_err(|e| {
+                deepagent_core::error::CoreError::other(format!("SSH shell probe: {e}"))
+            })?;
+        let command = if remote_shell::supports_profiles(probe.shell.as_deref()) {
+            remote_shell::prepare_command(command)
+        } else {
+            command.to_owned()
+        };
         let result = self
             .ssh
-            .exec(&handle, command)
+            .exec(&handle, &command)
             .await
             .map_err(|e| deepagent_core::error::CoreError::other(format!("SSH exec: {e}")))?;
         Ok(deepagent_builtins::bash_tool::CommandOutcome {

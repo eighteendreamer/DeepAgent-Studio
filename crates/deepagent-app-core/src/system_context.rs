@@ -17,6 +17,43 @@ pub const SYSTEM_PROMPT_DYNAMIC_BOUNDARY: &str =
 
 pub(crate) const CUSTOM_INSTRUCTIONS_ORIGIN: &str = "deepagent.personalization.custom_instructions";
 
+#[cfg(test)]
+mod remote_environment_tests {
+    use super::*;
+
+    #[test]
+    fn remote_environment_does_not_advertise_the_host_os_or_workspace_as_execution_target() {
+        let (manifest, _) = build_system_manifest_with_instruction_sources(
+            Path::new("C:/host-only-project"),
+            SandboxMode::WorkspaceWrite,
+            None,
+            None,
+            None,
+            None,
+            vec![],
+            usize::MAX,
+            None,
+            None,
+            "",
+            None,
+            false,
+            &mut |_| {},
+            true,
+        );
+        let environment = manifest
+            .entries
+            .iter()
+            .find(|entry| entry.origin == "deepagent.runtime_environment")
+            .unwrap();
+        assert!(environment.content.contains("SSH remote"));
+        assert!(!environment.content.contains("C:/host-only-project"));
+        assert!(!environment
+            .content
+            .contains(&format!("Operating system: {}", std::env::consts::OS)));
+        assert!(environment.content.contains("independent"));
+    }
+}
+
 /// Build the effective system context manifest for a run: the stable,
 /// prefix-cacheable base, then the dynamic environment, permissions, and
 /// optional runtime-contributed blocks.
@@ -84,6 +121,7 @@ pub(crate) fn build_system_manifest_with_permissions(
         None,
         true,
         &mut |_| {},
+        false,
     )
     .0
 }
@@ -104,6 +142,7 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
     model_calibration: Option<String>,
     workspace_context_earned: bool,
     observe_phase: &mut dyn FnMut(&'static str),
+    remote_execution: bool,
 ) -> (ContextManifest, Vec<deepagent_context::LoadedInstruction>) {
     let today = current_date_string();
     let os = std::env::consts::OS;
@@ -111,10 +150,19 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
     let mut env_lines = vec![
         "# Environment".to_string(),
         format!("- Today's date: {today}"),
-        format!("- Operating system: {os} ({arch})"),
-        format!("- Working directory: {cwd}", cwd = root.display()),
         "- When you need current information, use this date — especially the year — in web_search queries.".to_string(),
     ];
+    if remote_execution {
+        env_lines.extend([
+            "- Execution target: SSH remote, already bound to the selected connection. Bash commands run remotely, not on the desktop host.".to_string(),
+            "- Operating system and initial working directory: use the remote SSH snapshot attached to this turn; do not infer them from the desktop host.".to_string(),
+            "- Shell commands use independent SSH channels. Login profiles initialize bash/zsh commands, but later cd, exported variables and environment activation in the visible terminal are not shared. Include cd explicitly when a different remote directory is required.".to_string(),
+            "- Local filesystem tools still address the desktop host. Inspect remote files with SSH commands or remote tools.".to_string(),
+        ]);
+    } else {
+        env_lines.push(format!("- Operating system: {os} ({arch})"));
+        env_lines.push(format!("- Working directory: {cwd}", cwd = root.display()));
+    }
 
     // Inject user language preference if configured (Claude Code pattern).
     if let Some(lang) = user_language {
@@ -168,7 +216,7 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
         );
 
     observe_phase("system_environment");
-    if workspace_context_earned {
+    if workspace_context_earned && !remote_execution {
         if let Some(git) = deepagent_workspace::cached_git_context(root) {
             assembler = assembler.push(
                 ContextSourceKind::GitContext,
@@ -189,7 +237,7 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
     // `target`/`node_modules`/dot-dirs and is bounded (depth 4 / 200 entries),
     // so it stays cheap even in large repos. Scan failures are non-fatal
     // (skip the block) — it is context enrichment, never required.
-    if workspace_context_earned && workspace_scan_allowed(permission_rules) {
+    if workspace_context_earned && !remote_execution && workspace_scan_allowed(permission_rules) {
         if let Ok(snapshot) = deepagent_workspace::WorkspaceScanner::default().scan(root) {
             let block = snapshot.to_context_block();
             if !block.trim().is_empty() {

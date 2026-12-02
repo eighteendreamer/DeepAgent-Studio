@@ -1718,6 +1718,7 @@ pub(crate) async fn build_run_context(request: RunContextRequest<'_>) -> Result<
             request.model_calibration.clone(),
             crate::system_context::workspace_context_earned(request.history),
             &mut observe_phase,
+            request.effective_env_mode == Some("remote"),
         );
     let system_prompt = system_manifest.render();
     observe_phase("render");

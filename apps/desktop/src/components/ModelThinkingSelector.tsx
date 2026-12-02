@@ -45,6 +45,7 @@ export type ModelOption = {
 };
 
 type Props = {
+  modelOnly?: boolean;
 
   open: boolean;
 
@@ -91,6 +92,7 @@ const MODEL_MENU = {
 
 
 export function ModelThinkingSelector({
+  modelOnly = false,
 
   open,
 
@@ -145,9 +147,9 @@ export function ModelThinkingSelector({
       className={cn("flex h-8 max-w-[210px] flex-shrink-0 items-center rounded-full px-3 text-xs", triggerClassName)}
 
     >
-      <selectedThinkingOption.icon size={12} className="mr-1.5 text-text-secondary" />
+      {!modelOnly && <selectedThinkingOption.icon size={12} className="mr-1.5 text-text-secondary" />}
       <span className="font-medium">{pillModel}</span>
-      <span className="ml-1.5 shrink-0 text-text-secondary">{selectedThinkingOption.label}</span>
+      {!modelOnly && <span className="ml-1.5 shrink-0 text-text-secondary">{selectedThinkingOption.label}</span>}
       <ChevronDown size={10} className="ml-2 text-text-secondary" />
     </TintButton></HoverInfo>
   );
@@ -222,7 +224,7 @@ export function ModelThinkingSelector({
 
 
 
-          <div className={MODEL_MENU.divider} />
+          {!modelOnly && <><div className={MODEL_MENU.divider} />
 
 
 
@@ -251,7 +253,7 @@ export function ModelThinkingSelector({
 
             />}
 
-          </div>
+          </div></>}
 
           </div>
     </MorphingMenuShell>

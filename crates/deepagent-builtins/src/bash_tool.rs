@@ -30,6 +30,10 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 /// Executes a shell command, returning (exit_code, stdout, stderr).
 #[async_trait]
 pub trait CommandExecutor: Send + Sync {
+    /// Remote executors must not report the host shell or verify host paths.
+    fn is_remote(&self) -> bool {
+        false
+    }
     /// Run `command` in `cwd` (workspace root), capturing output.
     async fn run(&self, command: &str, cwd: &str) -> Result<CommandOutcome>;
 
@@ -163,6 +167,9 @@ pub struct CommandOutcome {
 /// can be substituted into the generic bash/git tool constructors.
 #[async_trait]
 impl CommandExecutor for Box<dyn CommandExecutor> {
+    fn is_remote(&self) -> bool {
+        self.as_ref().is_remote()
+    }
     async fn run(&self, command: &str, cwd: &str) -> Result<CommandOutcome> {
         self.as_ref().run(command, cwd).await
     }
@@ -218,6 +225,9 @@ impl CommandExecutor for Box<dyn CommandExecutor> {
 
 #[async_trait]
 impl CommandExecutor for std::sync::Arc<dyn CommandExecutor> {
+    fn is_remote(&self) -> bool {
+        self.as_ref().is_remote()
+    }
     async fn run(&self, command: &str, cwd: &str) -> Result<CommandOutcome> {
         self.as_ref().run(command, cwd).await
     }
@@ -1128,7 +1138,12 @@ impl<E: CommandExecutor> Tool for BashTool<E> {
         {
             Ok(out) => {
                 let mut ok = out.exit_code == Some(0);
-                let verification = verify_command_effect(command, &self.cwd);
+                let remote = self.executor.is_remote();
+                let verification = if remote {
+                    None
+                } else {
+                    verify_command_effect(command, &self.cwd)
+                };
                 if let Some(verification) = &verification {
                     if !verification.passed {
                         ok = false;
@@ -1137,7 +1152,8 @@ impl<E: CommandExecutor> Tool for BashTool<E> {
                 let value = serde_json::json!({
                     "command": command,
                     "shell": shell.label(),
-                    "resolved_shell": shell.resolved_label(),
+                    "resolved_shell": if remote { "ssh" } else { shell.resolved_label() },
+                    "execution_target": if remote { "remote" } else { "local" },
                     "exit_code": out.exit_code,
                     "stdout": out.stdout,
                     "stderr": out.stderr,
@@ -1259,10 +1275,14 @@ mod tests {
     #[derive(Default)]
     struct RecordingExecutor {
         ran: Mutex<Vec<String>>,
+        remote: bool,
     }
 
     #[async_trait]
     impl CommandExecutor for RecordingExecutor {
+        fn is_remote(&self) -> bool {
+            self.remote
+        }
         async fn run(&self, command: &str, _cwd: &str) -> Result<CommandOutcome> {
             self.ran.lock().unwrap().push(command.to_string());
             Ok(CommandOutcome {
@@ -1343,6 +1363,46 @@ mod tests {
             detect_command_injection("base64 -d data.b64 > out.bin"),
             None
         );
+    }
+
+    #[tokio::test]
+    async fn remote_command_metadata_does_not_claim_the_host_shell() {
+        let executor: Arc<dyn CommandExecutor> = Arc::new(RecordingExecutor {
+            remote: true,
+            ..Default::default()
+        });
+        let tool = BashTool::new(executor, "/host-only", ["pwd".to_string()]);
+        let output = tool
+            .invoke(serde_json::json!({"command": "pwd"}))
+            .await
+            .unwrap();
+        assert_eq!(output.value["resolved_shell"], "ssh");
+        assert_eq!(output.value["execution_target"], "remote");
+    }
+
+    #[tokio::test]
+    async fn remote_delete_does_not_verify_or_touch_a_host_path() {
+        let directory = tempfile::tempdir().unwrap();
+        let host_file = directory.path().join("host.txt");
+        std::fs::write(&host_file, "host data").unwrap();
+        let tool = BashTool::new(
+            RecordingExecutor {
+                remote: true,
+                ..Default::default()
+            },
+            directory.path().to_str().unwrap(),
+            ["rm".to_string()],
+        )
+        .with_external_safety_gate(true);
+        let result = tool
+            .invoke(serde_json::json!({
+                "command": format!("rm -rf '{}'", host_file.display())
+            }))
+            .await
+            .unwrap();
+        assert!(result.ok);
+        assert!(result.value["verification"].is_null());
+        assert!(host_file.exists());
     }
 
     #[tokio::test]

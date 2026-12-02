@@ -6,7 +6,7 @@ const Module = require('node:module');
 const ts = require('typescript');
 const settle = () => new Promise(setImmediate);
 
-async function mount() {
+async function mount({ startError } = {}) {
   const cells = [], effects = [], calls = [], listeners = new Map();
   let cursor = 0, first = true, tree;
   const useState = initial => {
@@ -21,11 +21,30 @@ async function mount() {
   loaded.require = id => {
     if (id === 'react') return { useState, useRef: initial => useState(() => ({ current: initial }))[0], useEffect: fn => { if (first) effects.push(fn); } };
     if (id === '../../api') return {
-      startChatV2: async (...args) => { calls.push(args); return { run_id: args[1].runId, session_id: 'remote-session' }; },
+      startChatV2: async (...args) => { calls.push(args); if (startError) throw startError; return { run_id: args[1].runId, session_id: 'remote-session' }; },
       sshPtyWrite: async () => { throw new Error('rendering tool events must never execute shell commands'); },
     };
     if (id === '@tauri-apps/api/event') return { listen: async (name, fn) => { listeners.set(name, fn); return () => listeners.delete(name); } };
     if (id === '../MarkdownText') return { MarkdownText: 'MarkdownText' };
+    if (id === '../Composer') return { Composer: 'Composer' };
+    if (id === '../chat-timeline/ProcessToolRow') return { ProcessToolRow: 'ProcessToolRow' };
+    if (id === '../chat-timeline/ProcessDisclosureContext') return { ProcessStoreContext: { Provider: 'Provider' } };
+    if (id === '../chat-timeline/processDisclosure') return { ProcessDisclosureStore: class {} };
+    if (id === './remoteTranscript') {
+      const file = path.resolve(__dirname, '../src/components/remote/remoteTranscript.ts');
+      const child = new Module(file, loaded); child.filename = file; child.paths = loaded.paths;
+      child.require = specifier => {
+        if (specifier.includes('orderedToolParts')) {
+          const source = fs.readFileSync(path.resolve(__dirname, '../src/components/chat-timeline/orderedToolParts.ts'), 'utf8');
+          const dependency = new Module(file, module);
+          dependency._compile(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, file);
+          return dependency.exports;
+        }
+        return native(specifier);
+      };
+      child._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, file);
+      return child.exports;
+    }
     if (id.startsWith('../shadcn/')) return new Proxy({}, { get: (_, key) => String(key) });
     if (id === '../ui/HoverInfo') return { HoverInfo: 'HoverInfo' };
     return native(id);
@@ -48,8 +67,8 @@ async function mount() {
   render(); effects.forEach(effect => effect());
   return { calls, render, nodes,
     async send() {
-      nodes().find(node => node.type === 'Textarea').props.onChange({ target: { value: 'inspect remotely' } }); render();
-      nodes().find(node => node.type === 'Button' && node.props['aria-label'] === '发送消息').props.onClick();
+      nodes().find(node => node.type === 'Composer').props.onChange('inspect remotely'); render();
+      nodes().find(node => node.type === 'Composer').props.onSubmit();
       await settle(); render();
     },
     event(payload, runId = calls[0][1].runId) { listeners.get('chat://event')({ payload: { run_id: runId, payload } }); render(); },
@@ -61,7 +80,7 @@ test('the assistant is an in-flow panel with an accessible multiline composer', 
   const ui = await mount();
   const nodes = ui.nodes();
   assert.ok(nodes.some(node => node.props['aria-label'] === '远程 AI 助手'));
-  assert.ok(nodes.some(node => node.type === 'Textarea' && node.props['aria-label'] === '消息内容'));
+  assert.ok(nodes.some(node => node.type === 'Composer' && node.props.controls === 'model-only'));
   assert.ok(nodes.every(node => !/\bfixed\b|bg-black\/20/.test(node.props.className ?? '')));
 });
 
@@ -80,7 +99,30 @@ test('streamed and settled replies share the full Markdown renderer and remote r
   const replies = ui.nodes().filter(node => node.type === 'MarkdownText');
   assert.equal(replies.length, 1);
   assert.equal(replies[0].props.text, text);
-  assert.ok(ui.nodes().some(node => node.props['aria-label'] === '执行失败'));
+  assert.ok(ui.nodes().some(node => node.type === 'ProcessToolRow' && node.props.tool.status === 'error'));
+});
+
+test('narration, tool calls and results stay interleaved during streaming and completion', async () => {
+  const ui = await mount(); await ui.send();
+  ui.event({ type: 'content_delta', text: '先检查。' });
+  ui.event({ type: 'tool_started', call_id: 'a', name: 'bash', input: { command: 'pwd' } });
+  ui.event({ type: 'tool_completed', call_id: 'a', ok: true, output: { stdout: '/root' } });
+  ui.event({ type: 'content_delta', text: '找到现有入口。' });
+  ui.event({ type: 'tool_started', call_id: 'b', name: 'bash', input: { command: 'up' } });
+  ui.event({ type: 'content_delta', text: '已完成。' });
+  const order = () => ui.nodes().filter(node => ['MarkdownText', 'ProcessToolRow'].includes(node.type))
+    .map(node => node.type === 'MarkdownText' ? node.props.text : node.props.tool.call_id);
+  assert.deepEqual(order(), ['先检查。', 'a', '找到现有入口。', 'b', '已完成。']);
+  await ui.complete();
+  assert.deepEqual(order(), ['先检查。', 'a', '找到现有入口。', 'b', '已完成。']);
+  assert.equal(ui.nodes().find(node => node.type === 'ProcessToolRow').props.tool.output.stdout, '/root');
+});
+
+test('a rejected run remains visible as an error and re-enables the shared composer', async () => {
+  const ui = await mount({ startError: new Error('SSH disconnected') });
+  await ui.send();
+  assert.ok(ui.nodes().some(node => node.type === 'MarkdownText' && /SSH disconnected/.test(node.props.text)));
+  assert.equal(ui.nodes().find(node => node.type === 'Composer').props.busy, false);
 });
 
 test('Markdown dispatch renders Mermaid as a lazy diagram and keeps tables scrollable', () => {

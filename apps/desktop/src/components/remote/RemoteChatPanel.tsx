@@ -1,9 +1,12 @@
 import { Button } from "../shadcn/button";
-import { Textarea } from "../shadcn/textarea";
+import { Composer } from "../Composer";
 import { MarkdownText } from "../MarkdownText";
+import { ProcessToolRow } from "../chat-timeline/ProcessToolRow";
+import { projectRemoteTranscript } from "./remoteTranscript";
+import type { MessagePart } from "../../types";
 import { useEffect, useRef, useState } from "react";
-import { Send, X, Wrench } from "lucide-react";
-import { startChatV2 } from "../../api";
+import { X } from "lucide-react";
+import { cancelRun, startChatV2 } from "../../api";
 import type { RuntimeEvent } from "../../api";
 
 interface RemoteChatPanelProps {
@@ -12,17 +15,10 @@ interface RemoteChatPanelProps {
   onClose: () => void;
 }
 
-interface ToolCallDisplay {
-  callId: string;
-  name: string;
-  status: "running" | "done" | "error";
-  summary: string;
-}
-
 interface ChatMessage {
   role: "user" | "assistant";
-  text: string;
-  toolCalls?: ToolCallDisplay[];
+  text?: string;
+  parts?: MessagePart[];
 }
 
 const RUN_TIMEOUT_MS = 120_000;
@@ -31,12 +27,12 @@ export function RemoteChatPanel({ connectionId, connected, onClose }: RemoteChat
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sending, setSending] = useState(false);
-  const [currentAssistant, setCurrentAssistant] = useState<string>("");
-  const [currentTools, setCurrentTools] = useState<ToolCallDisplay[]>([]);
+  const [currentParts, setCurrentParts] = useState<MessagePart[]>([]);
+  const [stopping, setStopping] = useState(false);
   // Runtime events arrive asynchronously. Keep refs alongside the rendered
   // state so the completion handler never reads a stale React closure.
-  const currentAssistantRef = useRef("");
-  const currentToolsRef = useRef<ToolCallDisplay[]>([]);
+  const partsRef = useRef<MessagePart[]>([]);
+  const runIdRef = useRef<string | null>(null);
   const failureRef = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const sessionIdRef = useRef<string | null>(null);
@@ -44,53 +40,67 @@ export function RemoteChatPanel({ connectionId, connected, onClose }: RemoteChat
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
-  }, [messages, currentAssistant, currentTools, sending]);
+  }, [messages, currentParts, sending]);
+
+  const stop = async () => {
+    if (!runIdRef.current || stopping) return;
+    setStopping(true);
+    try {
+      await cancelRun(runIdRef.current);
+    } catch (error) {
+      console.error("remote cancel_run failed:", error);
+      setStopping(false);
+    }
+  };
 
   const handleSend = async () => {
     const text = input.trim();
-    if (!text || !connectionId || !connected || sending) return;
+    if (!text || !connectionId || !connected || runIdRef.current) return;
     setSending(true);
     setInput("");
-    setCurrentAssistant("");
-    setCurrentTools([]);
-    currentAssistantRef.current = "";
-    currentToolsRef.current = [];
+    setCurrentParts([]);
+    partsRef.current = [];
     failureRef.current = null;
     abortRef.current = false;
 
     const userMsg: ChatMessage = { role: "user", text };
     setMessages((prev) => [...prev, userMsg]);
 
-    const mod = await import("@tauri-apps/api/event");
     const runId = crypto.randomUUID();
-
-    const unlistenEvent = await mod.listen<unknown>("chat://event", (e) => {
-      const raw = e.payload;
-      const maybeEnvelope = raw as { run_id?: string; payload?: RuntimeEvent };
-      if (maybeEnvelope && typeof maybeEnvelope === "object" && "run_id" in maybeEnvelope && "payload" in maybeEnvelope) {
-        if (maybeEnvelope.run_id !== runId) return;
-        if (maybeEnvelope.payload) handleRuntimeEvent(maybeEnvelope.payload);
-      } else {
-        handleRuntimeEvent(raw as RuntimeEvent);
-      }
-    });
-
-    const unlistenCompleted = await mod.listen<unknown>("session://completed", (e) => {
-      const p = e.payload as { run_id?: string; session_id?: string | null; status?: string; error?: string | null };
-      if (p && p.run_id === runId) {
-        if (p.session_id) sessionIdRef.current = p.session_id;
-        if (p.status === "failed") {
-          failureRef.current = p.error || "远程 AI 运行失败";
-        }
-        abortRef.current = true;
-      }
-    });
-
-    const timeoutId = setTimeout(() => {
-      abortRef.current = true;
-    }, RUN_TIMEOUT_MS);
+    runIdRef.current = runId;
+    let unlistenEvent: (() => void) | undefined;
+    let unlistenCompleted: (() => void) | undefined;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
     try {
+      const mod = await import("@tauri-apps/api/event");
+      unlistenEvent = await mod.listen<unknown>("chat://event", (e) => {
+        const raw = e.payload;
+        const maybeEnvelope = raw as { run_id?: string; payload?: RuntimeEvent };
+        if (maybeEnvelope && typeof maybeEnvelope === "object" && "run_id" in maybeEnvelope && "payload" in maybeEnvelope) {
+          if (maybeEnvelope.run_id !== runId) return;
+          if (maybeEnvelope.payload) handleRuntimeEvent(maybeEnvelope.payload);
+        }
+      });
+
+      unlistenCompleted = await mod.listen<unknown>("session://completed", (e) => {
+        const p = e.payload as { run_id?: string; session_id?: string | null; status?: string; error?: string | null };
+        if (p && p.run_id === runId) {
+          if (p.session_id) sessionIdRef.current = p.session_id;
+          if (p.status === "failed") {
+            failureRef.current = p.error || "远程 AI 运行失败";
+          }
+          if (p.status === "cancelled") failureRef.current = "运行已停止";
+          abortRef.current = true;
+        }
+      });
+
+      timeoutId = setTimeout(() => {
+        failureRef.current = "远程 AI 运行超时，已请求停止";
+        void cancelRun(runId).catch(error => console.error("remote timeout cancellation failed:", error));
+        abortRef.current = true;
+      }, RUN_TIMEOUT_MS);
+
       const ack = await startChatV2(text, {
         sessionId: sessionIdRef.current,
         envMode: "remote",
@@ -113,64 +123,36 @@ export function RemoteChatPanel({ connectionId, connected, onClose }: RemoteChat
 
       const finalMsg: ChatMessage = {
         role: "assistant",
-        text:
-          currentAssistantRef.current ||
-          failureRef.current ||
-          "（AI 未返回内容）",
-        toolCalls: currentToolsRef.current.length > 0 ? currentToolsRef.current : undefined,
+        parts: [...partsRef.current, ...(failureRef.current
+          ? [{ kind: "text" as const, text: failureRef.current, tone: "error" as const }]
+          : partsRef.current.length ? [] : [{ kind: "text" as const, text: "（AI 未返回内容）" }])],
       };
       setMessages((prev) => [...prev, finalMsg]);
     } catch (err) {
       const errMsg: ChatMessage = {
         role: "assistant",
-        text: `Error: ${err instanceof Error ? err.message : String(err)}`,
+        parts: [...partsRef.current, {
+          kind: "text", text: err instanceof Error ? err.message : String(err), tone: "error",
+        }],
       };
       setMessages((prev) => [...prev, errMsg]);
     } finally {
       clearTimeout(timeoutId);
-      unlistenEvent();
-      unlistenCompleted();
-      setCurrentAssistant("");
-      setCurrentTools([]);
+      unlistenEvent?.();
+      unlistenCompleted?.();
+      runIdRef.current = null;
+      setCurrentParts([]);
       setSending(false);
+      setStopping(false);
     }
   };
 
   const handleRuntimeEvent = (event: RuntimeEvent) => {
+    partsRef.current = projectRemoteTranscript(partsRef.current, event);
+    setCurrentParts(partsRef.current);
     if (event.type === "session_registered") {
       const sessionId = event.session_id;
       if (typeof sessionId === "string" && sessionId) sessionIdRef.current = sessionId;
-    } else if (event.type === "content_delta") {
-      const delta = String(event.text ?? event.content ?? event.delta ?? "");
-      if (!delta) return;
-      currentAssistantRef.current += delta;
-      setCurrentAssistant((prev) => prev + delta);
-    } else if (event.type === "tool_started") {
-      const toolName = (event.tool_name ?? event.name ?? "tool") as string;
-      const toolInput = (event.input ?? event.arguments ?? {}) as Record<string, unknown>;
-      const callId = String(event.call_id ?? `${toolName}-${currentToolsRef.current.length}`);
-      let summary = "";
-      if (toolName === "bash" && toolInput.command) {
-        summary = String(toolInput.command);
-      } else if (toolName === "read_file" && toolInput.path) {
-        summary = String(toolInput.path);
-      } else if (toolName === "list_dir" && toolInput.path) {
-        summary = String(toolInput.path);
-      } else {
-        summary = JSON.stringify(toolInput).slice(0, 80);
-      }
-      const tool = { callId, name: toolName, status: "running" as const, summary };
-      currentToolsRef.current = [...currentToolsRef.current, tool];
-      setCurrentTools(currentToolsRef.current);
-    } else if (event.type === "tool_completed") {
-      const callId = String(event.call_id ?? "");
-      const ok = event.ok !== false;
-      currentToolsRef.current = currentToolsRef.current.map((tool) =>
-        (callId && tool.callId === callId) || (!callId && tool.status === "running")
-          ? { ...tool, status: ok ? "done" : "error" }
-          : tool,
-      );
-      setCurrentTools(currentToolsRef.current);
     } else if (event.type === "run_completed" || event.type === "run_failed") {
       if (event.type === "run_failed" && !failureRef.current) {
         failureRef.current = String(event.reason ?? "远程 AI 运行失败");
@@ -209,39 +191,14 @@ export function RemoteChatPanel({ connectionId, connected, onClose }: RemoteChat
         {messages.map((msg, i) => (
           <MessageBubble key={i} msg={msg} />
         ))}
-        {(sending || currentAssistant || currentTools.length > 0) && (
-          <MessageBubble msg={{ role: "assistant", text: currentAssistant, toolCalls: currentTools }} pending={sending} />
-        )}
+        {sending && <MessageBubble msg={{ role: "assistant", parts: currentParts }} pending />}
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Input */}
-      <div className="flex shrink-0 items-end gap-2 border-t border-border-theme p-3">
-        <Textarea
-          aria-label="消息内容"
-          rows={2}
-          disabled={!connected}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void handleSend();
-            }
-          }}
-          placeholder="描述你想做什么…"
-          className="min-h-16 max-h-40 min-w-0 flex-1 resize-none bg-elevated-bg shadow-none"
-        />
-        <Button
-          variant="default"
-          size="icon"
-          onClick={() => void handleSend()}
-          aria-label="发送消息"
-          disabled={!connected || !input.trim() || sending}
-          className="h-9 w-9 rounded-lg"
-        >
-          <Send className="h-4 w-4" />
-        </Button>
+      <div className="shrink-0 p-3">
+        <Composer value={input} onChange={setInput} onSubmit={() => void handleSend()} controls="model-only"
+          busy={sending || !connected} onStop={sending ? () => void stop() : undefined} stopping={stopping}
+          placeholder="描述你想做什么…" textareaMaxHeight={180} />
       </div>
     </section>
   );
@@ -257,31 +214,11 @@ function MessageBubble({ msg, pending = false }: { msg: ChatMessage; pending?: b
             : "w-full text-text-base"
         }`}
       >
-        {msg.toolCalls && msg.toolCalls.length > 0 && (
-          <div className="space-y-1 mb-1.5">
-            {msg.toolCalls.map((tc, j) => (
-              <div key={j} className="flex items-center gap-1.5 text-[12px]">
-                <Wrench className="h-3 w-3 text-blue-500" />
-                <span className="text-primary font-mono truncate max-w-[200px]">
-                  {tc.name}
-                </span>
-                <span className="text-text-secondary truncate max-w-[120px]">
-                  {tc.summary}
-                </span>
-                <span aria-label={tc.status === "running" ? "执行中" : tc.status === "done" ? "执行成功" : "执行失败"}
-                  className={tc.status === "error" ? "text-red-500" : tc.status === "done" ? "text-green-600" : "text-text-secondary"}>
-                  {tc.status === "running" ? "…" : tc.status === "done" ? "✓" : "×"}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-        {msg.text && (
-          msg.role === "assistant"
-            ? <MarkdownText text={msg.text} className="min-w-0 break-words !text-[13px] [&_pre]:max-w-full" />
-            : <div className="whitespace-pre-wrap break-words">{msg.text}</div>
-        )}
-        {pending && !msg.text && !msg.toolCalls?.length && <p role="status" className="text-text-secondary">等待模型响应…</p>}
+        {msg.role === "user" ? <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+          : msg.parts?.map((part, index) => part.kind === "text"
+            ? <MarkdownText key={index} text={part.text} tone={part.tone} className="min-w-0 break-words !text-[13px] [&_pre]:max-w-full" />
+            : part.kind === "tool" ? <ProcessToolRow key={part.tool.call_id} tool={part.tool} /> : null)}
+        {pending && !msg.parts?.length && <p role="status" className="text-text-secondary">等待模型响应…</p>}
       </div>
     </div>
   );
