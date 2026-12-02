@@ -7,11 +7,13 @@ import type { MessagePart } from "../../types";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { cancelRun, startChatV2 } from "../../api";
-import type { RuntimeEvent } from "../../api";
+import type { RemoteTerminalBinding, RuntimeEvent } from "../../api";
+import type { TerminalViewHandle } from "../terminal/terminalViewTypes";
 
 interface RemoteChatPanelProps {
   connectionId: string | null;
   connected: boolean;
+  terminal?: TerminalViewHandle | null;
   onClose: () => void;
 }
 
@@ -23,7 +25,7 @@ interface ChatMessage {
 
 const RUN_TIMEOUT_MS = 120_000;
 
-export function RemoteChatPanel({ connectionId, connected, onClose }: RemoteChatPanelProps) {
+export function RemoteChatPanel({ connectionId, connected, terminal, onClose }: RemoteChatPanelProps) {
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sending, setSending] = useState(false);
@@ -37,6 +39,7 @@ export function RemoteChatPanel({ connectionId, connected, onClose }: RemoteChat
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const sessionIdRef = useRef<string | null>(null);
   const abortRef = useRef(false);
+  useEffect(() => () => { abortRef.current = true; if (runIdRef.current) void cancelRun(runIdRef.current).catch(error => console.error("remote panel cancellation failed", error)); }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
@@ -45,6 +48,7 @@ export function RemoteChatPanel({ connectionId, connected, onClose }: RemoteChat
   const stop = async () => {
     if (!runIdRef.current || stopping) return;
     setStopping(true);
+    abortRef.current = true;
     try {
       await cancelRun(runIdRef.current);
     } catch (error) {
@@ -71,8 +75,13 @@ export function RemoteChatPanel({ connectionId, connected, onClose }: RemoteChat
     let unlistenEvent: (() => void) | undefined;
     let unlistenCompleted: (() => void) | undefined;
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const boundTerminal = terminal;
+    let remoteTerminal: RemoteTerminalBinding | undefined;
 
     try {
+      if (!boundTerminal) throw new Error("请先打开并选择一个远程终端");
+      remoteTerminal = await boundTerminal.prepareForAi();
+      if (abortRef.current) throw new Error("运行已停止");
       const mod = await import("@tauri-apps/api/event");
       unlistenEvent = await mod.listen<unknown>("chat://event", (e) => {
         const raw = e.payload;
@@ -105,6 +114,7 @@ export function RemoteChatPanel({ connectionId, connected, onClose }: RemoteChat
         sessionId: sessionIdRef.current,
         envMode: "remote",
         connectionId,
+        remoteTerminal,
         runId,
       });
       if (ack.session_id) sessionIdRef.current = ack.session_id;
@@ -137,6 +147,7 @@ export function RemoteChatPanel({ connectionId, connected, onClose }: RemoteChat
       };
       setMessages((prev) => [...prev, errMsg]);
     } finally {
+      if (remoteTerminal) await boundTerminal?.returnControl(remoteTerminal).catch(error => console.error("returning remote terminal control failed", error));
       clearTimeout(timeoutId);
       unlistenEvent?.();
       unlistenCompleted?.();

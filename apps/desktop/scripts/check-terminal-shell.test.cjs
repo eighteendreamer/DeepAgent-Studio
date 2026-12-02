@@ -5,7 +5,7 @@ const { spawnSync } = require('node:child_process');
 const { terminalLoader } = require('./terminal-test-loader.cjs');
 const nonce = '12345678-1234-1234-1234-123456789abc';
 const bash = process.env.DA_TEST_BASH || (process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : '/bin/bash');
-const { shellIntegrationCommand } = terminalLoader()('terminalShellIntegration');
+const { shellIntegrationCommand, remoteShellIntegrationCommand } = terminalLoader()('terminalShellIntegration');
 function observe(setup, commands) {
   const input = setup+'\n'+shellIntegrationCommand('bash',nonce).replace(/\r$/,'\n')+commands.join('\n')+'\nexit\n';
   const result=spawnSync(bash,['--noprofile','--norc','-i'],{input,encoding:'utf8',timeout:5000,env:{...process.env,TERM:'dumb'}});
@@ -28,11 +28,28 @@ test('Bash refuses incompatible DEBUG hooks and does not collect ignored history
   const starts=events.filter(e=>e.startsWith('begin;')).map(e=>Buffer.from(e.slice(6),'base64').toString('utf8'));
   assert.equal(starts.filter(e=>e==='echo visible').length,1); assert.equal(starts.includes(' echo ignored'),false);
 });
+
+test('Bash prompt status preserves nonzero completion even when history suppresses command recording', {skip:!fs.existsSync(bash)}, () => {
+  const events = observe('HISTCONTROL=ignorespace', [' false', 'echo after']);
+  assert.ok(events.some(event => event.startsWith('prompt;1;')));
+  assert.equal(events.filter(event => event.startsWith('begin;')).some(event => Buffer.from(event.slice(6), 'base64').toString('utf8') === ' false'), false);
+});
 test('integration validates its nonce and keeps shell bootstraps below the line limit',()=>{
   assert.throws(()=>shellIntegrationCommand('bash',"'; bad"), /nonce/);
   assert.ok(shellIntegrationCommand('bash',nonce).length<3900);
   assert.ok(shellIntegrationCommand('zsh',nonce).length<3900);
   assert.ok(shellIntegrationCommand('powershell',nonce).length<3900);
+  assert.ok(remoteShellIntegrationCommand(nonce).length<3900);
+  assert.throws(()=>remoteShellIntegrationCommand("'; bad"), /nonce/);
+});
+
+test('remote auto-selection installs into the current Bash without an environment probe', {skip:!fs.existsSync(bash)}, () => {
+  const input = "PROMPT_COMMAND='printf preserved-prompt'\n" + remoteShellIntegrationCommand(nonce).replace(/\r$/, '\n') + 'false\nexit\n';
+  const result = spawnSync(bash, ['--noprofile', '--norc', '-i'], { input, encoding: 'utf8', timeout: 5000, env: { ...process.env, TERM: 'dumb', HISTFILE: '/dev/null' } });
+  assert.equal(result.status, 1);
+  assert.ok(result.stdout.includes(`;${nonce};ready;bash`), result.stderr);
+  assert.ok(result.stdout.includes(`;${nonce};prompt;1;`));
+  assert.ok(result.stdout.includes('preserved-prompt'));
 });
 test('PowerShell wrapper preserves the existing history privacy decision and emits only accepted command boundaries', () => {
   const command = shellIntegrationCommand('powershell',nonce).replace(/\r$/, '\n');

@@ -20,6 +20,19 @@ function production(name, invoke) {
 const session = { sessionId: 'synthetic-pty', runId: 'synthetic-run', backend: 'direct', cols: 80, rows: 24 };
 const lease = { sessionId: session.sessionId, runId: session.runId, leaseId: 'synthetic-lease', epoch: 2, holder: 'user' };
 
+test('chat admission transports the versioned terminal binding without changing the prompt or target', async () => {
+  const calls = [];
+  const start = production('startChatV2', async (command, args) => { calls.push({ command, args }); return { run_id: args.runId, session_id: args.sessionId }; });
+  const binding = { version: 1, session: { ...session, backend: 'ssh', connectionGeneration: 9 }, lease: { ...lease, holder: 'runtime' }, nonce: 'fixture-nonce', bracketedPaste: true, context: 'visible screen' };
+  await start('use existing up', { runId: 'fixture-run', sessionId: 'fixture-chat', connectionId: 'fixture-ssh', envMode: 'remote', remoteTerminal: binding });
+  assert.equal(calls[0].command, 'start_chat_v2');
+  assert.equal(calls[0].args.remoteTerminal, binding);
+  assert.equal(calls[0].args.prompt, 'use existing up');
+  assert.equal(calls[0].args.connectionId, 'fixture-ssh');
+  await start('legacy', { runId: 'legacy' });
+  assert.equal(calls[1].args.remoteTerminal, null);
+});
+
 test('shared terminal open carries an explicit SSH target and old callers remain local', async () => {
   const calls = [];
   const open = production('terminalSessionOpen', async (...args) => { calls.push(args); return [session, lease]; });

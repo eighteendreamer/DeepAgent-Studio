@@ -73,7 +73,7 @@ test('input before the pending fit flushes the grid ahead of keyboard and pasted
   for (const method of ['send','paste']) {
     const layout=terminalLayout();
     layout.context.size={cols:100,rows:40}; layout.schedule(true);
-    const controls=terminalCallback('controls',{...layout.context,controller:layout.controller,term:layout.term,acceptsInput:true,status:{locked:false},binary:{busy:false},bracketPaste:text=>text});
+    const controls=terminalCallback('controls',{...layout.context,controller:layout.controller,term:layout.term,acceptsInput:true,status:{locked:false,control:'user'},bootstrap:Promise.resolve(),dirtyInput:false,binary:{busy:false},bracketPaste:text=>text});
     await controls[method]('echo aligned',true);
     assert.deepEqual(layout.calls,[['screen',100,40],['pty',100,40],['input',`echo aligned${method==='paste'?'\r':''}`]]);
   }

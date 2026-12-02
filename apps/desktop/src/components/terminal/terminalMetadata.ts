@@ -2,6 +2,7 @@ export type TerminalMetadataEvent =
   | { kind: "title"; title: string }
   | { kind: "bell" }
   | { kind: "directory"; path: string }
+  | { kind: "prompt"; path: string }
   | { kind: "integration"; status: "waiting" | "ready" | "unavailable"; shell?: string }
   | { kind: "commandStart"; command: string; at: number }
   | { kind: "commandEnd"; command: string; at: number; duration: number; exitCode: number | null; cwd: string };
@@ -60,6 +61,7 @@ export class TerminalMetadata {
       } else if (this.ready && (action === "end" || action === "prompt") && fields.length === 2) {
         const cwd = decode(fields[1]); if (!validPath(cwd)) return true;
         this.emit({ kind: "directory", path: cwd });
+        if (action === "prompt") this.emit({ kind: "prompt", path: cwd });
         if (action === "end" && this.pending) {
           const exitCode = /^\d{1,10}$/.test(fields[0]) ? Number(fields[0]) : null;
           this.emit({ kind: "commandEnd", ...this.pending, exitCode, cwd, duration: Math.max(0, Date.now() - this.pending.at) });

@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { TerminalWorkspace, type TerminalOpenIntent } from "../terminal/TerminalWorkspace";
 import { PreviewBody } from "../plugins/FilePreviewPlugin";
 import { RemoteChatPanel } from "./RemoteChatPanel";
+import type { TerminalViewHandle } from "../terminal/terminalViewTypes";
 import { ResizablePanel, ResizablePanels } from "../arc/resizable-panels/resizable-panels";
 import { SyntaxHighlightedCode } from "../SyntaxHighlightedCode";
 import {
@@ -89,6 +90,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
   const [activeKey, setActiveKey] = useState<string>("terminal-1");
   const [fileStates, setFileStates] = useState<Record<string, FileTabState>>({});
   const [chatOpen, setChatOpen] = useState(true);
+  const [activeTerminal, setActiveTerminal] = useState<TerminalViewHandle | null>(null);
 
   const connectionId = connection?.id ?? null;
   const connected = connection?.status === "connected";
@@ -270,7 +272,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
           <div className="min-h-0 flex-1">
             <div className="h-full" style={{ display: activeKey === "files" ? undefined : "none" }}><FileWorkspace key={connection.id} connection={connection} terminalDirectory={terminalDirectory} onOpenTerminal={(endpoint, cwd) => addTerminalTab(endpoint, cwd)} onOpenFile={openEndpointFile} onCopy={(source, destination) => setFileAction({ kind: "copy", source, destination })} onExternalEdit={(connectionId, path) => setFileAction({ kind: "editor", connectionId, path })} onExtract={(connectionId, path, directory) => setFileAction({ kind: "extract", connectionId, path, directory })} /></div>
             <div className="h-full" style={{ display: isTerminalTab(activeKey) ? undefined : "none" }}>
-              <TerminalWorkspace key={connection.id} mode="remote" highContrastText connectionId={connection.id} connectionName={connection.name} active={isTerminalTab(activeKey)} openIntent={terminalIntent} onDirectoryChange={(endpoint, path) => setTerminalDirectory({ endpoint, path, token: Date.now() })} />
+              <TerminalWorkspace key={connection.id} mode="remote" highContrastText connectionId={connection.id} connectionName={connection.name} active={isTerminalTab(activeKey)} openIntent={terminalIntent} onActiveTerminal={setActiveTerminal} onDirectoryChange={(endpoint, path) => setTerminalDirectory({ endpoint, path, token: Date.now() })} />
             </div>
             {activeTab && !isTerminalTab(activeKey) && (
               <div className="flex h-full flex-col overflow-hidden">
@@ -329,7 +331,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
       </ResizablePanel>
       <ResizablePanel id="remote-assistant" label="AI 对话" defaultSize={32} minSize={320} overlaySize={420}
         collapsible collapsed={!chatOpen} onCollapsedChange={(collapsed) => setChatOpen(!collapsed)}>
-        <RemoteChatPanel connectionId={connection.id} connected={connected} onClose={() => setChatOpen(false)} />
+        <RemoteChatPanel key={connection.id} connectionId={connection.id} connected={connected} terminal={activeTerminal} onClose={() => setChatOpen(false)} />
       </ResizablePanel>
     </ResizablePanels>
   );

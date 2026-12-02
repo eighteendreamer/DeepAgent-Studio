@@ -28,6 +28,7 @@ mod pet_creation;
 mod pet_store;
 mod pet_workflow;
 mod remote_shell;
+mod remote_terminal;
 mod ssh_lifecycle;
 
 use deepagent_app_core::{
@@ -2031,6 +2032,7 @@ async fn start_chat_v2(
     env_mode: Option<String>,
     connection_id: Option<String>,
     run_id: Option<String>,
+    remote_terminal: Option<remote_terminal::RemoteTerminalBinding>,
     preflight_tools: Option<Vec<PreflightToolCallDto>>,
     preflight_abort_message: Option<String>,
     initial_plan_mode: Option<bool>,
@@ -2052,6 +2054,33 @@ async fn start_chat_v2(
         return Err("Resuming a goal requires an existing session".into());
     }
     let run_id = run_id.unwrap_or_else(|| format!("run_{}", deepagent_core::id::EventId::new()));
+    let terminal_audit = remote_terminal.as_ref().map(|binding| {
+        serde_json::json!({
+            "version": binding.version, "terminalSessionId": binding.session.session_id,
+            "connectionGeneration": binding.session.connection_generation,
+        })
+    });
+    let (borrowed_terminal, terminal_context) = if let Some(binding) = remote_terminal {
+        binding
+            .validate(env_mode.as_deref(), connection_id.as_deref())
+            .map_err(|error| error.to_string())?;
+        let emitter = app.clone();
+        let terminal = deepagent_terminal::BorrowedTerminal::claim(
+            state.ssh_terminal_sessions.clone(),
+            binding.session,
+            binding.lease,
+            binding.nonce,
+            binding.bracketed_paste,
+            move |lease| {
+                let _ = emitter.emit("terminal://lease", lease);
+            },
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+        (Some(Arc::new(terminal)), Some(binding.context))
+    } else {
+        (None, None)
+    };
     // Decide the session identity BEFORE the run is spawned. Minting it inside
     // the task and announcing it later through `session_registered` left the UI
     // holding the previously selected session as this run's identity for that
@@ -2062,6 +2091,7 @@ async fn start_chat_v2(
     let admission_mode = env_mode.clone();
     let admission_input = prompt.clone();
     let confirming = confirmed_plan_id.is_some();
+    let admission_logs = state.runtime_logs.clone();
     let (session_id, prepared) = run_blocking(move || {
         let id = match session_id {
             Some(id) => id,
@@ -2079,6 +2109,16 @@ async fn start_chat_v2(
                 .admit_run_input(&admission_run_id, &id, &admission_input)
                 .map_err(|error| error.to_string())?
         };
+        if let Some(data) = terminal_audit {
+            if let Err(error) = admission_logs.append(
+                NewRuntimeLogEntry::info("terminal", "visible_terminal_bound")
+                    .with_run_id(&admission_run_id)
+                    .with_session_id(&id)
+                    .with_data(data),
+            ) {
+                eprintln!("remote terminal binding audit failed: {error}");
+            }
+        }
         Ok((Some(id), prepared))
     })
     .await?;
@@ -2086,7 +2126,15 @@ async fn start_chat_v2(
         run_id: run_id.clone(),
         session_id: session_id.clone(),
     };
-    let chat = state.chat.clone();
+    let chat = match (&borrowed_terminal, terminal_context) {
+        (Some(terminal), Some(context)) => remote_terminal::for_run(
+            &state.chat,
+            terminal.clone(),
+            connection_id.clone().unwrap_or_default(),
+            context,
+        ),
+        _ => (*state.chat).clone(),
+    };
     let requested_session_id = session_id.clone();
     let event_emitter = app.clone();
     let approval_emitter = app.clone();
@@ -2153,6 +2201,11 @@ async fn start_chat_v2(
             )
             .await
         };
+        if let Some(terminal) = &borrowed_terminal {
+            if let Err(error) = terminal.restore().await {
+                eprintln!("failed to return visible terminal control: {error}");
+            }
+        }
         let completed = match &result {
             Ok(session_id) if run_was_cancelled(&chat, &run_id) => {
                 let (cancelled, failure_reason) = run_terminal_outcome(&chat, &run_id);

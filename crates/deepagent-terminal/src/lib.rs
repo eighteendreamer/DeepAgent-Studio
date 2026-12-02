@@ -13,7 +13,9 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
+mod borrowed;
 mod output;
+pub use borrowed::{BorrowedTerminal, BorrowedTerminalOutput};
 mod session_lock;
 pub use output::{TerminalOutputNotice, TerminalOutputSignal, TerminalOutputSubscription};
 

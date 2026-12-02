@@ -22,28 +22,47 @@ async function main() {
       <div style={{ height: 500, width: 900, display: 'flex', flexDirection: 'column' }}>
         <div data-outer-header style={{ height: 32, flexShrink: 0 }}>Terminal</div>
         <div data-workspace style={{ flex: 1, minHeight: 0 }}><TerminalWorkspace
-          mode={remote ? 'remote' : 'local'} connectionId={remote ? 'fixture' : null} connectionName="测试服务器" />
+          mode={remote ? 'remote' : 'local'} connectionId={remote ? 'fixture' : null} connectionName="测试服务器"
+          onActiveTerminal={handle => { window.__activeTerminal = handle; }} />
         </div>
       </div>
     </ThemeProvider>);
   `);
   const transport = `
     const fixture = window.__terminalFixture = { sessions: [], writes: [], closed: [], sizes: [] };
+    const buffers = new Map(), wakes = new Map(), leases = new Map(), leaseListeners = new Map();
     export async function setWindowTranslucent() {}
     export async function sshStatus() { return { name: '测试服务器', username: 'fixture', host: '127.0.0.1', port: 22 }; }
+    export async function sshRemoteProbe() { return { shell: '/bin/bash' }; }
     export async function terminalSessionOpen(runId, cols, rows, target) {
       const sessionId = 'fixture-' + (fixture.sessions.length + 1);
       const session = { sessionId, runId, cols, rows, backend: target.kind };
       fixture.sessions.push(session);
-      return [session, { sessionId, runId, leaseId: sessionId, epoch: 1, holder: 'user' }];
+      const lease = { sessionId, runId, leaseId: sessionId, epoch: 1, holder: 'user' }; leases.set(sessionId, lease);
+      return [session, lease];
     }
     export async function terminalSessionRead(session, cursor) {
       const text = '\\x1b]0;C:\\\\WINDOWS\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe\\x07PS D:\\\\code> ';
-      const bytes = new TextEncoder().encode(text);
-      return { cursor: bytes.length, data: cursor ? [] : Array.from(bytes), truncated: false, eof: false };
+      const bytes = new TextEncoder().encode(text + (buffers.get(session.sessionId) || ''));
+      return { cursor: bytes.length, data: Array.from(bytes.slice(cursor)), truncated: false, eof: false };
     }
-    export async function terminalSessionSubscribe() { return () => {}; }
-    export async function terminalSessionWrite(session, lease, data) { fixture.writes.push({ id: session.sessionId, data }); }
+    export async function terminalSessionSubscribe(session, wake) { wakes.set(session.sessionId, wake); return () => wakes.delete(session.sessionId); }
+    export async function terminalSessionWatchLease(session, onLease) { leaseListeners.set(session.sessionId, onLease); return () => leaseListeners.delete(session.sessionId); }
+    export async function terminalSessionRelease(session, lease, holder) {
+      if (leases.get(session.sessionId).leaseId !== lease.leaseId) throw Error('stale lease');
+      const next = { ...lease, epoch: lease.epoch + 1, leaseId: session.sessionId + ':' + (lease.epoch + 1), holder };
+      leases.set(session.sessionId, next); leaseListeners.get(session.sessionId)?.(next); return next;
+    }
+    export async function terminalSessionTakeover(session, holder) { return terminalSessionRelease(session, leases.get(session.sessionId), holder); }
+    export async function terminalSessionWrite(session, lease, data) {
+      fixture.writes.push({ id: session.sessionId, data });
+      const encoded = data.match(/printf '%s' '([^']+)'/);
+      const nonce = encoded && atob(encoded[1]).match(/deepagent;([a-f0-9-]+);/);
+      if (nonce) {
+        buffers.set(session.sessionId, (buffers.get(session.sessionId) || '') + '\\x1b]777;deepagent;' + nonce[1] + ';ready;bash\\x07\\x1b]777;deepagent;' + nonce[1] + ';prompt;0;L3RtcA==\\x07');
+        wakes.get(session.sessionId)?.();
+      }
+    }
     export async function terminalSessionWriteBytes() {}
     export async function terminalSessionLock() {}
     export async function terminalSessionUnlock() {}
@@ -93,6 +112,20 @@ async function main() {
       await page.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('PS D:'));
       await checkGeometry(mode);
       await page.screenshot({ path: path.join(output, mode + '.png') });
+      if (mode === 'remote') {
+        const binding = await page.evaluate(() => window.__activeTerminal.prepareForAi());
+        assert.equal(binding.lease.holder, 'runtime');
+        assert.equal(binding.session.sessionId, 'fixture-1');
+        await page.getByRole('button', { name: '接管终端', exact: true }).waitFor();
+        await page.screenshot({ path: path.join(output, 'remote-ai-control.png') });
+        const count = await page.evaluate(() => window.__terminalFixture.writes.length);
+        await page.keyboard.type('blocked-input');
+        assert.equal(await page.evaluate(() => window.__terminalFixture.writes.length), count);
+        await page.getByRole('button', { name: '接管终端', exact: true }).click();
+        await page.evaluate(() => window.__activeTerminal.send('user-resumed'));
+        assert.equal(await page.evaluate(() => window.__terminalFixture.writes.at(-1).data), 'user-resumed');
+        assert.equal(await page.evaluate(() => window.__terminalFixture.sessions.length), 1, 'AI borrowing creates no new terminal');
+      }
       const firstId = await visible().getAttribute('data-terminal-tab');
       const openMenu = () => visible().first().click({ button: 'right', position: { x: 60, y: 60 } });
       await openMenu();

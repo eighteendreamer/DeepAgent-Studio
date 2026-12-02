@@ -6,9 +6,12 @@ const Module = require('node:module');
 const ts = require('typescript');
 const settle = () => new Promise(setImmediate);
 
-async function mount({ startError } = {}) {
+async function mount({ startError, prepareError } = {}) {
   const cells = [], effects = [], calls = [], listeners = new Map();
   let cursor = 0, first = true, tree;
+  let returns = 0;
+  const binding = { version: 1, session: { sessionId: 'ssh:connection:visible', runId: 'ui-owner', backend: 'ssh', connectionGeneration: 3 }, lease: { leaseId: 'transient', holder: 'runtime' }, nonce: 'fixture-nonce', bracketedPaste: true, context: 'visible output' };
+  const terminal = { prepareForAi: async () => { if (prepareError) throw prepareError; return binding; }, returnControl: async () => { returns++; } };
   const useState = initial => {
     const index = cursor++;
     if (!(index in cells)) cells[index] = typeof initial === 'function' ? initial() : initial;
@@ -52,7 +55,7 @@ async function mount({ startError } = {}) {
   loaded._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText, filename);
-  function render() { cursor = 0; tree = loaded.exports.RemoteChatPanel({ connectionId: 'connection', connected: true, onClose() {} }); first = false; }
+  function render() { cursor = 0; tree = loaded.exports.RemoteChatPanel({ connectionId: 'connection', connected: true, terminal, onClose() {} }); first = false; }
   function nodes() {
     const all = [];
     function visit(node) {
@@ -65,7 +68,7 @@ async function mount({ startError } = {}) {
     visit(tree); return all;
   }
   render(); effects.forEach(effect => effect());
-  return { calls, render, nodes,
+  return { calls, render, nodes, binding, get returns() { return returns; },
     async send() {
       nodes().find(node => node.type === 'Composer').props.onChange('inspect remotely'); render();
       nodes().find(node => node.type === 'Composer').props.onSubmit();
@@ -88,6 +91,7 @@ test('streamed and settled replies share the full Markdown renderer and remote r
   const ui = await mount(); await ui.send();
   assert.equal(ui.calls[0][1].envMode, 'remote');
   assert.equal(ui.calls[0][1].connectionId, 'connection');
+  assert.equal(ui.calls[0][1].remoteTerminal, ui.binding);
   const text = '# Report\n\n| CPU | RAM |\n| --- | --- |\n| 4 | 8 |\n\n```mermaid\ngraph TD; A-->B\n```\n\n```echarts\n{"series":[]}\n```\n\n```bash\nls -la\n```';
   ui.event({ type: 'content_delta', text: 'wrong run' }, 'another-run');
   assert.equal(ui.nodes().filter(node => node.type === 'MarkdownText').length, 0);
@@ -100,6 +104,14 @@ test('streamed and settled replies share the full Markdown renderer and remote r
   assert.equal(replies.length, 1);
   assert.equal(replies[0].props.text, text);
   assert.ok(ui.nodes().some(node => node.type === 'ProcessToolRow' && node.props.tool.status === 'error'));
+});
+
+test('a busy or partially typed terminal never falls back to independent SSH execution', async () => {
+  const ui = await mount({ prepareError: new Error('terminal busy') });
+  await ui.send();
+  assert.equal(ui.calls.length, 0);
+  assert.equal(ui.returns, 0);
+  assert.ok(ui.nodes().some(node => node.type === 'MarkdownText' && /terminal busy/.test(node.props.text)));
 });
 
 test('narration, tool calls and results stay interleaved during streaming and completion', async () => {

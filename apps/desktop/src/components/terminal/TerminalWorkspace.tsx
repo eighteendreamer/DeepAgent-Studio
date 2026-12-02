@@ -53,7 +53,7 @@ function geometry(layout: TerminalLayout, rect: Rect = { x: 0, y: 0, w: 100, h: 
   return { panes: new Map([...first.panes, ...second.panes]), splits: [...first.splits, ...second.splits, { id: layout.id, axis: layout.axis, ratio, rect }] };
 }
 
-type TerminalWorkspaceProps = { mode?: "local" | "remote"; connectionId?: string | null; connectionName?: string; active?: boolean; highContrastText?: boolean; openIntent?: TerminalOpenIntent; onDirectoryChange?: (endpoint: TerminalTarget, path: string) => void };
+type TerminalWorkspaceProps = { mode?: "local" | "remote"; connectionId?: string | null; connectionName?: string; active?: boolean; highContrastText?: boolean; openIntent?: TerminalOpenIntent; onDirectoryChange?: (endpoint: TerminalTarget, path: string) => void; onActiveTerminal?: (handle: TerminalViewHandle | null) => void };
 
 export function TerminalWorkspace(props: TerminalWorkspaceProps) {
   const { t } = useTranslation();
@@ -63,7 +63,7 @@ export function TerminalWorkspace(props: TerminalWorkspaceProps) {
   return <TerminalWorkspaceSession key={`${props.mode ?? "local"}:${props.connectionId ?? "local"}`} {...props} />;
 }
 
-function TerminalWorkspaceSession({ mode = "local", connectionId = null, connectionName, active = true, highContrastText, openIntent, onDirectoryChange }: TerminalWorkspaceProps) {
+function TerminalWorkspaceSession({ mode = "local", connectionId = null, connectionName, active = true, highContrastText, openIntent, onDirectoryChange, onActiveTerminal }: TerminalWorkspaceProps) {
   const { t } = useTranslation(); const endpoint: TerminalTarget = mode === "remote" && connectionId ? { kind: "ssh", connectionId } : { kind: "local" };
   const layoutKey = `deepagent.terminal.layout.v1:${scopeOf(endpoint)}`;
   const [first] = useState(() => createTab(endpoint, t("terminalWorkbench.terminal")));
@@ -80,6 +80,8 @@ function TerminalWorkspaceSession({ mode = "local", connectionId = null, connect
   const tab = tabs.find(row => row.id === focused) ?? tabs[0], handle = handles.current.get(tab.id), status = statuses[tab.id];
   const panes = collectPanes(layout), positions = useMemo(() => geometry(layout), [layout]);
   const isReady = status?.state === "running";
+  useEffect(() => { onActiveTerminal?.(handle ?? null); }, [handle, focused, onActiveTerminal]);
+  useEffect(() => () => onActiveTerminal?.(null), [onActiveTerminal]);
   const shellTitle = (row: Tab) => metadata[row.id]?.title || row.name;
   const tabTitle = (row: Tab) => {
     if (row.endpoint.kind === "local") return shellTitle(row);
@@ -184,6 +186,7 @@ function TerminalWorkspaceSession({ mode = "local", connectionId = null, connect
     else downloadArtifact(`${name}.cast`, data, "application/x-asciicast");
   }
   return <div data-app-surface="workspace" className="flex h-full min-h-0 flex-col bg-bg-base">
+    {status?.control === "runtime" && <div className="flex items-center justify-between gap-2 border-b border-border-theme px-3 py-1 text-xs text-text-base"><span>AI 正在此终端执行</span><Button size="sm" variant="outline" onClick={() => void handle?.takeover().catch(showError)}>接管终端</Button></div>}
     {status?.zmodem && <div className="flex flex-wrap items-center gap-2 border-b border-border-theme px-3 py-1 text-xs"><strong>ZMODEM</strong><span>{status.zmodem.name ?? status.zmodem.role} {status.zmodem.bytes ?? 0} / {status.zmodem.size ?? "?"}</span>
       {status.zmodem.phase === "detected" && <Button size="sm" onClick={() => handle?.confirmTransfer()}>{t("terminalWorkbench.confirmTransfer")}</Button>}
       {status.zmodem.phase === "offer" && <><Button size="sm" onClick={() => void handle?.acceptTransfer().catch(showError)}>{t("terminalWorkbench.receive")}</Button><Button size="sm" variant="ghost" onClick={() => handle?.skipTransfer()}>{t("terminalWorkbench.skip")}</Button></>}

@@ -2044,6 +2044,7 @@ export async function startChatV2(
     runId?: string;
     envMode?: string | null;
     connectionId?: string | null;
+    remoteTerminal?: RemoteTerminalBinding;
     preflightTools?: PreflightToolCall[];
     preflightAbortMessage?: string | null;
     initialPlanMode?: boolean;
@@ -2057,6 +2058,7 @@ export async function startChatV2(
     sessionId: options.sessionId ?? null,
     envMode: options.envMode ?? null,
     connectionId: options.connectionId ?? null,
+    remoteTerminal: options.remoteTerminal ?? null,
     runId,
     preflightTools: options.preflightTools ?? [],
     preflightAbortMessage: options.preflightAbortMessage ?? null,
@@ -3009,6 +3011,27 @@ export interface TerminalInputLease {
   runId: string;
   holder: TerminalInputHolder;
   epoch: number;
+}
+
+/** Transient run binding. Lease tokens never enter model context or history. */
+export interface RemoteTerminalBinding {
+  version: 1;
+  session: TerminalSession;
+  lease: TerminalInputLease;
+  nonce: string;
+  bracketedPaste: boolean;
+  context: string;
+}
+
+export async function terminalSessionWatchLease(
+  session: TerminalSession,
+  onLease: (lease: TerminalInputLease) => void,
+): Promise<() => void> {
+  if (!getInvoke()) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<TerminalInputLease>("terminal://lease", event => {
+    if (event.payload.sessionId === session.sessionId) onLease(event.payload);
+  });
 }
 
 export interface TerminalReadChunk {

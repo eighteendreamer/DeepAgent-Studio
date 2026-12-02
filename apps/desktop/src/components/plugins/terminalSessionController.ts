@@ -2,7 +2,8 @@ import {
   terminalSessionOpen, terminalSessionRead, terminalSessionWrite, terminalSessionResize,
   terminalSessionRenew, terminalSessionClose, terminalSessionSubscribe,
   terminalSessionWriteBytes, terminalSessionLock, terminalSessionUnlock,
-  type TerminalSession, type TerminalInputLease, type TerminalTarget,
+  terminalSessionWatchLease, terminalSessionRelease, terminalSessionTakeover,
+  type TerminalSession, type TerminalInputLease, type TerminalTarget, type TerminalInputHolder,
 } from "../../api";
 
 export type TerminalControllerState = "starting" | "running" | "exited" | "error";
@@ -14,6 +15,7 @@ interface TerminalSink {
   gap(): void;
   bytes?(data: Uint8Array, eof: boolean): Promise<void>;
   inputError?(error: unknown): void;
+  control?(holder: TerminalInputHolder): void;
 }
 
 /** One mounted UI tab, one backend session, one byte cursor and one streaming decoder. */
@@ -28,6 +30,9 @@ export class TerminalSessionController {
   private readTimer: ReturnType<typeof setTimeout> | null = null;
   private renewTimer: ReturnType<typeof setTimeout> | null = null;
   private unsubscribe: (() => void) | null = null;
+  private unwatchLease: (() => void) | null = null;
+  private lending = false;
+  private loan: TerminalInputLease | null = null;
   private reading = false;
   private readRequested = false;
   private inputs: Promise<void> = Promise.resolve();
@@ -54,6 +59,9 @@ export class TerminalSessionController {
         return;
       }
       this.lastSize = { cols, rows };
+      const unwatch = await terminalSessionWatchLease(current[0], lease => this.acceptLease(lease));
+      if (this.disposed || this.stopped) { unwatch(); await this.close(); return; }
+      this.unwatchLease = unwatch;
       const unsubscribe = await terminalSessionSubscribe(current[0], () => this.requestRead(), error => {
         if (!this.disposed) this.fail(error);
       });
@@ -144,21 +152,55 @@ export class TerminalSessionController {
   }
 
   write(data: string): Promise<void> {
+    if (this.current && (this.current[1].holder !== "user" || this.lending)) return Promise.reject(new Error("AI controls this terminal; take over before typing"));
     return this.enqueue((session, lease) => {
       if (this.locked) throw new Error("Terminal session is locked");
+      if (lease.holder !== "user" || this.lending) throw new Error("AI controls this terminal; take over before typing");
       return terminalSessionWrite(session, lease, data);
     });
   }
 
   writeBytes(data: Uint8Array): Promise<void> {
+    if (this.current && (this.current[1].holder !== "user" || this.lending)) return Promise.reject(new Error("AI controls this terminal; take over before typing"));
     if (data.length > 64 * 1024 || this.queuedBytes + data.length > 256 * 1024) return Promise.reject(new Error("Terminal binary input queue limit exceeded"));
     const bytes = data.slice(); this.queuedBytes += bytes.length;
     return this.enqueue((session, lease) => {
       if (this.locked) throw new Error("Terminal session is locked");
+      if (lease.holder !== "user" || this.lending) throw new Error("AI controls this terminal; take over before typing");
       return terminalSessionWriteBytes(session, lease, bytes);
     }).finally(() => { this.queuedBytes -= bytes.length; });
   }
   async flushInputs(): Promise<void> { await this.inputs; }
+  private acceptLease(lease: TerminalInputLease) {
+    const current = this.current;
+    if (!current || this.disposed || lease.sessionId !== current[0].sessionId || lease.runId !== current[0].runId || lease.epoch <= current[1].epoch) return;
+    current[1] = lease;
+    if (lease.holder === "user") this.loan = null;
+    this.sink.control?.(lease.holder);
+  }
+  async lend(): Promise<{ session: TerminalSession; lease: TerminalInputLease }> {
+    await this.flushInputs();
+    const current = this.current;
+    if (!current || this.disposed || this.stopped || this.locked) throw new Error("Terminal is unavailable");
+    if (this.lending || current[1].holder !== "user") throw new Error("AI already controls this terminal");
+    this.lending = true;
+    try {
+      const lease = await terminalSessionRelease(...current, "runtime");
+      this.acceptLease(lease);
+      this.loan = lease;
+      return { session: { ...current[0] }, lease };
+    } finally { this.lending = false; }
+  }
+  async returnControl(offered: TerminalInputLease): Promise<void> {
+    const current = this.current;
+    if (!current || this.disposed || current[1].holder !== "runtime" || this.loan?.leaseId !== offered.leaseId) return;
+    this.acceptLease(await terminalSessionRelease(...current, "user"));
+  }
+  async takeover(): Promise<void> {
+    const current = this.current;
+    if (!current || this.disposed || this.locked) throw new Error("Terminal is unavailable");
+    this.acceptLease(await terminalSessionTakeover(current[0], "user"));
+  }
   setLock(password: string, hideOutput: boolean): Promise<void> {
     return this.enqueue(async (session, lease) => { await terminalSessionLock(session, lease, password, hideOutput); this.locked = true; });
   }
@@ -170,6 +212,7 @@ export class TerminalSessionController {
     return this.enqueue(async (session, lease) => {
       if (this.lastSize?.cols === cols && this.lastSize.rows === rows) return;
       if (this.locked) return;
+      if (lease.holder !== "user") return;
       await terminalSessionResize(session, lease, cols, rows);
       this.lastSize = { cols, rows };
     });
@@ -182,6 +225,8 @@ export class TerminalSessionController {
     this.readTimer = this.renewTimer = null;
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unwatchLease?.();
+    this.unwatchLease = null;
   }
 
   private fail(error: unknown) {

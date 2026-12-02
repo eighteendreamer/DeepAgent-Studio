@@ -11,7 +11,7 @@ import { TerminalMetadata, safeTerminalLabel, type TerminalMetadataEvent } from 
 import { bracketPaste } from "../terminal/terminalInputPolicy";
 import { TerminalRecording, downloadArtifact } from "../terminal/terminalRecording";
 import { TerminalZmodem } from "../terminal/terminalZmodem";
-import { shellIntegrationCommand } from "../terminal/terminalShellIntegration";
+import { remoteShellIntegrationCommand, shellIntegrationCommand } from "../terminal/terminalShellIntegration";
 import { TerminalHighlighter } from "../terminal/terminalHighlight";
 import type { HighlightRule } from "../terminal/terminalPreferences";
 import type { TerminalViewHandle, TerminalViewStatus } from "../terminal/terminalViewTypes";
@@ -155,9 +155,15 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
       term.loadAddon(fit);
       term.open(containerRef.current);
       let integrationTimer: ReturnType<typeof setTimeout> | null = null;
+      let integrationNonce = "", promptReady = false, dirtyInput = false;
+      let integrationFinished: ((error?: Error) => void) | null = null;
+      let bootstrap: Promise<void> = Promise.resolve();
       const metadata = new TerminalMetadata(event => {
         if (event.kind === "directory") directoryChanged.current?.(event.path);
         if (event.kind === "integration" && event.status !== "waiting" && integrationTimer) { clearTimeout(integrationTimer); integrationTimer = null; }
+        if (event.kind === "prompt") { promptReady = true; dirtyInput = false; status.aiReady = true; integrationFinished?.(); integrationFinished = null; publish(); }
+        if (event.kind === "commandStart") { promptReady = false; status.aiReady = false; publish(); }
+        if (event.kind === "integration" && event.status === "unavailable") { promptReady = false; status.aiReady = false; integrationFinished?.(new Error("Shell 集成不可用，请检查当前终端")); integrationFinished = null; publish(); }
         callbacks.current.onMetadata?.(event);
       }, isRemote);
       const signals = [
@@ -170,7 +176,7 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
       fitRef.current = fit;
       let acceptsInput = false;
       setLockDisplay({ locked: false, hideOutput: false });
-      const status: TerminalViewStatus = { state: "starting", locked: false, hideOutput: false, recording: false, hasRecording: false, zmodem: null };
+      const status: TerminalViewStatus = { state: "starting", locked: false, hideOutput: false, recording: false, hasRecording: false, zmodem: null, control: "user", aiReady: false };
       const publish = () => { if (!cancelled) callbacks.current.onStatus?.({ ...status }); };
       const showError = (detail: unknown) => { if (!cancelled) setError(String(detail)); };
       let recorder: TerminalRecording | null = null;
@@ -191,6 +197,7 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
           write: display,
           bytes: (bytes, eof) => binary.consume(bytes, eof),
           inputError: showError,
+          control: holder => { status.control = holder; term.options.disableStdin = status.locked || holder !== "user"; publish(); },
           state: (next, detail) => {
             if (cancelled) return;
             acceptsInput = next === "running";
@@ -213,22 +220,35 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
       }, showError);
       binary = makeBinary();
       controllerRef.current = controller;
+      const installIntegration = async (shell?: Parameters<typeof shellIntegrationCommand>[0]) => {
+        if (!acceptsInput || status.locked || binary.busy || status.control !== "user") throw new Error("Terminal input is unavailable");
+        const nonce = crypto.randomUUID(); integrationNonce = nonce; promptReady = false; metadata.expectIntegration(nonce);
+        if (integrationTimer) clearTimeout(integrationTimer);
+        integrationTimer = setTimeout(() => { metadata.gap(); integrationTimer = null; }, 10_000);
+        await controller.write(shell ? shellIntegrationCommand(shell, nonce) : remoteShellIntegrationCommand(nonce));
+      };
       const controls: TerminalViewHandle = {
-        send: async data => { if (!acceptsInput || status.locked || binary.busy) throw new Error("Terminal input is unavailable"); syncLayout(true); await controller.write(data); },
-        paste: async (text, execute = false) => { if (!acceptsInput || status.locked || binary.busy) throw new Error("Terminal input is unavailable"); syncLayout(true); await controller.write(bracketPaste(text, term.modes.bracketedPasteMode) + (execute ? "\r" : "")); },
+        prepareForAi: async () => {
+          await bootstrap;
+          await controller.flushInputs();
+          if (!isRemote || !acceptsInput || status.locked || binary.busy || !promptReady || dirtyInput || !integrationNonce) throw new Error("当前终端未就绪、正在运行命令或有未提交输入，请先回到空闲提示符");
+          const buffer = term.buffer.active, lines: string[] = [];
+          for (let row = Math.max(0, buffer.length - 200); row < buffer.length; row++) lines.push(buffer.getLine(row)?.translateToString(true) ?? "");
+          const context = lines.join("\n").slice(-6000);
+          const binding = await controller.lend();
+          return { version: 1, ...binding, nonce: integrationNonce, bracketedPaste: term.modes.bracketedPasteMode, context };
+        },
+        returnControl: binding => controller.returnControl(binding.lease),
+        takeover: () => controller.takeover(),
+        send: async data => { await bootstrap; if (!acceptsInput || status.locked || binary.busy || status.control !== "user") throw new Error("Terminal input is unavailable; take over first"); dirtyInput = true; syncLayout(true); await controller.write(data); },
+        paste: async (text, execute = false) => { await bootstrap; if (!acceptsInput || status.locked || binary.busy || status.control !== "user") throw new Error("Terminal input is unavailable; take over first"); dirtyInput = true; syncLayout(true); await controller.write(bracketPaste(text, term.modes.bracketedPasteMode) + (execute ? "\r" : "")); },
         lock: async (password, hideOutput) => {
           binary.cancel();
           await controller.setLock(password, hideOutput); status.locked = true; status.hideOutput = hideOutput; status.recording = false;
           term.options.disableStdin = true; setLockDisplay({ locked: true, hideOutput }); publish();
         },
         unlock: async password => { await controller.unlock(password); status.locked = false; status.hideOutput = false; term.options.disableStdin = false; setError(undefined); setLockDisplay({ locked: false, hideOutput: false }); publish(); scheduleLayout(true); },
-        integrate: async shell => {
-          if (!acceptsInput || status.locked || binary.busy) throw new Error("Terminal input is unavailable");
-          const nonce = crypto.randomUUID(); metadata.expectIntegration(nonce);
-          if (integrationTimer) clearTimeout(integrationTimer);
-          integrationTimer = setTimeout(() => { metadata.gap(); integrationTimer = null; }, 10_000);
-          await controller.write(shellIntegrationCommand(shell, nonce));
-        },
+        integrate: shell => installIntegration(shell),
         record: enabled => {
           if (enabled && status.locked) throw new Error("Terminal session is locked");
           if (enabled) { recorder?.dispose(); recorder = new TerminalRecording(term.cols, term.rows); status.hasRecording = true; }
@@ -268,6 +288,7 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
         surface.removeEventListener("beforeinput", beforeInput as EventListener, true);
         surface.removeEventListener("paste", paste, true); highlighter.dispose(); binary.dispose(); recorder?.dispose();
         if (integrationTimer) clearTimeout(integrationTimer);
+        integrationFinished?.(new Error("Terminal closed")); integrationFinished = null;
         callbacks.current.onControls?.(null);
         if (layoutFrame.current !== null) window.cancelAnimationFrame(layoutFrame.current);
         if (resizeTimer.current !== null) window.clearTimeout(resizeTimer.current);
@@ -281,6 +302,19 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
       if (cancelled) return;
       const size = syncLayout(false) ?? { cols: 80, rows: 24 };
       await controller.open(size.cols, size.rows);
+      if (isRemote && connectionId && !cancelled) {
+        // One asynchronous bootstrap per new PTY; no environment probing on each turn.
+        bootstrap = (async () => {
+          let settleReady: (error?: Error) => void = () => {};
+          const ready = new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => { integrationFinished = null; reject(new Error("远程 Shell 集成准备超时")); }, 10000);
+            settleReady = error => { clearTimeout(timer); error ? reject(error) : resolve(); };
+            integrationFinished = settleReady;
+          });
+          try { await installIntegration(); } catch (error) { settleReady(error instanceof Error ? error : new Error(String(error))); }
+          await ready;
+        })().catch(showError);
+      }
       if (!cancelled) {
         scheduleLayout(true);
         if (activeRef.current) term.focus();

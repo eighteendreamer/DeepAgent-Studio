@@ -10,7 +10,7 @@ function harness(overrides = {}, sinkOverrides = {}) {
   const timers = new Map(); let nextTimer = 1;
   const calls = []; const output = []; const states = []; let gaps = 0;
   let chunk = { cursor: 0, data: [], truncated: false, eof: false };
-  let sequence = 0; let wake; let notifyError; let unsubscribed = 0;
+  let sequence = 0; let wake; let notifyError; let leaseNotice; let unsubscribed = 0;
   const api = {
     terminalSessionOpen: async (...args) => { calls.push(['open', ...args]); const id = `pty-${++sequence}`; return [{ sessionId: id, runId: args[0], backend: 'ssh', cols: 80, rows: 24 }, { sessionId: id, runId: args[0], leaseId: id, epoch: 1, holder: 'user' }]; },
     terminalSessionRead: async (...args) => { calls.push(['read', ...args]); return chunk; },
@@ -21,6 +21,9 @@ function harness(overrides = {}, sinkOverrides = {}) {
     terminalSessionResize: async (...args) => { calls.push(['resize', ...args]); },
     terminalSessionRenew: async (...args) => { calls.push(['renew', ...args]); },
     terminalSessionClose: async (...args) => { calls.push(['close', ...args]); },
+    terminalSessionWatchLease: async (session, onLease) => { leaseNotice = onLease; return () => {}; },
+    terminalSessionRelease: async (session, lease, holder) => ({ ...lease, holder, epoch: lease.epoch + 1, leaseId: `lease-${lease.epoch + 1}` }),
+    terminalSessionTakeover: async (session, holder) => ({ sessionId: session.sessionId, runId: session.runId, holder, epoch: 20, leaseId: 'user-takeover' }),
     terminalSessionSubscribe: async (session, onWake, onError) => {
       calls.push(['subscribe', session]); wake = onWake; notifyError = onError;
       return () => { unsubscribed++; };
@@ -41,10 +44,49 @@ function harness(overrides = {}, sinkOverrides = {}) {
     ...sinkOverrides,
   });
   return { controller, calls, output, states, timers, setChunk: value => { chunk = value; }, get gaps() { return gaps; },
-    wake: () => wake(), notificationError: error => notifyError(error), get unsubscribed() { return unsubscribed; },
+    wake: () => wake(), leaseNotice: lease => leaseNotice(lease), notificationError: error => notifyError(error), get unsubscribed() { return unsubscribed; },
     tick: async () => { const [id, timer] = [...timers].sort((a, b) => a[1].delay - b[1].delay)[0]; timers.delete(id); await timer.callback(); },
   };
 }
+
+test('lending a visible terminal fences user input and restores it only with a newer matching lease', async () => {
+  const h = harness();
+  await h.controller.open(80, 24);
+  const binding = await h.controller.lend();
+  assert.equal(binding.lease.holder, 'runtime');
+  await assert.rejects(h.controller.write('must-not-mix'), /AI|control|runtime/i);
+  await assert.rejects(h.controller.lend(), /AI|control|runtime/i);
+  h.leaseNotice({ ...binding.lease, holder: 'user', epoch: 3, leaseId: 'restored' });
+  h.leaseNotice(binding.lease);
+  await h.controller.write('user-resumed');
+  assert.equal(h.calls.find(call => call[0] === 'write')[2].leaseId, 'restored');
+  await h.controller.close();
+});
+
+test('explicit user takeover rejects foreign lease updates and fences a late AI release', async () => {
+  const h = harness();
+  await h.controller.open(80, 24);
+  const binding = await h.controller.lend();
+  await h.controller.takeover();
+  h.leaseNotice({ ...binding.lease, sessionId: 'another-terminal', epoch: 100 });
+  h.leaseNotice({ ...binding.lease, epoch: 4 });
+  await h.controller.write('user-control');
+  assert.equal(h.calls.find(call => call[0] === 'write')[2].leaseId, 'user-takeover');
+  await h.controller.close();
+});
+
+test('a late cleanup from an older loan cannot release a newer AI run', async () => {
+  const h = harness();
+  await h.controller.open(80, 24);
+  const first = await h.controller.lend();
+  h.leaseNotice({ ...first.lease, holder: 'user', epoch: 4, leaseId: 'first-finished' });
+  const second = await h.controller.lend();
+  await h.controller.returnControl(first.lease);
+  await assert.rejects(h.controller.write('must-not-release-new-run'), /AI|control|runtime/i);
+  await h.controller.returnControl(second.lease);
+  await h.controller.write('resumed-after-own-cleanup');
+  await h.controller.close();
+});
 
 test('controller uses shared target/lease/cursor and streams split UTF-8 with EOF flush', async () => {
   const h = harness();

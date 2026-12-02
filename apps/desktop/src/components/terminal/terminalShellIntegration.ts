@@ -1,6 +1,13 @@
 export type IntegrationShell = "bash" | "zsh" | "powershell";
 function base64(text: string): string { return btoa(String.fromCharCode(...new TextEncoder().encode(text))); }
 
+/** Select inside the existing shell, without a separate SSH environment scan. */
+export function remoteShellIntegrationCommand(nonce: string): string {
+  const bash = shellIntegrationCommand("bash", nonce).replace(/\r$/, "");
+  const zsh = shellIntegrationCommand("zsh", nonce).replace(/\r$/, "");
+  return `if [ -n "\${BASH_VERSION-}" ]; then ${bash}; elif [ -n "\${ZSH_VERSION-}" ]; then ${zsh}; else printf '\\033]777;deepagent;${nonce};unsupported\\007'; fi\r`;
+}
+
 /** Explicitly installed in the current interactive shell; no rc/profile files are written. */
 export function shellIntegrationCommand(shell: IntegrationShell, nonce: string): string {
   if (!/^[a-f0-9-]{36}$/.test(nonce)) throw new Error("Invalid shell integration nonce");
@@ -31,8 +38,8 @@ __da_installed=1
 __da_ready=0
 __da_last_history=""
 __da_preexec() { [[ "\${__da_ready:-0}" == 1 && "$BASH_COMMAND" != __da_* ]] || return 0; __da_ready=0; local line; line="$(HISTTIMEFORMAT= builtin history 1)"; [[ "$line" != "$__da_last_history" ]] || return 0; __da_last_history="$line"; if [[ "$line" =~ ^[[:space:]]*[0-9]+[[:space:]]+(.*)$ ]]; then __da_emit begin "$(__da_encode "\${BASH_REMATCH[1]}")"; __da_busy=1; fi; }
-__da_prompt_begin() { local status="$1"; __da_ready=0; if [[ "$__da_busy" == 1 ]]; then __da_emit end "$status;$(__da_encode "$PWD")"; __da_busy=0; fi; __da_emit prompt "0;$(__da_encode "$PWD")"; }
-__da_prompt_end() { __da_ready=1; }
+__da_prompt_begin() { local status="$1"; __da_last_status=$status; __da_ready=0; if [[ "$__da_busy" == 1 ]]; then __da_emit end "$status;$(__da_encode "$PWD")"; __da_busy=0; fi; }
+__da_prompt_end() { __da_ready=1; __da_emit prompt "$__da_last_status;$(__da_encode "$PWD")"; }
 PROMPT_COMMAND=('__da_prompt_begin "$?"' "\${PROMPT_COMMAND[@]}" '__da_prompt_end')
 trap '__da_preexec' DEBUG
 __da_emit ready bash
@@ -42,7 +49,7 @@ if [[ -z "\${ZSH_VERSION:-}" || -n "\${__da_installed:-}" ]]; then printf '\\033
 ${common}
 __da_installed=1
 __da_preexec() { __da_emit begin "$(__da_encode "$1")"; __da_busy=1; }
-__da_precmd() { local status="$?"; if [[ "$__da_busy" == 1 ]]; then __da_emit end "$status;$(__da_encode "$PWD")"; __da_busy=0; fi; __da_emit prompt "0;$(__da_encode "$PWD")"; }
+__da_precmd() { local status="$?"; if [[ "$__da_busy" == 1 ]]; then __da_emit end "$status;$(__da_encode "$PWD")"; __da_busy=0; fi; __da_emit prompt "$status;$(__da_encode "$PWD")"; }
 preexec_functions+=(__da_preexec)
 precmd_functions+=(__da_precmd)
 __da_emit ready zsh
