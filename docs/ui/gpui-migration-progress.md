@@ -1124,3 +1124,9 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 - 同步独立 Cargo.lock，使原生宿主包含共享后端已经采用的 async-lsp / diffy / rmcp 依赖。正常工作区 `cargo build --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 1` 和本工作区格式检查通过；保留原 LNK4098 提示，没有改 profile 或复用其他 checkout 的 target。
 - computer-use 在新构建、独立 data root / cwd 上实测四语言分组、中文搜索、已安装筛选和手动刷新。临时 Rust 二进制移开后刷新为 0 项，恢复后刷新为 1 项；窗口正常退出，stderr 无错误。未在 UI 点击下载、安装或卸载，实际四服务器发行包的安装、校验、账本及查询由共享后端真实集成测试覆盖。临时数据目录的清理被自动审批拒绝（blocked by policy），保留在 `target/lsp-gpui-acceptance/data`；测试进程已退出。
 - 自动检测只在 LSP 工具实际调用时进行，未加入每轮准备、页面 render 或常驻预热。当前每次查询仍拥有并回收服务器，不复用跨调用索引；Java 临时工作区随进程结束清理。权限、可信配置和完整测试边界见 [工具升级记录](../plans/2026-12-02-tool-runtime-upgrade.md#第三批四语言资源管理与大型索引)。正式入口保持原状，本项不代表 GPUI 整体切换。
+
+## LSP 官方标识（2026-12-02）
+
+- 四种语言服务按资源 ID 显示本地官方素材：rust-analyzer 扩展图标、TypeScript 官方品牌包的原始 SVG、Pyright 扩展图标及 Eclipse 官方产品图标（用于标识 JDT LS，不宣称其独立商标）。来源记入原 `apps/desktop/src/runtime-logos/README.md`；Tauri 与 GPUI 共用同份文件，原生 AssetSource 编译内嵌，无运行期联网。
+- `cargo build --manifest-path apps/desktop-gpui/Cargo.toml --locked --offline -j 1`、修改文件 rustfmt、资源页既有回归 4/4、可用 Node 直接执行的 `tsc --noEmit` / Vite 生产构建通过。保留已有 LNK4098 与 Vite 外部依赖/chunk 提示，未运行完整 pnpm 测试流水线。
+- computer-use 用本次新构建和独立 `target/lsp-logo-acceptance` 数据/cwd，实际核对四个 PNG/SVG 图标在语言服务行正确显示；测试窗口正常关闭，stderr 无错误。首个隐藏启动的自有测试进程未暴露可见窗口，已核对路径后终止，再以可见窗口验收；没有操作生产配置、下载资源或改变沙箱后端，正式入口不变。

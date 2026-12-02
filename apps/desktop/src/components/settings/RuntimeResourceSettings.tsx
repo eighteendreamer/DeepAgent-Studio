@@ -36,8 +36,15 @@ const resourceVisuals: Partial<Record<string, readonly [ResourceGroup, string]>>
   "office-suite": ["多媒体与文档", new URL("../../runtime-logos/libreoffice.png", import.meta.url).href],
 };
 
+const languageServerLogos: Partial<Record<string, string>> = {
+  "lsp-rust": new URL("../../runtime-logos/rust-analyzer.png", import.meta.url).href,
+  "lsp-typescript": new URL("../../runtime-logos/typescript.svg", import.meta.url).href,
+  "lsp-python": new URL("../../runtime-logos/pyright.png", import.meta.url).href,
+  "lsp-java": new URL("../../runtime-logos/eclipse.png", import.meta.url).href,
+};
+
 function resourceVisual(runtime: RuntimeStatus): readonly [ResourceGroup, string?] {
-  if (runtime.capability === "language-server") return ["语言服务"];
+  if (runtime.capability === "language-server") return ["语言服务", languageServerLogos[runtime.id]];
   return resourceVisuals[runtime.capability] ?? ["其他资源"];
 }
 

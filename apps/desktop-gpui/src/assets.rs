@@ -88,6 +88,22 @@ gpui_kit::assets::icon_assets!(
 
 const FILES: &[(&str, &[u8])] = &[
     (
+        "runtime-logos/rust-analyzer.png",
+        include_bytes!("../../desktop/src/runtime-logos/rust-analyzer.png"),
+    ),
+    (
+        "runtime-logos/typescript.svg",
+        include_bytes!("../../desktop/src/runtime-logos/typescript.svg"),
+    ),
+    (
+        "runtime-logos/pyright.png",
+        include_bytes!("../../desktop/src/runtime-logos/pyright.png"),
+    ),
+    (
+        "runtime-logos/eclipse.png",
+        include_bytes!("../../desktop/src/runtime-logos/eclipse.png"),
+    ),
+    (
         "connection-icons/laptop.svg",
         include_bytes!("../assets/connection-icons/laptop.svg"),
     ),

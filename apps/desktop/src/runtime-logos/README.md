@@ -4,6 +4,10 @@ These assets identify the corresponding runtime projects. They are bundled local
 
 | Asset | Upstream source |
 | --- | --- |
+| `rust-analyzer.png` | [rust-analyzer official VS Code extension icon](https://github.com/rust-lang/rust-analyzer/blob/master/editors/code/icon.png), declared in its extension manifest |
+| `typescript.svg` | [Microsoft TypeScript brand kit](https://www.typescriptlang.org/branding/typescript-design-assets.zip), unchanged `ts-logo-128.svg`; identifies the language served by the community TypeScript language server |
+| `pyright.png` | [Microsoft Pyright official extension icon](https://github.com/microsoft/pyright/blob/main/packages/vscode-pyright/images/pyright-icon.png), declared in its extension manifest |
+| `eclipse.png` | [Eclipse Platform official product icon](https://github.com/eclipse-platform/eclipse.platform/blob/master/platform/org.eclipse.platform/eclipse32.png), used to identify Eclipse JDT LS; not a distinct JDT LS logo |
 | `node.svg` | [Node.js branding](https://nodejs.org/en/about/branding), `nodejsHex.svg` |
 | `python.svg` | [Python Software Foundation logos](https://www.python.org/community/logos/), icon-only SVG |
 | `temurin.png` | [Eclipse Adoptium brand kit](https://adoptium.net/docs/logo-styleguide/temurin-logo.zip), RGB V3A |

@@ -33,10 +33,10 @@ impl ResourcesPage {
                     .rounded_lg()
                     .bg(cx.theme().muted)
                     .p(px(6.))
-                    .when_some(logo(&r.capability), |d, path| {
+                    .when_some(logo(&r.id, &r.capability), |d, path| {
                         d.child(img(path).size_full().object_fit(ObjectFit::Contain))
                     })
-                    .when(logo(&r.capability).is_none(), |d| {
+                    .when(logo(&r.id, &r.capability).is_none(), |d| {
                         d.child(Icon::new(IconName::Boxes).size_5())
                     }),
             )
@@ -94,7 +94,16 @@ fn status(id: &str, label: &str, failed: bool, cx: &App) -> impl IntoElement {
         .child(label.to_string())
 }
 
-fn logo(capability: &str) -> Option<&'static str> {
+fn logo(id: &str, capability: &str) -> Option<&'static str> {
+    if capability == "language-server" {
+        return match id {
+            "lsp-rust" => Some("runtime-logos/rust-analyzer.png"),
+            "lsp-typescript" => Some("runtime-logos/typescript.svg"),
+            "lsp-python" => Some("runtime-logos/pyright.png"),
+            "lsp-java" => Some("runtime-logos/eclipse.png"),
+            _ => None,
+        };
+    }
     Some(match capability {
         "node" => "runtime-logos/node.svg",
         "python" => "runtime-logos/python.svg",
