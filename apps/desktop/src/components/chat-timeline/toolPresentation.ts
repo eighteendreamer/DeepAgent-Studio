@@ -44,7 +44,7 @@ export function presentTool(tool: ToolCall): ToolPresentation {
   const target = name === "screen_capture" ? string(data.window_title) || string(args.window_title) : "";
   const path = target || tool.filePath || string(data.path) || string(args.path) || string(args.file_path) || string(meta.path);
   const kind = name === "skill" ? "skill" : name === "list_dir" || name === "glob" ? "directory"
-    : name === "read_file" ? "read" : ["write_file", "edit_file", "multi_edit"].includes(name) ? "change"
+    : name === "read_file" ? "read" : tool.toolKind === "file_change" || ["write_file", "edit_file", "multi_edit", "apply_patch"].includes(name) ? "change"
     : ["bash", "shell"].includes(name) || tool.toolKind === "command_execution" ? "command"
     : tool.toolKind || "tool";
   const labels: Record<string, string> = {

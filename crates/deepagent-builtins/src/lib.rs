@@ -58,10 +58,12 @@ pub mod glob_match;
 pub mod guard_hooks;
 pub mod http_request;
 pub mod knowledge_tools;
+pub mod lsp_tools;
 pub mod memory_tools;
 #[allow(missing_docs)]
 pub mod mobile_tools;
 pub mod office_tools;
+pub mod patch_tool;
 pub mod plan_execute;
 pub mod plan_mode;
 pub mod project_map_tools;
@@ -423,7 +425,7 @@ mod tests {
         ] {
             assert!(names.contains(&expected.to_string()), "missing {expected}");
         }
-        assert_eq!(tools.len(), 18);
+        assert_eq!(tools.len(), 19);
     }
 
     #[test]

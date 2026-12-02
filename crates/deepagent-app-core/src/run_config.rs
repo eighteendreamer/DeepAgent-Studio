@@ -9,6 +9,9 @@ use crate::settings::{
     ApprovalPolicy, EffectivePermissionProfile, LocalExecutionMode, PermissionPreset, SandboxMode,
 };
 
+#[cfg(test)]
+mod lsp_tests;
+
 #[derive(Debug, Clone)]
 pub(crate) struct RunConfigOverlay {
     pub(crate) value: serde_json::Value,
@@ -26,6 +29,41 @@ pub(crate) struct RunHookDefinitions {
 }
 
 impl RunConfigOverlay {
+    /// Executable configuration requires a host origin; merged project values
+    /// cannot replace commands even when the project has higher precedence.
+    pub(crate) fn lsp_servers(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, crate::lsp_service::LspServerConfig>> {
+        let mut servers = std::collections::BTreeMap::new();
+        for layer in &self.layers {
+            let Some(value) = layer.value.get("lspServers") else {
+                continue;
+            };
+            if !matches!(layer.scope(), ConfigScope::User | ConfigScope::Managed) {
+                tracing::info!(source=%layer.path,"ignoring LSP executable configuration from non-host source");
+                continue;
+            }
+            if value.is_null() {
+                servers.clear();
+                continue;
+            }
+            let configs = value.as_object().ok_or_else(|| {
+                CoreError::invalid(format!("lspServers must be an object in {}", layer.path))
+            })?;
+            for (name, config) in configs {
+                if config.is_null() {
+                    servers.remove(name);
+                    continue;
+                }
+                let config = serde_json::from_value(config.clone()).map_err(|e| {
+                    CoreError::invalid(format!("invalid LSP configuration in {}: {e}", layer.path))
+                })?;
+                servers.insert(name.clone(), config);
+            }
+        }
+        Ok(servers)
+    }
+
     pub(crate) fn verification_policy(
         &self,
         default: crate::settings::VerificationPolicy,

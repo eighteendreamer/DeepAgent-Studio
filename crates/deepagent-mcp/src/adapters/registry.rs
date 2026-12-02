@@ -21,6 +21,9 @@ use crate::client::McpClient;
 use crate::lifecycle::liveness::{LivenessConfig, LivenessProbe};
 use crate::protocol::{McpToolDef, ToolCallResult};
 
+#[path = "../resources/registry.rs"]
+mod resources;
+
 /// A discovered remote tool, namespaced and tagged with its server.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RemoteTool {

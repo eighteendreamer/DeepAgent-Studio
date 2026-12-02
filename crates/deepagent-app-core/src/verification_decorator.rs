@@ -20,7 +20,7 @@
 //!
 //! ## Trigger gating
 //!
-//! - Only runs for tool names: `write_file`, `edit_file`, `multi_edit`.
+//! - Only runs for tool names: `write_file`, `edit_file`, `multi_edit`, `apply_patch`.
 //! - Only runs when `output.ok == true` (failed writes have no file to verify).
 //! - Resolves the file path from the tool's value JSON (`path` field, set by
 //!   the file_tools implementations) against an optional workspace root.
@@ -39,7 +39,7 @@ use crate::verification_dispatcher::{VerificationDispatcher, VerificationOutcome
 
 /// Tool names that should trigger post-edit verification. All produce or
 /// modify files in place.
-const VERIFIED_TOOLS: &[&str] = &["write_file", "edit_file", "multi_edit"];
+const VERIFIED_TOOLS: &[&str] = &["write_file", "edit_file", "multi_edit", "apply_patch"];
 
 /// Decorator that runs the verification dispatcher on a freshly-written file
 /// and attaches a `<system-reminder>` describing the outcome.

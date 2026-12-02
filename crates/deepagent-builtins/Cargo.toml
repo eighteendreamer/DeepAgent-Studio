@@ -12,7 +12,7 @@ default = []
 # The real network-backed web tools (reqwest). Kept optional so the default
 # build and CI stay offline; the WebClient trait + tools are tested via a mock
 # without this feature.
-http = ["dep:reqwest", "dep:url"]
+http = ["dep:reqwest"]
 
 [dependencies]
 deepagent-core.workspace = true
@@ -40,12 +40,14 @@ time.workspace = true
 futures.workspace = true
 ignore.workspace = true
 regex = "1"
+# Unified-diff parser/application; filesystem publication remains host-owned.
+diffy = "=0.5.2"
 tempfile.workspace = true
 reqwest = { version = "0.12", default-features = false, features = [
     "rustls-tls",
 ], optional = true }
-# URL query encoding for web_search (only used by the http-backed client).
-url = { version = "2", optional = true }
+# URI conversion shared by language intelligence and web tools.
+url.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [

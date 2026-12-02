@@ -8,6 +8,10 @@
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::RwLock;
+
+#[path = "resources/client.rs"]
+mod resources;
 
 use deepagent_core::error::{CoreError, Result};
 use deepagent_tools::ToolExecutionContext;
@@ -34,6 +38,7 @@ struct ToolsListPage {
 pub struct McpClient {
     transport: Arc<dyn McpTransport>,
     next_id: AtomicU64,
+    capabilities: RwLock<Option<rmcp::model::ServerCapabilities>>,
 }
 
 impl McpClient {
@@ -53,6 +58,7 @@ impl McpClient {
         Self {
             transport,
             next_id: AtomicU64::new(1),
+            capabilities: RwLock::new(None),
         }
     }
 
@@ -99,6 +105,13 @@ impl McpClient {
             Ok(None) => crate::sdk::initialize_compat(self.transport.clone(), client_name).await,
             Err(error) => Err(error),
         };
+        let result = result.and_then(|raw| {
+            if let Some(value) = raw.get("capabilities") {
+                let capabilities = serde_json::from_value(value.clone())?;
+                *self.capabilities.write().unwrap_or_else(|p| p.into_inner()) = Some(capabilities);
+            }
+            Ok(raw)
+        });
         if result.is_err() {
             if let Err(cleanup) = self.transport.close().await {
                 tracing::warn!(%cleanup,"failed to close MCP connection after initialization error");
@@ -109,6 +122,15 @@ impl McpClient {
 
     /// Discover the tools the server provides (`tools/list`).
     pub async fn list_tools(&self) -> Result<Vec<McpToolDef>> {
+        if self
+            .capabilities
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .is_some_and(|caps| caps.tools.is_none())
+        {
+            return Ok(Vec::new());
+        }
         let generation = self.transport.connection_generation();
         let mut tools = Vec::new();
         let mut raw_names = HashSet::new();

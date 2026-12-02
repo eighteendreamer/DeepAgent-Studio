@@ -78,6 +78,7 @@ pub mod input_runtime;
 pub mod install_ledger;
 pub mod kernel_runtime;
 pub mod knowledge_service;
+pub mod lsp_service;
 pub mod managed_files;
 mod mcp_image_store;
 pub mod mcp_runtime;

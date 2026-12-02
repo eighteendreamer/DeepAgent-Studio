@@ -646,8 +646,8 @@ pub fn tool_ui_metadata(
 fn classify_tool(name: &str) -> &'static str {
     match name {
         "read_file" | "list_dir" | "web_fetch" | "office_read" => "file_read",
-        "write_file" | "edit_file" | "multi_edit" | "delete_path" | "move_path" | "git_commit"
-        | "remote_push_file" | "remote_push_bundle" | "office_docx_create"
+        "write_file" | "edit_file" | "multi_edit" | "apply_patch" | "delete_path" | "move_path"
+        | "git_commit" | "remote_push_file" | "remote_push_bundle" | "office_docx_create"
         | "office_xlsx_create" => "file_change",
         "glob" | "grep" | "web_search" | "knowledge_search" | "tool_search" | "code_map_search"
         | "codegraph_locate" | "codegraph_search" => "search",

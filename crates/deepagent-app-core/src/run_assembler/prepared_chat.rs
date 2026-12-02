@@ -333,11 +333,30 @@ impl RunAssembler<'_> {
         });
         // The direct PTY backend is never a fallback for an isolated or remote
         // execution environment. Other backends must opt in explicitly later.
-        let terminal_tools = if crate::terminal_service::command_sessions_available(
+        let host_process_tools = crate::terminal_service::command_sessions_available(
             effective_env_mode == Some("remote"),
             environment.sandbox_backend,
             environment.local_execution_mode,
-        ) {
+        );
+        let lsp_tool = if host_process_tools {
+            let servers = environment.config.lsp_servers()?;
+            if servers.is_empty() {
+                None
+            } else {
+                let backend = crate::lsp_service::LspService::new(
+                    root,
+                    servers,
+                    self.runtime_broker.clone(),
+                )?;
+                Some(Arc::new(deepagent_builtins::lsp_tools::LspTool::new(
+                    deepagent_builtins::WorkspaceRoot::new(root).with_access(environment.access),
+                    Arc::new(backend),
+                )) as Arc<dyn deepagent_tools::Tool>)
+            }
+        } else {
+            None
+        };
+        let terminal_tools = if host_process_tools {
             let projects = self
                 .projects
                 .clone()
@@ -366,6 +385,7 @@ impl RunAssembler<'_> {
             Vec::new()
         };
         let tools = self.prepare_main_run_tools(MainRunPreparationRequest {
+            lsp_tool,
             terminal_tools,
             policy: environment.policy,
             computer_tools: self.service.computer_tools_for_run(

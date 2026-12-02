@@ -33,7 +33,8 @@ use windows_sys::Win32::System::Threading::{
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
-pub(super) struct ProcessJob {
+/// Suspended spawn and kill-on-close ownership for a local stdio process tree.
+pub struct ProcessJob {
     handle: OwnedHandle,
     // Synchronous initialization cannot be cancelled between capture and the
     // termination request. Retain handles/errors across cancelled or repeated
@@ -42,7 +43,8 @@ pub(super) struct ProcessJob {
 }
 
 impl ProcessJob {
-    pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, Self)> {
+    /// Spawn without allowing descendants to escape before job assignment.
+    pub fn spawn(command: &mut Command) -> io::Result<(Child, Self)> {
         Self::spawn_with_setup(command, Self::assign_and_resume)
     }
 
@@ -112,7 +114,8 @@ impl ProcessJob {
         Ok(())
     }
 
-    pub(super) async fn shutdown(&self) -> io::Result<()> {
+    /// Terminate and wait for the processes owned by this job.
+    pub async fn shutdown(&self) -> io::Result<()> {
         let members = self.begin_shutdown_with(Self::capture_shutdown_members);
         let members = members.as_ref().map_err(|error| {
             io::Error::new(error.kind(), format!("prepare MCP job shutdown: {error}"))

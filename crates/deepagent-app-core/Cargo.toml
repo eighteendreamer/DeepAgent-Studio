@@ -48,7 +48,9 @@ serde_json_lenient = "0.2.4"
 uuid.workspace = true
 tracing.workspace = true
 tokio = { workspace = true }
-tokio-util.workspace = true
+tokio-util = { workspace = true, features = ["compat"] }
+# LSP framing, typed requests and response correlation; no custom JSON-RPC client.
+async-lsp = { version = "=0.2.4", default-features = false, features = ["tokio", "omni-trait"] }
 # Concurrent MCP server probing (McpService::connection_status fans out the
 # per-server connect + tools/list handshakes with join_all).
 futures.workspace = true

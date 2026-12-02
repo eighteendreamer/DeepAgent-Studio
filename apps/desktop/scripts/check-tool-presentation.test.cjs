@@ -12,6 +12,21 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(filename, "utf8"), {
 const { presentTool } = moduleUnderTest.exports;
 const tool = (fields) => ({ call_id: "one", name: "skill", args: "{}", status: "ok", ...fields });
 
+test("a successful patch renders its committed change receipt", () => {
+  const result = presentTool(tool({ name: "apply_patch", toolKind: "file_change",
+    args: JSON.stringify({ path: "a.ts", patch: "unified diff is not display evidence" }),
+    meta: { client_metadata: { file_change: { version: 1, before: "old\n", after: "new\n", start_line: 8 } } } }));
+  assert.equal(result.kind, "change");
+  assert.equal(result.label, "修改文件");
+  assert.equal(result.changes[0].before, "old\n");
+  assert.equal(result.changes[0].after, "new\n");
+  assert.equal(result.changes[0].startLine, 8);
+  const byKind = presentTool(tool({ name: "future_file_mutator", toolKind: "file_change",
+    meta: { client_metadata: { file_change: { version: 1, before: "before", after: "after" } } } }));
+  assert.equal(byKind.kind, "change");
+  assert.equal(byKind.changes[0].after, "after");
+});
+
 test("the reported skill result produces a name, never a JSON or instruction title", () => {
   const result = presentTool(tool({ output: { id: "using-superpowers", name: "using-superpowers", body: "<SUBAGENT-STOP>private instructions</SUBAGENT-STOP>" }, detail: '{"body":"private instructions"}' }));
   assert.equal(result.kind, "skill");

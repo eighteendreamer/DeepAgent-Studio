@@ -31,6 +31,9 @@ mod windows_job;
 use sdk_io::{Notifications, WireTransport};
 use session::Session;
 use state::*;
+// Shared native process ownership for other stdio protocol clients (e.g. LSP).
+#[cfg(windows)]
+pub use windows_job::ProcessJob;
 const STDERR_LIMIT: usize = 8 * 1024;
 const MAX_PENDING_REQUESTS: usize = 1024;
 const CANCELLATION_CLEANUP_TIMEOUT: Duration = Duration::from_millis(50);

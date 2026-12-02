@@ -1,6 +1,15 @@
 # 工具底层能力升级（TDD）
 
-本轮交付第一批：受控终端会话、增强搜索、低频工具按需发现。随后按独立批次补 LSP、patch、MCP resources；这些后续能力尚未实现，不计入本轮完成项。复用现有 ToolRegistry / ToolPipeline / 权限、取消、PTY、execution_leases 与工具事件链，不修改供应商或前端协议。
+两批已完成六类能力的首版。第一批受控终端会话、增强搜索、低频工具按需发现已提交（`65444e39`）；第二批补齐 MCP resources、Patch 和 LSP。复用现有 ToolRegistry / ToolPipeline / 权限、取消、PTY、execution_leases 与工具事件链，不修改供应商或前端协议。这里的完成指本文列明的首版范围，不代表已经达到参考 agent 的全部功能和性能。
+
+|能力|状态|验收范围|
+|---|---|---|
+|受控终端|已交付|执行、续读、输入、停止、租约及取消回收|
+|增强搜索|已交付|正则、上下文、ignore、预算及截断原因|
+|工具按需发现|已交付|主/子 run 发现隔离、权限透传和 schema 成本|
+|MCP resources|首版完成|目录、模板、读取、资源专用 peer、真实 SDK stdio|
+|Patch|首版完成|单文件增删改、过期读、CRLF、checkpoint、写后校验、预览投影|
+|LSP|首版完成|六类查询、可信主机配置、取消回收、真实 rust-analyzer 解析|
 
 ## 参考与适配
 
@@ -75,8 +84,49 @@
 
 已观察到的广域基线限制：builtins 早期全量 377 通过、3 失败、3 ignored；失败都在 Windows 创建文件 symlink fixture（OS 1314，缺少特权）。AppCore 一轮全量 1718 通过、36 失败、37 ignored，其中包含本轮的发现成本用例，另有 usage、MCP / 子代理时间敏感用例、插件 fixture 等失败；不能把整轮称为通过，也不能未经基线比对把其余失败全部断言为历史问题。后续只复测相关链路，并保留广域失败记录。
 
-## 后续批次
+## 第二批实现与验收
 
-- Patch：先查证 Codex parser / edit action / 不成功不发布设计，接既有 mutation、stale read 与 checkpoint；不能通过第二条直接写文件链绕过权限或审计。
-- MCP resources：参考 Codex handlers/mcp_resource，复用 rmcp SDK client / registry，测试分页、重复游标、服务器身份、取消、结果预算与权限。
-- LSP：参考 Claude Code LSPTool 和正式协议；先验证初始化、请求、关闭、路径边界、取消，再运行真实语言服务器验收，不把一个仅能发送 JSON 的壳当作完成。
+- MCP resources：参考 Codex `handlers/mcp_resource.rs` 和官方 rmcp 3.12.0 的类型，复用既有 SDK transport / client / registry。`list_mcp_resources`、`list_mcp_resource_templates`、`read_mcp_resource` 按需发现；服务必须明确宣告 resources 能力。主 registry 注册只读取 ready 快照，资源列表查询延迟到实际调用。
+- MCP resources 预算：最多 100 页、2048 条、64 KiB cursor、1 MiB 累计结果；拒绝重复 cursor、跨物理连接代际结果、未知 server、超时及取消。URI 由所选服务器解释，不会作为宿主文件路径打开。输出标记 untrusted，过滤协议 `_meta`，内容保持原样。不会对 resources/read 做自动重放。
+- Patch：参考 Codex 的失败不发布和显式文件归属，使用 diffy 0.5.2（MIT OR Apache-2.0，MSRV 1.85，低于本项目 1.88）解析标准 unified diff；本地设计选择单文件 `{path, patch}`，避免假装多文件原子性。支持新增、修改、删除，不支持 rename / binary / 模糊行位置。现有文件要求完整且未过期的 read_file；复用 mutation、WorkspaceWrite 审批、原子发布、file_change 展示和 checkpoint。保留现有统一 LF / CRLF 及无末尾换行；混合换行明确拒绝并提示使用 edit_file，不静默整文件转换。
+- LSP：参考 Claude Code 的 `LSPTool`、`LSPServerManager` 和 `LSPClient`，采用 async-lsp 0.2.4 / lsp-types 0.95.1（MIT OR Apache-2.0）处理协议、关联 ID 和类型化请求。单次调用拥有服务器，按需启动，完成后 shutdown / exit，失败或取消回收；不在 run 准备时探测、启动或预热。代价是每次查询承担服务器冷启动，尚无跨调用索引复用。
+- LSP 首版操作：hover、definition、references、implementation、document_symbols、workspace_symbols；位置使用 1-based UTF-16，不开放 rename / applyEdit 或任意协议方法。按 WorkspaceRoot 授权读取最多 2 MiB UTF-8，输出最多 256 KiB，返回位置必须属于授权本地路径。SDK 输入前限制帧头 8 KiB、帧体 1 MiB、累计流 32 MiB，避免 Content-Length 触发无界分配。
+- LSP 仅本地 Direct 注册，首版只接主会话，子代理不继承；SSH、Sandboxie、Windows Sandbox 不会回退宿主启动。命令来自 user / managed settings 的 `lspServers`，按来源层处理，项目配置不能替换可执行文件。环境使用既有 RuntimeBroker，探测与启动放入阻塞任务。查询工具要求 ReadOnly + ShellSafe 权限及 High 风险审批，不提供只读投影；语言服务器本身是获准执行的本地代码，查询 API 不是操作系统的只读隔离。Windows 复用 MCP 已有的 suspended spawn / Job Object 进程树所有权；其他平台仅直接子进程退出得到首版保证，未做桌面实测。
+
+用户级 `.deepagent/settings.json` 的配置示例（可执行文件需自行安装；不改项目内配置）：
+
+```json
+{
+  "lspServers": {
+    "rust": {
+      "command": "rust-analyzer",
+      "args": [],
+      "extensionToLanguage": { ".rs": "rust" }
+    }
+  }
+}
+```
+
+配置快照在下一次 run 生效；managed 的同名配置可覆盖，`null` 可删除。此轮不新增设置 UI，不自动安装用户语言服务器。真实验收服务器仅放在被忽略的 target/ 下。
+
+第二批 TDD 记录：
+
+1. resource-only peer 注册错误调用 tools/list，RED 复现后根据 SDK capabilities 跳过不支持的方法；底层分页等和真实 SDK stdio 五项验收已通过。
+2. 主会话装配测试 RED 证明 resources 底层可调用但没有注册给模型，补注册后 GREEN；准备阶段没有额外资源发现 IO。
+3. Patch 初始缺少工具，RED 后完成标准 diff 及 mutation 接入；增删改、坏输入、过期读、取消、多文件边界与后续 hunk 失败测试通过。
+4. Patch 真实 ToolExecutionPipeline 测试 RED：文件已写入但 checkpoint evidence 为 0，补统一路径映射与文件事件分类后 GREEN，未批准不写入、批准后展示及 checkpoint evidence 均通过。
+5. LSP 初始没有 backend / host service 的 RED 已记录；授权路径、UTF-16 和工具元数据契约初版通过。主机配置来源与注册缺口也已先记录 RED 后实现。
+6. 当前 Windows 集成验收：六种类型化请求、SDK 握手 / didOpen / shutdown / exit、取消与 deadline、拒绝 1 GiB Content-Length、服务器及后代退出，以及真实 rust-analyzer document_symbols，5/5 GREEN；Patch checkpoint / strict 写后校验 2/2 GREEN。真实服务器为官方 2026-11-30 Windows x64 资源，SHA-256 `54c1103bd2e9fa94a9814aebd053f0dd9a80a3b260830e5333ce448cbfc18a61`，二进制不提交。此测试确认真实解析，尚未验收大型项目跨文件索引完成时间，也没有默认承诺首次查询时全项目索引已完成。
+7. Windows CRLF 文件接收模型 LF hunk 的测试先失败；补 canonical view 并保持原字节的观察/发布比较后，统一 CRLF、无末尾换行及混合换行拒绝均 GREEN。单独编译 builtins 测试还暴露了 fixture 对上层 URL serde 特性的隐式依赖，改用 URI 字符串后独立运行通过。
+8. Patch 未进入 strict verifier、前端未识别 file_change 预览的测试均先 RED；接现有 verifier 和事件类别投影后 GREEN。没有另加校验器、diff 服务或文件提交链。
+
+第二批最终验证：
+
+- `cargo test -p deepagent-builtins --test patch_contract --test lsp_contract --offline -j 1`：5 + 2 项通过。
+- `cargo test -p deepagent-app-core --test lsp_service --test patch_checkpoint --offline -j 1 -- --include-ignored --test-threads=1`：5 + 2 项通过，显式指定已校验的 rust-analyzer 和可用 Node；真实服务器验收实际执行，没有跳过。
+- MCP `resource_only_server`、`resources`、`resources_stdio`：1 + 3 + 1 项通过，包括真实 rmcp stdio。因此新增契约/集成目标共 19 项通过。
+- 最新 workspace 库测试目标补测：MCP client 16/16；Windows Job Object 12/12（仅子进程入口 fixture ignored）；AppCore resources 注册 1/1、真实主 registry 准备 1/1、工具发现 6/6、配置/权限来源 17/17，共 53 项定向回归通过。
+- `cargo test --workspace --exclude async-openai-macros --offline -j 1 --lib lsp_ -- --test-threads=1`：库目标编译及 LSP 名称筛选测试通过（1 项实际测试，其余被筛选）。排除项沿用前述缺少 DLL 的参考依赖限制；不是完整 workspace 全目标回归。
+- `cargo fmt --all -- --check`：当前工作区通过。前端 `check-tool-presentation.test.cjs` 10/10，通过实际生产投影及已有行展开测试；可用 Node 直接执行 `tsc --noEmit`、`vite build` 通过。Vite 仍报告依赖 externalization / chunk size 警告，未做桌面实机 UI 验收。
+- 完整 `pnpm build` 在旧 Node v24.18.1 绑定处失败，未修改机器配置或重新安装用户环境；上述类型与生产构建是直接执行对应入口的结果，不将其描述为完整 pnpm 流水线通过。
+- strict Clippy 已运行但未通过：先被 `loop_engine.rs` 的既有 type_complexity 阻塞；加 `--no-deps` 检查本轮相关 crate 后，AppCore 仍有 `mcp_preparation/server_startup.rs`、`subagent_view.rs`、`computer_control/native/windows.rs`、`computer_control/native.rs` 的既有告警。没有修改这些文件、加 lint allow 或绕过门禁。本轮没有宣称全量 lint / 全量测试通过。

@@ -57,6 +57,9 @@ pub(crate) fn attach_mcp_tools(
         }
         registry.register(Arc::new(adapter))?;
     }
+    for tool in deepagent_mcp::adapters::resources::resource_tools(mcp_registry.clone()) {
+        registry.register(tool)?;
+    }
     let lifecycle = mcp_registry
         .server_names()
         .into_iter()
@@ -194,4 +197,62 @@ fn tool_schema_hash(registry: &deepagent_mcp::McpRegistry, server_id: &str) -> S
     let mut hasher = Sha256::new();
     hasher.update(serde_json::to_vec(&tools).unwrap_or_default());
     format!("{:x}", hasher.finalize())
+}
+
+#[cfg(test)]
+mod resource_tests {
+    use super::*;
+    use deepagent_mcp::{McpClient, McpRegistry, MockTransport};
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn ready_resource_only_plugin_enters_the_real_run_registry_without_discovery_io() {
+        let peer = Arc::new(
+            MockTransport::new()
+                .with_result(
+                    "initialize",
+                    json!({
+                        "protocolVersion":"2025-11-25","capabilities":{"resources":{}},
+                        "serverInfo":{"name":"resource-plugin","version":"1"}
+                    }),
+                )
+                .with_result(
+                    "resources/list",
+                    json!({"resources":[{"uri":"fixture://docs","name":"docs"}]}),
+                ),
+        );
+        let client = Arc::new(McpClient::new(peer.clone()));
+        client.initialize("run-resources").await.unwrap();
+        let mut plugins = McpRegistry::new();
+        plugins.register("docs", client).await.unwrap();
+        let service = McpService::new(Arc::new(
+            deepagent_persistence::Database::open_in_memory().unwrap(),
+        ));
+        let mut registry = ToolRegistry::new();
+        let calls = peer.sent_methods();
+        let tools = attach_mcp_tools(
+            &mut registry,
+            Some(&service),
+            None,
+            Some(Arc::new(plugins)),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            peer.sent_methods(),
+            calls,
+            "run assembly must not perform resource discovery"
+        );
+        assert_eq!(tools.lifecycle.len(), 1);
+        let resource = registry
+            .get("list_mcp_resources")
+            .expect("resource-only plugin is a usable capability");
+        assert!(resource.tool.should_defer());
+        let result = resource
+            .tool
+            .invoke(json!({"server":"docs"}))
+            .await
+            .unwrap();
+        assert_eq!(result.value["resources"][0]["uri"], "fixture://docs");
+    }
 }

@@ -553,6 +553,7 @@ pub(crate) struct MainRunToolsetRequest<'a, R>
 where
     R: deepagent_builtins::SubagentRunner + 'static,
 {
+    pub(crate) lsp_tool: Option<Arc<dyn Tool>>,
     pub(crate) terminal_tools: Vec<Arc<dyn Tool>>,
     pub(crate) policy: crate::settings::ApprovalPolicy,
     pub(crate) computer_tools: Vec<Arc<dyn deepagent_tools::Tool>>,
@@ -630,9 +631,14 @@ where
     register_task_tool(&mut registry, request.task_runner, request.task_agent_types)?;
     register_plan_execute_tool(&mut registry, request.plan_executor)?;
     register_memory_tools(&mut registry, request.memory_backend)?;
-    for tool in [request.browser_tool, request.pet_tool, request.goal_tool]
-        .into_iter()
-        .flatten()
+    for tool in [
+        request.browser_tool,
+        request.pet_tool,
+        request.goal_tool,
+        request.lsp_tool,
+    ]
+    .into_iter()
+    .flatten()
     {
         registry.register(tool)?;
     }

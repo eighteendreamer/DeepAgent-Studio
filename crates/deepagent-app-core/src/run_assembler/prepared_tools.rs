@@ -108,6 +108,7 @@ impl PlanExecutor for RunToolServices {
 }
 
 pub(super) struct MainRunPreparationRequest<'a> {
+    pub(super) lsp_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     pub(super) terminal_tools: Vec<Arc<dyn deepagent_tools::Tool>>,
     pub(super) policy: crate::settings::ApprovalPolicy,
     pub(super) computer_tools: Vec<Arc<dyn deepagent_tools::Tool>>,
@@ -173,6 +174,7 @@ impl RunAssembler<'_> {
             );
         }
         let toolset = build_main_run_toolset(MainRunToolsetRequest {
+            lsp_tool: request.lsp_tool,
             terminal_tools: request.terminal_tools,
             policy: request.policy,
             computer_tools: request.computer_tools,

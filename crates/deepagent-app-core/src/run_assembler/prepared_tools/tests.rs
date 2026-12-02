@@ -328,6 +328,26 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
     };
     let prepared = assembler
         .prepare_main_run_tools(MainRunPreparationRequest {
+            lsp_tool: Some(Arc::new(deepagent_builtins::lsp_tools::LspTool::new(
+                deepagent_builtins::WorkspaceRoot::new(root.path()),
+                Arc::new(
+                    crate::lsp_service::LspService::new(
+                        root.path(),
+                        [(
+                            "fixture".into(),
+                            serde_json::from_value(serde_json::json!({
+                                "command":"intentionally-absent-no-preparation-spawn",
+                                "extensionToLanguage":{".rs":"rust"}
+                            }))
+                            .unwrap(),
+                        )]
+                        .into_iter()
+                        .collect(),
+                        None,
+                    )
+                    .unwrap(),
+                ),
+            ))),
             terminal_tools: deepagent_builtins::terminal_tools(
                 Arc::new(
                     crate::DirectTerminalSessionBackend::with_sqlite_lease_store(
@@ -393,6 +413,14 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
             .any(|tool| tool.function.name == name));
     }
     assert!(prepared.sub_registry.get("task").is_none());
+    assert!(prepared
+        .toolset
+        .registry
+        .get("lsp")
+        .unwrap()
+        .tool
+        .should_defer());
+    assert!(prepared.sub_registry.get("lsp").is_none());
     assert!(prepared
         .sub_registry
         .get("codegraph_search")

@@ -3,3 +3,5 @@
 pub mod adapter;
 mod catalog;
 pub mod registry;
+#[path = "resources.rs"]
+pub mod resources;

@@ -1027,6 +1027,10 @@ pub fn file_tools(root: WorkspaceRoot) -> Vec<Arc<dyn Tool>> {
         Arc::new(WriteFileTool::with_cache(root.clone(), cache.clone())),
         Arc::new(EditFileTool::with_cache(root.clone(), cache.clone())),
         Arc::new(MultiEditTool::with_cache(root.clone(), cache.clone())),
+        Arc::new(crate::patch_tool::ApplyPatchTool::with_cache(
+            root.clone(),
+            cache.clone(),
+        )),
         Arc::new(DeletePathTool::with_cache(root.clone(), cache.clone())),
         Arc::new(MovePathTool::with_cache(root.clone(), cache.clone())),
         Arc::new(ListDirTool::new(root.clone())),
@@ -1804,7 +1808,7 @@ mod tests {
             .into_iter()
             .map(|tool| tool.descriptor().name)
             .collect::<Vec<_>>();
-        assert_eq!(names.len(), 9);
+        assert_eq!(names.len(), 10);
         assert!(names.contains(&"delete_path".to_string()));
         assert!(names.contains(&"move_path".to_string()));
     }

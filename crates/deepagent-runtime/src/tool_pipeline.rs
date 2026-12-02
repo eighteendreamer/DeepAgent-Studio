@@ -1145,7 +1145,7 @@ fn now_millis() -> i64 {
 
 fn mutation_paths(name: &str, arguments: &serde_json::Value) -> Vec<std::path::PathBuf> {
     match name {
-        "write_file" | "edit_file" | "multi_edit" | "delete_path" => arguments
+        "write_file" | "edit_file" | "multi_edit" | "apply_patch" | "delete_path" => arguments
             .get("path")
             .and_then(|value| value.as_str())
             .map(std::path::PathBuf::from)

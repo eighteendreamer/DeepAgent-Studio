@@ -22,6 +22,7 @@ pub(crate) struct Replacement {
 
 pub(crate) enum Mutation {
     Write(String),
+    Patch(String),
     Edit {
         edits: Vec<Replacement>,
         multi: bool,
@@ -57,7 +58,7 @@ pub(crate) async fn apply(
             .observed(&path, context.observation());
         let target = match root.write_target(
             &path,
-            matches!(mutation, Mutation::Write(_)) && observed.is_none(),
+            matches!(mutation, Mutation::Write(_) | Mutation::Patch(_)) && observed.is_none(),
         ) {
             Ok(target) => target,
             Err(error) => {
@@ -77,17 +78,17 @@ pub(crate) async fn apply(
         if (before.is_some() || matches!(mutation, Mutation::Edit { .. })) && observed.is_none() {
             return ToolOutput::failure(READ_BEFORE_EDIT_MSG);
         }
-        let (content, mut output) = match prepare(mutation, observed) {
+        let prepared=match mutation {
+            Mutation::Patch(text)=>crate::patch_tool::prepare(&text,&root.relativize(&path),before.as_deref(),observed),
+            mutation=>prepare(mutation,observed).map(|(content,output)|(Some(content),output)),
+        };
+        let (content, mut output) = match prepared {
             Ok(prepared) => prepared,
             Err(error) => return ToolOutput::failure(error),
         };
         let old_lines = before.as_deref().unwrap_or_default().lines().count();
-        let new_lines = content.lines().count();
-        match publish_checked(
-            &target,
-            before.as_deref(),
-            content.as_bytes(),
-            || {
+        let new_lines = content.as_deref().unwrap_or_default().lines().count();
+        let before_commit=|| {
                 if context.is_cancelled() {
                     Err(io::Error::other(
                         "FILE_OPERATION_CANCELLED: no content was written",
@@ -99,9 +100,15 @@ pub(crate) async fn apply(
                 } else {
                     Ok(())
                 }
-            },
-            StagedWrite::publish,
-        ) {
+            };
+        let commit=match content.as_deref() {
+            Some(content)=>publish_checked(&target,before.as_deref(),content.as_bytes(),before_commit,StagedWrite::publish),
+            None=>before_commit().and_then(|()| {
+                if target.read_current()?.as_deref()!=before.as_deref() {return Err(io::Error::other(STALE_READ_MSG));}
+                target.delete_entry(false).map(|_|())
+            }),
+        };
+        match commit {
             Ok(()) => {
                 cache
                     .lock()
@@ -112,7 +119,7 @@ pub(crate) async fn apply(
                 output["lines_removed"] = serde_json::json!(old_lines.saturating_sub(new_lines));
                 let mut result = ToolOutput::success(output);
                 result.client_metadata = Some(serde_json::json!({
-                    "file_change": change_preview(before.as_deref().unwrap_or_default(), &content)
+                    "file_change": change_preview(before.as_deref().unwrap_or_default(), content.as_deref().unwrap_or_default())
                 }));
                 result
             }
@@ -202,6 +209,7 @@ fn prepare(
     observed: Option<ObservedFile>,
 ) -> Result<(String, serde_json::Value), String> {
     match mutation {
+        Mutation::Patch(_) => Err("patch requires the observed commit preparation boundary".into()),
         Mutation::Write(content) => {
             if observed
                 .as_ref()
