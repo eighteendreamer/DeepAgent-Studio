@@ -37,6 +37,7 @@ use crate::dto::{RuntimeProgressDto, RuntimeStatusDto};
 mod migration;
 pub use migration::copy_legacy_runtime_dir;
 pub mod language_servers;
+mod msi;
 
 #[path = "runtime_service/probe_cache.rs"]
 mod probe_cache;
@@ -128,6 +129,9 @@ pub enum ArchiveKind {
     /// directory. The installer itself verifies integrity, so SHA-256 is
     /// optional for this type.
     Installer,
+    /// A Windows MSI administrative image extracted into the resource directory.
+    /// Uses `/a`, never normal system installation (`/i`).
+    Msi,
 }
 
 /// One downloadable artifact for a specific platform.
@@ -1254,7 +1258,7 @@ impl RuntimeService {
                 .ok_or_else(|| CoreError::Other(format!("runtime '{id}' vanished after install")));
         }
         // Installer-type artifacts run silently into the managed directory.
-        let is_installer = artifact.archive == ArchiveKind::Installer;
+        let is_installer = matches!(artifact.archive, ArchiveKind::Installer | ArchiveKind::Msi);
 
         let expected = self.expected_checksum(entry, artifact)?;
 
@@ -1315,6 +1319,27 @@ impl RuntimeService {
             ArchiveKind::TarXz => extract_tar_xz_into(&tmp, &dest_dir),
             ArchiveKind::Raw => copy_raw(&tmp, &dest_dir, &artifact.file_name),
             ArchiveKind::Installer => run_installer_silent(&tmp, &dest_dir),
+            ArchiveKind::Msi => {
+                let package = tmp.clone();
+                let destination = dest_dir.clone();
+                let payload = staging.join("payload");
+                let probe = artifact
+                    .probe
+                    .clone()
+                    .unwrap_or_else(|| entry.probe.clone());
+                let root = self.active_root.clone();
+                tokio::task::spawn_blocking(move || {
+                    msi::extract_into(&package, &payload)?;
+                    if !payload.join(&probe).is_file() {
+                        return Err(CoreError::Other(format!(
+                            "MSI extraction finished but executable probe was not found: {probe}"
+                        )));
+                    }
+                    crate::plugin_service::replace_plugin_dir(&payload, &destination, &root)
+                })
+                .await
+                .map_err(|error| CoreError::Other(format!("MSI extraction task failed: {error}")))?
+            }
             ArchiveKind::ZipSingleFile => {
                 let stage = staging.join("payload");
                 extract_zip_member(&tmp, &stage, &artifact.file_name)?;
@@ -1926,7 +1951,7 @@ fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 fn download_filename(artifact: &RuntimeArtifact) -> &str {
-    if artifact.archive == ArchiveKind::Installer {
+    if matches!(artifact.archive, ArchiveKind::Installer | ArchiveKind::Msi) {
         return Path::new(&artifact.file_name)
             .file_name()
             .and_then(|name| name.to_str())
@@ -2608,30 +2633,36 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
             system_probe_paths: vec![],
         },
         // LibreOffice — legacy formats (.doc/.xls/.ppt) + high-fidelity PDF
-        // export (Tier R office-suite). Distribution differs per platform and
-        // is large; URLs/hashes are pinned at enablement (fail-closed here).
+        // export (Tier R office-suite). PortableApps disables standalone silent
+        // installation. Use TDF's documented parallel-install MSI extraction:
+        // https://wiki.documentfoundation.org/Installing_in_parallel/Windows
+        // Windows is updated independently of the legacy Linux package.
         RuntimeEntry {
             id: "libreoffice".to_string(),
-            name: "LibreOffice (portable)".to_string(),
-            version: "24.8".to_string(),
+            name: "LibreOffice".to_string(),
+            version: if cfg!(windows) { "26.2.4.2" } else { "24.8" }.to_string(),
             capability: "office-suite".to_string(),
-            size_bytes: 380 * 1024 * 1024,
-            artifacts: per_platform([
-                (
-                    Platform::WindowsX64,
-                    "https://download.documentfoundation.org/libreoffice/portable/24.8/LibreOfficePortable_24.8.zip",
-                    "office/libreoffice",
-                    "libreoffice.zip",
-                    ArchiveKind::Zip,
-                ),
-                (
+            size_bytes: if cfg!(windows) { 372_539_392 } else { 380 * 1024 * 1024 },
+            artifacts: per_platform_pinned([(
+                Platform::WindowsX64,
+                "https://downloadarchive.documentfoundation.org/libreoffice/old/26.2.4.2/win/x86_64/LibreOffice_26.2.4.2_Win_x86-64.msi",
+                &[] as &[&str],
+                // Official .msi.mirrorlist SHA-256, checked against the real download.
+                "202f26cda071c5aa4996a5a28412fddceb3891dceb0366982c62650456c0730f",
+                "office/libreoffice-26.2.4.2",
+                "LibreOffice_26.2.4.2_Win_x86-64.msi",
+                ArchiveKind::Msi,
+                "program/soffice.exe",
+            )])
+            .into_iter()
+            .chain(per_platform([(
                     Platform::LinuxX64,
                     "https://download.documentfoundation.org/libreoffice/stable/24.8.0/deb/x86_64/LibreOffice_24.8.0_Linux_x86-64_deb.tar.gz",
                     "office/libreoffice",
                     "libreoffice.tar.gz",
                     ArchiveKind::TarGz,
-                ),
-            ]),
+            )]))
+            .collect(),
             probe: ".".to_string(),
             system_probe_paths: vec![
                 "C:\\Program Files\\LibreOffice\\program".to_string(),
@@ -3404,6 +3435,89 @@ fn main() {{
             Some(dir.path().join("video/ffmpeg/bin/ffmpeg").as_path()),
             "native media commands must resolve the pinned installed probe, not PATH"
         );
+    }
+
+    #[test]
+    fn libreoffice_windows_uses_the_latest_portable_release_with_verified_msi_extraction() {
+        let entry = default_registry()
+            .into_iter()
+            .find(|entry| entry.id == "libreoffice")
+            .unwrap();
+        let artifact = &entry.artifacts[&Platform::WindowsX64];
+        assert_eq!(
+            artifact.url,
+            "https://downloadarchive.documentfoundation.org/libreoffice/old/26.2.4.2/win/x86_64/LibreOffice_26.2.4.2_Win_x86-64.msi"
+        );
+        assert_eq!(artifact.archive, ArchiveKind::Msi);
+        assert_eq!(
+            artifact.sha256.as_deref(),
+            Some("202f26cda071c5aa4996a5a28412fddceb3891dceb0366982c62650456c0730f")
+        );
+        assert_eq!(artifact.dest_subdir, "office/libreoffice-26.2.4.2");
+        assert_eq!(artifact.probe.as_deref(), Some("program/soffice.exe"));
+        assert!(download_filename(artifact).ends_with(".msi"));
+        #[cfg(windows)]
+        {
+            assert_eq!(entry.version, "26.2.4.2");
+            assert_eq!(entry.size_bytes, 372_539_392);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn libreoffice_upgrade_rejects_old_files_and_an_empty_destination() {
+        let root = tempfile::tempdir().unwrap();
+        let mut entry = default_registry()
+            .into_iter()
+            .find(|entry| entry.id == "libreoffice")
+            .unwrap();
+        entry.system_probe_paths.clear();
+        let old = root
+            .path()
+            .join("office/libreoffice/App/libreoffice/program");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("soffice.exe"), b"old version").unwrap();
+        let dest = root.path().join(&entry.artifact().unwrap().dest_subdir);
+        std::fs::create_dir_all(&dest).unwrap();
+        let service = RuntimeService::with_registry(
+            &[root.path().to_path_buf()],
+            Arc::new(UnavailableDownloader),
+            vec![entry],
+        );
+        assert!(!service.is_installed("libreoffice"));
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn libreoffice_failed_msi_extraction_preserves_existing_resource() {
+        let root = tempfile::tempdir().unwrap();
+        let mut entry = default_registry()
+            .into_iter()
+            .find(|entry| entry.id == "libreoffice")
+            .unwrap();
+        entry.system_probe_paths.clear();
+        let artifact = entry.artifacts.get_mut(&Platform::WindowsX64).unwrap();
+        artifact.sha256 = Some(sha256_of(b"not an MSI"));
+        let probe = root
+            .path()
+            .join(&artifact.dest_subdir)
+            .join(artifact.probe.as_ref().unwrap());
+        std::fs::create_dir_all(probe.parent().unwrap()).unwrap();
+        std::fs::write(&probe, b"existing runtime").unwrap();
+        let service = RuntimeService::with_registry(
+            &[root.path().to_path_buf()],
+            Arc::new(BytesDownloader {
+                bytes: b"not an MSI".to_vec(),
+            }),
+            vec![entry],
+        )
+        .with_state_root(root.path());
+        assert!(service
+            .install("libreoffice", noop_progress())
+            .await
+            .is_err());
+        assert_eq!(std::fs::read(&probe).unwrap(), b"existing runtime");
+        assert!(service.is_installed("libreoffice"));
     }
 
     #[test]
