@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const ts = require("typescript");
+const vm = require("node:vm");
 
 const sourceRoot = path.resolve(__dirname, "../src");
 const formatPath = path.join(sourceRoot, "components/chat-timeline/format.ts");
@@ -28,6 +29,35 @@ function loadFormatters() {
 }
 
 const { formatTokens, formatUsd } = loadFormatters();
+
+test("fast rolling counters retain digit motion without blur or changing digit widths", () => {
+  const module = { exports: {} };
+  const motion = new Proxy({}, { get: (_, tag) => `motion-${tag}` });
+  const dependencies = {
+    react: { forwardRef: fn => fn, useState: initial => [initial, () => {}] },
+    "framer-motion": { motion, AnimatePresence: "presence", useReducedMotion: () => false },
+    "../motion-tokens": { motionTokens: { blur: { subtle: 2 } } },
+    "./input.module.css": { default: { column: "column" } },
+  };
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(sourceRoot, "components/arc/input/input.tsx"), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText, { module, exports: module.exports, require: name => dependencies[name] ?? require(name) });
+  for (const word of ["999", "1,000", "12,345"]) {
+    const tree = module.exports.RollingNumber({ word, fast: true });
+    const columns = tree.props.children;
+    assert.equal(columns.length, word.length);
+    for (let index = 0; index < columns.length; index++) {
+      const column = columns[index];
+      const digit = column.props.children.props.children;
+      for (const state of Object.values(digit.props.variants)) {
+        const value = typeof state === "function" ? state(1) : state;
+        assert.ok(!value.filter || value.filter === "none" || value.filter === "blur(0px)", "fast counters must never blur");
+      }
+      assert.notEqual(digit.props.variants.enter(1).y, 0, "keep the rolling motion");
+      if (/\d/.test(word[index])) assert.equal(column.props.animate.width, "1ch", "digit widths must be fixed");
+    }
+  }
+});
 
 test("token counts keep one decimal at every magnitude", () => {
   assert.equal(formatTokens(999), "999");

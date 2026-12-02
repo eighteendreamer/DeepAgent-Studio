@@ -38,6 +38,11 @@ export type ChatBlock =
       tool: ToolCall;
     }
   | {
+      kind: "tool_draft";
+      id: string;
+      progress: import("./processDisclosure").TurnProgress;
+    }
+  | {
       kind: "compaction";
       id: string;
       tokensBefore: number;
@@ -58,10 +63,7 @@ export type Turn = {
   activity?: import("./processDisclosure").TurnActivity;
   user?: Extract<ChatBlock, { kind: "user" }>;
   blocks: ChatBlock[];
-  /** Turn-level metrics, lifted off the blocks. They describe the whole turn,
-   * so they must not ride on whichever text block currently counts as the
-   * answer: that block moves between the answer surface and the process
-   * timeline every time the model starts another tool call. */
+  /** Metrics describe the whole turn, independently of its text segments. */
   usage?: TokenUsage;
   runMs?: number;
   editedFiles?: EditedFile[];
@@ -74,6 +76,8 @@ export type ProcessSection = {
 };
 
 export type TurnSections = {
+  /** Physical presentation order; answer classification must never reorder it. */
+  orderedBlocks: ChatBlock[];
   processBlocks: ChatBlock[];
   assistantContentBlocks: Extract<ChatBlock, { kind: "assistant" }>[];
   /** Session-level markers (compaction boundary, injected memories). They are

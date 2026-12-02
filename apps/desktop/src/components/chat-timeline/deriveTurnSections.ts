@@ -1,19 +1,6 @@
 import type { ChatBlock, ProcessSection, Turn, TurnSections } from "./timelineTypes";
 
-/**
- * Index of the turn's final-answer block: the last assistant block with visible
- * content, but ONLY when no tool call appears after it. Text emitted before or
- * between tool calls (preambles / narration) is NOT the final answer — it stays
- * in the process timeline. The trailing block (nothing after it) is always the
- * live-streaming answer, so it renders OUTSIDE the collapsed timeline and streams
- * token-by-token during a run instead of being buried among the process rows.
- *
- * This satisfies both cases at once:
- *  - a preamble followed by tool calls → stays inside the process timeline
- *    (never shown as a fake final answer while the model is still working),
- *  - the actively-streaming tail (nothing after it) → renders outside and
- *    streams live, whether it is an early preamble or the real final answer.
- */
+/** Answer metadata controls copy/disclosure only. Every block keeps its slot. */
 function findFinalAssistantContentIndex(blocks: ChatBlock[]): number {
   let lastContent = -1;
   for (let index = blocks.length - 1; index >= 0; index -= 1) {
@@ -24,17 +11,10 @@ function findFinalAssistantContentIndex(blocks: ChatBlock[]): number {
     }
   }
   if (lastContent === -1) return -1;
-  // Only a still-running tool after the last assistant text means the model is
-  // mid-work with no answer to surface yet. Completed tools (todo updates,
-  // finished reads) between the answer and the end of the turn must not drag
-  // the final answer into the process timeline.
   for (let index = lastContent + 1; index < blocks.length; index += 1) {
     const block = blocks[index];
-    if (
-      block.kind === "tool" &&
-      block.tool.meta?.isHook !== true &&
-      block.tool.status === "running"
-    ) {
+    if (block.kind === "tool_draft" || block.kind === "reasoning" ||
+      (block.kind === "tool" && block.tool.meta?.isHook !== true)) {
       return -1;
     }
   }
@@ -84,7 +64,10 @@ export function deriveTurnSections(turn: Turn, _isProcessing: boolean): TurnSect
     }
   }
 
-  return { processBlocks, assistantContentBlocks, markerBlocks };
+  const orderedBlocks = turn.blocks.filter(block => block.kind !== "compaction" && block.kind !== "memories");
+  // A recovered authoritative answer may not have a streamed part.
+  orderedBlocks.push(...assistantContentBlocks.filter(block => !turn.blocks.includes(block)));
+  return { processBlocks, assistantContentBlocks, markerBlocks, orderedBlocks };
 }
 
 export function groupProcessSections(blocks: ChatBlock[]): ProcessSection[] {

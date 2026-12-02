@@ -203,7 +203,9 @@ export interface ToolCall {
 export type MessagePart =
   | { kind: "reasoning"; text: string }
   | { kind: "text"; text: string; tone?: "normal" | "error" }
-  | { kind: "tool"; tool: ToolCall }
+  | { kind: "tool"; tool: ToolCall; timelineId?: string }
+  /** Local display state only; never an executable tool or persisted draft. */
+  | { kind: "tool_draft"; timelineId: string; progress: import("./components/chat-timeline/processDisclosure").TurnProgress }
   | {
       kind: "compact_boundary";
       tokensBefore: number;

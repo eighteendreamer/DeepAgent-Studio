@@ -21,6 +21,121 @@ const { ProcessDisclosureStore, advanceTurnActivity, turnEpoch, projectTurnProgr
 const { deriveTurnSections } = load(timeline + "deriveTurnSections.ts");
 const { chatMessagesToBlocks } = load(timeline + "chatMessageMapper.ts");
 const { groupTurns, stableTurnKey } = load(timeline + "groupTurns.ts");
+const { syncFileDraftParts, upsertTimelineTool } = load(timeline + "orderedToolParts.ts");
+
+// Render the shipped turn layout, including its actual child order and keyed
+// parents. Leaf components stand in for syntax highlighting, not for layout.
+function drawTurn(turn, processing = true, expanded = true) {
+  const dependencies = {
+    react: { memo: fn => fn, useMemo: fn => fn() },
+    "../../pet/PetPreviewCard": { readPetPreview: () => undefined },
+    "./deriveTurnSections": load(timeline + "deriveTurnSections.ts"),
+    "./processDisclosure": { turnEpoch },
+    "./ProcessDisclosureContext": {
+      useTurnDisclosure: () => ({ snapshot: { open: expanded }, setOpen() {}, setDetail() {} }),
+      ProcessDetailsContext: { Provider: ({ children }) => children },
+    },
+    "./MessageBubble": { AssistantMessageBubble: "answer", UserMessageBubble: "user", UserMessageReadOnlyBubble: "user" },
+    "./ProcessSectionRow": { ProcessSectionRow: ({ section }) => section.blocks.map(block => ({ type: "process", props: { block } })) },
+    "./FileGenerationRow": { FileGenerationRow: "draft" },
+    "./CollapseBlurPanel": { CollapseBlurPanel: ({ open, children }) => ({ type: "panel", props: { hidden: !open, children } }) },
+    "./WorkMetaRow": { WorkMetaRow: "meta" },
+    "./TurnFooter": { TurnFooter: "footer" },
+    "./SessionMarkerRow": { SessionMarkerRow: "marker" },
+    "./SubagentGroup": { SubagentGroup: "agents" },
+    "./WorkingOrb": { WorkingOrb: "orb" },
+  };
+  const module = { exports: {} };
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root, timeline + "MessageTurn.tsx"), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText, { module, exports: module.exports, require: name => dependencies[name] ?? require(name) });
+  const rows = [];
+  function walk(node, parents = []) {
+    if (Array.isArray(node)) { node.forEach(child => walk(child, parents)); return; }
+    if (!node || typeof node !== "object") return;
+    const next = [...parents, `${typeof node.type === "function" ? node.type.name : String(node.type)}:${node.key ?? ""}`];
+    if (typeof node.type === "function") { walk(node.type(node.props), next); return; }
+    if (["answer", "process", "draft"].includes(node.type)) {
+      const block = node.props.block;
+      rows.push({ label: node.type === "draft" ? "write_file" : block.kind === "tool" ? block.tool.name : block.text,
+        path: next.join("/"), id: block?.id });
+    }
+    walk(node.props.children, next);
+  }
+  walk(module.exports.MessageTurn({ turn, processing, busy: processing, onResend() {} }));
+  return rows;
+}
+
+function currentTurn(live) {
+  return groupTurns(chatMessagesToBlocks([live.user(), live.latest()]))[0];
+}
+
+test("turn rendering retains event order while narration, reasoning and a file stream interleave", () => {
+  const live = liveAccumulator();
+  live.dispatch({ type: "content_delta", text: "First explanation" });
+  live.dispatch({ type: "tool_started", call_id: "read", name: "read_file" });
+  live.dispatch({ type: "tool_completed", call_id: "read", name: "read_file", ok: true });
+  live.dispatch({ type: "reasoning_delta", text: "Check the file" });
+  live.dispatch({ type: "model_tool_progress", step: 0, index: 0, call_id: "write", name: "write_file", argument_chars: 100 });
+  assert.deepEqual(drawTurn(currentTurn(live)).map(row => row.label),
+    ["First explanation", "read_file", "Check the file", "write_file"]);
+});
+
+test("streaming text keeps its keyed parent through tool start and run completion", () => {
+  const live = liveAccumulator();
+  live.dispatch({ type: "content_delta", text: "I will write it" });
+  const original = drawTurn(currentTurn(live))[0];
+  live.dispatch({ type: "tool_started", call_id: "write", name: "write_file" });
+  assert.equal(drawTurn(currentTurn(live)).find(row => row.label === original.label).path, original.path);
+  live.dispatch({ type: "tool_completed", call_id: "write", name: "write_file", ok: true });
+  live.dispatch({ type: "content_delta", text: "Saved" });
+  const streaming = drawTurn(currentTurn(live));
+  live.dispatch({ type: "run_completed", message: "Saved" });
+  assert.deepEqual(drawTurn(currentTurn(live), false).map(row => row.path), streaming.map(row => row.path));
+});
+
+test("parallel file drafts update and become executable tools in their original slots", () => {
+  const live = liveAccumulator();
+  live.dispatch({ type: "model_request_started", step: 0 });
+  const progress = (index, id, count) => live.dispatch({ type: "model_tool_progress", step: 0, index,
+    call_id: id, name: "write_file", argument_chars: count });
+  progress(0, "a", 100);
+  live.dispatch({ type: "content_delta", text: "Between files" });
+  progress(1, "b", 200);
+  progress(0, "a", 300);
+  const before = currentTurn(live).blocks;
+  assert.deepEqual(Array.from(before, block => block.kind), ["tool_draft", "assistant", "tool_draft"]);
+  assert.equal(before[0].progress.argumentChars, 300);
+  live.dispatch({ type: "tool_started", call_id: "b", name: "write_file" });
+  live.dispatch({ type: "tool_started", call_id: "a", name: "write_file" });
+  const after = currentTurn(live).blocks;
+  assert.deepEqual(Array.from(after, block => block.id), Array.from(before, block => block.id));
+  assert.deepEqual(Array.from(after, block => block.kind), ["tool", "assistant", "tool"]);
+  assert.equal(after[0].tool.call_id, "a");
+});
+
+test("unexecuted file drafts disappear on retry, cancellation and completion", () => {
+  for (const terminal of ["model_attempt_reset", "run_cancelled", "run_completed"]) {
+    const live = liveAccumulator();
+    live.dispatch({ type: "model_request_started", step: 0 });
+    live.dispatch({ type: "model_tool_progress", step: 0, index: 0, name: "write_file", argument_chars: 100 });
+    assert.equal(live.latest().parts.some(part => part.kind === "tool_draft"), true);
+    live.dispatch({ type: terminal, message: "Done" });
+    assert.equal(live.latest().parts.some(part => part.kind === "tool_draft"), false);
+  }
+});
+
+test("missing call IDs consume one draft and late progress cannot resurrect it", () => {
+  const live = liveAccumulator();
+  const progress = index => live.dispatch({ type: "model_tool_progress", step: 0, index, name: "write_file", argument_chars: 100 });
+  progress(0); progress(1);
+  live.dispatch({ type: "tool_started", name: "write_file", call_id: "a" });
+  assert.equal(live.latest().parts.filter(part => part.kind === "tool_draft").length, 1);
+  progress(0);
+  assert.equal(live.latest().parts.filter(part => part.kind === "tool_draft").length, 1);
+  live.dispatch({ type: "tool_started", name: "write_file", call_id: "b" });
+  assert.deepEqual(Array.from(live.latest().parts, part => part.tool.call_id), ["a", "b"]);
+});
 
 test("a live run keeps one disclosure epoch so mid-run tool/text flips do not refold it", () => {
   // working <-> answering is not a disclosure boundary: every tool call and
@@ -163,6 +278,7 @@ function liveAccumulator() {
   let stopping = new Set(["run-a"]);
   const context = vm.createContext({
     liveTranscripts, runKey: "session-a", runId: "run-a", runStart: Date.now(), advanceTurnActivity, projectTurnProgress,
+    syncFileDraftParts, upsertTimelineTool,
     activeRunIdsRef: activeRuns, pendingKey: "pending-a",
     goal: undefined, requestedPlanMode: false, approvedPlan: undefined,
     activePendingRunKeyRef: { current: null },

@@ -1,7 +1,7 @@
 import { memo, useMemo } from "react";
 import { PetPreviewCard, readPetPreview } from "../../pet/PetPreviewCard";
 import type { ComposerMention, ComposerSkillSelection } from "../../types";
-import { deriveTurnSections, groupProcessSections } from "./deriveTurnSections";
+import { deriveTurnSections } from "./deriveTurnSections";
 import { turnEpoch } from "./processDisclosure";
 import { AssistantMessageBubble, UserMessageBubble, UserMessageReadOnlyBubble } from "./MessageBubble";
 import { ProcessSectionRow } from "./ProcessSectionRow";
@@ -37,11 +37,10 @@ function MessageTurnComponent({
   onResend,
   onOpenUrl,
 }: MessageTurnProps) {
-  const { processBlocks, assistantContentBlocks, markerBlocks } = useMemo(
+  const { processBlocks, assistantContentBlocks, markerBlocks, orderedBlocks } = useMemo(
     () => deriveTurnSections(turn, processing),
     [turn, processing],
   );
-  const sections = useMemo(() => groupProcessSections(processBlocks), [processBlocks]);
   const petPreview = useMemo(() => turn.blocks.reduce<ReturnType<typeof readPetPreview>>(
     (current, block) => block.kind === "tool" ? readPetPreview(block.tool) ?? current : current,
     undefined,
@@ -49,7 +48,7 @@ function MessageTurnComponent({
   const phase = turn.activity?.phase ?? (processing ? "working" : "settled");
   const turnKey = turn.activity?.id ?? turn.user?.id ?? turn.blocks[0]?.id ?? "empty-turn";
   const epoch = onResend ? turnEpoch(phase) : "read-only";
-  const { snapshot, setOpen, setDetail } = useTurnDisclosure(turnKey, epoch, !onResend || phase === "working");
+  const { snapshot, setOpen, setDetail } = useTurnDisclosure(turnKey, epoch, !onResend || phase !== "settled");
   const expanded = snapshot.open;
   const detailsContext = useMemo(() => ({ snapshot, setDetail }), [snapshot, setDetail]);
   const totalMs = turn.runMs ?? totalToolMs(turn);
@@ -69,33 +68,31 @@ function MessageTurnComponent({
             expanded={expanded}
             onToggle={() => setOpen(!expanded)}
           />
-          <CollapseBlurPanel open={expanded}>
-            <ProcessDetailsContext.Provider value={detailsContext}>
-              <div className="flex min-w-0 flex-col gap-1">
-                {sections.map((section) => (
-                  <ProcessSectionRow key={section.id} section={section} processing={processing} onOpenUrl={onOpenUrl} />
-                ))}
-                {!!agents?.length && <SubagentGroup agents={agents} />}
-              </div>
-            </ProcessDetailsContext.Provider>
-          </CollapseBlurPanel>
         </div>
       )}
-      {processing && (turn.activity?.fileDrafts ??
-        (turn.activity?.progress?.kind === "tool_arguments" ? [turn.activity.progress] : []))
-        .map(draft => <FileGenerationRow key={`${draft.step ?? 0}:${draft.index ?? 0}`} processing progress={draft} />)}
-      {assistantContentBlocks.map((block) => (
-        <AssistantMessageBubble
-          key={block.id}
-          block={block}
-          onOpenUrl={onOpenUrl}
-          streaming={processing}
-        />
-      ))}
+      <ProcessDetailsContext.Provider value={detailsContext}>
+        <div className="flex min-w-0 flex-col">
+          {/* Classification controls disclosure, never chronology or React parents. */}
+          {orderedBlocks.map((block) => (
+            <CollapseBlurPanel key={block.id}
+              open={expanded || (block.kind === "assistant" && assistantContentBlocks.includes(block))}
+              className={block.kind === "assistant" ? "pb-3" : "pb-1"}>
+              {block.kind === "assistant" ? (
+                <AssistantMessageBubble block={block} onOpenUrl={onOpenUrl} streaming={processing} />
+              ) : block.kind === "tool_draft" ? (
+                <FileGenerationRow processing={processing} progress={block.progress} />
+              ) : (
+                <ProcessSectionRow section={{ id: `${block.kind}-${block.id}`,
+                  kind: block.kind === "reasoning" ? "reasoning" : "execution", blocks: [block] }}
+                  processing={processing} onOpenUrl={onOpenUrl} />
+              )}
+            </CollapseBlurPanel>
+          ))}
+          {!!agents?.length && <CollapseBlurPanel open={expanded}><SubagentGroup agents={agents} /></CollapseBlurPanel>}
+        </div>
+      </ProcessDetailsContext.Provider>
       {petPreview && <PetPreviewCard key={petPreview.id} preview={petPreview} />}
-      {/* One metrics line per turn, rendered here rather than inside a text
-          block: while the run continues, the answer text can be reclassified
-          into the process timeline, and a block-level footer would blink. */}
+      {/* Metrics belong to the whole turn, independently of its text segments. */}
       <TurnFooter
         usage={turn.usage}
         totalMs={turn.runMs}

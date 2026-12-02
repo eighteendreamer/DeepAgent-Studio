@@ -19,6 +19,12 @@ const digit = {
   center: { opacity: 1, y: 0, filter: "blur(0px)" },
   exit: (direction: number) => ({ opacity: 0, y: `${direction * -0.6}em`, filter: `blur(${motionTokens.blur.subtle}px)` }),
 };
+// Rapid progress updates must settle crisply before the next packet arrives.
+const crispDigit = {
+  enter: (direction: number) => ({ y: `${direction * 100}%` }),
+  center: { y: 0 },
+  exit: (direction: number) => ({ y: `${direction * -100}%` }),
+};
 const isNumber = (word: string) => /^\d[\d.,/:]*%?$/.test(word);
 
 /** A count in the copy, such as "12 characters", rolls only the digits that changed; a gained or lost digit opens or closes its width. */
@@ -28,8 +34,8 @@ export function RollingNumber({ word, fast = false }: { word: string; fast?: boo
   if (shown.word !== word) setShown({ word, direction: parseFloat(word.replace(/,/g, "")) < parseFloat(shown.word.replace(/,/g, "")) ? -1 : 1 });
   const characters = word.split("");
   const transition = reduced ? { duration: 0 } : fast ? { duration: 0.1 } : { y: motionTokens.spring.snappy, width: motionTokens.spring.morph, opacity: { duration: motionTokens.duration.fast }, filter: { duration: motionTokens.duration.fast } };
-  return <AnimatePresence initial={false}>{characters.map((character, index) => <motion.span key={characters.length - index} className={styles.column} initial={{ width: 0, opacity: 0 }} animate={{ width: "auto", opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={transition}>
-    <AnimatePresence initial={false} mode="popLayout" custom={shown.direction}><motion.span key={character} custom={shown.direction} variants={digit} initial="enter" animate="center" exit="exit" transition={transition}>{character}</motion.span></AnimatePresence>
+  return <AnimatePresence initial={false}>{characters.map((character, index) => <motion.span key={characters.length - index} className={fast ? `${styles.column} ${styles.fastColumn}` : styles.column} initial={{ width: 0, opacity: 0 }} animate={{ width: fast && /\d/.test(character) ? "1ch" : "auto", opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={transition}>
+    <AnimatePresence initial={false} mode="popLayout" custom={shown.direction}><motion.span key={character} custom={shown.direction} variants={fast ? crispDigit : digit} initial="enter" animate="center" exit="exit" transition={transition}>{character}</motion.span></AnimatePresence>
   </motion.span>)}</AnimatePresence>;
 }
 

@@ -26,7 +26,14 @@ function productionReplay() {
   const module = { exports: {} };
   const progressModule = {exports:{}};
   new Function("module","exports",ts.transpileModule(fs.readFileSync(path.resolve(__dirname,"../src/components/chat-timeline/processDisclosure.ts"),"utf8"),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText)(progressModule,progressModule.exports);
-  new Function("module", "exports", "projectTurnProgress", output)(module, module.exports,progressModule.exports.projectTurnProgress);
+  const orderedModule = { exports: {} };
+  new Function("module", "exports", ts.transpileModule(fs.readFileSync(path.resolve(__dirname,
+    "../src/components/chat-timeline/orderedToolParts.ts"), "utf8"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  }).outputText)(orderedModule, orderedModule.exports);
+  new Function("module", "exports", "projectTurnProgress", "syncFileDraftParts", "upsertTimelineTool", output)(
+    module, module.exports, progressModule.exports.projectTurnProgress,
+    orderedModule.exports.syncFileDraftParts, orderedModule.exports.upsertTimelineTool);
   return module.exports.replayRunEvents;
 }
 
@@ -92,5 +99,22 @@ test("durable progress restores the activity without creating an executable tool
   const message=replay([],[{run_id:"r",sequence:1,timestamp:1000,event_type:"model_tool_progress",data:{step:2,index:0,name:"write_file",argument_chars:2048,complete:false}}],"r")[0];
   assert.equal(message.turn.progress.argumentChars,2048);
   assert.equal(message.turn.startedAt,1000);
-  assert.equal(message.parts?.length??0,0);
+  assert.deepEqual(message.parts.map(part => part.kind), ["tool_draft"]);
+});
+
+test("replayed progress and parallel tool starts preserve the original chronology", () => {
+  const replay = productionReplay();
+  const rows = [
+    ["content_delta_batch", { text: "Before" }],
+    ["model_tool_progress", { step: 0, index: 0, name: "write_file", call_id: "a" }],
+    ["content_delta_batch", { text: "Between" }],
+    ["model_tool_progress", { step: 0, index: 1, name: "write_file", call_id: "b" }],
+    ["tool_started", { call_id: "b", name: "write_file" }],
+    ["tool_started", { call_id: "a", name: "write_file" }],
+    ["tool_completed", { call_id: "a", name: "write_file", ok: true }],
+  ].map(([event_type, data], sequence) => ({ run_id: "r", sequence, event_type, data }));
+  const parts = replay([], rows, "r")[0].parts;
+  assert.deepEqual(parts.map(part => part.kind), ["text", "tool", "text", "tool"]);
+  assert.equal(parts[1].tool.call_id, "a");
+  assert.equal(parts[3].tool.call_id, "b");
 });

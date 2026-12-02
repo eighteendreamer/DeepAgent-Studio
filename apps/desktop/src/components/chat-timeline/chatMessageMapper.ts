@@ -150,7 +150,10 @@ function mapAssistantPart(part: MessagePart, messageIndex: number, partIndex: nu
     return { kind: "reasoning", id: `${messageKey}-p${partIndex}-reasoning`, text: part.text };
   }
   if (part.kind === "tool") {
-    return { kind: "tool", id: `tool-${part.tool.call_id || `${messageIndex}-${partIndex}`}`, tool: part.tool };
+    return { kind: "tool", id: part.timelineId ? `${messageKey}-${part.timelineId}` : `tool-${part.tool.call_id || `${messageIndex}-${partIndex}`}`, tool: part.tool };
+  }
+  if (part.kind === "tool_draft") {
+    return { kind: "tool_draft", id: `${messageKey}-${part.timelineId}`, progress: part.progress };
   }
   if (!part.text.trim()) return null;
   return {

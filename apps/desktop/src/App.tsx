@@ -1,6 +1,7 @@
 import { mapConversationPart } from "./components/chat-timeline/conversationParts";
 import { DictationStatus } from "./components/DictationStatus";
 import { mergeSubagentEvent } from "./components/chat-timeline/subagentData";
+import { syncFileDraftParts, upsertTimelineTool } from "./components/chat-timeline/orderedToolParts";
 import {
   adoptConversationModePreview,
   settlePlanPreview,
@@ -385,33 +386,7 @@ function replayRunEvents(base: ChatMessage[], events: StoredRunEvent[], runId: s
   };
   const upsertTool = (patch: Partial<ToolCall> & { call_id: string; name?: string }) => {
     const assistant = ensureAssistant();
-    const parts = assistant.parts ? [...assistant.parts] : [];
-    const index = parts.findIndex((part) => part.kind === "tool" && part.tool.call_id === patch.call_id);
-    if (index >= 0) {
-      const previous = parts[index];
-      if (previous.kind === "tool") {
-        parts[index] = { kind: "tool", tool: { ...previous.tool, ...patch } };
-      }
-    } else {
-      parts.push({
-        kind: "tool",
-        tool: {
-          call_id: patch.call_id,
-          name: patch.name ?? "tool",
-          args: patch.args ?? "",
-          status: patch.status ?? "running",
-          durationMs: patch.durationMs,
-          detail: patch.detail,
-          output: patch.output,
-          images: patch.images,
-          toolKind: patch.toolKind,
-          filePath: patch.filePath,
-          summary: patch.summary,
-          meta: patch.meta,
-        },
-      });
-    }
-    assistant.parts = parts;
+    assistant.parts = upsertTimelineTool(assistant.parts ?? [], patch.call_id, patch);
   };
   let subagentActivity: ChatMessage["turn"];
   for (const event of events) {
@@ -419,6 +394,7 @@ function replayRunEvents(base: ChatMessage[], events: StoredRunEvent[], runId: s
     if (["model_request_started","model_attempt_reset","model_tool_progress","tool_started","tool_blocked","verification_started","reasoning_delta_batch","content_delta_batch"].includes(event.event_type)) {
       const assistant = ensureAssistant();
       assistant.turn = projectTurnProgress(assistant.turn,event.event_type,data,event.timestamp);
+      assistant.parts = syncFileDraftParts(assistant.parts ?? [], assistant.turn, event.event_type);
     }
     if (event.event_type === "subagent_started" || event.event_type === "subagent_completed" || event.event_type === "subagent_cancelled") {
       const assistant = ensureAssistant();
@@ -1784,32 +1760,8 @@ export function App() {
 
       // Insert or update a tool part keyed by call_id, preserving its position.
       const upsertTool = (callId: string, patch: Partial<ToolCall> & { name?: string }) => {
-        mutateParts((parts) => {
-          const idx = parts.findIndex((p) => p.kind === "tool" && p.tool.call_id === callId);
-          if (idx >= 0) {
-            const prevTool = (parts[idx] as { kind: "tool"; tool: ToolCall }).tool;
-            parts[idx] = { kind: "tool", tool: { ...prevTool, ...patch } };
-          } else {
-            parts.push({
-              kind: "tool",
-              tool: {
-                call_id: callId,
-                name: patch.name ?? "tool",
-                args: patch.args ?? "",
-                status: patch.status ?? "running",
-                durationMs: patch.durationMs,
-                detail: patch.detail,
-                output: patch.output,
-                images: patch.images,
-                toolKind: patch.toolKind,
-                filePath: patch.filePath,
-                summary: patch.summary,
-                meta: patch.meta,
-              },
-            });
-          }
-          return parts;
-        }, patch.status === "running" || patch.status === "blocked" ? "working" : undefined);
+        mutateParts((parts) => upsertTimelineTool(parts, callId, patch),
+          patch.status === "running" || patch.status === "blocked" ? "working" : undefined);
       };
 
       // Fold each physical request into the turn aggregate, while retaining the
@@ -1869,7 +1821,7 @@ export function App() {
           const lastIdx = next.length - 1;
           if (lastIdx < 0 || next[lastIdx].role !== "assistant") return prev;
           const msg = next[lastIdx];
-          const parts = msg.parts ? [...msg.parts] : [];
+          const parts = (msg.parts ?? []).filter(part => part.kind !== "tool_draft");
           // Only `tool_completed` closes a tool card, and a run can end without
           // one (cancelled mid-tool, dropped event stream, a tool that never
           // returns). Without this the card spins forever on a finished run.
@@ -2043,7 +1995,9 @@ export function App() {
             const last = previous[previous.length-1];
             if (last?.role !== "assistant") return previous;
             const turn = projectTurnProgress(last.turn,event.type,event,Date.now());
-            return turn === last.turn ? previous : [...previous.slice(0,-1),{...last,turn}];
+            if (turn === last.turn) return previous;
+            const parts = syncFileDraftParts(last.parts ?? [], turn, event.type);
+            return [...previous.slice(0,-1),{...last,turn,parts}];
           });
         }
         switch (event.type) {
