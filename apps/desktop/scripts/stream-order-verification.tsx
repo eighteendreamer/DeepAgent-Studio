@@ -18,6 +18,7 @@ function Fixture() {
   const [stage, setStage] = useState(0);
   const [count, setCount] = useState(999);
   const [store] = useState(() => new ProcessDisclosureStore());
+  const [startedAt] = useState(Date.now);
   useEffect(() => {
     if (stage !== 1) return;
     const timer = window.setInterval(() => setCount(value => value + 137), 150);
@@ -27,7 +28,7 @@ function Fixture() {
     const parts: MessagePart[] = [{ kind: "text", text: "① 我会先读取文件，再写入页面。" }];
     parts.push({ kind: "tool", tool: { call_id: "read", name: "read_file", args: '{"path":"example.html"}', status: "ok", output: { content: "旧内容" } } });
     parts.push({ kind: "reasoning", text: "② 已读取文件，准备生成页面。" });
-    let activity: ChatMessage["turn"] = { id: "order-fixture", phase: stage === 3 ? "settled" : "working", generation: 0 };
+    let activity: ChatMessage["turn"] = { id: "order-fixture", phase: stage === 3 ? "settled" : "working", generation: 0, startedAt };
     let ordered = parts;
     if (stage >= 1) {
       const progressActivity = projectTurnProgress({ ...activity, phase: "working" }, "model_tool_progress", {
@@ -46,7 +47,7 @@ function Fixture() {
       { id: "fixture-user", role: "user", content: "验证文件生成和正文顺序", turn: activity },
       { id: "fixture-answer", role: "assistant", content: "", parts: ordered, turn: activity },
     ]))[0];
-  }, [stage, count]);
+  }, [stage, count, startedAt]);
   return <ProcessStoreContext.Provider value={store}>
     <main className="mx-auto max-w-3xl p-6">
       <div className="mb-6 flex gap-2">

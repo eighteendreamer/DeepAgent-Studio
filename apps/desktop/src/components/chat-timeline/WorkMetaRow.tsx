@@ -1,7 +1,10 @@
+import { useEffect, useState } from "react";
 import { WorkingOrb } from "./WorkingOrb";
 import { formatMs } from "./format";
+import { progressLabel, type TurnActivity } from "./processDisclosure";
 import { CollapseChevron } from "./CollapseBlurPanel";
 import { Button } from "../shadcn/button";
+import { RollingNumber } from "../arc/input/input";
 
 export function WorkMetaRow({
   processing,
@@ -20,12 +23,13 @@ export function WorkMetaRow({
 }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (!processing || !activity?.startedAt) return;
+    if (!processing || activity?.startedAt === undefined) return;
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()),1000);
     return () => window.clearInterval(timer);
   },[processing,activity?.startedAt]);
-  const elapsed = processing ? activity?.startedAt ? Math.max(0,now-activity.startedAt) : 0 : totalMs;
+  const elapsed = processing ? activity?.startedAt !== undefined ? Math.max(0,now-activity.startedAt) : 0 : totalMs;
+  const seconds = Math.floor(elapsed / 1000);
   return (
     <Button
       variant="ghost"
@@ -41,10 +45,12 @@ export function WorkMetaRow({
       <span role={processing ? "status" : undefined}>{processing ? progressLabel(activity?.progress) : "深度探索"}</span>
       {processing && activity?.progress?.kind === "tool_arguments" && !!activity.progress.argumentChars &&
         <span className="text-xs font-normal tabular-nums">已接收 {activity.progress.argumentChars.toLocaleString()} 字符</span>}
-      {elapsed > 0 && <span className="text-[12px] font-normal text-text-secondary">{formatMs(elapsed)}</span>}
+      {(processing || elapsed > 0) && <span data-elapsed-time
+        className="inline-flex min-w-[3ch] shrink-0 items-baseline text-[12px] font-normal tabular-nums text-text-secondary"
+        aria-label={processing ? `${seconds} 秒` : undefined}>
+        {processing ? <span aria-hidden="true"><RollingNumber word={String(seconds)} fast />s</span> : formatMs(elapsed)}
+      </span>}
       {collapsible && <CollapseChevron open={expanded} className="opacity-45 group-hover:opacity-80" />}
     </Button>
   );
 }
-import { useEffect, useState } from "react";
-import { progressLabel, type TurnActivity } from "./processDisclosure";
