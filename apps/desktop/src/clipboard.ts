@@ -10,3 +10,28 @@ export async function writeClipboardText(text: string): Promise<void> {
     if (!document.execCommand("copy")) throw new Error("剪贴板写入失败");
   } finally { textarea.remove(); }
 }
+
+/** Preserve both representations; never report rich copying after text-only fallback. */
+export async function writeClipboardHtml(html: string, text: string): Promise<void> {
+  if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({
+        "text/html": new Blob([html], { type: "text/html" }),
+        "text/plain": new Blob([text], { type: "text/plain" }),
+      })]);
+      return;
+    } catch { /* Older WebViews may support the legacy rich copy event instead. */ }
+  }
+  let copied = false;
+  const onCopy = (event: ClipboardEvent) => {
+    if (!event.clipboardData) return;
+    event.clipboardData.setData("text/html", html);
+    event.clipboardData.setData("text/plain", text);
+    event.preventDefault();
+    copied = true;
+  };
+  document.addEventListener("copy", onCopy);
+  try {
+    if (!document.execCommand("copy") || !copied) throw new Error("无法复制带样式的表格，请重试");
+  } finally { document.removeEventListener("copy", onCopy); }
+}

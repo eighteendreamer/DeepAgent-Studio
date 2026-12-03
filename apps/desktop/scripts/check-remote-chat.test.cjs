@@ -156,6 +156,7 @@ test('Markdown dispatch renders Mermaid as a lazy diagram and keeps tables scrol
   loaded.require = id => {
     if (id === 'react') return { useMemo: fn => fn(), lazy: load => ({ load }), Suspense: 'Suspense' };
     if (id === './messageTargets') return { isFileReference: () => false };
+    if (id === './MarkdownTable') return { MarkdownTable: 'MarkdownTable' };
     if (id.startsWith('./')) return {};
     return native(id);
   };
@@ -164,5 +165,5 @@ test('Markdown dispatch renders Mermaid as a lazy diagram and keeps tables scrol
   const diagram = handlers.code({ className: 'language-mermaid', children: 'graph TD; A-->B\n' });
   assert.equal(diagram.type, 'Suspense');
   assert.equal(diagram.props.children.props.content, 'graph TD; A-->B');
-  assert.match(handlers.table({ children: 'cells' }).props.className, /overflow-x-auto/);
+  assert.equal(handlers.table({ children: 'cells' }).type, 'MarkdownTable');
 });

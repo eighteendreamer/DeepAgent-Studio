@@ -4,6 +4,7 @@ import { SiteCardBlock } from "./SiteCardBlock";
 import { SlashPanelBlock } from "./SlashPanelBlock";
 import { isFileReference } from "./messageTargets";
 import { Button } from "./shadcn/button";
+import { MarkdownTable } from "./MarkdownTable";
 
 const EChartsBlock = lazy(() =>
   import("./EChartsBlock").then((module) => ({ default: module.EChartsBlock })),
@@ -108,14 +109,8 @@ function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
       // Fenced blocks provide their own surface, including charts and code <pre>.
       return <>{children}</>;
     },
-    table({ children, ...props }: any) {
-      return (
-        <div className="my-5 w-full max-w-full overflow-x-auto">
-          <table className="w-full text-left text-[14px] m-0" {...props}>
-            {children}
-          </table>
-        </div>
-      );
+    table({ node: _node, children, ...props }: any) {
+      return <MarkdownTable {...props}>{children}</MarkdownTable>;
     },
     thead({ children, ...props }: any) {
       return (
