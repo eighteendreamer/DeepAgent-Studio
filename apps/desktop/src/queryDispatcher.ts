@@ -7,6 +7,7 @@ const READS = new Set([
   "harness_providers_list", "harness_models_list", "harness_active_models", "harness_model_selection",
   "list_sessions", "list_projects", "get_active_project", "list_plugins", "list_mcp_servers",
   "get_sidebar_preferences",
+  "list_archived_conversations", "get_usage_statistics", "get_session_usage_totals",
 ]);
 
 /** Share in-flight reads, never retain settled responses. A mutation fences

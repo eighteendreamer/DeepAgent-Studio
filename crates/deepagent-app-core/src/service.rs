@@ -6,6 +6,10 @@
 
 use std::str::FromStr;
 
+#[cfg(test)]
+#[path = "service/query_performance_tests.rs"]
+mod query_performance_tests;
+
 use deepagent_core::clock::{Clock, SystemClock};
 use deepagent_core::error::{CoreError, Result};
 use deepagent_core::id::{SessionId, TaskId};
@@ -1051,39 +1055,10 @@ impl AppService {
         // File-change receipts are intentionally excluded from model history.
         // Hydrate only existing cards, keyed by both owning run and call id, so
         // rewound/forked history cannot acquire a later workspace change.
-        for run_id in run_ids.values() {
-            let completions = RunStore::new(&self.db).tool_completions(run_id)?;
-            for event in completions {
-                if event.data.get("ok").and_then(|v| v.as_bool()) != Some(true) {
-                    continue;
-                }
-                let Some(call_id) = event.data.get("call_id").and_then(|v| v.as_str()) else {
-                    continue;
-                };
-                let Some(change) = event.data.pointer("/meta/client_metadata/file_change") else {
-                    continue;
-                };
-                for message in messages
-                    .iter_mut()
-                    .filter(|message| message.turn.as_ref().is_some_and(|turn| &turn.id == run_id))
-                {
-                    for part in &mut message.parts {
-                        if let ConversationPartDto::Tool {
-                            call_id: id,
-                            status,
-                            meta,
-                            ..
-                        } = part
-                        {
-                            if id == call_id && status == "ok" {
-                                let metadata = meta.get_or_insert_with(|| serde_json::json!({}));
-                                metadata["client_metadata"]["file_change"] = change.clone();
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        hydrate_file_change_receipts(
+            &mut messages,
+            RunStore::new(&self.db).tool_completions_for_session(session_id)?,
+        );
 
         messages.retain(|m| {
             if m.role != "assistant" {
@@ -1370,6 +1345,59 @@ fn summarize_output(output: &serde_json::Value) -> String {
     } else {
         let truncated: String = one_line.chars().take(MAX).collect();
         format!("{truncated}…")
+    }
+}
+
+/// A projection-local index, discarded after hydration. Matching both run and
+/// call identity preserves rewind/fork isolation without an N-by-N card scan.
+fn hydrate_file_change_receipts(
+    messages: &mut [ConversationMessageDto],
+    completions: Vec<deepagent_persistence::run_store::StoredRunEvent>,
+) {
+    let mut cards = std::collections::HashMap::<(String, String), Vec<(usize, usize)>>::new();
+    for (message_index, message) in messages.iter().enumerate() {
+        let Some(turn) = &message.turn else {
+            continue;
+        };
+        for (part_index, part) in message.parts.iter().enumerate() {
+            if let ConversationPartDto::Tool {
+                call_id, status, ..
+            } = part
+            {
+                if status == "ok" {
+                    cards
+                        .entry((turn.id.clone(), call_id.clone()))
+                        .or_default()
+                        .push((message_index, part_index));
+                }
+            }
+        }
+    }
+    for event in completions {
+        if event.data.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+            continue;
+        }
+        let Some(call_id) = event
+            .data
+            .get("call_id")
+            .and_then(serde_json::Value::as_str)
+        else {
+            continue;
+        };
+        let Some(change) = event.data.pointer("/meta/client_metadata/file_change") else {
+            continue;
+        };
+        let Some(positions) = cards.get(&(event.run_id, call_id.to_string())) else {
+            continue;
+        };
+        for &(message_index, part_index) in positions {
+            if let ConversationPartDto::Tool { meta, .. } =
+                &mut messages[message_index].parts[part_index]
+            {
+                let metadata = meta.get_or_insert_with(|| serde_json::json!({}));
+                metadata["client_metadata"]["file_change"] = change.clone();
+            }
+        }
     }
 }
 

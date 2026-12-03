@@ -1044,6 +1044,19 @@ impl<'db> RunStore<'db> {
         })
     }
 
+    /// Batch tool receipts for one session, excluding unrelated streamed output.
+    pub fn tool_completions_for_session(&self, session_id: &str) -> Result<Vec<StoredRunEvent>> {
+        self.db.with_conn(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT e.run_id,e.sequence,e.timestamp,e.phase,e.status,e.event_type,e.data
+                 FROM runs r JOIN run_events e ON e.run_id=r.id
+                 WHERE r.session_id=?1 AND e.event_type='tool_completed' ORDER BY e.run_id,e.sequence"
+            ).map_err(map_sqlite)?;
+            let rows = statement.query_map([session_id], run_event_from_row).map_err(map_sqlite)?;
+            rows.map(|row| row.map_err(map_sqlite)).collect()
+        })
+    }
+
     /// Read one parent's child lifecycle without loading unrelated deltas.
     pub fn subagent_events(&self, run_id: &str) -> Result<Vec<StoredRunEvent>> {
         self.db.with_conn(|conn| {

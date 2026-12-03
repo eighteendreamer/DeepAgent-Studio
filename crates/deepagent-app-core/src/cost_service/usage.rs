@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use deepagent_core::error::{CoreError, Result};
 use deepagent_persistence::{
-    cost_store::{CostStore, UsageLedgerRow},
+    cost_store::{CostStore, UsageLedgerRow, UsageWindow},
     Database,
 };
 use jiff::{tz::TimeZone, Timestamp};
@@ -109,18 +109,53 @@ impl CostService {
         }
         let zone = TimeZone::get(timezone)
             .map_err(|e| CoreError::invalid(format!("usage timezone: {e}")))?;
-        let mut days: BTreeMap<String, BTreeMap<String, UsageTotals>> = BTreeMap::new();
-        for row in CostStore::new(&self.db).usage_rows(None, start, end, None)? {
-            let date = Timestamp::from_millisecond(row.timestamp)
-                .map_err(|e| CoreError::invalid(format!("usage timestamp: {e}")))?
+        let timestamp = |value| {
+            Timestamp::from_millisecond(value)
+                .map_err(|error| CoreError::invalid(format!("usage timestamp: {error}")))
+        };
+        let mut date = timestamp(start)?.to_zoned(zone.clone()).date();
+        let mut windows = Vec::new();
+        loop {
+            let next = date
+                .tomorrow()
+                .map_err(|error| CoreError::invalid(format!("usage date: {error}")))?;
+            let boundary = next
                 .to_zoned(zone.clone())
-                .date()
-                .to_string();
-            days.entry(date)
-                .or_default()
-                .entry(row.model.clone())
-                .or_default()
-                .add(&row, UsageBuckets::new(&row));
+                .map_err(|error| CoreError::invalid(format!("usage day boundary: {error}")))?
+                .timestamp()
+                .as_millisecond();
+            let began = date
+                .to_zoned(zone.clone())
+                .map_err(|error| CoreError::invalid(format!("usage day boundary: {error}")))?
+                .timestamp()
+                .as_millisecond()
+                .max(start);
+            if began < boundary.min(end) {
+                windows.push(UsageWindow {
+                    date: date.to_string(),
+                    start: began,
+                    end: boundary.min(end),
+                });
+            }
+            if boundary >= end {
+                break;
+            }
+            date = next;
+        }
+        let mut days: BTreeMap<String, BTreeMap<String, UsageTotals>> = BTreeMap::new();
+        for row in CostStore::new(&self.db).usage_summaries(&windows)? {
+            days.entry(row.date).or_default().insert(
+                row.model,
+                UsageTotals {
+                    input: row.input,
+                    output: row.output,
+                    cache_read: row.cache_read,
+                    cache_miss: row.cache_miss,
+                    cache_write: row.cache_write,
+                    cost_usd: row.cost_usd,
+                    unpriced_requests: row.unpriced_requests,
+                },
+            );
         }
         Ok(days
             .into_iter()
@@ -132,6 +167,77 @@ impl CostService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn calendar_windows_match_per_request_projection_across_dst_and_skipped_dates() {
+        let db = std::sync::Arc::new(Database::open_in_memory().unwrap());
+        db.with_conn(|connection| {
+            connection
+                .execute(
+                    "INSERT INTO sessions(id,created_at,updated_at) VALUES('calendar',1,1)",
+                    [],
+                )
+                .unwrap();
+            Ok(())
+        })
+        .unwrap();
+        for (zone, start, end) in [
+            (
+                "America/New_York",
+                "2026-03-07T12:00:00Z",
+                "2026-03-10T12:00:00Z",
+            ),
+            (
+                "America/New_York",
+                "2026-10-31T12:00:00Z",
+                "2026-11-03T12:00:00Z",
+            ),
+            (
+                "Pacific/Apia",
+                "2011-12-29T01:00:00Z",
+                "2012-01-01T23:00:00Z",
+            ),
+        ] {
+            let start = start.parse::<Timestamp>().unwrap().as_millisecond();
+            let end = end.parse::<Timestamp>().unwrap().as_millisecond();
+            db.with_conn(|connection| {
+                connection.execute("DELETE FROM costs",[]).unwrap();
+                let mut statement=connection.prepare("INSERT INTO costs(session_id,timestamp,model,input_tokens,output_tokens,cache_hit_tokens,cache_miss_tokens,total_tokens,cost_usd) VALUES('calendar',?1,'m',100,10,20,80,110,NULL)").unwrap();
+                for at in (start..end).step_by(3_600_000) { statement.execute([at]).unwrap(); }
+                Ok(())
+            }).unwrap();
+            let timezone = TimeZone::get(zone).unwrap();
+            let mut reference = BTreeMap::<String, UsageTotals>::new();
+            for row in CostStore::new(&db)
+                .usage_rows(None, start, end, None)
+                .unwrap()
+            {
+                let date = Timestamp::from_millisecond(row.timestamp)
+                    .unwrap()
+                    .to_zoned(timezone.clone())
+                    .date()
+                    .to_string();
+                reference
+                    .entry(date)
+                    .or_default()
+                    .add(&row, UsageBuckets::new(&row));
+            }
+            let actual = CostService::new(db.clone())
+                .daily_usage(start, end, zone)
+                .unwrap();
+            let actual = actual
+                .into_iter()
+                .map(|day| (day.date, serde_json::to_value(&day.models["m"]).unwrap()))
+                .collect::<BTreeMap<_, _>>();
+            let reference = reference
+                .into_iter()
+                .map(|(date, counts)| (date, serde_json::to_value(counts).unwrap()))
+                .collect::<BTreeMap<_, _>>();
+            assert_eq!(
+                actual, reference,
+                "calendar boundaries must retain request-level semantics in {zone}"
+            );
+        }
+    }
     #[test]
     fn daily_projection_books_tool_continuations_on_the_turn_day_once() {
         use deepagent_core::{

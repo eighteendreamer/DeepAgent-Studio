@@ -2,6 +2,8 @@
 
 日期：2026-12-03。范围：Tauri 桌面端共享查询边界、设置数据读取、会话侧栏、历史对话投影及模型列表。没有修改 GPUI、权限策略或 MCP 探活策略。
 
+后续进展见 [归档、统计与历史查询第二批](2026-12-03-archive-usage-history-performance.md)：归档窗口化、用量流式聚合、历史收据批量回显，以及桌面完整历史分页仍需处理的边界。
+
 ## 参考与方法
 
 查阅 [KeyNest](https://github.com/eighteendreamer/KeyNest) 的 `c3fab1d22e1406f90c70c2924e8867401b1a62a8`，包括 `docs/architecture.md`、`src-tauri/src/domain/search.rs`、`src-tauri/src/application/vault.rs`、`src-tauri/tests/search.rs`、`scripts/test-desktop.mjs`。参考点是有界查询、明确的数据更新边界、万条合成数据基准、自动化交互验收。密码库的解锁期索引不能直接作为聊天事件缓存使用，本轮继续以既有数据库、事件账本和前端 store 为唯一数据来源。

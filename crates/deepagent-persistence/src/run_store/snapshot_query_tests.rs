@@ -130,3 +130,55 @@ fn snapshot_query_uses_type_index_and_avoids_loading_ten_thousand_deltas() {
     timings.sort_by(f64::total_cmp);
     println!("snapshot_query_10k full_ms={full_ms:.3} full_bytes={full_bytes} filtered_p50_ms={:.3} filtered_p95_ms={:.3}", timings[49], timings[94]);
 }
+
+#[test]
+fn session_tool_receipts_exclude_other_sessions_and_streamed_deltas() {
+    let db = fixture();
+    db.with_conn(|c| {
+        c.execute(
+            "INSERT INTO sessions(id,created_at,updated_at) VALUES('other',1,1)",
+            [],
+        )
+        .unwrap();
+        Ok(())
+    })
+    .unwrap();
+    let store = RunStore::new(&db);
+    for (run, session) in [
+        ("a", "snapshot-session"),
+        ("b", "snapshot-session"),
+        ("foreign", "other"),
+    ] {
+        store.create(run, session, None, 1).unwrap();
+        store
+            .append_event(
+                run,
+                1,
+                "running_turn",
+                "ready",
+                "tool_completed",
+                &serde_json::json!({"call_id":"reused","ok":true}),
+            )
+            .unwrap();
+        store
+            .append_event(
+                run,
+                2,
+                "running_turn",
+                "ready",
+                "text_delta",
+                &serde_json::json!({"text":"unrelated"}),
+            )
+            .unwrap();
+    }
+    let rows = store
+        .tool_completions_for_session("snapshot-session")
+        .unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|row| row.run_id.as_str())
+            .collect::<Vec<_>>(),
+        ["a", "b"]
+    );
+    assert!(rows.iter().all(|row| row.event_type == "tool_completed"));
+}

@@ -66,9 +66,8 @@ impl ArchiveService {
     pub fn archived_ids(&self) -> Result<HashSet<String>> {
         // A corrupt display body must not reopen a hidden execution identity.
         Ok(DocumentStore::new(&self.db)
-            .list(ARCHIVE_COLLECTION)?
+            .ids(ARCHIVE_COLLECTION)?
             .into_iter()
-            .map(|document| document.id)
             .collect())
     }
 

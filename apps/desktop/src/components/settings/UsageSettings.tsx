@@ -13,7 +13,7 @@ import { getUsageStatistics } from "../../api";
 import { formatUsd, formatTokens } from "../chat-timeline/format";
 import { UsageTrendChart } from "./UsageTrendChart";
 import {
-  dailyUsage, localUsageDate, shiftUsageDate, sumUsage,
+  dailyUsage, localUsageDate, modelUsageTotals, shiftUsageDate, sumUsage,
   usageRange, usageTrend, type UsageDay, type UsagePeriod,
 } from "./usageStatistics";
 import "./UsageSettings.css";
@@ -67,6 +67,7 @@ export function UsageSettings() {
   const [selectedDate, setSelectedDate] = useState(today);
   const [days, setDays] = useState<UsageDay[]>([]);
   const [failed, setFailed] = useState(false);
+  const [modelPage, setModelPage] = useState(0);
   useEffect(() => {
     if (!visible) return;
     let alive = true;
@@ -89,9 +90,10 @@ export function UsageSettings() {
   const annualDays = useMemo(() => annualPoints.map(point => ({ date: point.date, count: point.total })), [annualPoints]);
   const annualTotal = useMemo(() => sumUsage(annualPoints).total, [annualPoints]);
   const selectedDay = annualPoints.find(point => point.date === selectedDate)!;
-  const modelTotals = useMemo(() => models.filter(key => selectedModel === null || key === selectedModel)
-    .map(key => ({ key, ...sumUsage(dailyUsage(days, range, key)) }))
-    .filter(row => row.total > 0).sort((a, b) => b.total - a.total), [days, range, models, selectedModel]);
+  const modelTotals = useMemo(() => modelUsageTotals(days, range, selectedModel), [days, range, selectedModel]);
+  useEffect(() => setModelPage(0), [days, range, selectedModel]);
+  const modelPageCount = Math.max(1, Math.ceil(modelTotals.length / 100));
+  const currentModelPage = Math.min(modelPage, modelPageCount - 1);
   const chartLabels = useMemo(() => ({ total: t("settings.usage.total"),
     summary: t("settings.usage.chartSummary"),
     error: t("settings.usage.chartError") }), [t]);
@@ -207,13 +209,18 @@ export function UsageSettings() {
           <thead><tr><th scope="col">{t("settings.usage.rangeModels")}</th>
             {["tokenUsage", "input", "output", "dayCache", "cacheMiss", "cacheRate", "estimatedCost"].map(key =>
               <th key={key} scope="col">{t(`settings.usage.${key}`)}</th>)}</tr></thead>
-          <tbody>{modelTotals.map(item => <tr key={item.key}>
+          <tbody>{modelTotals.slice(currentModelPage * 100, (currentModelPage + 1) * 100).map(item => <tr key={item.key}>
             <th scope="row" title={item.key}>{item.key}</th>
             {[item.total, item.input, item.output, item.cacheRead, item.cacheMiss].map((value, index) =>
               <td key={index}>{formatTokens(value)}</td>)}
             <td>{percent(item.cacheRead, item.input)}</td><td>{cost(item)}</td>
           </tr>)}</tbody>
         </table></div>
+        {modelPageCount > 1 && <nav className="mt-3 flex items-center justify-end gap-3" aria-label={t("settings.usage.rangeModels")}>
+          <Button variant="outline" size="sm" aria-label="上一页" disabled={currentModelPage === 0} onClick={() => setModelPage(currentModelPage - 1)}>←</Button>
+          <span className="text-xs tabular-nums">{currentModelPage + 1} / {modelPageCount}</span>
+          <Button variant="outline" size="sm" aria-label="下一页" disabled={currentModelPage + 1 === modelPageCount} onClick={() => setModelPage(currentModelPage + 1)}>→</Button>
+        </nav>}
       </section>
     </div>
     <footer className="usage-footnote"><Info className="size-3.5 shrink-0" />

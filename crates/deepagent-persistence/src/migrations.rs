@@ -565,6 +565,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/029_official_usd_prices.sql"),
     // V30: bounded typed projections from the canonical run event ledger.
     "CREATE INDEX IF NOT EXISTS idx_run_events_run_type_seq ON run_events(run_id,event_type,sequence DESC);",
+    // V31: skip streamed model deltas when joining the existing usage receipts.
+    "CREATE INDEX IF NOT EXISTS idx_run_events_usage_receipts ON run_events(run_id) WHERE event_type='model_call_usage';",
 ];
 
 #[path = "migrations/timestamps.rs"]

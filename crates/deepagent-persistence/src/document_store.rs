@@ -219,6 +219,19 @@ impl<'db> DocumentStore<'db> {
         )
     }
 
+    /// Read only namespaced identities, without display bodies or embeddings.
+    pub fn ids(&self, collection: &str) -> Result<Vec<String>> {
+        self.db.with_conn(|connection| {
+            let mut statement = connection
+                .prepare("SELECT id FROM documents WHERE collection=?1 ORDER BY id")
+                .map_err(map_sqlite)?;
+            let rows = statement
+                .query_map([collection], |row| row.get(0))
+                .map_err(map_sqlite)?;
+            rows.map(|row| row.map_err(map_sqlite)).collect()
+        })
+    }
+
     /// List all documents in a collection (insertion-stable by created_at).
     pub fn list(&self, collection: &str) -> Result<Vec<Document>> {
         self.db.with_conn(|c| {
@@ -650,5 +663,21 @@ mod tests {
         let v = vec![1.0_f32, -2.5, 3.125, 0.0];
         let bytes = encode_vec(&v);
         assert_eq!(decode_vec(&bytes), v);
+    }
+
+    #[test]
+    fn identity_queries_do_not_decode_large_or_invalid_display_bodies_and_embeddings() {
+        let db = Database::open_in_memory().unwrap();
+        db.with_conn(|c| {
+            c.execute("INSERT INTO documents(id,collection,body,embedding,created_at,updated_at) VALUES('hidden','archived_conversations',?1,X'FF',1,1)", ["x".repeat(1024*1024)]).unwrap();
+            Ok(())
+        }).unwrap();
+        assert_eq!(
+            DocumentStore::new(&db)
+                .ids("archived_conversations")
+                .unwrap(),
+            ["hidden"]
+        );
+        assert!(DocumentStore::new(&db).ids("other").unwrap().is_empty());
     }
 }

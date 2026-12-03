@@ -12,6 +12,7 @@ const implementation = { exports: {} };
 new Function("exports", "module", outputText)(implementation.exports, implementation);
 const { sumUsage, usageRange, previousUsageRange, dailyUsage, usageTrend,
   emptyCounts, shiftUsageDate, localUsageDate } = implementation.exports;
+const { modelUsageTotals } = implementation.exports;
 
 const priced = { input: 100, output: 40, cacheRead: 60, cacheMiss: 40,
   cacheWrite: 20, costUsd: 0.001, unpricedRequests: 0 };
@@ -51,4 +52,27 @@ test("monthly chart keeps the same tokens and cost as the selected daily range",
   assert.equal(monthly[0].date, "2026-01");
   assert.deepEqual(sumUsage(monthly), sumUsage(daily));
   assert.deepEqual(usageTrend(daily, false), daily);
+});
+
+test("model summaries match daily totals, including unpriced and missing models", () => {
+  const range = { start: "2026-11-18", end: "2026-11-19" };
+  const summary = modelUsageTotals(days, range, null);
+  for (const row of summary) assert.deepEqual(row, { key: row.key, ...sumUsage(dailyUsage(days, range, row.key)) });
+  assert.equal(modelUsageTotals(days, range, "private-model")[0].costUsd, null);
+  assert.deepEqual(modelUsageTotals(days, range, "missing"), []);
+  assert.deepEqual(modelUsageTotals(days, { start: "2027-01-01", end: "2027-01-02" }, null), []);
+});
+
+test("ten thousand model summaries visit each stored model only once", () => {
+  let reads = 0;
+  const models = {};
+  for (let i = 0; i < 10_000; i++) Object.defineProperty(models, `m${i}`, {
+    enumerable: true, get() { reads++; return priced; },
+  });
+  const started = performance.now();
+  const summary = modelUsageTotals([{date:"2026-11-18",models}], {start:"2026-11-18",end:"2026-11-19"}, null);
+  assert.equal(summary.length, 10_000);
+  assert.equal(reads, 10_000);
+  assert.equal(summary.reduce((sum,row)=>sum+row.total,0), 1_400_000);
+  console.log(JSON.stringify({model_summary_10k_ms:performance.now()-started}));
 });

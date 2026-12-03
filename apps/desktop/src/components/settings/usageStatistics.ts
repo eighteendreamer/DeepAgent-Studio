@@ -50,6 +50,20 @@ export function dailyUsage(days: readonly UsageDay[], range: UsageRange, model: 
   return result;
 }
 
+/** One pass over stored day/model buckets, without filling an empty calendar
+ * and rebuilding the date map separately for every model in the ledger. */
+export function modelUsageTotals(days: readonly UsageDay[], range: UsageRange, model: string | null): (UsageCounts & {key: string; total: number})[] {
+  const totals = new Map<string, ReturnType<typeof sumUsage>>();
+  for (const day of days) {
+    if (day.date < range.start || day.date > range.end) continue;
+    const entries = model === null ? Object.entries(day.models)
+      : Object.prototype.hasOwnProperty.call(day.models, model) ? [[model, day.models[model]] as const] : [];
+    for (const [key, counts] of entries) totals.set(key, sumUsage([totals.get(key) ?? emptyCounts(), counts]));
+  }
+  return [...totals].map(([key, counts]) => ({ key, ...counts }))
+    .filter(row => row.total > 0).sort((a, b) => b.total - a.total || a.key.localeCompare(b.key));
+}
+
 export function usageTrend(points: readonly UsagePoint[], monthly: boolean): UsagePoint[] {
   if (!monthly) return [...points];
   const months = new Map<string, UsageCounts[]>();
