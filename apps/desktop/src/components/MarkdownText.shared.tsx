@@ -109,8 +109,8 @@ function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
       // Fenced blocks provide their own surface, including charts and code <pre>.
       return <>{children}</>;
     },
-    table({ node: _node, children, ...props }: any) {
-      return <MarkdownTable {...props}>{children}</MarkdownTable>;
+    table({ node, children, ...props }: any) {
+      return <MarkdownTable {...props} sourceStart={node?.position?.start?.offset} sourceEnd={node?.position?.end?.offset}>{children}</MarkdownTable>;
     },
     thead({ children, ...props }: any) {
       return (

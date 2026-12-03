@@ -671,6 +671,7 @@
       "edit": "Edit",
       "delete": "Delete",
       "testConnection": "Test connection",
+      "testConnected": "Connected, {{count}} tools",
       "refreshStatus": "Refresh status",
       "statusConnected": "Connected",
       "statusFailed": "Failed",

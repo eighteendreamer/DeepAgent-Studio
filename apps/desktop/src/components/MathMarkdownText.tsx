@@ -1,6 +1,7 @@
 import { memo, useEffect, useState } from "react";
 import { MarkdownLoading } from "./MarkdownLoading";
 import { isFileReference } from "./messageTargets";
+import { MarkdownTableSource } from "./MarkdownTable";
 
 import {
   useMarkdownComponents,
@@ -76,14 +77,16 @@ export const MathMarkdownText = memo(function MathMarkdownText({
 
   return (
     <div className={markdownBodyClass(tone, className)}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[rehypeKatex]}
-        components={components}
-        urlTransform={(value, key) => key === "href" && onOpenUrl && isFileReference(value) ? value : runtime.defaultUrlTransform(value)}
-      >
-        {text}
-      </ReactMarkdown>
+      <MarkdownTableSource.Provider value={text}>
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm, remarkMath]}
+          rehypePlugins={[rehypeKatex]}
+          components={components}
+          urlTransform={(value, key) => key === "href" && onOpenUrl && isFileReference(value) ? value : runtime.defaultUrlTransform(value)}
+        >
+          {text}
+        </ReactMarkdown>
+      </MarkdownTableSource.Provider>
     </div>
   );
 });

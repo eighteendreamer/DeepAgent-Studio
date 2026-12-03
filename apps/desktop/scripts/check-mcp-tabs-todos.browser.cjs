@@ -20,10 +20,10 @@ async function main(){
     export const mcpConnectionStatus=async(active)=>{state.checks.push(active);return []};
     export const mcpStatusCheckedSubscribe=async()=>()=>{};
     export const saveMcpServer=async value=>{state.saves.push(value);state.servers.push(value)};
-    export const testMcpServer=async value=>{state.probes.push(value);return await new Promise(resolve=>{state.pending=()=>resolve({name:value.name,status:'connected',tools:[]})})};
+    export const testMcpServer=async value=>{state.probes.push(value);return await new Promise(resolve=>{state.pending=()=>resolve({name:value.name,status:'connected',tools:Array.from({length:8},(_,i)=>({name:'fixture-tool-'+i,description:'fixture tool description that must not be rendered'}))})})};
     export const removeMcpServer=async()=>{};export const setMcpServerEnabled=async()=>{};
   `;
-  const {createServer}=await import('vite');const server=await createServer({root,configFile:false,plugins:[{name:'mcp-tabs-fixture',enforce:'pre',load(id){if(id.replaceAll('\\','/')===path.join(root,'src/api.ts').replaceAll('\\','/'))return api}}],server:{host:'127.0.0.1',port:0,watch:{ignored:['**/target/**','**/src-tauri/**']}}});
+  const {createServer}=await import('vite');const server=await createServer({root,configFile:false,cacheDir:path.join(output,'.vite'),plugins:[{name:'mcp-tabs-fixture',enforce:'pre',load(id){if(id.replaceAll('\\','/')===path.join(root,'src/api.ts').replaceAll('\\','/'))return api}}],server:{host:'127.0.0.1',port:0,watch:{ignored:['**/target/**','**/src-tauri/**']}}});
   let browser;const errors=[];
   try{
     await server.listen();const executablePath=[process.env['ProgramFiles(x86)'],process.env.ProgramFiles].filter(Boolean).map(dir=>path.join(dir,'Microsoft/Edge/Application/msedge.exe')).find(fs.existsSync);
@@ -41,7 +41,7 @@ async function main(){
     await test.click();await page.waitForFunction(()=>!!window.__mcp.pending);
     await json.fill('{invalid');await page.evaluate(()=>window.__mcp.pending());
     await page.waitForFunction(()=>!document.querySelector('button[disabled] svg.fa-spin'));
-    assert.equal(await save.isDisabled(),true);assert.equal(await page.getByText('已连接',{exact:true}).count(),0,'late probe must not bless edited JSON');
+    assert.equal(await save.isDisabled(),true);assert.equal(await page.locator('.message-notice').count(),0,'late probe must not bless edited JSON');
     await json.fill(JSON.stringify({mcpServers:{mysql}}));
     await page.getByRole('tab',{name:'表单配置',exact:true}).click();
     await page.getByPlaceholder('MCP server name').waitFor();assert.equal(await page.getByPlaceholder('MCP server name').inputValue(),'mysql');
@@ -51,7 +51,10 @@ async function main(){
     await json.fill(JSON.stringify({mcpServers:{one:mysql,web:{url:'https://example.invalid/mcp',headers:{Authorization:'synthetic-only'}}}}));
     assert.equal(await save.isDisabled(),true);await page.getByRole('button',{name:'web',exact:true}).click();
     await test.click();await page.waitForFunction(()=>window.__mcp.probes.length===2);await page.evaluate(()=>window.__mcp.pending());
-    await page.getByText('已连接',{exact:true}).waitFor();
+    await page.getByRole('status').filter({hasText:'已连接，共 8 个工具'}).waitFor();
+    assert.equal(await page.locator('.message-notice').count(),1);
+    assert.equal(await page.getByText('fixture tool description that must not be rendered',{exact:true}).count(),0);
+    assert.equal(await page.locator('ul').count(),0,'connection test must not render a tool inventory');
     await page.screenshot({path:path.join(output,'json-config.png')});
     await save.click();await page.getByRole('button',{name:'添加服务器',exact:true}).waitFor();
     const values=await page.evaluate(()=>({save:window.__mcp.saves[0],test:window.__mcp.probes[1],checks:window.__mcp.checks}));

@@ -10,7 +10,7 @@ const STYLE_PROPERTIES = [
 const TABLE_TAGS = new Set(["TABLE", "THEAD", "TBODY", "TFOOT", "TR", "TH", "TD", "CAPTION", "COLGROUP", "COL",
   "STRONG", "B", "EM", "I", "S", "DEL", "U", "CODE", "PRE", "SPAN", "P", "BR", "A", "SUP", "SUB"]);
 
-export function tableClipboardContent(table: HTMLTableElement): { html: string; text: string } {
+export function tableClipboardContent(table: HTMLTableElement, markdown: string): { html: string; text: string } {
   const doc = table.ownerDocument;
   const view = doc.defaultView;
   if (!view) throw new Error("表格尚未就绪");
@@ -62,7 +62,5 @@ export function tableClipboardContent(table: HTMLTableElement): { html: string; 
     surface = surface.parentElement;
   }
   copy.style.width = "100%";
-  const text = Array.from(table.rows, row => Array.from(row.cells, cell =>
-    cell.innerText.replace(/\t/g, " ").replace(/\r?\n/g, " ").trim()).join("\t")).join("\n");
-  return { html: copy.outerHTML, text };
+  return { html: copy.outerHTML, text: markdown };
 }

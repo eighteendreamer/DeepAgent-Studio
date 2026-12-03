@@ -80,13 +80,13 @@ test("invalid paste rejects unsupported or lossy configurations without quoting 
 });
 
 async function mount(options = {}) {
-  const cells = [], effects = [], saves = [], probes = [];
+  const cells = [], effects = [], saves = [], probes = [], notices = [];
   let cursor = 0, first = true, tree;
   const api = {
     listMcpServers: async () => [], mcpConnectionStatus: async () => [],
       mcpStatusCheckedSubscribe: async () => () => {}, ...options.api,
     saveMcpServer: async value => { saves.push(value); },
-    testMcpServer: async value => { probes.push(value); return { name: value.name, status: "connected", tools: [] }; },
+    testMcpServer: async value => { probes.push(value); return options.testMcpServer ? options.testMcpServer(value) : { name: value.name, status: "connected", tools: [] }; },
   };
   const { MCPSettings } = load(filename, {
     react: {
@@ -94,8 +94,9 @@ async function mount(options = {}) {
       useRef(initial) { const index = cursor++; if (!(index in cells)) cells[index] = { current: initial }; return cells[index]; },
       useEffect(effect) { if (first) effects.push(effect); },
     },
-    "react-i18next": { useTranslation: () => ({ t: key => key }) },
+    "react-i18next": { useTranslation: () => ({ t: (key, values) => values ? `${key}:${values.count}` : key }) },
     "../ui/HoverInfo": { HoverInfo: "HoverInfo" },
+    "../message": { message: { success: (...args) => notices.push(["success", ...args]), error: (...args) => notices.push(["error", ...args]) } },
     "../shadcn/button": { Button: "Button" },
     "../shadcn/textarea": { Textarea: "Textarea" },
     "../shadcn/input": { Input: "Input" },
@@ -111,7 +112,7 @@ async function mount(options = {}) {
   render(); effects.forEach(effect => effect()); await new Promise(resolve => setImmediate(resolve)); render();
   if (options.openAdd !== false) { button("settings.mcp.addServer").onClick(); render(); }
   return {
-    saves, probes, render, button, nodes,
+    saves, probes, notices, render, button, nodes,
     tab(mode) { nodes().find(n => n.type === "Tabs").props.onValueChange(mode); render(); },
     paste(text) { this.tab("json"); this.change(text); },
     change(text) { nodes().find(n => n.props.id === "mcp-import-json").props.onChange({ target: { value: text } }); render(); },
@@ -206,4 +207,28 @@ test("completed rows update while another manual health check is still pending",
   complete();
   await new Promise(resolve => setImmediate(resolve)); ui.render();
   assert.equal(ui.button("settings.mcp.refreshStatus").disabled, false);
+});
+
+
+test("MCP test success uses one concise message and never renders tool descriptions", async () => {
+  const ui = await mount({ testMcpServer: async value => ({name:value.name,status:"connected",tools:Array.from({length:8},(_,i)=>({name:"fixture-tool-"+i,description:"LONG_PRIVATE_DESCRIPTION"}))}) });
+  ui.paste(JSON.stringify({mcpServers:{mysql}}));
+  await ui.button("settings.mcp.testConnection").onClick(); ui.render();
+  assert.deepEqual(ui.notices,[["success","settings.mcp.testConnected:8"]]);
+  assert.equal(ui.nodes().some(node=>node.type === "ul" || node.props.children === "LONG_PRIVATE_DESCRIPTION"),false);
+});
+
+test("MCP test errors use the message component and edited drafts suppress late notices", async () => {
+  for (const thrown of [false,true]) {
+    const ui=await mount({testMcpServer:async value=>{if(thrown) throw new Error("fixture failure");return {name:value.name,status:"failed",error:"fixture failure",tools:[]}}});
+    ui.paste(JSON.stringify({mcpServers:{mysql}}));
+    await ui.button("settings.mcp.testConnection").onClick(); ui.render();
+    assert.equal(ui.notices.length,1); assert.equal(ui.notices[0][0],"error");assert.match(ui.notices[0][1],/fixture failure/);
+  }
+  let resolve;
+  const ui=await mount({testMcpServer:()=>new Promise(done=>{resolve=done})});
+  ui.paste(JSON.stringify({mcpServers:{mysql}}));
+  const testing=ui.button("settings.mcp.testConnection").onClick();
+  ui.change("{invalid");resolve({name:"mysql",status:"connected",tools:[]});await testing;ui.render();
+  assert.deepEqual(ui.notices,[]);
 });

@@ -1,4 +1,5 @@
 import { HoverInfo } from "../ui/HoverInfo";
+import { message } from "../message";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 import { useEffect, useRef, useState } from "react";
@@ -111,7 +112,6 @@ export function MCPSettings({ onConfigureComputer }: { onConfigureComputer?: () 
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // Add-view "test connection" state.
   const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<McpConnectionStatus | null>(null);
   const [configMode, setConfigMode] = useState("form");
   const [importText, setImportText] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
@@ -135,7 +135,6 @@ export function MCPSettings({ onConfigureComputer }: { onConfigureComputer?: () 
   function invalidateTest() {
     editorRevision.current++;
     setError(null);
-    setTestResult(null);
   }
 
   function updateDraft(server: McpServer) {
@@ -243,7 +242,6 @@ export function MCPSettings({ onConfigureComputer }: { onConfigureComputer?: () 
     setDraft(d);
     setEnvPairs(Object.entries(d.env).map(([key, value]) => ({ key, value })));
     setError(null);
-    setTestResult(null);
     resetJson();
     setView("add");
   }
@@ -287,12 +285,16 @@ export function MCPSettings({ onConfigureComputer }: { onConfigureComputer?: () 
     const revision = editorRevision.current;
     const payload = draftPayload();
     setTesting(true);
-    setTestResult(null);
     try {
       const result = await testMcpServer(payload);
-      if (revision === editorRevision.current) setTestResult(result);
+      if (revision !== editorRevision.current) return;
+      if (result.status === "connected") {
+        message.success(t("settings.mcp.testConnected", { count: result.tools.length }));
+      } else {
+        message.error(result.error || t("settings.mcp.statusFailed"));
+      }
     } catch (e) {
-      if (revision === editorRevision.current) setTestResult({ name: payload.name, status: "failed", error: String(e), tools: [] });
+      if (revision === editorRevision.current) message.error(String(e));
     } finally {
       setTesting(false);
       actionPending.current = false;
@@ -502,38 +504,6 @@ export function MCPSettings({ onConfigureComputer }: { onConfigureComputer?: () 
               disabled={saving} onClick={() => applyImported(server)}>{server.name}</Button>)}</div>
           </div>}
           {error && <div className="text-[12px] text-red-500">{error}</div>}
-
-          {testResult && (
-            <div
-              className={`rounded-lg border p-3 text-[12px] ${
-                testResult.status === "connected"
-                  ? "border-green-200 bg-green-50"
-                  : "border-red-200 bg-red-50"
-              }`}
-            >
-              <div className="flex items-center mb-1">
-                <StatusBadge status={testResult.status} />
-                {testResult.status === "connected" && (
-                  <span className="ml-2 text-text-secondary">
-                    {t("settings.mcp.toolsFound", { count: testResult.tools.length })}
-                  </span>
-                )}
-              </div>
-              {testResult.error && (
-                <div className="font-mono text-[11px] text-red-600 break-all">{testResult.error}</div>
-              )}
-              {testResult.tools.length > 0 && (
-                <ul className="mt-1 space-y-0.5">
-                  {testResult.tools.map((tool) => (
-                    <li key={tool.name} className="text-text-secondary">
-                      <span className="font-mono text-text-base">{tool.name}</span>
-                      {tool.description && <span className="ml-1">— {tool.description}</span>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
 
           <div className="flex items-center justify-end gap-3 border-t border-border-theme pt-4 pb-8">
             <Button variant="outline" disabled={!canSave} onClick={onTest}>

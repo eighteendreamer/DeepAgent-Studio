@@ -12,19 +12,24 @@ async function main() {
     import React from 'react'; import { createRoot } from 'react-dom/client';
     import '/src/styles.css'; import '/src/i18n';
     import { BasicMarkdownText } from '/src/components/BasicMarkdownText';
+    import { MathMarkdownText } from '/src/components/MathMarkdownText';
     const table = ${JSON.stringify('| 指标 | 结果 | 统计口径 |\n| :--- | ---: | :--- |\n| 消息定义 | **36** | 具体消息与通用 `S*F0` |\n| 报告模板 | 12 | [官方资料](https://example.com/spec) |')};
-    function App() { const [text, setText] = React.useState(table); window.__appendTable = () => setText(table + '\\n| 后续输出 | 47 | 流式更新 |');
-      return <div style={{ width: 620, padding: 24 }}><BasicMarkdownText text={text} /></div>; }
+    function App() { const [text, setText] = React.useState(table); const [math,setMath] = React.useState(false);
+      window.__appendTable = () => setText(table + '\\n| 后续输出 | 47 | 流式更新 |');
+      window.__setTableText = setText;window.__enableMath = () => setMath(true);
+      const Renderer = math ? MathMarkdownText : BasicMarkdownText;
+      return <div style={{ width: 620, padding: 24 }}><Renderer text={'前文说明\\n\\n' + text + '\\n\\n后文说明'} /></div>; }
     createRoot(document.getElementById('root')!).render(<App />);
   `);
   const { createServer } = await import('vite');
-  const server = await createServer({ root, configFile:false, server:{ host:'127.0.0.1', port:0, watch:{ ignored:['**/target/**','**/src-tauri/**'] } } });
+  const server = await createServer({ root, configFile:false, cacheDir:path.join(output,'.vite'), server:{ host:'127.0.0.1', port:0, watch:{ ignored:['**/target/**','**/src-tauri/**'] } } });
   let browser; const errors = [];
   try {
     await server.listen();
     const executablePath = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles].filter(Boolean).map(dir => path.join(dir,'Microsoft/Edge/Application/msedge.exe')).find(file => fs.existsSync(file));
     browser = await chromium.launch({ headless:true, ...(executablePath ? { executablePath } : {}) });
     const page = await browser.newPage({ viewport:{ width:1100,height:780 } });
+    page.setDefaultTimeout(60000);
     page.on('pageerror', e => errors.push(e.message));
     await page.addInitScript(() => {
       window.__copied = [];
@@ -38,7 +43,7 @@ async function main() {
     await page.getByRole('button',{ name:'复制表格',exact:true }).click({ timeout:5000 });
     await page.waitForFunction(() => window.__copied.length);
     const copied = await page.evaluate(() => window.__copied[0]);
-    assert.match(copied['text/plain'], /指标\t结果\t统计口径/);
+    assert.equal(copied['text/plain'], '| 指标 | 结果 | 统计口径 |\n| :--- | ---: | :--- |\n| 消息定义 | **36** | 具体消息与通用 `S*F0` |\n| 报告模板 | 12 | [官方资料](https://example.com/spec) |');
     assert.match(copied['text/html'], /<table[ >]/);
     assert.match(copied['text/html'], /font-weight:\s*(700|bold)/);
     assert.match(copied['text/html'], /text-align:\s*right/);
@@ -85,6 +90,7 @@ async function main() {
     await page.getByRole('button',{name:'复制表格',exact:true}).click();
     await page.waitForFunction(() => !!window.__legacy?.['text/html']);
     assert.equal(await page.evaluate(() => window.__legacy['text/plain'].includes('后续输出')),true);
+    assert.equal(await page.evaluate(() => window.__legacy['text/plain'].startsWith('| 指标 |')),true);
     await page.evaluate(() => {
       window.__legacy = null;
       Object.defineProperty(navigator,'clipboard',{configurable:true,value:{write:async () => { throw Error('fixture native clipboard rejected'); }}});
@@ -98,8 +104,31 @@ async function main() {
     await page.evaluate(() => { document.execCommand = () => false; });
     await page.getByRole('button',{name:'复制表格',exact:true}).click();
     await page.getByRole('status').filter({hasText:'复制失败'}).waitFor();
+    await page.evaluate(() => {
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+        write:async()=>{throw Error('HTML clipboard unavailable')},
+        writeText:async value=>{window.__plainMarkdown=value},
+      }});
+    });
+    await page.getByRole('button',{name:'复制表格',exact:true}).click();
+    await page.waitForFunction(()=>window.__plainMarkdown?.startsWith('| 指标 |'));
+    await page.getByRole('status').filter({hasText:'Markdown 表格已复制'}).waitFor();
+    await page.evaluate(() => {
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{write:async items=>{
+        window.__copied=await Promise.all(items.map(async item=>Object.fromEntries(await Promise.all(item.types.map(async type=>[type,await(await item.getType(type)).text()])))));
+      }}});
+    });
+    const second='| 项目 | 内容 |\n| --- | --- |\n| 转义分隔符 | a\\|b、**加粗**、*强调*、`code` |';
+    await page.evaluate(second=>window.__setTableText('| 首表 |\n| --- |\n| 第一张表 |\n\n'+second),second);
+    await page.getByRole('button',{name:'复制表格',exact:true}).nth(1).click();
+    await page.waitForFunction(expected=>window.__copied[0]['text/plain']===expected,second);
+    await page.evaluate(()=>window.__enableMath());
+    await page.getByRole('table').nth(1).waitFor();
+    await page.evaluate(()=>{window.__copied=[]});
+    await page.getByRole('button',{name:'复制表格',exact:true}).nth(1).click();
+    await page.waitForFunction(expected=>window.__copied[0]?.['text/plain']===expected,second);
     assert.deepEqual(errors,[]);
-    console.log('PASS: styled HTML + TSV clipboard, expanded live table, Escape/focus, responsive viewport, rich fallback/error');
+    console.log('PASS: styled HTML + original Markdown clipboard, expanded live table, Escape/focus, responsive viewport, rich fallback/error');
   } finally { await browser?.close(); await server.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode=1; });
