@@ -19,14 +19,16 @@ interface Props<T> {
   label: string;
   className?: string;
   empty: ReactNode;
+  /** External scroll owner for grouped sidebar lists, avoiding nested scrolling. */
+  scrollContainer?: HTMLElement | null;
 }
 
 /** Variable-height windowing, following ChatTimeline's measured rows and rAF scroll updates.
  * The owner retains geometry only; item data continues to come from its existing store.
  */
-function VirtualListInner<T>({ items, itemKey, renderItem, estimatedHeight, itemHeight, position, label, className, empty }: Props<T>) {
+function VirtualListInner<T>({ items, itemKey, renderItem, estimatedHeight, itemHeight, position, label, className, empty, scrollContainer }: Props<T>) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [viewport, setViewport] = useState({ top: position.top, height: 0 });
+  const [viewport, setViewport] = useState({ position, top: position.top, height: 0 });
   const [measurement, setMeasurement] = useState(0);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const keys = useMemo(() => items.map(itemKey), [items, itemKey]);
@@ -35,7 +37,12 @@ function VirtualListInner<T>({ items, itemKey, renderItem, estimatedHeight, item
     if (itemHeight !== undefined) return Array.from({ length: keys.length + 1 }, (_, index) => index * itemHeight);
     return virtualListOffsets(keys, position.heights, estimatedHeight);
   }, [keys, position, estimatedHeight, itemHeight, measurement]);
-  const range = virtualListRange(offsets, viewport.top, viewport.height, estimatedHeight * 3);
+  // A filter/provider change has a new saved position. Do not let the old
+  // viewport's clamp effect overwrite its reset before the scroll read commits.
+  const viewportTop = viewport.position === position ? viewport.top : position.top;
+  const range = virtualListRange(offsets, viewportTop, viewport.height, estimatedHeight * 3);
+  const externalScroll = scrollContainer !== undefined;
+  const outsideViewport = externalScroll && (viewportTop + viewport.height < 0 || viewportTop > offsets[keys.length]);
 
   useLayoutEffect(() => {
     const live = new Set(keys);
@@ -43,13 +50,15 @@ function VirtualListInner<T>({ items, itemKey, renderItem, estimatedHeight, item
   }, [keys, position]);
 
   useLayoutEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
+    const root = containerRef.current;
+    const container = externalScroll ? scrollContainer : root;
+    if (!container || !root) return;
     let frame = 0;
     const read = () => {
       frame = 0;
-      position.top = container.scrollTop;
-      setViewport({ top: container.scrollTop, height: container.clientHeight });
+      const top = externalScroll ? container.getBoundingClientRect().top - root.getBoundingClientRect().top : container.scrollTop;
+      position.top = top;
+      setViewport(previous => previous.position === position && previous.top === top && previous.height === container.clientHeight ? previous : { position, top, height: container.clientHeight });
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(read); };
     const resize = () => {
@@ -62,29 +71,38 @@ function VirtualListInner<T>({ items, itemKey, renderItem, estimatedHeight, item
       }
       schedule();
     };
-    container.scrollTop = position.top;
+    if (!externalScroll) container.scrollTop = position.top;
     read();
     resize();
     container.addEventListener("scroll", schedule, { passive: true });
     const observer = new ResizeObserver(resize);
     observer.observe(container);
+    if (externalScroll) observer.observe(root);
     return () => {
-      position.top = container.scrollTop;
+      if (!externalScroll) position.top = container.scrollTop;
       container.removeEventListener("scroll", schedule);
       observer.disconnect();
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [position, itemHeight]);
+  }, [position, itemHeight, externalScroll, scrollContainer]);
+
+  // A preceding group can expand without resizing this group or its owner.
+  useLayoutEffect(() => {
+    const root = containerRef.current;
+    if (!externalScroll || !scrollContainer || !root) return;
+    const top = scrollContainer.getBoundingClientRect().top - root.getBoundingClientRect().top;
+    setViewport(previous => previous.position === position && previous.top === top && previous.height === scrollContainer.clientHeight ? previous : { position, top, height: scrollContainer.clientHeight });
+  });
 
   // Clamp after filtering/deletion or viewport resize rather than showing a blank window.
   useLayoutEffect(() => {
     const container = containerRef.current;
-    if (container && container.scrollTop !== range.scrollTop) {
+    if (!externalScroll && container && container.scrollTop !== range.scrollTop) {
       container.scrollTop = range.scrollTop;
       position.top = range.scrollTop;
-      setViewport(value => ({ ...value, top: range.scrollTop }));
+      setViewport(value => ({ ...value, position, top: range.scrollTop }));
     }
-  }, [range.scrollTop, position]);
+  }, [range.scrollTop, position, externalScroll]);
 
   const measure = useCallback((key: string, height: number) => {
     const next = Math.ceil(height);
@@ -94,10 +112,10 @@ function VirtualListInner<T>({ items, itemKey, renderItem, estimatedHeight, item
     }
   }, [position]);
 
-  const indexes = Array.from({ length: range.end - range.start }, (_, index) => range.start + index);
+  const indexes = outsideViewport ? [] : Array.from({ length: range.end - range.start }, (_, index) => range.start + index);
   // Keep a focused control mounted when the user scrolls with the mouse.
   const focusedIndex = focusedKey ? keys.indexOf(focusedKey) : -1;
-  if (focusedIndex >= 0 && (focusedIndex < range.start || focusedIndex >= range.end)) {
+  if (focusedIndex >= 0 && (outsideViewport || focusedIndex < range.start || focusedIndex >= range.end)) {
     indexes.push(focusedIndex);
     indexes.sort((left, right) => left - right);
   }

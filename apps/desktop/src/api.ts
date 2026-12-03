@@ -1,4 +1,5 @@
 import type { UsageCounts, UsageDay } from "./components/settings/usageStatistics";
+import { invoke as invokeQuery } from "./queryDispatcher";
 // API bridge to the Rust kernel via Tauri commands.
 //
 // When running inside Tauri, calls go through `invoke` to the Rust
@@ -200,12 +201,7 @@ export function getInvoke(): InvokeFn | null {
   // Tauri injects __TAURI_INTERNALS__ / the api module at runtime.
   const w = window as unknown as { __TAURI_INTERNALS__?: unknown };
   if (typeof window !== "undefined" && w.__TAURI_INTERNALS__) {
-    // Lazy import so the browser build does not hard-require the module.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return (async (cmd: string, args?: Record<string, unknown>) => {
-      const mod = await import("@tauri-apps/api/core");
-      return mod.invoke(cmd, args);
-    }) as InvokeFn;
+    return invokeQuery;
   }
   return null;
 }

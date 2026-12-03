@@ -23,6 +23,9 @@ mod admission_tests;
 mod session_end;
 
 #[cfg(test)]
+mod snapshot_query_tests;
+
+#[cfg(test)]
 #[path = "run_store/cursor_tests.rs"]
 mod cursor_tests;
 
@@ -975,6 +978,27 @@ impl<'db> RunStore<'db> {
             source:HistorySource::Runs,columns:"id,session_id,task_id,state,terminal_kind,terminal_reason,created_at,updated_at,finished_at",
             table:"runs",scope_filter:"session_id=?1",number:"created_at",id:"id",descending:true,
         },session_id,cursor,budget,|row| run_from_row(row).map_err(map_sqlite))
+    }
+
+    /// Read one projection from the newest run, never from an older run when
+    /// the newest has not published that projection. No streamed deltas cross
+    /// this read boundary; callers retain their own snapshot validity checks.
+    pub fn latest_event_for_session_run(
+        &self,
+        session_id: &str,
+        event_type: &str,
+    ) -> Result<Option<StoredRunEvent>> {
+        self.db.with_conn(|connection| {
+            connection.query_row(
+                "SELECT run_id,sequence,timestamp,phase,status,event_type,data
+                 FROM run_events
+                 WHERE run_id=(SELECT id FROM runs WHERE session_id=?1 ORDER BY created_at DESC LIMIT 1)
+                   AND event_type=?2
+                 ORDER BY sequence DESC LIMIT 1",
+                params![session_id, event_type],
+                run_event_from_row,
+            ).optional().map_err(map_sqlite)
+        })
     }
 
     /// An exclusive u64 lower bound. Any future sequence, including one above

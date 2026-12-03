@@ -4,7 +4,7 @@
 // Field names are camelCase on the wire (serde rename_all = "camelCase").
 // Keep this file in sync with those DTOs; API keys never come back to the UI.
 
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./queryDispatcher";
 
 /** Wire protocols accepted by the backend (`HARNESS_PROTOCOLS`). */
 export const HARNESS_PROTOCOLS = ["responses", "chat_completions", "messages"] as const;

@@ -1,5 +1,6 @@
 import { HoverInfo } from "./ui/HoverInfo";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { VirtualList, type VirtualListPosition } from "./ui/VirtualList";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Archive, ArrowDown, Check, ChevronDown, Clock, Ellipsis, Folder, FolderPlus, PanelLeft, SquarePen } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -27,6 +28,8 @@ import {
   DropdownMenuTrigger,
 } from "./shadcn/dropdown-menu";
 import type { Project, SessionSummary } from "../types";
+
+const sessionKey = (session: SessionSummary) => session.id;
 
 interface Props {
   sessions: SessionSummary[];
@@ -157,6 +160,8 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
 
   const preferences = useSidebarPreferences((state) => state.preferences);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const [sessionScroll, setSessionScroll] = useState<HTMLDivElement | null>(null);
+  const listPositions = useRef(new Map<string, VirtualListPosition>());
   const sessionSortValue = (session: SessionSummary) =>
     sortCriterion === "created" ? session.created_at : session.updated_at;
 
@@ -254,6 +259,18 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
     ),
     [projectSessions, pinnedProjectNames]
   );
+
+  const sectionMembers = useMemo(() => {
+    const groups = new Map<string, SessionSummary[]>();
+    for (const session of sessions) {
+      const id = preferences.session_sections[session.id];
+      if (!id) continue;
+      const members = groups.get(id);
+      if (members) members.push(session);
+      else groups.set(id, [session]);
+    }
+    return groups;
+  }, [sessions, preferences.session_sections]);
 
   const orderProjectEntries = (entries: [string, SessionSummary[]][]) => {
     const ordered = [...entries];
@@ -371,6 +388,18 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
     );
   };
 
+  const renderSessionList = (items: SessionSummary[], group: string, topLevel = false) => {
+    if (items.length <= 48) return items.map(session => renderSessionItem(session, topLevel));
+    let position = listPositions.current.get(group);
+    if (!position) {
+      position = { filter: "", top: 0, width: 0, heights: new Map() };
+      listPositions.current.set(group, position);
+    }
+    return <VirtualList items={items} itemKey={sessionKey} renderItem={session => renderSessionItem(session, topLevel)}
+      estimatedHeight={34} itemHeight={34} position={position} scrollContainer={sessionScroll}
+      label={t("sidebar.projectsAndChats")} empty={null} />;
+  };
+
   const renderProjectGroup = (proj: string, projSessions: SessionSummary[]) => {
     const isExpanded = expandedProjects[proj];
     const project = projectByName[proj];
@@ -464,7 +493,7 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
             {projSessions.length === 0 ? (
               <div className="pl-[34px] py-1 text-[13px] text-text-secondary">{t("sidebar.noChats")}</div>
             ) : (
-              projSessions.map((s) => renderSessionItem(s))
+              renderSessionList(projSessions, `project:${proj}`)
             )}
           </div>
         )}
@@ -488,12 +517,12 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
       </div>
 
       {/* Project / session list */}
-      <div className="stable-scrollbar-gutter min-h-0 flex-1 overflow-y-auto px-2 space-y-5 pb-3 custom-scrollbar">
+      <div ref={setSessionScroll} className="stable-scrollbar-gutter min-h-0 flex-1 overflow-y-auto px-2 space-y-5 pb-3 custom-scrollbar">
         {(pinnedProjectEntries.length > 0 || pinnedRecentSessions.length > 0) && <section aria-label={t("sidebar.pinned")}>
           <div className="sidebar-section-heading mb-1 flex items-center px-2">{t("sidebar.pinned")}</div>
           <div className="space-y-0.5">
             {pinnedProjectEntries.map(([proj, items]) => renderProjectGroup(proj, items))}
-            {pinnedRecentSessions.map(session => renderSessionItem(session, true))}
+            {renderSessionList(pinnedRecentSessions, "pinned", true)}
           </div>
         </section>}
         <Collapsible className="flex flex-col" open={!projectsCollapsed} onOpenChange={toggleProjectsSection}>
@@ -615,7 +644,7 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
                 <div className="px-2.5 py-1 text-[13px] text-text-secondary">{t("sidebar.noChats")}</div>
               )}
               {organizeMode === "time" &&
-                projectSessionsByTime.map((session) => renderSessionItem(session, true))}
+                renderSessionList(projectSessionsByTime, "time", true)}
               {regularProjectEntries.map(([proj, projSessions]) => renderProjectGroup(proj, projSessions))}
             </div>
           </CollapsibleContent>
@@ -686,18 +715,18 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
               {regularRecentSessions.length === 0 && (
                 <div className="px-2.5 py-1 text-[13px] text-text-secondary">{t("sidebar.noChats")}</div>
               )}
-              {regularRecentSessions.map((session) => renderSessionItem(session, true))}
+              {renderSessionList(regularRecentSessions, "recent", true)}
             </div>
           </CollapsibleContent>
         </Collapsible>
         {[...preferences.sections].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)).map((section) => {
-          const members = sessions.filter((session) => preferences.session_sections[session.id] === section.id);
+          const members = sectionMembers.get(section.id) ?? [];
           return <SidebarSectionGroup key={section.id} section={section} collapsed={!!collapsedSections[section.id]} sessionCount={members.length}
             onToggle={() => setCollapsedSections((prev) => ({ ...prev, [section.id]: !prev[section.id] }))}
             onNewChat={onNewSectionChat ? () => { setCollapsedSections((prev) => ({ ...prev, [section.id]: false })); onNewSectionChat(section.id); } : undefined}
             onArchive={onArchiveSection ? () => onArchiveSection(section.id) : undefined}
             onAddSection={onAddProjectSection}>
-            {members.map((session) => renderSessionItem(session, true))}
+            {renderSessionList(members, `section:${section.id}`, true)}
           </SidebarSectionGroup>;
         })}
       </div>

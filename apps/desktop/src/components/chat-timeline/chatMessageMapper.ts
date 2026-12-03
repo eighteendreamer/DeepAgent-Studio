@@ -150,7 +150,7 @@ function mapAssistantPart(part: MessagePart, messageIndex: number, partIndex: nu
     return { kind: "reasoning", id: `${messageKey}-p${partIndex}-reasoning`, text: part.text };
   }
   if (part.kind === "tool") {
-    return { kind: "tool", id: part.timelineId ? `${messageKey}-${part.timelineId}` : `tool-${part.tool.call_id || `${messageIndex}-${partIndex}`}`, tool: part.tool };
+    return { kind: "tool", id: part.timelineId ? `${messageKey}-${part.timelineId}` : `tool-${part.tool.call_id || `${messageKey}-${partIndex}`}`, tool: part.tool };
   }
   if (part.kind === "tool_draft") {
     return { kind: "tool_draft", id: `${messageKey}-${part.timelineId}`, progress: part.progress };
@@ -216,7 +216,7 @@ export function chatMessagesToBlocks(messages: ChatMessage[]): ChatBlock[] {
   const blocks: ChatBlock[] = [];
   messages.forEach((message, messageIndex) => {
     const cached = messageBlockCache.get(message);
-    if (cached?.messageIndex === messageIndex) {
+    if (cached && (message.id || cached.messageIndex === messageIndex)) {
       blocks.push(...cached.blocks);
       return;
     }

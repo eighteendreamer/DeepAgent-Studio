@@ -1072,8 +1072,9 @@ fn set_window_translucent(window: tauri::Window, enable: bool) -> Result<(), Str
 }
 
 #[tauri::command]
-fn get_settings(state: State<'_, AppState>) -> Result<Option<SettingsView>, String> {
-    state.settings.view().map_err(|e| e.to_string())
+async fn get_settings(state: State<'_, AppState>) -> Result<Option<SettingsView>, String> {
+    let settings = Arc::clone(&state.settings);
+    run_blocking(move || settings.view().map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
@@ -2302,10 +2303,8 @@ fn harness_credentials_clear(state: State<'_, AppState>) -> Result<(), String> {
 async fn harness_providers_list(
     state: State<'_, AppState>,
 ) -> Result<Vec<deepagent_app_core::harness_model_service::HarnessProviderView>, String> {
-    state
-        .harness_models
-        .list_providers()
-        .map_err(|e| e.to_string())
+    let models = Arc::clone(&state.harness_models);
+    run_blocking(move || models.list_providers().map_err(|e| e.to_string())).await
 }
 
 /// Validate a provider's API key for onboarding without loading models into the registry.
@@ -2352,10 +2351,8 @@ async fn harness_models_list(
     state: State<'_, AppState>,
     provider_id: String,
 ) -> Result<Vec<deepagent_app_core::harness_model_service::HarnessModelView>, String> {
-    state
-        .harness_models
-        .list_models(&provider_id)
-        .map_err(|e| e.to_string())
+    let models = Arc::clone(&state.harness_models);
+    run_blocking(move || models.list_models(&provider_id).map_err(|e| e.to_string())).await
 }
 
 /// Update a stored model's protocol, capacity and neutral thinking declaration.
@@ -2399,13 +2396,11 @@ async fn harness_model_set_active(
 
 /// Activated models under enabled providers, for the chat window's model list.
 #[tauri::command]
-fn harness_active_models(
+async fn harness_active_models(
     state: State<'_, AppState>,
 ) -> Result<Vec<deepagent_app_core::harness_model_service::ActiveModelView>, String> {
-    state
-        .harness_models
-        .active_models()
-        .map_err(|e| e.to_string())
+    let models = Arc::clone(&state.harness_models);
+    run_blocking(move || models.active_models().map_err(|e| e.to_string())).await
 }
 
 /// Select an activated harness model for the next chat turn.

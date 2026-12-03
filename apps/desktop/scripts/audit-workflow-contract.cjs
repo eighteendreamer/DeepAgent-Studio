@@ -19,6 +19,7 @@ function loadTypeScript(relativePath, imports = {}) {
   const requireModule = loaded.require.bind(loaded);
   loaded.require = (specifier) => Object.hasOwn(imports, specifier) ? imports[specifier]
     : specifier === "./conditionBranches" ? loadTypeScript("../src/canvas/workflow/utils/conditionBranches.ts")
+      : specifier === "./queryDispatcher" ? loadTypeScript("../src/queryDispatcher.ts", imports)
       : specifier === "./harnessModelsApi" ? {}
       : requireModule(specifier);
   loaded._compile(compiled.outputText, filename);

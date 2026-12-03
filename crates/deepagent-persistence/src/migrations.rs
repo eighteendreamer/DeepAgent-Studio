@@ -563,6 +563,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/028_usd_pricing.sql"),
     // V29: verified official USD initialization data; never a runtime fallback.
     include_str!("migrations/029_official_usd_prices.sql"),
+    // V30: bounded typed projections from the canonical run event ledger.
+    "CREATE INDEX IF NOT EXISTS idx_run_events_run_type_seq ON run_events(run_id,event_type,sequence DESC);",
 ];
 
 #[path = "migrations/timestamps.rs"]

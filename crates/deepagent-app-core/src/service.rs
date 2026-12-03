@@ -457,15 +457,7 @@ impl AppService {
         events: &[deepagent_core::event::Event],
     ) -> Result<Option<deepagent_context::ContextUsageSnapshot>> {
         let runs = deepagent_persistence::run_store::RunStore::new(&self.db);
-        let Some(run) = runs.list_for_session(session_id)?.into_iter().next() else {
-            return Ok(None);
-        };
-        let saved = runs.events_after(&run.id, None)?;
-        let Some(event) = saved
-            .iter()
-            .rev()
-            .find(|event| event.event_type == "context_usage")
-        else {
+        let Some(event) = runs.latest_event_for_session_run(session_id, "context_usage")? else {
             return Ok(None);
         };
         // A rewind or a Surface edit committed after the snapshot makes that
@@ -494,7 +486,7 @@ impl AppService {
         ) {
             Ok(snapshot) => Ok(Some(snapshot)),
             Err(error) => {
-                tracing::warn!(run_id = %run.id, %error, "saved context snapshot cannot be restored");
+                tracing::warn!(run_id = %event.run_id, %error, "saved context snapshot cannot be restored");
                 Ok(None)
             }
         }

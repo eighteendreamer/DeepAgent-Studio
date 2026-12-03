@@ -22,6 +22,11 @@ function fixture(t, response, tauri = true) {
   loaded.paths = Module._nodeModulePaths(path.dirname(filename));
   loaded.require = (specifier) => {
     if (specifier === "./harnessModelsApi") return {};
+    if (specifier === "./queryDispatcher") {
+      return require('./audit-workflow-contract.cjs').loadTypeScript('../src/queryDispatcher.ts', {
+        '@tauri-apps/api/core': loaded.require('@tauri-apps/api/core'),
+      });
+    }
     assert.equal(specifier, "@tauri-apps/api/core");
     return { invoke: async (command, args) => {
       calls.push({ command, args });

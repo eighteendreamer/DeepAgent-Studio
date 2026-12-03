@@ -1,12 +1,27 @@
 import type { ChatBlock, Turn } from "./timelineTypes";
 
+// Immutable blocks already have an identity cache in the message mapper.
+// Preserve the corresponding turn so streaming the tail doesn't rerender every
+// visible historical row. Weak keys release evicted conversations naturally.
+const turnCache = new WeakMap<ChatBlock, Turn>();
+
+function reuseTurn(turn: Turn): Turn {
+  const key = turn.user ?? turn.blocks[0];
+  if (!key) return turn;
+  const previous = turnCache.get(key);
+  if (previous && previous.user === turn.user && previous.blocks.length === turn.blocks.length
+    && previous.blocks.every((block, index) => block === turn.blocks[index])) return previous;
+  turnCache.set(key, turn);
+  return turn;
+}
+
 export function groupTurns(blocks: ChatBlock[]): Turn[] {
   const turns: Turn[] = [];
   let current: Turn | null = null;
 
   for (const block of blocks) {
     if (block.kind === "user") {
-      if (current) turns.push(current);
+      if (current) turns.push(reuseTurn(current));
       current = { user: block, blocks: [], activity: block.source.turn, runMs: block.source.runMs };
       continue;
     }
@@ -22,7 +37,7 @@ export function groupTurns(blocks: ChatBlock[]): Turn[] {
     }
   }
 
-  if (current) turns.push(current);
+  if (current) turns.push(reuseTurn(current));
   return turns;
 }
 
