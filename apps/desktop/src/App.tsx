@@ -200,12 +200,29 @@ function DirectoryFrame({ control, sidebar, main, overlaySize, mainRef, sidebarR
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 740px)");
+    let disposed = false;
+    let generation = 0;
+    let nativeWindow: Promise<import("@tauri-apps/api/window").Window> | undefined;
     const resize = () => {
-      setIsCompactLayout(media.matches);
-      setIsSidebarOpen(media.matches ? false : readLeftSidebarOpen());
+      const request = ++generation;
+      const compact = media.matches;
+      if (compact === compactRef.current) return;
+      const apply = () => {
+        if (disposed || request !== generation || media.matches !== compact) return;
+        setIsCompactLayout(compact);
+        setIsSidebarOpen(compact ? false : readLeftSidebarOpen());
+      };
+      if ("__TAURI_INTERNALS__" in window) {
+        // Windows reports a tiny but still "visible" WebView while minimized.
+        // That native lifecycle event must not become a responsive drawer action.
+        nativeWindow ??= import("@tauri-apps/api/window").then(module => module.getCurrentWindow());
+        void nativeWindow.then(async current => {
+          if (!await current.isMinimized()) apply();
+        }).catch(error => console.error("directory viewport state", error));
+      } else apply();
     };
     media.addEventListener("change", resize);
-    return () => media.removeEventListener("change", resize);
+    return () => { disposed = true; generation++; media.removeEventListener("change", resize); };
   }, []);
 
   useEffect(() => {

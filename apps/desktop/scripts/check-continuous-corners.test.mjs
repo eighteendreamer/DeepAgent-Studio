@@ -59,6 +59,16 @@ test("circles, capsules and the jelly thumb keep their proportional contours", a
   assert.equal(declaration(root, ".square", "border-radius"), "0");
 });
 
+test("Arc capsule tokens keep the switch track and thumb round", async () => {
+  const root = await transform(`
+    .track {border-radius:var(--radius-pill)}
+    .thumb {border-radius:var(--radius-pill, 999px)}
+  `);
+  assert.equal(declaration(root, ".track", "border-radius"), "var(--radius-pill)");
+  assert.equal(declaration(root, ".track", "corner-shape"), "round");
+  assert.equal(declaration(root, ".thumb", "corner-shape"), "round");
+});
+
 test("actual Tailwind named, arbitrary and directional utilities are converted", async () => {
   const result = await postcss([
     tailwindcss({ content: [{ raw: "rounded-lg rounded-full rounded-[24px] rounded-tr-sm rounded-none", extension: "html" }], corePlugins: { preflight: false } }),

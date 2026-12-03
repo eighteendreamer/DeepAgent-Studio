@@ -3,7 +3,7 @@ import { CORNER_CURVATURE, CORNER_RADIUS_SCALE } from "../src/theme/continuousCo
 
 const radiusProperty = /^border-(?:(?:top|bottom)-(?:left|right)-|(?:start|end)-(?:start|end)-)?radius$/;
 const globalValue = /^(inherit|initial|unset|revert|revert-layer)$/;
-const roundValue = /^(?:50%|(?:999|9999|10000)(?:px)?)$/;
+const roundValue = /^(?:50%|(?:999|9999|10000)(?:px)?|var\(--radius-pill(?:\s*,\s*[^)]+)?\))$/;
 
 /** Convert existing radius declarations once, after Tailwind has generated utilities. */
 export default function continuousCorners() {
