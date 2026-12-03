@@ -107,6 +107,7 @@
       "size": "Size",
       "modified": "Modified",
       "openTerminal": "Open terminal here",
+      "openFolder": "Open folder",
       "followTerminal": "Go to terminal directory",
       "select": "Select",
       "copyName": "Copy name",

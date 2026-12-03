@@ -9,7 +9,9 @@ import { Button } from "../shadcn/button";
 import { Input } from "../shadcn/input";
 import { Checkbox } from "../shadcn/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from "../shadcn/context-menu";
 import { RemoteFileProperties } from "./RemoteFileProperties";
+import { RemoteFileActionDialog, type RemoteFileAction } from "./RemoteFileActionDialog";
 import { endpointKey, orderedEntries, panelStorageKey, stepDirectory, visitDirectory,
   type DirectoryHistory, type FileEndpoint, type FilePanelEntry, type FilePanelListing } from "./filePanelModel";
 
@@ -36,7 +38,7 @@ export function FileWorkspace(props: Props) {
   const panel = (side: "left" | "right", endpoint: FileEndpoint, setEndpoint: (endpoint: FileEndpoint) => void, onSelection: (selection: PanelSelection | null) => void) =>
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <EndpointPicker endpoint={endpoint} connections={connections} onChange={next => { setEndpoint(next); if (side === "left") setLeft(null); else setRight(null); }} />
-      <FilePanel key={`${side}:${endpointKey(endpoint)}`} side={side} endpoint={endpoint} onSelection={onSelection} {...props} />
+      <FilePanel key={`${side}:${endpointKey(endpoint)}`} side={side} endpoint={endpoint} destination={side === "left" ? right : left} onSelection={onSelection} {...props} />
     </div>;
   return <div className="flex h-full min-h-0 flex-col" data-file-workspace>
     {connectionsError && <p role="alert" className="text-red-500">{connectionsError}</p>}
@@ -81,8 +83,8 @@ function restorePanel(key: string): { history: DirectoryHistory; favorites: stri
   return { history: { paths: [], index: -1 }, favorites: [], sort: "name" };
 }
 
-function FilePanel({ side, endpoint, onSelection, onOpenTerminal, onOpenFile, onExternalEdit, onExtract, terminalDirectory }: Props & {
-  side: string; endpoint: FileEndpoint; onSelection: (selection: PanelSelection | null) => void;
+function FilePanel({ side, endpoint, destination, onSelection, onOpenTerminal, onOpenFile, onCopy, onExternalEdit, onExtract, terminalDirectory }: Props & {
+  side: string; endpoint: FileEndpoint; destination: PanelSelection | null; onSelection: (selection: PanelSelection | null) => void;
 }) {
   const { t } = useTranslation();
   const key = panelStorageKey(side, endpoint);
@@ -100,9 +102,13 @@ function FilePanel({ side, endpoint, onSelection, onOpenTerminal, onOpenFile, on
   const [busy, setBusy] = useState(false);
   const loading = useRef(false);
   const [properties, setProperties] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [contextEntry, setContextEntry] = useState<FilePanelEntry | null>(null);
+  const [action, setAction] = useState<RemoteFileAction | null>(null);
   const generation = useRef(0);
   const load = async (path: string, nextHistory?: DirectoryHistory) => {
     const owner = ++generation.current;
+    setMenuOpen(false);
     loading.current = true;
     setBusy(true); setError("");
     try {
@@ -139,9 +145,18 @@ function FilePanel({ side, endpoint, onSelection, onOpenTerminal, onOpenFile, on
   }, []);
   const entries = orderedEntries(listing?.entries ?? [], search, sort);
   const selectedEntry = listing?.entries.find(entry => entry.path === selected[0]);
+  const selection = listing?.entries.filter(entry => selected.includes(entry.path)) ?? [];
   const terminalPath = busy ? undefined : listing?.path;
   const act = (work: Promise<unknown>) => { void work.catch(error => setError(String(error))); };
   const step = (delta: number) => { const next = stepDirectory(history, delta); const path = next.paths[next.index]; if (path) void load(path, next); };
+  const copyNames = () => act(writeClipboardText(selection.map(entry => entry.name).join("\n")));
+  const copyPaths = () => act(writeClipboardText(selection.map(entry => entry.path).join("\n")));
+  const openEntry = (entry: FilePanelEntry) => {
+    if (entry.isSymlink) return;
+    if (entry.isDir) void load(entry.path);
+    else if (endpoint.kind === "ssh") onOpenFile(endpoint.connectionId, entry.path, entry.name);
+  };
+  const contextDirectory = contextEntry?.isDir && !contextEntry.isSymlink ? contextEntry.path : listing?.path;
   return <section className="flex min-h-0 flex-1 flex-col rounded-lg border border-border-theme bg-bg-base" aria-label={`${t("remote.files.panel")} ${side}`}>
     <div className="flex items-center gap-1 p-1">
       <Button variant="ghost" size="icon" aria-label={t("remote.files.back")} disabled={busy || history.index <= 0} onClick={() => step(-1)}><ArrowLeft className="h-3.5 w-3.5" /></Button>
@@ -159,19 +174,55 @@ function FilePanel({ side, endpoint, onSelection, onOpenTerminal, onOpenFile, on
       {terminalDirectory && endpointKey(terminalDirectory.endpoint) === endpointKey(endpoint) && <Button variant="ghost" size="sm" onClick={() => void load(terminalDirectory.path)}>{t("remote.files.followTerminal")}</Button>}
     </div>
     {error && <p role="alert" className="break-all px-2 py-1 text-[12px] text-red-500">{error}</p>}
-    <div className="min-h-0 flex-1 overflow-auto p-1" aria-busy={busy}>
-      {entries.map(entry => <div key={entry.path} className={`flex items-center gap-1 rounded px-1 text-[12px] ${selected.includes(entry.path) ? "bg-sidebar-highlight" : "hover:bg-ui-tint"}`}>
+    <ContextMenu open={menuOpen} onOpenChange={setMenuOpen}>
+    <ContextMenuTrigger asChild disabled={busy || !listing}>
+    <div className="min-h-0 flex-1 overflow-auto p-1" aria-busy={busy} data-file-list data-custom-contextmenu="1" onContextMenu={event => {
+      if (busy || !listing) { event.preventDefault(); return; }
+      const row = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-file-path]") : null;
+      const entry = listing.entries.find(entry => entry.path === row?.dataset.filePath) ?? null;
+      setContextEntry(entry);
+      setSelected(previous => entry ? previous.includes(entry.path) ? previous : [entry.path] : []);
+    }}>
+      {entries.map(entry => <div key={entry.path} data-file-path={entry.path} className={`flex items-center gap-1 rounded px-1 text-[12px] ${selected.includes(entry.path) ? "bg-sidebar-highlight" : "hover:bg-ui-tint"}`}>
         <Checkbox aria-label={`${t("remote.files.select")} ${entry.name}`} checked={selected.includes(entry.path)} onCheckedChange={checked => setSelected(previous => checked ? [...previous, entry.path] : previous.filter(path => path !== entry.path))} />
-        <Button variant="ghost" className="h-8 min-w-0 flex-1 justify-start gap-2 px-1 text-left text-[12px] font-normal" onClick={() => setSelected([entry.path])} onDoubleClick={() => entry.isDir && !entry.isSymlink ? void load(entry.path) : endpoint.kind === "ssh" && !entry.isSymlink && onOpenFile(endpoint.connectionId, entry.path, entry.name)}>
+        <Button variant="ghost" className="h-8 min-w-0 flex-1 justify-start gap-2 px-1 text-left text-[12px] font-normal" onClick={() => setSelected([entry.path])} onDoubleClick={() => openEntry(entry)}>
           {entry.isDir ? <Folder className="h-3.5 w-3.5 shrink-0" /> : <File className="h-3.5 w-3.5 shrink-0" />}<span className="min-w-0 flex-1 truncate">{entry.name}{entry.isSymlink ? " ↗" : ""}</span>
           {!entry.isDir && <span className="shrink-0 text-[10px] text-text-secondary">{entry.sizeBytes ?? "?"} B</span>}
         </Button>
       </div>)}
       {!busy && !entries.length && <p className="p-3 text-[12px] text-text-secondary">{t("remote.noMatch")}</p>}
     </div>
+    </ContextMenuTrigger>
+    <ContextMenuContent className="max-h-[var(--radix-context-menu-content-available-height)] overflow-y-auto" onCloseAutoFocus={event => event.preventDefault()}>
+      <ContextMenuLabel className="max-w-64 truncate">{contextEntry?.name ?? listing?.path}</ContextMenuLabel>
+      {contextEntry && <>
+        <ContextMenuItem disabled={contextEntry.isSymlink || (!contextEntry.isDir && endpoint.kind === "local")} onSelect={() => openEntry(contextEntry)}>{t(contextEntry.isDir ? "remote.files.openFolder" : "remote.files.preview")}</ContextMenuItem>
+        <ContextMenuItem onSelect={copyNames}>{t("remote.files.copyName")}</ContextMenuItem>
+        <ContextMenuItem onSelect={copyPaths}>{t("remote.files.copyPath")}</ContextMenuItem>
+        <ContextMenuItem disabled={!destination || (endpoint.kind === "local" && destination.endpoint.kind === "local")} onSelect={() => listing && destination && onCopy({ endpoint, cwd: listing.path, selected: selection }, destination)}>{t(side === "left" ? "remote.files.copyRight" : "remote.files.copyLeft")}</ContextMenuItem>
+        {endpoint.kind === "ssh" && <>
+          <ContextMenuItem onSelect={() => setProperties(contextEntry.path)}>{t("remote.properties.title")}</ContextMenuItem>
+          <ContextMenuItem disabled={contextEntry.isDir || contextEntry.isSymlink} onSelect={() => onExternalEdit(endpoint.connectionId, contextEntry.path)}>{t("remote.files.externalEdit")}</ContextMenuItem>
+          <ContextMenuItem disabled={contextEntry.isDir || contextEntry.isSymlink} onSelect={() => listing && onExtract(endpoint.connectionId, contextEntry.path, listing.path)}>{t("remote.files.extract")}</ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem onSelect={() => listing && setAction({ kind: "rename", directory: listing.path, entry: contextEntry })}>{t("remote.treeRename")}</ContextMenuItem>
+          <ContextMenuItem className="text-red-500" onSelect={() => listing && setAction({ kind: "remove", directory: listing.path, entry: contextEntry })}>{t("remote.treeDelete")}</ContextMenuItem>
+        </>}
+        <ContextMenuSeparator />
+      </>}
+      {endpoint.kind === "ssh" && <>
+        <ContextMenuItem onSelect={() => contextDirectory && setAction({ kind: "dir", directory: contextDirectory })}>{t("remote.treeNewFolder")}</ContextMenuItem>
+        <ContextMenuItem onSelect={() => contextDirectory && setAction({ kind: "file", directory: contextDirectory })}>{t("remote.treeNewFile")}</ContextMenuItem>
+        <ContextMenuSeparator />
+      </>}
+      <ContextMenuItem onSelect={() => contextDirectory && onOpenTerminal(endpoint, contextDirectory)}>{t("remote.files.openTerminal")}</ContextMenuItem>
+      <ContextMenuItem onSelect={() => setSelected(entries.map(entry => entry.path))}>{t("contextMenu.selectAll")}</ContextMenuItem>
+      <ContextMenuItem onSelect={() => listing && void load(listing.path, history)}>{t("remote.treeRefresh")}</ContextMenuItem>
+    </ContextMenuContent>
+    </ContextMenu>
     <div className="flex flex-wrap gap-1 border-t border-border-theme p-1 text-[11px]">
-      <Button variant="ghost" size="sm" disabled={!selectedEntry} onClick={() => selectedEntry && act(writeClipboardText(selectedEntry.name))}>{t("remote.files.copyName")}</Button>
-      <Button variant="ghost" size="sm" disabled={!selectedEntry} onClick={() => selectedEntry && act(writeClipboardText(selectedEntry.path))}>{t("remote.files.copyPath")}</Button>
+      <Button variant="ghost" size="sm" disabled={!selectedEntry} onClick={copyNames}>{t("remote.files.copyName")}</Button>
+      <Button variant="ghost" size="sm" disabled={!selectedEntry} onClick={copyPaths}>{t("remote.files.copyPath")}</Button>
       {endpoint.kind === "ssh" && <>
         <Button variant="ghost" size="sm" disabled={!selectedEntry} onClick={() => selectedEntry && setProperties(selectedEntry.path)}>{t("remote.properties.title")}</Button>
         <Button variant="ghost" size="sm" disabled={!selectedEntry || selectedEntry.isDir || selectedEntry.isSymlink} onClick={() => selectedEntry && onExternalEdit(endpoint.connectionId, selectedEntry.path)}>{t("remote.files.externalEdit")}</Button>
@@ -180,5 +231,6 @@ function FilePanel({ side, endpoint, onSelection, onOpenTerminal, onOpenFile, on
       <span className="p-2 text-text-secondary">{selected.length} / {listing?.entries.length ?? 0}</span>
     </div>
     {properties && endpoint.kind === "ssh" && <RemoteFileProperties key={properties} connectionId={endpoint.connectionId} path={properties} onClose={() => setProperties(null)} />}
+    {action && endpoint.kind === "ssh" && <RemoteFileActionDialog connectionId={endpoint.connectionId} action={action} onClose={() => setAction(null)} onDone={() => { setAction(null); if (listing) void load(listing.path, history); }} />}
   </section>;
 }

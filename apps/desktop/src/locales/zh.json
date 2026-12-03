@@ -107,6 +107,7 @@
       "size": "大小",
       "modified": "修改时间",
       "openTerminal": "在此打开终端",
+      "openFolder": "打开文件夹",
       "followTerminal": "进入终端目录",
       "select": "选择",
       "copyName": "复制名称",

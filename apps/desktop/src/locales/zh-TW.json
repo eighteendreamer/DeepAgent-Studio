@@ -21,6 +21,7 @@
       "size": "大小",
       "modified": "修改时間",
       "openTerminal": "在此打開終端",
+      "openFolder": "開啟資料夾",
       "followTerminal": "進入終端目錄",
       "select": "選擇",
       "copyName": "複製名称",
