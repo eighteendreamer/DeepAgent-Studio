@@ -41,6 +41,8 @@ deepagent-mobile-core.workspace = true
 deepagent-mobile-protocol.workspace = true
 deepagent-mobile-android.workspace = true
 async-trait.workspace = true
+# Official ACP client SDK; keep stable v1 and the host-owned process lifecycle.
+agent-client-protocol = { version = "=5.6.1", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 # Configuration dialect only (comments + trailing commas); ordinary JSON stays strict.

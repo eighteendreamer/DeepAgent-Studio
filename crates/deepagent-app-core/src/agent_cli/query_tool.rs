@@ -22,7 +22,7 @@ impl Tool for AgentCliQueryTool {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
             name: "subagent_discover".into(),
-            description: "查询本机 CLI 子代理能力目录、按需求筛选、检查启用状态或生成缺口计划。优先已启用且匹配的候选；query 可写名称或需求关键词，required_capabilities 精确筛选声明能力。inspect/plan 需要 cli_id。只读取已持久化快照，不探测、不安装、不启用、不执行；推荐不代表授权或执行就绪。can_request_execution=true 时可用 task 的 cli_id 请求执行；首批支持本机 FullAccess、Direct、无显式沙箱的 Codex/Claude Code，仍须通过执行时的开关、账户与权限检查。不要用内部角色冒充外部 CLI。".into(),
+            description: "查询本机 CLI 子代理能力目录、按需求筛选、检查启用状态或生成缺口计划。委派任务时优先查询已启用且匹配的候选；query 可写名称或需求关键词，required_capabilities 精确筛选声明能力。inspect/plan 需要 cli_id。只读取已持久化快照，不探测、不安装、不启用、不执行；推荐不代表授权或执行就绪。can_request_execution=true 时可用 task 的 cli_id 请求执行；支持 Codex/Claude Code 及 Gemini/Grok/Qwen/Kimi/MiMo 的稳定 v1 ACP 后端。当前仍要求本机 FullAccess、Direct、无显式沙箱及自定义权限规则，并检查实际 CLI 的版本、登录和能力。不要用内部角色冒充外部 CLI，不要自行启用被禁用的候选。".into(),
             parameters: json!({
                 "type":"object", "additionalProperties":false,
                 "properties": {

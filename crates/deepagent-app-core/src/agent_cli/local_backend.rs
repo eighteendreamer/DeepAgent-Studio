@@ -21,7 +21,7 @@ impl LocalAgentCliBackend {
 #[async_trait]
 impl AgentCliBackend for LocalAgentCliBackend {
     fn supports(&self, cli_id: &str) -> bool {
-        cfg!(windows) && matches!(cli_id, "codex" | "claude-code")
+        cfg!(windows) && launch::recipe(cli_id).is_some()
     }
 
     async fn execute(
@@ -90,7 +90,8 @@ impl LocalAgentCliBackend {
         let runtime = self.runtime.clone();
         let cwd = request.cwd.clone();
         let program = request.program.clone();
-        let cli_id = request.cli_id.clone();
+        let (protocol, args) = launch::recipe(&request.cli_id)
+            .ok_or_else(|| CoreError::invalid("unknown CLI launch recipe"))?;
         let model = request.model.clone();
         let launch = context.clone();
         let worker = tokio::task::spawn_blocking(move || {
@@ -99,22 +100,8 @@ impl LocalAgentCliBackend {
                 return Err(CoreError::other("CLI cancelled before spawn"));
             }
             let mut command = tokio::process::Command::new(program);
-            if cli_id == "codex" {
-                command.arg("app-server");
-            } else {
-                command.args([
-                    "--print",
-                    "--input-format",
-                    "stream-json",
-                    "--output-format",
-                    "stream-json",
-                    "--verbose",
-                    "--permission-prompt-tool",
-                    "stdio",
-                    "--permission-mode",
-                    "default",
-                    "--no-session-persistence",
-                ]);
+            command.args(args);
+            if protocol == launch::CliProtocol::Claude {
                 if let Some(model) = model {
                     command.args(["--model", &model]);
                 }
@@ -177,12 +164,20 @@ impl LocalAgentCliBackend {
                 }
             }
         }));
-        let mut wire = protocols::Wire::new(BufReader::new(stdout), stdin);
         let protocol = async {
-            if request.cli_id == "codex" {
-                protocols::run_codex(&mut wire, &request, callbacks.as_ref()).await
+            if protocol == launch::CliProtocol::Acp {
+                protocols::run_acp(BufReader::new(stdout), stdin, &request, callbacks.clone()).await
             } else {
-                protocols::run_claude(&mut wire, &request, callbacks.as_ref()).await
+                let mut wire = protocols::Wire::new(BufReader::new(stdout), stdin);
+                match protocol {
+                    launch::CliProtocol::Codex => {
+                        protocols::run_codex(&mut wire, &request, callbacks.as_ref()).await
+                    }
+                    launch::CliProtocol::Claude => {
+                        protocols::run_claude(&mut wire, &request, callbacks.as_ref()).await
+                    }
+                    launch::CliProtocol::Acp => unreachable!(),
+                }
             }
         };
         let result = tokio::select! {

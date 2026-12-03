@@ -51,7 +51,15 @@ fn request(root: &std::path::Path, id: &str, prompt: &str) -> AgentCliExecution 
 #[ignore = "requires host Python for synthetic CLI stdio; no real agent calls"]
 async fn actual_stdio_processes_roundtrip_and_reject_disconnect_or_excessive_output() {
     let (backend, root) = fixture();
-    for id in ["codex", "claude-code"] {
+    for id in [
+        "codex",
+        "claude-code",
+        "gemini",
+        "grok-build",
+        "qwen-code",
+        "kimi-code",
+        "mimo-code",
+    ] {
         let result = backend
             .execute(
                 request(root.path(), id, "run"),
@@ -86,7 +94,14 @@ async fn actual_stdio_processes_roundtrip_and_reject_disconnect_or_excessive_out
 #[ignore = "requires host Python for synthetic process-tree acceptance"]
 async fn cancel_timeout_and_dropped_future_reap_the_entire_synthetic_process_tree() {
     let (backend, root) = fixture();
-    for mode in ["cancel", "timeout", "drop"] {
+    for (id, mode) in [
+        ("codex", "cancel"),
+        ("codex", "timeout"),
+        ("codex", "drop"),
+        ("gemini", "cancel"),
+        ("grok-build", "timeout"),
+        ("mimo-code", "drop"),
+    ] {
         let pidfile = root.path().join("child.pid");
         let _ = std::fs::remove_file(&pidfile);
         let context = ToolExecutionContext::default().with_timeout(std::time::Duration::from_secs(
@@ -94,7 +109,7 @@ async fn cancel_timeout_and_dropped_future_reap_the_entire_synthetic_process_tre
         ));
         let task = {
             let backend = backend.clone();
-            let request = request(root.path(), "codex", "hang");
+            let request = request(root.path(), id, "hang");
             let context = context.clone();
             tokio::spawn(
                 async move { backend.execute(request, Arc::new(Callbacks), context).await },

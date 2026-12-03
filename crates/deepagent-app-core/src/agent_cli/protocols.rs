@@ -4,8 +4,11 @@ use super::*;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 
+mod acp;
 mod claude;
 mod codex;
+mod lines;
+pub(super) use acp::run as run_acp;
 pub(super) use claude::run as run_claude;
 pub(super) use codex::run as run_codex;
 
@@ -36,33 +39,15 @@ impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> Wire<R, W> {
         self.writer.flush().await.map_err(io_error)
     }
     async fn recv(&mut self) -> Result<Value> {
-        let mut line = Vec::new();
-        loop {
-            let bytes = self.reader.fill_buf().await.map_err(io_error)?;
-            if bytes.is_empty() {
-                return Err(CoreError::other(
-                    "CLI closed before a terminal protocol result",
-                ));
-            }
-            let count = bytes
-                .iter()
-                .position(|b| *b == b'\n')
-                .map_or(bytes.len(), |i| i + 1);
-            if line.len() + count > MAX_FRAME {
-                return Err(CoreError::other("CLI protocol frame exceeds 1 MiB"));
-            }
-            let done = bytes[count - 1] == b'\n';
-            line.extend_from_slice(&bytes[..count]);
-            self.reader.consume(count);
-            if done {
-                break;
-            }
-        }
+        let line = lines::read(&mut self.reader)
+            .await
+            .map_err(io_error)?
+            .ok_or_else(|| CoreError::other("CLI closed before a terminal protocol result"))?;
         self.frames += 1;
         if self.frames > 100_000 {
             return Err(CoreError::other("CLI protocol event budget exceeded"));
         }
-        serde_json::from_slice(&line)
+        serde_json::from_str(&line)
             .map_err(|error| CoreError::other(format!("invalid CLI JSONL frame: {error}")))
     }
 }
@@ -87,5 +72,7 @@ fn text<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
         .ok_or_else(|| CoreError::other(format!("CLI protocol missing {key}")))
 }
 
+#[cfg(test)]
+mod acp_tests;
 #[cfg(test)]
 mod tests;

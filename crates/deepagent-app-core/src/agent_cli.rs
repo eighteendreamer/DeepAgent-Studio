@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 mod discovery;
 mod execution;
+mod launch;
 mod local_backend;
 #[cfg(any(windows, test))]
 mod protocols;

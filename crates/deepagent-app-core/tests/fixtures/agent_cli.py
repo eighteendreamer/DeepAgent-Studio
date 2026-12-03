@@ -35,7 +35,23 @@ def action(prompt):
 with open("argv.json", "w", encoding="utf-8") as output:
     json.dump(sys.argv[1:], output)
 
-if "app-server" in sys.argv:
+if "--acp" in sys.argv or sys.argv[1:] in (["acp"], ["agent", "stdio"]):
+    init = receive()
+    assert init["method"] == "initialize"
+    assert init["params"]["protocolVersion"] == 1
+    assert not init["params"].get("clientCapabilities", {}).get("terminal", False)
+    send({"jsonrpc": "2.0", "id": init["id"], "result": {"protocolVersion": 1, "agentCapabilities": {}, "authMethods": [{"id": "fixture-login", "name": "Existing login"}]}})
+    session = receive()
+    assert session["method"] == "session/new"
+    send({"jsonrpc": "2.0", "id": session["id"], "result": {"sessionId": "fixture-session"}})
+    prompt = receive()
+    assert prompt["method"] == "session/prompt"
+    action(prompt["params"]["prompt"][0]["text"])
+    send({"jsonrpc": "2.0", "id": "permission", "method": "session/request_permission", "params": {"sessionId": "fixture-session", "toolCall": {"toolCallId": "fixture-tool", "title": "Synthetic tool"}, "options": [{"optionId": "allow", "kind": "allow_once", "name": "Allow once"}, {"optionId": "deny", "kind": "reject_once", "name": "Reject once"}]}})
+    assert receive()["result"]["outcome"] == {"outcome": "selected", "optionId": "deny"}
+    send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "fixture-session", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "fixture result"}}}})
+    send({"jsonrpc": "2.0", "id": prompt["id"], "result": {"stopReason": "end_turn"}})
+elif "app-server" in sys.argv:
     assert receive()["method"] == "initialize"
     send({"id": 1, "result": {"userAgent": "synthetic"}})
     assert receive()["method"] == "initialized"
