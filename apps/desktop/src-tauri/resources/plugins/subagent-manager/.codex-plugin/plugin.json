@@ -1,0 +1,17 @@
+{
+  "name": "subagent-manager",
+  "version": "0.1.0",
+  "description": "Manage locally installed coding agent CLIs and their capabilities.",
+  "author": {"name": "DeepAgent Studio"},
+  "license": "Apache-2.0",
+  "interface": {
+    "displayName": "子代理管理",
+    "shortDescription": "发现和管理电脑上的 CLI 子代理",
+    "developerName": "DeepAgent Studio",
+    "category": "Developer Tools",
+    "capabilities": ["Read", "Analysis"],
+    "brandColor": "#6366f1",
+    "composerIcon": "./assets/icon.svg",
+    "logo": "./assets/icon.svg"
+  }
+}

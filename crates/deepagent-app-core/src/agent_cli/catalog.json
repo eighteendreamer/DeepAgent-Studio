@@ -1,0 +1,9 @@
+[
+  {"id":"claude-code","name":"Claude Code","command":"claude","description":"分析和修改项目文件、执行命令与测试；可通过 Agent SDK 接收任务和权限请求。","protocol":"claude-sdk","website":"https://code.claude.com/docs/en/overview","keywords":["代码","测试","文件","命令"]},
+  {"id":"codex","name":"Codex","command":"codex","description":"在项目工作区分析、编辑代码并运行验证；通过 app-server 提供任务、工具进度与审批交互。","protocol":"codex-app-server","website":"https://developers.openai.com/codex/","keywords":["代码","测试","文件","命令"]},
+  {"id":"gemini","name":"Gemini CLI","command":"gemini","description":"使用 Gemini CLI 的项目工具处理代码和文件任务；具体输入与交互能力取决于本机版本及配置。","protocol":"acp","website":"https://geminicli.com/docs/","keywords":["代码","文件","命令"]},
+  {"id":"grok-build","name":"Grok Build","command":"grok","description":"分析和编辑代码、运行命令及验证任务；提供 ACP 与无界面运行方式。","protocol":"acp","website":"https://docs.x.ai/build/cli/headless-scripting","keywords":["代码","测试","命令"]},
+  {"id":"qwen-code","name":"Qwen Code","command":"qwen","description":"面向项目的代码分析、文件修改和命令执行；通过 ACP 接入，使用其本地模型与账户配置。","protocol":"acp","website":"https://github.com/QwenLM/qwen-code","keywords":["代码","文件","命令"]},
+  {"id":"kimi-code","name":"Kimi Code","command":"kimi","description":"分析和修改项目、运行开发命令；提供 ACP 会话，需区分当前版本与旧 Python CLI。","protocol":"acp","website":"https://github.com/MoonshotAI/kimi-code","keywords":["代码","文件","命令"]},
+  {"id":"mimo-code","name":"MiMo Code","command":"mimo","description":"读取和编写代码、执行命令、管理 Git 与项目上下文；提供 ACP 接入。","protocol":"acp","website":"https://github.com/XiaomiMiMo/MiMo-Code","keywords":["代码","文件","命令","Git"]}
+]

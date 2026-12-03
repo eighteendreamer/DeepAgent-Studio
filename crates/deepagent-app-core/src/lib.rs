@@ -26,6 +26,7 @@ extern crate self as deepagent_app_core;
 #[path = "../../deepagent-models/tests/support/sequence.rs"]
 pub mod test_sequence;
 
+pub mod agent_cli;
 pub mod approval_bridge;
 pub mod archive_service;
 pub(crate) mod atomic_file;

@@ -23,6 +23,8 @@ import {
   Sun,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useEffect } from "react";
+import { useAgentCliCatalog } from "../hooks/useAgentCliCatalog";
 import { useSlidingIndicator, SlidingPill } from "./ui/SlidingPill";
 import { preloadSettingsCategory } from "./settings/settingsCategories";
 
@@ -50,6 +52,7 @@ const CATEGORIES: Category[] = [
   { id: "worktree", label: "工作树", icon: GitFork },
   { id: "browser", label: "浏览器", icon: Compass },
   { id: "computer", label: "电脑操控", icon: Monitor },
+  { id: "subagents", label: "子代理", icon: GitFork },
   { id: "project_map_debug", label: "项目地图调试", icon: Network },
   { id: "archive", label: "已归档对话", icon: Archive },
   { id: "about", label: "关于", icon: Info },
@@ -65,6 +68,11 @@ interface Props {
 
 export function SettingsSidebar({ onBack, activeCategoryId, onSelectCategory }: Props) {
   const { t } = useTranslation();
+  const { status } = useAgentCliCatalog();
+  const categories = CATEGORIES.filter(cat => cat.id !== "subagents" || status?.plugin_enabled);
+  useEffect(() => {
+    if (activeCategoryId === "subagents" && status && !status.plugin_enabled) onSelectCategory("general");
+  }, [activeCategoryId, status?.plugin_enabled, onSelectCategory]);
 
   /* 滑动药丸指示器（静默着色）：悬停跟随，离开滑回激活项 */
   const { containerRef: listRef, containerProps, indicatorStyle } = useSlidingIndicator({
@@ -90,7 +98,7 @@ export function SettingsSidebar({ onBack, activeCategoryId, onSelectCategory }: 
         className="relative flex-1 overflow-y-auto px-3"
       >
         <div className="space-y-0.5">
-          {CATEGORIES.map((cat) => {
+          {categories.map((cat) => {
             const Icon = cat.icon;
             return (
               <button
@@ -105,7 +113,7 @@ export function SettingsSidebar({ onBack, activeCategoryId, onSelectCategory }: 
                 }`}
               >
                 <Icon className="mr-2 h-4 w-4 text-text-secondary" />
-                <span>{t(`settings.tabs.${cat.id}`)}</span>
+                <span>{t(`settings.tabs.${cat.id}`, { defaultValue: cat.label })}</span>
               </button>
             );
           })}

@@ -87,7 +87,10 @@ pub struct LoadedPlugin {
 
 impl LoadedPlugin {
     pub fn enabled_default(&self) -> bool {
-        self.origin.default_enabled() && self.available && self.resolved.is_some()
+        self.id != crate::agent_cli::PLUGIN_ID
+            && self.origin.default_enabled()
+            && self.available
+            && self.resolved.is_some()
     }
 
     /// Legacy component projection while consumers migrate to `ResolvedPlugin`.

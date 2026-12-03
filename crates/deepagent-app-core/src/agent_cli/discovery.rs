@@ -1,0 +1,217 @@
+use super::*;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use deepagent_builtins::bash_tool::{CommandExecutor, CommandShell, SystemExecutor};
+use futures::{stream, StreamExt};
+
+use crate::runtime_service::RuntimeService;
+
+pub struct LocalCliDiscovery {
+    runtime: Arc<RuntimeService>,
+    cwd: PathBuf,
+}
+
+impl LocalCliDiscovery {
+    pub fn new(runtime: Arc<RuntimeService>, cwd: PathBuf) -> Self {
+        Self { runtime, cwd }
+    }
+}
+
+#[derive(Debug)]
+struct Candidate {
+    cli_id: String,
+    path: PathBuf,
+    source: &'static str,
+}
+
+fn candidates() -> Result<Vec<Candidate>> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut directories: Vec<_> = std::env::split_paths(&path)
+        .filter(|path| path.is_absolute())
+        .map(|path| (path, "path"))
+        .take(128)
+        .collect();
+    if let Some(home) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
+        let home = PathBuf::from(home);
+        for relative in [
+            ".local/bin",
+            ".bun/bin",
+            ".npm-global/bin",
+            ".kimi/bin",
+            ".mimo/bin",
+        ] {
+            directories.push((home.join(relative), "known_location"));
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Some(root) = std::env::var_os("APPDATA") {
+            directories.push((PathBuf::from(root).join("npm"), "known_location"));
+        }
+        if let Some(root) = std::env::var_os("LOCALAPPDATA") {
+            let root = PathBuf::from(root);
+            directories.push((root.join("Programs/OpenAI/Codex/bin"), "known_location"));
+            directories.push((root.join("Microsoft/WinGet/Links"), "known_location"));
+        }
+    }
+    let mut result = Vec::new();
+    for entry in catalog()? {
+        let mut seen = BTreeSet::new();
+        for (directory, source) in &directories {
+            let extensions: &[&str] = if cfg!(windows) {
+                &["exe", "cmd", "bat"]
+            } else {
+                &[""]
+            };
+            for extension in extensions {
+                let path = directory.join(if extension.is_empty() {
+                    entry.command.clone()
+                } else {
+                    format!("{}.{extension}", entry.command)
+                });
+                if !path.is_file() {
+                    continue;
+                }
+                let identity = std::fs::canonicalize(&path)
+                    .unwrap_or_else(|_| path.clone())
+                    .to_string_lossy()
+                    .to_string();
+                let identity = if cfg!(windows) {
+                    identity.to_lowercase()
+                } else {
+                    identity
+                };
+                if seen.insert(identity) {
+                    result.push(Candidate {
+                        cli_id: entry.id.clone(),
+                        path,
+                        source,
+                    });
+                }
+                if seen.len() >= 4 {
+                    break;
+                }
+            }
+            if seen.len() >= 4 {
+                break;
+            }
+        }
+    }
+    Ok(result)
+}
+
+fn version_command(path: &Path) -> (CommandShell, String) {
+    let path = path.to_string_lossy();
+    if cfg!(windows) {
+        (
+            CommandShell::Powershell,
+            format!("& '{}' --version", path.replace('\'', "''")),
+        )
+    } else {
+        (
+            CommandShell::Sh,
+            format!("'{}' --version", path.replace('\'', "'\"'\"'")),
+        )
+    }
+}
+
+fn parse_version(text: &str) -> Option<String> {
+    text.split_whitespace().find_map(|word| {
+        let word = word.trim_matches(|ch: char| !ch.is_ascii_digit() && ch != '.');
+        let numeric = word.split(['-', '+']).next().unwrap_or_default();
+        let parts: Vec<_> = numeric.split('.').collect();
+        (parts.len() >= 2
+            && parts
+                .iter()
+                .all(|part| !part.is_empty() && part.chars().all(|ch| ch.is_ascii_digit()))
+            && word
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '+')))
+        .then(|| word.chars().take(80).collect())
+    })
+}
+
+#[async_trait]
+impl AgentCliDiscovery for LocalCliDiscovery {
+    async fn discover(&self, cancel: Arc<AtomicBool>) -> Result<Vec<AgentCliInstallation>> {
+        let found = tokio::task::spawn_blocking(candidates)
+            .await
+            .map_err(|error| CoreError::other(format!("CLI path discovery: {error}")))??;
+        if found.is_empty() {
+            return Ok(Vec::new());
+        }
+        let runtime = self.runtime.clone();
+        let environment =
+            tokio::task::spawn_blocking(move || runtime.build_process_environment(None))
+                .await
+                .map_err(|error| CoreError::other(format!("CLI runtime environment: {error}")))?;
+        let environment: Arc<Vec<_>> = Arc::new(environment.into_iter().collect());
+        let cwd = self.cwd.to_string_lossy().to_string();
+        // Reuse the existing executor's deadline, cancellation and process-tree cleanup.
+        let rows = stream::iter(found)
+            .map(|candidate| {
+                let cancel = cancel.clone();
+                let environment = environment.clone();
+                let cwd = cwd.clone();
+                async move {
+                    let (shell, command) = version_command(&candidate.path);
+                    let result = SystemExecutor
+                        .run_controlled_with_environment(
+                            &command,
+                            &cwd,
+                            shell,
+                            cancel,
+                            Duration::from_secs(3),
+                            &environment,
+                        )
+                        .await;
+                    let version =
+                        result
+                            .ok()
+                            .filter(|out| out.exit_code == Some(0))
+                            .and_then(|out| {
+                                parse_version(&out.stdout).or_else(|| parse_version(&out.stderr))
+                            });
+                    AgentCliInstallation {
+                        cli_id: candidate.cli_id,
+                        path: candidate.path.to_string_lossy().into_owned(),
+                        probe_status: if version.is_some() {
+                            "detected"
+                        } else {
+                            "probe_failed"
+                        }
+                        .into(),
+                        version,
+                        source: candidate.source.into(),
+                        checked_at: 0,
+                    }
+                }
+            })
+            .buffer_unordered(4)
+            .collect()
+            .await;
+        Ok(rows)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn parses_real_cli_versions_and_rejects_empty_output() {
+        assert_eq!(parse_version("codex-cli 0.153.4\n"), Some("0.153.4".into()));
+        assert_eq!(parse_version("2.1.0 (Claude Code)"), Some("2.1.0".into()));
+        assert_eq!(
+            parse_version("v0.35.0-preview.1"),
+            Some("0.35.0-preview.1".into())
+        );
+        assert_eq!(parse_version("not installed"), None);
+    }
+    #[test]
+    fn executable_paths_are_quoted_as_data() {
+        let (_, command) = version_command(Path::new("/tools/a'b/$HOME`x`/codex"));
+        assert!(command.ends_with(" --version"));
+        assert!(command.contains(if cfg!(windows) { "a''b" } else { "a'\"'\"'b" }));
+    }
+}

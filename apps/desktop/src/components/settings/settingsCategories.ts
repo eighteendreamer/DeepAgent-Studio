@@ -18,6 +18,7 @@ const loaders = {
   worktree: () => import("./WorktreeSettings").then(module => ({ default: module.WorktreeSettings })),
   browser: () => import("./BrowserSettings").then(module => ({ default: module.BrowserSettings })),
   computer: () => import("./ComputerSettings").then(module => ({ default: module.ComputerSettings })),
+  subagents: () => import("./SubagentSettings").then(module => ({ default: module.SubagentSettings })),
   project_map_debug: () => import("./ProjectMapDebugSettings").then(module => ({ default: module.ProjectMapDebugSettings })),
   archive: () => import("./ArchiveSettings").then(module => ({ default: module.ArchiveSettings })),
   about: () => import("./AboutSettings").then(module => ({ default: module.AboutSettings })),

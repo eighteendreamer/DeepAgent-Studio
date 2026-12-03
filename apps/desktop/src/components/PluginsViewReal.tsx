@@ -106,7 +106,7 @@ const emptyCreateDraft: CreatePluginDraft = {
   category: "Developer Tools",
 };
 
-export function PluginsView({ onConfigureComputer }: { onConfigureComputer?: () => void } = {}) {
+export function PluginsView({ onConfigureComputer, onConfigureSubagents }: { onConfigureComputer?: () => void; onConfigureSubagents?: () => void } = {}) {
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
   const [selectedPlugin, setSelectedPlugin] = useState<Plugin | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -443,6 +443,7 @@ export function PluginsView({ onConfigureComputer }: { onConfigureComputer?: () 
             onToggle={(enabled) => togglePlugin(selected, enabled)}
             onRemove={() => removePlugin(selected)}
             onConfigureComputer={selected.id === "computer-control@builtin" ? onConfigureComputer : undefined}
+            onConfigureSubagents={selected.id === "subagent-manager@builtin" && selected.enabled ? onConfigureSubagents : undefined}
           />
         ) : (
           <div className="mx-auto w-full max-w-[940px] px-8 py-8">
@@ -654,6 +655,7 @@ function PluginDetail({
   onToggle,
   onRemove,
   onConfigureComputer,
+  onConfigureSubagents,
 }: {
   plugin: Plugin;
   outputStyles: PluginOutputStyle[];
@@ -663,6 +665,7 @@ function PluginDetail({
   onToggle: (enabled: boolean) => void;
   onRemove: () => void;
   onConfigureComputer?: () => void;
+  onConfigureSubagents?: () => void;
 }) {
   return (
     <div className="h-full overflow-y-auto custom-scrollbar">
@@ -699,6 +702,7 @@ function PluginDetail({
           </div>
           <div className="flex flex-wrap gap-2">
             {onConfigureComputer && <Button variant="outline" onClick={onConfigureComputer}>电脑操控设置</Button>}
+            {onConfigureSubagents && <Button variant="outline" onClick={onConfigureSubagents}>子代理设置</Button>}
             <Button
               disabled={busy || !plugin.available}
               onClick={() => onToggle(!plugin.enabled)}

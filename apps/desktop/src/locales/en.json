@@ -538,6 +538,7 @@
       "worktree": "Worktree",
       "browser": "Browser",
       "computer": "Computer Control",
+      "subagents": "Subagents",
       "project_map_debug": "Project Map Debug",
       "archive": "Archived Chats",
       "about": "About"

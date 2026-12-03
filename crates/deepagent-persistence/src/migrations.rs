@@ -567,6 +567,8 @@ const MIGRATIONS: &[&str] = &[
     "CREATE INDEX IF NOT EXISTS idx_run_events_run_type_seq ON run_events(run_id,event_type,sequence DESC);",
     // V31: skip streamed model deltas when joining the existing usage receipts.
     "CREATE INDEX IF NOT EXISTS idx_run_events_usage_receipts ON run_events(run_id) WHERE event_type='model_call_usage';",
+    // V32: discovered CLI instances and explicit user preferences are independent.
+    include_str!("migrations/032_agent_cli_catalog.sql"),
 ];
 
 #[path = "migrations/timestamps.rs"]
@@ -621,6 +623,9 @@ pub fn run(conn: &Connection) -> Result<()> {
             }
             if matches!(next, 27 | 28) {
                 timestamps::install(conn)?;
+            }
+            if next == 32 {
+                timestamps::install_agent_clis(conn)?;
             }
             if next == 28 {
                 timestamps::install_usd_prices(conn)?;

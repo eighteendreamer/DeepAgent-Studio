@@ -50,6 +50,18 @@ pub(super) fn install_usd_prices(conn: &Connection) -> Result<()> {
     install_table(conn, "model_usd_prices", None, None)
 }
 
+/// CLI tables join the same audit contract when V32 creates them.
+pub(super) fn install_agent_clis(conn: &Connection) -> Result<()> {
+    for table in [
+        "agent_cli_preferences",
+        "agent_cli_installations",
+        "agent_cli_discovery",
+    ] {
+        install_table(conn, table, None, None)?;
+    }
+    Ok(())
+}
+
 fn install_table(
     conn: &Connection,
     table: &str,

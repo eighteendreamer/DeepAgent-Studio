@@ -537,6 +537,7 @@
       "worktree": "工作树",
       "browser": "浏览器",
       "computer": "电脑操控",
+      "subagents": "子代理",
       "project_map_debug": "项目地图调试",
       "archive": "已归档对话",
       "about": "关于"

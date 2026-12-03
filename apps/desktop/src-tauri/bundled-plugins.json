@@ -27,6 +27,7 @@
     "office-agent",
     "project-map",
     "side-chat",
+    "subagent-manager",
     "terminal"
   ],
   "bundledThirdParty": [

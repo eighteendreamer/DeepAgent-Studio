@@ -15,6 +15,7 @@
 //! gapless event sequences. A connection pool can be layered in later without
 //! changing the repository API.
 
+pub mod agent_cli_store;
 pub mod artifact_store;
 pub mod bounded_read;
 pub mod checkpoint_store;

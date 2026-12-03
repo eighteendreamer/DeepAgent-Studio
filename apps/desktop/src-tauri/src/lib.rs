@@ -29,6 +29,7 @@ mod pet_store;
 mod pet_workflow;
 mod remote_shell;
 mod remote_terminal;
+mod subagent_manager;
 mod ssh_lifecycle;
 
 use deepagent_app_core::{
@@ -448,6 +449,7 @@ struct AppState {
     recording: Arc<RecordingService>,
     /// Managed-runtime download/install manager (office-agent).
     runtime: Arc<RuntimeService>,
+    agent_cli: Arc<deepagent_app_core::agent_cli::AgentCliService>,
     video_trim_operations: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     /// Windows software sandbox integration (Sandboxie-Plus).
     sandboxie: Arc<SandboxieService>,
@@ -1447,6 +1449,7 @@ fn list_plugin_output_styles(
 #[tauri::command]
 async fn set_plugin_enabled(
     state: State<'_, AppState>,
+    app: tauri::AppHandle,
     id: String,
     enabled: bool,
 ) -> Result<PluginDto, String> {
@@ -1457,6 +1460,13 @@ async fn set_plugin_enabled(
     if id == deepagent_app_core::computer_control::PLUGIN_ID {
         if !enabled { state.computer_control.revoke().await.map_err(|e| e.to_string())?; }
         let _ = state.computer_control.refresh().await;
+    }
+    if id == deepagent_app_core::agent_cli::PLUGIN_ID {
+        state.agent_cli.set_active(plugin.enabled);
+        let _ = app.emit(deepagent_app_core::agent_cli::CHANGED_EVENT, ());
+        if plugin.enabled {
+            subagent_manager::start_refresh(state.agent_cli.clone(), app);
+        }
     }
     sync_plugin_runtime_after_change(state.inner()).await?;
     Ok(plugin)
@@ -8164,6 +8174,21 @@ pub fn run() {
                 .with_state_root(&paths.root),
             );
             let runtime_broker = Arc::new(RuntimeBroker::new(runtime.clone()));
+            let agent_cli = Arc::new(
+                deepagent_app_core::agent_cli::AgentCliService::new(
+                    service.shared_database(),
+                    Arc::new(deepagent_app_core::agent_cli::LocalCliDiscovery::new(
+                        runtime.clone(),
+                        paths.root.clone(),
+                    )),
+                )
+                .map_err(|error| format!("agent CLI catalog: {error}"))?,
+            );
+            subagent_manager::initialize(
+                agent_cli.clone(),
+                plugins.clone(),
+                app.handle().clone(),
+            );
             // Preserve process-wide runtime fallback for child launchers, but
             // resolve it off the window/setup thread. Broker-aware launchers
             // also receive explicit per-project environments.
@@ -8624,6 +8649,7 @@ pub fn run() {
                 attachments,
                 recording,
                 runtime,
+                agent_cli,
                 video_trim_operations: Arc::new(Mutex::new(HashMap::new())),
                 sandboxie,
                 speech,
@@ -8647,6 +8673,9 @@ pub fn run() {
         })
         .invoke_handler(pet::limit_invoke(tauri::generate_handler![
             computer_control::computer_status,
+            subagent_manager::agent_cli_status,
+            subagent_manager::agent_cli_refresh,
+            subagent_manager::agent_cli_set_enabled,
             computer_control::computer_refresh,
             computer_control::computer_authorize,
             computer_control::computer_revoke,

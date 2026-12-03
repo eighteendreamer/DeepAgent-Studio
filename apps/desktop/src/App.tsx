@@ -3128,7 +3128,7 @@ export function App() {
             {(view === "plugins" || visitedViews.includes("plugins")) && (
               <div key="plugins" data-surface="plugins" hidden={view !== "plugins"} className={view === "plugins" ? "view-frame" : "hidden"}>
                 <SurfaceVisibility.Provider value={view === "plugins"}>
-                <PluginsView onConfigureComputer={() => { setActiveSettingsCategory("computer"); navigateTo(activeId, "settings"); }} />
+                <PluginsView onConfigureComputer={() => { setActiveSettingsCategory("computer"); navigateTo(activeId, "settings"); }} onConfigureSubagents={() => { setActiveSettingsCategory("subagents"); navigateTo(activeId, "settings"); }} />
                 </SurfaceVisibility.Provider>
               </div>
             )}

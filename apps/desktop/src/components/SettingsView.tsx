@@ -2,6 +2,7 @@ import { memo, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { preloadSettingsCategory, settingsCategories, settingsCategory } from "./settings/settingsCategories";
 import { SurfaceVisibility } from "./ui/SurfaceVisibility";
+import { useAgentCliCatalog } from "../hooks/useAgentCliCatalog";
 
 interface Props {
   activeCategoryId: string;
@@ -12,7 +13,9 @@ interface Props {
 
 export const SettingsView = memo(function SettingsView({ activeCategoryId, visible = true, onCreatePet, onConfigureComputer }: Props) {
   const { t } = useTranslation();
-  const active = settingsCategory(activeCategoryId);
+  const { status } = useAgentCliCatalog();
+  const enabled = status?.plugin_enabled === true;
+  const active = settingsCategory(activeCategoryId === "subagents" && !enabled ? "general" : activeCategoryId);
   const [visited, setVisited] = useState([active]);
   const categories = visited.includes(active) ? visited : [...visited, active];
   useEffect(() => {
@@ -25,7 +28,7 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
     // already in flight can finish and remains cached by the category loader.
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
-    const remaining = Object.keys(settingsCategories).filter(id => !warmed.current.has(id));
+    const remaining = Object.keys(settingsCategories).filter(id => !warmed.current.has(id) && (id !== "subagents" || enabled));
     const next = () => {
       const id = remaining.shift();
       if (cancelled || !id) return;
@@ -35,12 +38,12 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
     };
     if (remaining.length) timer = setTimeout(next, 500);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [visible]);
+  }, [visible, enabled]);
 
   return (
     <div data-settings-viewport data-app-surface="workspace" className={`h-full min-h-0 w-full bg-bg-base text-text-base max-[900px]:px-6 ${active === "models" ? "overflow-hidden px-10 py-6" : "stable-scrollbar-gutter overflow-y-auto px-10 pb-16 pt-10"}`}>
-      <div className={`mx-auto w-full ${active === "models" ? "h-full min-h-0 max-w-[1040px]" : active === "usage" ? "max-w-[1120px]" : active === "resources" ? "max-w-[900px]" : "max-w-[700px]"}`}>
-        {categories.map(id => {
+      <div className={`mx-auto w-full ${active === "models" ? "h-full min-h-0 max-w-[1040px]" : active === "usage" ? "max-w-[1120px]" : active === "resources" || active === "subagents" ? "max-w-[900px]" : "max-w-[700px]"}`}>
+        {categories.filter(id => id !== "subagents" || enabled).map(id => {
           const Category = settingsCategories[id];
           return <section key={id} hidden={id !== active} className={`settings-section w-full ${id === "models" ? "h-full min-h-0" : ""}`} data-settings-category={id}>
             <SurfaceVisibility.Provider value={visible && id === active}>
