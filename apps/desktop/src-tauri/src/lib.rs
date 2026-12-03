@@ -8183,7 +8183,12 @@ pub fn run() {
                         paths.root.clone(),
                     )),
                 )
-                .map_err(|error| format!("agent CLI catalog: {error}"))?,
+                .map_err(|error| format!("agent CLI catalog: {error}"))?
+                .with_backend(Arc::new(
+                    deepagent_app_core::agent_cli::LocalAgentCliBackend::new(
+                        runtime_broker.clone(),
+                    ),
+                )),
             );
             subagent_manager::initialize(
                 agent_cli.clone(),

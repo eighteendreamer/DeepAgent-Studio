@@ -85,6 +85,9 @@ pub(super) struct Candidate {
     version_probe_passed: bool,
     versions: Vec<String>,
     can_execute: bool,
+    backend_available: bool,
+    can_request_execution: bool,
+    execution_requirements: [&'static str; 5],
     blockers: Vec<Blocker>,
     plan: Vec<PlanStep>,
 }
@@ -137,6 +140,7 @@ fn build_candidate(
     saved: &deepagent_persistence::agent_cli_store::AgentCliSnapshot,
     state: &DiscoveryState,
     required_capabilities: &[String],
+    backend_available: bool,
 ) -> Candidate {
     let installations: Vec<_> = saved
         .installations
@@ -152,6 +156,7 @@ fn build_candidate(
         .filter(|cap| !definition.declared_capabilities.contains(cap))
         .cloned()
         .collect();
+    let capabilities_match = missing.is_empty();
     let mut candidate = Candidate {
         id: definition.id.clone(),
         name: definition.name.clone(),
@@ -167,6 +172,20 @@ fn build_candidate(
             .filter_map(|row| row.version.clone())
             .collect(),
         can_execute: false,
+        backend_available,
+        can_request_execution: backend_available
+            && preference == Some(true)
+            && detected
+            && capabilities_match
+            && !state.refreshing
+            && state.last_error.is_none(),
+        execution_requirements: [
+            "local",
+            "full_access",
+            "direct",
+            "no_explicit_sandbox",
+            "no_custom_permission_rules",
+        ],
         blockers: Vec::new(),
         plan: Vec::new(),
     };
@@ -227,12 +246,14 @@ fn build_candidate(
             false,
         );
     }
-    candidate.gap(
-        "backend_not_integrated",
-        "P1 尚未接入外部 CLI 执行适配器",
-        "integrate_backend",
-        false,
-    );
+    if !backend_available {
+        candidate.gap(
+            "backend_not_integrated",
+            "该 CLI 的执行适配器尚未接入",
+            "integrate_backend",
+            false,
+        );
+    }
     candidate.gap(
         "authentication_unverified",
         "版本探测不能证明登录或账户配置可用",
@@ -301,8 +322,13 @@ impl AgentCliService {
             {
                 continue;
             }
-            let candidate =
-                build_candidate(definition, &saved, &state, &query.required_capabilities);
+            let candidate = build_candidate(
+                definition,
+                &saved,
+                &state,
+                &query.required_capabilities,
+                self.backend_available(&definition.id),
+            );
             ranked.push((score, candidate));
         }
         // Requirements take precedence over enablement. Never invent vendor quality rankings.

@@ -44,6 +44,9 @@ impl TaskAgentType {
 /// A request to run a sub-agent.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SubagentRequest {
+    /// Select a managed external CLI backend, independently of internal agent profiles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli_id: Option<String>,
     /// A short (3-5 word) description of the task, for display.
     pub description: String,
     /// The full, self-contained instruction for the sub-agent. Because the
@@ -305,7 +308,7 @@ impl<R: SubagentRunner> Tool for TaskTool<R> {
                 \n\
                 Use `background=true` for independent long-running work. Poll it with `operation=status` and `subagent_id`; cancel only that child with `operation=cancel`.\n\
                 \n\
-                {types_note}"
+                For an enabled managed CLI discovered by subagent_discover, pass cli_id instead of subagent_type. The CLI uses its own configured account and default model. Never substitute an internal role when CLI preflight fails.\n\n{types_note}"
             ),
             parameters: serde_json::json!({
                 "type": "object",
@@ -331,6 +334,10 @@ impl<R: SubagentRunner> Tool for TaskTool<R> {
                     "prompt": {
                         "type": "string",
                         "description": "The full, self-contained instruction for the sub-agent. Include all context and state exactly what the sub-agent should return."
+                    },
+                    "cli_id": {
+                        "type": "string", "minLength": 1, "maxLength": 64,
+                        "description": "Managed external CLI ID from subagent_discover (e.g. codex, claude-code). Requires plugin and CLI enabled. Not an internal role. Omit for native agents."
                     },
                     "subagent_type": {
                         "type": "string",
@@ -570,7 +577,22 @@ impl<R: SubagentRunner> Tool for TaskTool<R> {
             .map(String::from);
         let schema = args.get("schema").cloned();
 
+        let cli_id = args
+            .get("cli_id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        if cli_id.is_some()
+            && (subagent_type.is_some()
+                || !allowed_tools.is_empty()
+                || fork
+                || !skills.is_empty()
+                || effort.is_some()
+                || schema.is_some())
+        {
+            return Ok(ToolOutput::failure("CLI backend does not accept native agent profiles, allowed_tools, fork, skills, effort or schema overrides"));
+        }
         let request = SubagentRequest {
+            cli_id,
             description,
             prompt: prompt.to_string(),
             subagent_type,

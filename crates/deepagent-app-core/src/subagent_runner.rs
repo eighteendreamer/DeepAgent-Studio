@@ -95,6 +95,7 @@ pub(crate) struct ChatSubagentRunner {
     pub(crate) access: deepagent_builtins::FsAccess,
     pub(crate) local_execution_mode: crate::settings::LocalExecutionMode,
     pub(crate) bash_full_access: bool,
+    pub(crate) external_cli_allowed: bool,
     pub(crate) hooks: Arc<std::sync::OnceLock<Arc<HookRegistry>>>,
     pub(crate) parent_checkpoint:
         Arc<std::sync::OnceLock<Arc<deepagent_runtime::CheckpointManager>>>,
@@ -103,6 +104,21 @@ pub(crate) struct ChatSubagentRunner {
     /// desktop run path (tests / headless), where the engine default applies.
     pub(crate) parent_approvals: Arc<std::sync::OnceLock<Arc<dyn deepagent_runtime::ApprovalGate>>>,
 }
+
+fn subagent_type_label(request: &deepagent_builtins::SubagentRequest) -> String {
+    request
+        .cli_id
+        .as_ref()
+        .map(|id| format!("cli:{id}"))
+        .or_else(|| request.subagent_type.clone())
+        .unwrap_or_else(|| "general".into())
+}
+
+#[cfg(test)]
+#[path = "subagent_runner/subagent_cli_tests.rs"]
+mod cli_tests;
+#[path = "subagent_runner/external_cli.rs"]
+mod external_cli;
 
 /// Internal execution input: public task arguments remain unchanged. Restored
 /// context is data, not a new prompt or a second execution path.
@@ -144,6 +160,7 @@ struct TrackedSubagent<'a> {
     stop_transcript_state: Option<String>,
     /// Ephemeral transcript lease for non-persistent child runs.
     stop_transcript_view: Option<tempfile::NamedTempFile>,
+    execution_cancelled: bool,
 }
 
 impl TrackedSubagent<'_> {
@@ -403,6 +420,7 @@ impl ChatSubagentRunner {
         cancel: Option<Arc<AtomicBool>>,
         cancel_token: Option<CancellationToken>,
     ) -> Result<deepagent_builtins::SubagentOutcome> {
+        self.admit_external_cli(&request)?;
         let subagent_id = format!("sub_{}", deepagent_core::id::EventId::new());
         let persist = self.begin_tracking(&subagent_id, &request, false, None)?;
         self.run_tracked(
@@ -442,10 +460,7 @@ impl ChatSubagentRunner {
                     parent_run_id: self.parent_run_id.clone(),
                     origin_parent_run_id: self.parent_run_id.clone(),
                     state: "running".to_string(),
-                    agent_type: request
-                        .subagent_type
-                        .clone()
-                        .unwrap_or_else(|| "general".to_string()),
+                    agent_type: subagent_type_label(request),
                     transcript_path: Some(transcript_path.to_string_lossy().to_string()),
                     worktree_path: worktree_path.map(str::to_string),
                     summary: None,
@@ -460,10 +475,7 @@ impl ChatSubagentRunner {
         self.emit_subagent_event(RuntimeEvent::SubagentStarted {
             id: subagent_id.to_string(),
             parent_run_id: self.parent_run_id.clone(),
-            agent_type: request
-                .subagent_type
-                .clone()
-                .unwrap_or_else(|| "general".to_string()),
+            agent_type: subagent_type_label(request),
             description: request.description.clone(),
             background,
         });
@@ -673,6 +685,7 @@ impl ChatSubagentRunner {
             stop_transcript_ready: false,
             stop_transcript_state: None,
             stop_transcript_view: None,
+            execution_cancelled: false,
         };
         // Child transcripts may use a separate DB. Their durable origin still
         // owns archive admission, including background work after main teardown.
@@ -698,10 +711,7 @@ impl ChatSubagentRunner {
                 HookPoint::SubagentStart,
                 HookData::Subagent {
                     agent_id: subagent_id.clone(),
-                    agent_type: request
-                        .subagent_type
-                        .clone()
-                        .unwrap_or_else(|| "general".to_string()),
+                    agent_type: subagent_type_label(&request),
                     summary: None,
                 },
             )
@@ -739,9 +749,10 @@ impl ChatSubagentRunner {
             )
             .await
         };
-        let cancelled = cancel
-            .as_ref()
-            .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
+        let cancelled = lifecycle.execution_cancelled
+            || cancel
+                .as_ref()
+                .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
             || cancel_token
                 .as_ref()
                 .is_some_and(CancellationToken::is_cancelled);
@@ -798,10 +809,7 @@ impl ChatSubagentRunner {
                 HookPoint::SubagentStop,
                 HookData::SubagentStop {
                     agent_id: subagent_id.clone(),
-                    agent_type: request
-                        .subagent_type
-                        .clone()
-                        .unwrap_or_else(|| "general".to_string()),
+                    agent_type: subagent_type_label(&request),
                     summary: Some(bounded_summary.clone()),
                     // The current runner has no stop-hook re-entry loop; keep
                     // this explicit instead of inferring it from the event.
@@ -845,6 +853,11 @@ impl ChatSubagentRunner {
         tracked: &mut TrackedSubagent<'_>,
     ) -> Result<deepagent_builtins::SubagentOutcome> {
         use deepagent_runtime::{ModelAgent, RunOutcome, RuntimeConfig, RuntimeEngine};
+        if request.cli_id.is_some() {
+            return self
+                .run_external_cli(request, cancel, cancel_token, execution_root, tracked)
+                .await;
+        }
 
         let agent_profile = request
             .subagent_type
@@ -1312,6 +1325,7 @@ impl deepagent_builtins::SubagentRunner for ChatSubagentRunner {
         request: deepagent_builtins::SubagentRequest,
         context: deepagent_tools::ToolExecutionContext,
     ) -> Result<deepagent_builtins::BackgroundSubagent> {
+        self.admit_external_cli(&request)?;
         if context.is_cancelled() {
             return Err(CoreError::other("parent run is already cancelled"));
         }
@@ -1405,6 +1419,11 @@ impl deepagent_builtins::SubagentRunner for ChatSubagentRunner {
             .get(id)?
             .ok_or_else(|| CoreError::not_found(format!("sub-agent not found: {id}")))?;
         self.ensure_control_lineage(&record)?;
+        if record.agent_type.starts_with("cli:") {
+            return Err(CoreError::invalid(
+                "External CLI resume is not integrated; start a new task with cli_id instead",
+            ));
+        }
         let input = self.resume_request(&record, prompt)?;
         store.resume_from_attempt(
             id,
@@ -1482,6 +1501,7 @@ impl deepagent_subagents::SubAgentExecutor for DagSubagentExecutor {
             }
         }
         let request = deepagent_builtins::SubagentRequest {
+            cli_id: None,
             description: context.node_id.clone(),
             prompt,
             subagent_type: context.role.clone(),
@@ -1723,6 +1743,7 @@ mod tests {
             access: deepagent_builtins::FsAccess::Workspace,
             local_execution_mode: crate::settings::LocalExecutionMode::Direct,
             bash_full_access: false,
+            external_cli_allowed: false,
             hooks: Default::default(),
             parent_checkpoint: Default::default(),
             parent_approvals: Default::default(),
@@ -1777,6 +1798,7 @@ mod tests {
         runner
             .run_inner(
                 deepagent_builtins::SubagentRequest {
+                    cli_id: None,
                     description: "audit subagent hook payload".into(),
                     prompt: "Return a short result".into(),
                     subagent_type: Some("review".into()),
@@ -2003,6 +2025,7 @@ mod tests {
         let runner = audit_child_runner(dir.path(), Arc::new(AuditResumeTransport::default()));
         assert!(runner.hooks.set(Arc::new(hooks)).is_ok());
         let request = deepagent_builtins::SubagentRequest {
+            cli_id: None,
             description: "audit background notification".into(),
             prompt: "Return a short result".into(),
             subagent_type: Some("review".into()),
@@ -2076,6 +2099,7 @@ mod tests {
 
     fn h215_child_request() -> deepagent_builtins::SubagentRequest {
         deepagent_builtins::SubagentRequest {
+            cli_id: None,
             description: "synthetic archive descendant".into(),
             prompt: "Return a short result".into(),
             subagent_type: Some("review".into()),
@@ -2278,6 +2302,7 @@ mod tests {
                 Some(scope.into())
             };
             let request = deepagent_builtins::SubagentRequest {
+                cli_id: None,
                 description: format!("audit {scope}"),
                 prompt: "Inspect without modifying files".into(),
                 subagent_type: profile_name,
@@ -2325,6 +2350,7 @@ mod tests {
         let outcome = runner
             .run_inner(
                 deepagent_builtins::SubagentRequest {
+                    cli_id: None,
                     description: "audit unrestricted child".into(),
                     prompt: "Create the requested file".into(),
                     subagent_type: None,
@@ -2545,6 +2571,7 @@ mod tests {
         let transport = Arc::new(AuditResumeTransport::default());
         let runner = audit_child_runner(dir.path(), transport.clone());
         let original = deepagent_builtins::SubagentRequest {
+            cli_id: None,
             description: "audit resume".into(),
             prompt: "Return the required JSON value".into(),
             subagent_type: None,
@@ -2832,6 +2859,7 @@ mod tests {
         file_deep.def.effort = Some(deepagent_prompts::EffortLevel::Max);
 
         let request_with_effort = deepagent_builtins::SubagentRequest {
+            cli_id: None,
             description: "d".into(),
             prompt: "p".into(),
             subagent_type: None,
@@ -2901,6 +2929,7 @@ mod tests {
             runner.client = Arc::new(ModelClient::new(transport.clone(), config));
             runner.reasoning_effort = ReasoningEffort::High;
             let request = deepagent_builtins::SubagentRequest {
+                cli_id: None,
                 description: "h157 child reasoning".into(),
                 prompt: "Reply briefly".into(),
                 subagent_type: None,
@@ -2944,6 +2973,7 @@ mod tests {
         config.defaults.max_output_tokens = Some(32_768);
         runner.client = Arc::new(ModelClient::new(transport.clone(), config));
         let request = deepagent_builtins::SubagentRequest {
+            cli_id: None,
             description: "h296 child capacity".into(),
             prompt: "Reply briefly".into(),
             subagent_type: None,

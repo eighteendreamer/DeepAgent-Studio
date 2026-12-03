@@ -1,0 +1,219 @@
+use super::*;
+use deepagent_builtins::SubagentOutcome;
+use deepagent_tools::ToolExecutionContext;
+#[cfg(windows)]
+use std::process::Stdio;
+#[cfg(windows)]
+use tokio::io::{AsyncReadExt, BufReader};
+
+/// Fixed CLI launch recipes. The model supplies a prompt, never an executable,
+/// command line, environment, approval bypass switch or installation path.
+pub struct LocalAgentCliBackend {
+    runtime: Arc<crate::RuntimeBroker>,
+}
+
+impl LocalAgentCliBackend {
+    pub fn new(runtime: Arc<crate::RuntimeBroker>) -> Self {
+        Self { runtime }
+    }
+}
+
+#[async_trait]
+impl AgentCliBackend for LocalAgentCliBackend {
+    fn supports(&self, cli_id: &str) -> bool {
+        cfg!(windows) && matches!(cli_id, "codex" | "claude-code")
+    }
+
+    async fn execute(
+        &self,
+        request: AgentCliExecution,
+        callbacks: Arc<dyn AgentCliCallbacks>,
+        context: ToolExecutionContext,
+    ) -> Result<SubagentOutcome> {
+        if !self.supports(&request.cli_id) {
+            return Err(CoreError::invalid(
+                "CLI backend not available on this platform",
+            ));
+        }
+        #[cfg(windows)]
+        {
+            self.execute_windows(request, callbacks, context).await
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (request, callbacks, context, &self.runtime);
+            unreachable!()
+        }
+    }
+}
+
+#[cfg(windows)]
+struct Process {
+    child: tokio::process::Child,
+    job: deepagent_mcp::transports::stdio::ProcessJob,
+    drain: Option<tokio::task::JoinHandle<()>>,
+}
+
+#[cfg(windows)]
+impl Drop for Process {
+    fn drop(&mut self) {
+        if let Some(drain) = self.drain.take() {
+            drain.abort();
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Process {
+    async fn close(&mut self) -> Result<()> {
+        self.job
+            .shutdown()
+            .await
+            .map_err(|error| CoreError::other(format!("CLI process tree cleanup: {error}")))?;
+        self.child
+            .wait()
+            .await
+            .map_err(|error| CoreError::other(format!("CLI process reap: {error}")))?;
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+impl LocalAgentCliBackend {
+    async fn execute_windows(
+        &self,
+        request: AgentCliExecution,
+        callbacks: Arc<dyn AgentCliCallbacks>,
+        context: ToolExecutionContext,
+    ) -> Result<SubagentOutcome> {
+        let started = std::time::Instant::now();
+        let runtime = self.runtime.clone();
+        let cwd = request.cwd.clone();
+        let program = request.program.clone();
+        let cli_id = request.cli_id.clone();
+        let model = request.model.clone();
+        let launch = context.clone();
+        let worker = tokio::task::spawn_blocking(move || {
+            let environment = runtime.build_process_environment(Some(&cwd));
+            if launch.is_cancelled() {
+                return Err(CoreError::other("CLI cancelled before spawn"));
+            }
+            let mut command = tokio::process::Command::new(program);
+            if cli_id == "codex" {
+                command.arg("app-server");
+            } else {
+                command.args([
+                    "--print",
+                    "--input-format",
+                    "stream-json",
+                    "--output-format",
+                    "stream-json",
+                    "--verbose",
+                    "--permission-prompt-tool",
+                    "stdio",
+                    "--permission-mode",
+                    "default",
+                    "--no-session-persistence",
+                ]);
+                if let Some(model) = model {
+                    command.args(["--model", &model]);
+                }
+            }
+            command
+                .current_dir(cwd)
+                .envs(environment)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true);
+            // Reuse the native suspended-spawn + kill-on-close owner already
+            // used by MCP/LSP. No uncontained descendant window or hidden shell.
+            let (child, job) = deepagent_mcp::transports::stdio::ProcessJob::spawn(&mut command)
+                .map_err(|error| CoreError::other(format!("launch selected CLI: {error}")))?;
+            Ok::<_, CoreError>(Process {
+                child,
+                job,
+                drain: None,
+            })
+        });
+        let mut process = tokio::select! {
+            biased;
+            _=context.cancelled()=>return Err(CoreError::other("CLI cancelled during launch")),
+            result=worker=>result.map_err(|error|CoreError::other(format!("CLI launch worker: {error}")))??,
+        };
+        let stdin = process
+            .child
+            .stdin
+            .take()
+            .ok_or_else(|| CoreError::other("CLI stdin unavailable"))?;
+        let stdout = process
+            .child
+            .stdout
+            .take()
+            .ok_or_else(|| CoreError::other("CLI stdout unavailable"))?;
+        let mut stderr = process
+            .child
+            .stderr
+            .take()
+            .ok_or_else(|| CoreError::other("CLI stderr unavailable"))?;
+        // Bound diagnostics in memory, drain the rest so a full pipe cannot
+        // stall the protocol, and redact before returning any diagnostic text.
+        let diagnostics = Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+        let diagnostic_writer = diagnostics.clone();
+        process.drain = Some(tokio::spawn(async move {
+            let mut buffer = [0u8; 4096];
+            loop {
+                match stderr.read(&mut buffer).await {
+                    Ok(0) => break,
+                    Ok(count) => {
+                        let mut bytes = diagnostic_writer.lock().unwrap_or_else(|p| p.into_inner());
+                        let keep = (8192usize.saturating_sub(bytes.len())).min(count);
+                        bytes.extend_from_slice(&buffer[..keep]);
+                    }
+                    Err(error) => {
+                        tracing::debug!(%error,"CLI stderr read ended");
+                        break;
+                    }
+                }
+            }
+        }));
+        let mut wire = protocols::Wire::new(BufReader::new(stdout), stdin);
+        let protocol = async {
+            if request.cli_id == "codex" {
+                protocols::run_codex(&mut wire, &request, callbacks.as_ref()).await
+            } else {
+                protocols::run_claude(&mut wire, &request, callbacks.as_ref()).await
+            }
+        };
+        let result = tokio::select! {
+            biased;
+            _=context.cancelled()=>Err(CoreError::other("CLI execution cancelled")),
+            result=tokio::time::timeout(context.timeout(),protocol)=>match result {Ok(result)=>result,Err(_)=>Err(CoreError::other("CLI protocol deadline exceeded"))},
+        };
+        let cleanup = process.close().await;
+        if let Some(mut drain) = process.drain.take() {
+            if tokio::time::timeout(Duration::from_millis(100), &mut drain)
+                .await
+                .is_err()
+            {
+                drain.abort();
+                let _ = drain.await;
+            }
+        }
+        cleanup?;
+        let result = result.map_err(|error| {
+            let bytes = diagnostics.lock().unwrap_or_else(|p| p.into_inner());
+            let stderr =
+                deepagent_core::redaction::scrub_secret_literals(&String::from_utf8_lossy(&bytes));
+            if stderr.trim().is_empty() {
+                error
+            } else {
+                CoreError::other(format!("{error}; stderr: {}", stderr.trim()))
+            }
+        });
+        result.map(|mut outcome| {
+            outcome.duration_ms = started.elapsed().as_millis() as u64;
+            outcome
+        })
+    }
+}

@@ -111,6 +111,7 @@ fn context(id: &str, root: &Path) -> SubAgentContext {
 
 fn request(isolation: &str) -> SubagentRequest {
     SubagentRequest {
+        cli_id: None,
         description: "workspace fixture".into(),
         prompt: "Inspect and update the workspace".into(),
         subagent_type: None,

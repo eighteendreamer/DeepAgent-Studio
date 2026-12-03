@@ -10,9 +10,15 @@ use deepagent_persistence::Database;
 use serde::{Deserialize, Serialize};
 
 mod discovery;
+mod execution;
+mod local_backend;
+#[cfg(any(windows, test))]
+mod protocols;
 mod query;
 mod query_tool;
 pub use discovery::LocalCliDiscovery;
+pub use execution::{AgentCliBackend, AgentCliCallbacks, AgentCliExecution};
+pub use local_backend::LocalAgentCliBackend;
 pub use query_tool::AgentCliQueryTool;
 
 pub const PLUGIN_ID: &str = "subagent-manager@builtin";
@@ -73,6 +79,7 @@ struct DiscoveryState {
     generation: u64,
     cancel: Arc<AtomicBool>,
     last_error: Option<String>,
+    disabled_generations: std::collections::HashMap<String, u64>,
 }
 
 pub struct AgentCliService {
@@ -82,6 +89,8 @@ pub struct AgentCliService {
     state: Arc<Mutex<DiscoveryState>>,
     // One activation value, projected by the host. Hot-path reads never wait for DB work.
     active: Arc<AtomicBool>,
+    backend: Option<Arc<dyn AgentCliBackend>>,
+    changes: tokio::sync::watch::Sender<u64>,
 }
 
 // Dropping a request must not leave a permanently spinning settings page.
@@ -108,6 +117,8 @@ impl AgentCliService {
             catalog: catalog()?,
             state: Arc::new(Mutex::new(DiscoveryState::default())),
             active: Arc::new(AtomicBool::new(false)),
+            backend: None,
+            changes: tokio::sync::watch::channel(0).0,
         })
     }
 
@@ -120,6 +131,8 @@ impl AgentCliService {
             state.generation += 1;
             self.active.store(active, Ordering::Release);
             state.refreshing = false;
+            self.changes
+                .send_modify(|revision| *revision = revision.wrapping_add(1));
             tracing::info!(active, "agent CLI management plugin state changed");
         }
     }
@@ -165,11 +178,20 @@ impl AgentCliService {
             return Err(CoreError::invalid("unknown agent CLI"));
         }
         {
-            let _state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
             if !self.is_active() {
                 return Err(CoreError::invalid("子代理管理插件未启用"));
             }
             AgentCliStore::new(&self.db).set_enabled(cli_id, enabled)?;
+            if !enabled {
+                let revision = state
+                    .disabled_generations
+                    .entry(cli_id.to_owned())
+                    .or_default();
+                *revision = revision.wrapping_add(1);
+            }
+            self.changes
+                .send_modify(|revision| *revision = revision.wrapping_add(1));
         }
         self.snapshot()
     }

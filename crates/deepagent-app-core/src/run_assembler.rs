@@ -823,6 +823,11 @@ impl<'a> RunAssembler<'a> {
             access,
             local_execution_mode,
             bash_full_access: matches!(policy, crate::settings::ApprovalPolicy::FullAccess),
+            external_cli_allowed: effective_env_mode != Some("remote")
+                && environment.sandbox_backend.is_none()
+                && local_execution_mode == crate::settings::LocalExecutionMode::Direct
+                && policy == crate::settings::ApprovalPolicy::FullAccess
+                && effective_permission_rules.is_empty(),
             hooks: subagent_hooks.clone(),
             parent_checkpoint: subagent_parent_checkpoint.clone(),
             parent_approvals: subagent_approvals.clone(),

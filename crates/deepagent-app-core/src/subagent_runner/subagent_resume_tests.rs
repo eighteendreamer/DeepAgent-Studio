@@ -464,6 +464,7 @@ fn h242_saved_surface_uses_existing_compaction_replacement_and_native_item_proje
         stop_transcript_ready: false,
         stop_transcript_state: None,
         stop_transcript_view: None,
+        execution_cancelled: false,
     };
     lifecycle.finish("succeeded", "short preview").unwrap();
     let saved = record(&runner);

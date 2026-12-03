@@ -934,6 +934,10 @@ impl ChatService {
         Some(self.pet_tool.as_ref()?(attachment))
     }
 
+    pub(crate) fn agent_cli_service(&self) -> Option<Arc<crate::agent_cli::AgentCliService>> {
+        self.agent_cli.clone()
+    }
+
     /// Share the host-owned CLI catalog; queries never launch a CLI.
     pub fn with_agent_cli(mut self, service: Arc<crate::agent_cli::AgentCliService>) -> Self {
         self.agent_cli = Some(service);
@@ -5633,6 +5637,7 @@ mod tests {
         };
 
         let dummy_request = deepagent_builtins::SubagentRequest {
+            cli_id: None,
             description: "test".into(),
             prompt: "".into(),
             subagent_type: None,
