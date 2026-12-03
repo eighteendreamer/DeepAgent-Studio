@@ -27,16 +27,16 @@ test('streaming one turn retains all unchanged historical turn identities at 10k
   assert.equal(chatMessagesToBlocks(prepended)[1],blocks[0],'identified messages retain blocks when earlier history is prepended');
 });
 
-test('shared query dispatch coalesces only concurrent explicit reads and releases settled data', async () => {
+test('shared query dispatch retains bounded local snapshots after concurrent reads', async () => {
   const {createQueryDispatcher} = loadTypeScript('../src/queryDispatcher.ts');
   const calls=[];
   const invoke=createQueryDispatcher((command,args)=>new Promise((resolve,reject)=>calls.push({command,args,resolve,reject})));
   const first=invoke('get_settings'); const second=invoke('get_settings');
   assert.equal(first,second);assert.equal(calls.length,1);
   calls[0].resolve({configured:true});await first;
-  const fresh=invoke('get_settings');assert.equal(calls.length,2);calls[1].resolve(null);await fresh;
+  const fresh=invoke('get_settings');assert.equal(calls.length,1);assert.deepEqual(await fresh,{configured:true});
   const a=invoke('harness_models_list',{providerId:'a'}),b=invoke('harness_models_list',{providerId:'b'});
-  assert.equal(calls.length,4);calls[2].resolve([]);calls[3].resolve([]);await Promise.all([a,b]);
+  assert.equal(calls.length,3);calls[1].resolve([]);calls[2].resolve([]);await Promise.all([a,b]);
 });
 
 test('writes remain independent and fence pending reads before and after mutations', async () => {

@@ -1,0 +1,68 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {loadTypeScript} = require('./audit-workflow-contract.cjs');
+
+test('local settings snapshots survive navigation and terminal I/O, but writes fence stale replies', async () => {
+  const {createQueryDispatcher} = loadTypeScript('../src/queryDispatcher.ts');
+  const calls=[];
+  const invoke=createQueryDispatcher((command,args)=>new Promise((resolve,reject)=>calls.push({command,args,resolve,reject})));
+  const first=invoke('get_settings'); calls[0].resolve({version:1}); await first;
+  assert.deepEqual(await invoke('get_settings'),{version:1}); assert.equal(calls.length,1);
+  const io=invoke('terminal_write',{data:'x'});calls[1].resolve(null);await io;
+  assert.deepEqual(await invoke('get_settings'),{version:1});assert.equal(calls.length,2);
+  const write=invoke('set_output_style',{style:'concise'});
+  const during=invoke('get_settings');calls[3].resolve({version:1});await during;
+  calls[2].resolve(null);await write;
+  const fresh=invoke('get_settings');assert.equal(calls.length,5);calls[4].resolve({version:2});
+  assert.deepEqual(await fresh,{version:2});
+});
+
+test('expired reads and failures reload; old requests cannot repopulate invalidated snapshots',async()=>{
+  const {createQueryDispatcher}=loadTypeScript('../src/queryDispatcher.ts');
+  let now=0;const calls=[];
+  const invoke=createQueryDispatcher((command,args)=>new Promise((resolve,reject)=>calls.push({command,args,resolve,reject})),{now:()=>now,cacheTtlMs:100});
+  const old=invoke('get_settings');const write=invoke('set_output_style');calls[1].resolve(null);await write;
+  calls[0].resolve('stale');await old;
+  const fresh=invoke('get_settings');assert.equal(calls.length,3);calls[2].resolve('new');await fresh;
+  now=101;const expired=invoke('get_settings');calls[3].reject(Error('offline'));await assert.rejects(expired,/offline/);
+  const retry=invoke('get_settings');calls[4].resolve('retry');assert.equal(await retry,'retry');
+});
+
+test('history navigation reuses bounded snapshots and invalidation never resurrects older reads',async()=>{
+  const {createSessionPrefetch}=loadTypeScript('../src/sessionPrefetch.ts');const calls=[];
+  const cache=createSessionPrefetch(id=>new Promise(resolve=>calls.push({id,resolve})));
+  const a=cache.take('a',1);calls[0].resolve({summary:{id:'a'}});await a;
+  assert.equal(await cache.take('a',1),await a);assert.equal(calls.length,1);
+  cache.invalidate('a');const fresh=cache.take('a',1);assert.equal(calls.length,2);calls[1].resolve({summary:{id:'a'}});await fresh;
+  const changed=cache.take('a',2);assert.equal(calls.length,3);calls[2].resolve({summary:{id:'a'}});await changed;
+});
+
+test('pin actions update immediately, serialize per session, and roll back failed persistence',async()=>{
+  const {createSessionPinController}=loadTypeScript('../src/sessionPinController.ts');
+  let sessions=[{id:'a',pinned:false},{id:'b',pinned:false}];const calls=[];
+  const pin=createSessionPinController({read:()=>sessions,update:fn=>{sessions=fn(sessions)},persist:(id,pinned)=>new Promise((resolve,reject)=>calls.push({id,pinned,resolve,reject}))});
+  const first=pin('a',true);assert.equal(sessions[0].pinned,true);
+  const second=pin('a',false);assert.equal(sessions[0].pinned,false);
+  await new Promise(setImmediate);assert.equal(calls.length,1);
+  calls[0].resolve(true);await first;await new Promise(setImmediate);assert.equal(calls.length,2);
+  calls[1].reject(Error('locked'));await assert.rejects(second,/locked/);
+  assert.equal(sessions[0].pinned,true);assert.equal(sessions[1].pinned,false);
+});
+
+test('plan decisions and current session state always read authoritative data',async()=>{
+  const {createQueryDispatcher}=loadTypeScript('../src/queryDispatcher.ts');let calls=0;
+  const invoke=createQueryDispatcher(async()=>++calls);
+  for(const command of ['get_plan_review','get_session_goal','list_sessions','get_session_usage_totals']){
+    const first=await invoke(command);assert.notEqual(await invoke(command),first,command);
+  }
+  await invoke('get_settings');const before=calls;await invoke('get_settings');assert.equal(calls,before);
+  invoke.invalidate();await invoke('get_settings');assert.equal(calls,before+1);
+});
+
+test('saved model and personalization changes invalidate settled settings snapshots',async()=>{
+  const {createQueryDispatcher}=loadTypeScript('../src/queryDispatcher.ts');let calls=0;
+  const invoke=createQueryDispatcher(async()=>++calls);
+  for(const mutation of ['update_personalization','clear_anysearch_api_key','harness_models_fetch','harness_provider_connect']){
+    await invoke('get_settings');await invoke(mutation);const before=calls;await invoke('get_settings');assert.equal(calls,before+1,mutation);
+  }
+});

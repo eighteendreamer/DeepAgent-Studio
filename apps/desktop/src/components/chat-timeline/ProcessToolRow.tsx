@@ -104,7 +104,6 @@ function ToolDetail({ summary, tool }: { summary: ToolPresentation; tool: ToolCa
       {command.stderr && <CodeBlockContent wrap aria-label="标准错误" className="border-t border-red-500/20 text-red-700 dark:text-red-300">{command.stderr}</CodeBlockContent>}
     </CodeBlock>}
     {!specialized && summary.kind !== "change" && <>
-      {summary.description && <p className="text-xs text-text-secondary">{summary.description}</p>}
       <CodeBlock size="sm"><CodeBlockHeader><CodeBlockTitle>请求参数</CodeBlockTitle></CodeBlockHeader>
         <CodeBlockContent wrap>{tool.args || "{}"}</CodeBlockContent></CodeBlock>
     </>}

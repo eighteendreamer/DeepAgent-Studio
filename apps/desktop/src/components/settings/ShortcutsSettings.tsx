@@ -13,7 +13,7 @@ export function ShortcutsSettings() {
   const [search, setSearch] = useState("");
   const { slotsFor } = useKeyboardBindings();
   const platform = usePlatform();
-  const shortcuts = getShortcutsData(t);
+  const shortcuts = getShortcutsData(t).filter(item => isAppShortcut(item.id));
   const query = search.trim().toLowerCase();
   const filteredShortcuts = shortcuts.filter(item =>
     [item.name, item.desc, ...slotsFor(item.id)].join(" ").toLowerCase().includes(query)
@@ -29,15 +29,14 @@ export function ShortcutsSettings() {
         <span>{t("settings.shortcuts.command")}</span><span>{t("settings.shortcuts.keybinding")}</span>
       </div>
       {filteredShortcuts.map(item => {
-        const enabled = isAppShortcut(item.id);
         const slots = slotsFor(item.id);
         return <div key={item.id} data-shortcut-command={item.id}
           className="grid min-h-11 grid-cols-[minmax(0,1fr)_minmax(220px,1fr)] items-center gap-3 border-b border-border-theme px-3 py-1.5 last:border-b-0">
           <span className="min-w-0 text-[13px] font-medium text-text-base">{item.name}</span>
-          <HoverInfo content={enabled ? "点击录入快捷键" : "此命令尚未接入快捷键执行"}>
+          <HoverInfo content="点击录入快捷键">
             <div className="flex min-w-0 flex-wrap items-start gap-1.5">
               {slots.map((key, index) => <ShortcutRecorder key={index} hideLabel label={item.name + (slots.length > 1 ? " " + (index + 1) : "")}
-                value={key} resetValue={item.keys[index] ?? null} disabled={!enabled} platform={platform}
+                value={key} resetValue={item.keys[index] ?? null} platform={platform}
                 placeholder={t("settings.shortcuts.unassigned")} className="min-w-0 max-w-full"
                 bindings={shortcuts.filter(other => isAppShortcut(other.id)).flatMap(other =>
                   slotsFor(other.id).flatMap((shortcut, otherIndex) => shortcut && !(other.id === item.id && otherIndex === index)

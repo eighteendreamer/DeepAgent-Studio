@@ -91,7 +91,6 @@ export function ConnectionsSettings() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<SshConnectionForm>(emptyForm);
   const [testingId, setTestingId] = useState<string | null>(null);
-  const [testResult, setTestResult] = useState<Record<string, SshTestResult>>({});
 
   const load = () => {
     sshListConnections().then(setConnections).catch(() => setConnections([]));
@@ -105,7 +104,6 @@ export function ConnectionsSettings() {
     setEditingId(null);
     setForm(value);
     setIsModalOpen(true);
-    setTestResult({});
   };
 
   const openEdit = (conn: SshConnection) => {
@@ -132,14 +130,12 @@ export function ConnectionsSettings() {
       password: "",
     });
     setIsModalOpen(true);
-    setTestResult({});
   };
 
   const closeModal = () => {
     setIsModalOpen(false);
     setEditingId(null);
     setForm(emptyForm);
-    setTestResult({});
   };
 
   const handleSave = async () => {
@@ -212,11 +208,6 @@ export function ConnectionsSettings() {
   const handleRemove = async (id: string) => {
     await sshRemoveConnection(id);
     setConnections((prev) => prev.filter((conn) => conn.id !== id));
-    setTestResult((prev) => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
   };
 
   const handleTest = async (id: string) => {
@@ -239,10 +230,6 @@ export function ConnectionsSettings() {
       const output = await sshExec(id, "echo ok");
       const result: SshTestResult = { ok: output.exit_code === 0, latency_ms: output.duration_ms, error: output.exit_code === 0 ? undefined : output.stderr };
       const displayError = normalizeSshError(result.error, t);
-      const displayResult = result.ok
-        ? result
-        : { ...result, error: displayError };
-      setTestResult((prev) => ({ ...prev, [id]: displayResult }));
       if (result.ok) {
         message.success(
           `${t("settings.connections.testOk")}${
@@ -274,10 +261,6 @@ export function ConnectionsSettings() {
         t,
       );
 
-      setTestResult((prev) => ({
-        ...prev,
-        [id]: { ok: false, error: errorMessage },
-      }));
       message.error(
         `${t("settings.connections.testFailed")}${
           errorMessage ? `: ${errorMessage}` : ""
@@ -323,21 +306,6 @@ export function ConnectionsSettings() {
       default:
         return "bg-gray-100 text-text-secondary";
     }
-  };
-
-  const testMessage = (id: string) => {
-    const result = testResult[id];
-    if (!result) return null;
-
-    if (result.ok) {
-      return `${t("settings.connections.testOk")}${
-        typeof result.latency_ms === "number" ? ` (${result.latency_ms}ms)` : ""
-      }`;
-    }
-
-    return `${t("settings.connections.testFailed")}${
-      result.error ? `: ${result.error}` : ""
-    }`;
   };
 
   return (
@@ -389,11 +357,6 @@ export function ConnectionsSettings() {
                       <div className="break-all text-[12px] text-text-secondary">
                         {conn.username}@{conn.host}:{conn.port}
                       </div>
-                      {conn.last_error && (
-                        <div className="mt-0.5 break-all text-[11px] text-red-500">
-                          {normalizeSshError(conn.last_error, t)}
-                        </div>
-                      )}
                     </div>
                   </div>
 
@@ -429,16 +392,6 @@ export function ConnectionsSettings() {
                     </Button>
                   </div>
                 </div>
-
-                {testResult[conn.id] && !testResult[conn.id].ok && (
-                  <div
-                    className={`mt-3 text-[12px] ${
-                      testResult[conn.id].ok ? "text-green-600" : "text-red-500"
-                    }`}
-                  >
-                    {testMessage(conn.id)}
-                  </div>
-                )}
               </div>
             ))}
 

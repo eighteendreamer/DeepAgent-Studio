@@ -32,7 +32,7 @@ function fixture(rewindSession) {
   const liveTranscripts = { current: new Map([["source", original]]) };
   const activeIdRef = { current: "source" };
   const run = callback({
-    activeId: "source", activeIdRef, liveTranscripts,
+    activeId: "source", activeIdRef, liveTranscripts, sessionPrefetch: { invalidate() {} },
     detailRef: { current: { summary: { id: "source" } } }, historyEpoch: { current: 0 },
     rewindSession: async (...args) => { state.requests += 1; return rewindSession(...args); },
     getSessionDetail: async () => ({ conversation: [{ id: "kept", content: "kept" }] }),

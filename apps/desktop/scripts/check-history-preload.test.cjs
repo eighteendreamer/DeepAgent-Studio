@@ -33,7 +33,7 @@ test("startup preload and first navigation share one read, even while in flight"
   calls[0].resolve(detail);
   assert.equal(await visible, detail);
   cache.take("a", 1);
-  assert.equal(calls.length, 2, "consumed previews must not become a stale permanent cache");
+  assert.equal(calls.length, 1, "recent revision-matched history remains available across navigation");
 });
 test("failed preload is discarded; it neither poisons retries nor clears another session", async () => {
   const { cache, calls } = prefetchHost();

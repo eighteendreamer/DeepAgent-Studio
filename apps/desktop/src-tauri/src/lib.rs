@@ -827,15 +827,18 @@ async fn rename_session(
 }
 
 #[tauri::command]
-fn set_session_pinned(
+async fn set_session_pinned(
     state: State<'_, AppState>,
     session_id: String,
     pinned: bool,
 ) -> Result<bool, String> {
-    state
-        .session_state
-        .set_pinned(&session_id, pinned)
-        .map_err(|e| e.to_string())
+    let session_state = Arc::clone(&state.session_state);
+    run_blocking(move || {
+        session_state
+            .set_pinned(&session_id, pinned)
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]

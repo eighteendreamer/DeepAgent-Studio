@@ -1,23 +1,28 @@
 import type { SessionDetail } from "./types";
 
-/** One speculative history read, shared with the first navigation that needs it.
- * Consumed once, revision/age checked, and never cached after a failed read.
- */
+/** Four recent history pages, revision/age checked. No durable second store. */
 export function createSessionPrefetch(load: (id: string) => Promise<SessionDetail>) {
-  let entry: { id: string; revision: number; at: number; promise: Promise<SessionDetail> } | null = null;
-  const matches = (id: string, revision: number) => entry?.id === id
-    && entry.revision === revision && Date.now() - entry.at < 30_000;
+  const entries = new Map<string, { revision: number; at: number; promise: Promise<SessionDetail> }>();
+  const read = (id: string, revision: number) => {
+    const old = entries.get(id);
+    if (old && old.revision === revision && Date.now() - old.at < 30_000) {
+      entries.delete(id); entries.set(id, old);
+      return old.promise;
+    }
+    const pending = { revision, at: Date.now(), promise: load(id) };
+    entries.delete(id);
+    if (entries.size >= 4) entries.delete(entries.keys().next().value!);
+    entries.set(id, pending);
+    void pending.promise.catch(() => { if (entries.get(id) === pending) entries.delete(id); });
+    return pending.promise;
+  };
   return {
     warm(id: string, revision: number) {
-      if (matches(id, revision)) return;
-      const pending = { id, revision, at: Date.now(), promise: load(id) };
-      entry = pending;
-      void pending.promise.catch(() => { if (entry === pending) entry = null; });
+      void read(id, revision).catch(() => {});
     },
     take(id: string, revision: number) {
-      const promise = matches(id, revision) ? entry!.promise : load(id);
-      entry = null;
-      return promise;
+      return read(id, revision);
     },
+    invalidate(id: string) { entries.delete(id); },
   };
 }

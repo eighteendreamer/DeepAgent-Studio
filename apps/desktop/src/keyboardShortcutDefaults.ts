@@ -73,6 +73,11 @@ export const APP_SHORTCUT_IDS = [
   "goBack", "goForward", "toggleSidebar", "newChat", "archiveChat", "togglePin",
   "openNewWindow", "openFolder", "settings", "keyboardShortcuts", "showShortcuts",
   "searchChats", "copyDeeplink", "copySessionId", "copyWorkingDirectory",
+  "search", "newQuickChat", "newWindow", "nextChat", "prevChat", "nextRecentChat", "prevRecentChat",
+  "openBrowserTab", "focusBrowserAddress", "toggleBrowserPanel", "reloadBrowserPage", "forceReloadBrowserPage",
+  "openReviewTab", "toggleSidePanel", "toggleTerminal", "toggleFileTree", "searchFiles", "close",
+  "goToSkill", "mcp", "personality", "manageAutomations", "renameChat", "copyAsMarkdown",
+  "goToChat1", "goToChat2", "goToChat3", "goToChat4", "goToChat5", "goToChat6", "goToChat7", "goToChat8", "goToChat9",
 ] as const;
 export type AppShortcutId = typeof APP_SHORTCUT_IDS[number];
 export type ShortcutId = typeof SHORTCUT_DEFINITIONS[number]["id"];

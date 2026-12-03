@@ -58,7 +58,7 @@ function requestHost(name = 'loadOlderHistory') {
   assert.ok(callback,'exercise the callback actually wired into App');
   const base=page(40,59),live=new Map();let resolve,reject,calls=0;
   const context={...host(),base,detailRef:{current:base},historyEpoch:{current:1},activeIdRef:{current:'a'},activePendingRunKeyRef:{current:null},
-    historyRequest:{current:null},activeRunIdsRef:{current:new Map()},liveTranscripts:{current:live},
+    historyRequest:{current:null},activeRunIdsRef:{current:new Map()},liveTranscripts:{current:live},sessionPrefetch:{invalidate(){}},
     getSessionDetail:()=>{calls++;return new Promise((yes,no)=>{resolve=yes;reject=no})},mapConversationToChatMessages:items=>items,
     setDetail:value=>context.detailRef.current=value,
     setHistoryLoad:value=>context.loading=typeof value==='function'?value(context.loading):value,

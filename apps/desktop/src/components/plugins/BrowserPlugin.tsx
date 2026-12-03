@@ -1,5 +1,6 @@
 import { HoverInfo } from "../ui/HoverInfo";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useAppKeyboardShortcuts } from "../../keyboardShortcuts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
@@ -10,6 +11,7 @@ import type { PluginDefinition } from "./pluginTypes";
 interface BrowserPluginProps {
   initialUrl?: string;
   sessionId?: string | null;
+  active?: boolean;
 }
 
 function normalizeUrl(input: string): string {
@@ -31,7 +33,7 @@ function titleFromUrl(url: string): string {
   }
 }
 
-export function BrowserPlugin({ initialUrl = "", sessionId }: BrowserPluginProps) {
+export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: BrowserPluginProps) {
   const [url, setUrl] = useState(() => normalizeUrl(initialUrl));
   const [draftUrl, setDraftUrl] = useState(() => normalizeUrl(initialUrl));
   const [reloadKey, setReloadKey] = useState(0);
@@ -42,6 +44,10 @@ export function BrowserPlugin({ initialUrl = "", sessionId }: BrowserPluginProps
   const contentRef = useRef<HTMLDivElement>(null);
   const canUseNativeWebview = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const host = useMemo(() => titleFromUrl(url), [url]);
+  useAppKeyboardShortcuts({
+    reloadBrowserPage: () => navigate(true),
+    forceReloadBrowserPage: () => navigate(true),
+  }, active);
 
   useEffect(() => {
     if (!canUseNativeWebview) return;

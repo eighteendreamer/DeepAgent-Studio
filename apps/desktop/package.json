@@ -35,7 +35,7 @@
     "test:message-edit": "node --test scripts/check-message-edit-motion.test.cjs scripts/check-menu-mount.test.cjs scripts/check-spring-press.test.cjs",
     "test:image-integrity": "node --test scripts/check-image-integrity.test.cjs scripts/check-chat-admission.test.cjs",
     "test:composer-activity": "node --test scripts/check-composer-activity.test.cjs scripts/check-composer-controls.test.cjs scripts/check-history-preload.test.cjs scripts/check-composer-height.test.cjs scripts/check-composer-slash-token.test.cjs",
-    "test:data-query": "node --test scripts/check-data-query-performance.test.cjs scripts/check-history-pages.test.cjs",
+    "test:data-query": "node --test scripts/check-data-query-performance.test.cjs scripts/check-history-pages.test.cjs scripts/check-navigation-cache.test.cjs",
     "test:harness-models": "node --test scripts/check-harness-model-editor.test.cjs",
     "test:ui-navigation": "node --test scripts/check-titlebar.test.cjs scripts/check-github-stars.test.cjs scripts/check-message-notices.test.cjs",
     "test:theme-background": "node --test scripts/check-theme-background.test.cjs scripts/check-appearance-background.test.cjs scripts/check-text-readability.test.cjs",

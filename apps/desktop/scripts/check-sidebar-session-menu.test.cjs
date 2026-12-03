@@ -30,7 +30,7 @@ function actions() {
     openSessionInNewWindow: record("window"),
     navigator: { clipboard: { writeText: record("clipboard") } },
     writeClipboardText: record("clipboard"),
-    liveTranscripts: { current: new Map() },
+    sessionPrefetch: { invalidate() {} }, liveTranscripts: { current: new Map() },
     setMessages: (...args) => calls.push(["messages", ...args]),
     setDetail() {}, setSessions() {}, mapConversationToChatMessages: (value) => value,
   };

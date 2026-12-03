@@ -113,6 +113,8 @@ import { parsePetCommand } from "./pet/command";
 import { resolveChatRepositoryPath } from "./components/composerActivityData";
 import { canApplyHistoryPage, mergeSessionHistory, prependHistoryMessages } from "./sessionHistory";
 import { createSessionPrefetch } from "./sessionPrefetch";
+import { createSessionPinController } from "./sessionPinController";
+import { invoke as queryDispatcher } from "./queryDispatcher";
 import { preloadMarkdownRenderers } from "./components/MarkdownText";
 import { ChatView } from "./components/ChatView";
 import { RemoteEmptyState, RemoteSidebarFallback } from "./components/remote/RemoteEmptyState";
@@ -580,6 +582,11 @@ export function App() {
     () => !localStorage.getItem("onboarding_complete")
   );
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const [pinSession] = useState(() => createSessionPinController({
+    read: () => sessionsRef.current, update: setSessions, persist: setSessionPinned,
+  }));
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectPath, setActiveProjectPath] = useState<string | null>(null);
   const [projectMapOpenSignal, setProjectMapOpenSignal] = useState(0);
@@ -769,6 +776,7 @@ export function App() {
     let cancelled = false;
     setHistoryOpen({ id: activeId, loading: true });
     const epoch = historyEpoch.current;
+    if (activeRunIdsRef.current.has(activeId)) sessionPrefetch.invalidate(activeId);
     sessionPrefetch.take(activeId, activeSessionRevision)
       .then((next) => {
         if (cancelled || historyEpoch.current !== epoch) return;
@@ -893,6 +901,7 @@ export function App() {
     const epoch = ++historyEpoch.current;
     setHistoryOpen({ id, loading: true });
     try {
+      sessionPrefetch.invalidate(id);
       const next = await getSessionDetail(id, undefined, !full);
       if (activeIdRef.current !== id || historyEpoch.current !== epoch
         || activeRunIdsRef.current.has(id) || activePendingRunKeyRef.current) return;
@@ -1024,6 +1033,7 @@ export function App() {
 
   // Reload the sessions + projects lists (after a run/fork changes them).
   const refreshSessions = useCallback(() => {
+    queryDispatcher.invalidate();
     return Promise.all([
       listSessions().then(setSessions),
       listProjects().then(setProjects),
@@ -1367,8 +1377,7 @@ export function App() {
 
   const onPinSession = useCallback(
     (sessionId: string, pinned: boolean) => {
-      setSessionPinned(sessionId, pinned)
-        .then(() => refreshSessions())
+      pinSession(sessionId, pinned)
         .then(() => {
           message.success(pinned ? "已置顶会话" : "已取消置顶会话");
         })
@@ -1376,7 +1385,7 @@ export function App() {
           message.error(`更新置顶失败：${String(err)}`);
         });
     },
-    [refreshSessions]
+    [pinSession]
   );
 
   const onArchiveSession = useCallback(
@@ -2716,6 +2725,7 @@ export function App() {
       try {
         // A busy/failed rewind must leave the streaming view untouched.
         await rewindSession(sessionId, toSeq);
+        sessionPrefetch.invalidate(sessionId);
         if (detailRef.current?.summary.id === sessionId) {
           historyEpoch.current += 1;
           detailRef.current = null;
@@ -2841,6 +2851,13 @@ export function App() {
       setActiveSettingsCategory(categoryId);
     });
   }, []);
+  const configureComputerSettings = useCallback(() => setActiveSettingsCategory("computer"), []);
+
+  const selectChatAt = (index: number) => { if (sessions[index]) onSelect(sessions[index].id); };
+  const selectAdjacentChat = (delta: number) => {
+    if (!sessions.length) return;
+    selectChatAt((Math.max(0, sessions.findIndex(session => session.id === activeId)) + delta + sessions.length) % sessions.length);
+  };
 
   useAppKeyboardShortcuts({
     goBack, goForward, toggleSidebar: () => directoryControl.current.toggle(), newChat: onNewChat,
@@ -2852,6 +2869,19 @@ export function App() {
     keyboardShortcuts: () => { setActiveSettingsCategory("shortcuts"); navigateTo(activeId, "settings"); },
     showShortcuts: () => { setActiveSettingsCategory("shortcuts"); navigateTo(activeId, "settings"); },
     searchChats: () => setIsSearchOpen(true),
+    search: () => setIsSearchOpen(true),
+    newQuickChat: onNewChat,
+    newWindow: () => { if (activeId) onOpenSessionInNewWindow(activeId); },
+    nextChat: () => selectAdjacentChat(1), prevChat: () => selectAdjacentChat(-1),
+    nextRecentChat: () => selectAdjacentChat(1), prevRecentChat: () => selectAdjacentChat(-1),
+    goToChat1: () => selectChatAt(0), goToChat2: () => selectChatAt(1), goToChat3: () => selectChatAt(2),
+    goToChat4: () => selectChatAt(3), goToChat5: () => selectChatAt(4), goToChat6: () => selectChatAt(5),
+    goToChat7: () => selectChatAt(6), goToChat8: () => selectChatAt(7), goToChat9: () => selectChatAt(8),
+    goToSkill: () => navigateTo(activeId, "skills"),
+    mcp: () => { setActiveSettingsCategory("mcp"); navigateTo(activeId, "settings"); },
+    personality: () => { setActiveSettingsCategory("personalize"); navigateTo(activeId, "settings"); },
+    manageAutomations: () => navigateTo(activeId, "automation"),
+    copyAsMarkdown: () => { if (activeId) onCopySession(activeId); },
     copyDeeplink: () => {
       if (activeId) void writeClipboardText(sessionDeepLink(activeId)).then(() => message.success("已复制深度链接")).catch(error => message.error(String(error)));
     },
@@ -3097,7 +3127,7 @@ export function App() {
             )}
             {(view === "settings" || visitedViews.includes("settings")) && (
               <div key="settings" data-surface="settings" hidden={view !== "settings"} className={view === "settings" ? "view-frame" : "hidden"}>
-                <SettingsView activeCategoryId={activeSettingsCategory} visible={view === "settings"} onCreatePet={openPetDraft} onConfigureComputer={() => setActiveSettingsCategory("computer")} />
+                <SettingsView activeCategoryId={activeSettingsCategory} visible={view === "settings"} onCreatePet={openPetDraft} onConfigureComputer={configureComputerSettings} />
               </div>
             )}
           </Suspense>

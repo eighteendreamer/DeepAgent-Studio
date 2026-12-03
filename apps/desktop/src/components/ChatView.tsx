@@ -1,5 +1,6 @@
 import { HoverInfo } from "./ui/HoverInfo";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { useAppKeyboardShortcuts } from "../keyboardShortcuts";
 import type { ReactNode } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -1076,6 +1077,38 @@ export function ChatView({
     setRenameError(null);
     setIsRenameDialogOpen(true);
   };
+
+  const openBrowser = () => {
+    const tab = createPluginTab("browser", { activeProjectPath, envMode, selectedConnection, t });
+    setSidebarTabs(tabs => [...tabs, tab]);
+    setActiveSidebarTabId(tab.id);
+    setIsRightSidebarOpen(true);
+  };
+  const openFiles = () => {
+    const tab = createPluginTab("files", { activeProjectPath, envMode, selectedConnection, t });
+    setSidebarTabs(tabs => [...tabs, tab]); setActiveSidebarTabId(tab.id); setIsRightSidebarOpen(true);
+  };
+  useAppKeyboardShortcuts({
+    openBrowserTab: openBrowser,
+    focusBrowserAddress: () => {
+      const address = document.querySelector<HTMLInputElement>('[aria-label="浏览器地址"]');
+      if (address && address.getClientRects().length) { address.focus(); address.select(); } else openBrowser();
+    },
+    toggleBrowserPanel: () => {
+      const existing = sidebarTabs.find(tab => tab.type === "browser");
+      if (existing) { setActiveSidebarTabId(existing.id); setIsRightSidebarOpen(!isRightSidebarOpen); } else openBrowser();
+    },
+    toggleSidePanel: () => setIsRightSidebarOpen(!isRightSidebarOpen),
+    toggleTerminal: () => { void handleToggleBottomTerminalPanel(); },
+    toggleFileTree: openFiles, searchFiles: openFiles,
+    openReviewTab: () => setIsGitWorkbenchOpen(true),
+    renameChat: handleRename,
+    close: () => {
+      if (isGitWorkbenchOpen) setIsGitWorkbenchOpen(false);
+      else if (isRightSidebarOpen) closeSidebarTab(activeSidebarTabId);
+      else setIsBottomPanelOpen(false);
+    },
+  });
 
   const handleOpenAutomation = () => {
     window.dispatchEvent(new CustomEvent(OPEN_AUTOMATION_EVENT));

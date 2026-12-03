@@ -68,17 +68,20 @@ export function saveKeyboardBinding(id: AppShortcutId, slot: number, value: stri
   window.dispatchEvent(new Event(CHANGED));
 }
 
-export function useAppKeyboardShortcuts(actions: Record<AppShortcutId, () => void>) {
+export function useAppKeyboardShortcuts(actions: Partial<Record<AppShortcutId, () => void>>, enabled = true) {
   const { slotsFor } = useKeyboardBindings();
   const platform = usePlatform();
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.repeat || event.isComposing) return;
+    if (!enabled || event.defaultPrevented || event.repeat || event.isComposing) return;
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest('input, textarea, select, [contenteditable="true"], [data-shortcut-recorder], [role="dialog"], [role="menu"]')) return;
+    if (target?.closest('[data-shortcut-recorder], [role="dialog"], [role="menu"]')) return;
+    if (target?.closest('input, textarea, select, [contenteditable="true"]') && !(event.ctrlKey || event.metaKey || event.altKey)) return;
     for (const id of APP_SHORTCUT_IDS) {
+      const action = actions[id];
+      if (!action) continue;
       if (slotsFor(id).some(key => key && matchesShortcut(event, key, platform))) {
         event.preventDefault();
-        actions[id]();
+        action();
         return;
       }
     }
