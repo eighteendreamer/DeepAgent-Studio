@@ -185,6 +185,7 @@ fn bundled_fixture() -> (RuntimeEntry, Vec<u8>) {
                 url: "https://fixture.invalid/package.tgz".into(),
                 mirror_urls: vec![],
                 sha256: Some(format!("{:x}", Sha256::digest(&data))),
+                sha512: None,
                 size_bytes: Some(data.len() as u64),
             })
             .collect(),

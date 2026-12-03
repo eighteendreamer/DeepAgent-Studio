@@ -6,6 +6,15 @@ pub(in crate::agent_cli) async fn run<R: AsyncBufRead + Unpin, W: AsyncWrite + U
     request: &AgentCliExecution,
     callbacks: &dyn AgentCliCallbacks,
 ) -> Result<SubagentOutcome> {
+    initialize(wire, callbacks).await?;
+    wire.send(json!({"type":"user","session_id":"","message":{"role":"user","content":request.prompt},"parent_tool_use_id":null})).await?;
+    run_turn(wire, callbacks).await
+}
+
+pub(super) async fn initialize<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
+    wire: &mut Wire<R, W>,
+    callbacks: &dyn AgentCliCallbacks,
+) -> Result<()> {
     wire.send(json!({"type":"control_request","request_id":"initialize","request":{"subtype":"initialize"}})).await?;
     loop {
         let frame = wire.recv().await?;
@@ -18,7 +27,13 @@ pub(in crate::agent_cli) async fn run<R: AsyncBufRead + Unpin, W: AsyncWrite + U
         control(wire, &frame, callbacks).await?;
     }
     callbacks.progress("initialized", "Claude Code SDK 控制通道已连接");
-    wire.send(json!({"type":"user","session_id":"","message":{"role":"user","content":request.prompt},"parent_tool_use_id":null})).await?;
+    Ok(())
+}
+
+async fn run_turn<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
+    wire: &mut Wire<R, W>,
+    callbacks: &dyn AgentCliCallbacks,
+) -> Result<SubagentOutcome> {
     let mut tool_use_count = 0;
     loop {
         let frame = wire.recv().await?;

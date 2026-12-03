@@ -610,6 +610,7 @@ where
     pub(crate) pet_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     pub(crate) goal_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     pub(crate) agent_cli_tool: Option<Arc<dyn deepagent_tools::Tool>>,
+    pub(crate) agent_cli_management_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     pub(crate) skills: Option<&'a Arc<Mutex<crate::skills_service::SkillsService>>>,
     pub(crate) tool_search_mode: deepagent_builtins::ToolSearchMode,
     pub(crate) tool_search_discovered: DiscoveredToolSet,
@@ -669,6 +670,7 @@ where
         request.pet_tool,
         request.goal_tool,
         request.agent_cli_tool,
+        request.agent_cli_management_tool,
         request.lsp_tool,
     ]
     .into_iter()

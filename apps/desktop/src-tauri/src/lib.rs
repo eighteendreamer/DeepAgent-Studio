@@ -8178,16 +8178,28 @@ pub fn run() {
             let agent_cli = Arc::new(
                 deepagent_app_core::agent_cli::AgentCliService::new(
                     service.shared_database(),
-                    Arc::new(deepagent_app_core::agent_cli::LocalCliDiscovery::new(
-                        runtime.clone(),
-                        paths.root.clone(),
-                    )),
+                    Arc::new(
+                        deepagent_app_core::agent_cli::LocalCliDiscovery::new(
+                            runtime.clone(),
+                            paths.root.clone(),
+                        )
+                        .with_managed_root(paths.root.clone()),
+                    ),
                 )
                 .map_err(|error| format!("agent CLI catalog: {error}"))?
                 .with_backend(Arc::new(
                     deepagent_app_core::agent_cli::LocalAgentCliBackend::new(
                         runtime_broker.clone(),
                     ),
+                ))
+                .with_management(Arc::new(
+                    deepagent_app_core::agent_cli::LocalAgentCliManagementBackend::new(
+                        paths.root.clone(),
+                        runtimes_dir.clone(),
+                        runtime_broker.clone(),
+                        Arc::new(deepagent_app_core::runtime_service::ReqwestDownloader::default()),
+                    )
+                    .map_err(|error| format!("agent CLI management: {error}"))?,
                 )),
             );
             subagent_manager::initialize(
@@ -8683,6 +8695,9 @@ pub fn run() {
             subagent_manager::agent_cli_status,
             subagent_manager::agent_cli_refresh,
             subagent_manager::agent_cli_set_enabled,
+            subagent_manager::agent_cli_preview,
+            subagent_manager::agent_cli_apply,
+            subagent_manager::agent_cli_cancel,
             computer_control::computer_refresh,
             computer_control::computer_authorize,
             computer_control::computer_revoke,

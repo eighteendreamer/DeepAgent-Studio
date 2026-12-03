@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { Bot, RefreshCw, Search } from "lucide-react";
-import type { AgentCliEntry } from "../../agentCliTypes";
+import type { AgentCliEntry, AgentCliManagementRequest } from "../../agentCliTypes";
+import {agentCliManagement} from "../../agentCliManagement";
+import {AgentCliManagementDialog} from "./AgentCliManagementDialog";
 import { agentCliController, useAgentCliCatalog } from "../../hooks/useAgentCliCatalog";
 import { message } from "../message";
 import { Button } from "../shadcn/button";
@@ -27,6 +29,7 @@ export function SubagentSettings() {
   const [filter, setFilter] = useState<Filter>("all");
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
+  const [management,setManagement]=useState<{entry:AgentCliEntry;operation:AgentCliManagementRequest["operation"]}|null>(null);
   const entries = useMemo(() => filterAgentClis(status?.entries ?? [], query, filter), [status, query, filter]);
   const refresh = async () => {
     setRefreshing(true);
@@ -69,11 +72,17 @@ export function SubagentSettings() {
           <span className="rounded-md bg-hover-bg px-2 py-1">{entry.protocol === "acp" ? "ACP" : entry.protocol === "claude-sdk" ? "Agent SDK" : "App Server"}</span>
         </div>
         {entry.installations.map(row => <div key={row.path} className="mt-3 space-y-1 rounded-lg bg-hover-bg p-3 text-sm text-text-base">
-          <div>{row.version ? `v${row.version}` : "版本未知"} · {row.source === "path" ? "PATH" : "常见安装目录"}</div>
+          <div>{row.version ? `v${row.version}` : "版本未知"} · {row.source === "managed" ? "受管安装" : row.source === "path" ? "PATH" : "常见安装目录"}</div>
           <div className="select-text break-all font-mono text-xs">{row.path}</div>
         </div>)}
+        {status.management_available&&<div className="mt-4 flex flex-wrap gap-2">
+          <Button variant="outline" disabled={!!status.operations?.some(op=>op.cli_id===entry.id)} onClick={()=>setManagement({entry,operation:entry.installations.some(row=>row.source==="managed")?"update":"install"})}>{entry.installations.some(row=>row.source==="managed")?"检查更新":"安装"}</Button>
+          {!!entry.installations.length&&<Button variant="outline" disabled={!!status.operations?.some(op=>op.cli_id===entry.id)} onClick={()=>setManagement({entry,operation:"uninstall"})}>卸载</Button>}
+        </div>}
+        {status.operations?.filter(op=>op.cli_id===entry.id).map(op=><div key={op.cli_id} className="mt-3 flex items-center gap-3 text-sm" role="status"><span>{({waiting_for_tasks:"等待任务退出",downloading:"下载依赖",verifying_version:"校验版本",verifying_protocol:"协议握手",publishing:"保存安装记录",removing:"卸载中"} as Record<string,string>)[op.phase]??op.phase}{op.downloaded>0?` · ${(op.downloaded/1048576).toFixed(1)} MB`:""}</span><Button variant="ghost" onClick={()=>void agentCliManagement.cancel(entry.id).catch(error=>message.error(String(error)))}>取消</Button></div>)}
       </article>)}
     </div>
     {!entries.length && <div className="py-8 text-center text-sm text-text-base">没有匹配的子代理</div>}
+    {management&&<AgentCliManagementDialog key={`${management.entry.id}:${management.operation}`} {...management} onClose={()=>setManagement(null)}/>}
   </div>;
 }

@@ -323,7 +323,19 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
     let session_id = session.to_string();
     let before = EventStore::new(&db).load_session(session).unwrap();
     let catalog = Arc::new(
-        crate::agent_cli::AgentCliService::new(db.clone(), Arc::new(NeverCliDiscovery)).unwrap(),
+        crate::agent_cli::AgentCliService::new(db.clone(), Arc::new(NeverCliDiscovery))
+            .unwrap()
+            .with_management(Arc::new(
+                crate::agent_cli::LocalAgentCliManagementBackend::new(
+                    root.path().to_path_buf(),
+                    root.path().join("files/runtimes"),
+                    Arc::new(crate::RuntimeBroker::new(Arc::new(
+                        crate::RuntimeService::new(&[], Arc::new(crate::UnavailableDownloader)),
+                    ))),
+                    Arc::new(crate::UnavailableDownloader),
+                )
+                .unwrap(),
+            )),
     );
     let chat = ChatService::new(db.clone(), settings.clone(), transport.clone(), root.path())
         .with_agent_cli(catalog.clone());
@@ -332,6 +344,10 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
         "disabled plugin has no tool"
     );
     catalog.set_active(true);
+    assert!(
+        chat.agent_cli_management_tool(false).is_none(),
+        "ineligible runs have no installer"
+    );
     assert!(
         chat.agent_cli_tool(false).is_none(),
         "remote run must not see local CLIs"
@@ -397,6 +413,7 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
             pet_tool: None,
             goal_tool: None,
             agent_cli_tool: chat.agent_cli_tool(true),
+            agent_cli_management_tool: chat.agent_cli_management_tool(true),
             base: base(),
             sub_base: base(),
             #[cfg(all(
@@ -431,6 +448,7 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
         "snip_history",
         "read_file",
         "subagent_discover",
+        "subagent_manage",
     ] {
         assert!(
             prepared.toolset.registry.get(name).is_some(),
@@ -482,6 +500,7 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
         1
     );
     assert!(prepared.sub_registry.get("subagent_discover").is_none());
+    assert!(prepared.sub_registry.get("subagent_manage").is_none());
     let query = prepared
         .toolset
         .registry

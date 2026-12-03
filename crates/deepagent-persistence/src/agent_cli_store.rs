@@ -67,4 +67,38 @@ impl<'a> AgentCliStore<'a> {
             transaction.commit().map_err(map_sqlite)
         })
     }
+
+    /// Project one completed management operation without overwriting other CLIs
+    /// or pretending that a local install was a full environment discovery.
+    pub fn apply_management(
+        &self,
+        cli_id: &str,
+        installed: &[AgentCliInstallation],
+        removed_paths: &[String],
+        disable: bool,
+    ) -> Result<()> {
+        if installed.iter().any(|row| row.cli_id != cli_id) {
+            return Err(deepagent_core::CoreError::invalid(
+                "management result belongs to another CLI",
+            ));
+        }
+        self.db.with_conn(|conn| {
+            let tx = conn.unchecked_transaction().map_err(map_sqlite)?;
+            for path in removed_paths {
+                tx.execute("DELETE FROM agent_cli_installations WHERE cli_id=?1 AND path=?2", params![cli_id,path]).map_err(map_sqlite)?;
+            }
+            if installed.iter().any(|row| row.source == "managed") {
+                tx.execute("DELETE FROM agent_cli_installations WHERE cli_id=?1 AND source='managed'", [cli_id]).map_err(map_sqlite)?;
+            }
+            for row in installed {
+                tx.execute("INSERT INTO agent_cli_installations(cli_id,path,version,source,probe_status,checked_at) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(cli_id,path) DO UPDATE SET version=excluded.version,source=excluded.source,probe_status=excluded.probe_status,checked_at=excluded.checked_at",
+                    params![cli_id,row.path,row.version,row.source,row.probe_status,row.checked_at]).map_err(map_sqlite)?;
+            }
+            if disable {
+                let remaining: i64=tx.query_row("SELECT COUNT(*) FROM agent_cli_installations WHERE cli_id=?1",[cli_id],|row|row.get(0)).map_err(map_sqlite)?;
+                if remaining==0 {tx.execute("INSERT INTO agent_cli_preferences(cli_id,enabled) VALUES(?1,0) ON CONFLICT(cli_id) DO UPDATE SET enabled=0", [cli_id]).map_err(map_sqlite)?;}
+            }
+            tx.commit().map_err(map_sqlite)
+        })
+    }
 }

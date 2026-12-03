@@ -29,8 +29,26 @@ pub trait AgentCliBackend: Send + Sync {
     ) -> Result<SubagentOutcome>;
 }
 
+struct ExecutionLease {
+    state: Arc<Mutex<DiscoveryState>>,
+    idle: Arc<tokio::sync::Notify>,
+    id: String,
+}
+impl Drop for ExecutionLease {
+    fn drop(&mut self) {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(count) = state.running.get_mut(&self.id) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                state.running.remove(&self.id);
+            }
+        }
+        self.idle.notify_waiters();
+    }
+}
+
 impl AgentCliService {
-    fn execution_epoch(&self, cli_id: &str) -> (u64, u64) {
+    pub(super) fn execution_epoch(&self, cli_id: &str) -> (u64, u64) {
         let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         (
             state.generation,
@@ -55,16 +73,31 @@ impl AgentCliService {
         if !self.backend_available(cli_id) {
             return Err(CoreError::invalid("该 CLI 的执行适配器尚未接入"));
         }
+        if self
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .managing
+            .contains_key(cli_id)
+        {
+            return Err(CoreError::invalid(
+                "CLI management is in progress; execution is temporarily unavailable",
+            ));
+        }
         let snapshot = AgentCliStore::new(&self.db).snapshot()?;
         if snapshot.enabled.get(cli_id) != Some(&true) {
             return Err(CoreError::invalid("该 CLI 未启用；不会自动覆盖用户选择"));
         }
-        snapshot
+        let mut installations: Vec<_> = snapshot
             .installations
             .iter()
             .filter(|installation| {
                 installation.cli_id == cli_id && installation.probe_status == "detected"
             })
+            .collect();
+        installations.sort_by_key(|installation| installation.source == "managed");
+        installations
+            .into_iter()
             .map(|installation| PathBuf::from(&installation.path))
             .find(|path| path.is_absolute() && path.is_file())
             .ok_or_else(|| {
@@ -122,6 +155,25 @@ impl AgentCliService {
                 "CLI configuration revoked during preflight",
             ));
         }
+        let _lease = {
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            if !self.is_active()
+                || state.managing.contains_key(cli_id)
+                || epoch
+                    != (
+                        state.generation,
+                        state.disabled_generations.get(cli_id).copied().unwrap_or(0),
+                    )
+            {
+                return Err(CoreError::other("CLI execution revoked before admission"));
+            }
+            *state.running.entry(cli_id.into()).or_default() += 1;
+            ExecutionLease {
+                state: self.state.clone(),
+                idle: self.idle.clone(),
+                id: cli_id.into(),
+            }
+        };
         let child = context.child();
         let backend = self
             .backend

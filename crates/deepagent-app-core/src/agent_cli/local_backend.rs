@@ -16,6 +16,49 @@ impl LocalAgentCliBackend {
     pub fn new(runtime: Arc<crate::RuntimeBroker>) -> Self {
         Self { runtime }
     }
+
+    /// Establish the protocol only: no model request, session or login.
+    pub async fn verify(
+        &self,
+        id: &str,
+        program: std::path::PathBuf,
+        cwd: std::path::PathBuf,
+        context: ToolExecutionContext,
+    ) -> Result<()> {
+        #[cfg(windows)]
+        {
+            self.execute_windows(
+                AgentCliExecution {
+                    cli_id: id.into(),
+                    program,
+                    cwd,
+                    prompt: String::new(),
+                    model: None,
+                },
+                Arc::new(VerificationCallbacks),
+                context,
+                true,
+            )
+            .await
+            .map(|_| ())
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (id, program, cwd, context);
+            Err(CoreError::invalid(
+                "CLI verification is currently Windows-only",
+            ))
+        }
+    }
+}
+
+struct VerificationCallbacks;
+#[async_trait]
+impl AgentCliCallbacks for VerificationCallbacks {
+    async fn approve(&self, _: &str, _: &str, _: serde_json::Value) -> bool {
+        false
+    }
+    fn progress(&self, _: &str, _: &str) {}
 }
 
 #[async_trait]
@@ -37,7 +80,8 @@ impl AgentCliBackend for LocalAgentCliBackend {
         }
         #[cfg(windows)]
         {
-            self.execute_windows(request, callbacks, context).await
+            self.execute_windows(request, callbacks, context, false)
+                .await
         }
         #[cfg(not(windows))]
         {
@@ -85,6 +129,7 @@ impl LocalAgentCliBackend {
         request: AgentCliExecution,
         callbacks: Arc<dyn AgentCliCallbacks>,
         context: ToolExecutionContext,
+        verify_only: bool,
     ) -> Result<SubagentOutcome> {
         let started = std::time::Instant::now();
         let runtime = self.runtime.clone();
@@ -93,13 +138,36 @@ impl LocalAgentCliBackend {
         let (protocol, args) = launch::recipe(&request.cli_id)
             .ok_or_else(|| CoreError::invalid("unknown CLI launch recipe"))?;
         let model = request.model.clone();
+        let cli_id = request.cli_id.clone();
         let launch = context.clone();
         let worker = tokio::task::spawn_blocking(move || {
-            let environment = runtime.build_process_environment(Some(&cwd));
+            let mut environment = runtime.build_process_environment(Some(&cwd));
+            if verify_only {
+                // A protocol check must not load the user's saved credentials,
+                // hooks or persistent sessions from their actual CLI profile.
+                for key in [
+                    "HOME",
+                    "USERPROFILE",
+                    "CODEX_HOME",
+                    "CLAUDE_CONFIG_DIR",
+                    "GEMINI_CLI_HOME",
+                    "QWEN_HOME",
+                    "KIMI_CODE_HOME",
+                    "MIMOCODE_HOME",
+                    "XDG_CONFIG_HOME",
+                    "XDG_DATA_HOME",
+                    "XDG_STATE_HOME",
+                    "XDG_CACHE_HOME",
+                ] {
+                    environment.insert(key.into(), cwd.to_string_lossy().into_owned());
+                }
+            }
+            let (program, prefix) = launch::program(&runtime, &program, &cwd, &cli_id)?;
             if launch.is_cancelled() {
                 return Err(CoreError::other("CLI cancelled before spawn"));
             }
             let mut command = tokio::process::Command::new(program);
+            command.args(prefix);
             command.args(args);
             if protocol == launch::CliProtocol::Claude {
                 if let Some(model) = model {
@@ -165,6 +233,11 @@ impl LocalAgentCliBackend {
             }
         }));
         let protocol = async {
+            if verify_only {
+                protocols::verify(protocol, BufReader::new(stdout), stdin, callbacks.as_ref())
+                    .await?;
+                return Ok(SubagentOutcome::default());
+            }
             if protocol == launch::CliProtocol::Acp {
                 protocols::run_acp(BufReader::new(stdout), stdin, &request, callbacks.clone()).await
             } else {

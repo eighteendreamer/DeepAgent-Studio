@@ -12,6 +12,49 @@ pub(super) use acp::run as run_acp;
 pub(super) use claude::run as run_claude;
 pub(super) use codex::run as run_codex;
 
+pub(super) async fn verify<R, W>(
+    protocol: launch::CliProtocol,
+    reader: R,
+    writer: W,
+    callbacks: &dyn AgentCliCallbacks,
+) -> Result<()>
+where
+    R: AsyncBufRead + Unpin + Send + 'static,
+    W: AsyncWrite + Unpin + Send + 'static,
+{
+    if protocol == launch::CliProtocol::Acp {
+        use agent_client_protocol::schema::ProtocolVersion;
+        use agent_client_protocol::v1::{schema::*, ConnectionTo};
+        use agent_client_protocol::{Agent, Client, Error};
+        return Client
+            .v1()
+            .connect_with(
+                lines::acp_transport(reader, writer),
+                async move |cx: ConnectionTo<Agent>| {
+                    let init = cx
+                        .send_request(
+                            InitializeRequest::new(ProtocolVersion::V1)
+                                .client_capabilities(ClientCapabilities::new()),
+                        )
+                        .block_task()
+                        .await?;
+                    if init.protocol_version != ProtocolVersion::V1 {
+                        return Err(Error::invalid_params().data("stable v1 required"));
+                    }
+                    Ok(())
+                },
+            )
+            .await
+            .map_err(|e| CoreError::other(format!("ACP initialize: {e}")));
+    }
+    let mut wire = Wire::new(reader, writer);
+    match protocol {
+        launch::CliProtocol::Codex => codex::initialize(&mut wire, callbacks).await,
+        launch::CliProtocol::Claude => claude::initialize(&mut wire, callbacks).await,
+        launch::CliProtocol::Acp => unreachable!(),
+    }
+}
+
 const MAX_FRAME: usize = 1024 * 1024;
 const MAX_RESULT: usize = 256 * 1024;
 

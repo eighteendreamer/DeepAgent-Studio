@@ -952,6 +952,18 @@ impl ChatService {
         })
     }
 
+    pub(crate) fn agent_cli_management_tool(
+        &self,
+        allowed: bool,
+    ) -> Option<Arc<dyn deepagent_tools::Tool>> {
+        let service = self.agent_cli.as_ref()?;
+        (allowed && service.is_active() && service.management_available()).then(|| {
+            Arc::new(crate::agent_cli::AgentCliManagementTool::new(
+                service.clone(),
+            )) as Arc<dyn deepagent_tools::Tool>
+        })
+    }
+
     /// Supply run-scoped computer tools for eligible local sessions.
     pub fn with_computer_control(
         mut self,

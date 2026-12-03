@@ -6,10 +6,7 @@ pub(in crate::agent_cli) async fn run<R: AsyncBufRead + Unpin, W: AsyncWrite + U
     request: &AgentCliExecution,
     callbacks: &dyn AgentCliCallbacks,
 ) -> Result<SubagentOutcome> {
-    wire.send(json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"deepagent_studio","version":env!("CARGO_PKG_VERSION")},"capabilities":null}})).await?;
-    response(wire, 1, callbacks).await?;
-    wire.send(json!({"method":"initialized"})).await?;
-    callbacks.progress("initialized", "Codex app-server 已连接");
+    initialize(wire, callbacks).await?;
     wire.send(json!({"id":2,"method":"thread/start","params":{"cwd":request.cwd,"model":request.model,"approvalPolicy":"on-request","sandbox":"danger-full-access","ephemeral":true}})).await?;
     let started = response(wire, 2, callbacks).await?;
     let thread = text(&started["thread"], "id")?.to_owned();
@@ -88,6 +85,17 @@ pub(in crate::agent_cli) async fn run<R: AsyncBufRead + Unpin, W: AsyncWrite + U
             };
         }
     }
+}
+
+pub(super) async fn initialize<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
+    wire: &mut Wire<R, W>,
+    callbacks: &dyn AgentCliCallbacks,
+) -> Result<()> {
+    wire.send(json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"deepagent_studio","version":env!("CARGO_PKG_VERSION")},"capabilities":null}})).await?;
+    response(wire, 1, callbacks).await?;
+    wire.send(json!({"method":"initialized"})).await?;
+    callbacks.progress("initialized", "Codex app-server 已连接");
+    Ok(())
 }
 
 async fn response<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(

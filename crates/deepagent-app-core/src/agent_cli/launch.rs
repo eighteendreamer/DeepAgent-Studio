@@ -1,4 +1,39 @@
 //! Host-owned recipes verified against upstream CLI entry points. No shell strings.
+use crate::RuntimeBroker;
+use deepagent_core::Result;
+use std::path::{Path, PathBuf};
+
+pub(super) fn program(
+    runtime: &RuntimeBroker,
+    path: &Path,
+    cwd: &Path,
+    cli_id: &str,
+) -> Result<(PathBuf, Vec<String>)> {
+    if matches!(
+        path.extension().and_then(|value| value.to_str()),
+        Some("js" | "mjs" | "cjs")
+    ) {
+        Ok((
+            runtime
+                .resolve(
+                    &crate::runtime_service::RuntimeRequirement::prefer_local(
+                        crate::runtime_service::RuntimeKind::Node,
+                        if cli_id == "qwen-code" {
+                            ">=22.0.0"
+                        } else {
+                            ">=20.19"
+                        },
+                    ),
+                    Some(cwd),
+                    None,
+                )?
+                .executable,
+            vec![path.to_string_lossy().into_owned()],
+        ))
+    } else {
+        Ok((path.to_path_buf(), vec![]))
+    }
+}
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum CliProtocol {
     Codex,

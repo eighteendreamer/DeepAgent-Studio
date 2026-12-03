@@ -86,6 +86,7 @@ pub(super) struct Candidate {
     versions: Vec<String>,
     can_execute: bool,
     backend_available: bool,
+    management_tool: Option<&'static str>,
     can_request_execution: bool,
     execution_requirements: [&'static str; 5],
     blockers: Vec<Blocker>,
@@ -141,6 +142,7 @@ fn build_candidate(
     state: &DiscoveryState,
     required_capabilities: &[String],
     backend_available: bool,
+    management_available: bool,
 ) -> Candidate {
     let installations: Vec<_> = saved
         .installations
@@ -173,11 +175,13 @@ fn build_candidate(
             .collect(),
         can_execute: false,
         backend_available,
+        management_tool: management_available.then_some("subagent_manage"),
         can_request_execution: backend_available
             && preference == Some(true)
             && detected
             && capabilities_match
             && !state.refreshing
+            && !state.managing.contains_key(&definition.id)
             && state.last_error.is_none(),
         execution_requirements: [
             "local",
@@ -189,6 +193,14 @@ fn build_candidate(
         blockers: Vec::new(),
         plan: Vec::new(),
     };
+    if state.managing.contains_key(&definition.id) {
+        candidate.gap(
+            "management_in_progress",
+            "CLI 安装或卸载进行中",
+            "wait_for_management",
+            false,
+        );
+    }
     if state.refreshing {
         candidate.gap(
             "discovery_in_progress",
@@ -204,7 +216,7 @@ fn build_candidate(
             false,
         );
     }
-    if saved.checked_at.is_none() {
+    if saved.checked_at.is_none() && installations.is_empty() {
         candidate.gap(
             "not_scanned",
             "尚未探测本机环境，不能断言未安装",
@@ -328,6 +340,7 @@ impl AgentCliService {
                 &state,
                 &query.required_capabilities,
                 self.backend_available(&definition.id),
+                self.management.is_some(),
             );
             ranked.push((score, candidate));
         }

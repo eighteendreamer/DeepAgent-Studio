@@ -53,6 +53,31 @@ fn codex_setup() -> Vec<Value> {
 }
 
 #[tokio::test]
+async fn installation_handshakes_do_not_create_sessions_or_send_prompts() {
+    let callbacks = Callbacks::default();
+    let input = encoded(vec![json!({"id":1,"result":{"userAgent":"fixture"}})]);
+    let mut output = Vec::new();
+    codex::initialize(&mut Wire::new(input.as_slice(), &mut output), &callbacks)
+        .await
+        .unwrap();
+    let sent = decoded(&output);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0]["method"], "initialize");
+    assert_eq!(sent[1]["method"], "initialized");
+    let input = encoded(vec![
+        json!({"type":"control_response","response":{"request_id":"initialize","subtype":"success"}}),
+    ]);
+    let mut output = Vec::new();
+    claude::initialize(&mut Wire::new(input.as_slice(), &mut output), &callbacks)
+        .await
+        .unwrap();
+    let sent = decoded(&output);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["request"]["subtype"], "initialize");
+    assert!(callbacks.approvals.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn codex_uses_stdin_prompt_correlates_early_notifications_and_denies_unknown_requests() {
     let mut frames = codex_setup();
     frames.extend([

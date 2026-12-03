@@ -172,6 +172,8 @@ pub struct RuntimeFileArtifact {
     pub mirror_urls: Vec<String>,
     /// Optional SHA-256 for this file. Files with a hash are verified.
     pub sha256: Option<String>,
+    /// SHA-512 hex, used by npm's published SRI metadata.
+    pub sha512: Option<String>,
     /// Optional expected size, used for aggregate progress.
     pub size_bytes: Option<u64>,
 }
@@ -1381,7 +1383,11 @@ impl RuntimeService {
                 "'{id}' does not have a pinned runtime snapshot - refusing to install"
             )));
         }
-        if !artifact.allow_unpinned_files && artifact.files.iter().any(|file| file.sha256.is_none())
+        if !artifact.allow_unpinned_files
+            && artifact
+                .files
+                .iter()
+                .any(|file| file.sha256.is_none() && file.sha512.is_none())
         {
             return Err(CoreError::Other(format!(
                 "'{id}' has unpinned files - refusing to install unverified runtime"
@@ -1428,6 +1434,29 @@ impl RuntimeService {
                 if actual != expected.to_lowercase() {
                     return Err(CoreError::Other(format!(
                         "checksum mismatch for '{id}' file '{}': expected {expected}, got {actual}",
+                        file.path
+                    )));
+                }
+            }
+            if let Some(expected) = file.sha512.as_ref() {
+                use sha2::{Digest, Sha512};
+                use std::io::Read;
+                let mut input = std::fs::File::open(&out)
+                    .map_err(|e| CoreError::other(format!("open runtime for SHA-512: {e}")))?;
+                let mut hash = Sha512::new();
+                let mut buffer = [0u8; 65536];
+                loop {
+                    let count = input
+                        .read(&mut buffer)
+                        .map_err(|e| CoreError::other(format!("read runtime for SHA-512: {e}")))?;
+                    if count == 0 {
+                        break;
+                    }
+                    hash.update(&buffer[..count]);
+                }
+                if format!("{:x}", hash.finalize()) != expected.to_lowercase() {
+                    return Err(CoreError::other(format!(
+                        "SHA-512 checksum mismatch for '{id}' file '{}'",
                         file.path
                     )));
                 }
@@ -1965,7 +1994,10 @@ fn artifact_integrity_pinned(artifact: &RuntimeArtifact) -> bool {
     if artifact.files.is_empty() {
         artifact.sha256.is_some()
     } else {
-        artifact.files.iter().all(|file| file.sha256.is_some())
+        artifact
+            .files
+            .iter()
+            .all(|file| file.sha256.is_some() || file.sha512.is_some())
             || (artifact.allow_unpinned_files
                 && artifact.files.iter().all(file_url_revision_pinned))
     }
@@ -2271,6 +2303,7 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
             )],
             sha256: sha256.map(str::to_string),
             size_bytes,
+            sha512: None,
         }
     }
 
@@ -2997,6 +3030,7 @@ fn main() {{
                 mirror_urls: Vec::new(),
                 sha256: None,
                 size_bytes: Some(3),
+                sha512: None,
             },
             RuntimeFileArtifact {
                 path: "nested/tokenizer.json".to_string(),
@@ -3004,6 +3038,7 @@ fn main() {{
                 mirror_urls: Vec::new(),
                 sha256: None,
                 size_bytes: Some(3),
+                sha512: None,
             },
         ];
         let mut artifacts = HashMap::new();

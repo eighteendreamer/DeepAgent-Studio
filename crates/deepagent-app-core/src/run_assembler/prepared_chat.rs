@@ -404,6 +404,14 @@ impl RunAssembler<'_> {
             agent_cli_tool: self
                 .service
                 .agent_cli_tool(effective_env_mode != Some("remote")),
+            agent_cli_management_tool: self.service.agent_cli_management_tool(
+                effective_env_mode != Some("remote")
+                    && environment.sandbox_backend.is_none()
+                    && environment.local_execution_mode
+                        == crate::settings::LocalExecutionMode::Direct
+                    && environment.policy == crate::settings::ApprovalPolicy::FullAccess
+                    && prepared.configuration.permission_rules.is_empty(),
+            ),
             base,
             sub_base,
             plugin_projection: prepared.plugin_projection.as_ref(),

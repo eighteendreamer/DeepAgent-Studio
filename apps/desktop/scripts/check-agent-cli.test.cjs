@@ -4,6 +4,30 @@ const { loadTypeScript } = require('./audit-workflow-contract.cjs');
 const { createAgentCliController } = loadTypeScript('../src/agentCliState.ts');
 const status = (enabled = false) => ({plugin_enabled: enabled, refreshing: false, entries: [], checked_at: null, last_error: null});
 
+test('management sends fixed typed requests and a single-use preview id through the shared bridge',async()=>{
+  const calls=[];
+  const {agentCliManagement}=loadTypeScript('../src/agentCliManagement.ts',{'./api':{getInvoke:()=>async(command,args)=>{calls.push([command,args]);return {id:'preview'};}}});
+  await agentCliManagement.preview({cli_id:'gemini',operation:'uninstall',remove_scope:'keep_data'});
+  await agentCliManagement.apply('preview');await agentCliManagement.cancel('gemini');
+  assert.deepEqual(calls,[['agent_cli_preview',{request:{cli_id:'gemini',operation:'uninstall',remove_scope:'keep_data'}}],['agent_cli_apply',{previewId:'preview'}],['agent_cli_cancel',{id:'gemini'}]]);
+});
+
+test('CLI cards offer managed install/update and do not auto-enable on render',()=>{
+  const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
+  const entries=[{id:'gemini',name:'Gemini',command:'gemini',description:'fixture',protocol:'acp',keywords:[],enabled:false,installations:[]},{id:'codex',name:'Codex',command:'codex',description:'fixture',protocol:'codex',keywords:[],enabled:false,installations:[{path:'D:/fixture/codex.exe',version:'1.0.0',source:'managed',probe_status:'detected'}]}];
+  let mutations=0;
+  const button=({children,onClick,...props})=>React.createElement('button',props,children);
+  const {SubagentSettings}=loadTypeScript('../src/components/settings/SubagentSettings.tsx',{
+    '../../hooks/useAgentCliCatalog':{useAgentCliCatalog:()=>({status:{...status(true),entries,management_available:true,operations:[]}}),agentCliController:{setEnabled:()=>mutations++}},
+    '../../agentCliManagement':{agentCliManagement:{}},'./AgentCliManagementDialog':{AgentCliManagementDialog:()=>null},'../message':{message:{}},
+    '../shadcn/button':{Button:button},'../shadcn/input':{Input:props=>React.createElement('input',props)},
+    '../shadcn/arc/switch':{Switch:({checked,...props})=>React.createElement('button',{'aria-checked':checked,'aria-label':props['aria-label']})},
+    '../shadcn/arc/tabs':{Tabs:({children})=>children,TabsList:({children})=>children,TabsTrigger:button},
+  });
+  const html=renderToStaticMarkup(React.createElement(SubagentSettings));
+  assert.match(html,/检查更新/);assert.match(html,/>安装</);assert.match(html,/>卸载</);assert.match(html,/受管安装/);assert.equal(mutations,0);
+});
+
 test('navigation reads the same snapshot without probing or reloading', async () => {
   let reads = 0;
   const controller = createAgentCliController({read: async () => { reads++; return status(); }});

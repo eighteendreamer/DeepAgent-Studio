@@ -1,6 +1,50 @@
-//! Settings commands only; executing external agents is a later phase.
+//! Settings and approved tools share the AppCore management lifecycle.
 use super::*;
+use deepagent_app_core::agent_cli::{
+    AgentCliManagementOutcome, AgentCliManagementPreview, AgentCliManagementRequest,
+};
 use deepagent_app_core::agent_cli::{AgentCliService, AgentCliStatus, CHANGED_EVENT, PLUGIN_ID};
+
+#[tauri::command]
+pub(super) async fn agent_cli_preview(
+    state: State<'_, AppState>,
+    request: AgentCliManagementRequest,
+) -> Result<AgentCliManagementPreview, String> {
+    state
+        .agent_cli
+        .prepare_management(
+            request,
+            deepagent_tools::ToolExecutionContext::default()
+                .with_timeout(std::time::Duration::from_secs(120)),
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub(super) async fn agent_cli_apply(
+    state: State<'_, AppState>,
+    preview_id: String,
+) -> Result<AgentCliManagementOutcome, String> {
+    state
+        .agent_cli
+        .apply_management(
+            &preview_id,
+            deepagent_tools::ToolExecutionContext::default()
+                .with_timeout(std::time::Duration::from_secs(900)),
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub(super) async fn agent_cli_cancel(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<bool, String> {
+    state
+        .agent_cli
+        .cancel_management(&id)
+        .map_err(|e| e.to_string())
+}
 
 #[tauri::command]
 pub(super) async fn agent_cli_status(state: State<'_, AppState>) -> Result<AgentCliStatus, String> {
@@ -75,6 +119,13 @@ pub(super) fn initialize(
     plugins: Arc<PluginService>,
     app: tauri::AppHandle,
 ) {
+    let mut changes = service.subscribe_changes();
+    let events = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while changes.changed().await.is_ok() {
+            let _ = events.emit(CHANGED_EVENT, ());
+        }
+    });
     tauri::async_runtime::spawn(async move {
         let enabled = run_blocking(move || {
             plugins

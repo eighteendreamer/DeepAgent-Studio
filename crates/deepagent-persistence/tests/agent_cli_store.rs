@@ -57,3 +57,39 @@ fn failed_discovery_commit_rolls_back_the_previous_snapshot() {
     assert_eq!(snapshot.installations[0].path, "/old");
     assert_eq!(snapshot.checked_at, Some(100));
 }
+
+#[test]
+fn management_only_projects_the_selected_cli_and_preserves_remaining_enabled_instances() {
+    let db = Database::open_in_memory().unwrap();
+    let store = AgentCliStore::new(&db);
+    let mut other = found("/gemini");
+    other.cli_id = "gemini".into();
+    store
+        .replace_discovery(&[found("/external"), other.clone()], 100)
+        .unwrap();
+    store.set_enabled("codex", true).unwrap();
+    let mut managed = found("/managed");
+    managed.source = "managed".into();
+    store
+        .apply_management("codex", &[managed.clone()], &[], false)
+        .unwrap();
+    assert_eq!(store.snapshot().unwrap().checked_at, Some(100));
+    store
+        .apply_management("codex", &[], &[managed.path], true)
+        .unwrap();
+    assert_eq!(store.snapshot().unwrap().enabled.get("codex"), Some(&true));
+    assert!(store
+        .apply_management("codex", &[other.clone()], &["/external".into()], true)
+        .is_err());
+    assert!(store
+        .snapshot()
+        .unwrap()
+        .installations
+        .contains(&found("/external")));
+    store
+        .apply_management("codex", &[], &["/external".into()], true)
+        .unwrap();
+    let snapshot = store.snapshot().unwrap();
+    assert_eq!(snapshot.installations, vec![other]);
+    assert_eq!(snapshot.enabled.get("codex"), Some(&false));
+}

@@ -13,13 +13,20 @@ mod discovery;
 mod execution;
 mod launch;
 mod local_backend;
+mod managed;
+mod management;
+mod management_tool;
 #[cfg(any(windows, test))]
 mod protocols;
 mod query;
 mod query_tool;
+mod releases;
 pub use discovery::LocalCliDiscovery;
 pub use execution::{AgentCliBackend, AgentCliCallbacks, AgentCliExecution};
 pub use local_backend::LocalAgentCliBackend;
+pub use managed::LocalAgentCliManagementBackend;
+pub use management::*;
+pub use management_tool::AgentCliManagementTool;
 pub use query_tool::AgentCliQueryTool;
 
 pub const PLUGIN_ID: &str = "subagent-manager@builtin";
@@ -66,6 +73,8 @@ pub struct AgentCliStatus {
     pub checked_at: Option<i64>,
     pub last_error: Option<String>,
     pub entries: Vec<AgentCliEntry>,
+    pub management_available: bool,
+    pub operations: Vec<AgentCliManagementProgress>,
 }
 
 #[async_trait]
@@ -81,6 +90,8 @@ struct DiscoveryState {
     cancel: Arc<AtomicBool>,
     last_error: Option<String>,
     disabled_generations: std::collections::HashMap<String, u64>,
+    running: std::collections::HashMap<String, usize>,
+    managing: std::collections::HashMap<String, ToolManagementOperation>,
 }
 
 pub struct AgentCliService {
@@ -92,6 +103,8 @@ pub struct AgentCliService {
     active: Arc<AtomicBool>,
     backend: Option<Arc<dyn AgentCliBackend>>,
     changes: tokio::sync::watch::Sender<u64>,
+    management: Option<Arc<ManagementState>>,
+    idle: Arc<tokio::sync::Notify>,
 }
 
 // Dropping a request must not leave a permanently spinning settings page.
@@ -120,6 +133,8 @@ impl AgentCliService {
             active: Arc::new(AtomicBool::new(false)),
             backend: None,
             changes: tokio::sync::watch::channel(0).0,
+            management: None,
+            idle: Arc::new(tokio::sync::Notify::new()),
         })
     }
 
@@ -157,6 +172,12 @@ impl AgentCliService {
             refreshing: state.refreshing,
             checked_at: saved.checked_at,
             last_error: state.last_error.clone(),
+            management_available: self.management.is_some(),
+            operations: state
+                .managing
+                .values()
+                .map(|op| op.progress.clone())
+                .collect(),
             entries: self
                 .catalog
                 .iter()
@@ -203,7 +224,7 @@ impl AgentCliService {
             if !self.is_active() {
                 return Err(CoreError::invalid("子代理管理插件未启用"));
             }
-            if state.refreshing {
+            if state.refreshing || !state.managing.is_empty() {
                 drop(state);
                 return self.snapshot();
             }

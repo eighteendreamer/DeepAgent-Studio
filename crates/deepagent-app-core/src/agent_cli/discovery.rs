@@ -14,11 +14,20 @@ const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 pub struct LocalCliDiscovery {
     runtime: Arc<RuntimeService>,
     cwd: PathBuf,
+    ledger_root: Option<PathBuf>,
 }
 
 impl LocalCliDiscovery {
     pub fn new(runtime: Arc<RuntimeService>, cwd: PathBuf) -> Self {
-        Self { runtime, cwd }
+        Self {
+            runtime,
+            cwd,
+            ledger_root: None,
+        }
+    }
+    pub fn with_managed_root(mut self, root: PathBuf) -> Self {
+        self.ledger_root = Some(root);
+        self
     }
 }
 
@@ -148,12 +157,78 @@ fn parse_version(text: &str) -> Option<String> {
     })
 }
 
+pub(super) async fn probe_version(
+    runtime: &crate::RuntimeBroker,
+    path: &Path,
+    cwd: &Path,
+    cli_id: &str,
+    context: &deepagent_tools::ToolExecutionContext,
+) -> Result<String> {
+    let (program, prefix) = super::launch::program(runtime, path, cwd, cli_id)?;
+    let (_, mut command) = version_command(&program);
+    // version_command already appends --version; scripts must precede it.
+    if !prefix.is_empty() {
+        command = if cfg!(windows) {
+            format!(
+                "& '{}' '{}' --version",
+                program.to_string_lossy().replace('\'', "''"),
+                prefix[0].replace('\'', "''")
+            )
+        } else {
+            format!(
+                "'{}' '{}' --version",
+                program.to_string_lossy().replace('\'', "'\"'\"'"),
+                prefix[0].replace('\'', "'\"'\"'")
+            )
+        };
+    }
+    let environment: Vec<_> = runtime
+        .build_process_environment(Some(cwd))
+        .into_iter()
+        .collect();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let directory = cwd.to_string_lossy();
+    let run = SystemExecutor.run_controlled_with_environment(
+        &command,
+        &directory,
+        if cfg!(windows) {
+            CommandShell::Powershell
+        } else {
+            CommandShell::Sh
+        },
+        cancel.clone(),
+        VERSION_PROBE_TIMEOUT,
+        &environment,
+    );
+    tokio::pin!(run);
+    let result = tokio::select! {biased;_=context.cancelled()=>{cancel.store(true,Ordering::Release);let _=run.await;return Err(CoreError::other("CLI version probe cancelled"));},result=&mut run=>result?};
+    if result.exit_code != Some(0) {
+        return Err(CoreError::other("CLI --version failed"));
+    }
+    parse_version(&result.stdout)
+        .or_else(|| parse_version(&result.stderr))
+        .ok_or_else(|| CoreError::other("CLI version not recognized"))
+}
+
 #[async_trait]
 impl AgentCliDiscovery for LocalCliDiscovery {
     async fn discover(&self, cancel: Arc<AtomicBool>) -> Result<Vec<AgentCliInstallation>> {
-        let found = tokio::task::spawn_blocking(candidates)
-            .await
-            .map_err(|error| CoreError::other(format!("CLI path discovery: {error}")))??;
+        let ledger = self.ledger_root.clone();
+        let found = tokio::task::spawn_blocking(move || {
+            let mut found = candidates()?;
+            if let Some(root) = ledger {
+                for row in super::managed::managed_rows(&root)? {
+                    found.push(Candidate {
+                        cli_id: row.cli_id,
+                        path: PathBuf::from(row.path),
+                        source: "managed",
+                    });
+                }
+            }
+            Ok::<_, CoreError>(found)
+        })
+        .await
+        .map_err(|error| CoreError::other(format!("CLI path discovery: {error}")))??;
         if found.is_empty() {
             return Ok(Vec::new());
         }
@@ -163,6 +238,7 @@ impl AgentCliDiscovery for LocalCliDiscovery {
                 .await
                 .map_err(|error| CoreError::other(format!("CLI runtime environment: {error}")))?;
         let environment: Arc<Vec<_>> = Arc::new(environment.into_iter().collect());
+        let broker = Arc::new(crate::RuntimeBroker::new(self.runtime.clone()));
         let cwd = self.cwd.to_string_lossy().to_string();
         // Reuse the existing executor's deadline, cancellation and process-tree cleanup.
         let rows = stream::iter(found)
@@ -170,7 +246,42 @@ impl AgentCliDiscovery for LocalCliDiscovery {
                 let cancel = cancel.clone();
                 let environment = environment.clone();
                 let cwd = cwd.clone();
+                let broker = broker.clone();
                 async move {
+                    if candidate.source == "managed" {
+                        let handle = tokio::runtime::Handle::current();
+                        let id = candidate.cli_id.clone();
+                        let path = candidate.path.clone();
+                        let context = deepagent_tools::ToolExecutionContext::from_token_and_flag(
+                            tokio_util::sync::CancellationToken::new(),
+                            cancel,
+                        );
+                        let version = tokio::task::spawn_blocking(move || {
+                            handle.block_on(probe_version(
+                                &broker,
+                                &path,
+                                Path::new(&cwd),
+                                &id,
+                                &context,
+                            ))
+                        })
+                        .await
+                        .ok()
+                        .and_then(|result| result.ok());
+                        return AgentCliInstallation {
+                            cli_id: candidate.cli_id,
+                            path: candidate.path.to_string_lossy().into_owned(),
+                            probe_status: if version.is_some() {
+                                "detected"
+                            } else {
+                                "probe_failed"
+                            }
+                            .into(),
+                            version,
+                            source: "managed".into(),
+                            checked_at: 0,
+                        };
+                    }
                     let (shell, command) = version_command(&candidate.path);
                     let result = SystemExecutor
                         .run_controlled_with_environment(

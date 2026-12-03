@@ -67,6 +67,7 @@ fn part(path: &str, url: &str, sha: &str, size: u64) -> RuntimeFileArtifact {
         url: url.into(),
         mirror_urls: vec![],
         sha256: Some(sha.into()),
+        sha512: None,
         size_bytes: Some(size),
     }
 }
