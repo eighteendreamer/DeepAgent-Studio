@@ -51,6 +51,8 @@ pub struct Counts {
     pub trusted_user_ca: RwLock<Option<Fingerprint>>,
     pub user_certificates: AtomicUsize,
     pub commands: AtomicUsize,
+    pub exec_replies: RwLock<Vec<(String, u32, String, String)>>,
+    pub executed_commands: RwLock<Vec<String>>,
     pub exec_gate: RwLock<Option<Arc<tokio::sync::Notify>>>,
     pub closed_channels: AtomicUsize,
     pub reject_shell: AtomicBool,
@@ -612,6 +614,31 @@ impl server::Handler for Handler {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         self.counts.commands.fetch_add(1, Ordering::SeqCst);
+        let command_text = String::from_utf8_lossy(command).to_string();
+        self.counts
+            .executed_commands
+            .write()
+            .unwrap()
+            .push(command_text.clone());
+        let reply = self
+            .counts
+            .exec_replies
+            .read()
+            .unwrap()
+            .iter()
+            .find(|(prefix, _, _, _)| command_text.starts_with(prefix))
+            .cloned();
+        if let Some((_, status, stdout, stderr)) = reply {
+            session.channel_success(channel)?;
+            session.data(channel, stdout.into_bytes())?;
+            if !stderr.is_empty() {
+                session.extended_data(channel, 1, stderr.into_bytes())?;
+            }
+            session.exit_status_request(channel, status)?;
+            session.eof(channel)?;
+            session.close(channel)?;
+            return Ok(());
+        }
         let gate = self.counts.exec_gate.read().unwrap().clone();
         if let Some(gate) = gate {
             gate.notified().await;

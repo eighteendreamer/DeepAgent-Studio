@@ -50,6 +50,7 @@ function StandardToolRow({ tool }: { tool: ToolCall }) {
       className="group/tool h-auto w-full min-w-0 justify-start gap-2 rounded-md px-1 py-1 text-left text-[13px] font-normal leading-5 hover:bg-hover-bg">
       <Icon size={13} className="shrink-0 text-text-secondary/80" />
       <span className="shrink-0 text-text-base">{label}</span>
+      {label !== tool.name && <code className="shrink-0 text-[11px] text-text-secondary">{tool.name}</code>}
       {summary.target && <HoverInfo content={summary.target}><code className="min-w-0 truncate rounded border border-border-theme bg-hover-bg/40 px-1.5 py-0.5 font-mono text-[11px] text-text-secondary">{summary.target}</code></HoverInfo>}
       {summary.kind === "read" && summary.description && <span className="shrink-0 text-[11px] text-text-secondary">{summary.description}</span>}
       <span className="ml-auto flex shrink-0 items-center gap-2 text-[11px]">
@@ -96,14 +97,21 @@ function ToolDetail({ summary, tool }: { summary: ToolPresentation; tool: ToolCa
     </CodeBlock>}
     {summary.changes.map((change, index) => <FileChangeBlock key={index} change={change} path={summary.target} />)}
     {command && <CodeBlock size="sm" variant={tool.status === "error" ? "destructive" : "default"}>
-      <CodeBlockHeader><Terminal size={13} /><CodeBlockTitle>终端</CodeBlockTitle>
+      <CodeBlockHeader><Terminal size={13} /><CodeBlockTitle>{tool.name}</CodeBlockTitle>
         <CodeBlockActions><CodeBlockCopyButton value={[command.command, command.stdout, command.stderr].filter(Boolean).join("\n")} aria-label="复制终端记录" /></CodeBlockActions></CodeBlockHeader>
-      <CodeBlockContent wrap>{"$ " + command.command}</CodeBlockContent>
+      <CodeBlockContent wrap aria-label="执行命令">{command.command}</CodeBlockContent>
       {command.stdout && <CodeBlockContent wrap aria-label="标准输出" className="border-t border-border-theme">{command.stdout}</CodeBlockContent>}
       {command.stderr && <CodeBlockContent wrap aria-label="标准错误" className="border-t border-red-500/20 text-red-700 dark:text-red-300">{command.stderr}</CodeBlockContent>}
     </CodeBlock>}
+    {!specialized && summary.kind !== "change" && <>
+      {summary.description && <p className="text-xs text-text-secondary">{summary.description}</p>}
+      <CodeBlock size="sm"><CodeBlockHeader><CodeBlockTitle>请求参数</CodeBlockTitle></CodeBlockHeader>
+        <CodeBlockContent wrap>{tool.args || "{}"}</CodeBlockContent></CodeBlock>
+    </>}
     {summary.matches.length > 0 ? <CodeBlock size="sm"><CodeBlockContent>{summary.matches.join("\n")}</CodeBlockContent></CodeBlock>
-      : !specialized && summary.raw && <CodeBlock size="sm"><CodeBlockContent wrap>{summary.kind === "change" && summary.description ? summary.description : summary.raw}</CodeBlockContent></CodeBlock>}
+      : !specialized && summary.raw && <CodeBlock size="sm" variant={tool.status === "error" ? "destructive" : "default"}>
+        <CodeBlockHeader><CodeBlockTitle>返回结果</CodeBlockTitle></CodeBlockHeader>
+        <CodeBlockContent wrap>{summary.kind === "change" && summary.description ? summary.description : summary.raw}</CodeBlockContent></CodeBlock>}
   </div>;
 }
 

@@ -12,6 +12,31 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(filename, "utf8"), {
 const { presentTool } = moduleUnderTest.exports;
 const tool = (fields) => ({ call_id: "one", name: "skill", args: "{}", status: "ok", ...fields });
 
+test("remote environment tools retain their names and structured requests even in old command categories", () => {
+  const check = presentTool(tool({ name: "remote_require", toolKind: "command_execution",
+    args: JSON.stringify({ commands: ["antiword", "libreoffice"] }),
+    output: { missing_commands: ["antiword"], install_commands: ["apt-get install -y antiword"] } }));
+  assert.equal(check.label, "remote_require");
+  assert.equal(check.kind, "remote");
+  assert.match(check.target, /antiword.*libreoffice/);
+  assert.match(check.description, /远程.*SSH/);
+  assert.equal(check.command, undefined, "suggested installs are not executed shell commands");
+  for (const name of ["remote_install", "remote_probe"]) {
+    const result = presentTool(tool({ name, toolKind: "command_execution", args: '{"packages":["antiword"]}',
+      status: "error", output: { error: "SSH install: Unable to locate package antiword" } }));
+    assert.equal(result.label, name);
+    assert.equal(result.command, undefined);
+    assert.match(result.raw, /Unable to locate package/);
+  }
+});
+
+test("a command category without a command retains generic details instead of an empty terminal", () => {
+  const result = presentTool(tool({ name: "custom_exec", toolKind: "command_execution", args: '{"task":"check"}', output: { checked: true } }));
+  assert.equal(result.command, undefined);
+  assert.equal(result.label, "custom_exec");
+  assert.match(result.raw, /checked/);
+});
+
 test("terminal cards hide ANSI protocol in persisted output and preserve multilingual text", () => {
   const raw = "\x1b[7msu - postgres\x1b[27m\x1b[A\x1b[C\x1b[?2004l\r\n\x1b]0;private-title\x07服务已停止🙂\r\n";
   const result = presentTool(tool({ name: "bash", args: JSON.stringify({ command: "down" }), output: { stdout: raw } }));
@@ -147,6 +172,28 @@ function text(tree) {
   if (typeof tree !== "object") return String(tree);
   return text(tree.props.children);
 }
+
+test("remote rows expose the real tool, arguments and failure without a fabricated shell prompt", () => {
+  for (const fields of [
+    { name: "remote_require", args: '{"commands":["antiword","libreoffice"]}', output: { missing_commands: ["antiword"] } },
+    { name: "remote_install", status: "error", args: '{"packages":["antiword"]}', output: { error: "Unable to locate package antiword" } },
+    { name: "remote_probe", args: "{}", output: { os: "Linux", package_managers: ["apt"] } },
+  ]) {
+    const draw = timelineFixture([tool({ toolKind: "command_execution", ...fields })]);
+    assert.match(text(draw()), new RegExp(fields.name));
+    nodes(draw()).find(node => node.type === "button").props.onClick();
+    const shown = text(draw());
+    assert.match(shown, /请求参数/);
+    assert.match(shown, /返回结果/);
+    assert.doesNotMatch(shown, /\$ /);
+    if (fields.status === "error") assert.match(shown, /Unable to locate package antiword/);
+  }
+  const shell = timelineFixture([tool({ name: "bash", args: '{"command":"pwd"}', output: { stdout: "/tmp" } })]);
+  assert.match(text(shell()), /bash/);
+  nodes(shell()).find(node => node.type === "button").props.onClick();
+  assert.match(text(shell()), /pwd.*\/tmp/);
+  assert.doesNotMatch(text(shell()), /\$ /);
+});
 
 test("a screenshot step opens one preview for the stored image", () => {
   const draw = timelineFixture([tool({ name: "screen_capture", output: { window_title: "Test window" },

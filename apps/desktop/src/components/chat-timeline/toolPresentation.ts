@@ -47,11 +47,17 @@ export function presentTool(tool: ToolCall): ToolPresentation {
   const data = record(tool.output ?? tool.detail);
   const meta = record(tool.meta);
   const name = tool.name.toLowerCase();
+  const command = string(data.command) || string(args.command) || string(args.cmd) || string(args.script) || string(meta.command);
+  // Old records classify these as command_execution. Their schemas describe
+  // operations, not a shell command; never hide their structured result in an
+  // empty terminal specialization.
+  const remote = ["remote_require", "remote_install", "remote_probe"].includes(name);
   const target = name === "screen_capture" ? string(data.window_title) || string(args.window_title) : "";
   const path = target || tool.filePath || string(data.path) || string(args.path) || string(args.file_path) || string(meta.path);
-  const kind = name === "skill" ? "skill" : name === "list_dir" || name === "glob" ? "directory"
+  const kind = remote ? "remote" : name === "skill" ? "skill" : name === "list_dir" || name === "glob" ? "directory"
     : name === "read_file" ? "read" : tool.toolKind === "file_change" || ["write_file", "edit_file", "multi_edit", "apply_patch"].includes(name) ? "change"
-    : ["bash", "shell"].includes(name) || tool.toolKind === "command_execution" ? "command"
+    : ["bash", "shell"].includes(name) || (tool.toolKind === "command_execution" && command.trim()) ? "command"
+    : tool.toolKind === "command_execution" ? "tool"
     : tool.toolKind || "tool";
   const labels: Record<string, string> = {
     skill: "使用技能", directory: "查看目录", read: "读取文件", change: "修改文件",
@@ -62,7 +68,15 @@ export function presentTool(tool: ToolCall): ToolPresentation {
     raw: rawText(tool.output ?? tool.detail ?? args), changes: [],
     matches: Array.isArray(data.matches) ? data.matches.filter((v): v is string => typeof v === "string") : [],
   };
-  if (name === "workspace_browser") {
+  if (remote) {
+    const requested = [args.commands, args.packages, args.archives].flatMap(value =>
+      Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
+    if (Array.isArray(args.runtimes)) for (const runtime of args.runtimes.map(record)) {
+      if (string(runtime.name)) requested.push(string(runtime.name) + (string(runtime.version) ? "@" + string(runtime.version) : ""));
+    }
+    result.target = compact([...new Set(requested)].join(" · "));
+    result.description = "远程 SSH · " + ({ remote_require: "检查依赖", remote_install: "安装依赖", remote_probe: "探测环境" }[name]);
+  } else if (name === "workspace_browser") {
     const browserLabels: Record<string, string> = {
       navigate: "打开网页", snapshot: "读取网页", click: "点击网页", fill: "填写网页",
       scroll: "滚动网页", screenshot: "截取网页",
@@ -88,10 +102,9 @@ export function presentTool(tool: ToolCall): ToolPresentation {
       result.description = `第 ${startLine}–${startLine + Math.max(0, lines.length - 1)} 行${data.truncated ? " · 部分内容" : ""}`;
     }
   } else if (kind === "command") {
-    const command = string(data.command) || string(args.command) || string(args.cmd) || string(meta.command);
     result.target = compact(command);
-    result.command = { command, stdout: terminalText(string(data.stdout)), stderr: terminalText(string(data.stderr) || string(data.error)), exitCode: number(data.exit_code) };
-    if (!result.command.stdout && !result.command.stderr && !Object.keys(data).length && tool.output != null) {
+    if (command.trim()) result.command = { command, stdout: terminalText(string(data.stdout)), stderr: terminalText(string(data.stderr) || string(data.error)), exitCode: number(data.exit_code) };
+    if (result.command && !result.command.stdout && !result.command.stderr && !Object.keys(data).length && tool.output != null) {
       result.command.stdout = terminalText(rawText(tool.output));
     }
   } else if (kind === "change" && tool.status === "ok") {

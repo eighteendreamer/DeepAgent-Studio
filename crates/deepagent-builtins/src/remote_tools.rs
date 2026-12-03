@@ -255,7 +255,7 @@ impl<B: RemoteOpsBackend> Tool for RemoteRequireTool<B> {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
             name: REMOTE_REQUIRE_TOOL_NAME.into(),
-            description: "Given the commands, runtimes, or archive formats needed for a remote task, compare them against the probed remote host and return what is missing plus an installation strategy.".into(),
+            description: "Check commands, runtimes, or archive formats actually needed for a remote task on the active SSH host. Requested commands are looked up in that host's SSH exec PATH, not in the local computer's downloaded resources or the visible terminal's temporary environment. Request only necessary tools, not every alternative converter. Return missing dependencies and an installation strategy.".into(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -334,7 +334,9 @@ impl<B: RemoteOpsBackend> Tool for RemoteInstallTool<B> {
             Ok(value) => value,
             Err(err) => return Ok(ToolOutput::failure(format!("invalid arguments: {err}"))),
         };
-        Ok(ToolOutput::success(self.backend.install(args).await?))
+        let mut output = ToolOutput::success(self.backend.install(args).await?);
+        output.ok = output.value.get("ok").and_then(serde_json::Value::as_bool) != Some(false);
+        Ok(output)
     }
 }
 
@@ -344,4 +346,47 @@ const fn default_true() -> bool {
 
 fn default_verify_mode() -> String {
     "sha256".to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct FailedInstall;
+
+    #[async_trait]
+    impl RemoteOpsBackend for FailedInstall {
+        async fn probe(&self, _: RemoteProbeArgs) -> Result<serde_json::Value> {
+            unreachable!()
+        }
+        async fn push_file(&self, _: RemotePushFileArgs) -> Result<serde_json::Value> {
+            unreachable!()
+        }
+        async fn push_bundle(&self, _: RemotePushBundleArgs) -> Result<serde_json::Value> {
+            unreachable!()
+        }
+        async fn require(&self, _: RemoteRequireArgs) -> Result<serde_json::Value> {
+            unreachable!()
+        }
+        async fn install(&self, _: RemoteInstallArgs) -> Result<serde_json::Value> {
+            Ok(
+                serde_json::json!({"ok":false,"commands_run":["apt-get install -y antiword"],
+                "stdout":"Reading package lists", "stderr":"Unable to locate package antiword"}),
+            )
+        }
+    }
+
+    #[tokio::test]
+    async fn remote_install_preserves_failed_receipt_and_does_not_report_success() {
+        let result = RemoteInstallTool::new(FailedInstall)
+            .invoke(serde_json::json!({"packages":["antiword"]}))
+            .await
+            .unwrap();
+        assert!(!result.ok);
+        assert_eq!(
+            result.value["commands_run"][0],
+            "apt-get install -y antiword"
+        );
+        assert_eq!(result.value["stderr"], "Unable to locate package antiword");
+    }
 }

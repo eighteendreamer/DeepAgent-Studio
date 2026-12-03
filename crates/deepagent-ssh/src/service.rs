@@ -40,6 +40,8 @@ use tokio::task::JoinSet;
 use tokio::time::{timeout, Duration};
 use tokio_util::sync::CancellationToken;
 
+mod dependency_lookup;
+
 const SERVICE_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const HEALTH_RECONNECT_INITIAL_SECS: u64 = 5;
 const HEALTH_RECONNECT_MAX_SECS: u64 = 300;
@@ -2145,9 +2147,36 @@ impl SshServiceImpl {
         id: &str,
         request: RemoteRequireRequest,
     ) -> SshResult<RemoteRequireResult> {
-        let probe = self.remote_probe(id, false).await?;
+        let mut probe = self.remote_probe(id, false).await?;
+        let mut requested = request.commands.clone();
+        for archive in &request.archives {
+            requested.extend(
+                archive_requirements(archive)
+                    .iter()
+                    .map(|name| name.to_string()),
+            );
+        }
+        let requested = dependency_lookup::command_names(requested)?;
+        if !requested.is_empty() {
+            let session = self.connected_session(id).await?;
+            let client = session
+                .client()
+                .await
+                .ok_or_else(|| SshError::ConnectionLost(id.into()))?;
+            let script = dependency_lookup::command_lookup_script(&requested);
+            let output = timeout(Duration::from_secs(15), client.execute(&script))
+                .await
+                .map_err(|_| SshError::Timeout(Duration::from_secs(15)))??;
+            if output.exit_status != 0 {
+                return Err(SshError::CommandFailed {
+                    exit_code: i32::try_from(output.exit_status).unwrap_or(i32::MAX),
+                    stderr: output.stderr,
+                });
+            }
+            dependency_lookup::apply_lookup(&mut probe, &requested, &output.stdout)?;
+        }
         let mut missing_commands = Vec::new();
-        for command in normalize_string_list(request.commands) {
+        for command in dependency_lookup::command_names(request.commands)? {
             if !probe.commands.get(&command).copied().unwrap_or(false) {
                 missing_commands.push(command);
             }
@@ -2241,7 +2270,7 @@ impl SshServiceImpl {
                 commands_run: Vec::new(),
                 stdout: String::new(),
                 stderr: "unable to determine an installation strategy for this remote host".into(),
-                installed_packages: requested_packages,
+                installed_packages: Vec::new(),
                 probe: Some(probe),
             });
         }
@@ -2252,10 +2281,30 @@ impl SshServiceImpl {
             .ok_or_else(|| SshError::ConnectionLost(id.to_string()))?;
         let mut stdout = String::new();
         let mut stderr = String::new();
+        let mut commands_run = Vec::new();
         for command in &install_commands {
-            let result = self.exec_remote_raw(&client, command).await?;
+            commands_run.push(command.clone());
+            // A package-manager exit is an observed result, not a lost SSH
+            // transport. Keep the command and both streams on failure so the
+            // model and the UI can inspect why the package was not installed.
+            let result = client.execute(command).await?;
             stdout.push_str(&result.stdout);
             stderr.push_str(&result.stderr);
+            if result.exit_status != 0 {
+                stderr.push_str(&format!(
+                    "\npackage manager exited with status {}",
+                    result.exit_status
+                ));
+                return Ok(RemoteInstallResult {
+                    ok: false,
+                    package_manager,
+                    commands_run,
+                    stdout,
+                    stderr,
+                    installed_packages: Vec::new(),
+                    probe: Some(probe),
+                });
+            }
         }
         let refreshed = self.remote_probe(id, true).await.ok();
         Ok(RemoteInstallResult {
