@@ -90,6 +90,7 @@ export function collectComposerActivity(messages: ChatMessage[]) {
   let todos: ComposerTodo[] = [];
   const completed: string[] = [];
   for (const message of messages) {
+    if (message.role === "user") todos = [];
     const activity = activityForMessage(message);
     if (activity.completed) completed.push(activity.completed);
     if (activity.todos !== null) todos = activity.todos;

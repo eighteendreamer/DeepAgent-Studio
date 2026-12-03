@@ -49,6 +49,16 @@ test("named maps, single connections, HTTP headers, SSE and disabled entries pro
   assert.deepEqual(parse(JSON.stringify({ mcpServers: { mysql, remote: { url: "https://example.invalid" } } })).map(s => s.name), ["mysql", "remote"]);
 });
 
+test("form-to-JSON projection roundtrips editable fields without leaking plugin ownership metadata", () => {
+  for (const server of [parse(JSON.stringify({mcpServers:{mysql}}))[0],parse(JSON.stringify({name:"web",type:"sse",url:"https://example.invalid/mcp",headers:{Authorization:"synthetic"},env:{KEY:"value"},enabled:false}))[0]]) {
+    const text=importer.serializeMcpConfigDraft({...server,source:"plugin",source_path:"private-plugin-path",read_only:true});
+    const [restored]=parse(text);
+    for(const key of ["name","transport","enabled","args","env","headers","cwd","response_limit_bytes"]) assert.deepEqual(restored[key],server[key]);
+    assert.equal(text.includes("private-plugin-path"),false);
+    assert.equal(restored.source,"user");
+  }
+});
+
 test("invalid paste rejects unsupported or lossy configurations without quoting input secrets", () => {
   const invalid = [
     '{"secret":"DO_NOT_ECHO",', "null", "[]", "{}", '{"mcpServers":[]}',
@@ -88,6 +98,8 @@ async function mount(options = {}) {
     "../ui/HoverInfo": { HoverInfo: "HoverInfo" },
     "../shadcn/button": { Button: "Button" },
     "../shadcn/textarea": { Textarea: "Textarea" },
+    "../shadcn/input": { Input: "Input" },
+    "../shadcn/arc/tabs": { Tabs: "Tabs", TabsList: "TabsList", TabsTrigger: "TabsTrigger", TabsContent: "TabsContent" },
     "../../api": api,
   });
   function render() { cursor = 0; tree = MCPSettings(); first = false; }
@@ -100,17 +112,16 @@ async function mount(options = {}) {
   if (options.openAdd !== false) { button("settings.mcp.addServer").onClick(); render(); }
   return {
     saves, probes, render, button, nodes,
-    paste(text) { button("settings.mcp.importJson").onClick(); render(); this.change(text); },
+    tab(mode) { nodes().find(n => n.type === "Tabs").props.onValueChange(mode); render(); },
+    paste(text) { this.tab("json"); this.change(text); },
     change(text) { nodes().find(n => n.props.id === "mcp-import-json").props.onChange({ target: { value: text } }); render(); },
-    apply() { button("settings.mcp.applyJson").onClick(); render(); },
   };
 }
 
-test("production UI paste fills the form and reuses the actual connection-test and save payload", async () => {
+test("JSON tab automatically fills the shared draft and directly tests and saves without an apply step", async () => {
   const ui = await mount();
   ui.paste(JSON.stringify({ mcpServers: { mysql } }));
-  assert.equal(ui.button("settings.mcp.save").disabled, true, "unapplied paste cannot save a stale draft");
-  ui.apply();
+  assert.ok(!ui.nodes().some(n => n.props.children === "settings.mcp.applyJson"));
   assert.equal(ui.saves.length, 0); assert.equal(ui.probes.length, 0);
   assert.equal(ui.button("settings.mcp.save").disabled, false);
   assert.equal(ui.nodes().find(n => n.props.placeholder === "MCP server name").props.value, "mysql");
@@ -125,26 +136,30 @@ test("production UI paste fills the form and reuses the actual connection-test a
 test("multi-server paste requires selection, HTTP headers survive, and edited paste invalidates candidates", async () => {
   const ui = await mount();
   ui.paste(JSON.stringify({ mcpServers: { mysql, remote: { url: "https://example.invalid", headers: { Authorization: "synthetic" } } } }));
-  ui.apply(); assert.equal(ui.probes.length + ui.saves.length, 0);
-  ui.change("{invalid"); ui.apply();
+  assert.equal(ui.button("settings.mcp.save").disabled, true);
+  assert.equal(ui.probes.length + ui.saves.length, 0);
+  ui.change("{invalid");
   assert.equal(ui.nodes().filter(n => n.props.role === "alert").length, 1);
   assert.equal(ui.nodes().filter(n => n.props.children === "remote").length, 0);
   ui.change(JSON.stringify({ mcpServers: { mysql, remote: { url: "https://example.invalid", headers: { Authorization: "synthetic" } } } }));
-  ui.apply(); ui.button("remote").onClick(); ui.render();
+  ui.button("remote").onClick(); ui.render();
   await ui.button("settings.mcp.save").onClick();
   assert.equal(ui.saves[0].name, "remote");
   assert.deepEqual(ui.saves[0].headers, { Authorization: "synthetic" });
 });
 
-test("invalid JSON preserves the existing form and closing import discards the pasted document", async () => {
+test("invalid JSON blocks stale saves across tabs until an explicit form edit replaces it", async () => {
   const ui = await mount();
   ui.nodes().find(n => n.props.placeholder === "MCP server name").props.onChange({ target: { value: "keep-me" } }); ui.render();
-  ui.paste('{"PASSWORD":"DO_NOT_ECHO",'); ui.apply();
+  ui.paste('{"PASSWORD":"DO_NOT_ECHO",');
   assert.equal(ui.nodes().find(n => n.props.placeholder === "MCP server name").props.value, "keep-me");
   assert.equal(ui.nodes().find(n => n.props.role === "alert").props.children, "settings.mcp.importErrors.invalidJson");
-  ui.button("settings.mcp.closeImport").onClick(); ui.render();
-  ui.button("settings.mcp.importJson").onClick(); ui.render();
-  assert.equal(ui.nodes().find(n => n.props.id === "mcp-import-json").props.value, "");
+  assert.equal(ui.button("settings.mcp.save").disabled, true);
+  ui.tab("form");
+  assert.equal(ui.button("settings.mcp.save").disabled, true);
+  ui.nodes().find(n => n.props.placeholder === "MCP server name").props.onChange({ target: { value: "updated-name" } }); ui.render();
+  ui.tab("json");
+  assert.ok(!ui.nodes().find(n => n.props.id === "mcp-import-json").props.value.includes("DO_NOT_ECHO"));
 });
 
 test("settings reads saved status, updates on check completion and only actively probes on manual refresh", async () => {

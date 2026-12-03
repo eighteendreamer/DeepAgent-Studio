@@ -19,6 +19,7 @@ export interface ComposerFileChange {
 }
 
 interface Props {
+  runActive: boolean;
   todos: ComposerTodo[];
   changes: ComposerFileChange[];
   gitAvailable?: boolean;
@@ -30,7 +31,7 @@ interface Props {
 const triggerClass = "h-8 gap-1.5 rounded-none px-2 text-[11px] font-normal text-text-secondary hover:bg-hover-bg data-[popup-open]:bg-hover-bg data-[popup-open]:text-text-base sm:gap-2 sm:px-3 sm:text-[12px]";
 
 /** Presentation only: data is supplied by the chat view, never fetched here. */
-export function ComposerActivityBar({ todos, changes, gitAvailable = false, gitLoading = false, gitError, onRefreshChanges }: Props) {
+export function ComposerActivityBar({ runActive, todos, changes, gitAvailable = false, gitLoading = false, gitError, onRefreshChanges }: Props) {
   const barRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<"todos" | "changes" | null>(null);
   const completed = todos.filter((todo) => todo.status === "completed").length;
@@ -39,15 +40,16 @@ export function ComposerActivityBar({ todos, changes, gitAvailable = false, gitL
   const unknownStats = changes.filter((file) => file.statsAvailable !== true).length;
   const allStatsUnknown = changes.length > 0 && unknownStats === changes.length;
   const showChanges = (gitAvailable && changes.length > 0) || !!gitError;
+  const showTodos = runActive && todos.length > 0;
   useEffect(() => {
-    if ((active === "todos" && !todos.length) || (active === "changes" && !showChanges)) setActive(null);
-  }, [active, todos.length, showChanges]);
-  if (!todos.length && !showChanges) return null;
+    if ((active === "todos" && !showTodos) || (active === "changes" && !showChanges)) setActive(null);
+  }, [active, showTodos, showChanges]);
+  if (!showTodos && !showChanges) return null;
 
   return (
     <div className="mb-2.5 flex justify-center">
       <div ref={barRef} role="group" aria-label="任务进度与文件变更" className="flex max-w-full items-center overflow-hidden rounded-full border border-border-theme bg-elevated-bg shadow-[0_2px_8px_rgb(0,0,0,0.035)]">
-        {todos.length > 0 && <Popover open={active === "todos"} onOpenChange={(open) => setActive((current) => open ? "todos" : current === "todos" ? null : current)}>
+        {showTodos && <Popover open={active === "todos"} onOpenChange={(open) => setActive((current) => open ? "todos" : current === "todos" ? null : current)}>
           <PopoverTrigger render={<Button variant="ghost" className={triggerClass} />} aria-label={`待办，已完成 ${completed} 项，共 ${todos.length} 项`}>
             <ListTodo size={13} className="hidden sm:block" />
             <span>待办 <span className="ml-1 tabular-nums">{completed}/{todos.length}</span></span>
@@ -74,7 +76,7 @@ export function ComposerActivityBar({ todos, changes, gitAvailable = false, gitL
             </div>
           </PopoverContent>
         </Popover>}
-        {todos.length > 0 && showChanges && <div className="h-4 w-px bg-border-theme" aria-hidden="true" />}
+        {showTodos && showChanges && <div className="h-4 w-px bg-border-theme" aria-hidden="true" />}
         {showChanges && <Popover open={active === "changes"} onOpenChange={(open) => {
           setActive((current) => open ? "changes" : current === "changes" ? null : current);
           if (open) onRefreshChanges?.();

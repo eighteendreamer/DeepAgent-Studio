@@ -56,9 +56,25 @@ test("empty, loading-only and clean repositories never create a composer activit
   for (const props of [{}, { gitLoading: true }, { gitAvailable: true }, { gitAvailable: true, gitLoading: true }]) {
     assert.equal(renderActivityBar({ todos: [], changes: [], ...props }), "");
   }
-  const todoOnly = renderActivityBar({ todos: [{ id: "a", text: "work", status: "pending" }], changes: [], gitAvailable: true });
+  const todoOnly = renderActivityBar({ runActive: true, todos: [{ id: "a", text: "work", status: "pending" }], changes: [], gitAvailable: true });
   assert.match(todoOnly, /待办/);
   assert.doesNotMatch(todoOnly, /个文件变更|读取变更/);
+});
+
+test("settled sessions hide both completed and unfinished floating todos while retaining file changes", () => {
+  for (const status of ["completed", "pending", "in_progress"]) {
+    const todos = [{ id:"task", text:"historical task", status }];
+    assert.equal(renderActivityBar({runActive:false, todos, changes:[]}), "");
+    const html=renderActivityBar({runActive:false,todos,changes:[{path:"a.ts",additions:1,deletions:0,statsAvailable:true}],gitAvailable:true});
+    assert.doesNotMatch(html,/待办|historical task/);
+    assert.match(html,/文件变更/);
+  }
+});
+
+test("a new user turn does not inherit the previous turn's todo snapshot", () => {
+  const history=message(tool("old",[item("previous task","completed")]));
+  assert.equal(collectComposerActivity([history,{role:"user",content:"new task"}]).todos.length,0);
+  assert.deepEqual(labels(collectComposerActivity([history,{role:"user",content:"new task"},message(tool("new",[item("current task")]))])),[["current task","pending"]]);
 });
 
 test("all unknown Git statistics render as unknown, never a fabricated zero-line change", () => {

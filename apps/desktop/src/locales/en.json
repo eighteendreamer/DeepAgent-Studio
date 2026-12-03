@@ -640,8 +640,10 @@
       "closeImport": "Collapse",
       "importDesc": "Have a configuration? Paste JSON to fill in the form below.",
       "jsonConfig": "JSON configuration",
+      "formConfig": "Form configuration",
+      "configMode": "Configuration mode",
       "applyJson": "Fill in form",
-      "selectImport": "Multiple servers found. Choose one to fill in the form:",
+      "selectImport": "Choose the server to configure:",
       "importErrors": {
         "invalidJson": "Invalid JSON. Check quotes, commas and brackets.",
         "invalidShape": "Paste an mcpServers configuration, a named server map or a single connection configuration.",

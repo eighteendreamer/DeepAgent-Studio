@@ -1245,6 +1245,7 @@ export function ChatView({
           <div ref={composerFrameRef} className={`w-full max-w-4xl relative${planReviewVisible ? " invisible" : ""}`}>
             {hasConversation && <ComposerActivityBar
               key={`${sessionId ?? "pending"}:${gitProjectPath ?? "no-git"}`}
+              runActive={busy}
               todos={activity.todos}
               changes={composerChanges}
               gitAvailable={gitChangesState?.is_repo ?? gitStatus?.is_repo ?? false}

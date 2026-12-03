@@ -1,5 +1,16 @@
 import type { McpServer } from "../../types";
 
+/** Only editable configuration fields cross between form and JSON modes. */
+export function serializeMcpConfigDraft(server: McpServer): string {
+  return JSON.stringify({
+    name: server.name, type: server.transport, enabled: server.enabled,
+    ...(server.transport === "stdio" ? { command: server.command, args: server.args } : { url: server.url }),
+    env: server.env, headers: server.headers,
+    ...(server.cwd != null ? { cwd: server.cwd } : {}),
+    ...(server.response_limit_bytes != null ? { response_limit_bytes: server.response_limit_bytes } : {}),
+  }, null, 2);
+}
+
 export type McpImportError = "invalidJson" | "invalidShape" | "invalidField" | "unsupportedTransport";
 
 export class McpConfigImportError extends Error {
