@@ -124,6 +124,7 @@ pub(super) struct MainRunPreparationRequest<'a> {
     pub(super) browser_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     pub(super) pet_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     pub(super) goal_tool: Option<Arc<dyn deepagent_tools::Tool>>,
+    pub(super) agent_cli_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     pub(super) discovered: DiscoveredToolSet,
     pub(super) search_mode: deepagent_builtins::ToolSearchMode,
     pub(super) search_threshold: usize,
@@ -189,6 +190,7 @@ impl RunAssembler<'_> {
             browser_tool: request.browser_tool,
             pet_tool: request.pet_tool,
             goal_tool: request.goal_tool,
+            agent_cli_tool: request.agent_cli_tool,
             #[cfg(all(
                 feature = "desktop-screen",
                 any(windows, target_os = "macos", target_os = "linux")

@@ -15,6 +15,7 @@ export interface AgentCliEntry {
   protocol: string;
   website: string;
   keywords: string[];
+  declared_capabilities: string[];
   enabled: boolean;
   installations: AgentCliInstallation[];
 }

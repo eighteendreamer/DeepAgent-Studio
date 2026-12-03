@@ -1299,6 +1299,7 @@ fn sync_plugin_skill_roots_from_services(
 }
 
 async fn sync_plugin_runtime_after_change(state: &AppState) -> Result<(), String> {
+    subagent_manager::sync_active(state.agent_cli.clone(), state.plugins.clone()).await?;
     sync_plugin_skill_roots(state)?;
     state.chat.reset_all_sent_skills();
     state.mcp.start_preparation();
@@ -8438,6 +8439,7 @@ pub fn run() {
                         browser.tool(&browser_app, &browser_attachments, session, images)
                     })
                     .with_computer_control(computer_control.clone())
+                    .with_agent_cli(agent_cli.clone())
                     .with_desktop_pet_tool(move |reference| {
                         Arc::new(pet_workflow::PetWorkflow::new(
                             pet_root.clone(), pet_runtime.clone(), pet_gateway.clone(),

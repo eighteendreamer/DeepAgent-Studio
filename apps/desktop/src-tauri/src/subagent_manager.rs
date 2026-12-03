@@ -51,6 +51,25 @@ pub(super) fn start_refresh(service: Arc<AgentCliService>, app: tauri::AppHandle
     });
 }
 
+/// Reload/uninstall/dependency changes must also revoke previously issued query tools.
+/// Read plugin files only on a management operation, never on the model hot path.
+pub(super) async fn sync_active(
+    service: Arc<AgentCliService>,
+    plugins: Arc<PluginService>,
+) -> Result<(), String> {
+    run_blocking(move || match plugins.read(PLUGIN_ID) {
+        Ok(plugin) => {
+            service.set_active(plugin.is_some_and(|plugin| plugin.enabled));
+            Ok(())
+        }
+        Err(error) => {
+            service.set_active(false);
+            Err(error.to_string())
+        }
+    })
+    .await
+}
+
 pub(super) fn initialize(
     service: Arc<AgentCliService>,
     plugins: Arc<PluginService>,

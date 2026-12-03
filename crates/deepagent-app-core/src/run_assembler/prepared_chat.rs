@@ -401,6 +401,9 @@ impl RunAssembler<'_> {
             browser_tool,
             pet_tool,
             goal_tool,
+            agent_cli_tool: self
+                .service
+                .agent_cli_tool(effective_env_mode != Some("remote")),
             base,
             sub_base,
             plugin_projection: prepared.plugin_projection.as_ref(),

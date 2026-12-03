@@ -10,7 +10,10 @@ use deepagent_persistence::Database;
 use serde::{Deserialize, Serialize};
 
 mod discovery;
+mod query;
+mod query_tool;
 pub use discovery::LocalCliDiscovery;
+pub use query_tool::AgentCliQueryTool;
 
 pub const PLUGIN_ID: &str = "subagent-manager@builtin";
 pub const CHANGED_EVENT: &str = "agent-cli:changed";
@@ -24,6 +27,9 @@ pub struct AgentCliDefinition {
     pub protocol: String,
     pub website: String,
     pub keywords: Vec<String>,
+    /// Catalog declarations, not proof that a local installation is executable.
+    #[serde(default)]
+    pub declared_capabilities: Vec<String>,
 }
 
 pub fn catalog() -> Result<Vec<AgentCliDefinition>> {
@@ -63,7 +69,6 @@ pub trait AgentCliDiscovery: Send + Sync {
 #[derive(Default)]
 struct DiscoveryState {
     initialized: bool,
-    active: bool,
     refreshing: bool,
     generation: u64,
     cancel: Arc<AtomicBool>,
@@ -75,6 +80,8 @@ pub struct AgentCliService {
     catalog: Vec<AgentCliDefinition>,
     probe: Arc<dyn AgentCliDiscovery>,
     state: Arc<Mutex<DiscoveryState>>,
+    // One activation value, projected by the host. Hot-path reads never wait for DB work.
+    active: Arc<AtomicBool>,
 }
 
 // Dropping a request must not leave a permanently spinning settings page.
@@ -90,12 +97,17 @@ impl Drop for RefreshGuard {
 }
 
 impl AgentCliService {
+    pub(crate) fn is_active(&self) -> bool {
+        self.active.load(Ordering::Acquire)
+    }
+
     pub fn new(db: Arc<Database>, probe: Arc<dyn AgentCliDiscovery>) -> Result<Self> {
         Ok(Self {
             db,
             probe,
             catalog: catalog()?,
             state: Arc::new(Mutex::new(DiscoveryState::default())),
+            active: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -103,10 +115,10 @@ impl AgentCliService {
     pub fn set_active(&self, active: bool) {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         state.initialized = true;
-        if state.active != active {
+        if self.is_active() != active {
             state.cancel.store(true, Ordering::Release);
             state.generation += 1;
-            state.active = active;
+            self.active.store(active, Ordering::Release);
             state.refreshing = false;
             tracing::info!(active, "agent CLI management plugin state changed");
         }
@@ -119,7 +131,7 @@ impl AgentCliService {
             return false;
         }
         state.initialized = true;
-        state.active = active;
+        self.active.store(active, Ordering::Release);
         true
     }
 
@@ -127,7 +139,7 @@ impl AgentCliService {
         let saved = AgentCliStore::new(&self.db).snapshot()?;
         let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         Ok(AgentCliStatus {
-            plugin_enabled: state.active,
+            plugin_enabled: self.is_active(),
             refreshing: state.refreshing,
             checked_at: saved.checked_at,
             last_error: state.last_error.clone(),
@@ -153,8 +165,8 @@ impl AgentCliService {
             return Err(CoreError::invalid("unknown agent CLI"));
         }
         {
-            let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-            if !state.active {
+            let _state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            if !self.is_active() {
                 return Err(CoreError::invalid("子代理管理插件未启用"));
             }
             AgentCliStore::new(&self.db).set_enabled(cli_id, enabled)?;
@@ -165,7 +177,7 @@ impl AgentCliService {
     pub async fn refresh(&self) -> Result<AgentCliStatus> {
         let (generation, cancel) = {
             let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-            if !state.active {
+            if !self.is_active() {
                 return Err(CoreError::invalid("子代理管理插件未启用"));
             }
             if state.refreshing {
@@ -210,9 +222,13 @@ impl AgentCliService {
             .collect();
         let db = self.db.clone();
         let state = self.state.clone();
+        let active = self.active.clone();
         tokio::task::spawn_blocking(move || {
             let state = state.lock().unwrap_or_else(|p| p.into_inner());
-            if !state.active || state.generation != generation || cancel.load(Ordering::Acquire) {
+            if !active.load(Ordering::Acquire)
+                || state.generation != generation
+                || cancel.load(Ordering::Acquire)
+            {
                 return Err(CoreError::other("CLI discovery cancelled"));
             }
             AgentCliStore::new(&db).replace_discovery(&rows, checked_at)
@@ -222,5 +238,43 @@ impl AgentCliService {
         drop(guard);
         tracing::info!("agent CLI discovery snapshot committed");
         self.snapshot()
+    }
+}
+
+#[cfg(test)]
+mod query_gate_tests {
+    use super::*;
+
+    struct NeverDiscovery;
+    #[async_trait]
+    impl AgentCliDiscovery for NeverDiscovery {
+        async fn discover(&self, _: Arc<AtomicBool>) -> Result<Vec<AgentCliInstallation>> {
+            panic!("gate reads must not discover")
+        }
+    }
+
+    #[test]
+    fn agent_cli_gate_read_does_not_wait_for_management_or_database_work() {
+        let service = Arc::new(
+            AgentCliService::new(
+                Arc::new(Database::open_in_memory().unwrap()),
+                Arc::new(NeverDiscovery),
+            )
+            .unwrap(),
+        );
+        service.set_active(true);
+        let held = service.state.lock().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let reader = {
+            let service = service.clone();
+            std::thread::spawn(move || tx.send(service.is_active()).unwrap())
+        };
+        let result = rx.recv_timeout(Duration::from_secs(1));
+        drop(held);
+        reader.join().unwrap();
+        assert!(
+            result.unwrap(),
+            "model tool registration must not wait for the management lock"
+        );
     }
 }

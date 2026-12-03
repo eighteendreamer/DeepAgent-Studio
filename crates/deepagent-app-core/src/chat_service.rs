@@ -102,6 +102,7 @@ use crate::tool_runtime::{
 #[derive(Clone)]
 pub struct ChatService {
     computer_control: Option<Arc<crate::computer_control::ComputerControlService>>,
+    agent_cli: Option<Arc<crate::agent_cli::AgentCliService>>,
     browser_tool: Option<Arc<DesktopBrowserToolFactory>>,
     pet_tool: Option<Arc<DesktopPetToolFactory>>,
     db: Arc<Database>,
@@ -337,6 +338,7 @@ impl ChatService {
         Self {
             db: db.clone(),
             computer_control: None,
+            agent_cli: None,
             settings,
             transport,
             workspace,
@@ -930,6 +932,20 @@ impl ChatService {
         attachment: Option<deepagent_core::message::MessageAttachment>,
     ) -> Option<Arc<dyn deepagent_tools::Tool>> {
         Some(self.pet_tool.as_ref()?(attachment))
+    }
+
+    /// Share the host-owned CLI catalog; queries never launch a CLI.
+    pub fn with_agent_cli(mut self, service: Arc<crate::agent_cli::AgentCliService>) -> Self {
+        self.agent_cli = Some(service);
+        self
+    }
+
+    pub(crate) fn agent_cli_tool(&self, local: bool) -> Option<Arc<dyn deepagent_tools::Tool>> {
+        let service = self.agent_cli.as_ref()?;
+        (local && service.is_active()).then(|| {
+            Arc::new(crate::agent_cli::AgentCliQueryTool::new(service.clone()))
+                as Arc<dyn deepagent_tools::Tool>
+        })
     }
 
     /// Supply run-scoped computer tools for eligible local sessions.

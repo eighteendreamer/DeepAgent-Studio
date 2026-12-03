@@ -292,6 +292,17 @@ impl HttpTransport for NeverTransport {
     }
 }
 
+struct NeverCliDiscovery;
+#[async_trait]
+impl crate::agent_cli::AgentCliDiscovery for NeverCliDiscovery {
+    async fn discover(
+        &self,
+        _: Arc<AtomicBool>,
+    ) -> Result<Vec<deepagent_persistence::agent_cli_store::AgentCliInstallation>> {
+        panic!("preparation and queries must not probe the computer")
+    }
+}
+
 #[tokio::test]
 async fn h219_real_main_registry_can_prepare_without_model_credentials_admission_or_execution() {
     let root = tempfile::tempdir().unwrap();
@@ -311,7 +322,20 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
         .id();
     let session_id = session.to_string();
     let before = EventStore::new(&db).load_session(session).unwrap();
-    let chat = ChatService::new(db.clone(), settings.clone(), transport.clone(), root.path());
+    let catalog = Arc::new(
+        crate::agent_cli::AgentCliService::new(db.clone(), Arc::new(NeverCliDiscovery)).unwrap(),
+    );
+    let chat = ChatService::new(db.clone(), settings.clone(), transport.clone(), root.path())
+        .with_agent_cli(catalog.clone());
+    assert!(
+        chat.agent_cli_tool(true).is_none(),
+        "disabled plugin has no tool"
+    );
+    catalog.set_active(true);
+    assert!(
+        chat.agent_cli_tool(false).is_none(),
+        "remote run must not see local CLIs"
+    );
     let assembler = chat.run_assembler();
     let base = || {
         assembler.base_registry_request(BaseRegistryInputs {
@@ -372,6 +396,7 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
             browser_tool: None,
             pet_tool: None,
             goal_tool: None,
+            agent_cli_tool: chat.agent_cli_tool(true),
             base: base(),
             sub_base: base(),
             #[cfg(all(
@@ -400,7 +425,13 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
             .iter()
             .any(|schema| schema.function.name == "screen_capture"));
     }
-    for name in ["task", "plan_execute", "snip_history", "read_file"] {
+    for name in [
+        "task",
+        "plan_execute",
+        "snip_history",
+        "read_file",
+        "subagent_discover",
+    ] {
         assert!(
             prepared.toolset.registry.get(name).is_some(),
             "missing real tool {name}"
@@ -443,6 +474,40 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
         &granted,
     )
     .unwrap();
+    assert_eq!(
+        lazy.tools
+            .iter()
+            .filter(|tool| tool.function.name == "subagent_discover")
+            .count(),
+        1
+    );
+    assert!(prepared.sub_registry.get("subagent_discover").is_none());
+    let query = prepared
+        .toolset
+        .registry
+        .invoke(
+            "subagent_discover",
+            serde_json::json!({"action":"inspect","cli_id":"codex"}),
+            &PermissionSet::read_only(),
+            false,
+        )
+        .await
+        .unwrap();
+    assert!(query.ok);
+    assert_eq!(query.value["scope"], "local_machine");
+    catalog.set_active(false);
+    assert!(chat.agent_cli_tool(true).is_none());
+    assert!(prepared
+        .toolset
+        .registry
+        .invoke(
+            "subagent_discover",
+            serde_json::json!({}),
+            &PermissionSet::read_only(),
+            false
+        )
+        .await
+        .is_err());
     let after = serde_json::to_string(&lazy.tools).unwrap().len();
     eprintln!(
         "main registry schema before={before_schema_bytes} after={after}; tools {} -> {}",
