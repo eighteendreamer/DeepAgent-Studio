@@ -69,7 +69,17 @@ export interface SessionStats {
   duration_ms: number;
 }
 
+export interface SessionHistoryPage {
+  older_cursor: string | null;
+  generation: number;
+  through_bytes: number;
+  first_sequence: number;
+  last_sequence: number;
+  stats_scope: "window";
+}
+
 export interface SessionDetail {
+  history_page?: SessionHistoryPage;
   version?: number;
   project_path?: string | null;
   summary: SessionSummary;

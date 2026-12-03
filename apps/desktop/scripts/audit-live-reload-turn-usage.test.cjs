@@ -28,7 +28,7 @@ function productionConversationMapper() {
   const partsModule = { exports: {} };
   new Function("module", "exports", partsOutput)(partsModule, partsModule.exports);
   const output = ts.transpileModule(
-    `const mapPersistedAttachment = (attachment) => attachment;\nconst mapUsageBuckets = (usage) => ({ promptTokens: usage.prompt_tokens, completionTokens: usage.completion_tokens, reasoningTokens: usage.reasoning_tokens, totalTokens: usage.total_tokens, cacheHitTokens: usage.prompt_cache_hit_tokens, cacheMissTokens: usage.prompt_cache_miss_tokens });\n${declaration}\nmodule.exports = { mapConversationToChatMessages };`,
+    `const conversationMessageCache = new WeakMap();\nconst mapPersistedAttachment = (attachment) => attachment;\nconst mapUsageBuckets = (usage) => ({ promptTokens: usage.prompt_tokens, completionTokens: usage.completion_tokens, reasoningTokens: usage.reasoning_tokens, totalTokens: usage.total_tokens, cacheHitTokens: usage.prompt_cache_hit_tokens, cacheMissTokens: usage.prompt_cache_miss_tokens });\n${declaration}\nmodule.exports = { mapConversationToChatMessages };`,
     { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } },
   ).outputText;
   const module = { exports: {} };

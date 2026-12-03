@@ -7,6 +7,9 @@
 use std::str::FromStr;
 
 #[cfg(test)]
+#[path = "service/history_page_tests.rs"]
+mod history_page_tests;
+#[cfg(test)]
 #[path = "service/query_performance_tests.rs"]
 mod query_performance_tests;
 
@@ -59,6 +62,7 @@ fn claim_host(db: &Database) -> HostRole {
 }
 
 /// The application service backing the UI.
+#[derive(Clone)]
 pub struct AppService {
     db: std::sync::Arc<Database>,
     host: HostRole,
@@ -386,6 +390,26 @@ impl AppService {
 
     /// Open a session: its summary, full timeline, and aggregated stats.
     pub fn session_detail(&self, session_id: &str) -> Result<SessionDetailDto> {
+        self.session_detail_read(session_id, None)
+    }
+
+    /// UI windows share the full replay projector and canonical accounting.
+    pub fn session_history_page(
+        &self,
+        session_id: &str,
+        before: Option<&str>,
+    ) -> Result<SessionDetailDto> {
+        let detail = self.session_detail_read(session_id, Some(before))?;
+        deepagent_persistence::bounded_read::json_len(&detail, 4 * 1024 * 1024)
+            .map_err(|_| CoreError::invalid("history_window_too_large: use full history export"))?;
+        Ok(detail)
+    }
+
+    fn session_detail_read(
+        &self,
+        session_id: &str,
+        paged: Option<Option<&str>>,
+    ) -> Result<SessionDetailDto> {
         let id = SessionId::from_str(session_id)
             .map_err(|e| CoreError::invalid(format!("bad session id: {e}")))?;
         let store = EventStore::new(&self.db);
@@ -394,13 +418,39 @@ impl AppService {
         let record = store
             .get_session(id)?
             .ok_or_else(|| CoreError::not_found(format!("session {session_id}")))?;
-        let events = store.load_session(id)?;
+        let history = paged
+            .map(|before| {
+                let cursor = before
+                    .map(|token| {
+                        deepagent_persistence::history_cursor::decode(
+                            &self.db,
+                            &format!("desktop:{session_id}"),
+                            token,
+                        )
+                    })
+                    .transpose()?;
+                store.read_turn_history(id, cursor, 20)
+            })
+            .transpose()?;
+        let full_events;
+        let events = if let Some(page) = &history {
+            &page.events
+        } else {
+            full_events = store.load_session(id)?;
+            &full_events
+        };
         if events.is_empty() {
             return Err(CoreError::not_found(format!("session {session_id}")));
         }
 
         let timeline = build_timeline(&events)
             .into_iter()
+            .filter(|t| {
+                history
+                    .as_ref()
+                    .and_then(|p| p.model_view_from)
+                    .is_none_or(|from| t.sequence >= from)
+            })
             .map(|t| TimelineEntryDto {
                 sequence: t.sequence,
                 timestamp: t.timestamp.as_millis(),
@@ -423,10 +473,34 @@ impl AppService {
             tool_success_rate: s.tool_success_rate(),
             duration_ms: s.duration_ms,
         };
-        let conversation = self.session_conversation_from_events(session_id, &events)?;
+        let conversation =
+            self.session_conversation_project(session_id, events, history.as_ref())?;
 
         Ok(SessionDetailDto {
-            version: 1,
+            version: if history.is_some() { 2 } else { 1 },
+            history_page: history
+                .as_ref()
+                .map(|page| -> Result<_> {
+                    Ok(crate::dto::SessionHistoryPageDto {
+                        older_cursor: page
+                            .older_cursor
+                            .as_ref()
+                            .map(|cursor| {
+                                deepagent_persistence::history_cursor::encode(
+                                    &self.db,
+                                    &format!("desktop:{session_id}"),
+                                    cursor,
+                                )
+                            })
+                            .transpose()?,
+                        generation: page.generation,
+                        through_bytes: page.through_bytes,
+                        first_sequence: events[0].sequence,
+                        last_sequence: events.last().unwrap().sequence,
+                        stats_scope: "window".into(),
+                    })
+                })
+                .transpose()?,
             project_path: record.project.clone(),
             summary: {
                 let project = record.project.as_deref().map(|path| {
@@ -440,7 +514,15 @@ impl AppService {
             timeline,
             stats,
             conversation,
-            context_usage: self.session_context_snapshot(session_id, &events)?,
+            context_usage: if let Some(page) = &history {
+                self.session_context_snapshot_bounds(
+                    session_id,
+                    page.last_timestamp,
+                    page.last_mutation,
+                )?
+            } else {
+                self.session_context_snapshot(session_id, events)?
+            },
         })
     }
 
@@ -460,24 +542,37 @@ impl AppService {
         session_id: &str,
         events: &[deepagent_core::event::Event],
     ) -> Result<Option<deepagent_context::ContextUsageSnapshot>> {
-        let runs = deepagent_persistence::run_store::RunStore::new(&self.db);
+        use deepagent_core::event::EventPayload;
+        self.session_context_snapshot_bounds(
+            session_id,
+            events.last().map(|e| e.timestamp),
+            events
+                .iter()
+                .filter(|e| {
+                    matches!(
+                        e.payload,
+                        EventPayload::ContextSurfacePatched { .. }
+                            | EventPayload::ContextSnipped { .. }
+                            | EventPayload::ContextCompacted { .. }
+                    )
+                })
+                .map(|e| e.timestamp)
+                .max(),
+        )
+    }
+
+    fn session_context_snapshot_bounds(
+        &self,
+        session_id: &str,
+        last: Option<deepagent_core::clock::Timestamp>,
+        mutation: Option<deepagent_core::clock::Timestamp>,
+    ) -> Result<Option<deepagent_context::ContextUsageSnapshot>> {
+        let runs = RunStore::new(&self.db);
         let Some(event) = runs.latest_event_for_session_run(session_id, "context_usage")? else {
             return Ok(None);
         };
-        // A rewind or a Surface edit committed after the snapshot makes that
-        // old projection unusable; the next request will fully remeasure it.
-        if events
-            .last()
-            .is_none_or(|last| event.timestamp > last.timestamp.as_millis())
-            || events.iter().any(|source| {
-                source.timestamp.as_millis() > event.timestamp
-                    && matches!(
-                        source.payload,
-                        deepagent_core::event::EventPayload::ContextSurfacePatched { .. }
-                            | deepagent_core::event::EventPayload::ContextSnipped { .. }
-                            | deepagent_core::event::EventPayload::ContextCompacted { .. }
-                    )
-            })
+        if last.is_none_or(|last| event.timestamp > last.as_millis())
+            || mutation.is_some_and(|last| last.as_millis() > event.timestamp)
         {
             return Ok(None);
         }
@@ -551,6 +646,15 @@ impl AppService {
         session_id: &str,
         events: &[deepagent_core::event::Event],
     ) -> Result<Vec<ConversationMessageDto>> {
+        self.session_conversation_project(session_id, events, None)
+    }
+
+    fn session_conversation_project(
+        &self,
+        session_id: &str,
+        events: &[deepagent_core::event::Event],
+        history: Option<&deepagent_persistence::event_store::TurnHistoryPage>,
+    ) -> Result<Vec<ConversationMessageDto>> {
         use deepagent_core::event::EventPayload;
         use deepagent_core::message::Role;
 
@@ -566,7 +670,7 @@ impl AppService {
         let mut owned_cost_ids = CostStore::new(&self.db).run_call_ledger_ids(session_id)?;
         let estimates = crate::cost_service::SessionUsageCosts::load(&self.db, session_id)?;
         let mut run_costs = std::collections::HashMap::new();
-        for event in events {
+        for event in history.map_or(events, |page| page.receipts.as_slice()) {
             if let EventPayload::RunCostRecorded {
                 version,
                 run_id,
@@ -606,8 +710,9 @@ impl AppService {
         let mut recorded_costs = CostStore::new(&self.db)
             .session_costs_detailed(session_id)?
             .into_iter()
-            .filter(|cost| !owned_cost_ids.contains(&cost.id));
-        let mut current_task = None;
+            .filter(|cost| !owned_cost_ids.contains(&cost.id))
+            .skip(history.map_or(0, |page| page.legacy_usage_skip));
+        let mut current_task = history.and_then(|page| page.initial_task);
         let mut turns: Vec<(usize, ConversationTurnDto)> = Vec::new();
         // Index of tool parts by call_id within the current assistant turn, so a
         // completion updates the request card in place.
@@ -644,7 +749,11 @@ impl AppService {
             messages.len() - 1
         };
 
-        for (event_index, ev) in events.iter().enumerate() {
+        let late_terminals = history.into_iter().flat_map(|page| page.receipts.iter()).filter(|event| {
+            event.sequence > events.last().unwrap().sequence && matches!(&event.payload,
+                EventPayload::RunTerminal { run_id, task_id, .. } if run_id.is_some() || task_id.is_some())
+        });
+        for (event_index, ev) in events.iter().chain(late_terminals).enumerate() {
             match &ev.payload {
                 EventPayload::MessageAppended { message } => match message.role {
                     Role::User => {
@@ -1032,8 +1141,10 @@ impl AppService {
             }
         }
 
+        let selected_runs: Vec<_> = turns.iter().map(|(_, turn)| turn.id.clone()).collect();
+        let filter = history.map(|_| selected_runs.as_slice());
         let mut subagents = crate::subagent_view::project_subagents(
-            RunStore::new(&self.db).subagent_events_for_session(session_id)?,
+            RunStore::new(&self.db).subagent_events_for_runs(session_id, filter)?,
         );
         for (index, (start, turn)) in turns.iter().enumerate() {
             let mut turn = turn.clone();
@@ -1057,7 +1168,7 @@ impl AppService {
         // rewound/forked history cannot acquire a later workspace change.
         hydrate_file_change_receipts(
             &mut messages,
-            RunStore::new(&self.db).tool_completions_for_session(session_id)?,
+            RunStore::new(&self.db).tool_completions_for_runs(session_id, filter)?,
         );
 
         messages.retain(|m| {

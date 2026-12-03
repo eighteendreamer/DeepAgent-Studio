@@ -750,11 +750,20 @@ async fn search_sessions(
 async fn session_detail(
     state: State<'_, AppState>,
     session_id: String,
+    paged: Option<bool>,
+    before: Option<String>,
 ) -> Result<SessionDetailDto, String> {
     let service = Arc::clone(&state.service);
     run_blocking(move || {
-        let svc = service.lock().map_err(|e| e.to_string())?;
-        svc.session_detail(&session_id).map_err(|e| e.to_string())
+        // The shared facade is cheap to clone. A cold file scan must not hold
+        // the desktop service mutex used by admission and unrelated commands.
+        let svc = service.lock().map_err(|e| e.to_string())?.clone();
+        if paged.unwrap_or(false) {
+            svc.session_history_page(&session_id, before.as_deref())
+        } else {
+            svc.session_detail(&session_id)
+        }
+        .map_err(|e| e.to_string())
     })
     .await
 }

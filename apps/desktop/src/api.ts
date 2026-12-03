@@ -346,9 +346,9 @@ export async function searchSessions(
   throw new Error("Persisted session search requires the desktop app");
 }
 
-export async function getSessionDetail(id: string): Promise<SessionDetail> {
+export async function getSessionDetail(id: string, before?: string, paged = true): Promise<SessionDetail> {
   const invoke = getInvoke();
-  if (invoke) return invoke<SessionDetail>("session_detail", { sessionId: id });
+  if (invoke) return invoke<SessionDetail>("session_detail", { sessionId: id, paged, before });
   throw new Error("session detail requires the desktop app");
 }
 

@@ -16,6 +16,7 @@ function actions() {
   const summary = { id: "target", title: "Target title" };
   const context = {
     useCallback: (fn) => fn, activeId: "current", activeIdRef: { current: "current" },
+    detailRef: { current: null }, historyEpoch: { current: 0 },
     detail: { summary: { id: "current" }, timeline: [{ sequence: 999 }] }, sessions: [summary],
     refreshSessions: async () => {}, navigateTo: (...args) => calls.push(["navigate", ...args]),
     message: { success() {}, error() {}, warning() {} }, console,

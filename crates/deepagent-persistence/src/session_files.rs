@@ -21,6 +21,9 @@ const SESSION_LOCK_POLL: Duration = Duration::from_millis(10);
 pub(crate) mod page;
 mod read_control;
 pub(crate) mod scan;
+pub(crate) mod turn_page;
+#[cfg(test)]
+mod turn_page_tests;
 pub(crate) use read_control::{ReadControl, ReadStop};
 pub(crate) use scan::ScannedSessionFile;
 

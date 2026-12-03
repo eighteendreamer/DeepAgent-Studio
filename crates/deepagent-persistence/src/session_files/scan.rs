@@ -23,22 +23,73 @@ pub(crate) fn read(
     control: &ReadControl<'_>,
     visitor: &mut GroupVisitor<'_>,
 ) -> std::result::Result<ScannedSessionFile, MaintenanceReadError> {
+    read_with_positions(
+        file,
+        generation,
+        expected,
+        repair_tail,
+        control,
+        &mut |group, projection, _| visitor(group, projection),
+        None,
+        None,
+        None,
+    )
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RecordPosition {
+    pub frame_offset: u64,
+    pub record_index: usize,
+    pub next_sequence: u64,
+}
+
+type PositionedVisitor<'a> =
+    dyn FnMut(Vec<Event>, Option<ProjectionSpan>, RecordPosition) -> Result<()> + 'a;
+
+// The same strict decoder supports a seeked window. It still consumes and
+// validates the complete final frame, including its checksum.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn read_with_positions(
+    file: &mut File,
+    generation: u64,
+    expected: SessionId,
+    repair_tail: bool,
+    control: &ReadControl<'_>,
+    visitor: &mut PositionedVisitor<'_>,
+    start: Option<(RecordPosition, SessionFileHeader)>,
+    end_sequence: Option<u64>,
+    through_bytes: Option<u64>,
+) -> std::result::Result<ScannedSessionFile, MaintenanceReadError> {
     control.checkpoint()?;
-    file.seek(SeekFrom::Start(0))?;
+    let (start_position, header) = start.map_or(
+        (
+            RecordPosition {
+                frame_offset: 0,
+                record_index: 0,
+                next_sequence: 0,
+            },
+            None,
+        ),
+        |(position, header)| (position, Some(header)),
+    );
+    file.seek(SeekFrom::Start(start_position.frame_offset))?;
     let mut state = RecordState {
         generation,
         expected,
-        header: None,
-        next_sequence: 0,
+        header,
+        next_sequence: start_position.next_sequence,
         updated_at: None,
         ended_at: None,
     };
     let mut input = Vec::new();
     let mut position = 0;
     let mut eof = false;
-    let mut valid_len = 0u64;
+    let mut valid_len = start_position.frame_offset;
     loop {
         control.checkpoint()?;
+        if end_sequence.is_some_and(|end| state.next_sequence >= end) {
+            break;
+        }
         let remaining = &input[position..];
         let Some(size) = frame_size(remaining, valid_len)? else {
             if eof {
@@ -50,14 +101,31 @@ pub(crate) fn read(
                 position = 0;
             }
             let mut chunk = [0u8; 64 * 1024];
-            let read = file.read(&mut chunk)?;
+            let available = through_bytes
+                .unwrap_or(u64::MAX)
+                .saturating_sub(valid_len + (input.len() - position) as u64);
+            let length = chunk.len().min(available as usize);
+            let read = file.read(&mut chunk[..length])?;
             control.source_bytes(read)?;
             input.extend_from_slice(&chunk[..read]);
             eof = read == 0;
             continue;
         };
         control.source_size(size as u64)?;
-        visit_frame(&remaining[..size], valid_len, &mut state, control, visitor)?;
+        let skip = if valid_len == start_position.frame_offset {
+            start_position.record_index
+        } else {
+            0
+        };
+        visit_frame(
+            &remaining[..size],
+            valid_len,
+            &mut state,
+            control,
+            visitor,
+            skip,
+            end_sequence,
+        )?;
         valid_len = valid_len
             .checked_add(size as u64)
             .ok_or_else(|| CoreError::EventLog("session frame size overflow".into()))?;
@@ -112,7 +180,8 @@ impl RecordState {
         &mut self,
         line: &[u8],
         offset: u64,
-        visitor: &mut GroupVisitor<'_>,
+        visitor: &mut PositionedVisitor<'_>,
+        record_index: usize,
     ) -> std::result::Result<(), MaintenanceReadError> {
         if line.is_empty() {
             return Ok(());
@@ -125,6 +194,7 @@ impl RecordState {
             return Ok(());
         }
         let (group, projection) = parse_event_group(record, self.expected, self.next_sequence)?;
+        let group_len = group.len() as u64;
         self.next_sequence = self
             .next_sequence
             .checked_add(group.len() as u64)
@@ -135,21 +205,34 @@ impl RecordState {
                 self.ended_at = ended.then_some(event.timestamp);
             }
         }
-        visitor(group, projection).map_err(MaintenanceReadError::Projection)
+        visitor(
+            group,
+            projection,
+            RecordPosition {
+                frame_offset: offset,
+                record_index,
+                next_sequence: self.next_sequence - group_len,
+            },
+        )
+        .map_err(MaintenanceReadError::Projection)
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn visit_frame(
     bytes: &[u8],
     offset: u64,
     state: &mut RecordState,
     control: &ReadControl<'_>,
-    visitor: &mut GroupVisitor<'_>,
+    visitor: &mut PositionedVisitor<'_>,
+    skip: usize,
+    end_sequence: Option<u64>,
 ) -> std::result::Result<(), MaintenanceReadError> {
     let corrupt =
         |error| CoreError::EventLog(format!("corrupt zstd frame at byte {offset}: {error}"));
     let mut decoder = zstd::stream::read::Decoder::new(bytes).map_err(corrupt)?;
     let mut line = Vec::new();
+    let mut record_index = 0;
     let mut chunk = [0u8; 64 * 1024];
     loop {
         control.checkpoint()?;
@@ -173,11 +256,24 @@ fn visit_frame(
             control.record_size(size as u64)?;
             line.extend_from_slice(part);
             if newline {
-                state.visit(&line, offset, visitor)?;
+                if !line.is_empty() {
+                    if record_index >= skip
+                        && end_sequence.is_none_or(|end| state.next_sequence < end)
+                    {
+                        state.visit(&line, offset, visitor, record_index)?;
+                    }
+                    record_index += 1;
+                }
                 line.clear();
             }
         }
     }
     control.checkpoint()?;
-    state.visit(&line, offset, visitor)
+    if !line.is_empty()
+        && record_index >= skip
+        && end_sequence.is_none_or(|end| state.next_sequence < end)
+    {
+        state.visit(&line, offset, visitor, record_index)?;
+    }
+    Ok(())
 }

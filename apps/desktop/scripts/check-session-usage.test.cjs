@@ -248,7 +248,7 @@ test("workflow persisted usage reaches the production mapper and rendered footer
   const { mapConversationPart } = loadUsageComponent("components/chat-timeline/conversationParts.ts");
   const mapper = new Function(
     "mapConversationPart",
-    `${compile(found.usageBuckets.getText(ast))};${compile(found.mapper.getText(ast))}; return mapConversationToChatMessages;`,
+    `const conversationMessageCache = new WeakMap();${compile(found.usageBuckets.getText(ast))};${compile(found.mapper.getText(ast))}; return mapConversationToChatMessages;`,
   )(mapConversationPart);
   // Legacy payloads still map safely; current payloads carry explicit
   // turn_total/last_request buckets so live and replay share one footer.

@@ -449,6 +449,9 @@ pub struct SessionDetailDto {
     /// Persisted project path, independent of the currently selected project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_path: Option<String>,
+    /// v2 windows carry an authenticated older-page cursor; stats cover this window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history_page: Option<SessionHistoryPageDto>,
     /// The session summary.
     pub summary: SessionSummaryDto,
     /// The agent timeline.
@@ -464,6 +467,16 @@ pub struct SessionDetailDto {
     /// detail query. Older sessions and payloads may have no snapshot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_usage: Option<deepagent_context::ContextUsageSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionHistoryPageDto {
+    pub older_cursor: Option<String>,
+    pub generation: u64,
+    pub through_bytes: u64,
+    pub first_sequence: u64,
+    pub last_sequence: u64,
+    pub stats_scope: String,
 }
 
 /// One ordered segment of a reconstructed assistant/user turn, mirroring the

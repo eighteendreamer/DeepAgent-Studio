@@ -33,6 +33,7 @@ export function ChatTimeline({
   railHost,
   navigateTo,
   sourceTarget,
+  preserveAnchor,
 }: {
   messages: ChatMessage[];
   busy: boolean;
@@ -42,6 +43,7 @@ export function ChatTimeline({
   railHost?: HTMLDivElement | null;
   navigateTo?: NavigateTimeline;
   sourceTarget?: SubagentSourceTarget;
+  preserveAnchor?: boolean;
 }) {
   const turns = useMemo(() => groupTurns(chatMessagesToBlocks(messages)), [messages]);
   const timelineTurns = useMemo<TimelineTurn[]>(
@@ -59,6 +61,7 @@ export function ChatTimeline({
       railHost={railHost}
       navigateTo={navigateTo}
       sourceTarget={sourceTarget}
+      preserveAnchor={preserveAnchor}
     />
   );
 }
@@ -72,6 +75,7 @@ function MeasuredChatTimeline({
   railHost,
   navigateTo,
   sourceTarget,
+  preserveAnchor,
 }: {
   turns: TimelineTurn[];
   busy: boolean;
@@ -81,6 +85,7 @@ function MeasuredChatTimeline({
   railHost?: HTMLDivElement | null;
   navigateTo?: NavigateTimeline;
   sourceTarget?: SubagentSourceTarget;
+  preserveAnchor?: boolean;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const processStore = useContext(ProcessStoreContext);
@@ -170,10 +175,10 @@ function MeasuredChatTimeline({
     else elementsRef.current.delete(key);
   }, []);
 
-  const jumpTo = useCallback((key: string, subagentId?: string) => {
+  const jumpTo = useCallback((key: string, subagentId?: string, offset = TIMELINE_JUMP_INSET_PX) => {
     const container = scrollContainer;
     if (!container || !navigateTo || !indexByKeyRef.current.has(key)) return;
-    navigateTo({ key, offset: TIMELINE_JUMP_INSET_PX, getTop: () => {
+    navigateTo({ key, offset, getTop: () => {
       const root = rootRef.current;
       if (!root) return null;
       // A mounted row is authoritative; otherwise use the SAME prefix offsets as windowing.
@@ -187,6 +192,16 @@ function MeasuredChatTimeline({
     } });
     updateViewport();
   }, [navigateTo, scrollContainer, updateViewport]);
+
+  useLayoutEffect(() => {
+    if (!preserveAnchor || !scrollContainer) return;
+    const bounds = scrollContainer.getBoundingClientRect();
+    const row = Array.from(scrollContainer.querySelectorAll<HTMLElement>("[data-process-turn]"))
+      .find(node => node.getBoundingClientRect().bottom > bounds.top && node.getBoundingClientRect().top < bounds.bottom);
+    if (row?.dataset.processTurn) {
+      jumpTo(row.dataset.processTurn, undefined, row.getBoundingClientRect().top - bounds.top);
+    }
+  }, [preserveAnchor, scrollContainer, jumpTo]);
 
   useLayoutEffect(() => {
     if (!sourceTarget) return;

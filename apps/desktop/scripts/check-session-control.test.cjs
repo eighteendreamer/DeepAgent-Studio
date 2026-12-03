@@ -33,6 +33,7 @@ function fixture(rewindSession) {
   const activeIdRef = { current: "source" };
   const run = callback({
     activeId: "source", activeIdRef, liveTranscripts,
+    detailRef: { current: { summary: { id: "source" } } }, historyEpoch: { current: 0 },
     rewindSession: async (...args) => { state.requests += 1; return rewindSession(...args); },
     getSessionDetail: async () => ({ conversation: [{ id: "kept", content: "kept" }] }),
     refreshSessions: async () => { state.refreshes += 1; },
@@ -152,7 +153,7 @@ function planModeEffect(getPlanMode, proposal = null) {
   const bindings = {
     activeId: "synthetic-session", activeIdRef: { current: null },
     view: "chat", activePendingRunKey: null,
-    activeSessionRevision: 1,
+    activeSessionRevision: 1, historyEpoch: { current: 0 }, setHistoryOpen: () => {},
     sessionPrefetch: { take: async () => ({ context_usage: null }) },
     getPlanReview: async () => ({ active: await getPlanMode(), proposal }),
     activeRunIdsRef: { current: new Map() },

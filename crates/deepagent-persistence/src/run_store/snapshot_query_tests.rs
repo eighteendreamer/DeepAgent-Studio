@@ -181,4 +181,35 @@ fn session_tool_receipts_exclude_other_sessions_and_streamed_deltas() {
         ["a", "b"]
     );
     assert!(rows.iter().all(|row| row.event_type == "tool_completed"));
+    let selected = vec!["a".to_string(), "foreign".to_string()];
+    let rows = store
+        .tool_completions_for_runs("snapshot-session", Some(&selected))
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].run_id, "a");
+    assert!(store
+        .tool_completions_for_runs("snapshot-session", Some(&[]))
+        .unwrap()
+        .is_empty());
+    for run in ["a", "b", "foreign"] {
+        store
+            .append_event(
+                run,
+                3,
+                "running_turn",
+                "progress",
+                "subagent_started",
+                &serde_json::json!({"id":"synthetic-child"}),
+            )
+            .unwrap();
+    }
+    let rows = store
+        .subagent_events_for_runs("snapshot-session", Some(&selected))
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].run_id, "a");
+    assert!(store
+        .subagent_events_for_runs("snapshot-session", Some(&[]))
+        .unwrap()
+        .is_empty());
 }

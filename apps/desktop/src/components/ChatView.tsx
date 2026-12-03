@@ -48,6 +48,7 @@ import {
 import { usePluginAppCards } from "./plugins/usePluginAppCards";
 import { parseMentionContexts } from "./chat-timeline/chatMessageMapper";
 import { RightSidebarWorkbench } from "./RightSidebarWorkbench";
+import { HistoryPageControl } from "./chat-timeline/HistoryPageControl";
 import { ChatTimeline, type SubagentSourceTarget } from "./chat-timeline/ChatTimeline";
 import { SubagentWorkbenchContext } from "./chat-timeline/SubagentGroup";
 import { useSettledBackgroundSubagents } from "./chat-timeline/useSettledBackgroundSubagents";
@@ -63,6 +64,14 @@ interface Props {
   /** Active session id for per-session UI persistence. */
   sessionId?: string | null;
   messages: ChatMessage[];
+  historyOpening?: boolean;
+  historyOpenError?: string | null;
+  onRetryHistory?: () => void;
+  onLoadFullHistory?: () => void;
+  hasOlderHistory?: boolean;
+  historyLoading?: boolean;
+  historyError?: string | null;
+  onLoadOlderHistory?: () => void;
   onSend: (
     text: string,
     attachments?: ComposerAttachment[],
@@ -715,6 +724,8 @@ function OfficeContextBubble({ office }: { office: OfficeContextView }) {
 export function ChatView({
   sessionId = null,
   messages,
+  hasOlderHistory = false, historyLoading = false, historyError, onLoadOlderHistory,
+  historyOpening = false, historyOpenError, onRetryHistory, onLoadFullHistory,
   onSend,
   onFork,
   onCopy,
@@ -1184,10 +1195,15 @@ export function ChatView({
           style={{ paddingBottom: composerBottomPadding, overflowAnchor: "none" }}
         >
           <div ref={timelineContentRef}>
+            <HistoryPageControl available={hasOlderHistory} loading={historyLoading || historyOpening}
+              error={historyOpenError || historyError}
+              onLoad={historyOpenError ? onRetryHistory : onLoadOlderHistory}
+              onReload={onRetryHistory} onReadFull={onLoadFullHistory} />
             <SubagentWorkbenchContext.Provider value={sessionId ? subagentWorkbench : null}>
             <ChatTimeline
               key={sessionId ?? "pending"}
               messages={messages}
+              preserveAnchor={historyLoading}
               busy={busy}
               onOpenUrl={openMessageTarget}
               onResend={handleResend}

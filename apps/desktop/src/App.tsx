@@ -111,6 +111,7 @@ import { message } from "./components/message";
 import { parsePetCommand } from "./pet/command";
 
 import { resolveChatRepositoryPath } from "./components/composerActivityData";
+import { canApplyHistoryPage, mergeSessionHistory, prependHistoryMessages } from "./sessionHistory";
 import { createSessionPrefetch } from "./sessionPrefetch";
 import { preloadMarkdownRenderers } from "./components/MarkdownText";
 import { ChatView } from "./components/ChatView";
@@ -295,12 +296,17 @@ function mapUsageBuckets(usage: ConversationUsageBuckets): TokenUsageRequest {
   };
 }
 
+// Immutable source identity keeps historical rows stable across page prepends.
+// Weak keys release the mapping when the current session window is discarded.
+const conversationMessageCache = new WeakMap<ConversationMessage, ChatMessage>();
 function mapConversationToChatMessages(conversation: ConversationMessage[]): ChatMessage[] {
   const mapped: ChatMessage[] = [];
   conversation.forEach((m) => {
+    const cached = conversationMessageCache.get(m);
+    if (cached) { mapped.push(cached); return; }
     const attachments = m.attachments?.map(mapPersistedAttachment);
     const parts = m.parts.map(mapConversationPart);
-    mapped.push({
+    const message: ChatMessage = {
       id: m.id,
       turn: m.turn ? {
         id: m.turn.id,
@@ -335,7 +341,9 @@ function mapConversationToChatMessages(conversation: ConversationMessage[]): Cha
         : undefined,
       runMs: m.usage?.duration_ms,
       parts,
-    });
+    };
+    conversationMessageCache.set(m, message);
+    mapped.push(message);
   });
   return mapped;
 }
@@ -577,6 +585,13 @@ export function App() {
   const [projectMapOpenSignal, setProjectMapOpenSignal] = useState(0);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [detail, setDetail] = useState<SessionDetail | null>(null);
+  const detailRef = useRef(detail);
+  detailRef.current = detail;
+  const historyRequest = useRef<SessionDetail | null>(null);
+  const historyEpoch = useRef(0);
+  const [historyOpen, setHistoryOpen] = useState<{ id: string; loading: boolean; error?: string } | null>(null);
+  const [historyLoad, setHistoryLoad] = useState<{ base: SessionDetail; loading: boolean; error?: string } | null>(null);
+
   const [sessionPrefetch] = useState(() => createSessionPrefetch(async (id) => {
     const next = await getSessionDetail(id);
     const texts = (next.conversation ?? []).flatMap(message => [
@@ -738,6 +753,7 @@ export function App() {
 
   useEffect(() => {
     activeIdRef.current = activeId;
+    historyEpoch.current += 1;
     if (view !== "chat" || (!activeId && !activePendingRunKey)) {
       setDetail(null);
       setPlanMode(false);
@@ -751,10 +767,13 @@ export function App() {
     }
     if (!activeId) return;
     let cancelled = false;
+    setHistoryOpen({ id: activeId, loading: true });
+    const epoch = historyEpoch.current;
     sessionPrefetch.take(activeId, activeSessionRevision)
       .then((next) => {
-        if (cancelled) return;
+        if (cancelled || historyEpoch.current !== epoch) return;
         setDetail(next);
+        setHistoryOpen(null);
         const snapshot = next.context_usage;
         if (snapshot) {
           setContextUsageByKey((prev) => {
@@ -767,7 +786,9 @@ export function App() {
           });
         }
       })
-      .catch(() => { if (!cancelled) setDetail(null); });
+      .catch(error => {
+        if (!cancelled && historyEpoch.current === epoch) setHistoryOpen({ id: activeId, loading: false, error: String(error) });
+      });
     setPlanMode(null);
     const sessionId = activeId;
     getPlanReview(sessionId)
@@ -834,6 +855,60 @@ export function App() {
       setMessages(mapped);
     }
   }, [view, activeId, detail]);
+
+  const loadOlderHistory = useCallback(async () => {
+    const base = detailRef.current;
+    const cursor = base?.history_page?.older_cursor;
+    if (!base || !cursor || historyRequest.current === base) return;
+    const sessionId = base.summary.id;
+    const epoch = historyEpoch.current;
+    const live = liveTranscripts.current.get(sessionId);
+    const isBusy = () => historyEpoch.current !== epoch || activeRunIdsRef.current.has(sessionId) || !!activePendingRunKeyRef.current;
+    if (!canApplyHistoryPage(base, detailRef.current, activeIdRef.current, isBusy())) return;
+    historyRequest.current = base;
+    setHistoryLoad({ base, loading: true });
+    try {
+      const older = await getSessionDetail(sessionId, cursor);
+      if (!canApplyHistoryPage(base, detailRef.current, activeIdRef.current, isBusy())
+        || liveTranscripts.current.get(sessionId) !== live) return;
+      const merged = mergeSessionHistory(base, older);
+      if (live) {
+        const combined = prependHistoryMessages(mapConversationToChatMessages(older.conversation ?? []), live);
+        liveTranscripts.current.set(sessionId, combined);
+      }
+      setDetail(merged);
+    } catch (error) {
+      if (canApplyHistoryPage(base, detailRef.current, activeIdRef.current, isBusy())) {
+        setHistoryLoad({ base, loading: false, error: String(error) });
+      }
+    } finally {
+      if (historyRequest.current === base) historyRequest.current = null;
+      setHistoryLoad(previous => previous?.base === base && previous.loading ? null : previous);
+    }
+  }, []);
+
+  const reloadHistory = useCallback(async (full = false) => {
+    const id = activeIdRef.current;
+    if (!id || activeRunIdsRef.current.has(id) || activePendingRunKeyRef.current) return;
+    const epoch = ++historyEpoch.current;
+    setHistoryOpen({ id, loading: true });
+    try {
+      const next = await getSessionDetail(id, undefined, !full);
+      if (activeIdRef.current !== id || historyEpoch.current !== epoch
+        || activeRunIdsRef.current.has(id) || activePendingRunKeyRef.current) return;
+      liveTranscripts.current.delete(id);
+      setDetail(next);
+      setHistoryOpen(null);
+    } catch (error) {
+      if (activeIdRef.current === id && historyEpoch.current === epoch) {
+        setHistoryOpen({ id, loading: false, error: String(error) });
+      }
+    } finally {
+      if (historyEpoch.current === epoch) {
+        setHistoryOpen(previous => previous?.id === id && previous.loading ? null : previous);
+      }
+    }
+  }, []);
 
   // The active project's display name (folder name), for the StartView header.
   const activeProjectName = useMemo(() => {
@@ -2641,6 +2716,10 @@ export function App() {
       try {
         // A busy/failed rewind must leave the streaming view untouched.
         await rewindSession(sessionId, toSeq);
+        if (detailRef.current?.summary.id === sessionId) {
+          historyEpoch.current += 1;
+          detailRef.current = null;
+        }
         liveTranscripts.current.delete(sessionId);
         if (activeIdRef.current === sessionId) setMessages([]);
         const [nextDetail] = await Promise.all([
@@ -2935,6 +3014,14 @@ export function App() {
                   sessionId={chatSessionId}
                   repositoryPath={resolveChatRepositoryPath(chatSessionId, detail, activeProjectPath)}
                   messages={chatMessages}
+                  historyOpening={historyOpen?.id === chatSessionId && historyOpen.loading}
+                  historyOpenError={historyOpen?.id === chatSessionId ? historyOpen.error : null}
+                  onRetryHistory={() => reloadHistory()}
+                  onLoadFullHistory={() => reloadHistory(true)}
+                  hasOlderHistory={!!detail?.history_page?.older_cursor && detail.summary.id === chatSessionId && !activeChatBusy}
+                  historyLoading={historyLoad?.base === detail && historyLoad.loading}
+                  historyError={historyLoad?.base === detail ? historyLoad.error : null}
+                  onLoadOlderHistory={loadOlderHistory}
                   onSend={onChatSend}
                   onFork={onForkSession}
                   onRewind={onRewindSession}

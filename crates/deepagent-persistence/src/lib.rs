@@ -29,6 +29,7 @@ mod harness_registry_store_tests;
 #[cfg(test)]
 #[path = "tests/harness_registry_tests.rs"]
 mod harness_registry_tests;
+pub mod history_cursor;
 pub mod managed_file_store;
 pub mod migrations;
 pub mod model_pricing;
@@ -62,6 +63,7 @@ pub struct Database {
     data_root: PathBuf,
     _temporary_root: Option<tempfile::TempDir>,
     session_io: Mutex<()>,
+    turn_history: Mutex<Option<session_files::turn_page::TurnIndex>>,
 }
 
 impl Database {
@@ -110,6 +112,7 @@ impl Database {
             data_root,
             _temporary_root: temporary_root,
             session_io: Mutex::new(()),
+            turn_history: Mutex::new(None),
         })
     }
 

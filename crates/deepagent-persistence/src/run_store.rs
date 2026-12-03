@@ -1031,28 +1031,53 @@ impl<'db> RunStore<'db> {
 
     /// Read only child lifecycle events for the requested session, not its streamed output.
     pub fn subagent_events_for_session(&self, session_id: &str) -> Result<Vec<StoredRunEvent>> {
+        self.subagent_events_for_runs(session_id, None)
+    }
+
+    pub fn subagent_events_for_runs(
+        &self,
+        session_id: &str,
+        run_ids: Option<&[String]>,
+    ) -> Result<Vec<StoredRunEvent>> {
+        let filter = run_ids
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| CoreError::invalid(e.to_string()))?;
         self.db.with_conn(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT e.run_id, e.sequence, e.timestamp, e.phase, e.status, e.event_type, e.data
                  FROM runs r JOIN run_events e ON e.run_id = r.id
                  WHERE r.session_id = ?1 AND e.event_type IN
                     ('subagent_started', 'subagent_completed', 'subagent_cancelled', 'subagent_notification')
+                 AND (?2 IS NULL OR r.id IN (SELECT value FROM json_each(?2)))
                  ORDER BY e.run_id, e.sequence"
             ).map_err(map_sqlite)?;
-            let rows = stmt.query_map([session_id], run_event_from_row).map_err(map_sqlite)?;
+            let rows = stmt.query_map(params![session_id, filter], run_event_from_row).map_err(map_sqlite)?;
             rows.collect::<std::result::Result<Vec<_>, _>>().map_err(map_sqlite)
         })
     }
 
     /// Batch tool receipts for one session, excluding unrelated streamed output.
     pub fn tool_completions_for_session(&self, session_id: &str) -> Result<Vec<StoredRunEvent>> {
+        self.tool_completions_for_runs(session_id, None)
+    }
+
+    pub fn tool_completions_for_runs(
+        &self,
+        session_id: &str,
+        run_ids: Option<&[String]>,
+    ) -> Result<Vec<StoredRunEvent>> {
+        let filter = run_ids
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| CoreError::invalid(e.to_string()))?;
         self.db.with_conn(|connection| {
             let mut statement = connection.prepare(
                 "SELECT e.run_id,e.sequence,e.timestamp,e.phase,e.status,e.event_type,e.data
                  FROM runs r JOIN run_events e ON e.run_id=r.id
-                 WHERE r.session_id=?1 AND e.event_type='tool_completed' ORDER BY e.run_id,e.sequence"
+                 WHERE r.session_id=?1 AND e.event_type='tool_completed' AND (?2 IS NULL OR r.id IN (SELECT value FROM json_each(?2))) ORDER BY e.run_id,e.sequence"
             ).map_err(map_sqlite)?;
-            let rows = statement.query_map([session_id], run_event_from_row).map_err(map_sqlite)?;
+            let rows = statement.query_map(params![session_id, filter], run_event_from_row).map_err(map_sqlite)?;
             rows.map(|row| row.map_err(map_sqlite)).collect()
         })
     }

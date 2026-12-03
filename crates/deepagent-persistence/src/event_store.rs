@@ -46,6 +46,7 @@ mod search_repair_tests;
 #[cfg(test)]
 mod search_selection_tests;
 pub use crate::session_files::page::{SessionEventPage, SessionPageBudget, SessionPageCursor};
+pub use crate::session_files::turn_page::{TurnHistoryCursor, TurnHistoryPage};
 pub use goal::{active_goal_for_run, GoalChange};
 pub use plan_mode::{PlanProposal, PlanReviewState, SessionPlanMode};
 
@@ -790,6 +791,21 @@ impl<'db> EventStore<'db> {
         let root = self.db.session_files_root();
         let _file_lock = session_files::lock_session(&root, session_id)?;
         session_files::page::read(&root, session_id, after_sequence, cursor, budget)
+    }
+
+    /// Newest complete user turns, then older seeked windows of a frozen file cut.
+    pub fn read_turn_history(
+        &self,
+        session_id: SessionId,
+        cursor: Option<TurnHistoryCursor>,
+        max_turns: usize,
+    ) -> Result<TurnHistoryPage> {
+        // This read mutates no session/SQLite projection. The existing per-session
+        // OS lock already serializes append, rewrite and recycle across hosts;
+        // do not hold the database-wide writer gate during a cold scan.
+        let root = self.db.session_files_root();
+        let _lock = session_files::lock_session(&root, session_id)?;
+        session_files::turn_page::read(self.db, &root, session_id, cursor, max_turns)
     }
 
     /// A replay used for model continuation must not silently omit a torn
