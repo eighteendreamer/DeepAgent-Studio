@@ -1,11 +1,10 @@
-import { HoverInfo } from "./ui/HoverInfo";
-import { useState, useRef, useEffect, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 import { Bot, Plus, X } from "lucide-react";
 import { Button } from "./shadcn/button";
 import { useTranslation } from "react-i18next";
 import { toolIconComponent } from "./plugins/toolIconComponents";
-import { FLOATING_MENU } from "./ui/motion";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "./shadcn/dropdown-menu";
 
 export type SidebarHeaderTab = {
   id: string;
@@ -73,17 +72,6 @@ export function SidebarPluginHeader({
 }: Props) {
   const { t } = useTranslation();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setIsMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
 
   return (
     <div data-app-surface="card" className={`min-w-0 max-w-full bg-bg-base ${className}`.trim()}>
@@ -147,39 +135,37 @@ export function SidebarPluginHeader({
             extraActions ? "w-[78px]" : "w-7"
           }`}
         >
-          <div className="relative flex-shrink-0" ref={menuRef}>
-            <HoverInfo content={t("chatView.recommended", { defaultValue: "Open plugin" })}><button
-              type="button"
-              onClick={() => {
-                if (availablePlugins && availablePlugins.length > 0) {
-                  setIsMenuOpen(!isMenuOpen);
-                } else if (onShowLauncher) {
-                  onShowLauncher();
-                }
-              }}
+          <DropdownMenu open={isMenuOpen} onOpenChange={setIsMenuOpen} modal={false}>
+            <DropdownMenuTrigger asChild disabled={!availablePlugins?.length && !onShowLauncher}>
+              <Button variant="ghost" size="icon"
+                aria-label={t("chatView.recommended", { defaultValue: "Open plugin" })}
+                type="button"
+                onClick={!availablePlugins?.length ? () => onShowLauncher?.() : undefined}
 
-              className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md transition-colors ${
-                isMenuOpen
-                  ? "bg-hover-bg text-text-base"
-                  : "text-text-secondary hover:bg-hover-bg hover:text-text-base"
-              }`}
-            >
-              <Plus className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
-            </button></HoverInfo>
+                className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md transition-colors ${
+                  isMenuOpen
+                    ? "bg-hover-bg text-text-base"
+                    : "text-text-secondary hover:bg-hover-bg hover:text-text-base"
+                }`}
+              >
+                <Plus className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
 
-            {isMenuOpen && availablePlugins && (
-              <div className={`${FLOATING_MENU.shell} absolute right-0 top-full z-[100] mt-1 flex w-56 origin-top-right flex-col`}>
+            {!!availablePlugins?.length && (
+              <DropdownMenuContent align="end" side="bottom" avoidCollisions collisionPadding={8}
+                aria-label="添加工作区工具" className="w-56"
+                style={{ maxHeight: "min(420px, var(--radix-dropdown-menu-content-available-height, calc(100dvh - 16px)))", overflowY: "auto", overscrollBehavior: "contain" }}>
                 {availablePlugins.map((plugin) => {
                   const Icon = toolIconComponent(plugin.type);
                   return (
-                    <button
+                    <DropdownMenuItem
                       key={plugin.id ?? `${plugin.type}:${plugin.title}`}
-                      type="button"
-                      onClick={() => {
+                      onSelect={() => {
                         setIsMenuOpen(false);
                         onSelectPlugin?.(plugin);
                       }}
-                      className={`${FLOATING_MENU.row} w-full text-left`}
+                      className="w-full cursor-pointer text-left"
                     >
                       <div className="mr-3 flex h-6 w-6 items-center justify-center text-text-secondary">
                         <Icon className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
@@ -190,12 +176,12 @@ export function SidebarPluginHeader({
                             defaultValue: toolLabel(plugin.type),
                           })}
                       </span>
-                    </button>
+                    </DropdownMenuItem>
                   );
                 })}
-              </div>
+              </DropdownMenuContent>
             )}
-          </div>
+          </DropdownMenu>
 
           {extraActions && (
             <>

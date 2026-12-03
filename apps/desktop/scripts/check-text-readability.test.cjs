@@ -13,6 +13,7 @@ const root = path.resolve(__dirname, "..");
 function loader(overrides = {}) {
   const cache = new Map();
   function load(file) {
+  if (file.endsWith('.css')) return {};
     const filename = path.resolve(root, file);
     if (cache.has(filename)) return cache.get(filename).exports;
     const module = { exports: {} };

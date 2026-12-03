@@ -70,7 +70,6 @@ export const SpringSurface = forwardRef<HTMLDivElement, Props>(function SpringSu
     const borderTop = parseFloat(css.borderTopWidth);
     const radius = parseFloat(css.borderTopLeftRadius) || continuousRadius(16);
     const curvature = computedCornerCurvature(css);
-    const maxHeight = parseFloat(css.maxHeight);
     const context = gsap.context(() => {}, node);
     const trigger = (latest.current.anchor ?? latest.current.popup?.trigger)?.current;
     const triggerStyle = trigger?.style.opacity ?? "";
@@ -113,9 +112,10 @@ export const SpringSurface = forwardRef<HTMLDivElement, Props>(function SpringSu
       }
     });
     const dimensions = () => {
+      const currentSide = node.getAttribute("data-side") ?? side;
       const rect = trigger?.getBoundingClientRect();
-      const heightLimit = rect && side === "top" ? rect.bottom - 16
-        : rect && side === "bottom" ? window.innerHeight - rect.top - 16 : window.innerHeight - 32;
+      const heightLimit = rect && currentSide === "top" ? rect.bottom - 16
+        : rect && currentSide === "bottom" ? window.innerHeight - rect.top - 16 : window.innerHeight - 32;
       return { width: Math.min(targetWidth, window.innerWidth - 32), height: Math.min(targetHeight, Math.max(24, heightLimit)) };
     };
     const settleOverflow = () => gsap.set(surface, { overflowX: naturalOverflowX,
@@ -123,15 +123,19 @@ export const SpringSurface = forwardRef<HTMLDivElement, Props>(function SpringSu
     const place = () => {
       if (motionTone !== "menu" || disposed) return;
       const base = node.getBoundingClientRect(), rect = trigger?.getBoundingClientRect();
+      // Collision placement may flip after the popup's first layout effect.
+      // Follow the primitive's resolved side instead of pinning its initial hint.
+      const currentSide = node.getAttribute("data-side") ?? side;
+      const currentAlign = node.getAttribute("data-align") ?? align;
       const width = surface.offsetWidth, height = surface.offsetHeight;
       let left = base.left, top = base.top;
       if (rect) {
-        if (side === "top" || side === "bottom") {
-          left = align === "end" ? rect.right - width : align === "center" ? rect.left + (rect.width - width) / 2 : rect.left;
-          top = side === "top" ? rect.bottom - height : rect.top;
+        if (currentSide === "top" || currentSide === "bottom") {
+          left = currentAlign === "end" ? rect.right - width : currentAlign === "center" ? rect.left + (rect.width - width) / 2 : rect.left;
+          top = currentSide === "top" ? rect.bottom - height : rect.top;
         } else {
           // Navigation and cascading menus keep their original side placement.
-          left = base.left + (side === "left" ? node.offsetWidth - width : 0);
+          left = base.left + (currentSide === "left" ? node.offsetWidth - width : 0);
           top = base.top;
         }
         left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
@@ -252,7 +256,8 @@ export const SpringSurface = forwardRef<HTMLDivElement, Props>(function SpringSu
     // Floating primitives position their parent after this child's layout effect.
     // Re-anchor before paint when that transform arrives, including production
     // builds where StrictMode does not replay layout effects.
-    const positionObserver = new MutationObserver(place);
+    const positionObserver = new MutationObserver(() => { place(); retarget(); });
+    positionObserver.observe(node, { attributes: true, attributeFilter: ["data-side", "data-align"] });
     if (motionTone === "menu" && node.parentElement) positionObserver.observe(node.parentElement,
       { attributes: true, attributeFilter: ["style"] });
     const observer = new MutationObserver(play);
@@ -263,6 +268,7 @@ export const SpringSurface = forwardRef<HTMLDivElement, Props>(function SpringSu
       const width = dimensions().width;
       body.style.width = `${Math.max(0, width - paddingX - borderX)}px`;
       const contentHeight = body.offsetHeight + paddingY + borderY;
+      const maxHeight = parseFloat(getComputedStyle(node).maxHeight);
       const nextHeight = Number.isFinite(maxHeight) ? Math.min(contentHeight, maxHeight) : contentHeight;
       const contentChanged = Math.abs(nextHeight - targetHeight) >= 1;
       targetHeight = nextHeight;
