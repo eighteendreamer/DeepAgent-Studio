@@ -12,6 +12,9 @@ mod history_page_tests;
 #[cfg(test)]
 #[path = "service/query_performance_tests.rs"]
 mod query_performance_tests;
+#[cfg(test)]
+#[path = "service/search_validation_tests.rs"]
+mod search_validation_tests;
 
 use deepagent_core::clock::{Clock, SystemClock};
 use deepagent_core::error::{CoreError, Result};
@@ -315,6 +318,17 @@ impl AppService {
         project: Option<&str>,
         limit: usize,
     ) -> Result<SessionSearchReportDto> {
+        self.search_sessions_with_validation(query, project, limit, false)
+    }
+
+    /// A deliberate audit shares visibility, cancellation/budget and projection ownership.
+    pub fn search_sessions_with_validation(
+        &self,
+        query: &str,
+        project: Option<&str>,
+        limit: usize,
+        validate_all: bool,
+    ) -> Result<SessionSearchReportDto> {
         let store = EventStore::new(&self.db);
         let archived = ArchiveService::new(self.db.clone()).archived_ids()?;
         let pinned = SessionStateService::new(self.db.clone()).pinned_ids()?;
@@ -324,11 +338,17 @@ impl AppService {
             deepagent_persistence::event_store::SessionSearchScope::All,
             deepagent_persistence::event_store::SessionSearchScope::Project,
         );
+        let control = deepagent_persistence::event_store::SessionSearchControl::default();
+        let control = if validate_all {
+            control.with_full_validation()
+        } else {
+            control
+        };
         let report = store.search_with_control_filtered(
             query,
             scope,
             limit,
-            &deepagent_persistence::event_store::SessionSearchControl::default(),
+            &control,
             Some(deepagent_persistence::event_store::SessionSearchFilter {
                 excluded_sessions: Some(&archived),
                 allowed_projects: Some(&registered_projects),
@@ -382,6 +402,15 @@ impl AppService {
             .collect();
         Ok(SessionSearchReportDto {
             version: 1,
+            validation: match report.validation {
+                deepagent_persistence::event_store::SearchValidation::MatchingHistories => {
+                    "matching_histories"
+                }
+                deepagent_persistence::event_store::SearchValidation::AllHistories => {
+                    "all_histories"
+                }
+            }
+            .into(),
             complete: unavailable.is_empty(),
             results,
             unavailable,

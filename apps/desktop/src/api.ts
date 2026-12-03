@@ -328,6 +328,7 @@ export async function searchSessions(
   query: string,
   project?: string,
   limit = 50,
+  validateAll = false,
 ): Promise<SessionSearchReport> {
   const invoke = getInvoke();
   if (invoke) {
@@ -335,11 +336,16 @@ export async function searchSessions(
       query,
       project: project ?? null,
       limit,
+      ...(validateAll ? { validateAll: true } : {}),
     });
     if (!report || report.version !== 1 || typeof report.complete !== "boolean"
       || !Array.isArray(report.results) || !Array.isArray(report.unavailable)
       || report.complete !== (report.unavailable.length === 0)) {
       throw new Error("Invalid or unsupported session search report");
+    }
+    if ((report.validation !== undefined && !["matching_histories", "all_histories"].includes(report.validation))
+      || (validateAll && report.validation !== "all_histories")) {
+      throw new Error("Invalid or unsupported session search validation report");
     }
     return report;
   }

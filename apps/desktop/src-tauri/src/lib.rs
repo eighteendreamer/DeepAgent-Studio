@@ -736,12 +736,18 @@ async fn search_sessions(
     query: String,
     project: Option<String>,
     limit: Option<usize>,
+    validate_all: Option<bool>,
 ) -> Result<SessionSearchReportDto, String> {
     let service = Arc::clone(&state.service);
     run_blocking(move || {
-        let svc = service.lock().map_err(|e| e.to_string())?;
-        svc.search_sessions_with_status(&query, project.as_deref(), limit.unwrap_or(50))
-            .map_err(|e| e.to_string())
+        let svc = service.lock().map_err(|e| e.to_string())?.clone();
+        svc.search_sessions_with_validation(
+            &query,
+            project.as_deref(),
+            limit.unwrap_or(50),
+            validate_all.unwrap_or(false),
+        )
+        .map_err(|e| e.to_string())
     })
     .await
 }

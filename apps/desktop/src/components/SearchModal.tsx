@@ -5,6 +5,8 @@ import type { Project, SessionSearchReport, SessionSummary } from "../types";
 import { Button } from "./shadcn/button";
 import { ListItem } from "./ui/ListItem";
 import { CommandPalette } from "./arc/command-palette/command-palette";
+import { HoverInfo } from "./ui/HoverInfo";
+import { message } from "./message";
 
 interface Props {
   isOpen: boolean;
@@ -22,6 +24,7 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
   const [searchError, setSearchError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [auditQuery, setAuditQuery] = useState<string | null>(null);
   const reportCache = useRef(new Map<string, SessionSearchReport>());
 
   useEffect(() => {
@@ -33,8 +36,9 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
       return;
     }
     const normalizedQuery = query.trim();
-    const cached = reportCache.current.get(normalizedQuery);
-    if (cached && retry === 0) {
+    const validateAll = auditQuery === normalizedQuery;
+    const cached = validateAll ? undefined : reportCache.current.get(normalizedQuery);
+    if (cached) {
       setReport(cached);
       setReportQuery(normalizedQuery.toLowerCase());
       setSearchError(false);
@@ -45,23 +49,32 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
     setLoading(true);
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      void searchSessions(normalizedQuery, undefined, 30)
+      void searchSessions(normalizedQuery, undefined, 30, validateAll)
         .then((result) => {
           if (!cancelled) {
-            reportCache.current.set(normalizedQuery, result);
+            // A new audit may discover corruption outside the query's matches.
+            // Discard other cached reports which predate this integrity result.
+            if (validateAll) reportCache.current.clear();
+            else reportCache.current.set(normalizedQuery, result);
             if (reportCache.current.size > 32) {
               const oldest = reportCache.current.keys().next().value;
               if (oldest) reportCache.current.delete(oldest);
             }
             setReport(result);
             setReportQuery(normalizedQuery.toLowerCase());
-            setRetry(0);
+            if (validateAll) {
+              if (result.complete) message.success("当前范围历史校验完成");
+              else message.warning(`历史校验尚未全部通过：${result.unavailable.length} 个会话暂不可用或待校验`);
+            }
           }
         })
         .catch(() => {
           // Parser/SQLite errors may contain paths or transcript excerpts.
           // Do not dump them into the browser console or user-facing status.
-          if (!cancelled) setSearchError(true);
+          if (!cancelled) {
+            setSearchError(true);
+            if (validateAll) message.error("历史校验失败，请重试");
+          }
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -71,7 +84,7 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isOpen, query, retry]);
+  }, [isOpen, query, retry, auditQuery]);
 
   const results = useMemo(() => {
     const projectNames = new Set(projects.map((project) => project.name));
@@ -121,7 +134,7 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
   }, [isOpen, onClose, onSelectSession, results]);
 
   useEffect(() => {
-    if (!isOpen) setQuery("");
+    if (!isOpen) { setQuery(""); setAuditQuery(null); }
   }, [isOpen]);
 
   const handleSelect = (id: string) => {
@@ -132,16 +145,28 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
   if (!isOpen) return null;
 
   return (
-    <CommandPalette open={isOpen} onClose={onClose} query={query} onQueryChange={setQuery}
+    <CommandPalette open={isOpen} onClose={onClose} query={query} onQueryChange={next => {
+      setQuery(next); setAuditQuery(null);
+    }}
       placeholder={t("searchModal.searchChats")} footer={
         <div className="flex items-center justify-between text-[11px] text-text-secondary">
-          <span>↑↓ 选择</span><span>Enter 打开 · Esc 关闭</span>
+          <span>↑↓ 选择</span>
+          {query.trim() && <HoverInfo content="主动检查当前可见范围的历史文件；日常搜索只校验命中记录。">
+            <Button variant="ghost" size="sm" className="h-6 px-1.5" disabled={loading}
+              onClick={() => {
+                reportCache.current.clear();
+                setAuditQuery(query.trim()); setRetry(value => value + 1);
+              }}>
+              {auditQuery === query.trim() && loading ? "正在校验…" : "校验历史"}
+            </Button>
+          </HoverInfo>}
+          <span>Enter 打开 · Esc 关闭</span>
         </div>
       }>
         <div>
           {(loading || searchError || report?.complete === false) && (
             <div role="status" aria-live="polite" className="px-2 py-1.5 text-[12px] text-text-secondary">
-              {loading ? t("searchModal.searching", "正在搜索正文…")
+              {loading ? auditQuery === query.trim() ? "正在校验历史文件…" : t("searchModal.searching", "正在搜索正文…")
                 : searchError ? t("searchModal.failed", "正文搜索失败；标题结果仍可用，请重试。")
                 : t("searchModal.incomplete", {
                     count: report?.unavailable.length ?? 0,
@@ -149,7 +174,10 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
                   })}
               {!loading && (
                 <Button variant="ghost" size="sm" className="ml-1 h-6 px-1.5"
-                  onClick={() => setRetry((value) => value + 1)}>
+                  onClick={() => {
+                    reportCache.current.delete(query.trim());
+                    setRetry((value) => value + 1);
+                  }}>
                   {t("searchModal.retry", "重试")}
                 </Button>
               )}

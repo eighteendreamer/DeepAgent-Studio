@@ -10,11 +10,22 @@ const HEALTH_COLLECTION: &str = "session_file_health_v1";
 pub struct SessionSearchControl<'a> {
     pub(super) cancelled: &'a (dyn Fn() -> bool + Sync),
     pub(super) timeout: std::time::Duration,
+    pub(super) validation: SearchValidation,
 }
 
 impl<'a> SessionSearchControl<'a> {
     pub fn new(timeout: std::time::Duration, cancelled: &'a (dyn Fn() -> bool + Sync)) -> Self {
-        Self { cancelled, timeout }
+        Self {
+            cancelled,
+            timeout,
+            validation: SearchValidation::MatchingHistories,
+        }
+    }
+
+    /// Explicit integrity audit; ordinary typeahead never scans unmatched clean files.
+    pub fn with_full_validation(mut self) -> Self {
+        self.validation = SearchValidation::AllHistories;
+        self
     }
 
     pub(super) fn file_read(&self, deadline: std::time::Instant) -> session_files::ReadControl<'_> {
@@ -57,10 +68,20 @@ pub struct SessionSearchIssue {
     pub kind: SessionSearchIssueKind,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchValidation {
+    #[default]
+    MatchingHistories,
+    AllHistories,
+}
+
 #[derive(Debug, Default)]
 pub struct SessionSearchReport {
     pub hits: Vec<SessionSearchHit>,
     pub unavailable: Vec<SessionSearchIssue>,
+    /// What this request attempted to validate; unavailable still controls completeness.
+    pub validation: SearchValidation,
 }
 
 impl SessionSearchReport {
@@ -108,7 +129,7 @@ impl EventStore<'_> {
         deadline: std::time::Instant,
     ) -> Result<()> {
         control.check_cancelled()?;
-        let states: Vec<(SessionId, u64, u64)> = self.db.with_maintenance_conn(|c| {
+        let states: Vec<(SessionId, u64, u64, bool)> = self.db.with_maintenance_conn(|c| {
             // A derived round-robin position prevents repeated short searches
             // from always spending their maintenance budget on the first files.
             // It contains only an opaque session ID, not project/path/content.
@@ -120,12 +141,14 @@ impl EventStore<'_> {
             } else { None };
             let mut stmt = c
                 .prepare(
-                    &format!("SELECT f.session_id, f.generation, f.byte_size
+                    &format!("SELECT f.session_id, f.generation, f.byte_size,
+                        (sc.session_id IS NULL OR sc.dirty != 0 OR sc.generation != f.generation
+                            OR sc.last_sequence IS NOT f.last_sequence)
                  FROM session_file_state f
                  JOIN sessions s ON s.id=f.session_id
                  LEFT JOIN session_search_cursors sc ON sc.session_id=f.session_id
                  WHERE {predicate}
-                   AND (:include_search = 0 OR sc.session_id IS NULL OR sc.dirty != 0
+                   AND (:include_search = 0 OR :validate_all = 1 OR sc.session_id IS NULL OR sc.dirty != 0
                         OR sc.generation != f.generation OR sc.last_sequence IS NOT f.last_sequence)
                  ORDER BY CASE WHEN :after IS NULL OR f.session_id > :after THEN 0 ELSE 1 END, f.session_id", predicate=SearchSelection::PREDICATE),
                 )
@@ -133,30 +156,34 @@ impl EventStore<'_> {
             let mut bindings = selection.bindings();
             bindings.push((":after", &after));
             let include_search = include_search as i64;
+            let validate_all = (control.validation == SearchValidation::AllHistories) as i64;
             bindings.push((":include_search", &include_search));
+            bindings.push((":validate_all", &validate_all));
             let rows = stmt
                 .query_map(bindings.as_slice(), |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, i64>(1)?,
                         row.get::<_, i64>(2)?,
+                        row.get::<_, bool>(3)?,
                     ))
                 })
                 .map_err(map_sqlite)?;
             let mut states = Vec::new();
             for row in rows {
-                let (id, generation, bytes) = row.map_err(map_sqlite)?;
+                let (id, generation, bytes, rebuild) = row.map_err(map_sqlite)?;
                 states.push((
                     id.parse::<SessionId>()
                         .map_err(|e| CoreError::Persistence(e.to_string()))?,
                     generation as u64,
                     bytes as u64,
+                    rebuild,
                 ));
             }
             Ok(states)
         })?;
         let mut last_attempted = None;
-        for (id, generation, bytes) in states {
+        for (id, generation, bytes, rebuild) in states {
             control.check_cancelled()?;
             if std::time::Instant::now() >= deadline {
                 self.mark_search_unavailable(id, SessionSearchIssueKind::Deferred)?;
@@ -168,6 +195,7 @@ impl EventStore<'_> {
                 generation,
                 bytes,
                 include_search,
+                rebuild,
                 &control.file_read(deadline),
             )?;
         }
@@ -186,18 +214,25 @@ impl EventStore<'_> {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn repair_search_file(
         &self,
         id: SessionId,
         generation: u64,
         bytes: u64,
         include_search: bool,
+        rebuild: bool,
         control: &session_files::ReadControl<'_>,
     ) -> Result<()> {
-        // A poisoned process-wide gate is not a fault of this authority file.
-        let Some(_io) = self.db.try_lock_session_io()? else {
-            return self.mark_search_unavailable(id, SessionSearchIssueKind::Busy);
-        };
+        // A clean audit only reads authority under its per-session OS lock.
+        // Keep the database-wide writer gate for actual projection repair.
+        let mut writer = None;
+        if !include_search || rebuild {
+            writer = self.db.try_lock_session_io()?;
+            if writer.is_none() {
+                return self.mark_search_unavailable(id, SessionSearchIssueKind::Busy);
+            }
+        }
         let _file = match session_files::try_lock_session_scope(
             &self.db.session_files_root(),
             id,
@@ -208,9 +243,34 @@ impl EventStore<'_> {
             Ok(None) => return self.mark_search_unavailable(id, SessionSearchIssueKind::Busy),
             Err(error) => return self.quarantine_search_file(id, &error),
         };
-        // Startup only reconciles authority metadata. Search must validate
-        // actual frames even when length/generation/mtime are unchanged;
-        // filesystem metadata is not an integrity proof.
+        if include_search && !rebuild {
+            // An integrity audit checks actual frames without rewriting a clean
+            // FTS index or opening a long SQLite write transaction. Disk drift
+            // found here falls through to the existing atomic rebuild below.
+            match session_files::try_visit_for_maintenance(
+                &self.db.session_files_root(),
+                id,
+                control,
+                &mut |_, _| Ok(()),
+            ) {
+                Ok(Some(loaded)) if loaded.generation == generation && loaded.byte_len == bytes => {
+                    return Ok(());
+                }
+                Ok(_) => {}
+                Err(error) => return self.quarantine_maintenance_read(id, &error),
+            }
+        }
+        if writer.is_none() {
+            // Disk drift requires a write. Never wait with the file lock held:
+            // writers take their gate before that lock, so contention is deferred.
+            writer = self.db.try_lock_session_io()?;
+            if writer.is_none() {
+                return self.mark_search_unavailable(id, SessionSearchIssueKind::Busy);
+            }
+        }
+        let _writer = writer;
+        // Startup reconciles metadata. Explicit audits above validate actual
+        // frames even when length/generation/mtime are unchanged.
         if !include_search {
             match session_files::current_cursor(&self.db.session_files_root(), id) {
                 Ok(Some(c)) if c.generation == generation && c.byte_len == bytes => return Ok(()),

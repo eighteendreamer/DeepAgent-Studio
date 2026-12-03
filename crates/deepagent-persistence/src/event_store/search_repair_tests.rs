@@ -111,6 +111,7 @@ fn h229_external_sqlite_writer_is_a_prompt_global_error_and_does_not_change_busy
     let path = root.path().join("state.sqlite");
     let db = Database::open(&path).unwrap();
     let id = seed(&db, "A");
+    dirty(&db, id);
     db.with_conn(|c| {
         c.execute_batch("PRAGMA busy_timeout=5432;")
             .map_err(map_sqlite)
@@ -290,6 +291,9 @@ fn h229_short_maintenance_attempts_rotate_the_existing_cursor_instead_of_starvin
     let db = Database::open(&path).unwrap();
     let mut ids: Vec<_> = (0..3).map(|_| seed(&db, "A")).collect();
     ids.sort_unstable_by_key(ToString::to_string);
+    for id in &ids {
+        dirty(&db, *id);
+    }
     for expected in &ids {
         let calls = AtomicUsize::new(0);
         let checkpoint = || {
@@ -324,6 +328,18 @@ fn h229_short_maintenance_attempts_rotate_the_existing_cursor_instead_of_starvin
 
 fn seed(db: &Database, project: &str) -> SessionId {
     seed_text(db, project, "检 缓存 repairneedle decision")
+}
+
+fn dirty(db: &Database, id: SessionId) {
+    db.with_conn(|c| {
+        c.execute(
+            "UPDATE session_search_cursors SET dirty=1 WHERE session_id=?1",
+            [id.to_string()],
+        )
+        .map_err(map_sqlite)?;
+        Ok(())
+    })
+    .unwrap();
 }
 
 fn seed_text(db: &Database, project: &str, text: &str) -> SessionId {
@@ -386,7 +402,12 @@ fn checksum_failure(restore_mtime: bool) {
         assert_eq!(file.metadata().unwrap().modified().unwrap(), modified);
     }
     let report = store
-        .search_with_status("repairneedle", SessionSearchScope::All, 10)
+        .search_with_control(
+            "repairneedle",
+            SessionSearchScope::All,
+            10,
+            &SessionSearchControl::default().with_full_validation(),
+        )
         .unwrap();
     assert_eq!(report.hits.len(), 1);
     assert_eq!(report.hits[0].session.id, good);
@@ -550,6 +571,7 @@ fn h229_projection_or_quarantine_transaction_failure_propagates_and_never_marks_
     for quarantine in [false, true] {
         let db = Database::open_in_memory().unwrap();
         let id = seed(&db, "A");
+        dirty(&db, id);
         let path = file(&db, id);
         if quarantine {
             let mut bytes = std::fs::read(&path).unwrap();

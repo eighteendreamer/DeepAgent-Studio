@@ -79,3 +79,15 @@ test("plain browser cannot claim the persisted session search completed", async 
   await assert.rejects(f.search("needle"), /desktop/i);
   assert.deepEqual(f.calls, []);
 });
+
+test("explicit history validation reaches the existing bridge and requires the audited scope", async (t) => {
+  const report = {version:1,complete:true,validation:"all_histories",unavailable:[],results:[]};
+  const f=fixture(t,report);
+  assert.deepEqual(await f.search("needle",undefined,30,true),report);
+  assert.equal(f.calls[0].args.validateAll,true);
+});
+
+test("a normal indexed result cannot masquerade as an explicit history audit", async (t) => {
+  const f=fixture(t,{version:1,complete:true,validation:"matching_histories",unavailable:[],results:[]});
+  await assert.rejects(f.search("needle",undefined,30,true),/session search.*report/i);
+});

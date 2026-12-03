@@ -7,6 +7,7 @@ import { ChatTimeline } from "../chat-timeline/ChatTimeline";
 import { mapConversationPart } from "../chat-timeline/conversationParts";
 import { SubagentStatus } from "../chat-timeline/SubagentGroup";
 import { Button } from "../shadcn/button";
+import { HoverInfo } from "../ui/HoverInfo";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
 } from "../shadcn/base-dropdown-menu";
@@ -86,7 +87,7 @@ export function SubagentConversationPanel({ sessionId, agent, agents, visible, o
   return (
     <section data-subagent-conversation data-app-surface="workspace" className="flex h-full min-h-0 min-w-0 flex-col bg-bg-base">
       <header className="flex min-h-11 min-w-0 items-center gap-1.5 border-b border-border-theme px-3">
-        <h2 ref={headerRef} tabIndex={-1} title={title} className="min-w-0 truncate text-[13px] font-semibold text-text-base outline-none">{title}</h2>
+        <HoverInfo content={title}><h2 ref={headerRef} tabIndex={-1} className="min-w-0 truncate text-[13px] font-semibold text-text-base outline-none">{title}</h2></HoverInfo>
         {agents.length > 1 && <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="size-7 hover:bg-hover-bg" />} aria-label={t("subagent.switch", { defaultValue: "Switch subagent" })}>
             <ChevronDown size={14} />
@@ -106,10 +107,10 @@ export function SubagentConversationPanel({ sessionId, agent, agents, visible, o
           </DropdownMenuContent>
         </DropdownMenu>}
         <div className="ml-auto" role="status"><SubagentStatus state={state} /></div>
-        <Button variant="ghost" size="icon" className="size-7 hover:bg-hover-bg" onClick={() => onLocate(agent)}
-          aria-label={t("subagent.locate", { defaultValue: "Locate task in main chat" })} title={t("subagent.locate", { defaultValue: "Locate task in main chat" })}>
+        <HoverInfo content={t("subagent.locate", { defaultValue: "Locate task in main chat" })}><Button variant="ghost" size="icon" className="size-7 hover:bg-hover-bg" onClick={() => onLocate(agent)}
+          aria-label={t("subagent.locate", { defaultValue: "Locate task in main chat" })}>
           <LocateFixed size={14} />
-        </Button>
+        </Button></HoverInfo>
       </header>
       <div ref={scrollRef} onScroll={(event) => {
         if (visible && event.currentTarget.clientHeight > 0) scrollByKey.current.set(key, event.currentTarget.scrollTop);
@@ -118,7 +119,7 @@ export function SubagentConversationPanel({ sessionId, agent, agents, visible, o
           <ChatTimeline messages={messages} busy={state === "running"} />
         </div>
         {failure?.key === key && <div role="status" className="mt-4 flex flex-wrap items-center gap-2 text-[12px] text-text-secondary">
-          <span className="min-w-0 break-words" title={failure.reason}>{t("subagent.loadFailed", { defaultValue: "Could not load the execution record." })}</span>
+          <HoverInfo content={failure.reason}><span tabIndex={0} className="min-w-0 break-words">{t("subagent.loadFailed", { defaultValue: "Could not load the execution record." })}</span></HoverInfo>
           <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => setRefresh((n) => n + 1)}>{t("subagent.retry", { defaultValue: "Retry" })}</Button>
         </div>}
       </div>

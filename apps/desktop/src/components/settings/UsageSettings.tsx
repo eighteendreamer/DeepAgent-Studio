@@ -3,6 +3,7 @@ import { Box, ChevronDown, Info } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useThemeContext } from "../../theme/ThemeProvider";
 import { Button } from "../shadcn/button";
+import { HoverInfo } from "../ui/HoverInfo";
 import { ActivityHeatmap } from "../shadcn/activity-heatmap";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuGroup,
@@ -210,7 +211,7 @@ export function UsageSettings() {
             {["tokenUsage", "input", "output", "dayCache", "cacheMiss", "cacheRate", "estimatedCost"].map(key =>
               <th key={key} scope="col">{t(`settings.usage.${key}`)}</th>)}</tr></thead>
           <tbody>{modelTotals.slice(currentModelPage * 100, (currentModelPage + 1) * 100).map(item => <tr key={item.key}>
-            <th scope="row" title={item.key}>{item.key}</th>
+            <th scope="row"><HoverInfo content={item.key}><span tabIndex={0}>{item.key}</span></HoverInfo></th>
             {[item.total, item.input, item.output, item.cacheRead, item.cacheMiss].map((value, index) =>
               <td key={index}>{formatTokens(value)}</td>)}
             <td>{percent(item.cacheRead, item.input)}</td><td>{cost(item)}</td>

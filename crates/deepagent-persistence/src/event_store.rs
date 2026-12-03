@@ -37,7 +37,8 @@ pub use catalog::{
 mod search_health;
 mod search_selection;
 pub use search_health::{
-    SessionSearchControl, SessionSearchIssue, SessionSearchIssueKind, SessionSearchReport,
+    SearchValidation, SessionSearchControl, SessionSearchIssue, SessionSearchIssueKind,
+    SessionSearchReport,
 };
 use search_selection::SearchSelection;
 pub use search_selection::SessionSearchFilter;
@@ -45,6 +46,8 @@ pub use search_selection::SessionSearchFilter;
 mod search_repair_tests;
 #[cfg(test)]
 mod search_selection_tests;
+#[cfg(test)]
+mod search_validation_tests;
 pub use crate::session_files::page::{SessionEventPage, SessionPageBudget, SessionPageCursor};
 pub use crate::session_files::turn_page::{TurnHistoryCursor, TurnHistoryPage};
 pub use goal::{active_goal_for_run, GoalChange};
@@ -1200,7 +1203,15 @@ impl<'db> EventStore<'db> {
         let deadline = started + control.timeout;
         let query = query.trim();
         if query.is_empty() {
-            return Ok(SessionSearchReport::default());
+            if control.validation == SearchValidation::AllHistories {
+                return Err(CoreError::invalid(
+                    "history validation requires a nonempty search query",
+                ));
+            }
+            return Ok(SessionSearchReport {
+                validation: control.validation,
+                ..Default::default()
+            });
         }
         // Retain the existing cooperative maintenance/snippet budgets.
         self.repair_search_indexes(&selection, control, started + control.timeout * 2 / 3)?;
@@ -1263,6 +1274,7 @@ impl<'db> EventStore<'db> {
         Ok(SessionSearchReport {
             hits,
             unavailable: unavailable.into_values().collect(),
+            validation: control.validation,
         })
     }
 

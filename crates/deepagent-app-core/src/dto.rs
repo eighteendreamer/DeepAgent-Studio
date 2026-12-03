@@ -48,6 +48,9 @@ pub struct SessionSearchHitDto {
 pub struct SessionSearchReportDto {
     pub version: u32,
     pub complete: bool,
+    /// Indexed matches versus an explicit attempt to validate the visible scope.
+    #[serde(default)]
+    pub validation: String,
     pub results: Vec<SessionSearchHitDto>,
     pub unavailable: Vec<SessionSearchIssueDto>,
 }

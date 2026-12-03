@@ -26,7 +26,7 @@ function sessionLoader() {
     const cleanup = vm.runInNewContext(`(${effect})()`, {
       activeId: "legacy", view: "start", activePendingRunKey: null,
       activeIdRef: { current: null },
-      activeSessionRevision: 1,
+      activeSessionRevision: 1, historyEpoch: { current: 0 }, setHistoryOpen() {},
       sessionPrefetch: { take: async id => { calls.push(["detail", id]); return {}; } },
       getPlanReview: async id => { calls.push(["plan", id]); throw new Error("unknown legacy mode"); },
       setDetail() {}, setContextUsageByKey() {},

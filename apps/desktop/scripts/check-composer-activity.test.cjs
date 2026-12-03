@@ -178,6 +178,7 @@ test("session detail and plan mode loaders reject late responses after navigatio
   assert.ok(effect, "execute the production session detail effect");
   const requests = new Map();
   const activeIdRef = { current: null };
+  const historyEpoch = { current: 0 };
   let detail = null;
   let planMode = false;
   let contextUsage = new Map();
@@ -187,7 +188,7 @@ test("session detail and plan mode loaders reject late responses after navigatio
     requests.set(activeId, { detailRequest, planRequest });
     return vm.runInNewContext(`(${effect})()`, {
       activeId, activeIdRef, view: "chat", activePendingRunKey: null,
-      activeSessionRevision: 1,
+      activeSessionRevision: 1, historyEpoch, setHistoryOpen: () => {},
       sessionPrefetch: { take: () => detailRequest.promise },
       getPlanReview: async () => ({ active: await planRequest.promise, proposal: null }),
       activeRunIdsRef: { current: new Map() }, updateModePreview: () => {},

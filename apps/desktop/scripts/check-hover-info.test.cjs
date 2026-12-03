@@ -46,8 +46,23 @@ test("web search priority handle uses an accessible shadcn button without a titl
     .split("{/* Section: 技能")[0];
   assert.doesNotMatch(section, /<(?:input|button|select)\b/,
     "new search controls must reuse shadcn components");
-  assert.match(section, /role="switch"/);
-  assert.match(section, /aria-checked=/);
+  assert.match(section, /<SearchEngineSwitch\b/);
+});
+
+test("the shared engine switch renders switch semantics in its actual child component", () => {
+  const React = require("react");
+  const {renderToStaticMarkup} = require("react-dom/server");
+  const {loadTypeScript} = require("./audit-workflow-contract.cjs");
+  const {ToggleSwitch} = loadTypeScript("../src/components/ui/ToggleSwitch.tsx", {
+    "../shadcn/utils": {cn: (...values) => values.filter(Boolean).join(" ")},
+    "./HoverInfo": {HoverInfo: ({children}) => children}, "./motion": {MOTION:{standard:""}},
+  });
+  for (const checked of [false,true]) {
+    const html=renderToStaticMarkup(React.createElement(ToggleSwitch,{checked,onChange(){},"aria-label":"Search engine"}));
+    assert.match(html,/role="switch"/);
+    assert.ok(html.includes(`aria-checked="${checked}"`));
+    assert.doesNotMatch(html,/\btitle=/);
+  }
 });
 
 test("shared Hover Card uses the requested shadcn Base UI primitive", () => {

@@ -21,6 +21,7 @@ export interface SessionSearchHit {
 
 export interface SessionSearchReport {
   version: 1;
+  validation?: "matching_histories" | "all_histories";
   complete: boolean;
   results: SessionSearchHit[];
   unavailable: { session_id: string; kind: "corrupt" | "missing" | "unreadable" | "busy" | "deferred" }[];
