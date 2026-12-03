@@ -74,5 +74,7 @@ fn text<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
 
 #[cfg(test)]
 mod acp_tests;
+#[cfg(all(windows, test))]
+mod release_tests;
 #[cfg(test)]
 mod tests;

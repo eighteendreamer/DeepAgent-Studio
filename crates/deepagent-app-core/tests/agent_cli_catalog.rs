@@ -160,6 +160,24 @@ async fn local_machine_discovery_uses_the_shared_runtime_without_enabling_agents
     service.set_active(true);
     let result = service.refresh().await.unwrap();
     assert!(result.entries.iter().all(|entry| !entry.enabled));
+    // Release acceptance can demand specific downloaded CLIs via this process's
+    // PATH without installing them globally or mutating the user's database.
+    if let Ok(expected) = std::env::var("DEEPAGENT_ACP_EXPECT_DISCOVERY") {
+        for id in expected.split(',').filter(|id| !id.is_empty()) {
+            let entry = result
+                .entries
+                .iter()
+                .find(|entry| entry.definition.id == id)
+                .expect("expected CLI must belong to the built-in catalog");
+            assert!(
+                entry
+                    .installations
+                    .iter()
+                    .any(|row| row.probe_status == "detected"),
+                "{id}: release exists but production version discovery failed"
+            );
+        }
+    }
     for entry in result.entries {
         println!(
             "{}: {} candidates, {} version probes passed",

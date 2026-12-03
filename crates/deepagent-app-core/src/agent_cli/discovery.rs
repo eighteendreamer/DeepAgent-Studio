@@ -7,6 +7,10 @@ use futures::{stream, StreamExt};
 
 use crate::runtime_service::RuntimeService;
 
+// Agent --version can load a complete Node/Python CLI, unlike node --version.
+// Keep this management-only cold-start budget below the service's 30s deadline.
+const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(8);
+
 pub struct LocalCliDiscovery {
     runtime: Arc<RuntimeService>,
     cwd: PathBuf,
@@ -34,15 +38,7 @@ fn candidates() -> Result<Vec<Candidate>> {
         .collect();
     if let Some(home) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
         let home = PathBuf::from(home);
-        for relative in [
-            ".local/bin",
-            ".bun/bin",
-            ".npm-global/bin",
-            ".kimi/bin",
-            ".mimo/bin",
-        ] {
-            directories.push((home.join(relative), "known_location"));
-        }
+        directories.extend(home_directories(&home));
     }
     #[cfg(windows)]
     {
@@ -55,10 +51,30 @@ fn candidates() -> Result<Vec<Candidate>> {
             directories.push((root.join("Microsoft/WinGet/Links"), "known_location"));
         }
     }
+    candidates_from(&directories)
+}
+
+fn home_directories(home: &Path) -> Vec<(PathBuf, &'static str)> {
+    [
+        ".local/bin",
+        ".bun/bin",
+        ".npm-global/bin",
+        ".grok/bin",
+        ".kimi-code/bin",
+        ".mimocode/bin",
+        ".kimi/bin",
+        ".mimo/bin",
+    ]
+    .into_iter()
+    .map(|relative| (home.join(relative), "known_location"))
+    .collect()
+}
+
+fn candidates_from(directories: &[(PathBuf, &'static str)]) -> Result<Vec<Candidate>> {
     let mut result = Vec::new();
     for entry in catalog()? {
         let mut seen = BTreeSet::new();
-        for (directory, source) in &directories {
+        for (directory, source) in directories {
             let extensions: &[&str] = if cfg!(windows) {
                 &["exe", "cmd", "bat"]
             } else {
@@ -162,7 +178,7 @@ impl AgentCliDiscovery for LocalCliDiscovery {
                             &cwd,
                             shell,
                             cancel,
-                            Duration::from_secs(3),
+                            VERSION_PROBE_TIMEOUT,
                             &environment,
                         )
                         .await;
@@ -198,6 +214,37 @@ impl AgentCliDiscovery for LocalCliDiscovery {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn finds_official_release_installations_without_path_changes() {
+        let home = tempfile::tempdir().unwrap();
+        for (directory, binary) in [
+            (".grok/bin", "grok"),
+            (".kimi-code/bin", "kimi"),
+            (".mimocode/bin", "mimo"),
+        ] {
+            let directory = home.path().join(directory);
+            std::fs::create_dir_all(&directory).unwrap();
+            let binary = if cfg!(windows) {
+                format!("{binary}.exe")
+            } else {
+                binary.into()
+            };
+            std::fs::write(directory.join(binary), b"discovery fixture; never executed").unwrap();
+        }
+        let found = candidates_from(&home_directories(home.path())).unwrap();
+        let ids: BTreeSet<_> = found
+            .iter()
+            .map(|candidate| candidate.cli_id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            BTreeSet::from(["grok-build", "kimi-code", "mimo-code"])
+        );
+        assert!(found
+            .iter()
+            .all(|candidate| candidate.source == "known_location"));
+    }
+
     #[test]
     fn parses_real_cli_versions_and_rejects_empty_output() {
         assert_eq!(parse_version("codex-cli 0.153.4\n"), Some("0.153.4".into()));

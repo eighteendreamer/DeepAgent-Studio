@@ -279,7 +279,7 @@ async fn h242_unrecoverable_transcripts_fail_before_claim_or_dispatch() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn h242_concurrent_resume_claims_only_one_context_owner() {
     let root = tempfile::tempdir().unwrap();
     let model = Arc::new(Model::default());
@@ -529,7 +529,7 @@ async fn h242_interrupted_call_gets_existing_explicit_missing_result_without_dis
     assert_eq!(requests.len(), 2);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn h242_failure_cancel_and_forced_drop_preserve_observed_tools_without_reexecution() {
     for ending in ["failed", "cancelled", "dropped"] {
         let root = tempfile::tempdir().unwrap();

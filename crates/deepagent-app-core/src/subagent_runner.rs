@@ -2184,7 +2184,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn audit_parent_deadline_finalizes_foreground_child() {
         let mut observations = Vec::new();
         for user_cancel in [true, false] {

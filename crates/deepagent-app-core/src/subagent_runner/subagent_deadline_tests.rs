@@ -345,7 +345,7 @@ async fn h45_forced_drop_finalizes_child_during_preparation_and_stop_hook() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn h45_deadline_does_not_cancel_independent_background_child() {
     let dir = tempfile::tempdir().unwrap();
     let db = Arc::new(Database::open_in_memory().unwrap());

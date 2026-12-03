@@ -1,5 +1,7 @@
 # 子代理管理 P3：共用 ACP 执行后端
 
+后续真实发行版、桌面和默认并发验收见 [2026-12-04 验收记录](2026-12-04-subagent-manager-p3-acceptance.md)。下文保留首次实现时的验证范围。
+
 ## 范围
 
 Gemini CLI、Grok Build、Qwen Code、Kimi Code、MiMo Code 复用一个 ACP 客户端，接到原有 `task.cli_id` 路径。插件、CLI 启用开关、数据库发现快照、需求筛选、父任务审批、子任务记录、取消、进程树回收与 transcript 均沿用 P0–P2；不新增任务中心或单独的工具注册表。

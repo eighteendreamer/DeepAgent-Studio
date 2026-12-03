@@ -16,7 +16,7 @@ impl AgentCliDiscovery for NeverDiscovery {
     }
 }
 #[derive(Default)]
-struct Backend(AtomicUsize);
+struct Backend(AtomicUsize, tokio::sync::Notify);
 #[async_trait::async_trait]
 impl AgentCliBackend for Backend {
     fn supports(&self, id: &str) -> bool {
@@ -29,6 +29,7 @@ impl AgentCliBackend for Backend {
         context: ToolExecutionContext,
     ) -> Result<deepagent_builtins::SubagentOutcome> {
         self.0.fetch_add(1, Ordering::SeqCst);
+        self.1.notify_one();
         callbacks.progress("tool", "fixture file read");
         if request.prompt == "large" {
             for _ in 0..160 {
@@ -181,7 +182,8 @@ async fn cli_final_context_is_retained_even_after_the_progress_budget_is_exhaust
         .is_some_and(|text| text.len() > 20_000 && text.ends_with("FINAL_MARKER"))));
 }
 
-#[tokio::test]
+// Test protocol transitions rather than wall time consumed by concurrent fixtures.
+#[tokio::test(start_paused = true)]
 async fn cli_background_cancel_and_plugin_revocation_use_existing_child_terminal() {
     use deepagent_builtins::SubagentRunner;
     let root = tempfile::tempdir().unwrap();
@@ -191,13 +193,9 @@ async fn cli_background_cancel_and_plugin_revocation_use_existing_child_terminal
             .start_background(request("wait"), ToolExecutionContext::default())
             .await
             .unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            while backend.0.load(Ordering::SeqCst) == if revoke { 1 } else { 0 } {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), backend.1.notified())
+            .await
+            .unwrap();
         if revoke {
             service.set_active(false);
         } else {
