@@ -35,3 +35,17 @@ Tauri 常规设置中的长文本保护与跟进行为原先只保存在组件 `
 - 未执行全 workspace 测试及 macOS/Linux 实机验收；上述结论限定为相关测试和 Windows Tauri。当前用户运行的软件未替换，需重新启动开发进程以载入本轮后端变更。
 
 原生脚本：`apps/desktop/scripts/check-composer-native.cjs`。它仅启动临时验收程序、使用独立 D 盘数据和本机模拟 Responses 服务，不调用用户模型、不修改用户会话，不替换当前运行的软件。
+
+## 紧凑队列与输入框编辑
+
+- 采用已审阅的 `demos/follow-up-strip` 设计，正式队列与 Goal 共用输入框上沿：28px 消息行、24px 图标按钮、四行可视上限和内部滚动。去掉独立卡片、逐行“排队中”、文字操作按钮和常驻错误说明；错误原因通过 HoverInfo 查看。
+- 点击编辑通过原有 `follow_up_control` 将该条原位标为 `editing`，列表暂时隐藏。主 Composer 使用临时编辑视图，原草稿、附件、技能和模式不被替换，发送或取消后自然恢复。编辑框自动聚焦，支持原有 Enter/长文本保护及 Escape 取消；只显示“编辑第 x 条”和取消图标。
+- `editing` 与现有领取操作使用同一文档 CAS，编辑期间阻止队列派发。发送原位更新同一条记录；取消保持原内容；暂停状态保持。编辑状态持久化，重启后队列仍暂停，可以继续编辑或取消，不自动发送旧内容。
+- 提交时分别保存准确的正文与前后上下文，编辑只修改正文，保留原附件内容、摘要、技能上下文、模型和远程环境。新 Goal 的 objective 随正文更新。老队列仅在能确定唯一正文位置时恢复编辑上下文；无法还原时保留记录并返回错误。
+- 重试已派发失败或结果未知的任务仍需要确认，避免重复执行副作用。正式行为复用既有 RunStore、协调器、权限和事件链路。
+
+此轮验证：`pnpm build` 全部门禁、TypeScript、最终 Vite 和格式检查通过。新增前端回归覆盖保存失败留稿、重复点击合并、会话切换与各自编辑草稿。`cargo test -p deepagent-app-core --test follow_up_edit --offline -j1` 两项通过，覆盖原位顺序、派发互斥、附件和上下文保留、Goal 正文同步、数据库重开以及旧记录兼容。大型 AppCore `--lib` 目标编译遇到 LLVM out of memory，因此改用单独的公共 API 集成测试；未宣称全量 lib 或 workspace 测试通过。
+
+Tauri 验收程序使用临时命令行配置 `--config profile.dev.package.deepagent-desktop.debug=0` 构建，未改用户构建配置。真实 Windows Tauri 验收全部通过：无编辑弹窗、撤回时列表隐藏、取消和发送后恢复原草稿、发送回到原位、编辑期间前驱结束也不派发、28px 行高、八条消息的列表可视区 112px/滚动高度 224px、收起展开、页面刷新、实际进程重启后保留 `editing` 并暂停、没有自动执行待发内容。既有长文本保护和引导续接回归亦通过，页面脚本错误为零。
+
+此轮记录：`target/follow-up-edit-native.log`、`target/follow-up-edit-native/evidence.json`。实机截图：`compact-queue.png` 和 `restarted-queue.png`（位于同一验收目录）。临时验收进程已退出；用户当前软件未替换，正式使用需重新启动 Tauri 开发进程。

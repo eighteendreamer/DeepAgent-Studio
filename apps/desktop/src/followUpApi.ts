@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { getInvoke } from "./api";
-import type { RunAttachment } from "./types";
+import type { ComposerAttachment, RunAttachment } from "./types";
 import type { FollowUpBehavior } from "./components/composerSendPolicy";
 
 export const FOLLOW_UP_STARTED = "deepagent:follow-up-started";
@@ -8,9 +8,10 @@ export interface FollowUpRequest {
   id: string; prompt: string; behavior: FollowUpBehavior; target_run_id?: string;
   env_mode?: string | null; connection_id?: string | null; attachments: RunAttachment[];
   initial_plan_mode: boolean; goal_input?: unknown; overrides: Record<string, unknown>;
-  display: { text: string; attachments?: unknown[] };
+  editor?: { prefix: string; text: string; suffix: string } | null;
+  display: { text: string; attachments?: Partial<ComposerAttachment>[] };
 }
-export interface FollowUpEntry { request: FollowUpRequest; state: "queued" | "dispatching" | "failed" | "uncertain"; error: string | null }
+export interface FollowUpEntry { request: FollowUpRequest; state: "queued" | "editing" | "dispatching" | "failed" | "uncertain"; error: string | null }
 export interface FollowUpQueue { revision: number; paused: boolean; items: FollowUpEntry[] }
 export const useFollowUps = create<{ queues: Record<string, FollowUpQueue> }>(() => ({ queues: {} }));
 let listener: Promise<unknown> | undefined;
@@ -47,7 +48,7 @@ export async function submitFollowUp(session: string, request: FollowUpRequest) 
   if (!invoke) throw new Error("跟进任务需要在桌面应用中使用");
   apply(session, await invoke<FollowUpQueue>("follow_up_submit", { sessionId: session, request }));
 }
-export async function controlFollowUps(session: string, action: { type: "pause" | "resume" | "remove" | "edit" | "guide" | "retry"; id?: string; prompt?: string }) {
+export async function controlFollowUps(session: string, action: { type: "pause" | "resume" | "remove" | "begin_edit" | "cancel_edit" | "edit" | "guide" | "retry"; id?: string; prompt?: string }) {
   await listen();
   const invoke = getInvoke();
   if (!invoke) throw new Error("跟进任务需要在桌面应用中使用");

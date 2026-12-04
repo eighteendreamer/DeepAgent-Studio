@@ -12,6 +12,7 @@ test('a rejected queue write keeps the draft and attachments; retry retains its 
   const ids = [], clears = [], attachment = { id: 'image-one', status: 'ready' };
   let complete, rejected = true, sequence = 0;
   const context = {
+    queueEdit: undefined,
     composerPreferences: { ready: true, preferences: { follow_up_behavior: 'queue' } },
     followUpLock: { current: false }, pendingFollowUp: { current: null },
     submissionScope: 'session-one', hasComposerContent: true, attachmentsBlocked: false, fullControls: false, draftText: 'hello', draftValue: 'hello', mode: null,

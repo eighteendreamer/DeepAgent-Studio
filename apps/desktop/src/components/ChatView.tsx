@@ -18,6 +18,7 @@ import type {
 } from "../types";
 import { Composer } from "./Composer";
 import { FollowUpPanel } from "./FollowUpPanel";
+import { useFollowUpEditor } from "./useFollowUpEditor";
 import { ComposerGoalBar, PlanReviewActions } from "./ConversationModeCards";
 import type { SessionGoal } from "../api";
 import { ComposerActivityBar } from "./ComposerActivityBar";
@@ -765,6 +766,7 @@ export function ChatView({
 }: Props) {
   const { t } = useTranslation();
   const [value, setValue] = useState("");
+  const queueEdit = useFollowUpEditor(sessionId);
   const contextUsageFallbackTokens = useMemo(() => {
     // Scan backwards for the first message with a defined promptTokens value.
     // Use !== undefined to distinguish a legitimate 0 from missing usage data.
@@ -1315,11 +1317,14 @@ export function ChatView({
               gitError={gitError}
               onRefreshChanges={() => { void refreshGitChanges(); }}
             />}
+            <div data-composer-follow-ups>
             {goalPreview && (
               <ComposerGoalBar key={goalPreview.revision} goal={goalPreview} onToggle={onToggleGoal} onEdit={onEditGoal} onRemove={onRemoveGoal} />
             )}
             <FollowUpPanel sessionId={sessionId} />
+            </div>
             <Composer
+              queueEdit={queueEdit}
               submissionScope={sessionId}
               value={value}
               onChange={setValue}

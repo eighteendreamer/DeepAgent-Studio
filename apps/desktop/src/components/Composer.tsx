@@ -2,7 +2,7 @@ import { HoverInfo } from "./ui/HoverInfo";
 import { GoalTarget } from "./GoalTarget";
 import { useState, useRef, useEffect, useCallback, useLayoutEffect, useMemo, useId } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { Brain, BrainCircuit, Check, ChevronDown, CircleAlert, Feather, Hand, Lightbulb, Layers, ListChecks, Loader2, Puzzle, ShieldHalf, Sparkles } from "lucide-react";
+import { Brain, BrainCircuit, Check, ChevronDown, CircleAlert, Feather, Hand, Lightbulb, Layers, ListChecks, Loader2, Pencil, Puzzle, ShieldHalf, Sparkles, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ContextCapacityIndicator } from "./ContextCapacityIndicator";
 import { ComposerSuggestPanel } from "./ComposerSuggestPanel";
@@ -21,6 +21,7 @@ import { MENU_ITEM_ATTR, SlidingMenuList } from "./ui/SlidingMenuList";
 import { Button } from "./shadcn/button";
 import { loadComposerPreferences, useComposerPreferences } from "./composerPreferences";
 import { composerEnterAction, isProtectedLongPrompt, type FollowUpBehavior } from "./composerSendPolicy";
+import type { ComposerQueueEdit } from "./useFollowUpEditor";
 import { cn } from "./shadcn/utils";
 import {
   PLUGINS_CHANGED_EVENT,
@@ -182,6 +183,7 @@ function findActiveAtToken(value: string, cursor: number): AtToken | null {
 }
 
 interface Props {
+  queueEdit?: ComposerQueueEdit;
   submissionScope?: string | null;
   /** Reuse the main editor with only model selection for remote conversations. */
   controls?: "full" | "model-only";
@@ -222,6 +224,7 @@ interface Props {
 }
 
 export function Composer({
+  queueEdit,
   submissionScope,
   controls = "full",
   value,
@@ -290,6 +293,14 @@ export function Composer({
   const [selectionRange, setSelectionRange] = useState<SelectionRange | null>(null);
   const [editorFocused, setEditorFocused] = useState(false);
   const pendingDraftValueRef = useRef(value);
+  const previousQueueEdit = useRef<string | null>(null);
+  useEffect(() => {
+    const previous = previousQueueEdit.current;
+    previousQueueEdit.current = queueEdit?.id ?? null;
+    if (!previous && !queueEdit) return;
+    const frame = requestAnimationFrame(() => textareaRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [queueEdit?.id, submissionScope]);
   // Skill registry mirror, used to populate slash candidates (Channel C v1).
   // Reloads on `SETTINGS_CHANGED_EVENT` so install/uninstall mid-session is
   // reflected without a chat-page refresh.
@@ -560,14 +571,14 @@ export function Composer({
 
   useLayoutEffect(() => {
     resizeTextarea();
-  }, [draftValue, resizeTextarea, slashPrefix]);
+  }, [draftValue, resizeTextarea, slashPrefix, queueEdit?.text]);
 
   // The mirror lays out the chip at its natural width. Reserve exactly that
   // space on the textarea's first line so wrapped arguments stay aligned.
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
     const chip = slashChipRef.current;
-    if (!textarea || !chip || !slashPrefix) return;
+    if (queueEdit || !textarea || !chip || !slashPrefix) return;
     const syncIndent = () => {
       textarea.style.textIndent = `${chip.getBoundingClientRect().width}px`;
     };
@@ -578,7 +589,7 @@ export function Composer({
       observer.disconnect();
       textarea.style.removeProperty("text-indent");
     };
-  }, [slashPrefix]);
+  }, [slashPrefix, queueEdit?.id]);
 
   // Width is the other input to the measurement, and it changes without
   // touching the draft: window resize, sidebar toggle, moving the window to a
@@ -955,6 +966,10 @@ export function Composer({
     : Boolean(draftText || attachments.length || selectedSkills.length || selectedMentions.length);
 
   const submitWithAttachments = async (delivery?: FollowUpBehavior) => {
+    if (queueEdit) {
+      if (!queueEdit.pending && queueEdit.text.trim()) await queueEdit.onSave(queueEdit.text);
+      return;
+    }
     if (followUpLock.current || !composerPreferences.ready) return;
     if (!hasComposerContent) return;
     if (attachmentsBlocked) return;
@@ -1496,6 +1511,14 @@ export function Composer({
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (queueEdit) {
+      if (e.nativeEvent.isComposing) return;
+      if (e.key === "Escape") { e.preventDefault(); void queueEdit.onCancel(); return; }
+      const action = composerEnterAction({ key: e.key, text: queueEdit.text, protection: composerPreferences.preferences.long_text_protection,
+        busy: false, behavior: "queue", ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey });
+      if (action === "send") { e.preventDefault(); void submitWithAttachments(); }
+      return;
+    }
     if (e.nativeEvent.isComposing) return;
     if (atOpen && e.key === "ArrowDown") {
       e.preventDefault();
@@ -1570,10 +1593,10 @@ export function Composer({
         data-message-composer-surface
         className="flex flex-col overflow-visible rounded-[24px] shadow-[0_8px_24px_rgba(31,38,48,0.09)] focus-within:shadow-[0_10px_30px_rgba(31,38,48,0.13)]"
         onDragOver={(event) => event.preventDefault()}
-        onDrop={fullControls ? onDrop : undefined}
+        onDrop={queueEdit ? (event) => event.preventDefault() : fullControls ? onDrop : undefined}
       >
         <div className="relative flex w-full flex-col p-3.5 pb-2.5">
-      {fullControls && <ComposerSuggestPanel
+      {fullControls && !queueEdit && <ComposerSuggestPanel
         id={`${suggestId}-at`}
         open={atOpen}
         sections={atSections}
@@ -1605,7 +1628,7 @@ export function Composer({
           </div>
         )}
       />}
-      {fullControls && <ComposerSuggestPanel
+      {fullControls && !queueEdit && <ComposerSuggestPanel
         id={`${suggestId}-slash`}
         open={slashOpen}
         sections={slashSections}
@@ -1643,7 +1666,10 @@ export function Composer({
           </div>
         )}
       />}
-      <ComposerAttachmentList attachments={attachments} onRemove={removeAttachment} />
+      {!queueEdit && <ComposerAttachmentList attachments={attachments} onRemove={removeAttachment} />}
+      {queueEdit && queueEdit.attachmentNames.length > 0 && <div className="mb-2 flex flex-wrap gap-1.5 text-xs text-text-secondary">
+        {queueEdit.attachmentNames.map((name, index) => <span key={index} className="rounded-md bg-hover-bg px-2 py-1">{name}</span>)}
+      </div>}
 
       <div className="relative w-full">
         <div
@@ -1654,13 +1680,15 @@ export function Composer({
           style={{
             minHeight: `${COMPOSER_TEXTAREA_MIN_HEIGHT}px`,
             maxHeight: `${textareaMaxHeight}px`,
+            visibility: queueEdit ? "hidden" : undefined,
           }}
         >
-          {mirrorContent}
+          {queueEdit ? queueEdit.text : mirrorContent}
         </div>
         <textarea
           ref={textareaRef}
-          readOnly={submittingFollowUp}
+          data-queue-edit={queueEdit ? "true" : undefined}
+          readOnly={submittingFollowUp || queueEdit?.pending}
           aria-label={committedSlash ? `${editorPlaceholder} (${committedSlash.prefix.trimEnd()})` : editorPlaceholder}
           aria-autocomplete="list"
           aria-controls={atOpen ? `${suggestId}-at` : slashOpen ? `${suggestId}-slash` : undefined}
@@ -1671,20 +1699,22 @@ export function Composer({
           style={{
             minHeight: `${COMPOSER_TEXTAREA_MIN_HEIGHT}px`,
             maxHeight: `${textareaMaxHeight}px`,
+            color: queueEdit ? "var(--theme-fg, #1f2937)" : undefined,
+            caretColor: queueEdit ? "var(--theme-fg, #1f2937)" : undefined,
           }}
           placeholder={editorPlaceholder}
-          value={editorValue}
-          onChange={handleEditorChange}
-          onPaste={onPaste}
-          onCopy={handleCopy}
-          onCut={handleCut}
+          value={queueEdit ? queueEdit.text : editorValue}
+          onChange={queueEdit ? event => queueEdit.onChange(event.target.value) : handleEditorChange}
+          onPaste={queueEdit ? undefined : onPaste}
+          onCopy={queueEdit ? undefined : handleCopy}
+          onCut={queueEdit ? undefined : handleCut}
           onKeyDown={onKeyDown}
-          onSelect={syncCursorFromTextarea}
-          onClick={syncCursorFromTextarea}
-          onKeyUp={syncCursorFromTextarea}
+          onSelect={queueEdit ? undefined : syncCursorFromTextarea}
+          onClick={queueEdit ? undefined : syncCursorFromTextarea}
+          onKeyUp={queueEdit ? undefined : syncCursorFromTextarea}
           onFocus={() => {
             setEditorFocused(true);
-            syncCursorFromTextarea();
+            if (!queueEdit) syncCursorFromTextarea();
           }}
           onBlur={() => {
             setEditorFocused(false);
@@ -1698,11 +1728,15 @@ export function Composer({
         />
       </div>
 
-      {composerPreferences.ready && isProtectedLongPrompt(draftText, composerPreferences.preferences.long_text_protection) &&
+      {composerPreferences.ready && isProtectedLongPrompt(queueEdit ? queueEdit.text : draftText, composerPreferences.preferences.long_text_protection) &&
         <div role="status" className="mt-1 text-xs text-text-secondary">{t("composer.longTextSendHint")}</div>}
       <div className="composer-toolbar mt-2.5 flex h-8 items-center gap-3">
         <div className="composer-primary-tools flex min-w-0 flex-1 items-center gap-1.5 overflow-visible">
-          {fullControls && <>
+          {queueEdit && <>
+            <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-text-base"><Pencil className="size-3.5" />编辑第 {queueEdit.position} 条</span>
+            <HoverInfo content="取消编辑"><Button size="icon" variant="ghost" aria-label="取消编辑" disabled={queueEdit.pending} onClick={() => void queueEdit.onCancel()} className="size-6"><X className="size-3.5" /></Button></HoverInfo>
+          </>}
+          {fullControls && !queueEdit && <>
           <input
             ref={fileInputRef}
             type="file"
@@ -1880,8 +1914,8 @@ export function Composer({
           <div className="relative flex h-8 items-center" ref={dropdownRef}>
             <ModelThinkingSelector
               modelOnly={!fullControls}
-              open={isModelDropdownOpen}
-              disabled={busy && !onStop}
+              open={!queueEdit && isModelDropdownOpen}
+              disabled={!!queueEdit || (busy && !onStop)}
               switching={switching}
               models={modelOptions}
               thinkingLevels={modelOptions.find((model) => model.id === selectedModel)?.thinkingLevels}
@@ -1910,31 +1944,31 @@ export function Composer({
             onClick={() => onStop()} className="h-8 w-8 shrink-0">
             <FontAwesomeIcon icon={["fas", "stop"]} className="text-[11px]" />
           </Button></HoverInfo>}
-          <HoverInfo content={busy && onFollowUp ? composerPreferences.preferences.follow_up_behavior === "queue" ? "排队发送" : "引导当前任务" : busy ? t(stopping ? "composer.stopping" : "composer.stop") : undefined}><button
+          <HoverInfo content={queueEdit ? "发送并回到原位" : busy && onFollowUp ? composerPreferences.preferences.follow_up_behavior === "queue" ? "排队发送" : "引导当前任务" : busy ? t(stopping ? "composer.stopping" : "composer.stop") : undefined}><button
             onClick={() => {
-              if (busy && !onFollowUp) {
+              if (!queueEdit && busy && !onFollowUp) {
                 onStop?.();
               } else {
                 submitWithAttachments();
               }
             }}
-            disabled={submittingFollowUp || (busy && !onFollowUp ? !onStop || stopping : !composerPreferences.ready || !hasComposerContent || attachmentsBlocked)}
-            aria-label={busy && onFollowUp ? composerPreferences.preferences.follow_up_behavior === "queue" ? "排队发送" : "引导当前任务" : busy ? t(stopping ? "composer.stopping" : "composer.stop") : t("composer.send")}
+            disabled={queueEdit ? queueEdit.pending || !queueEdit.text.trim() : submittingFollowUp || (busy && !onFollowUp ? !onStop || stopping : !composerPreferences.ready || !hasComposerContent || attachmentsBlocked)}
+            aria-label={queueEdit ? "发送并回到原位" : busy && onFollowUp ? composerPreferences.preferences.follow_up_behavior === "queue" ? "排队发送" : "引导当前任务" : busy ? t(stopping ? "composer.stopping" : "composer.stop") : t("composer.send")}
 
             className={cn(
               "composer-send-btn",
-              busy && !onFollowUp
+              !queueEdit && busy && !onFollowUp
                 ? onStop
                   ? "composer-send-btn--stop"
                   : "composer-send-btn--idle"
-                : hasComposerContent
+                : queueEdit ? queueEdit.text.trim() ? "composer-send-btn--ready" : "composer-send-btn--idle" : hasComposerContent
                   ? mode === "plan"
                     ? "composer-send-btn--plan"
                     : "composer-send-btn--ready"
                   : "composer-send-btn--idle",
             )}
           >
-            {submittingFollowUp || stopping
+            {submittingFollowUp || queueEdit?.pending || stopping
               ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
               : <FontAwesomeIcon icon={busy && !onFollowUp ? ["fas", "stop"] : ["fas", "arrow-up"]} className="text-[11px]" />}
           </button></HoverInfo>

@@ -20,8 +20,24 @@ pub struct FollowUpRequest {
     pub initial_plan_mode: bool,
     pub goal_input: Option<crate::goal_mode::GoalRunInput>,
     pub overrides: HarnessRunOverrides,
+    /// Exact editable text and its execution context, kept separate from UI metadata.
+    pub editor: Option<FollowUpEditor>,
     /// The UI's original text and attachment references, never execution authority.
     pub display: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FollowUpEditor {
+    pub prefix: String,
+    pub text: String,
+    pub suffix: String,
+}
+
+impl FollowUpEditor {
+    fn prompt(&self) -> String {
+        format!("{}{}{}", self.prefix, self.text, self.suffix)
+    }
 }
 
 impl FollowUpRequest {
@@ -121,6 +137,15 @@ impl ChatService {
         if serde_json::to_vec(&request)?.len() > 1024 * 1024 {
             return Err(CoreError::invalid("pending input exceeds 1 MiB"));
         }
+        if request
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.prompt() != request.prompt)
+        {
+            return Err(CoreError::invalid(
+                "pending input text does not match its context",
+            ));
+        }
         if !matches!(
             request.env_mode.as_deref(),
             None | Some("local") | Some("remote")
@@ -191,6 +216,62 @@ impl ChatService {
             Ok(())
         })
     }
+    pub fn begin_follow_up_edit(&self, session: &str, id: &str) -> Result<()> {
+        self.edit_follow_ups(session, |queue| {
+            if queue
+                .items
+                .iter()
+                .any(|item| item.state == "editing" && item.request.id != id)
+            {
+                return Err(CoreError::invalid("请先完成当前消息的编辑"));
+            }
+            let item = queue
+                .items
+                .iter_mut()
+                .find(|item| item.request.id == id)
+                .ok_or_else(|| CoreError::not_found("queued input"))?;
+            if !matches!(item.state.as_str(), "queued" | "editing") {
+                return Err(CoreError::invalid("消息已派发，无法撤回编辑"));
+            }
+            if item.request.editor.is_none() {
+                let text = item.request.display["text"]
+                    .as_str()
+                    .unwrap_or(&item.request.prompt);
+                let text = text.trim();
+                // Old queues have no template. Only recover an unambiguous exact text span.
+                let matches: Vec<_> = item.request.prompt.match_indices(text).collect();
+                if text.is_empty() || matches.len() != 1 {
+                    return Err(CoreError::invalid(
+                        "旧消息的输入内容无法还原，请移除后重新发送",
+                    ));
+                }
+                let start = matches[0].0;
+                item.request.editor = Some(FollowUpEditor {
+                    prefix: item.request.prompt[..start].into(),
+                    text: text.into(),
+                    suffix: item.request.prompt[start + text.len()..].into(),
+                });
+            }
+            item.state = "editing".into();
+            Ok(())
+        })
+    }
+
+    pub fn cancel_follow_up_edit(&self, session: &str, id: &str) -> Result<()> {
+        self.edit_follow_ups(session, |queue| {
+            let item = queue
+                .items
+                .iter_mut()
+                .find(|item| item.request.id == id)
+                .ok_or_else(|| CoreError::not_found("editing input"))?;
+            if item.state != "editing" {
+                return Err(CoreError::invalid("消息已不在编辑状态"));
+            }
+            item.state = "queued".into();
+            Ok(())
+        })
+    }
+
     pub fn edit_follow_up(&self, session: &str, id: &str, prompt: &str) -> Result<()> {
         if prompt.trim().is_empty() || prompt.len() > 1024 * 1024 {
             return Err(CoreError::invalid("invalid pending input text"));
@@ -201,18 +282,31 @@ impl ChatService {
                 .iter_mut()
                 .find(|item| item.request.id == id)
                 .ok_or_else(|| CoreError::not_found("pending input"))?;
-            if item.state != "queued" {
-                return Err(CoreError::invalid(
-                    "input already dispatched; inspect its run before retrying",
-                ));
+            if item.state != "editing" {
+                return Err(CoreError::invalid("消息已不在编辑状态，请刷新队列"));
             }
-            item.request.prompt = prompt.to_string();
-            item.request.display["text"] = serde_json::Value::String(prompt.to_string());
+            let editor = item
+                .request
+                .editor
+                .as_mut()
+                .ok_or_else(|| CoreError::invalid("missing input text context"))?;
+            editor.text = prompt.trim().to_string();
+            item.request.prompt = editor.prompt();
+            item.request.display["text"] = serde_json::Value::String(editor.text.clone());
+            if let Some(crate::goal_mode::GoalRunInput::Start { objective }) =
+                &mut item.request.goal_input
+            {
+                *objective = editor.text.clone();
+            }
+            item.state = "queued".into();
             Ok(())
         })
     }
     pub fn guide_follow_up(&self, session: &str, id: &str) -> Result<()> {
         self.edit_follow_ups(session, |queue| {
+            if queue.items.iter().any(|item| item.state == "editing") {
+                return Err(CoreError::invalid("请先完成当前消息的编辑"));
+            }
             let index = queue
                 .items
                 .iter()
@@ -271,7 +365,7 @@ impl ChatService {
                 || queue
                     .items
                     .iter()
-                    .any(|item| matches!(item.state.as_str(), "failed" | "uncertain"))
+                    .any(|item| matches!(item.state.as_str(), "failed" | "uncertain" | "editing"))
             {
                 return Ok(None);
             }

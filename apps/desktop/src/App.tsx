@@ -1621,9 +1621,11 @@ export function App() {
       if (continueId && (followUpBehavior !== undefined || activeRunIdsRef.current.has(continueId))) {
         try {
           const goal = mentions.find(mention => mention.kind === "goal");
+          const queuedPrompt = buildPromptWithAttachments(promptText, attachments.filter(item => item.kind !== "image"));
           await submitFollowUp(continueId, {
             id: followUpId ?? globalThis.crypto.randomUUID(),
-            prompt: buildPromptWithAttachments(promptText, attachments.filter(item => item.kind !== "image")),
+            prompt: queuedPrompt,
+            editor: { prefix: promptText.slice(0, promptText.length - trimmedText.length), text: trimmedText, suffix: queuedPrompt.slice(promptText.length) },
             behavior: followUpBehavior ?? useComposerPreferences.getState().preferences.follow_up_behavior,
             target_run_id: activeRunIdsRef.current.get(continueId),
             env_mode: effectiveEnvMode, connection_id: effectiveConnectionId,

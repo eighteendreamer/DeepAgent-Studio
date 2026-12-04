@@ -102,6 +102,7 @@ fn queued_edits_are_session_scoped_and_failed_turns_pause_delivery() {
     )
     .unwrap();
     assert!(chat.follow_up_queue(&other).unwrap().items.is_empty());
+    chat.begin_follow_up_edit(&first, "a").unwrap();
     chat.edit_follow_up(&first, "a", "after").unwrap();
     assert_eq!(
         chat.follow_up_queue(&first).unwrap().items[0]
