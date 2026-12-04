@@ -53,7 +53,7 @@ export function FollowUpPanel({ sessionId }: { sessionId?: string | null }) {
           <span className="w-4 shrink-0 text-center tabular-nums text-text-secondary">{index + 1}</span>
           <HoverInfo content={item.request.display?.text || item.request.prompt}><span className="min-w-0 flex-1 truncate" tabIndex={0}>{item.request.display?.text || item.request.prompt}</span></HoverInfo>
           {(item.state === "uncertain" || item.state === "failed") && <HoverInfo content={item.error || "请检查会话后重试"}><span className="follow-up-warning" tabIndex={0}><CircleAlert />{item.state === "uncertain" ? "待确认" : "未完成"}</span></HoverInfo>}
-          {item.state === "dispatching" && <HoverInfo content="执行中"><Loader2 aria-label="执行中" className="size-3.5 animate-spin" /></HoverInfo>}
+          {item.state === "dispatching" && <HoverInfo content="执行中"><span role="img" aria-label="执行中" className="flex size-6 shrink-0 items-center justify-center overflow-hidden"><Loader2 aria-hidden="true" className="size-3.5 animate-spin" /></span></HoverInfo>}
           {item.state === "queued" && <>
             <Action label="编辑这条消息" disabled={pending || editing} onClick={() => void act({ type: "begin_edit", id: item.request.id })}><Pencil /></Action>
             <Action label="立即引导" disabled={pending || editing} onClick={() => void act({ type: "guide", id: item.request.id })}><ArrowUpRight /></Action>

@@ -21,7 +21,7 @@
 /* Goal and pending input share one compact strip behind the composer. */
 [data-follow-up-strip] { position: relative; margin: 0 12px -12px; border: 1px solid var(--theme-border, #e5e7eb); border-bottom: 0; border-radius: 16px 16px 0 0; background: var(--theme-hover, #f3f4f6); padding: 3px 12px 16px; font-size: 12px; color: var(--theme-fg, #1f2937); }
 .follow-up-heading { display: flex; align-items: center; gap: 8px; height: 28px; }
-.follow-up-rows { max-height: 112px; overflow-y: auto; overscroll-behavior: contain; }
+.follow-up-rows { max-height: 112px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
 .follow-up-row { display: flex; align-items: center; gap: 8px; height: 28px; }
 .follow-up-action { width: 24px; height: 24px; min-height: 0; padding: 0; border-radius: 6px; color: var(--theme-text-secondary, #6b7280); }
 .follow-up-action svg { width: 14px; height: 14px; }
