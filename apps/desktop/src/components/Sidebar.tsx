@@ -30,6 +30,7 @@ import {
 import type { Project, SessionSummary } from "../types";
 
 const sessionKey = (session: SessionSummary) => session.id;
+const PROJECT_CHAT_PREVIEW_LIMIT = 5;
 
 interface Props {
   sessions: SessionSummary[];
@@ -204,6 +205,7 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
   }, [projects]);
 
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>(() => readExpandedProjects());
+  const [showAllProjectChats, setShowAllProjectChats] = useState<Record<string, boolean>>({});
   const [projectsCollapsed, setProjectsCollapsed] = useState<boolean>(readProjectsCollapsed);
   const [recentCollapsed, setRecentCollapsed] = useState<boolean>(readRecentCollapsed);
 
@@ -402,6 +404,9 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
 
   const renderProjectGroup = (proj: string, projSessions: SessionSummary[]) => {
     const isExpanded = expandedProjects[proj];
+    const projectKey = nameToPath[proj] ?? proj;
+    const showAll = showAllProjectChats[projectKey] ?? false;
+    const visibleSessions = showAll ? projSessions : projSessions.slice(0, PROJECT_CHAT_PREVIEW_LIMIT);
     const project = projectByName[proj];
     const isProjectPinned = project?.pinned ?? false;
     return (
@@ -493,7 +498,15 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
             {projSessions.length === 0 ? (
               <div className="pl-[34px] py-1 text-[13px] text-text-secondary">{t("sidebar.noChats")}</div>
             ) : (
-              renderSessionList(projSessions, `project:${proj}`)
+              renderSessionList(visibleSessions, `project:${proj}`)
+            )}
+            {projSessions.length > PROJECT_CHAT_PREVIEW_LIMIT && (
+              <Button variant="ghost" size="sm"
+                className="h-7 w-full justify-start rounded-md pl-[34px] pr-2.5 text-[13px] font-normal"
+                aria-expanded={showAll}
+                onClick={() => setShowAllProjectChats((prev) => ({ ...prev, [projectKey]: !prev[projectKey] }))}>
+                {showAll ? t("sidebar.showFewerChats") : t("sidebar.showAllChats")}
+              </Button>
             )}
           </div>
         )}
