@@ -51,6 +51,8 @@ button, textarea { font-family: inherit; }
 .composer-tools > .strip-action:last-child { background: #33363d; color: white; }
 .permission, .model { height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 20px; font-size: 12px; white-space: nowrap; }
 .permission { color: #b54a11; background: #fbefe7; }
+.editing-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+.editing-label svg { width: 13px; height: 13px; }
 .permission svg { width: 13px; height: 13px; }
 .permission svg:last-child, .model svg { width: 11px; height: 11px; }
 .model { background: #f4f4f5; font-weight: 500; }
