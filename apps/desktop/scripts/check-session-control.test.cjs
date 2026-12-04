@@ -5,6 +5,50 @@ const path = require("node:path");
 const test = require("node:test");
 const ts = require("typescript");
 
+function completionFixture(activeRun = "finished-run") {
+  const file = path.resolve(__dirname, "../src/App.tsx");
+  const ast = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let expression;
+  function visit(node) {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+      && node.expression.name.text === "listen" && node.arguments[0]?.text === "session://completed") expression = node.arguments[1].getText(ast);
+    ts.forEachChild(node, visit);
+  }
+  visit(ast); assert.ok(expression);
+  const activeRunIdsRef = { current: new Map([["session", activeRun]]) };
+  const activeRunMissesRef = { current: new Map([["session", 1]]) };
+  const activeRunUpdatedAtRef = { current: new Map([["session", 12]]) };
+  let running = new Set(["session"]);
+  const bindings = {
+    activeRunIdsRef, activeRunMissesRef, activeRunUpdatedAtRef,
+    setRunningSessionIds: update => { running = update(running); },
+    visibleSessionIdRef: { current: null }, refreshSessionGoal() {},
+    setQuestionsBySession: update => update({}), clearQuestionSession: value => value,
+    refreshSessions() {},
+  };
+  const compiled = ts.transpileModule(`return (${expression});`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const handler = new Function(...Object.keys(bindings), compiled)(...Object.values(bindings));
+  return { handler, activeRunIdsRef, activeRunMissesRef, activeRunUpdatedAtRef, running: () => running };
+}
+
+test("completion clears the execution lookup together with the visible busy state", () => {
+  for (const status of ["completed", "failed", "cancelled"]) {
+    const f = completionFixture();
+    f.handler({ payload: { session_id: "session", run_id: "finished-run", status } });
+    assert.equal(f.running().has("session"), false);
+    assert.equal(f.activeRunIdsRef.current.has("session"), false, "an idle composer must not route the next send into the previous run's queue");
+    assert.equal(f.activeRunMissesRef.current.has("session"), false);
+    assert.equal(f.activeRunUpdatedAtRef.current.has("session"), false);
+  }
+});
+
+test("a predecessor completion cannot clear its replacement run", () => {
+  const f = completionFixture("replacement");
+  f.handler({ payload: { session_id: "session", run_id: "finished-run", status: "cancelled" } });
+  assert.equal(f.activeRunIdsRef.current.get("session"), "replacement");
+  assert.equal(f.running().has("session"), true);
+});
+
 function callback(bindings, name = "onRewindSession") {
   const file = path.resolve(__dirname, "../src/App.tsx");
   const ast = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);

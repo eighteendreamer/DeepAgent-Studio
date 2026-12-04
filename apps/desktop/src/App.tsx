@@ -1270,6 +1270,9 @@ export function App() {
             (!activeRunIdsRef.current.has(payload.session_id) ||
               activeRunIdsRef.current.get(payload.session_id) === payload.run_id)
           ) {
+            activeRunIdsRef.current.delete(payload.session_id);
+            activeRunMissesRef.current.delete(payload.session_id);
+            activeRunUpdatedAtRef.current.delete(payload.session_id);
             setRunningSessionIds((prev) => {
               const next = new Set(prev);
               next.delete(payload.session_id as string);

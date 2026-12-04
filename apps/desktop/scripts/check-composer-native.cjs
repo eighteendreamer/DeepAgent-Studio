@@ -12,6 +12,7 @@ const data = fs.mkdtempSync(path.join(root, 'fixture-data-'));
 const port = Number(process.env.DEEPAGENT_TEST_CDP_PORT || 16475);
 const model = 'composer-fixture';
 const holds = new Map(), seen = [], errors = [], pageErrors = [];
+const queueLayouts = [];
 let serial = 0, app, browser, page, session, sessionQueue;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(fn, timeout = 30000) {
@@ -136,20 +137,62 @@ server.listen(0, '127.0.0.1', async () => {
     assert(seen.indexOf('queued-edited') < seen.indexOf('queued-two'));
     console.log('PASS durable queue, edit, pause, reload and ordered single execution');
 
+    await page.locator('.composer-send-btn[aria-label="发送"]').waitFor();
+    await send('hold-capacity'); await until(() => holds.has('hold-capacity'));
+    assert.equal((await queue()).items.length, 0, 'sending after completion must start a normal turn, without a stale pending entry');
     await invoke('follow_up_control', { sessionId: session, action: { type: 'pause' } });
-    for (let index = 0; index < 8; index++) {
-      await invoke('follow_up_submit', { sessionId: session, request: { id: `layout-${index}`, prompt: `layout-message-${index}`, display: { text: `第 ${index + 1} 条待发送消息` } } });
-    }
     const list = panel.locator('.follow-up-rows');
-    await until(async () => await panel.locator('[data-follow-up-id]').count() === 8);
-    const bounds = await list.evaluate(node => ({ height: node.clientHeight, scrollHeight: node.scrollHeight }));
-    assert.equal(bounds.height, 112); assert.equal(bounds.scrollHeight, 224);
+    const rows = panel.locator('[data-follow-up-id]');
+    for (let count = 1; count <= 32; count++) {
+      await send(`queued-ui-${count}`, '排队发送');
+      await until(async () => (await queue()).items.length === count && await rows.count() === count);
+      if ([1, 4, 8, 32].includes(count)) {
+        const bounds = await list.evaluate(node => ({ height: node.clientHeight, scrollHeight: node.scrollHeight, width: node.clientWidth, scrollWidth: node.scrollWidth }));
+        assert.equal(bounds.height, Math.min(count, 4) * 28); assert.equal(bounds.scrollHeight, count * 28);
+        assert(bounds.scrollWidth <= bounds.width + 1, 'the queue must not overflow horizontally');
+        queueLayouts.push({ count, ...bounds });
+        await panel.screenshot({ path: path.join(root, `queue-${count}.png`) });
+      }
+      if (count === 8) {
+        const parentScroll = () => page.locator('[data-chat-scroll]').evaluateAll(nodes => nodes.map(node => node.scrollTop));
+        const beforeScroll = await parentScroll();
+        await list.hover(); await page.mouse.wheel(0, 300);
+        await until(() => list.evaluate(node => node.scrollTop >= node.scrollHeight - node.clientHeight - 1));
+        const eighthVisible = await rows.last().evaluate(node => {
+          const row = node.getBoundingClientRect(), box = node.parentElement.getBoundingClientRect();
+          return row.top >= box.top - 1 && row.bottom <= box.bottom + 1;
+        });
+        assert(eighthVisible, 'the eighth queued message must be reachable by real mouse-wheel scrolling');
+        assert.deepEqual(await parentScroll(), beforeScroll, 'wheel scrolling must remain inside the queue');
+        await panel.screenshot({ path: path.join(root, 'queue-8-scrolled.png') });
+      }
+    }
+    await send('queue-overflow', '排队发送');
+    await until(async () => await editor.inputValue() === 'queue-overflow' && await page.locator('.composer-send-btn').isEnabled());
+    assert.equal((await queue()).items.length, 32);
+    await page.getByText(/pending input queue is full/).first().waitFor();
+    const middleId = (await queue()).items[15].request.id;
+    await rows.nth(15).getByRole('button', { name: '编辑这条消息', exact: true }).click();
+    await until(async () => await editor.inputValue() === 'queued-ui-16');
+    await editor.fill('edited-ui-middle');
+    await page.getByRole('button', { name: '发送并回到原位', exact: true }).click();
+    await until(async () => await editor.inputValue() === 'queue-overflow');
+    assert.equal((await queue()).items[15].request.id, middleId);
+    assert.equal((await queue()).items[15].request.prompt, 'edited-ui-middle');
+    await rows.first().getByRole('button', { name: '移除这条消息', exact: true }).click();
+    await until(async () => (await queue()).items.length === 31);
+    await send('queue-overflow', '排队发送');
+    await until(async () => (await queue()).items.length === 32 && await editor.inputValue() === '');
+    assert.equal((await queue()).items.at(-1).request.prompt, 'queue-overflow');
     await panel.getByRole('button', { name: '收起待发送消息', exact: true }).click();
     assert.equal(await panel.locator('[data-follow-up-id]').count(), 0);
     await panel.getByRole('button', { name: '展开待发送消息', exact: true }).click();
-    for (let index = 0; index < 8; index++) await invoke('follow_up_control', { sessionId: session, action: { type: 'remove', id: `layout-${index}` } });
+    const cleanupIds = (await queue()).items.map(item => item.request.id);
+    for (const id of cleanupIds) await invoke('follow_up_control', { sessionId: session, action: { type: 'remove', id } });
+    holds.get('hold-capacity')(); await until(noActive);
     await invoke('follow_up_control', { sessionId: session, action: { type: 'resume' } });
-    console.log('PASS compact rows, four-row viewport and collapse in the production UI');
+    assert(!seen.some(text => text.startsWith('queued-ui-') || text === 'edited-ui-middle' || text === 'queue-overflow'));
+    console.log('PASS UI submission at 1/4/8/32 items, wheel scrolling, middle edit, capacity rejection, draft retry and collapse');
 
     await invoke('update_composer_settings', { patch: { long_text_protection: true } });
     await editor.fill('x'.repeat(1000));
@@ -191,7 +234,7 @@ server.listen(0, '127.0.0.1', async () => {
     assert.equal(await general.getByRole('button', { name: '引导', exact: true }).getAttribute('aria-pressed'), 'true');
     await page.screenshot({ path: path.join(root, 'restarted-settings.png') });
     assert.deepEqual(errors, []); assert.deepEqual(pageErrors, []);
-    fs.writeFileSync(path.join(root, 'evidence.json'), JSON.stringify({ preferences, sessionQueue, seen, pageErrors, queueReload: true, longTextKeyboard: true, guideReplacement: true, restartPaused: true, restoredSettingsUi: true, composerEditWithoutDialog: true, editRestoresDraft: true, editBlocksDispatch: true, compactFourRowViewport: true, editingSurvivesRestart: true }, null, 2));
+    fs.writeFileSync(path.join(root, 'evidence.json'), JSON.stringify({ preferences, sessionQueue, seen, pageErrors, queueLayouts, queueCapacity: 32, wheelScroll: true, capacityRejectedDraftRetained: true, middleEditOriginalSlot: true, queueReload: true, longTextKeyboard: true, guideReplacement: true, restartPaused: true, restoredSettingsUi: true, composerEditWithoutDialog: true, editRestoresDraft: true, editBlocksDispatch: true, compactFourRowViewport: true, editingSurvivesRestart: true }, null, 2));
     console.log('PASS process restart: persisted settings restored in real UI; pending work retained and paused');
   } catch (error) {
     console.error(error); console.error('seen:', JSON.stringify(seen));
