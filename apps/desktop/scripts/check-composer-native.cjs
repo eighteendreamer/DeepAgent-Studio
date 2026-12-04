@@ -58,7 +58,7 @@ async function launch() {
   app = spawn(exe, [], { cwd: path.dirname(exe), env: { ...process.env, DEEPAGENT_DATA_ROOT: data, WEBVIEW2_USER_DATA_FOLDER: path.join(data, 'webview'), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: 'ignore' });
   await until(() => fetch(`http://127.0.0.1:${port}/json/version`).then(res => res.ok), 60000);
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-  page = await until(() => browser.contexts().flatMap(context => context.pages()).find(page => page.url().includes('tauri.localhost/') && !page.url().includes('splash') && !page.url().includes('pet')), 60000);
+  page = await until(() => browser.contexts().flatMap(context => context.pages()).find(page => /(?:tauri\.localhost|localhost:1420|127\.0\.0\.1:1420)\//.test(page.url()) && !page.url().includes('splash') && !page.url().includes('pet')), 60000);
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.waitForFunction(() => !!window.__TAURI_INTERNALS__?.invoke);
 }
@@ -96,6 +96,24 @@ server.listen(0, '127.0.0.1', async () => {
     }, { endpoint, model });
     await page.reload();
     await page.locator('.composer-textarea').waitFor({ timeout: 60000 });
+    if (process.env.DEEPAGENT_TEST_EXPECT_OLD_HOST === '1') {
+      await send('old-host-normal-message');
+      await until(() => seen.includes('old-host-normal-message'));
+      await page.getByText('重启应用以启用队列', { exact: true }).waitFor();
+      assert.equal(await page.getByRole('region', { name: '待发送消息' }).count(), 0);
+      assert.equal(await page.getByText(/Command .* not found/).count(), 0);
+      await until(() => page.locator('.composer-send-btn[aria-label="发送"]').isVisible());
+      await send('hold-old-host'); await until(() => holds.has('hold-old-host'));
+      await page.getByRole('button', { name: '停止', exact: true }).click();
+      await until(() => !holds.has('hold-old-host'));
+      assert.deepEqual(pageErrors, []);
+      await page.screenshot({ path: path.join(root, 'old-host-compatible.png') });
+      fs.writeFileSync(path.join(root, 'evidence.json'), JSON.stringify({ actualLegacyExecutable: exe, normalSend: true, stop: true, noMissingCommandToast: true, pageErrors }, null, 2));
+      console.log('PASS actual old host: ordinary chat and stop remain usable; unavailable queue has one restart notice');
+      return;
+    }
+    const baseline = await invoke('composer_initialize');
+    assert.equal(baseline.protocol_version, 1);
     await send('hold-queue'); await until(() => holds.has('hold-queue'));
     session = (await invoke('list_active_runs'))[0].session_id;
     await send('queued-one', '排队发送');

@@ -65,7 +65,7 @@ fn withdrawing_for_edit_blocks_delivery_and_restores_the_original_slot_and_conte
     chat.recover_follow_ups().unwrap();
     assert_eq!(
         chat.follow_up_queue(&session).unwrap().items[1].state,
-        "editing"
+        deepagent_app_core::chat_service::FollowUpState::Editing
     );
     chat.cancel_follow_up_edit(&session, "second").unwrap();
     let queue = chat.follow_up_queue(&session).unwrap();
@@ -108,7 +108,10 @@ fn legacy_edit_state_survives_reopening_and_ambiguous_text_is_not_rewritten() {
     chat.recover_follow_ups().unwrap();
     let queue = chat.follow_up_queue(&session).unwrap();
     assert!(queue.paused);
-    assert_eq!(queue.items[0].state, "editing");
+    assert_eq!(
+        queue.items[0].state,
+        deepagent_app_core::chat_service::FollowUpState::Editing
+    );
     assert_eq!(
         queue.items[0].request.editor.as_ref().unwrap().text,
         "original"
@@ -139,6 +142,73 @@ fn legacy_edit_state_survives_reopening_and_ambiguous_text_is_not_rewritten() {
     );
     assert_eq!(
         chat.follow_up_queue(&session).unwrap().items[1].state,
-        "queued"
+        deepagent_app_core::chat_service::FollowUpState::Queued
+    );
+}
+
+#[test]
+fn passive_claims_do_not_write_and_claims_are_not_run_receipts() {
+    use deepagent_app_core::chat_service::FollowUpState;
+    use deepagent_persistence::document_store::DocumentStore;
+    let dir = tempfile::tempdir().unwrap();
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let transport = Arc::new(MockTransport::default());
+    let settings = Arc::new(SettingsService::new(
+        db.clone(),
+        transport.clone(),
+        Arc::new(deepagent_app_core::secret_store::MemorySecretStore::new()),
+    ));
+    let chat = ChatService::new(db.clone(), settings, transport, dir.path().to_path_buf());
+    let session = chat.create_session(None).unwrap();
+    assert!(chat.claim_follow_up(&session).unwrap().is_none());
+    assert!(DocumentStore::new(&db)
+        .get("chat_follow_ups", &session)
+        .unwrap()
+        .is_none());
+    let request = FollowUpRequest {
+        id: "receipt".into(),
+        prompt: "input".into(),
+        ..Default::default()
+    };
+    let first = chat.enqueue_follow_up(&session, request.clone()).unwrap();
+    assert_eq!(
+        chat.enqueue_follow_up(&session, request.clone())
+            .unwrap()
+            .revision,
+        first.revision
+    );
+    let mut different = request;
+    different.display = serde_json::json!({"text":"different attachment or UI input"});
+    assert!(chat.enqueue_follow_up(&session, different).is_err());
+    let claimed = chat.claim_follow_up(&session).unwrap().unwrap();
+    let revision = chat.follow_up_queue(&session).unwrap().revision;
+    assert!(chat.claim_follow_up(&session).unwrap().is_none());
+    assert_eq!(chat.follow_up_queue(&session).unwrap().revision, revision);
+    assert!(chat
+        .acknowledge_follow_up_admission(&session, &claimed.id)
+        .is_err());
+    chat.admit_run(&claimed.run_id(), &session).unwrap();
+    chat.acknowledge_follow_up_admission(&session, &claimed.id)
+        .unwrap();
+    assert_eq!(
+        chat.follow_up_queue(&session).unwrap().items[0].state,
+        FollowUpState::Running
+    );
+    assert!(chat.remove_follow_up(&session, &claimed.id).is_err());
+    let other = chat.create_session(None).unwrap();
+    DocumentStore::new(&db)
+        .put(
+            "chat_follow_ups",
+            &other,
+            "invalid",
+            None,
+            deepagent_core::clock::Timestamp::from_millis(1),
+        )
+        .unwrap();
+    assert!(chat.recover_follow_up_session(&other).is_err());
+    chat.recover_follow_up_session(&session).unwrap();
+    assert_eq!(
+        chat.follow_up_queue(&session).unwrap().items[0].state,
+        FollowUpState::Uncertain
     );
 }

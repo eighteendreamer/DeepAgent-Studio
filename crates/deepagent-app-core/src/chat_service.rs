@@ -310,7 +310,9 @@ pub use deepagent_core::execution_config::ExecutionOverrides as HarnessRunOverri
 
 #[path = "chat_service/follow_up.rs"]
 mod follow_up;
-pub use follow_up::{FollowUpAdmission, FollowUpEntry, FollowUpQueue, FollowUpRequest};
+pub use follow_up::{
+    FollowUpAdmission, FollowUpEntry, FollowUpQueue, FollowUpRequest, FollowUpState,
+};
 
 type DesktopPetToolFactory = dyn Fn(Option<deepagent_core::message::MessageAttachment>) -> Arc<dyn deepagent_tools::Tool>
     + Send

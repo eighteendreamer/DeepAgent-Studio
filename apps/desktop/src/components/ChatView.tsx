@@ -19,6 +19,7 @@ import type {
 import { Composer } from "./Composer";
 import { FollowUpPanel } from "./FollowUpPanel";
 import { useFollowUpEditor } from "./useFollowUpEditor";
+import { loadComposerPreferences, useComposerPreferences } from "./composerPreferences";
 import { ComposerGoalBar, PlanReviewActions } from "./ConversationModeCards";
 import type { SessionGoal } from "../api";
 import { ComposerActivityBar } from "./ComposerActivityBar";
@@ -32,6 +33,7 @@ import { BottomPanelWorkbench } from "./BottomPanelWorkbench";
 import { WorkbenchWindowActions } from "./WorkbenchWindowActions";
 import { ChatSessionMenu, type SessionMenuOptions } from "./ChatSessionMenu";
 import { TintButton } from "./ui/TintButton";
+import { Button } from "./shadcn/button";
 import { message as toast } from "./message";
 import { useTranslation } from "react-i18next";
 import {
@@ -767,6 +769,7 @@ export function ChatView({
   const { t } = useTranslation();
   const [value, setValue] = useState("");
   const queueEdit = useFollowUpEditor(sessionId);
+  const inputRuntime = useComposerPreferences();
   const contextUsageFallbackTokens = useMemo(() => {
     // Scan backwards for the first message with a defined promptTokens value.
     // Use !== undefined to distinguish a legitimate 0 from missing usage data.
@@ -1318,6 +1321,10 @@ export function ChatView({
               onRefreshChanges={() => { void refreshGitChanges(); }}
             />}
             <div data-composer-follow-ups>
+            {(inputRuntime.status === "unsupported" || inputRuntime.status === "error") && <div className="flex h-7 items-center justify-end px-3 text-xs text-text-secondary" role="status">
+              <HoverInfo content={inputRuntime.error}><span>{inputRuntime.status === "unsupported" ? "重启应用以启用队列" : "队列暂不可用"}</span></HoverInfo>
+              {inputRuntime.status === "error" && <Button size="sm" variant="ghost" onClick={() => void loadComposerPreferences(true).catch(() => {})}>重试</Button>}
+            </div>}
             {goalPreview && (
               <ComposerGoalBar key={goalPreview.revision} goal={goalPreview} onToggle={onToggleGoal} onEdit={onEditGoal} onRemove={onRemoveGoal} />
             )}
@@ -1329,7 +1336,7 @@ export function ChatView({
               value={value}
               onChange={setValue}
               onSubmit={submit}
-              onFollowUp={onFollowUp ? (delivery, attachments, skills, mentions, text, requestId) => onFollowUp(text, attachments, skills, mentions, text, delivery, requestId) : undefined}
+              onFollowUp={inputRuntime.ready && onFollowUp ? (delivery, attachments, skills, mentions, text, requestId) => onFollowUp(text, attachments, skills, mentions, text, delivery, requestId) : undefined}
               placeholder={t("chatView.requestFollowUp")}
               busy={busy}
               onStop={onStop}

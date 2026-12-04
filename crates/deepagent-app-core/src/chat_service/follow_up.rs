@@ -49,8 +49,19 @@ impl FollowUpRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FollowUpEntry {
     pub request: FollowUpRequest,
-    pub state: String,
+    pub state: FollowUpState,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FollowUpState {
+    Queued,
+    Editing,
+    Dispatching,
+    Running,
+    Failed,
+    Uncertain,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -89,7 +100,12 @@ impl ChatService {
                 .map(decode)
                 .transpose()?
                 .unwrap_or_default();
+            let before = serde_json::to_string(&queue)?;
             let result = edit(&mut queue)?;
+            // Passive observations and refused claims never create or rewrite documents.
+            if before == serde_json::to_string(&queue)? {
+                return Ok(result);
+            }
             queue.revision = queue
                 .revision
                 .checked_add(1)
@@ -170,7 +186,7 @@ impl ChatService {
                 .iter()
                 .find(|item| item.request.id == request.id)
             {
-                if existing.request.prompt != request.prompt {
+                if serde_json::to_value(&existing.request)? != serde_json::to_value(&request)? {
                     return Err(CoreError::invalid(
                         "pending input id already used for different content",
                     ));
@@ -190,7 +206,7 @@ impl ChatService {
             }
             let item = FollowUpEntry {
                 request: request.clone(),
-                state: "queued".into(),
+                state: FollowUpState::Queued,
                 error: None,
             };
             if request.behavior == crate::settings::FollowUpBehavior::Guide {
@@ -221,7 +237,7 @@ impl ChatService {
             if queue
                 .items
                 .iter()
-                .any(|item| item.state == "editing" && item.request.id != id)
+                .any(|item| item.state == FollowUpState::Editing && item.request.id != id)
             {
                 return Err(CoreError::invalid("请先完成当前消息的编辑"));
             }
@@ -230,7 +246,7 @@ impl ChatService {
                 .iter_mut()
                 .find(|item| item.request.id == id)
                 .ok_or_else(|| CoreError::not_found("queued input"))?;
-            if !matches!(item.state.as_str(), "queued" | "editing") {
+            if !matches!(item.state, FollowUpState::Queued | FollowUpState::Editing) {
                 return Err(CoreError::invalid("消息已派发，无法撤回编辑"));
             }
             if item.request.editor.is_none() {
@@ -252,7 +268,7 @@ impl ChatService {
                     suffix: item.request.prompt[start + text.len()..].into(),
                 });
             }
-            item.state = "editing".into();
+            item.state = FollowUpState::Editing;
             Ok(())
         })
     }
@@ -264,10 +280,10 @@ impl ChatService {
                 .iter_mut()
                 .find(|item| item.request.id == id)
                 .ok_or_else(|| CoreError::not_found("editing input"))?;
-            if item.state != "editing" {
+            if item.state != FollowUpState::Editing {
                 return Err(CoreError::invalid("消息已不在编辑状态"));
             }
-            item.state = "queued".into();
+            item.state = FollowUpState::Queued;
             Ok(())
         })
     }
@@ -282,7 +298,7 @@ impl ChatService {
                 .iter_mut()
                 .find(|item| item.request.id == id)
                 .ok_or_else(|| CoreError::not_found("pending input"))?;
-            if item.state != "editing" {
+            if item.state != FollowUpState::Editing {
                 return Err(CoreError::invalid("消息已不在编辑状态，请刷新队列"));
             }
             let editor = item
@@ -298,19 +314,23 @@ impl ChatService {
             {
                 *objective = editor.text.clone();
             }
-            item.state = "queued".into();
+            item.state = FollowUpState::Queued;
             Ok(())
         })
     }
     pub fn guide_follow_up(&self, session: &str, id: &str) -> Result<()> {
         self.edit_follow_ups(session, |queue| {
-            if queue.items.iter().any(|item| item.state == "editing") {
+            if queue
+                .items
+                .iter()
+                .any(|item| item.state == FollowUpState::Editing)
+            {
                 return Err(CoreError::invalid("请先完成当前消息的编辑"));
             }
             let index = queue
                 .items
                 .iter()
-                .position(|item| item.request.id == id && item.state == "queued")
+                .position(|item| item.request.id == id && item.state == FollowUpState::Queued)
                 .ok_or_else(|| CoreError::not_found("queued input"))?;
             let mut item = queue.items.remove(index);
             item.request.behavior = crate::settings::FollowUpBehavior::Guide;
@@ -322,11 +342,13 @@ impl ChatService {
     }
     pub fn remove_follow_up(&self, session: &str, id: &str) -> Result<()> {
         self.edit_follow_ups(session, |queue| {
-            if queue
-                .items
-                .iter()
-                .any(|item| item.request.id == id && item.state == "dispatching")
-            {
+            if queue.items.iter().any(|item| {
+                item.request.id == id
+                    && matches!(
+                        item.state,
+                        FollowUpState::Dispatching | FollowUpState::Running
+                    )
+            }) {
                 return Err(CoreError::invalid("input is being dispatched"));
             }
             queue.items.retain(|item| item.request.id != id);
@@ -344,13 +366,13 @@ impl ChatService {
                 .iter_mut()
                 .find(|item| item.request.id == id)
                 .ok_or_else(|| CoreError::not_found("pending input"))?;
-            if !matches!(item.state.as_str(), "failed" | "uncertain") {
+            if !matches!(item.state, FollowUpState::Failed | FollowUpState::Uncertain) {
                 return Err(CoreError::invalid("input is not awaiting recovery"));
             }
             item.request.id = new_id.clone();
             item.request.target_run_id = None;
             item.request.behavior = crate::settings::FollowUpBehavior::Queue;
-            item.state = "queued".into();
+            item.state = FollowUpState::Queued;
             item.error = None;
             queue.paused = false;
             Ok(())
@@ -362,10 +384,12 @@ impl ChatService {
     pub fn claim_follow_up(&self, session: &str) -> Result<Option<FollowUpRequest>> {
         self.edit_follow_ups(session, |queue| {
             if queue.paused
-                || queue
-                    .items
-                    .iter()
-                    .any(|item| matches!(item.state.as_str(), "failed" | "uncertain" | "editing"))
+                || queue.items.iter().any(|item| {
+                    matches!(
+                        item.state,
+                        FollowUpState::Failed | FollowUpState::Uncertain | FollowUpState::Editing
+                    )
+                })
             {
                 return Ok(None);
             }
@@ -373,14 +397,24 @@ impl ChatService {
                 .items
                 .iter()
                 .position(|item| {
-                    item.state == "queued"
+                    item.state == FollowUpState::Queued
                         && item.request.behavior == crate::settings::FollowUpBehavior::Guide
                 })
-                .or_else(|| queue.items.iter().position(|item| item.state == "queued"));
+                .or_else(|| {
+                    queue
+                        .items
+                        .iter()
+                        .position(|item| item.state == FollowUpState::Queued)
+                });
             let Some(index) = index else {
                 return Ok(None);
             };
-            let in_dispatch = queue.items.iter().any(|item| item.state == "dispatching");
+            let in_dispatch = queue.items.iter().any(|item| {
+                matches!(
+                    item.state,
+                    FollowUpState::Dispatching | FollowUpState::Running
+                )
+            });
             let item = &mut queue.items[index];
             let active = RunStore::new(&self.db)
                 .list_unfinished()?
@@ -402,7 +436,7 @@ impl ChatService {
             } else {
                 item.request.target_run_id = None;
             }
-            item.state = "dispatching".into();
+            item.state = FollowUpState::Dispatching;
             Ok(Some(item.request.clone()))
         })
     }
@@ -420,10 +454,31 @@ impl ChatService {
             } else {
                 queue.paused = true;
                 if let Some(item) = queue.items.iter_mut().find(|item| item.request.id == id) {
-                    item.state = "failed".into();
+                    item.state = FollowUpState::Failed;
                     item.error = error.clone();
                 }
             }
+            Ok(())
+        })
+    }
+
+    /// An input claim is not a run. Publish Running only after the coordinator's durable receipt.
+    pub fn acknowledge_follow_up_admission(&self, session: &str, id: &str) -> Result<()> {
+        self.edit_follow_ups(session, |queue| {
+            let item = queue
+                .items
+                .iter_mut()
+                .find(|item| item.request.id == id)
+                .ok_or_else(|| CoreError::not_found("claimed input"))?;
+            if item.state != FollowUpState::Dispatching {
+                return Err(CoreError::invalid("input is not awaiting admission"));
+            }
+            let run = RunStore::new(&self.db)
+                .get(&item.request.run_id())?
+                .filter(|run| run.session_id == session && run.finished_at.is_none())
+                .ok_or_else(|| CoreError::invalid("input has no active run admission"))?;
+            let _ = run;
+            item.state = FollowUpState::Running;
             Ok(())
         })
     }
@@ -442,7 +497,11 @@ impl ChatService {
         }
         self.edit_follow_ups(session, |queue| {
             let superseded = queue.items.iter().any(|item| {
-                item.request.target_run_id.as_deref() == Some(run_id) && item.state == "dispatching"
+                item.request.target_run_id.as_deref() == Some(run_id)
+                    && matches!(
+                        item.state,
+                        FollowUpState::Dispatching | FollowUpState::Running
+                    )
             });
             if succeeded || superseded {
                 queue.items.retain(|item| item.request.run_id() != run_id);
@@ -450,7 +509,7 @@ impl ChatService {
                 queue.paused = true;
                 for item in &mut queue.items {
                     if item.request.run_id() == run_id {
-                        item.state = "failed".into();
+                        item.state = FollowUpState::Failed;
                         item.error = Some("任务停止或失败，请检查会话；队列已暂停".into());
                     }
                 }
@@ -462,36 +521,47 @@ impl ChatService {
     /// The primary host calls this once after its existing unfinished-run recovery.
     pub fn recover_follow_ups(&self) -> Result<()> {
         for session in DocumentStore::new(&self.db).ids(COLLECTION)? {
-            self.edit_follow_ups(&session, |queue| {
-                if !queue.items.is_empty() {
-                    queue.paused = true;
-                }
-                let mut completed = Vec::new();
-                for item in &queue.items {
-                    if item.state == "dispatching"
-                        && RunStore::new(&self.db)
-                            .get(&item.request.run_id())?
-                            .is_some_and(|run| {
-                                run.terminal_kind.as_deref()
-                                    == Some(deepagent_runtime::TerminalKind::Succeeded.label())
-                            })
-                    {
-                        completed.push(item.request.id.clone());
-                    }
-                }
-                queue
-                    .items
-                    .retain(|item| !completed.contains(&item.request.id));
-                for item in &mut queue.items {
-                    if item.state == "dispatching" {
-                        item.state = "uncertain".into();
-                        item.error =
-                            Some("软件重启前的派发结果待确认，请检查会话后移除或重新提交".into());
-                    }
-                }
-                Ok(())
-            })?;
+            self.recover_follow_up_session(&session)?;
         }
+        Ok(())
+    }
+
+    /// Recovery is session scoped so corrupt or future-version records cannot disable all inboxes.
+    pub fn recover_follow_up_session(&self, session: &str) -> Result<()> {
+        self.edit_follow_ups(session, |queue| {
+            if !queue.items.is_empty() {
+                queue.paused = true;
+            }
+            let mut completed = Vec::new();
+            for item in &queue.items {
+                if matches!(
+                    item.state,
+                    FollowUpState::Dispatching | FollowUpState::Running
+                ) && RunStore::new(&self.db)
+                    .get(&item.request.run_id())?
+                    .is_some_and(|run| {
+                        run.terminal_kind.as_deref()
+                            == Some(deepagent_runtime::TerminalKind::Succeeded.label())
+                    })
+                {
+                    completed.push(item.request.id.clone());
+                }
+            }
+            queue
+                .items
+                .retain(|item| !completed.contains(&item.request.id));
+            for item in &mut queue.items {
+                if matches!(
+                    item.state,
+                    FollowUpState::Dispatching | FollowUpState::Running
+                ) {
+                    item.state = FollowUpState::Uncertain;
+                    item.error =
+                        Some("软件重启前的派发结果待确认，请检查会话后移除或重新提交".into());
+                }
+            }
+            Ok(())
+        })?;
         Ok(())
     }
 

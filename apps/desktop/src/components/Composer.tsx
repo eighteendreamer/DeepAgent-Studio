@@ -252,7 +252,7 @@ export function Composer({
   const [submittingFollowUp, setSubmittingFollowUp] = useState(false);
   const pendingFollowUp = useRef<{ key: string; id: string } | null>(null);
   const followUpLock = useRef(false);
-  useEffect(() => { void loadComposerPreferences().catch(error => message.error(`加载发送设置失败：${String(error)}`)); }, []);
+  useEffect(() => { void loadComposerPreferences().catch(() => {}); }, []);
   const attachmentLimitMessage = t("composer.attachments.limit", {
     count: MAX_COMPOSER_ATTACHMENTS,
   });
@@ -970,7 +970,7 @@ export function Composer({
       if (!queueEdit.pending && queueEdit.text.trim()) await queueEdit.onSave(queueEdit.text);
       return;
     }
-    if (followUpLock.current || !composerPreferences.ready) return;
+    if (followUpLock.current) return;
     if (!hasComposerContent) return;
     if (attachmentsBlocked) return;
     // A standalone slash command must still reach the dispatcher without a mode context prefix.
@@ -1005,6 +1005,7 @@ export function Composer({
     }
     if (busy || pendingFollowUp.current !== null) {
       if (!onFollowUp) return;
+      if (!composerPreferences.ready) return;
       const behavior = delivery ?? composerPreferences.preferences.follow_up_behavior;
       const key = JSON.stringify([submissionScope, draftValue, readyAttachments.map(item => item.id), selectedSkills, mentions, behavior, selectedModel]);
       if (pendingFollowUp.current?.key !== key) pendingFollowUp.current = { key, id: globalThis.crypto.randomUUID() };
@@ -1583,7 +1584,7 @@ export function Composer({
     });
     if (action && action !== "newline") {
       e.preventDefault();
-      if (composerPreferences.ready) void submitWithAttachments(action === "queue" || action === "guide" ? action : undefined);
+      void submitWithAttachments(action === "queue" || action === "guide" ? action : undefined);
     }
   };
 
@@ -1952,7 +1953,7 @@ export function Composer({
                 submitWithAttachments();
               }
             }}
-            disabled={queueEdit ? queueEdit.pending || !queueEdit.text.trim() : submittingFollowUp || (busy && !onFollowUp ? !onStop || stopping : !composerPreferences.ready || !hasComposerContent || attachmentsBlocked)}
+            disabled={queueEdit ? queueEdit.pending || !queueEdit.text.trim() : submittingFollowUp || (busy && !onFollowUp ? !onStop || stopping : (busy && !composerPreferences.ready) || !hasComposerContent || attachmentsBlocked)}
             aria-label={queueEdit ? "发送并回到原位" : busy && onFollowUp ? composerPreferences.preferences.follow_up_behavior === "queue" ? "排队发送" : "引导当前任务" : busy ? t(stopping ? "composer.stopping" : "composer.stop") : t("composer.send")}
 
             className={cn(

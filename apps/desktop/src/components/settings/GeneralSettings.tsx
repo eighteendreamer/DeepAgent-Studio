@@ -874,7 +874,7 @@ export function GeneralSettings() {
                 onClick={() => saveComposerPreference({ follow_up_behavior: value })}>
                 {t(`settings.general.generalSection.${value}`)}
               </Button>)}
-              {composerPreferences.error && <Button variant="ghost" size="sm" onClick={() => void loadComposerPreferences().catch(error => message.error(String(error)))}>重试</Button>}
+              {composerPreferences.status === "unsupported" ? <span className="px-2 text-xs text-text-secondary">重启应用后可用</span> : composerPreferences.error && <Button variant="ghost" size="sm" onClick={() => void loadComposerPreferences(true).catch(() => {})}>重试</Button>}
             </div>
           </div>
 

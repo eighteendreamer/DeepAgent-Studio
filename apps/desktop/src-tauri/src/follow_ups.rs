@@ -2,24 +2,55 @@
 //! permissions, cancellation and replay use the existing ChatService pipeline.
 use super::*;
 use deepagent_app_core::chat_service::{FollowUpQueue, FollowUpRequest};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const EVENT: &str = "composer://follow-ups";
 #[derive(Default)]
 pub(super) struct FollowUps {
     owners: Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
-    ready: tokio::sync::OnceCell<()>,
+    recovered: Mutex<HashSet<String>>,
 }
 
-async fn initialize(app: &tauri::AppHandle) -> Result<(), String> {
-    app.state::<FollowUps>()
-        .ready
-        .get_or_try_init(|| async {
-            let chat = app.state::<AppState>().chat.clone();
-            run_blocking(move || chat.recover_follow_ups().map_err(|e| e.to_string())).await
+impl FollowUps {
+    fn owner(&self, session: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut owners = self.owners.lock().unwrap_or_else(|p| p.into_inner());
+        owners.retain(|_, owner| owner.strong_count() > 0);
+        let owner = owners
+            .get(session)
+            .and_then(std::sync::Weak::upgrade)
+            .unwrap_or_else(|| Arc::new(tokio::sync::Mutex::new(())));
+        owners.insert(session.into(), Arc::downgrade(&owner));
+        owner
+    }
+}
+
+/// One serialization boundary for recovery, edits, claim/admission and terminal acknowledgement.
+async fn session_guard(
+    app: &tauri::AppHandle,
+    session: &str,
+) -> Result<tokio::sync::OwnedMutexGuard<()>, String> {
+    let guard = app.state::<FollowUps>().owner(session).lock_owned().await;
+    let recovered = app
+        .state::<FollowUps>()
+        .recovered
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .contains(session);
+    if !recovered {
+        let chat = app.state::<AppState>().chat.clone();
+        let target = session.to_owned();
+        run_blocking(move || {
+            chat.recover_follow_up_session(&target)
+                .map_err(|e| e.to_string())
         })
-        .await
-        .map(|_| ())
+        .await?;
+        app.state::<FollowUps>()
+            .recovered
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(session.into());
+    }
+    Ok(guard)
 }
 
 fn publish(app: &tauri::AppHandle, session: &str, queue: &FollowUpQueue) {
@@ -46,7 +77,7 @@ pub(super) async fn follow_up_list(
     state: State<'_, AppState>,
     session_id: String,
 ) -> Result<FollowUpQueue, String> {
-    initialize(&app).await?;
+    let _guard = session_guard(&app, &session_id).await?;
     let chat = state.chat.clone();
     run_blocking(move || chat.follow_up_queue(&session_id).map_err(|e| e.to_string())).await
 }
@@ -58,7 +89,7 @@ pub(super) async fn follow_up_submit(
     session_id: String,
     request: FollowUpRequest,
 ) -> Result<FollowUpQueue, String> {
-    initialize(&app).await?;
+    let guard = session_guard(&app, &session_id).await?;
     let chat = state.chat.clone();
     let session = session_id.clone();
     let queue = run_blocking(move || {
@@ -67,6 +98,7 @@ pub(super) async fn follow_up_submit(
     })
     .await?;
     publish(&app, &session_id, &queue);
+    drop(guard);
     wake(&app, &session_id);
     Ok(queue)
 }
@@ -91,7 +123,7 @@ pub(super) async fn follow_up_control(
     session_id: String,
     action: Action,
 ) -> Result<FollowUpQueue, String> {
-    initialize(&app).await?;
+    let guard = session_guard(&app, &session_id).await?;
     let chat = state.chat.clone();
     let session = session_id.clone();
     let queue = run_blocking(move || {
@@ -110,30 +142,22 @@ pub(super) async fn follow_up_control(
     })
     .await?;
     publish(&app, &session_id, &queue);
+    drop(guard);
     wake(&app, &session_id);
     Ok(queue)
 }
 
 pub(super) fn wake(app: &tauri::AppHandle, session: &str) {
-    let service = app.state::<FollowUps>();
-    let owner = {
-        let mut owners = service.owners.lock().unwrap_or_else(|p| p.into_inner());
-        owners.retain(|_, owner| owner.strong_count() > 0);
-        let owner = owners
-            .get(session)
-            .and_then(std::sync::Weak::upgrade)
-            .unwrap_or_else(|| Arc::new(tokio::sync::Mutex::new(())));
-        owners.insert(session.into(), Arc::downgrade(&owner));
-        owner
-    };
     let app = app.clone();
     let session = session.to_owned();
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = initialize(&app).await {
-            eprintln!("pending input recovery failed: {error}");
-            return;
-        }
-        let guard = owner.lock_owned().await;
+        let guard = match session_guard(&app, &session).await {
+            Ok(guard) => guard,
+            Err(error) => {
+                eprintln!("pending input recovery failed: {error}");
+                return;
+            }
+        };
         let chat = app.state::<AppState>().chat.clone();
         let claimant = chat.clone();
         let target = session.clone();
@@ -177,7 +201,24 @@ pub(super) fn wake(app: &tauri::AppHandle, session: &str) {
                 return;
             }
         };
+        let admitted = chat.clone();
+        let target = session.clone();
+        let id = request.id.clone();
+        if let Err(error) = run_blocking(move || {
+            admitted
+                .acknowledge_follow_up_admission(&target, &id)
+                .map_err(|e| e.to_string())
+        })
+        .await
+        {
+            // Core admission is already durable; keep the claim recoverable if its projection fails.
+            eprintln!("pending input admission acknowledgement failed: {error}");
+        }
         publish_current(&app, &session).await;
+        let _ = app.emit(
+            "composer://run-started",
+            serde_json::json!({ "session_id": session, "run_id": request.run_id() }),
+        );
         drop(guard);
         let run_id = request.run_id();
         let event_app = app.clone();
@@ -240,10 +281,13 @@ pub(super) fn wake(app: &tauri::AppHandle, session: &str) {
 }
 
 pub(super) async fn boundary(app: &tauri::AppHandle, session: &str, run_id: &str, succeeded: bool) {
-    if let Err(error) = initialize(app).await {
-        eprintln!("pending input recovery failed: {error}");
-        return;
-    }
+    let _guard = match session_guard(app, session).await {
+        Ok(guard) => guard,
+        Err(error) => {
+            eprintln!("pending input recovery failed: {error}");
+            return;
+        }
+    };
     let chat = app.state::<AppState>().chat.clone();
     let target = session.to_owned();
     let run_id = run_id.to_owned();

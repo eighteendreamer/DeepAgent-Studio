@@ -62,7 +62,7 @@ test('composer preferences coalesce reads, ignore stale snapshots, retain confir
   let saved = { revision: 0, long_text_protection: false, follow_up_behavior: 'queue' };
   let reads = 0, fail = false, event, resolveRead;
   const api = { getInvoke: () => async (command, args) => {
-    if (command === 'get_composer_settings') { reads++; return reads === 1 ? new Promise(resolve => { resolveRead = resolve; }) : saved; }
+    if (command === 'composer_initialize') { reads++; const preferences = reads === 1 ? await new Promise(resolve => { resolveRead = resolve; }) : saved; return { protocol_version: 1, preferences }; }
     if (fail) throw Error('database unavailable');
     saved = { ...saved, ...args.patch, revision: saved.revision + 1 }; return saved;
   } };

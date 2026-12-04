@@ -5,7 +5,7 @@ const path = require("node:path");
 const Module = require("node:module");
 const ts = require("typescript");
 
-function mount(controls) {
+function mount(controls, preferencesReady = true) {
   const effects = [], calls = [];
   const hooks = {
     useState: value => [typeof value === "function" ? value() : value, () => {}],
@@ -36,7 +36,7 @@ function mount(controls) {
     if (id === "./composerSlashToken") return load(path.resolve(path.dirname(file), "composerSlashToken.ts"), (_id, require) => require(_id));
     if (id === "./composerSendPolicy") return load(path.resolve(path.dirname(file), "composerSendPolicy.ts"), (_id, require) => require(_id));
     if (id === "./composerPreferences") return {
-      useComposerPreferences: () => ({ ready: true, preferences: { long_text_protection: false, follow_up_behavior: "queue" } }),
+      useComposerPreferences: () => ({ ready: preferencesReady, preferences: { long_text_protection: false, follow_up_behavior: "queue" } }),
       loadComposerPreferences: async () => {},
     };
     if (id === "../pet/command") return { parsePetCommand: () => null };
@@ -66,4 +66,11 @@ test("model-only Composer retains the main editor, model picker and submit but n
   assert.ok(nodes.every(node => !["ComposerAttachButton", "ContextCapacityIndicator", "ComposerSuggestPanel"].includes(node.type)));
   assert.ok(nodes.filter(node => node.type === "textarea").every(node => typeof node.props.onPaste === "function"));
   assert.ok(nodes.some(node => node.type === "ComposerAttachmentList"));
+});
+
+test("an unavailable queue host never disables ordinary message submission", () => {
+  const { nodes } = mount("model-only", false);
+  const send = nodes.find(node => node.type === "button" && node.props["aria-label"] === "composer.send");
+  assert.ok(send);
+  assert.equal(send.props.disabled, false);
 });

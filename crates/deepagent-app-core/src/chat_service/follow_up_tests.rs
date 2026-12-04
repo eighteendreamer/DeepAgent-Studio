@@ -51,7 +51,7 @@ fn pending_inputs_are_durable_idempotent_and_never_reissued_after_claim() {
     chat.recover_follow_ups().unwrap();
     let queue = chat.follow_up_queue(&session).unwrap();
     assert!(queue.paused);
-    assert_eq!(queue.items[0].state, "uncertain");
+    assert_eq!(queue.items[0].state, FollowUpState::Uncertain);
     chat.resume_follow_ups(&session).unwrap();
     assert!(
         chat.claim_follow_up(&session).unwrap().is_none(),

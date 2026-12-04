@@ -9,32 +9,49 @@ export interface ComposerPreferences {
 }
 export type ComposerPreferencesPatch = Partial<Omit<ComposerPreferences, "revision">>;
 export const useComposerPreferences = create<{
+  status: "idle" | "loading" | "ready" | "unsupported" | "error";
   preferences: ComposerPreferences; ready: boolean; saving: boolean; error: string | null;
-}>(() => ({ preferences: { revision: 0, long_text_protection: false, follow_up_behavior: "queue" }, ready: false, saving: false, error: null }));
+}>(() => ({ status: "idle", preferences: { revision: 0, long_text_protection: false, follow_up_behavior: "queue" }, ready: false, saving: false, error: null }));
 
 let initialization: Promise<void> | undefined;
 let writes = Promise.resolve();
 let pendingWrites = 0;
 let listening: Promise<unknown> | undefined;
-function apply(preferences: ComposerPreferences) {
-  if (preferences.revision >= useComposerPreferences.getState().preferences.revision) {
-    useComposerPreferences.setState({ preferences, ready: true, error: null });
-  }
+function apply(preferences: ComposerPreferences, confirmed = false) {
+  const current = useComposerPreferences.getState();
+  const next = preferences.revision >= current.preferences.revision ? preferences : current.preferences;
+  // Settings notifications may race the handshake, but cannot negotiate a capability by themselves.
+  useComposerPreferences.setState({ preferences: next, ...(confirmed || current.ready ? { status: "ready" as const, ready: true, error: null } : {}) });
 }
-export function loadComposerPreferences(): Promise<void> {
+export function loadComposerPreferences(retry = false): Promise<void> {
+  if (retry && useComposerPreferences.getState().status !== "loading") initialization = undefined;
   if (initialization) return initialization;
+  useComposerPreferences.setState({ status: "loading", error: null });
   initialization = (async () => {
     const invoke = getInvoke();
-    if (!invoke) { useComposerPreferences.setState({ ready: true }); return; }
+    if (!invoke) { useComposerPreferences.setState({ status: "ready", ready: true }); return; }
     if (!listening) {
       listening = import("@tauri-apps/api/event").then(mod => mod.listen<ComposerPreferences>("composer://settings", event => apply(event.payload)))
         .catch(error => { listening = undefined; throw error; });
     }
     await listening;
-    apply(await invoke<ComposerPreferences>("get_composer_settings"));
+    // One negotiated boundary for the entire input feature, before reading or mutating queues.
+    let baseline: { protocol_version: number; preferences: ComposerPreferences };
+    try { baseline = await invoke("composer_initialize"); }
+    catch (error) {
+      if (/Command composer_initialize not found/i.test(String(error))) {
+        useComposerPreferences.setState({ status: "unsupported", ready: false, error: "请重启应用以启用对话队列" });
+        return;
+      }
+      throw error;
+    }
+    if (baseline.protocol_version !== 1) {
+      useComposerPreferences.setState({ status: "unsupported", ready: false, error: "前后端输入协议不一致，请重启应用" });
+      return;
+    }
+    apply(baseline.preferences, true);
   })().catch(error => {
-    initialization = undefined;
-    useComposerPreferences.setState({ error: String(error) });
+    useComposerPreferences.setState({ status: "error", ready: false, error: String(error) });
     throw error;
   });
   return initialization;
@@ -46,6 +63,7 @@ export function changeComposerPreferences(patch: ComposerPreferencesPatch): Prom
   useComposerPreferences.setState({ saving: true });
   const task = writes.then(async () => {
     await loadComposerPreferences();
+    if (!useComposerPreferences.getState().ready) throw new Error(useComposerPreferences.getState().error ?? "发送设置不可用");
     const invoke = getInvoke();
     if (invoke) apply(await invoke<ComposerPreferences>("update_composer_settings", { patch }));
     else apply({ ...useComposerPreferences.getState().preferences, ...patch, revision: useComposerPreferences.getState().preferences.revision + 1 });

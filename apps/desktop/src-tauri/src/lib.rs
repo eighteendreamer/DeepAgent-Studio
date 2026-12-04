@@ -8755,6 +8755,7 @@ pub fn run() {
             save_text_file,
             save_binary_file,
             get_settings,
+            composer_settings::composer_initialize,
             composer_settings::get_composer_settings,
             composer_settings::update_composer_settings,
             follow_ups::follow_up_list,

@@ -5,12 +5,14 @@ import { Button } from "./shadcn/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "./shadcn/dialog";
 import { HoverInfo } from "./ui/HoverInfo";
 import { message } from "./message";
+import { useComposerPreferences } from "./composerPreferences";
 
 function Action({ label, children, onClick, disabled }: { label: string; children: ReactNode; onClick: () => void; disabled?: boolean }) {
   return <HoverInfo content={label}><Button size="icon" variant="ghost" aria-label={label} disabled={disabled} onClick={onClick} className="follow-up-action">{children}</Button></HoverInfo>;
 }
 
 export function FollowUpPanel({ sessionId }: { sessionId?: string | null }) {
+  const runtimeStatus = useComposerPreferences(state => state.status);
   const queue = useFollowUps(state => sessionId ? state.queues[sessionId] : undefined);
   const [retrying, setRetrying] = useState<FollowUpEntry | null>(null);
   const [expanded, setExpanded] = useState(true);
@@ -19,11 +21,11 @@ export function FollowUpPanel({ sessionId }: { sessionId?: string | null }) {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     setRetrying(null); setError(null); setExpanded(true);
-    if (!sessionId) return;
+    if (!sessionId || runtimeStatus !== "ready") return;
     let live = true;
     void loadFollowUps(sessionId).catch(error => { if (live) setError(String(error)); });
     return () => { live = false; };
-  }, [sessionId]);
+  }, [sessionId, runtimeStatus]);
   async function act(action: Parameters<typeof controlFollowUps>[1]) {
     if (!sessionId || lock.current) return;
     lock.current = true; setPending(true);
@@ -31,7 +33,7 @@ export function FollowUpPanel({ sessionId }: { sessionId?: string | null }) {
     catch (error) { message.error(String(error)); }
     finally { lock.current = false; setPending(false); }
   }
-  if (!sessionId) return null;
+  if (!sessionId || runtimeStatus !== "ready") return null;
   if (error) return <div role="alert" className="flex h-7 items-center gap-2 px-3 text-xs text-text-base">待发送消息加载失败<Action label="重试加载" onClick={() => {
     void loadFollowUps(sessionId).then(() => setError(null)).catch(error => setError(String(error)));
   }}><RotateCcw /></Action></div>;
@@ -53,13 +55,13 @@ export function FollowUpPanel({ sessionId }: { sessionId?: string | null }) {
           <span className="w-4 shrink-0 text-center tabular-nums text-text-secondary">{index + 1}</span>
           <HoverInfo content={item.request.display?.text || item.request.prompt}><span className="min-w-0 flex-1 truncate" tabIndex={0}>{item.request.display?.text || item.request.prompt}</span></HoverInfo>
           {(item.state === "uncertain" || item.state === "failed") && <HoverInfo content={item.error || "请检查会话后重试"}><span className="follow-up-warning" tabIndex={0}><CircleAlert />{item.state === "uncertain" ? "待确认" : "未完成"}</span></HoverInfo>}
-          {item.state === "dispatching" && <HoverInfo content="执行中"><span role="img" aria-label="执行中" className="flex size-6 shrink-0 items-center justify-center overflow-hidden"><Loader2 aria-hidden="true" className="size-3.5 animate-spin" /></span></HoverInfo>}
+          {(item.state === "dispatching" || item.state === "running") && <HoverInfo content={item.state === "running" ? "执行中" : "准备中"}><span role="img" aria-label={item.state === "running" ? "执行中" : "准备中"} className="flex size-6 shrink-0 items-center justify-center overflow-hidden"><Loader2 aria-hidden="true" className="size-3.5 animate-spin" /></span></HoverInfo>}
           {item.state === "queued" && <>
             <Action label="编辑这条消息" disabled={pending || editing} onClick={() => void act({ type: "begin_edit", id: item.request.id })}><Pencil /></Action>
             <Action label="立即引导" disabled={pending || editing} onClick={() => void act({ type: "guide", id: item.request.id })}><ArrowUpRight /></Action>
           </>}
           {(item.state === "failed" || item.state === "uncertain") && <Action label="重试这条消息" disabled={pending} onClick={() => setRetrying(item)}><RotateCcw /></Action>}
-          {item.state !== "dispatching" && <Action label="移除这条消息" disabled={pending} onClick={() => void act({ type: "remove", id: item.request.id })}><Trash2 /></Action>}
+          {item.state !== "dispatching" && item.state !== "running" && <Action label="移除这条消息" disabled={pending} onClick={() => void act({ type: "remove", id: item.request.id })}><Trash2 /></Action>}
         </div>)}
       </div>}
     </section>
