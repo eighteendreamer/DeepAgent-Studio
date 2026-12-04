@@ -67,7 +67,6 @@ export function SubagentSettings() {
       <div className="relative min-w-48 flex-1"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-text-secondary" /><Input aria-label="搜索子代理" className="pl-9" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索名称或能力" /></div>
       <Tabs value={filter} onValueChange={value => setFilter(value as Filter)}><TabsList>{filters.map(([value, label]) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}</TabsList></Tabs>
     </div>
-    {status.checked_at && <div className="text-sm text-text-secondary">上次探测：{new Date(status.checked_at).toLocaleString()}</div>}
     <div className="grid grid-cols-1 gap-4 min-[1100px]:grid-cols-2">
       {entries.map(entry => {
         const installed = entry.installations.length > 0;
