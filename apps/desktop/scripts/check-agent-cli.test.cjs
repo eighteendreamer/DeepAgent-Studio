@@ -12,9 +12,9 @@ test('management sends fixed typed requests and a single-use preview id through 
   assert.deepEqual(calls,[['agent_cli_preview',{request:{cli_id:'gemini',operation:'uninstall',remove_scope:'keep_data'}}],['agent_cli_apply',{previewId:'preview'}],['agent_cli_cancel',{id:'gemini'}]]);
 });
 
-test('CLI cards offer managed install/update and do not auto-enable on render',()=>{
+test('CLI cards hide paths and group actions by installation state without auto-enabling',()=>{
   const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
-  const entries=[{id:'gemini',name:'Gemini',command:'gemini',description:'fixture',protocol:'acp',keywords:[],enabled:false,installations:[]},{id:'codex',name:'Codex',command:'codex',description:'fixture',protocol:'codex',keywords:[],enabled:false,installations:[{path:'D:/fixture/codex.exe',version:'1.0.0',source:'managed',probe_status:'detected'}]}];
+  const entries=[{id:'gemini',name:'Gemini',command:'gemini',description:'fixture',protocol:'acp',keywords:[],enabled:false,installations:[]},{id:'codex',name:'Codex',command:'codex',description:'fixture',protocol:'codex',keywords:[],enabled:false,installations:[{path:'D:/fixture/codex.exe',version:'1.0.0',source:'managed',probe_status:'detected'}]},{id:'claude-code',name:'Claude Code',command:'claude',description:'fixture',protocol:'claude-sdk',keywords:[],enabled:false,installations:[{path:'D:/fixture/claude.exe',version:'2.0.0',source:'known_location',probe_status:'detected'}]}];
   let mutations=0;
   const button=({children,onClick,...props})=>React.createElement('button',props,children);
   const {SubagentSettings}=loadTypeScript('../src/components/settings/SubagentSettings.tsx',{
@@ -23,9 +23,23 @@ test('CLI cards offer managed install/update and do not auto-enable on render',(
     '../shadcn/button':{Button:button},'../shadcn/input':{Input:props=>React.createElement('input',props)},
     '../shadcn/arc/switch':{Switch:({checked,...props})=>React.createElement('button',{'aria-checked':checked,'aria-label':props['aria-label']})},
     '../shadcn/arc/tabs':{Tabs:({children})=>children,TabsList:({children})=>children,TabsTrigger:button},
+    '../ui/HoverInfo':{HoverInfo:({children})=>children},
   });
   const html=renderToStaticMarkup(React.createElement(SubagentSettings));
-  assert.match(html,/检查更新/);assert.match(html,/>安装</);assert.match(html,/>卸载</);assert.match(html,/受管安装/);assert.equal(mutations,0);
+  const cards=Object.fromEntries([...html.matchAll(/<article[^>]*data-agent-cli="([^"]+)"[^>]*>([\s\S]*?)<\/article>/g)].map(([,id,content])=>[id,content]));
+  assert.match(cards.gemini,/>安装</);
+  assert.doesNotMatch(cards.gemini,/aria-checked|>卸载</);
+  for(const id of ['codex','claude-code']){
+    assert.doesNotMatch(cards[id],/>安装</);
+    assert.match(cards[id],/data-agent-cli-actions/);
+    assert.match(cards[id],/>卸载</);
+    assert.match(cards[id],/aria-checked="false"/);
+  }
+  assert.match(cards.codex,/检查更新/);
+  assert.match(cards.codex,/v1\.0\.0/);
+  assert.doesNotMatch(html,/D:\/fixture|常见安装目录|PATH/);
+  for(const id of Object.keys(cards)) assert.match(cards[id],new RegExp(`src="/agent-clis/${id}\\.`));
+  assert.equal(mutations,0);
 });
 
 test('navigation reads the same snapshot without probing or reloading', async () => {

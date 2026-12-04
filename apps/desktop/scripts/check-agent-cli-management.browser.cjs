@@ -7,7 +7,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const output = path.resolve(__dirname, '../target/agent-cli-p4-ui');
 const catalog = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../crates/deepagent-app-core/src/agent_cli/catalog.json'), 'utf8'));
 fs.mkdirSync(output, {recursive:true});
-fs.writeFileSync(path.join(output, 'fixture.html'), `<!doctype html><html style="--theme-bg:#ffffff;--theme-fg:#1f2937;--theme-border:#e5e7eb;--theme-hover:#f3f4f6"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="./entry.tsx?run=${Date.now()}"></script></body></html>`);
+fs.writeFileSync(path.join(output, 'fixture.html'), `<!doctype html><html style="--theme-bg:#ffffff;--theme-fg:#1f2937;--theme-border:#e5e7eb;--theme-hover:#f3f4f6"><head><meta charset="utf-8"></head><body class="bg-bg-base font-sans text-text-base"><div id="root"></div><script type="module" src="./entry.tsx?run=${Date.now()}"></script></body></html>`);
 fs.writeFileSync(path.join(output, 'entry.tsx'), `
 import React from 'react';
 import {createRoot} from 'react-dom/client';
@@ -17,6 +17,7 @@ import {SubagentSettings} from '/src/components/settings/SubagentSettings';
 import '/src/styles.css';
 mockWindows('main');
 const entries=${JSON.stringify(catalog)}.map(entry=>({...entry,enabled:false,installations:[]}));
+entries.find(entry=>entry.id==='codex').installations=[{cli_id:'codex',path:'D:/fixture/external/codex.exe',version:'0.171.0-alpha.13.2',source:'path',probe_status:'detected',checked_at:1},{cli_id:'codex',path:'D:/fixture/other/codex.exe',version:'0.166.0',source:'known_location',probe_status:'detected',checked_at:1}];
 const state={plugin_enabled:true,management_available:true,operations:[],entries,checked_at:1,last_error:null,refreshing:false};
 const fixture=window.fixture={state,calls:[],previews:new Map(),failNextPreview:false};
 mockIPC(async(command,args)=>{
@@ -52,13 +53,46 @@ async function main(){
     page.on('pageerror',e=>errors.push(String(e)));
     await page.goto((process.env.DESKTOP_UI_URL||'http://127.0.0.1:1420')+'/target/agent-cli-p4-ui/fixture.html');
     await page.locator('[data-agent-cli]').first().waitFor();assert.equal(await page.locator('[data-agent-cli]').count(),7);
+    await page.waitForFunction(()=>[...document.querySelectorAll('[data-agent-cli] img')].length===7&&[...document.querySelectorAll('[data-agent-cli] img')].every(img=>img.complete&&img.naturalWidth>0));
+    const external=page.locator('[data-agent-cli="codex"]');
+    assert.equal(await external.getByRole('button',{name:'安装',exact:true}).count(),0);
+    assert.equal(await external.getByRole('button',{name:'卸载',exact:true}).count(),1);
+    assert.equal(await external.getByRole('switch').count(),1);
+    assert.equal(await external.getByText('D:/fixture/external/codex.exe',{exact:true}).count(),0);
+    const verifyLayout=async(width)=>{
+      await page.setViewportSize({width,height:1100});
+      const layout=await page.locator('[data-agent-cli]').evaluateAll(cards=>cards.map(card=>({
+        overflow:card.scrollWidth>card.clientWidth,
+        actions:[...card.querySelector('[data-agent-cli-actions]').children].map(node=>{const r=node.getBoundingClientRect();return{top:r.top,bottom:r.bottom};}),
+      })));
+      assert(layout.every(card=>!card.overflow),`no card overflow at ${width}px`);
+      assert(layout.every(card=>card.actions.every(action=>Math.abs((action.top+action.bottom)/2-(card.actions[0].top+card.actions[0].bottom)/2)<2)),`actions share one row at ${width}px`);
+    };
+    for(const width of [1280,800,390])await verifyLayout(width);
+    await page.screenshot({path:path.join(output,'catalog-mobile.png'),fullPage:true});
+    await page.setViewportSize({width:1280,height:1100});
+    await page.screenshot({path:path.join(output,'catalog.png'),fullPage:true});
+    const lightStyle=await page.locator('html').getAttribute('style');
+    await page.emulateMedia({colorScheme:'dark'});
+    await page.evaluate(()=>{document.documentElement.classList.add('dark');document.documentElement.setAttribute('style','--theme-bg:#000;--theme-fg:#ededed;--theme-text-secondary:#a1a1a1;--theme-border:#292929;--theme-hover:#222;--theme-elevated:#191919;--theme-sidebar:#121212');});
+    await page.screenshot({path:path.join(output,'catalog-dark.png'),fullPage:true});
+    await page.emulateMedia({colorScheme:'light'});
+    await page.evaluate(style=>{document.documentElement.classList.remove('dark');document.documentElement.setAttribute('style',style);},lightStyle);
     const card=page.locator('[data-agent-cli="gemini"]');
+    assert.equal(await card.getByRole('switch').count(),0,'missing CLI offers install only');
     await card.getByRole('button',{name:'安装',exact:true}).click();
     let dialog=page.getByRole('dialog');await dialog.getByRole('button',{name:'确认安装',exact:true}).waitFor();
     await dialog.getByRole('button',{name:'确认安装',exact:true}).click();await dialog.locator('[data-cli-management-result]').waitFor();
     await dialog.getByText('fixture: shared SDK retained',{exact:true}).waitFor();
     await dialog.getByRole('button',{name:'关闭',exact:true}).click();await card.getByRole('button',{name:'检查更新'}).waitFor();
     assert.equal(await card.getByRole('switch').getAttribute('aria-checked'),'false','install does not enable');
+    assert.equal(await card.getByRole('button',{name:'安装',exact:true}).count(),0,'installed CLI replaces install action');
+    await verifyLayout(390);await verifyLayout(1280);
+    await page.screenshot({path:path.join(output,'catalog-installed.png'),fullPage:true});
+    await card.getByRole('switch').click();
+    await page.waitForFunction(()=>document.querySelector('[data-agent-cli="gemini"] [role="switch"]').getAttribute('aria-checked')==='true');
+    await card.getByRole('switch').click();
+    await page.waitForFunction(()=>document.querySelector('[data-agent-cli="gemini"] [role="switch"]').getAttribute('aria-checked')==='false');
     await card.getByRole('button',{name:'检查更新'}).click();dialog=page.getByRole('dialog');await dialog.getByText('当前受管实例已是官方最新版本').waitFor();assert.equal(await dialog.getByRole('button',{name:'确认更新'}).isDisabled(),true);await dialog.getByRole('button',{name:'关闭',exact:true}).click();
     await card.getByRole('button',{name:'卸载',exact:true}).click();dialog=page.getByRole('dialog');
     await dialog.getByText('保留 · 共享数据',{exact:true}).waitFor();assert.equal(await dialog.getByRole('checkbox').count(),0);
@@ -71,7 +105,7 @@ async function main(){
     await dialog.getByRole('button',{name:'确认卸载',exact:true}).click();await dialog.getByText('已删除：D:/fixture/user/gemini',{exact:true}).waitFor();await dialog.getByRole('button',{name:'关闭',exact:true}).click();
     await page.evaluate(()=>window.fixture.failNextPreview=true);await card.getByRole('button',{name:'安装',exact:true}).click();dialog=page.getByRole('dialog');await dialog.getByRole('button',{name:'重新预览'}).click();await dialog.getByText('版本：1.2.3').waitFor();await dialog.getByRole('button',{name:'关闭',exact:true}).click();
     const calls=await page.evaluate(()=>window.fixture.calls);assert.equal(calls.filter(c=>c.command==='agent_cli_apply').length,4);assert.equal(calls.filter(c=>c.command==='agent_cli_refresh').length,0);assert.deepEqual(errors,[]);
-    fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({cards:7,installKeepsDisabled:true,currentVersionBlocksUpdate:true,keepData:true,explicitSharedRemoval:true,previewRetry:true,applyCalls:4,globalScans:0,pageErrors:errors},null,2));
+    fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({cards:7,officialLogosLoaded:7,responsiveWidths:[1280,800,390],externalHasNoInstallAction:true,installKeepsDisabled:true,currentVersionBlocksUpdate:true,keepData:true,explicitSharedRemoval:true,previewRetry:true,applyCalls:4,globalScans:0,pageErrors:errors},null,2));
     console.log('CLI management production UI fixture passed');
   }finally{await browser.close();}
 }

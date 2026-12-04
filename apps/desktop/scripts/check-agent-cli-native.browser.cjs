@@ -84,8 +84,8 @@ async function main(){
       assert.equal(installed.enabled,entry.enabled,'installation preserves enablement');
       assert.equal(status.operations.length,0);
       await dialog.getByRole('button',{name:'关闭',exact:true}).click();
-      await card.getByText('受管安装',{exact:false}).waitFor();
-      await card.getByRole('button',{name:'检查更新',exact:true}).click();
+      await card.getByRole('button',{name:'卸载',exact:true}).waitFor();
+      await card.getByRole('button',{name:`检查更新 ${installed.name}`,exact:true}).click();
       await page.getByRole('dialog').getByText('当前受管实例已是官方最新版本').waitFor({timeout:120000});
       assert(await page.getByRole('dialog').getByRole('button',{name:'确认更新'}).isDisabled());
       await page.screenshot({path:path.join(output,'current-version.png')});

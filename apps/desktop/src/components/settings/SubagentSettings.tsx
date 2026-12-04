@@ -9,9 +9,19 @@ import { Button } from "../shadcn/button";
 import { Input } from "../shadcn/input";
 import { Switch } from "../shadcn/arc/switch";
 import { Tabs, TabsList, TabsTrigger } from "../shadcn/arc/tabs";
+import { HoverInfo } from "../ui/HoverInfo";
 
 type Filter = "all" | "enabled" | "installed" | "missing";
 const filters: [Filter, string][] = [["all", "全部"], ["enabled", "已启用"], ["installed", "已安装"], ["missing", "未发现"]];
+const logos: Record<string, string> = {
+  "claude-code": "claude-code.svg",
+  codex: "codex.svg",
+  gemini: "gemini.png",
+  "grok-build": "grok-build.png",
+  "qwen-code": "qwen-code.ico",
+  "kimi-code": "kimi-code.ico",
+  "mimo-code": "mimo-code.ico",
+};
 
 export function filterAgentClis(entries: AgentCliEntry[], query: string, filter: Filter) {
   const text = query.trim().toLocaleLowerCase();
@@ -59,11 +69,17 @@ export function SubagentSettings() {
     </div>
     {status.checked_at && <div className="text-sm text-text-secondary">上次探测：{new Date(status.checked_at).toLocaleString()}</div>}
     <div className="grid grid-cols-1 gap-4 min-[1100px]:grid-cols-2">
-      {entries.map(entry => <article key={entry.id} data-agent-cli={entry.id} className="min-w-0 rounded-xl border border-border-theme p-5">
+      {entries.map(entry => {
+        const installed = entry.installations.length > 0;
+        const managed = entry.installations.some(row => row.source === "managed");
+        const busy = !!status.operations?.some(op => op.cli_id === entry.id);
+        const versions = [...new Set(entry.installations.flatMap(row => row.version ? [`v${row.version}`] : []))];
+        return <article key={entry.id} data-agent-cli={entry.id} className="flex min-w-0 flex-col rounded-xl border border-border-theme p-5">
         <div className="flex items-center gap-3">
-          <Bot className="h-8 w-8 shrink-0 text-text-secondary" />
+          {logos[entry.id]
+            ? <img src={`/agent-clis/${logos[entry.id]}`} alt={`${entry.name} Logo`} className="h-9 w-9 shrink-0 rounded-lg object-contain" />
+            : <Bot className="h-9 w-9 shrink-0 text-text-secondary" />}
           <h2 className="min-w-0 flex-1 text-base font-semibold text-text-base">{entry.name}</h2>
-          <Switch aria-label={`启用 ${entry.name}`} checked={entry.enabled} disabled={saving !== null} onCheckedChange={value => void toggle(entry, value)} />
         </div>
         <p className="mt-3 text-sm leading-6 text-text-base">{entry.description}</p>
         <div className="mt-3 flex flex-wrap gap-2 text-xs font-medium text-text-secondary">
@@ -71,16 +87,24 @@ export function SubagentSettings() {
           <span className="rounded-md bg-hover-bg px-2 py-1">{entry.installations.some(row => row.probe_status === "detected") ? "已发现" : entry.installations.length ? "版本探测失败" : status.checked_at ? "未发现 CLI" : "尚未探测"}</span>
           <span className="rounded-md bg-hover-bg px-2 py-1">{entry.protocol === "acp" ? "ACP" : entry.protocol === "claude-sdk" ? "Agent SDK" : "App Server"}</span>
         </div>
-        {entry.installations.map(row => <div key={row.path} className="mt-3 space-y-1 rounded-lg bg-hover-bg p-3 text-sm text-text-base">
-          <div>{row.version ? `v${row.version}` : "版本未知"} · {row.source === "managed" ? "受管安装" : row.source === "path" ? "PATH" : "常见安装目录"}</div>
-          <div className="select-text break-all font-mono text-xs">{row.path}</div>
-        </div>)}
-        {status.management_available&&<div className="mt-4 flex flex-wrap gap-2">
-          <Button variant="outline" disabled={!!status.operations?.some(op=>op.cli_id===entry.id)} onClick={()=>setManagement({entry,operation:entry.installations.some(row=>row.source==="managed")?"update":"install"})}>{entry.installations.some(row=>row.source==="managed")?"检查更新":"安装"}</Button>
-          {!!entry.installations.length&&<Button variant="outline" disabled={!!status.operations?.some(op=>op.cli_id===entry.id)} onClick={()=>setManagement({entry,operation:"uninstall"})}>卸载</Button>}
-        </div>}
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-4">
+          <div className="min-w-0 flex-1 text-xs text-text-secondary">
+            {installed && <span className="break-words">{versions.join(" / ") || "版本未知"}{entry.installations.length > 1 ? ` · ${entry.installations.length} 个实例` : ""}</span>}
+          </div>
+          <div data-agent-cli-actions className="flex shrink-0 items-center gap-3">
+            {!installed && status.management_available && <Button variant="outline" size="sm" disabled={busy} onClick={() => setManagement({entry, operation: "install"})}>安装</Button>}
+            {installed && <>
+              {status.management_available && <>
+                {managed && <HoverInfo content="检查更新"><Button variant="ghost" size="icon" aria-label={`检查更新 ${entry.name}`} disabled={busy} onClick={() => setManagement({entry, operation: "update"})}><RefreshCw className="h-4 w-4" /></Button></HoverInfo>}
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => setManagement({entry, operation: "uninstall"})}>卸载</Button>
+              </>}
+              <Switch aria-label={`启用 ${entry.name}`} checked={entry.enabled} disabled={saving !== null || busy} onCheckedChange={value => void toggle(entry, value)} />
+            </>}
+          </div>
+        </div>
         {status.operations?.filter(op=>op.cli_id===entry.id).map(op=><div key={op.cli_id} className="mt-3 flex items-center gap-3 text-sm" role="status"><span>{({waiting_for_tasks:"等待任务退出",downloading:"下载依赖",verifying_version:"校验版本",verifying_protocol:"协议握手",publishing:"保存安装记录",removing:"卸载中"} as Record<string,string>)[op.phase]??op.phase}{op.downloaded>0?` · ${(op.downloaded/1048576).toFixed(1)} MB`:""}</span><Button variant="ghost" onClick={()=>void agentCliManagement.cancel(entry.id).catch(error=>message.error(String(error)))}>取消</Button></div>)}
-      </article>)}
+      </article>;
+      })}
     </div>
     {!entries.length && <div className="py-8 text-center text-sm text-text-base">没有匹配的子代理</div>}
     {management&&<AgentCliManagementDialog key={`${management.entry.id}:${management.operation}`} {...management} onClose={()=>setManagement(null)}/>}
