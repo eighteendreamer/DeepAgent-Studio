@@ -151,7 +151,7 @@ test('file preview controls can render in the existing header instead of taking 
   assert.equal(tree.props.children[0].container, target);
 });
 
-test('message clicks select an internal tab, reuse it, and never resolve SSH paths on the host', () => {
+test('message clicks select an internal tab, reuse it, and never resolve SSH paths on the host', async () => {
   const { resolveMessageTarget } = load('src/components/messageTargets.ts');
   const source = fs.readFileSync(path.join(root, 'src/components/ChatView.tsx'), 'utf8');
   const ast = ts.createSourceFile('ChatView.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -165,15 +165,18 @@ test('message clicks select an internal tab, reuse it, and never resolve SSH pat
   const context = {
     resolveMessageTarget, useCallback: fn => fn, activeProjectPath: 'D:/code/cs-test', envMode: 'local', selectedConnection: null, sessionId: 's', t: text => text,
     toast: { error: text => errors.push(text) },
+    ensureBrowserPlugin: async () => true,
     createPluginTab: (type, _, options) => ({ type, ...options }),
     setSidebarTabs: fn => { tabs = fn(tabs); }, setActiveSidebarTabId: id => { active = id; }, setIsRightSidebarOpen: value => { visible = value; },
   };
   const open = vm.runInNewContext(ts.transpileModule(initializer, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText, context);
-  open('pelican-cycling.html'); open('pelican-cycling.html');
+  await open('pelican-cycling.html'); await open('pelican-cycling.html');
   assert.equal(tabs.length, 1); assert.equal(tabs[0].filePath, 'D:/code/cs-test/pelican-cycling.html');
   assert.equal(visible, true); assert.equal(active, tabs[0].id);
-  open('https://example.com'); assert.equal(tabs[1].type, 'browser'); assert.equal(tabs[1].url, 'https://example.com/');
-  context.envMode = 'remote'; open('/home/user/private.txt'); assert.equal(tabs.length, 2); assert.equal(errors.length, 1);
+  await open('https://example.com'); assert.equal(tabs[1].type, 'browser'); assert.equal(tabs[1].url, 'https://example.com/');
+  context.ensureBrowserPlugin = async () => false;
+  await open('https://disabled.example.com'); assert.equal(tabs.length, 2, 'disabled Browser cannot be bypassed through a message link');
+  context.envMode = 'remote'; await open('/home/user/private.txt'); assert.equal(tabs.length, 2); assert.equal(errors.length, 1);
 });
 
 test('HTML preview allows animation scripts without granting the parent origin', () => {

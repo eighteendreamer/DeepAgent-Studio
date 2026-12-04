@@ -1458,6 +1458,11 @@ async fn set_plugin_enabled(
         .plugins
         .set_enabled(&id, enabled)
         .map_err(|e| e.to_string())?;
+    if id == "browser@builtin" {
+        app.state::<workspace_browser::WorkspaceBrowser>()
+            .refresh_access(state.plugins.clone(), &app)
+            .await?;
+    }
     if id == deepagent_app_core::computer_control::PLUGIN_ID {
         if !enabled { state.computer_control.revoke().await.map_err(|e| e.to_string())?; }
         let _ = state.computer_control.refresh().await;
@@ -8207,6 +8212,8 @@ pub fn run() {
                 plugins.clone(),
                 app.handle().clone(),
             );
+            app.state::<workspace_browser::WorkspaceBrowser>()
+                .initialize(plugins.clone(), app.handle().clone());
             // Preserve process-wide runtime fallback for child launchers, but
             // resolve it off the window/setup thread. Broker-aware launchers
             // also receive explicit per-project environments.

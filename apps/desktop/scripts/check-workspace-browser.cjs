@@ -7,7 +7,7 @@ const { spawn }=require('node:child_process');
 const fs=require('node:fs');
 const path=require('node:path');
 const assert=require('node:assert/strict');
-const exec=process.argv[2];
+const exec=path.resolve(process.argv[2]);
 assert(fs.existsSync(exec));
 const root=path.resolve(process.env.DEEPAGENT_TEST_OUTPUT || 'target/right-browser-audit');
 fs.mkdirSync(root, {recursive:true});
@@ -15,7 +15,7 @@ const data=fs.mkdtempSync(path.join(root,'native-data-'));
 const port=Number(process.env.DEEPAGENT_TEST_CDP_PORT || 16472);
 const toolName='workspace_browser';
 const model='desktop-screenshot-fixture';
-let image, count=0, providerError, phase='seed', phaseCall, hiddenTurns=0;
+let image, count=0, providerError, phase='seed', phaseCall, hiddenTurns=0, invokeHost;
 const call=(action,args={})=>({type:'function_call',id:`fc_fixture${count}`,call_id:`call_fixture${count}`,name:toolName,arguments:JSON.stringify({action,...args}),status:'completed'});
 const reply=(text)=>({type:'message',role:'assistant',id:'msg_fixture',status:'completed',content:[{type:'output_text',text,annotations:[]}]});
 const evidence=[];
@@ -44,12 +44,24 @@ const server=createServer(async(req,res)=>{
   res.setHeader('Content-Type','text/event-stream');
   const browserTool=body.tools?.find(tool=>tool.name===toolName);
   if (!body.tools?.length) return res.end(completion('resp_title',reply('Browser fixture')));
-  if (phase==='seed' || phase==='disabled') {
+  if (phase==='seed' || phase==='disabled' || phase==='plugin_disabled') {
     assert(!browserTool, 'The browser tool must be absent without an open tab or when disabled');
     hiddenTurns++;
     return res.end(completion(`resp_${phase}`,reply(`Fixture ${phase}.`)));
   }
   assert(browserTool, `Native WorkspaceBrowser tool is missing for ${phase}`);
+  if (phase==='plugin_stale') {
+    const previous=body.input.find(item=>item.type==='function_call_output'&&item.call_id===phaseCall?.call_id);
+    if (previous) {
+      assert.match(JSON.stringify(previous.output), /Browser plugin is disabled|Browser tab was closed|no longer active/i);
+      return res.end(completion('resp_plugin_stale',reply('Fixture stale Browser grant rejected.')));
+    }
+    // Revoke after the current run has already registered its tool, before invoke.
+    await invokeHost('set_plugin_enabled',{id:'browser@builtin',enabled:false});
+    count++;
+    phaseCall=call('snapshot');
+    return res.end(completion('resp_plugin_stale_call',phaseCall));
+  }
   if (phase!=='exercise') {
     if (phase==='screenshot_off') {
       assert(!browserTool.parameters.properties.action.enum.includes('screenshot'));
@@ -116,12 +128,12 @@ const server=createServer(async(req,res)=>{
 const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
 async function until(fn, ms=30000){const until=Date.now()+ms;while(Date.now()<until){try{const v=await fn(); if(v)return v;}catch{}await sleep(200);}throw Error('Timed out waiting for fixture');}
 server.listen(0,'127.0.0.1',async()=>{
- let app,browser;
+ let app,browser,page;
  try {
   app=spawn(exec,[],{cwd:path.dirname(exec),env:{...process.env,DEEPAGENT_DATA_ROOT:data,WEBVIEW2_USER_DATA_FOLDER:path.join(data,'webview'),WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-port=${port}`},stdio:['ignore','ignore','ignore']});
   await until(()=>fetch(`http://127.0.0.1:${port}/json/version`).then(res=>res.ok),60000);
   browser=await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-  const page=await until(()=>browser.contexts().flatMap(c=>c.pages()).find(p=>p.url().includes('tauri.localhost/')&&!p.url().includes('splash')&&!p.url().includes('pet')),60000);
+  page=await until(()=>browser.contexts().flatMap(c=>c.pages()).find(p=>p.url().includes('tauri.localhost/')&&!p.url().includes('splash')&&!p.url().includes('pet')),60000);
   await page.waitForFunction(()=>typeof window.__TAURI_INTERNALS__?.invoke==='function');
   const endpoint=`http://127.0.0.1:${server.address().port}/v1`;
   await page.evaluate(async({endpoint,model})=>{
@@ -151,6 +163,7 @@ server.listen(0,'127.0.0.1',async()=>{
     await editor.waitFor();
   }
   const invoke=(command,args)=>page.evaluate(({command,args}) => window.__TAURI_INTERNALS__.invoke(command,args), {command,args});
+  invokeHost=invoke;
   await openSettings();
   await settings.getByRole('button',{name:/浏览器工具审批|Browser tool approval/}).click();
   await page.getByText(/^(每次人工审批|Require approval each time)$/).last().click();
@@ -238,6 +251,25 @@ server.listen(0,'127.0.0.1',async()=>{
     assert.equal(providerError,undefined);
     assert.equal(await page.evaluate(()=>window.__auditApprovals.length),askCount);
   }
+  const beforePluginToggle=await invoke('get_browser_settings');
+  await waitForBrowserTab();
+  const oldViews=(await invoke('plugin:webview|get_all_webviews')).filter(view=>view.label.startsWith('workspace-browser-'));
+  assert.equal(oldViews.length,1);
+  await runPolicyCase('plugin_stale','Fixture stale Browser grant rejected.');
+  await until(async()=>!(await invoke('plugin:webview|get_all_webviews')).some(view=>view.label.startsWith('workspace-browser-')));
+  assert.deepEqual(await invoke('get_browser_settings'),beforePluginToggle,'Plugin revocation must preserve browser policy preferences');
+  await assert.rejects(invoke('browser_tab_open',{sessionId:null,url:'',bounds:{x:0,y:0,width:400,height:300}}),/Browser plugin is disabled/i);
+  await assert.rejects(invoke('browser_tab_navigate',{id:oldViews[0].label,url:'https://example.com'}),/not owned|closed/i);
+  phase='plugin_disabled';
+  await editor.fill('Verify disabled Browser plugin.'); await editor.press('Enter');
+  await page.getByText('Fixture plugin_disabled.',{exact:true}).waitFor({timeout:30000});
+  await page.keyboard.press('Control+t');
+  await page.getByText('请先在插件页启用 Browser',{exact:true}).waitFor();
+  assert(!(await invoke('plugin:webview|get_all_webviews')).some(view=>view.label.startsWith('workspace-browser-')));
+  await invoke('set_plugin_enabled',{id:'browser@builtin',enabled:true});
+  await waitForBrowserTab();
+  const newViews=(await invoke('plugin:webview|get_all_webviews')).filter(view=>view.label.startsWith('workspace-browser-'));
+  assert(newViews.every(view=>view.label!==oldViews[0].label),'Re-enable must create a new tab, not revive revoked references');
   await runPolicyCase('blocked','Fixture blocked.');
   await invoke('set_permission_rules',{rules:{allow:[],ask:[],deny:[toolName]}});
   await runPolicyCase('denied','Fixture denied.');
@@ -264,9 +296,9 @@ server.listen(0,'127.0.0.1',async()=>{
   await page.locator(`.sidebar-session-row[data-session-id="${sessionId}"]`).click();
   await page.locator('span.whitespace-pre-wrap').getByText('Fixture model received right WebView screenshot.',{exact:true}).waitFor({timeout:20000});
   await checkDetails();
-  fs.writeFileSync(path.join(root,'native-evidence.json'),JSON.stringify({calls:evidence,browserApprovalPrompts:askCount,blockedDomain:true,globalDeny:true,screenshotDisabled:true,browserDisabled:true,replayed:true},null,2));
+  fs.writeFileSync(path.join(root,'native-evidence.json'),JSON.stringify({calls:evidence,browserApprovalPrompts:askCount,pluginRevocation:true,staleGrantRejected:true,disabledIpcRejected:true,disabledShortcutRejected:true,reEnabledWithNewTab:true,preferencesPreserved:true,blockedDomain:true,globalDeny:true,screenshotDisabled:true,browserDisabled:true,replayed:true},null,2));
   fs.writeFileSync(path.join(root,'native-viewport.png'),image);
   console.log('PASS: Harness navigated, filled, clicked, scrolled and captured the right WebView. Parameters, return values and identical PNG verified live and from replay.');
- } catch(error){console.error(providerError??error); console.error(JSON.stringify(evidence).slice(0,5000));process.exitCode=1;}
+ } catch(error){console.error(providerError??error); console.error(JSON.stringify(evidence).slice(0,5000));if(page){await page.screenshot({path:path.join(root,'failed.png')}).catch(()=>{});fs.writeFileSync(path.join(root,'failed-ui.txt'),await page.locator('body').innerText().catch(()=>''));}process.exitCode=1;}
  finally{if(browser)await browser.close().catch(()=>{});app?.kill();server.close();}
 });

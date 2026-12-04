@@ -1015,6 +1015,7 @@
       "title": "Browser",
       "enabled": "Enable workspace browser",
       "disabled": "The workspace browser is disabled in Settings",
+      "pluginDisabled": "Enable Browser on the Plugins page first",
       "screenshots": "Allow AI browser screenshots",
       "approval": "Browser tool approval",
       "inherit": "Follow system permissions",

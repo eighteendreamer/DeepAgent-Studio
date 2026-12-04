@@ -1014,6 +1014,7 @@
       "title": "浏览器",
       "enabled": "启用内置浏览器",
       "disabled": "内置浏览器已在设置中关闭",
+      "pluginDisabled": "请先在插件页启用 Browser",
       "screenshots": "允许 AI 使用浏览器截图",
       "approval": "浏览器工具审批",
       "inherit": "跟随系统权限",

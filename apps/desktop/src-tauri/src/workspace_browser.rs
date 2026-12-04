@@ -1,7 +1,7 @@
 use deepagent_app_core::{
     dto::AttachmentIngestDto,
     settings::{BrowserSettings, WORKSPACE_BROWSER_TOOL},
-    AttachmentService,
+    AttachmentService, PluginService,
 };
 use deepagent_core::{id::EventId, tool_content::ToolResultPart, CoreError};
 use deepagent_tools::{
@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, State, Url, Webview, WebviewUrl};
@@ -20,11 +20,18 @@ use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, State, Url, Webview,
 #[path = "workspace_browser_capture.rs"]
 mod capture;
 
+#[path = "workspace_browser_access.rs"]
+mod access;
+use access::{BrowserAccess, ACCESS_EVENT};
+
 const TIMEOUT: Duration = Duration::from_secs(8);
 const PAGE: &str = include_str!("workspace_browser_page.js");
 
 #[derive(Clone, Default)]
-pub(crate) struct WorkspaceBrowser(Arc<Mutex<HashMap<String, Tab>>>);
+pub(crate) struct WorkspaceBrowser {
+    tabs: Arc<Mutex<HashMap<String, Tab>>>,
+    access: Arc<OnceLock<BrowserAccess>>,
+}
 
 struct Tab {
     parent: String,
@@ -34,6 +41,74 @@ struct Tab {
 }
 
 impl WorkspaceBrowser {
+    pub(crate) fn initialize(&self, plugins: Arc<PluginService>, app: tauri::AppHandle) {
+        let mut changes = plugins.subscribe_access_changes();
+        if self
+            .access
+            .set(BrowserAccess::new(changes.clone()))
+            .is_err()
+        {
+            return;
+        }
+        let browser = self.clone();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                changes.borrow_and_update();
+                if let Err(error) = browser.refresh_access(plugins.clone(), &app).await {
+                    eprintln!("workspace browser access refresh: {error}");
+                }
+                if changes.changed().await.is_err() {
+                    break;
+                }
+            }
+        });
+    }
+
+    pub(crate) async fn refresh_access(
+        &self,
+        plugins: Arc<PluginService>,
+        app: &tauri::AppHandle,
+    ) -> Result<(), String> {
+        let changes = plugins.subscribe_access_changes();
+        let revision = *changes.borrow();
+        let browser = self.clone();
+        let enabled = tauri::async_runtime::spawn_blocking(move || {
+            browser
+                .access
+                .get()
+                .ok_or("Browser plugin is not initialized")?
+                .refresh(&plugins)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        if *changes.borrow() != revision {
+            // A management change superseded this read. The watcher will retry;
+            // do not close unrelated tabs based on an obsolete result.
+            return Ok(());
+        }
+        if !matches!(enabled, Ok(true)) {
+            // Invalidate references first; closing WebViews must not hold the tab lock.
+            let tabs = std::mem::take(&mut *self.tabs.lock().map_err(|e| e.to_string())?);
+            for id in tabs.keys() {
+                if let Some(view) = app.get_webview(id) {
+                    if let Err(error) = view.close() {
+                        eprintln!("close revoked workspace browser tab {id}: {error}");
+                    }
+                }
+            }
+        }
+        app.emit(ACCESS_EVENT, matches!(enabled, Ok(true)))
+            .map_err(|e| e.to_string())?;
+        enabled.map(|_| ())
+    }
+
+    fn require_access(&self) -> Result<(), String> {
+        self.access
+            .get()
+            .ok_or("Browser plugin is not initialized")?
+            .require()
+    }
+
     pub(crate) fn tool(
         &self,
         app: &tauri::AppHandle,
@@ -41,11 +116,12 @@ impl WorkspaceBrowser {
         session: &str,
         images: bool,
     ) -> Option<Arc<dyn Tool>> {
+        self.require_access().ok()?;
         let settings = browser_settings(app).ok()?;
         if !settings.enabled {
             return None;
         }
-        let tabs = self.0.lock().ok()?;
+        let tabs = self.tabs.lock().ok()?;
         let mut visible = tabs
             .iter()
             .filter(|(_, tab)| tab.visible && tab.session.as_deref() == Some(session));
@@ -67,7 +143,7 @@ impl WorkspaceBrowser {
     }
 
     fn view(&self, caller: &Webview, id: &str) -> Result<Webview, String> {
-        let tabs = self.0.lock().map_err(|e| e.to_string())?;
+        let tabs = self.tabs.lock().map_err(|e| e.to_string())?;
         if !tabs.get(id).is_some_and(|tab| tab.parent == caller.label()) {
             return Err("Browser tab is not owned by this workspace".into());
         }
@@ -151,7 +227,7 @@ pub(crate) async fn set_browser_settings(
         .set_browser_settings(settings)
         .map_err(|e| e.to_string())?;
     let ids: Vec<_> = browser
-        .0
+        .tabs
         .lock()
         .map_err(|e| e.to_string())?
         .keys()
@@ -219,6 +295,7 @@ fn check_navigation(
     settings: &BrowserSettings,
     url: &Url,
 ) -> Result<(), String> {
+    app.state::<WorkspaceBrowser>().require_access()?;
     check_site(settings, url)?;
     if app
         .config()
@@ -264,7 +341,7 @@ pub(crate) async fn browser_tab_open(
     let (page_loaded, _) = tokio::sync::watch::channel(None);
     let report_page = page_loaded.clone();
     let report_denied = page_loaded.clone();
-    let panel = Arc::downgrade(&browser.0);
+    let panel = Arc::downgrade(&browser.tabs);
     let builder = tauri::webview::WebviewBuilder::new(&id, WebviewUrl::External(target))
         .on_navigation(move |url| {
             match browser_settings(&browser_app)
@@ -305,7 +382,7 @@ pub(crate) async fn browser_tab_open(
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
-    browser.0.lock().map_err(|e| e.to_string())?.insert(
+    browser.tabs.lock().map_err(|e| e.to_string())?.insert(
         id.clone(),
         Tab {
             parent,
@@ -314,6 +391,25 @@ pub(crate) async fn browser_tab_open(
             page_loaded,
         },
     );
+    let admission = (|| {
+        let settings = browser_settings(caller.app_handle())?;
+        let view = caller
+            .app_handle()
+            .get_webview(&id)
+            .ok_or("Browser tab was closed")?;
+        check_navigation(
+            caller.app_handle(),
+            &settings,
+            &view.url().map_err(|e| e.to_string())?,
+        )
+    })();
+    if let Err(error) = admission {
+        browser.tabs.lock().map_err(|e| e.to_string())?.remove(&id);
+        if let Some(view) = caller.app_handle().get_webview(&id) {
+            view.close().map_err(|e| e.to_string())?;
+        }
+        return Err(error);
+    }
     Ok(id)
 }
 
@@ -327,7 +423,7 @@ pub(crate) fn browser_tab_bounds(
     let view = browser.view(&caller, &id)?;
     let (position, size) = bounds.geometry()?;
     {
-        let mut tabs = browser.0.lock().map_err(|e| e.to_string())?;
+        let mut tabs = browser.tabs.lock().map_err(|e| e.to_string())?;
         tabs.get_mut(&id).ok_or("Browser tab was closed")?.visible = bounds.visible();
     }
     if !bounds.visible()
@@ -384,8 +480,16 @@ pub(crate) fn browser_tab_close(
     browser: State<'_, WorkspaceBrowser>,
     id: String,
 ) -> Result<(), String> {
+    if !browser
+        .tabs
+        .lock()
+        .map_err(|e| e.to_string())?
+        .contains_key(&id)
+    {
+        return Ok(()); // Already released by plugin revocation.
+    }
     let view = browser.view(&caller, &id)?;
-    browser.0.lock().map_err(|e| e.to_string())?.remove(&id);
+    browser.tabs.lock().map_err(|e| e.to_string())?.remove(&id);
     view.close().map_err(|e| e.to_string())
 }
 
@@ -411,6 +515,7 @@ struct BrowserTool {
 
 impl BrowserTool {
     fn view(&self) -> deepagent_core::Result<Webview> {
+        self.browser.require_access().map_err(CoreError::invalid)?;
         if !browser_settings(&self.app)
             .map_err(CoreError::invalid)?
             .enabled
@@ -419,7 +524,7 @@ impl BrowserTool {
                 "Workspace browser is disabled in Settings",
             ));
         }
-        let tabs = self.browser.0.lock().map_err(core_error)?;
+        let tabs = self.browser.tabs.lock().map_err(core_error)?;
         if !tabs
             .get(&self.tab_id)
             .is_some_and(|tab| tab.visible && tab.session.as_deref() == Some(&self.session))
@@ -482,7 +587,7 @@ impl BrowserTool {
             check_navigation(&self.app, &settings, &target).map_err(CoreError::invalid)?;
             let mut loaded = self
                 .browser
-                .0
+                .tabs
                 .lock()
                 .map_err(core_error)?
                 .get(&self.tab_id)
@@ -524,6 +629,7 @@ impl BrowserTool {
             Action::Snapshot {} => json!({"action":"snapshot"}),
         };
         let value = eval(&view, format!("({PAGE})({code})")).await?;
+        self.view()?;
         if let Some(error) = value.get("error").and_then(Value::as_str) {
             return Ok(ToolOutput::failure(error));
         }

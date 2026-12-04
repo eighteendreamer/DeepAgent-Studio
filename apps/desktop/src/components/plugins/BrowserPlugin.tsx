@@ -4,7 +4,7 @@ import { useAppKeyboardShortcuts } from "../../keyboardShortcuts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
-import { BROWSER_SETTINGS_CHANGED_EVENT, getBrowserSettings } from "../../api";
+import { BROWSER_ACCESS_CHANGED_EVENT, BROWSER_SETTINGS_CHANGED_EVENT, getBrowserSettings, listPluginApps } from "../../api";
 import { ArrowLeft, ArrowRight, Globe, RotateCw } from "lucide-react";
 import type { PluginDefinition } from "./pluginTypes";
 
@@ -41,6 +41,7 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
   const [tabId, setTabId] = useState<string | null>(null);
   const { t } = useTranslation();
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [pluginDisabled, setPluginDisabled] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const canUseNativeWebview = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const host = useMemo(() => titleFromUrl(url), [url]);
@@ -53,12 +54,16 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
     if (!canUseNativeWebview) return;
     let disposed = false;
     let generation = 0;
-    let unlisten: (() => void) | undefined;
+    const stops: (() => void)[] = [];
     async function refresh() {
       const request = ++generation;
       try {
-        const settings = await getBrowserSettings();
-        if (!disposed && request === generation) setEnabled(settings.enabled);
+        const [settings, apps] = await Promise.all([getBrowserSettings(), listPluginApps()]);
+        if (!disposed && request === generation) {
+          const available = apps.some(app => app.plugin_id === "browser@builtin" && app.component === "builtin:browser");
+          setPluginDisabled(!available);
+          setEnabled(settings.enabled && available);
+        }
       } catch (error) {
         if (!disposed && request === generation) {
           setEnabled(null);
@@ -66,12 +71,12 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
         }
       }
     }
-    void listen(BROWSER_SETTINGS_CHANGED_EVENT, () => { void refresh(); }).then(stop => {
-      if (disposed) { stop(); return; }
-      unlisten = stop;
-      return refresh();
-    }).catch(error => { if (!disposed) setNativeError(String(error)); });
-    return () => { disposed = true; unlisten?.(); };
+    void Promise.all([BROWSER_SETTINGS_CHANGED_EVENT, BROWSER_ACCESS_CHANGED_EVENT].map(event =>
+      listen(event, () => { void refresh(); }).then(stop => {
+        if (disposed) stop(); else stops.push(stop);
+      }),
+    )).then(refresh).catch(error => { if (!disposed) setNativeError(String(error)); });
+    return () => { disposed = true; stops.forEach(stop => stop()); };
   }, [canUseNativeWebview]);
 
   useEffect(() => {
@@ -143,7 +148,7 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
 
   if (enabled === false) {
     return <div role="status" className="flex h-full items-center justify-center p-6 text-sm text-text-secondary">
-      {t("settings.browser.disabled")}
+      {t(pluginDisabled ? "settings.browser.pluginDisabled" : "settings.browser.disabled")}
     </div>;
   }
 

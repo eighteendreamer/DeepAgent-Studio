@@ -63,16 +63,21 @@ export function RightSidebarWorkbench({
   renderContext,
   extraActions,
 }: RightSidebarWorkbenchProps) {
-  const [pluginAppCards] = usePluginAppCards(open);
+  const [pluginAppCards, , pluginAppsLoaded] = usePluginAppCards(open);
   const panelId = useId();
   const [isMaximized, setIsMaximized] = useState(false);
 
   const visibleTabs = useMemo(
     () => tabs.filter((tab) => getPluginDefinition(tab.type) != null
-      && (tab.type !== "utilities" || pluginAppCards.some(card => card.type === "utilities"))),
+      && (tab.type !== "utilities" || pluginAppCards.some(card => card.type === "utilities"))
+      && (tab.type !== "browser" || pluginAppCards.some(card => card.type === "browser" && card.pluginId === "browser@builtin"))),
     [tabs, pluginAppCards],
   );
   const activeTab = visibleTabs.find((tab) => tab.id === activeTabId) ?? null;
+  useEffect(() => {
+    if (!pluginAppsLoaded || !open || pluginAppCards.some(card => card.type === "browser" && card.pluginId === "browser@builtin")) return;
+    tabs.filter(tab => tab.type === "browser").forEach(tab => onCloseTab(tab.id));
+  }, [pluginAppsLoaded, open, pluginAppCards, tabs, onCloseTab]);
   const showPluginContent = Boolean(activeTab && activeTabId !== "new");
   const subagentTab = visibleTabs.find((tab) => tab.subagent);
   const showingSubagent = !!activeTab?.subagent;

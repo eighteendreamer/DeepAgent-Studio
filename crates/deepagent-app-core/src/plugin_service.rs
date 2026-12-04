@@ -868,7 +868,8 @@ impl PluginService {
             .ok_or_else(|| CoreError::not_found(format!("plugin {id}")))
     }
 
-    pub(crate) fn subscribe_access_changes(&self) -> tokio::sync::watch::Receiver<u64> {
+    /// Hosts use this revision to revoke cached access without polling plugin files.
+    pub fn subscribe_access_changes(&self) -> tokio::sync::watch::Receiver<u64> {
         self.access_changes.subscribe()
     }
 

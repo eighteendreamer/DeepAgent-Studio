@@ -885,6 +885,12 @@ export function ChatView({
   };
 
   const [pluginAppCards, refreshPluginAppCards] = usePluginAppCards(isBottomPanelOpen);
+  const ensureBrowserPlugin = useCallback(async () => {
+    const available = (await refreshPluginAppCards()).some(card =>
+      card.type === "browser" && card.pluginId === "browser@builtin");
+    if (!available) toast.error("请先在插件页启用 Browser");
+    return available;
+  }, [refreshPluginAppCards]);
 
   const handleToggleBottomTerminalPanel = async () => {
     if (isBottomPanelOpen) {
@@ -1032,7 +1038,7 @@ export function ChatView({
     };
   }, [activeProjectPath]);
 
-  const openMessageTarget = useCallback((value: string) => {
+  const openMessageTarget = useCallback(async (value: string) => {
     const target = resolveMessageTarget(value, activeProjectPath);
     if (!target) {
       toast.error("无法解析链接，请确认文件路径及当前项目目录");
@@ -1043,6 +1049,7 @@ export function ChatView({
       return;
     }
     const type = target.kind === "web" ? "browser" : "file_preview";
+    if (target.kind === "web" && !await ensureBrowserPlugin()) return;
     const id = `message-target:${sessionId ?? "new"}:${type}:${target.kind === "web" ? target.url : target.path}`;
     const tab = createPluginTab(type, { activeProjectPath, envMode, selectedConnection, t }, {
       id,
@@ -1051,7 +1058,7 @@ export function ChatView({
     setSidebarTabs(tabs => tabs.some(existing => existing.id === id) ? tabs : [...tabs, tab]);
     setActiveSidebarTabId(id);
     setIsRightSidebarOpen(true);
-  }, [activeProjectPath, envMode, selectedConnection, sessionId, t]);
+  }, [activeProjectPath, envMode, selectedConnection, sessionId, t, ensureBrowserPlugin]);
 
   const handleResend = useCallback(
     (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => {
@@ -1078,7 +1085,8 @@ export function ChatView({
     setIsRenameDialogOpen(true);
   };
 
-  const openBrowser = () => {
+  const openBrowser = async () => {
+    if (!await ensureBrowserPlugin()) return;
     const tab = createPluginTab("browser", { activeProjectPath, envMode, selectedConnection, t });
     setSidebarTabs(tabs => [...tabs, tab]);
     setActiveSidebarTabId(tab.id);
@@ -1090,11 +1098,13 @@ export function ChatView({
   };
   useAppKeyboardShortcuts({
     openBrowserTab: openBrowser,
-    focusBrowserAddress: () => {
+    focusBrowserAddress: async () => {
+      if (!await ensureBrowserPlugin()) return;
       const address = document.querySelector<HTMLInputElement>('[aria-label="浏览器地址"]');
       if (address && address.getClientRects().length) { address.focus(); address.select(); } else openBrowser();
     },
-    toggleBrowserPanel: () => {
+    toggleBrowserPanel: async () => {
+      if (!await ensureBrowserPlugin()) return;
       const existing = sidebarTabs.find(tab => tab.type === "browser");
       if (existing) { setActiveSidebarTabId(existing.id); setIsRightSidebarOpen(!isRightSidebarOpen); } else openBrowser();
     },

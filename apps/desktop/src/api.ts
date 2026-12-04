@@ -452,6 +452,7 @@ export type WorkspaceBrowserSettings = {
 };
 
 export const BROWSER_SETTINGS_CHANGED_EVENT = "workspace-browser://settings-changed";
+export const BROWSER_ACCESS_CHANGED_EVENT = "workspace-browser://access-changed";
 let previewBrowserSettings: WorkspaceBrowserSettings = {
   enabled: true,
   screenshots_enabled: true,
