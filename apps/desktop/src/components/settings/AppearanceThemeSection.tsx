@@ -140,7 +140,7 @@ export function AppearanceThemeSection() {
     <>
       {/* Section: 主题 */}
       <div data-appearance-part className="mb-6 max-w-[700px]">
-        <div data-appearance-part="frame" className="border border-border-theme rounded-xl overflow-hidden shadow-[0_1px_2px_rgb(0,0,0,0.02)] bg-white">
+        <div data-appearance-part="frame" data-appearance-card className="border border-border-theme rounded-xl overflow-hidden shadow-[0_1px_2px_rgb(0,0,0,0.02)] bg-white">
 
           {/* Header & Preview */}
           <div className="p-4 border-b border-border-theme">
@@ -279,7 +279,7 @@ export function AppearanceThemeSection() {
       </div>
 
       {/* 其他 UI 选项 */}
-      <div data-appearance-part className="overflow-hidden rounded-xl border border-border-theme bg-white">
+      <div data-appearance-part data-appearance-card className="overflow-hidden rounded-xl border border-border-theme bg-white">
         <div className="flex items-center justify-between p-4 border-b border-border-theme">
           <div>
             <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.appearance.usePointerCursor")}</div>

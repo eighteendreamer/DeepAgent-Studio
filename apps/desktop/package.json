@@ -39,6 +39,7 @@
     "test:harness-models": "node --test scripts/check-harness-model-editor.test.cjs",
     "test:ui-navigation": "node --test scripts/check-titlebar.test.cjs scripts/check-github-stars.test.cjs scripts/check-message-notices.test.cjs",
     "test:theme-background": "node --test scripts/check-theme-background.test.cjs scripts/check-appearance-background.test.cjs scripts/check-text-readability.test.cjs",
+    "test:appearance-layout": "node scripts/check-appearance-layout.browser.cjs",
     "test:runtime-resources": "node --test scripts/check-runtime-resource-availability.test.cjs scripts/check-runtime-resource-lifecycle.test.cjs",
     "test:continuous-corners": "node --test scripts/check-continuous-corners.test.mjs",
     "test:onboarding": "node --test scripts/check-onboarding-entrance.test.cjs scripts/check-model-cutover.test.cjs",

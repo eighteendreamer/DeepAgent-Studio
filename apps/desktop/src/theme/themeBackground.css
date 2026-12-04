@@ -152,29 +152,18 @@ html.theme-custom-background .settings-section :is(input, textarea)::placeholder
   color: var(--app-wallpaper-secondary);
 }
 
-/* The appearance sections share one surface while a wallpaper is active. */
-html.theme-custom-background [data-appearance-group] {
-  background-color: var(--wallpaper-card);
-  box-shadow: inset 0 0 0 1px var(--theme-border);
+/* Wallpaper changes paint, never card geometry. Tint each independent outer
+   card once; nested appearance surfaces inherit a lighter, readable fill. */
+html.theme-custom-background .settings-section [data-appearance-card] {
+  background-color: var(--wallpaper-card) !important;
   --settings-panel-fill: var(--settings-inset-fill);
   --settings-caption-fill: transparent;
   --settings-caption-width: auto;
 }
 
-html.theme-custom-background .settings-section [data-appearance-part] {
+html.theme-custom-background .settings-section [data-appearance-part]:not([data-appearance-card]) {
   background-color: transparent !important;
   box-shadow: none;
-}
-
-html.theme-custom-background [data-appearance-group] > [data-appearance-part],
-html.theme-custom-background [data-appearance-group] [data-appearance-part="frame"] {
-  margin-bottom: 0;
-  border: 0;
-  border-radius: 0;
-}
-
-html.theme-custom-background [data-appearance-group] > [data-appearance-part] + [data-appearance-part] {
-  border-top: 1px solid var(--theme-border);
 }
 
 /* Selection and hover tint only the active control or sliding indicator. */

@@ -76,7 +76,7 @@ export function AppearanceBackgroundSection() {
   };
 
   return (
-    <section data-appearance-part className="mb-6 overflow-hidden rounded-xl border border-border-theme bg-elevated-bg shadow-sm"
+    <section data-appearance-part data-appearance-card className="mb-6 overflow-hidden rounded-xl border border-border-theme bg-elevated-bg shadow-sm"
       aria-labelledby={`${sliderId}-title`}>
       <div className="space-y-4 p-4">
         <div className="flex items-center gap-1.5">
