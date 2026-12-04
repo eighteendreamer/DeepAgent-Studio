@@ -1,0 +1,165 @@
+// Native Tauri acceptance using only a loopback fixture provider and fresh D-disk data.
+const { createServer } = require('node:http');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.DEEPAGENT_TEST_PLAYWRIGHT || 'playwright');
+const exe = path.resolve(process.argv[2]);
+const root = path.resolve(process.env.DEEPAGENT_TEST_OUTPUT || 'target/composer-native');
+fs.mkdirSync(root, { recursive: true });
+const data = fs.mkdtempSync(path.join(root, 'fixture-data-'));
+const port = Number(process.env.DEEPAGENT_TEST_CDP_PORT || 16475);
+const model = 'composer-fixture';
+const holds = new Map(), seen = [], errors = [], pageErrors = [];
+let serial = 0, app, browser, page, session, sessionQueue;
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(fn, timeout = 30000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) { try { const result = await fn(); if (result) return result; } catch {} await wait(100); }
+  throw Error('Timed out waiting for native acceptance condition');
+}
+function response(text) {
+  const id = `resp_${++serial}`;
+  const item = { type: 'message', role: 'assistant', id: `msg_${serial}`, status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] };
+  const base = { id, object: 'response', created_at: 1, model };
+  return [
+    { type: 'response.created', response: { ...base, status: 'in_progress', output: [] } },
+    { type: 'response.output_item.added', output_index: 0, item: { ...item, status: 'in_progress', content: [] } },
+    { type: 'response.output_item.done', output_index: 0, item },
+    { type: 'response.completed', response: { ...base, status: 'completed', output: [item], usage: { input_tokens: 40, output_tokens: 8, total_tokens: 48 } } },
+  ].map((event, sequence_number) => `event: ${event.type}\ndata: ${JSON.stringify({ ...event, sequence_number })}\n\n`).join('');
+}
+const server = createServer(async (req, res) => {
+  try {
+    if (req.url === '/v1/models') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ object: 'list', data: [{ id: model, object: 'model', input_modalities: ['text', 'image'] }] })); return; }
+    if (req.url !== '/v1/responses') { req.resume(); res.writeHead(404).end('{}'); return; }
+    const parts = []; for await (const chunk of req) parts.push(chunk);
+    const body = JSON.parse(Buffer.concat(parts));
+    const last = body.input?.filter(item => item.role === 'user').at(-1);
+    const rawText = typeof last?.content === 'string' ? last.content : last?.content?.map(item => item.text || '').join('') || '';
+    const text = rawText.split('\n')[0]; // The runtime appends its stable message-id line.
+    res.setHeader('Content-Type', 'text/event-stream');
+    if (!body.tools?.length) { res.end(response('Composer fixture')); return; }
+    seen.push(text);
+    if (text.startsWith('hold-')) {
+      await new Promise(resolve => {
+        holds.set(text, () => { if (!res.destroyed) res.end(response(`${text}-done`)); resolve(); });
+        res.on('close', () => { holds.delete(text); resolve(); });
+      });
+      return;
+    }
+    res.end(response(text.startsWith('x'.repeat(30)) ? 'long-prompt-done' : `${text}-done`));
+  } catch (error) { errors.push(String(error)); res.writeHead(500).end('{}'); }
+});
+const invoke = (command, args) => page.evaluate(({ command, args }) => window.__TAURI_INTERNALS__.invoke(command, args), { command, args });
+async function launch() {
+  app = spawn(exe, [], { cwd: path.dirname(exe), env: { ...process.env, DEEPAGENT_DATA_ROOT: data, WEBVIEW2_USER_DATA_FOLDER: path.join(data, 'webview'), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: 'ignore' });
+  await until(() => fetch(`http://127.0.0.1:${port}/json/version`).then(res => res.ok), 60000);
+  browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+  page = await until(() => browser.contexts().flatMap(context => context.pages()).find(page => page.url().includes('tauri.localhost/') && !page.url().includes('splash') && !page.url().includes('pet')), 60000);
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.waitForFunction(() => !!window.__TAURI_INTERNALS__?.invoke);
+}
+async function shutdown() {
+  await browser?.close().catch(() => {}); browser = undefined;
+  if (app && app.exitCode === null) { const exited = new Promise(resolve => app.once('exit', resolve)); app.kill(); await exited; }
+  app = undefined;
+  await until(() => fetch(`http://127.0.0.1:${port}/json/version`).then(() => false).catch(() => true), 15000);
+}
+async function openSession() {
+  const row = page.locator(`.sidebar-session-row[data-session-id="${session}"]`);
+  await row.waitFor({ timeout: 30000 }); await row.click();
+  await page.locator('.composer-textarea').waitFor();
+}
+async function send(text, button) {
+  const editor = page.locator('.composer-textarea');
+  await editor.fill(text);
+  if (button) await page.getByRole('button', { name: button, exact: true }).click();
+  else await editor.press('Enter');
+}
+async function queue() { return invoke('follow_up_list', { sessionId: session }); }
+async function noActive() { return (await invoke('list_active_runs')).every(run => run.session_id !== session); }
+server.listen(0, '127.0.0.1', async () => {
+  try {
+    await launch();
+    const endpoint = `http://127.0.0.1:${server.address().port}/v1`;
+    await page.evaluate(async ({ endpoint, model }) => {
+      const call = (command, args) => window.__TAURI_INTERNALS__.invoke(command, args);
+      const provider = await call('harness_provider_save', { provider: { channel: 'Composer fixture', logo: '', modelUrl: endpoint, protocol: 'responses', balanceKind: 'none', enabled: true, apiKey: 'fixture-key' } });
+      const key = { providerId: provider.id, modelName: model };
+      await call('harness_models_fetch', { providerId: provider.id }); await call('harness_model_set_active', { ...key, active: true }); await call('harness_model_select', key);
+      await call('set_tool_search_mode', { mode: 'disabled' }); await call('set_active_permission_preset', { preset: 'full_access' });
+      await call('desktop_notification_save', { settings: { completion: 'never', permission: false, issue: false } });
+      localStorage.setItem('onboarding_complete', '1');
+    }, { endpoint, model });
+    await page.reload();
+    await page.locator('.composer-textarea').waitFor({ timeout: 60000 });
+    await send('hold-queue'); await until(() => holds.has('hold-queue'));
+    session = (await invoke('list_active_runs'))[0].session_id;
+    await send('queued-one', '排队发送');
+    await until(async () => (await queue()).items.some(item => item.request.prompt === 'queued-one'));
+    await send('queued-two', '排队发送');
+    await until(async () => (await queue()).items.length === 2);
+    const panel = page.getByRole('region', { name: '待发送消息' });
+    await panel.getByRole('button', { name: '编辑', exact: true }).first().click();
+    await page.getByRole('textbox', { name: '待发送内容' }).fill('queued-edited');
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await panel.getByRole('button', { name: '暂停', exact: true }).click();
+    await until(async () => (await queue()).paused);
+    await page.reload(); await openSession();
+    await panel.getByText('queued-edited', { exact: true }).waitFor();
+    assert((await queue()).paused);
+    holds.get('hold-queue')(); await until(noActive);
+    assert(!seen.includes('queued-edited'), 'paused queue must not execute');
+    await panel.getByRole('button', { name: '继续', exact: true }).click();
+    await until(() => seen.includes('queued-edited')); await until(async () => !(await queue()).items.length); await until(noActive);
+    assert.equal(seen.filter(text => text === 'queued-edited').length, 1);
+    assert.equal(seen.filter(text => text === 'queued-two').length, 1);
+    assert(seen.indexOf('queued-edited') < seen.indexOf('queued-two'));
+    console.log('PASS durable queue, edit, pause, reload and ordered single execution');
+
+    await invoke('update_composer_settings', { patch: { long_text_protection: true } });
+    const editor = page.locator('.composer-textarea'); await editor.fill('x'.repeat(1000));
+    await page.getByRole('status').filter({ hasText: 'Ctrl＋Enter 发送' }).waitFor();
+    const before = seen.length; await editor.press('Enter'); assert((await editor.inputValue()).includes('\n')); assert.equal(seen.length, before);
+    await editor.press('Control+Enter'); await until(() => seen.length > before); await until(noActive);
+    console.log('PASS real composer long-text Enter protection and Ctrl+Enter send');
+
+    await send('hold-guide'); await until(() => holds.has('hold-guide'));
+    const oldRun = (await invoke('list_active_runs')).find(run => run.session_id === session).run_id;
+    await invoke('update_composer_settings', { patch: { follow_up_behavior: 'guide' } });
+    await page.getByRole('button', { name: '引导当前任务', exact: true }).waitFor();
+    await send('guided-message', '引导当前任务');
+    await until(() => seen.includes('guided-message')); await until(noActive); await until(async () => !(await queue()).items.length);
+    const events = await invoke('run_events', { runId: oldRun });
+    assert(events.some(event => event.event_type === 'run_terminal' && event.data.kind === 'cancelled'));
+    console.log('PASS real guide replacement and predecessor cancellation');
+
+    await send('hold-restart'); await until(() => holds.has('hold-restart'));
+    await invoke('update_composer_settings', { patch: { follow_up_behavior: 'queue' } });
+    await page.getByRole('button', { name: '排队发送', exact: true }).waitFor();
+    await send('after-restart', '排队发送'); await until(async () => (await queue()).items.some(item => item.request.prompt === 'after-restart'));
+    await invoke('update_composer_settings', { patch: { follow_up_behavior: 'guide' } });
+    await shutdown(); await launch(); await openSession();
+    const preferences = await invoke('get_composer_settings');
+    assert(preferences.long_text_protection); assert.equal(preferences.follow_up_behavior, 'guide');
+    sessionQueue = await queue(); assert(sessionQueue.paused); assert(sessionQueue.items.some(item => item.request.prompt === 'after-restart'));
+    assert(!seen.includes('after-restart'), 'restart must not automatically repeat pending work');
+    await page.screenshot({ path: path.join(root, 'restarted-queue.png') });
+    await page.getByRole('button', { name: /^(设置|Settings)$/ }).click();
+    await page.locator('[data-menu-item="settings"]:visible').click(); await page.locator('[data-cat="general"]').click();
+    const general = page.locator('[data-settings-category="general"]');
+    const toggle = general.getByRole('switch', { name: '长文本使用 Ctrl＋Enter 发送' });
+    await until(async () => (await toggle.getAttribute('aria-checked')) === 'true');
+    assert.equal(await general.getByRole('button', { name: '引导', exact: true }).getAttribute('aria-pressed'), 'true');
+    await page.screenshot({ path: path.join(root, 'restarted-settings.png') });
+    assert.deepEqual(errors, []); assert.deepEqual(pageErrors, []);
+    fs.writeFileSync(path.join(root, 'evidence.json'), JSON.stringify({ preferences, sessionQueue, seen, pageErrors, queueReload: true, longTextKeyboard: true, guideReplacement: true, restartPaused: true, restoredSettingsUi: true }, null, 2));
+    console.log('PASS process restart: persisted settings restored in real UI; pending work retained and paused');
+  } catch (error) {
+    console.error(error); console.error('seen:', JSON.stringify(seen));
+    if (page) { await page.screenshot({ path: path.join(root, 'failed.png') }).catch(() => {}); fs.writeFileSync(path.join(root, 'failed-ui.txt'), await page.locator('body').innerText().catch(() => '')); }
+    process.exitCode = 1;
+  } finally { await shutdown(); server.close(); }
+});

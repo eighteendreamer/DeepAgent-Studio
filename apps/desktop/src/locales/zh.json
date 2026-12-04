@@ -469,10 +469,10 @@
         "languageDesc": "应用 UI 语言",
         "searchLanguage": "搜索语言",
         "noLanguageFound": "未找到相关语言",
-        "longText": "需按 ^ - 回车键发送长文本提示",
-        "longTextDesc": "启用后，长文本提示需按 ^ + 回车键发送。",
+        "longText": "长文本使用 Ctrl＋Enter 发送",
+        "longTextDesc": "达到 1,000 个字符时，Enter 换行，Ctrl＋Enter 发送。",
         "followUp": "跟进行为",
-        "followUpDesc": "在 Codex 运行时将后续操作加入队列，或引导当前运行。按下“Ctrl+↵”可对单条消息执行相反操作",
+        "followUpDesc": "运行中默认排队或引导；Ctrl＋Enter 临时反选。长文本保护生效时用 Ctrl＋Shift＋Enter 反选。",
         "queue": "排队",
         "guide": "引导",
         "codeReview": "代码审查",
@@ -1383,6 +1383,7 @@
     "noProject": "不使用项目"
   },
   "composer": {
+    "longTextSendHint": "Ctrl＋Enter 发送 · Shift＋Enter 换行",
     "attachments": {
       "captureImage": "截取图像",
       "viewedImages_one": "已查看 {{count}} 张图像",

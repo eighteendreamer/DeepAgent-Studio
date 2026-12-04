@@ -419,6 +419,9 @@ pub struct AppSettings {
     /// Preferred shell for the desktop integrated terminal.
     #[serde(default)]
     pub terminal_shell: TerminalShell,
+    /// Desktop composer preferences; queue execution remains owned by the runtime.
+    #[serde(default)]
+    pub composer: ComposerSettings,
     /// Declarative permission rules (allow/ask/deny patterns).
     #[serde(default)]
     pub permission_rules: PermissionRules,
@@ -719,6 +722,10 @@ pub struct SettingsService {
 
 #[path = "computer_control/settings.rs"]
 mod computer_settings;
+
+#[path = "settings/composer.rs"]
+mod composer;
+pub use composer::{ComposerSettings, ComposerSettingsPatch, FollowUpBehavior};
 
 /// The command prefixes `rules` allows, minus any fenced by an `ask`/`deny` rule.
 fn granted_prefixes(rules: &PermissionRules) -> Vec<String> {

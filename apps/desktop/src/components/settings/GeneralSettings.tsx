@@ -3,6 +3,9 @@ import { NotificationSettingsSection } from "./NotificationSettingsSection";
 import { OPEN_TARGET_OPTIONS } from "../openTargets";
 import { changeSidebarPreferences, loadSidebarPreferences, useSidebarPreferences } from "../sidebarPreferences";
 import { message } from "../message";
+import { ToggleSwitch as SettingsToggleSwitch } from "../ui/ToggleSwitch";
+import { Button } from "../shadcn/button";
+import { changeComposerPreferences, loadComposerPreferences, useComposerPreferences } from "../composerPreferences";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
@@ -514,11 +517,14 @@ export function GeneralSettings() {
 
   const [appLanguage, setAppLanguage] = useState(mapLangToTitle(i18n.language));
   
-  const [longTextPrompt, setLongTextPrompt] = useState(false);
+  const composerPreferences = useComposerPreferences();
+  useEffect(() => { void loadComposerPreferences().catch(() => {}); }, []);
+  const saveComposerPreference = (patch: Parameters<typeof changeComposerPreferences>[0]) => {
+    void changeComposerPreferences(patch).catch(error => message.error(`保存发送设置失败：${String(error)}`));
+  };
   const [suggestPrompt, setSuggestPrompt] = useState(true);
   const [noProjectChat, setNoProjectChat] = useState(false);
   
-  const [followBehavior, setFollowBehavior] = useState<"queue" | "guide">("queue");
   const [codeReviewView, setCodeReviewView] = useState<"inline" | "split">("inline");
 
   const handleLanguageChange = (title: string) => {
@@ -846,7 +852,11 @@ export function GeneralSettings() {
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.longText")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.longTextDesc")}</div>
             </div>
-            <ToggleSwitch checked={longTextPrompt} onChange={() => setLongTextPrompt(!longTextPrompt)} />
+            {composerPreferences.ready ? <SettingsToggleSwitch
+              aria-label={t("settings.general.generalSection.longText")}
+              checked={composerPreferences.preferences.long_text_protection} disabled={composerPreferences.saving}
+              onChange={() => saveComposerPreference({ long_text_protection: !composerPreferences.preferences.long_text_protection })} />
+              : <span role="status" className="text-xs text-text-secondary">{composerPreferences.error ? "加载失败" : "加载中…"}</span>}
           </div>
 
           <div className="flex items-center justify-between p-4 border-b border-border-theme">
@@ -856,11 +866,16 @@ export function GeneralSettings() {
                 {t("settings.general.generalSection.followUpDesc")}
               </div>
             </div>
-            <SegmentedControl 
-              options={[{label: t("settings.general.generalSection.queue"), value: 'queue'}, {label: t("settings.general.generalSection.guide"), value: 'guide'}]} 
-              value={followBehavior} 
-              onChange={(val) => setFollowBehavior(val as "queue" | "guide")} 
-            />
+            <div role="group" aria-label={t("settings.general.generalSection.followUp")} className="inline-flex shrink-0 rounded-lg bg-black/5 p-0.5">
+              {(["queue", "guide"] as const).map(value => <Button key={value} variant="ghost" size="sm"
+                aria-pressed={composerPreferences.ready && composerPreferences.preferences.follow_up_behavior === value}
+                disabled={!composerPreferences.ready || composerPreferences.saving}
+                className={composerPreferences.ready && composerPreferences.preferences.follow_up_behavior === value ? "bg-white shadow-sm" : ""}
+                onClick={() => saveComposerPreference({ follow_up_behavior: value })}>
+                {t(`settings.general.generalSection.${value}`)}
+              </Button>)}
+              {composerPreferences.error && <Button variant="ghost" size="sm" onClick={() => void loadComposerPreferences().catch(error => message.error(String(error)))}>重试</Button>}
+            </div>
           </div>
 
           <div className="flex items-center justify-between p-4 border-b border-border-theme">

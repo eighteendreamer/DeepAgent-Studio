@@ -158,6 +158,7 @@ fn settings_default() -> AppSettings {
         approval_policy: Default::default(),
         sandbox_mode: Default::default(),
         terminal_shell: Default::default(),
+        composer: Default::default(),
         permission_rules: Default::default(),
         browser: Default::default(),
         hooks_json: String::new(),

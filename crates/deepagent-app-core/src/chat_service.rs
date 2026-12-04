@@ -308,6 +308,10 @@ pub(crate) type InvokedSkillMap =
 /// resolution implementation.
 pub use deepagent_core::execution_config::ExecutionOverrides as HarnessRunOverrides;
 
+#[path = "chat_service/follow_up.rs"]
+mod follow_up;
+pub use follow_up::{FollowUpAdmission, FollowUpEntry, FollowUpQueue, FollowUpRequest};
+
 type DesktopPetToolFactory = dyn Fn(Option<deepagent_core::message::MessageAttachment>) -> Arc<dyn deepagent_tools::Tool>
     + Send
     + Sync;
@@ -562,9 +566,14 @@ impl ChatService {
         )?
         .is_some_and(|result| matches!(result.action, deepagent_intent::SlashAction::End));
         let prepare = || {
-            let prepared =
-                self.run_assembler()
-                    .prepare_chat_input(run_id, &session_id, input, overrides)?;
+            let prepared = self.run_assembler().prepare_chat_input(
+                run_id,
+                &session_id,
+                input,
+                overrides,
+                None,
+                None,
+            )?;
             let snapshot = prepared.capability_snapshot().clone();
             if let Some(expected) = expected_config_snapshot_id {
                 if snapshot["context"]["executionConfig"]["configSnapshotId"].as_str()

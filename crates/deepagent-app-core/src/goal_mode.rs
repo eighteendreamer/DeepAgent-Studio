@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 pub(crate) const GOAL_TOOL_NAME: &str = "update_session_goal";
 const MAX_CONTINUATIONS: usize = 4;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GoalRunInput {
     Start { objective: String },

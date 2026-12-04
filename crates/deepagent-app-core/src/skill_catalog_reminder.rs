@@ -148,6 +148,7 @@ mod tests {
             approval_policy: crate::settings::ApprovalPolicy::default(),
             sandbox_mode: crate::settings::SandboxMode::default(),
             terminal_shell: crate::settings::TerminalShell::default(),
+            composer: Default::default(),
             permission_rules: deepagent_hooks::PermissionRules::default(),
             browser: Default::default(),
             hooks_json: String::new(),

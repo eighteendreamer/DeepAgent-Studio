@@ -34,6 +34,11 @@ function mount(controls) {
       switching: false, chooseModel() {}, chooseThinking() {},
     }) };
     if (id === "./composerSlashToken") return load(path.resolve(path.dirname(file), "composerSlashToken.ts"), (_id, require) => require(_id));
+    if (id === "./composerSendPolicy") return load(path.resolve(path.dirname(file), "composerSendPolicy.ts"), (_id, require) => require(_id));
+    if (id === "./composerPreferences") return {
+      useComposerPreferences: () => ({ ready: true, preferences: { long_text_protection: false, follow_up_behavior: "queue" } }),
+      loadComposerPreferences: async () => {},
+    };
     if (id === "../pet/command") return { parsePetCommand: () => null };
     if (id === "./ui/MessageSendMotionContext") return { useMessageSendMotion: () => null };
     if (id === "./ui/motion") return { MOTION: {} };

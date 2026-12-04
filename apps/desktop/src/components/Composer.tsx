@@ -19,6 +19,8 @@ import { MorphingMenuShell } from "./ui/MorphingMenuShell";
 import { MOTION } from "./ui/motion";
 import { MENU_ITEM_ATTR, SlidingMenuList } from "./ui/SlidingMenuList";
 import { Button } from "./shadcn/button";
+import { loadComposerPreferences, useComposerPreferences } from "./composerPreferences";
+import { composerEnterAction, isProtectedLongPrompt, type FollowUpBehavior } from "./composerSendPolicy";
 import { cn } from "./shadcn/utils";
 import {
   PLUGINS_CHANGED_EVENT,
@@ -180,6 +182,7 @@ function findActiveAtToken(value: string, cursor: number): AtToken | null {
 }
 
 interface Props {
+  submissionScope?: string | null;
   /** Reuse the main editor with only model selection for remote conversations. */
   controls?: "full" | "model-only";
   value: string;
@@ -190,6 +193,7 @@ interface Props {
     mentions?: ComposerMention[],
     displayText?: string,
   ) => void;
+  onFollowUp?: (behavior: FollowUpBehavior, attachments: ComposerAttachment[], skills: ComposerSkillSelection[], mentions: ComposerMention[], text: string, requestId: string) => Promise<boolean>;
   placeholder?: string;
   /** True while a run is streaming: disables submit and shows a busy button. */
   busy?: boolean;
@@ -218,10 +222,12 @@ interface Props {
 }
 
 export function Composer({
+  submissionScope,
   controls = "full",
   value,
   onChange,
   onSubmit,
+  onFollowUp,
   placeholder,
   busy = false,
   onStop,
@@ -239,6 +245,11 @@ export function Composer({
 }: Props) {
   const fullControls = controls === "full";
   const { t } = useTranslation();
+  const composerPreferences = useComposerPreferences();
+  const [submittingFollowUp, setSubmittingFollowUp] = useState(false);
+  const pendingFollowUp = useRef<{ key: string; id: string } | null>(null);
+  const followUpLock = useRef(false);
+  useEffect(() => { void loadComposerPreferences().catch(error => message.error(`加载发送设置失败：${String(error)}`)); }, []);
   const attachmentLimitMessage = t("composer.attachments.limit", {
     count: MAX_COMPOSER_ATTACHMENTS,
   });
@@ -943,7 +954,8 @@ export function Composer({
     ? Boolean(draftText)
     : Boolean(draftText || attachments.length || selectedSkills.length || selectedMentions.length);
 
-  const submitWithAttachments = () => {
+  const submitWithAttachments = async (delivery?: FollowUpBehavior) => {
+    if (followUpLock.current || !composerPreferences.ready) return;
     if (!hasComposerContent) return;
     if (attachmentsBlocked) return;
     // A standalone slash command must still reach the dispatcher without a mode context prefix.
@@ -976,11 +988,26 @@ export function Composer({
       if (mode === "goal") mentions.push({ kind: "goal", text: draftText });
       if (mode === "plan") mentions.push({ kind: "plan_mode" });
     }
-    onSubmit(readyAttachments, selectedSkills, mentions, draftValue);
+    if (busy || pendingFollowUp.current !== null) {
+      if (!onFollowUp) return;
+      const behavior = delivery ?? composerPreferences.preferences.follow_up_behavior;
+      const key = JSON.stringify([submissionScope, draftValue, readyAttachments.map(item => item.id), selectedSkills, mentions, behavior, selectedModel]);
+      if (pendingFollowUp.current?.key !== key) pendingFollowUp.current = { key, id: globalThis.crypto.randomUUID() };
+      followUpLock.current = true;
+      setSubmittingFollowUp(true);
+      try {
+        if (!await onFollowUp(behavior, readyAttachments, selectedSkills, mentions, draftValue, pendingFollowUp.current.id)) return;
+        pendingFollowUp.current = null;
+        onChange("");
+      } catch (error) {
+        message.error(`提交跟进消息失败：${String(error)}`);
+        return;
+      } finally { followUpLock.current = false; setSubmittingFollowUp(false); }
+    } else onSubmit(readyAttachments, selectedSkills, mentions, draftValue);
     setDraftMode(null);
-    if (readyAttachments.length > 0) setAttachments([]);
-    if (selectedSkills.length > 0) setSelectedSkills([]);
-    if (selectedMentions.length > 0) setSelectedMentions([]);
+    if (readyAttachments.length > 0) setAttachments(previous => previous.filter(item => !readyAttachments.some(sent => sent.id === item.id)));
+    if (selectedSkills.length > 0) setSelectedSkills(previous => previous.filter(item => !selectedSkills.includes(item)));
+    if (selectedMentions.length > 0) setSelectedMentions(previous => previous.filter(item => !selectedMentions.includes(item)));
     setDraftValue("");
     setCursorPos(0);
     setSelectionRange(null);
@@ -1526,9 +1553,14 @@ export function Composer({
       setDraftMode(null);
       return;
     }
-    if (e.key === "Enter" && !e.shiftKey) {
+    const action = composerEnterAction({
+      key: e.key, text: draftText, protection: composerPreferences.preferences.long_text_protection,
+      behavior: composerPreferences.preferences.follow_up_behavior, busy, composing: e.nativeEvent.isComposing,
+      ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey,
+    });
+    if (action && action !== "newline") {
       e.preventDefault();
-      if (!busy) submitWithAttachments();
+      if (composerPreferences.ready) void submitWithAttachments(action === "queue" || action === "guide" ? action : undefined);
     }
   };
 
@@ -1628,6 +1660,7 @@ export function Composer({
         </div>
         <textarea
           ref={textareaRef}
+          readOnly={submittingFollowUp}
           aria-label={committedSlash ? `${editorPlaceholder} (${committedSlash.prefix.trimEnd()})` : editorPlaceholder}
           aria-autocomplete="list"
           aria-controls={atOpen ? `${suggestId}-at` : slashOpen ? `${suggestId}-slash` : undefined}
@@ -1665,6 +1698,8 @@ export function Composer({
         />
       </div>
 
+      {composerPreferences.ready && isProtectedLongPrompt(draftText, composerPreferences.preferences.long_text_protection) &&
+        <div role="status" className="mt-1 text-xs text-text-secondary">{t("composer.longTextSendHint")}</div>}
       <div className="composer-toolbar mt-2.5 flex h-8 items-center gap-3">
         <div className="composer-primary-tools flex min-w-0 flex-1 items-center gap-1.5 overflow-visible">
           {fullControls && <>
@@ -1870,20 +1905,25 @@ export function Composer({
               onChooseThinking={chooseThinking}
             />
           </div>
-          <HoverInfo content={busy ? t(stopping ? "composer.stopping" : "composer.stop") : undefined}><button
+          {busy && onFollowUp && onStop && <HoverInfo content={t("composer.stop")}><Button
+            variant="ghost" size="icon" aria-label={t("composer.stop")} disabled={stopping}
+            onClick={() => onStop()} className="h-8 w-8 shrink-0">
+            <FontAwesomeIcon icon={["fas", "stop"]} className="text-[11px]" />
+          </Button></HoverInfo>}
+          <HoverInfo content={busy && onFollowUp ? composerPreferences.preferences.follow_up_behavior === "queue" ? "排队发送" : "引导当前任务" : busy ? t(stopping ? "composer.stopping" : "composer.stop") : undefined}><button
             onClick={() => {
-              if (busy) {
+              if (busy && !onFollowUp) {
                 onStop?.();
               } else {
                 submitWithAttachments();
               }
             }}
-            disabled={busy ? !onStop || stopping : !hasComposerContent || attachmentsBlocked}
-            aria-label={busy ? t(stopping ? "composer.stopping" : "composer.stop") : t("composer.send")}
+            disabled={submittingFollowUp || (busy && !onFollowUp ? !onStop || stopping : !composerPreferences.ready || !hasComposerContent || attachmentsBlocked)}
+            aria-label={busy && onFollowUp ? composerPreferences.preferences.follow_up_behavior === "queue" ? "排队发送" : "引导当前任务" : busy ? t(stopping ? "composer.stopping" : "composer.stop") : t("composer.send")}
 
             className={cn(
               "composer-send-btn",
-              busy
+              busy && !onFollowUp
                 ? onStop
                   ? "composer-send-btn--stop"
                   : "composer-send-btn--idle"
@@ -1894,9 +1934,9 @@ export function Composer({
                   : "composer-send-btn--idle",
             )}
           >
-            {stopping
+            {submittingFollowUp || stopping
               ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              : <FontAwesomeIcon icon={busy ? ["fas", "stop"] : ["fas", "arrow-up"]} className="text-[11px]" />}
+              : <FontAwesomeIcon icon={busy && !onFollowUp ? ["fas", "stop"] : ["fas", "arrow-up"]} className="text-[11px]" />}
           </button></HoverInfo>
         </div>
       </div>

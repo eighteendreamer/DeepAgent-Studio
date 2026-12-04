@@ -17,6 +17,7 @@ import type {
   SubagentSummary,
 } from "../types";
 import { Composer } from "./Composer";
+import { FollowUpPanel } from "./FollowUpPanel";
 import { ComposerGoalBar, PlanReviewActions } from "./ConversationModeCards";
 import type { SessionGoal } from "../api";
 import { ComposerActivityBar } from "./ComposerActivityBar";
@@ -62,6 +63,7 @@ const PROJECT_MAP_TAB_ID = "project-map";
 const SUBAGENT_TAB_ID = "subagent-conversation";
 
 interface Props {
+  onFollowUp?: (text: string, attachments: ComposerAttachment[], skills: ComposerSkillSelection[], mentions: ComposerMention[], displayText: string, delivery: "queue" | "guide", requestId: string) => Promise<boolean>;
   /** Active session id for per-session UI persistence. */
   sessionId?: string | null;
   messages: ChatMessage[];
@@ -728,6 +730,7 @@ export function ChatView({
   hasOlderHistory = false, historyLoading = false, historyError, onLoadOlderHistory,
   historyOpening = false, historyOpenError, onRetryHistory, onLoadFullHistory,
   onSend,
+  onFollowUp,
   onFork,
   onCopy,
   onRename,
@@ -1315,10 +1318,13 @@ export function ChatView({
             {goalPreview && (
               <ComposerGoalBar key={goalPreview.revision} goal={goalPreview} onToggle={onToggleGoal} onEdit={onEditGoal} onRemove={onRemoveGoal} />
             )}
+            <FollowUpPanel sessionId={sessionId} />
             <Composer
+              submissionScope={sessionId}
               value={value}
               onChange={setValue}
               onSubmit={submit}
+              onFollowUp={onFollowUp ? (delivery, attachments, skills, mentions, text, requestId) => onFollowUp(text, attachments, skills, mentions, text, delivery, requestId) : undefined}
               placeholder={t("chatView.requestFollowUp")}
               busy={busy}
               onStop={onStop}

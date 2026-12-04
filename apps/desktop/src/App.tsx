@@ -108,6 +108,8 @@ import {
 } from "./questionQueue";
 import { CustomTitleBar } from "./components/CustomTitleBar";
 import { message } from "./components/message";
+import { FOLLOW_UP_STARTED, submitFollowUp } from "./followUpApi";
+import { useComposerPreferences } from "./components/composerPreferences";
 import { parsePetCommand } from "./pet/command";
 
 import { resolveChatRepositoryPath } from "./components/composerActivityData";
@@ -1571,11 +1573,13 @@ export function App() {
       displayText?: string,
       approvedPlan?: PlanProposal,
       resumeGoal?: string,
+      followUpBehavior?: "queue" | "guide",
+      followUpId?: string,
     ) => {
       const trimmedText = text.trim();
       const sendAnimation = messageSendMotion.take(displayText ?? text);
       const petDescription = parsePetCommand(trimmedText);
-      if (petDescription !== null) {
+      if (petDescription !== null && followUpBehavior === undefined) {
         const reference = attachments.find(attachment => attachment.kind === "image" && attachment.status === "ready")?.originalPath;
         if (attachments.length && (!reference || attachments.length !== 1)) {
           message.warning(t("desktopPet.creation.oneImage"));
@@ -1609,7 +1613,28 @@ export function App() {
       // Continue the current session when submitting a follow-up from within an
       // open chat; start a fresh session when submitting from the start view.
       const continueId = view === "chat" && activeId ? activeId : null;
-      if (continueId && (activeRunIdsRef.current.has(continueId) || planModeChangeKeys.current.has(continueId))) return;
+      if (followUpBehavior !== undefined && !continueId) {
+        message.warning("正在创建会话，请稍后发送跟进消息");
+        return false;
+      }
+      if (continueId && planModeChangeKeys.current.has(continueId)) return false;
+      if (continueId && (followUpBehavior !== undefined || activeRunIdsRef.current.has(continueId))) {
+        try {
+          const goal = mentions.find(mention => mention.kind === "goal");
+          await submitFollowUp(continueId, {
+            id: followUpId ?? globalThis.crypto.randomUUID(),
+            prompt: buildPromptWithAttachments(promptText, attachments.filter(item => item.kind !== "image")),
+            behavior: followUpBehavior ?? useComposerPreferences.getState().preferences.follow_up_behavior,
+            target_run_id: activeRunIdsRef.current.get(continueId),
+            env_mode: effectiveEnvMode, connection_id: effectiveConnectionId,
+            attachments: attachments.filter(item => item.kind === "image" && item.originalPath).map(item => ({ type: "image" as const, id: item.id, path: item.originalPath!, media_type: item.mime || null, sha256: item.sha256 ?? null })),
+            initial_plan_mode: mentions.some(mention => mention.kind === "plan_mode"),
+            goal_input: goal ? { type: "start", objective: goal.text } : undefined,
+            overrides: {}, display: { text: displayText ?? trimmedText, attachments: attachments.map(({ id, kind, name, mime, size, originalPath, sha256, status }) => ({ id, kind, name, mime, size, originalPath, sha256, status })) },
+          });
+          return true;
+        } catch (error) { message.error(`提交跟进消息失败：${String(error)}`); return false; }
+      }
       if (approvedPlan && !continueId) return;
       if (!continueId && activePendingRunKey) return;
       // Capture the draft section for this run; later navigation cannot redirect it.
@@ -2552,6 +2577,16 @@ export function App() {
     [onSubmit],
   );
 
+  useEffect(() => {
+    const started = (event: Event) => {
+      const { sessionId, runId } = (event as CustomEvent<{ sessionId: string; runId: string }>).detail;
+      activeRunIdsRef.current.set(sessionId, runId);
+      setRunningSessionIds(previous => new Set([...previous, sessionId]));
+    };
+    window.addEventListener(FOLLOW_UP_STARTED, started);
+    return () => window.removeEventListener(FOLLOW_UP_STARTED, started);
+  }, []);
+
   const modePreviewKey = activePendingRunKey ?? activeId;
   const modePreview = modePreviewKey ? modePreviews.get(modePreviewKey) : undefined;
   const changeActiveGoal = (type: "pause" | "clear" | "edit", objective?: string) => {
@@ -3077,6 +3112,7 @@ export function App() {
                   historyError={historyLoad?.base === detail ? historyLoad.error : null}
                   onLoadOlderHistory={loadOlderHistory}
                   onSend={onChatSend}
+                  onFollowUp={async (text, attachments, skills, mentions, display, delivery, requestId) => await onSubmit(text, attachments, undefined, undefined, skills, mentions, display, undefined, undefined, delivery, requestId) === true}
                   onFork={onForkSession}
                   onRewind={onRewindSession}
                   onExport={onExportSession}

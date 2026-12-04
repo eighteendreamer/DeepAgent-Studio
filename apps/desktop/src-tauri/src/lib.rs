@@ -333,6 +333,8 @@ fn parse_verify_mode(mode: &str) -> deepagent_ssh::RemoteVerifyMode {
 }
 
 mod workspace_browser;
+mod composer_settings;
+mod follow_ups;
 
 /// Revision signal for the durable `run_events` ledger.
 ///
@@ -2273,6 +2275,10 @@ async fn start_chat_v2(
         run_events_notifier.bump();
         pet::notify_completion(&completion_emitter, &completed.status);
         desktop_notifications::completion(&completion_emitter, &completed.status);
+        if let Some(session) = completed.session_id.as_deref() {
+            follow_ups::boundary(&completion_emitter, session, &completed.run_id, completed.status == "completed").await;
+            follow_ups::wake(&completion_emitter, session);
+        }
         let _ = completion_emitter.emit("session://completed", completed);
         if let Ok(session_id) = result {
             match chat
@@ -7895,6 +7901,7 @@ pub fn run() {
         }).build())
         .plugin(tauri_plugin_decorum::init())
         .manage(workspace_browser::WorkspaceBrowser::default())
+        .manage(follow_ups::FollowUps::default())
         .manage(Mutex::new(SplashGate::default()))
         .setup(|app| {
             // Main-window chrome is rendered by React, including after a reload.
@@ -8748,6 +8755,11 @@ pub fn run() {
             save_text_file,
             save_binary_file,
             get_settings,
+            composer_settings::get_composer_settings,
+            composer_settings::update_composer_settings,
+            follow_ups::follow_up_list,
+            follow_ups::follow_up_submit,
+            follow_ups::follow_up_control,
             remote_assistant_chat,
             set_window_translucent,
             get_welcome_name,

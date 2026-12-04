@@ -470,10 +470,10 @@
         "languageDesc": "App UI language",
         "searchLanguage": "Search language",
         "noLanguageFound": "No language found",
-        "longText": "Require ^ - Enter to send long text prompts",
-        "longTextDesc": "When enabled, long text prompts require ^ + Enter to send.",
+        "longText": "Send long prompts with Ctrl+Enter",
+        "longTextDesc": "At 1,000 characters, Enter inserts a newline and Ctrl+Enter sends.",
         "followUp": "Follow-up Behavior",
-        "followUpDesc": "Queue follow-up actions while Codex is running, or guide current run. Press 'Ctrl+↵' to do the opposite for a single message",
+        "followUpDesc": "Queue or guide while running. Ctrl+Enter switches delivery for one message; protected long prompts use Ctrl+Shift+Enter.",
         "queue": "Queue",
         "guide": "Guide",
         "codeReview": "Code Review",
@@ -1384,6 +1384,7 @@
     "noProject": "No project"
   },
   "composer": {
+    "longTextSendHint": "Ctrl+Enter to send · Shift+Enter for a newline",
     "attachments": {
       "captureImage": "Capture screenshot",
       "viewedImages_one": "Viewed {{count}} image",

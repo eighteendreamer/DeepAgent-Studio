@@ -52,6 +52,19 @@ pub(super) enum PreparedChatContents {
 }
 
 impl PreparedChatRun {
+    pub(crate) fn require_model_ready(&self) -> Result<()> {
+        if let PreparedChatContents::Model(model) = &self.contents {
+            model
+                .environment
+                .configuration
+                .model_plan
+                .as_ref()
+                .map_err(|error| CoreError::invalid(error.to_string()))?
+                .as_ref()
+                .ok_or_else(|| CoreError::invalid("引导所需的模型配置不可用，原任务保持运行"))?;
+        }
+        Ok(())
+    }
     pub(super) fn validate_input(&self, input: &str) -> Result<()> {
         if self.input.as_deref().is_some_and(|bound| bound != input) {
             return Err(CoreError::invalid(
@@ -87,9 +100,11 @@ impl RunAssembler<'_> {
         session_id: &str,
         input: Option<&str>,
         overrides: HarnessRunOverrides,
+        env_mode: Option<&str>,
+        connection_id: Option<&str>,
     ) -> Result<PreparedChatRun> {
         let Some(input) = input else {
-            return self.prepare_chat_run(run_id, session_id, overrides);
+            return self.prepare_chat_run(run_id, session_id, overrides, env_mode, connection_id);
         };
         let session_id = SessionId::from_str(session_id)?.to_string();
         let (root, session_project) = self.run_location(Some(&session_id))?;
@@ -105,7 +120,8 @@ impl RunAssembler<'_> {
             Some(&session_id),
         )?
         else {
-            let mut prepared = self.prepare_chat_run(run_id, &session_id, overrides)?;
+            let mut prepared =
+                self.prepare_chat_run(run_id, &session_id, overrides, env_mode, connection_id)?;
             prepared.input = Some(normalized.effective_text);
             return Ok(prepared);
         };
@@ -172,6 +188,8 @@ impl RunAssembler<'_> {
         run_id: &str,
         session_id: &str,
         overrides: HarnessRunOverrides,
+        env_mode: Option<&str>,
+        connection_id: Option<&str>,
     ) -> Result<PreparedChatRun> {
         let session_id = SessionId::from_str(session_id)?.to_string();
         let (root, session_project) = self.run_location(Some(&session_id))?;
@@ -184,8 +202,8 @@ impl RunAssembler<'_> {
         let session = EventStore::new(self.db)
             .get_session(session_id.parse()?)?
             .ok_or_else(|| CoreError::not_found("prepared chat session"))?;
-        let effective_env_mode =
-            (session.mode == deepagent_core::SessionMode::Remote).then_some("remote");
+        let effective_env_mode = env_mode
+            .or_else(|| (session.mode == deepagent_core::SessionMode::Remote).then_some("remote"));
         let prior_events = EventStore::new(self.db).load_session(session_id.parse()?)?;
         let tools = self.prepare_chat_tools(
             &root,
@@ -193,7 +211,7 @@ impl RunAssembler<'_> {
             run_id,
             &session_id,
             effective_env_mode,
-            None,
+            connection_id,
             &prior_events,
             &mut environment,
             None,
