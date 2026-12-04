@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 
 mod access;
 mod restore;
+mod review;
+pub use review::{CheckpointFileChange, CheckpointReviewDiff};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CheckpointEntry {
@@ -41,6 +43,10 @@ struct CheckpointManifest {
     entries: Vec<CheckpointEntry>,
     #[serde(default)]
     external_evidence: Vec<MutationEvidence>,
+    #[serde(default)]
+    review_version: Option<u32>,
+    #[serde(default)]
+    review_files: Vec<CheckpointFileChange>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +76,7 @@ pub struct CheckpointManager {
     captured: Mutex<HashSet<PathBuf>>,
     entries: Mutex<Vec<CheckpointEntry>>,
     external_evidence: Mutex<Vec<MutationEvidence>>,
+    review_files: Mutex<Vec<CheckpointFileChange>>,
 }
 
 impl std::fmt::Debug for CheckpointManager {
@@ -99,7 +106,7 @@ impl CheckpointManager {
         std::fs::create_dir_all(storage_dir.join("files")).map_err(|error| {
             CoreError::other(format!("failed to create checkpoint directory: {error}"))
         })?;
-        Ok(Self {
+        let checkpoint = Self {
             db,
             id,
             run_id,
@@ -110,7 +117,14 @@ impl CheckpointManager {
             captured: Mutex::new(HashSet::new()),
             entries: Mutex::new(Vec::new()),
             external_evidence: Mutex::new(Vec::new()),
-        })
+            review_files: Mutex::new(Vec::new()),
+        };
+        // A new turn with no writes is still an empty turn; review must not
+        // fall back to the previous turn's changes.
+        if checkpoint.branch_anchor.is_some() {
+            checkpoint.commit()?;
+        }
+        Ok(checkpoint)
     }
 
     pub fn id(&self) -> &str {
@@ -191,6 +205,12 @@ impl CheckpointManager {
 
     pub fn commit(&self) -> Result<String> {
         let manifest = CheckpointManifest {
+            review_version: Some(1),
+            review_files: self
+                .review_files
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone(),
             branch_anchor: self.branch_anchor.clone(),
             storage_dir: self.storage_dir.to_string_lossy().to_string(),
             entries: self
@@ -568,6 +588,8 @@ mod tests {
 
         let manifest = CheckpointManifest {
             branch_anchor: None,
+            review_version: None,
+            review_files: Vec::new(),
             storage_dir: storage.path().to_string_lossy().to_string(),
             entries: vec![CheckpointEntry {
                 path: live.to_string_lossy().to_string(),

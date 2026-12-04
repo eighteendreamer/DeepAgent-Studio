@@ -12,6 +12,7 @@ import type { PluginApp } from "../../types";
 import { WorkspacePlaceholder } from "../WorkspacePlaceholder";
 
 const FilesPlugin = lazy(() => import("./FilesPlugin").then((m) => ({ default: m.FilesPlugin })));
+const WorkspaceChangesPanel = lazy(() => import("../changes/WorkspaceChangesPanel").then(m => ({ default: m.WorkspaceChangesPanel })));
 const SideChatPlugin = lazy(() => import("./SideChatPlugin").then((m) => ({ default: m.SideChatPlugin })));
 const SubagentConversationPanel = lazy(() => import("./SubagentConversationPanel").then((m) => ({ default: m.SubagentConversationPanel })));
 const BrowserPlugin = lazy(() => import("./BrowserPlugin").then((m) => ({ default: m.BrowserPlugin })));
@@ -57,6 +58,15 @@ export type {
 } from "./pluginTypes";
 
 export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
+  {
+    type: "changes", icon: ["fas", "code-compare"], titleKey: "changes", descKey: "changesDesc",
+    fallbackTitle: "变更", fallbackDesc: "查看文件差异",
+    render: ({ sessionId, changesProjectPath, changesRevision, envMode, active, onOpenWorkspaceFile }) => renderLazyPlugin(
+      <WorkspaceChangesPanel key={`${sessionId}:${changesProjectPath}:${envMode}`} sessionId={sessionId}
+        projectPath={changesProjectPath} revision={changesRevision} active={active} remote={envMode === "remote"}
+        onOpenFile={onOpenWorkspaceFile} />,
+    ),
+  },
   {
     type: "utilities",
     icon: ["fas", "puzzle-piece"],

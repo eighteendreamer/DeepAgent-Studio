@@ -28,6 +28,8 @@ import type {
   GitChanges,
   GitCommitMessageDraft,
   GitDiff,
+  WorkspaceChangeTurn,
+  WorkspaceChangeDiff,
   GitLogEntry,
   GitOperationResult,
   GitProjectStatus,
@@ -2494,10 +2496,11 @@ export async function gitChanges(path: string): Promise<GitChanges> {
 export async function gitDiff(
   path: string,
   filePath: string,
-  staged: boolean = false
+  staged: boolean = false,
+  wholeWorktree: boolean = false,
 ): Promise<GitDiff> {
   const invoke = getInvoke();
-  if (invoke) return invoke<GitDiff>("git_diff", { path, filePath, staged });
+  if (invoke) return invoke<GitDiff>("git_diff", { path, filePath, staged, wholeWorktree });
   return {
     project_path: path,
     repo_root: path || null,
@@ -2507,6 +2510,22 @@ export async function gitDiff(
     text: "",
     truncated: false,
   };
+}
+
+export async function workspaceChangeTurns(sessionId: string): Promise<WorkspaceChangeTurn[]> {
+  const invoke = getInvoke();
+  if (!invoke) return [];
+  const turns = await invoke<WorkspaceChangeTurn[]>("workspace_change_turns", { sessionId });
+  if (!Array.isArray(turns) || turns.some(t => t.version !== 1)) throw new Error("不支持的变更记录版本");
+  return turns;
+}
+
+export async function workspaceChangeDiff(sessionId: string, checkpointId: string, filePath: string): Promise<WorkspaceChangeDiff> {
+  const invoke = getInvoke();
+  if (!invoke) return { version: 1, text: "", truncated: false, unavailable_reason: "当前没有宿主差异记录" };
+  const diff = await invoke<WorkspaceChangeDiff>("workspace_change_diff", { sessionId, checkpointId, filePath });
+  if (diff.version !== 1) throw new Error("不支持的变更差异版本");
+  return diff;
 }
 
 export async function gitLog(path: string, limit: number = 200): Promise<GitLogEntry[]> {

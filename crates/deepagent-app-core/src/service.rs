@@ -6,6 +6,9 @@
 
 use std::str::FromStr;
 
+#[path = "workspace_changes.rs"]
+pub mod workspace_changes;
+
 #[cfg(test)]
 #[path = "service/history_page_tests.rs"]
 mod history_page_tests;

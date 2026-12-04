@@ -159,9 +159,11 @@ test("the visual verification stream retains one admission time while character 
   assert.equal(next.progress.argumentChars, 5000);
   assert.equal(next.startedAt, first.startedAt, "streaming must not reset the start time every 150ms");
 });
-test("task popovers use compact motion without changing other menus",()=>{
+test("steps use compact motion and changes open the workspace directly",()=>{
   const source=fs.readFileSync(path.join(root,"src/components/ComposerActivityBar.tsx"),"utf8");
-  assert.equal((source.match(/motionTone="compact"/g)||[]).length,2);
+  assert.equal((source.match(/motionTone="compact"/g)||[]).length,1);
+  assert.match(source,/data-composer-changes/);
+  assert.doesNotMatch(source,/active === "changes"/);
   const surface=fs.readFileSync(path.join(root,"src/components/ui/SpringSurface.tsx"),"utf8");
   assert.match(surface,/motionTone === "compact"/);
 });

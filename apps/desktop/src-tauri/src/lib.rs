@@ -6908,10 +6908,45 @@ async fn git_diff(
     path: String,
     file_path: String,
     staged: bool,
+    whole_worktree: Option<bool>,
 ) -> Result<GitDiffDto, String> {
     let git = Arc::clone(&state.git);
     run_blocking(move || {
-        git.diff(&path, &file_path, staged)
+        if whole_worktree.unwrap_or(false) {
+            git.worktree_diff(&path, &file_path)
+        } else {
+            git.diff(&path, &file_path, staged)
+        }
+        .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn workspace_change_turns(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<Vec<deepagent_app_core::service::workspace_changes::WorkspaceChangeTurn>, String> {
+    let service = state.service.lock().map_err(|e| e.to_string())?.clone();
+    run_blocking(move || {
+        service
+            .workspace_change_turns(&session_id)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn workspace_change_diff(
+    state: State<'_, AppState>,
+    session_id: String,
+    checkpoint_id: String,
+    file_path: String,
+) -> Result<deepagent_app_core::service::workspace_changes::CheckpointReviewDiff, String> {
+    let service = state.service.lock().map_err(|e| e.to_string())?.clone();
+    run_blocking(move || {
+        service
+            .workspace_change_diff(&session_id, &checkpoint_id, &file_path)
             .map_err(|e| e.to_string())
     })
     .await
@@ -9054,6 +9089,8 @@ pub fn run() {
             git_create_branch,
             git_changes,
             git_diff,
+            workspace_change_turns,
+            workspace_change_diff,
             git_log,
             git_commit_diff,
             git_stage,

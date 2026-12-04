@@ -1018,6 +1018,19 @@ impl<'a> ToolExecutionPipeline<'a> {
             Err(error) => ToolOutput::failure(error.to_string()),
         };
         let raw_output = self.retain_raw_output.then(|| output.value.clone());
+        if let Some(checkpoint) = self
+            .checkpoint
+            .as_ref()
+            .filter(|_| !mutation_targets.is_empty())
+        {
+            let checkpoint = Arc::clone(checkpoint);
+            let targets = mutation_targets.clone();
+            match tokio::task::spawn_blocking(move || checkpoint.capture_after(&targets)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => tracing::warn!(%error, "failed to persist turn change review"),
+                Err(error) => tracing::warn!(%error, "turn change review worker failed"),
+            }
+        }
         output = self
             .result_policy
             .apply(&prepared.name, &prepared.call_id, output)

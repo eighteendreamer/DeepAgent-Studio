@@ -28,6 +28,7 @@ interface Props {
 }
 
 const FALLBACK_TOOL_NAMES: Record<string, string> = {
+  changes: "变更",
   utilities: "小工具",
   files: "Files",
   chat: "Side Chat",

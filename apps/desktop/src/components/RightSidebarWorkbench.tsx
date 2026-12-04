@@ -133,7 +133,7 @@ export function RightSidebarWorkbench({
   const tabContent = (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className={showingSubagent ? "hidden" : "flex min-h-0 flex-1 flex-col overflow-hidden motion-safe:animate-[view-frame-in_120ms_ease-out]"} inert={showingSubagent}>
-        {ordinaryTab ? renderPluginTab(ordinaryTab, renderContext)
+        {ordinaryTab ? renderPluginTab(ordinaryTab, { ...renderContext, active: open && !showingSubagent })
           : <ToolLauncherPanel cards={launcherCards} onSelect={handleLauncherSelect} variant="codex" />}
       </div>
       {subagentTab && <div className={showingSubagent ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "hidden"} inert={!showingSubagent}>
@@ -143,9 +143,9 @@ export function RightSidebarWorkbench({
   );
 
   const headerExtraActions =
-    activeTab?.type === "files" || extraActions ? (
+    activeTab?.type === "files" || activeTab?.type === "changes" || extraActions ? (
       <>
-        {activeTab?.type === "files" ? (
+        {activeTab?.type === "files" || activeTab?.type === "changes" ? (
           <HoverInfo content={isMaximized ? "退出全屏文件视图" : "全屏文件视图"}><Button
             variant="ghost"
             size="icon"

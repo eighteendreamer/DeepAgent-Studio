@@ -24,6 +24,7 @@ import { ComposerGoalBar, PlanReviewActions } from "./ConversationModeCards";
 import type { SessionGoal } from "../api";
 import { ComposerActivityBar } from "./ComposerActivityBar";
 import { collectComposerActivity } from "./composerActivityData";
+import { useChangeTurnsSnapshot } from "./changes/changeQueries";
 import { ApprovalDialog } from "./ApprovalDialog";
 import { AskUserQuestionCard } from "./AskUserQuestionCard";
 import { RenameSessionDialog } from "./RenameSessionDialog";
@@ -792,7 +793,6 @@ export function ChatView({
     changes: gitChangesState,
     refresh: refreshGitStatus,
     refreshChanges: refreshGitChanges,
-    error: gitError,
   } = useGitStatus(gitProjectPath, undefined, {
     automatic: false,
     cacheScope: sessionId ? `chat:${sessionId}` : null,
@@ -816,10 +816,12 @@ export function ChatView({
   const [mapStatus, setMapStatus] = useState<ProjectMapStatus | null>(null);
 
   const activity = useMemo(() => collectComposerActivity(messages), [messages]);
-  const composerChanges = useMemo(() => (gitChangesState?.files ?? []).map((file) => ({
-    path: file.path, additions: file.additions, deletions: file.deletions,
-    statsAvailable: file.line_stats_available === true,
-  })), [gitChangesState]);
+  const changesRevision = `${activity.completionKey}:${busy}`;
+  const latestChangeTurn = useChangeTurnsSnapshot(sessionId, changesRevision)[0];
+  const composerChanges = useMemo(() => (latestChangeTurn?.files ?? []).map((file) => ({
+    path: file.path, additions: file.additions ?? 0, deletions: file.deletions ?? 0,
+    statsAvailable: file.additions !== null,
+  })), [latestChangeTurn]);
   const previousGitActivity = useRef<{
     sessionId: string | null | undefined; path: string; completionKey: string; busy: boolean;
   } | null>(null);
@@ -1100,6 +1102,14 @@ export function ChatView({
     setActiveSidebarTabId(tab.id);
     setIsRightSidebarOpen(true);
   };
+  const openChanges = () => {
+    const id = "workspace-changes";
+    setSidebarTabs(tabs => tabs.some(tab => tab.id === id) ? tabs : [
+      ...tabs, createPluginTab("changes", {}, { id, title: "变更" }),
+    ]);
+    setActiveSidebarTabId(id);
+    setIsRightSidebarOpen(true);
+  };
   const openFiles = () => {
     const tab = createPluginTab("files", { activeProjectPath, envMode, selectedConnection, t });
     setSidebarTabs(tabs => [...tabs, tab]); setActiveSidebarTabId(tab.id); setIsRightSidebarOpen(true);
@@ -1119,7 +1129,7 @@ export function ChatView({
     toggleSidePanel: () => setIsRightSidebarOpen(!isRightSidebarOpen),
     toggleTerminal: () => { void handleToggleBottomTerminalPanel(); },
     toggleFileTree: openFiles, searchFiles: openFiles,
-    openReviewTab: () => setIsGitWorkbenchOpen(true),
+    openReviewTab: openChanges,
     renameChat: handleRename,
     close: () => {
       if (isGitWorkbenchOpen) setIsGitWorkbenchOpen(false);
@@ -1175,6 +1185,9 @@ export function ChatView({
         onShowLauncher={() => setActiveSidebarTabId("new")}
         onSelectPlugin={handleOpenSidebarPlugin}
         renderContext={{ activeProjectPath, envMode, selectedConnectionId, sessionId,
+          changesProjectPath: gitProjectPath,
+          changesRevision,
+          onOpenWorkspaceFile: openMessageTarget,
           onProjectMapStatusChange: setMapStatus,
           subagent: subagentSelection ? { agents: subagentAgents, select: openSubagent, locate: locateSubagent } : undefined,
         }}
@@ -1315,10 +1328,11 @@ export function ChatView({
               runActive={busy}
               todos={activity.todos}
               changes={composerChanges}
-              gitAvailable={gitChangesState?.is_repo ?? gitStatus?.is_repo ?? false}
+              gitAvailable={latestChangeTurn?.available ?? false}
               gitLoading={gitLoading}
-              gitError={gitError}
-              onRefreshChanges={() => { void refreshGitChanges(); }}
+              changesAvailable={!!gitProjectPath}
+              changesOpen={isRightSidebarOpen && activeSidebarTabId === "workspace-changes"}
+              onOpenChanges={openChanges}
             />}
             <div data-composer-follow-ups>
             {(inputRuntime.status === "unsupported" || inputRuntime.status === "error") && <div className="flex h-7 items-center justify-end px-3 text-xs text-text-secondary" role="status">

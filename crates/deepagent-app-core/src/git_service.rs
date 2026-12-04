@@ -268,6 +268,51 @@ impl GitService {
         })
     }
 
+    /// Compare HEAD to the complete working tree, matching `changes` numstat.
+    /// The old staged/unstaged diff API stays available to Git Workbench.
+    pub fn worktree_diff(&self, project_path: &str, file_path: &str) -> Result<GitDiffDto> {
+        let root = repo_root(project_path)
+            .ok_or_else(|| deepagent_core::CoreError::invalid("当前目录不是 Git 仓库"))?;
+        if safe_repo_file_path(&root, file_path).is_none() {
+            return Err(deepagent_core::CoreError::invalid(
+                "invalid repository-relative path",
+            ));
+        }
+        let raw = if !ref_exists(&root, "HEAD") || is_untracked_file(&root, file_path) {
+            synthetic_untracked_diff(&root, file_path)
+                .ok_or_else(|| deepagent_core::CoreError::other("该文件无法生成文本差异"))?
+        } else {
+            let mut args = vec![
+                "diff",
+                "--no-ext-diff",
+                "--find-renames",
+                "HEAD",
+                "--",
+                file_path,
+            ];
+            let changes = self.changes(project_path)?;
+            let old = changes
+                .files
+                .iter()
+                .find(|f| f.path == file_path)
+                .and_then(|f| f.old_path.as_deref());
+            if let Some(old) = old {
+                args.push(old);
+            }
+            git_stdout_checked(&root, &args)?
+        };
+        let (text, truncated) = truncate_diff(raw);
+        Ok(GitDiffDto {
+            project_path: project_path.into(),
+            repo_root: Some(root.to_string_lossy().into_owned()),
+            file_path: file_path.into(),
+            staged: false,
+            is_repo: true,
+            text,
+            truncated,
+        })
+    }
+
     /// Recent commit log with changed files for the Log view.
     pub fn log(&self, project_path: &str, limit: Option<u32>) -> Result<Vec<GitLogEntryDto>> {
         let Some(repo_root) = repo_root(project_path) else {

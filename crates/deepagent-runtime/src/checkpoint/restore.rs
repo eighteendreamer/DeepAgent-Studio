@@ -498,6 +498,8 @@ mod tests {
                 session_sequence: 1,
                 workspace_root: self.workspace.path().to_string_lossy().to_string(),
                 manifest: serde_json::to_string(&CheckpointManifest {
+                    review_version: None,
+                    review_files: Vec::new(),
                     branch_anchor: None,
                     storage_dir: storage_dir.to_string_lossy().to_string(),
                     entries,

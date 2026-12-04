@@ -23,6 +23,8 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 fs2.workspace = true
 sha2.workspace = true
+# Already locked in the workspace; bounded Myers diff for checkpoint review.
+similar = "=2.7.0"
 tracing.workspace = true
 tokio = { workspace = true }
 tokio-util.workspace = true

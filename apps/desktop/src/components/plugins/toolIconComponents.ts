@@ -1,5 +1,6 @@
 import {
   Compass,
+  GitCompareArrows,
   FileText,
   FolderOpen,
   LayoutGrid,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 
 const TOOL_ICONS: Record<string, LucideIcon> = {
+  changes: GitCompareArrows,
   utilities: Wrench,
   browser: Compass,
   canvas: LayoutGrid,

@@ -1187,6 +1187,32 @@ export interface GitDiff {
   truncated: boolean;
 }
 
+export interface WorkspaceChangeFile {
+  path: string;
+  kind: "created" | "modified" | "deleted" | "unchanged";
+  additions: number | null;
+  deletions: number | null;
+  revision: string;
+  truncated: boolean;
+  unavailable_reason: string | null;
+}
+export interface WorkspaceChangeTurn {
+  version: 1;
+  checkpoint_id: string;
+  run_id: string;
+  workspace_root: string;
+  created_at: number;
+  available: boolean;
+  running: boolean;
+  files: WorkspaceChangeFile[];
+}
+export interface WorkspaceChangeDiff {
+  version: 1;
+  text: string;
+  truncated: boolean;
+  unavailable_reason: string | null;
+}
+
 export interface GitCommitFile {
   path: string;
   old_path: string | null;

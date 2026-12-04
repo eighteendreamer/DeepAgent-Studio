@@ -5,6 +5,7 @@ import type { ProjectMapStatus, SubagentSummary } from "../../types";
 export type PluginType =
   | "none"
   | "files"
+  | "changes"
   | "chat"
   | "browser"
   | "terminal"
@@ -52,6 +53,9 @@ export type PluginRenderContext = {
   active?: boolean;
   sessionId?: string | null;
   activeProjectPath?: string | null;
+  changesProjectPath?: string | null;
+  changesRevision?: string;
+  onOpenWorkspaceFile?: (path: string) => void;
   envMode?: "local" | "remote";
   selectedConnectionId?: string | null;
   onProjectMapStatusChange?: (status: ProjectMapStatus) => void;
