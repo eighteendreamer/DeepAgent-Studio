@@ -68,8 +68,9 @@ export function RightSidebarWorkbench({
   const [isMaximized, setIsMaximized] = useState(false);
 
   const visibleTabs = useMemo(
-    () => tabs.filter((tab) => getPluginDefinition(tab.type) != null),
-    [tabs],
+    () => tabs.filter((tab) => getPluginDefinition(tab.type) != null
+      && (tab.type !== "utilities" || pluginAppCards.some(card => card.type === "utilities"))),
+    [tabs, pluginAppCards],
   );
   const activeTab = visibleTabs.find((tab) => tab.id === activeTabId) ?? null;
   const showPluginContent = Boolean(activeTab && activeTabId !== "new");

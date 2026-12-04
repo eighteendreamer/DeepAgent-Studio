@@ -1,0 +1,3 @@
+{
+  "apps": [{ "id": "utilities", "title": "小工具", "description": "实用工具工作区", "placement": "right-sidebar", "component": "builtin:utilities", "icon": "utilities", "category": "Productivity" }]
+}

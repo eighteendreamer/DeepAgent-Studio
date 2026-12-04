@@ -1,0 +1,92 @@
+// Production navigation, workspace and recording components; IPC and microphone are fixtures.
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const output = path.resolve(__dirname, '../target/workspace-placeholders-ui');
+fs.mkdirSync(output, { recursive: true });
+fs.writeFileSync(path.join(output, 'fixture.html'), '<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="./entry.tsx"></script></body></html>');
+fs.writeFileSync(path.join(output, 'entry.tsx'), `
+import React,{useState} from 'react';
+import {createRoot} from 'react-dom/client';
+import {mockIPC,mockWindows} from '@tauri-apps/api/mocks';
+import '/src/i18n';
+import '/src/styles.css';
+import {AppNavigationRail} from '/src/components/AppNavigationRail';
+import {WorkspacePlaceholder} from '/src/components/WorkspacePlaceholder';
+import {RecordingPlugin} from '/src/components/plugins/RecordingPlugin';
+import {RightSidebarWorkbench} from '/src/components/RightSidebarWorkbench';
+import {createPluginTab} from '/src/components/plugins/pluginRegistry';
+import {PLUGINS_CHANGED_EVENT} from '/src/api';
+mockWindows('main');
+const fixture=window.fixture={enabled:false,startCalls:0,settingsCalls:0,denied:true};
+mockIPC(async(command,args)=>{
+  if(command==='list_plugin_apps') return fixture.enabled ? [{id:'utilities',plugin_id:'utilities@builtin',plugin_name:'小工具',title:'小工具',description:'实用工具工作区',placement:'right-sidebar',component:'builtin:utilities',icon:'utilities'}] : [];
+  if(command==='speech_engine_installed'||command==='speech_model_installed') return true;
+  if(command==='audio_start_recording') {
+    fixture.startCalls++;
+    if(fixture.denied) throw 'build input stream: A backend-specific error has occurred: 拒绝访问。(0x80070005)';
+    return {id:'fixture-recording',status:'recording',duration_ms:0,started_at:Date.now(),audio_path:'D:/fixture.wav'};
+  }
+  if(command==='audio_stop_recording') return {id:'fixture-recording',status:'done',duration_ms:1000,audio_path:'D:/fixture.wav'};
+  if(command==='plugin:opener|open_url'){fixture.settingsCalls++;fixture.settingsUrl=args.url;return;}
+  if(command==='pet_preferences') return {enabled:false};
+  return null;
+});
+function Fixture(){
+  const [view,setView]=useState('start'),[tabs,setTabs]=useState([]),[active,setActive]=useState('new');
+  const noop=()=>{};
+  return <div className="flex h-screen bg-bg-base text-text-base">
+    <AppNavigationRail activeSurface={view} onHome={()=>setView('start')} onNewChat={noop} onOpenSearch={noop} onOpenSkills={noop} onOpenKnowledge={noop} onOpenPlugins={noop} onOpenAutomation={noop} onOpenRemote={noop} onOpenCanvas={noop} onOpenSettings={noop} onLogout={noop} onOpenDatabase={()=>setView('database')} onOpenOperations={()=>setView('operations')}/>
+    <main className="min-w-0 flex-1">{view==='database'||view==='operations'?<WorkspacePlaceholder title={view==='database'?'数据库管理':'运维面板'}/>:view==='recording'?<RecordingPlugin/>:<RightSidebarWorkbench open onOpenChange={noop} tabs={tabs} activeTabId={active} onSelectTab={setActive} onCloseTab={()=>{setTabs([]);setActive('new')}} onShowLauncher={()=>setActive('new')} onSelectPlugin={card=>{const tab=createPluginTab(card.type);setTabs([tab]);setActive(tab.id)}}><div className="p-8"><button onClick={()=>{fixture.enabled=!fixture.enabled;window.dispatchEvent(new Event(PLUGINS_CHANGED_EVENT))}}>切换测试插件</button><button onClick={()=>setView('recording')}>录音测试</button></div></RightSidebarWorkbench>}</main>
+  </div>;
+}
+createRoot(document.getElementById('root')).render(<Fixture/>);
+`);
+
+async function main() {
+  const browser = await chromium.launch({ headless: true, channel: 'msedge' });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
+    const errors = [];
+    page.on('pageerror', error => errors.push(String(error)));
+    await page.goto((process.env.DESKTOP_UI_URL || 'http://127.0.0.1:1420') + '/target/workspace-placeholders-ui/fixture.html');
+    await page.getByRole('button', { name: '切换测试插件' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '小工具', exact: true }).count(), 0);
+    await page.getByRole('button', { name: '切换测试插件' }).click();
+    await page.getByRole('button', { name: '小工具', exact: true }).click();
+    await page.getByRole('heading', { name: '小工具', exact: true }).waitFor();
+    await page.screenshot({ path: path.join(output, 'utilities.png') });
+    await page.getByRole('button', { name: '切换测试插件' }).click();
+    await page.getByRole('heading', { name: '小工具', exact: true }).waitFor({ state: 'hidden' });
+    assert.equal(await page.getByRole('button', { name: '小工具', exact: true }).count(), 0);
+    for (const [id, title] of [['database', '数据库管理'], ['operations', '运维面板']]) {
+      await page.getByRole('button', { name: '其他', exact: true }).click();
+      await page.locator('[data-nav-surface="' + id + '"]').click();
+      await page.getByRole('heading', { name: title, exact: true }).waitFor();
+      await page.screenshot({ path: path.join(output, id + '.png') });
+    }
+    await page.getByRole('button', { name: '首页', exact: true }).click();
+    await page.getByRole('button', { name: '录音测试', exact: true }).click();
+    const start = page.getByRole('button', { name: '开始', exact: true });
+    await start.click();
+    await page.getByRole('alert').filter({ hasText: '麦克风访问被拒绝' }).waitFor();
+    assert.equal(await start.isEnabled(), true);
+    await start.click();
+    await page.waitForFunction(() => window.fixture.startCalls === 2);
+    await page.getByRole('button', { name: '打开麦克风设置' }).click();
+    await page.waitForFunction(() => window.fixture.settingsCalls === 1);
+    assert.equal(await page.evaluate(() => window.fixture.settingsUrl), 'ms-settings:privacy-microphone');
+    await page.screenshot({ path: path.join(output, 'microphone-denied.png') });
+    await page.evaluate(() => { window.fixture.denied = false; });
+    await start.click();
+    await page.getByRole('button', { name: '停止', exact: true }).waitFor();
+    assert.equal(await page.getByRole('alert').count(), 0);
+    await page.getByRole('button', { name: '停止', exact: true }).click();
+    await start.waitFor();
+    assert.deepEqual(errors, []);
+    fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ routes: 2, utilitiesEnableDisable: true, deniedAttempts: 2, recoveredRecording: true, realMicrophoneUsed: false, pageErrors: errors }, null, 2));
+    console.log('Workspace routes, plugin gating and microphone recovery UI passed');
+  } finally { await browser.close(); }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

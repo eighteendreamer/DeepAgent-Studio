@@ -1,0 +1,18 @@
+{
+  "name": "utilities",
+  "version": "0.1.0",
+  "description": "实用工具工作区",
+  "author": { "name": "DeepAgent Studio" },
+  "license": "Apache-2.0",
+  "apps": ".app.json",
+  "interface": {
+    "displayName": "小工具",
+    "shortDescription": "实用工具工作区",
+    "developerName": "DeepAgent Studio",
+    "category": "Productivity",
+    "capabilities": ["App"],
+    "brandColor": "#0d9488",
+    "composerIcon": "./assets/icon.svg",
+    "logo": "./assets/icon.svg"
+  }
+}

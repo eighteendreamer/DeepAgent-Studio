@@ -1,4 +1,4 @@
-import { Book, Clock, Ellipsis, Layers, Puzzle, Search, Server, Shapes, SquarePen, type LucideIcon } from "lucide-react";
+import { Book, Clock, Database, Ellipsis, Gauge, Layers, Puzzle, Search, Server, Shapes, SquarePen, type LucideIcon } from "lucide-react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faHouse } from "@fortawesome/free-solid-svg-icons";
 import { useTranslation } from "react-i18next";
@@ -12,13 +12,15 @@ import { SlidingPill, useSlidingIndicator } from "./ui/SlidingPill";
 import { NAVIGATION_MOTION } from "./ui/motion";
 import { SidebarSettingsMenu } from "./SidebarSettingsMenu";
 
-type OverflowSurface = "plugins" | "automation" | "canvas" | "remote";
+type OverflowSurface = "plugins" | "automation" | "canvas" | "remote" | "database" | "operations";
 type NavigationSurface = "start" | "chat" | "skills" | "knowledge" | "settings" | OverflowSurface;
 const OVERFLOW_NAV: { id: OverflowSurface; icon: LucideIcon }[] = [
   { id: "plugins", icon: Puzzle },
   { id: "automation", icon: Clock },
   { id: "canvas", icon: Shapes },
   { id: "remote", icon: Server },
+  { id: "database", icon: Database },
+  { id: "operations", icon: Gauge },
 ];
 
 interface Props {
@@ -31,6 +33,8 @@ interface Props {
   onOpenPlugins: () => void;
   onOpenAutomation: () => void;
   onOpenRemote: () => void;
+  onOpenDatabase: () => void;
+  onOpenOperations: () => void;
   onOpenCanvas: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
@@ -50,6 +54,7 @@ export function AppNavigationRail(props: Props) {
   const overflowActions: Record<OverflowSurface, () => void> = {
     plugins: props.onOpenPlugins, automation: props.onOpenAutomation,
     canvas: props.onOpenCanvas, remote: props.onOpenRemote,
+    database: props.onOpenDatabase, operations: props.onOpenOperations,
   };
   const mainNav = [
     { id: "new-chat", key: "newChat", icon: SquarePen, action: props.onNewChat },

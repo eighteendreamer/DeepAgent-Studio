@@ -38,6 +38,8 @@
     "other": "其他",
     "canvas": "无限画布",
     "remote": "远程连接",
+    "database": "数据库管理",
+    "operations": "运维面板",
     "newProject": "新建项目",
     "noProjects": "暂无项目",
     "noChats": "暂无对话",

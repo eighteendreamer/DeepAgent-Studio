@@ -18,6 +18,7 @@ interface Props<T extends ToolLauncherCard = ToolLauncherCard> {
 }
 
 const FALLBACK_TOOL_NAMES: Record<string, string> = {
+  utilities: "小工具",
   files: "Files",
   chat: "Side Chat",
   browser: "Browser",

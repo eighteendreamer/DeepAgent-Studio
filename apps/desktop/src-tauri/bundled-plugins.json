@@ -28,7 +28,8 @@
     "project-map",
     "side-chat",
     "subagent-manager",
-    "terminal"
+    "terminal",
+    "utilities"
   ],
   "bundledThirdParty": [
     {

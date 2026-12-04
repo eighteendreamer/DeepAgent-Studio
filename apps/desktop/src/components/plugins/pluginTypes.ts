@@ -10,6 +10,7 @@ export type PluginType =
   | "terminal"
   | "project_map"
   | "recording"
+  | "utilities"
   | "file_preview";
 
 export type PluginTab = {

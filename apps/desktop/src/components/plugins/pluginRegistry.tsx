@@ -9,6 +9,7 @@ import type {
   PluginType,
 } from "./pluginTypes";
 import type { PluginApp } from "../../types";
+import { WorkspacePlaceholder } from "../WorkspacePlaceholder";
 
 const FilesPlugin = lazy(() => import("./FilesPlugin").then((m) => ({ default: m.FilesPlugin })));
 const SideChatPlugin = lazy(() => import("./SideChatPlugin").then((m) => ({ default: m.SideChatPlugin })));
@@ -56,6 +57,14 @@ export type {
 } from "./pluginTypes";
 
 export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
+  {
+    type: "utilities",
+    icon: ["fas", "puzzle-piece"],
+    titleKey: "utilities", descKey: "utilitiesDesc",
+    fallbackTitle: "小工具", fallbackDesc: "实用工具工作区",
+    getTabTitle: ({ t }) => t?.("chatView.tools.utilities", { defaultValue: "小工具" }) || "小工具",
+    render: () => <WorkspacePlaceholder title="小工具" />,
+  },
   {
     type: "files",
     icon: ["far", "folder-open"],
@@ -153,6 +162,7 @@ const PLUGIN_DEFINITION_MAP = new Map(
 );
 
 const BUILTIN_COMPONENT_TYPES: Record<string, PluginType> = {
+  utilities: "utilities",
   files: "files",
   "side-chat": "chat",
   side_chat: "chat",

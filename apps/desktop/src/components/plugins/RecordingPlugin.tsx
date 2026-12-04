@@ -7,6 +7,7 @@ import {
   audioResumeRecording,
   audioStartRecording,
   audioStopRecording,
+  openExternalUrl,
   officeExportMinutesDocx,
   runtimeInstall,
   runtimeProgressSubscribe,
@@ -17,6 +18,10 @@ import {
   speechTranscribeFile,
 } from "../../api";
 import type { PluginDefinition } from "./pluginTypes";
+import { recordingFailure } from "./recordingFailure";
+import { Button } from "../shadcn/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../shadcn/collapsible";
+import { message } from "../message";
 
 const SPEECH_MODEL_ID = "whisper-base";
 const SPEECH_ENGINE_ID = "whisper-cli";
@@ -306,6 +311,8 @@ export function RecordingPlugin() {
       : status === "done"
       ? "text-green-600"
       : "text-text-secondary";
+  const failure = error ? recordingFailure(error) : null;
+  const windows = /windows/i.test(navigator.userAgent);
 
   return (
     <div className="w-full h-full flex flex-col bg-white overflow-y-auto">
@@ -325,7 +332,7 @@ export function RecordingPlugin() {
           {/* Primary controls */}
           <div className="flex items-center space-x-3 mb-6">
             {(status === "idle" || status === "done" || status === "error") && (
-              <button
+              <Button
                 type="button"
                 onClick={start}
                 disabled={busy || checkingDependencies || downloading || !speechReady}
@@ -333,7 +340,7 @@ export function RecordingPlugin() {
               >
                 <Mic className="mr-2 h-4 w-4" aria-hidden="true" />
                 {t("plugins.recording.start")}
-              </button>
+              </Button>
             )}
             {isRecording && (
               <button type="button" onClick={pause} disabled={busy} className="flex items-center px-5 py-2.5 rounded-full border border-border-theme text-text-base text-[14px] hover:border-primary/50 transition-colors disabled:opacity-50">
@@ -366,9 +373,15 @@ export function RecordingPlugin() {
             </div>
           )}
 
-          {error && (
-            <div className="w-full text-[12px] text-red-500 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-4 whitespace-pre-wrap">
-              {error}
+          {failure && (
+            <div role="alert" className="w-full text-[12px] text-red-500 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-4 whitespace-pre-wrap">
+              <p>{failure.message}</p>
+              {failure.permissionDenied && windows && <Button variant="outline" size="sm" className="mt-3 text-text-base"
+                onClick={() => void openExternalUrl("ms-settings:privacy-microphone").catch(error => message.error(String(error)))}>打开麦克风设置</Button>}
+              {failure.permissionDenied && <Collapsible className="mt-2">
+                <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="px-0" />}>错误详情</CollapsibleTrigger>
+                <CollapsibleContent className="select-text break-all pt-2">{failure.detail}</CollapsibleContent>
+              </Collapsible>}
             </div>
           )}
 

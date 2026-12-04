@@ -8,10 +8,12 @@ import {
   Network,
   Puzzle,
   SquareTerminal,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 
 const TOOL_ICONS: Record<string, LucideIcon> = {
+  utilities: Wrench,
   browser: Compass,
   canvas: LayoutGrid,
   chat: MessageSquare,

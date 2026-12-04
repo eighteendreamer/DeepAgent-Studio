@@ -15,7 +15,8 @@
     "recording",
     "side-chat",
     "side_chat",
-    "terminal"
+    "terminal",
+    "utilities"
   ],
   "tauriComponents": [],
   "commandBindings": [

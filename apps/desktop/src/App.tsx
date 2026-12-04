@@ -118,6 +118,7 @@ import { invoke as queryDispatcher } from "./queryDispatcher";
 import { preloadMarkdownRenderers } from "./components/MarkdownText";
 import { ChatView } from "./components/ChatView";
 import { RemoteEmptyState, RemoteSidebarFallback } from "./components/remote/RemoteEmptyState";
+import { WorkspacePlaceholder } from "./components/WorkspacePlaceholder";
 
 const StartView = lazy(() =>
   import("./components/StartView").then((module) => ({ default: module.StartView })),
@@ -153,7 +154,7 @@ const OnboardingWizard = lazy(() =>
 const RemoteSidebar = lazy(remoteSidebarLoader);
 const RemoteView = lazy(remoteViewLoader);
 
-type View = "start" | "chat" | "skills" | "knowledge" | "plugins" | "automation" | "remote" | "settings";
+type View = "start" | "chat" | "skills" | "knowledge" | "plugins" | "automation" | "remote" | "settings" | "database" | "operations";
 
 const LEFT_SIDEBAR_OPEN_KEY = "deepagent:left-sidebar-open";
 const STREAM_RENDER_INTERVAL_MS = 33;
@@ -2964,6 +2965,8 @@ export function App() {
           onOpenSkills={() => navigateFromRail("skills")} onOpenKnowledge={() => navigateFromRail("knowledge")}
           onOpenPlugins={() => navigateFromRail("plugins")} onOpenAutomation={() => navigateFromRail("automation")}
           onOpenRemote={() => navigateFromRail("remote")}
+          onOpenDatabase={() => navigateFromRail("database")}
+          onOpenOperations={() => navigateFromRail("operations")}
           onOpenCanvas={() => { void openStudioCanvasWindow().catch(error => message.error(`打开无限画板失败：${String(error)}`)); closeCompactSidebar(); }}
           onOpenSettings={() => navigateFromRail("settings")} onPrepareSurface={preloadSurface} onLogout={onLogout} />
         <DirectoryFrame control={directoryControl}
@@ -3142,6 +3145,8 @@ export function App() {
                 <RemoteView key={remoteConnection?.id ?? "unselected"} connection={remoteConnection} />
               </div>
             )}
+            {view === "database" && <div key={viewFrameKey} data-surface="database" className="view-frame"><WorkspacePlaceholder title="数据库管理" /></div>}
+            {view === "operations" && <div key={viewFrameKey} data-surface="operations" className="view-frame"><WorkspacePlaceholder title="运维面板" /></div>}
             {(view === "settings" || visitedViews.includes("settings")) && (
               <div key="settings" data-surface="settings" hidden={view !== "settings"} className={view === "settings" ? "view-frame" : "hidden"}>
                 <SettingsView activeCategoryId={activeSettingsCategory} visible={view === "settings"} onCreatePet={openPetDraft} onConfigureComputer={configureComputerSettings} />

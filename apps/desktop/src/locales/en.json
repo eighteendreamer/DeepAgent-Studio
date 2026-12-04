@@ -38,6 +38,8 @@
     "other": "Other",
     "canvas": "Infinite Canvas",
     "remote": "Remote Connections",
+    "database": "Database Management",
+    "operations": "Operations Panel",
     "newProject": "New Project",
     "noProjects": "No projects",
     "noChats": "No chats",
