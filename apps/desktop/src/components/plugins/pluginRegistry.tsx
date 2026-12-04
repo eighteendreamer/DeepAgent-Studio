@@ -63,7 +63,7 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
     titleKey: "utilities", descKey: "utilitiesDesc",
     fallbackTitle: "小工具", fallbackDesc: "实用工具工作区",
     getTabTitle: ({ t }) => t?.("chatView.tools.utilities", { defaultValue: "小工具" }) || "小工具",
-    render: () => <WorkspacePlaceholder title="小工具" />,
+    render: () => <WorkspacePlaceholder title="小工具" showTitle={false} />,
   },
   {
     type: "files",

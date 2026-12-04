@@ -119,6 +119,7 @@ import { preloadMarkdownRenderers } from "./components/MarkdownText";
 import { ChatView } from "./components/ChatView";
 import { RemoteEmptyState, RemoteSidebarFallback } from "./components/remote/RemoteEmptyState";
 import { WorkspacePlaceholder } from "./components/WorkspacePlaceholder";
+import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
 
 const StartView = lazy(() =>
   import("./components/StartView").then((module) => ({ default: module.StartView })),
@@ -2973,7 +2974,10 @@ export function App() {
           overlaySize={view === "settings" || view === "remote" ? 240 : 256}
           mainRef={mainSurfaceRef} sidebarRef={sidebarRegionRef}
           sidebar={<div ref={sidebarRegionRef} id="app-context-sidebar" className="app-sidebar-region">
-          {view !== "settings" && view !== "remote" && (
+          {(view === "database" || view === "operations") && <WorkspaceSidebar
+            title={view === "database" ? "数据库管理" : "运维面板"}
+            onCollapse={() => directoryControl.current.dismiss()} />}
+          {view !== "settings" && view !== "remote" && view !== "database" && view !== "operations" && (
             <div className="flex h-full w-full flex-shrink-0 overflow-hidden">
               <Sidebar
                 sessions={sessions}
@@ -3145,8 +3149,8 @@ export function App() {
                 <RemoteView key={remoteConnection?.id ?? "unselected"} connection={remoteConnection} />
               </div>
             )}
-            {view === "database" && <div key={viewFrameKey} data-surface="database" className="view-frame"><WorkspacePlaceholder title="数据库管理" /></div>}
-            {view === "operations" && <div key={viewFrameKey} data-surface="operations" className="view-frame"><WorkspacePlaceholder title="运维面板" /></div>}
+            {view === "database" && <div key={viewFrameKey} data-surface="database" className="view-frame"><WorkspacePlaceholder title="数据库管理" showTitle={false} /></div>}
+            {view === "operations" && <div key={viewFrameKey} data-surface="operations" className="view-frame"><WorkspacePlaceholder title="运维面板" showTitle={false} /></div>}
             {(view === "settings" || visitedViews.includes("settings")) && (
               <div key="settings" data-surface="settings" hidden={view !== "settings"} className={view === "settings" ? "view-frame" : "hidden"}>
                 <SettingsView activeCategoryId={activeSettingsCategory} visible={view === "settings"} onCreatePet={openPetDraft} onConfigureComputer={configureComputerSettings} />

@@ -13,6 +13,10 @@ test('database and operations routes connect the existing navigation and history
     assert.match(app, new RegExp(`navigateFromRail\\("${id}"\\)`));
     assert.match(app, new RegExp(`data-surface="${id}"`));
   }
+  const sidebarCondition = app.match(/\{(view !== "settings"[^\n]+) && \(\s*<div[^>]*>\s*<Sidebar/)[1];
+  const showProjectSidebar = new Function('view', `return ${sidebarCondition}`);
+  for (const view of ['database', 'operations', 'settings', 'remote']) assert.equal(showProjectSidebar(view), false);
+  for (const view of ['start', 'chat']) assert.equal(showProjectSidebar(view), true);
 });
 
 test('utilities is a first-party host app exposed through the enabled-plugin projection', () => {
