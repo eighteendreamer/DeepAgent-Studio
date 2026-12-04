@@ -56,6 +56,8 @@ pub struct AgentCliManagementPreview {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AgentCliManagementOutcome {
+    #[serde(default)]
+    pub logs: Vec<AgentCliManagementLog>,
     pub installed: Vec<AgentCliInstallation>,
     pub removed_paths: Vec<String>,
     pub removed: Vec<String>,
@@ -64,12 +66,124 @@ pub struct AgentCliManagementOutcome {
     pub notes: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentCliManagementLog {
+    pub sequence: u64,
+    pub timestamp_ms: i64,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct AgentCliManagementProgress {
     pub cli_id: String,
     pub phase: String,
     pub downloaded: u64,
     pub total: Option<u64>,
+    pub logs: Vec<AgentCliManagementLog>,
+}
+
+impl AgentCliManagementProgress {
+    fn record(&mut self, message: &str) {
+        let sequence = self.logs.last().map_or(1, |line| line.sequence + 1);
+        let message = deepagent_core::redaction::scrub_secret_literals(
+            &message.chars().take(2000).collect::<String>(),
+        );
+        self.logs.push(AgentCliManagementLog {
+            sequence,
+            timestamp_ms: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+                .min(i64::MAX as u128) as i64,
+            message,
+        });
+        if self.logs.len() > 128 {
+            self.logs.drain(..self.logs.len() - 128);
+        }
+    }
+
+    fn update(&mut self, mut incoming: Self) {
+        if self.phase != incoming.phase {
+            self.record(match incoming.phase.as_str() {
+                "downloading" => "开始下载依赖",
+                "verifying_version" => "校验 CLI 版本",
+                "verifying_protocol" => "验证代理协议",
+                "verifying_command" => "验证命令入口",
+                "publishing" => "保存安装记录",
+                "removing" => "开始卸载",
+                _ => "更新操作状态",
+            });
+        }
+        if incoming.phase == "downloading"
+            && incoming.downloaded > self.downloaded
+            && (incoming.downloaded / (8 * 1048576) != self.downloaded / (8 * 1048576)
+                || incoming.total == Some(incoming.downloaded))
+        {
+            self.record(&format!(
+                "已下载 {:.1} MB{}",
+                incoming.downloaded as f64 / 1048576.0,
+                incoming
+                    .total
+                    .map(|total| format!(" / {:.1} MB", total as f64 / 1048576.0))
+                    .unwrap_or_default()
+            ));
+        }
+        for line in incoming.logs.drain(..) {
+            self.record(&line.message);
+        }
+        self.phase = incoming.phase;
+        self.downloaded = incoming.downloaded;
+        self.total = incoming.total;
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::*;
+    #[test]
+    fn progress_logs_survive_coalesced_updates_and_have_a_bounded_ordered_history() {
+        let mut current = AgentCliManagementProgress {
+            cli_id: "fixture".into(),
+            phase: "downloading".into(),
+            downloaded: 0,
+            total: None,
+            logs: vec![],
+        };
+        for index in 0..200 {
+            current.update(AgentCliManagementProgress {
+                cli_id: "fixture".into(),
+                phase: "downloading".into(),
+                downloaded: index * 1048576,
+                total: None,
+                logs: vec![AgentCliManagementLog {
+                    sequence: 0,
+                    timestamp_ms: 0,
+                    message: format!("source {index} {}", "x".repeat(3000)),
+                }],
+            });
+        }
+        current.update(AgentCliManagementProgress {
+            cli_id: "fixture".into(),
+            phase: "verifying_version".into(),
+            downloaded: 0,
+            total: None,
+            logs: vec![],
+        });
+        assert_eq!(current.logs.len(), 128);
+        assert!(current
+            .logs
+            .iter()
+            .all(|line| line.message.chars().count() <= 2000));
+        assert!(current
+            .logs
+            .windows(2)
+            .all(|lines| lines[0].sequence < lines[1].sequence));
+        assert_eq!(current.logs.last().unwrap().message, "校验 CLI 版本");
+        assert!(current
+            .logs
+            .iter()
+            .any(|line| line.message.starts_with("source 199")));
+    }
 }
 pub type AgentCliManagementProgressFn = Arc<dyn Fn(AgentCliManagementProgress) + Send + Sync>;
 
@@ -332,6 +446,14 @@ impl AgentCliService {
                         phase: "waiting_for_tasks".into(),
                         downloaded: 0,
                         total: None,
+                        logs: vec![AgentCliManagementLog {
+                            sequence: 1,
+                            timestamp_ms: SystemTime::now()
+                                .duration_since(UNIX_EPOCH)
+                                .unwrap_or_default()
+                                .as_millis() as i64,
+                            message: "等待现有任务退出".into(),
+                        }],
                     },
                     cancel: child.cancellation_token(),
                 },
@@ -388,7 +510,7 @@ impl AgentCliService {
                     .managing
                     .get_mut(&progress_id)
                 {
-                    op.progress = progress;
+                    op.progress.update(progress);
                 }
                 service
                     .changes
@@ -433,6 +555,20 @@ impl AgentCliService {
             }
         }
         tracing::info!(cli_id=%published_id,installed=outcome.installed.len(),removed=outcome.removed.len(),failed=outcome.failed.len(),"CLI management outcome persisted");
+        if let Some(op) = self
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .managing
+            .get_mut(&published_id)
+        {
+            op.progress.record(if outcome.failed.is_empty() {
+                "操作完成"
+            } else {
+                "部分内容未完成，请查看详情"
+            });
+            outcome.logs = op.progress.logs.clone();
+        }
         Ok(outcome)
     }
 }

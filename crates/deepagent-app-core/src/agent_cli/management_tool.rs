@@ -43,7 +43,7 @@ impl Tool for AgentCliManagementTool {
                 "type":"object", "additionalProperties":false, "required":["action"],
                 "properties": {
                     "action":{"type":"string","enum":["preview","apply","cancel"]},
-                    "cli_id":{"type":"string","enum":["codex","claude-code","gemini","grok-build","qwen-code","kimi-code","mimo-code"]},
+                    "cli_id":{"type":"string","enum":catalog().expect("valid bundled CLI catalog").iter().map(|entry|entry.id.clone()).collect::<Vec<_>>()},
                     "operation":{"type":"string","enum":["install","update","uninstall"]},
                     "installation_id":{"type":"string","maxLength":32768},
                     "remove_scope":{"type":"string","enum":["keep_data","full"]},

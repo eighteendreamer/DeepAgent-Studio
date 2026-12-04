@@ -22,14 +22,14 @@ impl Tool for AgentCliQueryTool {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
             name: "subagent_discover".into(),
-            description: "查询本机 CLI 子代理能力目录、按需求筛选、检查启用状态或生成缺口计划。委派任务时优先查询已启用且匹配的候选；query 可写名称或需求关键词，required_capabilities 精确筛选声明能力。inspect/plan 需要 cli_id。只读取已持久化快照，不探测、不安装、不启用、不执行；推荐不代表授权或执行就绪。can_request_execution=true 时可用 task 的 cli_id 请求执行；支持 Codex/Claude Code 及 Gemini/Grok/Qwen/Kimi/MiMo 的稳定 v1 ACP 后端。当前仍要求本机 FullAccess、Direct、无显式沙箱及自定义权限规则，并检查实际 CLI 的版本、登录和能力。不要用内部角色冒充外部 CLI，不要自行启用被禁用的候选。".into(),
+            description: "查询本机 CLI 能力目录，按建模、邮件、办公、图像影音、云盘或编程需求筛选。优先已启用且匹配的候选；inspect/plan 需要 cli_id。只读取持久快照，不探测、不安装、不启用、不执行；推荐不代表授权。can_request_execution=true 时使用 task.cli_id。protocol=command 是普通 CLI：task.prompt 必须为 JSON 字符串 {\"args\":[\"--help\"],\"stdin\":可选文本}，先查帮助，按帮助构造参数，不能直接传自然语言或 model；邮件等对外操作需要用户授权，每次命令走统一审批。其他协议接受自然语言任务。当前执行均要求本机 FullAccess、Direct、无显式沙箱及自定义权限规则。install_mode=official_site 从 website 获取官方安装，来源不明不自动卸载。不要擅自启用禁用候选。".into(),
             parameters: json!({
                 "type":"object", "additionalProperties":false,
                 "properties": {
                     "action":{"type":"string","enum":["search","inspect","plan"]},
                     "query":{"type":"string","maxLength":512},
                     "cli_id":{"type":"string","maxLength":64},
-                    "required_capabilities":{"type":"array","maxItems":16,"items":{"type":"string","minLength":1,"maxLength":64,"pattern":"^[a-z_]+$"},"description":"目录当前声明 read_files、edit_files、run_commands；其他值返回未验证能力"},
+                    "required_capabilities":{"type":"array","maxItems":16,"items":{"type":"string","minLength":1,"maxLength":64,"pattern":"^[a-z_]+$"},"description":"例如 modeling、send_email、read_email、convert_documents、typeset_documents、process_images、process_media、sync_files、edit_files；未声明能力返回待验证"},
                     "include_disabled":{"type":"boolean"},
                     "limit":{"type":"integer","minimum":1,"maximum":20}
                 }

@@ -58,6 +58,34 @@ fn candidates() -> Result<Vec<Candidate>> {
             let root = PathBuf::from(root);
             directories.push((root.join("Programs/OpenAI/Codex/bin"), "known_location"));
             directories.push((root.join("Microsoft/WinGet/Links"), "known_location"));
+            directories.push((root.join("Pandoc"), "known_location"));
+        }
+        if let Some(root) = std::env::var_os("ProgramFiles") {
+            let root = PathBuf::from(root);
+            directories.extend(
+                [
+                    "OpenSCAD",
+                    "GitHub CLI",
+                    "Pandoc",
+                    "LibreOffice/program",
+                    "Godot",
+                ]
+                .map(|dir| (root.join(dir), "known_location")),
+            );
+            for (parent, prefix) in [
+                (root.join("Blender Foundation"), "Blender"),
+                (root.clone(), "ImageMagick-"),
+            ] {
+                if let Ok(children) = std::fs::read_dir(parent) {
+                    directories.extend(
+                        children
+                            .filter_map(|child| child.ok())
+                            .filter(|child| child.file_name().to_string_lossy().starts_with(prefix))
+                            .take(16)
+                            .map(|child| (child.path(), "known_location")),
+                    );
+                }
+            }
         }
     }
     candidates_from(&directories)
@@ -73,6 +101,7 @@ fn home_directories(home: &Path) -> Vec<(PathBuf, &'static str)> {
         ".mimocode/bin",
         ".kimi/bin",
         ".mimo/bin",
+        ".cargo/bin",
     ]
     .into_iter()
     .map(|relative| (home.join(relative), "known_location"))
@@ -85,7 +114,11 @@ fn candidates_from(directories: &[(PathBuf, &'static str)]) -> Result<Vec<Candid
         let mut seen = BTreeSet::new();
         for (directory, source) in directories {
             let extensions: &[&str] = if cfg!(windows) {
-                &["exe", "cmd", "bat"]
+                if entry.id == "libreoffice" {
+                    &["com", "exe"]
+                } else {
+                    &["exe", "cmd", "bat"]
+                }
             } else {
                 &[""]
             };
@@ -114,6 +147,9 @@ fn candidates_from(directories: &[(PathBuf, &'static str)]) -> Result<Vec<Candid
                         source,
                     });
                 }
+                if entry.id == "libreoffice" {
+                    break;
+                }
                 if seen.len() >= 4 {
                     break;
                 }
@@ -126,17 +162,19 @@ fn candidates_from(directories: &[(PathBuf, &'static str)]) -> Result<Vec<Candid
     Ok(result)
 }
 
-fn version_command(path: &Path) -> (CommandShell, String) {
+fn version_command(path: &Path, args: &[String]) -> (CommandShell, String) {
     let path = path.to_string_lossy();
+    // Probe arguments come from the bundled catalog, never model input.
+    let arguments = args.join(" ");
     if cfg!(windows) {
         (
             CommandShell::Powershell,
-            format!("& '{}' --version", path.replace('\'', "''")),
+            format!("& '{}' {arguments}", path.replace('\'', "''")),
         )
     } else {
         (
             CommandShell::Sh,
-            format!("'{}' --version", path.replace('\'', "'\"'\"'")),
+            format!("'{}' {arguments}", path.replace('\'', "'\"'\"'")),
         )
     }
 }
@@ -157,6 +195,28 @@ fn parse_version(text: &str) -> Option<String> {
     })
 }
 
+fn parse_version_for(id: &str, text: &str) -> Option<String> {
+    if id != "godot" {
+        return parse_version(text);
+    }
+    text.split_whitespace()
+        .map(|word| word.trim_start_matches('v'))
+        .find(|word| {
+            word.len() <= 80
+                && word
+                    .split('.')
+                    .take_while(|part| {
+                        !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
+                    })
+                    .count()
+                    >= 2
+                && word
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b".-+".contains(&byte))
+        })
+        .map(str::to_owned)
+}
+
 pub(super) async fn probe_version(
     runtime: &crate::RuntimeBroker,
     path: &Path,
@@ -165,20 +225,27 @@ pub(super) async fn probe_version(
     context: &deepagent_tools::ToolExecutionContext,
 ) -> Result<String> {
     let (program, prefix) = super::launch::program(runtime, path, cwd, cli_id)?;
-    let (_, mut command) = version_command(&program);
+    let args = catalog()?
+        .into_iter()
+        .find(|entry| entry.id == cli_id)
+        .ok_or_else(|| CoreError::invalid("unknown CLI version recipe"))?
+        .version_args;
+    let (_, mut command) = version_command(&program, &args);
     // version_command already appends --version; scripts must precede it.
     if !prefix.is_empty() {
         command = if cfg!(windows) {
             format!(
-                "& '{}' '{}' --version",
+                "& '{}' '{}' {}",
                 program.to_string_lossy().replace('\'', "''"),
-                prefix[0].replace('\'', "''")
+                prefix[0].replace('\'', "''"),
+                args.join(" ")
             )
         } else {
             format!(
-                "'{}' '{}' --version",
+                "'{}' '{}' {}",
                 program.to_string_lossy().replace('\'', "'\"'\"'"),
-                prefix[0].replace('\'', "'\"'\"'")
+                prefix[0].replace('\'', "'\"'\"'"),
+                args.join(" ")
             )
         };
     }
@@ -202,10 +269,13 @@ pub(super) async fn probe_version(
     );
     tokio::pin!(run);
     let result = tokio::select! {biased;_=context.cancelled()=>{cancel.store(true,Ordering::Release);let _=run.await;return Err(CoreError::other("CLI version probe cancelled"));},result=&mut run=>result?};
-    checked_version(result)
+    checked_version(result, cli_id)
 }
 
-fn checked_version(result: deepagent_builtins::bash_tool::CommandOutcome) -> Result<String> {
+fn checked_version(
+    result: deepagent_builtins::bash_tool::CommandOutcome,
+    cli_id: &str,
+) -> Result<String> {
     if result.exit_code != Some(0) {
         let diagnostic = if result.stderr.trim().is_empty() {
             &result.stdout
@@ -221,8 +291,8 @@ fn checked_version(result: deepagent_builtins::bash_tool::CommandOutcome) -> Res
             diagnostic.trim()
         )));
     }
-    parse_version(&result.stdout)
-        .or_else(|| parse_version(&result.stderr))
+    parse_version_for(cli_id, &result.stdout)
+        .or_else(|| parse_version_for(cli_id, &result.stderr))
         .ok_or_else(|| CoreError::other("CLI version not recognized"))
 }
 
@@ -230,8 +300,27 @@ fn checked_version(result: deepagent_builtins::bash_tool::CommandOutcome) -> Res
 impl AgentCliDiscovery for LocalCliDiscovery {
     async fn discover(&self, cancel: Arc<AtomicBool>) -> Result<Vec<AgentCliInstallation>> {
         let ledger = self.ledger_root.clone();
+        let resources = self.runtime.clone();
         let found = tokio::task::spawn_blocking(move || {
             let mut found = candidates()?;
+            for id in ["ffmpeg", "pandoc", "libreoffice"] {
+                if let Some(mut path) = resources.installed_executable(id) {
+                    if id == "libreoffice" && cfg!(windows) && path.with_extension("com").is_file()
+                    {
+                        path.set_extension("com");
+                    }
+                    if !found
+                        .iter()
+                        .any(|candidate| candidate.cli_id == id && candidate.path == path)
+                    {
+                        found.push(Candidate {
+                            cli_id: id.into(),
+                            path,
+                            source: "known_location",
+                        });
+                    }
+                }
+            }
             if let Some(root) = ledger {
                 for row in super::managed::managed_rows(&root)? {
                     found.push(Candidate {
@@ -255,6 +344,12 @@ impl AgentCliDiscovery for LocalCliDiscovery {
                 .map_err(|error| CoreError::other(format!("CLI runtime environment: {error}")))?;
         let environment: Arc<Vec<_>> = Arc::new(environment.into_iter().collect());
         let broker = Arc::new(crate::RuntimeBroker::new(self.runtime.clone()));
+        let probe_args: Arc<std::collections::HashMap<_, _>> = Arc::new(
+            catalog()?
+                .into_iter()
+                .map(|entry| (entry.id, entry.version_args))
+                .collect(),
+        );
         let cwd = self.cwd.to_string_lossy().to_string();
         // Reuse the existing executor's deadline, cancellation and process-tree cleanup.
         let rows = stream::iter(found)
@@ -263,6 +358,7 @@ impl AgentCliDiscovery for LocalCliDiscovery {
                 let environment = environment.clone();
                 let cwd = cwd.clone();
                 let broker = broker.clone();
+                let probe_args = probe_args.clone();
                 async move {
                     if candidate.source == "managed" {
                         let handle = tokio::runtime::Handle::current();
@@ -298,7 +394,11 @@ impl AgentCliDiscovery for LocalCliDiscovery {
                             checked_at: 0,
                         };
                     }
-                    let (shell, command) = version_command(&candidate.path);
+                    let args = probe_args
+                        .get(&candidate.cli_id)
+                        .cloned()
+                        .unwrap_or_else(version_arguments);
+                    let (shell, command) = version_command(&candidate.path, &args);
                     let result = SystemExecutor
                         .run_controlled_with_environment(
                             &command,
@@ -314,7 +414,8 @@ impl AgentCliDiscovery for LocalCliDiscovery {
                             .ok()
                             .filter(|out| out.exit_code == Some(0))
                             .and_then(|out| {
-                                parse_version(&out.stdout).or_else(|| parse_version(&out.stderr))
+                                parse_version_for(&candidate.cli_id, &out.stdout)
+                                    .or_else(|| parse_version_for(&candidate.cli_id, &out.stderr))
                             });
                     AgentCliInstallation {
                         cli_id: candidate.cli_id,
@@ -348,7 +449,7 @@ mod tests {
             stdout: String::new(),
             stderr: "Node.js v24.18.1 is not installed or cannot be found.".into(),
         };
-        let error = checked_version(result).unwrap_err().to_string();
+        let error = checked_version(result, "codex").unwrap_err().to_string();
         assert!(error.contains("exit Some(1)"));
         assert!(error.contains("not installed"));
         let result = deepagent_builtins::bash_tool::CommandOutcome {
@@ -356,7 +457,13 @@ mod tests {
             stdout: "x".repeat(10000),
             stderr: String::new(),
         };
-        assert!(checked_version(result).unwrap_err().to_string().len() < 2200);
+        assert!(
+            checked_version(result, "codex")
+                .unwrap_err()
+                .to_string()
+                .len()
+                < 2200
+        );
     }
     #[test]
     fn finds_official_release_installations_without_path_changes() {
@@ -398,10 +505,34 @@ mod tests {
             Some("0.35.0-preview.1".into())
         );
         assert_eq!(parse_version("not installed"), None);
+        assert_eq!(
+            parse_version_for("godot", "4.5.1.stable.official.123abc\n"),
+            Some("4.5.1.stable.official.123abc".into())
+        );
+        assert_eq!(parse_version_for("godot", "not installed"), None);
+    }
+    #[cfg(windows)]
+    #[test]
+    fn office_discovery_prefers_one_console_entry_for_each_installation() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("soffice.com"), b"console fixture").unwrap();
+        std::fs::write(root.path().join("soffice.exe"), b"GUI fixture").unwrap();
+        let found = candidates_from(&[
+            (root.path().into(), "known_location"),
+            (root.path().into(), "path"),
+        ])
+        .unwrap();
+        let office: Vec<_> = found
+            .iter()
+            .filter(|row| row.cli_id == "libreoffice")
+            .collect();
+        assert_eq!(office.len(), 1);
+        assert_eq!(office[0].path.extension().unwrap(), "com");
     }
     #[test]
     fn executable_paths_are_quoted_as_data() {
-        let (_, command) = version_command(Path::new("/tools/a'b/$HOME`x`/codex"));
+        let (_, command) =
+            version_command(Path::new("/tools/a'b/$HOME`x`/codex"), &version_arguments());
         assert!(command.ends_with(" --version"));
         assert!(command.contains(if cfg!(windows) { "a''b" } else { "a'\"'\"'b" }));
     }

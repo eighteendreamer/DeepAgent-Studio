@@ -78,6 +78,10 @@ pub(super) struct Candidate {
     name: String,
     description: String,
     protocol: String,
+    category: String,
+    install_mode: String,
+    website: String,
+    task_prompt_format: &'static str,
     declared_capabilities: Vec<String>,
     undeclared_capabilities: Vec<String>,
     enabled: bool,
@@ -149,9 +153,12 @@ fn build_candidate(
         .iter()
         .filter(|row| row.cli_id == definition.id)
         .collect();
-    let detected = installations
-        .iter()
-        .any(|row| row.probe_status == "detected");
+    let detected = installations.iter().any(|row| {
+        row.probe_status == "detected"
+            && (definition.protocol != "command"
+                || !cfg!(windows)
+                || launch::is_native_command(std::path::Path::new(&row.path)))
+    });
     let preference = saved.enabled.get(&definition.id).copied();
     let missing: Vec<_> = required_capabilities
         .iter()
@@ -164,6 +171,14 @@ fn build_candidate(
         name: definition.name.clone(),
         description: definition.description.clone(),
         protocol: definition.protocol.clone(),
+        category: definition.category.clone(),
+        install_mode: definition.install_mode.clone(),
+        website: definition.website.clone(),
+        task_prompt_format: if definition.protocol == "command" {
+            "JSON object: {\"args\":[\"--help\"],\"stdin\":optional_text}. Each argument is literal; no shell. First inspect --help. Do not pass model. Every command requires existing approval; sending email needs explicit user authorization."
+        } else {
+            "natural_language"
+        },
         declared_capabilities: definition.declared_capabilities.clone(),
         undeclared_capabilities: missing,
         enabled: preference.unwrap_or(false),
@@ -175,7 +190,8 @@ fn build_candidate(
             .collect(),
         can_execute: false,
         backend_available,
-        management_tool: management_available.then_some("subagent_manage"),
+        management_tool: (management_available && definition.install_mode == "managed")
+            .then_some("subagent_manage"),
         can_request_execution: backend_available
             && preference == Some(true)
             && detected
@@ -266,12 +282,19 @@ fn build_candidate(
             false,
         );
     }
-    candidate.gap(
-        "authentication_unverified",
-        "版本探测不能证明登录或账户配置可用",
-        "verify_authentication",
-        false,
-    );
+    if definition.protocol != "command"
+        || matches!(
+            definition.category.as_str(),
+            "mail" | "cloud" | "development"
+        )
+    {
+        candidate.gap(
+            "authentication_unverified",
+            "版本探测不能证明登录或账户配置可用",
+            "verify_authentication",
+            false,
+        );
+    }
     candidate.gap(
         "execution_permissions_unverified",
         "执行仍须经过现有权限、审批和沙箱检查",
@@ -315,13 +338,14 @@ impl AgentCliService {
                 continue;
             }
             let haystack = format!(
-                "{} {} {} {} {} {}",
+                "{} {} {} {} {} {} {}",
                 definition.id,
                 definition.name,
                 definition.command,
                 definition.description,
                 definition.keywords.join(" "),
-                definition.declared_capabilities.join(" ")
+                definition.declared_capabilities.join(" "),
+                definition.category
             )
             .to_lowercase();
             let score = terms

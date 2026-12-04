@@ -1,7 +1,7 @@
 {
   "name": "subagent-manager",
   "version": "0.1.0",
-  "description": "Manage locally installed coding agent CLIs and their capabilities.",
+  "description": "Discover and manage local agent, modeling, mail and productivity CLIs.",
   "author": {"name": "DeepAgent Studio"},
   "license": "Apache-2.0",
   "interface": {

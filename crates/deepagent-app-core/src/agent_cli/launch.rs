@@ -3,6 +3,14 @@ use crate::RuntimeBroker;
 use deepagent_core::Result;
 use std::path::{Path, PathBuf};
 
+pub(super) fn is_native_command(path: &Path) -> bool {
+    !cfg!(windows)
+        || path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe") || ext.eq_ignore_ascii_case("com"))
+}
+
 pub(super) fn program(
     runtime: &RuntimeBroker,
     path: &Path,
@@ -73,6 +81,10 @@ mod tests {
     #[test]
     fn agent_cli_launch_recipes_match_catalog_and_do_not_bypass_permissions() {
         for entry in crate::agent_cli::catalog().unwrap() {
+            if entry.protocol == "command" {
+                assert!(recipe(&entry.id).is_none());
+                continue;
+            }
             let (_, args) = recipe(&entry.id).expect("catalog entry has a launch recipe");
             assert!(!args.is_empty());
             assert!(!args
@@ -81,5 +93,9 @@ mod tests {
         }
         assert_eq!(recipe("grok-build").unwrap().1, ["agent", "stdio"]);
         assert!(recipe("untrusted-cli").is_none());
+        assert!(is_native_command(Path::new("C:/fixture/soffice.com")));
+        if cfg!(windows) {
+            assert!(!is_native_command(Path::new("C:/fixture/script.cmd")));
+        }
     }
 }

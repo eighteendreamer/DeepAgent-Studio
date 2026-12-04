@@ -34,14 +34,16 @@ impl Prepared {
                         phase: "downloading".into(),
                         downloaded,
                         total,
+                        logs: vec![],
                     });
                 }
             }
         });
-        self.notify("downloading");
+        self.notify_log("downloading", Some(format!("下载来源：{}", release.source)));
         let install = installer.install(&id, callback);
         tokio::pin!(install);
         tokio::select! {biased;_ = context.cancelled()=>{let cancel=installer.cancel(&id);tokio::pin!(cancel);let _=tokio::join!(cancel,install);return Err(CoreError::other("CLI installation cancelled; previous version retained"));},result=&mut install=>{result?;}}
+        self.notify_log("downloading", Some("下载与解包完成".into()));
         let artifact = release
             .entry
             .artifacts
@@ -61,13 +63,23 @@ impl Prepared {
             context,
         )
         .await?;
+        self.notify_log("verifying_version", Some(format!("已检测到版本：{actual}")));
         if actual != release.entry.version {
             return Err(CoreError::other(format!(
                 "CLI version mismatch: expected {}, got {actual}; previous version retained",
                 release.entry.version
             )));
         }
-        self.notify("verifying_protocol");
+        self.notify(
+            if super::super::catalog()?
+                .iter()
+                .any(|entry| entry.id == self.request.cli_id && entry.protocol == "command")
+            {
+                "verifying_command"
+            } else {
+                "verifying_protocol"
+            },
+        );
         let verification = tempfile::Builder::new()
             .prefix(".verification-")
             .tempdir_in(stage.path())
@@ -99,6 +111,7 @@ impl Prepared {
             .to_string_lossy()
             .into_owned();
         let hash = crate::runtime_service::sha256_file(&program)?;
+        self.notify_log("publishing", Some(format!("程序校验：SHA-256 {hash}")));
         let mut sidecars = vec![directory];
         if let Some(previous) = &self.previous {
             sidecars.extend(previous.sidecars.clone());

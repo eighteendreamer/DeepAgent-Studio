@@ -37,7 +37,7 @@ async function main() {
     assert.equal(before.entries.find(entry => entry.id === 'codex').enabled, saved.codexEnabled);
     await openSettings(); await page.locator('[data-cat="subagents"]').click();
     await page.locator('[data-agent-cli-settings]').waitFor();
-    assert.equal(await page.locator('[data-agent-cli]').count(), 7);
+    assert.equal(await page.locator('[data-agent-cli]').count(), before.entries.length);
     assert.ok(before.entries.some(entry => entry.installations.length), 'persisted discoveries immediately available');
     await page.screenshot({path:path.join(output,'reopened.png')});
     await invoke('agent_cli_set_enabled', {id:'codex',enabled:saved.originalCodexEnabled});
@@ -61,7 +61,7 @@ async function main() {
   await page.locator('[data-cat="subagents"]').waitFor();
   await page.locator('[data-cat="subagents"]').click();
   const panel=page.locator('[data-agent-cli-settings]'); await panel.waitFor();
-  assert.equal(await panel.locator('[data-agent-cli]').count(),7);
+  assert.equal(await panel.locator('[data-agent-cli]').count(),before.entries.length);
   await page.waitForFunction(async()=>!(await window.__TAURI__.core.invoke('agent_cli_status')).refreshing,null,{timeout:40000});
   const discovered=await invoke('agent_cli_status');
   assert.ok(discovered.entries.every(entry=>!entry.enabled),'discovery does not enable any CLI');

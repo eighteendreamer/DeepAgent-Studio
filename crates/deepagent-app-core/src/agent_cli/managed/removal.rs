@@ -11,6 +11,20 @@ impl LocalAgentCliManagementBackend {
             operation: request.operation,
             ..Default::default()
         };
+        if catalog()?
+            .iter()
+            .any(|entry| entry.id == request.cli_id && entry.protocol == "command")
+        {
+            preview.warnings.push(
+                "仅清理已确认的程序安装；保留邮箱、OAuth、云盘及其他用户配置，不删除系统凭据库"
+                    .into(),
+            );
+            if request.remove_scope == AgentCliRemoveScope::Full {
+                preview
+                    .blockers
+                    .push("此命令型 CLI 尚未验证用户数据删除边界，请选择保留数据卸载".into());
+            }
+        }
         let mut targets = vec![];
         let mut npm = None;
         let mut external_program = None;

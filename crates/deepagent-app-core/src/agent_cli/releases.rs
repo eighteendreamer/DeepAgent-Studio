@@ -7,6 +7,7 @@ use deepagent_tools::ToolExecutionContext;
 #[cfg(test)]
 use serde_json::json;
 use serde_json::Value;
+mod command;
 
 #[derive(Clone)]
 pub(super) struct Release {
@@ -114,6 +115,9 @@ pub(super) async fn latest(id: &str, context: &Lookup<'_>) -> Result<Release> {
         return Err(CoreError::invalid(
             "managed CLI recipes currently support Windows x64",
         ));
+    }
+    if let Some(recipe) = command::recipe(id) {
+        return command::latest(recipe, context).await;
     }
     let mut artifact = RuntimeArtifact {
         url: String::new(),

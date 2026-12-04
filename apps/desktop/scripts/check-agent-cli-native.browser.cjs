@@ -21,7 +21,7 @@ async function main(){
     const initial=await invoke('agent_cli_status');
     assert(initial.plugin_enabled,'manager must already be enabled');
     assert(initial.management_available,'new native management backend is present');
-    assert.equal(initial.entries.length,7);
+    assert.equal(initial.entries.length,JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../crates/deepagent-app-core/src/agent_cli/catalog.json'),'utf8')).length);
     await page.locator('.app-navigation-rail').waitFor({timeout:120000});
     await page.keyboard.press('Escape');await page.keyboard.press('Control+,');
     await page.locator('[data-settings-viewport]:visible').waitFor();
@@ -29,7 +29,7 @@ async function main(){
     if(bounds&&bounds.x<56)await page.locator('[data-sidebar-toggle="titlebar"]').click();
     await page.locator('[data-cat="subagents"]').click();
     const panel=page.locator('[data-agent-cli-settings]');await panel.waitFor();
-    assert.equal(await panel.locator('[data-agent-cli]').count(),7);
+    assert.equal(await panel.locator('[data-agent-cli]').count(),initial.entries.length);
     const card=panel.locator(`[data-agent-cli="${cliId}"]`);
     const entry=initial.entries.find(entry=>entry.id===cliId);assert(entry);
     if(phase==='inspect'){
@@ -83,13 +83,13 @@ async function main(){
       assert(installed.installations.some(row=>row.source==='managed'&&row.probe_status==='detected'),result);
       assert.equal(installed.enabled,entry.enabled,'installation preserves enablement');
       assert.equal(status.operations.length,0);
-      await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+      await dialog.getByRole('button',{name:/^(关闭|完成)$/}).click();
       await card.getByRole('button',{name:'卸载',exact:true}).waitFor();
       await card.getByRole('button',{name:`检查更新 ${installed.name}`,exact:true}).click();
       await page.getByRole('dialog').getByText('当前受管实例已是官方最新版本').waitFor({timeout:120000});
       assert(await page.getByRole('dialog').getByRole('button',{name:'确认更新'}).isDisabled());
       await page.screenshot({path:path.join(output,'current-version.png')});
-      await page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();
+      await page.getByRole('dialog').getByRole('button',{name:/^(关闭|完成)$/}).click();
       assert.deepEqual(errors,[]);console.log(JSON.stringify({phase,installed:installed.installations.filter(row=>row.source==='managed'),errors}));return;
     }
     if(phase==='reopen'){
@@ -119,7 +119,7 @@ async function main(){
       assert.equal(status.entries.find(e=>e.id===cliId).installations.filter(row=>row.source==='managed').length,0);
       await page.screenshot({path:path.join(output,'uninstalled.png')});
       save('uninstall',{result:await dialog.innerText(),status,errors});
-      await dialog.getByRole('button',{name:'关闭',exact:true}).click();await card.getByRole('button',{name:'安装',exact:true}).waitFor();
+      await dialog.getByRole('button',{name:/^(关闭|完成)$/}).click();await card.getByRole('button',{name:'安装',exact:true}).waitFor();
       assert.deepEqual(errors,[]);console.log(JSON.stringify({phase,removed:true}));return;
     }
     throw new Error('unknown native test phase');

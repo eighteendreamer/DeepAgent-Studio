@@ -1,8 +1,9 @@
 use async_trait::async_trait;
 use deepagent_app_core::agent_cli::{
     AgentCliBackend, AgentCliCallbacks, AgentCliDiscovery, AgentCliExecution,
-    AgentCliManagementBackend, AgentCliManagementOperation, AgentCliManagementOutcome,
-    AgentCliManagementPreview, AgentCliManagementRequest, AgentCliPreparedManagement,
+    AgentCliManagementBackend, AgentCliManagementLog, AgentCliManagementOperation,
+    AgentCliManagementOutcome, AgentCliManagementPreview, AgentCliManagementProgress,
+    AgentCliManagementProgressFn, AgentCliManagementRequest, AgentCliPreparedManagement,
     AgentCliService,
 };
 use deepagent_core::{CoreError, Result};
@@ -143,7 +144,11 @@ fn approved_management_tool_accepts_fixed_actions_and_rejects_arbitrary_commands
 }
 #[derive(Default)]
 struct Backend(Arc<AtomicUsize>);
-struct Prepared(AgentCliManagementRequest, Arc<AtomicUsize>);
+struct Prepared(
+    AgentCliManagementRequest,
+    Arc<AtomicUsize>,
+    Option<AgentCliManagementProgressFn>,
+);
 #[async_trait]
 impl AgentCliManagementBackend for Backend {
     async fn prepare(
@@ -152,11 +157,14 @@ impl AgentCliManagementBackend for Backend {
         _: Vec<AgentCliInstallation>,
         _: ToolExecutionContext,
     ) -> Result<Box<dyn AgentCliPreparedManagement>> {
-        Ok(Box::new(Prepared(request, self.0.clone())))
+        Ok(Box::new(Prepared(request, self.0.clone(), None)))
     }
 }
 #[async_trait]
 impl AgentCliPreparedManagement for Prepared {
+    fn set_progress(&mut self, progress: AgentCliManagementProgressFn) {
+        self.2 = Some(progress);
+    }
     fn preview(&self) -> AgentCliManagementPreview {
         AgentCliManagementPreview {
             cli_id: self.0.cli_id.clone(),
@@ -172,6 +180,21 @@ impl AgentCliPreparedManagement for Prepared {
             return Err(CoreError::other("fixture cancelled"));
         }
         self.1.fetch_add(1, Ordering::SeqCst);
+        if let Some(progress) = &self.2 {
+            for phase in ["downloading", "verifying_version", "publishing"] {
+                progress(AgentCliManagementProgress {
+                    cli_id: self.0.cli_id.clone(),
+                    phase: phase.into(),
+                    downloaded: 0,
+                    total: None,
+                    logs: vec![AgentCliManagementLog {
+                        sequence: 0,
+                        timestamp_ms: 0,
+                        message: "password=fixture-secret".into(),
+                    }],
+                });
+            }
+        }
         Ok(AgentCliManagementOutcome {
             installed: vec![AgentCliInstallation {
                 cli_id: self.0.cli_id,
@@ -223,10 +246,18 @@ async fn install_requires_active_plugin_and_single_use_preview_and_keeps_cli_dis
         0,
         "preview is not an install"
     );
-    service
+    let outcome = service
         .apply_management(&plan.id, ToolExecutionContext::default())
         .await
         .unwrap();
+    assert_eq!(outcome.logs.last().unwrap().message, "操作完成");
+    assert!(outcome
+        .logs
+        .iter()
+        .any(|line| line.message == "校验 CLI 版本"));
+    assert!(!serde_json::to_string(&outcome.logs)
+        .unwrap()
+        .contains("fixture-secret"));
     assert_eq!(called.load(Ordering::SeqCst), 1);
     let status = service.snapshot().unwrap();
     let entry = status

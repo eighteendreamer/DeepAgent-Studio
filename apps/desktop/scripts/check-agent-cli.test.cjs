@@ -4,6 +4,15 @@ const { loadTypeScript } = require('./audit-workflow-contract.cjs');
 const { createAgentCliController } = loadTypeScript('../src/agentCliState.ts');
 const status = (enabled = false) => ({plugin_enabled: enabled, refreshing: false, entries: [], checked_at: null, last_error: null});
 
+test('office and game CLIs expose their actual command capabilities',()=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const catalog=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../crates/deepagent-app-core/src/agent_cli/catalog.json'),'utf8'));
+  for(const [id,capability] of [['libreoffice','office_documents'],['godot','build_games']]){
+    const entry=catalog.find(row=>row.id===id);assert(entry,`missing ${id}`);
+    assert.equal(entry.protocol,'command');assert(entry.declared_capabilities.includes(capability));
+  }
+});
+
 test('management sends fixed typed requests and a single-use preview id through the shared bridge',async()=>{
   const calls=[];
   const {agentCliManagement}=loadTypeScript('../src/agentCliManagement.ts',{'./api':{getInvoke:()=>async(command,args)=>{calls.push([command,args]);return {id:'preview'};}}});
@@ -24,6 +33,8 @@ test('CLI cards hide paths and group actions by installation state without auto-
     '../shadcn/arc/switch':{Switch:({checked,...props})=>React.createElement('button',{'aria-checked':checked,'aria-label':props['aria-label']})},
     '../shadcn/arc/tabs':{Tabs:({children})=>children,TabsList:({children})=>children,TabsTrigger:button},
     '../ui/HoverInfo':{HoverInfo:({children})=>children},
+    '../../api':{openExternalUrl:()=>{}},
+    '../shadcn/select':{Select:({children})=>children,SelectContent:({children})=>children,SelectItem:({children})=>children,SelectTrigger:button,SelectValue:()=>null},
   });
   const html=renderToStaticMarkup(React.createElement(SubagentSettings));
   const cards=Object.fromEntries([...html.matchAll(/<article[^>]*data-agent-cli="([^"]+)"[^>]*>([\s\S]*?)<\/article>/g)].map(([,id,content])=>[id,content]));

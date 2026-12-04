@@ -14,6 +14,10 @@ export interface AgentCliEntry {
   description: string;
   protocol: string;
   website: string;
+  category?: string;
+  install_mode?: "managed" | "official_site";
+  version_args?: string[];
+  logo?: string | null;
   keywords: string[];
   declared_capabilities: string[];
   enabled: boolean;
@@ -30,7 +34,8 @@ export interface AgentCliStatus {
   operations: AgentCliManagementProgress[];
 }
 
-export interface AgentCliManagementProgress {cli_id: string; phase: string; downloaded: number; total: number | null}
+export interface AgentCliManagementLog {sequence: number; timestamp_ms: number; message: string}
+export interface AgentCliManagementProgress {cli_id: string; phase: string; downloaded: number; total: number | null; logs?: AgentCliManagementLog[]}
 export interface AgentCliManagementRequest {
   cli_id: string;
   operation: "install" | "update" | "uninstall";
@@ -45,6 +50,7 @@ export interface AgentCliManagementPreview {
   blockers: string[]; warnings: string[];
 }
 export interface AgentCliManagementOutcome {
+  logs?: AgentCliManagementLog[];
   installed: AgentCliInstallation[]; removed_paths: string[];
   removed: string[]; preserved: string[]; failed: string[]; notes: string[];
 }

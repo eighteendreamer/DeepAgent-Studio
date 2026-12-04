@@ -2822,7 +2822,18 @@ impl Downloader for ReqwestDownloader {
         if !url.starts_with("https://") {
             return Err(CoreError::Other(format!("refusing non-HTTPS url: {url}")));
         }
-        stream_runtime_download(self.client.get(url), dest, cancel, progress).await
+        // GitHub's release metadata API rejects requests without an application
+        // User-Agent. Payload and metadata requests share this transport.
+        stream_runtime_download(
+            self.client.get(url).header(
+                reqwest::header::USER_AGENT,
+                "DeepAgent-Studio/runtime-resources",
+            ),
+            dest,
+            cancel,
+            progress,
+        )
+        .await
     }
 }
 

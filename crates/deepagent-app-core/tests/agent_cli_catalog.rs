@@ -31,11 +31,48 @@ async fn reads_never_discover_and_a_disabled_plugin_cannot_refresh_or_enable() {
         AgentCliService::new(Arc::new(Database::open_in_memory().unwrap()), probe.clone()).unwrap();
     let snapshot = service.snapshot().unwrap();
     assert!(!snapshot.plugin_enabled);
-    assert_eq!(snapshot.entries.len(), 7);
+    assert_eq!(
+        snapshot.entries.len(),
+        deepagent_app_core::agent_cli::catalog().unwrap().len()
+    );
     assert!(snapshot.entries.iter().all(|entry| !entry.enabled));
     assert!(service.refresh().await.is_err());
     assert!(service.set_enabled("codex", true).is_err());
     assert_eq!(probe.0.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn bundled_catalog_covers_modeling_mail_and_productivity_without_claiming_acp() {
+    let definitions = deepagent_app_core::agent_cli::catalog().unwrap();
+    for (id, capability) in [
+        ("blender", "modeling"),
+        ("openscad", "modeling"),
+        ("himalaya", "send_email"),
+        ("google-workspace", "send_email"),
+        ("github-cli", "manage_repositories"),
+        ("pandoc", "convert_documents"),
+        ("typst", "typeset_documents"),
+        ("imagemagick", "process_images"),
+        ("ffmpeg", "process_media"),
+        ("rclone", "sync_files"),
+        ("libreoffice", "office_documents"),
+        ("godot", "build_games"),
+    ] {
+        let definition = definitions
+            .iter()
+            .find(|entry| entry.id == id)
+            .unwrap_or_else(|| panic!("missing bundled CLI {id}"));
+        assert_eq!(definition.protocol, "command");
+        assert!(definition
+            .declared_capabilities
+            .iter()
+            .any(|value| value == capability));
+        let json = serde_json::to_value(definition).unwrap();
+        assert!(json["category"].as_str().is_some());
+        assert!(json["version_args"]
+            .as_array()
+            .is_some_and(|args| !args.is_empty()));
+    }
 }
 
 #[tokio::test]

@@ -308,7 +308,7 @@ impl<R: SubagentRunner> Tool for TaskTool<R> {
                 \n\
                 Use `background=true` for independent long-running work. Poll it with `operation=status` and `subagent_id`; cancel only that child with `operation=cancel`.\n\
                 \n\
-                For an enabled managed CLI discovered by subagent_discover, pass cli_id instead of subagent_type. The CLI uses its own configured account and default model. Never substitute an internal role when CLI preflight fails.\n\n{types_note}"
+                For an enabled CLI discovered by subagent_discover, pass cli_id instead of subagent_type. Agent CLIs use their own configured account and default model. For protocol=command utilities (modeling, email, documents, media), prompt must be a JSON string containing args (string array) and optional stdin; omit model. Inspect --help first. Every utility command uses the existing approval route; sending email requires user authorization. Never substitute an internal role when CLI preflight fails.\n\n{types_note}"
             ),
             parameters: serde_json::json!({
                 "type": "object",
@@ -337,7 +337,7 @@ impl<R: SubagentRunner> Tool for TaskTool<R> {
                     },
                     "cli_id": {
                         "type": "string", "minLength": 1, "maxLength": 64,
-                        "description": "Managed external CLI ID from subagent_discover (e.g. codex, claude-code). Requires plugin and CLI enabled. Not an internal role. Omit for native agents."
+                        "description": "External CLI ID from subagent_discover (e.g. codex, blender, himalaya). Requires plugin and CLI enabled. For protocol=command pass JSON args/stdin in prompt, no model. Omit for native agents."
                     },
                     "subagent_type": {
                         "type": "string",

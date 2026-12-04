@@ -85,6 +85,10 @@ impl AgentCliService {
             ));
         }
         let snapshot = AgentCliStore::new(&self.db).snapshot()?;
+        let command_cli = self
+            .catalog
+            .iter()
+            .any(|entry| entry.id == cli_id && entry.protocol == "command");
         if snapshot.enabled.get(cli_id) != Some(&true) {
             return Err(CoreError::invalid("该 CLI 未启用；不会自动覆盖用户选择"));
         }
@@ -92,7 +96,11 @@ impl AgentCliService {
             .installations
             .iter()
             .filter(|installation| {
-                installation.cli_id == cli_id && installation.probe_status == "detected"
+                installation.cli_id == cli_id
+                    && installation.probe_status == "detected"
+                    && (!command_cli
+                        || !cfg!(windows)
+                        || launch::is_native_command(Path::new(&installation.path)))
             })
             .collect();
         installations.sort_by_key(|installation| installation.source == "managed");

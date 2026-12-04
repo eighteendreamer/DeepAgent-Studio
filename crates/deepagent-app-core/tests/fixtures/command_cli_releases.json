@@ -1,0 +1,74 @@
+[
+  {
+    "cli_id": "himalaya",
+    "tag_name": "v3.0.0",
+    "assets": [
+      {
+        "name": "himalaya.x86_64-windows.zip",
+        "browser_download_url": "https://github.com/pimalaya/himalaya/releases/download/v3.0.0/himalaya.x86_64-windows.zip",
+        "digest": "sha256:c4db8f443a583c04bca2c9eb03f4635a45e42c66bd34543c6f4cbae6e545f2b3",
+        "size": 10452200
+      }
+    ]
+  },
+  {
+    "cli_id": "google-workspace",
+    "tag_name": "v0.22.5",
+    "assets": [
+      {
+        "name": "google-workspace-cli-x86_64-pc-windows-msvc.zip",
+        "browser_download_url": "https://github.com/googleworkspace/cli/releases/download/v0.22.5/google-workspace-cli-x86_64-pc-windows-msvc.zip",
+        "digest": "sha256:407705d695dc83d48b1c5f50d71b5aa64095bf6f17d5b439b2e9a373bbe67ec2",
+        "size": 5882057
+      }
+    ]
+  },
+  {
+    "cli_id": "github-cli",
+    "tag_name": "v2.106.1",
+    "assets": [
+      {
+        "name": "gh_2.106.1_windows_amd64.zip",
+        "browser_download_url": "https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_windows_amd64.zip",
+        "digest": "sha256:13a7ffb0aee8d0a172a6749916dd6d7b6b5013d4c3b08ef0533c6be769f61425",
+        "size": 15357413
+      }
+    ]
+  },
+  {
+    "cli_id": "pandoc",
+    "tag_name": "3.14",
+    "assets": [
+      {
+        "name": "pandoc-3.14-windows-x86_64.zip",
+        "browser_download_url": "https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-windows-x86_64.zip",
+        "digest": "sha256:0144b96e8c7b023fd382ec5ef5bdc475e873f1019d6fa72502492df2c9a94a3b",
+        "size": 43614099
+      }
+    ]
+  },
+  {
+    "cli_id": "typst",
+    "tag_name": "v0.15.1",
+    "assets": [
+      {
+        "name": "typst-x86_64-pc-windows-msvc.zip",
+        "browser_download_url": "https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-pc-windows-msvc.zip",
+        "digest": "sha256:19ce3551153c2fe7ee9fa2f95208310c8f4d3209fedb699e0333faf8913f6736",
+        "size": 22463684
+      }
+    ]
+  },
+  {
+    "cli_id": "rclone",
+    "tag_name": "v1.76.0",
+    "assets": [
+      {
+        "name": "rclone-v1.76.0-windows-amd64.zip",
+        "browser_download_url": "https://github.com/rclone/rclone/releases/download/v1.76.0/rclone-v1.76.0-windows-amd64.zip",
+        "digest": "sha256:8b4fd2737ade4e70c057ef4a49deb7cffe94b0fb9d7587c189d149823f21a1dc",
+        "size": 32193987
+      }
+    ]
+  }
+]

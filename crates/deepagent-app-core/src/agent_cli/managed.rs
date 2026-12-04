@@ -123,9 +123,10 @@ impl AgentCliManagementBackend for LocalAgentCliManagementBackend {
         installations: Vec<AgentCliInstallation>,
         context: ToolExecutionContext,
     ) -> Result<Box<dyn AgentCliPreparedManagement>> {
-        if !catalog()?.iter().any(|entry| entry.id == request.cli_id) {
-            return Err(CoreError::invalid("unknown CLI management recipe"));
-        }
+        let definition = catalog()?
+            .into_iter()
+            .find(|entry| entry.id == request.cli_id)
+            .ok_or_else(|| CoreError::invalid("unknown CLI management recipe"))?;
         let host = self.clone();
         let id = request.cli_id.clone();
         let previous = tokio::task::spawn_blocking(move || host.entry(&id))
@@ -138,6 +139,29 @@ impl AgentCliManagementBackend for LocalAgentCliManagementBackend {
             })
             .await
             .map_err(|e| CoreError::other(e.to_string()))?;
+        }
+        if definition.install_mode == "official_site" {
+            return Ok(Box::new(Prepared {
+                host: self.clone(),
+                preview: AgentCliManagementPreview {
+                    cli_id: request.cli_id.clone(),
+                    operation: request.operation,
+                    source: Some(definition.website.clone()),
+                    blockers: vec![format!(
+                        "请使用官方安装入口：{}；安装后刷新状态",
+                        definition.website
+                    )],
+                    ..Default::default()
+                },
+                request,
+                release: None,
+                previous,
+                targets: vec![],
+                progress: None,
+                npm: None,
+                external_program: None,
+                extra_preserved: vec![],
+            }));
         }
         let host = self.clone();
         let cli_id = request.cli_id.clone();
@@ -215,12 +239,23 @@ impl AgentCliPreparedManagement for Prepared {
 }
 impl Prepared {
     fn notify(&self, phase: &str) {
+        self.notify_log(phase, None);
+    }
+    fn notify_log(&self, phase: &str, message: Option<String>) {
         if let Some(progress) = &self.progress {
             progress(AgentCliManagementProgress {
                 cli_id: self.request.cli_id.clone(),
                 phase: phase.into(),
                 downloaded: 0,
                 total: None,
+                logs: message
+                    .into_iter()
+                    .map(|message| AgentCliManagementLog {
+                        sequence: 0,
+                        timestamp_ms: 0,
+                        message,
+                    })
+                    .collect(),
             });
         }
     }

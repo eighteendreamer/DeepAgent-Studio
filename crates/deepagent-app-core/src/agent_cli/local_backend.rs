@@ -1,6 +1,7 @@
 use super::*;
 use deepagent_builtins::SubagentOutcome;
 use deepagent_tools::ToolExecutionContext;
+mod command;
 #[cfg(windows)]
 use std::process::Stdio;
 #[cfg(windows)]
@@ -25,6 +26,10 @@ impl LocalAgentCliBackend {
         cwd: std::path::PathBuf,
         context: ToolExecutionContext,
     ) -> Result<()> {
+        if command::definition(id).is_some() {
+            super::discovery::probe_version(&self.runtime, &program, &cwd, id, &context).await?;
+            return Ok(());
+        }
         #[cfg(windows)]
         {
             self.execute_windows(
@@ -64,7 +69,7 @@ impl AgentCliCallbacks for VerificationCallbacks {
 #[async_trait]
 impl AgentCliBackend for LocalAgentCliBackend {
     fn supports(&self, cli_id: &str) -> bool {
-        cfg!(windows) && launch::recipe(cli_id).is_some()
+        cfg!(windows) && (launch::recipe(cli_id).is_some() || command::definition(cli_id).is_some())
     }
 
     async fn execute(
@@ -80,6 +85,9 @@ impl AgentCliBackend for LocalAgentCliBackend {
         }
         #[cfg(windows)]
         {
+            if command::definition(&request.cli_id).is_some() {
+                return self.execute_command(request, callbacks, context).await;
+            }
             self.execute_windows(request, callbacks, context, false)
                 .await
         }

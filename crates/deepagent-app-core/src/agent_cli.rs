@@ -40,10 +40,28 @@ pub struct AgentCliDefinition {
     pub description: String,
     pub protocol: String,
     pub website: String,
+    #[serde(default = "coding_category")]
+    pub category: String,
+    #[serde(default = "managed_install")]
+    pub install_mode: String,
+    #[serde(default = "version_arguments")]
+    pub version_args: Vec<String>,
+    #[serde(default)]
+    pub logo: Option<String>,
     pub keywords: Vec<String>,
     /// Catalog declarations, not proof that a local installation is executable.
     #[serde(default)]
     pub declared_capabilities: Vec<String>,
+}
+
+fn coding_category() -> String {
+    "coding".into()
+}
+fn managed_install() -> String {
+    "managed".into()
+}
+fn version_arguments() -> Vec<String> {
+    vec!["--version".into()]
 }
 
 pub fn catalog() -> Result<Vec<AgentCliDefinition>> {

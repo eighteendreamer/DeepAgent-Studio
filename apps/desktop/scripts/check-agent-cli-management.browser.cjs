@@ -22,6 +22,7 @@ const state={plugin_enabled:true,management_available:true,operations:[],entries
 const fixture=window.fixture={state,calls:[],previews:new Map(),failNextPreview:false};
 mockIPC(async(command,args)=>{
   fixture.calls.push({command,args});
+  if(command==='plugin:opener|open_url'){fixture.openedUrl=args.url;return;}
   if(command==='agent_cli_status')return structuredClone(state);
   if(command==='agent_cli_set_enabled'){entries.find(e=>e.id===args.id).enabled=args.enabled;return structuredClone(state);}
   if(command==='agent_cli_preview'){
@@ -34,9 +35,10 @@ mockIPC(async(command,args)=>{
   }
   if(command==='agent_cli_apply'){
     const plan=fixture.previews.get(args.previewId);if(!plan)throw new Error('preview already used');fixture.previews.delete(args.previewId);
-    state.operations=[{cli_id:plan.cli_id,phase:'downloading',downloaded:1048576,total:2097152}];await emit('agent-cli:changed');
-    await new Promise(r=>setTimeout(r,150));
-    const entry=entries.find(e=>e.id===plan.cli_id),result={installed:[],removed_paths:[],removed:[],preserved:[],failed:[],notes:['fixture: shared SDK retained']};
+    const logs=[{sequence:1,timestamp_ms:1,message:'正在下载依赖'},{sequence:2,timestamp_ms:2,message:'下载来源：official fixture'}];
+    state.operations=[{cli_id:plan.cli_id,phase:'downloading',downloaded:1048576,total:2097152,logs}];await emit('agent-cli:changed');
+    await new Promise(r=>setTimeout(r,500));
+    const entry=entries.find(e=>e.id===plan.cli_id),result={installed:[],removed_paths:[],removed:[],preserved:[],failed:[],notes:['fixture: shared SDK retained'],logs:[...logs,{sequence:3,timestamp_ms:3,message:'操作完成'}]};
     if(plan.operation==='uninstall'){entry.installations=[];result.removed=plan.items.filter(i=>i.selected).map(i=>i.path);result.preserved=plan.items.filter(i=>!i.selected).map(i=>i.path);}
     else{entry.installations=[{cli_id:entry.id,path:'D:/fixture/managed/'+entry.id,version:'1.2.3',source:'managed',probe_status:'detected',checked_at:1}];result.installed=entry.installations;}
     state.operations=[];await emit('agent-cli:changed');return structuredClone(result);
@@ -52,13 +54,21 @@ async function main(){
     const page=await browser.newPage({viewport:{width:1280,height:1000}}),errors=[];
     page.on('pageerror',e=>errors.push(String(e)));
     await page.goto((process.env.DESKTOP_UI_URL||'http://127.0.0.1:1420')+'/target/agent-cli-p4-ui/fixture.html');
-    await page.locator('[data-agent-cli]').first().waitFor();assert.equal(await page.locator('[data-agent-cli]').count(),7);
-    await page.waitForFunction(()=>[...document.querySelectorAll('[data-agent-cli] img')].length===7&&[...document.querySelectorAll('[data-agent-cli] img')].every(img=>img.complete&&img.naturalWidth>0));
+    await page.locator('[data-agent-cli]').first().waitFor();assert.equal(await page.locator('[data-agent-cli]').count(),catalog.length);
+    await page.waitForFunction(count=>[...document.querySelectorAll('[data-agent-cli] img')].length===count&&[...document.querySelectorAll('[data-agent-cli] img')].every(img=>img.complete&&img.naturalWidth>0),catalog.length);
     const external=page.locator('[data-agent-cli="codex"]');
     assert.equal(await external.getByRole('button',{name:'安装',exact:true}).count(),0);
     assert.equal(await external.getByRole('button',{name:'卸载',exact:true}).count(),1);
     assert.equal(await external.getByRole('switch').count(),1);
     assert.equal(await external.getByText('D:/fixture/external/codex.exe',{exact:true}).count(),0);
+    await page.getByRole('button',{name:'CLI 领域'}).click();
+    await page.getByRole('menuitem',{name:'建模渲染',exact:true}).click();
+    assert.equal(await page.locator('[data-agent-cli]').count(),2);
+    await page.locator('[data-agent-cli="blender"]').getByRole('button',{name:'官网安装',exact:true}).click();
+    await page.waitForFunction(()=>!!window.fixture.openedUrl);
+    assert.equal(await page.evaluate(()=>window.fixture.openedUrl),'https://www.blender.org/download/');
+    await page.getByRole('button',{name:'CLI 领域'}).click();
+    await page.getByRole('menuitem',{name:'全部领域',exact:true}).click();
     const verifyLayout=async(width)=>{
       await page.setViewportSize({width,height:1100});
       const layout=await page.locator('[data-agent-cli]').evaluateAll(cards=>cards.map(card=>({
@@ -82,9 +92,18 @@ async function main(){
     assert.equal(await card.getByRole('switch').count(),0,'missing CLI offers install only');
     await card.getByRole('button',{name:'安装',exact:true}).click();
     let dialog=page.getByRole('dialog');await dialog.getByRole('button',{name:'确认安装',exact:true}).waitFor();
-    await dialog.getByRole('button',{name:'确认安装',exact:true}).click();await dialog.locator('[data-cli-management-result]').waitFor();
+    await dialog.getByRole('button',{name:'确认安装',exact:true}).click();
+    await dialog.getByRole('log',{name:'安装日志'}).waitFor();
+    await dialog.locator('[data-cli-management-result]').waitFor();
+    assert(!((await dialog.innerText()).includes('D:/fixture/managed/gemini')),'completed view hides paths');
+    assert(!((await dialog.innerText()).includes('fixture: shared SDK retained')),'completed view hides diagnostics');
+    await dialog.getByRole('button',{name:'查看详情',exact:true}).click();
     await dialog.getByText('fixture: shared SDK retained',{exact:true}).waitFor();
-    await dialog.getByRole('button',{name:'关闭',exact:true}).click();await card.getByRole('button',{name:'检查更新'}).waitFor();
+    assert.equal(await dialog.getByText('fixture: shared SDK retained',{exact:true}).count(),1,'notes are not duplicated');
+    await page.screenshot({path:path.join(output,'install-details.png')});
+    await dialog.getByRole('button',{name:'收起详情',exact:true}).click();
+    await page.screenshot({path:path.join(output,'install-success.png')});
+    await dialog.getByRole('button',{name:/^(关闭|完成)$/}).click();await card.getByRole('button',{name:'检查更新'}).waitFor();
     assert.equal(await card.getByRole('switch').getAttribute('aria-checked'),'false','install does not enable');
     assert.equal(await card.getByRole('button',{name:'安装',exact:true}).count(),0,'installed CLI replaces install action');
     await verifyLayout(390);await verifyLayout(1280);
@@ -93,19 +112,25 @@ async function main(){
     await page.waitForFunction(()=>document.querySelector('[data-agent-cli="gemini"] [role="switch"]').getAttribute('aria-checked')==='true');
     await card.getByRole('switch').click();
     await page.waitForFunction(()=>document.querySelector('[data-agent-cli="gemini"] [role="switch"]').getAttribute('aria-checked')==='false');
-    await card.getByRole('button',{name:'检查更新'}).click();dialog=page.getByRole('dialog');await dialog.getByText('当前受管实例已是官方最新版本').waitFor();assert.equal(await dialog.getByRole('button',{name:'确认更新'}).isDisabled(),true);await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+    await card.getByRole('button',{name:'检查更新'}).click();dialog=page.getByRole('dialog');await dialog.getByText('当前受管实例已是官方最新版本').waitFor();assert.equal(await dialog.getByRole('button',{name:'确认更新'}).isDisabled(),true);await dialog.getByRole('button',{name:/^(关闭|完成)$/}).click();
     await card.getByRole('button',{name:'卸载',exact:true}).click();dialog=page.getByRole('dialog');
-    await dialog.getByText('保留 · 共享数据',{exact:true}).waitFor();assert.equal(await dialog.getByRole('checkbox').count(),0);
+    await dialog.getByRole('button',{name:'查看详情',exact:true}).click();await dialog.getByText('保留 · 共享数据',{exact:true}).waitFor();assert.equal(await dialog.getByRole('checkbox').count(),0);
     await page.screenshot({path:path.join(output,'keep-data.png')});
-    await dialog.getByRole('button',{name:'确认卸载',exact:true}).click();await dialog.getByText('已保留：D:/fixture/user/gemini',{exact:true}).waitFor();await dialog.getByRole('button',{name:'关闭',exact:true}).click();
-    await card.getByRole('button',{name:'安装',exact:true}).click();dialog=page.getByRole('dialog');await dialog.getByRole('button',{name:'确认安装',exact:true}).click();await dialog.locator('[data-cli-management-result]').waitFor();await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+    await dialog.getByRole('button',{name:'确认卸载',exact:true}).click();await dialog.locator('[data-cli-management-result]').waitFor();await dialog.getByRole('button',{name:'查看详情',exact:true}).click();await dialog.getByText('已保留：D:/fixture/user/gemini',{exact:true}).waitFor();await dialog.getByRole('button',{name:/^(关闭|完成)$/}).click();
+    await card.getByRole('button',{name:'安装',exact:true}).click();dialog=page.getByRole('dialog');await dialog.getByRole('button',{name:'确认安装',exact:true}).click();await dialog.locator('[data-cli-management-result]').waitFor();await dialog.getByRole('button',{name:/^(关闭|完成)$/}).click();
     await card.getByRole('button',{name:'卸载',exact:true}).click();dialog=page.getByRole('dialog');await dialog.getByRole('tab',{name:'完全卸载',exact:true}).click();await dialog.getByRole('checkbox').check();
-    await dialog.getByText('将删除 · 共享数据',{exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'查看详情',exact:true}).click();await dialog.getByText('将删除 · 共享数据',{exact:true}).waitFor();
     await page.screenshot({path:path.join(output,'full-removal.png')});
-    await dialog.getByRole('button',{name:'确认卸载',exact:true}).click();await dialog.getByText('已删除：D:/fixture/user/gemini',{exact:true}).waitFor();await dialog.getByRole('button',{name:'关闭',exact:true}).click();
-    await page.evaluate(()=>window.fixture.failNextPreview=true);await card.getByRole('button',{name:'安装',exact:true}).click();dialog=page.getByRole('dialog');await dialog.getByRole('button',{name:'重新预览'}).click();await dialog.getByText('版本：1.2.3').waitFor();await dialog.getByRole('button',{name:'关闭',exact:true}).click();
-    const calls=await page.evaluate(()=>window.fixture.calls);assert.equal(calls.filter(c=>c.command==='agent_cli_apply').length,4);assert.equal(calls.filter(c=>c.command==='agent_cli_refresh').length,0);assert.deepEqual(errors,[]);
-    fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({cards:7,officialLogosLoaded:7,responsiveWidths:[1280,800,390],externalHasNoInstallAction:true,installKeepsDisabled:true,currentVersionBlocksUpdate:true,keepData:true,explicitSharedRemoval:true,previewRetry:true,applyCalls:4,globalScans:0,pageErrors:errors},null,2));
+    await dialog.getByRole('button',{name:'确认卸载',exact:true}).click();await dialog.locator('[data-cli-management-result]').waitFor();await dialog.getByRole('button',{name:'查看详情',exact:true}).click();await dialog.getByText('已删除：D:/fixture/user/gemini',{exact:true}).waitFor();await dialog.getByRole('button',{name:/^(关闭|完成)$/}).click();
+    await page.evaluate(()=>window.fixture.failNextPreview=true);await card.getByRole('button',{name:'安装',exact:true}).click();dialog=page.getByRole('dialog');await dialog.getByRole('button',{name:'重新预览'}).click();await dialog.getByText('版本：1.2.3').waitFor();await dialog.getByRole('button',{name:/^(关闭|完成)$/}).click();
+    const mail=page.locator('[data-agent-cli="himalaya"]');
+    await mail.getByRole('button',{name:'安装',exact:true}).click();dialog=page.getByRole('dialog');await dialog.getByRole('button',{name:'确认安装',exact:true}).click();await dialog.locator('[data-cli-management-result]').waitFor();await dialog.getByRole('button',{name:/^(关闭|完成)$/}).click();
+    assert.equal(await mail.getByRole('switch').getAttribute('aria-checked'),'false');
+    await mail.getByRole('button',{name:'卸载',exact:true}).click();dialog=page.getByRole('dialog');
+    assert.equal(await dialog.getByRole('tab',{name:'完全卸载',exact:true}).count(),0,'utility credentials have no unverified removal path');
+    await dialog.getByRole('button',{name:'确认卸载',exact:true}).click();await dialog.locator('[data-cli-management-result]').waitFor();await dialog.getByRole('button',{name:/^(关闭|完成)$/}).click();
+    const calls=await page.evaluate(()=>window.fixture.calls);assert.equal(calls.filter(c=>c.command==='agent_cli_apply').length,6);assert.equal(calls.filter(c=>c.command==='agent_cli_refresh').length,0);assert.deepEqual(errors,[]);
+    fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({cards:catalog.length,officialLogosLoaded:catalog.length,responsiveWidths:[1280,800,390],categoryFilter:true,officialInstallLink:true,utilityKeepData:true,externalHasNoInstallAction:true,installKeepsDisabled:true,currentVersionBlocksUpdate:true,keepData:true,explicitSharedRemoval:true,previewRetry:true,applyCalls:6,globalScans:0,pageErrors:errors},null,2));
     console.log('CLI management production UI fixture passed');
   }finally{await browser.close();}
 }

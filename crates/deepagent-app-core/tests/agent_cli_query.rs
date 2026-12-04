@@ -73,6 +73,55 @@ async fn default_choices_are_alternatives_and_queries_do_not_mutate_or_probe() {
 }
 
 #[tokio::test]
+async fn modeling_and_mail_queries_expose_literal_command_contract_and_install_boundary() {
+    let (service, _, probe) = fixture(true);
+    for (id, capability, mode) in [
+        ("blender", "modeling", "official_site"),
+        ("himalaya", "send_email", "managed"),
+    ] {
+        let result = query(
+            service.clone(),
+            json!({"action":"inspect","cli_id":id,"required_capabilities":[capability]}),
+        )
+        .await;
+        let candidate = &result["alternatives"][0];
+        assert_eq!(candidate["protocol"], "command");
+        assert_eq!(candidate["install_mode"], mode);
+        assert!(candidate["task_prompt_format"]
+            .as_str()
+            .unwrap()
+            .contains("args"));
+        assert_eq!(candidate["can_request_execution"], false);
+        assert!(candidate["undeclared_capabilities"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        assert!(
+            candidate["management_tool"].is_null(),
+            "fixture has no management backend"
+        );
+        if id == "blender" {
+            assert!(!candidate["blockers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|b| b["code"] == "authentication_unverified"));
+        }
+    }
+    let result = query(
+        service,
+        json!({"query":"邮件","required_capabilities":["send_email"]}),
+    )
+    .await;
+    assert!(result["alternatives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["id"] == "himalaya"));
+    assert_eq!(probe.0.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn enabled_matching_cli_is_recommended_but_never_claimed_executable() {
     let (service, _, _) = fixture(true);
     service.set_enabled("codex", true).unwrap();
@@ -189,7 +238,10 @@ async fn limit_has_explicit_truncation_and_disabled_entries_can_be_included() {
     let (service, _, _) = fixture(true);
     service.set_enabled("codex", true).unwrap();
     let value = query(service, json!({"include_disabled":true,"limit":2})).await;
-    assert_eq!(value["total_matches"], 7);
+    assert_eq!(
+        value["total_matches"],
+        deepagent_app_core::agent_cli::catalog().unwrap().len()
+    );
     assert_eq!(value["returned_count"], 2);
     assert_eq!(value["truncated"], true);
     assert_eq!(value["candidates"][0]["id"], "codex");
