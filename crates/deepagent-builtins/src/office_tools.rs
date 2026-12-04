@@ -18,6 +18,21 @@ use deepagent_tools::{Tool, ToolDescriptor, ToolOutput};
 pub trait OfficeBackend: Send + Sync {
     /// Extract readable text from an office/text file (docx/xlsx/pptx/pdf/txt…).
     async fn read_text(&self, path: &str) -> Result<serde_json::Value>;
+    /// Optional spreadsheet paging; legacy backends retain their path-only contract.
+    async fn read_text_page(
+        &self,
+        path: &str,
+        sheet: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<serde_json::Value> {
+        if sheet.is_some() || offset != 0 || limit != 200 {
+            return Err(deepagent_core::CoreError::invalid(
+                "this Office backend does not support spreadsheet paging",
+            ));
+        }
+        self.read_text(path).await
+    }
     /// Create a `.docx` from Markdown at `out_path`. `overwrite` must be true
     /// to replace an existing file.
     async fn create_docx_from_markdown(
@@ -61,10 +76,15 @@ impl<B: OfficeBackend> Tool for OfficeReadTool<B> {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
             name: OFFICE_READ_TOOL_NAME.to_string(),
-            description: "Extract readable text from an office or text file (docx, xlsx, pptx, pdf, txt, md, csv). Before reading docx/xlsx/pptx/pdf files, invoke the matching skill first (`docx`, `xlsx`, `pptx`, or `pdf`) and follow its instructions.".to_string(),
+            description: "Extract readable text from an office or text file (docx, xlsx, pptx, pdf, txt, md, csv). Spreadsheet reads are bounded: inspect truncated and per-sheet total_rows/next_offset; continue with the exact sheet and next_offset until complete before claiming to analyze the full workbook. offset is zero-based within the sheet's used rows. Before reading docx/xlsx/pptx/pdf files, invoke the matching skill first (`docx`, `xlsx`, `pptx`, or `pdf`) and follow its instructions.".to_string(),
             parameters: serde_json::json!({
                 "type": "object",
-                "properties": { "path": { "type": "string", "description": "Absolute path to the file." } },
+                "properties": {
+                    "path": { "type": "string", "description": "Absolute path to the file." },
+                    "sheet": { "type": "string", "minLength": 1, "description": "Exact spreadsheet sheet name; omitted reads a bounded page from each sheet." },
+                    "offset": { "type": "integer", "minimum": 0, "description": "Zero-based offset in used rows, default 0; use returned next_offset." },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Rows per sheet, default 200. Total text also has a byte budget." }
+                },
                 "required": ["path"]
             }),
             risk: RiskLevel::Safe,
@@ -76,7 +96,30 @@ impl<B: OfficeBackend> Tool for OfficeReadTool<B> {
         let Some(path) = required_str(&args, "path") else {
             return Ok(ToolOutput::failure("missing 'path'"));
         };
-        Ok(ToolOutput::success(self.backend.read_text(path).await?))
+        let sheet = match args.get("sheet") {
+            None => None,
+            Some(serde_json::Value::String(name)) if !name.trim().is_empty() => Some(name.as_str()),
+            _ => return Ok(ToolOutput::failure("sheet must be a nonempty string")),
+        };
+        let offset = match args.get("offset") {
+            None => 0,
+            Some(value) => match value.as_u64().and_then(|n| usize::try_from(n).ok()) {
+                Some(n) => n,
+                None => return Ok(ToolOutput::failure("offset must be a nonnegative integer")),
+            },
+        };
+        let limit = match args.get("limit") {
+            None => 200,
+            Some(value) => match value.as_u64() {
+                Some(n @ 1..=1000) => n as usize,
+                _ => return Ok(ToolOutput::failure("limit must be between 1 and 1000")),
+            },
+        };
+        Ok(ToolOutput::success(
+            self.backend
+                .read_text_page(path, sheet, offset, limit)
+                .await?,
+        ))
     }
 }
 

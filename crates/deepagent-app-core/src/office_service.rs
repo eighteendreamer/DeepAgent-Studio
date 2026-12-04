@@ -19,6 +19,8 @@ use deepagent_core::error::{CoreError, Result};
 
 use crate::file_preview_service::FilePreviewService;
 use crate::runtime_service::RuntimeService;
+mod read;
+pub use read::{OfficeReadResult, OfficeSheetRead};
 
 /// The capability id provided by document-conversion runtimes (pandoc /
 /// LibreOffice). When resolvable, Tier R is available.
@@ -76,23 +78,15 @@ impl OfficeService {
     /// Extract readable text from an office/text file (Tier C). Returns the
     /// extracted text, or a sheet dump for xlsx.
     pub fn read_text(&self, path: &str) -> Result<String> {
-        let r = self.preview.extract_text(path)?;
-        if let Some(text) = r.text {
-            return Ok(text);
+        let result = self.read_document(path, None, 0, 200)?;
+        let mut text = result.text;
+        if result.truncated {
+            text.push_str("\n[truncated: partial document; use office_read sheet/offset/limit to continue spreadsheet rows]\n");
         }
-        if let Some(sheets) = r.sheets {
-            let mut out = String::new();
-            for s in sheets {
-                out.push_str(&format!("# {}\n", s.name));
-                for row in s.rows {
-                    out.push_str(&row.join("\t"));
-                    out.push('\n');
-                }
-                out.push('\n');
-            }
-            return Ok(out);
+        if let Some(message) = result.message {
+            text.push_str(&format!("\n[{message}]\n"));
         }
-        Ok(String::new())
+        Ok(text)
     }
 
     /// Create a `.docx` from a [`DocSpec`] (Tier C, pure Rust).

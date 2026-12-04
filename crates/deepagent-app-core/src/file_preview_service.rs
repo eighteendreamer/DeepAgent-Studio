@@ -28,7 +28,7 @@ const MAX_TEXT_BYTES: usize = 1024 * 1024;
 const MAX_SHEET_ROWS: usize = 200;
 
 /// Max cap on a single file we will attempt to read into memory (64 MiB).
-const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Max image size we will inline as a data URL (16 MiB).
 const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;

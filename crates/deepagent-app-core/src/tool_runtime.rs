@@ -18,6 +18,10 @@ use crate::plugin_runtime::PluginRuntimeProjection;
 use crate::project_map_service::ProjectMapService;
 use crate::settings::{LocalExecutionMode, SettingsService};
 use crate::tool_manifest::{prepare_tool_manifest, DiscoveredToolSet, ToolManifest};
+#[cfg(feature = "runtimes")]
+mod office_access;
+#[cfg(feature = "runtimes")]
+use office_access::OfficeAccess;
 
 pub(crate) type CommandExecutorFactory =
     Arc<dyn Fn(String) -> Arc<dyn deepagent_builtins::bash_tool::CommandExecutor> + Send + Sync>;
@@ -214,6 +218,7 @@ pub(crate) struct ToolRegistryBuildRequest<'a> {
     pub(crate) cron: Option<Arc<crate::CronService>>,
     pub(crate) project_map: Option<Arc<ProjectMapService>>,
     pub(crate) office: Option<Arc<OfficeService>>,
+    pub(crate) plugins: Option<Arc<crate::plugin_service::PluginService>>,
     pub(crate) remote_ops_factory: Option<RemoteOpsFactory>,
     /// How `ask_user_question` reaches a human: the desktop question dialog, the
     /// sub-agent's "take the recommended option" answer, or the headless default
@@ -277,7 +282,7 @@ pub(crate) fn build_base_tool_registry(
         &code_index,
     )?;
     register_codegraph_tools(&mut registry, request.root, &code_index)?;
-    register_office_tools(&mut registry, request.office)?;
+    register_office_tools(&mut registry, request.office, request.plugins)?;
     register_remote_ops_tools(
         &mut registry,
         request.env_mode,
@@ -788,12 +793,20 @@ fn register_codegraph_tools(
 fn register_office_tools(
     registry: &mut ToolRegistry,
     office: Option<Arc<OfficeService>>,
+    plugins: Option<Arc<crate::plugin_service::PluginService>>,
 ) -> Result<()> {
     let Some(office) = office else {
         return Ok(());
     };
     use deepagent_builtins::{OfficeDocxCreateTool, OfficeReadTool, OfficeXlsxCreateTool};
-    let backend = OfficeToolBackend { service: office };
+    let access = OfficeAccess::new(plugins);
+    if !access.allowed()? {
+        return Ok(());
+    }
+    let backend = OfficeToolBackend {
+        service: office,
+        access,
+    };
     registry.register(Arc::new(OfficeReadTool::new(backend.clone())))?;
     registry.register(Arc::new(OfficeDocxCreateTool::new(backend.clone())))?;
     registry.register(Arc::new(OfficeXlsxCreateTool::new(backend)))?;
@@ -804,6 +817,7 @@ fn register_office_tools(
 fn register_office_tools(
     _registry: &mut ToolRegistry,
     _office: Option<Arc<OfficeService>>,
+    _plugins: Option<Arc<crate::plugin_service::PluginService>>,
 ) -> Result<()> {
     Ok(())
 }
@@ -957,14 +971,46 @@ impl deepagent_builtins::ProjectMapBackend for ProjectMapToolBackend {
 #[derive(Clone)]
 struct OfficeToolBackend {
     service: Arc<OfficeService>,
+    access: OfficeAccess,
+}
+
+#[cfg(feature = "runtimes")]
+impl OfficeToolBackend {
+    async fn run<T: Send + 'static>(
+        &self,
+        operation: impl FnOnce(&OfficeService) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let backend = self.clone();
+        tokio::task::spawn_blocking(move || {
+            backend.access.require()?;
+            operation(&backend.service)
+        })
+        .await
+        .map_err(|e| CoreError::other(format!("Office worker join: {e}")))?
+    }
 }
 
 #[cfg(feature = "runtimes")]
 #[async_trait]
 impl deepagent_builtins::OfficeBackend for OfficeToolBackend {
     async fn read_text(&self, path: &str) -> Result<serde_json::Value> {
-        let text = self.service.read_text(path)?;
-        Ok(serde_json::json!({ "path": path, "text": text }))
+        self.read_text_page(path, None, 0, 200).await
+    }
+
+    async fn read_text_page(
+        &self,
+        path: &str,
+        sheet: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<serde_json::Value> {
+        let path = path.to_owned();
+        let sheet = sheet.map(str::to_owned);
+        self.run(move |service| {
+            serde_json::to_value(service.read_document(&path, sheet.as_deref(), offset, limit)?)
+                .map_err(Into::into)
+        })
+        .await
     }
 
     async fn create_docx_from_markdown(
@@ -974,23 +1020,17 @@ impl deepagent_builtins::OfficeBackend for OfficeToolBackend {
         out_path: &str,
         overwrite: bool,
     ) -> Result<serde_json::Value> {
-        if !overwrite && Path::new(out_path).exists() {
-            return Err(CoreError::invalid(
-                "file already exists - pass overwrite=true to replace it",
-            ));
-        }
-        // Both docx tiers wait on a child process (pandoc pipes Markdown and
-        // waits, LibreOffice converts on disk). A blocking `wait` parked on the
-        // async runtime stalls the whole worker, so it goes to the blocking pool
-        // like the other process-backed tool paths in this file.
-        let service = self.service.clone();
         let markdown = markdown.to_string();
         let target = out_path.to_string();
-        tokio::task::spawn_blocking(move || {
+        self.run(move |service| {
+            if !overwrite && Path::new(&target).exists() {
+                return Err(CoreError::invalid(
+                    "file already exists - pass overwrite=true to replace it",
+                ));
+            }
             service.create_docx_from_markdown(&markdown, title.as_deref(), &target)
         })
-        .await
-        .map_err(|error| CoreError::other(format!("office_docx task join failed: {error}")))??;
+        .await?;
         Ok(serde_json::json!({ "path": out_path, "ok": true }))
     }
 
@@ -1000,13 +1040,16 @@ impl deepagent_builtins::OfficeBackend for OfficeToolBackend {
         out_path: &str,
         overwrite: bool,
     ) -> Result<serde_json::Value> {
-        if !overwrite && Path::new(out_path).exists() {
-            return Err(CoreError::invalid(
-                "file already exists - pass overwrite=true to replace it",
-            ));
-        }
-        let parsed = parse_office_sheets(&sheets)?;
-        self.service.create_xlsx(&parsed, out_path)?;
+        let target = out_path.to_string();
+        self.run(move |service| {
+            if !overwrite && Path::new(&target).exists() {
+                return Err(CoreError::invalid(
+                    "file already exists - pass overwrite=true to replace it",
+                ));
+            }
+            service.create_xlsx(&parse_office_sheets(&sheets)?, &target)
+        })
+        .await?;
         Ok(serde_json::json!({ "path": out_path, "ok": true }))
     }
 }
@@ -1725,6 +1768,70 @@ mod office_backend_tests {
     use super::*;
     use deepagent_builtins::OfficeBackend;
 
+    #[tokio::test]
+    async fn stale_office_handles_recheck_plugin_state_before_reading_or_writing() {
+        let (service, dir) = crate::office_service::tests::office();
+        let plugins = Arc::new(crate::PluginService::new(
+            crate::PluginRoots {
+                session: vec![],
+                builtin: Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../apps/desktop/src-tauri/resources/plugins"),
+                workspace: None,
+                personal: dir.path().join("personal"),
+            },
+            dir.path().join("state"),
+        ));
+        plugins.set_enabled("office-agent@builtin", true).unwrap();
+        let input = dir.path().join("input.txt");
+        std::fs::write(&input, "visible before disable").unwrap();
+        let backend = OfficeToolBackend {
+            service: Arc::new(service),
+            access: OfficeAccess::new(Some(plugins.clone())),
+        };
+        let mut registry = ToolRegistry::new();
+        register_office_tools(
+            &mut registry,
+            Some(backend.service.clone()),
+            Some(plugins.clone()),
+        )
+        .unwrap();
+        let old = registry.get("office_read").unwrap().tool.clone();
+        assert!(backend.read_text(input.to_str().unwrap()).await.is_ok());
+        plugins.set_enabled("office-agent@builtin", false).unwrap();
+        let docx = dir.path().join("denied.docx");
+        let xlsx = dir.path().join("denied.xlsx");
+        for result in [
+            backend.read_text(input.to_str().unwrap()).await,
+            backend
+                .create_docx_from_markdown("denied", None, docx.to_str().unwrap(), false)
+                .await,
+            backend
+                .create_xlsx(
+                    serde_json::json!([{"name":"Data","rows":[["denied"]]}]),
+                    xlsx.to_str().unwrap(),
+                    false,
+                )
+                .await,
+        ] {
+            assert!(result.unwrap_err().to_string().contains("disabled"));
+        }
+        assert!(old
+            .invoke(serde_json::json!({"path":input}))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("disabled"));
+        assert!(!docx.exists());
+        assert!(!xlsx.exists());
+        plugins.set_enabled("office-agent@builtin", true).unwrap();
+        assert!(
+            old.invoke(serde_json::json!({"path":input}))
+                .await
+                .unwrap()
+                .ok
+        );
+    }
+
     /// The docx export now crosses into the blocking pool because both of its
     /// tiers wait on a child process. This is the round trip that must still
     /// hold after that hop: the tool call returns ok and the file is on disk.
@@ -1733,6 +1840,7 @@ mod office_backend_tests {
         let (service, dir) = crate::office_service::tests::office();
         let backend = OfficeToolBackend {
             service: Arc::new(service),
+            access: OfficeAccess::new(None),
         };
         let out = dir.path().join("report.docx");
         let out_path = out.to_str().unwrap().to_string();

@@ -2390,6 +2390,7 @@ impl<'a> RunAssembler<'a> {
             project_map: self.project_map.clone(),
             office: self.office.clone(),
             remote_ops_factory: self.remote_ops_factory.clone(),
+            plugins: self.plugins.clone(),
             question_responder: self.service.question_responder(session_id),
         }
     }
