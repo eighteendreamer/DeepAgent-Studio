@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Create, read, preview, and transform Office files.",
   "author": {
-    "name": "DeepAgent Studio"
+    "name": "程序员Eighteen"
   },
   "keywords": ["office", "docx", "xlsx", "pdf", "pptx"],
   "apps": ".app.json",
@@ -13,7 +13,7 @@
     "displayName": "Office Agent",
     "shortDescription": "Work with Office and document files",
     "longDescription": "Office Agent groups the built-in document, spreadsheet, PDF, preview, and managed-runtime workflows.",
-    "developerName": "DeepAgent Studio",
+    "developerName": "程序员Eighteen",
     "category": "Productivity",
     "capabilities": ["Skill", "App", "Read", "Write", "Managed runtime"],
     "permissions": ["file.read", "file.write", "runtime.use"],

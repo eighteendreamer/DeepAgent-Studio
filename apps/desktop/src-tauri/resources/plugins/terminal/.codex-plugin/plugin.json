@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Use the integrated project terminal.",
   "author": {
-    "name": "DeepAgent Studio"
+    "name": "程序员Eighteen"
   },
   "keywords": ["terminal", "shell", "developer-tools"],
   "commands": "commands",
@@ -12,7 +12,7 @@
     "displayName": "Terminal",
     "shortDescription": "Open the integrated terminal",
     "longDescription": "Terminal declares the built-in shell surface for running project commands in the active workspace.",
-    "developerName": "DeepAgent Studio",
+    "developerName": "程序员Eighteen",
     "category": "Developer Tools",
     "capabilities": ["App", "Interactive", "Execute"],
     "permissions": ["terminal.use", "process.execute"],

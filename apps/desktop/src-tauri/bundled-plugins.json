@@ -33,7 +33,7 @@
   ],
   "bundledThirdParty": [
     {
-      "contentHash": "sha256:626043c621490efcaf9ca6fb90c5345cf6734ec819a47efdc73f93dc846aa9ec",
+      "contentHash": "sha256:43f46c1e3eecfb6793f94043b51a655aa54baf83f9368e69f793fb541ba6d52a",
       "license": "MIT",
       "licenseFile": "LICENSE-REA",
       "name": "rea",
@@ -68,7 +68,7 @@
       "version": "0.1.0",
       "license": "MIT",
       "licenseFile": "LICENSE-CUA",
-      "contentHash": "sha256:b9b5de73dbe07823d9e21be146f0e8c7fd9cdf1d8e9b7635a63e0f34d0d3a83f",
+      "contentHash": "sha256:6a7ffc44a0e705e8a47ac1d934b8e6f72c93d68e9095052b756cc3665adbe286",
       "upstream": "https://github.com/trycua/cua",
       "notes": [
         "Apache-2.0 host wrapper; fixed MIT Cua Driver 0.69.0 is downloaded on demand, not bundled.",
