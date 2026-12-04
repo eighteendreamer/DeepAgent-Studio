@@ -87,3 +87,5 @@ Gemini/Qwen 安装核心包。上游可选音频、剪贴板和原生扩展没�
 `cargo fmt --all -- --check`、最终 TypeScript 检查和 `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --offline -j 1` 均通过。Tauri 全量格式检查仍包含该文件中既有的 computer-control 等格式差异，本轮没有重排这些无关代码；全特性 clippy 未执行。
 
 当前运行的 Tauri 进程未替换成新版，本轮不声明新的原生 IPC／实机界面验收完成。前端行为已经用生产组件和官方 IPC mock 验证，原生版本需要重新启动 Tauri 开发进程后使用。真实账号任务、完整可选扩展、非 Windows 后端、未知安装来源的自动卸载和系统凭据库清理，不在本期通过声明中。
+
+后续原生验收已执行，发现并修复了外部运行时跨宿主复用旧成功缓存的问题；真实安装、重启持久化及保留数据卸载通过。详见 [原生验收记录](2026-12-04-subagent-manager-p4-native-acceptance.md)。

@@ -1,8 +1,9 @@
 //! Version discovery hints, shared by every SDK resolver and catalog probe.
 //!
 //! Resolution still visits current project/PATH/managed candidates each time.
-//! Only an unchanged executable's version is reused; this is neither a cached
-//! permission decision nor an executable integrity check.
+//! Managed binary identities can reuse disk hints. External launchers must be
+//! checked once per host: their target/config can change without changing the
+//! launcher itself. Warm resolutions still share the in-memory probe result.
 
 use super::{probe_runtime_version, version_matches, InspectedRuntime};
 use crate::atomic_file::write_file_atomically;
@@ -88,7 +89,7 @@ impl ProbeRecord {
 pub(super) struct RuntimeProbeCache {
     directory: PathBuf,
     /// Also joins concurrent first probes. Never shared with run-owned objects.
-    entries: Mutex<HashMap<PathBuf, ProbeRecord>>,
+    entries: Mutex<HashMap<(PathBuf, bool), ProbeRecord>>,
     gates: Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>,
 }
 
@@ -106,14 +107,31 @@ impl RuntimeProbeCache {
         executable: &Path,
         requirement: &Option<String>,
     ) -> Option<InspectedRuntime> {
-        let version = self.version(executable)?;
+        self.inspect_mode(executable, requirement, true)
+    }
+
+    pub(super) fn inspect_local(
+        &self,
+        executable: &Path,
+        requirement: &Option<String>,
+    ) -> Option<InspectedRuntime> {
+        self.inspect_mode(executable, requirement, false)
+    }
+
+    fn inspect_mode(
+        &self,
+        executable: &Path,
+        requirement: &Option<String>,
+        allow_disk: bool,
+    ) -> Option<InspectedRuntime> {
+        let version = self.version(executable, allow_disk)?;
         version_matches(&version, requirement.as_deref()).then(|| InspectedRuntime {
             executable: executable.to_path_buf(),
             version,
         })
     }
 
-    fn version(&self, executable: &Path) -> Option<String> {
+    fn version(&self, executable: &Path, allow_disk: bool) -> Option<String> {
         if !executable.is_file() {
             return None;
         }
@@ -136,19 +154,19 @@ impl RuntimeProbeCache {
             .entries
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .get(&identity.canonical_path)
+            .get(&(identity.canonical_path.clone(), allow_disk))
             .filter(|record| record.executable == identity && record.usable())
         {
             return record.result();
         }
         let digest = Sha256::digest(identity.canonical_path.as_os_str().as_encoded_bytes());
         let path = self.directory.join(format!("{digest:x}.json"));
-        if let Some(record) = read_record(&path, &identity) {
+        if let Some(record) = allow_disk.then(|| read_record(&path, &identity)).flatten() {
             let version = record.result();
             self.entries
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .insert(identity.canonical_path, record);
+                .insert((identity.canonical_path, allow_disk), record);
             return version;
         }
 
@@ -165,13 +183,13 @@ impl RuntimeProbeCache {
                 None
             }
         };
-        if guard.is_some() {
+        if guard.is_some() && allow_disk {
             if let Some(record) = read_record(&path, &identity) {
                 let version = record.result();
                 self.entries
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
-                    .insert(identity.canonical_path, record);
+                    .insert((identity.canonical_path, allow_disk), record);
                 return version;
             }
         }
@@ -202,7 +220,10 @@ impl RuntimeProbeCache {
         self.entries
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .insert(record.executable.canonical_path.clone(), record);
+            .insert(
+                (record.executable.canonical_path.clone(), allow_disk),
+                record,
+            );
         version
     }
 }

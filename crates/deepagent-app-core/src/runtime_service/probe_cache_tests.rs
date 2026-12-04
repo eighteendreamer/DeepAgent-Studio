@@ -48,7 +48,7 @@ fn local_node() -> RuntimeRequirement {
 }
 
 #[test]
-fn environment_probe_cache_reuses_versions_across_service_restart() {
+fn environment_probe_cache_rechecks_external_versions_once_after_service_restart() {
     let state = tempfile::tempdir().unwrap();
     let project = tempfile::tempdir().unwrap();
     let mut executables = Vec::new();
@@ -75,10 +75,38 @@ fn environment_probe_cache_reuses_versions_across_service_restart() {
     for executable in executables {
         assert_eq!(
             probe_count(&executable),
-            1,
-            "unchanged runtime must execute --version only once, including after restart"
+            2,
+            "external runtimes revalidate once per host, never once per environment read"
         );
     }
+}
+
+#[test]
+fn owned_binary_identity_still_reuses_disk_hints_after_restart() {
+    let state = tempfile::tempdir().unwrap();
+    let node = state.path().join(runtime_binary_name("node"));
+    place_runtime("node", &node);
+    assert_eq!(
+        service(state.path())
+            .probes
+            .inspect(&node, &None)
+            .unwrap()
+            .version,
+        "22.1.0"
+    );
+    assert_eq!(
+        service(state.path())
+            .probes
+            .inspect(&node, &None)
+            .unwrap()
+            .version,
+        "22.1.0"
+    );
+    assert_eq!(
+        probe_count(&node),
+        1,
+        "managed identity persistence remains effective"
+    );
 }
 
 #[test]
@@ -240,7 +268,7 @@ fn environment_probe_cache_tracks_path_changes_without_changing_parent_environme
             String::from_utf8_lossy(&result.stdout)
         );
     }
-    assert_eq!(probe_count(&nodes[0]), 1);
+    assert_eq!(probe_count(&nodes[0]), 2);
     assert_eq!(probe_count(&nodes[1]), 1);
 }
 

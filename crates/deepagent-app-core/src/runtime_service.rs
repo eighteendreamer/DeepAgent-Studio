@@ -784,7 +784,7 @@ impl RuntimeService {
         let mut rejected = Vec::new();
         if requirement.preference != RuntimePreference::ManagedOnly {
             if let Some(path) = explicit {
-                if let Some(found) = self.probes.inspect(path, &requirement.version) {
+                if let Some(found) = self.probes.inspect_local(path, &requirement.version) {
                     return Ok(resolution(
                         found,
                         requirement.kind,
@@ -799,7 +799,8 @@ impl RuntimeService {
             }
             if let Some(root) = project_root {
                 for candidate in project_runtime_candidates(requirement.kind, root) {
-                    if let Some(found) = self.probes.inspect(&candidate, &requirement.version) {
+                    if let Some(found) = self.probes.inspect_local(&candidate, &requirement.version)
+                    {
                         return Ok(resolution(
                             found,
                             requirement.kind,
@@ -817,7 +818,7 @@ impl RuntimeService {
                 if managed.iter().any(|candidate| same_path(candidate, &path)) {
                     continue;
                 }
-                if let Some(found) = self.probes.inspect(&path, &requirement.version) {
+                if let Some(found) = self.probes.inspect_local(&path, &requirement.version) {
                     return Ok(resolution(
                         found,
                         requirement.kind,
@@ -941,7 +942,7 @@ impl RuntimeService {
                 if fallback_bins.iter().any(|path| same_path(path, parent)) {
                     continue;
                 }
-                if self.probes.inspect(&candidate, &None).is_some() {
+                if self.probes.inspect_local(&candidate, &None).is_some() {
                     if !selected_bins.iter().any(|path| same_path(path, parent)) {
                         selected_bins.push(parent.to_path_buf());
                     }

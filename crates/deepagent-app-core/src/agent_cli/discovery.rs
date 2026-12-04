@@ -202,8 +202,24 @@ pub(super) async fn probe_version(
     );
     tokio::pin!(run);
     let result = tokio::select! {biased;_=context.cancelled()=>{cancel.store(true,Ordering::Release);let _=run.await;return Err(CoreError::other("CLI version probe cancelled"));},result=&mut run=>result?};
+    checked_version(result)
+}
+
+fn checked_version(result: deepagent_builtins::bash_tool::CommandOutcome) -> Result<String> {
     if result.exit_code != Some(0) {
-        return Err(CoreError::other("CLI --version failed"));
+        let diagnostic = if result.stderr.trim().is_empty() {
+            &result.stdout
+        } else {
+            &result.stderr
+        };
+        let diagnostic = deepagent_core::redaction::scrub_secret_literals(
+            &diagnostic.chars().take(2000).collect::<String>(),
+        );
+        return Err(CoreError::other(format!(
+            "CLI --version failed (exit {:?}): {}",
+            result.exit_code,
+            diagnostic.trim()
+        )));
     }
     parse_version(&result.stdout)
         .or_else(|| parse_version(&result.stderr))
@@ -325,6 +341,23 @@ impl AgentCliDiscovery for LocalCliDiscovery {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn version_failure_preserves_bounded_diagnostics_and_never_accepts_error_version() {
+        let result = deepagent_builtins::bash_tool::CommandOutcome {
+            exit_code: Some(1),
+            stdout: String::new(),
+            stderr: "Node.js v24.18.1 is not installed or cannot be found.".into(),
+        };
+        let error = checked_version(result).unwrap_err().to_string();
+        assert!(error.contains("exit Some(1)"));
+        assert!(error.contains("not installed"));
+        let result = deepagent_builtins::bash_tool::CommandOutcome {
+            exit_code: Some(1),
+            stdout: "x".repeat(10000),
+            stderr: String::new(),
+        };
+        assert!(checked_version(result).unwrap_err().to_string().len() < 2200);
+    }
     #[test]
     fn finds_official_release_installations_without_path_changes() {
         let home = tempfile::tempdir().unwrap();
