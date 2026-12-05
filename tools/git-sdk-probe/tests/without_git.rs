@@ -153,7 +153,8 @@ fn local_version_control_works_without_git_executable() {
             assert_eq!(reopened.revparse_single("v1").unwrap().id(), second);
             let version = git2::Version::get();
             assert!(version.vendored());
-            assert!(!version.https() && !version.ssh());
+            assert_eq!(version.https(), cfg!(feature = "network"));
+            assert_eq!(version.ssh(), cfg!(feature = "network"));
         },
     );
 }

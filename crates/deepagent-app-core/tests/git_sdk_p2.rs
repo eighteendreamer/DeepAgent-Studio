@@ -38,6 +38,18 @@ fn git_sdk_p2_project_open_and_local_writes_need_no_git() {
             fs::read(std::path::Path::new(&root).join(".git/HEAD")).unwrap(),
             head
         );
+        fs::write(std::path::Path::new(&root).join("new.txt"), "new\nsecond\n").unwrap();
+        let patch = git.diff(&root, "new.txt", false).unwrap().text;
+        let result = git.apply_hunk(&root, "new.txt", &patch, false).unwrap();
+        assert!(result.ok, "{result:?}");
+        let patch = git.diff(&root, "new.txt", true).unwrap().text;
+        let result = git.apply_hunk(&root, "new.txt", &patch, true).unwrap();
+        assert!(result.ok, "{result:?}");
+        assert!(git.diff(&root, "new.txt", true).unwrap().text.is_empty());
+        assert_eq!(
+            fs::read_to_string(std::path::Path::new(&root).join("new.txt")).unwrap(),
+            "new\nsecond\n"
+        );
         let reopened = ProjectService::new(db);
         assert!(reopened.registered_paths().unwrap().contains(&root));
         return;

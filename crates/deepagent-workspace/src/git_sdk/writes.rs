@@ -3,6 +3,8 @@ use super::{render_diff, validate_path, GitRepository};
 use git2::{build::CheckoutBuilder, Error, ErrorCode, Index, IndexAddOption, Repository};
 use std::{fs, path::Path};
 
+mod hunks;
+
 #[derive(Debug, Clone)]
 pub enum WriteRequest {
     Stage {
@@ -19,6 +21,11 @@ pub enum WriteRequest {
         branch: String,
         start: Option<String>,
         create: bool,
+    },
+    ApplyHunk {
+        path: String,
+        patch: String,
+        reverse: bool,
     },
 }
 
@@ -96,6 +103,10 @@ impl WriteRequest {
             Self::Switch { create, branch, .. } => {
                 format!("git switch {}{branch}", if *create { "-c " } else { "" })
             }
+            Self::ApplyHunk { reverse, .. } => format!(
+                "git apply --cached{}",
+                if *reverse { " --reverse" } else { "" }
+            ),
         }
     }
 
@@ -106,7 +117,10 @@ impl WriteRequest {
         let _lock = WriteLock::acquire(repo)?;
         let _mutation = crate::GitContextMutation::new(&repository.root());
         if repo.state() != git2::RepositoryState::Clean
-            && matches!(self, Self::Commit { .. } | Self::Switch { .. })
+            && matches!(
+                self,
+                Self::Commit { .. } | Self::Switch { .. } | Self::ApplyHunk { .. }
+            )
         {
             return Err(Error::from_str(
                 "finish or abort the active Git operation before native writes",
@@ -155,6 +169,11 @@ impl WriteRequest {
                 start,
                 create,
             } => switch(repo, branch, start.as_deref(), *create),
+            Self::ApplyHunk {
+                path,
+                patch,
+                reverse,
+            } => hunks::apply(&repository, path, patch, *reverse),
         }
     }
 }

@@ -2,15 +2,15 @@
 //!
 //! This is the UI-facing Git boundary for branch chips, changes panels, branch
 //! comparison, and lightweight multi-project commit/upload flows.
-//! Local file/branch writes and reads use the shared SDK boundary. Hunk apply
-//! and network operations retain their controlled compatibility path.
+//! Local reads, file/branch writes and hunk operations use the shared SDK.
+//! Network operations retain their controlled compatibility path.
 
 mod reads;
 
 use std::collections::HashMap;
 #[cfg(test)]
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -190,43 +190,14 @@ impl GitService {
         patch: &str,
         staged: bool,
     ) -> Result<GitOperationResultDto> {
-        let Some(repo_root) = repo_root(project_path) else {
-            return Ok(operation_failure(
-                "git apply --cached",
-                "not a git repository",
-            ));
-        };
-        if safe_repo_file_path(&repo_root, file_path).is_none() {
-            return Ok(operation_failure(
-                "git apply --cached",
-                "invalid repository-relative path",
-            ));
-        }
-        if !validate_single_file_hunk_patch(file_path, patch) {
-            return Ok(operation_failure(
-                "git apply --cached",
-                "patch must contain hunks for the selected file only",
-            ));
-        }
-        let status = self.status_for(project_path);
-        if status.merge_state {
-            return Ok(operation_failure(
-                "git apply --cached",
-                "finish or abort the active merge before staging hunks",
-            ));
-        }
-        if status.rebase_state.is_some() {
-            return Ok(operation_failure(
-                "git apply --cached",
-                "finish or abort the active rebase before staging hunks",
-            ));
-        }
-
-        let mut args = vec!["apply".to_string(), "--cached".to_string()];
-        if staged {
-            args.push("--reverse".to_string());
-        }
-        Ok(run_git_operation_with_stdin(&repo_root, args, patch))
+        Ok(native_operation(
+            project_path,
+            deepagent_workspace::git_sdk::WriteRequest::ApplyHunk {
+                path: file_path.into(),
+                patch: patch.into(),
+                reverse: staged,
+            },
+        ))
     }
 
     /// Native safe checkout; never forces dirty files or another worktree's branch.
@@ -1052,62 +1023,6 @@ fn safe_repo_file_path(repo_root: &Path, file_path: &str) -> Option<PathBuf> {
     Some(repo_root.join(rel))
 }
 
-fn validate_single_file_hunk_patch(file_path: &str, patch: &str) -> bool {
-    if patch.trim().is_empty() || patch.len() > MAX_DIFF_BYTES {
-        return false;
-    }
-    let normalized = file_path.replace('\\', "/");
-    if normalized.trim().is_empty()
-        || normalized.starts_with('/')
-        || normalized.contains("../")
-        || normalized == ".."
-    {
-        return false;
-    }
-    let mut saw_hunk = false;
-    let mut saw_file_header = false;
-    for line in patch.lines() {
-        if line.starts_with("@@ ") || line.starts_with("@@-") {
-            saw_hunk = true;
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix("diff --git ") {
-            let mut parts = rest.split_whitespace();
-            let left = parts.next().unwrap_or("");
-            let right = parts.next().unwrap_or("");
-            if !diff_path_matches(left, &normalized, Some("a/"))
-                || !diff_path_matches(right, &normalized, Some("b/"))
-                || parts.next().is_some()
-            {
-                return false;
-            }
-            saw_file_header = true;
-            continue;
-        }
-        if let Some(path) = line.strip_prefix("--- ") {
-            if path != "/dev/null" && !diff_path_matches(path, &normalized, Some("a/")) {
-                return false;
-            }
-            continue;
-        }
-        if let Some(path) = line.strip_prefix("+++ ") {
-            if path != "/dev/null" && !diff_path_matches(path, &normalized, Some("b/")) {
-                return false;
-            }
-        }
-    }
-    saw_file_header && saw_hunk
-}
-
-fn diff_path_matches(path: &str, file_path: &str, prefix: Option<&str>) -> bool {
-    let path = path.trim();
-    let path = path.split('\t').next().unwrap_or(path);
-    let Some(prefix) = prefix else {
-        return path == file_path;
-    };
-    path.strip_prefix(prefix) == Some(file_path)
-}
-
 fn run_command(cwd: &Path, program: &str, args: &[&str]) -> std::io::Result<std::process::Output> {
     let mut cmd = Command::new(program);
     cmd.current_dir(cwd);
@@ -1276,66 +1191,6 @@ fn run_git_operation(repo_root: &Path, args: Vec<String>) -> GitOperationResultD
             stderr: String::from_utf8_lossy(&output.stderr).to_string(),
         },
         Err(error) => GitOperationResultDto {
-            ok: false,
-            command,
-            stdout: String::new(),
-            stderr: error.to_string(),
-        },
-    }
-}
-
-fn run_git_operation_with_stdin(
-    repo_root: &Path,
-    args: Vec<String>,
-    stdin: &str,
-) -> GitOperationResultDto {
-    let _git_context = GitContextMutation::new(repo_root);
-    let command = format!("git {}", args.join(" "));
-    let mut cmd = Command::new("git");
-    cmd.current_dir(repo_root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    configure_command(&mut cmd, "git");
-    cmd.args(&args);
-    configure_hidden_process(&mut cmd);
-    let mut child = match cmd.spawn() {
-        Ok(child) => child,
-        Err(error) => {
-            return GitOperationResultDto {
-                ok: false,
-                command,
-                stdout: String::new(),
-                stderr: error.to_string(),
-            }
-        }
-    };
-    let stdin_writer = child.stdin.take().map(|mut child_stdin| {
-        let input = stdin.as_bytes().to_vec();
-        thread::spawn(move || child_stdin.write_all(&input))
-    });
-    let output = capture_child(child);
-    let stdin_result = stdin_writer
-        .map(|writer| {
-            writer
-                .join()
-                .unwrap_or_else(|_| Err(std::io::Error::other("git stdin writer panicked")))
-        })
-        .unwrap_or(Ok(()));
-    match (output, stdin_result) {
-        (Ok(output), Ok(())) => GitOperationResultDto {
-            ok: output.status.success(),
-            command,
-            stdout: String::from_utf8_lossy(&output.stdout).to_string(),
-            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-        },
-        (Ok(_output), Err(error)) => GitOperationResultDto {
-            ok: false,
-            command,
-            stdout: String::new(),
-            stderr: error.to_string(),
-        },
-        (Err(error), _) => GitOperationResultDto {
             ok: false,
             command,
             stdout: String::new(),
@@ -2001,24 +1856,6 @@ mod tests {
         .unwrap();
         assert_eq!(legacy.version, 0);
         assert!(!legacy.files[0].line_stats_available);
-    }
-
-    #[test]
-    fn validates_single_file_hunk_patch() {
-        let patch = "diff --git a/src/app.rs b/src/app.rs\nindex 111..222 100644\n--- a/src/app.rs\n+++ b/src/app.rs\n@@ -1,2 +1,2 @@\n fn main() {\n-    old();\n+    new();\n }\n";
-        assert!(validate_single_file_hunk_patch("src/app.rs", patch));
-    }
-
-    #[test]
-    fn rejects_cross_file_hunk_patch() {
-        let patch = "diff --git a/src/app.rs b/src/app.rs\n--- a/src/app.rs\n+++ b/src/app.rs\n@@ -1 +1 @@\n-old\n+new\ndiff --git a/src/other.rs b/src/other.rs\n--- a/src/other.rs\n+++ b/src/other.rs\n@@ -1 +1 @@\n-old\n+new\n";
-        assert!(!validate_single_file_hunk_patch("src/app.rs", patch));
-    }
-
-    #[test]
-    fn rejects_header_only_hunk_patch() {
-        let patch = "diff --git a/src/app.rs b/src/app.rs\n--- a/src/app.rs\n+++ b/src/app.rs\n";
-        assert!(!validate_single_file_hunk_patch("src/app.rs", patch));
     }
 
     #[test]
