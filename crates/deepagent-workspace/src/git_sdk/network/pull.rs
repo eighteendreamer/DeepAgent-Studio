@@ -5,7 +5,7 @@ use crate::git_sdk::{
     writes::{ensure_hooks_supported, ensure_no_external_filters, WriteLock},
     GitRepository,
 };
-use git2::{build::CheckoutBuilder, ErrorCode, Oid, Repository, RepositoryState};
+use git2::{ErrorCode, Oid, Repository, RepositoryState};
 use std::path::{Path, PathBuf};
 
 pub struct FastForwardPull {
@@ -94,29 +94,15 @@ impl FastForwardPull {
                 "Git pull requires a fast-forward; local and remote histories have diverged".into(),
             );
         }
-        let tree = target.tree().map_err(local_error)?;
-        checkout_attributes(repo, &tree)?;
-        // Dry-run catches tracked, untracked and ignored collisions before
-        // checkout writes anything. The real checkout repeats safe checks.
-        repo.checkout_tree(
-            tree.as_object(),
-            Some(CheckoutBuilder::new().dry_run().overwrite_ignored(false)),
+        crate::git_sdk::checkout::apply(
+            repo,
+            &self.branch,
+            self.previous,
+            oid,
+            transaction,
+            &[&self.upstream],
         )
-        .map_err(|e| {
-            NetworkError::Failed(format!(
-                "Git pull checkout preflight failed ({:?}/{:?}); local files were preserved",
-                e.class(),
-                e.code()
-            ))
-        })?;
-        // Prepare the only ref update before checkout, so identity/config
-        // errors cannot happen after files have been written.
-        transaction
-            .set_target(&self.branch, oid, None, "DeepAgent SDK pull --ff-only")
-            .map_err(local_error)?;
-        repo.checkout_tree(tree.as_object(), Some(CheckoutBuilder::new().safe().overwrite_ignored(false)))
-            .map_err(|e| NetworkError::Failed(format!("Git pull checkout failed ({:?}/{:?}); HEAD was not advanced, inspect the working tree before retrying", e.class(), e.code())))?;
-        transaction.commit().map_err(|e| NetworkError::Failed(format!("Git pull checked out {oid}, but branch update failed ({:?}/{:?}); inspect repository state before retrying", e.class(), e.code())))?;
+        .map_err(|error| NetworkError::Failed(format!("Git local checkout: {error}")))?;
         Ok(PullResult {
             updated: true,
             commit: oid.to_string(),
@@ -157,47 +143,7 @@ impl FastForwardPull {
     }
 }
 
-fn checkout_attributes(repo: &Repository, tree: &git2::Tree<'_>) -> Result<(), NetworkError> {
-    // Resolve target .gitattributes through libgit2's own attribute parser.
-    // A detached in-memory index never changes the actual staging area.
-    let inspection = Repository::open(repo.path()).map_err(local_error)?;
-    let mut index = git2::Index::new().map_err(local_error)?;
-    index.read_tree(tree).map_err(local_error)?;
-    inspection.set_index(&mut index).map_err(local_error)?;
-    for (position, entry) in index.iter().enumerate() {
-        if position >= 100_000 {
-            return Err("Git pull attribute inspection exceeds 100000 files".into());
-        }
-        let path = std::str::from_utf8(&entry.path)
-            .map_err(|_| "non-UTF-8 checkout path is not supported")?;
-        if entry.mode == 0o160000 {
-            return Err("native pull does not support submodule checkout".into());
-        }
-        for name in ["filter", "working-tree-encoding"] {
-            let value = inspection
-                .get_attr(Path::new(path), name, git2::AttrCheckFlags::INDEX_ONLY)
-                .map_err(local_error)?;
-            if matches!(
-                git2::AttrValue::from_string(value),
-                git2::AttrValue::String(_) | git2::AttrValue::True
-            ) {
-                return Err("native pull cannot apply external filters/LFS or working-tree encoding; files were preserved".into());
-            }
-            let value = repo
-                .get_attr(Path::new(path), name, git2::AttrCheckFlags::FILE_THEN_INDEX)
-                .map_err(local_error)?;
-            if matches!(
-                git2::AttrValue::from_string(value),
-                git2::AttrValue::String(_) | git2::AttrValue::True
-            ) {
-                return Err("native pull cannot apply external filters/LFS or working-tree encoding; files were preserved".into());
-            }
-        }
-    }
-    Ok(())
-}
-
-fn clean(repository: &GitRepository) -> Result<(), NetworkError> {
+pub(crate) fn clean(repository: &GitRepository) -> Result<(), NetworkError> {
     let repo = &repository.repo;
     if repo.head_detached().map_err(local_error)? || repo.state() != RepositoryState::Clean {
         return Err(

@@ -66,6 +66,7 @@ pub mod file_workspace;
 #[cfg(test)]
 #[path = "tests/git_context_invalidation_tests.rs"]
 mod git_context_invalidation_tests;
+pub mod git_integration;
 pub mod git_service;
 pub mod goal_mode;
 pub mod harness_model_resolver;

@@ -124,7 +124,7 @@ impl GitService {
                     GIT_COMMAND_TIMEOUT.saturating_sub(started.elapsed()),
                 );
                 if !result.ok {
-                    result.stderr = format!("Git HTTP authentication is required. Configure a managed credential or an optional Git credential manager.\n{}", result.stderr);
+                    result.stderr = format!("Git authentication is required. Configure credentials in Git settings or use an optional Git CLI credential setup.\n{}", result.stderr);
                 }
                 result
             }
@@ -145,7 +145,7 @@ impl GitService {
             let key = credential_key(path, &target.name, &target.endpoint)?;
             if let Some(value) = store.get(&key)? {
                 let credential = serde_json::from_str(&value).map_err(|_| {
-                    deepagent_core::CoreError::other("stored Git HTTP credential is invalid")
+                    deepagent_core::CoreError::other("stored Git credential is invalid")
                 })?;
                 request.credentials.insert(target.name.clone(), credential);
             }
@@ -189,7 +189,7 @@ fn credential_scope(path: &str, remote: &str) -> Result<(String, String)> {
     ))
 }
 
-fn credential_key(path: &str, remote: &str, endpoint: &str) -> Result<String> {
+pub(super) fn credential_key(path: &str, remote: &str, endpoint: &str) -> Result<String> {
     let repo = GitRepository::discover(Path::new(path))
         .map_err(reads::sdk_error)?
         .ok_or_else(|| deepagent_core::CoreError::other("not a Git repository"))?;

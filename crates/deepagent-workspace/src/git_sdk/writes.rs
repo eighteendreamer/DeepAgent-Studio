@@ -227,6 +227,18 @@ impl WriteLock {
         repo: &Repository,
         timeout: std::time::Duration,
     ) -> Result<Self, Error> {
+        if repo.path().join("deepagent-checkout.json").exists() {
+            return Err(Error::from_str(
+                "native checkout recovery required before writing",
+            ));
+        }
+        Self::acquire_recovery(repo, timeout)
+    }
+
+    pub(super) fn acquire_recovery(
+        repo: &Repository,
+        timeout: std::time::Duration,
+    ) -> Result<Self, Error> {
         if repo.path().join("index.lock").exists() {
             return Err(Error::from_str("Git index is locked by another operation"));
         }

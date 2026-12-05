@@ -11,6 +11,51 @@ mod push_tests;
 #[path = "support/network_pull.rs"]
 mod pull_tests;
 
+#[test]
+fn git_sdk_ssh_credentials_preserve_http_compatibility_and_validate_key_and_pin() {
+    use deepagent_workspace::git_sdk::network::RemoteCredential;
+    let old: RemoteCredential = serde_json::from_str(
+        r#"{"endpoint":"https://example.invalid/repo","username":"fixture","password":"secret"}"#,
+    )
+    .unwrap();
+    assert!(serde_json::to_string(&old).unwrap().contains("secret"));
+    assert!(RemoteCredential::ssh(
+        "ssh://git@example.invalid/repo".into(),
+        "git".into(),
+        None,
+        "".into(),
+        "invalid-pin".into()
+    )
+    .is_err());
+    assert!(RemoteCredential::ssh(
+        "ssh://git@example.invalid/repo".into(),
+        "git".into(),
+        None,
+        "".into(),
+        "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".into()
+    )
+    .is_ok());
+}
+
+#[test]
+fn git_sdk_connection_settings_use_repository_identity_and_remote_endpoints() {
+    let root = tempfile::tempdir().unwrap();
+    let (repo, _) = seed(root.path());
+    repo.remote("origin", "ssh://git@example.invalid/repo")
+        .unwrap();
+    let sdk = deepagent_workspace::git_sdk::GitRepository::discover(root.path())
+        .unwrap()
+        .unwrap();
+    sdk.set_identity("Fixture Identity", "fixture@example.invalid")
+        .unwrap();
+    let info = sdk.connection_config().unwrap();
+    assert_eq!(info.name, "Fixture Identity");
+    assert_eq!(info.remotes[0].fetch_url, "ssh://git@example.invalid/repo");
+    assert!(sdk
+        .set_identity("bad\nname", "fixture@example.invalid")
+        .is_err());
+}
+
 use deepagent_workspace::git_sdk::network::{FetchRequest, HttpCredential, NetworkWorker};
 use git2::{Repository, Signature};
 use std::{
@@ -315,7 +360,7 @@ fn git_sdk_network_default_remote_all_and_skip_fetch_all_match_configuration() {
     );
     config.set_bool("remote.skip.skipFetchAll", false).unwrap();
     let plan = deepagent_workspace::git_sdk::network::fetch_plan(path, true).unwrap();
-    assert!(plan.requires_cli);
+    assert!(!plan.requires_cli);
     assert_eq!(plan.targets.len(), 3);
 }
 

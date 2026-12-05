@@ -30,6 +30,13 @@ pub struct SubagentRunStore<'db> {
 }
 
 impl<'db> SubagentRunStore<'db> {
+    /// Check one assigned workspace without loading transcripts or run bodies.
+    pub fn has_active_worktree(&self, path: &str) -> Result<bool> {
+        self.db.with_conn(|connection| connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM subagent_runs WHERE replace(replace(worktree_path,char(92),'/'),'//?/','')=replace(replace(?1,char(92),'/'),'//?/','') COLLATE NOCASE AND finished_at IS NULL)",
+            [path], |row| row.get(0),
+        ).map_err(map_sqlite))
+    }
     pub const fn new(db: &'db Database) -> Self {
         Self { db }
     }
@@ -313,7 +320,7 @@ mod tests {
                 state: "running".into(),
                 agent_type: "explore".into(),
                 transcript_path: Some("sub1.json".into()),
-                worktree_path: None,
+                worktree_path: Some("D:/fixture/worktree".into()),
                 summary: None,
                 created_at: 2,
                 updated_at: 2,
@@ -321,8 +328,14 @@ mod tests {
                 resume_count: 0,
             })
             .unwrap();
+        assert!(store.has_active_worktree("d:/fixture/WORKTREE").unwrap());
+        assert!(store
+            .has_active_worktree(r"\\?\d:\fixture\WORKTREE")
+            .unwrap());
+        assert!(!store.has_active_worktree("D:/fixture/another").unwrap());
         store.finish("sub1", "succeeded", Some("done"), 3).unwrap();
 
+        assert!(!store.has_active_worktree("D:/fixture/worktree").unwrap());
         let record = store.get("sub1").unwrap().unwrap();
         assert_eq!(record.state, "succeeded");
         assert_eq!(record.summary.as_deref(), Some("done"));

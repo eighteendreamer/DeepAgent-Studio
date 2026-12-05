@@ -4,15 +4,32 @@
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, io::Read, path::PathBuf};
 
+mod checkout_attributes;
 mod fetch;
 mod process;
 mod pull;
+pub(crate) use checkout_attributes::checkout_attributes;
+pub(crate) use pull::clean as clean_checkout;
 mod push;
+mod ssh;
 mod transport;
 pub use fetch::{fetch_plan, FetchPlan, FetchTarget};
 pub use process::NetworkWorker;
 pub use pull::{FastForwardPull, PullResult};
 pub use push::{push_plan, PushPlan, PushRequest, PushResult};
+pub use ssh::{SshAuthentication, SshHostInfo, SshHostRequest};
+pub fn display_endpoint(value: &str) -> String {
+    let unsafe_scp = !std::path::Path::new(value).is_absolute()
+        && !value.contains("://")
+        && value
+            .split_once('@')
+            .is_some_and(|(user, _)| user.contains(':'));
+    if unsafe_scp || transport::endpoint(value).is_err() {
+        "[远端地址包含不支持的配置或内嵌凭据，请先清理 Git 配置]".into()
+    } else {
+        value.into()
+    }
+}
 
 const WORKER_FLAG: &str = "--deepagent-git-network-worker";
 const VERSION: u32 = 2;
@@ -49,19 +66,24 @@ impl From<&str> for NetworkError {
 // Intentionally no Debug: requests carry secrets and must never be logged.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct HttpCredential {
+pub struct RemoteCredential {
     endpoint: String,
     username: String,
     password: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ssh: Option<SshAuthentication>,
 }
 
-impl HttpCredential {
+pub type HttpCredential = RemoteCredential;
+
+impl RemoteCredential {
     /// Credentials are scoped to the complete configured endpoint, not a host.
     pub fn new(endpoint: String, username: String, password: String) -> Self {
         Self {
             endpoint,
             username,
             password,
+            ssh: None,
         }
     }
 }
@@ -110,6 +132,7 @@ struct Response {
 enum Request {
     Fetch(FetchRequest),
     Push(PushRequest),
+    SshHost(SshHostRequest),
 }
 
 #[derive(Serialize)]
@@ -128,6 +151,7 @@ struct RequestEnvelope<'a, T> {
 enum NetworkResult {
     Fetch(FetchResult),
     Push(PushResult),
+    SshHost(SshHostInfo),
 }
 
 /// Call at the start of a host's synchronous main, before initializing logging
@@ -172,6 +196,7 @@ fn serve(input: impl Read) -> Result<NetworkResult, NetworkError> {
     let version = match &request {
         Request::Fetch(r) => r.version,
         Request::Push(r) => r.version,
+        Request::SshHost(r) => r.version,
     };
     if version != VERSION {
         return Err("unsupported Git network request version".into());
@@ -179,5 +204,6 @@ fn serve(input: impl Read) -> Result<NetworkResult, NetworkError> {
     match request {
         Request::Fetch(request) => fetch::execute(&request).map(NetworkResult::Fetch),
         Request::Push(request) => push::execute(&request).map(NetworkResult::Push),
+        Request::SshHost(request) => ssh::inspect(&request).map(NetworkResult::SshHost),
     }
 }

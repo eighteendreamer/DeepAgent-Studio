@@ -54,7 +54,7 @@ impl GitService {
                 let mut result =
                     compatibility(GIT_COMMAND_TIMEOUT.saturating_sub(started.elapsed()));
                 if !result.ok {
-                    result.stderr = format!("Git HTTP authentication is required. Configure a managed credential or an optional Git credential manager.\n{}", result.stderr);
+                    result.stderr = format!("Git authentication is required. Configure credentials in Git settings or use an optional Git CLI credential setup.\n{}", result.stderr);
                 }
                 return Ok(result);
             }

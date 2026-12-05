@@ -10,8 +10,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod integration;
+mod recovery;
 mod sessions;
 mod snapshots;
+pub use integration::IntegrationCandidate;
+pub use recovery::ExecutionLease;
 pub use sessions::{
     validate_session_name, SessionRemoval, SessionWorktree, MAX_SESSION_LISTED_FILES,
 };
@@ -68,6 +72,15 @@ impl Operation {
 }
 
 impl ManagedWorktrees {
+    pub fn dag_base(root: &Path) -> PathBuf {
+        root.parent()
+            .unwrap_or(root)
+            .join(".deepagent-worktrees")
+            .join(
+                root.file_name()
+                    .unwrap_or_else(|| std::ffi::OsStr::new("workspace")),
+            )
+    }
     pub fn new(root: impl Into<PathBuf>, base: impl Into<PathBuf>) -> Self {
         Self {
             root: root.into(),

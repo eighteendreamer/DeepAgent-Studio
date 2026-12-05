@@ -16,9 +16,17 @@ pub(super) fn merge(repo: &Repository, ours: Oid, theirs: Oid) -> Result<Oid, Er
     let theirs = repo.find_commit(theirs)?;
     let mut index = repo.merge_commits(&ours, &theirs, None)?;
     if index.has_conflicts() {
-        return Err(Error::from_str(
-            "dependency edits conflict; both sources retained",
-        ));
+        let mut paths = Vec::new();
+        for conflict in index.conflicts()?.take(32) {
+            let conflict = conflict?;
+            if let Some(entry) = conflict.our.or(conflict.their).or(conflict.ancestor) {
+                paths.push(String::from_utf8_lossy(&entry.path).into_owned());
+            }
+        }
+        return Err(Error::from_str(&format!(
+            "dependency edits conflict; both sources retained (up to 32 paths): {}",
+            paths.join(", ")
+        )));
     }
     let tree = repo.find_tree(index.write_tree_to(repo)?)?;
     let sig = signature()?;

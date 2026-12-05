@@ -17,6 +17,16 @@ pub struct NetworkWorker {
 }
 
 impl NetworkWorker {
+    pub fn ssh_host(
+        &self,
+        request: &super::SshHostRequest,
+        cancel: &AtomicBool,
+    ) -> Result<super::SshHostInfo, NetworkError> {
+        match self.execute("ssh_host", &request.project_path, request, cancel)? {
+            NetworkResult::SshHost(result) => Ok(result),
+            _ => Err("unexpected Git worker result".into()),
+        }
+    }
     pub fn new(executable: PathBuf, timeout: Duration) -> Self {
         Self {
             executable,

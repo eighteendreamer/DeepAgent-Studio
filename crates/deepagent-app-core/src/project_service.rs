@@ -67,6 +67,9 @@ pub struct ProjectService {
 }
 
 impl ProjectService {
+    pub(crate) fn database(&self) -> Arc<Database> {
+        self.db.clone()
+    }
     /// Build over the shared database.
     pub fn new(db: Arc<Database>) -> Self {
         Self { db }

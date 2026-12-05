@@ -56,6 +56,107 @@ fn content(repo: &Repository, oid: &str, path: &str) -> String {
 }
 
 #[test]
+fn git_sdk_integration_requires_exact_review_and_serializes_against_main_changes() {
+    let (_temp, repo, manager) = fixture();
+    let base = manager.baseline().unwrap();
+    let source = manager.create("source", &base, &[]).unwrap();
+    fs::write(source.join("shared.txt"), TEXT.replace("first", "agent")).unwrap();
+    let revision = manager.snapshot("source", &source).unwrap();
+    let candidate = manager
+        .prepare_integration("delivery", &[revision])
+        .unwrap();
+    assert_eq!(manager.baseline().unwrap(), base);
+    assert_eq!(
+        fs::read_to_string(repo.workdir().unwrap().join("shared.txt")).unwrap(),
+        TEXT
+    );
+    assert!(manager.apply_integration(&candidate, "unreviewed").is_err());
+    fs::write(repo.workdir().unwrap().join("other.txt"), "main advanced").unwrap();
+    let advanced = commit(&repo);
+    assert!(manager
+        .apply_integration(&candidate, &candidate.revision)
+        .is_err());
+    assert_eq!(manager.baseline().unwrap(), advanced);
+    let next = manager
+        .prepare_integration("rebuilt", &candidate.inputs)
+        .unwrap();
+    manager.apply_integration(&next, &next.revision).unwrap();
+    assert_eq!(
+        fs::read_to_string(repo.workdir().unwrap().join("shared.txt")).unwrap(),
+        TEXT.replace("first", "agent")
+    );
+    assert_eq!(
+        fs::read_to_string(repo.workdir().unwrap().join("other.txt")).unwrap(),
+        "main advanced"
+    );
+}
+
+#[test]
+fn git_sdk_integration_refuses_modified_candidate_and_unmerged_output_collection() {
+    let (_temp, _repo, manager) = fixture();
+    let source = manager
+        .create("source", &manager.baseline().unwrap(), &[])
+        .unwrap();
+    fs::write(source.join("shared.txt"), "agent change").unwrap();
+    let revision = manager.snapshot("source", &source).unwrap();
+    assert!(manager.collect_output("source", &revision).is_err());
+    let candidate = manager
+        .prepare_integration("delivery", std::slice::from_ref(&revision))
+        .unwrap();
+    fs::write(candidate.path.join("shared.txt"), "unreviewed change").unwrap();
+    assert!(manager
+        .apply_integration(&candidate, &candidate.revision)
+        .is_err());
+    fs::write(candidate.path.join("shared.txt"), "agent change").unwrap();
+    manager
+        .apply_integration(&candidate, &candidate.revision)
+        .unwrap();
+    manager.remove("source").unwrap();
+    manager.collect_output("source", &revision).unwrap();
+}
+
+#[test]
+fn git_sdk_execution_recovery_cannot_unlock_a_live_lease_or_a_user_lock() {
+    let (_temp, repo, manager) = fixture();
+    let path = manager
+        .create("live", &manager.baseline().unwrap(), &[])
+        .unwrap();
+    let lease = manager.begin_execution("live", &path).unwrap();
+    assert!(manager.recover_execution("live", &path).is_err());
+    drop(lease); // process/future owner gone; durable protection remains
+    assert!(manager.remove("live").is_err());
+    manager.recover_execution("live", &path).unwrap();
+    let worktree = repo.find_worktree("live").unwrap();
+    worktree.lock(Some("user lock")).unwrap();
+    assert!(manager.recover_execution("live", &path).is_err());
+    worktree.unlock().unwrap();
+    manager.remove("live").unwrap();
+}
+
+#[test]
+fn git_sdk_legacy_adoption_is_explicit_and_preserves_user_files_and_index() {
+    let (_temp, _repo, manager) = fixture();
+    let base = manager.baseline().unwrap();
+    let path = manager.create("legacy", &base, &[]).unwrap();
+    let child = Repository::open(&path).unwrap();
+    fs::remove_file(child.path().join("deepagent-managed.json")).unwrap();
+    fs::write(path.join("shared.txt"), "retained edit").unwrap();
+    let index = fs::read(child.path().join("index")).unwrap();
+    assert!(manager.snapshot("legacy", &path).is_err());
+    assert!(manager
+        .adopt_legacy("legacy", &path, &"0".repeat(40))
+        .is_err());
+    manager.adopt_legacy("legacy", &path, &base).unwrap();
+    assert_eq!(fs::read(child.path().join("index")).unwrap(), index);
+    assert_eq!(
+        fs::read_to_string(path.join("shared.txt")).unwrap(),
+        "retained edit"
+    );
+    assert!(manager.adopt_legacy("legacy", &path, &base).is_err());
+    assert!(manager.snapshot("legacy", &path).is_ok());
+}
+
+#[test]
 fn git_sdk_worktrees_isolate_snapshot_merge_and_preserve_user_indexes() {
     let (_temp, repo, manager) = fixture();
     let base = manager.baseline().unwrap();

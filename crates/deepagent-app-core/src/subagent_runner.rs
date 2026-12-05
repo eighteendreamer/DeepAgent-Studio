@@ -542,16 +542,7 @@ impl ChatSubagentRunner {
     }
 
     pub(crate) fn worktree_base(&self) -> PathBuf {
-        let project = self
-            .root
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("workspace");
-        self.root
-            .parent()
-            .unwrap_or(&self.root)
-            .join(".deepagent-worktrees")
-            .join(project)
+        deepagent_workspace::git_sdk::ManagedWorktrees::dag_base(&self.root)
     }
 
     async fn execution_root(

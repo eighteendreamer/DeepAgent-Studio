@@ -7,6 +7,11 @@
 //! checkout runs separately so a network timeout never kills file updates.
 
 mod network;
+mod recovery;
+mod settings;
+pub use deepagent_workspace::git_sdk::network::SshHostInfo as GitSshHostInfoDto;
+pub use recovery::{GitRecoveryOutputDto, GitRecoveryStatusDto, GitRecoveryWorktreeDto};
+pub use settings::{GitConnectionSettingsDto, GitCredentialUpdateDto};
 mod reads;
 pub use deepagent_workspace::git_sdk::network::worker_entry as network_worker_entry;
 

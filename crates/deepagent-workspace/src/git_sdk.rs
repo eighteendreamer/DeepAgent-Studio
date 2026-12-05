@@ -3,7 +3,11 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
+mod checkout;
+mod config;
+pub use checkout::CheckoutRecovery;
 mod history;
+pub use config::{ConnectionConfig, RemoteConfig};
 mod managed_worktrees;
 pub mod network;
 mod ranges;
@@ -11,8 +15,8 @@ mod requests;
 mod types;
 mod writes;
 pub use managed_worktrees::{
-    validate_session_name, ManagedWorktrees, SessionRemoval, SessionWorktree,
-    MAX_SESSION_LISTED_FILES,
+    validate_session_name, ExecutionLease, IntegrationCandidate, ManagedWorktrees, SessionRemoval,
+    SessionWorktree, MAX_SESSION_LISTED_FILES,
 };
 pub use ranges::{Comparison, RangeCommit};
 pub use requests::ReadRequest;

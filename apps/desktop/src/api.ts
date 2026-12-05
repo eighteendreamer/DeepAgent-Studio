@@ -2645,6 +2645,67 @@ export async function gitWorktrees(path: string): Promise<GitWorktree[]> {
   return [];
 }
 
+export interface GitEndpointSettings {
+  direction: "fetch" | "push"; endpoint: string; configured: boolean;
+  kind: "https" | "ssh_key" | "ssh_agent"; username: string;
+  private_key: string | null; fingerprint: string | null;
+}
+export interface GitConnectionSettings {
+  path: string; name: string; email: string;
+  remotes: { name: string; endpoints: GitEndpointSettings[] }[];
+}
+export interface GitCredentialUpdate {
+  remote: string; direction: "fetch" | "push"; kind: GitEndpointSettings["kind"];
+  username: string; private_key?: string | null; fingerprint?: string | null; secret?: string | null;
+}
+export async function gitConnectionSettings(path: string): Promise<GitConnectionSettings> {
+  const invoke = getInvoke();
+  if (!invoke) return { path, name: "", email: "", remotes: [] };
+  return invoke("git_connection_settings", { path });
+}
+export async function gitIdentitySave(path: string, name: string, email: string): Promise<void> {
+  const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中保存 Git 身份");
+  return invoke("git_identity_save", { path, name, email });
+}
+export async function gitCredentialSave(path: string, request: GitCredentialUpdate): Promise<void> {
+  const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中保存 Git 凭据");
+  return invoke("git_credential_save", { path, request });
+}
+export async function gitCredentialRemove(path: string, remote: string, direction: string): Promise<void> {
+  const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中管理 Git 凭据");
+  return invoke("git_credential_remove", { path, remote, direction });
+}
+export async function gitSshHostInspect(path: string, remote: string, direction: string): Promise<{ fingerprint: string }> {
+  const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中检查 SSH 主机");
+  return invoke("git_ssh_host_inspect", { path, remote, direction });
+}
+
+export interface GitIntegrationEntry {
+  id: string; origin_run: string; inputs: string[]; state: string; error: string | null;
+  candidate: { name: string; path: string; branch: string; baseline: string; revision: string; inputs: string[] } | null;
+  attempts: string[];
+}
+export interface GitRecoveryStatus {
+  checkout: { branch: string; previous: string; target: string } | null;
+  worktrees: { name: string; path: string; revision: string; managed: boolean; locked: boolean }[];
+  outputs: { name: string; revision: string; source_present: boolean; integrated: boolean }[];
+  truncated: boolean;
+}
+export async function gitIntegrationList(path: string): Promise<GitIntegrationEntry[]> {
+  const invoke = getInvoke(); return invoke ? invoke("git_integration_list", { path }) : [];
+}
+export async function gitIntegrationAction(path: string, id: string, action: string, reviewedRevision?: string): Promise<void> {
+  const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中管理合并队列");
+  return invoke("git_integration_action", { path, id, action, reviewedRevision: reviewedRevision ?? null });
+}
+export async function gitRecoveryStatus(path: string): Promise<GitRecoveryStatus> {
+  const invoke = getInvoke(); return invoke ? invoke("git_recovery_status", { path }) : { checkout: null, worktrees: [], outputs: [], truncated: false };
+}
+export async function gitRecoveryApply(path: string, action: string, name?: string, revision?: string): Promise<void> {
+  const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中恢复工作区");
+  return invoke("git_recovery_apply", { path, action, name: name ?? null, revision: revision ?? null });
+}
+
 /** §6.2 trust: current trust status for a project path. */
 export async function projectTrustStatus(path: string): Promise<ProjectTrust> {
   const invoke = getInvoke();

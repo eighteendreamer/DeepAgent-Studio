@@ -10,7 +10,7 @@ pub struct FetchTarget {
 
 pub struct FetchPlan {
     pub targets: Vec<FetchTarget>,
-    /// SSH still uses the existing explicitly logged compatibility path.
+    /// Unsupported transports retain an explicitly logged optional CLI path.
     pub requires_cli: bool,
 }
 

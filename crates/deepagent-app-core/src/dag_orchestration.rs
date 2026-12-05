@@ -144,8 +144,33 @@ impl deepagent_builtins::PlanExecutor for ChatPlanExecutor {
         // Build DAG execution data for frontend
         let dag_execution = build_dag_execution_data(&dag, &report, start_time, end_time);
 
+        let mut delivery = String::new();
+        if report.all_succeeded {
+            let inputs = dag
+                .nodes()
+                .filter_map(|node| report.results.get(&node.id))
+                .filter_map(|result| result.output.as_ref()?.revision.clone())
+                .collect::<Vec<_>>();
+            if !inputs.is_empty() {
+                let db = self.runner.db.clone();
+                let root = self.runner.root.clone();
+                let origin = self.runner.parent_run_id.clone();
+                let base = self.runner.worktree_base();
+                let outcome = tokio::task::spawn_blocking(move || {
+                    crate::git_integration::GitIntegrationQueue::new(db, root, base)
+                        .enqueue(&origin, &inputs)
+                })
+                .await
+                .map_err(|e| CoreError::other(format!("integration queue worker: {e}")))?;
+                delivery = match outcome {
+                    Ok(entry) => format!("\n\nDelivery queued: {}. Outputs remain isolated. Review the candidate in Git settings before merging; no build/test validation is implied.", entry.id),
+                    Err(error) => format!("\n\nDelivery queue failed: {error}. Source worktrees and published revisions are retained; the main workspace was not changed."),
+                };
+            }
+        }
+
         Ok(deepagent_builtins::PlanExecutionResult {
-            report: format_report(&dag, &report),
+            report: format!("{}{delivery}", format_report(&dag, &report)),
             dag_execution: Some(dag_execution),
         })
     }

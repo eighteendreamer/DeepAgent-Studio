@@ -1,0 +1,64 @@
+import { useEffect, useState } from "react";
+import { getActiveProject, gitProjectStatus, gitIntegrationList, gitIntegrationAction, gitRecoveryStatus, gitRecoveryApply, gitRefDiff, type GitIntegrationEntry, type GitRecoveryStatus } from "../../api";
+import { Button } from "../shadcn/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "../shadcn/dialog";
+import { message } from "../message";
+
+const labels: Record<string, string> = { queued: "待处理", preparing: "准备中断", prepared: "待审阅", blocked: "需处理", stale: "需重新生成", merging: "合并中断", merged: "已合并", abandoned: "已移出" };
+type Confirmation = { title: string; detail: string; run: () => Promise<void> };
+
+export function GitIntegrationSettings() {
+  const [path, setPath] = useState("");
+  const [rows, setRows] = useState<GitIntegrationEntry[]>([]);
+  const [recovery, setRecovery] = useState<GitRecoveryStatus | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState<{ entry: GitIntegrationEntry; diff: string; truncated: boolean } | null>(null);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const load = async () => {
+    try {
+      const current = await getActiveProject();
+      if (!current || !(await gitProjectStatus(current)).is_repo) { setPath(""); setRows([]); setRecovery(null); setError(""); return; }
+      setPath(current);
+      const [queue, state] = await Promise.all([gitIntegrationList(current), gitRecoveryStatus(current)]);
+      setRows(queue); setRecovery(state); setError("");
+    } catch (e) { setError(String(e)); }
+  };
+  useEffect(() => { void load(); }, []);
+  const execute = async (work: () => Promise<void>) => {
+    setBusy(true);
+    try { await work(); } catch (e) { message.error(String(e)); }
+    finally { await load(); setBusy(false); }
+  };
+  const active = rows.find(row => !["merged", "abandoned"].includes(row.state));
+  if (!path) return null;
+  return <section className="mb-8 max-w-[760px] space-y-3" aria-label="Git 合并与恢复">
+    <div className="flex items-center justify-between"><h2 className="font-medium text-text-base">合并与恢复</h2><Button variant="ghost" size="sm" disabled={busy} onClick={() => void load()}>刷新</Button></div>
+    {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+    {recovery?.checkout && <div className="flex items-center justify-between gap-3 border-y border-border-theme py-2 text-sm"><span>有中断的文件更新</span><Button size="sm" disabled={busy} onClick={() => setConfirmation({ title: "核对并恢复文件更新", detail: "仅核对完整的更新前后状态。混合状态或新增编辑会保留，需手动检查。", run: () => gitRecoveryApply(path, "checkout") })}>恢复</Button></div>}
+    <div className="max-h-80 divide-y divide-border-theme overflow-y-auto">
+      {rows.length === 0 && <div className="py-2 text-sm text-text-secondary">暂无合并任务</div>}
+      {rows.map(row => <div key={row.id} className="py-3 text-sm">
+        <div className="flex min-w-0 items-center gap-2"><span className="min-w-0 flex-1 truncate font-mono">{row.origin_run}</span><span>{labels[row.state] || row.state}</span>
+          {row === active && row.state !== "merging" && <Button variant="outline" size="sm" disabled={busy} onClick={() => void execute(async () => { await gitIntegrationAction(path, row.id, "prepare"); })}>{row.candidate ? "重新生成" : "生成候选"}</Button>}
+          {row === active && row.state === "prepared" && row.candidate && <Button size="sm" disabled={busy} onClick={() => void execute(async () => { const candidate = row.candidate!; const diff = await gitRefDiff(path, candidate.baseline, candidate.revision); setReview({ entry: row, diff: diff.text, truncated: diff.truncated }); })}>审阅</Button>}
+          {row === active && row.state === "merging" && <Button size="sm" disabled={busy} onClick={() => void execute(async () => { await gitIntegrationAction(path, row.id, "reconcile"); })}>恢复合并</Button>}
+          {row.state !== "merged" && row.state !== "merging" && row.state !== "abandoned" && <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirmation({ title: "移出合并队列", detail: "保留源 worktree 和成果引用。", run: () => gitIntegrationAction(path, row.id, "abandon") })}>移出</Button>}
+          {["merged", "abandoned"].includes(row.state) && row.attempts.length > 0 && <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirmation({ title: "清理临时合并目录", detail: "只清理此任务未修改的候选目录；源成果会保留。", run: () => gitIntegrationAction(path, row.id, "cleanup") })}>清理候选</Button>}
+          {["merged", "abandoned"].includes(row.state) && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void execute(async () => { await gitIntegrationAction(path, row.id, "archive"); })}>归档</Button>}
+        </div>
+        {row.error && <p className="mt-1 break-words text-red-600">{row.error}</p>}
+      </div>)}
+    </div>
+    {recovery?.worktrees.filter(w => w.locked || !w.managed).map(w => <div key={w.name} className="flex min-w-0 items-center gap-3 border-t border-border-theme py-2 text-sm"><span className="min-w-0 flex-1 truncate">{w.name}</span><Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirmation({ title: w.managed ? "恢复中断的工作区" : "迁移旧工作区", detail: `${w.path}\n核对版本 ${w.revision}，保留现有文件与暂存区。`, run: () => gitRecoveryApply(path, w.managed ? "unlock" : "adopt", w.name, w.revision) })}>{w.managed ? "恢复" : "迁移"}</Button></div>)}
+    {recovery?.truncated && <p className="text-sm text-text-secondary">仅显示前 100 个工作区</p>}
+    {recovery?.outputs.map(output => <div key={output.name} className="flex min-w-0 items-center gap-3 border-t border-border-theme py-2 text-sm"><span className="min-w-0 flex-1 truncate">{output.name}</span><span className="text-text-secondary">{output.integrated ? "已纳入当前分支" : "成果已保留"}</span>{!output.integrated && <Button variant="outline" size="sm" disabled={busy} onClick={() => void execute(async () => { await gitIntegrationAction(path, output.revision, "queue"); })}>加入合并队列</Button>}{output.source_present ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirmation({ title: "清理源工作区", detail: "仅清理可由成果引用还原的文件。独立暂存、新增编辑或运行中的目录会保留。", run: () => gitRecoveryApply(path, "cleanup", output.name, output.revision) })}>清理目录</Button> : output.integrated && <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirmation({ title: "回收已合并成果引用", detail: "仅删除此条临时引用，版本仍由当前工作分支保留。", run: () => gitRecoveryApply(path, "collect", output.name, output.revision) })}>回收引用</Button>}</div>)}
+    <Dialog open={Boolean(review)} onOpenChange={open => { if (!open && !busy) setReview(null); }}><DialogContent className="flex max-h-[85vh] max-w-4xl flex-col"><DialogHeader><DialogTitle>审阅合并候选</DialogTitle><DialogDescription>确认后更新当前工作分支。此处为人工审阅，不代表已运行编译或测试。</DialogDescription></DialogHeader>
+      <div className="break-all font-mono text-xs">目标分支：{review?.entry.candidate?.branch.replace(/^refs\/heads\//, "")}<br />{review?.entry.candidate?.path}<br />{review?.entry.candidate?.revision}</div>
+      {review?.truncated && <p role="status" className="text-sm text-text-secondary">差异预览已截断，请在候选目录中检查完整内容。</p>}
+      <pre className="min-h-0 flex-1 overflow-auto rounded-md border border-border-theme p-3 text-xs">{review?.diff || "无文件差异"}</pre>
+      <DialogFooter><Button variant="outline" disabled={busy} onClick={() => setReview(null)}>取消</Button><Button disabled={busy} onClick={() => { const current = review; if (!current?.entry.candidate) return; void execute(async () => { await gitIntegrationAction(path, current.entry.id, "accept", current.entry.candidate!.revision); setReview(null); message.success("已合并"); }); }}>确认合并此版本</Button></DialogFooter>
+    </DialogContent></Dialog>
+    <Dialog open={Boolean(confirmation)} onOpenChange={open => { if (!open && !busy) setConfirmation(null); }}><DialogContent><DialogHeader><DialogTitle>{confirmation?.title}</DialogTitle><DialogDescription className="whitespace-pre-wrap break-all">{confirmation?.detail}</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setConfirmation(null)}>取消</Button><Button disabled={busy} onClick={() => { const current = confirmation; if (current) void execute(async () => { await current.run(); setConfirmation(null); message.success("操作完成"); }); }}>确认</Button></DialogFooter></DialogContent></Dialog>
+  </section>;
+}

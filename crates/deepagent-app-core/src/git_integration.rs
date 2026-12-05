@@ -1,0 +1,545 @@
+//! Durable delivery queue over DocumentStore; run lifecycle remains in RunStore.
+use deepagent_core::{
+    clock::{Clock, SystemClock},
+    error::{CoreError, Result},
+};
+use deepagent_persistence::{document_store::DocumentStore, Database};
+use deepagent_workspace::git_sdk::{GitRepository, IntegrationCandidate, ManagedWorktrees};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+const COLLECTION: &str = "git_integration_v1";
+const MAX_ROWS: usize = 128;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IntegrationEntry {
+    pub id: String,
+    pub origin_run: String,
+    pub inputs: Vec<String>,
+    pub state: String,
+    pub candidate: Option<IntegrationCandidate>,
+    pub error: Option<String>,
+    #[serde(default)]
+    pub attempts: Vec<String>,
+}
+
+pub struct GitIntegrationQueue {
+    db: Arc<Database>,
+    root: PathBuf,
+    base: PathBuf,
+}
+impl GitIntegrationQueue {
+    pub fn for_project(db: Arc<Database>, path: &Path) -> Result<Self> {
+        let root = GitRepository::discover(path)
+            .map_err(sdk)?
+            .ok_or_else(|| CoreError::invalid("not a Git repository"))?
+            .root();
+        Ok(Self::new(db, &root, ManagedWorktrees::dag_base(&root)))
+    }
+    pub fn new(db: Arc<Database>, root: impl Into<PathBuf>, base: impl Into<PathBuf>) -> Self {
+        Self {
+            db,
+            root: root.into(),
+            base: base.into(),
+        }
+    }
+    fn repository(&self) -> Result<GitRepository> {
+        GitRepository::discover(&self.root)
+            .map_err(sdk)?
+            .ok_or_else(|| CoreError::invalid("not a Git repository"))
+    }
+    fn manager(&self) -> ManagedWorktrees {
+        ManagedWorktrees::new(&self.root, &self.base)
+    }
+    fn key(&self) -> Result<String> {
+        let path = self.repository()?.root().canonicalize().map_err(io)?;
+        Ok(format!(
+            "{:x}",
+            Sha256::digest(path.to_string_lossy().as_bytes())
+        ))
+    }
+    fn lock(&self) -> Result<fs::File> {
+        let path = self
+            .repository()?
+            .common_dir()
+            .join("deepagent-integration.lock");
+        if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(CoreError::invalid("integration lock must not be a symlink"));
+        }
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
+            .map_err(io)?;
+        fs2::FileExt::try_lock_exclusive(&file)
+            .map_err(|_| CoreError::other("another integration operation is active"))?;
+        Ok(file)
+    }
+    fn load(&self) -> Result<(Option<String>, Vec<IntegrationEntry>)> {
+        let raw =
+            DocumentStore::new(&self.db).get_body_bounded(COLLECTION, &self.key()?, 1024 * 1024)?;
+        let rows: Vec<IntegrationEntry> = raw
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|_| CoreError::invalid("invalid integration queue"))?
+            .unwrap_or_default();
+        if rows.len() > MAX_ROWS {
+            return Err(CoreError::invalid("integration queue exceeds its bound"));
+        }
+        Ok((raw, rows))
+    }
+    fn save(&self, raw: Option<&str>, rows: &[IntegrationEntry]) -> Result<()> {
+        let key = self.key()?;
+        let body = serde_json::to_string(rows).map_err(|e| CoreError::other(e.to_string()))?;
+        if body.len() > 1024 * 1024 {
+            return Err(CoreError::invalid(
+                "integration queue exceeds its read budget; archive completed deliveries first",
+            ));
+        }
+        let store = DocumentStore::new(&self.db);
+        let saved = match raw {
+            Some(raw) => {
+                store.replace_body_if_unchanged(COLLECTION, &key, raw, &body, SystemClock.now())?
+            }
+            None => store.insert_if_absent(COLLECTION, &key, &body, SystemClock.now())?,
+        };
+        if !saved {
+            return Err(CoreError::other(
+                "integration queue changed; refresh before retrying",
+            ));
+        }
+        Ok(())
+    }
+    pub fn list(&self) -> Result<Vec<IntegrationEntry>> {
+        self.load().map(|(_, rows)| rows)
+    }
+    pub fn enqueue(&self, origin_run: &str, inputs: &[String]) -> Result<IntegrationEntry> {
+        let _lock = self.lock()?;
+        if inputs.is_empty()
+            || inputs.len() > 128
+            || inputs.iter().any(|v| git2::Oid::from_str(v).is_err())
+            || origin_run.len() > 128
+        {
+            return Err(CoreError::invalid("invalid integration inputs"));
+        }
+        let (raw, mut rows) = self.load()?;
+        // A replayed DAG delivery never creates a second queue item.
+        if let Some(existing) = rows
+            .iter()
+            .find(|r| r.origin_run == origin_run && r.inputs == inputs)
+        {
+            return Ok(existing.clone());
+        }
+        let mut digest = Sha256::new();
+        for value in std::iter::once(self.key()?)
+            .chain(std::iter::once(origin_run.to_string()))
+            .chain(inputs.iter().cloned())
+        {
+            digest.update((value.len() as u64).to_le_bytes());
+            digest.update(value.as_bytes());
+        }
+        let id = format!("{:x}", digest.finalize());
+        if let Some(body) = DocumentStore::new(&self.db).get_body_bounded(
+            "git_integration_archive_v1",
+            &id,
+            128 * 1024,
+        )? {
+            return serde_json::from_str(&body)
+                .map_err(|_| CoreError::invalid("invalid archived integration"));
+        }
+        if rows.len() >= MAX_ROWS {
+            return Err(CoreError::invalid(
+                "integration queue is full; archive finished deliveries before enqueueing",
+            ));
+        }
+        let entry = IntegrationEntry {
+            id,
+            origin_run: origin_run.into(),
+            inputs: inputs.to_vec(),
+            state: "queued".into(),
+            candidate: None,
+            error: None,
+            attempts: Vec::new(),
+        };
+        rows.push(entry.clone());
+        self.save(raw.as_deref(), &rows)?;
+        Ok(entry)
+    }
+    pub fn prepare(&self, id: &str) -> Result<IntegrationEntry> {
+        let _lock = self.lock()?;
+        let (raw, mut rows) = self.load()?;
+        let index = turn(&rows, id)?;
+        if rows[index].state == "merging" {
+            return Err(CoreError::invalid(
+                "reconcile interrupted integration before rebuilding",
+            ));
+        }
+        if rows[index].attempts.len() >= 16 {
+            return Err(CoreError::invalid(
+                "too many retained candidates; dismiss and inspect before requeueing",
+            ));
+        }
+        let name = format!("integration-{}", uuid::Uuid::new_v4().simple());
+        rows[index].attempts.push(name.clone());
+        rows[index].state = "preparing".into();
+        self.save(raw.as_deref(), &rows)?;
+        let raw = serde_json::to_string(&rows).map_err(|e| CoreError::other(e.to_string()))?;
+        match self
+            .manager()
+            .prepare_integration(&name, &rows[index].inputs)
+        {
+            Ok(candidate) => {
+                rows[index].candidate = Some(candidate);
+                rows[index].state = "prepared".into();
+                rows[index].error = None;
+            }
+            Err(e) => {
+                rows[index].state = "blocked".into();
+                rows[index].error = Some(e.to_string());
+            }
+        }
+        self.save(Some(&raw), &rows)?;
+        Ok(rows[index].clone())
+    }
+    /// Explicit human review, distinct from automated test evidence. Models do
+    /// not receive a tool that can self-approve this operation.
+    pub fn accept(&self, id: &str, reviewed_revision: &str) -> Result<IntegrationEntry> {
+        let _lock = self.lock()?;
+        let (raw, mut rows) = self.load()?;
+        let index = turn(&rows, id)?;
+        if rows[index].state != "prepared" {
+            return Err(CoreError::invalid(
+                "prepare and review the integration first",
+            ));
+        }
+        let candidate = rows[index]
+            .candidate
+            .clone()
+            .ok_or_else(|| CoreError::invalid("candidate missing"))?;
+        if candidate.revision != reviewed_revision {
+            return Err(CoreError::invalid(
+                "reviewed revision does not match candidate",
+            ));
+        }
+        rows[index].state = "merging".into();
+        self.save(raw.as_deref(), &rows)?;
+        let before = serde_json::to_string(&rows).map_err(|e| CoreError::other(e.to_string()))?;
+        match self
+            .manager()
+            .apply_integration(&candidate, reviewed_revision)
+        {
+            Ok(()) => {
+                rows[index].state = "merged".into();
+                rows[index].error = None;
+            }
+            Err(e) => {
+                rows[index].state = if self
+                    .repository()?
+                    .checkout_recovery()
+                    .map_err(sdk)?
+                    .is_some()
+                {
+                    "merging"
+                } else {
+                    "stale"
+                }
+                .into();
+                rows[index].error = Some(e.to_string());
+            }
+        }
+        self.save(Some(&before), &rows)?;
+        if rows[index].state != "merged" {
+            return Err(CoreError::other(
+                rows[index].error.clone().unwrap_or_default(),
+            ));
+        }
+        Ok(rows[index].clone())
+    }
+    pub fn reconcile(&self, id: &str) -> Result<IntegrationEntry> {
+        let _lock = self.lock()?;
+        let (raw, mut rows) = self.load()?;
+        let index = turn(&rows, id)?;
+        if rows[index].state != "merging" {
+            return Err(CoreError::invalid("no interrupted integration"));
+        }
+        let repo = self.repository()?;
+        if repo.checkout_recovery().map_err(sdk)?.is_some() {
+            repo.recover_checkout().map_err(sdk)?;
+        }
+        let candidate = rows[index]
+            .candidate
+            .as_ref()
+            .ok_or_else(|| CoreError::invalid("candidate missing"))?;
+        let actual = git2::Repository::discover(&self.root).map_err(sdk)?;
+        let branch = actual.find_reference(&candidate.branch).map_err(sdk)?;
+        let oid = branch.peel_to_commit().map_err(sdk)?.id();
+        let target = git2::Oid::from_str(&candidate.revision).map_err(sdk)?;
+        rows[index].state =
+            if oid == target || actual.graph_descendant_of(oid, target).map_err(sdk)? {
+                "merged"
+            } else {
+                "stale"
+            }
+            .into();
+        rows[index].error = None;
+        self.save(raw.as_deref(), &rows)?;
+        Ok(rows[index].clone())
+    }
+    pub fn abandon(&self, id: &str) -> Result<()> {
+        let _lock = self.lock()?;
+        let (raw, mut rows) = self.load()?;
+        let row = rows
+            .iter_mut()
+            .find(|r| r.id == id)
+            .ok_or_else(|| CoreError::not_found("integration item"))?;
+        if row.state == "merging" {
+            return Err(CoreError::invalid(
+                "reconcile interrupted integration before dismissing",
+            ));
+        }
+        if row.state == "merged" {
+            return Err(CoreError::invalid(
+                "merged delivery cannot be undone by dismissing",
+            ));
+        }
+        row.state = "abandoned".into();
+        self.save(raw.as_deref(), &rows)
+    }
+    pub fn cleanup_candidate(&self, id: &str) -> Result<()> {
+        let _lock = self.lock()?;
+        let (_, rows) = self.load()?;
+        let row = rows
+            .iter()
+            .find(|r| r.id == id)
+            .ok_or_else(|| CoreError::not_found("integration item"))?;
+        if !terminal(&row.state) {
+            return Err(CoreError::invalid(
+                "finish delivery before candidate cleanup",
+            ));
+        }
+        let repo = git2::Repository::discover(&self.root).map_err(sdk)?;
+        for name in &row.attempts {
+            if repo.find_worktree(name).is_ok() {
+                self.manager().remove(name).map_err(sdk)?;
+            } else if self.base.join(name).exists() {
+                return Err(CoreError::invalid(
+                    "partial candidate directory retained; inspect it before archiving",
+                ));
+            }
+        }
+        Ok(())
+    }
+    pub fn archive(&self, id: &str) -> Result<()> {
+        use deepagent_persistence::document_store::DocumentBodyChange;
+        let _lock = self.lock()?;
+        let (raw, mut rows) = self.load()?;
+        let index = rows
+            .iter()
+            .position(|r| r.id == id)
+            .ok_or_else(|| CoreError::not_found("integration item"))?;
+        if !terminal(&rows[index].state) {
+            return Err(CoreError::invalid(
+                "only finished integrations can be archived",
+            ));
+        }
+        let repo = git2::Repository::discover(&self.root).map_err(sdk)?;
+        if rows[index]
+            .attempts
+            .iter()
+            .any(|name| repo.find_worktree(name).is_ok() || self.base.join(name).exists())
+        {
+            return Err(CoreError::invalid(
+                "clean retained candidates before archiving",
+            ));
+        }
+        let row = rows.remove(index);
+        let audit = serde_json::to_string(&row).map_err(|e| CoreError::other(e.to_string()))?;
+        let body = serde_json::to_string(&rows).map_err(|e| CoreError::other(e.to_string()))?;
+        let key = self.key()?;
+        if !DocumentStore::new(&self.db).compare_exchange_bodies(
+            &[
+                DocumentBodyChange {
+                    collection: COLLECTION,
+                    id: &key,
+                    expected: raw.as_deref(),
+                    body: &body,
+                },
+                DocumentBodyChange {
+                    collection: "git_integration_archive_v1",
+                    id,
+                    expected: None,
+                    body: &audit,
+                },
+            ],
+            SystemClock.now(),
+        )? {
+            return Err(CoreError::other("integration archive changed; refresh"));
+        }
+        Ok(())
+    }
+}
+fn terminal(state: &str) -> bool {
+    matches!(state, "merged" | "abandoned")
+}
+fn turn(rows: &[IntegrationEntry], id: &str) -> Result<usize> {
+    let index = rows
+        .iter()
+        .position(|r| !terminal(&r.state))
+        .ok_or_else(|| CoreError::invalid("no pending integration"))?;
+    if rows[index].id != id {
+        return Err(CoreError::invalid("finish the preceding integration first"));
+    }
+    Ok(index)
+}
+fn sdk(e: git2::Error) -> CoreError {
+    CoreError::other(format!("Git integration: {e}"))
+}
+fn io(e: std::io::Error) -> CoreError {
+    CoreError::other(format!("Git integration storage: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use deepagent_workspace::git_sdk::ManagedWorktrees;
+    use std::{fs, sync::Arc};
+    #[test]
+    fn git_integration_queue_reopens_preserves_order_and_recovers_published_delivery() {
+        if let Some(root) = std::env::var_os("DEEPAGENT_GIT_QUEUE_REOPEN") {
+            let root = std::path::PathBuf::from(root);
+            let queue = GitIntegrationQueue::new(
+                Arc::new(deepagent_persistence::Database::open(root.join("queue.db")).unwrap()),
+                root.join("repo"),
+                root.join("worktrees"),
+            );
+            let rows = queue.list().unwrap();
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[0].state, "prepared");
+            let candidate = rows[0].candidate.as_ref().unwrap();
+            queue.accept(&rows[0].id, &candidate.revision).unwrap();
+            std::process::exit(0);
+        }
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("repo");
+        let repo = git2::Repository::init(&path).unwrap();
+        let mut config = repo.config().unwrap();
+        config
+            .set_str("core.hooksPath", "disabled-fixture-hooks")
+            .unwrap();
+        config.set_bool("commit.gpgsign", false).unwrap();
+        config.set_bool("core.autocrlf", false).unwrap();
+        fs::write(path.join("file"), "base\n").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(std::path::Path::new("file")).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let sig = git2::Signature::now("Fixture", "fixture@example.invalid").unwrap();
+        repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[])
+            .unwrap();
+        let base = root.path().join("worktrees");
+        let manager = ManagedWorktrees::new(&path, &base);
+        let source = manager
+            .create("source", &manager.baseline().unwrap(), &[])
+            .unwrap();
+        fs::write(source.join("file"), "agent\n").unwrap();
+        let output = manager.snapshot("source", &source).unwrap();
+        let source_b = manager
+            .create("source_b", &manager.baseline().unwrap(), &[])
+            .unwrap();
+        fs::write(source_b.join("other"), "parallel agent\n").unwrap();
+        let output_b = manager.snapshot("source_b", &source_b).unwrap();
+        let db_path = root.path().join("queue.db");
+        let open = || {
+            GitIntegrationQueue::new(
+                Arc::new(deepagent_persistence::Database::open(&db_path).unwrap()),
+                &path,
+                &base,
+            )
+        };
+        let queue = open();
+        let first = queue
+            .enqueue("run-a", std::slice::from_ref(&output))
+            .unwrap();
+        let second = queue.enqueue("run-b", &[output_b]).unwrap();
+        assert!(queue.prepare(&second.id).is_err());
+        let prepared = queue.prepare(&first.id).unwrap();
+        assert!(queue.accept(&first.id, "wrong-revision").is_err());
+        drop(queue);
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "git_integration::tests::git_integration_queue_reopens_preserves_order_and_recovers_published_delivery"])
+            .env("DEEPAGENT_GIT_QUEUE_REOPEN", root.path()).output().unwrap();
+        assert!(
+            child.status.success(),
+            "{}",
+            String::from_utf8_lossy(&child.stderr)
+        );
+        let queue = open();
+        assert_eq!(queue.list().unwrap().len(), 2);
+        let revision = prepared.candidate.as_ref().unwrap().revision.clone();
+        assert!(
+            queue.accept(&first.id, &revision).is_err(),
+            "already integrated item must not execute twice"
+        );
+        assert_eq!(fs::read_to_string(path.join("file")).unwrap(), "agent\n");
+        assert_eq!(queue.list().unwrap()[0].state, "merged");
+        let prepared_b = queue.prepare(&second.id).unwrap();
+        let (raw, mut rows) = queue.load().unwrap();
+        rows[1].state = "merging".into();
+        queue.save(raw.as_deref(), &rows).unwrap();
+        let candidate = prepared_b.candidate.unwrap();
+        manager
+            .apply_integration(&candidate, &candidate.revision)
+            .unwrap();
+        // Reopen after branch update but before the final database CAS.
+        drop(queue);
+        let queue = open();
+        assert_eq!(queue.reconcile(&second.id).unwrap().state, "merged");
+        assert_eq!(
+            fs::read_to_string(path.join("other")).unwrap(),
+            "parallel agent\n"
+        );
+        let conflict = manager
+            .create("conflict", &base_revision(&repo), &[])
+            .unwrap();
+        fs::write(conflict.join("file"), "conflicting reason\n").unwrap();
+        let conflicting = manager.snapshot("conflict", &conflict).unwrap();
+        let third = queue.enqueue("run-c", &[output, conflicting]).unwrap();
+        let blocked = queue.prepare(&third.id).unwrap();
+        assert_eq!(blocked.state, "blocked");
+        assert!(blocked.error.unwrap().contains("file"));
+        assert!(source.exists() && conflict.exists());
+        queue.abandon(&third.id).unwrap();
+        assert!(queue.archive(&first.id).is_err());
+        queue.cleanup_candidate(&first.id).unwrap();
+        queue.archive(&first.id).unwrap();
+        assert_eq!(queue.list().unwrap().len(), 2);
+        assert_eq!(
+            queue
+                .enqueue("run-a", std::slice::from_ref(&first.inputs[0]))
+                .unwrap()
+                .state,
+            "merged"
+        );
+        assert_eq!(
+            queue.list().unwrap().len(),
+            2,
+            "replay cannot duplicate an archived delivery"
+        );
+    }
+    fn base_revision(repo: &git2::Repository) -> String {
+        let mut walk = repo.revwalk().unwrap();
+        walk.push_head().unwrap();
+        walk.filter_map(|id| id.ok())
+            .find(|id| repo.find_commit(*id).unwrap().parent_count() == 0)
+            .unwrap()
+            .to_string()
+    }
+}

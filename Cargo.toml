@@ -71,7 +71,7 @@ authors = ["DeepAgent Studio"]
 repository = "https://github.com/eighteendreamer/DeepAgent-Studio"
 
 [workspace.dependencies]
-git2 = { version = "=0.21.0", default-features = false, features = ["vendored-libgit2", "https"] }
+git2 = { version = "=0.21.0", default-features = false, features = ["vendored-libgit2", "https", "ssh"] }
 # Internal crates
 deepagent-core = { path = "crates/deepagent-core" }
 deepagent-tracing = { path = "crates/deepagent-tracing" }

@@ -2800,18 +2800,24 @@ dependencies = [
 name = "deepagent-workspace"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "deepagent-core",
  "deepagent-security",
  "fs2",
  "git2",
  "ignore",
+ "libssh2-sys",
+ "rand 0.10.2",
+ "russh 0.65.2",
  "serde",
  "serde_json",
  "tempfile",
  "time",
  "tiny_http",
+ "tokio",
  "tracing",
  "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5919,6 +5925,7 @@ checksum = "7f7c568b25d7489bc3fb2988ed69ab111d2944d2f5fec3d5c987fe545ea97b50"
 dependencies = [
  "cc",
  "libc",
+ "libssh2-sys",
  "libz-sys",
  "openssl-sys",
  "pkg-config",
@@ -5994,6 +6001,21 @@ checksum = "0c10584274047cb335c23d3e61bcef8e323adae7c5c8c760540f73610177fc3f"
 dependencies = [
  "cc",
  "pkg-config",
+ "vcpkg",
+]
+
+[[package]]
+name = "libssh2-sys"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fce5a0b125f6aeac93b304b35f7f1e9f054aad29ddac57091928e41df3ccd233"
+dependencies = [
+ "cc",
+ "libc",
+ "libz-sys",
+ "openssl-sys",
+ "pkg-config",
+ "semver",
  "vcpkg",
 ]
 

@@ -63,6 +63,8 @@ pub struct GitWorktrees {
     timeout: Duration,
     baseline: Arc<tokio::sync::OnceCell<String>>,
     gate: Arc<tokio::sync::Mutex<()>>,
+    leases:
+        Arc<Mutex<std::collections::HashMap<String, deepagent_workspace::git_sdk::ExecutionLease>>>,
 }
 
 impl GitWorktrees {
@@ -72,6 +74,7 @@ impl GitWorktrees {
             timeout: Duration::from_secs(30),
             baseline: Arc::new(tokio::sync::OnceCell::new()),
             gate: Arc::new(tokio::sync::Mutex::new(())),
+            leases: Arc::default(),
         }
     }
 
@@ -157,14 +160,37 @@ impl WorktreeProvider for GitWorktrees {
 
     async fn set_running(&self, worktree: &Worktree, running: bool) -> Result<()> {
         let selected = worktree.clone();
-        self.worker(move |sdk| sdk.set_running(&selected.name, Path::new(&selected.path), running))
-            .await
+        let leases = self.leases.clone();
+        self.worker(move |sdk| {
+            let mut leases = leases
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if running {
+                let lease = sdk
+                    .begin_execution(&selected.name, Path::new(&selected.path))
+                    .map_err(|e| CoreError::other(e.to_string()))?;
+                leases.insert(selected.name, lease);
+            } else {
+                if !leases.contains_key(&selected.name) {
+                    return Err(git_lease_error());
+                }
+                sdk.set_running(&selected.name, Path::new(&selected.path), false)
+                    .map_err(|e| CoreError::other(e.to_string()))?;
+                leases.remove(&selected.name);
+            }
+            Ok::<_, deepagent_core::CoreError>(())
+        })
+        .await
     }
 
     async fn remove(&self, name: &str) -> Result<()> {
         let name = name.to_string();
         self.worker(move |sdk| sdk.remove(&name)).await
     }
+}
+
+fn git_lease_error() -> CoreError {
+    CoreError::other("execution lease is not owned by this provider")
 }
 
 /// An in-memory worktree provider for tests / dry runs. Tracks names and

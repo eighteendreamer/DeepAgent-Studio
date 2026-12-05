@@ -4,6 +4,8 @@ import { Input } from "../shadcn/input";
 import { Textarea } from "../shadcn/textarea";
 import { Switch } from "../shadcn/switch";
 import { message } from "../message";
+import { GitConnectionSettings } from "./GitConnectionSettings";
+import { GitIntegrationSettings } from "./GitIntegrationSettings";
 import {
   DEFAULT_GIT_UI_SETTINGS,
   getGitUiSettings,
@@ -104,6 +106,8 @@ export function GitSettings() {
         </div>
       </div>
 
+      <GitConnectionSettings />
+      <GitIntegrationSettings />
       <div className="sticky bottom-0 flex max-w-[760px] justify-end bg-bg-primary/80 py-4 backdrop-blur">
         {saved && <span className="mr-3 self-center text-[12px] text-green-600">已保存</span>}
         <Button

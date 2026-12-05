@@ -22,6 +22,7 @@ mod cron_lifecycle;
 mod desktop_notifications;
 mod desktop_preferences;
 mod dictation;
+mod git_connection_commands;
 mod git_preferences;
 mod pet;
 mod pet_creation;
@@ -9112,6 +9113,15 @@ pub fn run() {
             git_fetch,
             git_pull_update,
             git_worktrees,
+            git_connection_commands::git_integration_list,
+            git_connection_commands::git_integration_action,
+            git_connection_commands::git_recovery_status,
+            git_connection_commands::git_recovery_apply,
+            git_connection_commands::git_connection_settings,
+            git_connection_commands::git_identity_save,
+            git_connection_commands::git_credential_save,
+            git_connection_commands::git_credential_remove,
+            git_connection_commands::git_ssh_host_inspect,
             project_trust_status,
             set_project_trust,
             list_trusted_projects,

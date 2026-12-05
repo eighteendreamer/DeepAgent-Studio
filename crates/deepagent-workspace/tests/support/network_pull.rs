@@ -298,6 +298,9 @@ fn git_sdk_pull_http_auth_failure_preserves_local_state_and_retry_fast_forwards(
             None,
         )
         .unwrap();
+    // reset(Hard) can retain clean CRLF bytes from clone; capture the exact
+    // pre-fetch bytes when proving failed authentication makes no file writes.
+    let before = fs::read(client.workdir().unwrap().join("file.txt")).unwrap();
     let newer = commit(&source, "file.txt", "HTTP remote update\n");
     publish();
     let pull = FastForwardPull::prepare(client.workdir().unwrap()).unwrap();
@@ -317,8 +320,8 @@ fn git_sdk_pull_http_auth_failure_preserves_local_state_and_retry_fast_forwards(
     assert!(!error.contains("private-wrong-password"));
     assert_eq!(client.head().unwrap().target(), Some(initial));
     assert_eq!(
-        fs::read_to_string(client.workdir().unwrap().join("file.txt")).unwrap(),
-        "remote content\n"
+        fs::read(client.workdir().unwrap().join("file.txt")).unwrap(),
+        before
     );
     request.credentials.insert(
         "origin".into(),
@@ -341,7 +344,7 @@ fn git_sdk_pull_rejects_incoming_filter_attributes_before_checkout() {
     let before = client.head().unwrap().target();
     let pull = FastForwardPull::prepare(client.workdir().unwrap()).unwrap();
     fetch(&pull, &client);
-    assert!(pull.apply().is_err());
+    assert!(pull.apply().unwrap_err().to_string().contains("filter"));
     assert_eq!(client.head().unwrap().target(), before);
     assert!(!client.workdir().unwrap().join(".gitattributes").exists());
 }

@@ -12,6 +12,7 @@ name = "video_live_check"
 required-features = ["keychain", "runtimes"]
 
 [dependencies]
+git2.workspace = true
 deepagent-core.workspace = true
 deepagent-persistence.workspace = true
 deepagent-session.workspace = true
@@ -148,7 +149,6 @@ pdfium = ["dep:pdfium-render", "dep:image"]
 wasm = ["deepagent-tools/wasm"]
 
 [dev-dependencies]
-git2.workspace = true
 russh = { version = "0.65.2", default-features = false, features = ["rsa", "flate2", "ring"] }
 russh-sftp = "=2.1.1"
 rand = "0.10"
