@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, type FormEvent } from "react";
+import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, MessageCircle, Plus, RotateCcw } from "lucide-react";
 import { Button } from "../shadcn/button";
@@ -8,57 +8,57 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "../shadcn
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../shadcn/tooltip";
 import { cn } from "../shadcn/utils";
 import { SurfaceVisibility } from "../ui/SurfaceVisibility";
-import { getPet, isPetAwake, listenPet, nativePet, petAsset, resetPet, resolveAction, updatePet,
-  type Character, type PetSnapshot, type Preferences } from "../../pet/api";
-
-function PetPreview({ pet, root }: { pet: Character; root: string }) {
-  const [failed, setFailed] = useState(false);
-  const idle = resolveAction(pet, "idle");
-  const thumbnail = petAsset(root, pet.thumbnail);
-  return idle && !failed
-    ? <video src={petAsset(root, idle.file)} poster={thumbnail} aria-label={pet.name}
-        autoPlay muted loop playsInline onError={() => setFailed(true)} className="h-40 w-full object-contain" />
-    : <img src={thumbnail} alt={pet.name} className="h-40 w-full object-contain" />;
-}
+import { getPet, getPetPreferences, isPetAwake, listenPet, nativePet, petAsset, resetPet, updatePet,
+  type PetSnapshot, type Preferences } from "../../pet/api";
+import { PetPreview } from "../../pet/PetPreview";
+import { createPetPreferenceQueue, type PetPreferenceEdit } from "../../pet/preferences";
 
 export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
   const { t } = useTranslation();
   const visible = useContext(SurfaceVisibility);
   const [snapshot, setSnapshot] = useState<PetSnapshot>();
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [customize, setCustomize] = useState(false);
   const [size, setSize] = useState("");
   const [load, setLoad] = useState(0);
+  const mounted = useRef(true);
+  const [preferences] = useState(() => createPetPreferenceQueue({
+    write: updatePet,
+    read: getPetPreferences,
+    publish: value => { if (mounted.current) setSnapshot(current => current && { ...current, preferences: value }); },
+    onError: reason => { if (mounted.current) setError(String(reason)); },
+  }));
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
     if (!nativePet || !visible) return;
     let active = true;
     let latest: Preferences | undefined;
-    const listener = listenPet<Preferences>("preferences", preferences => {
-      latest = preferences;
-      if (active) setSnapshot(current => current && { ...current, preferences });
+    const listener = listenPet<Preferences>("preferences", value => {
+      latest = value;
+      if (active) preferences.receive(value);
     });
     const catalogListener = listenPet("catalog", () => { if (active) setLoad(n => n + 1); });
     void listener.then(getPet).then(value => {
-      if (active) setSnapshot(latest ? { ...value, preferences: latest } : value);
+      if (active) {
+        preferences.receive(latest ?? value.preferences);
+        setSnapshot({ ...value, preferences: preferences.current()! });
+      }
     }).catch(reason => { if (active) setError(String(reason)); });
     return () => { active = false; void listener.then(unlisten => unlisten(), () => undefined); void catalogListener.then(unlisten => unlisten(), () => undefined); };
-  }, [load, visible]);
+  }, [load, visible, preferences]);
 
   useEffect(() => { if (!visible) setCustomize(false); }, [visible]);
 
   const run = async (task: () => Promise<unknown>) => {
-    setBusy(true);
     setError("");
     try { await task(); return true; }
     catch (reason) { setError(String(reason)); return false; }
-    finally { setBusy(false); }
   };
-  const change = (patch: Partial<Preferences>) => run(async () => {
-    const preferences = await updatePet(patch);
-    setSnapshot(current => current && { ...current, preferences });
-  });
+  const change = (edit: PetPreferenceEdit) => { setError(""); return preferences.update(edit); };
   const prefs = snapshot?.preferences;
   const pet = snapshot?.catalog.characters.find(item => item.id === prefs?.characterId);
   const awake = isPetAwake(prefs);
@@ -66,7 +66,7 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
   const validSize = snapshot && /^[0-9]+$/.test(size) && pixels >= snapshot.sizeMin && pixels <= snapshot.sizeMax;
   const saveSize = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!validSize || busy) return;
+    if (!validSize) return;
     if (await change({ size: pixels })) setCustomize(false);
   };
 
@@ -78,7 +78,7 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
           <p className="text-[13px] text-text-secondary">{t("desktopPet.description")}</p>
         </div>
         {prefs && <Button variant="outline" size="sm" className="mt-0.5 bg-elevated-bg hover:bg-ui-tint"
-          disabled={busy} onClick={() => void change({ enabled: !awake })}>
+          onClick={() => void change(current => ({ enabled: !isPetAwake(current) }))}>
           {t(awake ? "desktopPet.turnOff" : "desktopPet.turnOn")}
         </Button>}
       </div>
@@ -90,11 +90,7 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
       </div>}
       {snapshot && prefs && pet && <>
         <div className="rounded-xl border border-border-theme bg-elevated-bg px-4 pb-3 pt-4">
-          <div className="mx-auto flex min-h-48 max-w-sm flex-col items-center justify-center gap-1 text-center">
-            {visible && <PetPreview key={pet.id} pet={pet} root={snapshot.resourceRoot} />}
-            <div className="text-sm font-semibold">{pet.name}</div>
-            <p className="text-xs text-text-secondary">{t("desktopPet.actionCount", { count: Object.keys(pet.actions).length })}</p>
-          </div>
+          {visible && <PetPreview pet={pet} root={snapshot.resourceRoot} />}
           <div className="flex justify-end">
             <Popover morph={false} open={customize && visible} onOpenChange={open => {
               if (open) { setSize(String(prefs.size)); setError(""); }
@@ -110,19 +106,19 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
                     {t("desktopPet.size")}
                     <span className="relative min-w-0 flex-1">
                       <Input type="text" inputMode="numeric" value={size} aria-invalid={!validSize}
-                        title={`${snapshot.sizeMin}–${snapshot.sizeMax} px`} disabled={busy}
+                        title={`${snapshot.sizeMin}–${snapshot.sizeMax} px`}
                         onChange={event => setSize(event.target.value)} className="h-8 min-w-0 bg-elevated-bg pl-2 pr-7" />
                       <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-xs text-text-secondary" aria-hidden="true">px</span>
                     </span>
                   </label>
                   <Button type="submit" variant="outline" size="sm" className="whitespace-nowrap bg-elevated-bg hover:bg-ui-tint"
-                    disabled={!validSize || busy}>{t("desktopPet.apply")}</Button>
+                    disabled={!validSize}>{t("desktopPet.apply")}</Button>
                 </form>
                 <div className="mt-3 space-y-2 border-t border-border-theme pt-3">
                   {(["alwaysOnTop", "followWork", "bubbles"] as const).map(key => (
                     <label key={key} className="flex items-center justify-between gap-3 text-[13px]">
                       <span>{t(`desktopPet.${key}`)}</span>
-                      <Checkbox checked={prefs[key]} disabled={busy} onCheckedChange={checked => void change({ [key]: checked === true })} />
+                      <Checkbox checked={prefs[key]} onCheckedChange={checked => void change({ [key]: checked === true })} />
                     </label>
                   ))}
                 </div>
@@ -130,7 +126,7 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
                   <TooltipProvider delay={250}>
                     <Tooltip>
                       <TooltipTrigger render={<Button variant="ghost" size="icon" className="size-8"
-                        aria-label={t("desktopPet.reset")} disabled={busy} onClick={() => void run(resetPet)} />}>
+                        aria-label={t("desktopPet.reset")} onClick={() => void run(resetPet)} />}>
                         <RotateCcw size={15} aria-hidden="true" />
                       </TooltipTrigger>
                       <TooltipContent>{t("desktopPet.reset")}</TooltipContent>
@@ -158,9 +154,9 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {snapshot.catalog.characters.map(character => {
             const selected = character.id === pet.id;
-            return <Button key={character.id} variant="outline" aria-pressed={selected} disabled={busy}
-              onClick={() => { if (!selected) void change({ characterId: character.id }); }}
-              className={cn("relative h-auto min-h-36 flex-col gap-2 rounded-xl bg-elevated-bg p-3 shadow-none hover:bg-ui-tint disabled:opacity-100",
+            return <Button key={character.id} variant="outline" aria-pressed={selected}
+              onClick={() => void change({ characterId: character.id })}
+              className={cn("relative h-auto min-h-36 flex-col gap-2 rounded-xl bg-elevated-bg p-3 shadow-none hover:bg-ui-tint",
                 selected && "ring-1 ring-border-theme")}>
               {selected && <Check size={14} className="absolute right-3 top-3 text-text-secondary" aria-hidden="true" />}
               <img src={petAsset(snapshot.resourceRoot, character.thumbnail)} alt="" className="h-20 w-full object-contain" />

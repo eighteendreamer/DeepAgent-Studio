@@ -72,13 +72,14 @@ const catalog = {
   version: 1, packId: "dsh-pet", resourceVersion: "1",
   characters: [{
     id: "blue-maid", name: config.pets[0].name,
-    thumbnail: "character.png", preview: actions[config.animations.idle[0]].preview,
+    thumbnail: "character.png", poster: existing?.characters.find(character => character.id === "blue-maid")?.poster,
+    preview: actions[config.animations.idle[0]].preview,
     canvas: { width: 640, height: 360 },
     hitBox: { x: 200, y: 50, width: 240, height: 285 },
     defaultSize: config.pets[0].size,
     actions, states, groups,
   }, ...(existing?.characters ?? []).filter(character => character.id !== "blue-maid")],
-  files: [...files, ...(existing?.files ?? []).filter(file => file.path.startsWith("ai-pet-7in1/"))],
+  files: [...files, ...(existing?.files ?? []).filter(file => file.path.startsWith("ai-pet-7in1/") || file.path === "poster.png")],
 };
 fs.writeFileSync(path.join(output, "catalog.json"), JSON.stringify(catalog, null, 2) + "\n");
 console.log(`Imported ${catalog.characters.length} character, ${Object.keys(actions).length} animations, ${files.length} files.`);

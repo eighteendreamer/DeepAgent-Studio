@@ -5,6 +5,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const ts = require('typescript');
 const { prepareAssets, digest, root } = require('./prepare-pet-assets.cjs');
+const { prepareArtwork, assetRecord } = require('./pet-artwork.cjs');
 
 const revision = '08f2c6f3b2771f2c65ff4d6c14c8dfecba9647bc';
 const ids = ['gpt', 'claude', 'gemini', 'glm', 'kimi', 'grok'];
@@ -73,9 +74,10 @@ async function main() {
     const hit = character.hitBox;
     run(ffmpeg, ['-y', '-v', 'error', '-c:v', 'libvpx-vp9', '-i', video, '-frames:v', '1',
       '-vf', `crop=${hit.width}:${hit.height}:${hit.x}:${hit.y},scale=256:-1`, '-update', '1', path.join(root, character.thumbnail)]);
+    const reference = character.thumbnail;
     catalog.characters.push(character);
-    const thumbnail = fs.readFileSync(path.join(root, character.thumbnail));
-    files.push({ path: character.thumbnail, bytes: thumbnail.length, sha256: digest(thumbnail) });
+    files.push(...prepareArtwork(character, ffmpeg));
+    if (reference !== character.thumbnail) files.push(assetRecord(reference));
   }
   // Preserve the old character ID and all existing user settings. Its imported
   // configuration now participates in the same data-driven action scheduler.
@@ -100,9 +102,16 @@ async function main() {
   addText('ATTRIBUTION.md', '# AI 七合一桌宠素材\n\n来源：https://github.com/Houraiji9/ai-pet-7in1\n\n'
     + '角色原作：ZipZipPipe《大 AI 与小 AI 们》；改编参考图：ApprenTice / AI-Fanworks。\n'
     + '六个角色动画：Houraiji9 在上述设计上的再创作。角色形象及动画为 CC BY-NC-SA 4.0，署名、非商业、相同方式共享；见 LICENSE-ASSETS.md。\n\n'
-    + '本适配仅导入动画、动作配置及由待机动画裁出的缩略图。Tauri、React/TypeScript 交互复用 DeepAgent Studio 现有桌宠链路，未引入 Electron、前台模型识别、账号额度查询、密钥读取、自动更新或聊天功能。\n'
+    + '本适配导入动画、动作配置、待机动画首帧，并另行制作列表三视图封面（见 ARTWORK.md）。Tauri、React/TypeScript 交互复用 DeepAgent Studio 现有桌宠链路，未引入 Electron、前台模型识别、账号额度查询、密钥读取、自动更新或聊天功能。\n'
     + 'DeepSeek 原版角色仍沿用 dsh-pet 资源及原有署名，以保留角色选择和用户创建流程。\n');
   catalog.files.push(...files);
+  for (const name of ['ARTWORK.md']) {
+    const relative = `ai-pet-7in1/${name}`;
+    if (fs.existsSync(path.join(root, relative))) {
+      const data = fs.readFileSync(path.join(root, relative));
+      catalog.files.push({ path: relative, bytes: data.length, sha256: digest(data) });
+    }
+  }
   fs.writeFileSync(path.join(root, 'catalog.json'), JSON.stringify(catalog, null, 2) + '\n');
   console.log(`Imported ${ids.length} animated pets; kept blue-maid and the custom pack contract.`);
 }

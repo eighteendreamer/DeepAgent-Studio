@@ -12,6 +12,7 @@ export interface Character {
   id: string;
   name: string;
   thumbnail: string;
+  poster?: string | null;
   preview: string | null;
   canvas: { width: number; height: number };
   hitBox: Rect;

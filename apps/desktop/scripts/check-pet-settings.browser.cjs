@@ -29,7 +29,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
       if(command==='pet_get_state') return {catalog,preferences:{...harness.preferences},resourceRoot:'AUDIT_ROOT',stageTop:88,stageLeft:208,sizeMin:280,sizeMax:800,visible:true};
       if(command==='pet_get_preferences') return {...harness.preferences};
       if(command==='pet_update_preferences') {
-        if(harness.deferPreferences) await new Promise(resolve=>harness.pendingPreferences.push(resolve));
+        if(harness.deferPreferences) await new Promise((resolve,reject)=>harness.pendingPreferences.push({resolve,reject}));
         Object.assign(harness.preferences,args.patch);
         if(args.patch.enabled) harness.preferences.sleeping=false;
         harness.emit('preferences',{...harness.preferences});
@@ -105,33 +105,98 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
       await page.screenshot({path:path.join(out,'failure.png'),fullPage:true});
       throw error;
     });
-    // Keep a native save pending so even a very fast local IPC cannot hide a
-    // collection-wide opacity flash. Existing cards/images must stay mounted.
+    const card = id => page.getByRole('button',{name:new RegExp(catalog.characters.find(c=>c.id===id).name)}).filter({hasText:/个动作/});
+    const preview = page.locator('[data-pet-preview]');
+    const presented = id => page.waitForFunction(id=>document.querySelector('[data-pet-preview]')?.dataset.presentedPet===id,id);
+    await presented('blue-maid');
     await page.evaluate(()=>{
       const h=window.__petHarness;h.deferPreferences=true;
       h.beforeSwitchImages=[...document.querySelectorAll('button[aria-pressed] img')];
+      h.beforeVideos=[...document.querySelectorAll('[data-pet-preview] video')];
     });
-    await page.getByRole('button',{name:/GPT 龙娘/}).filter({hasText:/个动作/}).click();
+    await card('gpt').click();
     await page.waitForFunction(()=>window.__petHarness.pendingPreferences.length===1);
-    try {
-      const pending=await page.evaluate(()=>{
-        const cards=[...document.querySelectorAll('button[aria-pressed]')];
-        const images=cards.map(card=>card.querySelector('img'));
-        return {opacity:cards.map(card=>getComputedStyle(card).opacity),disabled:cards.every(card=>card.disabled),
-          sameImages:images.every((image,i)=>image===window.__petHarness.beforeSwitchImages[i])};
+    await card('claude').click();
+    await card('grok').click();
+    await presented('grok');
+    const pending=await page.evaluate(()=>{
+      const cards=[...document.querySelectorAll('button[aria-pressed]')];
+      return {opacity:cards.map(card=>getComputedStyle(card).opacity),enabled:cards.every(card=>!card.disabled),
+        selected:cards.find(c=>c.getAttribute('aria-pressed')==='true')?.innerText,
+        sameImages:cards.every((card,i)=>card.querySelector('img')===window.__petHarness.beforeSwitchImages[i]),
+        sameVideos:[...document.querySelectorAll('[data-pet-preview] video')].every((v,i)=>v===window.__petHarness.beforeVideos[i])};
+    });
+    assert.equal(pending.enabled,true,'all cards remain interactive during a save');
+    assert.equal(pending.sameImages,true);
+    assert.equal(pending.sameVideos,true,'the shared player stays mounted across choices');
+    assert.match(pending.selected,/Grok/);
+    assert.deepEqual(pending.opacity,catalog.characters.map(()=> '1'));
+    await page.getByRole('button',{name:'关闭桌宠',exact:true}).click();
+    await page.getByRole('button',{name:'开启桌宠',exact:true}).waitFor();
+    await page.evaluate(()=>window.__petHarness.pendingPreferences.shift().resolve());
+    await page.waitForFunction(()=>window.__petHarness.pendingPreferences.length===1);
+    assert.equal(await preview.getAttribute('data-requested-pet'),'grok');
+    assert.equal(await page.getByRole('button',{name:'开启桌宠',exact:true}).isEnabled(),true);
+    await page.screenshot({path:path.join(out,'switch-pending.png'),fullPage:true});
+    await page.evaluate(()=>{const h=window.__petHarness;h.deferPreferences=false;h.pendingPreferences.shift().resolve();});
+    await page.waitForFunction(()=>window.__petHarness.preferences.characterId==='grok'&&!window.__petHarness.preferences.enabled);
+    await page.getByRole('button',{name:'开启桌宠',exact:true}).click();
+
+    // A failed native save reconciles its receipt, then processes the latest intent.
+    await page.evaluate(()=>window.__petHarness.deferPreferences=true);
+    await card('gpt').click();
+    await page.waitForFunction(()=>window.__petHarness.pendingPreferences.length===1);
+    await card('kimi').click();
+    await page.evaluate(()=>window.__petHarness.pendingPreferences.shift().reject(new Error('simulated save failure')));
+    await page.waitForFunction(()=>window.__petHarness.pendingPreferences.length===1);
+    assert.equal(await preview.getAttribute('data-requested-pet'),'kimi');
+    await page.evaluate(()=>{const h=window.__petHarness;h.deferPreferences=false;h.pendingPreferences.shift().resolve();});
+    await page.waitForFunction(()=>window.__petHarness.preferences.characterId==='kimi');
+    await presented('kimi');
+
+    // Hold back a new video's network response. The previous frame and caption
+    // must stay visible; no three-view sheet or blank frame may be inserted.
+    await page.evaluate(()=>{
+      const p=document.querySelector('[data-pet-preview]');
+      window.__petHarness.posterInsertions=0;
+      window.__petHarness.previewObserver=new MutationObserver(records=>{
+        for(const r of records) for(const node of r.addedNodes)
+          if(node.nodeType===1&&(node.matches('.pet-poster')||node.querySelector('.pet-poster'))) window.__petHarness.posterInsertions++;
       });
-      console.log('Pending pet switch:',JSON.stringify(pending));
-      await page.screenshot({path:path.join(out,'switch-pending.png'),fullPage:true});
-      assert.equal(pending.disabled,true,'prevent duplicate saves while native selection is pending');
-      assert.equal(pending.sameImages,true,'do not remount the pet collection during selection');
-      assert.deepEqual(pending.opacity,catalog.characters.map(()=> '1'),'saving a selection must not dim and flash the whole collection');
-    } finally {
-      await page.evaluate(()=>{const h=window.__petHarness;h.deferPreferences=false;h.pendingPreferences.splice(0).forEach(resolve=>resolve());});
-    }
-    await page.waitForFunction(()=>window.__petHarness.preferences.characterId==='gpt');
+      window.__petHarness.previewObserver.observe(p,{childList:true,subtree:true});
+    });
+    let releaseMedia;
+    const mediaGate=new Promise(resolve=>releaseMedia=resolve);
+    await page.route('**/pet-media/ai-pet-7in1/gemini/webm/**',async route=>{await mediaGate;await route.continue().catch(()=>{});});
+    await card('gemini').click();
+    await page.waitForFunction(()=>document.querySelector('[data-pet-preview]')?.dataset.requestedPet==='gemini');
+    assert.equal(await preview.getAttribute('data-presented-pet'),'kimi');
+    assert.equal(await preview.locator('.pet-poster').count(),0);
+    assert.equal(await preview.locator('video').evaluateAll(videos=>videos.some(v=>v.style.opacity==='1'&&v.readyState>=2)),true);
+    await card('glm').click();
+    await presented('glm');
+    releaseMedia();
+    await page.unroute('**/pet-media/ai-pet-7in1/gemini/webm/**');
+    assert.equal(await preview.getAttribute('data-presented-pet'),'glm','stale media cannot replace latest request');
+
+    // Fail all clips for one requested pet; retain the old pet and allow retry.
+    await page.route('**/pet-media/ai-pet-7in1/claude/webm/**',route=>route.fulfill({status:404,body:''}));
+    await card('claude').click();
+    await preview.getByRole('status').filter({hasText:'预览加载失败'}).waitFor();
+    assert.equal(await preview.getAttribute('data-presented-pet'),'glm');
+    assert.equal(await preview.locator('.pet-poster').count(),0);
+    await page.unroute('**/pet-media/ai-pet-7in1/claude/webm/**');
+    await preview.getByRole('button',{name:'重试',exact:true}).click();
+    await presented('claude');
+    assert.equal(await page.evaluate(()=>window.__petHarness.posterInsertions),0);
+    await page.evaluate(()=>window.__petHarness.previewObserver.disconnect());
+    // The floating window reports the deliberately failed clips above; reset
+    // those expected diagnostics before checking normal runtime behavior.
+    await page.evaluate(()=>window.__petHarness.calls=window.__petHarness.calls.filter(c=>c.command!=='pet_render_failed'));
     for(const character of catalog.characters) {
       await page.getByRole('button',{name:new RegExp(character.name)}).filter({hasText:/个动作/}).click();
       await page.waitForFunction(id=>window.__petHarness.preferences.characterId===id,character.id);
+      await presented(character.id);
       const frame=page.frames().find(f=>f.url().includes('?pet'));
       await frame.waitForFunction(id=>[...document.querySelectorAll('.pet-video')].some(v=>v.style.opacity==='1' && v.videoWidth>0 && !v.paused && decodeURIComponent(v.src).includes(id==='blue-maid'?'/pet-media/webm/':`/${id}/webm/`)),character.id);
       const playing=await frame.evaluate(()=>[...document.querySelectorAll('.pet-video')].find(v=>v.style.opacity==='1')?.src);

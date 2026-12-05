@@ -8,6 +8,23 @@ const root = path.join(__dirname, '../src-tauri/resources/pets/dsh-pet');
 const catalog = require(path.join(root, 'catalog.json'));
 const character = catalog.characters[0];
 
+test('collection artwork is separate from full-canvas first-frame posters', () => {
+  const assets = new Set(catalog.files.map(file => file.path));
+  for (const pet of catalog.characters) {
+    assert.ok(pet.poster && assets.has(pet.poster), pet.id);
+    assert.notEqual(pet.thumbnail, pet.poster, pet.id);
+    const bytes = fs.readFileSync(path.join(root, pet.poster));
+    assert.equal(bytes.readUInt32BE(16), pet.canvas.width, pet.id);
+    assert.equal(bytes.readUInt32BE(20), pet.canvas.height, pet.id);
+    if (pet.id !== 'blue-maid') {
+      assert.ok(pet.thumbnail.endsWith('/cover.png'), pet.id);
+      const sheet = fs.readFileSync(path.join(root, pet.thumbnail));
+      assert.equal(sheet.readUInt32BE(16), 1536, pet.id);
+      assert.equal(sheet.readUInt32BE(20), 512, pet.id);
+    }
+  }
+});
+
 test('the original character, videos, and previews ship with the catalog', () => {
   const files = new Set(catalog.files.map(item => item.path));
   assert.ok(files.has(character.thumbnail));

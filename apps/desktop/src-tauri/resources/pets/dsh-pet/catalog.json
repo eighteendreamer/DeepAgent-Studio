@@ -995,12 +995,13 @@
             "吃饭团"
           ]
         }
-      ]
+      ],
+      "poster": "poster.png"
     },
     {
       "id": "gpt",
       "name": "GPT 龙娘",
-      "thumbnail": "ai-pet-7in1/gpt/character.png",
+      "thumbnail": "ai-pet-7in1/gpt/cover.png",
       "preview": null,
       "canvas": {
         "width": 1280,
@@ -1979,12 +1980,13 @@
           "loop": true,
           "fallback": "idle"
         }
-      }
+      },
+      "poster": "ai-pet-7in1/gpt/poster.png"
     },
     {
       "id": "claude",
       "name": "Claude 娘",
-      "thumbnail": "ai-pet-7in1/claude/character.png",
+      "thumbnail": "ai-pet-7in1/claude/cover.png",
       "preview": null,
       "canvas": {
         "width": 1280,
@@ -2963,12 +2965,13 @@
           "loop": true,
           "fallback": "idle"
         }
-      }
+      },
+      "poster": "ai-pet-7in1/claude/poster.png"
     },
     {
       "id": "gemini",
       "name": "Gemini 娘",
-      "thumbnail": "ai-pet-7in1/gemini/character.png",
+      "thumbnail": "ai-pet-7in1/gemini/cover.png",
       "preview": null,
       "canvas": {
         "width": 1280,
@@ -3947,12 +3950,13 @@
           "loop": true,
           "fallback": "idle"
         }
-      }
+      },
+      "poster": "ai-pet-7in1/gemini/poster.png"
     },
     {
       "id": "glm",
       "name": "GLM 娘",
-      "thumbnail": "ai-pet-7in1/glm/character.png",
+      "thumbnail": "ai-pet-7in1/glm/cover.png",
       "preview": null,
       "canvas": {
         "width": 1280,
@@ -4931,12 +4935,13 @@
           "loop": true,
           "fallback": "idle"
         }
-      }
+      },
+      "poster": "ai-pet-7in1/glm/poster.png"
     },
     {
       "id": "kimi",
       "name": "Kimi 娘",
-      "thumbnail": "ai-pet-7in1/kimi/character.png",
+      "thumbnail": "ai-pet-7in1/kimi/cover.png",
       "preview": null,
       "canvas": {
         "width": 1280,
@@ -5915,12 +5920,13 @@
           "loop": true,
           "fallback": "idle"
         }
-      }
+      },
+      "poster": "ai-pet-7in1/kimi/poster.png"
     },
     {
       "id": "grok",
       "name": "Grok 娘",
-      "thumbnail": "ai-pet-7in1/grok/character.png",
+      "thumbnail": "ai-pet-7in1/grok/cover.png",
       "preview": null,
       "canvas": {
         "width": 1280,
@@ -6899,7 +6905,8 @@
           "loop": true,
           "fallback": "idle"
         }
-      }
+      },
+      "poster": "ai-pet-7in1/grok/poster.png"
     }
   ],
   "files": [
@@ -8017,11 +8024,6 @@
       "path": "preview/jingyu-tu-paopao-texiao.gif",
       "bytes": 647658,
       "sha256": "b8b09a866df0acdd08958f92b9c5042f087cb0796fe90e898601999bb0fc6a93"
-    },
-    {
-      "path": "character.png",
-      "bytes": 1175558,
-      "sha256": "90e6d4b2fe01e1ead9a02827ac9a9cc249161b4474dc61c37cee9034f72e8ebf"
     },
     {
       "path": "LICENSE.code.txt",
@@ -11394,6 +11396,31 @@
       "sha256": "efdae3f28b02bef719d06720d9a4bcc12bc692cdd1b7eb7d741f7fd3cd1dfa92"
     },
     {
+      "path": "ai-pet-7in1/LICENSE",
+      "bytes": 1505,
+      "sha256": "8e5d3e78866aab27c5eed7f3c9c042a9d9e07d88c94b8c3dfd4681b6e485e519"
+    },
+    {
+      "path": "ai-pet-7in1/LICENSE-ASSETS.md",
+      "bytes": 1750,
+      "sha256": "9d65915e5f6403e2c2c0ed5062c2d8228d28bd79a1e6d60cf308a5110666f52d"
+    },
+    {
+      "path": "ai-pet-7in1/NOTICE.md",
+      "bytes": 2251,
+      "sha256": "2c7b6db69bf7084fc249d75502f94318a90395ced7e561bc66a20a3160240543"
+    },
+    {
+      "path": "ai-pet-7in1/SOURCE.json",
+      "bytes": 343,
+      "sha256": "c553d5b38281fbd02297b85deb8571e21820ed4da2c1c8a5944cbab47ec9eb51"
+    },
+    {
+      "path": "ai-pet-7in1/ATTRIBUTION.md",
+      "bytes": 767,
+      "sha256": "b291b931288dff5f544630a5ea2f1f6c8016b249179e7bfda0f5d885ddb3c93c"
+    },
+    {
       "path": "ai-pet-7in1/gpt/character.png",
       "bytes": 104639,
       "sha256": "44669f798064a1c07fab876eae12ae5a2d51de6ca2245ebf8643614dbac3c0c3"
@@ -11424,29 +11451,79 @@
       "sha256": "39b4a3b2a7e897e6acc0ae8842352a9a5097de044693ce1b77e39f937d80c594"
     },
     {
-      "path": "ai-pet-7in1/LICENSE",
-      "bytes": 1505,
-      "sha256": "8e5d3e78866aab27c5eed7f3c9c042a9d9e07d88c94b8c3dfd4681b6e485e519"
+      "path": "character.png",
+      "bytes": 1175558,
+      "sha256": "90e6d4b2fe01e1ead9a02827ac9a9cc249161b4474dc61c37cee9034f72e8ebf"
     },
     {
-      "path": "ai-pet-7in1/LICENSE-ASSETS.md",
-      "bytes": 1750,
-      "sha256": "9d65915e5f6403e2c2c0ed5062c2d8228d28bd79a1e6d60cf308a5110666f52d"
+      "path": "poster.png",
+      "bytes": 96984,
+      "sha256": "e7a205a14c9ca8027b1082fdf00ea1b12b3712ae3d9f37de8c3781996ed08074"
     },
     {
-      "path": "ai-pet-7in1/NOTICE.md",
-      "bytes": 2251,
-      "sha256": "2c7b6db69bf7084fc249d75502f94318a90395ced7e561bc66a20a3160240543"
+      "path": "ai-pet-7in1/gpt/cover.png",
+      "bytes": 985154,
+      "sha256": "67565d91e2b52b3605b78fa016cc00d6f564d2b3b0ecc6e13782fbe0d162096a"
     },
     {
-      "path": "ai-pet-7in1/SOURCE.json",
-      "bytes": 343,
-      "sha256": "c553d5b38281fbd02297b85deb8571e21820ed4da2c1c8a5944cbab47ec9eb51"
+      "path": "ai-pet-7in1/gpt/poster.png",
+      "bytes": 308948,
+      "sha256": "4826c19bb6f771e10bfbbf98b82db50abe8b3a9d3995f12718020d2ad450a2fb"
     },
     {
-      "path": "ai-pet-7in1/ATTRIBUTION.md",
-      "bytes": 726,
-      "sha256": "eeda7a5f69b227de92f30f1107794c6520d0e1f8d2ca49a964c90ff2036fc222"
+      "path": "ai-pet-7in1/claude/cover.png",
+      "bytes": 1062983,
+      "sha256": "a4c3ea49b6914efdca119001521f2860a26418ca4fb18a9184245eb4d080f2bf"
+    },
+    {
+      "path": "ai-pet-7in1/claude/poster.png",
+      "bytes": 341142,
+      "sha256": "1679815e7c457b26075d26e3e6b2858613e0530b176eafafbbdbb44453690b66"
+    },
+    {
+      "path": "ai-pet-7in1/gemini/cover.png",
+      "bytes": 1048002,
+      "sha256": "4bdbeccdb506ce144ba57120e3f84c1f0e22fce3b2d6d20b320c1edd5304ae26"
+    },
+    {
+      "path": "ai-pet-7in1/gemini/poster.png",
+      "bytes": 326430,
+      "sha256": "e018ad0ba494dff4e174319979c355612b8798ec1400522bb6903139aa029c71"
+    },
+    {
+      "path": "ai-pet-7in1/glm/cover.png",
+      "bytes": 922993,
+      "sha256": "ac5f326edfdb60bca34e0cb16bbe24d514706e09e236f686574e23639f8fce07"
+    },
+    {
+      "path": "ai-pet-7in1/glm/poster.png",
+      "bytes": 259924,
+      "sha256": "043c58ff5b0c7e56953fdd2998e06ae379ecdefd955d298b2f437b8af926f0bd"
+    },
+    {
+      "path": "ai-pet-7in1/kimi/cover.png",
+      "bytes": 1065935,
+      "sha256": "30f529ecfa4d54e37a9bffb32a2c1c3b8c03f5a43eba02b9a8f02b964fc5c15f"
+    },
+    {
+      "path": "ai-pet-7in1/kimi/poster.png",
+      "bytes": 313318,
+      "sha256": "612551d4879bc07bc21774e75fbbc14bd5edd1f95cbc5291c91ef534ba95df7c"
+    },
+    {
+      "path": "ai-pet-7in1/grok/cover.png",
+      "bytes": 960027,
+      "sha256": "41f1a20b3bd7dd4e1ed176ec499090d1a6988f971efc7515d728006a2705c41b"
+    },
+    {
+      "path": "ai-pet-7in1/grok/poster.png",
+      "bytes": 334946,
+      "sha256": "50ba557cc59c91cd889c260e8b55af7c98ada05197b21c2f1a9d5b33dbfabdbb"
+    },
+    {
+      "path": "ai-pet-7in1/ARTWORK.md",
+      "bytes": 2211,
+      "sha256": "d4eaa80cac675971d1874c0d0140d6c319a2f074ff1080f6efdeacde8f3d26be"
     }
   ]
 }

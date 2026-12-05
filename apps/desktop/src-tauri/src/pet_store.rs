@@ -27,6 +27,8 @@ pub struct Character {
     pub id: String,
     pub name: String,
     pub thumbnail: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poster: Option<String>,
     pub preview: Option<String>,
     pub canvas: Dimensions,
     pub hit_box: Rect,
@@ -275,6 +277,9 @@ impl PetStore {
                 format!("{}/{}", catalog.pack_id, catalog.resource_version)
             };
             character.thumbnail = format!("{prefix}/{}", character.thumbnail);
+            for poster in character.poster.iter_mut() {
+                *poster = format!("{prefix}/{poster}");
+            }
             for preview in character.preview.iter_mut() {
                 *preview = format!("{prefix}/{preview}");
             }
@@ -517,6 +522,7 @@ fn read_custom_character(root: &Path, dir: &str, id: &str) -> Result<Character, 
         id: id.into(),
         name: manifest.name,
         thumbnail: "poster.png".into(),
+        poster: Some("poster.png".into()),
         preview: None,
         canvas: Dimensions {
             width: CUSTOM_WIDTH,
@@ -634,6 +640,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn snapshot_posters_resolve_in_the_same_pack_as_their_animations() {
+        let store = PetStore::new(PathBuf::new(), PathBuf::new());
+        let snapshot = store.snapshot_assets();
+        for character in &snapshot.characters {
+            let poster = character
+                .poster
+                .as_ref()
+                .expect("bundled front-frame poster");
+            assert!(poster.starts_with("dsh-pet/1/"));
+            assert_ne!(poster, &character.thumbnail);
+        }
+        // Older catalogs do not require this optional presentation field.
+        let mut legacy = serde_json::to_value(&store.catalog.characters[0]).unwrap();
+        legacy.as_object_mut().unwrap().remove("poster");
+        assert!(serde_json::from_value::<Character>(legacy)
+            .unwrap()
+            .poster
+            .is_none());
+    }
+
+    #[test]
     fn resources_install_to_the_user_root_and_repair_missing_files() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join(".deepagent/files/pets");
@@ -717,6 +744,16 @@ mod tests {
         assert_eq!(custom.actions[RUN_ACTION].movement.unwrap().tail_ms, 0);
         assert_eq!(custom.groups[0].actions, vec![RUN_ACTION]);
         assert!(custom.actions.contains_key("原地小憩沉眠"));
+        let snapshot = store.snapshot_assets();
+        let custom_snapshot = snapshot
+            .characters
+            .iter()
+            .find(|c| c.id == "pet-compat01")
+            .unwrap();
+        assert_eq!(
+            custom_snapshot.poster.as_deref(),
+            Some("custom/pet-compat01/poster.png")
+        );
         let changed = PreferencesPatch {
             character_id: Some("gpt".into()),
             ..Default::default()

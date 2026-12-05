@@ -57,7 +57,7 @@
     "tauri": "node scripts/prepare-sidecar.cjs tauri",
     "review": "ocr",
     "prepare:pets": "node scripts/prepare-pet-assets.cjs",
-    "test:pets": "node --test scripts/check-desktop-pet.test.cjs scripts/check-pet-assets.test.cjs",
+    "test:pets": "node --test scripts/check-desktop-pet.test.cjs scripts/check-pet-assets.test.cjs scripts/check-pet-preferences.test.cjs",
     "test:pets:browser": "node scripts/check-pet-settings.browser.cjs"
   },
   "dependencies": {
