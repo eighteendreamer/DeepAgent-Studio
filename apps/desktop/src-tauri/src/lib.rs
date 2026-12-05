@@ -5106,16 +5106,17 @@ async fn active_project(state: State<'_, AppState>) -> Result<Option<String>, St
 }
 
 #[tauri::command]
-fn add_project(state: State<'_, AppState>, path: String) -> Result<ProjectDto, String> {
-    let dto = state
-        .projects
-        .add_project(&path)
-        .map_err(|e| e.to_string())?;
-    state
-        .knowledge
-        .activate_project(std::path::Path::new(&path))
-        .map_err(|e| e.to_string())?;
-    Ok(dto)
+async fn add_project(state: State<'_, AppState>, path: String) -> Result<ProjectDto, String> {
+    let projects = state.projects.clone();
+    let knowledge = state.knowledge.clone();
+    run_blocking(move || {
+        let dto = projects.add_project(&path).map_err(|e| e.to_string())?;
+        knowledge
+            .activate_project(std::path::Path::new(&path))
+            .map_err(|e| e.to_string())?;
+        Ok(dto)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -5211,15 +5212,18 @@ fn rename_project(
 }
 
 #[tauri::command]
-fn set_project_folder(
+async fn set_project_folder(
     state: State<'_, AppState>,
     path: String,
     new_path: String,
 ) -> Result<ProjectDto, String> {
-    state
-        .projects
-        .set_project_folder(&path, &new_path)
-        .map_err(|e| e.to_string())
+    let projects = state.projects.clone();
+    run_blocking(move || {
+        projects
+            .set_project_folder(&path, &new_path)
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]

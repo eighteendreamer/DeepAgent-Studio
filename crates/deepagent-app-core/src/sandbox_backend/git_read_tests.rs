@@ -83,3 +83,54 @@ async fn git_sdk_host_reads_require_direct_backend_and_full_access() {
         }
     }
 }
+
+#[tokio::test]
+async fn git_sdk_p2_writes_do_not_bypass_readonly_or_selected_backend() {
+    let dir = tempfile::tempdir().unwrap();
+    deepagent_workspace::git_sdk::ensure_repository(dir.path()).unwrap();
+    std::fs::write(dir.path().join("file.txt"), "fixture\n").unwrap();
+    for (kind, mode, native) in [
+        (SandboxBackendKind::Direct, SandboxMode::FullAccess, true),
+        (SandboxBackendKind::Direct, SandboxMode::ReadOnly, false),
+        (
+            SandboxBackendKind::Direct,
+            SandboxMode::WorkspaceWrite,
+            false,
+        ),
+        (
+            SandboxBackendKind::Sandboxie,
+            SandboxMode::FullAccess,
+            false,
+        ),
+    ] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let executor = SandboxBackendCommandExecutor::new(
+            Arc::new(RecordedBackend {
+                calls: calls.clone(),
+                kind,
+            }),
+            dir.path(),
+            mode,
+        );
+        assert_eq!(executor.native_git(), native);
+        let before = std::fs::read(dir.path().join(".git/index")).ok();
+        let result = executor
+            .write_git(
+                deepagent_workspace::git_sdk::WriteRequest::Stage {
+                    paths: Some(vec!["file.txt".into()]),
+                },
+                dir.path().to_str().unwrap(),
+            )
+            .await;
+        if mode == SandboxMode::ReadOnly {
+            assert!(result.is_err());
+            assert_eq!(calls.load(Ordering::SeqCst), 0);
+        } else {
+            assert_eq!(calls.load(Ordering::SeqCst), usize::from(!native));
+            assert_eq!(result.unwrap().exit_code, Some(0));
+        }
+        if !native {
+            assert_eq!(std::fs::read(dir.path().join(".git/index")).ok(), before);
+        }
+    }
+}

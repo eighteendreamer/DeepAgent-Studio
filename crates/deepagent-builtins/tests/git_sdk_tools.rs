@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use deepagent_builtins::bash_tool::{CommandExecutor, CommandOutcome, SystemExecutor};
-use deepagent_builtins::git_tools::{GitDiffTool, GitLogTool, GitStatusTool};
+use deepagent_builtins::git_tools::{GitCommitTool, GitDiffTool, GitLogTool, GitStatusTool};
 use deepagent_tools::Tool;
 use serde_json::json;
 use std::{
@@ -128,4 +128,63 @@ fn git_sdk_compatibility_rejects_shell_interpolation() {
         .is_err());
     }
     assert!(Path::new("safe.txt").is_relative());
+}
+
+#[tokio::test]
+async fn git_sdk_p2_commit_tool_needs_no_git_and_keeps_secret_guard() {
+    if let Ok(root) = std::env::var("DEEPAGENT_GIT_P2_TOOL_FIXTURE") {
+        assert!(Command::new("git").arg("--version").output().is_err());
+        let executor: Arc<dyn CommandExecutor> = Arc::new(SystemExecutor);
+        let tool = GitCommitTool::new(Box::new(executor) as Box<dyn CommandExecutor>, &root);
+        let result = tool
+            .invoke(json!({"message":"native \"quoted\" 中文"}))
+            .await
+            .unwrap();
+        assert!(result.ok, "{result:?}");
+        std::fs::write(
+            Path::new(&root).join("secret.txt"),
+            "token=AKIAIOSFODNN7EXAMPLE\n",
+        )
+        .unwrap();
+        let result = tool.invoke(json!({"message":"must refuse"})).await.unwrap();
+        assert!(!result.ok);
+        assert!(!result.value.to_string().contains("AKIAIOSFODNN7EXAMPLE"));
+        let log = GitLogTool::new(SystemExecutor, &root)
+            .invoke(json!({"limit":1}))
+            .await
+            .unwrap();
+        assert!(log.value["stdout"].as_str().unwrap().contains("native"));
+        return;
+    }
+    let root = fixture();
+    for (key, value) in [
+        ("user.name", "Tool Fixture"),
+        ("user.email", "fixture@example.invalid"),
+        ("commit.gpgsign", "false"),
+        ("core.hooksPath", "disabled-fixture-hooks"),
+    ] {
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(root.path())
+            .args(["config", key, value])
+            .status()
+            .unwrap()
+            .success());
+    }
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "git_sdk_p2_commit_tool_needs_no_git_and_keeps_secret_guard",
+            "--nocapture",
+        ])
+        .env("DEEPAGENT_GIT_P2_TOOL_FIXTURE", root.path())
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

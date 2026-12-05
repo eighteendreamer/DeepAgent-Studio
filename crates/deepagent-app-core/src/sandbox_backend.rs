@@ -597,6 +597,28 @@ impl SandboxBackendCommandExecutor {
 
 #[async_trait]
 impl CommandExecutor for SandboxBackendCommandExecutor {
+    fn native_git(&self) -> bool {
+        self.backend.capabilities().kind == SandboxBackendKind::Direct
+            && self.current_mode() == SandboxMode::FullAccess
+    }
+    async fn write_git(
+        &self,
+        request: deepagent_workspace::git_sdk::WriteRequest,
+        cwd: &str,
+    ) -> Result<CommandOutcome> {
+        if self.native_git() {
+            return SystemExecutor.write_git(request, cwd).await;
+        }
+        if self.current_mode() == SandboxMode::ReadOnly {
+            return Err(CoreError::invalid(
+                "Git writes are disabled in read-only mode",
+            ));
+        }
+        let command = request
+            .command()
+            .map_err(|e| CoreError::invalid(e.to_string()))?;
+        self.run(&command, cwd).await
+    }
     async fn read_git(
         &self,
         request: deepagent_workspace::git_sdk::ReadRequest,

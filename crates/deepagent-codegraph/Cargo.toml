@@ -9,6 +9,7 @@ description = "Native Rust code-graph engine: tree-sitter extraction, SQLite (+F
 
 [dependencies]
 deepagent-core.workspace = true
+deepagent-workspace.workspace = true
 # SQLite via the workspace `bundled` build. FTS5 ships compiled into the
 # bundled SQLite (libsqlite3-sys bundled defines SQLITE_ENABLE_FTS5), so the
 # `nodes_fts` virtual table works at the SQL level with no extra feature flag.

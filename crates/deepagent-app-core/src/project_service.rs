@@ -80,6 +80,7 @@ impl ProjectService {
         }
         let mut reg = self.load()?;
         if !reg.paths.iter().any(|p| p == &norm) {
+            initialize_project_repository(&norm)?;
             reg.paths.push(norm.clone());
         }
         reg.active = Some(norm.clone());
@@ -219,6 +220,7 @@ impl ProjectService {
                 "project '{target}' is already registered"
             )));
         }
+        initialize_project_repository(&target)?;
         let moved = EventStore::new(&self.db).move_project_sessions(path, &target)?;
         tracing::info!(old = %path, new = %target, moved, "project folder re-bound");
         for registered in reg.paths.iter_mut() {
@@ -317,6 +319,20 @@ fn display_name_from_registry(path: &str, reg: &ProjectRegistry) -> String {
         .filter(|name| !name.trim().is_empty())
         .cloned()
         .unwrap_or_else(|| folder_name(path))
+}
+
+fn initialize_project_repository(path: &str) -> Result<()> {
+    // Registry entries also represent historical/offline paths. Do not create
+    // directories for them; real newly opened folders are initialized now.
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => {
+            deepagent_workspace::git_sdk::ensure_repository(Path::new(path))
+                .map_err(|e| CoreError::other(format!("initialize project repository: {e}")))
+        }
+        Ok(_) => Err(CoreError::invalid("project path is not a directory")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(CoreError::other(format!("inspect project directory: {e}"))),
+    }
 }
 
 #[cfg(test)]

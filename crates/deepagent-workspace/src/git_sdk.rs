@@ -7,13 +7,19 @@ mod history;
 mod ranges;
 mod requests;
 mod types;
+mod writes;
 pub use ranges::{Comparison, RangeCommit};
 pub use requests::ReadRequest;
 pub use types::{Branch, ChangedFile, Commit, DiffScope, DiffText, Head, Worktree};
+pub use writes::{ensure_repository, WriteRequest};
 
 use git2::{BranchType, Delta, Diff, DiffOptions, Error, Oid, Patch, Repository, Status};
 
 const MAX_FILE_BYTES: i64 = 8 * 1024 * 1024;
+
+pub fn library_version() -> (u32, u32, u32) {
+    git2::Version::get().libgit2_version()
+}
 
 pub struct GitRepository {
     repo: Repository,

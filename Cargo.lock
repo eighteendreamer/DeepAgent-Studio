@@ -2282,6 +2282,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "deepagent-core",
+ "deepagent-workspace",
  "ignore",
  "notify",
  "rusqlite",
@@ -2786,6 +2787,8 @@ name = "deepagent-workspace"
 version = "0.1.0"
 dependencies = [
  "deepagent-core",
+ "deepagent-security",
+ "fs2",
  "git2",
  "serde",
  "serde_json",

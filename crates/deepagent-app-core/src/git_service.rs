@@ -2,8 +2,8 @@
 //!
 //! This is the UI-facing Git boundary for branch chips, changes panels, branch
 //! comparison, and lightweight multi-project commit/upload flows.
-//! Reads use the shared SDK boundary; writes retain their existing controlled
-//! CLI path until the write/credentials phase of the migration.
+//! Local file/branch writes and reads use the shared SDK boundary. Hunk apply
+//! and network operations retain their controlled compatibility path.
 
 mod reads;
 
@@ -161,40 +161,23 @@ impl GitService {
         self.sdk_commit_diff(project_path, commit, file_path)
     }
 
-    /// Stage one or more paths.
+    /// Stage literal paths using the native repository backend.
     pub fn stage(&self, project_path: &str, files: &[String]) -> Result<GitOperationResultDto> {
-        let Some(repo_root) = repo_root(project_path) else {
-            return Ok(operation_failure("git add", "not a git repository"));
-        };
-        if files.is_empty() {
-            return Ok(operation_failure("git add", "no files selected"));
-        }
-        let mut args = vec!["add".to_string(), "--".to_string()];
-        args.extend(files.iter().cloned());
-        Ok(run_git_operation(&repo_root, args))
+        Ok(native_operation(
+            project_path,
+            deepagent_workspace::git_sdk::WriteRequest::Stage {
+                paths: Some(files.to_vec()),
+            },
+        ))
     }
 
-    /// Unstage one or more paths.
     pub fn unstage(&self, project_path: &str, files: &[String]) -> Result<GitOperationResultDto> {
-        let Some(repo_root) = repo_root(project_path) else {
-            return Ok(operation_failure(
-                "git restore --staged",
-                "not a git repository",
-            ));
-        };
-        if files.is_empty() {
-            return Ok(operation_failure(
-                "git restore --staged",
-                "no files selected",
-            ));
-        }
-        let mut args = vec![
-            "restore".to_string(),
-            "--staged".to_string(),
-            "--".to_string(),
-        ];
-        args.extend(files.iter().cloned());
-        Ok(run_git_operation(&repo_root, args))
+        Ok(native_operation(
+            project_path,
+            deepagent_workspace::git_sdk::WriteRequest::Unstage {
+                paths: files.to_vec(),
+            },
+        ))
     }
 
     /// Apply one unified diff hunk to the index. When `staged` is false this
@@ -246,149 +229,51 @@ impl GitService {
         Ok(run_git_operation_with_stdin(&repo_root, args, patch))
     }
 
-    /// Switch to an existing local branch, or create a tracking branch for a
-    /// remote branch. This intentionally never uses force checkout.
+    /// Native safe checkout; never forces dirty files or another worktree's branch.
     pub fn checkout_branch(
         &self,
         project_path: &str,
         branch: &str,
     ) -> Result<GitOperationResultDto> {
-        let branch = branch.trim();
-        let Some(repo_root) = repo_root(project_path) else {
-            return Ok(operation_failure("git switch", "not a git repository"));
-        };
-        if branch.is_empty() {
-            return Ok(operation_failure("git switch", "branch must not be empty"));
-        }
-        let status = self.status_for(project_path);
-        if status.merge_state {
-            return Ok(operation_failure(
-                "git switch",
-                "finish or abort the active merge before switching branches",
-            ));
-        }
-        if status.rebase_state.is_some() {
-            return Ok(operation_failure(
-                "git switch",
-                "finish or abort the active rebase before switching branches",
-            ));
-        }
-        let normalized = normalize_branch_ref(branch);
-        if !ref_exists(&repo_root, &normalized) {
-            return Ok(operation_failure("git switch", "branch does not exist"));
-        }
-        if normalized.starts_with("refs/remotes/") || remote_branch_exists(&repo_root, &normalized)
-        {
-            let remote_ref = if normalized.starts_with("refs/remotes/") {
-                normalized.trim_start_matches("refs/remotes/").to_string()
-            } else {
-                normalized.to_string()
-            };
-            let Some(local_branch) = local_branch_for_remote_ref(&remote_ref) else {
-                return Ok(operation_failure(
-                    "git switch --track",
-                    "remote branch name is invalid",
-                ));
-            };
-            if ref_exists(&repo_root, &format!("refs/heads/{local_branch}")) {
-                return Ok(run_git_operation(
-                    &repo_root,
-                    vec!["switch".to_string(), local_branch.to_string()],
-                ));
-            }
-            return Ok(run_git_operation(
-                &repo_root,
-                vec![
-                    "switch".to_string(),
-                    "--track".to_string(),
-                    "-c".to_string(),
-                    local_branch.to_string(),
-                    remote_ref,
-                ],
-            ));
-        }
-        Ok(run_git_operation(
-            &repo_root,
-            vec!["switch".to_string(), normalized],
+        Ok(native_operation(
+            project_path,
+            deepagent_workspace::git_sdk::WriteRequest::Switch {
+                branch: branch.into(),
+                start: None,
+                create: false,
+            },
         ))
     }
 
-    /// Create a local branch at `start_point` and switch to it. The branch name
-    /// is validated by Git before any mutation happens.
     pub fn create_branch(
         &self,
         project_path: &str,
         name: &str,
         start_point: Option<&str>,
     ) -> Result<GitOperationResultDto> {
-        let name = name.trim();
-        let start_point = start_point.and_then(empty_to_none);
-        let Some(repo_root) = repo_root(project_path) else {
-            return Ok(operation_failure("git switch -c", "not a git repository"));
-        };
-        if name.is_empty() {
-            return Ok(operation_failure(
-                "git switch -c",
-                "branch name must not be empty",
-            ));
-        }
-        if !valid_branch_name(&repo_root, name) {
-            return Ok(operation_failure("git switch -c", "invalid branch name"));
-        }
-        if ref_exists(&repo_root, name) || ref_exists(&repo_root, &format!("refs/heads/{name}")) {
-            return Ok(operation_failure("git switch -c", "branch already exists"));
-        }
-        let status = self.status_for(project_path);
-        if status.merge_state {
-            return Ok(operation_failure(
-                "git switch -c",
-                "finish or abort the active merge before creating a branch",
-            ));
-        }
-        if status.rebase_state.is_some() {
-            return Ok(operation_failure(
-                "git switch -c",
-                "finish or abort the active rebase before creating a branch",
-            ));
-        }
-        let mut args = vec!["switch".to_string(), "-c".to_string(), name.to_string()];
-        if let Some(start) = start_point {
-            let start = normalize_branch_ref(&start);
-            if !ref_exists(&repo_root, &start) {
-                return Ok(operation_failure(
-                    "git switch -c",
-                    "start point does not exist",
-                ));
-            }
-            args.push(start);
-        }
-        Ok(run_git_operation(&repo_root, args))
+        Ok(native_operation(
+            project_path,
+            deepagent_workspace::git_sdk::WriteRequest::Switch {
+                branch: name.into(),
+                start: start_point.map(str::to_owned),
+                create: true,
+            },
+        ))
     }
 
-    /// Create a local commit from the current index. The UI is responsible for
-    /// user confirmation before invoking this operation.
     pub fn commit(
         &self,
         project_path: &str,
         message: &str,
         files: Option<&[String]>,
     ) -> Result<GitOperationResultDto> {
-        let Some(repo_root) = repo_root(project_path) else {
-            return Ok(operation_failure("git commit", "not a git repository"));
-        };
-        let message = message.trim();
-        if message.is_empty() {
-            return Ok(operation_failure(
-                "git commit",
-                "commit message must not be empty",
-            ));
-        }
-        let mut args = vec!["commit".to_string(), "-m".to_string(), message.to_string()];
-        if let Some(files) = files.filter(|files| !files.is_empty()) {
-            args.push("--".to_string());
-            args.extend(files.iter().cloned());
-        }
-        Ok(run_git_operation(&repo_root, args))
+        Ok(native_operation(
+            project_path,
+            deepagent_workspace::git_sdk::WriteRequest::Commit {
+                message: message.trim().into(),
+                paths: files.filter(|p| !p.is_empty()).map(<[String]>::to_vec),
+            },
+        ))
     }
 
     /// Produce a commit-message draft from staged changes, falling back to the
@@ -1011,7 +896,10 @@ impl GitService {
             let Some(repo_root) = repo_root(&target.project_path) else {
                 return batch_result_failure(&target.project_path, branch, "not a git repository");
             };
-            let stage = run_git_operation(&repo_root, vec!["add".to_string(), "-A".to_string()]);
+            let stage = native_operation(
+                &repo_root.to_string_lossy(),
+                deepagent_workspace::git_sdk::WriteRequest::Stage { paths: None },
+            );
             if !stage.ok {
                 return GitBatchProjectResultDto {
                     project_path: target.project_path.clone(),
@@ -1146,32 +1034,6 @@ fn ref_exists(repo_root: &Path, name: &str) -> bool {
         .ok()
         .flatten()
         .is_some_and(|repo| repo.has_commit(name))
-}
-
-fn remote_branch_exists(repo_root: &Path, name: &str) -> bool {
-    let name = name.trim();
-    if name.is_empty() || name.starts_with("refs/remotes/") {
-        return false;
-    }
-    ref_exists(repo_root, &format!("refs/remotes/{name}"))
-}
-
-fn valid_branch_name(_repo_root: &Path, name: &str) -> bool {
-    deepagent_workspace::git_sdk::GitRepository::valid_branch_name(name)
-}
-
-fn normalize_branch_ref(name: &str) -> String {
-    let name = name.trim();
-    name.strip_prefix("refs/heads/").unwrap_or(name).to_string()
-}
-
-fn local_branch_for_remote_ref(remote_ref: &str) -> Option<&str> {
-    let short = remote_ref
-        .trim()
-        .strip_prefix("refs/remotes/")
-        .unwrap_or(remote_ref.trim());
-    let (_, branch) = short.split_once('/')?;
-    (!branch.is_empty()).then_some(branch)
 }
 
 fn safe_repo_file_path(repo_root: &Path, file_path: &str) -> Option<PathBuf> {
@@ -1385,6 +1247,22 @@ fn configure_command(cmd: &mut Command, program: &str) {
         .arg(format!("core.hooksPath={DISABLED_HOOKS_PATH}"))
         .arg("-c")
         .arg("core.fsmonitor=");
+}
+
+fn native_operation(
+    path: &str,
+    request: deepagent_workspace::git_sdk::WriteRequest,
+) -> GitOperationResultDto {
+    let command = request.display_command();
+    match request.execute(Path::new(path)) {
+        Ok(stdout) => GitOperationResultDto {
+            ok: true,
+            command,
+            stdout,
+            stderr: String::new(),
+        },
+        Err(error) => operation_failure(&command, &error.to_string()),
+    }
 }
 
 fn run_git_operation(repo_root: &Path, args: Vec<String>) -> GitOperationResultDto {
@@ -2149,26 +2027,6 @@ mod tests {
         assert_eq!(remote.as_deref(), Some("origin"));
         assert_eq!(branch.as_deref(), Some("feature/git-workbench"));
         assert!(parse_upstream("main").is_none());
-    }
-
-    #[test]
-    fn normalizes_local_branch_refs_for_switch() {
-        assert_eq!(
-            normalize_branch_ref("refs/heads/feature/git"),
-            "feature/git"
-        );
-        assert_eq!(normalize_branch_ref("origin/main"), "origin/main");
-        assert_eq!(normalize_branch_ref("  main  "), "main");
-    }
-
-    #[test]
-    fn derives_local_branch_name_from_remote_ref() {
-        assert_eq!(local_branch_for_remote_ref("origin/main"), Some("main"));
-        assert_eq!(
-            local_branch_for_remote_ref("refs/remotes/upstream/feature/git"),
-            Some("feature/git")
-        );
-        assert_eq!(local_branch_for_remote_ref("origin"), None);
     }
 
     #[test]

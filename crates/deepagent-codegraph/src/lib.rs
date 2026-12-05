@@ -29,7 +29,6 @@ pub mod types;
 pub mod watcher;
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use deepagent_core::error::{CoreError, Result};
@@ -477,34 +476,12 @@ fn current_timestamp() -> i64 {
         .unwrap_or(0)
 }
 
-/// Resolve the git HEAD commit for `root` via `git rev-parse HEAD`.
-///
-/// Returns `None` when git is unavailable, the directory is not a repository,
-/// or the command fails for any reason (graceful degradation).
+/// Resolve the Git HEAD with the same SDK boundary as the workbench.
 fn git_head_commit(root: &Path) -> Option<String> {
-    let mut command = Command::new("git");
-    hide_command_window(&mut command);
-    let output = command
-        .arg("rev-parse")
-        .arg("HEAD")
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let hash = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    (!hash.is_empty()).then_some(hash)
+    let repo = deepagent_workspace::git_sdk::GitRepository::discover(root).ok()??;
+    repo.log_summaries(1)
+        .ok()?
+        .into_iter()
+        .next()
+        .map(|c| c.full_hash)
 }
-
-/// Suppress the console window git would otherwise flash on Windows.
-#[cfg(target_os = "windows")]
-fn hide_command_window(command: &mut Command) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    command.creation_flags(CREATE_NO_WINDOW);
-}
-
-/// No-op on non-Windows platforms.
-#[cfg(not(target_os = "windows"))]
-fn hide_command_window(_command: &mut Command) {}

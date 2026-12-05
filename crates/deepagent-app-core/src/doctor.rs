@@ -232,32 +232,8 @@ async fn check_network() -> DiagnosticResult {
 }
 
 fn check_git() -> DiagnosticResult {
-    let mut cmd = Command::new("git");
-    cmd.arg("--version");
-    configure_hidden_process(&mut cmd);
-    match cmd.output() {
-        Ok(output) if output.status.success() => {
-            let version = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            DiagnosticResult::ok(
-                "Git",
-                if version.is_empty() {
-                    "available".into()
-                } else {
-                    version
-                },
-            )
-        }
-        Ok(output) => DiagnosticResult::error(
-            "Git",
-            format!("git --version exited with {}", output.status),
-            "Install Git and ensure it is available on PATH.",
-        ),
-        Err(e) => DiagnosticResult::error(
-            "Git",
-            format!("git executable was not found or could not run: {e}"),
-            "Install Git and ensure it is available on PATH.",
-        ),
-    }
+    let version = deepagent_workspace::git_sdk::library_version();
+    DiagnosticResult::ok("Git", format!("Built-in libgit2 {}.{}.{}; external Git is optional for native local operations (remote CLI compatibility, worktree lifecycle and hooks may still need it)", version.0, version.1, version.2))
 }
 
 fn check_workspace_permissions(root: &Path) -> DiagnosticResult {

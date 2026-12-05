@@ -123,6 +123,16 @@ impl RuntimeCommandExecutor {
 
 #[async_trait]
 impl deepagent_builtins::bash_tool::CommandExecutor for RuntimeCommandExecutor {
+    fn native_git(&self) -> bool {
+        self.inner.native_git()
+    }
+    async fn write_git(
+        &self,
+        request: deepagent_workspace::git_sdk::WriteRequest,
+        cwd: &str,
+    ) -> Result<deepagent_builtins::bash_tool::CommandOutcome> {
+        self.inner.write_git(request, cwd).await
+    }
     async fn read_git(
         &self,
         request: deepagent_workspace::git_sdk::ReadRequest,

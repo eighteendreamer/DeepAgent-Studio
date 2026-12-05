@@ -30,6 +30,21 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 /// Executes a shell command, returning (exit_code, stdout, stderr).
 #[async_trait]
 pub trait CommandExecutor: Send + Sync {
+    /// Only explicit host executors may opt into native repository writes.
+    fn native_git(&self) -> bool {
+        false
+    }
+    /// Dispatch a typed mutation without changing the executor's host/remote boundary.
+    async fn write_git(
+        &self,
+        request: deepagent_workspace::git_sdk::WriteRequest,
+        cwd: &str,
+    ) -> Result<CommandOutcome> {
+        let command = request
+            .command()
+            .map_err(|e| deepagent_core::CoreError::invalid(e.to_string()))?;
+        self.run(&command, cwd).await
+    }
     /// Retain the executor's isolation/remote boundary by default. Only an
     /// executor that explicitly owns host access may select the native SDK.
     async fn read_git(
@@ -187,6 +202,16 @@ pub struct CommandOutcome {
 /// can be substituted into the generic bash/git tool constructors.
 #[async_trait]
 impl CommandExecutor for Box<dyn CommandExecutor> {
+    fn native_git(&self) -> bool {
+        self.as_ref().native_git()
+    }
+    async fn write_git(
+        &self,
+        request: deepagent_workspace::git_sdk::WriteRequest,
+        cwd: &str,
+    ) -> Result<CommandOutcome> {
+        self.as_ref().write_git(request, cwd).await
+    }
     async fn read_git(
         &self,
         request: deepagent_workspace::git_sdk::ReadRequest,
@@ -258,6 +283,16 @@ impl CommandExecutor for Box<dyn CommandExecutor> {
 
 #[async_trait]
 impl CommandExecutor for std::sync::Arc<dyn CommandExecutor> {
+    fn native_git(&self) -> bool {
+        self.as_ref().native_git()
+    }
+    async fn write_git(
+        &self,
+        request: deepagent_workspace::git_sdk::WriteRequest,
+        cwd: &str,
+    ) -> Result<CommandOutcome> {
+        self.as_ref().write_git(request, cwd).await
+    }
     async fn read_git(
         &self,
         request: deepagent_workspace::git_sdk::ReadRequest,
@@ -333,6 +368,40 @@ pub struct SystemExecutor;
 
 #[async_trait]
 impl CommandExecutor for SystemExecutor {
+    fn native_git(&self) -> bool {
+        true
+    }
+    async fn write_git(
+        &self,
+        request: deepagent_workspace::git_sdk::WriteRequest,
+        cwd: &str,
+    ) -> Result<CommandOutcome> {
+        static WRITERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+        let permit = WRITERS
+            .acquire()
+            .await
+            .map_err(|e| deepagent_core::CoreError::other(e.to_string()))?;
+        let root = PathBuf::from(cwd);
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            // Domain failures remain observable tool results, including missing
+            // identity, unsupported hooks/signing and an index held by Git.
+            match request.execute(&root) {
+                Ok(stdout) => CommandOutcome {
+                    exit_code: Some(0),
+                    stdout,
+                    stderr: String::new(),
+                },
+                Err(error) => CommandOutcome {
+                    exit_code: Some(1),
+                    stdout: String::new(),
+                    stderr: error.to_string(),
+                },
+            }
+        })
+        .await
+        .map_err(|e| deepagent_core::CoreError::other(format!("Git SDK writer failed: {e}")))
+    }
     async fn read_git(
         &self,
         request: deepagent_workspace::git_sdk::ReadRequest,

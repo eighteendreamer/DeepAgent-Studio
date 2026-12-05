@@ -3,7 +3,8 @@
 //! Read-only inspection tools (`git_status`, `git_diff`, `git_log`) and one
 //! workspace-mutating tool (`git_commit`). Read queries go through a typed
 //! [`CommandExecutor`] seam: the host executor uses the shared Rust SDK, while
-//! remote/confined executors retain their own transport. Commit is unchanged.
+//! remote/confined executors retain their own transport. Host commits also
+//! use the SDK and preserve the shared secret/identity/hook policy.
 //!
 //! Safety model:
 //! - `git_status` / `git_diff` / `git_log` are [`RiskLevel::Safe`], read-only.
@@ -21,7 +22,7 @@ use deepagent_tools::permission::{Permission, PermissionSet, RiskLevel};
 use deepagent_tools::{Tool, ToolDescriptor, ToolOutput};
 
 use crate::bash_tool::CommandExecutor;
-use deepagent_workspace::git_sdk::ReadRequest;
+use deepagent_workspace::git_sdk::{ReadRequest, WriteRequest};
 
 /// Cap on captured output bytes per git tool (keeps diffs/logs bounded).
 const MAX_OUTPUT_BYTES: usize = 16_000;
@@ -258,9 +259,8 @@ impl<E: CommandExecutor> Tool for GitCommitTool<E> {
         if message.is_empty() {
             return Ok(ToolOutput::failure("commit message must not be empty"));
         }
-        // Reject embedded double-quotes to avoid shell-escaping pitfalls; the
-        // model can rephrase. Newlines are fine inside the quoted argument.
-        if message.contains('"') {
+        // Native writes do not interpolate messages into a shell.
+        if !self.executor.native_git() && message.contains('"') {
             return Ok(ToolOutput::failure(
                 "commit message must not contain a double-quote character",
             ));
@@ -271,7 +271,10 @@ impl<E: CommandExecutor> Tool for GitCommitTool<E> {
 
         if all {
             // Stage everything first (best-effort; report failure if it errors).
-            let add = self.executor.run("git add -A", &self.cwd).await;
+            let add = self
+                .executor
+                .write_git(WriteRequest::Stage { paths: None }, &self.cwd)
+                .await;
             if let Ok(o) = &add {
                 if o.exit_code != Some(0) {
                     return Ok(ToolOutput {
@@ -296,38 +299,72 @@ impl<E: CommandExecutor> Tool for GitCommitTool<E> {
         // High-severity findings block (masked, never echoing the value) to keep
         // false positives from locking out legitimate commits; the agent is told
         // to remove the secret or unstage the file and retry.
-        if let Ok(diff) = self.executor.run("git diff --staged", &self.cwd).await {
-            if diff.exit_code == Some(0) {
-                let findings = deepagent_security::SecretScanner::default().scan(&diff.stdout);
-                let blocking: Vec<&deepagent_security::SecretFinding> = findings
-                    .iter()
-                    .filter(|finding| finding.severity >= deepagent_security::Severity::High)
-                    .collect();
-                if !blocking.is_empty() {
-                    return Ok(ToolOutput {
-                        client_metadata: None,
-                        content: Vec::new(),
-                        ok: false,
-                        value: serde_json::json!({
-                            "error": "refusing to commit: potential secret(s) detected in staged changes",
-                            "findings": blocking
-                                .iter()
-                                .map(|finding| serde_json::json!({
-                                    "rule": finding.rule,
-                                    "line": finding.line,
-                                    "masked": finding.masked,
-                                }))
-                                .collect::<Vec<_>>(),
-                            "hint": "remove the secret (or unstage that file) and retry the commit",
-                        }),
-                        truncated: false,
-                    });
-                }
-            }
+        // The native writer scans the exact commit tree with a bounded,
+        // fail-closed scan. Compatibility executors retain this guard.
+        if self.executor.native_git() {
+            let request = WriteRequest::Commit {
+                message: message.into(),
+                paths: None,
+            };
+            return command_result(
+                self.executor.write_git(request.clone(), &self.cwd).await,
+                &request.display_command(),
+            );
+        }
+        let diff = self
+            .executor
+            .read_git(
+                ReadRequest::Diff {
+                    staged: true,
+                    path: None,
+                },
+                &self.cwd,
+            )
+            .await?;
+        if diff.exit_code != Some(0) || diff.stdout.contains("output truncated") {
+            return Ok(ToolOutput::failure(
+                "cannot completely inspect staged changes; commit refused",
+            ));
+        }
+        let findings = deepagent_security::SecretScanner::default().scan(&diff.stdout);
+        let blocking: Vec<&deepagent_security::SecretFinding> = findings
+            .iter()
+            .filter(|finding| finding.severity >= deepagent_security::Severity::High)
+            .collect();
+        if !blocking.is_empty() {
+            return Ok(ToolOutput {
+                client_metadata: None,
+                content: Vec::new(),
+                ok: false,
+                value: serde_json::json!({
+                    "error": "refusing to commit: potential secret(s) detected in staged changes",
+                    "findings": blocking
+                        .iter()
+                        .map(|finding| serde_json::json!({
+                            "rule": finding.rule,
+                            "line": finding.line,
+                            "masked": finding.masked,
+                        }))
+                        .collect::<Vec<_>>(),
+                    "hint": "remove the secret (or unstage that file) and retry the commit",
+                }),
+                truncated: false,
+            });
         }
 
         let command = format!("git commit -m \"{message}\"");
-        command_result(self.executor.run(&command, &self.cwd).await, &command)
+        command_result(
+            self.executor
+                .write_git(
+                    WriteRequest::Commit {
+                        message: message.into(),
+                        paths: None,
+                    },
+                    &self.cwd,
+                )
+                .await,
+            &command,
+        )
     }
 }
 
