@@ -2688,6 +2688,7 @@ export interface GitIntegrationEntry {
   id: string; origin_run: string; inputs: string[]; state: string; error: string | null;
   candidate: { name: string; path: string; branch: string; baseline: string; revision: string; inputs: string[] } | null;
   attempts: string[];
+  frozen?: { id: string; branch: string; baseline: string; inputs: string[] } | null;
 }
 export interface GitRecoveryStatus {
   checkout: { branch: string; previous: string; target: string } | null;

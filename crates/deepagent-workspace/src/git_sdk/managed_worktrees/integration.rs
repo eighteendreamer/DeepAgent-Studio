@@ -17,6 +17,23 @@ impl ManagedWorktrees {
         name: &str,
         inputs: &[String],
     ) -> Result<IntegrationCandidate, Error> {
+        self.prepare_candidate(name, inputs, None)
+    }
+
+    pub fn prepare_frozen_integration(
+        &self,
+        name: &str,
+        frozen: &FrozenIntegration,
+    ) -> Result<IntegrationCandidate, Error> {
+        self.prepare_candidate(name, &frozen.inputs, Some(frozen))
+    }
+
+    fn prepare_candidate(
+        &self,
+        name: &str,
+        inputs: &[String],
+        frozen: Option<&FrozenIntegration>,
+    ) -> Result<IntegrationCandidate, Error> {
         if inputs.is_empty() || inputs.len() > 128 {
             return Err(Error::from_str(
                 "integration requires 1..128 published outputs",
@@ -26,6 +43,9 @@ impl ManagedWorktrees {
         let (repository, operation) = self.operation()?;
         let repo = &repository.repo;
         let _lock = operation.lock(repo)?;
+        if let Some(frozen) = frozen {
+            frozen.validate(repo)?;
+        }
         super::super::network::clean_checkout(&repository)
             .map_err(|e| Error::from_str(&e.to_string()))?;
         writes::ensure_commit_policy(repo)?;
@@ -37,7 +57,7 @@ impl ManagedWorktrees {
             operation.check()?;
             let oid = Oid::from_str(input)?;
             // Require a still-pinned immutable publication, not an arbitrary object.
-            let mut published = false;
+            let mut published = frozen.is_some();
             for reference in repo.references_glob("refs/deepagent/dag-output/*")? {
                 if reference?.target() == Some(oid) {
                     published = true;

@@ -33,6 +33,10 @@ pub struct WorktreeOutput {
 /// Provisions and tears down isolated worktrees.
 #[async_trait]
 pub trait WorktreeProvider: Send + Sync {
+    /// Freeze the plan baseline before any scheduling or provisioning starts.
+    async fn freeze_baseline(&self) -> Result<()> {
+        Ok(())
+    }
     /// Create an isolated worktree named `name`. Must fail if a worktree with
     /// that name already exists (prevents two agents sharing one).
     async fn create(&self, name: &str) -> Result<Worktree>;
@@ -61,7 +65,7 @@ pub trait WorktreeProvider: Send + Sync {
 pub struct GitWorktrees {
     sdk: deepagent_workspace::git_sdk::ManagedWorktrees,
     timeout: Duration,
-    baseline: Arc<tokio::sync::OnceCell<String>>,
+    baseline: Arc<tokio::sync::OnceCell<deepagent_workspace::git_sdk::WorktreeBaseline>>,
     gate: Arc<tokio::sync::Mutex<()>>,
     leases:
         Arc<Mutex<std::collections::HashMap<String, deepagent_workspace::git_sdk::ExecutionLease>>>,
@@ -113,15 +117,23 @@ impl GitWorktrees {
     }
 
     async fn baseline(&self) -> Result<&str> {
-        self.baseline
-            .get_or_try_init(|| self.worker(|sdk| sdk.baseline()))
+        self.baseline_state()
             .await
-            .map(String::as_str)
+            .map(|state| state.revision.as_str())
+    }
+
+    pub async fn baseline_state(&self) -> Result<&deepagent_workspace::git_sdk::WorktreeBaseline> {
+        self.baseline
+            .get_or_try_init(|| self.worker(|sdk| sdk.baseline_state()))
+            .await
     }
 }
 
 #[async_trait]
 impl WorktreeProvider for GitWorktrees {
+    async fn freeze_baseline(&self) -> Result<()> {
+        self.baseline().await.map(|_| ())
+    }
     async fn create(&self, name: &str) -> Result<Worktree> {
         self.create_from(name, &[]).await
     }

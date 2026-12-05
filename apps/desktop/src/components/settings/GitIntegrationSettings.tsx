@@ -43,6 +43,7 @@ export function GitIntegrationSettings({ path }: { path: string }) {
           {["merged", "abandoned"].includes(row.state) && row.attempts.length > 0 && <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirmation({ title: "清理临时合并目录", detail: "只清理此任务未修改的候选目录；源成果会保留。", run: () => gitIntegrationAction(path, row.id, "cleanup") })}>清理候选</Button>}
           {["merged", "abandoned"].includes(row.state) && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void execute(async () => { await gitIntegrationAction(path, row.id, "archive"); })}>归档</Button>}
         </div>
+        {row.frozen && <div className="mt-1 flex min-w-0 items-center gap-2 text-xs text-text-secondary"><span className="truncate">目标：{row.frozen.branch.replace(/^refs\/heads\//, "")}</span><span className="shrink-0">{row.frozen.inputs.length} 项成果</span></div>}
         {row.error && <p className="mt-1 break-words text-red-600">{row.error}</p>}
       </div>)}
     </div>

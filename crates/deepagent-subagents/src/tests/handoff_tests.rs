@@ -127,6 +127,20 @@ async fn frozen_baseline_does_not_import_later_parent_commits() {
 }
 
 #[tokio::test]
+async fn p3_baseline_can_be_frozen_before_any_worktree_is_provisioned() {
+    let (_temp, root, provider) = fixture();
+    provider.freeze_baseline().await.unwrap();
+    std::fs::write(root.join("later.txt"), "later main commit\n").unwrap();
+    git(&root, &["add", "."]);
+    git(
+        &root,
+        &["commit", "-m", "main advanced while dispatch was queued"],
+    );
+    let first = provider.create("first_after_dispatch").await.unwrap();
+    assert!(!Path::new(&first.path).join("later.txt").exists());
+}
+
+#[tokio::test]
 async fn explicit_cleanup_failure_keeps_worktree_and_snapshot_ref() {
     let (_temp, root, provider) = fixture();
     let source = provider.create("locked_source").await.unwrap();

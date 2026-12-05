@@ -10,10 +10,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod frozen;
 mod integration;
 mod recovery;
 mod sessions;
 mod snapshots;
+pub use frozen::FrozenIntegration;
 pub use integration::IntegrationCandidate;
 pub use recovery::ExecutionLease;
 pub use sessions::{
@@ -27,6 +29,12 @@ pub struct ManagedWorktrees {
     root: PathBuf,
     base: PathBuf,
     timeout: Duration,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorktreeBaseline {
+    pub branch: Option<String>,
+    pub revision: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -146,9 +154,22 @@ impl ManagedWorktrees {
     }
 
     pub fn baseline(&self) -> Result<String, Error> {
-        let (repository, _) = self.operation()?;
-        let revision = repository.repo.head()?.peel_to_commit()?.id().to_string();
-        Ok(revision)
+        self.baseline_state().map(|state| state.revision)
+    }
+
+    pub fn baseline_state(&self) -> Result<WorktreeBaseline, Error> {
+        let (repository, operation) = self.operation()?;
+        let _lock = operation.lock(&repository.repo)?;
+        let head = repository.repo.head()?;
+        let revision = head.peel_to_commit()?.id().to_string();
+        Ok(WorktreeBaseline {
+            branch: if head.is_branch() {
+                Some(head.name()?.into())
+            } else {
+                None
+            },
+            revision,
+        })
     }
 
     pub fn create(&self, name: &str, baseline: &str, inputs: &[String]) -> Result<PathBuf, Error> {

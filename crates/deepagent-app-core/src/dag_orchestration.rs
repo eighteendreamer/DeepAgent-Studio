@@ -122,8 +122,9 @@ impl ChatPlanExecutor {
 #[async_trait]
 impl deepagent_builtins::PlanExecutor for ChatPlanExecutor {
     async fn execute_plan(&self, goal: String) -> Result<deepagent_builtins::PlanExecutionResult> {
-        let dag = plan_dag_via_model(&self.runner.client, &self.runner.model, &goal).await?;
         let worktrees = GitWorktrees::new(&self.runner.root, self.runner.worktree_base());
+        let target = worktrees.baseline_state().await?.clone();
+        let dag = plan_dag_via_model(&self.runner.client, &self.runner.model, &goal).await?;
         let executor = DagSubagentExecutor::new(self.runner.clone());
 
         let start_time = std::time::SystemTime::now()
@@ -158,12 +159,12 @@ impl deepagent_builtins::PlanExecutor for ChatPlanExecutor {
                 let base = self.runner.worktree_base();
                 let outcome = tokio::task::spawn_blocking(move || {
                     crate::git_integration::GitIntegrationQueue::new(db, root, base)
-                        .enqueue(&origin, &inputs)
+                        .enqueue_for_baseline(&origin, &inputs, &target)
                 })
                 .await
                 .map_err(|e| CoreError::other(format!("integration queue worker: {e}")))?;
                 delivery = match outcome {
-                    Ok(entry) => format!("\n\nDelivery queued: {}. Outputs remain isolated. Review the candidate in Git settings before merging; no build/test validation is implied.", entry.id),
+                    Ok(entry) => format!("\n\nDelivery queued: {}. Outputs remain isolated. Review the candidate in Worktree settings before merging; no build/test validation is implied.", entry.id),
                     Err(error) => format!("\n\nDelivery queue failed: {error}. Source worktrees and published revisions are retained; the main workspace was not changed."),
                 };
             }

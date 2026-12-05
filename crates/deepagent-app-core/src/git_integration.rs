@@ -4,7 +4,9 @@ use deepagent_core::{
     error::{CoreError, Result},
 };
 use deepagent_persistence::{document_store::DocumentStore, Database};
-use deepagent_workspace::git_sdk::{GitRepository, IntegrationCandidate, ManagedWorktrees};
+use deepagent_workspace::git_sdk::{
+    FrozenIntegration, GitRepository, IntegrationCandidate, ManagedWorktrees,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -26,6 +28,8 @@ pub struct IntegrationEntry {
     pub error: Option<String>,
     #[serde(default)]
     pub attempts: Vec<String>,
+    #[serde(default)]
+    pub frozen: Option<FrozenIntegration>,
 }
 
 pub struct GitIntegrationQueue {
@@ -122,6 +126,19 @@ impl GitIntegrationQueue {
         self.load().map(|(_, rows)| rows)
     }
     pub fn enqueue(&self, origin_run: &str, inputs: &[String]) -> Result<IntegrationEntry> {
+        self.enqueue_for_baseline(
+            origin_run,
+            inputs,
+            &self.manager().baseline_state().map_err(sdk)?,
+        )
+    }
+
+    pub fn enqueue_for_baseline(
+        &self,
+        origin_run: &str,
+        inputs: &[String],
+        target: &deepagent_workspace::git_sdk::WorktreeBaseline,
+    ) -> Result<IntegrationEntry> {
         let _lock = self.lock()?;
         if inputs.is_empty()
             || inputs.len() > 128
@@ -161,6 +178,11 @@ impl GitIntegrationQueue {
             ));
         }
         let entry = IntegrationEntry {
+            frozen: Some(
+                self.manager()
+                    .freeze_integration_for(&id, inputs, target)
+                    .map_err(sdk)?,
+            ),
             id,
             origin_run: origin_run.into(),
             inputs: inputs.to_vec(),
@@ -182,6 +204,25 @@ impl GitIntegrationQueue {
                 "reconcile interrupted integration before rebuilding",
             ));
         }
+        // Explicit prepare migrates old entries. Never accept an old candidate
+        // without freezing and reviewing a new one against its recorded branch.
+        if rows[index].frozen.is_none() {
+            let target = self.manager().baseline_state().map_err(sdk)?;
+            if rows[index]
+                .candidate
+                .as_ref()
+                .is_some_and(|candidate| Some(&candidate.branch) != target.branch.as_ref())
+            {
+                return Err(CoreError::invalid(
+                    "旧候选目标分支已改变，请切回原分支后重新生成",
+                ));
+            }
+            rows[index].frozen = Some(
+                self.manager()
+                    .freeze_integration_for(&rows[index].id, &rows[index].inputs, &target)
+                    .map_err(sdk)?,
+            );
+        }
         if rows[index].attempts.len() >= 16 {
             return Err(CoreError::invalid(
                 "too many retained candidates; dismiss and inspect before requeueing",
@@ -194,7 +235,7 @@ impl GitIntegrationQueue {
         let raw = serde_json::to_string(&rows).map_err(|e| CoreError::other(e.to_string()))?;
         match self
             .manager()
-            .prepare_integration(&name, &rows[index].inputs)
+            .prepare_frozen_integration(&name, rows[index].frozen.as_ref().unwrap())
         {
             Ok(candidate) => {
                 rows[index].candidate = Some(candidate);
@@ -219,6 +260,9 @@ impl GitIntegrationQueue {
             return Err(CoreError::invalid(
                 "prepare and review the integration first",
             ));
+        }
+        if rows[index].frozen.is_none() {
+            return Err(CoreError::invalid("旧交付需要重新生成并审阅候选后合并"));
         }
         let candidate = rows[index]
             .candidate
@@ -341,10 +385,17 @@ impl GitIntegrationQueue {
         use deepagent_persistence::document_store::DocumentBodyChange;
         let _lock = self.lock()?;
         let (raw, mut rows) = self.load()?;
-        let index = rows
-            .iter()
-            .position(|r| r.id == id)
-            .ok_or_else(|| CoreError::not_found("integration item"))?;
+        let Some(index) = rows.iter().position(|r| r.id == id) else {
+            let body = DocumentStore::new(&self.db)
+                .get_body_bounded("git_integration_archive_v1", id, 128 * 1024)?
+                .ok_or_else(|| CoreError::not_found("integration item"))?;
+            let archived: IntegrationEntry = serde_json::from_str(&body)
+                .map_err(|_| CoreError::invalid("invalid archived integration"))?;
+            if let Some(frozen) = archived.frozen {
+                self.manager().release_integration(&frozen).map_err(sdk)?;
+            }
+            return Ok(());
+        };
         if !terminal(&rows[index].state) {
             return Err(CoreError::invalid(
                 "only finished integrations can be archived",
@@ -383,6 +434,9 @@ impl GitIntegrationQueue {
         )? {
             return Err(CoreError::other("integration archive changed; refresh"));
         }
+        if let Some(frozen) = &row.frozen {
+            self.manager().release_integration(frozen).map_err(sdk)?;
+        }
         Ok(())
     }
 }
@@ -411,6 +465,90 @@ mod tests {
     use super::*;
     use deepagent_workspace::git_sdk::ManagedWorktrees;
     use std::{fs, sync::Arc};
+
+    #[test]
+    fn git_p3_queue_freezes_target_and_outputs_and_accepts_concurrent_delivery_only_once() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("repo");
+        let repo = git2::Repository::init(&path).unwrap();
+        let mut config = repo.config().unwrap();
+        config
+            .set_str("core.hooksPath", "disabled-fixture-hooks")
+            .unwrap();
+        config.set_bool("commit.gpgsign", false).unwrap();
+        config.set_bool("core.autocrlf", false).unwrap();
+        fs::write(path.join("file"), "base\n").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new("file")).unwrap();
+        index.write().unwrap();
+        let sig = git2::Signature::now("Fixture", "fixture@example.invalid").unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[])
+            .unwrap();
+        let baseline = repo.head().unwrap().target().unwrap();
+        let branch = repo.head().unwrap().name().unwrap().to_string();
+        let base = root.path().join("worktrees");
+        let manager = ManagedWorktrees::new(&path, &base);
+        let source = manager
+            .create("source", &baseline.to_string(), &[])
+            .unwrap();
+        fs::write(source.join("file"), "frozen output\n").unwrap();
+        let output = manager.snapshot("source", &source).unwrap();
+        let db = Arc::new(Database::open(root.path().join("queue.db")).unwrap());
+        let queue = Arc::new(GitIntegrationQueue::new(db.clone(), &path, &base));
+        assert!(queue
+            .enqueue("unpublished", &[baseline.to_string()])
+            .is_err());
+        let entry = queue.enqueue("run", std::slice::from_ref(&output)).unwrap();
+        let frozen = entry.frozen.as_ref().unwrap();
+        assert_eq!(frozen.branch, branch);
+        repo.find_reference("refs/deepagent/dag-output/source")
+            .unwrap()
+            .delete()
+            .unwrap();
+        let other = repo
+            .branch("other", &repo.find_commit(baseline).unwrap(), false)
+            .unwrap();
+        repo.set_head(other.get().name().unwrap()).unwrap();
+        let blocked = queue.prepare(&entry.id).unwrap();
+        assert_eq!(blocked.state, "blocked");
+        assert!(blocked.error.unwrap().contains("branch changed"));
+        repo.set_head(&branch).unwrap();
+        let prepared = queue.prepare(&entry.id).unwrap();
+        let revision = prepared.candidate.unwrap().revision;
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let handles = (0..2)
+            .map(|_| {
+                let queue = queue.clone();
+                let barrier = barrier.clone();
+                let id = entry.id.clone();
+                let revision = revision.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    queue.accept(&id, &revision)
+                })
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().unwrap().ok())
+                .count(),
+            1
+        );
+        assert_eq!(repo.head().unwrap().target().unwrap().to_string(), revision);
+        assert_eq!(
+            fs::read_to_string(path.join("file")).unwrap(),
+            "frozen output\n"
+        );
+        queue.cleanup_candidate(&entry.id).unwrap();
+        queue.archive(&entry.id).unwrap();
+        assert!(repo
+            .references_glob(&format!("refs/deepagent/integration/{}/*", entry.id))
+            .unwrap()
+            .next()
+            .is_none());
+    }
     #[test]
     fn git_integration_queue_reopens_preserves_order_and_recovers_published_delivery() {
         if let Some(root) = std::env::var_os("DEEPAGENT_GIT_QUEUE_REOPEN") {
@@ -436,7 +574,8 @@ mod tests {
             .unwrap();
         config.set_bool("commit.gpgsign", false).unwrap();
         config.set_bool("core.autocrlf", false).unwrap();
-        fs::write(path.join("file"), "base\n").unwrap();
+        const SHARED: &str = "first\n1\n2\n3\n4\n5\n6\nlast\n";
+        fs::write(path.join("file"), SHARED).unwrap();
         let mut index = repo.index().unwrap();
         index.add_path(std::path::Path::new("file")).unwrap();
         index.write().unwrap();
@@ -449,11 +588,12 @@ mod tests {
         let source = manager
             .create("source", &manager.baseline().unwrap(), &[])
             .unwrap();
-        fs::write(source.join("file"), "agent\n").unwrap();
+        fs::write(source.join("file"), SHARED.replace("first", "agent-a")).unwrap();
         let output = manager.snapshot("source", &source).unwrap();
         let source_b = manager
             .create("source_b", &manager.baseline().unwrap(), &[])
             .unwrap();
+        fs::write(source_b.join("file"), SHARED.replace("last", "agent-b")).unwrap();
         fs::write(source_b.join("other"), "parallel agent\n").unwrap();
         let output_b = manager.snapshot("source_b", &source_b).unwrap();
         let db_path = root.path().join("queue.db");
@@ -470,6 +610,32 @@ mod tests {
             .unwrap();
         let second = queue.enqueue("run-b", &[output_b]).unwrap();
         assert!(queue.prepare(&second.id).is_err());
+        let prepared = queue.prepare(&first.id).unwrap();
+        // Legacy rows must reject a changed target before creating any pins.
+        let (raw, mut legacy) = queue.load().unwrap();
+        manager
+            .release_integration(legacy[0].frozen.as_ref().unwrap())
+            .unwrap();
+        legacy[0].frozen = None;
+        queue.save(raw.as_deref(), &legacy).unwrap();
+        let branch = repo.head().unwrap().name().unwrap().to_string();
+        repo.branch(
+            "legacy-other",
+            &repo.head().unwrap().peel_to_commit().unwrap(),
+            false,
+        )
+        .unwrap();
+        repo.set_head("refs/heads/legacy-other").unwrap();
+        assert!(queue.prepare(&first.id).is_err());
+        assert!(repo
+            .references_glob(&format!("refs/deepagent/integration/{}/*", first.id))
+            .unwrap()
+            .next()
+            .is_none());
+        repo.set_head(&branch).unwrap();
+        assert!(queue
+            .accept(&first.id, &prepared.candidate.unwrap().revision)
+            .is_err());
         let prepared = queue.prepare(&first.id).unwrap();
         assert!(queue.accept(&first.id, "wrong-revision").is_err());
         drop(queue);
@@ -488,7 +654,10 @@ mod tests {
             queue.accept(&first.id, &revision).is_err(),
             "already integrated item must not execute twice"
         );
-        assert_eq!(fs::read_to_string(path.join("file")).unwrap(), "agent\n");
+        assert_eq!(
+            fs::read_to_string(path.join("file")).unwrap(),
+            SHARED.replace("first", "agent-a")
+        );
         assert_eq!(queue.list().unwrap()[0].state, "merged");
         let prepared_b = queue.prepare(&second.id).unwrap();
         let (raw, mut rows) = queue.load().unwrap();
@@ -502,6 +671,13 @@ mod tests {
         drop(queue);
         let queue = open();
         assert_eq!(queue.reconcile(&second.id).unwrap().state, "merged");
+        assert_eq!(
+            fs::read_to_string(path.join("file")).unwrap(),
+            SHARED
+                .replace("first", "agent-a")
+                .replace("last", "agent-b"),
+            "serial three-way delivery preserves both independent edits to the same file"
+        );
         assert_eq!(
             fs::read_to_string(path.join("other")).unwrap(),
             "parallel agent\n"

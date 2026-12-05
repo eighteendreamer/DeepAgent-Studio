@@ -56,6 +56,132 @@ fn content(repo: &Repository, oid: &str, path: &str) -> String {
 }
 
 #[test]
+fn git_sdk_p3_freezes_output_reachability_and_delivery_branch_before_queue_processing() {
+    let (_temp, repo, manager) = fixture();
+    let base = manager.baseline().unwrap();
+    let source = manager.create("source", &base, &[]).unwrap();
+    fs::write(source.join("shared.txt"), TEXT.replace("first", "agent-a")).unwrap();
+    let output = manager.snapshot("source", &source).unwrap();
+    let branch = repo.head().unwrap().name().unwrap().to_owned();
+    let frozen = manager
+        .freeze_integration(&"a".repeat(64), std::slice::from_ref(&output))
+        .unwrap();
+    assert_eq!(frozen.branch, branch);
+    assert_eq!(frozen.baseline, base);
+    fs::write(
+        source.join("shared.txt"),
+        "later source edits must not be delivered",
+    )
+    .unwrap();
+    // A source publication can disappear independently. The queued copy must
+    // remain pinned and still deliver exactly the originally published bytes.
+    repo.find_reference("refs/deepagent/dag-output/source")
+        .unwrap()
+        .delete()
+        .unwrap();
+    let other = repo
+        .branch(
+            "other",
+            &repo.head().unwrap().peel_to_commit().unwrap(),
+            false,
+        )
+        .unwrap();
+    repo.set_head(other.get().name().unwrap()).unwrap();
+    assert!(manager
+        .prepare_frozen_integration("wrong_target", &frozen)
+        .is_err());
+    repo.set_head(&branch).unwrap();
+    let candidate = manager
+        .prepare_frozen_integration("delivery", &frozen)
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(candidate.path.join("shared.txt")).unwrap(),
+        TEXT.replace("first", "agent-a")
+    );
+    manager
+        .apply_integration(&candidate, &candidate.revision)
+        .unwrap();
+    manager.release_integration(&frozen).unwrap();
+    assert!(manager
+        .prepare_frozen_integration("released", &frozen)
+        .is_err());
+    assert_eq!(
+        fs::read_to_string(source.join("shared.txt")).unwrap(),
+        "later source edits must not be delivered"
+    );
+}
+
+#[test]
+fn git_sdk_p3_freeze_rejects_unpublished_inputs_and_changed_pins() {
+    let (_temp, repo, manager) = fixture();
+    let base = manager.baseline().unwrap();
+    assert!(manager
+        .freeze_integration(&"b".repeat(64), std::slice::from_ref(&base))
+        .is_err());
+    let source = manager.create("source", &base, &[]).unwrap();
+    fs::write(source.join("shared.txt"), "published\n").unwrap();
+    let output = manager.snapshot("source", &source).unwrap();
+    let frozen = manager
+        .freeze_integration(&"b".repeat(64), &[output])
+        .unwrap();
+    let reference = format!("refs/deepagent/integration/{}/input-000", frozen.id);
+    repo.find_reference(&reference)
+        .unwrap()
+        .set_target(base.parse().unwrap(), "foreign update")
+        .unwrap();
+    assert!(manager
+        .prepare_frozen_integration("ref_changed", &frozen)
+        .is_err());
+    assert!(manager.release_integration(&frozen).is_err());
+    assert_eq!(
+        repo.find_reference(&reference)
+            .unwrap()
+            .target()
+            .unwrap()
+            .to_string(),
+        base
+    );
+}
+
+#[test]
+fn git_sdk_p3_delivery_keeps_the_target_chosen_before_agent_execution() {
+    let (_temp, repo, manager) = fixture();
+    let target = manager.baseline_state().unwrap();
+    let source = manager.create("source", &target.revision, &[]).unwrap();
+    fs::write(source.join("shared.txt"), "agent result\n").unwrap();
+    let output = manager.snapshot("source", &source).unwrap();
+    let other = repo
+        .branch(
+            "other",
+            &repo.head().unwrap().peel_to_commit().unwrap(),
+            false,
+        )
+        .unwrap();
+    repo.set_head(other.get().name().unwrap()).unwrap();
+    assert!(manager
+        .freeze_integration_for(&"c".repeat(64), std::slice::from_ref(&output), &target)
+        .is_err());
+    repo.set_head(target.branch.as_deref().unwrap()).unwrap();
+    fs::write(
+        repo.workdir().unwrap().join("main-only"),
+        "main can advance without changing the delivery target\n",
+    )
+    .unwrap();
+    commit(&repo);
+    let frozen = manager
+        .freeze_integration_for(&"c".repeat(64), &[output], &target)
+        .unwrap();
+    assert_eq!(frozen.baseline, target.revision);
+    let candidate = manager
+        .prepare_frozen_integration("delivery", &frozen)
+        .unwrap();
+    manager
+        .apply_integration(&candidate, &candidate.revision)
+        .unwrap();
+    assert!(repo.workdir().unwrap().join("main-only").is_file());
+}
+
+#[test]
 fn git_sdk_integration_requires_exact_review_and_serializes_against_main_changes() {
     let (_temp, repo, manager) = fixture();
     let base = manager.baseline().unwrap();

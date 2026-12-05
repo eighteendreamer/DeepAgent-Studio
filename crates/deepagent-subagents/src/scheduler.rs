@@ -79,6 +79,7 @@ impl<'a> DagScheduler<'a> {
     /// Execute `dag` to completion (or until a failure blocks progress).
     pub async fn run(&self, dag: &PlanDag) -> Result<ScheduleReport> {
         let layers = dag.topological_layers()?;
+        self.worktrees.freeze_baseline().await?;
         let mut results: BTreeMap<String, SubAgentResult> = BTreeMap::new();
         let mut failed: BTreeSet<String> = BTreeSet::new();
         let mut skipped: Vec<String> = Vec::new();

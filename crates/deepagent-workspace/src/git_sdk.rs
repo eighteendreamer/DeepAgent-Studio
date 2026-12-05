@@ -15,8 +15,8 @@ mod requests;
 mod types;
 mod writes;
 pub use managed_worktrees::{
-    validate_session_name, ExecutionLease, IntegrationCandidate, ManagedWorktrees, SessionRemoval,
-    SessionWorktree, MAX_SESSION_LISTED_FILES,
+    validate_session_name, ExecutionLease, FrozenIntegration, IntegrationCandidate,
+    ManagedWorktrees, SessionRemoval, SessionWorktree, WorktreeBaseline, MAX_SESSION_LISTED_FILES,
 };
 pub use ranges::{Comparison, RangeCommit};
 pub use requests::ReadRequest;

@@ -11,7 +11,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     const path='D:/fixture/repo';
     const initial={path,name:'Fixture',email:'fixture@example.invalid',remotes:[{name:'origin',endpoints:[{direction:'fetch',endpoint:'https://example.invalid/repo',configured:true,kind:'https',username:'fixture',private_key:null,fingerprint:null},{direction:'push',endpoint:'ssh://git@example.invalid/repo',configured:false,kind:'ssh_key',username:'git',private_key:null,fingerprint:null}]}]};
     let settings=JSON.parse(localStorage.getItem('fixture-git')||JSON.stringify(initial));
-    let rows=[{id:'delivery-a',origin_run:'fixture-run',inputs:['a'.repeat(40)],state:'queued',candidate:null,error:null,attempts:[]}];
+    let rows=[{id:'delivery-a',origin_run:'fixture-run',inputs:['a'.repeat(40)],state:'queued',candidate:null,error:null,attempts:[],frozen:{id:'d'.repeat(64),branch:'refs/heads/main',baseline:'b'.repeat(40),inputs:['a'.repeat(40)]}}];
     export async function getActiveProject(){return path;}
     export async function listProjects(){return [{path,name:'示例项目',pinned:false,session_count:0,updated_at:0}];}
     export async function gitInitializeRepository(){window.fixtureCalls.push({action:'initialize'});window.fixtureInitialized=true;}
@@ -73,9 +73,12 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     assert.ok((await page.getByLabel('SSH 主机指纹', { exact: true }).inputValue()).startsWith('SHA256:'));
     await page.getByRole('button', { name: '配置', exact: true }).nth(1).click();
     await page.goto('http://127.0.0.1:16529/target/git-settings/index.html?worktrees=1');
+    assert.ok((await page.getByRole('button', {name:'Git 项目',exact:true}).innerText()).includes('示例项目'), 'selected project name is visible before opening its menu');
     await page.getByRole('tab', {name:'隔离目录',exact:true}).click();
     await page.getByText('D:/fixture/worktrees/agent-a',{exact:true}).waitFor();
     await page.getByRole('tab', {name:'合并队列',exact:true}).click();
+    await page.getByText('目标：main', {exact:true}).waitFor();
+    await page.getByText('1 项成果', {exact:true}).waitFor();
     await page.getByRole('button', { name: '生成候选', exact: true }).click();
     await page.getByRole('button', { name: '审阅', exact: true }).click();
     await page.getByRole('dialog').waitFor();

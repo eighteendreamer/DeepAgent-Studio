@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getActiveProject, listProjects, gitProjectStatus, gitInitializeRepository } from "../../api";
 import type { Project } from "../../types";
 import { Button } from "../shadcn/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "../shadcn/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "../shadcn/dialog";
 import { message } from "../message";
 
@@ -54,7 +54,7 @@ export function GitRepositorySettings({ children }: { children: (path: string) =
   return <div className="space-y-5">
     <div className="flex min-w-0 flex-wrap items-center gap-3">
       {projects.length > 0 && <Select value={path} onValueChange={select}>
-        <SelectTrigger aria-label="Git 项目" className="w-full max-w-[360px]" disabled={busy}><SelectValue placeholder="选择项目" /></SelectTrigger>
+        <SelectTrigger aria-label="Git 项目" className="w-full max-w-[360px]" disabled={busy}><span className="truncate">{projects.find(project => project.path === path)?.name || "选择项目"}</span></SelectTrigger>
         <SelectContent>{projects.map(project => <SelectItem key={project.path} value={project.path}>{project.name}</SelectItem>)}</SelectContent>
       </Select>}
       <Button size="sm" variant="ghost" disabled={!path || busy} onClick={() => setRevision(value => value + 1)}>刷新仓库</Button>
