@@ -5,7 +5,7 @@
   "type": "module",
   "description": "DeepAgent Studio desktop UI (Codex-style) built on Tauri v2 + React.",
   "scripts": {
-    "predev": "pnpm prebundle-rea && file-viewer-copy-assets ./public/file-viewer",
+    "predev": "pnpm prepare:pets && pnpm prebundle-rea && file-viewer-copy-assets ./public/file-viewer",
     "dev": "vite",
     "prebundle-skills": "node scripts/prebundle-skills.cjs",
     "prebundle-rea": "node scripts/prebundle-rea.cjs",
@@ -52,10 +52,13 @@
     "test:remote-files": "node --test scripts/check-remote-files.test.cjs scripts/check-transfer-queue.test.cjs scripts/check-transfer-observer.test.cjs scripts/check-remote-drop.test.cjs scripts/check-file-workbench.test.cjs",
     "test:video-edit-persistence": "node --test scripts/check-video-edit-persistence.test.cjs",
     "test:desktop-settings": "node --test scripts/check-desktop-settings.test.cjs scripts/check-agent-cli.test.cjs scripts/check-workspace-placeholders.test.cjs",
-    "build": "pnpm test:desktop-settings && pnpm test:data-query && pnpm test:runtime-resources && pnpm test:approval && pnpm test:sidecar && pnpm prebundle-rea && pnpm test:continuous-corners && pnpm test:onboarding && pnpm test:workflow && pnpm test:canvas-ipc && pnpm test:video-edit-persistence && pnpm test:ssh-host-trust && pnpm test:remote-files && pnpm test:terminal-session && pnpm test:plugin-logos && pnpm test:skills && pnpm test:plugin-detail && pnpm test:plugin-page && pnpm test:plugin-toggle && pnpm test:sidebar && pnpm test:session-usage && pnpm test:session-control && pnpm test:mcp-response-budget && pnpm test:session-search && pnpm test:number-format && pnpm test:knowledge-kinds && pnpm test:hover-info && pnpm test:project-map-layout && pnpm test:web-search-settings && pnpm test:timeline-memory && pnpm test:conversation-rail && pnpm test:process-collapse && pnpm test:run-completion-error && pnpm test:message-edit && pnpm test:composer-activity && pnpm test:harness-models && pnpm test:ui-navigation && pnpm test:theme-background && pnpm test:image-integrity && pnpm check-plugin-licenses && pnpm prebundle-skills && tsc --noEmit && vite build",
+    "build": "pnpm prepare:pets && pnpm test:pets && pnpm test:desktop-settings && pnpm test:data-query && pnpm test:runtime-resources && pnpm test:approval && pnpm test:sidecar && pnpm prebundle-rea && pnpm test:continuous-corners && pnpm test:onboarding && pnpm test:workflow && pnpm test:canvas-ipc && pnpm test:video-edit-persistence && pnpm test:ssh-host-trust && pnpm test:remote-files && pnpm test:terminal-session && pnpm test:plugin-logos && pnpm test:skills && pnpm test:plugin-detail && pnpm test:plugin-page && pnpm test:plugin-toggle && pnpm test:sidebar && pnpm test:session-usage && pnpm test:session-control && pnpm test:mcp-response-budget && pnpm test:session-search && pnpm test:number-format && pnpm test:knowledge-kinds && pnpm test:hover-info && pnpm test:project-map-layout && pnpm test:web-search-settings && pnpm test:timeline-memory && pnpm test:conversation-rail && pnpm test:process-collapse && pnpm test:run-completion-error && pnpm test:message-edit && pnpm test:composer-activity && pnpm test:harness-models && pnpm test:ui-navigation && pnpm test:theme-background && pnpm test:image-integrity && pnpm check-plugin-licenses && pnpm prebundle-skills && tsc --noEmit && vite build",
     "preview": "vite preview",
     "tauri": "node scripts/prepare-sidecar.cjs tauri",
-    "review": "ocr"
+    "review": "ocr",
+    "prepare:pets": "node scripts/prepare-pet-assets.cjs",
+    "test:pets": "node --test scripts/check-desktop-pet.test.cjs scripts/check-pet-assets.test.cjs",
+    "test:pets:browser": "node scripts/check-pet-settings.browser.cjs"
   },
   "dependencies": {
     "@base-ui/react": "1.8.0",

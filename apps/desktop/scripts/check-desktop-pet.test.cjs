@@ -61,16 +61,62 @@ const idleModule = { exports: {} };
 new Function('exports', ts.transpileModule(fs.readFileSync(idleFile, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText)(idleModule.exports);
-const { chooseIdleAction, idleDelay, RUNNING_ACTION } = idleModule.exports;
+const { availableActionGroups, chooseIdleAction, idleDelay } = idleModule.exports;
 
 test('the idle rotation uses existing clips and does not repeat a clip when alternatives exist', () => {
-  const all = Array.from({ length: 100 }, (_, i) => chooseIdleAction(character, undefined, i / 100));
-  for (const name of ['东张西望', '原地小憩沉眠', RUNNING_ACTION, '吃白饭', '原地专心玩魔方']) {
+  const all = Array.from({ length: 10000 }, (_, i) => chooseIdleAction(character, undefined, i / 10000));
+  for (const name of ['东张西望', '原地小憩沉眠', '原地左转奔跑', '吃白饭', '原地专心玩魔方']) {
     assert.ok(all.includes(name), name);
   }
-  assert.ok(all.filter(name => name === '东张西望').length > all.filter(name => name === RUNNING_ACTION).length);
+  assert.ok(all.filter(name => name === '东张西望').length > all.filter(name => name === '原地左转奔跑').length);
   assert.notEqual(chooseIdleAction(character, '东张西望', 0), '东张西望');
   assert.equal(chooseIdleAction({ actions: {} }), undefined);
   assert.equal(idleDelay(0), 45000);
   assert.equal(idleDelay(1), 90000);
+});
+
+test('all six animated characters have local assets, work states, gestures and movement timing', () => {
+  assert.deepEqual(catalog.characters.map(c => c.id), ['blue-maid', 'gpt', 'claude', 'gemini', 'glm', 'kimi', 'grok']);
+  const assets = new Map(catalog.files.map(file => [file.path, file]));
+  for (const pet of catalog.characters.slice(1)) {
+    assert.equal(Object.keys(pet.actions).length, 112, pet.id);
+    assert.ok(assets.has(pet.thumbnail));
+    for (const file of [pet.thumbnail, ...Object.values(pet.actions).map(a => a.file)]) {
+      const entry = assets.get(file);
+      assert.ok(entry, file);
+      const data = fs.readFileSync(path.join(root, file));
+      assert.equal(data.length, entry.bytes, file);
+      assert.equal(crypto.createHash('sha256').update(data).digest('hex'), entry.sha256, file);
+    }
+    for (const state of ['idle', 'thinking', 'working', 'waiting', 'success', 'error', 'drag', 'click', 'enter', 'sleep']) {
+      const action = resolveAction(pet, state);
+      assert.ok(action, `${pet.id}: ${state}`);
+      assert.ok(pet.states[state].actions.includes(action.name), `${pet.id}: ${state} must not silently fall back`);
+    }
+    const accessible = new Set(availableActionGroups(pet).flatMap(group => group.actions));
+    for (const name of Object.keys(pet.actions)) {
+      assert.ok(accessible.has(name) || pet.states.idle.actions.includes(name) || pet.states.drag.actions.includes(name), name);
+    }
+    const walk = pet.actions['原地左转走路'].movement;
+    assert.equal(walk.leadMs, 0);
+    assert.equal(walk.tailMs, 0);
+    assert.ok(pet.actions['原地左转奔跑'].movement.tailMs < 1000);
+    assert.ok(pet.groups.some(group => group.id === '专属' && group.weight > 0));
+  }
+});
+
+test('random gestures come from each selected character and exclude utility state groups', () => {
+  for (const pet of catalog.characters) {
+    const allowed = new Set(pet.groups.filter(group => group.weight > 0).flatMap(group => group.actions));
+    for (let i = 0; i < 1000; i++) {
+      const name = chooseIdleAction(pet, undefined, i / 1000);
+      assert.ok(allowed.has(name), `${pet.id}: ${name}`);
+      assert.notEqual(chooseIdleAction(pet, name, i / 1000), name);
+    }
+  }
+  const custom = { actions: { run: {}, nap: {} }, groups: [
+    { id: 'move', actions: ['run'], weight: 5 }, { id: '小动作', actions: ['nap'], weight: 2 },
+  ] };
+  assert.equal(chooseIdleAction(custom, 'run'), 'nap');
+  assert.equal(chooseIdleAction(custom, 'nap'), 'run');
 });

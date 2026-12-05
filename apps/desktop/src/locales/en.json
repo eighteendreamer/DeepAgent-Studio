@@ -350,6 +350,12 @@
       "preview": "Pet preview"
     },
     "actions": "Actions",
+    "actionCount": "{{count}} animations",
+    "turnActions": "Looking around",
+    "workActions": "Work activity",
+    "pouchActions": "Coin pouch",
+    "mutterActions": "Muttering gestures",
+    "sleepActions": "Sleeping",
     "clickActions": "Click reactions",
     "moveActions": "Movement",
     "smallActions": "Small gestures",

@@ -62,6 +62,29 @@ pub struct Action {
     pub preview: Option<String>,
     pub width: u32,
     pub height: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub movement: Option<Movement>,
+}
+
+/// Movement belongs to an animation, never to the current model or its name.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Movement {
+    pub lead_ms: u32,
+    pub tail_ms: u32,
+    pub min_distance: f64,
+    pub max_distance: f64,
+}
+
+impl Default for Movement {
+    fn default() -> Self {
+        Self {
+            lead_ms: 1_750,
+            tail_ms: 4_800,
+            min_distance: 72.0,
+            max_distance: 200.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -75,6 +98,8 @@ pub struct ActionState {
 pub struct ActionGroup {
     pub id: String,
     pub actions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -475,6 +500,11 @@ fn read_custom_character(root: &Path, dir: &str, id: &str) -> Result<Character, 
         preview: None,
         width: CUSTOM_WIDTH,
         height: CUSTOM_HEIGHT,
+        movement: (file == "run.webm").then_some(Movement {
+            lead_ms: 0,
+            tail_ms: 0,
+            ..Movement::default()
+        }),
     };
     let mut actions = BTreeMap::from([
         ("idle".into(), action("idle.webm")),
@@ -503,7 +533,22 @@ fn read_custom_character(root: &Path, dir: &str, id: &str) -> Result<Character, 
                 fallback: None,
             },
         )]),
-        groups: vec![],
+        groups: vec![
+            ActionGroup {
+                id: "move".into(),
+                actions: vec![RUN_ACTION.into()],
+                weight: Some(5),
+            },
+            ActionGroup {
+                id: "小动作".into(),
+                actions: if manifest.nap {
+                    vec!["原地小憩沉眠".into()]
+                } else {
+                    vec![]
+                },
+                weight: Some(2),
+            },
+        ],
     })
 }
 
@@ -632,6 +677,60 @@ mod tests {
         assert_eq!(loaded.size, 600);
         assert_eq!(loaded.position, original.position);
         assert!(!loaded.enabled);
+    }
+
+    #[test]
+    fn custom_pack_v1_and_existing_preferences_survive_the_new_catalog() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path().join("custom/pet-compat01");
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("character.json"),
+            br#"{"version":1,"name":"Created pet","hitBox":{"x":200,"y":50,"width":240,"height":285},"nap":true}"#).unwrap();
+        std::fs::write(directory.join("poster.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        for name in ["idle.webm", "run.webm", "nap.webm"] {
+            std::fs::write(directory.join(name), b"\x1a\x45\xdf\xa3payload").unwrap();
+        }
+        let preferences = Preferences {
+            enabled: true,
+            sleeping: true,
+            character_id: "pet-compat01".into(),
+            size: 600,
+            always_on_top: false,
+            follow_work: false,
+            bubbles: false,
+            position: Some(Position { x: -840, y: 400 }),
+            ..Preferences::default()
+        };
+        std::fs::write(
+            temp.path().join("settings.json"),
+            serde_json::to_vec(&preferences).unwrap(),
+        )
+        .unwrap();
+        let mut store = PetStore::new(temp.path().into(), PathBuf::new());
+        assert_eq!(store.preferences().unwrap(), preferences);
+        let custom = store
+            .catalog
+            .characters
+            .iter()
+            .find(|c| c.id == "pet-compat01")
+            .unwrap();
+        assert_eq!(custom.actions[RUN_ACTION].movement.unwrap().tail_ms, 0);
+        assert_eq!(custom.groups[0].actions, vec![RUN_ACTION]);
+        assert!(custom.actions.contains_key("原地小憩沉眠"));
+        let changed = PreferencesPatch {
+            character_id: Some("gpt".into()),
+            ..Default::default()
+        }
+        .apply(&preferences);
+        store.save(changed.clone()).unwrap();
+        let mut restarted = PetStore::new(temp.path().into(), PathBuf::new());
+        assert_eq!(restarted.preferences().unwrap(), changed);
+        assert!(restarted
+            .catalog
+            .characters
+            .iter()
+            .any(|c| c.id == "pet-compat01"));
+        assert!(directory.join("run.webm").is_file());
     }
 
     #[test]

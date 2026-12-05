@@ -2,7 +2,11 @@ import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 export interface Rect { x: number; y: number; width: number; height: number }
-export interface PetAction { file: string; preview: string | null; width: number; height: number }
+export interface PetAction {
+  file: string; preview: string | null; width: number; height: number;
+  movement?: { leadMs: number; tailMs: number; minDistance: number; maxDistance: number };
+}
+export interface PetActionGroup { id: string; actions: string[]; weight?: number }
 export interface PetState { actions: string[]; loop: boolean; fallback: string | null }
 export interface Character {
   id: string;
@@ -14,7 +18,7 @@ export interface Character {
   defaultSize: number;
   actions: Record<string, PetAction>;
   states: Record<string, PetState>;
-  groups: { id: string; actions: string[] }[];
+  groups: PetActionGroup[];
 }
 export interface Preferences {
   enabled: boolean;
@@ -47,7 +51,7 @@ export const updatePet = (patch: Partial<Preferences>) => invoke<Preferences>("p
 export const resetPet = () => invoke<void>("pet_reset_position");
 export const petReady = () => invoke<void>("pet_ready");
 export const petDrag = () => invoke<void>("pet_start_drag");
-export const petRoam = (request: { preferRight: boolean; durationMs: number } | null) =>
+export const petRoam = (request: { characterId: string; actionName: string; preferRight: boolean; durationMs: number } | null) =>
   invoke<boolean | null>("pet_roam", { request });
 export const openMain = () => invoke<void>("pet_open_main");
 export const getWork = () => invoke<WorkSnapshot>("pet_work_snapshot");

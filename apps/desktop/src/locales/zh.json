@@ -350,6 +350,12 @@
       "preview": "桌宠预览"
     },
     "actions": "互动动作",
+    "actionCount": "{{count}} 个动作",
+    "turnActions": "转身张望",
+    "workActions": "工作状态",
+    "pouchActions": "钱袋动作",
+    "mutterActions": "碎碎念动作",
+    "sleepActions": "睡眠动作",
     "clickActions": "点击回应",
     "moveActions": "走动",
     "smallActions": "小动作",

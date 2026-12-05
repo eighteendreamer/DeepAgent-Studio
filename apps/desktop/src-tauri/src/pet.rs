@@ -448,9 +448,24 @@ pub fn pet_roam(
     };
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
     let frame = offset_position(origin, scale, 1.0);
-    let width = pet_frame(manager.preferences()?.size)
-        .to_physical::<u32>(scale)
-        .width;
+    let (size, movement) = {
+        let mut store = manager.store.lock().map_err(|e| e.to_string())?;
+        let preferences = store.preferences()?;
+        // A queued playback callback may arrive after a manual character change.
+        if !preferences.awake() || preferences.character_id != request.character_id {
+            return Ok(None);
+        }
+        let movement = store
+            .catalog
+            .characters
+            .iter()
+            .find(|character| character.id == preferences.character_id)
+            .and_then(|character| character.actions.get(&request.action_name))
+            .and_then(|action| action.movement)
+            .ok_or("当前宠物没有这个走动动作")?;
+        (preferences.size, movement)
+    };
+    let width = pet_frame(size).to_physical::<u32>(scale).width;
     let Some(monitor) = window
         .monitor_from_point(
             f64::from(frame.x) + f64::from(width) / 2.0,
@@ -460,9 +475,15 @@ pub fn pet_roam(
     else {
         return Ok(None);
     };
-    let Some(roam) =
-        motion::Roam::plan(origin, frame, width, monitor_rect(&monitor), scale, request)
-    else {
+    let Some(roam) = motion::Roam::plan(
+        origin,
+        frame,
+        width,
+        monitor_rect(&monitor),
+        scale,
+        request,
+        movement,
+    ) else {
         return Ok(None);
     };
     let started = roam.started;

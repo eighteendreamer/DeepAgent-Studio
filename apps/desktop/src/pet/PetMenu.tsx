@@ -3,15 +3,13 @@ import { useTranslation } from "react-i18next";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from "../components/shadcn/base-context-menu";
 import { openMain, resetPet, updatePet, type Character, type Rect } from "./api";
+import { availableActionGroups } from "./idle-actions";
 
-const actionGroups = [
-  { id: "click", label: "desktopPet.clickActions" },
-  { id: "move", label: "desktopPet.moveActions" },
-  { id: "小动作", label: "desktopPet.smallActions" },
-  { id: "玩耍", label: "desktopPet.playActions" },
-  { id: "吃什么", label: "desktopPet.foodActions" },
-  { id: "时节", label: "desktopPet.seasonActions" },
-] as const;
+const groupLabels: Record<string, string> = {
+  turn: "turnActions", click: "clickActions", move: "moveActions", 小动作: "smallActions",
+  玩耍: "playActions", 吃什么: "foodActions", 时节: "seasonActions", workStatus: "workActions",
+  balance: "pouchActions", whisper: "mutterActions", sleep: "sleepActions", baifan: "foodActions",
+};
 
 type View = "main" | "groups" | { group: string };
 
@@ -28,13 +26,11 @@ export function PetMenu({ character, open, bounds, onPlay, onError }: Props) {
   const [view, setView] = useState<View>("main");
   const first = useRef<HTMLElement>(null);
   const navigating = useRef(false);
-  const groups = actionGroups.flatMap(group => {
-    const names = character.groups.find(item => item.id === group.id)?.actions.filter(name => character.actions[name]);
-    return names?.length ? [{ ...group, names }] : [];
-  });
+  const groups = availableActionGroups(character).filter(group => !["idle", "drag"].includes(group.id));
   const group = typeof view === "object" ? groups.find(item => item.id === view.group) : undefined;
 
   useEffect(() => { if (!open) setView("main"); }, [open]);
+  useEffect(() => setView("main"), [character.id]);
   useLayoutEffect(() => {
     if (!navigating.current) return;
     navigating.current = false;
@@ -66,10 +62,10 @@ export function PetMenu({ character, open, bounds, onPlay, onError }: Props) {
     </> : <>
       <ContextMenuItem ref={first} closeOnClick={false} onClick={go(group ? "groups" : "main")}>{left}{t("desktopPet.menuBack")}</ContextMenuItem>
       <ContextMenuSeparator />
-      {group ? group.names.map(name => (
+      {group ? group.actions.map(name => (
         <ContextMenuItem key={name} onClick={() => onPlay(name)}>{name}</ContextMenuItem>
       )) : groups.map(item => (
-        <ContextMenuItem key={item.id} closeOnClick={false} onClick={go({ group: item.id })}><span>{t(item.label)}</span>{right}</ContextMenuItem>
+        <ContextMenuItem key={item.id} closeOnClick={false} onClick={go({ group: item.id })}><span>{groupLabels[item.id] ? t(`desktopPet.${groupLabels[item.id]}`) : item.id}</span>{right}</ContextMenuItem>
       ))}
     </>}
   </ContextMenuContent>;

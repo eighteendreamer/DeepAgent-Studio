@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { petRoam, type Character } from "./api";
-import { chooseIdleAction, idleDelay, RUNNING_ACTION } from "./idle-actions";
+import { chooseIdleAction, idleDelay } from "./idle-actions";
 
 type IdleAction = { name: string; moving: boolean };
 
@@ -19,6 +19,11 @@ export function useIdleAction(character: Character | undefined, eligible: boolea
     cancel();
     setName(undefined);
   }, [cancel]);
+
+  useLayoutEffect(() => {
+    previous.current = undefined;
+    stop();
+  }, [character?.id, stop]);
 
   useLayoutEffect(() => {
     if (!eligible) stop();
@@ -41,10 +46,10 @@ export function useIdleAction(character: Character | undefined, eligible: boolea
 
   const onPlaying = (video: HTMLVideoElement, actionName: string) => {
     const action = current.current;
-    if (!eligible || !action || action.moving || action.name !== actionName || actionName !== RUNNING_ACTION) return;
+    if (!eligible || !action || action.moving || action.name !== actionName || !character?.actions[actionName]?.movement) return;
     if (!Number.isFinite(video.duration)) { stop(); return; }
     action.moving = true;
-    void petRoam({ preferRight: Math.random() < 0.5, durationMs: Math.round(video.duration * 1000) }).then(right => {
+    void petRoam({ characterId: character.id, actionName, preferRight: Math.random() < 0.5, durationMs: Math.round(video.duration * 1000) }).then(right => {
       if (current.current !== action) return;
       if (right === null) stop();
       else video.style.transform = right ? "scaleX(-1)" : "";

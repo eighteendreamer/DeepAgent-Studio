@@ -3,12 +3,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const ts = require("typescript");
+const { movement } = require("./import-ai-pets.cjs");
 
 const source = process.argv[2];
 if (!source) throw new Error("Usage: node scripts/import-bundled-pet.cjs <dsh-pet repository>");
 const root = path.resolve(source);
 const assets = path.join(root, "dsh-pet/assets");
 const output = path.resolve(__dirname, "../src-tauri/resources/pets/dsh-pet");
+const existingFile = path.join(output, "catalog.json");
+const existing = fs.existsSync(existingFile) ? JSON.parse(fs.readFileSync(existingFile, "utf8")) : null;
 const parsed = ts.parseConfigFileTextToJson("config.jsonc", fs.readFileSync(path.join(assets, "config.jsonc"), "utf8"));
 if (parsed.error) throw new Error("Invalid source pet configuration");
 const config = parsed.config;
@@ -24,11 +27,11 @@ function copy(from, relative) {
 }
 const groups = [
   { id: "idle", actions: config.animations.idle },
-  { id: "turn", actions: config.animations.turn },
+  { id: "turn", actions: config.animations.turn, weight: config.animationWeights.turn },
   { id: "drag", actions: config.animations.drag },
   { id: "click", actions: config.animations.clicks },
-  { id: "move", actions: config.animations.moves.actions.map(action => action.name) },
-  ...config.animations.categories.map(category => ({ id: category.id, actions: category.actions })),
+  { id: "move", actions: config.animations.moves.actions.map(action => action.name), weight: config.animationWeights.move },
+  ...config.animations.categories.map(category => ({ id: category.id, actions: category.actions, weight: category.weight })),
   ...Object.entries(config.animations.events).map(([id, actions]) => ({ id, actions })),
   { id: "sleep", actions: config.animations.sleep.flatMap(sleep => [...sleep.start, ...sleep.loop, ...sleep.end]) },
   { id: "baifan", actions: config.animations.baifan },
@@ -53,7 +56,9 @@ for (const filename of fs.readdirSync(path.join(assets, "webm")).sort()) {
   const previewName = previews.get(name);
   const preview = previewName && fs.existsSync(path.join(assets, "preview", previewName + ".gif"))
     ? `preview/${previewName}.gif` : null;
-  actions[name] = { file: `webm/${filename}`, preview, width: 640, height: 360 };
+  const move = config.animations.moves.actions.find(action => action.name === name);
+  actions[name] = { file: `webm/${filename}`, preview, width: 640, height: 360,
+    ...(move && { movement: movement(config.animations.moves, move) }) };
   copy(path.join(assets, "webm", filename), `webm/${filename}`);
   if (preview) copy(path.join(assets, preview), preview);
 }
@@ -72,8 +77,8 @@ const catalog = {
     hitBox: { x: 200, y: 50, width: 240, height: 285 },
     defaultSize: config.pets[0].size,
     actions, states, groups,
-  }],
-  files,
+  }, ...(existing?.characters ?? []).filter(character => character.id !== "blue-maid")],
+  files: [...files, ...(existing?.files ?? []).filter(file => file.path.startsWith("ai-pet-7in1/"))],
 };
 fs.writeFileSync(path.join(output, "catalog.json"), JSON.stringify(catalog, null, 2) + "\n");
 console.log(`Imported ${catalog.characters.length} character, ${Object.keys(actions).length} animations, ${files.length} files.`);

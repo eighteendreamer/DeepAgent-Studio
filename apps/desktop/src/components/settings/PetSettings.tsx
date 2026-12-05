@@ -93,6 +93,7 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
           <div className="mx-auto flex min-h-48 max-w-sm flex-col items-center justify-center gap-1 text-center">
             {visible && <PetPreview key={pet.id} pet={pet} root={snapshot.resourceRoot} />}
             <div className="text-sm font-semibold">{pet.name}</div>
+            <p className="text-xs text-text-secondary">{t("desktopPet.actionCount", { count: Object.keys(pet.actions).length })}</p>
           </div>
           <div className="flex justify-end">
             <Popover morph={false} open={customize && visible} onOpenChange={open => {
@@ -164,6 +165,7 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
               {selected && <Check size={14} className="absolute right-3 top-3 text-text-secondary" aria-hidden="true" />}
               <img src={petAsset(snapshot.resourceRoot, character.thumbnail)} alt="" className="h-20 w-full object-contain" />
               <span className="text-center">{character.name}</span>
+              <span className="text-xs font-normal text-text-secondary">{t("desktopPet.actionCount", { count: Object.keys(character.actions).length })}</span>
             </Button>;
           })}
         </div>

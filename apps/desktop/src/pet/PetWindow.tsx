@@ -21,6 +21,8 @@ export function PetWindow() {
   const [completion, setCompletion] = useState<Completion | null>(null);
   const [playingClick, setPlayingClick] = useState(false);
   const [pointerHeld, setPointerHeld] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [entering, setEntering] = useState(false);
   const [manualAction, setManualAction] = useState<string>();
   const [variant, setVariant] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -97,11 +99,20 @@ export function PetWindow() {
   }, [visible, follow]);
 
   const cue = !follow ? "idle" : work === "idle" && completion ? completion === "completed" ? "success" : "error" : work;
-  const canIdle = awake && visible && work === "idle" && cue === "idle"
-    && !manualAction && !playingClick && !pointerHeld && !menuOpen;
+  const canIdle = awake && visible && cue === "idle"
+    && !manualAction && !playingClick && !pointerHeld && !menuOpen && !entering;
   const idle = useIdleAction(character, canIdle, report);
-  const animation = manualAction ? "idle" : playingClick ? "click" : cue;
-  const showBubble = prefs?.bubbles && !manualAction && !playingClick && (cue === "waiting" || cue === "success" || cue === "error");
+  const stopIdle = idle.stop;
+  useEffect(() => {
+    stopIdle();
+    setManualAction(undefined);
+    setPlayingClick(false);
+    setCompletion(null);
+    setEntering(Boolean(character?.states.enter));
+  }, [character?.id, stopIdle]);
+  useEffect(() => { if (cue !== "idle") setEntering(false); }, [cue]);
+  const animation = dragging ? "drag" : manualAction ? "idle" : playingClick ? "click" : entering && cue === "idle" ? "enter" : cue;
+  const showBubble = prefs?.bubbles && !manualAction && !playingClick && !dragging && (cue === "waiting" || cue === "success" || cue === "error");
   useLayoutEffect(() => {
     if (!character || !awake) return;
     const reportRegions = () => {
@@ -125,7 +136,7 @@ export function PetWindow() {
   const hit = character.hitBox;
   const canvas = character.canvas;
   return <main className="pet-stage" style={{ top: snapshot.stageTop, left: snapshot.stageLeft, right: snapshot.stageLeft, aspectRatio: `${canvas.width}/${canvas.height}` }}>
-    <PetPlayer key={character.id} character={character} root={snapshot.resourceRoot} state={animation} actionName={manualAction ?? idle.name} variant={variant} active={awake}
+    <PetPlayer key={character.id} character={character} root={snapshot.resourceRoot} state={animation} actionName={dragging ? undefined : manualAction ?? idle.name} variant={variant} active={awake}
       onPlaying={idle.onPlaying}
       onReady={() => {
         if (!ready.current) { ready.current = true; void petReady().catch(error => { ready.current = false; report(error); }); }
@@ -133,6 +144,7 @@ export function PetWindow() {
         if (manualAction) setManualAction(undefined);
         else if (playingClick) setPlayingClick(false);
         else if (idle.name) idle.stop();
+        else if (entering) setEntering(false);
         else if (cue === "success" || cue === "error") setCompletion(null);
       }} onFailure={report} />
     {showBubble && <div ref={bubble} role="status" className="pet-bubble">{t(`desktopPet.${cue}`)}</div>}
@@ -155,9 +167,11 @@ export function PetWindow() {
           if (!start || start.id !== event.pointerId || start.dragged || !(event.buttons & 1)
               || Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5) return;
           start.dragged = true;
+          setDragging(true);
+          setEntering(false);
           event.currentTarget.releasePointerCapture(event.pointerId);
-          // The OS owns the drag; switching videos here can finish loading after release.
           void petDrag().catch(report).finally(() => {
+            setDragging(false);
             if (pointer.current === start || !pointer.current) setPointerHeld(false);
           });
         }} onPointerUp={event => {
@@ -173,12 +187,14 @@ export function PetWindow() {
           if (event.detail !== 0 && (!start || start.dragged)) return;
           idle.stop();
           setManualAction(undefined);
+          setEntering(false);
           setVariant(value => value + 1);
           setPlayingClick(true);
         }} />
       } />
       <PetMenu character={character} open={menuOpen} bounds={menuBounds} onError={report} onPlay={name => {
         idle.stop();
+        setEntering(false);
         setPlayingClick(false);
         setManualAction(name);
         setVariant(value => value + 1);

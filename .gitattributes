@@ -11,6 +11,9 @@ apps/desktop/src-tauri/resources/plugins/computer-control/** text eol=lf
 # Pet catalog sizes and hashes also require byte-stable text assets on Windows.
 apps/desktop/src-tauri/resources/pets/dsh-pet/*.txt text eol=lf
 apps/desktop/src-tauri/resources/pets/dsh-pet/*.md text eol=lf
+apps/desktop/src-tauri/resources/pets/dsh-pet/ai-pet-7in1/*.md text eol=lf
+apps/desktop/src-tauri/resources/pets/dsh-pet/ai-pet-7in1/LICENSE text eol=lf
+apps/desktop/src-tauri/resources/pets/dsh-pet/ai-pet-7in1/*.json text eol=lf
 # Cua candidate provenance hashes must survive Windows and CI checkouts.
 docs/patches/cua-driver-0.69.0-*.patch text eol=lf
 docs/licenses/MPL-2.0.txt text eol=lf
