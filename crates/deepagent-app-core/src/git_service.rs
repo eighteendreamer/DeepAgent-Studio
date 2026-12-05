@@ -3,9 +3,12 @@
 //! This is the UI-facing Git boundary for branch chips, changes panels, branch
 //! comparison, and lightweight multi-project commit/upload flows.
 //! Local reads, file/branch writes and hunk operations use the shared SDK.
-//! Network operations retain their controlled compatibility path.
+//! HTTPS/local fetch uses a bounded native worker. Other network operations
+//! retain their controlled compatibility path until separately migrated.
 
+mod network;
 mod reads;
+pub use deepagent_workspace::git_sdk::network::worker_entry as network_worker_entry;
 
 use std::collections::HashMap;
 #[cfg(test)]
@@ -47,6 +50,8 @@ const DISABLED_HOOKS_PATH: &str = if cfg!(windows) { "NUL" } else { "/dev/null" 
 pub struct GitService {
     projects: Arc<ProjectService>,
     changes_cache: Mutex<HashMap<String, CachedChanges>>,
+    git_secrets: Option<Arc<dyn crate::secret_store::SecretStore>>,
+    native_git_network: bool,
 }
 
 struct CachedChanges {
@@ -60,6 +65,8 @@ impl GitService {
         Self {
             projects,
             changes_cache: Mutex::new(HashMap::new()),
+            git_secrets: None,
+            native_git_network: false,
         }
     }
 
@@ -497,15 +504,7 @@ impl GitService {
 
     /// Fetch remotes for the repository containing this project.
     pub fn fetch(&self, project_path: &str, all: bool) -> Result<GitOperationResultDto> {
-        let Some(repo_root) = repo_root(project_path) else {
-            return Ok(operation_failure("git fetch", "not a git repository"));
-        };
-        let mut args = vec!["fetch".to_string()];
-        if all {
-            args.push("--all".to_string());
-        }
-        args.push("--prune".to_string());
-        Ok(run_git_operation(&repo_root, args))
+        self.fetch_native_or_compat(project_path, all)
     }
 
     /// Update the current branch from upstream using fast-forward only.
@@ -1029,33 +1028,37 @@ fn run_command(cwd: &Path, program: &str, args: &[&str]) -> std::io::Result<std:
     configure_command(&mut cmd, program);
     cmd.args(args);
     configure_hidden_process(&mut cmd);
-    spawn_and_capture(cmd)
+    spawn_and_capture(cmd, GIT_COMMAND_TIMEOUT)
 }
 
 fn run_command_owned(
     cwd: &Path,
     program: &str,
     args: &[String],
+    timeout: Duration,
 ) -> std::io::Result<std::process::Output> {
     let mut cmd = Command::new(program);
     cmd.current_dir(cwd);
     configure_command(&mut cmd, program);
     cmd.args(args);
     configure_hidden_process(&mut cmd);
-    spawn_and_capture(cmd)
+    spawn_and_capture(cmd, timeout)
 }
 
 /// Run a child with bounded lifetime and drained pipes. Git is an external
 /// boundary: repository hooks, fsmonitor helpers, locks, and credential
 /// prompts must never be able to hold an IPC request indefinitely.
-fn spawn_and_capture(mut cmd: Command) -> std::io::Result<std::process::Output> {
+fn spawn_and_capture(mut cmd: Command, timeout: Duration) -> std::io::Result<std::process::Output> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    capture_child(cmd.spawn()?)
+    capture_child(cmd.spawn()?, timeout)
 }
 
-fn capture_child(mut child: std::process::Child) -> std::io::Result<std::process::Output> {
+fn capture_child(
+    mut child: std::process::Child,
+    timeout: Duration,
+) -> std::io::Result<std::process::Output> {
     let stdout = child.stdout.take().map(|mut pipe| {
         thread::spawn(move || {
             let mut bytes = Vec::new();
@@ -1069,7 +1072,7 @@ fn capture_child(mut child: std::process::Child) -> std::io::Result<std::process
         })
     });
 
-    let deadline = Instant::now() + GIT_COMMAND_TIMEOUT;
+    let deadline = Instant::now() + timeout;
     let mut timed_out = false;
     let mut failure = None;
     let mut status = None;
@@ -1119,10 +1122,7 @@ fn capture_child(mut child: std::process::Child) -> std::io::Result<std::process
     if timed_out {
         return Err(std::io::Error::new(
             std::io::ErrorKind::TimedOut,
-            format!(
-                "git command timed out after {}ms",
-                GIT_COMMAND_TIMEOUT.as_millis()
-            ),
+            format!("git command timed out after {}ms", timeout.as_millis()),
         ));
     }
     if let Some(error) = failure {
@@ -1181,9 +1181,17 @@ fn native_operation(
 }
 
 fn run_git_operation(repo_root: &Path, args: Vec<String>) -> GitOperationResultDto {
+    run_git_operation_timed(repo_root, args, GIT_COMMAND_TIMEOUT)
+}
+
+fn run_git_operation_timed(
+    repo_root: &Path,
+    args: Vec<String>,
+    timeout: Duration,
+) -> GitOperationResultDto {
     let _git_context = GitContextMutation::new(repo_root);
     let command = format!("git {}", args.join(" "));
-    match run_command_owned(repo_root, "git", &args) {
+    match run_command_owned(repo_root, "git", &args, timeout) {
         Ok(output) => GitOperationResultDto {
             ok: output.status.success(),
             command,

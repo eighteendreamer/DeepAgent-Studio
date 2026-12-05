@@ -28,8 +28,15 @@ use deepagent_models::{HttpTransport, ReqwestTransport};
 use deepagent_persistence::Database;
 use deepagent_runtime::RuntimeEvent;
 
+fn main() {
+    if deepagent_app_core::git_service::network_worker_entry() {
+        return;
+    }
+    cli_main();
+}
+
 #[tokio::main]
-async fn main() {
+async fn cli_main() {
     let raw_args: Vec<_> = std::env::args_os().collect();
     let command = match args::parse_args(raw_args) {
         Ok(command) => command,

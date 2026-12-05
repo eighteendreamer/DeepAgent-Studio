@@ -8195,7 +8195,11 @@ pub fn run() {
                     .map_err(|e| format!("failed to open knowledge service: {e}"))?,
             );
 
-            let git = Arc::new(GitService::new(projects.clone()));
+            let git = Arc::new(
+                GitService::new(projects.clone())
+                    .with_native_git_network()
+                    .with_git_credentials(sqlite_secrets.clone()),
+            );
 
             // File preview: stateless office-file previewer for the desktop
             // "File Preview" panel (office-agent). Pure-Rust, no external runtime.

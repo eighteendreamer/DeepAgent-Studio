@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 mod history;
 mod managed_worktrees;
+pub mod network;
 mod ranges;
 mod requests;
 mod types;

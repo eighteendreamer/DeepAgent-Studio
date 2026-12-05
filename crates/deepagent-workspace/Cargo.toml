@@ -7,6 +7,15 @@ license.workspace = true
 authors.workspace = true
 description = "Workspace intelligence: scans the project tree, manifests and recent changes into a WorkspaceSnapshot."
 
+[features]
+# Acceptance executable only; Desktop and CLI dispatch the same worker in their own binary.
+git-network-worker = []
+
+[[bin]]
+name = "deepagent-git-network-worker"
+path = "tests/support/git_network_worker.rs"
+required-features = ["git-network-worker"]
+
 [dependencies]
 deepagent-core.workspace = true
 deepagent-security.workspace = true
@@ -17,6 +26,8 @@ tracing.workspace = true
 git2.workspace = true
 ignore.workspace = true
 time.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+tiny_http = "=0.12.0"
