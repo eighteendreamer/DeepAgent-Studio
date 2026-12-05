@@ -91,3 +91,6 @@ SSH 相关构建复用 P2 已从官方源码构建的 D 盘静态 OpenSSL（通�
 不依赖系统 Git。工作区回归限定 lib 和 git_ 筛选，没有执行全量 workspace 测试；
 专项 SDK 和子代理测试已完整执行。
 本轮不操作用户远程仓库或凭据；没有重启桌面应用做真实 WebView 验收，也没有运行 GPUI。
+
+2026-12-06 已补充真实 Tauri／WebView2 验收，7 组场景通过，详见
+[实机验收记录](2026-12-06-git-p3-native-acceptance.md)。
