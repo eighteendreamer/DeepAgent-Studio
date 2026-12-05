@@ -12,6 +12,8 @@ deepagent-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+git2.workspace = true
+time.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

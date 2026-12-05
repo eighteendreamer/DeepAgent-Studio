@@ -1,9 +1,9 @@
 //! Git built-in tools (gap-closure spec, Phase 2A).
 //!
 //! Read-only inspection tools (`git_status`, `git_diff`, `git_log`) and one
-//! workspace-mutating tool (`git_commit`). They shell out via the same
-//! [`CommandExecutor`] abstraction as the `bash` tool, so tests run offline and
-//! the runtime can sandbox later.
+//! workspace-mutating tool (`git_commit`). Read queries go through a typed
+//! [`CommandExecutor`] seam: the host executor uses the shared Rust SDK, while
+//! remote/confined executors retain their own transport. Commit is unchanged.
 //!
 //! Safety model:
 //! - `git_status` / `git_diff` / `git_log` are [`RiskLevel::Safe`], read-only.
@@ -21,6 +21,7 @@ use deepagent_tools::permission::{Permission, PermissionSet, RiskLevel};
 use deepagent_tools::{Tool, ToolDescriptor, ToolOutput};
 
 use crate::bash_tool::CommandExecutor;
+use deepagent_workspace::git_sdk::ReadRequest;
 
 /// Cap on captured output bytes per git tool (keeps diffs/logs bounded).
 const MAX_OUTPUT_BYTES: usize = 16_000;
@@ -42,10 +43,24 @@ fn cap(s: String) -> String {
 }
 
 /// Shared runner for the read-only git tools.
-async fn run_git<E: CommandExecutor>(executor: &E, cwd: &str, command: &str) -> Result<ToolOutput> {
-    match executor.run(command, cwd).await {
+async fn run_git<E: CommandExecutor>(
+    executor: &E,
+    cwd: &str,
+    request: ReadRequest,
+) -> Result<ToolOutput> {
+    let command = request.display_command();
+    command_result(executor.read_git(request, cwd).await, &command)
+}
+
+fn command_result(
+    outcome: Result<crate::bash_tool::CommandOutcome>,
+    command: &str,
+) -> Result<ToolOutput> {
+    match outcome {
         Ok(out) => {
             let ok = out.exit_code == Some(0);
+            let truncated =
+                out.stdout.len() > MAX_OUTPUT_BYTES || out.stderr.len() > MAX_OUTPUT_BYTES;
             let value = serde_json::json!({
                 "command": command,
                 "exit_code": out.exit_code,
@@ -57,7 +72,7 @@ async fn run_git<E: CommandExecutor>(executor: &E, cwd: &str, command: &str) -> 
                 content: Vec::new(),
                 ok,
                 value,
-                truncated: false,
+                truncated,
             })
         }
         Err(e) => Ok(ToolOutput::failure(e.to_string())),
@@ -93,7 +108,7 @@ impl<E: CommandExecutor> Tool for GitStatusTool<E> {
     }
 
     async fn invoke(&self, _args: serde_json::Value) -> Result<ToolOutput> {
-        run_git(&self.executor, &self.cwd, "git status").await
+        run_git(&self.executor, &self.cwd, ReadRequest::Status).await
     }
 }
 
@@ -138,18 +153,12 @@ impl<E: CommandExecutor> Tool for GitDiffTool<E> {
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
         let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-        let mut command = String::from("git diff");
-        if staged {
-            command.push_str(" --staged");
-        }
-        if !path.trim().is_empty() {
-            // Quote to tolerate spaces; reject embedded quotes to avoid escaping.
-            if path.contains('"') {
-                return Ok(ToolOutput::failure("invalid path: contains a quote"));
-            }
-            command.push_str(&format!(" -- \"{}\"", path.trim()));
-        }
-        run_git(&self.executor, &self.cwd, &command).await
+        let path = path.trim();
+        let request = ReadRequest::Diff {
+            staged,
+            path: (!path.is_empty()).then(|| path.to_owned()),
+        };
+        run_git(&self.executor, &self.cwd, request).await
     }
 }
 
@@ -193,8 +202,14 @@ impl<E: CommandExecutor> Tool for GitLogTool<E> {
             .and_then(|v| v.as_u64())
             .unwrap_or(10)
             .clamp(1, 50);
-        let command = format!("git log -{limit} --oneline --decorate");
-        run_git(&self.executor, &self.cwd, &command).await
+        run_git(
+            &self.executor,
+            &self.cwd,
+            ReadRequest::Log {
+                limit: limit as usize,
+            },
+        )
+        .await
     }
 }
 
@@ -312,7 +327,7 @@ impl<E: CommandExecutor> Tool for GitCommitTool<E> {
         }
 
         let command = format!("git commit -m \"{message}\"");
-        run_git(&self.executor, &self.cwd, &command).await
+        command_result(self.executor.run(&command, &self.cwd).await, &command)
     }
 }
 

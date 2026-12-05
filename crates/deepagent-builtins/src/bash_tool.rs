@@ -30,6 +30,18 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 /// Executes a shell command, returning (exit_code, stdout, stderr).
 #[async_trait]
 pub trait CommandExecutor: Send + Sync {
+    /// Retain the executor's isolation/remote boundary by default. Only an
+    /// executor that explicitly owns host access may select the native SDK.
+    async fn read_git(
+        &self,
+        request: deepagent_workspace::git_sdk::ReadRequest,
+        cwd: &str,
+    ) -> Result<CommandOutcome> {
+        let command = request
+            .command()
+            .map_err(|e| deepagent_core::CoreError::invalid(e.to_string()))?;
+        self.run(&command, cwd).await
+    }
     /// Remote executors must not report the host shell or verify host paths.
     fn is_remote(&self) -> bool {
         false
@@ -175,6 +187,13 @@ pub struct CommandOutcome {
 /// can be substituted into the generic bash/git tool constructors.
 #[async_trait]
 impl CommandExecutor for Box<dyn CommandExecutor> {
+    async fn read_git(
+        &self,
+        request: deepagent_workspace::git_sdk::ReadRequest,
+        cwd: &str,
+    ) -> Result<CommandOutcome> {
+        self.as_ref().read_git(request, cwd).await
+    }
     fn is_interactive_session(&self) -> bool {
         self.as_ref().is_interactive_session()
     }
@@ -239,6 +258,13 @@ impl CommandExecutor for Box<dyn CommandExecutor> {
 
 #[async_trait]
 impl CommandExecutor for std::sync::Arc<dyn CommandExecutor> {
+    async fn read_git(
+        &self,
+        request: deepagent_workspace::git_sdk::ReadRequest,
+        cwd: &str,
+    ) -> Result<CommandOutcome> {
+        self.as_ref().read_git(request, cwd).await
+    }
     fn is_interactive_session(&self) -> bool {
         self.as_ref().is_interactive_session()
     }
@@ -307,6 +333,39 @@ pub struct SystemExecutor;
 
 #[async_trait]
 impl CommandExecutor for SystemExecutor {
+    async fn read_git(
+        &self,
+        request: deepagent_workspace::git_sdk::ReadRequest,
+        cwd: &str,
+    ) -> Result<CommandOutcome> {
+        // Hold the permit inside the worker so cancellation cannot admit
+        // unlimited detached synchronous SDK work.
+        static QUERIES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+        let permit = QUERIES
+            .acquire()
+            .await
+            .map_err(|e| deepagent_core::CoreError::other(e.to_string()))?;
+        let cwd = PathBuf::from(cwd);
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            request
+                .inspect(&cwd, 16_000)
+                .map(|mut out| {
+                    if out.truncated {
+                        out.text
+                            .push_str("\n... (output truncated; refine the query)");
+                    }
+                    CommandOutcome {
+                        exit_code: Some(0),
+                        stdout: out.text,
+                        stderr: String::new(),
+                    }
+                })
+                .map_err(|e| deepagent_core::CoreError::other(format!("Git SDK query failed: {e}")))
+        })
+        .await
+        .map_err(|e| deepagent_core::CoreError::other(format!("Git SDK worker failed: {e}")))?
+    }
     async fn run(&self, command: &str, cwd: &str) -> Result<CommandOutcome> {
         self.run_with_options(command, cwd, CommandShell::Auto)
             .await

@@ -123,6 +123,15 @@ impl RuntimeCommandExecutor {
 
 #[async_trait]
 impl deepagent_builtins::bash_tool::CommandExecutor for RuntimeCommandExecutor {
+    async fn read_git(
+        &self,
+        request: deepagent_workspace::git_sdk::ReadRequest,
+        cwd: &str,
+    ) -> Result<deepagent_builtins::bash_tool::CommandOutcome> {
+        // Repository reads need no language runtime environment, and must
+        // preserve the inner executor's host/sandbox/remote decision.
+        self.inner.read_git(request, cwd).await
+    }
     async fn run(
         &self,
         command: &str,

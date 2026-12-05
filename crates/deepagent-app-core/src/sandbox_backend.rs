@@ -24,6 +24,9 @@ use crate::sandboxie_service::{
 };
 
 mod code;
+#[cfg(test)]
+#[path = "sandbox_backend/git_read_tests.rs"]
+mod git_read_tests;
 use crate::settings::SandboxMode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -594,6 +597,23 @@ impl SandboxBackendCommandExecutor {
 
 #[async_trait]
 impl CommandExecutor for SandboxBackendCommandExecutor {
+    async fn read_git(
+        &self,
+        request: deepagent_workspace::git_sdk::ReadRequest,
+        cwd: &str,
+    ) -> Result<CommandOutcome> {
+        if self.backend.capabilities().kind == SandboxBackendKind::Direct
+            && self.current_mode() == SandboxMode::FullAccess
+        {
+            return SystemExecutor.read_git(request, cwd).await;
+        }
+        // Preserve the selected backend's view and guards for confined modes.
+        let command = request
+            .command()
+            .map_err(|e| CoreError::invalid(e.to_string()))?;
+        self.run(&command, cwd).await
+    }
+
     async fn run(&self, command: &str, cwd: &str) -> Result<CommandOutcome> {
         self.run_with_options(command, cwd, CommandShell::Auto)
             .await

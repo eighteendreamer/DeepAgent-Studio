@@ -14,6 +14,7 @@
 
 pub mod git;
 mod git_cache;
+pub mod git_sdk;
 pub mod scanner;
 pub mod snapshot;
 

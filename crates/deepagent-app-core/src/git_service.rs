@@ -1,9 +1,14 @@
-//! Read-only Git service for the desktop Git Workbench.
+//! Git service for the desktop Git Workbench.
 //!
 //! This is the UI-facing Git boundary for branch chips, changes panels, branch
 //! comparison, and lightweight multi-project commit/upload flows.
+//! Reads use the shared SDK boundary; writes retain their existing controlled
+//! CLI path until the write/credentials phase of the migration.
+
+mod reads;
 
 use std::collections::HashMap;
+#[cfg(test)]
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -31,17 +36,23 @@ use std::sync::Arc;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const MAX_DIFF_BYTES: usize = 96_000;
-// Bound untracked-file inspection; large or non-text files retain unknown stats.
+#[cfg(test)]
 const MAX_NEW_FILE_STATS_BYTES: u64 = 8 * 1024 * 1024;
 const GIT_COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
 const GIT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 const GIT_CHANGES_CACHE_TTL: Duration = Duration::from_millis(250);
 const DISABLED_HOOKS_PATH: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 
-/// Read-only Git inspection service.
+/// SDK-backed inspection and existing controlled Git operations.
 pub struct GitService {
     projects: Arc<ProjectService>,
-    changes_cache: Mutex<HashMap<String, (Instant, GitChangesDto)>>,
+    changes_cache: Mutex<HashMap<String, CachedChanges>>,
+}
+
+struct CachedChanges {
+    created: Instant,
+    value: GitChangesDto,
+    stamp: Option<deepagent_workspace::git_sdk::ChangeStamp>,
 }
 
 impl GitService {
@@ -55,7 +66,7 @@ impl GitService {
     /// Status for one project path. Non-repositories return a negative status
     /// rather than an error so the UI can simply hide Git affordances.
     pub fn project_status(&self, project_path: &str) -> Result<GitProjectStatusDto> {
-        Ok(self.status_for(project_path))
+        self.sdk_status(project_path)
     }
 
     /// Status for all opened projects, or for an explicit path list.
@@ -64,6 +75,7 @@ impl GitService {
             Some(paths) => paths,
             None => self.projects.list()?.into_iter().map(|p| p.path).collect(),
         };
+        // A stale project entry must not hide every other project's status.
         Ok(paths
             .into_iter()
             .map(|path| self.status_for(&path))
@@ -72,74 +84,16 @@ impl GitService {
 
     /// Branch rows for the popup. Non-repositories return an empty list.
     pub fn branch_list(&self, project_path: &str) -> Result<Vec<GitBranchDto>> {
-        let Some(repo_root) = repo_root(project_path) else {
-            return Ok(Vec::new());
-        };
-        let current_ref = git_output(&repo_root, &["symbolic-ref", "-q", "HEAD"]);
-        let current_short = git_output(&repo_root, &["branch", "--show-current"]);
-        let worktree_by_branch = self
-            .worktrees(project_path)?
-            .into_iter()
-            .filter_map(|wt| wt.branch.map(|branch| (branch, wt.path)))
-            .collect::<HashMap<_, _>>();
-
-        let fmt =
-            "%(refname)%1f%(refname:short)%1f%(objectname:short)%1f%(subject)%1f%(upstream:short)%1f%(upstream:track)";
-        let output = git_output(
-            &repo_root,
-            &[
-                "for-each-ref",
-                "--sort=-committerdate",
-                &format!("--format={fmt}"),
-                "refs/heads",
-                "refs/remotes",
-            ],
-        )
-        .unwrap_or_default();
-
-        let mut branches = Vec::new();
-        for line in output.lines() {
-            let mut parts = line.split('\x1f');
-            let full_name = parts.next().unwrap_or("").trim().to_string();
-            let short = parts.next().unwrap_or("").trim().to_string();
-            if full_name.is_empty()
-                || short.is_empty()
-                || is_remote_head_ref(&full_name)
-                || short.ends_with("/HEAD")
-            {
-                continue;
-            }
-            let kind = if full_name.starts_with("refs/remotes/") {
-                "remote"
-            } else {
-                "local"
-            };
-            let commit = empty_to_none(parts.next().map(str::trim).unwrap_or(""));
-            let subject = empty_to_none(parts.next().map(str::trim).unwrap_or(""));
-            let upstream = empty_to_none(parts.next().map(str::trim).unwrap_or(""));
-            let (ahead, behind) = parse_upstream_track(parts.next().map(str::trim).unwrap_or(""));
-            let current = current_ref.as_deref() == Some(full_name.as_str())
-                || (kind == "local" && current_short.as_deref() == Some(short.as_str()));
-            branches.push(GitBranchDto {
-                name: short.clone(),
-                full_name: full_name.clone(),
-                kind: kind.to_string(),
-                current,
-                upstream,
-                ahead,
-                behind,
-                commit,
-                subject,
-                worktree_path: worktree_by_branch.get(&full_name).cloned(),
-            });
-        }
-
-        branches.sort_by_key(|b| (!b.current, b.kind != "local", b.name.to_lowercase()));
-        Ok(branches)
+        self.sdk_branches(project_path)
     }
 
     /// Changed files and +/- summary. Non-repositories return an empty result.
     pub fn changes(&self, project_path: &str) -> Result<GitChangesDto> {
+        let stamp = deepagent_workspace::git_sdk::GitRepository::discover(Path::new(project_path))
+            .map_err(reads::sdk_error)?
+            .map(|repo| repo.change_stamp())
+            .transpose()
+            .map_err(reads::sdk_error)?;
         // `project_status` and the UI's detailed changes query arrive together
         // during navigation. Share the short-lived result so one switch cannot
         // launch two identical worktree scans (the mature Codex path shares an
@@ -148,186 +102,53 @@ impl GitService {
             .changes_cache
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some((created, value)) = cache.get(project_path) {
-            if created.elapsed() < GIT_CHANGES_CACHE_TTL {
-                return Ok(value.clone());
+        if let Some(entry) = cache.get(project_path) {
+            if entry.created.elapsed() < GIT_CHANGES_CACHE_TTL && entry.stamp == stamp {
+                return Ok(entry.value.clone());
             }
         }
         let value = self.compute_changes(project_path)?;
-        cache.insert(project_path.to_string(), (Instant::now(), value.clone()));
+        cache.insert(
+            project_path.to_string(),
+            CachedChanges {
+                created: Instant::now(),
+                value: value.clone(),
+                stamp,
+            },
+        );
         Ok(value)
     }
 
     fn compute_changes(&self, project_path: &str) -> Result<GitChangesDto> {
-        let probe = run_command(
-            Path::new(project_path),
-            "git",
-            &["rev-parse", "--show-toplevel"],
-        )
-        .map_err(|error| {
-            deepagent_core::error::CoreError::other(format!(
-                "Git repository lookup failed: {error}"
-            ))
-        })?;
-        if !probe.status.success()
-            && !String::from_utf8_lossy(&probe.stderr).contains("not a git repository")
-        {
-            return Err(deepagent_core::error::CoreError::other(
-                String::from_utf8_lossy(&probe.stderr).trim().to_string(),
-            ));
-        }
-        if !probe.status.success() {
-            return Ok(GitChangesDto {
-                version: 1,
-                project_path: project_path.to_string(),
-                repo_root: None,
-                is_repo: false,
-                files: Vec::new(),
-                additions: 0,
-                deletions: 0,
-            });
-        }
-        let repo_root = PathBuf::from(String::from_utf8_lossy(&probe.stdout).trim());
-        let status = git_stdout_checked(
-            &repo_root,
-            &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
-        )?;
-        let has_head = ref_exists(&repo_root, "HEAD");
-        let args = if has_head {
-            vec!["diff", "--numstat", "-z", "HEAD", "--"]
-        } else {
-            vec!["diff", "--cached", "--numstat", "-z", "--"]
-        };
-        let stats = parse_numstat_z(&git_stdout_checked(&repo_root, &args)?);
-        let mut files = parse_status_z(&status, &stats);
-        for file in &mut files {
-            let counts = if file.category == "conflicted" {
-                None
-            } else if file.category == "untracked" || !has_head {
-                new_file_line_stats(&repo_root, &file.path)
-            } else {
-                stats.get(&file.path).copied().flatten()
-            };
-            file.line_stats_available = counts.is_some();
-            (file.additions, file.deletions) = counts.unwrap_or((0, 0));
-        }
-        files.sort_by_key(|f| (category_order(&f.category), f.path.to_lowercase()));
-        let additions = files.iter().map(|f| f.additions).sum();
-        let deletions = files.iter().map(|f| f.deletions).sum();
-
-        Ok(GitChangesDto {
-            version: 1,
-            project_path: project_path.to_string(),
-            repo_root: Some(repo_root.to_string_lossy().into_owned()),
-            is_repo: true,
-            files,
-            additions,
-            deletions,
-        })
+        self.sdk_changes(project_path)
     }
 
     /// Unified diff for one changed file. Non-repositories return an empty diff.
     pub fn diff(&self, project_path: &str, file_path: &str, staged: bool) -> Result<GitDiffDto> {
-        let Some(repo_root) = repo_root(project_path) else {
-            return Ok(GitDiffDto {
-                project_path: project_path.to_string(),
-                repo_root: None,
-                file_path: file_path.to_string(),
-                staged,
-                is_repo: false,
-                text: String::new(),
-                truncated: false,
-            });
-        };
-
-        let mut args = vec![
-            "diff".to_string(),
-            "--no-ext-diff".to_string(),
-            "--".to_string(),
-            file_path.to_string(),
-        ];
-        if staged {
-            args.insert(1, "--staged".to_string());
-        }
-        let raw = git_stdout_owned(&repo_root, &args).unwrap_or_default();
-        let raw = if raw.is_empty() && !staged && is_untracked_file(&repo_root, file_path) {
-            synthetic_untracked_diff(&repo_root, file_path).unwrap_or_default()
-        } else {
-            raw
-        };
-        let (text, truncated) = truncate_diff(raw);
-
-        Ok(GitDiffDto {
-            project_path: project_path.to_string(),
-            repo_root: Some(repo_root.to_string_lossy().into_owned()),
-            file_path: file_path.to_string(),
-            staged,
-            is_repo: true,
-            text,
-            truncated,
-        })
+        self.sdk_diff(
+            project_path,
+            file_path,
+            if staged {
+                deepagent_workspace::git_sdk::DiffScope::Staged
+            } else {
+                deepagent_workspace::git_sdk::DiffScope::Unstaged
+            },
+        )
     }
 
     /// Compare HEAD to the complete working tree, matching `changes` numstat.
     /// The old staged/unstaged diff API stays available to Git Workbench.
     pub fn worktree_diff(&self, project_path: &str, file_path: &str) -> Result<GitDiffDto> {
-        let root = repo_root(project_path)
-            .ok_or_else(|| deepagent_core::CoreError::invalid("当前目录不是 Git 仓库"))?;
-        if safe_repo_file_path(&root, file_path).is_none() {
-            return Err(deepagent_core::CoreError::invalid(
-                "invalid repository-relative path",
-            ));
-        }
-        let raw = if !ref_exists(&root, "HEAD") || is_untracked_file(&root, file_path) {
-            synthetic_untracked_diff(&root, file_path)
-                .ok_or_else(|| deepagent_core::CoreError::other("该文件无法生成文本差异"))?
-        } else {
-            let mut args = vec![
-                "diff",
-                "--no-ext-diff",
-                "--find-renames",
-                "HEAD",
-                "--",
-                file_path,
-            ];
-            let changes = self.changes(project_path)?;
-            let old = changes
-                .files
-                .iter()
-                .find(|f| f.path == file_path)
-                .and_then(|f| f.old_path.as_deref());
-            if let Some(old) = old {
-                args.push(old);
-            }
-            git_stdout_checked(&root, &args)?
-        };
-        let (text, truncated) = truncate_diff(raw);
-        Ok(GitDiffDto {
-            project_path: project_path.into(),
-            repo_root: Some(root.to_string_lossy().into_owned()),
-            file_path: file_path.into(),
-            staged: false,
-            is_repo: true,
-            text,
-            truncated,
-        })
+        self.sdk_diff(
+            project_path,
+            file_path,
+            deepagent_workspace::git_sdk::DiffScope::Worktree,
+        )
     }
 
     /// Recent commit log with changed files for the Log view.
     pub fn log(&self, project_path: &str, limit: Option<u32>) -> Result<Vec<GitLogEntryDto>> {
-        let Some(repo_root) = repo_root(project_path) else {
-            return Ok(Vec::new());
-        };
-        let limit = limit.unwrap_or(200).clamp(1, 1000).to_string();
-        let args = vec![
-            "log".to_string(),
-            format!("--max-count={limit}"),
-            "--date=iso-strict".to_string(),
-            "--pretty=format:\x1e%h\x1f%H\x1f%P\x1f%an\x1f%ae\x1f%ad\x1f%D\x1f%s".to_string(),
-            "--numstat".to_string(),
-        ];
-        let output = git_stdout_owned(&repo_root, &args).unwrap_or_default();
-        Ok(parse_log_entries(&output))
+        self.sdk_log(project_path, limit)
     }
 
     /// Diff for one file within a commit.
@@ -337,36 +158,7 @@ impl GitService {
         commit: &str,
         file_path: &str,
     ) -> Result<GitDiffDto> {
-        let Some(repo_root) = repo_root(project_path) else {
-            return Ok(GitDiffDto {
-                project_path: project_path.to_string(),
-                repo_root: None,
-                file_path: file_path.to_string(),
-                staged: false,
-                is_repo: false,
-                text: String::new(),
-                truncated: false,
-            });
-        };
-        let args = vec![
-            "show".to_string(),
-            "--format=".to_string(),
-            "--no-ext-diff".to_string(),
-            commit.to_string(),
-            "--".to_string(),
-            file_path.to_string(),
-        ];
-        let raw = git_stdout_owned(&repo_root, &args).unwrap_or_default();
-        let (text, truncated) = truncate_diff(raw);
-        Ok(GitDiffDto {
-            project_path: project_path.to_string(),
-            repo_root: Some(repo_root.to_string_lossy().into_owned()),
-            file_path: file_path.to_string(),
-            staged: false,
-            is_repo: true,
-            text,
-            truncated,
-        })
+        self.sdk_commit_diff(project_path, commit, file_path)
     }
 
     /// Stage one or more paths.
@@ -693,18 +485,20 @@ impl GitService {
         }
 
         let commits = if status.upstream.is_some() && status.ahead > 0 {
-            let output = git_output(
-                &repo_root,
-                &[
-                    "log",
-                    "--reverse",
-                    "--date=iso-strict",
-                    "--pretty=format:%h%x1f%H%x1f%an%x1f%ad%x1f%s",
-                    "@{u}..HEAD",
-                ],
-            )
-            .unwrap_or_default();
-            parse_push_commits(&output)
+            let repo = deepagent_workspace::git_sdk::GitRepository::discover(&repo_root)
+                .map_err(reads::sdk_error)?
+                .ok_or_else(|| deepagent_core::CoreError::other("repository disappeared"))?;
+            repo.outgoing("@{u}", "HEAD")
+                .map_err(reads::sdk_error)?
+                .into_iter()
+                .map(|c| GitPushCommitDto {
+                    hash: c.hash,
+                    full_hash: c.full_hash,
+                    author_name: c.author_name,
+                    date: c.date,
+                    subject: c.subject,
+                })
+                .collect()
         } else {
             Vec::new()
         };
@@ -754,22 +548,15 @@ impl GitService {
             });
         }
 
-        let range = "@{u}..HEAD";
-        let changed = git_stdout_owned(
-            &repo_root,
-            &[
-                "diff".to_string(),
-                "--name-status".to_string(),
-                range.to_string(),
-                "--".to_string(),
-            ],
-        )
-        .unwrap_or_default();
-        let changed_files = parse_name_status_paths(&changed);
+        let repo = deepagent_workspace::git_sdk::GitRepository::discover(&repo_root)
+            .map_err(reads::sdk_error)?
+            .ok_or_else(|| deepagent_core::CoreError::other("repository disappeared"))?;
+        let files = repo.range_files("@{u}", "HEAD").map_err(reads::sdk_error)?;
+        let changed_files: Vec<_> = files.iter().map(|f| f.path.clone()).collect();
         let mut risks = Vec::new();
         for file in &changed_files {
             risks.extend(risks_for_file_name(file));
-            if let Some(size) = git_blob_size(&repo_root, "HEAD", file) {
+            if let Some(size) = repo.blob_size("HEAD", file).map_err(reads::sdk_error)? {
                 if size > 5 * 1024 * 1024 {
                     risks.push(GitPushRiskItemDto {
                         severity: "high".to_string(),
@@ -782,29 +569,26 @@ impl GitService {
             }
         }
 
-        let numstat = git_stdout_owned(
-            &repo_root,
-            &[
-                "diff".to_string(),
-                "--numstat".to_string(),
-                range.to_string(),
-                "--".to_string(),
-            ],
-        )
-        .unwrap_or_default();
-        risks.extend(binary_file_risks(&numstat));
-
-        let patch = git_stdout_owned(
-            &repo_root,
-            &[
-                "diff".to_string(),
-                "--no-ext-diff".to_string(),
-                "--unified=0".to_string(),
-                range.to_string(),
-                "--".to_string(),
-            ],
-        )
-        .unwrap_or_default();
+        for file in &files {
+            if file.line_stats.is_none() {
+                risks.push(GitPushRiskItemDto {
+                    severity: "medium".into(),
+                    category: "binary_file".into(),
+                    title: "Binary or oversized file in outgoing changes".into(),
+                    detail: "Text inspection unavailable".into(),
+                    file_path: Some(file.path.clone()),
+                });
+            }
+        }
+        let patch = repo
+            .range_patch("@{u}", "HEAD", false, None, 4 * 1024 * 1024)
+            .map_err(reads::sdk_error)?;
+        if patch.truncated {
+            return Err(deepagent_core::CoreError::other(
+                "push risk scan exceeded patch budget; push blocked",
+            ));
+        }
+        let patch = patch.text;
         risks.extend(scan_patch_risks(&patch));
         dedupe_risks(&mut risks);
 
@@ -915,12 +699,7 @@ impl GitService {
 
     /// Worktrees belonging to the current repository.
     pub fn worktrees(&self, project_path: &str) -> Result<Vec<GitWorktreeDto>> {
-        let Some(repo_root) = repo_root(project_path) else {
-            return Ok(Vec::new());
-        };
-        let output =
-            git_output(&repo_root, &["worktree", "list", "--porcelain"]).unwrap_or_default();
-        Ok(parse_worktrees(&output))
+        self.sdk_worktrees(project_path)
     }
 
     /// Compare two refs without changing the working tree. `ahead` is measured
@@ -960,59 +739,50 @@ impl GitService {
             blocked_reason = Some("target ref does not exist".to_string());
         }
 
-        let range = format!("{base_ref}...{target_ref}");
-        let merge_base = if blocked_reason.is_none() {
-            git_output(&repo_root, &["merge-base", base_ref, target_ref])
+        let result = if blocked_reason.is_none() {
+            let repo = deepagent_workspace::git_sdk::GitRepository::discover(&repo_root)
+                .map_err(reads::sdk_error)?
+                .ok_or_else(|| deepagent_core::CoreError::other("repository disappeared"))?;
+            Some(
+                repo.compare(base_ref, target_ref)
+                    .map_err(reads::sdk_error)?,
+            )
         } else {
             None
         };
-        let (behind, ahead) = if blocked_reason.is_none() {
-            let counts = git_stdout_owned(
-                &repo_root,
-                &[
-                    "rev-list".to_string(),
-                    "--left-right".to_string(),
-                    "--count".to_string(),
-                    range.clone(),
-                ],
-            )
-            .unwrap_or_default();
-            parse_rev_list_counts(&counts)
-        } else {
-            (0, 0)
-        };
-        let commits = if blocked_reason.is_none() {
-            let output = git_stdout_owned(
-                &repo_root,
-                &[
-                    "log".to_string(),
-                    "--left-right".to_string(),
-                    "--cherry-pick".to_string(),
-                    "--date=iso-strict".to_string(),
-                    "--pretty=format:%m%x1f%h%x1f%H%x1f%an%x1f%ad%x1f%s".to_string(),
-                    range.clone(),
-                ],
-            )
-            .unwrap_or_default();
-            parse_compare_commits(&output)
-        } else {
-            Vec::new()
-        };
-        let files = if blocked_reason.is_none() {
-            let output = git_stdout_owned(
-                &repo_root,
-                &[
-                    "diff".to_string(),
-                    "--numstat".to_string(),
-                    range,
-                    "--".to_string(),
-                ],
-            )
-            .unwrap_or_default();
-            parse_merge_files(&output)
-        } else {
-            Vec::new()
-        };
+        let (merge_base, ahead, behind, commits, files) = result
+            .map(|r| {
+                (
+                    Some(r.merge_base),
+                    r.ahead,
+                    r.behind,
+                    r.commits
+                        .into_iter()
+                        .map(|c| GitCompareCommitDto {
+                            side: if c.target { "target" } else { "base" }.into(),
+                            hash: c.commit.hash,
+                            full_hash: c.commit.full_hash,
+                            author_name: c.commit.author_name,
+                            date: c.commit.date,
+                            subject: c.commit.subject,
+                        })
+                        .collect(),
+                    r.files
+                        .into_iter()
+                        .map(|f| {
+                            let (a, d) = f.line_stats.unwrap_or_default();
+                            GitCommitFileDto {
+                                path: f.path,
+                                old_path: f.old_path,
+                                status: f.status,
+                                additions: a,
+                                deletions: d,
+                            }
+                        })
+                        .collect(),
+                )
+            })
+            .unwrap_or((None, 0, 0, Vec::new(), Vec::new()));
 
         Ok(GitRefCompareDto {
             project_path: project_path.to_string(),
@@ -1080,17 +850,19 @@ impl GitService {
             });
         }
 
-        let mut args = vec![
-            "diff".to_string(),
-            "--no-ext-diff".to_string(),
-            format!("{base_ref}...{target_ref}"),
-            "--".to_string(),
-        ];
-        if let Some(path) = file_path.as_deref() {
-            args.push(path.to_string());
-        }
-        let raw = git_stdout_owned(&repo_root, &args).unwrap_or_default();
-        let (text, truncated) = truncate_diff(raw);
+        let repo = deepagent_workspace::git_sdk::GitRepository::discover(&repo_root)
+            .map_err(reads::sdk_error)?
+            .ok_or_else(|| deepagent_core::CoreError::other("repository disappeared"))?;
+        let result = repo
+            .range_patch(
+                base_ref,
+                target_ref,
+                true,
+                file_path.as_deref(),
+                MAX_DIFF_BYTES,
+            )
+            .map_err(reads::sdk_error)?;
+        let (text, truncated) = (result.text, result.truncated);
         Ok(GitDiffDto {
             project_path: project_path.to_string(),
             repo_root: Some(repo_root.to_string_lossy().into_owned()),
@@ -1319,134 +1091,48 @@ impl GitService {
             };
         };
 
-        let branch = git_output(&repo_root, &["branch", "--show-current"]).unwrap_or_default();
-        let detached_head = branch.trim().is_empty();
-        let current_branch = if detached_head {
-            git_output(&repo_root, &["rev-parse", "--short", "HEAD"])
-        } else {
-            Some(branch.trim().to_string())
-        };
-        let upstream = git_output(
-            &repo_root,
-            &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
-        );
-        let (ahead, behind) = ahead_behind(&repo_root, upstream.as_deref());
-        let changes = self.changes(project_path).unwrap_or(GitChangesDto {
-            version: 1,
-            project_path: project_path.to_string(),
-            repo_root: Some(repo_root.to_string_lossy().into_owned()),
-            is_repo: true,
-            files: Vec::new(),
-            additions: 0,
-            deletions: 0,
-        });
-        let git_dir = git_common_dir(&repo_root).unwrap_or_else(|| repo_root.join(".git"));
-        let rebase_state = detect_rebase_state(&git_dir);
-        let merge_state = git_dir.join("MERGE_HEAD").exists();
-
-        GitProjectStatusDto {
-            project_path: project_path.to_string(),
-            repo_root: Some(repo_root.to_string_lossy().into_owned()),
-            repo_id: Some(repo_id(&repo_root)),
-            is_repo: true,
-            current_branch: current_branch.and_then(|s| empty_to_none(s.trim())),
-            detached_head,
-            upstream: upstream.and_then(|s| empty_to_none(s.trim())),
-            ahead,
-            behind,
-            has_changes: !changes.files.is_empty(),
-            files_changed: changes.files.len() as u32,
-            additions: changes.additions,
-            deletions: changes.deletions,
-            rebase_state,
-            merge_state,
-            gh_available: gh_available(project_path),
+        match self.sdk_status(project_path) {
+            Ok(status) => status,
+            Err(error) => {
+                // Mutation preflights must fail closed when repository inspection fails.
+                tracing::warn!(%error, "Git mutation preflight query failed");
+                GitProjectStatusDto {
+                    project_path: project_path.into(),
+                    repo_root: Some(repo_root.to_string_lossy().into_owned()),
+                    repo_id: None,
+                    is_repo: true,
+                    current_branch: None,
+                    detached_head: true,
+                    upstream: None,
+                    ahead: 0,
+                    behind: 0,
+                    has_changes: true,
+                    files_changed: 0,
+                    additions: 0,
+                    deletions: 0,
+                    rebase_state: None,
+                    merge_state: false,
+                    gh_available: false,
+                }
+            }
         }
     }
 }
 
 fn repo_root(path: impl AsRef<Path>) -> Option<PathBuf> {
-    let path = path.as_ref();
-    git_output(path, &["rev-parse", "--show-toplevel"])
-        .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from)
-}
-
-fn git_common_dir(repo_root: &Path) -> Option<PathBuf> {
-    let raw = git_output(repo_root, &["rev-parse", "--git-common-dir"])?;
-    let p = PathBuf::from(raw);
-    Some(if p.is_absolute() {
-        p
-    } else {
-        repo_root.join(p)
-    })
-}
-
-fn repo_id(repo_root: &Path) -> String {
-    let common = git_common_dir(repo_root).unwrap_or_else(|| repo_root.join(".git"));
-    let remote =
-        git_output(repo_root, &["config", "--get", "remote.origin.url"]).unwrap_or_default();
-    format!(
-        "{}|{}",
-        normalize_path(&common),
-        remote.trim().to_lowercase()
-    )
+    deepagent_workspace::git_sdk::GitRepository::discover(path.as_ref())
+        .ok()
+        .flatten()
+        .map(|repo| repo.root())
 }
 
 fn normalize_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/").to_lowercase()
 }
 
-fn ahead_behind(repo_root: &Path, upstream: Option<&str>) -> (u32, u32) {
-    if upstream.is_none() {
-        return (0, 0);
-    }
-    let out = git_output(
-        repo_root,
-        &["rev-list", "--left-right", "--count", "HEAD...@{u}"],
-    )
-    .unwrap_or_default();
-    let mut parts = out.split_whitespace();
-    let ahead = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-    let behind = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-    (ahead, behind)
-}
-
-fn parse_rev_list_counts(output: &str) -> (u32, u32) {
-    let mut parts = output.split_whitespace();
-    let left = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-    let right = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-    (left, right)
-}
-
 fn parse_upstream(upstream: &str) -> Option<(Option<String>, Option<String>)> {
     let (remote, branch) = upstream.split_once('/')?;
     Some((empty_to_none(remote), empty_to_none(branch)))
-}
-
-fn parse_upstream_track(track: &str) -> (u32, u32) {
-    let mut ahead = 0;
-    let mut behind = 0;
-    let normalized = track.trim().trim_start_matches('[').trim_end_matches(']');
-    for part in normalized.split(',') {
-        let part = part.trim();
-        if let Some(value) = part.strip_prefix("ahead ") {
-            ahead = value.trim().parse().unwrap_or(0);
-        } else if let Some(value) = part.strip_prefix("behind ") {
-            behind = value.trim().parse().unwrap_or(0);
-        }
-    }
-    (ahead, behind)
-}
-
-fn detect_rebase_state(git_dir: &Path) -> Option<String> {
-    if git_dir.join("rebase-merge").exists() {
-        Some("merge".to_string())
-    } else if git_dir.join("rebase-apply").exists() {
-        Some("apply".to_string())
-    } else {
-        None
-    }
 }
 
 fn gh_available(cwd: &str) -> bool {
@@ -1455,107 +1141,11 @@ fn gh_available(cwd: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn git_output(cwd: impl AsRef<Path>, args: &[&str]) -> Option<String> {
-    git_stdout(cwd, args).map(|s| s.trim().to_string())
-}
-
-fn git_stdout(cwd: impl AsRef<Path>, args: &[&str]) -> Option<String> {
-    let output = run_command(cwd.as_ref(), "git", args).ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&output.stdout).to_string())
-}
-
-fn git_stdout_checked(cwd: &Path, args: &[&str]) -> Result<String> {
-    let output = run_command(cwd, "git", args).map_err(|error| {
-        deepagent_core::error::CoreError::other(format!("Git query failed: {error}"))
-    })?;
-    if !output.status.success() {
-        return Err(deepagent_core::error::CoreError::other(
-            String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        ));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).to_string())
-}
-
-fn new_file_line_stats(root: &Path, relative: &str) -> Option<(u32, u32)> {
-    let path = safe_repo_file_path(root, relative)?;
-    let metadata = match fs::symlink_metadata(&path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some((0, 0)),
-        Err(_) => return None,
-    };
-    if !metadata.is_file() || metadata.len() > MAX_NEW_FILE_STATS_BYTES {
-        return None;
-    }
-    let canonical = path.canonicalize().ok()?;
-    if !canonical.starts_with(root.canonicalize().ok()?) {
-        return None;
-    }
-    let file = fs::File::open(canonical).ok()?;
-    let mut bytes = Vec::new();
-    file.take(MAX_NEW_FILE_STATS_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() as u64 > MAX_NEW_FILE_STATS_BYTES || bytes.contains(&0) {
-        return None;
-    }
-    let text = std::str::from_utf8(&bytes).ok()?;
-    Some((u32::try_from(text.lines().count()).ok()?, 0))
-}
-
-/// NUL records preserve tabs, Unicode paths and rename destinations.
-fn parse_numstat_z(output: &str) -> HashMap<String, Option<(u32, u32)>> {
-    let mut records = output.split('\0');
-    let mut stats = HashMap::new();
-    while let Some(record) = records.next() {
-        let mut columns = record.splitn(3, '\t');
-        let additions = columns.next().and_then(|value| value.parse().ok());
-        let deletions = columns.next().and_then(|value| value.parse().ok());
-        let Some(mut path) = columns.next() else {
-            continue;
-        };
-        if path.is_empty() {
-            // Git emits old-path NUL new-path NUL for a rename/copy.
-            let _old = records.next();
-            let Some(new) = records.next() else { break };
-            path = new;
-        }
-        stats.insert(path.to_string(), additions.zip(deletions));
-    }
-    stats
-}
-
-fn git_stdout_owned(cwd: impl AsRef<Path>, args: &[String]) -> Option<String> {
-    let output = run_command_owned(cwd.as_ref(), "git", args).ok()?;
-    // `git diff --no-index` can use exit 1 for "different"; regular
-    // `git diff` should exit 0. Preserve stdout on either 0 or 1 to keep this
-    // helper future-friendly for untracked diff rendering.
-    match output.status.code() {
-        Some(0) | Some(1) => Some(String::from_utf8_lossy(&output.stdout).to_string()),
-        _ => None,
-    }
-}
-
-fn command_success_owned(cwd: impl AsRef<Path>, args: Vec<String>) -> bool {
-    run_command_owned(cwd.as_ref(), "git", &args)
-        .map(|output| output.status.success())
-        .unwrap_or(false)
-}
-
 fn ref_exists(repo_root: &Path, name: &str) -> bool {
-    if name.trim().is_empty() {
-        return false;
-    }
-    command_success_owned(
-        repo_root,
-        vec![
-            "rev-parse".to_string(),
-            "--verify".to_string(),
-            format!("{name}^{{commit}}"),
-        ],
-    )
+    deepagent_workspace::git_sdk::GitRepository::discover(repo_root)
+        .ok()
+        .flatten()
+        .is_some_and(|repo| repo.has_commit(name))
 }
 
 fn remote_branch_exists(repo_root: &Path, name: &str) -> bool {
@@ -1566,24 +1156,13 @@ fn remote_branch_exists(repo_root: &Path, name: &str) -> bool {
     ref_exists(repo_root, &format!("refs/remotes/{name}"))
 }
 
-fn valid_branch_name(repo_root: &Path, name: &str) -> bool {
-    command_success_owned(
-        repo_root,
-        vec![
-            "check-ref-format".to_string(),
-            "--branch".to_string(),
-            name.trim().to_string(),
-        ],
-    )
+fn valid_branch_name(_repo_root: &Path, name: &str) -> bool {
+    deepagent_workspace::git_sdk::GitRepository::valid_branch_name(name)
 }
 
 fn normalize_branch_ref(name: &str) -> String {
     let name = name.trim();
     name.strip_prefix("refs/heads/").unwrap_or(name).to_string()
-}
-
-fn is_remote_head_ref(full_name: &str) -> bool {
-    full_name.starts_with("refs/remotes/") && full_name.ends_with("/HEAD")
 }
 
 fn local_branch_for_remote_ref(remote_ref: &str) -> Option<&str> {
@@ -1593,62 +1172,6 @@ fn local_branch_for_remote_ref(remote_ref: &str) -> Option<&str> {
         .unwrap_or(remote_ref.trim());
     let (_, branch) = short.split_once('/')?;
     (!branch.is_empty()).then_some(branch)
-}
-
-fn is_untracked_file(repo_root: &Path, file_path: &str) -> bool {
-    let Some(path) = safe_repo_file_path(repo_root, file_path) else {
-        return false;
-    };
-    if !path.is_file() {
-        return false;
-    }
-    !command_success_owned(
-        repo_root,
-        vec![
-            "ls-files".to_string(),
-            "--error-unmatch".to_string(),
-            "--".to_string(),
-            file_path.to_string(),
-        ],
-    )
-}
-
-fn synthetic_untracked_diff(repo_root: &Path, file_path: &str) -> Option<String> {
-    let path = safe_repo_file_path(repo_root, file_path)?;
-    let content = fs::read_to_string(path).ok()?;
-    Some(build_new_file_diff(file_path, &content))
-}
-
-fn build_new_file_diff(file_path: &str, content: &str) -> String {
-    let normalized_path = file_path.replace('\\', "/");
-    let line_count = if content.is_empty() {
-        0
-    } else {
-        content.lines().count()
-    };
-    let mut out = String::new();
-    out.push_str("diff --git a/");
-    out.push_str(&normalized_path);
-    out.push_str(" b/");
-    out.push_str(&normalized_path);
-    out.push('\n');
-    out.push_str("new file mode 100644\n");
-    out.push_str("--- /dev/null\n");
-    out.push_str("+++ b/");
-    out.push_str(&normalized_path);
-    out.push('\n');
-    out.push_str("@@ -0,0 +1,");
-    out.push_str(&line_count.to_string());
-    out.push_str(" @@\n");
-    for line in content.lines() {
-        out.push('+');
-        out.push_str(line);
-        out.push('\n');
-    }
-    if !content.ends_with('\n') && !content.is_empty() {
-        out.push_str("\\ No newline at end of file\n");
-    }
-    out
 }
 
 fn safe_repo_file_path(repo_root: &Path, file_path: &str) -> Option<PathBuf> {
@@ -2020,30 +1543,6 @@ fn empty_to_none(s: &str) -> Option<String> {
     }
 }
 
-fn parse_status_z(
-    output: &str,
-    stats: &HashMap<String, Option<(u32, u32)>>,
-) -> Vec<GitChangedFileDto> {
-    deepagent_workspace::parse_git_status_porcelain_z(output)
-        .entries
-        .into_iter()
-        .map(|entry| {
-            let counts = stats.get(&entry.path).copied().flatten();
-            let (additions, deletions) = counts.unwrap_or((0, 0));
-            let line_stats_available = counts.is_some();
-            GitChangedFileDto {
-                path: entry.path,
-                old_path: entry.old_path,
-                status: entry.status.clone(),
-                category: status_category(&entry.status).to_string(),
-                additions,
-                deletions,
-                line_stats_available,
-            }
-        })
-        .collect()
-}
-
 fn status_category(xy: &str) -> &'static str {
     if xy == "??" {
         return "untracked";
@@ -2067,123 +1566,6 @@ fn category_order(category: &str) -> u8 {
         "untracked" => 3,
         _ => 4,
     }
-}
-
-fn parse_worktrees(output: &str) -> Vec<GitWorktreeDto> {
-    let mut out = Vec::new();
-    let mut current: Option<GitWorktreeDto> = None;
-    for line in output.lines() {
-        if line.trim().is_empty() {
-            if let Some(wt) = current.take() {
-                out.push(wt);
-            }
-            continue;
-        }
-        if let Some(path) = line.strip_prefix("worktree ") {
-            if let Some(wt) = current.take() {
-                out.push(wt);
-            }
-            current = Some(GitWorktreeDto {
-                path: path.to_string(),
-                head: None,
-                branch: None,
-                detached: false,
-                bare: false,
-            });
-        } else if let Some(wt) = current.as_mut() {
-            if let Some(head) = line.strip_prefix("HEAD ") {
-                wt.head = Some(head.to_string());
-            } else if let Some(branch) = line.strip_prefix("branch ") {
-                wt.branch = Some(branch.to_string());
-            } else if line == "detached" {
-                wt.detached = true;
-            } else if line == "bare" {
-                wt.bare = true;
-            }
-        }
-    }
-    if let Some(wt) = current.take() {
-        out.push(wt);
-    }
-    out
-}
-
-fn parse_push_commits(output: &str) -> Vec<GitPushCommitDto> {
-    output
-        .lines()
-        .filter_map(|line| {
-            let mut parts = line.split('\x1f');
-            let hash = parts.next()?.trim().to_string();
-            let full_hash = parts.next()?.trim().to_string();
-            if hash.is_empty() || full_hash.is_empty() {
-                return None;
-            }
-            Some(GitPushCommitDto {
-                hash,
-                full_hash,
-                author_name: parts.next().unwrap_or("").to_string(),
-                date: parts.next().unwrap_or("").to_string(),
-                subject: parts.next().unwrap_or("").to_string(),
-            })
-        })
-        .collect()
-}
-
-fn parse_compare_commits(output: &str) -> Vec<GitCompareCommitDto> {
-    output
-        .lines()
-        .filter_map(|line| {
-            let mut parts = line.split('\x1f');
-            let marker = parts.next()?.trim();
-            let side = match marker {
-                "<" => "base",
-                ">" => "target",
-                _ => return None,
-            };
-            let hash = parts.next()?.trim().to_string();
-            let full_hash = parts.next()?.trim().to_string();
-            if hash.is_empty() || full_hash.is_empty() {
-                return None;
-            }
-            Some(GitCompareCommitDto {
-                side: side.to_string(),
-                hash,
-                full_hash,
-                author_name: parts.next().unwrap_or("").to_string(),
-                date: parts.next().unwrap_or("").to_string(),
-                subject: parts.next().unwrap_or("").to_string(),
-            })
-        })
-        .collect()
-}
-
-fn parse_name_status_paths(output: &str) -> Vec<String> {
-    let mut paths = Vec::new();
-    for line in output.lines() {
-        let mut parts = line.split('\t');
-        let status = parts.next().unwrap_or("");
-        if status.starts_with('R') || status.starts_with('C') {
-            let _old = parts.next();
-        }
-        if let Some(path) = parts.next() {
-            if !path.trim().is_empty() {
-                paths.push(path.to_string());
-            }
-        }
-    }
-    paths
-}
-
-fn git_blob_size(repo_root: &Path, rev: &str, file_path: &str) -> Option<u64> {
-    if file_path.trim().is_empty() {
-        return None;
-    }
-    git_output(
-        repo_root,
-        &["cat-file", "-s", &format!("{rev}:{file_path}")],
-    )?
-    .parse()
-    .ok()
 }
 
 fn risks_for_file_name(file_path: &str) -> Vec<GitPushRiskItemDto> {
@@ -2221,30 +1603,6 @@ fn risks_for_file_name(file_path: &str) -> Vec<GitPushRiskItemDto> {
         });
     }
     risks
-}
-
-fn binary_file_risks(numstat: &str) -> Vec<GitPushRiskItemDto> {
-    numstat
-        .lines()
-        .filter_map(|line| {
-            let mut parts = line.split('\t');
-            let additions = parts.next().unwrap_or("");
-            let deletions = parts.next().unwrap_or("");
-            let path = parts.next().unwrap_or("");
-            if additions == "-" && deletions == "-" && !path.is_empty() {
-                Some(GitPushRiskItemDto {
-                    severity: "medium".to_string(),
-                    category: "binary_file".to_string(),
-                    title: "Binary file changed".to_string(),
-                    detail: "Binary files are harder to review. Verify this change is expected."
-                        .to_string(),
-                    file_path: Some(path.to_string()),
-                })
-            } else {
-                None
-            }
-        })
-        .collect()
 }
 
 fn scan_patch_risks(patch: &str) -> Vec<GitPushRiskItemDto> {
@@ -2493,111 +1851,6 @@ fn is_config_path(path: &str) -> bool {
         || path.ends_with(".config.ts")
 }
 
-fn parse_merge_files(output: &str) -> Vec<GitCommitFileDto> {
-    output
-        .lines()
-        .filter_map(|line| {
-            let mut cols = line.split('\t');
-            let additions = cols.next().unwrap_or("0").parse().unwrap_or(0);
-            let deletions = cols.next().unwrap_or("0").parse().unwrap_or(0);
-            let path = cols.next()?.to_string();
-            if path.is_empty() {
-                return None;
-            }
-            Some(GitCommitFileDto {
-                path,
-                old_path: None,
-                status: "M".to_string(),
-                additions,
-                deletions,
-            })
-        })
-        .collect()
-}
-
-fn parse_log_entries(output: &str) -> Vec<GitLogEntryDto> {
-    let mut entries = Vec::new();
-    for raw_record in output.split('\x1e') {
-        let record = raw_record.trim_start_matches('\n');
-        if record.trim().is_empty() {
-            continue;
-        }
-        let mut lines = record.lines();
-        let Some(header) = lines.next() else {
-            continue;
-        };
-        let mut parts = header.split('\x1f');
-        let hash = parts.next().unwrap_or("").trim().to_string();
-        let full_hash = parts.next().unwrap_or("").trim().to_string();
-        if hash.is_empty() || full_hash.is_empty() {
-            continue;
-        }
-        let parents = parts
-            .next()
-            .unwrap_or("")
-            .split_whitespace()
-            .map(|s| s.to_string())
-            .collect();
-        let author_name = parts.next().unwrap_or("").to_string();
-        let author_email = parts.next().unwrap_or("").to_string();
-        let date = parts.next().unwrap_or("").to_string();
-        let refs = parts
-            .next()
-            .unwrap_or("")
-            .split(',')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string())
-            .collect();
-        let subject = parts.next().unwrap_or("").to_string();
-        let mut files = Vec::new();
-        for line in lines {
-            let line = line.trim_end();
-            if line.is_empty() {
-                continue;
-            }
-            let mut cols = line.split('\t');
-            let additions = cols.next().unwrap_or("0").parse().unwrap_or(0);
-            let deletions = cols.next().unwrap_or("0").parse().unwrap_or(0);
-            let Some(path) = cols.next() else {
-                continue;
-            };
-            files.push(GitCommitFileDto {
-                path: path.to_string(),
-                old_path: None,
-                status: "M".to_string(),
-                additions,
-                deletions,
-            });
-        }
-        entries.push(GitLogEntryDto {
-            hash,
-            full_hash,
-            parents,
-            author_name,
-            author_email,
-            date,
-            refs,
-            subject,
-            files,
-        });
-    }
-    entries
-}
-
-fn truncate_diff(mut text: String) -> (String, bool) {
-    if text.len() <= MAX_DIFF_BYTES {
-        return (text, false);
-    }
-    let mut end = MAX_DIFF_BYTES;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text.truncate(end);
-    text.push_str("\n... diff truncated ...\n");
-    (text, true)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2624,6 +1877,116 @@ mod tests {
         GitService::new(Arc::new(ProjectService::new(Arc::new(
             deepagent_persistence::Database::open_in_memory().unwrap(),
         ))))
+    }
+
+    #[test]
+    fn sdk_read_projections_work_without_git_on_path() {
+        if let Ok(path) = std::env::var("DEEPAGENT_GIT_SERVICE_FIXTURE") {
+            let service = fixture_service();
+            assert!(service.project_status(&path).unwrap().is_repo);
+            assert!(!service.branch_list(&path).unwrap().is_empty());
+            assert_eq!(service.changes(&path).unwrap().files.len(), 1);
+            assert_eq!(service.log(&path, Some(1)).unwrap()[0].subject, "baseline");
+            assert_eq!(service.worktrees(&path).unwrap().len(), 1);
+            assert!(service
+                .worktree_diff(&path, "new.txt")
+                .unwrap()
+                .text
+                .contains("+sdk only"));
+            assert!(service
+                .commit_diff(&path, "HEAD", "base.txt")
+                .unwrap()
+                .text
+                .contains("+base"));
+            assert!(service
+                .compare_refs(&path, "HEAD", "HEAD")
+                .unwrap()
+                .files
+                .is_empty());
+            assert!(
+                !service
+                    .ref_diff(&path, "HEAD", "HEAD", None)
+                    .unwrap()
+                    .truncated
+            );
+            assert!(service
+                .push_preview(&path)
+                .unwrap()
+                .blocked_reason
+                .is_some());
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fixture_git(root, &["init", "-q", "-b", "main"]);
+        fs::write(root.join("base.txt"), "base\n").unwrap();
+        fixture_git(root, &["add", "."]);
+        fixture_git(root, &["commit", "-q", "-m", "baseline"]);
+        fs::write(root.join("new.txt"), "sdk only\n").unwrap();
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "git_service::tests::sdk_read_projections_work_without_git_on_path",
+                "--nocapture",
+            ])
+            .env("DEEPAGENT_GIT_SERVICE_FIXTURE", root)
+            .env("PATH", "")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn sdk_push_risk_scan_reads_local_refs_and_blocks_incomplete_inspection() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fixture_git(root, &["init", "-q", "-b", "main"]);
+        fs::write(root.join("base.txt"), "base\n").unwrap();
+        fixture_git(root, &["add", "."]);
+        fixture_git(root, &["commit", "-q", "-m", "base"]);
+        fixture_git(
+            root,
+            &[
+                "config",
+                "remote.origin.url",
+                "https://example.invalid/fixture.git",
+            ],
+        );
+        fixture_git(
+            root,
+            &[
+                "config",
+                "remote.origin.fetch",
+                "+refs/heads/*:refs/remotes/origin/*",
+            ],
+        );
+        fixture_git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        fixture_git(root, &["config", "branch.main.remote", "origin"]);
+        fixture_git(root, &["config", "branch.main.merge", "refs/heads/main"]);
+        fs::write(root.join("debug.js"), "console.log('fixture');\n").unwrap();
+        fixture_git(root, &["add", "."]);
+        fixture_git(root, &["commit", "-q", "-m", "outgoing"]);
+        let service = fixture_service();
+        let path = root.to_str().unwrap();
+        let scan = service.push_risk_scan(path).unwrap();
+        assert_eq!(scan.scanned_files, 1);
+        assert!(!scan.risks.is_empty());
+        fs::write(
+            root.join("large.txt"),
+            "long fixture line\n".repeat(280_000),
+        )
+        .unwrap();
+        fixture_git(root, &["add", "."]);
+        fixture_git(root, &["commit", "-q", "-m", "oversized review"]);
+        assert!(
+            service.push_risk_scan(path).is_err(),
+            "a truncated risk scan must not authorize a push"
+        );
     }
 
     #[test]
@@ -2739,8 +2102,18 @@ mod tests {
             .unwrap()
             .set_len(MAX_NEW_FILE_STATS_BYTES + 1)
             .unwrap();
-        assert_eq!(new_file_line_stats(root, "large.txt"), None);
-        assert_eq!(new_file_line_stats(root, "../outside.txt"), None);
+        let bounded = fixture_service().changes(root.to_str().unwrap()).unwrap();
+        assert!(
+            !bounded
+                .files
+                .iter()
+                .find(|f| f.path == "large.txt")
+                .unwrap()
+                .line_stats_available
+        );
+        assert!(service
+            .worktree_diff(root.to_str().unwrap(), "../outside.txt")
+            .is_err());
         let legacy: GitChangesDto = serde_json::from_value(serde_json::json!({
             "project_path": "legacy", "repo_root": null, "is_repo": true,
             "additions": 0, "deletions": 0,
@@ -2750,39 +2123,6 @@ mod tests {
         .unwrap();
         assert_eq!(legacy.version, 0);
         assert!(!legacy.files[0].line_stats_available);
-    }
-
-    #[test]
-    fn parses_numstat_paths_and_unknown_binary_stats() {
-        let stats = parse_numstat_z(concat!(
-            "2\t1\t中文 空格.rs\0",
-            "-\t-\tbin.dat\0",
-            "3\t1\t\0old.rs\0new.rs\0",
-        ));
-        assert_eq!(stats.get("中文 空格.rs"), Some(&Some((2, 1))));
-        assert_eq!(stats.get("bin.dat"), Some(&None));
-        assert_eq!(stats.get("new.rs"), Some(&Some((3, 1))));
-    }
-
-    #[test]
-    fn parses_status_z() {
-        let stats = HashMap::from([("src/a.rs".to_string(), Some((3, 1)))]);
-        let files = parse_status_z(" M src/a.rs\0?? new.txt\0", &stats);
-        assert_eq!(files.len(), 2);
-        assert_eq!(files[0].category, "unstaged");
-        assert_eq!(files[0].additions, 3);
-        assert_eq!(files[1].category, "untracked");
-        let literal = parse_status_z("?? literal -> name.txt\0", &HashMap::new());
-        assert_eq!(literal[0].path, "literal -> name.txt");
-    }
-
-    #[test]
-    fn parses_worktree_porcelain() {
-        let out = "worktree /repo\nHEAD abc\nbranch refs/heads/main\n\nworktree /repo-wt\nHEAD def\ndetached\n";
-        let wts = parse_worktrees(out);
-        assert_eq!(wts.len(), 2);
-        assert_eq!(wts[0].branch.as_deref(), Some("refs/heads/main"));
-        assert!(wts[1].detached);
     }
 
     #[test]
@@ -2804,52 +2144,11 @@ mod tests {
     }
 
     #[test]
-    fn truncates_diff_on_char_boundary() {
-        let (text, truncated) = truncate_diff("a".repeat(MAX_DIFF_BYTES + 10));
-        assert!(truncated);
-        assert!(text.ends_with("... diff truncated ...\n"));
-    }
-
-    #[test]
     fn parses_upstream_remote_and_branch() {
         let (remote, branch) = parse_upstream("origin/feature/git-workbench").unwrap();
         assert_eq!(remote.as_deref(), Some("origin"));
         assert_eq!(branch.as_deref(), Some("feature/git-workbench"));
         assert!(parse_upstream("main").is_none());
-    }
-
-    #[test]
-    fn parses_branch_upstream_tracking_counts() {
-        assert_eq!(parse_upstream_track("[ahead 2]"), (2, 0));
-        assert_eq!(parse_upstream_track("[behind 3]"), (0, 3));
-        assert_eq!(parse_upstream_track("[ahead 2, behind 3]"), (2, 3));
-        assert_eq!(parse_upstream_track(""), (0, 0));
-    }
-
-    #[test]
-    fn parses_push_commits() {
-        let raw = "abc\x1ffull-abc\x1fAda\x1f2026-01-01T00:00:00Z\x1fAdd git push\n";
-        let commits = parse_push_commits(raw);
-        assert_eq!(commits.len(), 1);
-        assert_eq!(commits[0].hash, "abc");
-        assert_eq!(commits[0].subject, "Add git push");
-    }
-
-    #[test]
-    fn parses_rev_list_counts_as_left_and_right() {
-        assert_eq!(parse_rev_list_counts("2\t3\n"), (2, 3));
-        assert_eq!(parse_rev_list_counts("bad"), (0, 0));
-    }
-
-    #[test]
-    fn parses_compare_commits_with_sides() {
-        let raw = "<\x1faaa\x1ffull-a\x1fAda\x1f2026-01-01T00:00:00Z\x1fBase only\n>\x1fbbb\x1ffull-b\x1fBen\x1f2026-01-02T00:00:00Z\x1fTarget only\n";
-        let commits = parse_compare_commits(raw);
-        assert_eq!(commits.len(), 2);
-        assert_eq!(commits[0].side, "base");
-        assert_eq!(commits[0].hash, "aaa");
-        assert_eq!(commits[1].side, "target");
-        assert_eq!(commits[1].subject, "Target only");
     }
 
     #[test]
@@ -2860,13 +2159,6 @@ mod tests {
         );
         assert_eq!(normalize_branch_ref("origin/main"), "origin/main");
         assert_eq!(normalize_branch_ref("  main  "), "main");
-    }
-
-    #[test]
-    fn identifies_remote_head_aliases_by_full_ref() {
-        assert!(is_remote_head_ref("refs/remotes/origin/HEAD"));
-        assert!(!is_remote_head_ref("refs/remotes/origin/main"));
-        assert!(!is_remote_head_ref("refs/heads/HEAD"));
     }
 
     #[test]
@@ -2930,22 +2222,6 @@ mod tests {
     }
 
     #[test]
-    fn builds_synthetic_new_file_diff() {
-        let diff = build_new_file_diff("src\\new.rs", "fn main() {}\nprintln!();");
-        assert!(diff.contains("diff --git a/src/new.rs b/src/new.rs"));
-        assert!(diff.contains("new file mode 100644"));
-        assert!(diff.contains("@@ -0,0 +1,2 @@"));
-        assert!(diff.contains("+fn main() {}"));
-        assert!(diff.contains("\\ No newline at end of file"));
-    }
-
-    #[test]
-    fn parses_name_status_paths_with_renames() {
-        let paths = parse_name_status_paths("M\tsrc/a.rs\nR100\told.rs\tnew.rs\n");
-        assert_eq!(paths, vec!["src/a.rs", "new.rs"]);
-    }
-
-    #[test]
     fn detects_push_patch_risks() {
         let patch =
             "+++ b/src/app.ts\n+const api_key = \"123456789012345\";\n+console.log('debug');\n";
@@ -2957,26 +2233,10 @@ mod tests {
     }
 
     #[test]
-    fn detects_binary_file_risks() {
-        let risks = binary_file_risks("-\t-\tassets/logo.png\n2\t1\tsrc/main.rs\n");
-        assert_eq!(risks.len(), 1);
-        assert_eq!(risks[0].file_path.as_deref(), Some("assets/logo.png"));
-    }
-
-    #[test]
     fn detects_secret_file_names() {
         let risks = risks_for_file_name(".env.production");
         assert_eq!(risks.len(), 1);
         assert_eq!(risks[0].severity, "high");
-    }
-
-    #[test]
-    fn parses_merge_files() {
-        let files = parse_merge_files("4\t2\tsrc/a.rs\n-\t-\tassets/logo.png\n");
-        assert_eq!(files.len(), 2);
-        assert_eq!(files[0].path, "src/a.rs");
-        assert_eq!(files[0].additions, 4);
-        assert_eq!(files[1].additions, 0);
     }
 
     #[test]
@@ -2985,16 +2245,5 @@ mod tests {
         assert!(safe_repo_file_path(repo, "src/main.rs").is_some());
         assert!(safe_repo_file_path(repo, "../secret.txt").is_none());
         assert!(safe_repo_file_path(repo, "/tmp/secret.txt").is_none());
-    }
-
-    #[test]
-    fn parses_log_entries() {
-        let raw = "\x1eabc\x1ffull\x1fparent\x1fAda\x1fada@example.test\x1f2026-01-01T00:00:00Z\x1fHEAD -> main, tag: v1\x1fInitial\n2\t1\tsrc/main.rs\n\n";
-        let entries = parse_log_entries(raw);
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].hash, "abc");
-        assert_eq!(entries[0].refs, vec!["HEAD -> main", "tag: v1"]);
-        assert_eq!(entries[0].files[0].path, "src/main.rs");
-        assert_eq!(entries[0].files[0].additions, 2);
     }
 }
