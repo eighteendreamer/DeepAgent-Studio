@@ -641,7 +641,17 @@ async fn ordinary_worktree_task_rebinds_without_changing_shared_runner() {
         "child"
     );
     assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
-    runner.cleanup(&records[0].id).await.unwrap();
+    assert!(runner.cleanup(&records[0].id).await.is_err());
+    assert_eq!(
+        std::fs::read_to_string(child.join("output.txt")).unwrap(),
+        "child"
+    );
+    assert!(SubagentRunStore::new(&runner.db)
+        .get(&records[0].id)
+        .unwrap()
+        .unwrap()
+        .worktree_path
+        .is_some());
     runner.run_inner(request("shared"), None).await.unwrap();
     assert_eq!(
         std::fs::read_to_string(root.join("output.txt")).unwrap(),

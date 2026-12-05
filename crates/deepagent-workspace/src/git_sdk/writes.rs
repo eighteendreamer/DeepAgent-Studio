@@ -27,6 +27,13 @@ pub enum WriteRequest {
         patch: String,
         reverse: bool,
     },
+    EnterWorktree {
+        name: String,
+    },
+    RemoveWorktree {
+        active: super::SessionWorktree,
+        discard: bool,
+    },
 }
 
 pub fn ensure_repository(path: &Path) -> Result<(), Error> {
@@ -107,10 +114,29 @@ impl WriteRequest {
                 "git apply --cached{}",
                 if *reverse { " --reverse" } else { "" }
             ),
+            Self::EnterWorktree { name } => format!("git worktree add {name}"),
+            Self::RemoveWorktree { active, .. } => format!("git worktree remove {}", active.name),
         }
     }
 
     pub fn execute(&self, path: &Path) -> Result<String, Error> {
+        if matches!(
+            self,
+            Self::EnterWorktree { .. } | Self::RemoveWorktree { .. }
+        ) {
+            let path = path.canonicalize().map_err(io_error)?;
+            let manager = super::ManagedWorktrees::new(&path, path.join(".deepagent/worktrees"));
+            return match self {
+                Self::EnterWorktree { name } => {
+                    serde_json::to_string(&manager.enter_session(name)?)
+                }
+                Self::RemoveWorktree { active, discard } => {
+                    serde_json::to_string(&manager.remove_session(active, *discard)?)
+                }
+                _ => unreachable!(),
+            }
+            .map_err(|e| Error::from_str(&e.to_string()));
+        }
         let repository = GitRepository::discover(path)?
             .ok_or_else(|| Error::from_str("not a Git repository"))?;
         let repo = &repository.repo;
@@ -174,6 +200,7 @@ impl WriteRequest {
                 patch,
                 reverse,
             } => hunks::apply(&repository, path, patch, *reverse),
+            Self::EnterWorktree { .. } | Self::RemoveWorktree { .. } => unreachable!(),
         }
     }
 }

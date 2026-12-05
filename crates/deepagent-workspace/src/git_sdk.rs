@@ -1,5 +1,5 @@
-//! Read-only repository queries shared by model context, tools and Desktop.
-//! Handles are operation-local; no hooks, subprocesses or mutations are run.
+//! Native repository queries and controlled writes shared by tools and Desktop.
+//! Handles are operation-local; Git subprocesses and repository scripts are not run.
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
@@ -9,7 +9,10 @@ mod ranges;
 mod requests;
 mod types;
 mod writes;
-pub use managed_worktrees::ManagedWorktrees;
+pub use managed_worktrees::{
+    validate_session_name, ManagedWorktrees, SessionRemoval, SessionWorktree,
+    MAX_SESSION_LISTED_FILES,
+};
 pub use ranges::{Comparison, RangeCommit};
 pub use requests::ReadRequest;
 pub use types::{Branch, ChangedFile, Commit, DiffScope, DiffText, Head, Worktree};

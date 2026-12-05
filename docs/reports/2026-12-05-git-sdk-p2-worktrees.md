@@ -2,6 +2,9 @@
 
 日期：2026-12-05。接续 [hunk 与网络验证](2026-12-05-git-sdk-p2-hunks-and-network.md)。
 
+后续已接入普通会话工具的原生 worktree 链路，见 [普通会话批次](2026-12-05-git-sdk-p2-session-worktrees.md)。
+下文保留本批次交付时的阶段记录。
+
 ## 本轮落地
 
 `GitWorktrees` 的创建、依赖集成、快照和清理由共享 `ManagedWorktrees` SDK 边界处理，

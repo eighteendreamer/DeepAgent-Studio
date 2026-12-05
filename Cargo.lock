@@ -2791,6 +2791,7 @@ dependencies = [
  "deepagent-security",
  "fs2",
  "git2",
+ "ignore",
  "serde",
  "serde_json",
  "tempfile",

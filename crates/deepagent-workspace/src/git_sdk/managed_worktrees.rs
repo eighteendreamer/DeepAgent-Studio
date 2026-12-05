@@ -10,7 +10,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod sessions;
 mod snapshots;
+pub use sessions::{
+    validate_session_name, SessionRemoval, SessionWorktree, MAX_SESSION_LISTED_FILES,
+};
 const MARKER: &str = "deepagent-managed.json";
 const RUN_LOCK: &str = "DeepAgent active execution";
 
@@ -27,6 +31,8 @@ struct Ownership {
     path: PathBuf,
     common: PathBuf,
     initial: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    branch: Option<String>,
 }
 
 struct Operation {
@@ -91,6 +97,19 @@ impl ManagedWorktrees {
                 "worktree name must contain only ASCII letters, digits, '-' or '_'",
             ));
         }
+        self.checked_path(name)
+    }
+
+    fn checked_path(&self, name: &str) -> Result<PathBuf, Error> {
+        if name.is_empty()
+            || name.len() > 96
+            || name.starts_with('.')
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        {
+            return Err(Error::from_str("invalid managed worktree name"));
+        }
         let base = if self.base.is_absolute() {
             self.base.clone()
         } else {
@@ -118,14 +137,6 @@ impl ManagedWorktrees {
         let repo = &repository.repo;
         let _lock = operation.lock(repo)?;
         let _mutation = crate::GitContextMutation::all_workspaces();
-        writes::ensure_hooks_supported(
-            repo,
-            &[
-                "post-checkout",
-                "post-index-change",
-                "reference-transaction",
-            ],
-        )?;
         if path.exists()
             || repo.find_worktree(name).is_ok()
             || repo.find_reference(&output_ref(name)).is_ok()
@@ -146,14 +157,42 @@ impl ManagedWorktrees {
                 ))
             })?;
         }
+        self.provision(repo, name, path, revision, None, &operation)
+    }
+
+    fn provision(
+        &self,
+        repo: &Repository,
+        name: &str,
+        path: PathBuf,
+        revision: Oid,
+        branch: Option<String>,
+        operation: &Operation,
+    ) -> Result<PathBuf, Error> {
+        writes::ensure_hooks_supported(
+            repo,
+            &[
+                "post-checkout",
+                "post-index-change",
+                "reference-transaction",
+            ],
+        )?;
+        if path.exists() || repo.find_worktree(name).is_ok() {
+            return Err(Error::from_str(
+                "managed worktree path or metadata already exists",
+            ));
+        }
         let commit = repo.find_commit(revision)?;
-        snapshots::check_tree(repo, &commit.tree()?, &operation)?;
+        snapshots::check_tree(repo, &commit.tree()?, operation)?;
         operation.check()?;
         fs::create_dir_all(path.parent().unwrap()).map_err(io)?;
         no_links(&path)?;
-        // git2 0.21 exposes branch-based creation. Bridge with a private,
-        // create-only branch; detach before removing the temporary reference.
-        let reference_name = format!("refs/heads/deepagent-dag/{name}");
+        // git2 0.21 exposes branch-based creation. DAG callers detach and remove
+        // their private bridge; ordinary sessions keep their named branch.
+        let reference_name = branch
+            .as_ref()
+            .map(|b| format!("refs/heads/{b}"))
+            .unwrap_or_else(|| format!("refs/heads/deepagent-dag/{name}"));
         let reference = repo.reference_matching(
             &reference_name,
             revision,
@@ -170,13 +209,16 @@ impl ManagedWorktrees {
             ))
         })?;
         let child = Repository::open(worktree.path())?;
-        child.set_head_detached(revision)?;
-        remove_bridge(repo, &reference_name, revision)?;
+        if branch.is_none() {
+            child.set_head_detached(revision)?;
+            remove_bridge(repo, &reference_name, revision)?;
+        }
         let marker = Ownership {
             version: 1,
             path: path.canonicalize().map_err(io)?,
             common: repo.commondir().canonicalize().map_err(io)?,
             initial: revision.to_string(),
+            branch,
         };
         let mut file = fs::OpenOptions::new()
             .write(true)
@@ -186,7 +228,7 @@ impl ManagedWorktrees {
         file.write_all(&serde_json::to_vec(&marker).map_err(|e| Error::from_str(&e.to_string()))?)
             .map_err(io)?;
         file.sync_all().map_err(io)?;
-        tracing::info!(worktree = name, revision = %revision, "created native detached DAG workspace");
+        tracing::info!(worktree = name, revision = %revision, "created native managed workspace");
         Ok(path)
     }
 
@@ -196,7 +238,22 @@ impl ManagedWorktrees {
         name: &str,
         expected: Option<&Path>,
     ) -> Result<(Repository, Ownership, git2::Worktree), Error> {
-        let path = self.path(name)?;
+        let result = self.open_managed(repo, name, expected)?;
+        if result.1.branch.is_some() {
+            return Err(Error::from_str(
+                "DAG operation requires a detached workspace",
+            ));
+        }
+        Ok(result)
+    }
+
+    fn open_managed(
+        &self,
+        repo: &Repository,
+        name: &str,
+        expected: Option<&Path>,
+    ) -> Result<(Repository, Ownership, git2::Worktree), Error> {
+        let path = self.checked_path(name)?;
         let worktree = repo.find_worktree(name)?;
         worktree.validate()?;
         let canonical = path.canonicalize().map_err(io)?;
@@ -223,13 +280,19 @@ impl ManagedWorktrees {
         }
         let marker: Ownership = serde_json::from_slice(&fs::read(marker_path).map_err(io)?)
             .map_err(|e| Error::from_str(&format!("worktree ownership: {e}")))?;
+        let correct_head = match marker.branch.as_deref() {
+            None => child.head_detached()?,
+            Some(branch) => {
+                !child.head_detached()? && child.head()?.name()? == format!("refs/heads/{branch}")
+            }
+        };
         if marker.version != 1
             || marker.path != canonical
             || marker.common != repo.commondir().canonicalize().map_err(io)?
-            || !child.head_detached()?
+            || !correct_head
         {
             return Err(Error::from_str(
-                "managed worktree ownership or detached HEAD changed",
+                "managed worktree ownership or HEAD changed",
             ));
         }
         if child.path().join("index.lock").exists() || child.state() != git2::RepositoryState::Clean

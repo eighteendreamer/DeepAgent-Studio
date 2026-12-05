@@ -131,6 +131,18 @@ async fn git_sdk_p2_writes_do_not_bypass_readonly_or_selected_backend() {
         }
         if !native {
             assert_eq!(std::fs::read(dir.path().join(".git/index")).ok(), before);
+            let prior_calls = calls.load(Ordering::SeqCst);
+            assert!(executor
+                .write_git(
+                    deepagent_workspace::git_sdk::WriteRequest::EnterWorktree {
+                        name: "confined".into()
+                    },
+                    dir.path().to_str().unwrap(),
+                )
+                .await
+                .is_err());
+            assert_eq!(calls.load(Ordering::SeqCst), prior_calls);
+            assert!(!dir.path().join(".deepagent/worktrees/confined").exists());
         }
     }
 }

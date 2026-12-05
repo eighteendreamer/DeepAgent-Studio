@@ -15,6 +15,7 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 git2.workspace = true
+ignore.workspace = true
 time.workspace = true
 
 [dev-dependencies]

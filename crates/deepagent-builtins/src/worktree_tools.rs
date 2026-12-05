@@ -15,13 +15,16 @@
 //!   This runtime roots every tool at the fixed [`WorkspaceRoot`], so instead
 //!   the worktree lives *inside* the workspace at `.deepagent/worktrees/<name>`
 //!   (CC uses the in-repo `.claude/worktrees/` for the same reason) and the
-//!   model works in it via relative paths. The superpowers
-//!   `using-git-worktrees` skill mandates the ignore check before creating an
-//!   in-repo worktree; we append to `.gitignore` when missing.
+//!   model works in it via relative paths. Native operations use Git's local
+//!   info/exclude; compatibility backends must already ignore the directory.
 //! - Worktree session state is per-run (not persisted across resume). CC
 //!   persists it to the transcript; registered as a follow-up.
 
-use std::sync::{Arc, Mutex as StdMutex};
+pub use deepagent_workspace::git_sdk::SessionWorktree as ActiveWorktree;
+use deepagent_workspace::git_sdk::{
+    SessionRemoval, WriteRequest, MAX_SESSION_LISTED_FILES as MAX_LISTED_FILES,
+};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 
@@ -41,50 +44,19 @@ pub const EXIT_WORKTREE_TOOL_NAME: &str = "exit_worktree";
 const WORKTREE_DIR: &str = ".deepagent/worktrees";
 /// Branch prefix for managed worktree branches.
 const BRANCH_PREFIX: &str = "wt/";
-/// Cap on the uncommitted-file listing echoed back on a refused remove.
-const MAX_LISTED_FILES: usize = 20;
-
-/// The active worktree created by `enter_worktree` in this run.
-#[derive(Debug, Clone)]
-pub struct ActiveWorktree {
-    /// Validated worktree name (directory + branch suffix).
-    pub name: String,
-    /// Absolute worktree path.
-    pub path: String,
-    /// Branch created for the worktree (`wt/<name>`).
-    pub branch: String,
-    /// HEAD commit the worktree was based on (for unmerged detection).
-    pub base_commit: String,
-}
-
 /// Shared per-run worktree session state (CC `getCurrentWorktreeSession`):
 /// `exit_worktree` only operates on a worktree recorded here.
-pub type WorktreeSessionState = Arc<StdMutex<Option<ActiveWorktree>>>;
+pub type WorktreeSessionState = Arc<tokio::sync::Mutex<Option<ActiveWorktree>>>;
 
 /// Create a fresh empty session state shared by the enter/exit tool pair.
 pub fn worktree_session_state() -> WorktreeSessionState {
-    Arc::new(StdMutex::new(None))
+    Arc::new(tokio::sync::Mutex::new(None))
 }
 
 /// CC `validateWorktreeSlug` equivalent: letters, digits, dots, underscores
 /// and dashes per segment; we keep a single flat segment and 64-char cap.
 fn validate_worktree_name(name: &str) -> std::result::Result<(), String> {
-    if name.is_empty() || name.len() > 64 {
-        return Err("worktree name must be 1-64 characters".to_string());
-    }
-    if !name
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-    {
-        return Err(
-            "worktree name may contain only letters, digits, dots, underscores and dashes"
-                .to_string(),
-        );
-    }
-    if name.starts_with('.') {
-        return Err("worktree name must not start with a dot".to_string());
-    }
-    Ok(())
+    deepagent_workspace::git_sdk::validate_session_name(name).map_err(|e| e.to_string())
 }
 
 /// Random fallback name when the model omits one (CC generates one too).
@@ -159,7 +131,8 @@ impl<E: CommandExecutor> Tool for EnterWorktreeTool<E> {
 
     async fn invoke(&self, args: serde_json::Value) -> Result<ToolOutput> {
         let _git_context = deepagent_workspace::GitContextMutation::all_workspaces();
-        if let Some(active) = self.state.lock().ok().and_then(|s| s.clone()) {
+        let mut slot = self.state.lock().await;
+        if let Some(active) = slot.as_ref() {
             return Ok(ToolOutput::failure(format!(
                 "already in a worktree session at {}; call exit_worktree first",
                 active.path
@@ -176,6 +149,18 @@ impl<E: CommandExecutor> Tool for EnterWorktreeTool<E> {
             }
             None => generated_name(),
         };
+
+        if self.executor.native_git() {
+            let request = WriteRequest::EnterWorktree { name: name.clone() };
+            let active: ActiveWorktree =
+                match native_result(self.executor.write_git(request, &self.cwd).await) {
+                    Ok(active) => active,
+                    Err(error) => return Ok(ToolOutput::failure(error)),
+                };
+            let result = entered_output(&active);
+            *slot = Some(active);
+            return Ok(result);
+        }
 
         // Must be a git repository with at least one commit (branch base).
         match git(
@@ -203,40 +188,12 @@ impl<E: CommandExecutor> Tool for EnterWorktreeTool<E> {
             Err(e) => return Ok(ToolOutput::failure(e)),
         };
 
-        // Ignore check (superpowers using-git-worktrees skill: MUST verify the
-        // in-repo worktree dir is ignored; append to .gitignore when missing).
-        let mut gitignore_note = String::new();
-        match git(
-            &self.executor,
-            &self.cwd,
-            &format!("git check-ignore -q {WORKTREE_DIR}"),
-        )
-        .await
-        {
-            Ok((0, _, _)) => {}
-            Ok(_) => {
-                let gitignore = std::path::Path::new(&self.cwd).join(".gitignore");
-                let existing = std::fs::read_to_string(&gitignore).unwrap_or_default();
-                let mut updated = existing.clone();
-                if !updated.is_empty() && !updated.ends_with('\n') {
-                    updated.push('\n');
-                }
-                updated.push_str(WORKTREE_DIR);
-                updated.push_str("/\n");
-                match std::fs::write(&gitignore, updated) {
-                    Ok(()) => {
-                        gitignore_note =
-                            format!(" Added `{WORKTREE_DIR}/` to .gitignore (was not ignored).")
-                    }
-                    Err(e) => {
-                        gitignore_note = format!(
-                            " WARNING: `{WORKTREE_DIR}/` is not git-ignored and .gitignore could \
-                             not be updated ({e}); add it manually."
-                        )
-                    }
-                }
-            }
-            Err(e) => return Ok(ToolOutput::failure(e)),
+        // A remote/confined executor must never update the host ignore file.
+        match git(&self.executor, &self.cwd, &format!("git check-ignore -q {WORKTREE_DIR}")).await {
+            Ok((0, _, _)) => {},
+            Ok((1, _, _)) => return Ok(ToolOutput::failure(format!("configure {WORKTREE_DIR}/ as ignored in the selected backend before entering a worktree"))),
+            Ok((code, _, stderr)) => return Ok(ToolOutput::failure(format!("cannot inspect target ignore rules (exit {code}): {stderr}"))),
+            Err(error) => return Ok(ToolOutput::failure(error)),
         }
 
         let rel_path = format!("{WORKTREE_DIR}/{name}");
@@ -252,31 +209,24 @@ impl<E: CommandExecutor> Tool for EnterWorktreeTool<E> {
             Err(e) => return Ok(ToolOutput::failure(e)),
         }
 
-        let abs_path = std::path::Path::new(&self.cwd)
-            .join(WORKTREE_DIR)
-            .join(&name)
-            .to_string_lossy()
-            .to_string();
+        let abs_path = if self.executor.is_remote() {
+            format!("{}/{}", self.cwd.trim_end_matches('/'), rel_path)
+        } else {
+            std::path::Path::new(&self.cwd)
+                .join(WORKTREE_DIR)
+                .join(&name)
+                .to_string_lossy()
+                .into_owned()
+        };
         let active = ActiveWorktree {
             name: name.clone(),
             path: abs_path.clone(),
             branch: branch.clone(),
             base_commit,
         };
-        if let Ok(mut slot) = self.state.lock() {
-            *slot = Some(active);
-        }
-
-        Ok(ToolOutput::success(serde_json::json!({
-            "worktree_path": abs_path,
-            "relative_path": rel_path,
-            "branch": branch,
-            "message": format!(
-                "Created worktree at {rel_path} on branch {branch}. Work inside it using that \
-                 path (e.g. `cd {rel_path} && ...` in bash, or path-prefixed file tools). Finish \
-                 with exit_worktree (keep or remove).{gitignore_note}"
-            ),
-        })))
+        let result = entered_output(&active);
+        *slot = Some(active);
+        Ok(result)
     }
 }
 
@@ -332,33 +282,33 @@ impl<E: CommandExecutor> Tool for ExitWorktreeTool<E> {
 
     async fn invoke(&self, args: serde_json::Value) -> Result<ToolOutput> {
         let _git_context = deepagent_workspace::GitContextMutation::all_workspaces();
-        let Some(active) = self.state.lock().ok().and_then(|s| s.clone()) else {
+        let mut slot = self.state.lock().await;
+        let Some(active) = slot.clone() else {
             return Ok(ToolOutput::failure(
                 "no active worktree session; only a worktree created by enter_worktree in this \
                  run can be exited",
             ));
         };
         let action = args.get("action").and_then(|v| v.as_str()).unwrap_or("");
-        match action {
-            "keep" => {
-                if let Ok(mut slot) = self.state.lock() {
-                    *slot = None;
-                }
-                Ok(ToolOutput::success(serde_json::json!({
-                    "action": "keep",
-                    "worktree_path": active.path,
-                    "branch": active.branch,
-                    "message": format!(
-                        "Left the worktree session; {} and branch {} remain on disk.",
-                        active.path, active.branch
-                    ),
-                })))
-            }
+        let result = match action {
+            "keep" => Ok(ToolOutput::success(serde_json::json!({
+                "action": "keep",
+                "worktree_path": active.path,
+                "branch": active.branch,
+                "message": format!(
+                    "Left the worktree session; {} and branch {} remain on disk.",
+                    active.path, active.branch
+                ),
+            }))),
             "remove" => self.remove(active, &args).await,
             other => Ok(ToolOutput::failure(format!(
                 "invalid action '{other}': expected \"keep\" or \"remove\""
             ))),
+        }?;
+        if result.ok {
+            *slot = None;
         }
+        Ok(result)
     }
 }
 
@@ -369,13 +319,47 @@ impl<E: CommandExecutor> ExitWorktreeTool<E> {
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
 
+        if self.executor.native_git() {
+            let request = WriteRequest::RemoveWorktree {
+                active: active.clone(),
+                discard,
+            };
+            let result: SessionRemoval =
+                match native_result(self.executor.write_git(request, &self.cwd).await) {
+                    Ok(result) => result,
+                    Err(error) => return Ok(ToolOutput::failure(error)),
+                };
+            if !result.removed {
+                return Ok(ToolOutput {
+                    client_metadata: None,
+                    content: Vec::new(),
+                    ok: false,
+                    value: serde_json::json!({"error":"worktree has uncommitted files or unmerged commits; pass discard_changes: true to remove anyway", "uncommitted_files":result.uncommitted_files,"uncommitted_count":result.uncommitted_count,"unmerged_commits":result.unmerged_commits}),
+                    truncated: result.uncommitted_count > MAX_LISTED_FILES,
+                });
+            }
+            return Ok(ToolOutput::success(
+                serde_json::json!({"action":"remove","worktree_path":active.path,"branch":active.branch,"discarded_files":result.uncommitted_count,"discarded_commits":result.unmerged_commits,"warning":result.warning,"message":format!("Removed worktree {}.",active.path)}),
+            ));
+        }
+
         // CC gate: refuse `remove` while uncommitted files or unmerged
         // commits exist, unless discard_changes is explicitly true.
-        let (_, porcelain, _) =
-            match git(&self.executor, &active.path, "git status --porcelain").await {
-                Ok(out) => out,
-                Err(e) => return Ok(ToolOutput::failure(e)),
-            };
+        let (_, porcelain, _) = match git(
+            &self.executor,
+            &active.path,
+            "git status --porcelain --untracked-files=all --ignored",
+        )
+        .await
+        {
+            Ok(out @ (0, _, _)) => out,
+            Ok((code, _, stderr)) => {
+                return Ok(ToolOutput::failure(format!(
+                    "cannot inspect target worktree status (exit {code}): {stderr}"
+                )))
+            }
+            Err(e) => return Ok(ToolOutput::failure(e)),
+        };
         let uncommitted: Vec<&str> = porcelain.lines().filter(|l| !l.trim().is_empty()).collect();
 
         let unmerged_commits = match git(
@@ -389,13 +373,20 @@ impl<E: CommandExecutor> ExitWorktreeTool<E> {
         .await
         {
             Ok((0, stdout, _)) => {
-                let ahead: u64 = stdout.parse().unwrap_or(0);
+                let ahead: u64 = match stdout.parse() {
+                    Ok(ahead) => ahead,
+                    Err(error) => {
+                        return Ok(ToolOutput::failure(format!(
+                            "invalid target commit count: {error}"
+                        )))
+                    }
+                };
                 if ahead == 0 {
                     0
                 } else {
                     // Ahead of base: unmerged unless another branch already
                     // contains the worktree branch tip.
-                    let (_, containing, _) = git(
+                    let containing = match git(
                         &self.executor,
                         &self.cwd,
                         &format!(
@@ -404,7 +395,15 @@ impl<E: CommandExecutor> ExitWorktreeTool<E> {
                         ),
                     )
                     .await
-                    .unwrap_or((0, String::new(), String::new()));
+                    {
+                        Ok((0, containing, _)) => containing,
+                        Ok((code, _, stderr)) => {
+                            return Ok(ToolOutput::failure(format!(
+                                "cannot inspect containing branches (exit {code}): {stderr}"
+                            )))
+                        }
+                        Err(error) => return Ok(ToolOutput::failure(error)),
+                    };
                     let merged_elsewhere = containing
                         .lines()
                         .map(str::trim)
@@ -416,7 +415,12 @@ impl<E: CommandExecutor> ExitWorktreeTool<E> {
                     }
                 }
             }
-            _ => 0,
+            Ok((code, _, stderr)) => {
+                return Ok(ToolOutput::failure(format!(
+                    "cannot inspect target history (exit {code}): {stderr}"
+                )))
+            }
+            Err(error) => return Ok(ToolOutput::failure(error)),
         };
 
         if (!uncommitted.is_empty() || unmerged_commits > 0) && !discard {
@@ -445,30 +449,54 @@ impl<E: CommandExecutor> ExitWorktreeTool<E> {
             }
             Err(e) => return Ok(ToolOutput::failure(e)),
         }
-        // Branch + admin cleanup are best-effort once the worktree is gone.
-        let _ = git(
+        // The directory is already gone. Report retained branch metadata
+        // explicitly rather than hiding a failure or pruning unrelated trees.
+        let warning = match git(
             &self.executor,
             &self.cwd,
             &format!("git branch -D \"{}\"", active.branch),
         )
-        .await;
-        let _ = git(&self.executor, &self.cwd, "git worktree prune").await;
+        .await
+        {
+            Ok((0, _, _)) => None,
+            Ok((code, _, stderr)) => Some(format!(
+                "worktree removed; branch {} cleanup failed (exit {code}): {stderr}",
+                active.branch
+            )),
+            Err(error) => Some(format!(
+                "worktree removed; branch {} retained: {error}",
+                active.branch
+            )),
+        };
 
-        if let Ok(mut slot) = self.state.lock() {
-            *slot = None;
-        }
         Ok(ToolOutput::success(serde_json::json!({
             "action": "remove",
+            "warning": warning,
             "worktree_path": active.path,
             "branch": active.branch,
             "discarded_files": uncommitted.len(),
             "discarded_commits": unmerged_commits,
-            "message": format!(
-                "Removed worktree {} and branch {}.",
-                active.path, active.branch
-            ),
+            "message": format!("Removed worktree {}.", active.path),
         })))
     }
+}
+
+fn native_result<T: serde::de::DeserializeOwned>(
+    result: Result<crate::bash_tool::CommandOutcome>,
+) -> std::result::Result<T, String> {
+    let result = result.map_err(|e| e.to_string())?;
+    if result.exit_code != Some(0) {
+        return Err(result.stderr);
+    }
+    serde_json::from_str(&result.stdout).map_err(|e| format!("invalid native worktree result: {e}"))
+}
+
+fn entered_output(active: &ActiveWorktree) -> ToolOutput {
+    let relative = format!("{WORKTREE_DIR}/{}", active.name);
+    ToolOutput::success(serde_json::json!({
+        "worktree_path":active.path, "relative_path":relative, "branch":active.branch,
+        "message":format!("Created worktree at {relative} on branch {}. Work inside it using that path; finish with exit_worktree (keep or remove).", active.branch),
+    }))
 }
 
 #[cfg(test)]
