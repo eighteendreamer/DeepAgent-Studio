@@ -2,13 +2,11 @@
 //!
 //! Each sub-agent must run in its own workspace so parallel agents do not
 //! overwrite each other's code ("Worktree | 0 覆盖"). This module abstracts
-//! worktree provisioning behind [`WorktreeProvider`] so the real `git worktree
-//! add` implementation lives behind the optional process-running path while
-//! tests use an in-memory provider.
+//! worktree provisioning behind [`WorktreeProvider`]. The production provider
+//! uses the shared Git SDK; tests can use an in-memory provider.
 
 use async_trait::async_trait;
 use std::collections::BTreeSet;
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -47,115 +45,73 @@ pub trait WorktreeProvider: Send + Sync {
     /// changing the node's HEAD/index or deleting its workspace.
     async fn snapshot(&self, worktree: &Worktree) -> Result<WorktreeOutput>;
 
+    /// Protect a workspace during execution. A dropped run intentionally leaves
+    /// the durable lock for explicit recovery rather than risking deletion.
+    async fn set_running(&self, _worktree: &Worktree, _running: bool) -> Result<()> {
+        Ok(())
+    }
+
     /// Remove a previously created worktree.
     async fn remove(&self, name: &str) -> Result<()>;
 }
 
-/// Real Git-backed detached worktrees for isolated child-agent execution.
+/// SDK-backed detached worktrees. The scheduler retains all outputs until
+/// explicit, recoverability-checked cleanup.
 #[derive(Debug, Clone)]
 pub struct GitWorktrees {
-    repo_root: PathBuf,
-    base: PathBuf,
+    sdk: deepagent_workspace::git_sdk::ManagedWorktrees,
     timeout: Duration,
     baseline: Arc<tokio::sync::OnceCell<String>>,
+    gate: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl GitWorktrees {
     pub fn new(repo_root: impl Into<PathBuf>, base: impl Into<PathBuf>) -> Self {
         Self {
-            repo_root: repo_root.into(),
-            base: base.into(),
+            sdk: deepagent_workspace::git_sdk::ManagedWorktrees::new(repo_root, base),
             timeout: Duration::from_secs(30),
             baseline: Arc::new(tokio::sync::OnceCell::new()),
+            gate: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
+    /// Queue and cooperative SDK deadline. A running synchronous SDK call is
+    /// awaited to completion; it is never misreported as killed on timeout.
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self.sdk = self.sdk.with_timeout(timeout);
         self
     }
 
-    fn path_for(&self, name: &str) -> Result<PathBuf> {
-        validate_worktree_name(name)?;
-        Ok(self.base.join(name))
-    }
-
-    async fn git(&self, args: &[&std::ffi::OsStr]) -> Result<String> {
-        self.git_at(&self.repo_root, args, None).await
-    }
-
-    async fn git_at(&self, root: &Path, args: &[&OsStr], index: Option<&Path>) -> Result<String> {
-        let mut command = tokio::process::Command::new("git");
-        command
-            .arg("-C")
-            .arg(root)
-            .args(args)
-            .kill_on_drop(true)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped());
-        // Command-local identity: never edit repository/global configuration.
-        command.env("GIT_AUTHOR_NAME", "DeepAgent DAG");
-        command.env("GIT_AUTHOR_EMAIL", "dag@deepagent.invalid");
-        command.env("GIT_COMMITTER_NAME", "DeepAgent DAG");
-        command.env("GIT_COMMITTER_EMAIL", "dag@deepagent.invalid");
-        if let Some(index) = index {
-            command.env("GIT_INDEX_FILE", index);
-        }
-        let output = tokio::time::timeout(self.timeout, command.output())
+    async fn worker<T, F, E>(&self, operation: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(deepagent_workspace::git_sdk::ManagedWorktrees) -> std::result::Result<T, E>
+            + Send
+            + 'static,
+        E: std::fmt::Display + Send + 'static,
+    {
+        static WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+        let gate = tokio::time::timeout(self.timeout, self.gate.clone().lock_owned())
             .await
-            .map_err(|_| CoreError::other("git worktree command timed out"))?
-            .map_err(|error| CoreError::other(format!("failed to start git: {error}")))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            // merge-tree puts conflict paths/stages on stdout, not stderr.
-            // Preserve bounded diagnostics without accepting its conflict tree.
-            let conflict = if args
-                .first()
-                .is_some_and(|arg| *arg == OsStr::new("merge-tree"))
-            {
-                String::from_utf8_lossy(&output.stdout)
-                    .chars()
-                    .take(2_000)
-                    .collect::<String>()
-            } else {
-                String::new()
-            };
-            return Err(CoreError::other(format!(
-                "git {} command failed ({}): {} {}",
-                args.first()
-                    .unwrap_or(&OsStr::new("unknown"))
-                    .to_string_lossy(),
-                output.status,
-                if stderr.is_empty() {
-                    "no error output"
-                } else {
-                    &stderr
-                },
-                conflict.trim()
-            )));
-        }
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-    }
-
-    async fn commit_tree(&self, tree: &str, parents: &[&str]) -> Result<String> {
-        let mut args = vec![OsStr::new("commit-tree"), OsStr::new(tree)];
-        for parent in parents {
-            args.extend([OsStr::new("-p"), OsStr::new(parent)]);
-        }
-        args.extend([
-            OsStr::new("-m"),
-            OsStr::new("DeepAgent DAG output snapshot"),
-        ]);
-        self.git(&args).await
+            .map_err(|_| CoreError::other("worktree operation queue timed out"))?;
+        let permit = tokio::time::timeout(self.timeout, WORKERS.acquire())
+            .await
+            .map_err(|_| CoreError::other("worktree worker queue timed out"))?
+            .map_err(|e| CoreError::other(e.to_string()))?;
+        let sdk = self.sdk.clone();
+        tokio::task::spawn_blocking(move || {
+            let _gate = gate;
+            let _permit = permit;
+            operation(sdk).map_err(|error| CoreError::other(format!("Git SDK worktree: {error}")))
+        })
+        .await
+        .map_err(|error| CoreError::other(format!("Git SDK worker failed: {error}")))?
     }
 
     async fn baseline(&self) -> Result<&str> {
         self.baseline
-            .get_or_try_init(|| async {
-                self.git(&[OsStr::new("rev-parse"), OsStr::new("HEAD")])
-                    .await
-            })
+            .get_or_try_init(|| self.worker(|sdk| sdk.baseline()))
             .await
             .map(String::as_str)
     }
@@ -168,157 +124,47 @@ impl WorktreeProvider for GitWorktrees {
     }
 
     async fn create_from(&self, name: &str, inputs: &[WorktreeOutput]) -> Result<Worktree> {
-        let path = self.path_for(name)?;
-        if path.exists() {
-            return Err(CoreError::invalid(format!(
-                "worktree path already exists: {}",
-                path.display()
-            )));
-        }
-        std::fs::create_dir_all(&self.base).map_err(|error| {
-            CoreError::other(format!("failed to create worktree base directory: {error}"))
-        })?;
-        let mut revision = self.baseline().await?.to_string();
-        for input in inputs {
-            let incoming = input.revision.as_deref().ok_or_else(|| {
-                CoreError::invalid("dependency output has no published Git revision")
-            })?;
-            let tree = self
-                .git(&[
-                    OsStr::new("merge-tree"),
-                    OsStr::new("--write-tree"),
-                    OsStr::new("--no-messages"),
-                    OsStr::new(&revision),
-                    OsStr::new(incoming),
-                ])
-                .await
-                .map_err(|error| {
-                    CoreError::other(format!(
-                        "dependency integration failed; source worktrees retained ({}): {error}",
-                        input.worktree.path
-                    ))
-                })?;
-            revision = self.commit_tree(&tree, &[&revision, incoming]).await?;
-        }
-        let args = [
-            std::ffi::OsStr::new("worktree"),
-            std::ffi::OsStr::new("add"),
-            std::ffi::OsStr::new("--detach"),
-            path.as_os_str(),
-            std::ffi::OsStr::new(&revision),
-        ];
-        tracing::info!(worktree = name, path = %path.display(), "provisioning retained node workspace");
-        self.git(&args).await.map_err(|error| {
-            CoreError::other(format!(
-                "failed to provision retained worktree at {}: {error}",
-                path.display()
-            ))
-        })?;
-        if !path.is_dir() {
-            return Err(CoreError::other(format!(
-                "git reported success but worktree is missing: {}",
-                path.display()
-            )));
-        }
+        let name = name.to_string();
+        let revisions = inputs
+            .iter()
+            .map(|input| {
+                input.revision.clone().ok_or_else(|| {
+                    CoreError::invalid("dependency output has no published Git revision")
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let baseline = self.baseline().await?.to_string();
+        let selected = name.clone();
+        let path = self
+            .worker(move |sdk| sdk.create(&selected, &baseline, &revisions))
+            .await?;
         Ok(Worktree {
-            name: name.to_string(),
-            path: path.to_string_lossy().to_string(),
+            name,
+            path: path.to_string_lossy().into_owned(),
         })
     }
 
     async fn snapshot(&self, worktree: &Worktree) -> Result<WorktreeOutput> {
-        let path = self.path_for(&worktree.name)?;
-        if path != Path::new(&worktree.path) {
-            return Err(CoreError::invalid(
-                "output workspace does not match its managed path",
-            ));
-        }
-        let temp = tempfile::tempdir().map_err(|error| {
-            CoreError::other(format!("failed to prepare snapshot index: {error}"))
-        })?;
-        let index = temp.path().join("index");
-        let head = self
-            .git_at(&path, &[OsStr::new("rev-parse"), OsStr::new("HEAD")], None)
+        let selected = worktree.clone();
+        let revision = self
+            .worker(move |sdk| sdk.snapshot(&selected.name, Path::new(&selected.path)))
             .await?;
-        for args in [
-            vec![OsStr::new("read-tree"), OsStr::new(&head)],
-            vec![
-                OsStr::new("add"),
-                OsStr::new("-A"),
-                OsStr::new("--"),
-                OsStr::new("."),
-            ],
-        ] {
-            self.git_at(&path, &args, Some(&index)).await?;
-        }
-        let tree = self
-            .git_at(&path, &[OsStr::new("write-tree")], Some(&index))
-            .await?;
-        let revision = self.commit_tree(&tree, &[&head]).await?;
-        let output_ref = format!("refs/deepagent/dag-output/{}", worktree.name);
-        self.git(&[
-            OsStr::new("update-ref"),
-            OsStr::new("--no-deref"),
-            OsStr::new(&output_ref),
-            OsStr::new(&revision),
-            OsStr::new(""),
-        ])
-        .await?;
-        tracing::info!(
-            worktree = worktree.name,
-            revision,
-            "published DAG output snapshot"
-        );
         Ok(WorktreeOutput {
             worktree: worktree.clone(),
             revision: Some(revision),
         })
     }
 
-    async fn remove(&self, name: &str) -> Result<()> {
-        let path = self.path_for(name)?;
-        let args = [
-            std::ffi::OsStr::new("worktree"),
-            std::ffi::OsStr::new("remove"),
-            std::ffi::OsStr::new("--force"),
-            path.as_os_str(),
-        ];
-        self.git(&args).await?;
-        let prune = [
-            std::ffi::OsStr::new("worktree"),
-            std::ffi::OsStr::new("prune"),
-        ];
-        self.git(&prune).await?;
-        if path.exists() {
-            return Err(CoreError::other(format!(
-                "worktree still exists after removal: {}",
-                path.display()
-            )));
-        }
-        let output_ref = format!("refs/deepagent/dag-output/{name}");
-        self.git(&[
-            OsStr::new("update-ref"),
-            OsStr::new("--no-deref"),
-            OsStr::new("-d"),
-            OsStr::new(&output_ref),
-        ])
-        .await?;
-        Ok(())
+    async fn set_running(&self, worktree: &Worktree, running: bool) -> Result<()> {
+        let selected = worktree.clone();
+        self.worker(move |sdk| sdk.set_running(&selected.name, Path::new(&selected.path), running))
+            .await
     }
-}
 
-fn validate_worktree_name(name: &str) -> Result<()> {
-    if name.is_empty()
-        || name.len() > 96
-        || !name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-    {
-        return Err(CoreError::invalid(
-            "worktree name must contain only ASCII letters, digits, '-' or '_'",
-        ));
+    async fn remove(&self, name: &str) -> Result<()> {
+        let name = name.to_string();
+        self.worker(move |sdk| sdk.remove(&name)).await
     }
-    Ok(())
 }
 
 /// An in-memory worktree provider for tests / dry runs. Tracks names and

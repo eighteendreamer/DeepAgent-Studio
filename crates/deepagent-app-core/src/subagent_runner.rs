@@ -2516,7 +2516,7 @@ mod tests {
             .unwrap()
             .worktree_path
             .is_none());
-        assert!(git(
+        assert!(!git(
             &root,
             &[
                 "for-each-ref",

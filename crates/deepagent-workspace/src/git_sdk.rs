@@ -4,10 +4,12 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 mod history;
+mod managed_worktrees;
 mod ranges;
 mod requests;
 mod types;
 mod writes;
+pub use managed_worktrees::ManagedWorktrees;
 pub use ranges::{Comparison, RangeCommit};
 pub use requests::ReadRequest;
 pub use types::{Branch, ChangedFile, Commit, DiffScope, DiffText, Head, Worktree};

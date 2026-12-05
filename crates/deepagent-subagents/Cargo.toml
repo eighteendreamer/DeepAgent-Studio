@@ -10,6 +10,7 @@ description = "SubAgent runtime: DAG scheduler with isolated context and git wor
 [dependencies]
 deepagent-core.workspace = true
 deepagent-planner.workspace = true
+deepagent-workspace.workspace = true
 async-trait.workspace = true
 serde.workspace = true
 serde_json.workspace = true

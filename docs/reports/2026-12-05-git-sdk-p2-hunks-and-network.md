@@ -2,6 +2,9 @@
 
 日期：2026-12-05。接续 [P2 第一批](2026-12-05-git-sdk-p2.md)。
 
+后续已迁移子代理 provider 的 worktree 生命周期，详见 [worktree 批次](2026-12-05-git-sdk-p2-worktrees.md)。
+下文阶段边界记录本批次交付时的状态。
+
 ## 生产变化
 
 `GitService::apply_hunk` 已收敛到共享 `WriteRequest::ApplyHunk`，移除旧 CLI stdin

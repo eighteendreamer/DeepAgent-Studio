@@ -476,9 +476,24 @@ async fn dag_relative_absolute_read_edit_search_and_checkpoint_use_child_root() 
     let checkpoints = CheckpointStore::new(&db)
         .list_for_run("audit-parent")
         .unwrap();
-    assert_eq!(checkpoints.len(), 1);
-    assert_eq!(Path::new(&checkpoints[0].workspace_root), child);
-    deepagent_runtime::CheckpointManager::restore(&db, &checkpoints[0].id).unwrap();
+    // Turn review persists the parent's empty anchor before the child writes.
+    // Verify both roots explicitly and restore only the child's file backup.
+    assert_eq!(checkpoints.len(), 2);
+    let parent_record = checkpoints
+        .iter()
+        .find(|record| record.id == parent_checkpoint.id())
+        .unwrap();
+    assert_eq!(Path::new(&parent_record.workspace_root), parent);
+    let parent_manifest: Value = serde_json::from_str(&parent_record.manifest).unwrap();
+    assert!(parent_manifest["entries"].as_array().unwrap().is_empty());
+    let child_records: Vec<_> = checkpoints
+        .iter()
+        .filter(|record| Path::new(&record.workspace_root) == child)
+        .collect();
+    assert_eq!(child_records.len(), 1);
+    let child_manifest: Value = serde_json::from_str(&child_records[0].manifest).unwrap();
+    assert_eq!(child_manifest["entries"].as_array().unwrap().len(), 2);
+    deepagent_runtime::CheckpointManager::restore(&db, &child_records[0].id).unwrap();
     assert_eq!(
         std::fs::read_to_string(child.join("base.txt")).unwrap(),
         "child-before"
@@ -891,9 +906,15 @@ async fn git_dag_model_tools_deliver_bytes_and_resume_in_reopened_workspace() {
             .resume_count,
         1
     );
-    for output in [first, next] {
-        assert!(runner.cleanup(&output.worktree.name).await.unwrap());
-    }
+    assert!(runner.cleanup(&first.worktree.name).await.unwrap());
+    assert!(runner.cleanup(&next.worktree.name).await.is_err());
+    assert!(Path::new(&next.worktree.path).join("resumed.txt").is_file());
+    assert!(SubagentRunStore::new(&db)
+        .get(&next.worktree.name)
+        .unwrap()
+        .unwrap()
+        .worktree_path
+        .is_some());
 }
 
 #[tokio::test]

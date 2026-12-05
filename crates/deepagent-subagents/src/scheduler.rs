@@ -129,12 +129,21 @@ impl<'a> DagScheduler<'a> {
                         node_id, format!("workspace preparation failed (planned worktree {name}): {error}")
                     )),
                 };
+                if let Err(error) = self.worktrees.set_running(&worktree, true).await {
+                    let mut result = SubAgentResult::failure(&node_id, format!("workspace execution lock failed; retained: {error}"));
+                    result.output = Some(WorktreeOutput { worktree, revision: None });
+                    return (node_id, result);
+                }
                 let ctx = context_for(node, worktree.clone(), upstream);
                 let mut result = match self.executor.execute(ctx).await {
                     Ok(result) => result,
                     Err(error) => SubAgentResult::failure(&node_id, error.to_string()),
                 };
                 result.output = Some(WorktreeOutput { worktree: worktree.clone(), revision: None });
+                if let Err(error) = self.worktrees.set_running(&worktree, false).await {
+                    result.ok = false;
+                    result.summary.push_str(&format!("\nWorkspace execution lock could not be released; retained: {error}"));
+                }
                 if result.ok {
                     match self.worktrees.snapshot(&worktree).await {
                         Ok(output) => result.output = Some(output),

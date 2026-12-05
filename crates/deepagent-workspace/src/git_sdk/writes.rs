@@ -178,11 +178,18 @@ impl WriteRequest {
     }
 }
 
-struct WriteLock {
+pub(super) struct WriteLock {
     _file: fs::File,
 }
 impl WriteLock {
-    fn acquire(repo: &Repository) -> Result<Self, Error> {
+    pub(super) fn acquire(repo: &Repository) -> Result<Self, Error> {
+        Self::acquire_wait(repo, std::time::Duration::ZERO)
+    }
+
+    pub(super) fn acquire_wait(
+        repo: &Repository,
+        timeout: std::time::Duration,
+    ) -> Result<Self, Error> {
         if repo.path().join("index.lock").exists() {
             return Err(Error::from_str("Git index is locked by another operation"));
         }
@@ -194,8 +201,29 @@ impl WriteLock {
             .truncate(false)
             .open(&path)
             .map_err(|e| Error::from_str(&format!("native Git writer busy or unavailable: {e}")))?;
-        fs2::FileExt::try_lock_exclusive(&file)
-            .map_err(|e| Error::from_str(&format!("native Git writer busy or unavailable: {e}")))?;
+        let started = std::time::Instant::now();
+        loop {
+            match fs2::FileExt::try_lock_exclusive(&file) {
+                Ok(()) => break,
+                Err(error)
+                    if error.raw_os_error() == fs2::lock_contended_error().raw_os_error()
+                        && started.elapsed() < timeout =>
+                {
+                    std::thread::sleep(
+                        std::time::Duration::from_millis(20)
+                            .min(timeout.saturating_sub(started.elapsed())),
+                    );
+                }
+                Err(error) => {
+                    return Err(Error::from_str(&format!(
+                        "native Git writer busy or unavailable: {error}"
+                    )))
+                }
+            }
+        }
+        if repo.path().join("index.lock").exists() {
+            return Err(Error::from_str("Git index is locked by another operation"));
+        }
         // Keep one stable file: deleting it could let another process lock a
         // different inode. Closing this handle releases the OS lock, including
         // when the process exits unexpectedly.
@@ -297,7 +325,7 @@ fn io_error(e: std::io::Error) -> Error {
     Error::from_str(&e.to_string())
 }
 
-fn ensure_no_external_filters(repo: &Repository) -> Result<(), Error> {
+pub(super) fn ensure_no_external_filters(repo: &Repository) -> Result<(), Error> {
     let mut options = git2::StatusOptions::new();
     options
         .include_untracked(true)
@@ -321,7 +349,7 @@ fn ensure_no_external_filters(repo: &Repository) -> Result<(), Error> {
     Ok(())
 }
 
-fn ensure_commit_policy(repo: &Repository) -> Result<(), Error> {
+pub(super) fn ensure_commit_policy(repo: &Repository) -> Result<(), Error> {
     ensure_no_external_filters(repo)?;
     let config = repo.config()?;
     match config.get_bool("commit.gpgsign") {
@@ -346,7 +374,7 @@ fn ensure_commit_policy(repo: &Repository) -> Result<(), Error> {
     )
 }
 
-fn ensure_hooks_supported(repo: &Repository, names: &[&str]) -> Result<(), Error> {
+pub(super) fn ensure_hooks_supported(repo: &Repository, names: &[&str]) -> Result<(), Error> {
     let config = repo.config()?;
     let hooks = match config.get_path("core.hooksPath") {
         Ok(path) => {
@@ -403,22 +431,7 @@ fn commit(repo: &Repository, message: &str, paths: Option<&[String]>) -> Result<
         return Err(Error::from_str("nothing staged to commit"));
     }
     let previous = parent.as_ref().map(|p| p.tree()).transpose()?;
-    let diff = repo.diff_tree_to_tree(previous.as_ref(), Some(&tree), None)?;
-    let patch = render_diff(&diff, 4 * 1024 * 1024)?;
-    if patch.truncated {
-        return Err(Error::from_str(
-            "commit secret scan exceeds 4 MiB; narrow the staged changes",
-        ));
-    }
-    if deepagent_security::SecretScanner::default()
-        .scan(&patch.text)
-        .iter()
-        .any(|f| f.severity >= deepagent_security::Severity::High)
-    {
-        return Err(Error::from_str(
-            "refusing to commit: potential secrets detected in staged changes",
-        ));
-    }
+    ensure_safe_tree_change(repo, previous.as_ref(), &tree)?;
     let oid = repo.commit(
         Some("HEAD"),
         &author,
@@ -540,4 +553,28 @@ fn switch(
             .set_upstream(Some(&upstream))?;
     }
     Ok(format!("Switched to branch {name}"))
+}
+
+pub(super) fn ensure_safe_tree_change(
+    repo: &Repository,
+    previous: Option<&git2::Tree<'_>>,
+    tree: &git2::Tree<'_>,
+) -> Result<(), Error> {
+    let diff = repo.diff_tree_to_tree(previous, Some(tree), None)?;
+    let patch = render_diff(&diff, 4 * 1024 * 1024)?;
+    if patch.truncated {
+        return Err(Error::from_str(
+            "commit secret scan exceeds 4 MiB; narrow the staged changes",
+        ));
+    }
+    if deepagent_security::SecretScanner::default()
+        .scan(&patch.text)
+        .iter()
+        .any(|f| f.severity >= deepagent_security::Severity::High)
+    {
+        return Err(Error::from_str(
+            "refusing to commit: potential secrets detected in staged changes",
+        ));
+    }
+    Ok(())
 }

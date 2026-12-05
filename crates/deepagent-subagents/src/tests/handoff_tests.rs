@@ -102,10 +102,16 @@ async fn snapshot_preserves_source_index_head_and_main_dirty_state() {
         git(&root, &["rev-parse", "refs/deepagent/dag-output/source"]),
         output.revision.unwrap()
     );
-    // Explicit cleanup only: descendant history still protects the output commit.
+    // Ignored and independently staged bytes are not disposable snapshot data.
+    assert!(provider.remove("source").await.is_err());
+    assert!(path.join("ignored.txt").is_file());
+    std::fs::remove_file(path.join("ignored.txt")).unwrap();
+    assert!(provider.remove("source").await.is_err());
+    git(path, &["reset", "--mixed", "HEAD"]);
+    // Explicit cleanup keeps the immutable reference, even without descendants.
     provider.remove("source").await.unwrap();
     assert!(!path.exists());
-    assert!(git(&root, &["for-each-ref", "refs/deepagent/dag-output/source"]).is_empty());
+    assert!(!git(&root, &["for-each-ref", "refs/deepagent/dag-output/source"]).is_empty());
     assert!(next_path.join("new.txt").is_file());
 }
 
@@ -166,12 +172,15 @@ async fn preexisting_output_ref_is_not_overwritten_or_dereferenced() {
         head
     );
     assert!(Path::new(&source.path).join("output.txt").is_file());
-    provider.remove(&source.name).await.unwrap();
+    assert!(provider.remove(&source.name).await.is_err());
     assert_eq!(
         git(&root, &["rev-parse", "refs/heads/fixture_target"]),
         head
     );
-    assert!(git(&root, &["for-each-ref", "refs/deepagent/dag-output/source"]).is_empty());
+    assert_eq!(
+        git(&root, &["symbolic-ref", "refs/deepagent/dag-output/source"]),
+        "refs/heads/fixture_target"
+    );
 }
 
 #[tokio::test]
