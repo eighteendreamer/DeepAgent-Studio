@@ -1,4 +1,4 @@
-//! Native fetch with a killable process boundary. Hosts dispatch the worker
+//! Native Git transport with a killable process boundary. Hosts dispatch the worker
 //! before starting their UI/runtime. No Git, shell or credential helper is run.
 //! This is an internal, versioned stdin/stdout protocol, not a harness endpoint.
 use serde::{Deserialize, Serialize};
@@ -6,11 +6,14 @@ use std::{collections::HashMap, io::Read, path::PathBuf};
 
 mod fetch;
 mod process;
+mod push;
+mod transport;
 pub use fetch::{fetch_plan, FetchPlan, FetchTarget};
 pub use process::NetworkWorker;
+pub use push::{push_plan, PushPlan, PushRequest, PushResult};
 
 const WORKER_FLAG: &str = "--deepagent-git-network-worker";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const MAX_REQUEST: usize = 64 * 1024;
 const MAX_RESPONSE: usize = 16 * 1024;
 
@@ -91,8 +94,38 @@ pub struct FetchResult {
 #[serde(deny_unknown_fields)]
 struct Response {
     version: u32,
-    result: Option<FetchResult>,
+    result: Option<NetworkResult>,
     error: Option<NetworkError>,
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "operation",
+    content = "request",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+enum Request {
+    Fetch(FetchRequest),
+    Push(PushRequest),
+}
+
+#[derive(Serialize)]
+struct RequestEnvelope<'a, T> {
+    operation: &'static str,
+    request: &'a T,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(
+    tag = "operation",
+    content = "result",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+enum NetworkResult {
+    Fetch(FetchResult),
+    Push(PushResult),
 }
 
 /// Call at the start of a host's synchronous main, before initializing logging
@@ -123,7 +156,7 @@ pub fn worker_entry() -> bool {
     true
 }
 
-fn serve(input: impl Read) -> Result<FetchResult, NetworkError> {
+fn serve(input: impl Read) -> Result<NetworkResult, NetworkError> {
     let mut bytes = Vec::new();
     input
         .take((MAX_REQUEST + 1) as u64)
@@ -132,10 +165,17 @@ fn serve(input: impl Read) -> Result<FetchResult, NetworkError> {
     if bytes.len() > MAX_REQUEST {
         return Err("Git network request exceeds size limit".into());
     }
-    let request: FetchRequest =
+    let request: Request =
         serde_json::from_slice(&bytes).map_err(|_| "invalid Git network request")?;
-    if request.version != VERSION {
+    let version = match &request {
+        Request::Fetch(r) => r.version,
+        Request::Push(r) => r.version,
+    };
+    if version != VERSION {
         return Err("unsupported Git network request version".into());
     }
-    fetch::execute(&request)
+    match request {
+        Request::Fetch(request) => fetch::execute(&request).map(NetworkResult::Fetch),
+        Request::Push(request) => push::execute(&request).map(NetworkResult::Push),
+    }
 }

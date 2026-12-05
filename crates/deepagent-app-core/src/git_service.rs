@@ -3,7 +3,7 @@
 //! This is the UI-facing Git boundary for branch chips, changes panels, branch
 //! comparison, and lightweight multi-project commit/upload flows.
 //! Local reads, file/branch writes and hunk operations use the shared SDK.
-//! HTTPS/local fetch uses a bounded native worker. Other network operations
+//! HTTPS/local fetch and push use a bounded native worker. Other network operations
 //! retain their controlled compatibility path until separately migrated.
 
 mod network;
@@ -496,10 +496,7 @@ impl GitService {
         if branch.is_empty() {
             return Ok(operation_failure("git push", "no target branch resolved"));
         }
-        Ok(run_git_operation(
-            &repo_root,
-            vec!["push".to_string(), remote, format!("HEAD:{branch}")],
-        ))
+        self.push_native_or_compat(&repo_root, &remote, &branch)
     }
 
     /// Fetch remotes for the repository containing this project.

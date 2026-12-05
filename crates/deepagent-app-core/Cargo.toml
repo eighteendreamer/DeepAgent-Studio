@@ -148,6 +148,7 @@ pdfium = ["dep:pdfium-render", "dep:image"]
 wasm = ["deepagent-tools/wasm"]
 
 [dev-dependencies]
+git2.workspace = true
 russh = { version = "0.65.2", default-features = false, features = ["rsa", "flate2", "ring"] }
 russh-sftp = "=2.1.1"
 rand = "0.10"

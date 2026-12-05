@@ -1,10 +1,7 @@
+use super::transport::{endpoint, local_error, Authentication};
 use super::{FetchRequest, FetchResult, NetworkError};
 use crate::git_sdk::{writes::WriteLock, GitRepository};
-use git2::{
-    Cred, CredentialType, Error, ErrorCode, FetchOptions, FetchPrune, RemoteCallbacks,
-    RemoteRedirect, Repository,
-};
-use url::Url;
+use git2::{ErrorCode, FetchOptions, FetchPrune, RemoteRedirect, Repository};
 
 pub struct FetchTarget {
     pub name: String,
@@ -64,48 +61,17 @@ pub(super) fn execute(request: &FetchRequest) -> Result<FetchResult, NetworkErro
         let mut remote = repo.find_remote(&target.name).map_err(local_error)?;
         let url = remote.url().map_err(local_error)?.to_owned();
         let credential = request.credentials.get(&target.name);
-        if credential.is_some_and(|c| c.endpoint != url) {
-            return Err("Git credential endpoint changed; authentication refused".into());
-        }
-        let mut attempts = 0;
-        let authentication_requested = std::cell::Cell::new(false);
-        let mut callbacks = RemoteCallbacks::new();
-        callbacks.credentials(|target, _, allowed| {
-            authentication_requested.set(true);
-            attempts += 1;
-            if target != url || attempts > 3 {
-                return Err(Error::from_str(
-                    "Git authentication scope or retry limit exceeded",
-                ));
-            }
-            let credential =
-                credential.ok_or_else(|| Error::from_str("Git authentication required"))?;
-            if !allowed.contains(CredentialType::USER_PASS_PLAINTEXT) {
-                return Err(Error::from_str("Git authentication type is not supported"));
-            }
-            Cred::userpass_plaintext(&credential.username, &credential.password)
-        });
+        let auth = Authentication::new(&url, credential)?;
         let mut options = FetchOptions::new();
         options
-            .remote_callbacks(callbacks)
+            .remote_callbacks(auth.callbacks())
             .prune(FetchPrune::On)
             // Never forward secrets to a redirected endpoint. TLS uses native
             // verification; no accept-all certificate callback is installed.
             .follow_redirects(RemoteRedirect::None);
         remote
             .fetch::<&str>(&[], Some(&mut options), None)
-            .map_err(|error| {
-                if credential.is_none() && authentication_requested.get() {
-                    return NetworkError::AuthenticationRequired;
-                }
-                // URLs and server-provided text may contain secrets. Keep the
-                // structured SDK category without echoing an untrusted message.
-                NetworkError::Failed(format!(
-                    "Git SDK fetch failed ({:?}/{:?}); check remote access and authentication",
-                    error.class(),
-                    error.code()
-                ))
-            })?;
+            .map_err(|error| auth.error("fetch", error))?;
     }
     Ok(FetchResult {
         fetched: plan.targets.len(),
@@ -158,37 +124,4 @@ fn remotes(repo: &Repository, all: bool) -> Result<Vec<String>, String> {
     } else {
         Err("no default Git remote is configured".into())
     }
-}
-
-fn endpoint(value: &str) -> Result<bool, String> {
-    // Absolute native paths are supported by libgit2's local transport.
-    if std::path::Path::new(value).is_absolute() {
-        return Ok(true);
-    }
-    // SCP syntax belongs to the existing SSH compatibility route. Relative
-    // filesystem paths are interpreted from the project directory by the worker.
-    if !value.contains("://") {
-        return Ok(!value.contains(':'));
-    }
-    let url = Url::parse(value).map_err(|_| "invalid Git remote URL")?;
-    if url.password().is_some() || (url.scheme() != "ssh" && !url.username().is_empty()) {
-        return Err("embedded credentials in Git URLs are not allowed".into());
-    }
-    if url.query().is_some() || url.fragment().is_some() {
-        return Err("Git URL queries and fragments are not supported".into());
-    }
-    match url.scheme() {
-        "https" | "file" => Ok(true),
-        "ssh" | "git" => Ok(false),
-        "http" if matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "localhost")) => Ok(true),
-        _ => Err("unsupported Git transport; use HTTPS or a local path".into()),
-    }
-}
-
-fn local_error(error: Error) -> String {
-    format!(
-        "Git SDK repository operation failed ({:?}/{:?})",
-        error.class(),
-        error.code()
-    )
 }

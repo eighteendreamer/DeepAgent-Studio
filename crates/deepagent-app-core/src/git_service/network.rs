@@ -4,6 +4,7 @@ use super::*;
 use deepagent_workspace::git_sdk::{network as sdk, GitRepository};
 use sha2::{Digest, Sha256};
 use std::sync::atomic::AtomicBool;
+mod push;
 
 impl GitService {
     /// A host must install `network_worker_entry` before opting in. Legacy
@@ -30,13 +31,23 @@ impl GitService {
         username: &str,
         password: &str,
     ) -> Result<()> {
+        let (key, endpoint) = credential_scope(path, remote)?;
+        self.store_http_credential(&key, endpoint, username, password)
+    }
+
+    fn store_http_credential(
+        &self,
+        key: &str,
+        endpoint: String,
+        username: &str,
+        password: &str,
+    ) -> Result<()> {
         if username.is_empty() || password.is_empty() || username.len() + password.len() > 16 * 1024
         {
             return Err(deepagent_core::CoreError::other(
                 "invalid Git HTTP credential",
             ));
         }
-        let (key, endpoint) = credential_scope(path, remote)?;
         let credential = sdk::HttpCredential::new(endpoint, username.into(), password.into());
         let value = serde_json::to_string(&credential)
             .map_err(|_| deepagent_core::CoreError::other("cannot encode Git HTTP credential"))?;
@@ -45,7 +56,7 @@ impl GitService {
             .ok_or_else(|| {
                 deepagent_core::CoreError::other("Git credential storage is unavailable")
             })?
-            .set(&key, &value)
+            .set(key, &value)
     }
 
     pub fn clear_http_credential(&self, path: &str, remote: &str) -> Result<()> {

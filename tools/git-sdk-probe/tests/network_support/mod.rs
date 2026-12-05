@@ -19,6 +19,23 @@ pub struct HttpFixture {
     _root: tempfile::TempDir,
 }
 impl HttpFixture {
+    pub fn set_config(&self, key: &str, value: &str) {
+        git2::Repository::open_bare(self._root.path().join("remote.git"))
+            .unwrap()
+            .config()
+            .unwrap()
+            .set_str(key, value)
+            .unwrap();
+    }
+
+    pub fn reference_oid(&self, name: &str) -> Option<git2::Oid> {
+        git2::Repository::open_bare(self._root.path().join("remote.git"))
+            .unwrap()
+            .find_reference(name)
+            .ok()
+            .and_then(|r| r.target())
+    }
+
     pub fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         let bare = git2::Repository::init_bare(root.path().join("remote.git")).unwrap();

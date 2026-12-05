@@ -1,6 +1,6 @@
 use super::{
-    FetchRequest, FetchResult, NetworkError, Response, MAX_REQUEST, MAX_RESPONSE, VERSION,
-    WORKER_FLAG,
+    FetchRequest, FetchResult, NetworkError, NetworkResult, PushRequest, PushResult,
+    RequestEnvelope, Response, MAX_REQUEST, MAX_RESPONSE, VERSION, WORKER_FLAG,
 };
 use std::{
     io::{Read, Write},
@@ -36,24 +36,49 @@ impl NetworkWorker {
         request: &FetchRequest,
         cancel: &AtomicBool,
     ) -> Result<FetchResult, NetworkError> {
+        match self.execute("fetch", &request.project_path, request, cancel)? {
+            NetworkResult::Fetch(result) => Ok(result),
+            _ => Err("unexpected Git worker result".into()),
+        }
+    }
+
+    pub fn push(
+        &self,
+        request: &PushRequest,
+        cancel: &AtomicBool,
+    ) -> Result<PushResult, NetworkError> {
+        match self.execute("push", &request.project_path, request, cancel)? {
+            NetworkResult::Push(result) => Ok(result),
+            _ => Err("unexpected Git worker result".into()),
+        }
+    }
+
+    fn execute<T: serde::Serialize>(
+        &self,
+        operation: &'static str,
+        path: &std::path::Path,
+        request: &T,
+        cancel: &AtomicBool,
+    ) -> Result<NetworkResult, NetworkError> {
         if cancel.load(Ordering::Acquire) {
-            return Err("Git fetch canceled".into());
+            return Err(format!("Git {operation} canceled").into());
         }
         if self.timeout.is_zero() {
-            return Err("Git fetch timed out".into());
+            return Err(format!("Git {operation} timed out").into());
         }
-        if !request.project_path.is_absolute() {
+        if !path.is_absolute() {
             return Err("Git network request requires an absolute project path".into());
         }
-        let bytes = serde_json::to_vec(request).map_err(|_| "cannot encode Git network request")?;
+        let bytes = serde_json::to_vec(&RequestEnvelope { operation, request })
+            .map_err(|_| "cannot encode Git network request")?;
         if bytes.len() > MAX_REQUEST {
             return Err("Git network request exceeds size limit".into());
         }
-        let _mutation = crate::GitContextMutation::new(&request.project_path);
+        let _mutation = crate::GitContextMutation::new(path);
         let mut command = Command::new(&self.executable);
         command
             .arg(WORKER_FLAG)
-            .current_dir(&request.project_path)
+            .current_dir(path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -88,10 +113,10 @@ impl NetworkWorker {
         });
         let outcome = loop {
             if cancel.load(Ordering::Acquire) {
-                break Err("Git fetch canceled".to_owned());
+                break Err(format!("Git {operation} canceled"));
             }
             if started.elapsed() >= self.timeout {
-                break Err("Git fetch timed out; worker terminated".to_owned());
+                break Err(format!("Git {operation} timed out; worker terminated"));
             }
             match child.0.try_wait() {
                 Ok(Some(status)) if status.success() => break Ok(()),
@@ -105,7 +130,15 @@ impl NetworkWorker {
         drop(child);
         let written = writer.join();
         let output = reader.join();
-        outcome?;
+        outcome.map_err(|message| {
+            if operation == "push" {
+                NetworkError::Failed(format!(
+                    "{message}; remote push outcome may be unknown, verify remote before retrying"
+                ))
+            } else {
+                NetworkError::Failed(message)
+            }
+        })?;
         written
             .map_err(|_| "Git worker input failed")?
             .map_err(|_| "Git worker input failed")?;

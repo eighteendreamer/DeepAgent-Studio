@@ -5,6 +5,9 @@
 #[path = "../../../tools/git-sdk-probe/tests/network_support/mod.rs"]
 mod network_support;
 
+#[path = "support/network_push.rs"]
+mod push_tests;
+
 use deepagent_workspace::git_sdk::network::{FetchRequest, HttpCredential, NetworkWorker};
 use git2::{Repository, Signature};
 use std::{
@@ -386,7 +389,7 @@ fn git_sdk_network_protocol_rejects_oversized_versioned_and_malformed_input() {
     let inputs = [
         vec![b'x'; 65 * 1024],
         b"not-json".to_vec(),
-        br#"{"version":999,"project_path":"D:/unused","all":false,"credentials":{}}"#.to_vec(),
+        br#"{"operation":"fetch","request":{"version":999,"project_path":"D:/unused","all":false,"credentials":{}}}"#.to_vec(),
     ];
     for input in inputs {
         let mut child = Command::new(env!("CARGO_BIN_EXE_deepagent-git-network-worker"))
