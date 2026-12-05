@@ -18,6 +18,14 @@ use std::{
 const COLLECTION: &str = "git_integration_v1";
 const MAX_ROWS: usize = 128;
 
+#[path = "git_integration/validation.rs"]
+mod validation;
+pub use validation::{IntegrationCheck, IntegrationVerification};
+
+#[cfg(test)]
+#[path = "git_integration/p4_tests.rs"]
+mod p4_tests;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IntegrationEntry {
     pub id: String,
@@ -30,6 +38,45 @@ pub struct IntegrationEntry {
     pub attempts: Vec<String>,
     #[serde(default)]
     pub frozen: Option<FrozenIntegration>,
+    #[serde(default)]
+    pub verification_required: bool,
+    #[serde(default)]
+    pub verification: Option<IntegrationVerification>,
+    #[serde(default)]
+    pub cleanup_state: String,
+    #[serde(default)]
+    pub history_sequence: u64,
+    #[serde(default)]
+    pub history: Vec<IntegrationStage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IntegrationStage {
+    pub sequence: u64,
+    pub at: i64,
+    pub phase: String,
+    pub revision: Option<String>,
+}
+impl IntegrationEntry {
+    fn record(&mut self, phase: &str) -> Result<()> {
+        self.history_sequence = self
+            .history_sequence
+            .checked_add(1)
+            .ok_or_else(|| CoreError::invalid("integration history sequence overflow"))?;
+        self.history.push(IntegrationStage {
+            sequence: self.history_sequence,
+            at: SystemClock.now().as_millis(),
+            phase: phase.into(),
+            revision: self
+                .candidate
+                .as_ref()
+                .map(|candidate| candidate.revision.clone()),
+        });
+        if self.history.len() > 64 {
+            self.history.remove(0);
+        }
+        Ok(())
+    }
 }
 
 pub struct GitIntegrationQueue {
@@ -177,7 +224,7 @@ impl GitIntegrationQueue {
                 "integration queue is full; archive finished deliveries before enqueueing",
             ));
         }
-        let entry = IntegrationEntry {
+        let mut entry = IntegrationEntry {
             frozen: Some(
                 self.manager()
                     .freeze_integration_for(&id, inputs, target)
@@ -190,7 +237,13 @@ impl GitIntegrationQueue {
             candidate: None,
             error: None,
             attempts: Vec::new(),
+            verification_required: false,
+            verification: None,
+            cleanup_state: String::new(),
+            history_sequence: 0,
+            history: Vec::new(),
         };
+        entry.record("queued")?;
         rows.push(entry.clone());
         self.save(raw.as_deref(), &rows)?;
         Ok(entry)
@@ -199,7 +252,7 @@ impl GitIntegrationQueue {
         let _lock = self.lock()?;
         let (raw, mut rows) = self.load()?;
         let index = turn(&rows, id)?;
-        if rows[index].state == "merging" {
+        if matches!(rows[index].state.as_str(), "merging" | "validating") {
             return Err(CoreError::invalid(
                 "reconcile interrupted integration before rebuilding",
             ));
@@ -231,6 +284,8 @@ impl GitIntegrationQueue {
         let name = format!("integration-{}", uuid::Uuid::new_v4().simple());
         rows[index].attempts.push(name.clone());
         rows[index].state = "preparing".into();
+        rows[index].verification = None;
+        rows[index].record("preparing")?;
         self.save(raw.as_deref(), &rows)?;
         let raw = serde_json::to_string(&rows).map_err(|e| CoreError::other(e.to_string()))?;
         match self
@@ -241,10 +296,12 @@ impl GitIntegrationQueue {
                 rows[index].candidate = Some(candidate);
                 rows[index].state = "prepared".into();
                 rows[index].error = None;
+                rows[index].record("prepared")?;
             }
             Err(e) => {
                 rows[index].state = "blocked".into();
                 rows[index].error = Some(e.to_string());
+                rows[index].record("blocked")?;
             }
         }
         self.save(Some(&raw), &rows)?;
@@ -273,7 +330,19 @@ impl GitIntegrationQueue {
                 "reviewed revision does not match candidate",
             ));
         }
+        if rows[index].verification_required
+            && !rows[index].verification.as_ref().is_some_and(|evidence| {
+                evidence.status == "passed"
+                    && evidence.revision == candidate.revision
+                    && evidence.baseline == candidate.baseline
+            })
+        {
+            return Err(CoreError::invalid(
+                "当前候选尚未通过组合验证，请重新验证此版本",
+            ));
+        }
         rows[index].state = "merging".into();
+        rows[index].record("merging")?;
         self.save(raw.as_deref(), &rows)?;
         let before = serde_json::to_string(&rows).map_err(|e| CoreError::other(e.to_string()))?;
         match self
@@ -299,6 +368,8 @@ impl GitIntegrationQueue {
                 rows[index].error = Some(e.to_string());
             }
         }
+        let phase = rows[index].state.clone();
+        rows[index].record(&phase)?;
         self.save(Some(&before), &rows)?;
         if rows[index].state != "merged" {
             return Err(CoreError::other(
@@ -311,6 +382,27 @@ impl GitIntegrationQueue {
         let _lock = self.lock()?;
         let (raw, mut rows) = self.load()?;
         let index = turn(&rows, id)?;
+        if matches!(rows[index].state.as_str(), "preparing" | "validating") {
+            if rows[index].state == "validating" {
+                let candidate = rows[index]
+                    .candidate
+                    .as_ref()
+                    .ok_or_else(|| CoreError::invalid("candidate missing"))?;
+                self.manager()
+                    .recover_execution(&candidate.name, &candidate.path)
+                    .map_err(sdk)?;
+                if let Some(evidence) = &mut rows[index].verification {
+                    evidence.status = "interrupted".into();
+                }
+                rows[index].state = "validation_failed".into();
+            } else {
+                rows[index].state = "blocked".into();
+            }
+            rows[index].error = Some("交付阶段中断，成果和目录已保留；请重新生成或验证".into());
+            rows[index].record("interrupted")?;
+            self.save(raw.as_deref(), &rows)?;
+            return Ok(rows[index].clone());
+        }
         if rows[index].state != "merging" {
             return Err(CoreError::invalid("no interrupted integration"));
         }
@@ -334,6 +426,8 @@ impl GitIntegrationQueue {
             }
             .into();
         rows[index].error = None;
+        let phase = format!("recovered_{}", rows[index].state);
+        rows[index].record(&phase)?;
         self.save(raw.as_deref(), &rows)?;
         Ok(rows[index].clone())
     }
@@ -344,7 +438,7 @@ impl GitIntegrationQueue {
             .iter_mut()
             .find(|r| r.id == id)
             .ok_or_else(|| CoreError::not_found("integration item"))?;
-        if row.state == "merging" {
+        if matches!(row.state.as_str(), "merging" | "validating" | "preparing") {
             return Err(CoreError::invalid(
                 "reconcile interrupted integration before dismissing",
             ));
@@ -355,31 +449,43 @@ impl GitIntegrationQueue {
             ));
         }
         row.state = "abandoned".into();
+        row.record("abandoned")?;
         self.save(raw.as_deref(), &rows)
     }
     pub fn cleanup_candidate(&self, id: &str) -> Result<()> {
         let _lock = self.lock()?;
-        let (_, rows) = self.load()?;
-        let row = rows
+        let (raw, mut rows) = self.load()?;
+        let index = rows
             .iter()
-            .find(|r| r.id == id)
+            .position(|r| r.id == id)
             .ok_or_else(|| CoreError::not_found("integration item"))?;
-        if !terminal(&row.state) {
+        if !terminal(&rows[index].state) {
             return Err(CoreError::invalid(
                 "finish delivery before candidate cleanup",
             ));
         }
-        let repo = git2::Repository::discover(&self.root).map_err(sdk)?;
-        for name in &row.attempts {
-            if repo.find_worktree(name).is_ok() {
-                self.manager().remove(name).map_err(sdk)?;
-            } else if self.base.join(name).exists() {
-                return Err(CoreError::invalid(
-                    "partial candidate directory retained; inspect it before archiving",
-                ));
+        rows[index].cleanup_state = "running".into();
+        rows[index].record("cleanup_running")?;
+        self.save(raw.as_deref(), &rows)?;
+        let raw = serde_json::to_string(&rows)?;
+        let cleanup = (|| {
+            let repo = git2::Repository::discover(&self.root).map_err(sdk)?;
+            for name in &rows[index].attempts {
+                if repo.find_worktree(name).is_ok() {
+                    self.manager().remove(name).map_err(sdk)?;
+                } else if self.base.join(name).exists() {
+                    return Err(CoreError::invalid(
+                        "partial candidate directory retained; inspect it before archiving",
+                    ));
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        })();
+        rows[index].cleanup_state = if cleanup.is_ok() { "done" } else { "retained" }.into();
+        let phase = format!("cleanup_{}", rows[index].cleanup_state);
+        rows[index].record(&phase)?;
+        self.save(Some(&raw), &rows)?;
+        cleanup
     }
     pub fn archive(&self, id: &str) -> Result<()> {
         use deepagent_persistence::document_store::DocumentBodyChange;
@@ -411,7 +517,8 @@ impl GitIntegrationQueue {
                 "clean retained candidates before archiving",
             ));
         }
-        let row = rows.remove(index);
+        let mut row = rows.remove(index);
+        row.record("archived")?;
         let audit = serde_json::to_string(&row).map_err(|e| CoreError::other(e.to_string()))?;
         let body = serde_json::to_string(&rows).map_err(|e| CoreError::other(e.to_string()))?;
         let key = self.key()?;

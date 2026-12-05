@@ -42,7 +42,7 @@ async fn observe_fixture(
     let db = Arc::new(Database::open(&db_path).unwrap());
     let clock = FixedClock::new(1);
     let mut session = Session::create(&db, &clock, Some("build lifecycle")).unwrap();
-    let task = session.create_task("create answer.txt").unwrap();
+    let task = session.create_task("update src/lib.rs").unwrap();
     let run_id = "verification-kernel-lifecycle";
     RunStore::new(&db)
         .create(
@@ -87,9 +87,11 @@ async fn observe_fixture(
     .unwrap();
     let mut config = runtime.config;
     config.task_timeout = (stop == Stop::Deadline).then_some(Duration::from_secs(5));
-    let answer = fixture.root.join("answer.txt");
+    // Completion selects checks from changed artifacts. Mutate actual Rust
+    // source so this test exercises Cargo rather than a skipped text edit.
+    let answer = fixture.root.join("src/lib.rs");
     runtime.checkpoint.capture_before(&answer).unwrap();
-    std::fs::write(&answer, "real mutation evidence").unwrap();
+    std::fs::write(&answer, "pub fn fixture() { let _ = 1; }\n").unwrap();
     let mut plan = crate::completion_plan::discover_verification_plan(
         &fixture.root,
         runtime.verification_commands.clone(),
@@ -115,14 +117,14 @@ async fn observe_fixture(
     let mut agent = ModelAgent::new(
         Arc::new(ModelClient::new(
             Arc::new(crate::test_sequence::mock([
-                r#"{"type":"response.output_text.delta","delta":"Created answer.txt."}"#.into(),
+                r#"{"type":"response.output_text.delta","delta":"Updated src/lib.rs."}"#.into(),
                 r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#.into(),
             ])),
             ModelConfig::deepseek("offline-placeholder"),
         )),
         "deepseek-flash",
         "system",
-        "create answer.txt",
+        "update src/lib.rs",
         vec![],
     );
     let exited = AtomicBool::new(false);

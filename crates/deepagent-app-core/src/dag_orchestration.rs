@@ -16,6 +16,7 @@
 
 use async_trait::async_trait;
 use serde::Deserialize;
+use std::sync::Arc;
 
 use deepagent_core::error::{CoreError, Result};
 use deepagent_models::chat::ResponseRequest;
@@ -117,6 +118,38 @@ impl ChatPlanExecutor {
             max_concurrency: deepagent_subagents::scheduler::DEFAULT_LAYER_CONCURRENCY,
         }
     }
+
+    async fn verify_delivery(
+        &self,
+        queue: Arc<crate::git_integration::GitIntegrationQueue>,
+        entry: &crate::git_integration::IntegrationEntry,
+    ) -> String {
+        let id = entry.id.clone();
+        let prepare_queue = queue.clone();
+        let prepared = tokio::task::spawn_blocking(move || prepare_queue.prepare(&id)).await;
+        let candidate = match prepared {
+            Ok(Ok(row)) if row.state == "prepared" => row.candidate,
+            _ => return "Candidate was not prepared; inspect queue order/conflicts in Worktree settings. Outputs are retained.".into(),
+        };
+        let Some(candidate) = candidate else {
+            return "Candidate is missing; outputs are retained.".into();
+        };
+        let steps = crate::completion_plan::discover_steps(&candidate.path);
+        if steps.is_empty() {
+            return "Candidate prepared; no supported verification plan was found. No combination check passed; inspect and test this exact revision before review.".into();
+        }
+        let (runner, controls) = match self.runner.integration_verifier(&candidate.path) {
+            Ok(context) => context,
+            Err(_) => return "Candidate prepared; its authorized verification context is unavailable. No combination check passed.".into(),
+        };
+        match queue.validate(entry.id.clone(), steps, runner, controls.token()).await {
+            Ok(row) => match row.verification.as_ref().map(|evidence| evidence.status.as_str()) {
+                Some("passed") => "Combination checks passed for this candidate OID; human review is still required. This is the discovered build/type-check plan, not a claim that all project tests ran.".into(),
+                _ => "Combination verification did not pass. Candidate and sources are retained; inspect the existing run's tool results and Worktree settings.".into(),
+            },
+            Err(_) => "Combination verification could not finish; candidate and sources are retained for explicit recovery.".into(),
+        }
+    }
 }
 
 #[async_trait]
@@ -157,14 +190,20 @@ impl deepagent_builtins::PlanExecutor for ChatPlanExecutor {
                 let root = self.runner.root.clone();
                 let origin = self.runner.parent_run_id.clone();
                 let base = self.runner.worktree_base();
+                let queue = Arc::new(crate::git_integration::GitIntegrationQueue::new(
+                    db, root, base,
+                ));
+                let enqueue_queue = queue.clone();
                 let outcome = tokio::task::spawn_blocking(move || {
-                    crate::git_integration::GitIntegrationQueue::new(db, root, base)
-                        .enqueue_for_baseline(&origin, &inputs, &target)
+                    enqueue_queue.enqueue_for_baseline(&origin, &inputs, &target)
                 })
                 .await
                 .map_err(|e| CoreError::other(format!("integration queue worker: {e}")))?;
                 delivery = match outcome {
-                    Ok(entry) => format!("\n\nDelivery queued: {}. Outputs remain isolated. Review the candidate in Worktree settings before merging; no build/test validation is implied.", entry.id),
+                    Ok(entry) => {
+                        let verification = self.verify_delivery(queue, &entry).await;
+                        format!("\n\nDelivery queued: {}. {verification} Review in Worktree settings before merging.", entry.id)
+                    },
                     Err(error) => format!("\n\nDelivery queue failed: {error}. Source worktrees and published revisions are retained; the main workspace was not changed."),
                 };
             }

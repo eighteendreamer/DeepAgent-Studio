@@ -103,6 +103,10 @@ pub(crate) struct ChatSubagentRunner {
     /// same UI approval channel instead of auto-denying. Unset outside the
     /// desktop run path (tests / headless), where the engine default applies.
     pub(crate) parent_approvals: Arc<std::sync::OnceLock<Arc<dyn deepagent_runtime::ApprovalGate>>>,
+    /// Weak to avoid a registry -> runner -> verification -> registry cycle.
+    pub(crate) parent_verification: Arc<
+        std::sync::OnceLock<std::sync::Weak<crate::verification_commands::VerificationCommands>>,
+    >,
 }
 
 fn subagent_type_label(request: &deepagent_builtins::SubagentRequest) -> String {
@@ -119,6 +123,9 @@ fn subagent_type_label(request: &deepagent_builtins::SubagentRequest) -> String 
 mod cli_tests;
 #[path = "subagent_runner/external_cli.rs"]
 mod external_cli;
+
+#[path = "subagent_runner/integration_validation.rs"]
+mod integration_validation;
 
 /// Internal execution input: public task arguments remain unchanged. Restored
 /// context is data, not a new prompt or a second execution path.
@@ -1738,6 +1745,7 @@ mod tests {
             hooks: Default::default(),
             parent_checkpoint: Default::default(),
             parent_approvals: Default::default(),
+            parent_verification: Default::default(),
         }
     }
 

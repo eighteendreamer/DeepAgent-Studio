@@ -55,6 +55,44 @@ impl VerificationCommands {
             .set(events)
             .map_err(|_| CoreError::invalid("verification event sink already bound"))
     }
+
+    /// Change the workspace/tool face while sharing the parent's authority,
+    /// action sequence and kernel-owned persistent event sink.
+    pub(crate) fn for_workspace(
+        &self,
+        root: &Path,
+        registry: Arc<ToolRegistry>,
+    ) -> Result<(Self, CancellationTree)> {
+        if self
+            .config
+            .verification_disabled
+            .as_ref()
+            .is_some_and(|disabled| disabled.load(std::sync::atomic::Ordering::Acquire))
+        {
+            return Err(CoreError::invalid(
+                "automatic verification is disabled for this run",
+            ));
+        }
+        let events = self
+            .events
+            .get()
+            .cloned()
+            .ok_or_else(|| CoreError::invalid("parent verification event sink is not bound"))?;
+        let cancellation = self.context.cancellation.child();
+        let commands = Self::new(
+            VerificationCommandContext {
+                registry,
+                session_id: self.context.session_id,
+                hooks: self.context.hooks.clone(),
+                approvals: self.context.approvals.clone(),
+                cancellation: cancellation.clone(),
+            },
+            root,
+            &self.config,
+        );
+        commands.bind_events(events)?;
+        Ok((commands, cancellation))
+    }
 }
 
 /// Quote one literal argument for the same platform-default shell as bash.

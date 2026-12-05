@@ -788,6 +788,7 @@ impl<'a> RunAssembler<'a> {
         let subagent_parent_checkpoint: Arc<
             std::sync::OnceLock<Arc<deepagent_runtime::CheckpointManager>>,
         > = Arc::new(std::sync::OnceLock::new());
+        let subagent_verification = Arc::new(std::sync::OnceLock::new());
         // Parent-run approval gate, shared with sub-agents so a risky sub-agent
         // tool bubbles to the same UI approval channel instead of auto-denying.
         let subagent_approvals: Arc<std::sync::OnceLock<Arc<dyn deepagent_runtime::ApprovalGate>>> =
@@ -831,6 +832,7 @@ impl<'a> RunAssembler<'a> {
             hooks: subagent_hooks.clone(),
             parent_checkpoint: subagent_parent_checkpoint.clone(),
             parent_approvals: subagent_approvals.clone(),
+            parent_verification: subagent_verification.clone(),
         };
         prepared_tools.services.bind(task_runner)?;
         let toolset = prepared_tools.toolset;
@@ -1660,6 +1662,7 @@ impl<'a> RunAssembler<'a> {
             .with_hooks(&hooks)
             .with_cancellation(cancellation.cancellation());
             verification_commands.bind_events(kernel.event_sink())?;
+            let _ = subagent_verification.set(Arc::downgrade(&verification_commands));
             if let Some(plan) = verification_plan.as_ref() {
                 kernel = kernel.with_verification(plan);
             }

@@ -87,7 +87,7 @@ fn select_changed_steps(paths: &[String], steps: &[VerificationStep]) -> Vec<Ver
 
 /// Build-system detection, first match wins per ecosystem; all steps are
 /// fatal (a broken build blocks completion within the repair budget).
-fn discover_steps(root: &Path) -> Vec<VerificationStep> {
+pub(crate) fn discover_steps(root: &Path) -> Vec<VerificationStep> {
     let mut steps = Vec::new();
     let dir = root.to_string_lossy().to_string();
     if root.join("Cargo.toml").exists() {

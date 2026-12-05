@@ -74,6 +74,71 @@ pub(super) fn fixture(
 }
 
 #[tokio::test]
+async fn git_p4_rebound_verifier_shares_parent_authority_and_action_sequence() {
+    let temp = tempfile::tempdir().unwrap();
+    let child = temp.path().join("candidate");
+    std::fs::create_dir(&child).unwrap();
+    let exec = Arc::new(RecordingExecutor::default());
+    let mut parent = fixture(
+        temp.path(),
+        exec.clone(),
+        HookOutcome::ask("parent approval"),
+    );
+    let mut registry = ToolRegistry::new();
+    let child_executor: Arc<dyn CommandExecutor> = exec.clone();
+    registry
+        .register(Arc::new(
+            BashTool::new(
+                child_executor,
+                child.to_string_lossy(),
+                Vec::<String>::new(),
+            )
+            .with_external_safety_gate(true),
+        ))
+        .unwrap();
+    let registry = Arc::new(registry);
+    parent.config.verification_disabled = Some(Arc::new(AtomicBool::new(true)));
+    assert!(
+        parent.for_workspace(&child, registry.clone()).is_err(),
+        "explicitly disabled verification must not be re-enabled by delivery"
+    );
+    parent.config.verification_disabled = None;
+    let (denied, _) = parent.for_workspace(&child, registry.clone()).unwrap();
+    assert!(!CommandRunner::run(&denied, &Command::parse("echo child"))
+        .await
+        .unwrap()
+        .success());
+    assert!(exec.0.lock().unwrap().is_empty());
+    let db = Arc::new(deepagent_persistence::Database::open_in_memory().unwrap());
+    let session =
+        deepagent_session::Session::create(&db, &deepagent_core::clock::SystemClock, None).unwrap();
+    deepagent_persistence::run_store::RunStore::new(&db)
+        .create("p4-owner", &session.id().to_string(), None, 0)
+        .unwrap();
+    parent.context.session_id = session.id();
+    parent.context.approvals = Arc::new(AutoApproveGate);
+    parent.config.action_persistence = Some(
+        deepagent_runtime::tool_pipeline::ToolActionPersistence::new(db, "p4-owner", "p4-owner")
+            .unwrap(),
+    );
+    parent.config.permissions = PermissionSet::developer();
+    let (child_commands, child_control) = parent.for_workspace(&child, registry).unwrap();
+    for (runner, command) in [
+        (&parent, "echo before"),
+        (&child_commands, "echo child"),
+        (&parent, "echo after"),
+    ] {
+        assert!(CommandRunner::run(runner, &Command::parse(command))
+            .await
+            .unwrap()
+            .success());
+    }
+    assert_eq!(exec.0.lock().unwrap().len(), 3);
+    parent.context.cancellation.cancel();
+    assert!(child_control.token().is_cancelled());
+}
+
+#[tokio::test]
 async fn hook_approval_and_permissions_apply_to_automatic_commands() {
     let temp = tempfile::tempdir().unwrap();
     let exec = Arc::new(RecordingExecutor::default());

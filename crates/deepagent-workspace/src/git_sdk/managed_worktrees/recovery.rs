@@ -46,6 +46,9 @@ impl ManagedWorktrees {
         let _lease = lease(&child)?;
         match worktree.is_locked()? {
             WorktreeLockStatus::Locked(Some(reason)) if reason == RUN_LOCK => worktree.unlock(),
+            // A host can exit after releasing the Git lock but before saving
+            // its terminal stage. Ownership and dead OS lease were checked.
+            WorktreeLockStatus::Unlocked => Ok(()),
             _ => Err(Error::from_str(
                 "worktree has no recoverable DeepAgent execution lock",
             )),

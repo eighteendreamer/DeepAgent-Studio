@@ -11,7 +11,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     const path='D:/fixture/repo';
     const initial={path,name:'Fixture',email:'fixture@example.invalid',remotes:[{name:'origin',endpoints:[{direction:'fetch',endpoint:'https://example.invalid/repo',configured:true,kind:'https',username:'fixture',private_key:null,fingerprint:null},{direction:'push',endpoint:'ssh://git@example.invalid/repo',configured:false,kind:'ssh_key',username:'git',private_key:null,fingerprint:null}]}]};
     let settings=JSON.parse(localStorage.getItem('fixture-git')||JSON.stringify(initial));
-    let rows=[{id:'delivery-a',origin_run:'fixture-run',inputs:['a'.repeat(40)],state:'queued',candidate:null,error:null,attempts:[],frozen:{id:'d'.repeat(64),branch:'refs/heads/main',baseline:'b'.repeat(40),inputs:['a'.repeat(40)]}}];
+    let rows=[{id:'delivery-a',origin_run:'fixture-run',inputs:['a'.repeat(40)],state:'queued',candidate:null,error:null,attempts:[],verification_required:new URLSearchParams(location.search).has('verification-required'),verification:null,history_sequence:1,history:[{sequence:1,at:1,phase:'queued',revision:null}],frozen:{id:'d'.repeat(64),branch:'refs/heads/main',baseline:'b'.repeat(40),inputs:['a'.repeat(40)]}}];
     export async function getActiveProject(){return path;}
     export async function listProjects(){return [{path,name:'示例项目',pinned:false,session_count:0,updated_at:0}];}
     export async function gitInitializeRepository(){window.fixtureCalls.push({action:'initialize'});window.fixtureInitialized=true;}
@@ -79,6 +79,10 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     await page.getByRole('tab', {name:'合并队列',exact:true}).click();
     await page.getByText('目标：main', {exact:true}).waitFor();
     await page.getByText('1 项成果', {exact:true}).waitFor();
+    await page.getByRole('button',{name:'阶段记录',exact:true}).click();
+    await page.getByRole('dialog').getByRole('heading',{name:'交付阶段',exact:true}).waitFor();
+    await page.getByRole('dialog').getByText('待处理',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: '生成候选', exact: true }).click();
     await page.getByRole('button', { name: '审阅', exact: true }).click();
     await page.getByRole('dialog').waitFor();
@@ -107,6 +111,10 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     await page.getByRole('button', { name: '生成候选', exact: true }).click();
     await page.getByRole('button', { name: '审阅', exact: true }).click();
     await page.getByText('差异预览已截断，请在候选目录中检查完整内容。', { exact: true }).waitFor();
+    await page.goto('http://127.0.0.1:16529/target/git-settings/index.html?worktrees=1&verification-required=1');
+    await page.getByRole('button',{name:'生成候选',exact:true}).click();
+    await page.getByRole('button',{name:'审阅',exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'确认合并此版本',exact:true}).isEnabled(),false,'a new candidate cannot bypass its required verification');
     assert.deepEqual(errors, []); console.log('Git settings UI passed: identity reload, blank-secret preservation, host confirmation, cancel review, exact-revision merge, narrow layout.');
   } finally { if (browser) await browser.close(); await server.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

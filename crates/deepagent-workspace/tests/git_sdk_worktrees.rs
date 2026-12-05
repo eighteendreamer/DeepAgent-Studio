@@ -4,6 +4,43 @@ use std::{fs, path::Path};
 
 const TEXT: &str = "first\n1\n2\n3\n4\n5\n6\nlast\n";
 
+#[test]
+fn git_p4_preflight_and_apply_share_exact_target_and_candidate_guards() {
+    let (_temp, repo, manager) = fixture();
+    let base = manager.baseline().unwrap();
+    let source = manager.create("source", &base, &[]).unwrap();
+    fs::write(
+        source.join("shared.txt"),
+        TEXT.replace("first", "delivered"),
+    )
+    .unwrap();
+    let output = manager.snapshot("source", &source).unwrap();
+    let candidate = manager.prepare_integration("candidate", &[output]).unwrap();
+    manager.check_integration(&candidate).unwrap();
+    fs::write(candidate.path.join("shared.txt"), "user candidate edits\n").unwrap();
+    assert!(manager.check_integration(&candidate).is_err());
+    assert!(manager
+        .apply_integration(&candidate, &candidate.revision)
+        .is_err());
+    assert_eq!(manager.baseline().unwrap(), base);
+    assert_eq!(
+        fs::read_to_string(candidate.path.join("shared.txt")).unwrap(),
+        "user candidate edits\n"
+    );
+    fs::write(
+        candidate.path.join("shared.txt"),
+        TEXT.replace("first", "delivered"),
+    )
+    .unwrap();
+    fs::write(repo.workdir().unwrap().join("main-only"), "newer main\n").unwrap();
+    commit(&repo);
+    assert!(manager.check_integration(&candidate).is_err());
+    assert!(manager
+        .apply_integration(&candidate, &candidate.revision)
+        .is_err());
+    assert!(repo.workdir().unwrap().join("main-only").exists());
+}
+
 fn fixture() -> (tempfile::TempDir, Repository, ManagedWorktrees) {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("repo");

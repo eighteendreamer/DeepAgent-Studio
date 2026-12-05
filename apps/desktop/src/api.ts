@@ -2689,6 +2689,11 @@ export interface GitIntegrationEntry {
   candidate: { name: string; path: string; branch: string; baseline: string; revision: string; inputs: string[] } | null;
   attempts: string[];
   frozen?: { id: string; branch: string; baseline: string; inputs: string[] } | null;
+  verification_required?: boolean;
+  verification?: { revision: string; baseline: string; plan_digest: string; status: string; checks: { name: string; passed: boolean }[] } | null;
+  cleanup_state?: string;
+  history_sequence?: number;
+  history?: { sequence: number; at: number; phase: string; revision: string | null }[];
 }
 export interface GitRecoveryStatus {
   checkout: { branch: string; previous: string; target: string } | null;
