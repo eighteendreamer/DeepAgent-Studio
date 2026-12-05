@@ -1,0 +1,22 @@
+[package]
+name = "deepagent-git-sdk-probe"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+description = "P0 acceptance probe; not linked into the production runtime"
+
+# Isolate experimental dependency resolution from the application's WIP lockfile.
+[workspace]
+
+[[test]]
+name = "acceptance"
+path = "tests/acceptance.rs"
+
+[dev-dependencies]
+git2 = { version = "=0.21.0", default-features = false, features = ["vendored-libgit2"] }
+tempfile = "3"
+
+[profile.dev]
+debug = 0
+incremental = false

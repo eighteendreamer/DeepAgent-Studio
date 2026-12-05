@@ -1,0 +1,2 @@
+# Pin the standalone experiment without changing the application's lockfile.
+!Cargo.lock
