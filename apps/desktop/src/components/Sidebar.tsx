@@ -350,7 +350,7 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
         </Button>
         </HoverInfo>
 
-        <div className="pointer-events-none absolute right-2 top-1/2 h-5 w-11 -translate-y-1/2">
+        <div className="pointer-events-none absolute right-2 top-1/2 h-7 w-[58px] -translate-y-1/2">
           {isRunning ? (
             <span className="absolute inset-0 flex items-center justify-end text-[10px] text-blue-500 whitespace-nowrap">
               {t("sidebar.running")}
@@ -363,25 +363,25 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
                   "pointer-events-none opacity-0 group-hover/session:pointer-events-auto group-hover/session:opacity-100 group-focus-within/session:pointer-events-auto group-focus-within/session:opacity-100",
                 )}
               >
-                <HoverInfo content={isPinned ? t("sidebar.unpin") : t("sidebar.pin")}><button
+                <HoverInfo content={isPinned ? t("sidebar.unpin") : t("sidebar.pin")}><Button variant="ghost" size="icon" aria-label={isPinned ? t("sidebar.unpin") : t("sidebar.pin")}
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onPinSession(s.id, !isPinned); }}
                   className={cn(
-                    "flex h-5 w-5 items-center justify-center rounded hover:bg-sidebar-highlight",
+                    "sidebar-action-button hover:bg-sidebar-highlight",
                     isPinned ? "text-text-base" : "text-text-secondary",
                   )}
 
                 >
                   <PinThumbtackIcon pinned={isPinned} />
-                </button></HoverInfo>
-                <HoverInfo content={t("sidebar.archive")}><button
+                </Button></HoverInfo>
+                <HoverInfo content={t("sidebar.archive")}><Button variant="ghost" size="icon" aria-label={t("sidebar.archive")}
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onArchiveSession(s.id); }}
-                  className="flex h-5 w-5 items-center justify-center rounded text-text-secondary hover:bg-sidebar-highlight"
+                  className="sidebar-action-button text-text-secondary hover:bg-sidebar-highlight"
 
                 >
-                  <Archive className="h-3.5 w-3.5 shrink-0" />
-                </button></HoverInfo>
+                  <Archive className="h-4 w-4 shrink-0" />
+                </Button></HoverInfo>
               </div>
             </>
           )}
@@ -433,10 +433,10 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
           <span className="sidebar-project-title truncate flex-1">{proj}</span>
 
           <div className={`absolute right-2 flex items-center space-x-0.5 transition-opacity ${activeProjectMenu?.project === proj || isProjectPinned ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/proj:pointer-events-auto group-hover/proj:opacity-100 group-focus-within/proj:pointer-events-auto group-focus-within/proj:opacity-100'}`}>
-            <HoverInfo content={isProjectPinned ? t("sidebar.unpinProject") : t("sidebar.pinProject")}><button
+            <HoverInfo content={isProjectPinned ? t("sidebar.unpinProject") : t("sidebar.pinProject")}><Button variant="ghost" size="icon" aria-label={isProjectPinned ? t("sidebar.unpinProject") : t("sidebar.pinProject")}
               type="button"
               className={cn(
-                "w-5 h-5 flex items-center justify-center hover:bg-sidebar-highlight rounded",
+                "sidebar-action-button hover:bg-sidebar-highlight",
                 isProjectPinned && "text-text-base",
               )}
 
@@ -447,7 +447,7 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
               }}
             >
               <PinThumbtackIcon pinned={isProjectPinned} />
-            </button></HoverInfo>
+            </Button></HoverInfo>
             <SidebarProjectMenu
               isPinned={isProjectPinned}
               open={activeProjectMenu?.project === proj}
@@ -479,8 +479,8 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
                 if (path) setRemoveProject({ path, name: proj });
               }}
             />
-            <HoverInfo content={t("sidebar.newChat")}><button
-              className="w-5 h-5 flex items-center justify-center hover:bg-sidebar-highlight rounded"
+            <HoverInfo content={t("sidebar.newChat")}><Button variant="ghost" size="icon" aria-label={t("sidebar.newChat")}
+              className="sidebar-action-button hover:bg-sidebar-highlight"
 
               onClick={(e) => {
                 e.stopPropagation();
@@ -489,8 +489,8 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
                 onNewChat();
               }}
             >
-              <FontAwesomeIcon icon={["far", "pen-to-square"]} className="text-[10px]" />
-            </button></HoverInfo>
+              <FontAwesomeIcon icon={["far", "pen-to-square"]} className="text-base" />
+            </Button></HoverInfo>
           </div>
         </div>
         {isExpanded && (
@@ -549,7 +549,7 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
               />
             </CollapsibleTrigger>
             <div
-              className={cn("flex items-center space-x-1 transition-opacity", isMoreMenuOpen || isNewProjectMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100")}
+              className={cn("flex shrink-0 items-center space-x-1 transition-opacity", isMoreMenuOpen || isNewProjectMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100")}
               onClick={(e) => e.stopPropagation()}
             >
               <DropdownMenu
@@ -560,9 +560,9 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
                 }}
               >
                 <HoverInfo content={t("sidebar.more")}><DropdownMenuTrigger asChild >
-                  <button className="w-5 h-5 flex items-center justify-center hover:bg-sidebar-highlight rounded">
-                    <Ellipsis className="h-3 w-3" />
-                  </button>
+                  <Button variant="ghost" size="icon" className="sidebar-action-button hover:bg-sidebar-highlight" aria-label={t("sidebar.more")}>
+                    <Ellipsis className="h-4 w-4" />
+                  </Button>
                 </DropdownMenuTrigger></HoverInfo>
                 <DropdownMenuContent align="end" className="min-w-[12rem]">
                   <DropdownMenuItem className="gap-2" onSelect={() => onArchiveAllSessions()}>
@@ -631,9 +631,9 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
                 }}
               >
                 <HoverInfo content={t("sidebar.newProject")}><DropdownMenuTrigger asChild >
-                  <button className="w-5 h-5 flex items-center justify-center hover:bg-sidebar-highlight rounded">
-                    <FolderPlus className="h-3 w-3" />
-                  </button>
+                  <Button variant="ghost" size="icon" className="sidebar-action-button hover:bg-sidebar-highlight" aria-label={t("sidebar.newProject")}>
+                    <FolderPlus className="h-4 w-4" />
+                  </Button>
                 </DropdownMenuTrigger></HoverInfo>
                 <DropdownMenuContent align="end" className="min-w-[10rem]">
                   <DropdownMenuItem className="gap-2" onSelect={() => onAddProject()}>
@@ -674,14 +674,14 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
               />
             </CollapsibleTrigger>
             <div
-              className={cn("flex items-center space-x-1 transition-opacity", isRecentMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100")}
+              className={cn("flex shrink-0 items-center space-x-1 transition-opacity", isRecentMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100")}
               onClick={(e) => e.stopPropagation()}
             >
               <DropdownMenu open={isRecentMenuOpen} onOpenChange={setIsRecentMenuOpen}>
                 <HoverInfo content={t("sidebar.more")}><DropdownMenuTrigger asChild >
-                  <button className="w-5 h-5 flex items-center justify-center hover:bg-sidebar-highlight rounded">
-                    <Ellipsis className="h-3 w-3" />
-                  </button>
+                  <Button variant="ghost" size="icon" className="sidebar-action-button hover:bg-sidebar-highlight" aria-label={t("sidebar.more")}>
+                    <Ellipsis className="h-4 w-4" />
+                  </Button>
                 </DropdownMenuTrigger></HoverInfo>
                 <DropdownMenuContent align="end" className="min-w-[11rem]">
                   <DropdownMenuSub>
@@ -710,17 +710,17 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
                   </DropdownMenuSub>
                 </DropdownMenuContent>
               </DropdownMenu>
-              <HoverInfo content={t("sidebar.newChat")}><button
+              <HoverInfo content={t("sidebar.newChat")}><Button variant="ghost" size="icon" aria-label={t("sidebar.newChat")}
                 type="button"
-                className="w-5 h-5 flex items-center justify-center hover:bg-sidebar-highlight rounded"
+                className="sidebar-action-button hover:bg-sidebar-highlight"
 
                 onClick={() => {
                   onSelectProject(null);
                   onNewChat();
                 }}
               >
-                <SquarePen className="h-3 w-3" />
-              </button></HoverInfo>
+                <SquarePen className="h-4 w-4" />
+              </Button></HoverInfo>
             </div>
           </div>
           <CollapsibleContent className="sidebar-section-content">

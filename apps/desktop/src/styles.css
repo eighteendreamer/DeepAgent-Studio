@@ -207,6 +207,8 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
   margin-bottom: 8px;
 }
 .app-conversation-sidebar-header strong { font-size: 18px; font-weight: 600; line-height: 26px; letter-spacing: -.025em; }
+.sidebar-action-button { width: 28px; height: 28px; padding: 0; border-radius: 6px; }
+.sidebar-action-button > svg { width: 16px; height: 16px; font-size: 16px; }
 .sidebar-section-heading { min-height: 28px; font-size: 13px; font-weight: 500; line-height: 20px; color: var(--theme-text-secondary); }
 .sidebar-section-heading .sidebar-section-trigger {
   height: auto;
@@ -237,11 +239,11 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
 .sidebar-project-row { min-height: 34px; border-radius: 8px; font-size: 14px; font-weight: 500; line-height: 20px; }
 .sidebar-project-row:hover .sidebar-project-title,
 .sidebar-project-row:focus-within .sidebar-project-title,
-.sidebar-project-row[data-actions-visible="true"] .sidebar-project-title { padding-right: 64px; }
+.sidebar-project-row[data-actions-visible="true"] .sidebar-project-title { padding-right: 92px; }
 .sidebar-session-row { border-radius: 8px; }
 .sidebar-session-trigger { font-size: 14px; line-height: 20px; font-weight: 400; }
 .sidebar-session-row:hover .sidebar-session-content,
-.sidebar-session-row:focus-within .sidebar-session-content,
+.sidebar-session-row:focus-within .sidebar-session-content { padding-right: 64px; }
 .sidebar-session-row[data-running="true"] .sidebar-session-content { padding-right: 44px; }
 .app-content-frame .app-main-surface {
   min-width: 0;

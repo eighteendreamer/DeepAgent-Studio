@@ -10,6 +10,7 @@ import { MENU_LIST, MOTION } from "./ui/motion";
 import { SpringSurface } from "./ui/SpringSurface";
 import { MorphPanelLayoutContext } from "./ui/MorphPanelLayoutContext";
 import { cn } from "./shadcn/utils";
+import { Button } from "./shadcn/button";
 
 const PANEL_WIDTH = 224;
 
@@ -196,17 +197,17 @@ export function SidebarProjectMenu({
 
   return (
     <div ref={triggerRef} className="relative">
-      <HoverInfo content="项目选项"><button
+      <HoverInfo content="项目选项"><Button variant="ghost" size="icon" aria-label="项目选项"
         type="button"
-        className="w-5 h-5 flex items-center justify-center hover:bg-sidebar-highlight rounded"
+        className="sidebar-action-button hover:bg-sidebar-highlight"
 
         onClick={(e) => {
           e.stopPropagation();
           onOpenChange(!open);
         }}
       >
-        <FontAwesomeIcon icon={["fas", "ellipsis"]} className="text-[10px]" />
-      </button></HoverInfo>
+        <FontAwesomeIcon icon={["fas", "ellipsis"]} className="text-base" />
+      </Button></HoverInfo>
 
       {(open || present) &&
         createPortal(

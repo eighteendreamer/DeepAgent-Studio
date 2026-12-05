@@ -23,7 +23,7 @@ interface Props {
   children: ReactNode;
 }
 
-const actionClass = "h-5 w-5 rounded p-0 hover:bg-sidebar-highlight";
+const actionClass = "sidebar-action-button hover:bg-sidebar-highlight";
 const iconClass = "h-3.5 w-3.5 shrink-0 text-text-secondary";
 
 /** Custom sections share the top-level heading style and project-row actions. */
@@ -55,7 +55,7 @@ export function SidebarSectionGroup({ section, collapsed, sessionCount, onToggle
         </HoverInfo>
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
           <HoverInfo content="分区选项"><DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className={actionClass} aria-label={`${section.name}：分区选项`}><Ellipsis className="h-3 w-3"/></Button>
+            <Button variant="ghost" size="icon" className={actionClass} aria-label={`${section.name}：分区选项`}><Ellipsis className="h-4 w-4"/></Button>
           </DropdownMenuTrigger></HoverInfo>
           <DropdownMenuContent align="end" className="w-48" data-custom-contextmenu="1"
             onCloseAutoFocus={(event) => { if (openingDialog.current) { event.preventDefault(); openingDialog.current = false; } }}>
@@ -68,7 +68,7 @@ export function SidebarSectionGroup({ section, collapsed, sessionCount, onToggle
           </DropdownMenuContent>
         </DropdownMenu>
         <HoverInfo content="新建会话"><Button variant="ghost" size="icon" className={actionClass} disabled={!onNewChat}
-          aria-label={`${section.name}：新建会话`} onClick={onNewChat}><SquarePen className="h-3 w-3"/></Button></HoverInfo>
+          aria-label={`${section.name}：新建会话`} onClick={onNewChat}><SquarePen className="h-4 w-4"/></Button></HoverInfo>
       </div>
     </div>
     <CollapsibleContent className="sidebar-section-content"><div className="space-y-0.5">{children}</div></CollapsibleContent>
