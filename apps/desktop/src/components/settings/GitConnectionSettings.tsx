@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getActiveProject, gitProjectStatus, gitConnectionSettings, gitCredentialSave, gitCredentialRemove, gitIdentitySave, gitSshHostInspect, type GitConnectionSettings as Settings, type GitEndpointSettings } from "../../api";
+import { gitConnectionSettings, gitCredentialSave, gitCredentialRemove, gitIdentitySave, gitSshHostInspect, type GitConnectionSettings as Settings, type GitEndpointSettings } from "../../api";
 import { Button } from "../shadcn/button";
 import { Input } from "../shadcn/input";
 import { Label } from "../shadcn/label";
@@ -7,20 +7,18 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "../shadcn/dialog";
 import { message } from "../message";
 
-export function GitConnectionSettings() {
+export function GitConnectionSettings({ path }: { path: string }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const load = async () => {
     try {
-      const path = await getActiveProject();
-      if (!path || !(await gitProjectStatus(path)).is_repo) { setSettings(null); setError(""); return; }
       setSettings(await gitConnectionSettings(path)); setError("");
     }
     catch (e) { setError(String(e)); }
   };
-  useEffect(() => { void load(); }, []);
-  if (!settings) return <div className="mb-6 text-sm text-text-secondary">{error || "请先打开一个 Git 项目"}</div>;
+  useEffect(() => { void load(); }, [path]);
+  if (!settings) return <div className="mb-6 text-sm text-text-secondary">{error || "正在读取身份与凭据…"}</div>;
   return <section className="mb-8 max-w-[760px] space-y-4" aria-label="Git 身份与认证">
     <div className="flex items-center justify-between"><h2 className="font-medium text-text-base">身份与认证</h2><Button variant="ghost" size="sm" onClick={() => void load()}>刷新</Button></div>
     {error && <p role="alert" className="text-sm text-red-600">{error}</p>}

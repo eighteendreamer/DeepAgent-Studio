@@ -41,6 +41,16 @@ test("malformed stored fields cannot turn false into truthy strings or discard v
   } finally { fixture.restore(); }
 });
 
+test("new Git preferences use the product prefix and preserve a user's existing prefix", () => {
+  const fixture = storage();
+  const git = loadTypeScript("../src/components/git/gitSettings.ts");
+  try {
+    assert.equal(git.getGitUiSettings().branchPrefix, "deepagent/");
+    fixture.values.set("deepagent.git.settings.v1", JSON.stringify({ branchPrefix: "codex/" }));
+    assert.equal(git.getGitUiSettings().branchPrefix, "codex/");
+  } finally { fixture.restore(); }
+});
+
 test("desktop settings use native commands, preserving enum and shortcut contracts", async () => {
   const calls = [];
   let native = true;

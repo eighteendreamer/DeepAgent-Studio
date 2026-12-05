@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getActiveProject, gitProjectStatus, gitIntegrationList, gitIntegrationAction, gitRecoveryStatus, gitRecoveryApply, gitRefDiff, type GitIntegrationEntry, type GitRecoveryStatus } from "../../api";
+import { gitIntegrationList, gitIntegrationAction, gitRecoveryStatus, gitRecoveryApply, gitRefDiff, type GitIntegrationEntry, type GitRecoveryStatus } from "../../api";
 import { Button } from "../shadcn/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "../shadcn/dialog";
 import { message } from "../message";
@@ -7,8 +7,7 @@ import { message } from "../message";
 const labels: Record<string, string> = { queued: "待处理", preparing: "准备中断", prepared: "待审阅", blocked: "需处理", stale: "需重新生成", merging: "合并中断", merged: "已合并", abandoned: "已移出" };
 type Confirmation = { title: string; detail: string; run: () => Promise<void> };
 
-export function GitIntegrationSettings() {
-  const [path, setPath] = useState("");
+export function GitIntegrationSettings({ path }: { path: string }) {
   const [rows, setRows] = useState<GitIntegrationEntry[]>([]);
   const [recovery, setRecovery] = useState<GitRecoveryStatus | null>(null);
   const [error, setError] = useState("");
@@ -17,14 +16,11 @@ export function GitIntegrationSettings() {
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const load = async () => {
     try {
-      const current = await getActiveProject();
-      if (!current || !(await gitProjectStatus(current)).is_repo) { setPath(""); setRows([]); setRecovery(null); setError(""); return; }
-      setPath(current);
-      const [queue, state] = await Promise.all([gitIntegrationList(current), gitRecoveryStatus(current)]);
+      const [queue, state] = await Promise.all([gitIntegrationList(path), gitRecoveryStatus(path)]);
       setRows(queue); setRecovery(state); setError("");
     } catch (e) { setError(String(e)); }
   };
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [path]);
   const execute = async (work: () => Promise<void>) => {
     setBusy(true);
     try { await work(); } catch (e) { message.error(String(e)); }

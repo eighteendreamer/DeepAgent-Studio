@@ -2663,6 +2663,10 @@ export async function gitConnectionSettings(path: string): Promise<GitConnection
   if (!invoke) return { path, name: "", email: "", remotes: [] };
   return invoke("git_connection_settings", { path });
 }
+export async function gitInitializeRepository(path: string): Promise<void> {
+  const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中初始化仓库");
+  return invoke("git_initialize_repository", { path });
+}
 export async function gitIdentitySave(path: string, name: string, email: string): Promise<void> {
   const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中保存 Git 身份");
   return invoke("git_identity_save", { path, name, email });

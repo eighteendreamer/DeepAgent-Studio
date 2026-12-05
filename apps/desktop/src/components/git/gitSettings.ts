@@ -21,7 +21,7 @@ export function subscribeGitUiSettings(listener: () => void): () => void {
 }
 
 export const DEFAULT_GIT_UI_SETTINGS: GitUiSettings = {
-  branchPrefix: "codex/",
+  branchPrefix: "deepagent/",
   confirmBeforePush: true,
   batchStageAll: false,
   commitInstructions: "",

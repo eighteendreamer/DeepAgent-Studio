@@ -39,6 +39,9 @@ pub struct GitCredentialUpdateDto {
 }
 
 impl GitService {
+    pub fn initialize_repository(&self, path: &str) -> Result<()> {
+        deepagent_workspace::git_sdk::ensure_repository(Path::new(path)).map_err(reads::sdk_error)
+    }
     pub fn connection_settings(&self, path: &str) -> Result<GitConnectionSettingsDto> {
         let repo = repository(path)?;
         let config = repo.connection_config().map_err(reads::sdk_error)?;

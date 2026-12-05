@@ -3,6 +3,15 @@ use deepagent_app_core::git_service::{GitConnectionSettingsDto, GitCredentialUpd
 use tauri::State;
 
 #[tauri::command]
+pub(crate) async fn git_initialize_repository(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<(), String> {
+    let git = state.git.clone();
+    run_blocking(move || git.initialize_repository(&path).map_err(|e| e.to_string())).await
+}
+
+#[tauri::command]
 pub(crate) async fn git_integration_list(
     state: State<'_, AppState>,
     path: String,
