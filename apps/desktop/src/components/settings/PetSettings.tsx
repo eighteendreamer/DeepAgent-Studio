@@ -160,7 +160,7 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
             const selected = character.id === pet.id;
             return <Button key={character.id} variant="outline" aria-pressed={selected} disabled={busy}
               onClick={() => { if (!selected) void change({ characterId: character.id }); }}
-              className={cn("relative h-auto min-h-36 flex-col gap-2 rounded-xl bg-elevated-bg p-3 shadow-none hover:bg-ui-tint",
+              className={cn("relative h-auto min-h-36 flex-col gap-2 rounded-xl bg-elevated-bg p-3 shadow-none hover:bg-ui-tint disabled:opacity-100",
                 selected && "ring-1 ring-border-theme")}>
               {selected && <Check size={14} className="absolute right-3 top-3 text-text-secondary" aria-hidden="true" />}
               <img src={petAsset(snapshot.resourceRoot, character.thumbnail)} alt="" className="h-20 w-full object-contain" />

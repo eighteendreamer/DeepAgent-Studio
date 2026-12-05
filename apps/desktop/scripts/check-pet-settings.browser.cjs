@@ -17,7 +17,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     import catalog from '/src-tauri/resources/pets/dsh-pet/catalog.json';
     const host = window.parent !== window ? window.parent : window;
     export const harness = host.__petHarness ||= {
-      catalog, listeners: new Map(), calls: [], created: 0, model: 'DeepSeek',
+      catalog, listeners: new Map(), calls: [], created: 0, model: 'DeepSeek', pendingPreferences: [], deferPreferences: false,
       work: {activeRuns:0, pendingApprovals:0, runningActions:0},
       preferences: {enabled:true,sleeping:false,characterId:'blue-maid',size:462,alwaysOnTop:true,followWork:true,bubbles:true},
       emit(name,payload) {for(const listener of this.listeners.get('pet://'+name)||[]) listener({payload});}
@@ -29,6 +29,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
       if(command==='pet_get_state') return {catalog,preferences:{...harness.preferences},resourceRoot:'AUDIT_ROOT',stageTop:88,stageLeft:208,sizeMin:280,sizeMax:800,visible:true};
       if(command==='pet_get_preferences') return {...harness.preferences};
       if(command==='pet_update_preferences') {
+        if(harness.deferPreferences) await new Promise(resolve=>harness.pendingPreferences.push(resolve));
         Object.assign(harness.preferences,args.patch);
         if(args.patch.enabled) harness.preferences.sleeping=false;
         harness.emit('preferences',{...harness.preferences});
@@ -104,6 +105,30 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
       await page.screenshot({path:path.join(out,'failure.png'),fullPage:true});
       throw error;
     });
+    // Keep a native save pending so even a very fast local IPC cannot hide a
+    // collection-wide opacity flash. Existing cards/images must stay mounted.
+    await page.evaluate(()=>{
+      const h=window.__petHarness;h.deferPreferences=true;
+      h.beforeSwitchImages=[...document.querySelectorAll('button[aria-pressed] img')];
+    });
+    await page.getByRole('button',{name:/GPT 龙娘/}).filter({hasText:/个动作/}).click();
+    await page.waitForFunction(()=>window.__petHarness.pendingPreferences.length===1);
+    try {
+      const pending=await page.evaluate(()=>{
+        const cards=[...document.querySelectorAll('button[aria-pressed]')];
+        const images=cards.map(card=>card.querySelector('img'));
+        return {opacity:cards.map(card=>getComputedStyle(card).opacity),disabled:cards.every(card=>card.disabled),
+          sameImages:images.every((image,i)=>image===window.__petHarness.beforeSwitchImages[i])};
+      });
+      console.log('Pending pet switch:',JSON.stringify(pending));
+      await page.screenshot({path:path.join(out,'switch-pending.png'),fullPage:true});
+      assert.equal(pending.disabled,true,'prevent duplicate saves while native selection is pending');
+      assert.equal(pending.sameImages,true,'do not remount the pet collection during selection');
+      assert.deepEqual(pending.opacity,catalog.characters.map(()=> '1'),'saving a selection must not dim and flash the whole collection');
+    } finally {
+      await page.evaluate(()=>{const h=window.__petHarness;h.deferPreferences=false;h.pendingPreferences.splice(0).forEach(resolve=>resolve());});
+    }
+    await page.waitForFunction(()=>window.__petHarness.preferences.characterId==='gpt');
     for(const character of catalog.characters) {
       await page.getByRole('button',{name:new RegExp(character.name)}).filter({hasText:/个动作/}).click();
       await page.waitForFunction(id=>window.__petHarness.preferences.characterId===id,character.id);
