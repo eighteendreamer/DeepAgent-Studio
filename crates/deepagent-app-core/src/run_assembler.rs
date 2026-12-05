@@ -1985,6 +1985,7 @@ impl<'a> RunAssembler<'a> {
             session_id: &session_id,
         });
         tool_request.project = session_project.clone();
+        tool_request.worktree_session_id = Some(session_id.parse()?);
         let (mut tool_registry, todo_store) = build_base_tool_registry(tool_request)?;
         // A host broker is not an escape hatch from OS isolation, including the
         // legacy executor path that predates the backend registry. Use the
@@ -2373,6 +2374,7 @@ impl<'a> RunAssembler<'a> {
         };
         ToolRegistryBuildRequest {
             db: self.db.clone(),
+            worktree_session_id: None,
             root,
             project: Some(root.to_string_lossy().into_owned()),
             access,

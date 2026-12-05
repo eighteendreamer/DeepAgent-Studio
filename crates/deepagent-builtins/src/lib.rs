@@ -209,6 +209,8 @@ pub struct BuiltinConfig {
     /// for bash safety. When true, BashTool executes approved commands instead
     /// of applying a second internal allow-list/danger refusal.
     pub bash_external_safety_gate: bool,
+    /// Durable host worktree binding for one conversation; children opt in separately.
+    pub worktree_persistence: Option<Arc<worktree_tools::WorktreeSessionPersistence>>,
 }
 
 impl BuiltinConfig {
@@ -223,6 +225,7 @@ impl BuiltinConfig {
             todo_store: TodoStore::new(),
             command_executor: None,
             bash_external_safety_gate: false,
+            worktree_persistence: None,
         }
     }
 
@@ -232,6 +235,18 @@ impl BuiltinConfig {
         executor: std::sync::Arc<dyn bash_tool::CommandExecutor>,
     ) -> Self {
         self.command_executor = Some(executor);
+        self
+    }
+
+    /// Persist the host worktree binding for this conversation across toolset rebuilds.
+    pub fn with_worktree_persistence(
+        mut self,
+        db: Arc<deepagent_persistence::Database>,
+        session_id: deepagent_core::id::SessionId,
+    ) -> Self {
+        self.worktree_persistence = Some(Arc::new(
+            worktree_tools::WorktreeSessionPersistence::new(db, session_id, self.bash_cwd.clone()),
+        ));
         self
     }
 
@@ -256,6 +271,7 @@ pub fn builtin_tools(config: BuiltinConfig) -> (Vec<Arc<dyn Tool>>, TodoStore) {
         todo_store,
         command_executor,
         bash_external_safety_gate,
+        worktree_persistence,
     } = config;
 
     let mut tools = file_tools(root);
@@ -269,16 +285,14 @@ pub fn builtin_tools(config: BuiltinConfig) -> (Vec<Arc<dyn Tool>>, TodoStore) {
         tools.push(Arc::new(GitStatusTool::new(exec.clone(), bash_cwd.clone())));
         tools.push(Arc::new(GitDiffTool::new(exec.clone(), bash_cwd.clone())));
         tools.push(Arc::new(GitLogTool::new(exec.clone(), bash_cwd.clone())));
-        tools.push(Arc::new(EnterWorktreeTool::new(
-            exec.clone(),
-            bash_cwd.clone(),
-            worktree_state.clone(),
-        )));
-        tools.push(Arc::new(ExitWorktreeTool::new(
-            exec.clone(),
-            bash_cwd.clone(),
-            worktree_state,
-        )));
+        tools.push(Arc::new(
+            EnterWorktreeTool::new(exec.clone(), bash_cwd.clone(), worktree_state.clone())
+                .with_persistence(worktree_persistence.clone()),
+        ));
+        tools.push(Arc::new(
+            ExitWorktreeTool::new(exec.clone(), bash_cwd.clone(), worktree_state)
+                .with_persistence(worktree_persistence.clone()),
+        ));
         tools.push(Arc::new(GitCommitTool::new(exec, bash_cwd)));
     } else {
         tools.push(Arc::new(
@@ -293,16 +307,14 @@ pub fn builtin_tools(config: BuiltinConfig) -> (Vec<Arc<dyn Tool>>, TodoStore) {
         )));
         tools.push(Arc::new(GitDiffTool::new(SystemExecutor, bash_cwd.clone())));
         tools.push(Arc::new(GitLogTool::new(SystemExecutor, bash_cwd.clone())));
-        tools.push(Arc::new(EnterWorktreeTool::new(
-            SystemExecutor,
-            bash_cwd.clone(),
-            worktree_state.clone(),
-        )));
-        tools.push(Arc::new(ExitWorktreeTool::new(
-            SystemExecutor,
-            bash_cwd.clone(),
-            worktree_state,
-        )));
+        tools.push(Arc::new(
+            EnterWorktreeTool::new(SystemExecutor, bash_cwd.clone(), worktree_state.clone())
+                .with_persistence(worktree_persistence.clone()),
+        ));
+        tools.push(Arc::new(
+            ExitWorktreeTool::new(SystemExecutor, bash_cwd.clone(), worktree_state)
+                .with_persistence(worktree_persistence.clone()),
+        ));
         tools.push(Arc::new(GitCommitTool::new(SystemExecutor, bash_cwd)));
     }
     tools.push(Arc::new(TodoWriteTool::new(todo_store.clone())));

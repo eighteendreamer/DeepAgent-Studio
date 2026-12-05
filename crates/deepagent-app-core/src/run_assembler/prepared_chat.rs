@@ -324,6 +324,7 @@ impl RunAssembler<'_> {
             session_id,
         });
         base.project = session_project;
+        base.worktree_session_id = Some(session_id.parse()?);
         observe_phase("execution_requests");
         let accepts_tool_images = prepared
             .configuration

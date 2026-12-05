@@ -173,3 +173,26 @@ fn git_sdk_session_validates_base_before_creating_any_outside_directory() {
         "invalid base must be rejected before filesystem mutation"
     );
 }
+
+#[test]
+fn git_sdk_session_owned_creation_is_idempotent_and_does_not_adopt_another_owner() {
+    let (_root, _repo, manager) = fixture();
+    let first = manager
+        .enter_owned_session("owned", Some("session-operation-a"))
+        .unwrap();
+    let again = manager
+        .enter_owned_session("owned", Some("session-operation-a"))
+        .unwrap();
+    assert_eq!(first.base_commit, again.base_commit);
+    assert_eq!(first.path, again.path);
+    assert!(manager
+        .enter_owned_session("owned", Some("session-operation-b"))
+        .is_err());
+    let mut forged = first.clone();
+    forged.owner = Some("session-operation-b".into());
+    assert!(manager.inspect_session(&forged).is_err());
+    assert!(manager.remove_session(&forged, true).is_err());
+    assert!(manager.remove_session(&first, false).unwrap().removed);
+    // Replaying the already-approved removal is a no-op after a process crash.
+    assert!(manager.remove_session(&first, false).unwrap().removed);
+}

@@ -614,3 +614,81 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
     assert_eq!(EventStore::new(&db).load_session(session).unwrap(), before);
     assert!(!root.path().join(".deepagent").exists());
 }
+
+#[tokio::test]
+async fn git_worktree_main_binding_rebuild_does_not_enter_child_toolsets() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let transport = Arc::new(NeverTransport::default());
+    let settings = Arc::new(SettingsService::new(
+        db.clone(),
+        transport.clone(),
+        Arc::new(crate::MemorySecretStore::new()),
+    ));
+    let session = deepagent_session::Session::create(&db, &SystemClock, None)
+        .unwrap()
+        .id();
+    deepagent_workspace::git_sdk::ensure_repository(root.path()).unwrap();
+    let mut config = std::fs::read_to_string(root.path().join(".git/config")).unwrap();
+    config.push_str("\n[user]\nname = Fixture\nemail = fixture@example.invalid\n[commit]\ngpgsign = false\n[core]\nhooksPath = disabled-fixture-hooks\n");
+    std::fs::write(root.path().join(".git/config"), config).unwrap();
+    std::fs::write(root.path().join("base.txt"), "fixture").unwrap();
+    for request in [
+        deepagent_workspace::git_sdk::WriteRequest::Stage { paths: None },
+        deepagent_workspace::git_sdk::WriteRequest::Commit {
+            message: "fixture".into(),
+            paths: None,
+        },
+    ] {
+        request.execute(root.path()).unwrap();
+    }
+    let chat = ChatService::new(db, settings, transport, root.path());
+    let assembler = chat.run_assembler();
+    let session_id = session.to_string();
+    let build = |persistent: bool| {
+        let mut request = assembler.base_registry_request(BaseRegistryInputs {
+            root: root.path(),
+            access: deepagent_builtins::FsAccess::Full,
+            env_mode: None,
+            connection_id: None,
+            local_exec_mode: Some(crate::settings::LocalExecutionMode::Direct),
+            force_sandbox_backend: false,
+            local_command_executor: None,
+            bash_external_safety_gate: true,
+            session_id: &session_id,
+        });
+        request.worktree_session_id = persistent.then_some(session);
+        build_base_tool_registry(request).unwrap().0
+    };
+    let main = build(true);
+    let result = main
+        .get("enter_worktree")
+        .unwrap()
+        .tool
+        .invoke(serde_json::json!({"name":"main-binding"}))
+        .await
+        .unwrap();
+    assert!(result.ok, "{}", result.value);
+    drop(main);
+    let child = build(false);
+    assert!(
+        !child
+            .get("exit_worktree")
+            .unwrap()
+            .tool
+            .invoke(serde_json::json!({"action":"remove","discard_changes":true}))
+            .await
+            .unwrap()
+            .ok
+    );
+    let main = build(true);
+    assert!(
+        main.get("exit_worktree")
+            .unwrap()
+            .tool
+            .invoke(serde_json::json!({"action":"remove"}))
+            .await
+            .unwrap()
+            .ok
+    );
+}

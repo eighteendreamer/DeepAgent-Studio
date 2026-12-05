@@ -7,6 +7,8 @@ pub struct SessionWorktree {
     pub path: String,
     pub branch: String,
     pub base_commit: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -36,13 +38,47 @@ pub fn validate_session_name(name: &str) -> Result<(), Error> {
 
 impl ManagedWorktrees {
     pub fn enter_session(&self, name: &str) -> Result<SessionWorktree, Error> {
+        self.enter_owned_session(name, None)
+    }
+
+    pub fn enter_owned_session(
+        &self,
+        name: &str,
+        owner: Option<&str>,
+    ) -> Result<SessionWorktree, Error> {
         validate_session_name(name)?;
+        if owner.is_some_and(|owner| {
+            owner.is_empty()
+                || owner.len() > 128
+                || !owner
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        }) {
+            return Err(Error::from_str("invalid session operation ownership token"));
+        }
         let branch = format!("wt/{name}");
         let path = self.checked_path(name)?;
         let (repository, operation) = self.operation()?;
         let repo = &repository.repo;
         let _lock = operation.lock(repo)?;
         let _mutation = crate::GitContextMutation::all_workspaces();
+        if owner.is_some() && repo.find_worktree(name).is_ok() {
+            let (_, marker, worktree) = self.open_managed(repo, name, Some(&path))?;
+            unlocked(&worktree)?;
+            if marker.owner.as_deref() != owner || marker.branch.as_deref() != Some(branch.as_str())
+            {
+                return Err(Error::from_str(
+                    "existing worktree belongs to another session operation",
+                ));
+            }
+            return Ok(SessionWorktree {
+                name: name.into(),
+                path: path.to_string_lossy().into_owned(),
+                branch,
+                base_commit: marker.initial,
+                owner: owner.map(str::to_owned),
+            });
+        }
         if path.exists()
             || repo.find_worktree(name).is_ok()
             || repo.find_reference(&format!("refs/heads/{branch}")).is_ok()
@@ -54,13 +90,37 @@ impl ManagedWorktrees {
         let base = repo.head()?.peel_to_commit()?.id();
         local_ignore(repo, &path)?;
         operation.check()?;
-        let path = self.provision(repo, name, path, base, Some(branch.clone()), &operation)?;
+        let path = self.provision(
+            repo,
+            name,
+            path,
+            base,
+            Some(SessionIdentity {
+                branch: branch.clone(),
+                owner: owner.map(str::to_owned),
+            }),
+            &operation,
+        )?;
         Ok(SessionWorktree {
             name: name.into(),
             path: path.to_string_lossy().into_owned(),
             branch,
             base_commit: base.to_string(),
+            owner: owner.map(str::to_owned),
         })
+    }
+
+    pub fn inspect_session(&self, active: &SessionWorktree) -> Result<SessionWorktree, Error> {
+        let (repository, operation) = self.operation()?;
+        let _lock = operation.lock(&repository.repo)?;
+        let (_, marker, worktree) = self.open_managed(
+            &repository.repo,
+            &active.name,
+            Some(Path::new(&active.path)),
+        )?;
+        validate_identity(active, &marker)?;
+        unlocked(&worktree)?;
+        Ok(active.clone())
     }
 
     pub fn remove_session(
@@ -73,15 +133,37 @@ impl ManagedWorktrees {
         let repo = &repository.repo;
         let _lock = operation.lock(repo)?;
         let _mutation = crate::GitContextMutation::all_workspaces();
+        let planned = self.checked_path(&active.name)?;
+        if active.owner.is_some()
+            && !planned.exists()
+            && repo
+                .find_worktree(&active.name)
+                .is_err_and(|e| e.code() == git2::ErrorCode::NotFound)
+        {
+            if Path::new(&active.path) != planned || active.branch != format!("wt/{}", active.name)
+            {
+                return Err(Error::from_str(
+                    "removed worktree identity does not match its planned path",
+                ));
+            }
+            return Ok(SessionRemoval {
+                removed: true,
+                uncommitted_files: Vec::new(),
+                uncommitted_count: 0,
+                unmerged_commits: 0,
+                warning: match repo.find_reference(&format!("refs/heads/{}", active.branch)) {
+                    Ok(_) => Some(format!(
+                        "worktree already absent; branch {} retained",
+                        active.branch
+                    )),
+                    Err(error) if error.code() == git2::ErrorCode::NotFound => None,
+                    Err(error) => return Err(error),
+                },
+            });
+        }
         let (child, marker, worktree) =
             self.open_managed(repo, &active.name, Some(Path::new(&active.path)))?;
-        if marker.branch.as_deref() != Some(active.branch.as_str())
-            || marker.initial != active.base_commit
-        {
-            return Err(Error::from_str(
-                "session worktree identity or initial revision changed",
-            ));
-        }
+        validate_identity(active, &marker)?;
         unlocked(&worktree)?;
         writes::ensure_hooks_supported(repo, &["reference-transaction"])?;
         let reference = format!("refs/heads/{}", active.branch);
@@ -310,6 +392,18 @@ fn respect_explicit_unignore(root: &Path, base: &Path) -> Result<(), Error> {
         if rules.matched_path_or_any_parents(base, true).is_whitelist() {
             return Err(Error::from_str("worktree directory is explicitly unignored; update its ignore rule before entering"));
         }
+    }
+    Ok(())
+}
+
+fn validate_identity(active: &SessionWorktree, marker: &Ownership) -> Result<(), Error> {
+    if marker.branch.as_deref() != Some(active.branch.as_str())
+        || marker.initial != active.base_commit
+        || marker.owner != active.owner
+    {
+        return Err(Error::from_str(
+            "session worktree identity or initial revision changed",
+        ));
     }
     Ok(())
 }

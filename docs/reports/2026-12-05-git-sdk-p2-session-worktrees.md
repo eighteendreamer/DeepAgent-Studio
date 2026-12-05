@@ -2,6 +2,9 @@
 
 日期：2026-12-05，接续 [子代理 worktree 批次](2026-12-05-git-sdk-p2-worktrees.md)。
 
+后续已接入主会话绑定持久化，见 [重启恢复批次](2026-12-05-git-sdk-p2-session-recovery.md)。
+下文“尚未完成”保留本批次交付时的状态。
+
 ## 生产行为
 
 宿主原生 `enter_worktree` / `exit_worktree` 使用现有 `CommandExecutor::write_git` 的

@@ -1702,6 +1702,7 @@ impl ChatService {
         };
         Ok(ToolRegistryBuildRequest {
             db: self.db.clone(),
+            worktree_session_id: None,
             root,
             project: Some(root.to_string_lossy().into_owned()),
             access,

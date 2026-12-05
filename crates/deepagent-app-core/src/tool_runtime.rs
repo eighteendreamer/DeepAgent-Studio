@@ -216,6 +216,7 @@ impl deepagent_builtins::bash_tool::CommandExecutor for RuntimeCommandExecutor {
 
 pub(crate) struct ToolRegistryBuildRequest<'a> {
     pub(crate) db: Arc<Database>,
+    pub(crate) worktree_session_id: Option<deepagent_core::id::SessionId>,
     pub(crate) root: &'a Path,
     pub(crate) project: Option<String>,
     pub(crate) access: deepagent_builtins::FsAccess,
@@ -258,6 +259,9 @@ pub(crate) fn build_base_tool_registry(
         request.bash_allow,
     )
     .with_bash_external_safety_gate(request.bash_external_safety_gate);
+    if let Some(session_id) = request.worktree_session_id {
+        config = config.with_worktree_persistence(request.db.clone(), session_id);
+    }
 
     if let Some(executor) = remote_command_executor(
         request.env_mode,

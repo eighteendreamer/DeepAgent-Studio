@@ -33,6 +33,13 @@ struct Ownership {
     initial: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    owner: Option<String>,
+}
+
+struct SessionIdentity {
+    branch: String,
+    owner: Option<String>,
 }
 
 struct Operation {
@@ -166,7 +173,7 @@ impl ManagedWorktrees {
         name: &str,
         path: PathBuf,
         revision: Oid,
-        branch: Option<String>,
+        identity: Option<SessionIdentity>,
         operation: &Operation,
     ) -> Result<PathBuf, Error> {
         writes::ensure_hooks_supported(
@@ -189,9 +196,9 @@ impl ManagedWorktrees {
         no_links(&path)?;
         // git2 0.21 exposes branch-based creation. DAG callers detach and remove
         // their private bridge; ordinary sessions keep their named branch.
-        let reference_name = branch
+        let reference_name = identity
             .as_ref()
-            .map(|b| format!("refs/heads/{b}"))
+            .map(|session| format!("refs/heads/{}", session.branch))
             .unwrap_or_else(|| format!("refs/heads/deepagent-dag/{name}"));
         let reference = repo.reference_matching(
             &reference_name,
@@ -209,7 +216,7 @@ impl ManagedWorktrees {
             ))
         })?;
         let child = Repository::open(worktree.path())?;
-        if branch.is_none() {
+        if identity.is_none() {
             child.set_head_detached(revision)?;
             remove_bridge(repo, &reference_name, revision)?;
         }
@@ -218,7 +225,8 @@ impl ManagedWorktrees {
             path: path.canonicalize().map_err(io)?,
             common: repo.commondir().canonicalize().map_err(io)?,
             initial: revision.to_string(),
-            branch,
+            branch: identity.as_ref().map(|session| session.branch.clone()),
+            owner: identity.and_then(|session| session.owner),
         };
         let mut file = fs::OpenOptions::new()
             .write(true)

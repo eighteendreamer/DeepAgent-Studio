@@ -29,6 +29,10 @@ pub enum WriteRequest {
     },
     EnterWorktree {
         name: String,
+        owner: Option<String>,
+    },
+    InspectWorktree {
+        active: super::SessionWorktree,
     },
     RemoveWorktree {
         active: super::SessionWorktree,
@@ -114,7 +118,8 @@ impl WriteRequest {
                 "git apply --cached{}",
                 if *reverse { " --reverse" } else { "" }
             ),
-            Self::EnterWorktree { name } => format!("git worktree add {name}"),
+            Self::EnterWorktree { name, .. } => format!("git worktree add {name}"),
+            Self::InspectWorktree { active } => format!("git worktree inspect {}", active.name),
             Self::RemoveWorktree { active, .. } => format!("git worktree remove {}", active.name),
         }
     }
@@ -122,13 +127,16 @@ impl WriteRequest {
     pub fn execute(&self, path: &Path) -> Result<String, Error> {
         if matches!(
             self,
-            Self::EnterWorktree { .. } | Self::RemoveWorktree { .. }
+            Self::EnterWorktree { .. } | Self::RemoveWorktree { .. } | Self::InspectWorktree { .. }
         ) {
             let path = path.canonicalize().map_err(io_error)?;
             let manager = super::ManagedWorktrees::new(&path, path.join(".deepagent/worktrees"));
             return match self {
-                Self::EnterWorktree { name } => {
-                    serde_json::to_string(&manager.enter_session(name)?)
+                Self::EnterWorktree { name, owner } => {
+                    serde_json::to_string(&manager.enter_owned_session(name, owner.as_deref())?)
+                }
+                Self::InspectWorktree { active } => {
+                    serde_json::to_string(&manager.inspect_session(active)?)
                 }
                 Self::RemoveWorktree { active, discard } => {
                     serde_json::to_string(&manager.remove_session(active, *discard)?)
@@ -200,7 +208,9 @@ impl WriteRequest {
                 patch,
                 reverse,
             } => hunks::apply(&repository, path, patch, *reverse),
-            Self::EnterWorktree { .. } | Self::RemoveWorktree { .. } => unreachable!(),
+            Self::EnterWorktree { .. }
+            | Self::RemoveWorktree { .. }
+            | Self::InspectWorktree { .. } => unreachable!(),
         }
     }
 }

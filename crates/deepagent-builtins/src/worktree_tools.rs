@@ -7,8 +7,8 @@
 //! - `exit_worktree` ends that session with `action: keep | remove`; `remove`
 //!   refuses when uncommitted files or unmerged commits exist unless the model
 //!   explicitly passes `discard_changes: true` (CC's sole destructive gate).
-//! - Only a worktree created by `enter_worktree` *in this run* can be exited
-//!   (CC's `getCurrentWorktreeSession` entry gate).
+//! - Only the worktree bound by `enter_worktree` to this conversation can be
+//!   exited. Standalone callers without persistence retain run-local scope.
 //!
 //! Divergences from CC (documented, architecture-driven):
 //! - CC switches the whole session cwd (`process.chdir`) into the worktree.
@@ -17,8 +17,8 @@
 //!   (CC uses the in-repo `.claude/worktrees/` for the same reason) and the
 //!   model works in it via relative paths. Native operations use Git's local
 //!   info/exclude; compatibility backends must already ignore the directory.
-//! - Worktree session state is per-run (not persisted across resume). CC
-//!   persists it to the transcript; registered as a follow-up.
+//! - Main host conversations persist their binding through the existing
+//!   DocumentStore. Standalone/remote callers can retain per-run state.
 
 pub use deepagent_workspace::git_sdk::SessionWorktree as ActiveWorktree;
 use deepagent_workspace::git_sdk::{
@@ -44,8 +44,10 @@ pub const EXIT_WORKTREE_TOOL_NAME: &str = "exit_worktree";
 const WORKTREE_DIR: &str = ".deepagent/worktrees";
 /// Branch prefix for managed worktree branches.
 const BRANCH_PREFIX: &str = "wt/";
-/// Shared per-run worktree session state (CC `getCurrentWorktreeSession`):
-/// `exit_worktree` only operates on a worktree recorded here.
+mod persistence;
+pub use persistence::WorktreeSessionPersistence;
+/// Shared invocation gate and cache. Persistent host conversations load the
+/// authoritative binding journal when invoking a worktree tool.
 pub type WorktreeSessionState = Arc<tokio::sync::Mutex<Option<ActiveWorktree>>>;
 
 /// Create a fresh empty session state shared by the enter/exit tool pair.
@@ -90,6 +92,7 @@ pub struct EnterWorktreeTool<E: CommandExecutor> {
     executor: E,
     cwd: String,
     state: WorktreeSessionState,
+    persistence: Option<Arc<WorktreeSessionPersistence>>,
 }
 
 impl<E: CommandExecutor> EnterWorktreeTool<E> {
@@ -100,7 +103,16 @@ impl<E: CommandExecutor> EnterWorktreeTool<E> {
             executor,
             cwd: cwd.into(),
             state,
+            persistence: None,
         }
+    }
+
+    pub(crate) fn with_persistence(
+        mut self,
+        persistence: Option<Arc<WorktreeSessionPersistence>>,
+    ) -> Self {
+        self.persistence = persistence;
+        self
     }
 }
 
@@ -132,6 +144,28 @@ impl<E: CommandExecutor> Tool for EnterWorktreeTool<E> {
     async fn invoke(&self, args: serde_json::Value) -> Result<ToolOutput> {
         let _git_context = deepagent_workspace::GitContextMutation::all_workspaces();
         let mut slot = self.state.lock().await;
+        if self.executor.native_git() {
+            if let Some(store) = self.persistence.as_ref() {
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .map(str::to_owned);
+                if let Some(name) = name.as_deref() {
+                    if let Err(error) = validate_worktree_name(name) {
+                        return Ok(ToolOutput::failure(error));
+                    }
+                }
+                return Ok(match store.enter(&self.executor, name.as_deref()).await {
+                    Ok(active) => {
+                        let result = entered_output(&active);
+                        *slot = Some(active);
+                        result
+                    }
+                    Err(error) => ToolOutput::failure(error),
+                });
+            }
+        }
         if let Some(active) = slot.as_ref() {
             return Ok(ToolOutput::failure(format!(
                 "already in a worktree session at {}; call exit_worktree first",
@@ -151,7 +185,10 @@ impl<E: CommandExecutor> Tool for EnterWorktreeTool<E> {
         };
 
         if self.executor.native_git() {
-            let request = WriteRequest::EnterWorktree { name: name.clone() };
+            let request = WriteRequest::EnterWorktree {
+                name: name.clone(),
+                owner: None,
+            };
             let active: ActiveWorktree =
                 match native_result(self.executor.write_git(request, &self.cwd).await) {
                     Ok(active) => active,
@@ -223,6 +260,7 @@ impl<E: CommandExecutor> Tool for EnterWorktreeTool<E> {
             path: abs_path.clone(),
             branch: branch.clone(),
             base_commit,
+            owner: None,
         };
         let result = entered_output(&active);
         *slot = Some(active);
@@ -236,6 +274,7 @@ pub struct ExitWorktreeTool<E: CommandExecutor> {
     executor: E,
     cwd: String,
     state: WorktreeSessionState,
+    persistence: Option<Arc<WorktreeSessionPersistence>>,
 }
 
 impl<E: CommandExecutor> ExitWorktreeTool<E> {
@@ -245,7 +284,16 @@ impl<E: CommandExecutor> ExitWorktreeTool<E> {
             executor,
             cwd: cwd.into(),
             state,
+            persistence: None,
         }
+    }
+
+    pub(crate) fn with_persistence(
+        mut self,
+        persistence: Option<Arc<WorktreeSessionPersistence>>,
+    ) -> Self {
+        self.persistence = persistence;
+        self
     }
 }
 
@@ -283,6 +331,15 @@ impl<E: CommandExecutor> Tool for ExitWorktreeTool<E> {
     async fn invoke(&self, args: serde_json::Value) -> Result<ToolOutput> {
         let _git_context = deepagent_workspace::GitContextMutation::all_workspaces();
         let mut slot = self.state.lock().await;
+        if self.executor.native_git() {
+            if let Some(store) = self.persistence.as_ref() {
+                let result = store.exit(&self.executor, &args).await?;
+                if result.ok {
+                    *slot = None;
+                }
+                return Ok(result);
+            }
+        }
         let Some(active) = slot.clone() else {
             return Ok(ToolOutput::failure(
                 "no active worktree session; only a worktree created by enter_worktree in this \
@@ -329,18 +386,11 @@ impl<E: CommandExecutor> ExitWorktreeTool<E> {
                     Ok(result) => result,
                     Err(error) => return Ok(ToolOutput::failure(error)),
                 };
-            if !result.removed {
-                return Ok(ToolOutput {
-                    client_metadata: None,
-                    content: Vec::new(),
-                    ok: false,
-                    value: serde_json::json!({"error":"worktree has uncommitted files or unmerged commits; pass discard_changes: true to remove anyway", "uncommitted_files":result.uncommitted_files,"uncommitted_count":result.uncommitted_count,"unmerged_commits":result.unmerged_commits}),
-                    truncated: result.uncommitted_count > MAX_LISTED_FILES,
-                });
-            }
-            return Ok(ToolOutput::success(
-                serde_json::json!({"action":"remove","worktree_path":active.path,"branch":active.branch,"discarded_files":result.uncommitted_count,"discarded_commits":result.unmerged_commits,"warning":result.warning,"message":format!("Removed worktree {}.",active.path)}),
-            ));
+            return Ok(if result.removed {
+                removed_output(&active, result)
+            } else {
+                refused_removal(result)
+            });
         }
 
         // CC gate: refuse `remove` while uncommitted files or unmerged
@@ -479,6 +529,21 @@ impl<E: CommandExecutor> ExitWorktreeTool<E> {
             "message": format!("Removed worktree {}.", active.path),
         })))
     }
+}
+
+fn refused_removal(result: SessionRemoval) -> ToolOutput {
+    ToolOutput {
+        client_metadata: None,
+        content: Vec::new(),
+        ok: false,
+        value: serde_json::json!({"error":"worktree has uncommitted files or unmerged commits; pass discard_changes: true to remove anyway","uncommitted_files":result.uncommitted_files,"uncommitted_count":result.uncommitted_count,"unmerged_commits":result.unmerged_commits}),
+        truncated: result.uncommitted_count > MAX_LISTED_FILES,
+    }
+}
+fn removed_output(active: &ActiveWorktree, result: SessionRemoval) -> ToolOutput {
+    ToolOutput::success(
+        serde_json::json!({"action":"remove","worktree_path":active.path,"branch":active.branch,"discarded_files":result.uncommitted_count,"discarded_commits":result.unmerged_commits,"warning":result.warning,"message":format!("Removed worktree {}.",active.path)}),
+    )
 }
 
 fn native_result<T: serde::de::DeserializeOwned>(

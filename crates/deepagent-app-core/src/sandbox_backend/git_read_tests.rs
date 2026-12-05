@@ -135,7 +135,8 @@ async fn git_sdk_p2_writes_do_not_bypass_readonly_or_selected_backend() {
             assert!(executor
                 .write_git(
                     deepagent_workspace::git_sdk::WriteRequest::EnterWorktree {
-                        name: "confined".into()
+                        name: "confined".into(),
+                        owner: None
                     },
                     dir.path().to_str().unwrap(),
                 )
