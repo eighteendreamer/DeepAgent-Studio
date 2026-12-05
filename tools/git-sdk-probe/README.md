@@ -3,6 +3,10 @@
 只用于迁移前的可执行验收，不被任何生产 crate 引用，不替换现有 Git CLI 链路。
 完整结论见 [P0 报告](../../docs/reports/2026-12-05-git-sdk-p0.md)。
 
+后续独立研究增加 `tests/without_git.rs`，验证无可解析 Git 可执行文件时的本地版本管理、
+用户配置读取、worktree 配置和签名边界，见 [无 Git 依赖研究](../../docs/reports/2026-12-05-git-sdk-without-git.md)。
+同一脚本现运行原有 19 项与新增 8 项，共 27 项；父进程的 CLI 对照仍需要开发机安装 Git。
+
 ## 运行
 
 从仓库根目录执行（需要 Rust MSVC 工具链、C 编译工具及 Git CLI）：
