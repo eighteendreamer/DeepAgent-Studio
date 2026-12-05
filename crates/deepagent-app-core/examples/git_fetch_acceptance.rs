@@ -25,7 +25,7 @@ fn main() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    println!("Production GitService fetch and push passed with an empty PATH; user repositories were not accessed.");
+    println!("Production GitService fetch, push and pull passed with an empty PATH; user repositories were not accessed.");
 }
 
 fn exercise() {
@@ -94,7 +94,59 @@ fn exercise() {
     ))))
     .with_native_git_network();
     assert!(service.fetch(client.to_str().unwrap(), true).unwrap().ok);
+    pull_acceptance(&source, &service);
     push_acceptance(&source, &client, service);
+}
+
+fn pull_acceptance(source: &Path, service: &GitService) {
+    let root = source.parent().unwrap().join("pull-client");
+    let repo = git2::Repository::clone(source.to_str().unwrap(), &root).unwrap();
+    let mut config = repo.config().unwrap();
+    config.set_bool("core.autocrlf", false).unwrap();
+    config
+        .set_str("core.hooksPath", "disabled-fixture-hooks")
+        .unwrap();
+    repo.reset(
+        &repo.head().unwrap().peel_to_commit().unwrap().into_object(),
+        git2::ResetType::Hard,
+        None,
+    )
+    .unwrap();
+    fs::write(source.join("file.txt"), "production pull revision\n").unwrap();
+    WriteRequest::Stage { paths: None }.execute(source).unwrap();
+    WriteRequest::Commit {
+        message: "pull acceptance".into(),
+        paths: None,
+    }
+    .execute(source)
+    .unwrap();
+    let path = root.to_str().unwrap();
+    fs::write(root.join("file.txt"), "user editing\n").unwrap();
+    assert!(!service.pull_update(path).unwrap().ok);
+    assert_eq!(
+        fs::read_to_string(root.join("file.txt")).unwrap(),
+        "user editing\n"
+    );
+    repo.reset(
+        &repo.head().unwrap().peel_to_commit().unwrap().into_object(),
+        git2::ResetType::Hard,
+        None,
+    )
+    .unwrap();
+    let result = service.pull_update(path).unwrap();
+    assert!(result.ok, "{}", result.stderr);
+    assert_eq!(result.command, "git pull --ff-only");
+    assert!(result.stdout.contains("Git SDK"));
+    assert_eq!(
+        fs::read_to_string(root.join("file.txt")).unwrap(),
+        "production pull revision\n"
+    );
+    assert_eq!(service.project_status(path).unwrap().behind, 0);
+    assert!(service
+        .pull_update(path)
+        .unwrap()
+        .stdout
+        .contains("Already up to date"));
 }
 
 fn push_acceptance(source: &Path, client: &Path, service: GitService) {
@@ -273,6 +325,26 @@ fn authentication_compatibility(client: &Path, service: GitService) {
     assert!(!result.stderr.contains("credential manager"));
     assert!(!result.stderr.contains("wrong-push-password"));
     service.clear_push_http_credential(path, "origin").unwrap();
+    service.clear_http_credential(path, "origin").unwrap();
+    let result = service.pull_update(path).unwrap();
+    assert!(!result.ok);
+    assert!(
+        result.stderr.contains("optional Git credential manager"),
+        "{}",
+        result.stderr
+    );
+    service
+        .set_http_credential(path, "origin", "fixture", "wrong-pull-password")
+        .unwrap();
+    let result = service.pull_update(path).unwrap();
+    assert!(!result.ok);
+    assert!(
+        result.stderr.contains("Git SDK fetch failed"),
+        "{}",
+        result.stderr
+    );
+    assert!(!result.stderr.contains("credential manager"));
+    assert!(!result.stderr.contains("wrong-pull-password"));
     stop.store(true, Ordering::Release);
     server.join().unwrap();
 }

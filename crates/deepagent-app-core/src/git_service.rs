@@ -3,8 +3,8 @@
 //! This is the UI-facing Git boundary for branch chips, changes panels, branch
 //! comparison, and lightweight multi-project commit/upload flows.
 //! Local reads, file/branch writes and hunk operations use the shared SDK.
-//! HTTPS/local fetch and push use a bounded native worker. Other network operations
-//! retain their controlled compatibility path until separately migrated.
+//! HTTPS/local network operations use a bounded native worker. Local pull
+//! checkout runs separately so a network timeout never kills file updates.
 
 mod network;
 mod reads;
@@ -543,10 +543,7 @@ impl GitService {
                 "no upstream branch is configured",
             ));
         }
-        Ok(run_git_operation(
-            &repo_root,
-            vec!["pull".to_string(), "--ff-only".to_string()],
-        ))
+        self.pull_native_or_compat(&repo_root)
     }
 
     /// Worktrees belonging to the current repository.
@@ -1175,10 +1172,6 @@ fn native_operation(
         },
         Err(error) => operation_failure(&command, &error.to_string()),
     }
-}
-
-fn run_git_operation(repo_root: &Path, args: Vec<String>) -> GitOperationResultDto {
-    run_git_operation_timed(repo_root, args, GIT_COMMAND_TIMEOUT)
 }
 
 fn run_git_operation_timed(

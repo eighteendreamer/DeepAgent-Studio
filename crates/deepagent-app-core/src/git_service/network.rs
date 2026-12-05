@@ -4,6 +4,7 @@ use super::*;
 use deepagent_workspace::git_sdk::{network as sdk, GitRepository};
 use sha2::{Digest, Sha256};
 use std::sync::atomic::AtomicBool;
+mod pull;
 mod push;
 
 impl GitService {

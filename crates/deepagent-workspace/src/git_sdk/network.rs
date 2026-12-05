@@ -6,10 +6,12 @@ use std::{collections::HashMap, io::Read, path::PathBuf};
 
 mod fetch;
 mod process;
+mod pull;
 mod push;
 mod transport;
 pub use fetch::{fetch_plan, FetchPlan, FetchTarget};
 pub use process::NetworkWorker;
+pub use pull::{FastForwardPull, PullResult};
 pub use push::{push_plan, PushPlan, PushRequest, PushResult};
 
 const WORKER_FLAG: &str = "--deepagent-git-network-worker";

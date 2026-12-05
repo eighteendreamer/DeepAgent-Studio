@@ -8,6 +8,9 @@ mod network_support;
 #[path = "support/network_push.rs"]
 mod push_tests;
 
+#[path = "support/network_pull.rs"]
+mod pull_tests;
+
 use deepagent_workspace::git_sdk::network::{FetchRequest, HttpCredential, NetworkWorker};
 use git2::{Repository, Signature};
 use std::{
