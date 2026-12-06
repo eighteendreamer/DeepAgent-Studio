@@ -5,9 +5,9 @@ use deepagent_context::{ConfigLayer, ConfigLoader, ConfigScope, ConfigSource};
 use deepagent_core::error::{CoreError, Result};
 use deepagent_hooks::{HookDefinitions, PermissionRules};
 
-use crate::settings::{
-    ApprovalPolicy, EffectivePermissionProfile, LocalExecutionMode, PermissionPreset, SandboxMode,
-};
+#[cfg(test)]
+use crate::settings::LocalExecutionMode;
+use crate::settings::{ApprovalPolicy, EffectivePermissionProfile, PermissionPreset, SandboxMode};
 
 #[cfg(test)]
 mod lsp_tests;
@@ -333,17 +333,8 @@ fn restrict_profile_to(
     candidate
 }
 
-fn normalize_profile(mut profile: EffectivePermissionProfile) -> EffectivePermissionProfile {
-    profile.local_execution_mode = if matches!(
-        (profile.approval_policy, profile.sandbox_mode),
-        (ApprovalPolicy::FullAccess, SandboxMode::FullAccess)
-    ) {
-        LocalExecutionMode::Direct
-    } else {
-        LocalExecutionMode::SandboxiePreferred
-    };
-    profile.network_always_ask = matches!(profile.approval_policy, ApprovalPolicy::AlwaysAsk);
-    profile
+fn normalize_profile(profile: EffectivePermissionProfile) -> EffectivePermissionProfile {
+    EffectivePermissionProfile::from_parts(profile.approval_policy, profile.sandbox_mode)
 }
 
 fn collect_hook_definitions(value: &serde_json::Value, merged: &mut HookDefinitions) -> Result<()> {

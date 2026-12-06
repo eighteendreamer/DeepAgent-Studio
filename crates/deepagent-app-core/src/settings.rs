@@ -148,28 +148,44 @@ pub struct EffectivePermissionProfile {
     pub network_always_ask: bool,
 }
 
+impl EffectivePermissionProfile {
+    /// Derive runtime execution policy from the authoritative persisted fields.
+    pub fn from_parts(approval_policy: ApprovalPolicy, sandbox_mode: SandboxMode) -> Self {
+        Self {
+            approval_policy,
+            sandbox_mode,
+            local_execution_mode: if approval_policy == ApprovalPolicy::FullAccess
+                && sandbox_mode == SandboxMode::FullAccess
+            {
+                LocalExecutionMode::Direct
+            } else {
+                LocalExecutionMode::SandboxiePreferred
+            },
+            network_always_ask: approval_policy == ApprovalPolicy::AlwaysAsk,
+        }
+    }
+
+    /// A remembered preset is only a shortcut; custom restrictions must not be
+    /// presented as a broader preset after a legacy or cross-host field edit.
+    pub fn matching_preset(self) -> Option<PermissionPreset> {
+        [
+            PermissionPreset::Default,
+            PermissionPreset::AutoReview,
+            PermissionPreset::FullAccess,
+        ]
+        .into_iter()
+        .find(|preset| preset.to_effective_profile() == self)
+    }
+}
+
 impl PermissionPreset {
     pub fn to_effective_profile(&self) -> EffectivePermissionProfile {
-        match self {
-            PermissionPreset::Default => EffectivePermissionProfile {
-                approval_policy: ApprovalPolicy::AlwaysAsk,
-                sandbox_mode: SandboxMode::WorkspaceWrite,
-                local_execution_mode: LocalExecutionMode::SandboxiePreferred,
-                network_always_ask: true,
-            },
-            PermissionPreset::AutoReview => EffectivePermissionProfile {
-                approval_policy: ApprovalPolicy::AutoReview,
-                sandbox_mode: SandboxMode::FullAccess,
-                local_execution_mode: LocalExecutionMode::SandboxiePreferred,
-                network_always_ask: false,
-            },
-            PermissionPreset::FullAccess => EffectivePermissionProfile {
-                approval_policy: ApprovalPolicy::FullAccess,
-                sandbox_mode: SandboxMode::FullAccess,
-                local_execution_mode: LocalExecutionMode::Direct,
-                network_always_ask: false,
-            },
-        }
+        let (approval, sandbox) = match self {
+            PermissionPreset::Default => (ApprovalPolicy::AlwaysAsk, SandboxMode::WorkspaceWrite),
+            PermissionPreset::AutoReview => (ApprovalPolicy::AutoReview, SandboxMode::FullAccess),
+            PermissionPreset::FullAccess => (ApprovalPolicy::FullAccess, SandboxMode::FullAccess),
+        };
+        EffectivePermissionProfile::from_parts(approval, sandbox)
     }
 }
 
@@ -699,6 +715,8 @@ pub struct SettingsView {
     pub approval_policy: String,
     /// Current sandbox mode label (read_only / workspace_write / full_access).
     pub sandbox_mode: String,
+    /// Preset matching actual runtime fields; None represents a custom restriction.
+    pub effective_permission_preset: Option<PermissionPreset>,
     /// Current preferred integrated-terminal shell.
     pub terminal_shell: String,
     /// Current canonical DeepSeek Responses reasoning effort.
@@ -1365,11 +1383,13 @@ impl SettingsService {
         }
         self.update_settings(|settings| {
             // If the current preset is being hidden, fall back to the first visible one.
-            let current_hidden = match settings.active_permission_preset {
-                PermissionPreset::Default => !visibility.default_enabled,
-                PermissionPreset::AutoReview => !visibility.auto_review_enabled,
-                PermissionPreset::FullAccess => !visibility.full_access_enabled,
-            };
+            let current_hidden =
+                match Self::permission_profile_from_settings(Some(settings)).matching_preset() {
+                    Some(PermissionPreset::Default) => !visibility.default_enabled,
+                    Some(PermissionPreset::AutoReview) => !visibility.auto_review_enabled,
+                    Some(PermissionPreset::FullAccess) => !visibility.full_access_enabled,
+                    None => false,
+                };
             if current_hidden {
                 let fallback = if visibility.default_enabled {
                     PermissionPreset::Default
@@ -1411,20 +1431,7 @@ impl SettingsService {
             .as_ref()
             .map(|s| s.sandbox_mode)
             .unwrap_or_default();
-        let local_execution_mode = if matches!(policy, ApprovalPolicy::FullAccess)
-            && matches!(sandbox, SandboxMode::FullAccess)
-        {
-            LocalExecutionMode::Direct
-        } else {
-            LocalExecutionMode::SandboxiePreferred
-        };
-        let network_always_ask = matches!(policy, ApprovalPolicy::AlwaysAsk);
-        EffectivePermissionProfile {
-            approval_policy: policy,
-            sandbox_mode: sandbox,
-            local_execution_mode,
-            network_always_ask,
-        }
+        EffectivePermissionProfile::from_parts(policy, sandbox)
     }
 
     /// Set the Thinking Mode depth, persisting it. Returns the redacted view.
@@ -1591,6 +1598,8 @@ impl SettingsService {
             configured,
             approval_policy: settings.approval_policy.label().to_string(),
             sandbox_mode: settings.sandbox_mode.label().to_string(),
+            effective_permission_preset: Self::permission_profile_from_settings(Some(settings))
+                .matching_preset(),
             terminal_shell: settings.terminal_shell.label().to_string(),
             reasoning_effort,
             web_search: normalized_web_search_settings(settings.web_search.clone()),

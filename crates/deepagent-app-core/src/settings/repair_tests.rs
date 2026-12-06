@@ -18,6 +18,57 @@ pub(super) fn host(path: &std::path::Path) -> SettingsService {
     )
 }
 
+#[test]
+fn effective_permission_projection_survives_legacy_edits_and_restart() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("permissions.sqlite");
+    let first = host(&path);
+    first
+        .set_active_permission_preset(PermissionPreset::FullAccess)
+        .unwrap();
+    assert_eq!(
+        first
+            .effective_permission_profile()
+            .unwrap()
+            .matching_preset(),
+        Some(PermissionPreset::FullAccess)
+    );
+    first.set_sandbox_mode(SandboxMode::WorkspaceWrite).unwrap();
+    assert_eq!(
+        first
+            .effective_permission_profile()
+            .unwrap()
+            .matching_preset(),
+        None
+    );
+    let second = host(&path);
+    assert_eq!(
+        second.view().unwrap().unwrap().effective_permission_preset,
+        None
+    );
+    assert_eq!(
+        second
+            .effective_permission_profile()
+            .unwrap()
+            .local_execution_mode,
+        LocalExecutionMode::SandboxiePreferred
+    );
+    second
+        .set_active_permission_preset(PermissionPreset::FullAccess)
+        .unwrap();
+    assert_eq!(
+        first.view().unwrap().unwrap().effective_permission_preset,
+        Some(PermissionPreset::FullAccess)
+    );
+    assert_eq!(
+        first
+            .effective_permission_profile()
+            .unwrap()
+            .local_execution_mode,
+        LocalExecutionMode::Direct
+    );
+}
+
 async fn pair() -> (tempfile::TempDir, SettingsService, SettingsService) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settings.sqlite");

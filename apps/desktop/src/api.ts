@@ -1478,7 +1478,10 @@ export async function getActivePermissionPreset(): Promise<PermissionPreset> {
 /** Set the active permission preset. */
 export async function setActivePermissionPreset(preset: PermissionPreset): Promise<void> {
   const invoke = getInvoke();
-  if (invoke) await invoke("set_active_permission_preset", { preset });
+  if (invoke) {
+    await invoke("set_active_permission_preset", { preset });
+    emitSettingsChanged({ reason: "sandbox" });
+  }
 }
 
 /** Get which permission presets are visible in the Composer dropdown. */
@@ -1776,7 +1779,10 @@ export async function getApprovalPolicy(): Promise<string> {
 /** Set the approval policy ("always_ask" | "auto_review" | "full_access"). */
 export async function setApprovalPolicy(policy: string): Promise<void> {
   const invoke = getInvoke();
-  if (invoke) await invoke("set_approval_policy", { policy });
+  if (invoke) {
+    await invoke("set_approval_policy", { policy });
+    emitSettingsChanged({ reason: "sandbox" });
+  }
 }
 
 /** Get the current sandbox mode label. */

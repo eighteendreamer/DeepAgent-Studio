@@ -11,15 +11,18 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use deepagent_builtins::bash_tool::{
-    CommandExecutor, CommandOutcome, CommandShell, SystemExecutor,
+    CommandExecutor, CommandOutcome, CommandShell, PreparedShellCommand,
 };
 use deepagent_core::error::{CoreError, Result};
+use deepagent_tools::ToolExecutionContext;
 use serde::{Deserialize, Serialize};
 
 use crate::settings::SandboxMode;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+mod invocation;
 
 const DEFAULT_BOX_NAME: &str = "DeepAgentStudio";
 const BOXED_CWD_ENV: &str = "_DEEPAGENT_SANDBOX_CWD";
@@ -117,8 +120,7 @@ impl SandboxieService {
         Ok(self.status())
     }
 
-    /// Create/update the app sandbox. This is best-effort: missing Sandboxie
-    /// does not block login or normal app startup.
+    /// Check sandbox readiness without changing a shared project's permissions.
     pub fn initialize_for_project(
         &self,
         project_root: impl AsRef<Path>,
@@ -126,66 +128,18 @@ impl SandboxieService {
         self.initialize_for_project_with_mode(project_root, SandboxMode::WorkspaceWrite)
     }
 
-    /// Create/update the app sandbox with mode-aware file access configuration.
-    ///
-    /// - **ReadOnly**: project directory is added to `ClosedFilePath` (denies
-    ///   writes at the kernel level); reads still work because Sandboxie's
-    ///   default allows reading.
-    /// - **WorkspaceWrite**: project directory is added to `OpenFilePath`
-    ///   (allows reads and writes within the project).
-    /// - **FullAccess**: should not reach here (caller uses `SystemExecutor`
-    ///   directly), but if it does, behaves like WorkspaceWrite.
+    /// Compatibility status probe. Project selection no longer mutates a shared
+    /// sandbox. Each command applies and owns its effective policy at launch.
     pub fn initialize_for_project_with_mode(
         &self,
-        project_root: impl AsRef<Path>,
-        mode: SandboxMode,
+        _project_root: impl AsRef<Path>,
+        _mode: SandboxMode,
     ) -> Result<SandboxieStatusDto> {
-        let Some(tools) = self.ensure_tools_available()? else {
-            return Ok(self.status());
-        };
-        let project_root = project_root.as_ref();
-
-        self.run_sbie_ini(&tools, ["set", self.box_name.as_str(), "Enabled", "y"])?;
-        self.run_sbie_ini(&tools, ["set", self.box_name.as_str(), "ConfigLevel", "10"])?;
-        self.run_sbie_ini(&tools, ["set", self.box_name.as_str(), "AutoRecover", "n"])?;
-        if !project_root.as_os_str().is_empty() {
-            let project = display_path(project_root);
-            match mode {
-                SandboxMode::ReadOnly => {
-                    self.run_sbie_ini(
-                        &tools,
-                        [
-                            "append",
-                            self.box_name.as_str(),
-                            "ClosedFilePath",
-                            project.as_str(),
-                        ],
-                    )?;
-                }
-                SandboxMode::WorkspaceWrite | SandboxMode::FullAccess => {
-                    self.run_sbie_ini(
-                        &tools,
-                        [
-                            "append",
-                            self.box_name.as_str(),
-                            "OpenFilePath",
-                            project.as_str(),
-                        ],
-                    )?;
-                }
-            }
+        let mut status = self.status();
+        if status.ready {
+            status.message = "Sandboxie-Plus is ready; isolation is prepared per execution.".into();
         }
-
-        Ok(SandboxieStatusDto {
-            supported: true,
-            ready: true,
-            box_name: self.box_name.clone(),
-            install_dir: Some(display_path(&tools.install_dir)),
-            start_exe: Some(display_path(&tools.start_exe)),
-            sbie_ini_exe: Some(display_path(&tools.sbie_ini_exe)),
-            bundled_installer: self.display_installer(),
-            message: "Sandboxie-Plus sandbox initialized.".to_string(),
-        })
+        Ok(status)
     }
 
     fn display_installer(&self) -> Option<String> {
@@ -200,23 +154,6 @@ impl SandboxieService {
             .as_ref()
             .map(|p| p.is_file())
             .unwrap_or(false)
-    }
-
-    fn ensure_tools_available(&self) -> Result<Option<SandboxieTools>> {
-        if let Some(tools) = self.locate_tools() {
-            return Ok(Some(tools));
-        }
-        if !cfg!(windows) || !self.bundled_installer_exists() {
-            return Ok(None);
-        }
-
-        self.install_bundled_silent()?;
-        let tools = self.locate_tools().ok_or_else(|| {
-            CoreError::other(
-                "Sandboxie-Plus installer completed, but Start.exe / SbieIni.exe were not found.",
-            )
-        })?;
-        Ok(Some(tools))
     }
 
     fn locate_tools(&self) -> Option<SandboxieTools> {
@@ -259,102 +196,6 @@ impl SandboxieService {
                 format!("; stdout: {stdout}")
             }
         )))
-    }
-
-    fn run_command_in_box(
-        &self,
-        command: &str,
-        cwd: &str,
-        mode: SandboxMode,
-        shell: CommandShell,
-        environment: &[(String, String)],
-    ) -> Result<CommandOutcome> {
-        let Some(tools) = self.ensure_tools_available()? else {
-            return Err(CoreError::not_found(
-                "Sandboxie-Plus Start.exe was not found",
-            ));
-        };
-        let _ = self.initialize_for_project_with_mode(cwd, mode);
-
-        // Sandboxie's Start.exe never relays the boxed program's stdout or
-        // stderr to its own handles, so capturing Start.exe output alone
-        // leaves the model blind to every command result ("exit 1, empty
-        // output" wall-banging, manual acceptance 2026-07-28). Wrap the
-        // command so the boxed shell writes both streams to capture files in
-        // the working directory (an OpenFilePath in WorkspaceWrite mode),
-        // then read them back host-side. In ReadOnly mode the write is
-        // denied and we degrade to the old behaviour.
-        let nonce = format!(
-            "{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or_default()
-        );
-        let out_name = format!(".da-shell-{nonce}.out");
-        let err_name = format!(".da-shell-{nonce}.err");
-        let wrapped = wrap_command_with_capture(command, shell, &out_name, &err_name);
-
-        let box_arg = format!("/box:{}", self.box_name);
-        let output = std::thread::scope(|_| {
-            let mut cmd = Command::new(&tools.start_exe);
-            cmd.args([box_arg.as_str(), "/wait", "/hide_window"]);
-            configure_sandboxed_shell_args(&mut cmd, shell, &wrapped, cwd);
-            // Start.cpp relaunches itself with /env:..._CURRENT_DIRECTORY,
-            // whose parser rejects values longer than 128 UTF-16 units. Keep
-            // its bootstrap directory short; the boxed shell selects the real
-            // workspace before evaluating the command or creating captures.
-            if tools
-                .install_dir
-                .as_os_str()
-                .to_string_lossy()
-                .encode_utf16()
-                .count()
-                + 2
-                > 128
-            {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    "Sandboxie installation directory exceeds its 128-character launcher limit",
-                ));
-            }
-            cmd.current_dir(&tools.install_dir);
-            cmd.envs(environment.iter().map(|(key, value)| (key, value)));
-            let shell_cwd = match shell {
-                CommandShell::Bash | CommandShell::Zsh | CommandShell::Sh => cwd.replace('\\', "/"),
-                _ => cwd.to_owned(),
-            };
-            cmd.env(BOXED_CWD_ENV, shell_cwd);
-            configure_hidden_process(&mut cmd);
-            cmd.output()
-        })
-        .map_err(|e| CoreError::other(format!("failed to run Sandboxie Start.exe: {e}")))?;
-
-        let mut stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-        let mut stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-        if let Some(captured) = collect_capture_file(cwd, &out_name, &self.box_name) {
-            if !captured.is_empty() {
-                if !stdout.is_empty() && !stdout.ends_with('\n') {
-                    stdout.push('\n');
-                }
-                stdout.push_str(&captured);
-            }
-        }
-        if let Some(captured) = collect_capture_file(cwd, &err_name, &self.box_name) {
-            if !captured.is_empty() {
-                if !stderr.is_empty() && !stderr.ends_with('\n') {
-                    stderr.push('\n');
-                }
-                stderr.push_str(&captured);
-            }
-        }
-
-        Ok(CommandOutcome {
-            exit_code: output.status.code(),
-            stdout,
-            stderr,
-        })
     }
 
     /// Terminate every process running in the app sandbox.
@@ -431,15 +272,9 @@ impl SandboxieService {
 #[derive(Clone)]
 pub struct SandboxieExecutor {
     service: Arc<SandboxieService>,
-    fallback: SystemExecutor,
     /// Atomic sandbox mode: 0=ReadOnly, 1=WorkspaceWrite, 2=FullAccess.
-    /// Updated per-run so concurrent sessions use the correct confinement.
+    /// Compatibility default only; run adapters pass their captured mode explicitly.
     sandbox_mode: Arc<AtomicU8>,
-    /// Whether a Sandboxie failure/absence may silently degrade to direct
-    /// host execution. Default `false`: an isolation failure is a hard error,
-    /// matching `WindowsSandboxBackend`'s "unavailable must NOT fall back to
-    /// direct" posture (AGENTS.md §5.5 / §6 no-silent-degradation).
-    allow_direct_fallback: Arc<AtomicBool>,
 }
 
 pub(crate) struct SandboxieControlledRequest<'a> {
@@ -455,23 +290,8 @@ impl SandboxieExecutor {
     pub fn new(service: Arc<SandboxieService>) -> Self {
         Self {
             service,
-            fallback: SystemExecutor,
             sandbox_mode: Arc::new(AtomicU8::new(1)),
-            allow_direct_fallback: Arc::new(AtomicBool::new(false)),
         }
-    }
-
-    /// Explicitly permit degrading to uncontained host execution when
-    /// Sandboxie is unavailable or errors (builder). Off by default; turning
-    /// it on is an audited, deliberate safety trade-off, not a silent one.
-    pub fn with_direct_fallback(self, allow: bool) -> Self {
-        self.allow_direct_fallback.store(allow, Ordering::Relaxed);
-        self
-    }
-
-    /// Whether an isolation failure may silently degrade to host execution.
-    fn direct_fallback_allowed(&self) -> bool {
-        self.allow_direct_fallback.load(Ordering::Relaxed)
     }
 
     /// The hard-fail error when Sandboxie cannot contain a command and direct
@@ -480,7 +300,7 @@ impl SandboxieExecutor {
         CoreError::other(format!(
             "Sandboxie containment unavailable ({reason}); refusing to run \
              uncontained on the host. Install Sandboxie-Plus, select the \
-             Direct/WindowsSandbox backend, or explicitly enable direct fallback."
+             Direct/WindowsSandbox backend, after reviewing the requested permissions."
         ))
     }
 
@@ -496,20 +316,9 @@ impl SandboxieExecutor {
             .store(sandbox_mode_code(mode), Ordering::Relaxed);
     }
 
-    /// The shared atomic backing the current sandbox mode. Handing this out
-    /// lets the unified `SandboxBackendCommandExecutor` observe the same
-    /// per-run mode updates this executor receives (applied by
-    /// `run_environment`), so wrapping this executor behind the
-    /// `SandboxBackend` boundary does not freeze the runtime-switchable mode.
-    pub fn sandbox_mode_handle(&self) -> Arc<AtomicU8> {
-        self.sandbox_mode.clone()
-    }
-
     /// Whether the underlying Sandboxie tools are available.
     ///
-    /// The legacy executor may still retain its compatibility fallback to
-    /// direct execution; the Harness backend reports this separately so a
-    /// caller can make an explicit safety decision.
+    /// Availability never authorizes fallback to host execution.
     pub fn is_available(&self) -> bool {
         self.service.locate_tools().is_some()
     }
@@ -570,10 +379,8 @@ impl CommandExecutor for SandboxieExecutor {
     /// Kernel-owned cancellation/deadline for sandboxed commands (M-06).
     ///
     /// The boxed process tree lives OUTSIDE our Job Object, so the
-    /// SystemExecutor kill path cannot reach it. Supervise the blocking
-    /// Start.exe run and, on cancel/timeout, ask SbieSvc to terminate every
-    /// process in the box (`Start.exe /box:<name> /terminate` — official
-    /// Sandboxie "Stop Programs" command line).
+    /// host job cannot reach it. Cancellation terminates the invocation-owned
+    /// box through SbieSvc; no other execution shares that resource.
     async fn run_controlled(
         &self,
         command: &str,
@@ -622,49 +429,18 @@ impl SandboxieExecutor {
         environment: &[(String, String)],
         mode: SandboxMode,
     ) -> Result<CommandOutcome> {
-        let command = command.to_string();
-        let cwd = cwd.to_string();
-        let environment = environment.to_vec();
-        let service = self.service.clone();
-        let sandbox_command = command.clone();
-        let sandbox_cwd = cwd.clone();
-        let sandbox_environment = environment.clone();
-        match tokio::task::spawn_blocking(move || {
-            service.run_command_in_box(
-                &sandbox_command,
-                &sandbox_cwd,
-                mode,
+        self.run_controlled_with_environment_at_mode(
+            SandboxieControlledRequest {
+                command,
+                cwd,
                 shell,
-                &sandbox_environment,
-            )
-        })
+                environment,
+                cancel: Arc::new(AtomicBool::new(false)),
+                timeout: ToolExecutionContext::DEFAULT_TIMEOUT,
+            },
+            mode,
+        )
         .await
-        {
-            Ok(Ok(out)) => Ok(out),
-            result => {
-                let reason = match result {
-                    Ok(Err(error)) => error.to_string(),
-                    Err(join) => format!("sandbox task join error: {join}"),
-                    Ok(Ok(_)) => unreachable!("handled above"),
-                };
-                if self.direct_fallback_allowed() {
-                    tracing::warn!(
-                        reason,
-                        "Sandboxie unavailable; direct fallback explicitly enabled — running \
-                         uncontained on host"
-                    );
-                    self.fallback
-                        .run_with_environment(command.as_str(), cwd.as_str(), shell, &environment)
-                        .await
-                } else {
-                    tracing::error!(
-                        reason,
-                        "Sandboxie containment failed; refusing silent host fallback"
-                    );
-                    Err(Self::containment_error(&reason))
-                }
-            }
-        }
     }
 
     /// Controlled variant with an immutable per-run sandbox mode.
@@ -673,171 +449,28 @@ impl SandboxieExecutor {
         request: SandboxieControlledRequest<'_>,
         mode: SandboxMode,
     ) -> Result<CommandOutcome> {
-        use std::sync::atomic::Ordering;
-        if request.cancel.load(Ordering::Acquire) {
-            return Err(CoreError::other("command cancelled before start"));
-        }
-        // When Sandboxie is not installed, do NOT silently run uncontained on
-        // the host (§6 no-silent-degradation). Only degrade if direct fallback
-        // was explicitly enabled; otherwise hard-fail like WindowsSandboxBackend.
-        if self.service.locate_tools().is_none() {
-            if self.direct_fallback_allowed() {
-                tracing::warn!(
-                    "Sandboxie not installed; direct fallback explicitly enabled — running \
-                     uncontained on host"
-                );
-                return self
-                    .fallback
-                    .run_controlled_with_environment(
-                        request.command,
-                        request.cwd,
-                        request.shell,
-                        request.cancel,
-                        request.timeout,
-                        request.environment,
-                    )
-                    .await;
-            }
-            tracing::error!("Sandboxie not installed; refusing silent host fallback");
-            return Err(Self::containment_error("Sandboxie-Plus not installed"));
-        }
-
-        let service = self.service.clone();
-        let sandbox_command = request.command.to_string();
-        let sandbox_cwd = request.cwd.to_string();
-        let sandbox_environment = request.environment.to_vec();
-        let mut boxed_run = tokio::task::spawn_blocking(move || {
-            service.run_command_in_box(
-                &sandbox_command,
-                &sandbox_cwd,
-                mode,
-                request.shell,
-                &sandbox_environment,
-            )
-        });
-
-        let cancel_watch = request.cancel.clone();
-        let outcome = tokio::select! {
-            joined = &mut boxed_run => Some(joined),
-            _ = async {
-                while !cancel_watch.load(Ordering::Acquire) {
-                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                }
-            } => None,
-            _ = tokio::time::sleep(request.timeout) => None,
-        };
-
-        match outcome {
-            Some(Ok(Ok(out))) => Ok(out),
-            Some(result) => {
-                let reason = match result {
-                    Ok(Err(error)) => error.to_string(),
-                    Err(join) => format!("sandbox task join error: {join}"),
-                    Ok(Ok(_)) => unreachable!("handled above"),
-                };
-                if self.direct_fallback_allowed() {
-                    tracing::warn!(
-                        reason,
-                        "Sandboxie run failed; direct fallback explicitly enabled — running \
-                         uncontained on host"
-                    );
-                    self.fallback
-                        .run_controlled_with_environment(
-                            request.command,
-                            request.cwd,
-                            request.shell,
-                            request.cancel,
-                            request.timeout,
-                            request.environment,
-                        )
-                        .await
-                } else {
-                    tracing::error!(
-                        reason,
-                        "Sandboxie containment failed; refusing silent host fallback"
-                    );
-                    Err(Self::containment_error(&reason))
-                }
-            }
-            None => {
-                let reason = if request.cancel.load(Ordering::Acquire) {
-                    "command cancelled"
-                } else {
-                    "command timed out"
-                };
-                if let Err(error) = self.service.terminate_box_processes() {
-                    tracing::warn!(%error, "Start.exe /terminate failed after {reason}");
-                } else {
-                    tracing::warn!(reason, "terminated sandboxed command via SbieSvc");
-                }
-                boxed_run.abort();
-                Err(CoreError::other(format!(
-                    "{reason}: sandboxed process tree terminated via Sandboxie /terminate"
-                )))
-            }
-        }
+        invocation::execute(self.service.clone(), request, mode).await
     }
 }
 
-fn configure_sandboxed_shell_args(
-    cmd: &mut Command,
+fn prepare_sandboxed_shell(
     shell: CommandShell,
     command: &str,
-    cwd: &str,
-) {
-    match shell {
-        CommandShell::Powershell => {
-            let command = format!(
-                "Set-Location -LiteralPath $env:{BOXED_CWD_ENV} -ErrorAction Stop; {command}"
-            );
-            let exe = if command_available("pwsh.exe") {
-                "pwsh.exe"
-            } else {
-                "powershell.exe"
-            };
-            cmd.args([
-                exe,
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-EncodedCommand",
-                &encode_powershell_command(&command),
-            ]);
+    scripts: &Path,
+) -> Result<PreparedShellCommand> {
+    let command = match shell {
+        CommandShell::Auto | CommandShell::Powershell => {
+            format!("Set-Location -LiteralPath $env:{BOXED_CWD_ENV} -ErrorAction Stop; {command}")
         }
+        CommandShell::Cmd => format!("cd /D \"%{BOXED_CWD_ENV}%\" && {command}"),
         CommandShell::Wsl => {
-            cmd.args(["wsl.exe", "--cd", cwd, "--", "bash", "-lc", command]);
+            return Err(CoreError::invalid(
+                "Sandboxie cannot enforce isolation inside WSL; select a supported local shell",
+            ))
         }
-        CommandShell::Bash | CommandShell::Zsh | CommandShell::Sh => {
-            let (exe, flag) = match shell {
-                CommandShell::Bash => ("bash.exe", "-lc"),
-                CommandShell::Zsh => ("zsh.exe", "-lc"),
-                _ => ("sh.exe", "-c"),
-            };
-            let command = format!("cd -- \"${BOXED_CWD_ENV}\" && {command}");
-            cmd.args([exe, flag, &command]);
-        }
-        CommandShell::Auto | CommandShell::Cmd => {
-            cmd.arg("cmd.exe");
-            configure_cmd_payload(cmd, command);
-        }
-    }
-}
-
-fn configure_cmd_payload(cmd: &mut Command, command: &str) {
-    let command = format!("cd /D \"%{BOXED_CWD_ENV}%\" && chcp 65001 >NUL && {command}");
-    cmd.args(["/D", "/V:OFF", "/S", "/C"]);
-    #[cfg(windows)]
-    {
-        // Start.exe forwards the remaining command line to cmd.exe. CRT argv
-        // escaping turns redirection/path quotes into literal backslash-quotes,
-        // breaking both Sandboxie's re-launch parser and cmd's capture paths.
-        // Match the native executor and Codex's cwd_junction launcher boundary.
-        use std::os::windows::process::CommandExt;
-        cmd.raw_arg(command);
-    }
-    #[cfg(not(windows))]
-    cmd.arg(command);
+        _ => format!("cd -- \"${BOXED_CWD_ENV}\" && {command}"),
+    };
+    PreparedShellCommand::new(shell, &command, Some(scripts))
 }
 
 /// Wrap `command` so the boxed shell writes stdout/stderr into capture files
@@ -849,15 +482,46 @@ fn wrap_command_with_capture(
     out_name: &str,
     err_name: &str,
 ) -> String {
+    let output = |name: &str, prefix: &str| {
+        if Path::new(name).is_absolute() {
+            name.to_owned()
+        } else {
+            format!("{prefix}{name}")
+        }
+    };
     match shell {
         CommandShell::Powershell => {
-            format!("& {{ {command} }} 1> './{out_name}' 2> './{err_name}'")
+            format!(
+                "& {{ {command} }} 1> '{}' 2> '{}'",
+                escape_powershell_single_quoted(&output(out_name, "./")),
+                escape_powershell_single_quoted(&output(err_name, "./"))
+            )
         }
         CommandShell::Auto | CommandShell::Cmd => {
-            format!("( {command} ) 1> \".\\{out_name}\" 2> \".\\{err_name}\"")
+            if shell == CommandShell::Auto && cfg!(windows) {
+                return wrap_command_with_capture(
+                    command,
+                    CommandShell::Powershell,
+                    out_name,
+                    err_name,
+                );
+            }
+            format!(
+                "( {command} ) 1> \"{}\" 2> \"{}\"",
+                output(out_name, ".\\"),
+                output(err_name, ".\\")
+            )
         }
         CommandShell::Wsl | CommandShell::Bash | CommandShell::Zsh | CommandShell::Sh => {
-            format!("{{ {command}\n}} 1> './{out_name}' 2> './{err_name}'")
+            format!(
+                "{{ {command}\n}} 1> '{}' 2> '{}'",
+                output(out_name, "./")
+                    .replace('\\', "/")
+                    .replace('\'', "'\\''"),
+                output(err_name, "./")
+                    .replace('\\', "/")
+                    .replace('\'', "'\\''")
+            )
         }
     }
 }
@@ -932,53 +596,6 @@ fn box_overlay_dirs(cwd: &str, box_name: &str) -> Vec<PathBuf> {
     dirs
 }
 
-fn command_available(bin: &str) -> bool {
-    let mut cmd = Command::new(bin);
-    cmd.arg("--version");
-    configure_hidden_process(&mut cmd);
-    cmd.output()
-        .map(|out| out.status.success())
-        .unwrap_or(false)
-}
-
-fn encode_powershell_command(command: &str) -> String {
-    let command = wrap_powershell_command(command);
-    let mut utf16le = Vec::with_capacity(command.len() * 2);
-    for unit in command.encode_utf16() {
-        utf16le.extend_from_slice(&unit.to_le_bytes());
-    }
-    base64_encode(&utf16le)
-}
-
-fn wrap_powershell_command(command: &str) -> String {
-    format!(
-        "{command}; if ($null -ne $global:LASTEXITCODE) {{ exit $global:LASTEXITCODE }} elseif ($?) {{ exit 0 }} else {{ exit 1 }}"
-    )
-}
-
-fn base64_encode(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b0 = chunk[0];
-        let b1 = *chunk.get(1).unwrap_or(&0);
-        let b2 = *chunk.get(2).unwrap_or(&0);
-        out.push(TABLE[(b0 >> 2) as usize] as char);
-        out.push(TABLE[(((b0 & 0b0000_0011) << 4) | (b1 >> 4)) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(TABLE[(((b1 & 0b0000_1111) << 2) | (b2 >> 6)) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(TABLE[(b2 & 0b0011_1111) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
-}
-
 fn sandboxie_candidate_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Ok(home) = std::env::var("DEEPAGENT_SANDBOXIE_HOME") {
@@ -1015,6 +632,18 @@ fn configure_hidden_process(_cmd: &mut Command) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn unsupported_wsl_is_rejected_before_host_execution() {
+        let directory = tempfile::tempdir().unwrap();
+        let result =
+            prepare_sandboxed_shell(CommandShell::Wsl, "echo must-not-run", directory.path());
+        assert!(result
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("cannot enforce isolation inside WSL"));
+    }
+
     #[cfg(windows)]
     #[test]
     fn cmd_capture_preserves_quoted_paths_streams_and_exit_code() {
@@ -1037,12 +666,14 @@ mod tests {
         ] {
             let wrapped = wrap_command_with_capture(
                 script,
-                CommandShell::Auto,
+                CommandShell::Cmd,
                 "out file.txt",
                 "err file.txt",
             );
-            let mut cmd = Command::new("cmd.exe");
-            configure_cmd_payload(&mut cmd, &wrapped);
+            let (mut cmd, _script) =
+                prepare_sandboxed_shell(CommandShell::Cmd, &wrapped, bootstrap.path())
+                    .unwrap()
+                    .into_command();
             configure_hidden_process(&mut cmd);
             let result = cmd
                 .current_dir(bootstrap.path())
@@ -1066,7 +697,19 @@ mod tests {
         let cmd = wrap_command_with_capture("node x.js", CommandShell::Cmd, "o.out", "e.err");
         assert_eq!(cmd, "( node x.js ) 1> \".\\o.out\" 2> \".\\e.err\"");
         let auto = wrap_command_with_capture("a && b", CommandShell::Auto, "o.out", "e.err");
-        assert_eq!(auto, "( a && b ) 1> \".\\o.out\" 2> \".\\e.err\"");
+        assert_eq!(
+            auto,
+            wrap_command_with_capture(
+                "a && b",
+                if cfg!(windows) {
+                    CommandShell::Powershell
+                } else {
+                    CommandShell::Cmd
+                },
+                "o.out",
+                "e.err"
+            )
+        );
         // POSIX shells use a newline before `}` so trailing comments or `&`
         // in the user command cannot swallow the closing brace.
         let bash = wrap_command_with_capture("make # build", CommandShell::Bash, "o", "e");
@@ -1142,24 +785,6 @@ mod tests {
         assert!(
             controlled.is_err(),
             "controlled path must also refuse silent host fallback"
-        );
-    }
-
-    #[tokio::test]
-    async fn sandboxie_direct_fallback_is_opt_in() {
-        // With explicit opt-in, a missing sandbox is allowed to degrade to host
-        // execution — a deliberate, audited trade-off (not the default).
-        let service = Arc::new(SandboxieService::new(None));
-        if service.locate_tools().is_some() {
-            return;
-        }
-        let exec = SandboxieExecutor::new(service).with_direct_fallback(true);
-        let out = exec
-            .run_with_environment("echo ok", ".", CommandShell::Auto, &[])
-            .await;
-        assert!(
-            out.is_ok(),
-            "explicit direct fallback should run on host: {out:?}"
         );
     }
 

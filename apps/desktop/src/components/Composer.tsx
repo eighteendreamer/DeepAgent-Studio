@@ -28,7 +28,7 @@ import {
   SETTINGS_CHANGED_EVENT,
   attachmentIngest,
   attachmentRemove,
-  getActivePermissionPreset,
+  getSettings,
   getCommands,
   getPermissionPresetVisibility,
   listPlugins,
@@ -368,22 +368,34 @@ export function Composer({
   const [visibleOptions, setVisibleOptions] = useState(ALL_APPROVAL_OPTIONS);
   const [selectedApproval, setSelectedApproval] = useState(ALL_APPROVAL_OPTIONS[0]);
 
-  // Load the current backend permission preset and reflethe dropdown.
+  // The backend projects its canonical profile; remembered preset names are
+  // not authoritative after field-level edits or another host's update.
   useEffect(() => {
     if (!fullControls) return;
     let cancelled = false;
-    getActivePermissionPreset()
-      .then((preset) => {
-        if (cancelled) return;
-        const optId = PRESET_TO_OPTION[preset] ?? "default";
+    let request = 0;
+    const refresh = () => {
+      const revision = ++request;
+      getSettings().then((settings) => {
+        if (cancelled || revision !== request || !settings) return;
+        const preset = settings.effective_permission_preset;
+        const optId = preset ? PRESET_TO_OPTION[preset] : "custom";
         const opt = ALL_APPROVAL_OPTIONS.find((o) => o.id === optId);
-        if (opt) setSelectedApproval(opt);
+        setSelectedApproval(opt ?? { id: "custom", label: "composer.customPermission", desc: "", icon: ShieldHalf });
       })
       .catch(() => {
         /* browser preview / uninitialized */
       });
+    };
+    const changed = (event: Event) => {
+      const reason = (event as CustomEvent<SettingsChangedDetail>).detail?.reason;
+      if (!reason || ["sandbox", "slash_settings", "other"].includes(reason)) refresh();
+    };
+    refresh();
+    window.addEventListener(SETTINGS_CHANGED_EVENT, changed);
     return () => {
       cancelled = true;
+      window.removeEventListener(SETTINGS_CHANGED_EVENT, changed);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fullControls]);
@@ -415,6 +427,7 @@ export function Composer({
         setVisibleOptions(newOptions);
 
         setSelectedApproval((prev) => {
+          if (prev.id === "custom") return prev;
           if (newOptions.find((o) => o.id === prev.id)) return prev;
           return newOptions.length > 0 ? newOptions[0] : prev;
         });

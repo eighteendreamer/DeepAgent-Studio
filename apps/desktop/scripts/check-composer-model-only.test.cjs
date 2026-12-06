@@ -5,10 +5,10 @@ const path = require("node:path");
 const Module = require("node:module");
 const ts = require("typescript");
 
-function mount(controls, preferencesReady = true, overrides = {}) {
-  const effects = [], calls = [];
+function mount(controls, preferencesReady = true, overrides = {}, apiOverrides = {}) {
+  const effects = [], calls = [], stateWrites = [], handlers = new Map();
   const hooks = {
-    useState: value => [typeof value === "function" ? value() : value, () => {}],
+    useState: value => [typeof value === "function" ? value() : value, update => { if (typeof update !== "function") stateWrites.push(update); }],
     useRef: value => ({ current: value }), useMemo: fn => fn(), useCallback: fn => fn,
     useId: () => "fixture", useLayoutEffect() {}, useEffect: fn => effects.push(fn),
   };
@@ -26,7 +26,7 @@ function mount(controls, preferencesReady = true, overrides = {}) {
   const { Composer } = load(file, (id, native) => {
     if (id === "react") return hooks;
     if (id === "react-i18next") return { useTranslation: () => ({ t: key => key }) };
-    if (id === "../api") return new Proxy({ SETTINGS_CHANGED_EVENT: "settings", PLUGINS_CHANGED_EVENT: "plugins" }, {
+    if (id === "../api") return new Proxy({ SETTINGS_CHANGED_EVENT: "settings", PLUGINS_CHANGED_EVENT: "plugins", ...apiOverrides }, {
       get: (obj, key) => obj[key] ?? (async () => { calls.push(key); return []; }),
     });
     if (id === "../hooks/useComposerModelSettings") return { useComposerModelSettings: () => ({
@@ -46,14 +46,14 @@ function mount(controls, preferencesReady = true, overrides = {}) {
     if (id === "react/jsx-runtime") return native(id);
     return components;
   });
-  global.window = { addEventListener() {}, removeEventListener() {} };
+  global.window = { addEventListener(name, handler) { handlers.set(name, handler); }, removeEventListener() {} };
   global.document = { addEventListener() {}, removeEventListener() {} };
   const tree = Composer({ value: "/tmp/@server", onChange() {}, onSubmit() {}, controls, ...overrides });
   effects.forEach(fn => fn());
   const nodes = [];
   function visit(node) { if (Array.isArray(node)) return node.forEach(visit); if (!node?.props) return; nodes.push(node); visit(node.props.children); }
   visit(tree);
-  return { calls, nodes };
+  return { calls, nodes, stateWrites, handlers };
 }
 
 test("model-only Composer retains the main editor, model picker and submit but no local tools or scans", () => {
@@ -100,4 +100,15 @@ test("an empty idle draft disables send; a stopping run does not turn new text b
   assert.ok(send);
   assert.equal(send.props.disabled, false);
   assert.ok(!running.some(node => node.props["aria-label"] === "composer.stop"));
+});
+
+test("permissions render the backend's canonical projection instead of the stale remembered preset", async () => {
+  for (const [effective_permission_preset, expected] of [[null, "custom"], ["full_access", "full"], ["default", "default"]]) {
+    const host = mount("full", true, {}, { getSettings: async () => ({
+      effective_permission_preset, active_permission_preset: "full_access",
+    }) });
+    await new Promise(setImmediate);
+    assert.equal(host.stateWrites.findLast(value => value?.id)?.id, expected);
+    assert.ok(!host.calls.includes("getActivePermissionPreset"));
+  }
 });

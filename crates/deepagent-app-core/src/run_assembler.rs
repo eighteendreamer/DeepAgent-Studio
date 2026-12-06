@@ -2409,6 +2409,17 @@ impl<'a> RunAssembler<'a> {
         sandbox_backend: Option<SandboxBackendKind>,
     ) -> Result<Option<Arc<dyn deepagent_builtins::bash_tool::CommandExecutor>>> {
         let Some(kind) = sandbox_backend else {
+            // Compatibility hosts still get a run-owned adapter. Never change
+            // a shared executor's policy while another session is executing.
+            if let Some(executor) = self.sandboxie_executor.as_ref() {
+                return Ok(Some(Arc::new(SandboxBackendCommandExecutor::new(
+                    Arc::new(crate::sandbox_backend::SandboxieBackend::new(
+                        executor.clone(),
+                    )),
+                    root,
+                    sandbox_mode,
+                ))));
+            }
             return Ok(self.local_command_executor.clone());
         };
         let Some(registry) = self.sandbox_backend_registry.as_ref() else {

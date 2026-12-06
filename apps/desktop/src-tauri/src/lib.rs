@@ -8493,24 +8493,18 @@ pub fn run() {
                 let ssh_context = ssh.clone();
                 let ssh_ops = ssh.clone();
                 // Route local command execution through the unified
-                // SandboxBackend boundary (§5.5) instead of wiring the legacy
-                // SandboxieExecutor directly. The desktop is long-lived and
-                // switches sandbox mode at runtime, so the boundary shares the
-                // executor's atomic mode handle (per-run updates applied by
-                // run_environment stay visible through the boundary).
-                // Desktop preserves usability when Sandboxie is absent via an
-                // explicit, audited direct fallback — not the silent default.
-                let sandboxie_executor =
-                    Arc::new(SandboxieExecutor::new(sandboxie.clone()).with_direct_fallback(true));
+                // SandboxBackend boundary. RunEnvironment captures the selected
+                // profile; each execution owns its isolated resource lifecycle.
+                // Backend intent is resolved before execution. A failure in an
+                // isolated backend must never retry the workload on the host.
+                let sandboxie_executor = Arc::new(SandboxieExecutor::new(sandboxie.clone()));
                 let sandbox_backend: Arc<dyn SandboxBackend> =
                     Arc::new(SandboxieBackend::new(sandboxie_executor.clone()));
-                let default_backend = if sandboxie_executor.is_available() {
+                let default_backend = if cfg!(windows) {
                     deepagent_app_core::SandboxBackendKind::Sandboxie
                 } else {
-                    // The old desktop behavior explicitly fell back to host
-                    // execution when Sandboxie was not installed.  Make that
-                    // choice visible as the default, while an explicit
-                    // `sandboxie` request is still rejected by the registry.
+                    // Sandboxie is Windows-only. FullAccess on Windows also
+                    // resolves to Direct at the run policy boundary.
                     deepagent_app_core::SandboxBackendKind::Direct
                 };
                 let sandbox_backend_registry = Arc::new(SandboxBackendRegistry::new(

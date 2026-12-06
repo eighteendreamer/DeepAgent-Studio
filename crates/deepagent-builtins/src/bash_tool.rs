@@ -699,6 +699,104 @@ fn prepare_process_command(
     shell: CommandShell,
     command: &str,
 ) -> Result<(std::process::Command, Option<tempfile::TempPath>)> {
+    Ok(PreparedShellCommand::new(shell, command, None)?.into_command())
+}
+
+/// A host-prepared shell invocation shared by direct and sandbox launchers.
+/// It owns any long-command script until the invocation has actually finished.
+pub struct PreparedShellCommand {
+    command: std::process::Command,
+    script: Option<tempfile::TempPath>,
+    raw_cmd: Option<String>,
+}
+
+impl PreparedShellCommand {
+    /// Resolve the executable once on the execution host and prepare its argv.
+    /// Sandboxes provide a private readable script directory when needed.
+    pub fn new(shell: CommandShell, command: &str, script_dir: Option<&Path>) -> Result<Self> {
+        let (unresolved, script) = build_shell_command(shell, command, script_dir)?;
+        let program = resolve_shell_program(unresolved.get_program())?;
+        let mut prepared = std::process::Command::new(program);
+        let raw_cmd = if cfg!(windows) && shell.resolve() == CommandShell::Cmd && script.is_none() {
+            Some(format!("chcp 65001 >NUL && {command}"))
+        } else {
+            None
+        };
+        // get_args also includes Windows raw_arg text. Preserve its raw status
+        // instead of re-quoting it as argv or appending it a second time.
+        let argc = unresolved.get_args().len() - usize::from(raw_cmd.is_some());
+        prepared.args(unresolved.get_args().take(argc));
+        for (key, value) in unresolved.get_envs() {
+            if let Some(value) = value {
+                prepared.env(key, value);
+            }
+        }
+        Ok(Self {
+            command: prepared,
+            script,
+            raw_cmd,
+        })
+    }
+
+    /// Absolute executable selected before backend wrapping.
+    pub fn program(&self) -> &std::ffi::OsStr {
+        self.command.get_program()
+    }
+
+    /// Append the prepared invocation to a backend launcher without parsing it again.
+    pub fn append_to(&self, launcher: &mut std::process::Command) {
+        launcher.arg(self.program()).args(self.command.get_args());
+        self.append_raw_cmd(launcher);
+    }
+
+    fn append_raw_cmd(&self, command: &mut std::process::Command) {
+        #[cfg(windows)]
+        if let Some(payload) = &self.raw_cmd {
+            use std::os::windows::process::CommandExt;
+            command.raw_arg(payload);
+        }
+        #[cfg(not(windows))]
+        let _ = (&self.raw_cmd, command);
+    }
+
+    /// Materialize a direct host command with its temporary-script owner.
+    pub fn into_command(mut self) -> (std::process::Command, Option<tempfile::TempPath>) {
+        let mut command = std::mem::replace(&mut self.command, std::process::Command::new(""));
+        self.append_raw_cmd(&mut command);
+        (command, self.script)
+    }
+}
+
+fn resolve_shell_program(program: &std::ffi::OsStr) -> Result<PathBuf> {
+    let file = Path::new(program);
+    if file.is_absolute() && file.is_file() {
+        return Ok(file.to_path_buf());
+    }
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths).filter(|dir| dir.is_absolute()) {
+            let candidate = dir.join(file);
+            if candidate.is_file() {
+                return Ok(candidate);
+            }
+            if cfg!(windows) && file.extension().is_none() {
+                let candidate = candidate.with_extension("exe");
+                if candidate.is_file() {
+                    return Ok(candidate);
+                }
+            }
+        }
+    }
+    Err(deepagent_core::CoreError::other(format!(
+        "shell executable is unavailable: {}",
+        file.display()
+    )))
+}
+
+fn build_shell_command(
+    shell: CommandShell,
+    command: &str,
+    script_dir: Option<&Path>,
+) -> Result<(std::process::Command, Option<tempfile::TempPath>)> {
     let needs_script = match shell.resolve() {
         CommandShell::Powershell => encode_powershell_command(command).len() > 24_000,
         CommandShell::Cmd => command.encode_utf16().count() > 7_000,
@@ -714,11 +812,13 @@ fn prepare_process_command(
         CommandShell::Cmd => ".cmd",
         _ => ".sh",
     };
-    let mut script = tempfile::Builder::new()
-        .prefix("deepagent-command-")
-        .suffix(suffix)
-        .tempfile()
-        .map_err(|e| deepagent_core::error::CoreError::other(format!("temp script failed: {e}")))?;
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("deepagent-command-").suffix(suffix);
+    let mut script = match script_dir {
+        Some(dir) => builder.tempfile_in(dir),
+        None => builder.tempfile(),
+    }
+    .map_err(|e| deepagent_core::error::CoreError::other(format!("temp script failed: {e}")))?;
     let body = match shell.resolve() {
         CommandShell::Powershell => wrap_powershell_command(command),
         _ => command.to_string(),
@@ -1712,6 +1812,27 @@ mod tests {
         assert_eq!(base64_encode(b"fo"), "Zm8=");
         assert_eq!(base64_encode(b"foo"), "Zm9v");
         assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn prepared_shell_preserves_cmd_raw_payload_once_and_pins_executable() {
+        let shell =
+            PreparedShellCommand::new(CommandShell::Cmd, "echo prepared-once", None).unwrap();
+        assert!(Path::new(shell.program()).is_absolute());
+        let (mut command, _script) = shell.into_command();
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "prepared-once"
+        );
+        let shell =
+            PreparedShellCommand::new(CommandShell::Powershell, "Write-Output 'prepared-ps'", None)
+                .unwrap();
+        assert!(Path::new(shell.program()).is_absolute());
+        let (mut command, _script) = shell.into_command();
+        assert!(String::from_utf8_lossy(&command.output().unwrap().stdout).contains("prepared-ps"));
     }
 
     #[test]

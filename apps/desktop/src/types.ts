@@ -1056,6 +1056,8 @@ export interface SettingsView {
   configured: boolean;
   approval_policy: string;
   sandbox_mode: "read_only" | "workspace_write" | "full_access";
+  /** Backend projection of actual policy fields; null means custom restrictions. */
+  effective_permission_preset?: PermissionPreset | null;
   terminal_shell: "powershell" | "command_prompt" | "git_bash" | "wsl";
   reasoning_effort: "default" | "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   web_search: WebSearchSettings;

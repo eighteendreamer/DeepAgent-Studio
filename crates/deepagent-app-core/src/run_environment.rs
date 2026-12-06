@@ -28,7 +28,7 @@ impl RunEnvironment {
         base_profile: EffectivePermissionProfile,
         project_trusted: bool,
         runtime_logs: &Option<Arc<RuntimeLogStore>>,
-        sandboxie_executor: Option<&Arc<SandboxieExecutor>>,
+        _sandboxie_executor: Option<&Arc<SandboxieExecutor>>,
         default_sandbox_backend: Option<SandboxBackendKind>,
         run_id: &str,
     ) -> Result<Self> {
@@ -108,10 +108,6 @@ impl RunEnvironment {
                     "fs_access": format!("{access:?}"),
                 })),
         );
-        if let Some(sandboxie) = sandboxie_executor {
-            sandboxie.set_sandbox_mode(sandbox_mode);
-        }
-
         Ok(Self {
             config,
             profile,
