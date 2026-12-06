@@ -1,6 +1,6 @@
+import { ChevronDown, GitBranch as GitBranchIcon, Monitor } from "lucide-react";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useEffect, useRef, useState, useId } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useTranslation } from "react-i18next";
 import { gitCheckoutBranch, gitCreateBranch, gitFetch } from "../../api";
 import type { GitBranch, GitOperationResult } from "../../types";
@@ -174,7 +174,7 @@ export function GitBranchChip({
           open={open}
           onOpenChange={setOpen}
           layoutId={gitMorphLayoutId}
-          icon={<FontAwesomeIcon icon={["fas", "code-branch"]} className="text-[13px]" />}
+          icon={<GitBranchIcon aria-hidden size={14} />}
           label={currentLabel ?? t("git.title")}
           trailing={
             dirty ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden /> : undefined
@@ -217,25 +217,25 @@ export function GitBranchChip({
         {variant === "env" ? (
           <>
             <div className="flex min-w-0 items-center">
-              <FontAwesomeIcon icon={["fas", "desktop"]} className="mr-3 w-4 text-text-secondary" />
+              <Monitor aria-hidden size={14} className="mr-3 w-4 text-text-secondary" />
               <span className="truncate">{t("chatView.local")}</span>
             </div>
             <div className="ml-3 flex min-w-0 items-center">
-              <FontAwesomeIcon icon={["fas", "code-branch"]} className="mr-2 text-[12px] text-text-secondary" />
+              <GitBranchIcon aria-hidden size={14} className="mr-2 text-text-secondary" />
               <span className="max-w-[96px] truncate font-medium">{currentLabel ?? t("git.title")}</span>
               {dirty && <span className="ml-2 h-2 w-2 rounded-full bg-amber-500" />}
-              <FontAwesomeIcon icon={["fas", open ? "chevron-up" : "chevron-down"]} className="ml-2 text-[11px] text-text-secondary" />
+              <ChevronDown aria-hidden size={14} data-open={open} className="ml-2 text-text-secondary data-[open=true]:rotate-180" />
             </div>
           </>
         ) : (
           <>
             <div className="flex min-w-0 items-center">
-              <FontAwesomeIcon icon={["fas", "code-branch"]} className="mr-3 w-4 text-text-secondary" />
+              <GitBranchIcon aria-hidden size={14} className="mr-3 w-4 text-text-secondary" />
               <span className="truncate">{currentLabel ?? t("git.title")}</span>
               {dirty && <span className="ml-2 h-2 w-2 rounded-full bg-amber-500" />}
               {displayAheadBehind && <span className="ml-2 text-[11px] text-blue-500">{displayAheadBehind}</span>}
             </div>
-            <FontAwesomeIcon icon={["fas", open ? "chevron-up" : "chevron-down"]} className="ml-3 text-[11px] text-text-secondary" />
+            <ChevronDown aria-hidden size={14} data-open={open} className="ml-3 text-text-secondary data-[open=true]:rotate-180" />
           </>
         )}
       </button></HoverInfo>

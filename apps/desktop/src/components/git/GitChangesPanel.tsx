@@ -1,7 +1,6 @@
+import { Check, File, ListChecks, Pencil, Sparkles, TriangleAlert, X } from "lucide-react";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 import { useTranslation } from "react-i18next";
 import { gitCommit, gitCommitMessageDraft, gitStage, gitUnstage } from "../../api";
 import type { GitChangedFile, GitChanges } from "../../types";
@@ -18,10 +17,10 @@ interface Props {
 }
 
 const GROUPS = [
-  { id: "conflicted", labelKey: "git.groups.conflicted", icon: ["fas", "triangle-exclamation"] as IconProp },
-  { id: "staged", labelKey: "git.groups.staged", icon: ["fas", "check"] as IconProp },
-  { id: "unstaged", labelKey: "git.groups.unstaged", icon: ["fas", "pen"] as IconProp },
-  { id: "untracked", labelKey: "git.groups.untracked", icon: ["far", "file"] as IconProp },
+  { id: "conflicted", labelKey: "git.groups.conflicted", icon: TriangleAlert },
+  { id: "staged", labelKey: "git.groups.staged", icon: Check },
+  { id: "unstaged", labelKey: "git.groups.unstaged", icon: Pencil },
+  { id: "untracked", labelKey: "git.groups.untracked", icon: File },
 ] as const;
 
 const BASE_SIDEBAR_WIDTH = 320;
@@ -288,7 +287,7 @@ export function GitChangesPanel({ projectPath, changes, loading = false, onRefre
     <div className="flex h-full min-h-0 flex-col bg-white">
       <div className="flex h-11 flex-shrink-0 items-center justify-between border-b border-border-theme px-4">
         <div className="flex min-w-0 items-center">
-          <FontAwesomeIcon icon={["fas", "list-check"]} className="mr-2 text-text-secondary" />
+          <ListChecks aria-hidden size={14} className="mr-2 text-text-secondary" />
           <span className="text-[14px] font-medium text-text-base">{t("git.changesTitle")}</span>
           <span className="ml-2 text-[12px] text-text-secondary">{t("git.filesCount", { count: files.length })}</span>
           <span className="ml-3 text-[12px] font-medium tabular-nums">
@@ -299,11 +298,11 @@ export function GitChangesPanel({ projectPath, changes, loading = false, onRefre
         {onClose && (
           <button
             type="button"
-            className="h-7 w-7 rounded-md text-text-secondary hover:bg-black/5 hover:text-text-base"
+            className="inline-flex items-center justify-center h-7 w-7 rounded-md text-text-secondary hover:bg-black/5 hover:text-text-base"
             onClick={onClose}
             aria-label={t("git.closeChanges")}
           >
-            <FontAwesomeIcon icon={["fas", "xmark"]} />
+            <X aria-hidden size={14} />
           </button>
         )}
       </div>
@@ -325,11 +324,12 @@ export function GitChangesPanel({ projectPath, changes, loading = false, onRefre
                 const selectedInGroup = groupFiles.filter((file) => selectedPathsByCategory[group.id]?.has(file.path));
                 const canBatchStage = group.id === "unstaged" || group.id === "untracked";
                 const canBatchUnstage = group.id === "staged";
+                const GroupIcon = group.icon;
                 return (
                   <div key={group.id} className="mb-2">
                     <div className="flex items-center justify-between px-3 py-1 text-[11px] font-medium text-text-secondary">
                       <div className="flex min-w-0 items-center">
-                        <FontAwesomeIcon icon={group.icon} className="mr-2 w-3" />
+                        <GroupIcon aria-hidden size={14} className="mr-2 w-3" />
                         {t(group.labelKey)}
                         <span className="ml-1.5">{groupFiles.length}</span>
                       </div>
@@ -398,7 +398,7 @@ export function GitChangesPanel({ projectPath, changes, loading = false, onRefre
                 onClick={draftCommitMessage}
                 className="inline-flex h-7 items-center rounded-md bg-black/5 px-2 text-[11px] font-medium text-text-base hover:bg-black/5 disabled:opacity-50"
               >
-                <FontAwesomeIcon icon={["fas", "lightbulb"]} className="mr-1.5 text-[10px]" />
+                <Sparkles aria-hidden size={14} className="mr-1.5" />
                 {busyAction === "draft" ? t("git.draftingMessage") : t("git.draftMessage")}
               </button>
             </div>

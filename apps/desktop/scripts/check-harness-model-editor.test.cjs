@@ -158,7 +158,7 @@ test("model save forwards one registry mutation and refreshes capability consume
 });
 
 function settingsHost() {
-  const slots = [], effects = [], reads = [], toggles = [];
+  const slots = [], effects = [], reads = [], toggles = [], notices = [];
   let cursor = 0;
   const providers = ["alpha", "beta"].map(id => ({
     id, channel: id, logo: "", modelUrl: "https://example.test/v1",
@@ -194,6 +194,7 @@ function settingsHost() {
   }).outputText;
   vm.runInNewContext(code, { module, exports: module.exports, require(name) {
     if (name === "react") return hooks;
+    if (name.endsWith("/message")) return { message: { error: text => notices.push(text) } };
     if (name.endsWith("/VirtualList")) return { VirtualList: props => ({ type: "list", props: { children: props.items.map(props.renderItem) } }) };
     if (name === "react/jsx-runtime") return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
     if (name.endsWith("harnessModelsApi")) return {
@@ -220,7 +221,7 @@ function settingsHost() {
   const find = predicate => walk(predicate, render());
   render();
   return {
-    reads, toggles, render, find,
+    reads, toggles, notices, render, find,
     select(channel) { find(node => node.props?.["aria-label"] === `选择供应商 ${channel}`).props.onClick(); render(); },
     active() { return find(node => node.props?.["aria-label"] === "激活 shared-model"); },
     rowName() { return find(node => node.props?.["data-model-name"])?.props.children[0].props.children.props.children; },
@@ -230,6 +231,25 @@ function settingsHost() {
 
 const flushSettings = () => new Promise(resolve => setImmediate(resolve));
 const providerModel = providerId => ({ ...model, providerId, modelName: "shared-model", displayName: providerId, active: false });
+
+test("failed model fetch uses a message and preserves saved models for retry", async () => {
+  const host = settingsHost();
+  await flushSettings(); host.select("alpha");
+  host.reads[0].resolve([providerModel("alpha")]);
+  await flushSettings();
+  const pending = host.fetch();
+  host.reads[2].reject(new Error("synthetic network unavailable"));
+  await pending;
+  assert.equal(host.notices.length, 1);
+  assert.match(host.notices[0], /synthetic network unavailable/);
+  assert.equal(host.find(node => node.props?.role === "alert"), undefined);
+  assert.equal(host.rowName(), "alpha");
+  const retry = host.fetch();
+  host.reads[3].resolve([providerModel("alpha")]);
+  await retry;
+  assert.equal(host.rowName(), "alpha");
+  assert.equal(host.notices.length, 1);
+});
 
 test("model navigation has a translated name in both bundled base languages", () => {
   for (const [language, label] of [["zh", "模型"], ["en", "Models"]]) {

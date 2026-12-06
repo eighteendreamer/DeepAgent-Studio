@@ -1,8 +1,7 @@
-import type { IconProp } from "@fortawesome/fontawesome-svg-core";
+import { Check, Cloud, Folder, GitBranch as GitBranchIcon, PanelsTopLeft, Plus, RefreshCw, Search, type LucideIcon } from "lucide-react";
 
 import { useMemo } from "react";
 
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
 import { useTranslation } from "react-i18next";
 
@@ -27,7 +26,7 @@ const GIT_MENU = {
   divider: "mx-2 my-1.5 h-px shrink-0 bg-border-theme opacity-[0.55]",
   searchWrap: "px-2 pb-2.5 pt-3",
   searchBar: "flex items-center text-[13px] text-text-secondary",
-  icon: "mr-2 w-3.5 shrink-0 text-[13px] text-text-secondary",
+  icon: "mr-2 size-3.5 shrink-0 text-text-secondary",
   summaryCard: "flex items-start justify-between gap-2 rounded-lg bg-black/5 px-2.5 py-2",
   section: "flex items-center px-2.5 pb-0.5 pt-1.5 text-[10px] font-medium text-text-secondary",
   row: "flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12px]",
@@ -186,7 +185,7 @@ export function GitBranchMenuContent({
 
       <div className={cn(GIT_MENU.searchWrap, GIT_MENU.searchBar)}>
 
-        <FontAwesomeIcon icon={["fas", "magnifying-glass"]} className={GIT_MENU.icon} />
+        <Search aria-hidden size={14} className={GIT_MENU.icon} />
 
         <input
 
@@ -220,7 +219,7 @@ export function GitBranchMenuContent({
 
             <div className={cn("flex items-center font-medium text-text-base", textSizeClass)}>
 
-              <FontAwesomeIcon icon={["fas", "code-branch"]} className={GIT_MENU.icon} />
+              <GitBranchIcon aria-hidden size={14} className={GIT_MENU.icon} />
 
               <span className="truncate">{currentBranch ?? t("git.detachedHead")}</span>
 
@@ -282,7 +281,7 @@ export function GitBranchMenuContent({
 
           title={t("git.localBranches")}
 
-          icon={["fas", "folder"]}
+          icon={Folder}
 
           branches={local}
 
@@ -300,7 +299,7 @@ export function GitBranchMenuContent({
 
           title={t("git.remoteBranches")}
 
-          icon={["fas", "cloud"]}
+          icon={Cloud}
 
           branches={remote}
 
@@ -342,7 +341,7 @@ export function GitBranchMenuContent({
 
           <span className="flex min-w-0 items-center">
 
-            <FontAwesomeIcon icon={["fas", "rotate-right"]} className={GIT_MENU.icon} />
+            <RefreshCw aria-hidden size={14} className={GIT_MENU.icon} />
 
             {busy === "fetch" ? t("git.fetching") : t("git.fetch")}
 
@@ -364,7 +363,7 @@ export function GitBranchMenuContent({
 
           <span className="flex min-w-0 items-center">
 
-            <FontAwesomeIcon icon={["fas", "plus"]} className={GIT_MENU.icon} />
+            <Plus aria-hidden size={14} className={GIT_MENU.icon} />
 
             {t("git.createAndCheckoutBranch")}
 
@@ -392,7 +391,7 @@ export function GitBranchMenuContent({
 
           <span className="flex min-w-0 items-center">
 
-            <FontAwesomeIcon icon={["fas", "table"]} className={GIT_MENU.icon} />
+            <PanelsTopLeft aria-hidden size={14} className={GIT_MENU.icon} />
 
             {t("git.openGit")}
 
@@ -416,7 +415,7 @@ function BranchSection({
 
   title,
 
-  icon,
+  icon: Icon,
 
   branches,
 
@@ -432,7 +431,7 @@ function BranchSection({
 
   title: string;
 
-  icon: IconProp;
+  icon: LucideIcon;
 
   branches: GitBranch[];
 
@@ -458,7 +457,7 @@ function BranchSection({
 
       <div className={GIT_MENU.section}>
 
-        <FontAwesomeIcon icon={icon} className={GIT_MENU.icon} />
+        <Icon aria-hidden size={14} className={GIT_MENU.icon} />
 
         <span>{title}</span>
 
@@ -498,7 +497,7 @@ function BranchSection({
 
             <div className="flex min-w-0 items-start">
 
-              <FontAwesomeIcon icon={["fas", "code-branch"]} className={cn(GIT_MENU.icon, "mt-0.5")} />
+              <GitBranchIcon aria-hidden size={14} className={cn(GIT_MENU.icon, "mt-0.5")} />
 
               <div className="min-w-0">
 
@@ -526,7 +525,7 @@ function BranchSection({
 
               )}
 
-              {branch.current && <FontAwesomeIcon icon={["fas", "check"]} className="text-[11px] text-text-base" />}
+              {branch.current && <Check aria-hidden size={14} className="text-text-base" />}
 
             </div>
 

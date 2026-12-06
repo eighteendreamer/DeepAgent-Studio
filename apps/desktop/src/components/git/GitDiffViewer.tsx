@@ -1,5 +1,5 @@
+import { FileText, Info, LoaderCircle, Minus, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useTranslation } from "react-i18next";
 import { gitApplyHunk, gitDiff } from "../../api";
 import type { GitChangedFile, GitDiff } from "../../types";
@@ -97,7 +97,7 @@ export function GitDiffViewer({ projectPath, file, onRefresh }: Props) {
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-white">
       <div className="flex flex-shrink-0 items-start justify-between gap-3 border-b border-border-theme px-3 py-2">
         <div className="flex min-w-0 items-center text-[13px] text-text-base">
-          <FontAwesomeIcon icon={["far", "file-lines"]} className="mr-2 text-text-secondary" />
+          <FileText aria-hidden size={14} className="mr-2 text-text-secondary" />
           <span className="break-all font-medium leading-5">{file.path}</span>
           {diff?.truncated && (
             <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] text-amber-700">
@@ -134,7 +134,7 @@ export function GitDiffViewer({ projectPath, file, onRefresh }: Props) {
           )
         ) : (
           <div className="flex h-full flex-col items-center justify-center px-6 text-center text-[13px] text-text-secondary">
-            <FontAwesomeIcon icon={["fas", "circle-info"]} className="mb-2 text-[15px]" />
+            <Info aria-hidden size={14} className="mb-2" />
             {file.category === "untracked" ? t("git.noUntrackedDiff") : t("git.noDisplayableDiff")}
           </div>
         )}
@@ -202,6 +202,7 @@ function InteractiveDiffText({
       {parts.hunks.map((hunk, index) => {
         const patch = buildSingleHunkPatch(parts.headerLines, hunk);
         const busy = busyHunk === index;
+        const HunkIcon = busy ? LoaderCircle : staged ? Minus : Plus;
         return (
           <div key={`${index}:${hunk.header}`}>
             <div className="grid w-max min-w-full grid-cols-[52px_max-content_auto] bg-blue-50 text-blue-700">
@@ -215,9 +216,8 @@ function InteractiveDiffText({
                 disabled={busyHunk !== null}
                 onClick={() => onApplyHunk(index, patch)}
               >
-                <FontAwesomeIcon
-                  icon={busy ? ["fas", "spinner"] : ["fas", staged ? "minus" : "plus"]}
-                  className={`mr-1 text-[10px] ${busy ? "animate-spin" : ""}`}
+                <HunkIcon aria-hidden size={14}
+                  className={`mr-1 ${busy ? "animate-spin" : ""}`}
                 />
                 {staged ? t("git.unstageHunk") : t("git.stageHunk")}
               </button>

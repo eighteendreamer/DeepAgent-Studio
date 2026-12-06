@@ -1,7 +1,7 @@
+import { RefreshCw, ShieldCheck, Upload } from "lucide-react";
 import { useGitConfirmation } from "./useGitConfirmation";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useCallback, useEffect, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { gitPush, gitPushPreview, gitPushRiskScan } from "../../api";
@@ -137,7 +137,7 @@ export function GitPushPanel({ projectPath, onRefresh }: Props) {
       {confirmation.dialog}
       <div className="flex h-11 flex-shrink-0 items-center justify-between border-b border-border-theme px-4">
         <div className="flex min-w-0 items-center">
-          <FontAwesomeIcon icon={["fas", "upload"]} className="mr-2 text-text-secondary" />
+          <Upload aria-hidden size={14} className="mr-2 text-text-secondary" />
           <span className="text-[14px] font-medium text-text-base">{t("git.pushPanel.title")}</span>
           {preview && (
             <span className="ml-2 truncate text-[12px] text-text-secondary">
@@ -151,7 +151,7 @@ export function GitPushPanel({ projectPath, onRefresh }: Props) {
           disabled={loading || pushing}
           className="inline-flex h-8 items-center rounded-md px-2.5 text-[12px] font-medium text-text-secondary hover:bg-black/5 hover:text-text-base disabled:opacity-50"
         >
-          <FontAwesomeIcon icon={["fas", "rotate-right"]} className="mr-1.5 text-[11px]" />
+          <RefreshCw aria-hidden size={14} className="mr-1.5" />
           {t("git.pushPanel.refresh")}
         </button>
       </div>
@@ -179,7 +179,7 @@ export function GitPushPanel({ projectPath, onRefresh }: Props) {
                   onClick={runPush}
                   className="mt-4 inline-flex h-9 items-center rounded-md bg-text-base px-3 text-[12px] font-medium text-white transition-colors hover:bg-primary disabled:cursor-not-allowed disabled:bg-gray-300"
                 >
-                  <FontAwesomeIcon icon={["fas", "upload"]} className="mr-2 text-[11px]" />
+                  <Upload aria-hidden size={14} className="mr-2" />
                   {pushing ? t("git.pushPanel.pushing") : t("git.pushPanel.pushCommits", { count: preview.ahead })}
                 </button>
               )}
@@ -238,7 +238,7 @@ function RiskScanCard({ scan }: { scan: GitPushRiskScan | null }) {
     <div className="rounded-lg border border-border-theme bg-white">
       <div className="flex h-10 items-center justify-between border-b border-border-theme px-3">
         <div className="flex items-center text-[13px] font-medium text-text-base">
-          <FontAwesomeIcon icon={["fas", "shield-halved"]} className="mr-2 text-text-secondary" />
+          <ShieldCheck aria-hidden size={14} className="mr-2 text-text-secondary" />
           {t("git.pushPanel.riskScanTitle")}
         </div>
         <div className="text-[11px] text-text-secondary">

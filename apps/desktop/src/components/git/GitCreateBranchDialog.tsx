@@ -1,4 +1,4 @@
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { LoaderCircle, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -71,7 +71,7 @@ export function GitCreateBranchDialog({
             disabled={loading}
             aria-label={t("git.createBranchDialog.cancel")}
           >
-            <FontAwesomeIcon icon={["fas", "times"]} className="text-[14px]" />
+            <X aria-hidden size={14} />
           </button>
         </div>
 
@@ -113,7 +113,7 @@ export function GitCreateBranchDialog({
             >
               {loading ? (
                 <>
-                  <FontAwesomeIcon icon={["fas", "spinner"]} className="mr-2 animate-spin text-[12px]" />
+                  <LoaderCircle aria-hidden size={14} className="mr-2 animate-spin" />
                   {confirmLabel}
                 </>
               ) : (

@@ -1,6 +1,6 @@
+import { FileText, GitBranch, GitCommitHorizontal, LoaderCircle, type LucideIcon } from "lucide-react";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useTranslation } from "react-i18next";
 import { gitCommitDiff, gitCreateBranch, gitLog } from "../../api";
 import type { GitCommitFile, GitDiff, GitLogEntry } from "../../types";
@@ -251,7 +251,7 @@ export function GitLogView({ projectPath, onRefresh }: Props) {
       <div className="flex min-h-0 flex-col border-r border-border-theme">
         <div className="flex h-10 flex-shrink-0 items-center justify-between border-b border-border-theme px-3">
           <div className="flex items-center text-[13px] font-medium text-text-base">
-            <FontAwesomeIcon icon={["fas", "code-commit"]} className="mr-2 text-text-secondary" />
+            <GitCommitHorizontal aria-hidden size={14} className="mr-2 text-text-secondary" />
             {t("git.logPanel.title")}
           </div>
           <span className="text-[11px] text-text-secondary">{t("git.logPanel.commitsCount", { count: entries.length })}</span>
@@ -316,7 +316,7 @@ export function GitLogView({ projectPath, onRefresh }: Props) {
                 <div className="flex shrink-0 items-center gap-1">
                   <LogActionButton
                     label={t("git.logPanel.createBranch")}
-                    icon={["fas", "code-branch"]}
+                    icon={GitBranch}
                     disabled={!!operation}
                     busy={operation === "branch"}
                     onClick={openCreateBranchDialog}
@@ -483,7 +483,7 @@ function CommitFileRow({
 
     >
       <div className="flex min-w-0 items-center">
-        <FontAwesomeIcon icon={["far", "file-lines"]} className="mr-2 w-4 text-text-secondary" />
+        <FileText aria-hidden size={14} className="mr-2 w-4 text-text-secondary" />
         <span className="truncate">{file.path}</span>
       </div>
       <div className="flex shrink-0 items-center gap-1 text-[11px] font-medium tabular-nums">
@@ -496,17 +496,18 @@ function CommitFileRow({
 
 function LogActionButton({
   label,
-  icon,
+  icon: Icon,
   disabled,
   busy,
   onClick,
 }: {
   label: string;
-  icon: ["fas", string];
+  icon: LucideIcon;
   disabled: boolean;
   busy: boolean;
   onClick: () => void;
 }) {
+  const ActionIcon = busy ? LoaderCircle : Icon;
   return (
     <HoverInfo content={label}><button
       type="button"
@@ -515,9 +516,8 @@ function LogActionButton({
       onClick={onClick}
 
     >
-      <FontAwesomeIcon
-        icon={(busy ? ["fas", "spinner"] : icon) as any}
-        className={`mr-1.5 text-[11px] ${busy ? "animate-spin" : ""}`}
+      <ActionIcon aria-hidden size={14}
+        className={`mr-1.5 ${busy ? "animate-spin" : ""}`}
       />
       {label}
     </button></HoverInfo>

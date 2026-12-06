@@ -1,5 +1,5 @@
+import { ChevronDown, GitBranch as GitBranchIcon } from "lucide-react";
 import { useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useTranslation } from "react-i18next";
 import { gitCheckoutBranch, gitCreateBranch, gitFetch } from "../../api";
 import type { GitBranch, GitOperationResult } from "../../types";
@@ -100,11 +100,11 @@ export function GitBranchSubMenu({ projectPath, onOpenWorkbench }: GitBranchSubM
             className="flex min-h-[30px] w-full min-w-0 items-center justify-between rounded-lg py-0.5 text-left text-[13px] text-text-base outline-none transition-colors hover:text-text-base data-[state=open]:text-text-base"
           >
             <div className="flex min-w-0 items-center">
-              <FontAwesomeIcon icon={["fas", "code-branch"]} className="mr-3.5 w-4 text-[13px] text-text-base" />
+              <GitBranchIcon aria-hidden size={14} className="mr-3.5 w-4 text-text-base" />
               <span className="truncate">{currentLabel}</span>
               {dirty && <span className="ml-2 h-2 w-2 rounded-full bg-amber-500" />}
             </div>
-            <FontAwesomeIcon icon={["fas", "chevron-down"]} className="ml-3 text-[11px] text-text-secondary" />
+            <ChevronDown aria-hidden size={14} className="ml-3 text-text-secondary" />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="left" align="start" sideOffset={8} className="p-0">

@@ -1,7 +1,7 @@
+import { Check, Download, FolderTree, GitBranch, ListChecks, RefreshCw, Upload, X } from "lucide-react";
 import { useGitConfirmation } from "./useGitConfirmation";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import {
@@ -312,15 +312,14 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
       {confirmation.dialog}
       <div className="flex h-11 flex-shrink-0 items-center justify-between border-b border-border-theme px-4">
         <div className="flex min-w-0 items-center">
-          <FontAwesomeIcon icon={["fas", "folder-tree"]} className="mr-2 text-text-secondary" />
+          <FolderTree aria-hidden size={14} className="mr-2 text-text-secondary" />
           <span className="text-[14px] font-medium text-text-base">{t("git.projectsPanel.title")}</span>
           <span className="ml-2 text-[12px] text-text-secondary">
             {t("git.projectsPanel.gitProjectsCount", { count: statuses.filter((status) => status.is_repo).length })}
           </span>
           {refreshing && (
-            <HoverInfo content={t("git.projectsPanel.loadingBranches")}><FontAwesomeIcon
-              icon={["fas", "rotate-right"]}
-              className="ml-2 text-[11px] text-text-tertiary motion-safe:animate-spin"
+            <HoverInfo content={t("git.projectsPanel.loadingBranches")}><RefreshCw aria-hidden size={14}
+              className="ml-2 text-text-tertiary motion-safe:animate-spin"
             /></HoverInfo>
           )}
         </div>
@@ -331,7 +330,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
             disabled={loading || busyGroup !== null || selectedRows.length === 0}
             className="inline-flex h-8 items-center rounded-md px-2.5 text-[12px] font-medium text-text-secondary hover:bg-black/5 hover:text-text-base disabled:opacity-50"
           >
-            <FontAwesomeIcon icon={["fas", "check"]} className="mr-1.5 text-[11px]" />
+            <Check aria-hidden size={14} className="mr-1.5" />
             {t("git.projectsPanel.commitSelected")}
           </button>
           <button
@@ -340,7 +339,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
             disabled={loading || busyGroup !== null || selectedRows.length === 0}
             className="inline-flex h-8 items-center rounded-md px-2.5 text-[12px] font-medium text-text-secondary hover:bg-black/5 hover:text-text-base disabled:opacity-50"
           >
-            <FontAwesomeIcon icon={["fas", "upload"]} className="mr-1.5 text-[11px]" />
+            <Upload aria-hidden size={14} className="mr-1.5" />
             {t("git.projectsPanel.commitAndPushSelected")}
           </button>
           <button
@@ -349,7 +348,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
             disabled={loading || busyGroup !== null || selectedRows.length === 0}
             className="inline-flex h-8 items-center rounded-md px-2.5 text-[12px] font-medium text-text-secondary hover:bg-black/5 hover:text-text-base disabled:opacity-50"
           >
-            <FontAwesomeIcon icon={["fas", "list-check"]} className="mr-1.5 text-[11px]" />
+            <ListChecks aria-hidden size={14} className="mr-1.5" />
             {t("git.projectsPanel.handleIndividually")}
           </button>
           <button
@@ -358,7 +357,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
             disabled={loading || busyGroup !== null}
             className="inline-flex h-8 items-center rounded-md px-2.5 text-[12px] font-medium text-text-secondary hover:bg-black/5 hover:text-text-base disabled:opacity-50"
           >
-            <FontAwesomeIcon icon={["fas", "download"]} className="mr-1.5 text-[11px]" />
+            <Download aria-hidden size={14} className="mr-1.5" />
             {busyGroup === "fetch-all" ? t("git.projectsPanel.fetchingAll") : t("git.projectsPanel.fetchAll")}
           </button>
           <button
@@ -367,7 +366,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
             disabled={loading || refreshing || busyGroup !== null}
             className="inline-flex h-8 items-center rounded-md px-2.5 text-[12px] font-medium text-text-secondary hover:bg-black/5 hover:text-text-base disabled:opacity-50"
           >
-            <FontAwesomeIcon icon={["fas", "rotate-right"]} className="mr-1.5 text-[11px]" />
+            <RefreshCw aria-hidden size={14} className="mr-1.5" />
             {t("git.projectsPanel.refresh")}
           </button>
         </div>
@@ -423,7 +422,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
                     <div key={branch.key}>
                       <div className="flex flex-wrap items-center justify-between gap-2 bg-black/5 px-3 py-2">
                         <div className="flex min-w-0 items-center">
-                          <FontAwesomeIcon icon={["fas", "code-branch"]} className="mr-2 text-text-secondary" />
+                          <GitBranch aria-hidden size={14} className="mr-2 text-text-secondary" />
                           <span className="truncate text-[13px] font-medium text-text-base">
                             {displayBranchLabel(t, branch.branch)}
                           </span>
@@ -438,7 +437,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
                             onClick={() => openBatchDialog("commit", branch.rows)}
                             className="inline-flex h-8 items-center rounded-md bg-black/5px-2.5 text-[12px] font-medium text-text-base hover:bg-black/5 disabled:opacity-50"
                           >
-                            <FontAwesomeIcon icon={["fas", "check"]} className="mr-1.5 text-[11px]" />
+                            <Check aria-hidden size={14} className="mr-1.5" />
                             {t("git.projectsPanel.commit")}
                           </button>
                           <button
@@ -447,7 +446,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
                             onClick={() => openBatchDialog("commit-push", branch.rows)}
                             className="inline-flex h-8 items-center rounded-md bg-black/5px-2.5 text-[12px] font-medium text-text-base hover:bg-black/5 disabled:opacity-50"
                           >
-                            <FontAwesomeIcon icon={["fas", "upload"]} className="mr-1.5 text-[11px]" />
+                            <Upload aria-hidden size={14} className="mr-1.5" />
                             {t("git.projectsPanel.commitAndPush")}
                           </button>
                           <button
@@ -456,7 +455,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
                             onClick={() => openBatchDialog("step", branch.rows)}
                             className="inline-flex h-8 items-center rounded-md bg-black/5px-2.5 text-[12px] font-medium text-text-base hover:bg-black/5 disabled:opacity-50"
                           >
-                            <FontAwesomeIcon icon={["fas", "list-check"]} className="mr-1.5 text-[11px]" />
+                            <ListChecks aria-hidden size={14} className="mr-1.5" />
                             {t("git.projectsPanel.handleIndividually")}
                           </button>
                           <button
@@ -465,7 +464,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
                             onClick={() => void updateBranchGroup(branch)}
                             className="inline-flex h-8 items-center rounded-md bg-black/5px-2.5 text-[12px] font-medium text-text-base hover:bg-black/5 disabled:opacity-50"
                           >
-                            <FontAwesomeIcon icon={["fas", "download"]} className="mr-1.5 text-[11px]" />
+                            <Download aria-hidden size={14} className="mr-1.5" />
                             {busyGroup === `update:${branch.key}` ? t("git.projectsPanel.updating") : t("git.projectsPanel.update")}
                           </button>
                           <button
@@ -474,7 +473,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
                             onClick={() => void pushBranchGroup(branch)}
                             className="inline-flex h-8 items-center rounded-md bg-black/5px-2.5 text-[12px] font-medium text-text-base hover:bg-black/5 disabled:opacity-50"
                           >
-                            <FontAwesomeIcon icon={["fas", "upload"]} className="mr-1.5 text-[11px]" />
+                            <Upload aria-hidden size={14} className="mr-1.5" />
                             {busyGroup === branch.key ? t("git.projectsPanel.pushing") : t("git.projectsPanel.push")}
                           </button>
                         </div>
@@ -606,7 +605,7 @@ function RepoCompareForm({
         disabled={busy}
         className="inline-flex h-8 items-center rounded-md bg-black/5px-2.5 text-[12px] font-medium text-text-base hover:bg-black/5 disabled:opacity-50"
       >
-        <FontAwesomeIcon icon={["fas", "code-branch"]} className="mr-1.5 text-[11px]" />
+        <GitBranch aria-hidden size={14} className="mr-1.5" />
         {active ? t("git.projectsPanel.comparing") : t("git.projectsPanel.compare")}
       </button>
     </form>
@@ -664,7 +663,7 @@ function CompareResultView({ title, result }: { title: string; result: GitRefCom
   return (
     <div className="border-b border-border-theme bg-blue-50/40 px-3 py-2">
       <div className="flex flex-wrap items-center gap-2 text-[12px]">
-        <FontAwesomeIcon icon={["fas", "code-branch"]} className="text-blue-600" />
+        <GitBranch aria-hidden size={14} className="text-blue-600" />
         <span className="font-medium text-text-base">{title}</span>
         <Metric label={t("git.projectsPanel.metrics.ahead")} value={`${result.ahead}`} tone={result.ahead > 0 ? "good" : "muted"} />
         <Metric label={t("git.projectsPanel.metrics.behind")} value={`${result.behind}`} tone={result.behind > 0 ? "warn" : "muted"} />
@@ -965,10 +964,10 @@ function BatchCommitPanel({
         <button
           type="button"
           onClick={onClose}
-          className="h-8 w-8 rounded-md text-text-secondary hover:bg-black/5 hover:text-text-base"
+          className="inline-flex items-center justify-center h-8 w-8 rounded-md text-text-secondary hover:bg-black/5 hover:text-text-base"
           aria-label={t("git.projectsPanel.closeBatchCommit")}
         >
-          <FontAwesomeIcon icon={["fas", "xmark"]} />
+          <X aria-hidden size={14} />
         </button>
       </div>
       <div className="grid gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -1005,7 +1004,7 @@ function BatchCommitPanel({
                 onClick={run}
                 className="inline-flex h-9 items-center rounded-md bg-text-base px-3 text-[12px] font-medium text-white hover:bg-primary disabled:cursor-not-allowed disabled:bg-gray-300"
               >
-                <FontAwesomeIcon icon={mode === "commit-push" ? ["fas", "upload"] : ["fas", "check"]} className="mr-1.5 text-[11px]" />
+                {mode === "commit-push" ? <Upload aria-hidden size={14} className="mr-1.5" /> : <Check aria-hidden size={14} className="mr-1.5" />}
                 {busy
                   ? t("git.projectsPanel.running")
                   : mode === "commit-push"

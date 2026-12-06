@@ -7,6 +7,7 @@ import { Dialog, DialogCloseIcon, DialogContent, DialogFooter, DialogHeader, Dia
 import { HarnessModelEditor } from "./HarnessModelEditor";
 import { HarnessProviderEditor, PROTOCOL_LABEL } from "./HarnessProviderEditor";
 import { ProviderLogo } from "./ProviderLogo";
+import { message } from "../message";
 import { VirtualList, type VirtualListPosition } from "../ui/VirtualList";
 import { openExternalUrl } from "../../api";
 import {
@@ -161,7 +162,7 @@ export function ModelsSettings() {
         setModelErrors(current => { const updated = { ...current }; delete updated[providerId]; return updated; });
       }
     } catch (failure) {
-      if (request === modelRequests.current.get(providerId)) setModelErrors(current => ({ ...current, [providerId]: errorText(failure) }));
+      if (request === modelRequests.current.get(providerId)) message.error(`拉取模型失败（${selected?.channel ?? providerId}）：${errorText(failure)}`);
     } finally {
       setFetchingId(null);
     }

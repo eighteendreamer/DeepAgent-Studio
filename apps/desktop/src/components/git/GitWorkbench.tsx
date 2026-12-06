@@ -1,5 +1,5 @@
+import { GitBranch, GitCommitHorizontal, GitMerge, Link, ListChecks, Upload, X, type LucideIcon } from "lucide-react";
 import { useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useTranslation } from "react-i18next";
 import type { GitChanges, GitProjectStatus } from "../../types";
 import { GitChangesPanel } from "./GitChangesPanel";
@@ -42,7 +42,7 @@ export function GitWorkbench({ projectPath, status, changes, loading = false, on
     <div className="flex h-full min-h-0 flex-col bg-white">
       <div className="flex min-h-12 flex-shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-theme px-4 py-2">
         <div className="flex min-w-0 items-center">
-          <FontAwesomeIcon icon={["fas", "code-branch"]} className="mr-2 text-text-secondary" />
+          <GitBranch aria-hidden size={14} className="mr-2 text-text-secondary" />
           <div className="min-w-0">
             <div className="truncate text-[14px] font-medium text-text-base">{t("git.title")}</div>
             <div className="truncate text-[11px] text-text-secondary">
@@ -54,20 +54,20 @@ export function GitWorkbench({ projectPath, status, changes, loading = false, on
           </div>
         </div>
         <div className="flex max-w-full items-center gap-1 overflow-x-auto">
-          <TabButton active={tab === "changes"} onClick={() => selectTab("changes")} icon={["fas", "list-check"]} label={t("git.tabs.changes")} />
-          <TabButton active={tab === "branches"} onClick={() => selectTab("branches")} icon={["fas", "code-branch"]} label={t("git.tabs.branches")} />
-          <TabButton active={tab === "push"} onClick={() => selectTab("push")} icon={["fas", "upload"]} label={t("git.tabs.push")} />
-          <TabButton active={tab === "log"} onClick={() => selectTab("log")} icon={["fas", "code-commit"]} label={t("git.tabs.log")} />
-          <TabButton active={tab === "delivery"} onClick={() => selectTab("delivery")} icon={["fas", "code-merge"]} label="任务成果" />
-          <TabButton active={tab === "connection"} onClick={() => selectTab("connection")} icon={["fas", "link"]} label="仓库配置" />
+          <TabButton active={tab === "changes"} onClick={() => selectTab("changes")} icon={ListChecks} label={t("git.tabs.changes")} />
+          <TabButton active={tab === "branches"} onClick={() => selectTab("branches")} icon={GitBranch} label={t("git.tabs.branches")} />
+          <TabButton active={tab === "push"} onClick={() => selectTab("push")} icon={Upload} label={t("git.tabs.push")} />
+          <TabButton active={tab === "log"} onClick={() => selectTab("log")} icon={GitCommitHorizontal} label={t("git.tabs.log")} />
+          <TabButton active={tab === "delivery"} onClick={() => selectTab("delivery")} icon={GitMerge} label="任务成果" />
+          <TabButton active={tab === "connection"} onClick={() => selectTab("connection")} icon={Link} label="仓库配置" />
           {onClose && (
             <button
               type="button"
-              className="ml-2 h-8 w-8 rounded-md text-text-secondary hover:bg-black/5 hover:text-text-base"
+              className="inline-flex items-center justify-center ml-2 h-8 w-8 rounded-md text-text-secondary hover:bg-black/5 hover:text-text-base"
               onClick={onClose}
               aria-label={t("git.close")}
             >
-              <FontAwesomeIcon icon={["fas", "xmark"]} />
+              <X aria-hidden size={14} />
             </button>
           )}
         </div>
@@ -95,12 +95,12 @@ export function GitWorkbench({ projectPath, status, changes, loading = false, on
 function TabButton({
   active,
   onClick,
-  icon,
+  icon: Icon,
   label,
 }: {
   active: boolean;
   onClick: () => void;
-  icon: ["fas", string];
+  icon: LucideIcon;
   label: string;
 }) {
   return (
@@ -111,7 +111,7 @@ function TabButton({
       }`}
       onClick={onClick}
     >
-      <FontAwesomeIcon icon={icon as any} className="mr-1.5 text-[11px]" />
+      <Icon aria-hidden size={14} className="mr-1.5" />
       {label}
     </Button>
   );
