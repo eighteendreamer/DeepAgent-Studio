@@ -2,7 +2,14 @@
 use deepagent_models::{NoopObserver, ResponseAccumulator, ResponseInputItem, ResponseRequest};
 use serde_json::{json, Value};
 
-fn replay(first: Value, terminal_item: Value) -> Value {
+fn replay(mut first: Value, mut terminal_item: Value) -> Value {
+    // Complete SDK fixtures: summary is required; sparse content/encryption remain optional.
+    if !first.is_null() && first.get("summary").is_none() {
+        first["summary"] = json!([]);
+    }
+    if terminal_item.get("summary").is_none() {
+        terminal_item["summary"] = first.get("summary").cloned().unwrap_or(json!([]));
+    }
     let mut accumulator = ResponseAccumulator::new();
     let mut observer = NoopObserver;
     let mut events = Vec::new();
@@ -13,7 +20,7 @@ fn replay(first: Value, terminal_item: Value) -> Value {
         json!({"type":"response.completed","sequence_number":events.len(),"response":{
             "id":"resp_replay","object":"response","created_at":1,"model":"compatible-reasoner",
             "status":"completed","output":[terminal_item],
-            "usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}
+            "usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}}
         }}),
     );
     for event in events {
@@ -82,7 +89,7 @@ fn legacy_deepseek_content_does_not_acquire_a_fabricated_summary() {
         "content":[{"type":"reasoning_text","text":"Original reasoning."}]});
     let input = replay(item.clone(), item);
     assert_eq!(input[0]["content"][0]["text"], "Original reasoning.");
-    assert!(input[0].get("summary").is_none());
+    assert_eq!(input[0]["summary"], json!([]));
 }
 
 #[test]
@@ -118,5 +125,5 @@ fn sparse_terminal_does_not_erase_legacy_reasoning_text() {
     let last = json!({"type":"reasoning","id":"legacy_sparse"});
     let input = replay(first, last);
     assert_eq!(input[0]["content"][0]["text"], "Keep legacy content.");
-    assert!(input[0].get("summary").is_none());
+    assert_eq!(input[0]["summary"], json!([]));
 }

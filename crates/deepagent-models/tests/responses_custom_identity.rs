@@ -58,10 +58,17 @@ fn request(custom: bool) -> ResponseRequest {
 }
 
 #[derive(Default)]
-struct Recorder(Mutex<Vec<Value>>);
+struct Recorder(Arc<Mutex<Vec<Value>>>);
 
 #[async_trait]
 impl HttpTransport for Recorder {
+    fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        sdk_capture::runtime(vec![], move |request| {
+            requests.lock().unwrap().push(sdk_capture::body(request))
+        })
+    }
+
     async fn stream(&self, request: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
         self.0
             .lock()
@@ -110,7 +117,9 @@ async fn h156_explicit_tool_kind_is_preserved_on_both_client_entries_and_wire_mo
                     request.tool_choice = Some(json!({"type":"function","name":"apply_patch"}));
                 }
                 let original = request.clone();
-                let schemas = client.project_tool_schemas(&request.model, &request.tools);
+                let schemas = client
+                    .project_tool_schemas(&request.model, &request.tools)
+                    .unwrap();
                 let result = if cancel_entry {
                     client
                         .stream_response_cancelled(request, Arc::new(AtomicBool::new(false)))
@@ -123,13 +132,13 @@ async fn h156_explicit_tool_kind_is_preserved_on_both_client_entries_and_wire_mo
                     assert!(transport.0.lock().unwrap().is_empty());
                     continue; // Chat has no native custom declaration; do not expand that protocol.
                 }
-                assert_eq!(result.unwrap_err().to_string(), "synthetic-dispatched");
+                assert!(result.is_err());
                 let wire = transport.0.lock().unwrap();
                 assert_eq!(wire.len(), 1);
                 assert_eq!(schemas.tools, wire[0]["tools"].as_array().unwrap().clone());
                 if mode == WireMode::Responses {
                     let expected = if custom {
-                        json!({"type":"custom","name":"apply_patch"})
+                        json!({"type":"custom","name":"apply_patch","description":"synthetic extension, not a native patch tool","format":{"type":"text"}})
                     } else {
                         json!({"type":"function","name":"apply_patch","description":function().function.description,"parameters":function().function.parameters})
                     };
@@ -181,7 +190,7 @@ fn h156_custom_wire_is_minimal_and_cannot_collide_with_a_function() {
     let valid = request(true);
     assert_eq!(
         serde_json::to_value(&valid).unwrap()["tools"][0],
-        json!({"type":"custom","name":"apply_patch"})
+        json!({"type":"custom","name":"apply_patch","description":"synthetic extension, not a native patch tool","format":{"type":"text"}})
     );
     let mut invalid = valid.clone();
     invalid.tools[0].function.name = "unsupported-custom".into();
@@ -192,3 +201,6 @@ fn h156_custom_wire_is_minimal_and_cannot_collide_with_a_function() {
     assert!(duplicate.validate().is_err());
     assert!(serde_json::to_value(duplicate).is_err());
 }
+
+#[path = "support/sdk_capture.rs"]
+mod sdk_capture;

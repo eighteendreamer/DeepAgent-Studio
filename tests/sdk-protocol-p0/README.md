@@ -14,8 +14,8 @@
 ./tests/sdk-protocol-p0/run.ps1
 ```
 
-默认先跑绿色 SDK 能力探针，再检查两个已知生产缺陷确实失败。后者保留原始 Cargo
-输出，只在退出码为 101、两个指定行为测试都失败且汇总恰为 2 失败时接受为 P0 基线；
+默认先跑绿色 SDK 能力探针，再检查尚未进入 P3 的 Chat 生产缺陷确实失败。后者保留原始 Cargo
+输出，只在退出码为 101、指定 Chat 行为测试失败且汇总恰为 1 失败时接受为 P0 基线；
 编译失败、环境失败、意外通过或新增失败均使脚本报错。单独运行可传 `-Mode Green/Red`。
 
 直接查看真正红测试的非零退出结果：
@@ -24,8 +24,8 @@
 cargo test --manifest-path tests/sdk-protocol-p0/Cargo.toml --target-dir D:/code/DeepAgent-Studio/target --target x86_64-pc-windows-msvc --offline --locked --test migration_red -- --ignored --test-threads=1
 ```
 
-绿色探针 21 项：18 项真实 SDK HTTP 测试，3 项类型/缺口测试；2 项红测试默认 ignored，
-不是 `should_panic`。P2/P3 修复后应移入正常回归，不永久维持预期失败。
+绿色探针现为 22 项：原有 21 项，加上 P2 已转绿的未知 Responses 事件生产回归。
+仅 P3 Chat 红测试仍默认 ignored；不是 `should_panic`，修复后应移入正常回归。
 实际结果与证据说明见 [P0 报告](../../docs/reviews/2026-12-06-sdk-protocol-p0.md)。
 
 ## 前提与边界

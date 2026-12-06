@@ -4,10 +4,20 @@ use deepagent_core::error::CoreError;
 use std::sync::Mutex;
 
 #[derive(Default)]
-struct Capture(Mutex<Vec<serde_json::Value>>);
+struct Capture(Arc<Mutex<Vec<serde_json::Value>>>);
 
 #[async_trait::async_trait]
 impl HttpTransport for Capture {
+    fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        crate::test_sdk::runtime(vec![], move |request| {
+            requests
+                .lock()
+                .unwrap()
+                .push(crate::test_sdk::body(request))
+        })
+    }
+
     async fn stream(&self, request: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
         self.0
             .lock()
@@ -42,7 +52,9 @@ async fn h219_tool_projection_matches_actual_adapter_for_both_protocols_and_defa
                         })
                         .to_vec()
                 };
-                let projection = client.project_tool_schemas("deepseek-v4-pro", &tools);
+                let projection = client
+                    .project_tool_schemas("deepseek-v4-pro", &tools)
+                    .unwrap();
                 assert!(transport.0.lock().unwrap().is_empty());
                 let request = ResponseRequest::new(
                     "deepseek-v4-pro",

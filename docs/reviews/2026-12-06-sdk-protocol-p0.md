@@ -176,3 +176,19 @@ Windows 红测试链接出现 LNK4098（LIBCMT 默认库冲突）警告，二进
 - `cargo fmt --manifest-path tests/sdk-protocol-p0/Cargo.toml -- --check`：通过。
 - `cargo clippy --manifest-path tests/sdk-protocol-p0/Cargo.toml --target-dir D:/code/DeepAgent-Studio/target --target x86_64-pc-windows-msvc --offline --locked --tests --no-deps -- -D warnings`：通过。
 - 验证环境：Windows MSVC，`rustc 1.100.0 (0ef1bc386 2026-11-09)`。
+
+
+## P2 后续确认的最小类型/依赖缺口（E5/E6）
+
+- E5：现有持久化 CustomToolCall 仅存 call_id/name/input；SDK 的共享输入/输出类型要求 id。
+  不生成假的 provider item id，仅允许历史输入省略空 id，宿主调用身份/索引仍有校验。
+  现有 ResponseDefaults.user 是显式用户配置，SDK CreateResponse 无同义字段；新增可选字段，
+  不映射为 safety_identifier 或缓存 key。现有 tool_search_output(ok=false) 生成 failed，
+  SDK 输入状态不含该值；增加仅该输入使用的状态枚举，保留失败，禁止伪装 completed。
+  来源为当前锁定 SDK response.rs、core response_item.rs 及已存在的用户配置类型；
+  responses_sdk_http 已覆盖实际请求和历史续接。删除条件见 vendor/model-sdks/README.md。
+- E6：SDK 使用的 eventsource-stream 0.2.3 在 BOM 上 panic，末尾单独 CR 丢帧，非法 UTF8
+  持续缓冲到 EOF；完整 HTTP byte-by-byte 回归复现。修复受控上游依赖中的边界，不在应用
+  内手写新 SSE/UTF8 解析器。锁定发布包 SHA256、差异补丁与删除条件在 vendor 记录。
+
+这些是 P2 新的测试证据，未扩大成通用 JSON overlay、供应商规则或第二条传输链。

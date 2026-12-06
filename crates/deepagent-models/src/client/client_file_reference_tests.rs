@@ -1,3 +1,4 @@
+//! Legacy Chat Files behaviour until P3/P5; Responses SDK tests assert inline-only preparation.
 use super::*;
 use crate::file_references::{
     DeepSeekImageFileCache, ImageFileReference, ImageFileReferenceStore, FILES_TTL_SECONDS,
@@ -100,8 +101,7 @@ impl HttpTransport for FileReferenceTransport {
         if index < self.reject_count {
             if self.fail_after_output {
                 sink.on_event(
-                    &crate::test_sequence::FixtureSequence::default()
-                        .event(r#"{"type":"response.output_text.delta","delta":"partial"}"#),
+                    r#"{"choices":[{"delta":{"content":"partial"},"finish_reason":null}]}"#,
                 )?;
             }
             if let Some(cancel) = &self.cancel_after_reject {
@@ -177,9 +177,13 @@ fn chat_image_request() -> ChatCompletionRequest {
 }
 
 fn client(transport: Arc<FileReferenceTransport>) -> ModelClient {
-    ModelClient::new(transport, ModelConfig::deepseek("synthetic-key")).with_image_file_cache(
-        DeepSeekImageFileCache::new(Arc::new(MemoryStore::default())),
+    ModelClient::new(
+        transport,
+        ModelConfig::deepseek("synthetic-key").with_wire_mode(WireMode::ChatCompletions),
     )
+    .with_image_file_cache(DeepSeekImageFileCache::new(
+        Arc::new(MemoryStore::default()),
+    ))
 }
 
 #[tokio::test]
@@ -204,21 +208,21 @@ async fn expired_file_reference_retries_once_inline_and_then_reuploads() {
         "one failed file request, one inline fallback, one later re-upload"
     );
     assert_eq!(
-        requests[0]["input"][0]["content"][1]["file_id"],
+        requests[0]["messages"][0]["content"][1]["file_id"],
         "file-api-test-1"
     );
-    assert!(requests[0]["input"][0]["content"][1]
+    assert!(requests[0]["messages"][0]["content"][1]
         .get("image_url")
         .is_none());
     assert_eq!(
-        requests[1]["input"][0]["content"][1]["image_url"],
+        requests[1]["messages"][0]["content"][1]["image_url"]["url"],
         PNG_DATA_URL
     );
-    assert!(requests[1]["input"][0]["content"][1]
+    assert!(requests[1]["messages"][0]["content"][1]
         .get("file_id")
         .is_none());
     assert_eq!(
-        requests[2]["input"][0]["content"][1]["file_id"],
+        requests[2]["messages"][0]["content"][1]["file_id"],
         "file-api-test-2"
     );
     assert_eq!(transport.upload_count.load(Ordering::SeqCst), 2);
@@ -230,10 +234,7 @@ async fn expired_file_reference_retries_once_inline_and_then_reuploads() {
             _ => None,
         })
         .collect();
-    assert_eq!(
-        response_events,
-        vec!["file-reference-retry", "file-reference-retry"]
-    );
+    assert_eq!(response_events, Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -276,7 +277,8 @@ async fn chat_completions_uses_file_blocks_and_retries_once_inline_when_referenc
 #[test]
 fn files_endpoint_matches_deepseek_route_when_model_base_has_legacy_v1_suffix() {
     let transport = Arc::new(crate::transport::MockTransport::default());
-    let mut config = ModelConfig::deepseek("synthetic-key");
+    let mut config =
+        ModelConfig::deepseek("synthetic-key").with_wire_mode(WireMode::ChatCompletions);
     config.base_url = "https://api.deepseek.com/v1/".into();
     let client = ModelClient::new(transport, config);
 
@@ -289,7 +291,8 @@ fn files_endpoint_matches_deepseek_route_when_model_base_has_legacy_v1_suffix() 
 #[test]
 fn files_endpoint_keeps_non_versioned_base_paths_and_rejects_url_credentials() {
     let transport = Arc::new(crate::transport::MockTransport::default());
-    let mut config = ModelConfig::deepseek("synthetic-key");
+    let mut config =
+        ModelConfig::deepseek("synthetic-key").with_wire_mode(WireMode::ChatCompletions);
     config.base_url = "https://gateway.example/deepseek".into();
     let client = ModelClient::new(transport, config.clone());
     assert_eq!(
@@ -336,7 +339,7 @@ async fn rejected_file_reference_is_not_retried_after_partial_output_was_observe
     let requests = transport.requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
     assert_eq!(
-        requests[1]["input"][0]["content"][1]["file_id"],
+        requests[1]["messages"][0]["content"][1]["file_id"],
         "file-api-test-2"
     );
     assert_eq!(transport.upload_count.load(Ordering::SeqCst), 2);
@@ -344,14 +347,16 @@ async fn rejected_file_reference_is_not_retried_after_partial_output_was_observe
 
 #[tokio::test]
 async fn upload_failure_uses_all_inline_and_keeps_successful_reference_for_later() {
-    for mode in [WireMode::Responses, WireMode::ChatCompletions] {
+    for mode in [WireMode::ChatCompletions] {
         let mut transport = FileReferenceTransport::new(false);
         transport.reject_count = 0;
         transport.upload_fail_at = Some(2);
         let transport = Arc::new(transport);
         let client = ModelClient::new(
             transport.clone(),
-            ModelConfig::deepseek("synthetic-key").with_wire_mode(mode),
+            ModelConfig::deepseek("synthetic-key")
+                .with_wire_mode(WireMode::ChatCompletions)
+                .with_wire_mode(mode),
         )
         .with_image_file_cache(DeepSeekImageFileCache::new(Arc::new(
             MemoryStore::default(),
@@ -474,8 +479,11 @@ async fn upload_cancel_and_dropped_model_future_release_the_inflight_upload() {
             requests: std::sync::atomic::AtomicUsize::new(0),
         });
         let cache = Arc::new(MemoryStore::default());
-        let client = ModelClient::new(transport.clone(), ModelConfig::deepseek("synthetic"))
-            .with_image_file_cache(DeepSeekImageFileCache::new(cache.clone()));
+        let client = ModelClient::new(
+            transport.clone(),
+            ModelConfig::deepseek("synthetic").with_wire_mode(WireMode::ChatCompletions),
+        )
+        .with_image_file_cache(DeepSeekImageFileCache::new(cache.clone()));
         let cancel = Arc::new(AtomicBool::new(false));
         let mut request =
             Box::pin(client.stream_response_cancelled(image_request(), cancel.clone()));

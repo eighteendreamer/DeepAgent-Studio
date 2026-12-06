@@ -1,5 +1,14 @@
 --- a/async-openai/Cargo.toml
 +++ b/async-openai/Cargo.toml
+@@ -191,7 +191,7 @@
+ serde_urlencoded = { version = "0.7", optional = true }
+ url = { version = "2.5", optional = true }
+ tower = { version = "0.5", features = ["limit", "retry", "timeout", "util"], optional = true }
+-eventsource-stream = { version = "0.2", optional = true }
++eventsource-stream = { version = "=0.2.3", path = "../../eventsource-stream", optional = true }
+ ## For Webhook signature verification
+ hmac = { version = "0.12", optional = true, default-features = false}
+ sha2 = { version = "0.10", optional = true, default-features = false }
 @@ -215,38 +215,6 @@
  tokio-test = "0.4"
  serde_json = "1"
@@ -140,6 +149,65 @@
  }
  
  #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Default)]
+--- a/async-openai/src/types/responses/impls.rs
++++ b/async-openai/src/types/responses/impls.rs
+@@ -1055,7 +1055,11 @@
+             call_id: o.call_id,
+             execution: Some(o.execution),
+             tools: o.tools.into_iter().map(Into::into).collect(),
+-            status: Some(o.status.into()),
++            status: Some(match o.status {
++                FunctionCallOutputStatusEnum::InProgress => super::ToolSearchOutputStatus::InProgress,
++                FunctionCallOutputStatusEnum::Completed => super::ToolSearchOutputStatus::Completed,
++                FunctionCallOutputStatusEnum::Incomplete => super::ToolSearchOutputStatus::Incomplete,
++            }),
+         }
+     }
+ }
+--- a/async-openai/src/types/responses/response.rs
++++ b/async-openai/src/types/responses/response.rs
+@@ -184,6 +184,11 @@
+     pub created_by: Option<String>,
+ }
+ 
++/// Tool search output status, including a host-executed discovery failure.
++#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
++#[serde(rename_all = "snake_case")]
++pub enum ToolSearchOutputStatus { InProgress, Completed, Incomplete, Failed }
++
+ /// A tool search output input item.
+ #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default)]
+ pub struct ToolSearchOutputItemParam {
+@@ -200,7 +205,7 @@
+     pub tools: Vec<ToolSearchOutputTool>,
+     /// The status of the tool search output.
+     #[serde(skip_serializing_if = "Option::is_none")]
+-    pub status: Option<OutputStatus>,
++    pub status: Option<ToolSearchOutputStatus>,
+ }
+ 
+ /// Role of messages in the API.
+@@ -972,6 +977,12 @@
+     /// more](https://platform.openai.com/docs/guides/safety-best-practices#safety-identifiers).
+     #[serde(skip_serializing_if = "Option::is_none")]
+     pub safety_identifier: Option<String>,
++
++    /// Legacy user identifier retained for explicitly configured compatible endpoints.
++    /// This is not implicitly mapped to safety_identifier or prompt_cache_key.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub user: Option<String>,
++
+ 
+     /// Specifies the processing type used for serving the request.
+     /// - If set to 'auto', then the request will be processed with the service tier configured in the Project settings. Unless otherwise configured, the Project will use 'default'.
+@@ -3328,6 +3339,7 @@
+     /// The name of the custom tool being called.
+     pub name: String,
+     /// The unique ID of the custom tool call in the OpenAI platform.
++    #[serde(default, skip_serializing_if = "String::is_empty")]
+     pub id: String,
+     #[serde(skip_serializing_if = "Option::is_none")]
+     pub caller: Option<ToolCallCaller>,
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -1,8 +1,6 @@

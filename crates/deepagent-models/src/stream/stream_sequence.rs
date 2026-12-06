@@ -1,31 +1,16 @@
 //! One bounded admission state per physical Responses request.
 use deepagent_core::error::{CoreError, Result};
-use serde_json::Value;
 
 #[derive(Debug, Default)]
 pub(super) struct Sequence {
     last: Option<u64>,
     invalid: bool,
-    progressed: bool,
 }
 
 impl Sequence {
-    pub(super) fn accept(&mut self, event: &Value) -> Result<(u64, Option<u64>)> {
+    pub(super) fn accept(&mut self, current: u64) -> Result<(u64, Option<u64>)> {
         if self.invalid {
             return Err(invalid_sequence(self.last, None));
-        }
-        let Some(current) = event.get("sequence_number").and_then(Value::as_u64) else {
-            self.invalid = true;
-            return Err(invalid_sequence(self.last, None));
-        };
-        // Creation only supplies provisional response metadata. Some compatible
-        // transports emit it before forwarding the upstream creation event.
-        // Once any other Responses event arrives, a restart is no longer safe.
-        if event.get("type").and_then(Value::as_str) == Some("response.created") && !self.progressed
-        {
-            self.last = None;
-        } else {
-            self.progressed = true;
         }
         let gap = if let Some(last) = self.last {
             if current <= last {

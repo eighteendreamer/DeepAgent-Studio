@@ -10,11 +10,16 @@ use deepagent_models::{ModelClient, ModelConfig, ResponseRequest};
 
 #[derive(Default)]
 struct RecordingTransport {
-    requests: Mutex<Vec<serde_json::Value>>,
+    requests: Arc<Mutex<Vec<serde_json::Value>>>,
 }
 
 #[async_trait]
 impl HttpTransport for RecordingTransport {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        sdk_capture::runtime(vec![serde_json::json!({"type":"response.output_item.done","sequence_number":0,"output_index":0,"item":{"type":"message","id":"m","status":"completed","content":[]}}).to_string()],move|r|requests.lock().unwrap().push(sdk_capture::body(r)))
+    }
+
     async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
         self.requests
             .lock()
@@ -59,3 +64,6 @@ async fn audit_output_message_without_role_is_rejected() {
         "message output items without the required assistant role must be rejected"
     );
 }
+
+#[path = "support/sdk_capture.rs"]
+mod sdk_capture;

@@ -9,10 +9,20 @@ use std::sync::Mutex;
 use crate::transport::EventSink;
 
 #[derive(Default)]
-struct RecordingTransport(Mutex<Vec<Value>>);
+struct RecordingTransport(Arc<Mutex<Vec<Value>>>);
 
 #[async_trait]
 impl HttpTransport for RecordingTransport {
+    fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        crate::test_sdk::runtime(crate::test_sdk::complete(), move |request| {
+            requests
+                .lock()
+                .unwrap()
+                .push(crate::test_sdk::body(request))
+        })
+    }
+
     async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
         self.0
             .lock()
@@ -758,6 +768,7 @@ fn h261_early_outputs_are_preserved_losslessly_with_stable_call_groups() {
                 // Provider reasoning uses content parts, unlike the durable
                 // ResponseItem's internal plain-string representation.
                 let mut expected_wire = json!(expected);
+                expected_wire[1]["summary"] = json!([]);
                 expected_wire[1]["content"] = json!([{
                     "type": "reasoning_text", "text": "Reasoning."
                 }]);

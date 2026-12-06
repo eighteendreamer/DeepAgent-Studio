@@ -13,9 +13,19 @@ const PIXEL: &str =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=");
 
 #[derive(Default)]
-struct Recorder(Mutex<Vec<Value>>);
+struct Recorder(Arc<Mutex<Vec<Value>>>);
 #[async_trait]
 impl HttpTransport for Recorder {
+    fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        crate::test_sdk::runtime(crate::test_sdk::complete(), move |request| {
+            requests
+                .lock()
+                .unwrap()
+                .push(crate::test_sdk::body(request))
+        })
+    }
+
     async fn stream(
         &self,
         request: TransportRequest,

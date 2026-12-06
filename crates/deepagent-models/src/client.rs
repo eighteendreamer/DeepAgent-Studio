@@ -1,9 +1,6 @@
-//! The DeepSeek model client.
-//!
-//! Wires together request building, a pluggable [`HttpTransport`], the
-//! [`crate::sse::SseParser`] framing, and the [`crate::ResponseAccumulator`] streaming assembly into
-//! a single [`ModelClient::stream_response`] call that returns a complete
-//! [`Response`] with `reasoning_content` preserved.
+//! Registry-bound model client. Protocol codecs own request/semantic projection;
+//! the Responses SDK runtime owns wire encoding, HTTP and SSE decoding.
+//! Legacy HttpTransport remains for protocols and management APIs not yet migrated.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -203,7 +200,6 @@ type PromptCountCache = std::sync::Mutex<Option<([u8; 32], Arc<std::sync::Mutex<
 
 /// A model client over an arbitrary transport.
 pub struct ModelClient {
-    #[cfg(feature = "http")]
     pub(crate) sdk_runtime:
         std::sync::OnceLock<std::result::Result<Arc<crate::sdk::SdkRuntime>, String>>,
     transport: Arc<dyn HttpTransport>,
@@ -216,6 +212,10 @@ pub struct ModelClient {
 }
 
 impl ModelClient {
+    pub(crate) fn transport_sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
+        self.transport.sdk_runtime()
+    }
+
     pub(crate) fn config(&self) -> &ModelConfig {
         &self.config
     }
@@ -223,7 +223,6 @@ impl ModelClient {
     /// Build a client from a transport and config.
     pub fn new(transport: Arc<dyn HttpTransport>, config: ModelConfig) -> Self {
         Self {
-            #[cfg(feature = "http")]
             sdk_runtime: std::sync::OnceLock::new(),
             transport,
             config,
@@ -419,7 +418,7 @@ impl ModelClient {
             .await
     }
 
-    /// One physical send path for every codec and bounded Files retry.
+    /// Legacy physical send path for unmigrated codecs and Chat Files retry.
     pub(crate) async fn stream_attempt(
         &self,
         codec: &dyn crate::protocol::WireCodec,
@@ -427,7 +426,7 @@ impl ModelClient {
         observer: &mut dyn crate::stream::DeltaObserver,
         cancel: Option<Arc<AtomicBool>>,
     ) -> Result<Response> {
-        let mut decoder = codec.decoder();
+        let mut decoder = codec.decoder()?;
         let mut sink = |data: &str| decoder.push(data, observer);
         match cancel {
             Some(cancel) => {
@@ -637,9 +636,7 @@ impl ModelClient {
 
     pub(crate) fn encode_response_body(&self, request: &ResponseRequest) -> Result<String> {
         let effort = self.wire_reasoning_effort(&request.model, request.reasoning_effort)?;
-        let cache_session = request
-            .cache_session
-            .filter(|_| !self.is_official_deepseek_endpoint());
+        let cache_session = request.cache_session;
         request_body::encode(&request_body::ReasoningRequest::Responses(
             request,
             effort.as_deref(),
@@ -699,13 +696,13 @@ impl ModelClient {
         &self,
         _model: &str,
         tools: &[crate::ToolSchema],
-    ) -> ProviderToolSchemas {
-        let tools = crate::protocol::codec_for(self.config.wire_mode).project_tools(self, tools);
-        ProviderToolSchemas {
+    ) -> Result<ProviderToolSchemas> {
+        let tools = crate::protocol::codec_for(self.config.wire_mode).project_tools(self, tools)?;
+        Ok(ProviderToolSchemas {
             model: _model.to_owned(),
             wire_mode: self.config.wire_mode,
             tools,
-        }
+        })
     }
 
     /// Conservative native-image request price for the DeepSeek route.
@@ -805,70 +802,6 @@ impl ModelClient {
             request.user = self.config.defaults.user.clone();
         }
         Ok(())
-    }
-}
-
-/// Emit a bounded, content-free summary of Responses tool pairing immediately
-/// before serialization.  Runtime/session logs contain the durable events, but
-/// this is the provider-boundary view and therefore catches projection bugs
-/// where the persisted tool result differs from the actual request input.
-pub(crate) fn log_response_input_pairs(request: &ResponseRequest) {
-    use std::collections::{HashMap, HashSet};
-
-    let mut calls = Vec::new();
-    let mut outputs = Vec::new();
-    let mut call_kinds = HashMap::<String, &'static str>::new();
-    for (index, item) in request.input.iter().enumerate() {
-        match item {
-            ResponseInputItem::FunctionCall { call_id, .. } => {
-                calls.push((index, call_id.clone()));
-                call_kinds.insert(call_id.clone(), "function_call");
-            }
-            ResponseInputItem::CustomToolCall { call_id, .. } => {
-                calls.push((index, call_id.clone()));
-                call_kinds.insert(call_id.clone(), "custom_tool_call");
-            }
-            ResponseInputItem::FunctionCallOutput { call_id, .. } => {
-                outputs.push((index, call_id.clone(), "function_call_output"));
-            }
-            ResponseInputItem::CustomToolCallOutput { call_id, .. } => {
-                outputs.push((index, call_id.clone(), "custom_tool_call_output"));
-            }
-            _ => {}
-        }
-    }
-    let call_ids: HashSet<&str> = call_kinds.keys().map(String::as_str).collect();
-    let missing_outputs: Vec<&str> = calls
-        .iter()
-        .filter_map(|(_, id)| {
-            (!outputs.iter().any(|(_, output_id, _)| output_id == id)).then_some(id.as_str())
-        })
-        .collect();
-    let orphan_outputs: Vec<&str> = outputs
-        .iter()
-        .filter_map(|(_, id, _)| (!call_ids.contains(id.as_str())).then_some(id.as_str()))
-        .collect();
-    tracing::info!(
-        model = %request.model,
-        input_items = request.input.len(),
-        call_count = calls.len(),
-        output_count = outputs.len(),
-        missing_outputs = ?missing_outputs,
-        orphan_outputs = ?orphan_outputs,
-        "Responses provider input pairing summary"
-    );
-    for (index, call_id) in calls {
-        let output = outputs
-            .iter()
-            .find(|(_, output_id, _)| output_id == &call_id)
-            .map(|(output_index, _, kind)| (*output_index, *kind));
-        tracing::debug!(
-            input_index = index,
-            call_id = %call_id,
-            call_kind = call_kinds.get(&call_id).copied().unwrap_or("unknown"),
-            output = ?output,
-            "Responses tool pair"
-        );
     }
 }
 
@@ -1639,9 +1572,9 @@ mod tests {
     #[tokio::test]
     async fn audit_responses_tool_search_call_is_not_silently_dropped() {
         let client = client_with(vec![
-            r#"{"type":"response.output_item.done","item":{"type":"tool_search_call","call_id":"search-1","execution":"client","arguments":{"query":"calendar create","limit":1}}}"#
+            r#"{"type":"response.output_item.done","item":{"type":"tool_search_call","id":"search-item-1","status":"completed","call_id":"search-1","execution":"client","arguments":{"query":"calendar create","limit":1}}}"#
                 .into(),
-            r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed","usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}"#
+            r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[{"type":"tool_search_call","id":"search-item-1","status":"completed","call_id":"search-1","execution":"client","arguments":{"query":"calendar create","limit":1}}],"status":"completed","usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}"#
                 .into(),
         ]);
 
@@ -1888,7 +1821,7 @@ mod tests {
     #[tokio::test]
     async fn streams_and_assembles_content() {
         let events = vec![
-            r#"{"type":"response.created","response":{"id":"r1","status":"in_progress"}}"#.to_string(),
+            r#"{"type":"response.created","response":{"id":"fixture-response","status":"in_progress"}}"#.to_string(),
             r#"{"type":"response.reasoning_text.delta","delta":"thinking "}"#.to_string(),
             r#"{"type":"response.reasoning_text.delta","delta":"hard"}"#.to_string(),
             r#"{"type":"response.output_text.delta","delta":"Hello"}"#.to_string(),
@@ -2010,16 +1943,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stream_response_cancelled_interrupts_transport() {
+    async fn legacy_chat_cancelled_interrupts_transport() {
         let entered = Arc::new(tokio::sync::Notify::new());
         let cancel = Arc::new(AtomicBool::new(false));
         let transport = Arc::new(WaitingTransport {
             entered: entered.clone(),
         });
         let client = ModelClient::new(transport, ModelConfig::deepseek("test-key"));
-        let request = ResponseRequest::new("deepseek-v4-flash", vec![Message::user("hi")]);
+        let request = ChatCompletionRequest::new("deepseek-v4-flash", vec![Message::user("hi")]);
 
-        let run = client.stream_response_cancelled(request, cancel.clone());
+        let run = client.stream_chat_completion_cancelled(request, cancel.clone());
         tokio::pin!(run);
         tokio::select! {
             result = &mut run => {
@@ -2302,7 +2235,7 @@ mod tests {
 
         assert!(
             matches!(result, Err(deepagent_core::error::CoreError::Provider { code, message, .. })
-            if code.as_deref() == Some("audit_failed") && message == "controlled failure")
+            if code.as_deref() == Some("audit_failed") && message == "Responses stream failed")
         );
         assert_eq!(
             observer

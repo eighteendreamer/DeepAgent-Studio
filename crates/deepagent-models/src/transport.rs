@@ -8,6 +8,7 @@
 use async_trait::async_trait;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use deepagent_core::error::{CoreError, Result};
 use deepagent_tools::ToolExecutionContext;
@@ -66,6 +67,13 @@ pub struct UploadedFile {
 /// (e.g. a Responses terminal event was seen).
 #[async_trait]
 pub trait HttpTransport: Send + Sync {
+    /// Explicit SDK runtime seam. Legacy/custom transports cannot silently open a network client.
+    fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
+        Err(CoreError::invalid(
+            "transport has no SDK runtime; inject one explicitly",
+        ))
+    }
+
     fn supports_file_upload(&self) -> bool {
         false
     }
@@ -232,6 +240,10 @@ impl MockTransport {
 
 #[async_trait]
 impl HttpTransport for MockTransport {
+    fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
+        crate::sdk::SdkRuntime::fixture(self.events.clone())
+    }
+
     async fn get_json_authenticated(
         &self,
         url: &str,
@@ -341,4 +353,79 @@ mod tests {
         assert!(result.unwrap_err().to_string().contains("cancelled"));
         assert!(transport.dropped.load(Ordering::Acquire));
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct TransportTimeouts {
+    pub connect: Duration,
+    /// Time allowed for response headers, within the non-streaming total budget.
+    pub first_byte: Duration,
+    /// Maximum wait for the next response body chunk, reset by each chunk.
+    pub idle: Duration,
+    /// GET lifetime (also capped at 30s), or POST response headers/error body.
+    /// Successful SSE bodies use `idle` and cancellation, not this stopwatch.
+    pub total: Duration,
+}
+
+impl Default for TransportTimeouts {
+    fn default() -> Self {
+        Self {
+            connect: Duration::from_secs(15),
+            // Allow headers to use the existing finite preparation budget.
+            // GET requests retain their separate 30s cap.
+            first_byte: Duration::from_secs(300),
+            // Reference agent's idle budget, not a successful stream lifetime.
+            idle: Duration::from_secs(300),
+            total: Duration::from_secs(300),
+        }
+    }
+}
+
+pub(crate) const MAX_PROVIDER_ERROR_BODY_BYTES: usize = 64 * 1024;
+pub(crate) fn parse_retry_after_ms(value: &str) -> Option<u64> {
+    let value = value.trim();
+    if let Ok(seconds) = value.parse::<u64>() {
+        return seconds.checked_mul(1_000).filter(|delay| *delay > 0);
+    }
+
+    let deadline = parse_http_date(value)?;
+    let remaining = (deadline - time::OffsetDateTime::now_utc()).whole_milliseconds();
+    u64::try_from(remaining).ok().filter(|delay| *delay > 0)
+}
+
+fn parse_http_date(value: &str) -> Option<time::OffsetDateTime> {
+    let imf_fixdate = time::macros::format_description!(
+        "[weekday repr:short], [day] [month repr:short] [year padding:none] [hour]:[minute]:[second] GMT"
+    );
+    let obsolete_rfc850 = time::macros::format_description!(
+        "[weekday repr:long], [day]-[month repr:short]-[year repr:last_two] [hour]:[minute]:[second] GMT"
+    );
+    let obsolete_asctime = time::macros::format_description!(
+        "[weekday repr:short] [month repr:short] [day padding:space] [hour]:[minute]:[second] [year padding:none]"
+    );
+
+    for format in [imf_fixdate, obsolete_rfc850, obsolete_asctime] {
+        let mut parsed = time::parsing::Parsed::new();
+        let Ok(remaining) = parsed.parse_items(value.as_bytes(), format) else {
+            continue;
+        };
+        if !remaining.is_empty() {
+            continue;
+        }
+        if let Some(year) = parsed
+            .year()
+            .or_else(|| parsed.year_last_two().map(i32::from))
+        {
+            let century = match year {
+                0..=68 => 2_000,
+                69..=99 => 1_900,
+                _ => 0,
+            };
+            parsed.set_year(year + century);
+        }
+        if let Ok(deadline) = time::PrimitiveDateTime::try_from(parsed) {
+            return Some(deadline.assume_utc());
+        }
+    }
+    None
 }

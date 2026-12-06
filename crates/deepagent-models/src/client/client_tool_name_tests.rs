@@ -13,6 +13,13 @@ struct Counter {
 
 #[async_trait]
 impl HttpTransport for Counter {
+    fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
+        let calls = self.calls.clone();
+        crate::test_sdk::runtime(crate::test_sdk::complete(), move |_| {
+            calls.fetch_add(1, Ordering::SeqCst);
+        })
+    }
+
     async fn stream(&self, _: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if self.chat {

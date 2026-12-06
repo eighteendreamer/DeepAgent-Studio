@@ -12,7 +12,7 @@ use crate::{ModelConfig, TransportTimeouts};
 #[path = "http_tests.rs"]
 mod tests;
 
-use crate::reqwest_transport::MAX_PROVIDER_ERROR_BODY_BYTES as ERROR_LIMIT;
+use crate::transport::MAX_PROVIDER_ERROR_BODY_BYTES as ERROR_LIMIT;
 const STREAM_LIMIT: usize = 64 * 1024 * 1024;
 
 #[derive(Default)]
@@ -30,13 +30,32 @@ pub(super) struct Attempt {
 pub(super) type Context = Arc<Mutex<Attempt>>;
 
 /// Shared SDK connection pool and existing runtime budgets; SDKs own encoding and SSE.
+#[derive(Clone)]
 pub struct SdkRuntime {
     client: reqwest_sdk::Client,
     pub(super) timeouts: TransportTimeouts,
     stream_limit: usize,
+    executor: Option<Arc<dyn async_openai::middleware::HttpExecutor>>,
+}
+
+impl std::fmt::Debug for SdkRuntime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SdkRuntime")
+            .field("timeouts", &self.timeouts)
+            .finish_non_exhaustive()
+    }
 }
 
 impl SdkRuntime {
+    /// Replace only the SDK's HTTP executor (for host middleware or offline fixtures).
+    /// Encoding, decoding, budgets and cancellation retain their existing owners.
+    pub fn with_openai_executor(
+        mut self,
+        executor: Arc<dyn async_openai::middleware::HttpExecutor>,
+    ) -> Self {
+        self.executor = Some(executor);
+        self
+    }
     pub fn new(builder: reqwest_sdk::ClientBuilder, timeouts: TransportTimeouts) -> Result<Self> {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = builder
@@ -49,7 +68,43 @@ impl SdkRuntime {
             client,
             timeouts,
             stream_limit: STREAM_LIMIT,
+            executor: None,
         })
+    }
+
+    /// In-memory HTTP fixture consumed by the real SDK SSE decoder. Never falls back to
+    /// HttpTransport::stream and never performs network I/O or repairs wire schemas.
+    pub(crate) fn fixture(events: Vec<String>) -> Result<Self> {
+        struct Fixture(Vec<String>);
+        impl async_openai::middleware::HttpExecutor for Fixture {
+            fn execute(
+                &self,
+                _: async_openai::middleware::HttpRequestFactory,
+            ) -> futures::future::BoxFuture<
+                'static,
+                std::result::Result<reqwest_sdk::Response, async_openai::error::OpenAIError>,
+            > {
+                let body = self
+                    .0
+                    .iter()
+                    .map(|data| format!("data: {data}\n\n"))
+                    .collect::<String>();
+                Box::pin(async move {
+                    Ok(http::Response::builder()
+                        .status(200)
+                        .header("content-type", "text/event-stream")
+                        .body(body)
+                        .expect("valid fixture response")
+                        .into())
+                })
+            }
+        }
+        let mut runtime = Self::new(
+            reqwest_sdk::Client::builder().no_proxy(),
+            Default::default(),
+        )?;
+        runtime.executor = Some(Arc::new(Fixture(events)));
+        Ok(runtime)
     }
 
     pub(super) async fn start(
@@ -136,10 +191,12 @@ impl SdkRuntime {
         let http = self.client.clone();
         let stream_limit = self.stream_limit;
         let idle = self.timeouts.idle;
+        let executor = self.executor.clone();
         let service = tower::service_fn(
             move |factory: async_openai::middleware::HttpRequestFactory| {
                 let http = http.clone();
                 let context = context.clone();
+                let executor = executor.clone();
                 async move {
                     let mut request = factory.build().await?;
                     protect_auth_headers(&mut request);
@@ -152,7 +209,21 @@ impl SdkRuntime {
                             "request byte budget exceeded".into(),
                         ));
                     }
-                    let response = http.execute(request).await?;
+                    let response = match executor {
+                        Some(executor) => {
+                            let protected = Arc::new(request);
+                            let factory = async_openai::middleware::HttpRequestFactory::new(
+                                move || {
+                                    let request = protected.try_clone();
+                                    async move {
+                                        request.ok_or_else(||async_openai::error::OpenAIError::InvalidArgument("SDK inference middleware requires a replayable JSON body".into()))
+                                    }
+                                },
+                            );
+                            executor.execute(factory).await?
+                        }
+                        None => http.execute(request).await?,
+                    };
                     Ok::<_, async_openai::error::OpenAIError>(guard(
                         response,
                         context,
@@ -332,5 +403,5 @@ fn retry_after(headers: &HeaderMap) -> Option<u64> {
         return (ms > 0).then_some(ms);
     }
     let value = headers.get("retry-after")?.to_str().ok()?;
-    crate::reqwest_transport::parse_retry_after_ms(value)
+    crate::transport::parse_retry_after_ms(value)
 }

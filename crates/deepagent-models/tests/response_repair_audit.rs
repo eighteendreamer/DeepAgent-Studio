@@ -15,11 +15,18 @@ use deepagent_models::{ModelClient, ModelConfig, ResponseRequest};
 
 #[derive(Default)]
 struct RecordingTransport {
-    requests: Mutex<Vec<serde_json::Value>>,
+    requests: Arc<Mutex<Vec<serde_json::Value>>>,
 }
 
 #[async_trait]
 impl HttpTransport for RecordingTransport {
+    fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        sdk_capture::runtime(sdk_capture::complete(), move |request| {
+            requests.lock().unwrap().push(sdk_capture::body(request))
+        })
+    }
+
     async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
         let sink: &mut dyn EventSink = &mut sequence_fixture::sink(sink);
         self.requests
@@ -128,3 +135,6 @@ fn audit_late_tool_call_does_not_discard_real_earlier_output() {
         "repair must not replace a durable tool result with a synthetic failure"
     );
 }
+
+#[path = "support/sdk_capture.rs"]
+mod sdk_capture;

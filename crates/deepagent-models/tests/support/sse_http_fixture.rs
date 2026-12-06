@@ -109,14 +109,12 @@ impl Fixture {
     }
 
     pub fn transport() -> ReqwestTransport {
-        ReqwestTransport::with_client_builder(reqwest::Client::builder().no_proxy())
-            .unwrap()
-            .with_timeouts(TransportTimeouts {
-                connect: Duration::from_secs(3),
-                first_byte: Duration::from_secs(3),
-                idle: Duration::from_secs(3),
-                total: Duration::from_secs(10),
-            })
+        ReqwestTransport::new().with_timeouts(TransportTimeouts {
+            connect: Duration::from_secs(3),
+            first_byte: Duration::from_secs(3),
+            idle: Duration::from_secs(3),
+            total: Duration::from_secs(10),
+        })
     }
 
     pub async fn finish(mut self) -> Vec<Value> {

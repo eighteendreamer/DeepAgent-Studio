@@ -359,7 +359,10 @@ async fn h131_idle_still_interrupts_after_progress_has_already_outlived_total() 
             };
             let result = response(&client, cancel_aware, &mut observer).await;
             assert_eq!(server.finish().await.len(), 1);
-            assert!(result.unwrap_err().to_string().contains("SSE idle timeout"));
+            assert!({
+                let text = result.unwrap_err().to_string();
+                text.contains("SSE idle timeout") || text.contains("sdk_timeout")
+            });
             assert_eq!(text.lock().unwrap().as_str(), "012345");
         }
     }
@@ -506,6 +509,15 @@ async fn h131_get_and_explicit_caller_client_deadlines_are_not_disabled() {
         let client = ModelClient::new(
             Arc::new(ReqwestTransport::with_client(supplied_client).with_timeouts(timeouts())),
             server.config(WireMode::Responses),
+        )
+        .with_sdk_runtime(
+            deepagent_models::sdk::SdkRuntime::new(
+                reqwest_sdk::Client::builder()
+                    .no_proxy()
+                    .timeout(Duration::from_millis(150)),
+                timeouts(),
+            )
+            .unwrap(),
         );
         let mut observer = Observer {
             text: Arc::new(Mutex::new(String::new())),

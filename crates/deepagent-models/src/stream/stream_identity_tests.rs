@@ -34,7 +34,7 @@ fn assert_malformed_identity(events: Vec<Value>) {
         .expect_err("a malformed provider identity must not become an executable call");
     assert!(
         matches!(&error, CoreError::Provider { code: Some(code), .. }
-        if code == "malformed_tool_call"),
+        if matches!(code.as_str(),"sdk_decode_error"|"response_item_identity_conflict")),
         "{error:?}"
     );
     assert!(!error.to_string().contains("PRIVATE_CONTENT"));
@@ -206,7 +206,7 @@ fn assert_conflict(events: Vec<Value>) {
     let error = result.expect_err("contradictory complete identities must be rejected");
     assert!(
         matches!(&error, CoreError::Provider { code: Some(code), .. }
-        if code == "tool_call_identity_conflict"),
+        if matches!(code.as_str(),"sdk_decode_error"|"response_item_identity_conflict")),
         "{error:?}"
     );
     assert!(!error.to_string().contains("PRIVATE_CONTENT"));

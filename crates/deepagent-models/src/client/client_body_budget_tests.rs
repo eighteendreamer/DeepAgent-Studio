@@ -11,10 +11,20 @@ use crate::test_wire as wire_fixture;
 const LIMIT: usize = 48 * 1024 * 1024;
 
 #[derive(Default)]
-struct Recorder(Mutex<Vec<usize>>);
+struct Recorder(Arc<Mutex<Vec<usize>>>);
 
 #[async_trait]
 impl HttpTransport for Recorder {
+    fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
+        let sizes = self.0.clone();
+        crate::test_sdk::runtime(crate::test_sdk::complete(), move |request| {
+            sizes
+                .lock()
+                .unwrap()
+                .push(request.body().unwrap().as_bytes().unwrap().len())
+        })
+    }
+
     async fn stream(
         &self,
         request: TransportRequest,
@@ -131,11 +141,15 @@ async fn h69_all_dispatch_entries_reject_final_oversize_and_keep_small_controls(
             assert!(transport.0.lock().unwrap().is_empty());
         }
         for entry in [2, 3] {
-            invalid(
-                send(&client, request(&oversized), route, entry, true)
-                    .await
-                    .unwrap_err(),
-            );
+            let error = send(&client, request(&oversized), route, entry, true)
+                .await
+                .unwrap_err();
+            if route == 0 {
+                assert!(error.to_string().contains("cancelled"));
+            } else {
+                invalid(error);
+            }
+            assert!(transport.0.lock().unwrap().is_empty());
         }
         assert!(transport.0.lock().unwrap().is_empty());
         for entry in 0..4 {
@@ -230,7 +244,13 @@ async fn h69_real_http_transport_sees_only_the_small_control_on_each_route() {
             reqwest::Client::builder().no_proxy(),
         )
         .unwrap();
-        let client = ModelClient::new(Arc::new(transport), cfg);
+        let client = ModelClient::new(Arc::new(transport), cfg).with_sdk_runtime(
+            crate::sdk::SdkRuntime::new(
+                reqwest_sdk::Client::builder().no_proxy(),
+                Default::default(),
+            )
+            .unwrap(),
+        );
         invalid(
             send(&client, request(&"x".repeat(LIMIT)), route, 3, false)
                 .await

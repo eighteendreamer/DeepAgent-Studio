@@ -10,10 +10,17 @@ use deepagent_models::{
 use serde_json::{json, Value};
 
 #[derive(Default)]
-struct Recorder(Mutex<Vec<Value>>);
+struct Recorder(Arc<Mutex<Vec<Value>>>);
 
 #[async_trait]
 impl HttpTransport for Recorder {
+    fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        sdk_capture::runtime(sdk_capture::complete(), move |request| {
+            requests.lock().unwrap().push(sdk_capture::body(request))
+        })
+    }
+
     async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
         self.0
             .lock()
@@ -97,3 +104,6 @@ async fn forced_function_disables_parallel_calls_without_changing_choice_or_tool
         }
     }
 }
+
+#[path = "support/sdk_capture.rs"]
+mod sdk_capture;

@@ -12,11 +12,18 @@ use deepagent_models::{ModelClient, ModelConfig, ReasoningEffort, ResponseReques
 
 #[derive(Default)]
 struct RecordingTransport {
-    requests: Mutex<Vec<serde_json::Value>>,
+    requests: Arc<Mutex<Vec<serde_json::Value>>>,
 }
 
 #[async_trait]
 impl HttpTransport for RecordingTransport {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        sdk_capture::runtime(sdk_capture::complete(), move |r| {
+            requests.lock().unwrap().push(sdk_capture::body(r))
+        })
+    }
+
     async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
         let sink: &mut dyn EventSink = &mut sequence_fixture::sink(sink);
         self.requests
@@ -180,3 +187,6 @@ async fn audit_documented_responses_parameter_boundaries_reach_transport() {
     assert_eq!(requests[1]["top_p"], 1.0);
     assert_eq!(requests[1]["top_logprobs"], 20);
 }
+
+#[path = "support/sdk_capture.rs"]
+mod sdk_capture;

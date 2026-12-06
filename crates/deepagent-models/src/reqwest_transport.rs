@@ -22,6 +22,8 @@ pub struct ReqwestTransport {
     client: reqwest::Client,
     timeouts: TransportTimeouts,
     sensitive_headers_guarded: bool,
+    sdk_default_policy: bool,
+    sdk_runtime: std::sync::OnceLock<std::result::Result<crate::sdk::SdkRuntime, String>>,
 }
 
 /// Flatten a reqwest error with its full source chain into one line.
@@ -41,19 +43,9 @@ fn format_request_error(error: &reqwest::Error) -> String {
     text
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct TransportTimeouts {
-    pub connect: Duration,
-    /// Time allowed for response headers, within the non-streaming total budget.
-    pub first_byte: Duration,
-    /// Maximum wait for the next response body chunk, reset by each chunk.
-    pub idle: Duration,
-    /// GET lifetime (also capped at 30s), or POST response headers/error body.
-    /// Successful SSE bodies use `idle` and cancellation, not this stopwatch.
-    pub total: Duration,
-}
+pub use crate::transport::TransportTimeouts;
 
-pub(crate) const MAX_PROVIDER_ERROR_BODY_BYTES: usize = 64 * 1024;
+pub(crate) use crate::transport::MAX_PROVIDER_ERROR_BODY_BYTES;
 const MAX_GET_BODY_BYTES: usize = 16 * 1024 * 1024;
 const GET_TOTAL_TIMEOUT_CAP: Duration = Duration::from_secs(30);
 // Extending model generation waits must not extend Files API operations.
@@ -65,20 +57,6 @@ struct FileUploadResponse {
     expires_at: Option<i64>,
 }
 
-impl Default for TransportTimeouts {
-    fn default() -> Self {
-        Self {
-            connect: Duration::from_secs(15),
-            // Allow headers to use the existing finite preparation budget.
-            // GET requests retain their separate 30s cap.
-            first_byte: Duration::from_secs(300),
-            // Reference agent's idle budget, not a successful stream lifetime.
-            idle: Duration::from_secs(300),
-            total: Duration::from_secs(300),
-        }
-    }
-}
-
 impl Default for ReqwestTransport {
     fn default() -> Self {
         Self::new()
@@ -88,8 +66,10 @@ impl Default for ReqwestTransport {
 impl ReqwestTransport {
     /// Build a transport with a fresh client.
     pub fn new() -> Self {
-        Self::with_client_builder(reqwest::Client::builder())
-            .expect("reqwest client with valid timeout configuration")
+        let mut transport = Self::with_client_builder(reqwest::Client::builder())
+            .expect("reqwest client with valid timeout configuration");
+        transport.sdk_default_policy = true;
+        transport
     }
 
     /// Preserve proxy/TLS/pool settings while enforcing same-origin redirects.
@@ -118,6 +98,8 @@ impl ReqwestTransport {
             client,
             timeouts,
             sensitive_headers_guarded: true,
+            sdk_default_policy: false,
+            sdk_runtime: std::sync::OnceLock::new(),
         })
     }
 
@@ -130,17 +112,34 @@ impl ReqwestTransport {
             client,
             timeouts: TransportTimeouts::default(),
             sensitive_headers_guarded: false,
+            sdk_default_policy: false,
+            sdk_runtime: std::sync::OnceLock::new(),
         }
     }
 
     pub fn with_timeouts(mut self, timeouts: TransportTimeouts) -> Self {
         self.timeouts = timeouts;
+        self.sdk_runtime = std::sync::OnceLock::new();
         self
     }
 }
 
 #[async_trait]
 impl HttpTransport for ReqwestTransport {
+    fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
+        if !self.sdk_default_policy {
+            return Err(CoreError::invalid("legacy reqwest client policy cannot be transferred to the SDK; supply with_sdk_runtime"));
+        }
+        self.sdk_runtime
+            .get_or_init(|| {
+                crate::sdk::SdkRuntime::new(reqwest_sdk::Client::builder(), self.timeouts)
+                    .map_err(|_| "SDK HTTP client configuration failed".into())
+            })
+            .as_ref()
+            .cloned()
+            .map_err(CoreError::invalid)
+    }
+
     fn supports_file_upload(&self) -> bool {
         true
     }
@@ -725,53 +724,7 @@ fn provider_response_metadata(response: &reqwest::Response) -> (Option<u64>, Opt
     (retry_after_ms, request_id)
 }
 
-pub(crate) fn parse_retry_after_ms(value: &str) -> Option<u64> {
-    let value = value.trim();
-    if let Ok(seconds) = value.parse::<u64>() {
-        return seconds.checked_mul(1_000).filter(|delay| *delay > 0);
-    }
-
-    let deadline = parse_http_date(value)?;
-    let remaining = (deadline - time::OffsetDateTime::now_utc()).whole_milliseconds();
-    u64::try_from(remaining).ok().filter(|delay| *delay > 0)
-}
-
-fn parse_http_date(value: &str) -> Option<time::OffsetDateTime> {
-    let imf_fixdate = time::macros::format_description!(
-        "[weekday repr:short], [day] [month repr:short] [year padding:none] [hour]:[minute]:[second] GMT"
-    );
-    let obsolete_rfc850 = time::macros::format_description!(
-        "[weekday repr:long], [day]-[month repr:short]-[year repr:last_two] [hour]:[minute]:[second] GMT"
-    );
-    let obsolete_asctime = time::macros::format_description!(
-        "[weekday repr:short] [month repr:short] [day padding:space] [hour]:[minute]:[second] [year padding:none]"
-    );
-
-    for format in [imf_fixdate, obsolete_rfc850, obsolete_asctime] {
-        let mut parsed = time::parsing::Parsed::new();
-        let Ok(remaining) = parsed.parse_items(value.as_bytes(), format) else {
-            continue;
-        };
-        if !remaining.is_empty() {
-            continue;
-        }
-        if let Some(year) = parsed
-            .year()
-            .or_else(|| parsed.year_last_two().map(i32::from))
-        {
-            let century = match year {
-                0..=68 => 2_000,
-                69..=99 => 1_900,
-                _ => 0,
-            };
-            parsed.set_year(year + century);
-        }
-        if let Ok(deadline) = time::PrimitiveDateTime::try_from(parsed) {
-            return Some(deadline.assume_utc());
-        }
-    }
-    None
-}
+pub(crate) use crate::transport::parse_retry_after_ms;
 
 #[derive(Debug)]
 struct InvalidUtf8Prefix {

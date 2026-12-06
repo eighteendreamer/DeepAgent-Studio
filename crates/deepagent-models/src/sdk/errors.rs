@@ -26,10 +26,8 @@ fn oversized(context: &Context) -> Option<CoreError> {
         )
     };
     if request_too_large {
-        Some(local(
-            context,
-            "sdk_request_too_large",
-            "model request byte budget exceeded",
+        Some(CoreError::invalid(
+            "request_body_too_large: model request exceeds 48 MiB; reduce input before retrying",
         ))
     } else if too_large {
         Some(local(
@@ -72,7 +70,32 @@ pub(super) fn openai(error: OpenAIError, context: &Context) -> CoreError {
             local(context, "sdk_timeout", "SDK request timed out")
         }
         OpenAIError::Reqwest(_) => local(context, "sdk_connection_error", "SDK connection failed"),
-        OpenAIError::JSONDeserialize(..) | OpenAIError::StreamError(_) => {
+        OpenAIError::JSONDeserialize(error, _) => {
+            // Only SDK-generated missing-field diagnostics are safe to expose.
+            // Serde's invalid-value and unknown-variant messages may contain provider text.
+            let text = error.to_string();
+            let detail = text
+                .strip_prefix("missing field `")
+                .and_then(|s| s.split_once('`'))
+                .map(|(field, _)| field)
+                .filter(|field| {
+                    !field.is_empty()
+                        && field.len() <= 64
+                        && field.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+                })
+                .filter(|field| {
+                    let state = context.lock().unwrap();
+                    state.secret.is_empty() || !field.contains(state.secret.as_str())
+                });
+            let message = match detail {
+                Some(field) => {
+                    format!("SDK response decoding failed: missing required field {field}")
+                }
+                None => "SDK response decoding failed".into(),
+            };
+            local(context, "sdk_decode_error", &message)
+        }
+        OpenAIError::StreamError(_) => {
             local(context, "sdk_decode_error", "SDK response decoding failed")
         }
         _ => local(context, "sdk_request_error", "SDK request failed"),

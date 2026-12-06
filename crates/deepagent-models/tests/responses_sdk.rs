@@ -42,7 +42,7 @@ fn standard_request_round_trips_through_sdk_without_implicit_defaults() {
 }
 
 #[test]
-fn deepseek_extensions_keep_content_and_identity_instead_of_sdk_item_references() {
+fn sdk_items_keep_content_and_identity_without_nonstandard_overlays() {
     let mut request = ResponseRequest::from_response_items(
         "fixture",
         None,
@@ -65,7 +65,7 @@ fn deepseek_extensions_keep_content_and_identity_instead_of_sdk_item_references(
             Item::WebSearchCall {
                 id: "search-1".into(),
                 status: "completed".into(),
-                action: Some(json!({"type":"provider_search","extension":true})),
+                action: Some(json!({"type":"search","query":"synthetic"})),
             },
             Item::ToolSearchCall {
                 id: Some("discovery-1".into()),
@@ -79,7 +79,9 @@ fn deepseek_extensions_keep_content_and_identity_instead_of_sdk_item_references(
                 call_id: Some("discovery-call".into()),
                 status: "completed".into(),
                 execution: ToolSearchExecution::Client,
-                tools: vec![json!({"type":"function","name":"read_file","extension":true})],
+                tools: vec![
+                    json!({"type":"function","name":"read_file","description":"read","parameters":{"type":"object"}}),
+                ],
             },
             Item::Message {
                 role: "user".into(),
@@ -94,20 +96,20 @@ fn deepseek_extensions_keep_content_and_identity_instead_of_sdk_item_references(
     let value = serde_json::to_value(request).unwrap();
     assert_eq!(
         value["input"][0],
-        json!({"type":"reasoning","id":"reasoning-1",
+        json!({"type":"reasoning","id":"reasoning-1","summary":[],
         "content":[{"type":"reasoning_text","text":"retained reasoning"}]})
     );
     assert_eq!(
         value["input"][1],
         json!({"type":"custom_tool_call","call_id":"patch-1","name":"apply_patch","input":"*** patch"})
     );
-    assert_eq!(value["input"][3]["action"]["extension"], true);
+    assert_eq!(value["input"][3]["action"]["query"], "synthetic");
     assert_eq!(value["input"][4]["id"], "discovery-1");
     assert_eq!(value["input"][4]["arguments"]["query"], "fixture");
-    assert_eq!(value["input"][5]["tools"][0]["extension"], true);
+    assert_eq!(value["input"][5]["tools"][0]["name"], "read_file");
     assert_eq!(
         value["tools"],
-        json!([{"type":"custom","name":"apply_patch"}])
+        json!([{"type":"custom","name":"apply_patch","description":"Apply patch","format":{"type":"text"}}])
     );
     assert_eq!(value["user"], "fixture-user");
     assert!(value.get("safety_identifier").is_none());

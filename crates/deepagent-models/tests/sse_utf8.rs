@@ -126,13 +126,19 @@ async fn h257_invalid_bytes_preserve_valid_prefix_and_absolute_offset_across_htt
                     ] {
                         let (result, observed) = observe(mode, cancel_aware, chunks).await;
                         let error = result.unwrap_err();
-                        assert!(matches!(error, CoreError::Serialization(_)), "{error}");
-                        assert!(
-                            error
-                                .to_string()
-                                .contains(&format!("invalid UTF-8 at byte {offset} ")),
-                            "{mode:?}: {error}"
-                        );
+                        if mode == WireMode::Responses {
+                            assert!(
+                                matches!(&error,CoreError::Provider{code:Some(code),..} if code=="sdk_decode_error")
+                            );
+                        } else {
+                            assert!(matches!(error, CoreError::Serialization(_)), "{error}");
+                            assert!(
+                                error
+                                    .to_string()
+                                    .contains(&format!("invalid UTF-8 at byte {offset} ")),
+                                "{mode:?}: {error}"
+                            );
+                        }
                         assert_eq!(
                             classify_model_error(&error),
                             ModelFailureKind::InvalidRequest
@@ -156,14 +162,20 @@ async fn h257_eof_rejects_each_incomplete_tail_without_fabricating_a_terminal() 
                 wire.extend(&tail);
                 let (result, observed) = observe(mode, cancel_aware, vec![wire]).await;
                 let error = result.unwrap_err();
-                assert!(matches!(error, CoreError::Serialization(_)), "{error}");
-                assert!(
-                    error.to_string().contains(&format!(
-                        "incomplete UTF-8 sequence ({} trailing bytes)",
-                        tail.len()
-                    )),
-                    "{error}"
-                );
+                if mode == WireMode::Responses {
+                    assert!(
+                        matches!(&error,CoreError::Provider{code:Some(code),..} if code=="sdk_decode_error")
+                    );
+                } else {
+                    assert!(matches!(error, CoreError::Serialization(_)), "{error}");
+                    assert!(
+                        error.to_string().contains(&format!(
+                            "incomplete UTF-8 sequence ({} trailing bytes)",
+                            tail.len()
+                        )),
+                        "{error}"
+                    );
+                }
                 assert_eq!(observed.text(), "before|é中🙂");
                 observed.assert_no_terminal_or_generated_usage(mode);
             }

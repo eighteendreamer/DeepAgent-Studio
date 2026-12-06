@@ -8,9 +8,10 @@ DeepAgent 的 SDK HTTP 边界执行。不要把此目录加入应用 workspace �
 | SDK | 来源 | 锁定 commit | 版本 |
 | --- | --- | --- | --- |
 | async-openai / macros | https://github.com/64bit/async-openai | `e4daebb3ef3f4b89df9fbab5fb319bff077dcfce` | 0.43.0 / 0.3.0 |
+| eventsource-stream | https://github.com/jpopesculian/eventsource-stream | 发布包对应 `3d46f1c758f9ee4681e9da0427556d24c53f9c01`；包 SHA256 见下 | 0.2.3 |
 | anthropic-sdk-rs | https://github.com/Haleclipse/anthropic-sdk-rs | `16dc3e424e7c5041bcc952ebb54d9ec4b2b1ced7` | 0.74.0 |
 
-两者都是社区 SDK。snapshot 使用锁定的上游源码；变化按下表登记，并生成
+两个 SDK 都由社区维护。eventsource-stream 是 async-openai 使用的社区 SSE 依赖，原作者 Julian Popescu，许可证 MIT OR Apache-2.0，保留发布包中的 Cargo/README 声明。snapshot 使用锁定的上游源码；变化按下表登记，并生成
 `patches/*.patch`，避免从数万行第三方代码中猜本地修改。
 
 | 本地变化 | P0 缺口 | 测试/删除条件 |
@@ -20,6 +21,10 @@ DeepAgent 的 SDK HTTP 边界执行。不要把此目录加入应用 workspace �
 | O 解码错误不存储/记录响应原文 | E2，SDK 自己会输出正文 | malformed/secret 回归；上游提供安全诊断后删除 |
 | O 5xx 也优先按 SDK WrappedError 解码，无 JSON 时只保留安全通用原因 | E3，原 SDK 把 5xx JSON 全文塞进 message，丢 code/type | P0 5xx 回归已更新为保留 code；上游修复后删除 |
 | A HttpMiddleware 新增默认恒等 `map_response(Response)`，SDK 发送后、错误/流解码前调用 | E2，原 hook 只有共享引用，无法给 chunked 错误体加字节限额 | P1 三协议 chunked 错误体限额测试；上游提供 owned response hook 后删除。hook 不解析/修改 SSE |
+| eventsource-stream 的 BOM 边界、末尾 CR、非法 UTF-8 提前终止并保留已解码前缀 | P2 E6：sse_http_framing 复现 BOM panic 及 CR-only EOF 丢帧；源码 UTF8 分支会将确定非法字节一直缓冲到 EOF | 保留原 SDK 依赖解析器，仅修上述边界；真实 HTTP framing/UTF8 回归。上游修复并通过相同测试后删除本地依赖。原 manifest 的 dev-only HTTP/examples 依赖未携带，runtime 依赖保持上游定义 |
+| O CustomToolCall 的历史输入允许缺 `id`，序列化空 `id` 时省略；保留必填 call_id/name/input | P2 E5，历史 DTO 只存 call_id，SDK 同一类型同时承担输入/输出；不能伪造 provider item id | responses_sdk_http 的 custom/reasoning 历史请求；上游提供可选输入 id 或独立 input 类型后删除。宿主仍验证调用身份及增量 item_id |
+| O CreateResponse 新增可选 legacy `user`；不转成 safety_identifier/cache key | P2 E5，已有 ResponseDefaults/ResponseRequest 提供显式 user，SDK 未提供同义字段 | responses_sdk_http 显式 user/cache/sampling 测试；上游提供后删除，或经授权移除旧配置后删除。仅显式配置时发送 |
+| O ToolSearchOutputItemParam 使用独立 ToolSearchOutputStatus，补 `failed`，同步 From 转换 | P2 E5，现有 tool_search_output(call_id, ok=false) 持久化失败状态，而 SDK 仅提供三种输入状态 | responses_sdk_http 客户端发现失败历史回放；上游补齐该输入状态后删除。没有扩大普通 message/function 状态枚举 |
 | 两个根 workspace 仅列实际携带的 runtime packages；移除未携带的显式test/example target声明 | 打包边界 | 不涉及协议；升级时重新生成 |
 
 应用只通过原生 `Responses::create_stream`、`Chat::create_stream`、
@@ -29,12 +34,17 @@ SDK 序列化、SSE 拆帧、类型解析保持唯一。SDK 本地变化不可�
 可复核原始 commit 并重新生成变更清单：
 
 ```powershell
-python vendor/model-sdks/audit-sources.py --openai-source <上游Git检出目录> --anthropic-source <上游Git检出目录>
+python vendor/model-sdks/audit-sources.py --openai-source <上游Git检出目录> --anthropic-source <上游Git检出目录> --eventsource-crate <eventsource-stream-0.2.3.crate>
 ```
 
 脚本用 `git archive <固定SHA>` 比对本目录所有携带的源码、manifest、README 和许可证，
-不会写入参考检出。P1 初次核对 O 269 个文件、A 87 个文件；SDK 内部 Rust 变化分别在
-3 个文件和 2 个文件，另有 workspace manifest 的打包调整。
+不会写入参考检出。P1 初次核对 O 269 个文件、A 87 个文件；SDK 内部 Rust 变化在 P1 分别为
+3 个文件和 2 个文件；P2 另修改 Responses 类型及其 From 转换，详见再生成的补丁，另有 workspace manifest 的打包调整。
 
 升级 SDK 时：先用相同 HTTP 夹具复现缺口 → 比较上游支持 → 删除已覆盖的本地变化 →
 重新审查许可证、commit、差异和请求次数。不可自动跟随 main、未经测试覆盖本地改动。
+
+P2 的 eventsource-stream 从已锁定的 crates.io 发布包复制 runtime 源码，SHA256 为
+`74fef4569247a5f429d9156b9d0a2599914385dd189c539334c625d8099d90ab`；
+审计脚本先验证压缩包 hash，再逐文件比对并生成独立补丁。应用不预处理 BOM、UTF8 或 CR，
+也没有新建 SSE parser。需要与两个 SDK 一起运行完整审计；不提供第三个参数会明确提示未审计该依赖。

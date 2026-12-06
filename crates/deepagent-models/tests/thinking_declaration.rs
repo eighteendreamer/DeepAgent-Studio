@@ -12,10 +12,17 @@ use deepagent_models::{
 use serde_json::{json, Value};
 
 #[derive(Default)]
-struct Capture(Mutex<Vec<Value>>);
+struct Capture(Arc<Mutex<Vec<Value>>>);
 
 #[async_trait]
 impl HttpTransport for Capture {
+    fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        sdk_capture::runtime(vec![], move |request| {
+            requests.lock().unwrap().push(sdk_capture::body(request))
+        })
+    }
+
     async fn get_json(&self, _: &str, _: &str) -> Result<String> {
         unreachable!("no discovery is required for a declared model")
     }
@@ -127,7 +134,7 @@ async fn thinking_declaration_maps_wire_values_on_every_protocol_and_cancel_entr
             let (client, transport) = client(
                 mode,
                 json!({
-                    "reasoning_efforts": {"off":null,"low":"low","max":"ultra"}
+                    "reasoning_efforts": {"off":null,"low":"low","max":"high"}
                 }),
             );
             let request = ResponseRequest::new("declared-model", vec![Message::user("fixture")])
@@ -146,7 +153,7 @@ async fn thinking_declaration_maps_wire_values_on_every_protocol_and_cancel_entr
                 WireMode::ChatCompletions => &requests[0]["reasoning_effort"],
                 WireMode::Messages => &requests[0]["output_config"]["effort"],
             };
-            assert_eq!(wire, "ultra", "{mode:?} cancelled={cancelled}");
+            assert_eq!(wire, "high", "{mode:?} cancelled={cancelled}");
         }
     }
 }
@@ -160,7 +167,7 @@ async fn thinking_declaration_rejects_unoffered_levels_before_transport() {
     ] {
         for declaration in [
             json!({"reasoning_efforts":false}),
-            json!({"reasoning_efforts":{"off":null,"max":"ultra"}}),
+            json!({"reasoning_efforts":{"off":null,"max":"high"}}),
         ] {
             let (client, transport) = client(mode, declaration);
             let error = client
@@ -185,11 +192,11 @@ async fn declared_default_uses_the_same_wire_mapping_as_an_explicit_choice() {
         WireMode::ChatCompletions,
         WireMode::Messages,
     ] {
-        for (default, expected) in [("max", json!("ultra")), ("off", Value::Null)] {
+        for (default, expected) in [("max", json!("high")), ("off", Value::Null)] {
             let (client, transport) = client(
                 mode,
                 json!({
-                    "reasoning_efforts":{"off":null,"max":"ultra"}, "reasoning_default":default
+                    "reasoning_efforts":{"off":null,"max":"high"}, "reasoning_default":default
                 }),
             );
             let _ = client
@@ -211,9 +218,9 @@ async fn declared_default_uses_the_same_wire_mapping_as_an_explicit_choice() {
             }
         }
     }
-    for default in [json!("high"), json!("ultra"), Value::Null] {
+    for default in [json!("high"), json!("high"), Value::Null] {
         assert!(ThinkingCapabilities::from_registry_json(&json!({
-            "reasoning_efforts":{"max":"ultra"},"reasoning_default":default
+            "reasoning_efforts":{"max":"high"},"reasoning_default":default
         }))
         .is_err());
     }
@@ -253,7 +260,7 @@ async fn provider_defaults_ignore_global_fallback_and_match_the_wire_on_all_prot
             let mut capability = ModelCapabilityResolver::new().resolve_model_id("declared-model");
             capability.thinking = Some(
                 ThinkingCapabilities::from_registry_json(&if declared_default {
-                    json!({"reasoning_efforts":{"low":"light"}})
+                    json!({"reasoning_efforts":{"low":"low"}})
                 } else {
                     json!({"reasoning_efforts":false})
                 })
@@ -301,7 +308,7 @@ async fn provider_defaults_ignore_global_fallback_and_match_the_wire_on_all_prot
             assert_eq!(
                 wire,
                 &if declared_default {
-                    json!("light")
+                    json!("low")
                 } else {
                     Value::Null
                 },
@@ -320,7 +327,7 @@ fn thinking_declaration_rejects_empty_null_and_invalid_maps() {
         json!({"off":null}),
         json!({"low":null}),
         json!({"max":""}),
-        json!({"ultra":"ultra"}),
+        json!({"unsupported-level":"high"}),
     ] {
         assert!(
             ThinkingCapabilities::from_registry_json(&json!({"reasoning_efforts":efforts}))
@@ -531,4 +538,23 @@ async fn h029_messages_budget_choices_match_the_actual_request_budgets() {
         );
         assert!(requests[0].get("output_config").is_none());
     }
+}
+
+#[path = "support/sdk_capture.rs"]
+mod sdk_capture;
+
+#[tokio::test]
+async fn responses_sdk_rejects_unsupported_wire_effort_before_http() {
+    let (client, transport) = client(
+        WireMode::Responses,
+        json!({"reasoning_efforts":{"max":"ultra"}}),
+    );
+    let result = client
+        .stream_response(
+            ResponseRequest::new("declared-model", vec![Message::user("synthetic")])
+                .with_reasoning_effort(ReasoningEffort::Max),
+        )
+        .await;
+    assert!(result.is_err());
+    assert!(transport.0.lock().unwrap().is_empty());
 }

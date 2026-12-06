@@ -2930,7 +2930,7 @@ impl ModelAgent {
             if let Some(observer) = &self.tool_schema_observer {
                 let schemas = self
                     .client
-                    .project_tool_schemas(&request.model, &request.tools);
+                    .project_tool_schemas(&request.model, &request.tools)?;
                 observer(&request.tools, &schemas)?;
             }
             self.report_preparation(

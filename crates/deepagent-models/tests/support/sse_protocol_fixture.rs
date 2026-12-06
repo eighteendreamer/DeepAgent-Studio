@@ -58,9 +58,9 @@ pub fn finish(mode: WireMode, text: &str, sequence: usize) -> Vec<String> {
         "sequence_number":sequence,"response":{
             "id":"h30-response","object":"response","created_at":1,
             "model":"deepseek-v4-flash","status":"completed",
-            "output":[{"type":"message","id":"h30-output","role":"assistant",
+            "output":[{"type":"message","id":"h30-output","role":"assistant","status":"completed",
                 "content":[{"type":"output_text","text":text,"annotations":[]}]}],
-            "usage":{"input_tokens":9,"output_tokens":2,"total_tokens":11}
+            "usage":{"input_tokens":9,"output_tokens":2,"total_tokens":11,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}}
         }})],
         WireMode::ChatCompletions => vec![
             json!({"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}),

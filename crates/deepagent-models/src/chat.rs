@@ -839,7 +839,7 @@ impl Response {
     }
 }
 
-fn parse_function_arguments(raw: &str) -> serde_json::Value {
+pub(crate) fn parse_function_arguments(raw: &str) -> serde_json::Value {
     let args = if raw.trim().is_empty() {
         "{}"
     } else {
@@ -969,7 +969,7 @@ mod tests {
         assert_eq!(image["type"], "input_image");
         assert_eq!(image["file_id"], "file-api-fixture");
         assert!(image.get("image_url").is_none());
-        assert!(image.get("detail").is_none());
+        assert_eq!(image["detail"], "auto");
         assert!(!serde_json::to_string(&wire)
             .unwrap()
             .contains("PRIVATE_SYNTHETIC_BYTES"));

@@ -24,8 +24,8 @@ impl WireCodec for ChatCompletionsCodec {
         .await
     }
 
-    fn decoder(&self) -> Box<dyn StreamDecoder> {
-        Box::new(crate::ChatCompletionAccumulator::new())
+    fn decoder(&self) -> Result<Box<dyn StreamDecoder>> {
+        Ok(Box::new(crate::ChatCompletionAccumulator::new()))
     }
 
     fn validate_image_role(&self, role: &str) -> Result<()> {
@@ -55,8 +55,12 @@ impl WireCodec for ChatCompletionsCodec {
         "chat_completions"
     }
 
-    fn project_tools(&self, _client: &ModelClient, tools: &[ToolSchema]) -> Vec<serde_json::Value> {
-        crate::chat_completions::chat_tools_to_wire(tools)
+    fn project_tools(
+        &self,
+        _client: &ModelClient,
+        tools: &[ToolSchema],
+    ) -> Result<Vec<serde_json::Value>> {
+        Ok(crate::chat_completions::chat_tools_to_wire(tools))
     }
 
     fn encode_body(&self, client: &ModelClient, request: ResponseRequest) -> Result<String> {

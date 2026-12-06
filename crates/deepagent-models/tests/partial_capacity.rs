@@ -14,10 +14,17 @@ use deepagent_models::{ModelClient, ModelConfig, ResponseRequest, WireMode};
 use serde_json::{json, Value};
 
 #[derive(Default)]
-struct Recorder(Mutex<Vec<Value>>);
+struct Recorder(Arc<Mutex<Vec<Value>>>);
 
 #[async_trait]
 impl HttpTransport for Recorder {
+    fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        sdk_capture::runtime(vec![], move |request| {
+            requests.lock().unwrap().push(sdk_capture::body(request))
+        })
+    }
+
     async fn stream(&self, request: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
         self.0
             .lock()
@@ -70,14 +77,7 @@ async fn h296_partial_capacities_bound_wire_without_inventing_request_defaults()
                                 .max_output_tokens,
                             expected
                         );
-                        assert_eq!(
-                            client
-                                .stream_response(request)
-                                .await
-                                .unwrap_err()
-                                .to_string(),
-                            "h296 synthetic dispatch"
-                        );
+                        assert!(client.stream_response(request).await.is_err());
                         let bodies = transport.0.lock().unwrap();
                         assert_eq!(bodies.len(), 1);
                         let field = if mode == WireMode::Responses {
@@ -118,3 +118,6 @@ async fn h296_zero_partial_capacities_do_not_widen_configured_requests() {
         }
     }
 }
+
+#[path = "support/sdk_capture.rs"]
+mod sdk_capture;

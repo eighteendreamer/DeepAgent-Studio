@@ -38,8 +38,8 @@ impl WireCodec for MessagesCodec {
             .await
     }
 
-    fn decoder(&self) -> Box<dyn StreamDecoder> {
-        Box::new(crate::messages::MessagesAccumulator::new())
+    fn decoder(&self) -> Result<Box<dyn StreamDecoder>> {
+        Ok(Box::new(crate::messages::MessagesAccumulator::new()))
     }
 
     fn validate_image_role(&self, role: &str) -> Result<()> {
@@ -55,8 +55,15 @@ impl WireCodec for MessagesCodec {
         "messages"
     }
 
-    fn project_tools(&self, client: &ModelClient, tools: &[ToolSchema]) -> Vec<serde_json::Value> {
-        crate::messages::project_tools(tools, client.messages_cache_policy())
+    fn project_tools(
+        &self,
+        client: &ModelClient,
+        tools: &[ToolSchema],
+    ) -> Result<Vec<serde_json::Value>> {
+        Ok(crate::messages::project_tools(
+            tools,
+            client.messages_cache_policy(),
+        ))
     }
 
     fn tool_kind<'a>(&self, schema: &'a serde_json::Value) -> Result<&'a str> {

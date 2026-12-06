@@ -16,11 +16,18 @@ use deepagent_models::{
 
 #[derive(Default)]
 struct RecordingTransport {
-    requests: Mutex<Vec<serde_json::Value>>,
+    requests: Arc<Mutex<Vec<serde_json::Value>>>,
 }
 
 #[async_trait]
 impl HttpTransport for RecordingTransport {
+    fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        sdk_capture::runtime(sdk_capture::complete(), move |request| {
+            requests.lock().unwrap().push(sdk_capture::body(request))
+        })
+    }
+
     async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
         let sink: &mut dyn EventSink = &mut sequence_fixture::sink(sink);
         self.requests
@@ -343,3 +350,6 @@ async fn native_chat_tools_and_responses_tool_output_items_are_not_message_roles
         "tool"
     );
 }
+
+#[path = "support/sdk_capture.rs"]
+mod sdk_capture;

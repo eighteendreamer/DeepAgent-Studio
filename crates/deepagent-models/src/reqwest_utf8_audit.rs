@@ -1,4 +1,4 @@
-//! H-257: exercise the production byte decoder and real HTTP Responses path.
+//! H-257: legacy Chat byte decoder. Responses now exercises the SDK decoder in responses_sdk_http.
 
 use super::*;
 use crate::ModelFailureKind;
@@ -232,7 +232,7 @@ async fn audit_valid_split_utf8_preserves_text_and_terminal() {
             assert!(pending.is_empty());
         }
     }
-    let observation = observe_http(InputFault::Valid, false, WireMode::Responses).await;
+    let observation = observe_http(InputFault::Valid, false, WireMode::ChatCompletions).await;
     eprintln!(
         "valid UTF-8: early={} text={:?} result={:?}",
         observation.settled_before_eof, observation.text, observation.result
@@ -296,7 +296,7 @@ fn utf8_decoder_distinguishes_invalid_sequences_from_incomplete_suffixes() {
 
 #[tokio::test]
 async fn audit_invalid_utf8_is_rejected_before_eof_with_encoding_context() {
-    let observation = observe_http(InputFault::InvalidByte, false, WireMode::Responses).await;
+    let observation = observe_http(InputFault::InvalidByte, false, WireMode::ChatCompletions).await;
     let core_error = observation.result.unwrap_err();
     let error = core_error.to_string();
     eprintln!(
@@ -318,7 +318,7 @@ async fn audit_invalid_utf8_is_rejected_before_eof_with_encoding_context() {
     );
     assert!(!ModelFailureKind::InvalidRequest.retryable());
 
-    let cancelled = observe_http(InputFault::InvalidByte, true, WireMode::Responses).await;
+    let cancelled = observe_http(InputFault::InvalidByte, true, WireMode::ChatCompletions).await;
     let cancelled_error = cancelled.result.unwrap_err();
     let error = cancelled_error.to_string();
     assert!(cancelled.settled_before_eof && error.to_ascii_lowercase().contains("invalid utf-8"));
@@ -327,8 +327,12 @@ async fn audit_invalid_utf8_is_rejected_before_eof_with_encoding_context() {
 
 #[tokio::test]
 async fn incomplete_utf8_at_eof_is_reported_as_truncation_not_missing_terminal() {
-    let observation =
-        observe_http(InputFault::IncompleteCodePoint, false, WireMode::Responses).await;
+    let observation = observe_http(
+        InputFault::IncompleteCodePoint,
+        false,
+        WireMode::ChatCompletions,
+    )
+    .await;
     let core_error = observation.result.unwrap_err();
     let error = core_error.to_string();
     eprintln!(
@@ -347,7 +351,7 @@ async fn incomplete_utf8_at_eof_is_reported_as_truncation_not_missing_terminal()
 
 #[tokio::test]
 async fn incomplete_utf8_wait_remains_actually_cancellable_in_all_protocols() {
-    for mode in protocol_fixture::MODES {
+    for mode in [WireMode::ChatCompletions, WireMode::Messages] {
         let observation = observe_http(InputFault::CancelIncomplete, true, mode).await;
         let error = observation.result.unwrap_err();
         assert!(observation.settled_before_eof, "{mode:?}: {error}");

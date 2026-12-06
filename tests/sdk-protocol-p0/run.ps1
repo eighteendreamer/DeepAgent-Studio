@@ -26,14 +26,13 @@ if ($Mode -in @('All', 'Red')) {
     $resultCode = $LASTEXITCODE
     $result | Tee-Object -FilePath (Join-Path $EvidenceDirectory 'migration-red.txt')
     $text = $result -join "`n"
-    $expectedFailures = @('production_must_reject_chat_envelope_rejected_by_sdk',
-        'production_must_report_unknown_responses_instead_of_silent_success')
-    if ($resultCode -ne 101 -or $text -notmatch 'test result: FAILED\. 0 passed; 2 failed;') {
+    $expectedFailures = @('production_must_reject_chat_envelope_rejected_by_sdk')
+    if ($resultCode -ne 101 -or $text -notmatch 'test result: FAILED\. 0 passed; 1 failed;') {
         throw 'Red baseline changed or failed to execute. Inspect migration-red.txt; do not accept a compile error as a red test.'
     }
     foreach ($name in $expectedFailures) {
         if ($text -notmatch "test $name \.\.\. FAILED") { throw "Missing expected behavioral failure: $name" }
     }
-    Write-Output 'P0: both known production gaps reproduced; raw Cargo red tests still exit 101.'
+    Write-Output 'P0: remaining Chat production gap reproduced; raw Cargo red tests still exit 101.'
 }
 exit 0

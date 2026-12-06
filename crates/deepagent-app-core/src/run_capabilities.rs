@@ -582,7 +582,9 @@ mod tests {
             Arc::new(deepagent_models::MockTransport::new(Vec::<String>::new())),
             config,
         );
-        let mut wire = client.project_tool_schemas("claude-fixture", &tools);
+        let mut wire = client
+            .project_tool_schemas("claude-fixture", &tools)
+            .unwrap();
         // Exercise reordered provider schemas independently of cache policy.
         wire.tools
             .sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str()));
@@ -616,7 +618,7 @@ mod tests {
             Arc::new(deepagent_models::MockTransport::new(Vec::<String>::new())),
             deepagent_models::ModelConfig::deepseek("synthetic-placeholder"),
         );
-        let wire = client.project_tool_schemas("model", &tools);
+        let wire = client.project_tool_schemas("model", &tools).unwrap();
         recorder.record_wire_tools(&tools, &wire).unwrap();
         let events = RunStore::new(&db).events_after("h219-unit", None).unwrap();
         let saved = &events.last().unwrap().data["wireSchema"]["tools"][0];
@@ -639,7 +641,7 @@ mod tests {
             Arc::new(deepagent_models::MockTransport::new(Vec::<String>::new())),
             deepagent_models::ModelConfig::deepseek("PRIVATE_KEY_NOT_FOR_LOGS"),
         );
-        let first = client.project_tool_schemas("primary", &tools);
+        let first = client.project_tool_schemas("primary", &tools).unwrap();
         db.with_conn(|conn| conn.execute_batch("CREATE TRIGGER reject_wire BEFORE INSERT ON run_events WHEN NEW.event_type='capability_wire_snapshot' BEGIN SELECT RAISE(ABORT, 'synthetic wire write failure'); END;").map_err(|e| CoreError::Persistence(e.to_string()))).unwrap();
         assert!(recorder.record_wire_tools(&tools, &first).is_err());
         assert!(recorder.wire_state.lock().unwrap().is_none());
@@ -650,13 +652,13 @@ mod tests {
         .unwrap();
         recorder.record_wire_tools(&tools, &first).unwrap();
         recorder.record_wire_tools(&tools, &first).unwrap();
-        let fallback = client.project_tool_schemas("fallback", &tools);
+        let fallback = client.project_tool_schemas("fallback", &tools).unwrap();
         recorder.record_wire_tools(&tools, &fallback).unwrap();
         let chat = deepagent_models::ModelClient::new(
             Arc::new(deepagent_models::MockTransport::new(Vec::<String>::new())),
             deepagent_models::ModelConfig::deepseek_chat("PRIVATE_KEY_NOT_FOR_LOGS"),
         );
-        let chat = chat.project_tool_schemas("fallback", &tools);
+        let chat = chat.project_tool_schemas("fallback", &tools).unwrap();
         recorder.record_wire_tools(&tools, &chat).unwrap();
         let bad = vec![ToolSchema::function(
             "first",
@@ -664,7 +666,7 @@ mod tests {
             json!({"type":"object"}),
         )];
         assert!(recorder
-            .record_wire_tools(&bad, &client.project_tool_schemas("primary", &bad))
+            .record_wire_tools(&bad, &client.project_tool_schemas("primary", &bad).unwrap())
             .is_err());
         let events = RunStore::new(&db).events_after("h219-unit", None).unwrap();
         let wire: Vec<_> = events
@@ -699,7 +701,7 @@ mod tests {
             Arc::new(deepagent_models::MockTransport::new(Vec::<String>::new())),
             config,
         );
-        let wire = client.project_tool_schemas("declared", &tools);
+        let wire = client.project_tool_schemas("declared", &tools).unwrap();
         assert!(wire.tools.iter().all(|schema| schema.get("type").is_none()));
         recorder.record_wire_tools(&tools, &wire).unwrap();
         let events = RunStore::new(&db).events_after("h219-unit", None).unwrap();
@@ -818,7 +820,7 @@ mod tests {
                 Arc::new(deepagent_models::MockTransport::new(Vec::<String>::new())),
                 deepagent_models::ModelConfig::deepseek("synthetic-placeholder"),
             );
-            let wire = client.project_tool_schemas("primary", &tools);
+            let wire = client.project_tool_schemas("primary", &tools).unwrap();
             if previously_observed {
                 recorder.record_wire_tools(&tools, &wire).unwrap();
             }
@@ -833,7 +835,7 @@ mod tests {
                 )
                 .unwrap();
             let before = RunStore::new(&db).events_after("h219-unit", None).unwrap();
-            let fallback = client.project_tool_schemas("fallback", &tools);
+            let fallback = client.project_tool_schemas("fallback", &tools).unwrap();
             let accepted = [
                 recorder.record_wire_tools(&tools, &wire).is_ok(),
                 recorder.record_wire_tools(&tools, &fallback).is_ok(),

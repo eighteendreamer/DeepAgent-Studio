@@ -81,10 +81,17 @@ fn responses_choice_shape_and_final_reference_gate_validation_and_direct_serde()
 }
 
 #[derive(Default)]
-struct Recorder(Mutex<Vec<Value>>);
+struct Recorder(Arc<Mutex<Vec<Value>>>);
 
 #[async_trait]
 impl HttpTransport for Recorder {
+    fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        sdk_capture::runtime(vec![], move |request| {
+            requests.lock().unwrap().push(sdk_capture::body(request))
+        })
+    }
+
     async fn stream(
         &self,
         request: TransportRequest,
@@ -145,7 +152,10 @@ async fn responses_choices_are_validated_after_defaults_and_tool_projection_on_b
                 let error = result.unwrap_err();
                 let wire = transport.0.lock().unwrap();
                 if valid {
-                    assert_eq!(error.to_string(), "synthetic-dispatched");
+                    assert!(
+                        error.to_string().contains("terminal")
+                            || error.to_string() == "synthetic-dispatched"
+                    );
                     assert_eq!(wire.len(), 1);
                     assert_eq!(wire[0]["tool_choice"], choice);
                 } else {
@@ -165,7 +175,7 @@ async fn explicit_choice_overrides_invalid_default_and_chat_keeps_its_own_wire_s
     config.defaults.tool_choice = Some(json!({"type":"custom","name":"apply_patch"}));
     let client = ModelClient::new(transport.clone(), config);
     let result = client.stream_response(request(json!("auto"), vec![])).await;
-    assert_eq!(result.unwrap_err().to_string(), "synthetic-dispatched");
+    assert!(result.is_err());
     assert_eq!(transport.0.lock().unwrap()[0]["tool_choice"], "auto");
 
     let choice = json!({"type":"function","function":{"name":"read_file"}});
@@ -175,3 +185,6 @@ async fn explicit_choice_overrides_invalid_default_and_chat_keeps_its_own_wire_s
         .with_tool_choice(choice.clone());
     assert_eq!(serde_json::to_value(chat).unwrap()["tool_choice"], choice);
 }
+
+#[path = "support/sdk_capture.rs"]
+mod sdk_capture;

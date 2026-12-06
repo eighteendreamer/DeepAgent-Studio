@@ -33,7 +33,7 @@ fn identical_wire_audit_reuses_projection_but_keeps_live_durability_barrier() {
             Arc::new(deepagent_models::MockTransport::new(Vec::<String>::new())),
             deepagent_models::ModelConfig::deepseek("synthetic").with_wire_mode(mode),
         );
-        let wire = client.project_tool_schemas("primary", &tools);
+        let wire = client.project_tool_schemas("primary", &tools).unwrap();
         recorder.record_wire_tools(&tools, &wire).unwrap();
         HASH_CALLS.with(|calls| calls.set(0));
         recorder.record_wire_tools(&tools, &wire).unwrap();
@@ -78,7 +78,7 @@ fn concurrent_wire_audit_computes_one_projection_and_publishes_one_generation() 
                     Arc::new(deepagent_models::MockTransport::new(Vec::<String>::new())),
                     deepagent_models::ModelConfig::deepseek("synthetic"),
                 );
-                let wire = client.project_tool_schemas("primary", &tools);
+                let wire = client.project_tool_schemas("primary", &tools).unwrap();
                 HASH_CALLS.with(|calls| calls.set(0));
                 barrier.wait();
                 recorder.record_wire_tools(&tools, &wire).unwrap();
@@ -118,7 +118,7 @@ fn projection_reuse_refreshes_tool_order_route_and_exact_wire_schema() {
         Arc::new(deepagent_models::MockTransport::new(Vec::<String>::new())),
         deepagent_models::ModelConfig::deepseek("synthetic"),
     );
-    let mut wire = client.project_tool_schemas("primary", &tools);
+    let mut wire = client.project_tool_schemas("primary", &tools).unwrap();
     recorder.record_wire_tools(&tools, &wire).unwrap();
     wire.tools[0]["description"] = json!("provider projection changed");
     recorder.record_wire_tools(&tools, &wire).unwrap();
@@ -131,7 +131,10 @@ fn projection_reuse_refreshes_tool_order_route_and_exact_wire_schema() {
         deepagent_models::ModelConfig::deepseek_chat("synthetic"),
     );
     recorder
-        .record_wire_tools(&reversed, &chat.project_tool_schemas("other", &reversed))
+        .record_wire_tools(
+            &reversed,
+            &chat.project_tool_schemas("other", &reversed).unwrap(),
+        )
         .unwrap();
     let events = RunStore::new(&db).events_after("h219-unit", None).unwrap();
     let model = events
@@ -168,7 +171,7 @@ fn cached_projection_rejects_independent_writer_and_retries_after_read_failure()
             Arc::new(deepagent_models::MockTransport::new(Vec::<String>::new())),
             deepagent_models::ModelConfig::deepseek("synthetic"),
         );
-        let wire = client.project_tool_schemas("primary", &tools);
+        let wire = client.project_tool_schemas("primary", &tools).unwrap();
         let record = || {
             if wire_audit {
                 recorder.record_wire_tools(&tools, &wire)
@@ -234,7 +237,7 @@ fn cached_schema_still_rejects_mutated_and_duplicate_source_definitions() {
         Arc::new(deepagent_models::MockTransport::new(Vec::<String>::new())),
         deepagent_models::ModelConfig::deepseek("synthetic"),
     );
-    let wire = client.project_tool_schemas("primary", &tools);
+    let wire = client.project_tool_schemas("primary", &tools).unwrap();
     recorder.record_wire_tools(&tools, &wire).unwrap();
     let before = RunStore::new(&db).events_after("h219-unit", None).unwrap();
     for field in ["kind", "name", "description", "parameters", "duplicate"] {
@@ -303,7 +306,7 @@ fn capability_projection_latency_probe() {
         Arc::new(deepagent_models::MockTransport::new(Vec::<String>::new())),
         deepagent_models::ModelConfig::deepseek("synthetic"),
     );
-    let wire = client.project_tool_schemas("primary", &tools);
+    let wire = client.project_tool_schemas("primary", &tools).unwrap();
     for (name, wire_audit) in [("model", false), ("wire", true)] {
         HASH_CALLS.with(|calls| calls.set(0));
         let started = std::time::Instant::now();

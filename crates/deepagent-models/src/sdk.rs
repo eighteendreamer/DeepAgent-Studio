@@ -9,7 +9,7 @@ use deepagent_core::error::{CoreError, Result};
 use deepagent_tools::ToolExecutionContext;
 use futures::{Stream, StreamExt};
 
-use crate::{ModelClient, TransportTimeouts, WireMode};
+use crate::{ModelClient, WireMode};
 pub use http::SdkRuntime;
 
 /// Already-typed protocol request. SDK serialization is the only wire encoder here.
@@ -41,9 +41,32 @@ type EventStream = Pin<Box<dyn Stream<Item = Result<SdkEvent>> + Send>>;
 pub struct SdkStream {
     stream: Option<EventStream>,
     execution: ToolExecutionContext,
+    context: http::Context,
 }
 
 impl SdkStream {
+    /// SDK decoding and host semantic validation share the same safe HTTP metadata.
+    pub(crate) fn contextualize(&self, error: CoreError) -> CoreError {
+        match error {
+            CoreError::Provider {
+                status,
+                code,
+                message,
+                retry_after_ms,
+                request_id,
+            } => {
+                let context = self.context.lock().unwrap();
+                CoreError::provider_with_metadata(
+                    status.or(context.status),
+                    code,
+                    message,
+                    retry_after_ms.or(context.retry_after_ms),
+                    request_id.or_else(|| context.request_id.clone()),
+                )
+            }
+            other => other,
+        }
+    }
     /// Cancellation comes from the existing run; dropping this stream releases the SDK body.
     /// EOF is not a successful turn: the P2-P4 projector must require its protocol terminal.
     pub async fn next(&mut self) -> Result<Option<SdkEvent>> {
@@ -80,12 +103,12 @@ impl ModelClient {
         let runtime = self
             .sdk_runtime
             .get_or_init(|| {
-                SdkRuntime::new(reqwest_sdk::Client::builder(), TransportTimeouts::default())
+                self.transport_sdk_runtime()
                     .map(Arc::new)
-                    .map_err(|_| "SDK HTTP client initialization failed".to_string())
+                    .map_err(|_| "SDK HTTP runtime is unavailable; custom legacy HTTP clients require explicit with_sdk_runtime configuration".to_string())
             })
             .as_ref()
-            .map_err(CoreError::other)?;
+            .map_err(CoreError::invalid)?;
         let context = Arc::new(std::sync::Mutex::new(http::Attempt {
             secret: self.config().api_key.clone(),
             ..Default::default()
@@ -101,6 +124,7 @@ impl ModelClient {
         Ok(SdkStream {
             stream: Some(stream),
             execution,
+            context,
         })
     }
 

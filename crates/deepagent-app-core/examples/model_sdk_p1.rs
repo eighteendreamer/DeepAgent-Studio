@@ -34,6 +34,7 @@ impl SecretStore for ReadOnlyKeychain {
 #[tokio::main]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let execute = std::env::args().any(|arg| arg == "--execute");
+    let responses_production = std::env::args().any(|arg| arg == "--responses-production");
     let snapshot = tempfile::tempdir()?;
     let path = snapshot.path().join("sdk-p1.db");
     let live = rusqlite::Connection::open_with_flags(
@@ -43,6 +44,18 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     live.execute("VACUUM INTO ?1", [path.to_string_lossy().as_ref()])?;
     drop(live);
     let db = Arc::new(Database::open(&path)?);
+    let argument =
+        |prefix: &str| std::env::args().find_map(|arg| arg.strip_prefix(prefix).map(str::to_owned));
+    match (argument("--provider="), argument("--model=")) {
+        (Some(provider), Some(model)) => {
+            deepagent_app_core::harness_model_resolver::resolve_active_model(
+                &db, &provider, &model,
+            )?;
+            db.set_harness_chat_model_selection(&provider, &model, None)?;
+        }
+        (None, None) => {}
+        _ => return Err("provider and model must be specified together".into()),
+    }
     let selection = db
         .harness_chat_model_selection()?
         .ok_or("no selected database model")?;
@@ -51,6 +64,9 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         &selection.provider_id,
         &selection.model_name,
     )?;
+    if responses_production && route.wire_mode != deepagent_models::WireMode::Responses {
+        return Err("production Responses check requires an explicitly configured Responses model; no protocol override is performed".into());
+    }
     if !execute {
         println!(
             "{}",
@@ -66,6 +82,31 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let settings = SettingsService::new(db, transport.clone(), secrets);
     let (client, model, _) = build_chat_model_client(&settings, transport)?;
     const PROMPT: &str = "Synthetic SDK connectivity test. Reply with SDK_P1_OK. Do not use tools.";
+    if responses_production {
+        let start = Instant::now();
+        let response = tokio::time::timeout(
+            Duration::from_secs(90),
+            client.stream_response(
+                deepagent_models::ResponseRequest::new(
+                    &model,
+                    vec![deepagent_core::message::Message::user(PROMPT)],
+                )
+                .with_max_output_tokens(256),
+            ),
+        )
+        .await
+        .map_err(|_| "production Responses deadline exceeded")??;
+        if response.finish_reason != Some(deepagent_models::FinishReason::Stop)
+            || !response.output_text_projection().contains("SDK_P1_OK")
+        {
+            return Err("production Responses marker/terminal mismatch".into());
+        }
+        println!(
+            "{}",
+            json!({"provider":route.provider_id,"model":model,"protocol":"responses","productionPath":true,"markerMatched":true,"terminal":"completed","usageReported":response.usage.is_some(),"elapsedMs":start.elapsed().as_millis()})
+        );
+        return Ok(());
+    }
     let request = match route.wire_mode {
         deepagent_models::WireMode::Responses => {
             SdkRequest::Responses(async_openai::types::responses::CreateResponse {

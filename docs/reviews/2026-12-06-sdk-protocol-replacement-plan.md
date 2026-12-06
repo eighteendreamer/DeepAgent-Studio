@@ -1,7 +1,7 @@
 # 三协议 SDK 完整替换执行计划
 
-状态：P0、P1 已完成，P2—P6 待实施。用户最新要求优先于此前核查报告中的保留建议。
-本文件的阶段完成不代表生产协议代码已迁移。
+状态：P0、P1 已完成，P2 代码替换及专项验收已落地，P3—P6 待实施。用户最新要求优先于此前核查报告中的保留建议。
+P2仅Responses生产协议已迁移；三协议整体替换尚未完成，真实供应商与桌面限制单独记录。
 
 ## 目标与完成定义
 
@@ -74,6 +74,10 @@ SDK 类型转换到内部事件/领域对象属于应用职责，可以保留；
 不再为了兼容原 MockTransport 而在生产侧保留旧网络链路。
 
 ### P2：完整替换 Responses
+
+代码/专项记录：[P2 Responses 替换与验证](2026-12-06-sdk-protocol-p2.md)。
+生产Responses只走SDK；已移除旧parser/发送回退。真实服务验收未通过：已配置Responses
+路由缺少API Key；当前Chat路由不强制改成Responses。P6继续真实服务/桌面验收。
 
 - 用 async-openai 请求与 item/tool 类型直接构造请求，调用 Responses API。
 - 消费 SDK ResponseStreamEvent；只做类型化事件到现有 ModelStreamEvent/领域结果的映射。

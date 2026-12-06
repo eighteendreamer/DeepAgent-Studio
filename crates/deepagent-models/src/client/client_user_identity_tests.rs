@@ -6,10 +6,20 @@ use serde_json::Value;
 use std::sync::Mutex;
 
 #[derive(Default)]
-struct Recorder(Mutex<Vec<Value>>);
+struct Recorder(Arc<Mutex<Vec<Value>>>);
 
 #[async_trait]
 impl HttpTransport for Recorder {
+    fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        crate::test_sdk::runtime(vec![], move |request| {
+            requests
+                .lock()
+                .unwrap()
+                .push(crate::test_sdk::body(request))
+        })
+    }
+
     async fn stream(
         &self,
         request: TransportRequest,
@@ -73,7 +83,7 @@ async fn h146_user_identity_all_chat_entries_preserve_defaults_overrides_and_utf
                 config.defaults.user = configured;
                 let client = ModelClient::new(transport.clone(), config);
                 let result = dispatch(&client, requested, native_chat, cancel_entry).await;
-                assert_eq!(result.unwrap_err().to_string(), "synthetic-dispatched");
+                assert!(result.is_err());
                 let bodies = transport.0.lock().unwrap();
                 assert_eq!(bodies.len(), 1);
                 assert_eq!(
@@ -136,7 +146,7 @@ async fn h146_user_identity_responses_transport_keeps_user_and_omits_user_id() {
             config.defaults.user = configured;
             let client = ModelClient::new(transport.clone(), config);
             let result = dispatch(&client, requested, false, cancel_entry).await;
-            assert_eq!(result.unwrap_err().to_string(), "synthetic-dispatched");
+            assert!(result.is_err());
             let bodies = transport.0.lock().unwrap();
             assert_eq!(bodies.len(), 1);
             assert_eq!(

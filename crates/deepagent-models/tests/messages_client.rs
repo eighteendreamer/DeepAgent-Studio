@@ -159,7 +159,12 @@ async fn messages_cache_marks_stable_sections_and_conversation_anchors() {
     );
     assert_eq!(recorded.body.matches("\"cache_control\"").count(), 4);
     assert_eq!(
-        json!(client.project_tool_schemas("claude-fixture", &tools).tools),
+        json!(
+            client
+                .project_tool_schemas("claude-fixture", &tools)
+                .unwrap()
+                .tools
+        ),
         body["tools"]
     );
 }

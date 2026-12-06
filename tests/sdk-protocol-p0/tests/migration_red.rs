@@ -19,7 +19,13 @@ async fn production_must_reject_chat_envelope_rejected_by_sdk() {
         ModelConfig::deepseek("p0-synthetic-key").with_wire_mode(WireMode::ChatCompletions);
     config.base_url = fixture.url.clone();
     let transport = ReqwestTransport::with_client_builder(reqwest12_client()).unwrap();
-    let client = ModelClient::new(Arc::new(transport), config);
+    let client = ModelClient::new(Arc::new(transport), config).with_sdk_runtime(
+        deepagent_models::sdk::SdkRuntime::new(
+            reqwest::Client::builder().no_proxy(),
+            Default::default(),
+        )
+        .unwrap(),
+    );
     let result = client
         .stream_response(ResponseRequest::new(
             "p0-synthetic-model",
@@ -42,7 +48,6 @@ fn reqwest12_client() -> reqwest12::ClientBuilder {
 }
 
 #[tokio::test]
-#[ignore = "P2: production silently ignores unknown Responses events"]
 async fn production_must_report_unknown_responses_instead_of_silent_success() {
     let mut data = support::sse(
         "response.p0_unknown",
@@ -50,7 +55,7 @@ async fn production_must_report_unknown_responses_instead_of_silent_success() {
     );
     data.extend(support::sse("response.completed", json!({"type":"response.completed","sequence_number":1,"response":{
         "id":"p0","object":"response","created_at":1,"model":"p0-synthetic-model","status":"completed",
-        "output":[{"type":"message","id":"p0-item","role":"assistant","content":[{"type":"output_text","text":"synthetic","annotations":[]}]}]
+        "output":[{"type":"message","id":"p0-item","status":"completed","role":"assistant","content":[{"type":"output_text","text":"synthetic","annotations":[]}]}]
     }})));
     let fixture = Fixture::start(Reply::sse(data)).await;
     let mut config = ModelConfig::deepseek("p0-synthetic-key");
@@ -58,6 +63,13 @@ async fn production_must_report_unknown_responses_instead_of_silent_success() {
     let client = ModelClient::new(
         Arc::new(ReqwestTransport::with_client_builder(reqwest12_client()).unwrap()),
         config,
+    )
+    .with_sdk_runtime(
+        deepagent_models::sdk::SdkRuntime::new(
+            reqwest::Client::builder().no_proxy(),
+            Default::default(),
+        )
+        .unwrap(),
     );
     let result = client
         .stream_response(ResponseRequest::new(

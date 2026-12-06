@@ -6,10 +6,20 @@ use serde_json::{json, Value};
 use std::sync::Mutex;
 
 #[derive(Default)]
-struct Recorder(Mutex<Vec<Value>>);
+struct Recorder(Arc<Mutex<Vec<Value>>>);
 
 #[async_trait]
 impl HttpTransport for Recorder {
+    fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        crate::test_sdk::runtime(vec![], move |request| {
+            requests
+                .lock()
+                .unwrap()
+                .push(crate::test_sdk::body(request))
+        })
+    }
+
     async fn stream(
         &self,
         request: TransportRequest,
@@ -85,7 +95,7 @@ async fn h49_all_response_and_native_chat_entries_use_the_prepared_ceiling() {
                 } else {
                     client.stream_response(request).await
                 };
-                assert_eq!(result.unwrap_err().to_string(), "synthetic-dispatched");
+                assert!(result.is_err());
                 let body = transport.0.lock().unwrap()[0].clone();
                 let value = body
                     .get("max_output_tokens")
@@ -104,7 +114,7 @@ async fn h49_all_response_and_native_chat_entries_use_the_prepared_ceiling() {
                 } else {
                     client.stream_chat_completion(chat).await
                 };
-                assert_eq!(result.unwrap_err().to_string(), "synthetic-dispatched");
+                assert!(result.is_err());
                 assert_eq!(transport.0.lock().unwrap()[1]["max_tokens"], *value);
             }
         }
@@ -117,14 +127,7 @@ async fn h49_omission_is_preserved_but_zero_and_zero_capacity_are_rejected_befor
         let transport = Arc::new(Recorder::default());
         let client = ModelClient::new(transport.clone(), config(mode, 128_000, 8_192, None));
         let request = ResponseRequest::new("active", vec![Message::user("synthetic")]);
-        assert_eq!(
-            client
-                .stream_response(request.clone())
-                .await
-                .unwrap_err()
-                .to_string(),
-            "synthetic-dispatched"
-        );
+        assert!(client.stream_response(request.clone()).await.is_err());
         assert!(transport.0.lock().unwrap()[0]
             .get("max_output_tokens")
             .is_none());

@@ -24,7 +24,11 @@ pub(crate) trait WireCodec: Send + Sync {
     }
 
     /// Serialize tools into this protocol's tool vocabulary.
-    fn project_tools(&self, client: &ModelClient, tools: &[ToolSchema]) -> Vec<serde_json::Value>;
+    fn project_tools(
+        &self,
+        client: &ModelClient,
+        tools: &[ToolSchema],
+    ) -> Result<Vec<serde_json::Value>>;
 
     fn tool_kind<'a>(&self, schema: &'a serde_json::Value) -> Result<&'a str> {
         schema
@@ -49,7 +53,7 @@ pub(crate) trait WireCodec: Send + Sync {
         cancel: Option<Arc<AtomicBool>>,
     ) -> Result<Response>;
 
-    fn decoder(&self) -> Box<dyn StreamDecoder>;
+    fn decoder(&self) -> Result<Box<dyn StreamDecoder>>;
 
     fn validate_image_role(&self, role: &str) -> Result<()>;
 
@@ -105,7 +109,6 @@ macro_rules! decoder {
     )+ };
 }
 decoder!(
-    crate::ResponseAccumulator,
     crate::ChatCompletionAccumulator,
     crate::messages::MessagesAccumulator
 );
@@ -170,11 +173,15 @@ mod tests {
         )];
 
         assert_eq!(
-            codec_for(WireMode::Responses).project_tools(&client, &tools),
-            crate::chat::response_tools_to_wire(&tools)
+            codec_for(WireMode::Responses)
+                .project_tools(&client, &tools)
+                .unwrap(),
+            crate::chat::response_tools_to_wire(&tools).unwrap()
         );
         assert_eq!(
-            codec_for(WireMode::ChatCompletions).project_tools(&client, &tools),
+            codec_for(WireMode::ChatCompletions)
+                .project_tools(&client, &tools)
+                .unwrap(),
             crate::chat_completions::chat_tools_to_wire(&tools)
         );
     }

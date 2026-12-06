@@ -43,6 +43,20 @@ pub fn classify_model_error(error: &CoreError) -> ModelFailureKind {
 }
 
 fn classify_provider(status: Option<u16>, code: Option<&str>, message: &str) -> ModelFailureKind {
+    match code {
+        Some(
+            "sdk_decode_error"
+            | "invalid_response_sequence"
+            | "response_item_identity_conflict"
+            | "incomplete_reason_unknown"
+            | "malformed_response_terminal",
+        ) => return ModelFailureKind::InvalidRequest,
+        Some("response_stream_incomplete") => return ModelFailureKind::Transport,
+        Some("server_error") => return ModelFailureKind::Server,
+        Some("rate_limit_exceeded") => return ModelFailureKind::RateLimited,
+        Some("vector_store_timeout") => return ModelFailureKind::Timeout,
+        _ => {}
+    }
     if code == Some("sdk_response_too_large") {
         return ModelFailureKind::InvalidRequest;
     }
@@ -218,6 +232,27 @@ mod tests {
             assert!(
                 !kind.retryable(),
                 "overload must surface immediately: {error}"
+            );
+        }
+    }
+}
+#[test]
+fn sdk_in_band_errors_and_transport_closure_keep_retry_ownership() {
+    for (code, expected) in [
+        ("server_error", ModelFailureKind::Server),
+        ("rate_limit_exceeded", ModelFailureKind::RateLimited),
+        ("vector_store_timeout", ModelFailureKind::Timeout),
+        ("response_stream_incomplete", ModelFailureKind::Transport),
+        ("sdk_decode_error", ModelFailureKind::InvalidRequest),
+    ] {
+        for status in [None, Some(200)] {
+            assert_eq!(
+                classify_model_error(&CoreError::provider(
+                    status,
+                    Some(code.into()),
+                    "safe failure"
+                )),
+                expected
             );
         }
     }

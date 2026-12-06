@@ -1,25 +1,9 @@
 //! # deepagent-models
 //!
-//! DeepSeek-native model client (开发计划.md Phase 2 §4–§5).
-//!
-//! Implements the four Phase 2 model requirements:
-//! - **SSE streaming** — [`sse::SseParser`] incrementally de-frames the byte
-//!   stream with no data loss across split network chunks.
-//! - **semantic delta merge** — [`stream::ResponseAccumulator`] folds Responses
-//!   text, reasoning, output items, and tool argument events coherently.
-//! - **Reasoning** — Responses reasoning deltas are projected to the internal
-//!   message model for persistence and UI display.
-//!
-//! ## Layering
-//!
-//! ```text
-//! ResponseRequest --serialize--> TransportRequest --HttpTransport--> SSE bytes
-//!     SSE bytes --SseParser--> semantic events --ResponseAccumulator--> Response
-//! ```
-//!
-//! The transport is abstracted ([`transport::HttpTransport`]) so all assembly
-//! logic is tested offline via [`transport::MockTransport`]. The real
-//! `reqwest`-based transport is compiled only with `--features http`.
+//! Configured protocol adapters preserve the existing history, usage, observation and
+//! cancellation contracts. Responses constructs SDK requests and consumes SDK-decoded
+//! events; the SDK owns its HTTP/SSE path. Chat and Messages retain their legacy codec
+//! until their separately tested P3/P4 migrations. Mock Responses use SDK HTTP fixtures.
 
 #[cfg(test)]
 #[path = "../tests/support/metadata.rs"]
@@ -35,6 +19,10 @@ pub mod test_sequence;
 #[cfg(test)]
 #[path = "../tests/support/sse_protocol_fixture.rs"]
 pub(crate) mod test_wire;
+
+#[cfg(test)]
+#[path = "../tests/support/sdk_capture.rs"]
+pub(crate) mod test_sdk;
 
 pub mod balance;
 pub mod capability;
@@ -58,7 +46,6 @@ mod tool_choice;
 pub mod transport;
 pub mod usage;
 
-#[cfg(feature = "http")]
 pub mod sdk;
 
 #[cfg(feature = "http")]
@@ -90,4 +77,5 @@ pub use transport::{
 };
 
 #[cfg(feature = "http")]
-pub use reqwest_transport::{ReqwestTransport, TransportTimeouts};
+pub use reqwest_transport::ReqwestTransport;
+pub use transport::TransportTimeouts;

@@ -2,18 +2,12 @@
 use super::*;
 
 pub(crate) enum ImageRequest<'a> {
-    Responses(&'a mut ResponseRequest),
     Chat(&'a mut ChatCompletionRequest),
 }
 
 impl ImageRequest<'_> {
     fn images(&self) -> Vec<&deepagent_core::message::MessageAttachment> {
         match self {
-            Self::Responses(request) => request
-                .input
-                .iter()
-                .flat_map(ResponseInputItem::image_attachments)
-                .collect(),
             Self::Chat(request) => request
                 .messages
                 .iter()
@@ -25,32 +19,24 @@ impl ImageRequest<'_> {
 
     fn model(&self) -> &str {
         match self {
-            Self::Responses(request) => &request.model,
             Self::Chat(request) => &request.model,
         }
     }
 
     fn file_ids(&self) -> &std::collections::BTreeMap<String, String> {
         match self {
-            Self::Responses(request) => &request.image_file_ids,
             Self::Chat(request) => &request.image_file_ids,
         }
     }
 
     fn inline_urls(&self) -> &std::collections::BTreeMap<String, String> {
         match self {
-            Self::Responses(request) => &request.attachment_data_urls,
             Self::Chat(request) => &request.attachment_data_urls,
         }
     }
 
     fn fallback_body(&mut self, client: &ModelClient) -> Result<String> {
         match self {
-            Self::Responses(request) => {
-                request.image_file_ids.clear();
-                request.validate()?;
-                client.encode_response_body(request)
-            }
             Self::Chat(request) => {
                 request.image_file_ids.clear();
                 request.validate()?;
@@ -241,39 +227,6 @@ impl ModelClient {
             resolved_file_ids.insert(attachment_id.clone(), file.reference.file_id);
         }
         file_ids.extend(resolved_file_ids);
-        Ok(())
-    }
-
-    pub(crate) async fn prepare_response_files_for_attempt(
-        &self,
-        request: &mut ResponseRequest,
-        cancel: Option<Arc<AtomicBool>>,
-    ) -> Result<()> {
-        let images: Vec<_> = request
-            .input
-            .iter()
-            .flat_map(ResponseInputItem::image_attachments)
-            .map(|attachment| (attachment.id.clone(), attachment.media_type.clone()))
-            .collect();
-        self.prepare_file_references(
-            &request.model,
-            &images,
-            &request.attachment_data_urls,
-            &mut request.image_file_ids,
-            cancel,
-        )
-        .await?;
-        if let Err(error) = request
-            .validate()
-            .and_then(|_| self.validate_response_image_contract(request))
-        {
-            request.image_file_ids.clear();
-            return Err(error);
-        }
-        if let Err(error) = self.encode_response_body(request) {
-            request.image_file_ids.clear();
-            return Err(error);
-        }
         Ok(())
     }
 

@@ -12,7 +12,7 @@ use deepagent_models::{ModelClient, ModelConfig, ResponseInputItem, ResponseRequ
 
 #[derive(Default)]
 struct RoleImageTransport {
-    requests: Mutex<Vec<serde_json::Value>>,
+    requests: Arc<Mutex<Vec<serde_json::Value>>>,
 }
 
 async fn reject_untrusted_inline_images(
@@ -74,6 +74,13 @@ async fn h169_non_cancel_send_entries_have_the_same_raster_gate() {
 
 #[async_trait]
 impl HttpTransport for RoleImageTransport {
+    fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        sdk_capture::runtime(sdk_capture::complete(), move |request| {
+            requests.lock().unwrap().push(sdk_capture::body(request))
+        })
+    }
+
     async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
         self.requests
             .lock()
@@ -453,3 +460,6 @@ async fn audit_responses_image_roles_preserve_or_reject_content() {
         "an assistant image must be rejected before transport instead of becoming a successful text-only request"
     );
 }
+
+#[path = "support/sdk_capture.rs"]
+mod sdk_capture;

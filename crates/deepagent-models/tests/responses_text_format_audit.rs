@@ -14,11 +14,18 @@ use serde_json::{json, Value};
 
 #[derive(Default)]
 struct RecordingTransport {
-    requests: Mutex<Vec<Value>>,
+    requests: Arc<Mutex<Vec<Value>>>,
 }
 
 #[async_trait]
 impl HttpTransport for RecordingTransport {
+    fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        sdk_capture::runtime(sdk_capture::complete(), move |request| {
+            requests.lock().unwrap().push(sdk_capture::body(request))
+        })
+    }
+
     async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
         let sink: &mut dyn EventSink = &mut sequence_fixture::sink(sink);
         assert!(request.url.ends_with("/responses"));
@@ -143,3 +150,6 @@ async fn malformed_responses_text_formats_are_rejected_before_transport() {
         "all malformed format sources/entrypoints must reject locally with transport_calls=0"
     );
 }
+
+#[path = "support/sdk_capture.rs"]
+mod sdk_capture;
