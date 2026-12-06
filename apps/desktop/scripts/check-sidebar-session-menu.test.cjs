@@ -103,16 +103,16 @@ function appFunction(name, context) {
   return context.result;
 }
 
-test("section new-chat keeps the current project and ordinary navigation clears the draft scope", () => {
+test("section new-chat keeps the current project and ordinary navigation clears the draft scope", async () => {
   const ref = { current: null };
   let starts = 0;
   const start = appFunction("onNewSectionChat", { useCallback: fn => fn, pendingNewChatSectionRef: ref,
-    onNewChat: () => { starts++; ref.current = null; } });
-  start("section-a");
+    onNewChat: async () => { starts++; ref.current = null; return true; } });
+  await start("section-a");
   assert.equal(ref.current, "section-a");
   assert.equal(starts, 1);
   const navigate = appFunction("navigateTo", { useCallback: fn => fn, pendingNewChatSectionRef: ref,
-    activeId: "old", view: "start" });
+    activeId: "old", view: "start", navigationIntentRef: { current: 0 } });
   navigate("old", "start");
   assert.equal(ref.current, null, "even navigation to the same frame discards the section draft");
 });

@@ -39,7 +39,7 @@ interface Props {
   activeId: string | null;
   onSelect: (id: string) => void;
   onSelectProject: (path: string | null) => void;
-  onNewChat: () => void;
+  onNewChat: (projectPath?: string | null) => void;
   onNewSectionChat?: (sectionId: string) => void;
   onArchiveSection?: (sectionId: string) => Promise<void>;
   onAddProject: () => void;
@@ -486,8 +486,7 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
               onClick={(e) => {
                 e.stopPropagation();
                 const path = nameToPath[proj];
-                if (path) onSelectProject(path);
-                onNewChat();
+                if (path) onNewChat(path);
               }}
             >
               <FontAwesomeIcon icon={["far", "pen-to-square"]} className="text-base" />
@@ -525,7 +524,7 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
         </Button>
       </div>
       <div className="px-2 pb-4">
-        <Button variant="ghost" className="h-9 w-full justify-start gap-2 rounded-lg px-2.5 text-sm font-medium text-text-base" onClick={onNewChat}>
+        <Button variant="ghost" className="h-9 w-full justify-start gap-2 rounded-lg px-2.5 text-sm font-medium text-text-base" onClick={() => onNewChat()}>
           <SquarePen className="h-4 w-4" />{t("sidebar.newChat")}
         </Button>
       </div>
@@ -716,8 +715,7 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
                 className="sidebar-action-button hover:bg-sidebar-highlight"
 
                 onClick={() => {
-                  onSelectProject(null);
-                  onNewChat();
+                  onNewChat(null);
                 }}
               >
                 <SquarePen className="h-4 w-4" />

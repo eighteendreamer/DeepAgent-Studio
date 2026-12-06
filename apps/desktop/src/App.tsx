@@ -710,6 +710,7 @@ export function App() {
   const preflightAbortControllersRef = useRef<Map<string, AbortController>>(new Map());
   const runPhaseRef = useRef<Map<string, "preparing" | "starting" | "admitted">>(new Map());
   const projectSelectionRef = useRef<Promise<boolean> | null>(null);
+  const navigationIntentRef = useRef(0);
   // Always-current `messages`, so a continuation can read the on-screen thread
   // without taking a stale closure (and without re-creating onSubmit).
   const messagesRef = useRef<ChatMessage[]>([]);
@@ -966,6 +967,7 @@ export function App() {
   }, [activePendingRunKey, activeSession, detail, activeId]);
 
   const navigateTo = useCallback((newActiveId: string | null, newView: View) => {
+    navigationIntentRef.current++;
     pendingNewChatSectionRef.current = null;
     if (newActiveId === activeId && newView === view) {
       return;
@@ -990,6 +992,7 @@ export function App() {
   }, [activeId, view]);
 
   const goBack = useCallback(() => {
+    navigationIntentRef.current++;
     pendingNewChatSectionRef.current = null;
     runUiTransition(() => {
       activePendingRunKeyRef.current = null;
@@ -1018,6 +1021,7 @@ export function App() {
   }, []);
 
   const goForward = useCallback(() => {
+    navigationIntentRef.current++;
     pendingNewChatSectionRef.current = null;
     runUiTransition(() => {
       activePendingRunKeyRef.current = null;
@@ -1046,13 +1050,59 @@ export function App() {
     [navigateTo]
   );
 
-  const onNewChat = useCallback(() => {
-    navigateTo(activeId, "start");
-  }, [activeId, navigateTo]);
+  // Switch the active project (agent ops + new sessions attach here).
+  const onSelectProject = useCallback((path: string | null) => {
+    navigationIntentRef.current++;
+    const previous = projectSelectionRef.current;
+    const selection = (async () => {
+      if (previous) await previous;
+      try {
+        await setActiveProject(path);
+        setActiveProjectPath(path);
+        return true;
+      } catch (error) {
+        message.error(`切换项目失败：${String(error)}`);
+        return false;
+      }
+    })();
+    projectSelectionRef.current = selection;
+    void selection.then(() => {
+      if (projectSelectionRef.current === selection) projectSelectionRef.current = null;
+    });
+    return selection;
+  }, []);
 
-  const onNewSectionChat = useCallback((sectionId: string) => {
-    onNewChat();
-    pendingNewChatSectionRef.current = sectionId;
+  // New drafts inherit a conversation's persisted path, never its display name
+  // or the unrelated global project selection. Keep the conversation visible
+  // until the backend has accepted the new draft's directory.
+  const onNewChat = useCallback(async (projectPath?: string | null): Promise<boolean> => {
+    const request = ++navigationIntentRef.current;
+    try {
+      let path = projectPath;
+      if (path === undefined) {
+        path = activeProjectPath;
+        if (view === "chat" && activeId) {
+          const cached = detailRef.current;
+          const session = cached?.summary.id === activeId ? cached
+            : await sessionPrefetch.take(activeId, sessions.find(item => item.id === activeId)?.updated_at ?? 0);
+          if (session.summary.id !== activeId) throw new Error("会话目录与当前会话不匹配");
+          path = session.project_path?.trim() ? session.project_path : null;
+        }
+      }
+      if (navigationIntentRef.current !== request) return false;
+      const selection = onSelectProject(path);
+      const selectionIntent = navigationIntentRef.current;
+      if (!(await selection) || navigationIntentRef.current !== selectionIntent) return false;
+      navigateTo(null, "start");
+      return true;
+    } catch (error) {
+      if (navigationIntentRef.current === request) message.error(`新建对话失败：${String(error)}`);
+      return false;
+    }
+  }, [activeProjectPath, activeId, view, sessions, sessionPrefetch, navigateTo, onSelectProject]);
+
+  const onNewSectionChat = useCallback(async (sectionId: string) => {
+    if (await onNewChat()) pendingNewChatSectionRef.current = sectionId;
   }, [onNewChat]);
 
   // Reload the sessions + projects lists (after a run/fork changes them).
@@ -1345,26 +1395,6 @@ export function App() {
     window.addEventListener(OPEN_AUTOMATION_EVENT, onOpenAutomation);
     return () => window.removeEventListener(OPEN_AUTOMATION_EVENT, onOpenAutomation);
   }, [navigateTo]);
-
-  // Switch the active project (agent ops + new sessions attach here).
-  const onSelectProject = useCallback((path: string | null) => {
-    const previous = projectSelectionRef.current;
-    const selection = (async () => {
-      if (previous) await previous;
-      try {
-        await setActiveProject(path);
-        setActiveProjectPath(path);
-        return true;
-      } catch (error) {
-        message.error(`切换项目失败：${String(error)}`);
-        return false;
-      }
-    })();
-    projectSelectionRef.current = selection;
-    void selection.then(() => {
-      if (projectSelectionRef.current === selection) projectSelectionRef.current = null;
-    });
-  }, []);
 
   // Open the native folder picker, then open the chosen folder as a project,
   // make it active, and refresh the project list.
@@ -3042,7 +3072,7 @@ export function App() {
                 }}
                 sessionMenuOptions={sessionMenuOptions}
                 onSelectProject={onSelectProject}
-                onNewChat={() => { onNewChat(); closeCompactSidebar(); }}
+                onNewChat={(path) => { void onNewChat(path); closeCompactSidebar(); }}
                 onNewSectionChat={onNewSectionChat}
                 onArchiveSection={onArchiveSection}
                 onAddProject={onAddProject}
