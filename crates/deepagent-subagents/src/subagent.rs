@@ -25,6 +25,7 @@ pub struct SubAgentContext {
     pub role: Option<String>,
     /// Phase label for workflow orchestration, if any.
     pub phase: Option<String>,
+    pub read_only: bool,
     /// The isolated worktree assigned to this sub-agent.
     pub worktree: Worktree,
     /// Summaries of upstream dependencies' results, injected so this agent can
@@ -87,6 +88,11 @@ impl SubAgentResult {
 /// concurrently scheduled nodes.
 #[async_trait]
 pub trait SubAgentExecutor: Send + Sync {
+    /// Only used for read-only nodes without upstream file outputs. Executors
+    /// opting in must enforce the read-only tool/permission boundary.
+    fn shared_read_root(&self) -> Option<&str> {
+        None
+    }
     /// Run the sub-agent for `context`, returning its result.
     async fn execute(&self, context: SubAgentContext) -> Result<SubAgentResult>;
 }
@@ -103,6 +109,7 @@ pub fn context_for(
         goal: node.goal.clone(),
         role: node.role.clone(),
         phase: node.phase.clone(),
+        read_only: node.read_only,
         worktree,
         upstream_results,
     }

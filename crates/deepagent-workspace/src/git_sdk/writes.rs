@@ -125,6 +125,16 @@ impl WriteRequest {
     }
 
     pub fn execute(&self, path: &Path) -> Result<String, Error> {
+        self.execute_with_identity(path, None)
+    }
+
+    /// Application default identity affects commit signatures only. It never
+    /// rewrites a user's repository/global config or overrides local identity.
+    pub fn execute_with_identity(
+        &self,
+        path: &Path,
+        identity: Option<(&str, &str)>,
+    ) -> Result<String, Error> {
         if matches!(
             self,
             Self::EnterWorktree { .. } | Self::RemoveWorktree { .. } | Self::InspectWorktree { .. }
@@ -197,7 +207,7 @@ impl WriteRequest {
                 index.write()?;
                 Ok("Changes unstaged".into())
             }
-            Self::Commit { message, paths } => commit(repo, message, paths.as_deref()),
+            Self::Commit { message, paths } => commit(repo, message, paths.as_deref(), identity),
             Self::Switch {
                 branch,
                 start,
@@ -444,17 +454,49 @@ pub(super) fn ensure_hooks_supported(repo: &Repository, names: &[&str]) -> Resul
     Ok(())
 }
 
-fn commit(repo: &Repository, message: &str, paths: Option<&[String]>) -> Result<String, Error> {
+fn commit(
+    repo: &Repository,
+    message: &str,
+    paths: Option<&[String]>,
+    identity: Option<(&str, &str)>,
+) -> Result<String, Error> {
     if message.trim().is_empty() || message.contains('\0') {
         return Err(Error::from_str(
             "commit message must not be empty or contain NUL",
         ));
     }
     ensure_commit_policy(repo)?;
-    let author = repo.author_from_env().map_err(|e| {
-        Error::from_str(&format!("configure Git author and committer identity: {e}"))
-    })?;
-    let committer = repo.committer_from_env()?;
+    let local = repo.config()?.open_level(git2::ConfigLevel::Local)?;
+    let default = identity.filter(|(name, email)| !name.is_empty() && !email.is_empty());
+    let default = default
+        .map(|(name, email)| -> Result<git2::Signature<'static>, Error> {
+            let name = local.get_string("user.name").or_else(|e| {
+                if e.code() == ErrorCode::NotFound {
+                    Ok(name.into())
+                } else {
+                    Err(e)
+                }
+            })?;
+            let email = local.get_string("user.email").or_else(|e| {
+                if e.code() == ErrorCode::NotFound {
+                    Ok(email.into())
+                } else {
+                    Err(e)
+                }
+            })?;
+            git2::Signature::now(&name, &email)
+        })
+        .transpose()?;
+    let author = default
+        .clone()
+        .map(Ok)
+        .unwrap_or_else(|| repo.author_from_env())
+        .map_err(|e| {
+            Error::from_str(&format!("configure Git author and committer identity: {e}"))
+        })?;
+    let committer = default
+        .map(Ok)
+        .unwrap_or_else(|| repo.committer_from_env())?;
     let parent = head_commit(repo)?;
     let mut original = repo.index()?;
     if original.has_conflicts() {

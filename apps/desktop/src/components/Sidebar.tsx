@@ -43,6 +43,7 @@ interface Props {
   onNewSectionChat?: (sectionId: string) => void;
   onArchiveSection?: (sectionId: string) => Promise<void>;
   onAddProject: () => void;
+  onCreateProject: () => void;
   onPinSession: (id: string, pinned: boolean) => void;
   onArchiveSession: (id: string) => void;
   sessionActions?: SidebarSessionActions;
@@ -127,7 +128,7 @@ function writeRecentCollapsed(collapsed: boolean) {
   window.localStorage.setItem(SIDEBAR_RECENT_COLLAPSED_KEY, collapsed ? "1" : "0");
 }
 
-export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSelect, onSelectProject, onNewChat, onNewSectionChat, onArchiveSection, onAddProject, onPinSession, onArchiveSession, sessionActions, sessionMenuOptions, onArchiveAllSessions, onRemoveProject, onPinProject, onOpenProject, onOpenProjectMap, onEditProject, onAddProjectSection, onArchiveProject, onCollapse, runningSessionIds }: Props) {
+export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSelect, onSelectProject, onNewChat, onNewSectionChat, onArchiveSection, onAddProject, onCreateProject, onPinSession, onArchiveSession, sessionActions, sessionMenuOptions, onArchiveAllSessions, onRemoveProject, onPinProject, onOpenProject, onOpenProjectMap, onEditProject, onAddProjectSection, onArchiveProject, onCollapse, runningSessionIds }: Props) {
   const { t } = useTranslation();
 
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
@@ -636,7 +637,7 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
                   </Button>
                 </DropdownMenuTrigger></HoverInfo>
                 <DropdownMenuContent align="end" className="min-w-[10rem]">
-                  <DropdownMenuItem className="gap-2" onSelect={() => onAddProject()}>
+                  <DropdownMenuItem className="gap-2" onSelect={() => onCreateProject()}>
                     <FolderPlus className="h-4 w-4 shrink-0 text-text-secondary" />
                     {t("sidebar.newBlankProject")}
                   </DropdownMenuItem>

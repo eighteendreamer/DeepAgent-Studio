@@ -142,43 +142,12 @@ impl VerificationCommands {
         } else {
             format!("cd {} && {command}", quote_argument(&cwd.to_string_lossy()))
         };
-        let config = &self.config;
-        let context = &self.context;
-        let events = self
-            .events
-            .get()
-            .ok_or_else(|| CoreError::invalid("verification requires the kernel's event sink"))?;
-        let pipeline = ToolExecutionPipeline::new(
-            &context.registry,
-            context.session_id,
-            config.permissions.clone(),
-        )
-        .with_hooks(Some(&context.hooks))
-        .with_approvals(context.approvals.clone())
-        .with_events(events.clone())
-        .with_auto_approve(config.auto_approve)
-        .with_execution_controls(context.cancellation.legacy_flag(), config.tool_timeout)
-        .with_execution_token(Some(context.cancellation.token()))
-        .with_result_policy(config.tool_result_budget.clone(), None, Arc::default())
-        .with_artifact_persistence(config.artifact_persistence.clone())
-        .with_action_persistence(config.action_persistence.clone())
-        .with_raw_output(true);
-        let execute = pipeline.execute_registered(ToolInvocation::new(
-            "bash",
-            serde_json::json!({"command": command}),
-        ));
-        tokio::pin!(execute);
-        let token = context.cancellation.token();
-        let result = tokio::select! {
-            result = &mut execute => result,
-            _ = token.cancelled() => {
-                // A child token follows its parent, but its legacy flag is
-                // independent. Bridge it for process executors, then retain
-                // the existing pipeline future until process cleanup settles.
-                context.cancellation.cancel();
-                execute.await
-            }
-        }?;
+        let result = self
+            .execute_invocation(
+                &self.context.registry,
+                ToolInvocation::new("bash", serde_json::json!({"command": command})),
+            )
+            .await?;
         let output = result.output;
         let value = result.raw_output.as_ref().unwrap_or(&output.value);
         let exit_code = value["exit_code"].as_i64().map(|n| n as i32);
@@ -195,6 +164,59 @@ impl VerificationCommands {
                 .unwrap_or_default()
                 .to_string(),
         })
+    }
+
+    pub(crate) async fn execute_internal(
+        &self,
+        tool: Arc<dyn deepagent_tools::Tool>,
+        arguments: serde_json::Value,
+    ) -> Result<deepagent_runtime::tool_pipeline::ToolPipelineResult> {
+        // Internal host action, on the original run's policy and event stream.
+        // It is never added to model schemas or a second global registry.
+        let name = tool.descriptor().name;
+        let mut registry = (*self.context.registry).clone();
+        registry.register(tool)?;
+        self.execute_invocation(&registry, ToolInvocation::new(name, arguments))
+            .await
+    }
+
+    async fn execute_invocation(
+        &self,
+        registry: &ToolRegistry,
+        invocation: ToolInvocation,
+    ) -> Result<deepagent_runtime::tool_pipeline::ToolPipelineResult> {
+        let config = &self.config;
+        let context = &self.context;
+        let events = self
+            .events
+            .get()
+            .ok_or_else(|| CoreError::invalid("verification requires the kernel's event sink"))?;
+        let pipeline =
+            ToolExecutionPipeline::new(registry, context.session_id, config.permissions.clone())
+                .with_hooks(Some(&context.hooks))
+                .with_approvals(context.approvals.clone())
+                .with_events(events.clone())
+                .with_auto_approve(config.auto_approve)
+                .with_execution_controls(context.cancellation.legacy_flag(), config.tool_timeout)
+                .with_execution_token(Some(context.cancellation.token()))
+                .with_result_policy(config.tool_result_budget.clone(), None, Arc::default())
+                .with_artifact_persistence(config.artifact_persistence.clone())
+                .with_action_persistence(config.action_persistence.clone())
+                .with_raw_output(true);
+        let execute = pipeline.execute_registered(invocation);
+        tokio::pin!(execute);
+        let token = context.cancellation.token();
+        let result = tokio::select! {
+            result = &mut execute => result,
+            _ = token.cancelled() => {
+                // A child token follows its parent, but its legacy flag is
+                // independent. Bridge it for process executors, then retain
+                // the existing pipeline future until process cleanup settles.
+                context.cancellation.cancel();
+                execute.await
+            }
+        }?;
+        Ok(result)
     }
 }
 

@@ -3,6 +3,47 @@ use deepagent_app_core::git_service::{GitConnectionSettingsDto, GitCredentialUpd
 use tauri::{Emitter, State};
 
 #[tauri::command]
+pub(crate) async fn git_preferences(
+    state: State<'_, AppState>,
+) -> Result<Option<deepagent_app_core::settings::GitPreferences>, String> {
+    let settings = state.settings.clone();
+    run_blocking(move || settings.stored_git_preferences().map_err(|e| e.to_string())).await
+}
+#[tauri::command]
+pub(crate) async fn git_preferences_save(
+    state: State<'_, AppState>,
+    preferences: deepagent_app_core::settings::GitPreferences,
+) -> Result<deepagent_app_core::settings::GitPreferences, String> {
+    let settings = state.settings.clone();
+    run_blocking(move || {
+        settings
+            .save_git_preferences(preferences)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+#[tauri::command]
+pub(crate) async fn git_local_identity(
+) -> Result<deepagent_app_core::settings::LocalGitIdentity, String> {
+    run_blocking(|| deepagent_app_core::settings::local_git_identity().map_err(|e| e.to_string()))
+        .await
+}
+#[tauri::command]
+pub(crate) async fn git_identity_sync(
+    state: State<'_, AppState>,
+    expected: deepagent_app_core::settings::LocalGitIdentity,
+    desired: deepagent_app_core::settings::GitIdentity,
+) -> Result<(), String> {
+    let settings = state.settings.clone();
+    run_blocking(move || {
+        settings
+            .sync_git_identity(expected, desired)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 pub(crate) async fn git_integration_validate(
     app: tauri::AppHandle,
     state: State<'_, AppState>,

@@ -75,6 +75,36 @@ impl ProjectService {
         Self { db }
     }
 
+    /// Create one new folder. Opening an existing folder remains add_project.
+    pub fn create_project(&self, parent: &str, name: &str) -> Result<ProjectDto> {
+        if name.is_empty()
+            || name.len() > 128
+            || name.trim() != name
+            || matches!(name, "." | "..")
+            || name.ends_with('.')
+            || name
+                .chars()
+                .any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
+        {
+            return Err(CoreError::invalid("项目名称不是有效的文件夹名称"));
+        }
+        let parent = Path::new(parent)
+            .canonicalize()
+            .map_err(|e| CoreError::invalid(format!("项目位置不可用：{e}")))?;
+        if !parent.is_dir() {
+            return Err(CoreError::invalid("项目位置必须是文件夹"));
+        }
+        let path = parent.join(name);
+        std::fs::create_dir(&path)
+            .map_err(|e| CoreError::other(format!("创建项目文件夹失败：{e}")))?;
+        // Do not remove the folder if initialization/registration fails: a
+        // concurrent user or file watcher may already have written into it.
+        self.add_project(
+            path.to_str()
+                .ok_or_else(|| CoreError::invalid("项目路径不是 UTF-8"))?,
+        )
+    }
+
     /// Add (open) a project folder. Becomes active. Returns its DTO.
     pub fn add_project(&self, path: &str) -> Result<ProjectDto> {
         let norm = path.trim().to_string();
@@ -343,6 +373,7 @@ mod tests {
     use super::*;
     use deepagent_core::clock::FixedClock;
     use deepagent_session::Session;
+    use std::fs;
 
     fn service() -> (ProjectService, Arc<Database>) {
         let db = Arc::new(Database::open_in_memory().unwrap());
@@ -353,6 +384,40 @@ mod tests {
     fn folder_name_extraction() {
         assert_eq!(folder_name("/work/小红草"), "小红草");
         assert_eq!(folder_name("C:/code/Looker-v2"), "Looker-v2");
+    }
+
+    #[test]
+    fn blank_project_creates_only_the_requested_folder_and_repository() {
+        let temp = tempfile::tempdir().unwrap();
+        let (service, _) = service();
+        let project = service
+            .create_project(temp.path().to_str().unwrap(), "new project")
+            .unwrap();
+        let root = temp.path().join("new project");
+        assert_eq!(
+            Path::new(&project.path).canonicalize().unwrap(),
+            root.canonicalize().unwrap()
+        );
+        let repo = git2::Repository::open(&root).unwrap();
+        assert!(
+            repo.head().is_err(),
+            "project creation must not invent a commit"
+        );
+        assert_eq!(repo.worktrees().unwrap().len(), 0);
+        assert!(!temp.path().join(".deepagent-worktrees").exists());
+        fs::write(root.join("keep.txt"), "user data").unwrap();
+        assert!(service
+            .create_project(temp.path().to_str().unwrap(), "new project")
+            .is_err());
+        assert_eq!(
+            fs::read_to_string(root.join("keep.txt")).unwrap(),
+            "user data"
+        );
+        for name in ["../outside", ".", "a/b", "a\\b", "bad.", "bad "] {
+            assert!(service
+                .create_project(temp.path().to_str().unwrap(), name)
+                .is_err());
+        }
     }
 
     #[test]

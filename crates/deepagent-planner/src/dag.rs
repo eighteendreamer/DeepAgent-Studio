@@ -37,6 +37,9 @@ pub struct PlanNode {
     /// Used to group nodes in UI and track workflow progress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<String>,
+    /// Read/search only. Commands and writes must be unavailable at dispatch.
+    #[serde(default)]
+    pub read_only: bool,
 }
 
 impl PlanNode {
@@ -48,6 +51,7 @@ impl PlanNode {
             depends_on: Vec::new(),
             role: None,
             phase: None,
+            read_only: false,
         }
     }
 
@@ -66,6 +70,11 @@ impl PlanNode {
     /// Set a phase label (builder style).
     pub fn with_phase(mut self, phase: impl Into<String>) -> Self {
         self.phase = Some(phase.into());
+        self
+    }
+
+    pub fn read_only(mut self) -> Self {
+        self.read_only = true;
         self
     }
 }

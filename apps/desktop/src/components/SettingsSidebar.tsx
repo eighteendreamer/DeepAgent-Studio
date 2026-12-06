@@ -49,7 +49,6 @@ const CATEGORIES: Category[] = [
   { id: "connections", label: "连接", icon: Link },
   { id: "git", label: "Git", icon: GitBranch },
   { id: "env", label: "环境", icon: Leaf },
-  { id: "worktree", label: "工作树", icon: GitFork },
   { id: "browser", label: "浏览器", icon: Compass },
   { id: "computer", label: "电脑操控", icon: Monitor },
   { id: "subagents", label: "子代理", icon: GitFork },

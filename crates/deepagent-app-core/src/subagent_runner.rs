@@ -912,7 +912,11 @@ impl ChatSubagentRunner {
             sub_discovered.clone(),
             self.tool_search_auto_threshold,
         )?;
-        let granted = permission_set_for_agent(agent_profile);
+        let granted = if self.access == deepagent_builtins::FsAccess::ReadOnly {
+            PermissionSet::read_only()
+        } else {
+            permission_set_for_agent(agent_profile)
+        };
         // Fork (Claude Code full-context fork, `tools:['*']`): the child gets
         // the parent's FULL tool pool — skip the agent-profile / allowlist
         // restrictions. A normal sub-agent stays restricted to its profile.
@@ -1487,6 +1491,9 @@ impl DagSubagentExecutor {
 
 #[async_trait::async_trait]
 impl deepagent_subagents::SubAgentExecutor for DagSubagentExecutor {
+    fn shared_read_root(&self) -> Option<&str> {
+        self.runner.root.to_str()
+    }
     async fn execute(
         &self,
         context: deepagent_subagents::SubAgentContext,
@@ -1519,18 +1526,27 @@ impl deepagent_subagents::SubAgentExecutor for DagSubagentExecutor {
         // The existing child id also names its worktree, so durable lookup,
         // resume and explicit cleanup agree on the same managed resource.
         let id = context.worktree.name.clone();
-        let persist =
+        let isolated = Path::new(&context.worktree.path) != self.runner.root;
+        let persist = self.runner.begin_tracking(
+            &id,
+            &request,
+            false,
+            isolated.then_some(&context.worktree.path),
+        )?;
+        if isolated {
             self.runner
-                .begin_tracking(&id, &request, false, Some(&context.worktree.path))?;
-        self.runner
-            .emit_subagent_event(RuntimeEvent::WorktreeCreated {
-                subagent_id: id.clone(),
-                path: context.worktree.path.clone(),
-            });
-        let runner = self
+                .emit_subagent_event(RuntimeEvent::WorktreeCreated {
+                    subagent_id: id.clone(),
+                    path: context.worktree.path.clone(),
+                });
+        }
+        let mut runner = self
             .runner
             .clone()
             .with_assigned_worktree(PathBuf::from(context.worktree.path.clone()));
+        if context.read_only {
+            runner.access = deepagent_builtins::FsAccess::ReadOnly;
+        }
         match runner
             .run_tracked(id, request.into(), None, None, persist, false)
             .await
@@ -2748,6 +2764,7 @@ mod tests {
                 goal: "Create the requested file in your working directory".into(),
                 role: None,
                 phase: None,
+                read_only: false,
                 worktree: Worktree {
                     name: "audit-node".into(),
                     path: child.to_string_lossy().to_string(),
@@ -2773,6 +2790,30 @@ mod tests {
             parent_output.is_none() && child_output.as_deref() == Some("hidden tool executed"),
             "DAG child wrote through the parent-bound tool registry"
         );
+    }
+
+    #[tokio::test]
+    async fn audit_dag_read_only_child_cannot_write_to_the_shared_project() {
+        use deepagent_subagents::{context_for, SubAgentExecutor, Worktree};
+        let temp = tempfile::tempdir().unwrap();
+        let transport = Arc::new(AuditChildWriteTransport::default());
+        let runner = audit_child_runner(temp.path(), transport.clone());
+        let context = context_for(
+            &deepagent_planner::PlanNode::new("review", "Inspect only").read_only(),
+            Worktree {
+                name: "readonly-child".into(),
+                path: temp.path().to_string_lossy().into(),
+            },
+            vec![],
+        );
+        let _ = DagSubagentExecutor::new(runner).execute(context).await;
+        assert!(!temp.path().join("audit-child.txt").exists());
+        let seen = transport.tools_seen.lock().unwrap();
+        assert!(!seen.is_empty());
+        assert!(seen
+            .iter()
+            .flatten()
+            .all(|name| !matches!(name.as_str(), "write_file" | "bash" | "task")));
     }
 
     #[test]

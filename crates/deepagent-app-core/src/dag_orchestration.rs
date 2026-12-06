@@ -32,7 +32,8 @@ const PLAN_SYSTEM_PROMPT: &str = concat!(
     "sub-agents can each execute independently.\n",
     "Output rules (STRICT):\n",
     "- Output ONLY a JSON array. No prose, no markdown code fences.\n",
-    "- Each element: {\"id\": string, \"goal\": string, \"role\": string|null, \"depends_on\": [string]}.\n",
+    "- Each element: {\"id\": string, \"goal\": string, \"role\": string|null, \"depends_on\": [string], \"read_only\": boolean}.\n",
+    "- Set read_only=true for research, search, planning or code review that needs no writes or commands. These agents only get read/search tools. Any build/test or editing task must use false.\n",
     "- ids are short, unique, lowercase, no spaces (e.g. \"schema\", \"api\", \"review\").\n",
     "- depends_on lists ids that MUST finish before this node; keep the graph acyclic.\n",
     "- Subtasks with no ordering constraint MUST have empty depends_on so they run in parallel.\n",
@@ -49,6 +50,8 @@ struct PlannedNode {
     role: Option<String>,
     #[serde(default)]
     depends_on: Vec<String>,
+    #[serde(default)]
+    read_only: bool,
 }
 
 /// Ask the model to decompose `goal` into a validated [`PlanDag`].
@@ -79,6 +82,9 @@ pub(crate) async fn plan_dag_via_model(
     }
     let nodes = planned.into_iter().map(|planned| {
         let mut node = PlanNode::new(planned.id, planned.goal).depends_on(planned.depends_on);
+        if planned.read_only {
+            node = node.read_only();
+        }
         if let Some(role) = planned.role.filter(|role| !role.trim().is_empty()) {
             node = node.with_role(role);
         }
@@ -123,13 +129,14 @@ impl ChatPlanExecutor {
         &self,
         queue: Arc<crate::git_integration::GitIntegrationQueue>,
         entry: &crate::git_integration::IntegrationEntry,
+        outputs: Vec<deepagent_subagents::WorktreeOutput>,
     ) -> String {
         let id = entry.id.clone();
         let prepare_queue = queue.clone();
         let prepared = tokio::task::spawn_blocking(move || prepare_queue.prepare(&id)).await;
         let candidate = match prepared {
             Ok(Ok(row)) if row.state == "prepared" => row.candidate,
-            _ => return "Candidate was not prepared; inspect queue order/conflicts in Worktree settings. Outputs are retained.".into(),
+            _ => return "Candidate was not prepared; inspect task results in the Git panel. Outputs are retained.".into(),
         };
         let Some(candidate) = candidate else {
             return "Candidate is missing; outputs are retained.".into();
@@ -142,10 +149,13 @@ impl ChatPlanExecutor {
             Ok(context) => context,
             Err(_) => return "Candidate prepared; its authorized verification context is unavailable. No combination check passed.".into(),
         };
-        match queue.validate(entry.id.clone(), steps, runner, controls.token()).await {
+        match queue.clone().validate(entry.id.clone(), steps, runner, controls.token()).await {
             Ok(row) => match row.verification.as_ref().map(|evidence| evidence.status.as_str()) {
-                Some("passed") => "Combination checks passed for this candidate OID; human review is still required. This is the discovered build/type-check plan, not a claim that all project tests ran.".into(),
-                _ => "Combination verification did not pass. Candidate and sources are retained; inspect the existing run's tool results and Worktree settings.".into(),
+                Some("passed") => match self.runner.deliver_integration(queue, &row, outputs).await {
+                    Ok(result) => format!("Combination checks passed; delivery result: {result}. This is the discovered build/type-check plan, not a claim that all project tests ran."),
+                    Err(error) => format!("Combination checks passed; delivery needs attention in the Git panel: {error}. Sources are retained."),
+                },
+                _ => "Combination verification did not pass. Candidate and sources are retained; inspect the existing run's tool results and Git panel.".into(),
             },
             Err(_) => "Combination verification could not finish; candidate and sources are retained for explicit recovery.".into(),
         }
@@ -156,8 +166,12 @@ impl ChatPlanExecutor {
 impl deepagent_builtins::PlanExecutor for ChatPlanExecutor {
     async fn execute_plan(&self, goal: String) -> Result<deepagent_builtins::PlanExecutionResult> {
         let worktrees = GitWorktrees::new(&self.runner.root, self.runner.worktree_base());
-        let target = worktrees.baseline_state().await?.clone();
         let dag = plan_dag_via_model(&self.runner.client, &self.runner.model, &goal).await?;
+        let target = if dag.nodes().any(|node| !node.read_only) {
+            Some(worktrees.baseline_state().await?.clone())
+        } else {
+            None
+        };
         let executor = DagSubagentExecutor::new(self.runner.clone());
 
         let start_time = std::time::SystemTime::now()
@@ -195,14 +209,21 @@ impl deepagent_builtins::PlanExecutor for ChatPlanExecutor {
                 ));
                 let enqueue_queue = queue.clone();
                 let outcome = tokio::task::spawn_blocking(move || {
-                    enqueue_queue.enqueue_for_baseline(&origin, &inputs, &target)
+                    enqueue_queue.enqueue_for_baseline(
+                        &origin,
+                        &inputs,
+                        target
+                            .as_ref()
+                            .ok_or_else(|| CoreError::invalid("delivery baseline missing"))?,
+                    )
                 })
                 .await
                 .map_err(|e| CoreError::other(format!("integration queue worker: {e}")))?;
                 delivery = match outcome {
                     Ok(entry) => {
-                        let verification = self.verify_delivery(queue, &entry).await;
-                        format!("\n\nDelivery queued: {}. {verification} Review in Worktree settings before merging.", entry.id)
+                        let outputs = report.results.values().filter_map(|result| result.output.clone()).collect();
+                        let verification = self.verify_delivery(queue, &entry, outputs).await;
+                        format!("\n\nTask delivery {}: {verification}", entry.id)
                     },
                     Err(error) => format!("\n\nDelivery queue failed: {error}. Source worktrees and published revisions are retained; the main workspace was not changed."),
                 };

@@ -5121,6 +5121,26 @@ async fn add_project(state: State<'_, AppState>, path: String) -> Result<Project
 }
 
 #[tauri::command]
+async fn create_project(
+    state: State<'_, AppState>,
+    parent: String,
+    name: String,
+) -> Result<ProjectDto, String> {
+    let projects = state.projects.clone();
+    let knowledge = state.knowledge.clone();
+    run_blocking(move || {
+        let dto = projects
+            .create_project(&parent, &name)
+            .map_err(|e| e.to_string())?;
+        knowledge
+            .activate_project(std::path::Path::new(&dto.path))
+            .map_err(|e| e.to_string())?;
+        Ok(dto)
+    })
+    .await
+}
+
+#[tauri::command]
 fn set_active_project(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -8991,6 +9011,7 @@ pub fn run() {
             list_projects,
             active_project,
             add_project,
+            create_project,
             set_active_project,
             remove_project,
             set_project_pinned,
@@ -9117,6 +9138,10 @@ pub fn run() {
             git_connection_commands::git_initialize_repository,
             git_connection_commands::git_integration_action,
             git_connection_commands::git_integration_validate,
+            git_connection_commands::git_preferences,
+            git_connection_commands::git_preferences_save,
+            git_connection_commands::git_local_identity,
+            git_connection_commands::git_identity_sync,
             git_connection_commands::git_recovery_status,
             git_connection_commands::git_recovery_apply,
             git_connection_commands::git_connection_settings,

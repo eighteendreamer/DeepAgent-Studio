@@ -13,6 +13,8 @@ import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo,
 import { SurfaceVisibility } from "./components/ui/SurfaceVisibility";
 import { useAppKeyboardShortcuts } from "./keyboardShortcuts";
 import { SettingsView } from "./components/SettingsView";
+import { CreateProjectDialog } from "./components/CreateProjectDialog";
+import { loadGitUiSettings } from "./components/git/gitSettings";
 import { listHarnessProviders } from "./harnessModelsApi";
 import { DEFAULT_SETTINGS_CATEGORY, SettingsSidebar } from "./components/SettingsSidebar";
 import { ResizablePanel, ResizablePanels } from "./components/arc/resizable-panels/resizable-panels";
@@ -41,6 +43,7 @@ import {
   getActiveProject,
   setActiveProject,
   addProject,
+  createProject,
   archiveProjectConversations,
   openProjectInFileManager,
   pickProjectFolder,
@@ -1374,8 +1377,15 @@ export function App() {
           return listProjects().then(setProjects);
         });
       })
-      .catch(() => {});
+      .catch(error => message.error(`打开项目失败：${String(error)}`));
   }, []);
+  const [createProjectOpen, setCreateProjectOpen] = useState(false);
+  const onCreateProject = useCallback(async (parent: string, name: string) => {
+    const project = await createProject(parent, name);
+    setActiveProjectPath(project.path);
+    setProjects(await listProjects());
+  }, []);
+  useEffect(() => { void loadGitUiSettings().catch(error => console.warn("Load Git preferences failed", error)); }, []);
 
   // Close (remove) a project from the sidebar; its sessions stay in the DB.
   // Refresh the project list and the active-project pointer afterwards.
@@ -2980,6 +2990,7 @@ export function App() {
   return (
     <div className="bg-sidebar-bg text-text-base font-sans h-screen w-full overflow-hidden flex flex-col relative">
       <AppContextMenu />
+      <CreateProjectDialog open={createProjectOpen} onClose={() => setCreateProjectOpen(false)} onCreate={onCreateProject} />
       <DictationStatus />
       <SidebarSectionDialog open={sectionDialogFor !== null} onClose={() => setSectionDialogFor(null)}
         onCreate={(name) => changeSidebarPreferences({ type: "create_section", name, session_id: sectionDialogFor?.session ?? null })}/>
@@ -3035,6 +3046,7 @@ export function App() {
                 onNewSectionChat={onNewSectionChat}
                 onArchiveSection={onArchiveSection}
                 onAddProject={onAddProject}
+                onCreateProject={() => setCreateProjectOpen(true)}
                 onPinSession={onPinSession}
                 onArchiveSession={onArchiveSession}
                 sessionActions={{

@@ -15,7 +15,6 @@ const loaders = {
   connections: () => import("./ConnectionsSettings").then(module => ({ default: module.ConnectionsSettings })),
   git: () => import("./GitSettings").then(module => ({ default: module.GitSettings })),
   env: () => import("./EnvSettings").then(module => ({ default: module.EnvSettings })),
-  worktree: () => import("./WorktreeSettings").then(module => ({ default: module.WorktreeSettings })),
   browser: () => import("./BrowserSettings").then(module => ({ default: module.BrowserSettings })),
   computer: () => import("./ComputerSettings").then(module => ({ default: module.ComputerSettings })),
   subagents: () => import("./SubagentSettings").then(module => ({ default: module.SubagentSettings })),
@@ -29,6 +28,7 @@ type CategoryModule = Awaited<ReturnType<(typeof loaders)[SettingsCategory]>>;
 const pending = new Map<SettingsCategory, Promise<CategoryModule>>();
 
 export function settingsCategory(id: string): SettingsCategory {
+  if (id === "worktree") return "git";
   return Object.prototype.hasOwnProperty.call(loaders, id) ? id as SettingsCategory : "general";
 }
 

@@ -101,6 +101,7 @@ fn context(id: &str, root: &Path) -> SubAgentContext {
         goal: format!("{id}: inspect and update only the assigned workspace"),
         role: None,
         phase: None,
+        read_only: false,
         worktree: Worktree {
             name: id.into(),
             path: root.to_string_lossy().into_owned(),

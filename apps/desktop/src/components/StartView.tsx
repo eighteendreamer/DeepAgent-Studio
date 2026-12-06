@@ -10,6 +10,8 @@ import type { ComposerAttachment, ComposerMention, ComposerSkillSelection, Proje
 import { sshListConnections, type SshConnection } from "../api";
 import { BottomPanelWorkbench } from "./BottomPanelWorkbench";
 import { GitBranchChip } from "./git/GitBranchChip";
+import { FloatingGitWorkbench } from "./git/GitWorkbench";
+import { useGitStatus } from "../hooks/useGitStatus";
 import {
   createPluginTab,
   type PluginTab,
@@ -84,6 +86,9 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [isGitMenuOpen, setIsGitMenuOpen] = useState(false);
+  const [gitWorkbenchOpen, setGitWorkbenchOpen] = useState(false);
+  const git = useGitStatus(activeProjectPath, undefined, { automatic: gitWorkbenchOpen });
+  useEffect(() => { setGitWorkbenchOpen(false); }, [activeProjectPath]);
   const [composerOverlayCloseSignal, setComposerOverlayCloseSignal] = useState(0);
   const [isEnvDropdownOpen, setIsEnvDropdownOpen] = useState(false);
   const [envMode, setEnvMode] = useState<"local" | "remote">(() => (localStorage.getItem("envMode") as any) || "local");
@@ -637,6 +642,7 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
 
               <GitBranchChip
                 projectPath={activeProjectPath}
+                onOpenWorkbench={() => { setIsGitMenuOpen(false); setGitWorkbenchOpen(true); }}
                 compactMenu
                 className="shrink-0"
                 open={isGitMenuOpen}
@@ -668,6 +674,8 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
       </div>
 
       </BottomPanelWorkbench>
+
+      {gitWorkbenchOpen && activeProjectPath && <FloatingGitWorkbench key={activeProjectPath} projectPath={activeProjectPath} status={git.status} changes={git.changes} loading={git.loading} onRefresh={git.refresh} onClose={() => setGitWorkbenchOpen(false)} />}
 
     </div>
   );

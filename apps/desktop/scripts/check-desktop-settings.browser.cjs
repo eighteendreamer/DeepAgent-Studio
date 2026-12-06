@@ -53,6 +53,8 @@ async function main() {
         transformCallback: callback => { callbacks.set(++sequence, callback); return sequence; }, unregisterCallback: id => callbacks.delete(id),
         invoke: async (command, args = {}) => {
           window.__calls.push({ command, args });
+          if (command === "git_preferences") return read("git", null);
+          if (command === "git_preferences_save") { write("git", args.preferences); return args.preferences; }
           if (command === "plugin:event|listen") { listeners.set(++sequence, args); return sequence; }
           if (command === "plugin:event|unlisten") { listeners.delete(args.eventId); return; }
           if (command === "desktop_notification_settings") return read("notifications", { completion: "unfocused", permission: true, issue: true });
@@ -109,9 +111,9 @@ async function main() {
     await page.waitForFunction(() => JSON.parse(localStorage.getItem("fixture:history")).length === 0);
     await page.evaluate(() => window.__setPane("git"));
     await page.getByRole("textbox", { name: "分支前缀" }).fill("feature");
-    await page.getByRole("textbox", { name: "提交说明", exact: true }).fill("提交信息使用中文");
+    await page.getByRole("textbox", { name: "提交说明偏好", exact: true }).fill("提交信息使用中文");
     await page.getByRole("switch", { name: "批量提交自动暂存" }).click();
-    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await page.getByRole("button", { name: "保存偏好", exact: true }).click();
     await page.waitForFunction(() => JSON.parse(localStorage.getItem("deepagent.git.settings.v1")).branchPrefix === "feature/");
     await page.screenshot({ path: path.join(output, "git-settings.png") });
     await page.evaluate(() => window.__setPane("changes"));
@@ -128,6 +130,7 @@ async function main() {
     await page.evaluate(() => {
       const settings = JSON.parse(localStorage.getItem("deepagent.git.settings.v1")); settings.confirmBeforePush = false;
       localStorage.setItem("deepagent.git.settings.v1", JSON.stringify(settings));
+      window.dispatchEvent(new StorageEvent("storage", { key: "deepagent.git.settings.v1" }));
     });
     await page.getByRole("button", { name: /上传.*1|推送.*1/ }).click();
     await page.waitForFunction(() => window.__calls.filter(call => call.command === "git_push").length === 1);

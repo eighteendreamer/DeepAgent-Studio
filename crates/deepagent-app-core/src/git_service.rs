@@ -250,13 +250,26 @@ impl GitService {
         message: &str,
         files: Option<&[String]>,
     ) -> Result<GitOperationResultDto> {
-        Ok(native_operation(
-            project_path,
-            deepagent_workspace::git_sdk::WriteRequest::Commit {
-                message: message.trim().into(),
-                paths: files.filter(|p| !p.is_empty()).map(<[String]>::to_vec),
+        let preferences =
+            crate::settings::GitPreferences::load(&self.projects.database())?.unwrap_or_default();
+        let request = deepagent_workspace::git_sdk::WriteRequest::Commit {
+            message: message.trim().into(),
+            paths: files.filter(|p| !p.is_empty()).map(<[String]>::to_vec),
+        };
+        let command = request.display_command();
+        let result = request.execute_with_identity(
+            Path::new(project_path),
+            Some((&preferences.identity.name, &preferences.identity.email)),
+        );
+        Ok(match result {
+            Ok(stdout) => GitOperationResultDto {
+                ok: true,
+                command,
+                stdout,
+                stderr: String::new(),
             },
-        ))
+            Err(error) => operation_failure(&command, &error.to_string()),
+        })
     }
 
     /// Produce a commit-message draft from staged changes, falling back to the

@@ -50,6 +50,51 @@ fn commit(root: &Path, message: &str) {
 }
 
 #[test]
+fn git_sdk_application_identity_is_a_default_not_a_config_write() {
+    let temp = tempfile::tempdir().unwrap();
+    ensure_repository(temp.path()).unwrap();
+    let repo = git2::Repository::open(temp.path()).unwrap();
+    let mut config = repo.config().unwrap();
+    config.set_bool("commit.gpgsign", false).unwrap();
+    config
+        .set_str("core.hooksPath", "disabled-fixture-hooks")
+        .unwrap();
+    let config_path = repo.path().join("config");
+    let before = fs::read(&config_path).unwrap();
+    fs::write(temp.path().join("file.txt"), "application identity\n").unwrap();
+    stage(temp.path(), &["file.txt"]);
+    let request = WriteRequest::Commit {
+        message: "application default".into(),
+        paths: None,
+    };
+    request
+        .execute_with_identity(temp.path(), Some(("App User", "app@example.invalid")))
+        .unwrap();
+    let head = repo.head().unwrap().peel_to_commit().unwrap();
+    assert_eq!(head.author().name().unwrap(), "App User");
+    assert_eq!(head.committer().email().unwrap(), "app@example.invalid");
+    assert_eq!(fs::read(&config_path).unwrap(), before);
+
+    config.set_str("user.name", "Repository User").unwrap();
+    config
+        .set_str("user.email", "repository@example.invalid")
+        .unwrap();
+    let before = fs::read(&config_path).unwrap();
+    fs::write(temp.path().join("file.txt"), "repository identity\n").unwrap();
+    stage(temp.path(), &["file.txt"]);
+    request
+        .execute_with_identity(temp.path(), Some(("App User", "app@example.invalid")))
+        .unwrap();
+    let head = repo.head().unwrap().peel_to_commit().unwrap();
+    assert_eq!(head.author().name().unwrap(), "Repository User");
+    assert_eq!(
+        head.committer().email().unwrap(),
+        "repository@example.invalid"
+    );
+    assert_eq!(fs::read(&config_path).unwrap(), before);
+}
+
+#[test]
 fn git_sdk_initialization_preserves_existing_and_parent_repositories() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("project");

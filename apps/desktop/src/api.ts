@@ -3370,6 +3370,37 @@ export async function pickProjectFolder(): Promise<string | null> {
   return null;
 }
 
+export async function createProject(parent: string, name: string): Promise<Project> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("请在桌面应用中创建项目");
+  return invoke("create_project", { parent, name });
+}
+
+export interface GitIdentity { name: string; email: string }
+export interface GitPreferences {
+  branchPrefix: string; confirmBeforePush: boolean; batchStageAll: boolean; commitInstructions: string;
+  identity: GitIdentity;
+}
+export interface LocalGitIdentity { identity: GitIdentity; global: GitIdentity; target: string }
+export async function gitPreferences(): Promise<GitPreferences | null> {
+  return getInvoke()?.("git_preferences") ?? null;
+}
+export async function gitPreferencesSave(preferences: GitPreferences): Promise<GitPreferences> {
+  const invoke = getInvoke();
+  if (!invoke) return preferences;
+  return invoke("git_preferences_save", { preferences });
+}
+export async function gitLocalIdentity(): Promise<LocalGitIdentity> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("请在桌面应用中读取本机配置");
+  return invoke("git_local_identity");
+}
+export async function gitIdentitySync(expected: LocalGitIdentity, desired: GitIdentity): Promise<void> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("请在桌面应用中同步本机配置");
+  return invoke("git_identity_sync", { expected, desired });
+}
+
 // ---- file preview (office-agent) ------------------------------------------
 
 /**

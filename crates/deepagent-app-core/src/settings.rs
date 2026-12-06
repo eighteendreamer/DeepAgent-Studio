@@ -422,6 +422,8 @@ pub struct AppSettings {
     /// Desktop composer preferences; queue execution remains owned by the runtime.
     #[serde(default)]
     pub composer: ComposerSettings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git: Option<GitPreferences>,
     /// Declarative permission rules (allow/ask/deny patterns).
     #[serde(default)]
     pub permission_rules: PermissionRules,
@@ -726,6 +728,10 @@ mod computer_settings;
 #[path = "settings/composer.rs"]
 mod composer;
 pub use composer::{ComposerSettings, ComposerSettingsPatch, FollowUpBehavior};
+
+#[path = "settings/git.rs"]
+mod git;
+pub use git::{local_git_identity, GitIdentity, GitPreferences, LocalGitIdentity};
 
 /// The command prefixes `rules` allows, minus any fenced by an `ask`/`deny` rule.
 fn granted_prefixes(rules: &PermissionRules) -> Vec<String> {

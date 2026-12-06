@@ -61,20 +61,36 @@ async function shutdown() {
 const category = id => page.locator(`[data-settings-category="${id}"]`);
 async function selectCategory(id) {
   if (!await page.locator(`[data-cat="${id}"]`).isVisible()) await page.keyboard.press('Control+,');
+  if (await page.evaluate(() => localStorage.getItem('deepagent:left-sidebar-open') === 'false')) {
+    await page.locator('[data-sidebar-toggle="titlebar"]').click();
+  }
   await page.locator(`[data-cat="${id}"]`).click();
   await category(id).waitFor({ state: 'visible' });
 }
-async function selectProject(id, project) {
-  const scope = category(id);
-  const trigger = scope.getByRole('button', { name: 'Git 项目', exact: true });
-  await trigger.click();
-  await page.getByRole('menuitem', { name: path.basename(project), exact: true }).click();
-  await until(async () => (await trigger.innerText()).includes(path.basename(project)));
-  await until(() => scope.getByText(project, { exact: true }).isVisible());
+async function openWorkbench(project) {
+  await native('set_active_project', { path: project });
+  await page.reload(); await page.locator('.app-navigation-rail').waitFor();
+  if (await page.locator('[data-cat="git"]').isVisible()) await page.getByRole('button', { name: '返回应用', exact: true }).click();
+  await page.getByRole('button', { name: '新对话', exact: true }).first().click();
+  await page.getByRole('button', { name: 'main', exact: true }).click();
+  await page.getByText('打开 Git', { exact: true }).click();
+  await page.getByRole('region', { name: 'Git 工作区', exact: true }).waitFor();
+  const layout = await workbench().evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, viewport: [innerWidth, innerHeight], position: getComputedStyle(el).position, transform: getComputedStyle(el).transform };
+  });
+  console.log('Git workbench layout:', JSON.stringify(layout));
+  assert.ok(layout.x >= 0 && layout.y >= 0 && layout.x + layout.width <= layout.viewport[0] + 1 && layout.y + layout.height <= layout.viewport[1] + 1, 'Git workbench must fit the visible viewport');
+}
+const workbench = () => page.getByRole('region', { name: 'Git 工作区', exact: true });
+async function openResults() {
+  await workbench().getByRole('button', { name: '任务成果', exact: true }).click();
+  await integration().waitFor();
+  await integration().getByRole('button', { name: '恢复与清理', exact: true }).click();
 }
 const queue = () => native('git_integration_list', { path: projects[0] });
-const integration = categoryId => category(categoryId).getByRole('region', { name: 'Git 合并与恢复' });
-const row = index => integration('worktree').locator(':scope > .max-h-80 > .py-3').nth(index);
+const integration = () => workbench().getByRole('region', { name: 'Git 合并与恢复' });
+const row = index => integration().locator(':scope > .divide-y > .py-3').nth(index);
 const action = (id, action, reviewedRevision = null) => native('git_integration_action', { path: projects[0], id, action, reviewedRevision });
 async function prepare(index) {
   const before = (await queue())[index];
@@ -94,7 +110,7 @@ async function verify(index) {
   await row(index).getByRole('button', { name: /^(重新验证|验证候选)$/ }).click();
   let settled;
   await until(async () => {
-    const approval = integration('worktree').locator('.approval-card');
+    const approval = integration().locator('.approval-card');
     if (await approval.isVisible()) await approval.getByRole('button', { name: '允许一次', exact: true }).click();
     const current = (await queue())[index];
     if (current.verification?.run_id !== previousRun && ['passed', 'failed', 'cancelled'].includes(current.verification?.status)) {
@@ -115,7 +131,7 @@ async function main() {
   assert.equal(helperRun('inspect').head, fixture.baseline.revision, 'Use a fresh fixture');
   try {
     await launch();
-    saved = { active: await native('active_project'), selection: await page.evaluate(key => localStorage.getItem(key), key) };
+    saved = { active: await native('active_project'), selection: await page.evaluate(key => localStorage.getItem(key), key), sidebar: await page.evaluate(() => localStorage.getItem('deepagent:left-sidebar-open')) };
     const existing = await native('list_projects');
     for (const project of projects) {
       assert.ok(!existing.some(p => path.resolve(p.path) === project), 'Never reuse a registered project');
@@ -124,31 +140,27 @@ async function main() {
     await native('set_active_project', { path: saved.active });
     await page.reload(); await page.locator('.app-navigation-rail').waitFor();
     await selectCategory('git');
-    await category('git').getByRole('tab', { name: '身份与凭据', exact: true }).click();
-    await selectProject('git', projects[1]);
-    const username = category('git').getByLabel('Git 用户名称', { exact: true });
-    await username.fill('P3 Fixture Edited');
-    await category('git').getByRole('button', { name: '保存身份', exact: true }).click();
+    assert.equal(await page.locator('[data-cat="worktree"]').count(), 0);
+    await category('git').getByRole('textbox', { name: 'Git 用户名称', exact: true }).waitFor();
+    assert.equal(await category('git').getByRole('button', { name: 'Git 项目', exact: true }).count(), 0);
+    assert.equal(await category('git').getByRole('button', { name: '生成候选', exact: true }).count(), 0);
+    check('settings expose global identity and preferences without repository/worktree operations');
+    await openWorkbench(projects[1]);
+    await workbench().getByRole('button', { name: '仓库配置', exact: true }).click();
+    await workbench().getByLabel('Git 用户名称', { exact: true }).fill('P3 Fixture Edited');
+    await workbench().getByRole('button', { name: '保存身份', exact: true }).click();
     await until(async () => (await native('git_connection_settings', { path: projects[1] })).name === 'P3 Fixture Edited');
-    await page.reload(); await page.locator('.app-navigation-rail').waitFor();
-    await selectCategory('git');
-    await category('git').getByRole('tab', { name: '身份与凭据', exact: true }).click();
-    await until(async () => (await category('git').getByRole('button', { name: 'Git 项目', exact: true }).innerText()).includes(path.basename(projects[1])));
-    assert.equal(await category('git').getByLabel('Git 用户名称', { exact: true }).inputValue(), 'P3 Fixture Edited');
-    assert.equal(await native('active_project'), saved.active);
-    check('repository selection and identity persist without changing the chat project');
-    await selectCategory('worktree'); await selectProject('worktree', projects[0]);
-    await category('worktree').getByRole('tab', { name: '隔离目录', exact: true }).click();
-    const directories = category('worktree').getByRole('region', { name: '隔离目录', exact: true });
-    for (const output of Object.values(fixture.outputs)) await directories.getByText(new RegExp(`${path.basename(output.source)}[\\\\/]*$`)).waitFor();
-    await page.screenshot({ path: path.join(out, 'directories.png') });
-    await category('worktree').getByRole('tab', { name: '合并队列', exact: true }).click();
+    await openWorkbench(projects[1]);
+    await workbench().getByRole('button', { name: '仓库配置', exact: true }).click();
+    await until(async () => (await workbench().getByLabel('Git 用户名称', { exact: true }).inputValue()) === 'P3 Fixture Edited');
+    check('repository identity persists in the Git workbench');
+    await openWorkbench(projects[0]); await openResults();
     const outputs = ['agent-a', 'agent-b', 'agent-conflict'];
     for (const name of outputs) await action(fixture.outputs[name].revision, 'queue');
     const original = await queue(); assert.equal(original.length, 3);
     assert.ok(original.every(entry => entry.frozen?.branch === 'refs/heads/main'));
     await action(fixture.outputs['agent-a'].revision, 'queue'); assert.equal((await queue()).length, 3);
-    await integration('worktree').getByRole('button', { name: '刷新', exact: true }).click();
+    await integration().getByRole('button', { name: '刷新', exact: true }).click();
     await until(() => row(2).isVisible());
     assert.equal(await row(1).getByRole('button', { name: '生成候选', exact: true }).count(), 0);
     check('real IPC queue freezes main and rejects duplicate delivery and out-of-order preparation');
@@ -171,6 +183,7 @@ async function main() {
     assert.equal(await historyDialog.locator('li').count(), stages.length);
     await page.screenshot({ path: path.join(out, 'stages.png') });
     await page.keyboard.press('Escape');
+    assert.ok(await workbench().isVisible(), 'Closing a stage dialog must keep the Git workbench open');
     check('native queue records ordered delivery stages and renders the actual persisted stage history');
     if (verifyCandidates) {
       await verify(0);
@@ -188,11 +201,11 @@ async function main() {
     const candidate = (await queue())[0].candidate.revision;
     await page.screenshot({ path: path.join(out, 'prepared.png') });
     await shutdown(); await launch();
-    await selectCategory('worktree');
+    await openWorkbench(projects[0]); await openResults();
     assert.equal((await queue())[0].candidate.revision, candidate);
     assert.deepEqual((await queue())[0].history, stages);
     await row(0).getByText('待审阅', { exact: true }).waitFor();
-    assert.ok((await category('worktree').getByRole('button', { name: 'Git 项目', exact: true }).innerText()).includes(path.basename(projects[0])));
+    assert.equal(await native('active_project'), projects[0]);
     check('real application restart preserves selected project, queue, frozen outputs and exact candidate');
     helperRun('advance');
     dialog = await review(0); await dialog.getByRole('button', { name: '确认合并此版本', exact: true }).click();
@@ -244,6 +257,8 @@ async function main() {
       }
       try { await native('set_active_project', { path: saved.active }); } catch (e) { result.cleanupErrors.push(String(e)); }
       try { await page.evaluate(({ key, value }) => value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value), { key, value: saved.selection }); }
+      catch (e) { result.cleanupErrors.push(String(e)); }
+      try { await page.evaluate(value => value === null ? localStorage.removeItem('deepagent:left-sidebar-open') : localStorage.setItem('deepagent:left-sidebar-open', value), saved.sidebar); }
       catch (e) { result.cleanupErrors.push(String(e)); }
     }
     try { await shutdown(); } catch (e) { result.cleanupErrors.push(String(e)); }

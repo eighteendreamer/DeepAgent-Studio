@@ -13,37 +13,38 @@ function storage() {
   return { values, events, restore: () => { global.window = previous; } };
 }
 
-test("Git preferences persist typed values and notify only after a successful write", () => {
+test("Git preferences persist typed values and notify only after a successful write", async () => {
   const fixture = storage();
-  const git = loadTypeScript("../src/components/git/gitSettings.ts");
+  const git = loadTypeScript("../src/components/git/gitSettings.ts", { "../../api": { gitPreferences: async () => null, gitPreferencesSave: async value => value } });
   try {
-    const saved = git.saveGitUiSettings({ branchPrefix: "feature", confirmBeforePush: false, batchStageAll: true, commitInstructions: "提交信息使用中文" });
+    const saved = await git.saveGitUiSettings({ branchPrefix: "feature", confirmBeforePush: false, batchStageAll: true, commitInstructions: "提交信息使用中文" });
     assert.equal(saved.branchPrefix, "feature/");
     assert.deepEqual(git.getGitUiSettings(), saved);
     assert.deepEqual(fixture.events, [git.GIT_SETTINGS_CHANGED]);
     global.window.localStorage.setItem = () => { throw new Error("quota exhausted"); };
-    assert.throws(() => git.saveGitUiSettings({ ...saved, branchPrefix: "fix/" }), /quota/);
-    assert.deepEqual(git.getGitUiSettings(), saved);
-    assert.equal(fixture.events.length, 1);
+    const cachedFailure = await git.saveGitUiSettings({ ...saved, branchPrefix: "fix/" });
+    assert.equal(cachedFailure.branchPrefix, "fix/");
+    assert.deepEqual(git.getGitUiSettings(), cachedFailure);
+    assert.equal(fixture.events.length, 2);
   } finally { fixture.restore(); }
 });
 
-test("malformed stored fields cannot turn false into truthy strings or discard valid fields", () => {
+test("malformed stored fields cannot turn false into truthy strings or discard valid fields", async () => {
   const fixture = storage();
-  const git = loadTypeScript("../src/components/git/gitSettings.ts");
+  const git = loadTypeScript("../src/components/git/gitSettings.ts", { "../../api": { gitPreferences: async () => null, gitPreferencesSave: async value => value } });
   try {
     fixture.values.set("deepagent.git.settings.v1", JSON.stringify({ branchPrefix: 42, confirmBeforePush: "false", batchStageAll: true, commitInstructions: null }));
     assert.deepEqual(git.getGitUiSettings(), { ...git.DEFAULT_GIT_UI_SETTINGS, batchStageAll: true });
     for (const prefix of ["bad..ref", "bad ref", "refs/.hidden", "bad.lock/", "/start", "a//b"]) {
-      assert.throws(() => git.saveGitUiSettings({ ...git.DEFAULT_GIT_UI_SETTINGS, branchPrefix: prefix }), /分支前缀/);
+      await assert.rejects(() => git.saveGitUiSettings({ ...git.DEFAULT_GIT_UI_SETTINGS, branchPrefix: prefix }), /分支前缀/);
     }
-    assert.equal(git.saveGitUiSettings({ ...git.DEFAULT_GIT_UI_SETTINGS, branchPrefix: "" }).branchPrefix, "");
+    assert.equal((await git.saveGitUiSettings({ ...git.DEFAULT_GIT_UI_SETTINGS, branchPrefix: "" })).branchPrefix, "");
   } finally { fixture.restore(); }
 });
 
 test("new Git preferences use the product prefix and preserve a user's existing prefix", () => {
   const fixture = storage();
-  const git = loadTypeScript("../src/components/git/gitSettings.ts");
+  const git = loadTypeScript("../src/components/git/gitSettings.ts", { "../../api": { gitPreferences: async () => null, gitPreferencesSave: async value => value } });
   try {
     assert.equal(git.getGitUiSettings().branchPrefix, "deepagent/");
     fixture.values.set("deepagent.git.settings.v1", JSON.stringify({ branchPrefix: "codex/" }));

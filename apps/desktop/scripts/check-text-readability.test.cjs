@@ -115,7 +115,8 @@ test("settings return and tool tab labels keep the primary foreground in both se
     activeCategoryId: "general", onBack() {}, onSelectCategory() {},
   }));
   const buttons = sidebar.match(/<button[^>]*>/g);
-  assert.equal(buttons.length, 21);
+  assert.equal(buttons.length, 20);
+  assert.doesNotMatch(sidebar, /data-cat="worktree"/);
   for (const button of buttons) assert.match(button, /(?: |\")text-text-base(?: |\")/);
   const { SidebarPluginHeader } = load("src/components/SidebarPluginHeader.tsx");
   const tabs = [{ id: "a", type: "files", title: "文件" }, { id: "b", type: "browser", title: "浏览器" }];

@@ -79,7 +79,9 @@ impl<'a> DagScheduler<'a> {
     /// Execute `dag` to completion (or until a failure blocks progress).
     pub async fn run(&self, dag: &PlanDag) -> Result<ScheduleReport> {
         let layers = dag.topological_layers()?;
-        self.worktrees.freeze_baseline().await?;
+        if dag.nodes().any(|node| !node.read_only) || self.executor.shared_read_root().is_none() {
+            self.worktrees.freeze_baseline().await?;
+        }
         let mut results: BTreeMap<String, SubAgentResult> = BTreeMap::new();
         let mut failed: BTreeSet<String> = BTreeSet::new();
         let mut skipped: Vec<String> = Vec::new();
@@ -124,6 +126,15 @@ impl<'a> DagScheduler<'a> {
             let node_runs = runnable.into_iter().map(|(node_id, upstream, inputs)| async move {
                 let node = dag.node(&node_id).expect("layer node exists in dag");
                 let name = format!("sub_{}", deepagent_core::id::EventId::new());
+                if node.read_only && inputs.is_empty() {
+                    if let Some(root) = self.executor.shared_read_root() {
+                        let workspace = crate::worktree::Worktree { name, path: root.into() };
+                        let context = context_for(node, workspace, upstream);
+                        let result = self.executor.execute(context).await.unwrap_or_else(|error|
+                            SubAgentResult::failure(&node_id, error.to_string()));
+                        return (node_id, result);
+                    }
+                }
                 let worktree = match self.worktrees.create_from(&name, &inputs).await {
                     Ok(worktree) => worktree,
                     Err(error) => return (node_id.clone(), SubAgentResult::failure(
@@ -192,6 +203,43 @@ mod tests {
     use deepagent_planner::{HeuristicPlanner, PlanNode, PlanStrategy, Planner};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
+
+    struct ReadOnlyExecutor;
+    #[async_trait]
+    impl SubAgentExecutor for ReadOnlyExecutor {
+        fn shared_read_root(&self) -> Option<&str> {
+            Some("/project")
+        }
+        async fn execute(&self, context: SubAgentContext) -> Result<SubAgentResult> {
+            assert!(context.read_only);
+            assert_eq!(context.worktree.path, "/project");
+            Ok(SubAgentResult::success(
+                context.node_id,
+                "read without a checkout",
+            ))
+        }
+    }
+    #[tokio::test]
+    async fn read_only_plan_uses_original_folder_without_allocating_worktrees() {
+        let worktrees = InMemoryWorktrees::new("/unused");
+        let dag = deepagent_planner::PlanDag::new([
+            PlanNode::new("research", "Find entry points").read_only(),
+            PlanNode::new("review", "Review findings")
+                .read_only()
+                .depends_on(["research".into()]),
+        ])
+        .unwrap();
+        let report = DagScheduler::new(&ReadOnlyExecutor, &worktrees)
+            .run(&dag)
+            .await
+            .unwrap();
+        assert!(report.all_succeeded);
+        assert!(worktrees.active().is_empty());
+        assert!(report
+            .results
+            .values()
+            .all(|result| result.output.is_none()));
+    }
 
     /// Records execution order and worktree paths; succeeds for all nodes.
     #[derive(Default)]

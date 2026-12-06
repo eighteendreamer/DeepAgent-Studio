@@ -44,7 +44,7 @@ import {
   SEND_TO_CHAT_EVENT,
 } from "../api";
 import { useGitStatus } from "../hooks/useGitStatus";
-import { GitWorkbench } from "./git/GitWorkbench";
+import { FloatingGitWorkbench } from "./git/GitWorkbench";
 import {
   createPluginTab,
   type PluginConnectionSummary,
@@ -1374,10 +1374,7 @@ export function ChatView({
 
       </BottomPanelWorkbench>
         {isGitWorkbenchOpen && gitProjectPath && (
-          <div
-            className="absolute left-1/2 top-1/2 z-20 h-[min(620px,calc(100vh-96px))] w-[min(1040px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border-theme bg-bg-base shadow-[0_18px_46px_rgb(0,0,0,0.14)]"
-          >
-            <GitWorkbench
+            <FloatingGitWorkbench
               projectPath={gitProjectPath}
               status={gitStatus}
               changes={gitChangesState}
@@ -1385,7 +1382,6 @@ export function ChatView({
               onRefresh={refreshGitStatus}
               onClose={() => setIsGitWorkbenchOpen(false)}
             />
-          </div>
         )}
     </div>
   );
