@@ -29,6 +29,9 @@ pub enum ResponseStreamEvent {
     /// Emitted when the response is in progress.
     #[serde(rename = "response.in_progress")]
     ResponseInProgress(ResponseInProgressEvent),
+    /// Advisory response metadata, also emitted by Codex Responses streams.
+    #[serde(rename = "response.metadata")]
+    ResponseMetadata(ResponseMetadataEvent),
     /// Emitted when the model response is complete.
     #[serde(rename = "response.completed")]
     ResponseCompleted(ResponseCompletedEvent),
@@ -224,6 +227,16 @@ pub struct ResponseAudioTranscriptDoneEvent {
 pub struct ResponseCreatedEvent {
     pub sequence_number: u64,
     pub response: Response,
+}
+
+/// Advisory metadata associated with an existing response. Payload keys are
+/// server-defined; this event does not complete a response or grant permissions.
+/// Kept opaque rather than inferring a moderation/policy schema from one server.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct ResponseMetadataEvent {
+    pub sequence_number: u64,
+    pub response_id: String,
+    pub metadata: std::collections::HashMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
@@ -746,6 +759,7 @@ impl_event_type! {
     ResponseShellCallOutputContentDoneStreamingEvent => "response.shell_call_output_content.done",
     ResponseCreatedEvent => "response.created",
     ResponseInProgressEvent => "response.in_progress",
+    ResponseMetadataEvent => "response.metadata",
     ResponseCompletedEvent => "response.completed",
     ResponseFailedEvent => "response.failed",
     ResponseIncompleteEvent => "response.incomplete",
@@ -811,6 +825,7 @@ impl crate::traits::EventType for ResponseStreamEvent {
             Self::ResponseShellCallOutputContentDone(event) => event.event_type(),
             Self::ResponseCreated(event) => event.event_type(),
             Self::ResponseInProgress(event) => event.event_type(),
+            Self::ResponseMetadata(event) => event.event_type(),
             Self::ResponseCompleted(event) => event.event_type(),
             Self::ResponseFailed(event) => event.event_type(),
             Self::ResponseIncomplete(event) => event.event_type(),

@@ -11,6 +11,7 @@ pub(super) fn header(event: &E) -> (u64, &'static str) {
         E::ResponseAudioTranscriptDone(v) => (v.sequence_number, "response.audio.transcript.done"),
         E::ResponseCreated(v) => (v.sequence_number, "response.created"),
         E::ResponseInProgress(v) => (v.sequence_number, "response.in_progress"),
+        E::ResponseMetadata(v) => (v.sequence_number, "response.metadata"),
         E::ResponseCompleted(v) => (v.sequence_number, "response.completed"),
         E::ResponseFailed(v) => (v.sequence_number, "response.failed"),
         E::ResponseIncomplete(v) => (v.sequence_number, "response.incomplete"),

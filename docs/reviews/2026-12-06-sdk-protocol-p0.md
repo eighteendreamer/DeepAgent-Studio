@@ -192,3 +192,13 @@ Windows 红测试链接出现 LNK4098（LIBCMT 默认库冲突）警告，二进
   内手写新 SSE/UTF8 解析器。锁定发布包 SHA256、差异补丁与删除条件在 vendor 记录。
 
 这些是 P2 新的测试证据，未扩大成通用 JSON overlay、供应商规则或第二条传输链。
+
+## P2 真实验收补充缺口（E7）
+
+用户授权的 LaySoAi Responses 流在文本增量后发送 `response.metadata`，锁定 SDK 缺少该
+variant，实测 HTTP200 后 sdk_decode_error。本地 Codex 的 SSE 实现和端到端测试明确支持
+此事件。HTTP 红测试复现，再补 SDK 有限命名类型及 EventType；必填身份/序号/object payload，
+metadata 内容为 opaque map，不手写解码、不过滤其他未知事件、不引入 provider 特判。
+应用只投影脱敏事件摘要，沿用身份/顺序/终态约束，不把元数据视为完成或权限信号。
+补充后 HTTP 专项20项及 Responses 真实生产短文本验收通过；来源差异及删除条件见 vendor
+README，三协议真实测试边界见 P2 报告。

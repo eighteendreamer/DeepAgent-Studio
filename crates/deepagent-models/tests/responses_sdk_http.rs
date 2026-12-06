@@ -123,6 +123,94 @@ async fn unknown_semantic_event_fails_instead_of_reaching_success() {
     assert_eq!(fixture.requests().len(), 1);
 }
 
+fn metadata_event(response_id: &str) -> Value {
+    json!({"type":"response.metadata","sequence_number":2,"response_id":response_id,
+        "metadata":{"openai_chatgpt_moderation_metadata":{"synthetic_private":"do-not-log"}}})
+}
+
+fn created() -> Value {
+    let mut event = terminal("completed", json!([]));
+    event["type"] = json!("response.created");
+    event["sequence_number"] = json!(0);
+    event["response"]["status"] = json!("in_progress");
+    event["response"]["usage"] = Value::Null;
+    event
+}
+
+#[tokio::test]
+async fn sdk_metadata_is_observed_without_completing_or_exposing_payload() {
+    let fixture = fixture(vec![
+        created(),
+        metadata_event("resp-p2"),
+        terminal("completed", json!([message("done")])),
+    ])
+    .await;
+    let mut seen = Seen::default();
+    let response = client(&fixture)
+        .stream_response_observed(
+            ResponseRequest::new("p2-fixture", vec![Message::user("synthetic")]),
+            &mut seen,
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.output_text_projection(), "done");
+    assert!(response.usage.is_some());
+    assert_eq!(
+        seen.0
+            .iter()
+            .filter(|e| matches!(e,
+        ModelStreamEvent::ResponseStreamEvent {event_type,sequence_number:Some(2),..}
+        if event_type=="response.metadata"))
+            .count(),
+        1
+    );
+    let observed = serde_json::to_string(&seen.0).unwrap();
+    assert!(!observed.contains("do-not-log"));
+    assert!(!observed.contains("openai_chatgpt_moderation_metadata"));
+    assert_eq!(fixture.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn sdk_metadata_requires_identity_sequence_and_object_payload() {
+    let base = metadata_event("resp-p2");
+    let mut no_sequence = base.clone();
+    no_sequence
+        .as_object_mut()
+        .unwrap()
+        .remove("sequence_number");
+    let mut bad_payload = base.clone();
+    bad_payload["metadata"] = json!("invalid");
+    let mut duplicate_sequence = base;
+    duplicate_sequence["sequence_number"] = json!(0);
+    for event in [
+        metadata_event("other-response"),
+        metadata_event(""),
+        no_sequence,
+        bad_payload,
+        duplicate_sequence,
+    ] {
+        let fixture = fixture(vec![
+            created(),
+            event,
+            terminal("completed", json!([message("done")])),
+        ])
+        .await;
+        let mut seen = Seen::default();
+        assert!(client(&fixture)
+            .stream_response_observed(
+                ResponseRequest::new("p2-fixture", vec![Message::user("synthetic")]),
+                &mut seen,
+            )
+            .await
+            .is_err());
+        assert!(!seen
+            .0
+            .iter()
+            .any(|e| matches!(e, ModelStreamEvent::Finished { .. })));
+        assert_eq!(fixture.requests().len(), 1);
+    }
+}
+
 #[tokio::test]
 async fn sdk_text_deltas_terminal_and_usage_reach_existing_observer_once() {
     let fixture = fixture(vec![

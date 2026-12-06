@@ -95,11 +95,17 @@ impl ResponseAccumulator {
                     "invalid Responses lifecycle identity",
                 ));
             }
-            if self.response_id.as_ref().is_some_and(|id| id != &v.id) {
-                return Err(items::invalid("response identity changed"));
-            }
-            self.response_id = Some(v.id.clone());
             self.provider_model = Some(v.model.clone());
+        }
+        let response_id = lifecycle.map(|v| &v.id).or(match &event {
+            E::ResponseMetadata(v) => Some(&v.response_id),
+            _ => None,
+        });
+        if let Some(id) = response_id {
+            if id.trim().is_empty() || self.response_id.as_ref().is_some_and(|old| old != id) {
+                return Err(items::invalid("response identity changed or empty"));
+            }
+            self.response_id = Some(id.clone());
         }
         let (item_id, item_type, delta_chars) = metadata::detail(&event);
         let safe = |value: Option<String>| {
@@ -124,7 +130,10 @@ impl ResponseAccumulator {
             delta_chars,
         });
         match event {
-            E::ResponseCreated(_) | E::ResponseInProgress(_) | E::ResponseQueued(_) => {}
+            E::ResponseCreated(_)
+            | E::ResponseInProgress(_)
+            | E::ResponseQueued(_)
+            | E::ResponseMetadata(_) => {}
             E::ResponseOutputItemAdded(v) => {
                 self.items.item(v.output_index, v.item, false, observer)?
             }

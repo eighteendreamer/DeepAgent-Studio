@@ -84,10 +84,10 @@ live DB，使用原激活检查、SettingsService、SecretStore与生产 `stream
 一个已配置的Responses路由，不能据此证明正式Responses供应商损坏。该临时协议覆盖已从
 example删除，正式入口现在会拒绝错误协议。没有为未知中转事件引入忽略/解析回退。
 
-当前数据库唯一已启用的原生Responses模型 `deepseek/deepseek-flash`，在凭据绑定阶段返回
-`provider deepseek has no API key`，没有发出请求。因此本轮**不宣称真实Responses付费服务
-验收通过**。已有Chat模型的key不跨供应商借用，也不修改用户账户配置。P6仍需在用户补齐
-该已配置路由凭据后真实验证长输出/历史/计费与桌面展示。
+P2 最初验收时，数据库唯一已启用的原生Responses模型 `deepseek/deepseek-flash`，在凭据绑定阶段返回
+`provider deepseek has no API key`，没有发出请求。这是补充验收前的历史限制，不能代表下文
+用户提供 LaySoAi 凭据后的结果。已有Chat模型的key不跨供应商借用，也不修改用户账户配置。
+P6 的长输出/历史/计费与桌面展示仍需单独验证。
 
 可复测命令（输出仅安全摘要；临时与日志置D盘）：
 
@@ -96,3 +96,70 @@ $env:TEMP='D:/DeepAgent-TestTemp/sdk-p2'
 $env:TMP=$env:TEMP
 cargo run -p deepagent-app-core --features keychain,web --example model_sdk_p1 --target x86_64-pc-windows-msvc --offline -- --responses-production --provider=deepseek --model=deepseek-flash --execute
 ```
+
+## 用户授权的 LaySoAi 三协议补充验收
+
+用户提供了同一供应商的测试 Key。新增 opt-in example `crates/deepagent-models/examples/sdk_live.rs`，
+只从 stdin 读取凭据，不把凭据作为程序参数、不写源码/数据库/日志；不激活或修改真实数据库
+中的模型。只发送固定合成提示，检查精确 marker、正常终态及 usage，仅输出计数和时长。
+该 example 使用显式 base URL、协议和模型，不根据供应商或模型名称改写请求。
+
+初次 Responses 通过认证、HTTP 200，并收到文本增量，随后 `sdk_decode_error`。
+临时诊断在内存中将合成响应交给 SDK 原类型解码，确认唯一失败事件为 `response.metadata`；
+其后 output_text.done、output_item.done、response.completed 都可被原 SDK 解码。
+没有恢复旧 parser、忽略所有未知事件或在失败后退回旧 HTTP 路径。
+
+E7 证据：锁定 async-openai 的 ResponseStreamEvent 不含该 variant；本地一手参考
+`借鉴/codex/codex-rs/codex-api/src/sse/responses.rs` 的 `metadata_events` 和
+`tests/sse_end_to_end.rs` 明确处理 `response.metadata`。这是 Codex/服务端扩展支持依据，
+不是声明公共 OpenAI Responses 文档规定了完整元数据结构。
+
+先新增真实 HTTP 回归，成功场景复现相同 `sdk_decode_error`（metadata-red.txt）。随后在受控 SDK
+补一个有限 variant、EventType 及结构：必填 sequence_number、response_id、object metadata；
+metadata 的键结构保留 opaque map，不推断审查/权限语义。应用仅对 SDK 类型做身份/顺序验证、
+投影既有脱敏事件摘要，元数据正文不交给模型、日志或 run_events，也不能完成响应或授权工具。
+身份冲突、空身份、缺序号、重复序号、非 object payload 均失败；其他未知事件仍失败。
+来源、测试与删除条件登记于 vendor README，审计脚本重新生成上游差异补丁。
+
+修复后同一 Key 的真实复测（时长是本次短文本请求观测值，不是性能承诺）：
+
+| 协议 | 模型 | 验收入口 | SDK/内部事件数 | 首事件 / 总耗时 | 结果 |
+| --- | --- | --- | --- | --- | --- |
+| Responses | gpt-6.2-sol | 生产 stream_response_observed | 19（内部观察事件） | 1934 / 1940 ms | 精确 marker、Stop、usage 通过 |
+| Chat Completions | gpt-6.1-sol | P1 typed stream_sdk | 7（SDK事件） | 2646 / 2671 ms | 精确 marker、Stop、usage 通过 |
+| Messages | claude-sonnet-4-6 | P1 typed stream_sdk | 6（SDK事件） | 2340 / 2340 ms | 精确 marker、EndTurn + MessageStop、usage 通过 |
+
+Responses/Chat 显式 base 为 `https://api.layso.ai/v1`；Messages 为 `https://api.layso.ai`，
+后者 SDK 自己追加 `/v1/messages`。这里没有在生产增加 URL 去重或供应商路径特判；P4迁移
+仍需统一处理已有 base URL 配置契约。Chat/Messages 的真实 SDK 通过不等于 P3/P4 生产迁移完成。
+
+可复测命令（凭据预先读入进程临时变量；不要把其值保存在脚本或 shell 历史中）：
+
+```powershell
+cargo build -p deepagent-models --example sdk_live --target x86_64-pc-windows-msvc --offline
+$p2TestKey | & ./target/x86_64-pc-windows-msvc/debug/examples/sdk_live.exe --base-url=https://api.layso.ai/v1 --protocol=responses --model=gpt-6.2-sol --execute
+Remove-Variable p2TestKey
+```
+
+安全摘要及红绿测试日志保留在 D:/DeepAgent-TestTemp/sdk-p2/，不提交。
+本轮仍未重启桌面、未做 UI 验收；没有改变供应商、权限、沙箱或用户模型选择。
+
+补充验证记录：
+
+- `cargo test -p deepagent-models --features http --target x86_64-pc-windows-msvc --offline --no-fail-fast`：
+  481通过、1既有失败、8忽略；唯一失败仍为 messages_client 旧路径断言
+  `/anthropic/v1/messages` vs `/v1/messages`，没有改动该P4链路来美化结果。
+- `cargo test ... --test responses_sdk_http`：20通过；新增的元数据成功场景红转绿、5类畸形
+  事件拒绝场景通过，原未知事件、身份/计费/取消/工具执行完整性场景继续通过。
+- `cargo fmt -p deepagent-models -- --check`、SDK修改文件专项rustfmt、模型全部target的
+  `cargo clippy ... --no-deps -- -D warnings`通过；依赖保留既有 lifetime/linker 警告。
+- `audit-sources.py`重新核对两个固定SDK commit及eventsource发布包hash；补丁仅新增本轮
+  Responses元数据类型变更，没有修改Cargo registry或本地参考源码。
+- `cargo test --workspace --offline --target x86_64-pc-windows-msvc --no-fail-fast`实际尝试，
+  编译 `responses_custom_identity` 时遇到 rustc 内部错误（no import_res entry / unresolved
+  trait item），exit101，未进入完整测试执行。不将其描述为业务测试通过，也未修改编译器或
+  无关代码来规避；该编译器错误的根因本轮未确定。
+  随后单独复跑同一 `responses_custom_identity` 3项、`responses_sdk_http`20项全部通过
+  （显式features http）；该结果不能替代workspace组合验收。
+- `cargo test -p deepagent-runtime --test responses_sdk --target x86_64-pc-windows-msvc --offline`：
+  5项通过，覆盖既有Agent决策、usage、工具提交/中止和EOF重试；未新增运行生命周期链路。
