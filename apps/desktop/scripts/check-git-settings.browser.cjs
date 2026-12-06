@@ -22,6 +22,15 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     export async function gitCredentialRemove(path,remote,direction){settings.remotes[0].endpoints.find(e=>e.direction===direction).configured=false;}
     export async function gitSshHostInspect(){return {fingerprint:'SHA256:'+'A'.repeat(43)};}
     export async function gitIntegrationList(){return structuredClone(rows);}
+    let finishValidation;
+    export async function gitIntegrationValidate(path,id,revision,runId,onApproval){
+      window.fixtureCalls.push({action:'validate',id,revision,runId});const row=rows.find(r=>r.id===id);row.verification_required=true;
+      const mode=new URLSearchParams(location.search);let status='passed';row.state='validating';
+      if(mode.has('approval')||mode.has('slow'))status=await new Promise(resolve=>{finishValidation=resolve;if(mode.has('approval'))onApproval({call_id:'fixture-approval',tool:'bash',risk:'high',arguments:'{"command":"cargo check --offline"}',reason:'fixture approval',scopes:['single_call'],run_id:runId});});
+      row.state=status==='passed'?'prepared':'validation_failed';row.verification={run_id:runId,revision,baseline:row.candidate.baseline,status,checks:[{name:'fixture build',passed:status==='passed'}]};return structuredClone(row);
+    }
+    export async function cancelRun(){window.fixtureCalls.push({action:'cancelValidation'});finishValidation?.('cancelled');return {accepted:true,state:'cancelling'};}
+    export async function resolveApproval(id,approved){finishValidation?.(approved?'passed':'failed');return true;}
     export async function gitIntegrationAction(path,id,action,revision){
       window.fixtureCalls.push({action,id,revision});const row=rows.find(r=>r.id===id);
       if(action==='prepare'){row.state='prepared';row.candidate={name:'candidate-a',path:'D:/fixture/worktrees/candidate-a',branch:'refs/heads/main',baseline:'b'.repeat(40),revision:'c'.repeat(40),inputs:row.inputs};row.attempts=['candidate-a'];}
@@ -41,7 +50,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     import {GitSettings} from '/src/components/settings/GitSettings.tsx';
     import {WorktreeSettings} from '/src/components/settings/WorktreeSettings.tsx';
     window.fixtureCalls=[];
-    createRoot(document.getElementById('root')).render(<ThemeProvider><main style={{padding:24,maxWidth:820,margin:'auto'}}>{new URLSearchParams(location.search).has('worktrees')?<WorktreeSettings/>:<GitSettings/>}</main></ThemeProvider>);
+    const root=createRoot(document.getElementById('root'));window.fixtureUnmount=()=>root.unmount();root.render(<ThemeProvider><main style={{padding:24,maxWidth:820,margin:'auto'}}>{new URLSearchParams(location.search).has('worktrees')?<WorktreeSettings/>:<GitSettings/>}</main></ThemeProvider>);
   `);
   const { createServer } = await import('vite'); const { default: react } = await import('@vitejs/plugin-react');
   const server = await createServer({ root, configFile: false, logLevel: 'error', cacheDir: path.join(out, 'vite-cache'), css: { postcss: root }, optimizeDeps: { entries: [path.join(out, 'index.html')] },
@@ -115,6 +124,31 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     await page.getByRole('button',{name:'生成候选',exact:true}).click();
     await page.getByRole('button',{name:'审阅',exact:true}).click();
     assert.equal(await page.getByRole('button',{name:'确认合并此版本',exact:true}).isEnabled(),false,'a new candidate cannot bypass its required verification');
-    assert.deepEqual(errors, []); console.log('Git settings UI passed: identity reload, blank-secret preservation, host confirmation, cancel review, exact-revision merge, narrow layout.');
+    await page.getByRole('button',{name:'取消',exact:true}).click();
+    await page.getByRole('button',{name:'重新验证',exact:true}).click();
+    await page.getByRole('region',{name:'Git 合并与恢复',exact:true}).getByText('组合检查通过',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'审阅',exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'确认合并此版本',exact:true}).isEnabled(),true);
+    assert.equal(await page.evaluate(()=>window.fixtureCalls.find(c=>c.action==='validate').revision),'c'.repeat(40));
+    await page.goto('http://127.0.0.1:16529/target/git-settings/index.html?worktrees=1&approval=1');
+    await page.getByRole('button',{name:'生成候选',exact:true}).click();
+    await page.getByRole('button',{name:'验证候选',exact:true}).click();
+    await page.locator('.approval-card').getByRole('button',{name:'拒绝',exact:true}).click();
+    await page.getByRole('button',{name:'重新验证',exact:true}).waitFor();
+    await page.getByRole('button',{name:'重新验证',exact:true}).click();
+    await page.locator('.approval-card').getByRole('button',{name:'允许一次',exact:true}).click();
+    await page.getByRole('region',{name:'Git 合并与恢复',exact:true}).getByText('组合检查通过',{exact:true}).waitFor();
+    await page.goto('http://127.0.0.1:16529/target/git-settings/index.html?worktrees=1&slow=1');
+    await page.getByRole('button',{name:'生成候选',exact:true}).click();
+    await page.getByRole('button',{name:'验证候选',exact:true}).click();
+    await page.getByRole('button',{name:'取消验证',exact:true}).click();
+    await page.getByText('组合检查已取消',{exact:true}).waitFor();
+    await page.goto('http://127.0.0.1:16529/target/git-settings/index.html?worktrees=1&approval=1');
+    await page.getByRole('button',{name:'生成候选',exact:true}).click();
+    await page.getByRole('button',{name:'验证候选',exact:true}).click();
+    await page.locator('.approval-card').waitFor();
+    await page.evaluate(()=>window.fixtureUnmount());
+    await page.waitForFunction(()=>window.fixtureCalls.some(c=>c.action==='cancelValidation'),null,{timeout:3000});
+    assert.deepEqual(errors, []); console.log('Git settings UI passed: identity reload, blank-secret preservation, host confirmation, exact-revision merge, required verification, reject/retry approval, cancellation and narrow layout.');
   } finally { if (browser) await browser.close(); await server.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

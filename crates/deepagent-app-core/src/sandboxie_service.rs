@@ -22,6 +22,7 @@ use crate::settings::SandboxMode;
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 const DEFAULT_BOX_NAME: &str = "DeepAgentStudio";
+const BOXED_CWD_ENV: &str = "_DEEPAGENT_SANDBOX_CWD";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SandboxieStatusDto {
@@ -299,9 +300,32 @@ impl SandboxieService {
         let output = std::thread::scope(|_| {
             let mut cmd = Command::new(&tools.start_exe);
             cmd.args([box_arg.as_str(), "/wait", "/hide_window"]);
-            configure_sandboxed_shell_args(&mut cmd, shell, &wrapped);
-            cmd.current_dir(cwd);
+            configure_sandboxed_shell_args(&mut cmd, shell, &wrapped, cwd);
+            // Start.cpp relaunches itself with /env:..._CURRENT_DIRECTORY,
+            // whose parser rejects values longer than 128 UTF-16 units. Keep
+            // its bootstrap directory short; the boxed shell selects the real
+            // workspace before evaluating the command or creating captures.
+            if tools
+                .install_dir
+                .as_os_str()
+                .to_string_lossy()
+                .encode_utf16()
+                .count()
+                + 2
+                > 128
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Sandboxie installation directory exceeds its 128-character launcher limit",
+                ));
+            }
+            cmd.current_dir(&tools.install_dir);
             cmd.envs(environment.iter().map(|(key, value)| (key, value)));
+            let shell_cwd = match shell {
+                CommandShell::Bash | CommandShell::Zsh | CommandShell::Sh => cwd.replace('\\', "/"),
+                _ => cwd.to_owned(),
+            };
+            cmd.env(BOXED_CWD_ENV, shell_cwd);
             configure_hidden_process(&mut cmd);
             cmd.output()
         })
@@ -755,9 +779,17 @@ impl SandboxieExecutor {
     }
 }
 
-fn configure_sandboxed_shell_args(cmd: &mut Command, shell: CommandShell, command: &str) {
+fn configure_sandboxed_shell_args(
+    cmd: &mut Command,
+    shell: CommandShell,
+    command: &str,
+    cwd: &str,
+) {
     match shell {
         CommandShell::Powershell => {
+            let command = format!(
+                "Set-Location -LiteralPath $env:{BOXED_CWD_ENV} -ErrorAction Stop; {command}"
+            );
             let exe = if command_available("pwsh.exe") {
                 "pwsh.exe"
             } else {
@@ -770,26 +802,42 @@ fn configure_sandboxed_shell_args(cmd: &mut Command, shell: CommandShell, comman
                 "-ExecutionPolicy",
                 "Bypass",
                 "-EncodedCommand",
-                &encode_powershell_command(command),
+                &encode_powershell_command(&command),
             ]);
         }
         CommandShell::Wsl => {
-            cmd.args(["wsl.exe", "--", "bash", "-lc", command]);
+            cmd.args(["wsl.exe", "--cd", cwd, "--", "bash", "-lc", command]);
         }
-        CommandShell::Bash => {
-            cmd.args(["bash.exe", "-lc", command]);
-        }
-        CommandShell::Zsh => {
-            cmd.args(["zsh.exe", "-lc", command]);
-        }
-        CommandShell::Sh => {
-            cmd.args(["sh.exe", "-c", command]);
+        CommandShell::Bash | CommandShell::Zsh | CommandShell::Sh => {
+            let (exe, flag) = match shell {
+                CommandShell::Bash => ("bash.exe", "-lc"),
+                CommandShell::Zsh => ("zsh.exe", "-lc"),
+                _ => ("sh.exe", "-c"),
+            };
+            let command = format!("cd -- \"${BOXED_CWD_ENV}\" && {command}");
+            cmd.args([exe, flag, &command]);
         }
         CommandShell::Auto | CommandShell::Cmd => {
-            let command = format!("chcp 65001 >NUL && {command}");
-            cmd.args(["cmd.exe", "/D", "/S", "/C", command.as_str()]);
+            cmd.arg("cmd.exe");
+            configure_cmd_payload(cmd, command);
         }
     }
+}
+
+fn configure_cmd_payload(cmd: &mut Command, command: &str) {
+    let command = format!("cd /D \"%{BOXED_CWD_ENV}%\" && chcp 65001 >NUL && {command}");
+    cmd.args(["/D", "/V:OFF", "/S", "/C"]);
+    #[cfg(windows)]
+    {
+        // Start.exe forwards the remaining command line to cmd.exe. CRT argv
+        // escaping turns redirection/path quotes into literal backslash-quotes,
+        // breaking both Sandboxie's re-launch parser and cmd's capture paths.
+        // Match the native executor and Codex's cwd_junction launcher boundary.
+        use std::os::windows::process::CommandExt;
+        cmd.raw_arg(command);
+    }
+    #[cfg(not(windows))]
+    cmd.arg(command);
 }
 
 /// Wrap `command` so the boxed shell writes stdout/stderr into capture files
@@ -966,6 +1014,50 @@ fn configure_hidden_process(_cmd: &mut Command) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn cmd_capture_preserves_quoted_paths_streams_and_exit_code() {
+        let bootstrap = tempfile::Builder::new()
+            .prefix("boxed cmd space ")
+            .tempdir()
+            .unwrap();
+        let dir = bootstrap
+            .path()
+            .join("long nested directory".repeat(6))
+            .join("literal %PATH% !bang!");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(dir.to_string_lossy().encode_utf16().count() > 128);
+        for (script, code) in [
+            ("echo captured-out & echo captured-error 1>&2", 0),
+            (
+                "echo failed-out & echo failed-error 1>&2 & cmd /c exit 7",
+                7,
+            ),
+        ] {
+            let wrapped = wrap_command_with_capture(
+                script,
+                CommandShell::Auto,
+                "out file.txt",
+                "err file.txt",
+            );
+            let mut cmd = Command::new("cmd.exe");
+            configure_cmd_payload(&mut cmd, &wrapped);
+            configure_hidden_process(&mut cmd);
+            let result = cmd
+                .current_dir(bootstrap.path())
+                .env(BOXED_CWD_ENV, &dir)
+                .output()
+                .unwrap();
+            assert_eq!(result.status.code(), Some(code), "{:?}", result);
+            assert!(std::fs::read_to_string(dir.join("out file.txt"))
+                .unwrap()
+                .contains("-out"));
+            assert!(std::fs::read_to_string(dir.join("err file.txt"))
+                .unwrap()
+                .contains("-error"));
+        }
+    }
 
     #[test]
     fn capture_wrapping_redirects_both_streams_per_shell() {

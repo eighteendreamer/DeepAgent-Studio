@@ -54,7 +54,7 @@ fn main() {
     let root = Path::new(&root_arg);
     let path = root.join("p3-native-main");
     let mode = std::env::args().nth(1).unwrap_or_else(|| "inspect".into());
-    if mode == "create" {
+    if matches!(mode.as_str(), "create" | "create-verify") {
         let repo = init(&path);
         init(&root.join("p3-native-other"));
         let manager = ManagedWorktrees::new(&path, ManagedWorktrees::dag_base(&path));
@@ -70,6 +70,12 @@ fn main() {
         ] {
             let source = manager.create(name, &baseline.revision, &[]).unwrap();
             fs::write(source.join("shared.txt"), text).unwrap();
+            if mode == "create-verify" && name == "agent-a" {
+                fs::write(source.join("Cargo.toml"), "[package]\nname='desktop-verification-fixture'\nversion='0.0.0'\nedition='2021'\n[workspace]\n").unwrap();
+                fs::create_dir(source.join("src")).unwrap();
+                fs::write(source.join("src/lib.rs"), "pub fn answer() -> u8 { 42 }\n").unwrap();
+                fs::write(source.join(".gitignore"), "/target/\n/Cargo.lock\n").unwrap();
+            }
             outputs.insert(
                 name.into(),
                 json!({"source":source,"revision":manager.snapshot(name,&source).unwrap()}),

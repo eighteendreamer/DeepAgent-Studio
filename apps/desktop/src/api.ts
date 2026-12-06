@@ -2690,7 +2690,7 @@ export interface GitIntegrationEntry {
   attempts: string[];
   frozen?: { id: string; branch: string; baseline: string; inputs: string[] } | null;
   verification_required?: boolean;
-  verification?: { revision: string; baseline: string; plan_digest: string; status: string; checks: { name: string; passed: boolean }[] } | null;
+  verification?: { run_id?: string | null; revision: string; baseline: string; plan_digest: string; status: string; checks: { name: string; passed: boolean }[] } | null;
   cleanup_state?: string;
   history_sequence?: number;
   history?: { sequence: number; at: number; phase: string; revision: string | null }[];
@@ -2707,6 +2707,15 @@ export async function gitIntegrationList(path: string): Promise<GitIntegrationEn
 export async function gitIntegrationAction(path: string, id: string, action: string, reviewedRevision?: string): Promise<void> {
   const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中管理合并队列");
   return invoke("git_integration_action", { path, id, action, reviewedRevision: reviewedRevision ?? null });
+}
+export async function gitIntegrationValidate(path: string, id: string, reviewedRevision: string, runId: string, onApproval: (request: ApprovalRequest) => void): Promise<GitIntegrationEntry> {
+  const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中验证合并候选");
+  const { listen } = await import("@tauri-apps/api/event");
+  const unlisten = await listen<RunEventEnvelope<ApprovalRequest>>("chat://approval", event => {
+    if (event.payload.run_id === runId) onApproval({ ...event.payload.payload, run_id: runId });
+  });
+  try { return await invoke("git_integration_validate", { path, id, reviewedRevision, runId }); }
+  finally { unlisten(); }
 }
 export async function gitRecoveryStatus(path: string): Promise<GitRecoveryStatus> {
   const invoke = getInvoke(); return invoke ? invoke("git_recovery_status", { path }) : { checkout: null, worktrees: [], outputs: [], truncated: false };

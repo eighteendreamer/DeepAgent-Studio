@@ -9116,6 +9116,7 @@ pub fn run() {
             git_connection_commands::git_integration_list,
             git_connection_commands::git_initialize_repository,
             git_connection_commands::git_integration_action,
+            git_connection_commands::git_integration_validate,
             git_connection_commands::git_recovery_status,
             git_connection_commands::git_recovery_apply,
             git_connection_commands::git_connection_settings,

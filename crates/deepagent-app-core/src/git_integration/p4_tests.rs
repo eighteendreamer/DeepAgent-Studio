@@ -67,6 +67,264 @@ fn steps() -> Vec<VerificationStep> {
     vec![VerificationStep::test(Command::parse("fixture-check"))]
 }
 struct Exit(i32);
+
+#[tokio::test]
+async fn git_p4_desktop_retry_uses_kernel_without_model_and_binds_reviewed_candidate() {
+    let f = fixture();
+    let manager = ManagedWorktrees::new(&f.root, ManagedWorktrees::dag_base(&f.root));
+    let source = manager
+        .create("desktop-source", &manager.baseline().unwrap(), &[])
+        .unwrap();
+    fs::write(
+        source.join("Cargo.toml"),
+        "[package]\nname='p4-retry'\nversion='0.0.0'\nedition='2021'\n[workspace]\n",
+    )
+    .unwrap();
+    fs::create_dir(source.join("src")).unwrap();
+    fs::write(source.join("src/lib.rs"), "pub fn answer() -> u8 { 42 }\n").unwrap();
+    fs::write(source.join(".gitignore"), "/target/\n/Cargo.lock\n").unwrap();
+    let output = manager.snapshot("desktop-source", &source).unwrap();
+    let db = Arc::new(Database::open(f._temp.path().join("desktop.db")).unwrap());
+    let queue = GitIntegrationQueue::for_project(db.clone(), &f.root).unwrap();
+    let entry = queue.enqueue("desktop", &[output]).unwrap();
+    let prepared = queue.prepare(&entry.id).unwrap();
+    let revision = prepared.candidate.as_ref().unwrap().revision.clone();
+    let transport = Arc::new(deepagent_models::MockTransport::new(Vec::<String>::new()));
+    let settings = Arc::new(crate::SettingsService::new(
+        db.clone(),
+        transport.clone(),
+        Arc::new(crate::secret_store::MemorySecretStore::new()),
+    ));
+    settings
+        .set_active_permission_preset(crate::settings::PermissionPreset::FullAccess)
+        .unwrap();
+    let chat = crate::ChatService::new(db.clone(), settings.clone(), transport, &f.root)
+        .with_tool_results_dir(f._temp.path().join("tool-results"));
+    assert!(chat
+        .validate_git_integration(
+            &f.root,
+            &entry.id,
+            "wrong",
+            "git-retry-stale",
+            |_| {},
+            |_| {}
+        )
+        .await
+        .is_err());
+    assert!(deepagent_persistence::run_store::RunStore::new(&db)
+        .get("git-retry-stale")
+        .unwrap()
+        .is_none());
+    let result = chat
+        .validate_git_integration(
+            &f.root,
+            &entry.id,
+            &revision,
+            "git-retry-real",
+            |_| {},
+            |_| {},
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.verification.as_ref().unwrap().status, "passed");
+    assert_eq!(result.state, "prepared");
+    let store = deepagent_persistence::run_store::RunStore::new(&db);
+    assert_eq!(
+        store
+            .get("git-retry-real")
+            .unwrap()
+            .unwrap()
+            .terminal_kind
+            .as_deref(),
+        Some("succeeded")
+    );
+    let events = store.events_after("git-retry-real", None).unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| e.event_type == "run_terminal")
+            .count(),
+        1
+    );
+    assert!(events.iter().any(|e| e.event_type == "tool_completed"));
+    assert!(!events
+        .iter()
+        .any(|e| e.event_type == "model_request_started"));
+    assert_eq!(fs::read_to_string(f.root.join("file")).unwrap(), "base\n");
+    assert_eq!(
+        result.verification.as_ref().unwrap().run_id.as_deref(),
+        Some("git-retry-real")
+    );
+    // Explicit permission denial remains authoritative even under FullAccess.
+    settings
+        .set_permission_rules(deepagent_hooks::PermissionRules::new(
+            [],
+            [],
+            ["Bash(cargo:*)".to_string()],
+        ))
+        .unwrap();
+    let denied = chat
+        .validate_git_integration(
+            &f.root,
+            &entry.id,
+            &revision,
+            "git-retry-denied",
+            |_| {},
+            |_| {},
+        )
+        .await
+        .unwrap();
+    assert_eq!(denied.state, "validation_failed");
+    assert_eq!(denied.verification.as_ref().unwrap().status, "failed");
+    assert!(queue.accept(&entry.id, &revision).is_err());
+    settings
+        .set_permission_rules(deepagent_hooks::PermissionRules::default())
+        .unwrap();
+    // Re-create the service to prove retry does not rely on a live parent run.
+    let reopened = crate::ChatService::new(
+        db.clone(),
+        settings.clone(),
+        Arc::new(deepagent_models::MockTransport::new(Vec::<String>::new())),
+        &f.root,
+    )
+    .with_tool_results_dir(f._temp.path().join("tool-results"));
+    let retried = reopened
+        .validate_git_integration(
+            &f.root,
+            &entry.id,
+            &revision,
+            "git-retry-reopened",
+            |_| {},
+            |_| {},
+        )
+        .await
+        .unwrap();
+    assert_eq!(retried.verification.unwrap().status, "passed");
+    settings
+        .set_approval_policy(crate::settings::ApprovalPolicy::AlwaysAsk)
+        .unwrap();
+    settings
+        .set_permission_rules(deepagent_hooks::PermissionRules::new(
+            [],
+            ["Bash(cargo:*)".to_string()],
+            [],
+        ))
+        .unwrap();
+    let pending = reopened.pending_approvals();
+    let rejected = reopened
+        .validate_git_integration(
+            &f.root,
+            &entry.id,
+            &revision,
+            "git-retry-human-denied",
+            |_| {},
+            move |request| {
+                assert!(pending.resolve_approved(&request.call_id, false));
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(rejected.verification.unwrap().status, "failed");
+    let pending = reopened.pending_approvals();
+    let accepted = reopened
+        .validate_git_integration(
+            &f.root,
+            &entry.id,
+            &revision,
+            "git-retry-human-approved",
+            |_| {},
+            move |request| {
+                assert!(pending.resolve_approved(&request.call_id, true));
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(accepted.verification.unwrap().status, "passed");
+    settings
+        .set_active_permission_preset(crate::settings::PermissionPreset::FullAccess)
+        .unwrap();
+    settings
+        .set_permission_rules(deepagent_hooks::PermissionRules::default())
+        .unwrap();
+    // Direct FullAccess deliberately bypasses the legacy injected executor.
+    // AutoReview exercises that existing controlled-executor seam without a
+    // production override or weakening the runtime's backend selection.
+    settings
+        .set_approval_policy(crate::settings::ApprovalPolicy::AutoReview)
+        .unwrap();
+    let process = Arc::new(RetryControlled::default());
+    let cancellable = reopened
+        .clone()
+        .with_local_command_executor(process.clone());
+    let run = cancellable.validate_git_integration(
+        &f.root,
+        &entry.id,
+        &revision,
+        "git-retry-cancel",
+        |_| {},
+        |_| {},
+    );
+    let observe = async {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            process.started.notified(),
+        )
+        .await
+        .unwrap();
+        assert!(cancellable.cancel_session("git-retry-cancel"));
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert!(!process.reaped.load(Ordering::SeqCst));
+        assert!(store
+            .get("git-retry-cancel")
+            .unwrap()
+            .unwrap()
+            .terminal_kind
+            .is_none());
+        assert!(queue.prepare(&entry.id).is_err());
+    };
+    let (cancelled, _) = tokio::join!(run, observe);
+    assert_eq!(cancelled.unwrap().verification.unwrap().status, "cancelled");
+    assert!(process.reaped.load(Ordering::SeqCst));
+    assert_eq!(
+        store
+            .get("git-retry-cancel")
+            .unwrap()
+            .unwrap()
+            .terminal_kind
+            .as_deref(),
+        Some("cancelled")
+    );
+}
+
+#[derive(Default)]
+struct RetryControlled {
+    started: tokio::sync::Notify,
+    reaped: std::sync::atomic::AtomicBool,
+}
+#[async_trait]
+impl deepagent_builtins::CommandExecutor for RetryControlled {
+    async fn run(&self, _: &str, _: &str) -> Result<deepagent_builtins::CommandOutcome> {
+        panic!("retry must use controlled execution")
+    }
+    async fn run_controlled(
+        &self,
+        _: &str,
+        _: &str,
+        _: deepagent_builtins::CommandShell,
+        cancel: Arc<std::sync::atomic::AtomicBool>,
+        _: std::time::Duration,
+    ) -> Result<deepagent_builtins::CommandOutcome> {
+        self.started.notify_one();
+        deepagent_runtime::cancellation::wait_for_legacy_flag(cancel).await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        self.reaped.store(true, Ordering::SeqCst);
+        Ok(deepagent_builtins::CommandOutcome {
+            exit_code: Some(1),
+            stdout: String::new(),
+            stderr: "fixture cancelled".into(),
+        })
+    }
+}
 #[async_trait]
 impl CommandRunner for Exit {
     async fn run(&self, _: &Command) -> Result<CommandOutput> {
@@ -381,6 +639,7 @@ fn git_p4_reopens_both_validation_crash_boundaries_without_resetting_user_edits(
         rows[0].state = "validating".into();
         rows[0].verification_required = true;
         rows[0].verification = Some(IntegrationVerification {
+            run_id: None,
             revision: candidate.revision,
             baseline: candidate.baseline,
             plan_digest: "fixture".into(),

@@ -94,9 +94,82 @@ RunStore、事件仓库、审批中心或默认放行的命令执行入口。
   更不表示业务语义一定正确；没有识别到方案时明确显示未验证。
 - 旧队列和人工加入的成果保持显式人工审阅路径，未执行验证不会被标成通过。
   一旦实际启动了组合验证，就必须通过该候选的验证，不能用重新生成绕过。
-- 自动验证目前接在 DAG 交付的父运行上下文中，没有独立的空闲桌面“重新验证”执行器。
-  失败或中断的成果保留，可在授权运行中重新验证；桌面允许恢复状态和移出队列。
+- 自动验证接在 DAG 交付的父运行上下文中；本页下文记录了后来补齐的显式桌面重试入口。
 - 不是全 workspace 测试全部通过：AppCore 全 integration tests 被既有
   `computer_control_all_apps.rs` 的 9 个缺失类型／导入错误阻塞；本轮没有修改该文件。
   根 workspace 全功能 Clippy 未作为通过项；既有重复属性及静态 OpenSSL PDB 链接警告仍在。
 - 未做远程凭据、网络推送、其他操作系统或任意用户仓库的全量业务验收。
+
+## P4 收尾：显式重新验证
+
+空闲设置页现在可以“验证候选／重新验证”，对准备完成或验证失败的队头候选发起检查。
+中断状态先通过原恢复入口核对已死亡的执行租约，再重新验证。
+
+- 新入口是确定性 Agent 驱动的原 AgentKernel 运行，复用原 RunCoordinator、RunStore、
+  `run_events`、VerificationCommands 和 ToolExecutionPipeline，不调用主聊天模型来规划命令。
+  标准构建检查不要求模型登录；用户额外配置的模型守卫或模型 hook 仍按原配置执行。
+- 使用原项目的权限与配置，候选目录作为命令工作目录，复用明确选择的沙箱后端。
+  用户点击的是显式检查，自动验证开关关闭不会阻止这次手动请求；DAG 自动验证仍遵守关闭设置。
+- 规则与命令 guard 通过抽出的共享策略组装函数安装；不会重新实现权限判断。
+  普通检查不读取模型凭据，模型 hook 按实际调用延迟解析；缺少依赖时保留错误或要求人工核对。
+- 请求和持久化证据都绑定具体候选版本。准备后、获得验证锁后各核对一次，不能拿旧请求验证新候选。
+  检查失败不会改主分支，成功仍需人工审阅精确版本后合入。
+- UI 在开始请求前注册按 run_id 过滤的审批监听，复用已有审批组件及审批作用域。
+  拒绝不会封死下一次重试；运行中可走原取消 API，状态与各检查结果会刷新。
+- 显式验证证据补充可选 run_id，兼容旧记录，输出仍由原运行事件与工具动作保存。
+  子取消域与内核运行域分离，验证函数回收子域不会把成功运行误标为取消。
+- Git 预检查在 blocking worker 执行；取消时等待受控执行器回收后，才记录队列结果和运行终态。
+  生成文件若未被项目忽略规则排除，会触发候选变化拦截；不会自动丢弃这些文件或伪装候选未变。
+- 取消回归实际复现了兼容边界缺陷：父取消会传播到子 token，却不会自动设置子域的
+  AtomicBool，而旧命令执行器读取后者。已在现有 VerificationCommands 中统一桥接，
+  置位子域兼容标志后继续 await 原 pipeline，不另建执行器，也不影响父域和兄弟域。
+
+本轮沿用原 P4 的 TDD 和验收脚本，新增真实编译、权限拒绝、审批拒绝后重试、
+服务重建后重试及取消期间租约保护测试。浏览器脚本也覆盖拒绝后重试和取消状态。
+
+真实 Tauri 在 `create-verify` SDK 合成仓库上通过 10 组验收，新增 2 次
+`git_integration_validate` 真实调用；实际执行离线 Cargo 检查，确认运行存在 tool_completed、
+不存在主模型请求事件。重启保留证据，目标变化后重新生成的候选完成重新验证再人工合入。
+结果和截图位于 `D:/DeepAgent-TestTemp/git-p4/retry-native/`，页面异常和恢复错误为 0。
+
+### 最终复测发现与修复
+
+取消桥接专项已通过。复用最终测试二进制执行 Git 回归 38 项、
+VerificationCommands 生命周期 12 项、hook 组装 9 项，全部通过。
+前端完整门禁与生产构建通过；全 workspace 测试本轮因长时间编译无关目标而主动停止，
+未作为通过项，也没有把历史 integration test 编译错误冒充本轮的新失败。
+
+最终桌面复测曾在 `retry-native-final/`、`retry-native-clean/` 和
+`retry-native-trace/` 失败。核对合成项目的实际运行事件、生效配置、子进程及错误窗口后，
+确认检查沿原 WorkspaceWrite 策略进入 Sandboxie，并非宿主 Direct 路径。
+定位到两个已有启动边界缺陷：
+
+- `Command::args` 对 cmd 脚本的重定向引号应用 CRT 转义，传给 Sandboxie/cmd 后出现
+  字面量反斜杠引号。改用同仓原生执行器及 Codex `cwd_junction.rs` 所用的 `raw_arg` 边界。
+- [Sandboxie 官方 Start.cpp](https://github.com/sandboxie-plus/Sandboxie/blob/master/Sandboxie/apps/start/start.cpp)
+  内部重新启动时把 cwd 放进 `/env:..._CURRENT_DIRECTORY`，其值限长 128 个 UTF-16 单元。
+  合并候选路径超过该长度，导致独立错误窗口阻塞。现在从 Sandboxie 安装目录启动，
+  再由沙箱内部 shell 切换至候选目录；cmd 通过独立环境变量传递路径，关闭延迟展开，
+  保留空格、百分号和感叹号。捕获仍在实际候选 cwd，原策略与沙箱后端保持不变。
+
+已用真实 Sandboxie 对长路径执行离线 Cargo 检查，退出 0；
+补充真实 cmd 回归覆盖长路径、特殊字符、双流捕获及非零退出码。
+最终完整桌面复测结果以本节后续记录为准，首次通过结果不替代最终复测。
+
+最终 Tauri 重建成功，在 `D:/DeepAgent-TestTemp/git-p4/retry-native-complete/`
+完整复测 10 组通过，页面异常与恢复错误均为 0。真实候选路径长 131 字符；
+运行日志确认仍为 WorkspaceWrite / Sandboxie，验证运行唯一终态，
+队列最终为 merged（已验证）/ merged（人工审阅未验证）/ blocked（冲突）。
+脚本恢复原项目登记及设置选择并关闭本机调试端口，随后恢复普通桌面。
+
+最终浏览器交互复测通过；AppCore lib Clippy 通过并保留 7 个既有警告，
+不作为全仓 `-D warnings` 通过项。Windows cmd 回归夹具首次因目录段尾部空格
+无法建立目录，已修正夹具本身；手动同参数复测确认 202 字符、含 `%PATH%` 和 `!bang!`
+的目录可以正确切换，stdout/stderr 均可回收，退出 0 和退出 7 均保持原值。
+最终 `cargo test -p deepagent-app-core --lib --offline -j 1
+--config profile.test.package.deepagent-app-core.debug=0 sandboxie_service::tests::`
+自动回归 7 项全部通过，包含上述长目录及双流／退出码测试。
+
+验证边界：本轮没有对 WSL、Git Bash、其他操作系统及用户自定义 MCP hook 做实机验收。
+显式验证主链不依赖模型；若用户配置依赖 MCP 的自定义 hook，当前未提供该 hook 的
+MCP 执行上下文，会明确失败，不能把标准 Cargo 检查通过解释为所有扩展 hook 均已支持。

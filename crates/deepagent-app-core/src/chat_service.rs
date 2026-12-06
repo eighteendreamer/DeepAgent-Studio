@@ -79,6 +79,8 @@ use crate::tool_manifest::DiscoveredToolSet;
 #[path = "chat_service/hook_base_tests.rs"]
 #[path = "chat_service/hook_base_tests.rs"]
 mod hook_base_tests;
+#[path = "chat_service/integration_validation.rs"]
+mod integration_validation;
 #[path = "chat_service/scheduled.rs"]
 mod scheduled;
 #[cfg(test)]

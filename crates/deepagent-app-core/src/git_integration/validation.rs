@@ -14,6 +14,8 @@ pub struct IntegrationCheck {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IntegrationVerification {
+    #[serde(default)]
+    pub run_id: Option<String>,
     pub revision: String,
     pub baseline: String,
     pub plan_digest: String,
@@ -42,6 +44,25 @@ impl CommandRunner for CancellableRunner {
 }
 
 impl GitIntegrationQueue {
+    /// Bind an explicit desktop action to the exact reviewed queue head.
+    pub fn validation_candidate(&self, id: &str, revision: &str) -> Result<IntegrationCandidate> {
+        let _lock = self.lock()?;
+        let (_, rows) = self.load()?;
+        let index = turn(&rows, id)?;
+        if !matches!(rows[index].state.as_str(), "prepared" | "validation_failed") {
+            return Err(CoreError::invalid("请先生成候选或恢复中断阶段"));
+        }
+        let candidate = rows[index]
+            .candidate
+            .clone()
+            .ok_or_else(|| CoreError::invalid("candidate missing"))?;
+        if candidate.revision != revision {
+            return Err(CoreError::invalid("候选版本已改变，请刷新后重新验证"));
+        }
+        self.manager().check_integration(&candidate).map_err(sdk)?;
+        Ok(candidate)
+    }
+
     /// Callers supply an already authorized runner. No default host executor is
     /// constructed here, and commands cannot choose a cwd outside the candidate.
     pub async fn validate(
@@ -50,6 +71,30 @@ impl GitIntegrationQueue {
         steps: Vec<VerificationStep>,
         runner: Arc<dyn CommandRunner>,
         cancellation: CancellationToken,
+    ) -> Result<IntegrationEntry> {
+        self.validate_owned(id, steps, runner, cancellation, None)
+            .await
+    }
+
+    pub(crate) async fn validate_for_run(
+        self: Arc<Self>,
+        id: String,
+        steps: Vec<VerificationStep>,
+        runner: Arc<dyn CommandRunner>,
+        cancellation: CancellationToken,
+        owner: (String, String),
+    ) -> Result<IntegrationEntry> {
+        self.validate_owned(id, steps, runner, cancellation, Some(owner))
+            .await
+    }
+
+    async fn validate_owned(
+        self: Arc<Self>,
+        id: String,
+        steps: Vec<VerificationStep>,
+        runner: Arc<dyn CommandRunner>,
+        cancellation: CancellationToken,
+        owner: Option<(String, String)>,
     ) -> Result<IntegrationEntry> {
         if cancellation.is_cancelled() {
             return Err(CoreError::other("integration verification cancelled"));
@@ -60,7 +105,7 @@ impl GitIntegrationQueue {
         tokio::spawn(async move {
             let queue = self.clone();
             let (lease, steps) =
-                tokio::task::spawn_blocking(move || queue.begin_validation(id, steps))
+                tokio::task::spawn_blocking(move || queue.begin_validation(id, steps, owner))
                     .await
                     .map_err(join_error)??;
             let report = if cancellation.is_cancelled() {
@@ -87,6 +132,7 @@ impl GitIntegrationQueue {
         &self,
         id: String,
         mut steps: Vec<VerificationStep>,
+        owner: Option<(String, String)>,
     ) -> Result<(ValidationLease, Vec<VerificationStep>)> {
         let queue_lock = self.lock()?;
         let (raw, mut rows) = self.load()?;
@@ -101,6 +147,12 @@ impl GitIntegrationQueue {
             .clone()
             .ok_or_else(|| CoreError::invalid("candidate missing"))?;
         self.manager().check_integration(&candidate).map_err(sdk)?;
+        if owner
+            .as_ref()
+            .is_some_and(|(_, revision)| revision != &candidate.revision)
+        {
+            return Err(CoreError::invalid("候选版本已改变，请刷新后重新验证"));
+        }
         normalize_steps(&candidate.path, &mut steps)?;
         let digest = serde_json::to_vec(
             &steps
@@ -122,6 +174,7 @@ impl GitIntegrationQueue {
             .map_err(sdk)?;
         rows[index].verification_required = true;
         rows[index].verification = Some(IntegrationVerification {
+            run_id: owner.map(|(run_id, _)| run_id),
             revision: candidate.revision.clone(),
             baseline: candidate.baseline.clone(),
             plan_digest: format!("{:x}", Sha256::digest(digest)),

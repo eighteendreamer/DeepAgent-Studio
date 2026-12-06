@@ -20,6 +20,7 @@ for (const project of projects) {
 }
 const port = Number(process.env.DEEPAGENT_GIT_NATIVE_PORT || 9223);
 const key = 'deepagent.git.settings.project.v1';
+const verifyCandidates = process.env.DEEPAGENT_GIT_NATIVE_VERIFY === '1';
 const result = { checks: [], pageErrors: [], cleanupErrors: [], ipc: {} };
 let app, browser, page, saved, registered = [];
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -88,6 +89,28 @@ async function review(index) {
   const dialog = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: '审阅合并候选', exact: true }) });
   await dialog.waitFor(); return dialog;
 }
+async function verify(index) {
+  const previousRun = (await queue())[index].verification?.run_id;
+  await row(index).getByRole('button', { name: /^(重新验证|验证候选)$/ }).click();
+  let settled;
+  await until(async () => {
+    const approval = integration('worktree').locator('.approval-card');
+    if (await approval.isVisible()) await approval.getByRole('button', { name: '允许一次', exact: true }).click();
+    const current = (await queue())[index];
+    if (current.verification?.run_id !== previousRun && ['passed', 'failed', 'cancelled'].includes(current.verification?.status)) {
+      settled = current;
+      return true;
+    }
+    return false;
+  }, 90000);
+  if (settled.verification.status !== 'passed') {
+    const events = await native('run_events', { runId: settled.verification.run_id, afterSequence: null });
+    fs.writeFileSync(path.join(out, 'validation-failure.json'), JSON.stringify({ entry: settled, events }, null, 2));
+  }
+  assert.equal(settled.verification.status, 'passed', 'Candidate validation must pass; inspect validation-failure.json');
+  assert.equal(settled.state, 'prepared');
+  await until(() => row(index).getByRole('button', { name: '审阅', exact: true }).isEnabled());
+}
 async function main() {
   assert.equal(helperRun('inspect').head, fixture.baseline.revision, 'Use a fresh fixture');
   try {
@@ -139,7 +162,7 @@ async function main() {
     await dialog.getByRole('button', { name: '取消', exact: true }).click();
     assert.equal(helperRun('inspect').head, fixture.baseline.revision);
     check('branch mismatch blocks; exact frozen output survives changed source and deleted source reference; cancel preserves HEAD');
-    const stages = (await queue())[0].history;
+    let stages = (await queue())[0].history;
     assert.deepEqual(stages.map(stage => stage.phase), ['queued', 'preparing', 'blocked', 'preparing', 'prepared']);
     assert.ok(stages.every((stage, i) => stage.sequence === i + 1 && Number.isFinite(stage.at)));
     await row(0).getByRole('button', { name: '阶段记录', exact: true }).click();
@@ -149,6 +172,19 @@ async function main() {
     await page.screenshot({ path: path.join(out, 'stages.png') });
     await page.keyboard.press('Escape');
     check('native queue records ordered delivery stages and renders the actual persisted stage history');
+    if (verifyCandidates) {
+      await verify(0);
+      const verified = (await queue())[0];
+      assert.equal(verified.verification.revision, verified.candidate.revision);
+      assert.equal(helperRun('inspect').head, fixture.baseline.revision);
+      assert.ok(verified.verification.checks.length > 0);
+      const events = await native('run_events', { runId: verified.verification.run_id, afterSequence: null });
+      assert.ok(events.some(event => event.event_type === 'tool_completed'));
+      assert.ok(!events.some(event => event.event_type === 'model_request_started'));
+      stages = verified.history;
+      await page.screenshot({ path: path.join(out, 'verified.png') });
+      check('desktop validation runs the actual candidate build through the kernel and preserves main without a model call');
+    }
     const candidate = (await queue())[0].candidate.revision;
     await page.screenshot({ path: path.join(out, 'prepared.png') });
     await shutdown(); await launch();
@@ -164,7 +200,9 @@ async function main() {
     assert.equal(helperRun('inspect').content, 'first\n1\n2\n3\n4\n5\n6\nlast\n');
     await dialog.getByRole('button', { name: '取消', exact: true }).click();
     check('a changed target HEAD refuses the reviewed candidate without overwriting main');
-    await prepare(0); dialog = await review(0);
+    await prepare(0);
+    if (verifyCandidates) await verify(0);
+    dialog = await review(0);
     await dialog.getByRole('button', { name: '确认合并此版本', exact: true }).click();
     await until(async () => (await queue())[0].state === 'merged');
     await prepare(1); dialog = await review(1);
@@ -178,7 +216,10 @@ async function main() {
     check('serial three-way delivery preserves both edits to the same file and newer main files');
     const delivered = (await queue()).slice(0, 2);
     assert.ok(delivered.every(entry => entry.history.at(-1).phase === 'merged'));
-    assert.ok(delivered.every(entry => entry.verification === null && !entry.verification_required));
+    if (verifyCandidates) {
+      assert.equal(delivered[0].verification.status, 'passed');
+      assert.equal(delivered[1].verification, null);
+    } else assert.ok(delivered.every(entry => entry.verification === null && !entry.verification_required));
     check('manual review stays explicitly unverified and records the final merge stage');
     await prepare(2); const blocked = (await queue())[2];
     assert.equal(blocked.state, 'blocked'); assert.match(blocked.error, /shared.txt/);

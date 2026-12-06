@@ -1,6 +1,84 @@
 use crate::{run_blocking, AppState};
 use deepagent_app_core::git_service::{GitConnectionSettingsDto, GitCredentialUpdateDto};
-use tauri::State;
+use tauri::{Emitter, State};
+
+#[tauri::command]
+pub(crate) async fn git_integration_validate(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    id: String,
+    reviewed_revision: String,
+    run_id: String,
+) -> Result<deepagent_app_core::git_integration::IntegrationEntry, String> {
+    let event_app = app.clone();
+    let approval_app = app.clone();
+    let event_run = run_id.clone();
+    let approval_run = run_id.clone();
+    let notifier = state.run_events.clone();
+    let result = state
+        .chat
+        .validate_git_integration(
+            std::path::Path::new(&path),
+            &id,
+            &reviewed_revision,
+            &run_id,
+            move |payload| {
+                let _ = event_app.emit(
+                    "chat://event",
+                    crate::RunEventEnvelope {
+                        run_id: event_run.clone(),
+                        payload,
+                    },
+                );
+                notifier.bump();
+            },
+            move |payload| {
+                let _ = approval_app.emit(
+                    "chat://approval",
+                    crate::RunEventEnvelope {
+                        run_id: approval_run.clone(),
+                        payload,
+                    },
+                );
+            },
+        )
+        .await;
+    state.run_events.bump();
+    // Finalization and completion notifications use the same persisted run,
+    // including failed checks and cancellation; no synthetic success event.
+    if let Ok(events) = state.chat.run_events(&run_id, None) {
+        if events
+            .iter()
+            .any(|event| event.event_type == "run_terminal")
+        {
+            let session_id = events
+                .iter()
+                .find(|event| event.event_type == "session_registered")
+                .and_then(|event| event.data.get("session_id"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned);
+            let (cancelled, error) = crate::run_terminal_outcome(&state.chat, &run_id);
+            let _ = app.emit(
+                "session://completed",
+                crate::SessionCompletedPayload {
+                    run_id,
+                    session_id,
+                    status: if cancelled {
+                        "cancelled"
+                    } else if error.is_some() {
+                        "failed"
+                    } else {
+                        "completed"
+                    }
+                    .into(),
+                    error,
+                },
+            );
+        }
+    }
+    result.map_err(|error| error.to_string())
+}
 
 #[tauri::command]
 pub(crate) async fn git_initialize_repository(

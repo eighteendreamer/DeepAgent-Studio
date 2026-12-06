@@ -148,7 +148,7 @@ impl VerificationCommands {
             .events
             .get()
             .ok_or_else(|| CoreError::invalid("verification requires the kernel's event sink"))?;
-        let result = ToolExecutionPipeline::new(
+        let pipeline = ToolExecutionPipeline::new(
             &context.registry,
             context.session_id,
             config.permissions.clone(),
@@ -162,12 +162,23 @@ impl VerificationCommands {
         .with_result_policy(config.tool_result_budget.clone(), None, Arc::default())
         .with_artifact_persistence(config.artifact_persistence.clone())
         .with_action_persistence(config.action_persistence.clone())
-        .with_raw_output(true)
-        .execute_registered(ToolInvocation::new(
+        .with_raw_output(true);
+        let execute = pipeline.execute_registered(ToolInvocation::new(
             "bash",
             serde_json::json!({"command": command}),
-        ))
-        .await?;
+        ));
+        tokio::pin!(execute);
+        let token = context.cancellation.token();
+        let result = tokio::select! {
+            result = &mut execute => result,
+            _ = token.cancelled() => {
+                // A child token follows its parent, but its legacy flag is
+                // independent. Bridge it for process executors, then retain
+                // the existing pipeline future until process cleanup settles.
+                context.cancellation.cancel();
+                execute.await
+            }
+        }?;
         let output = result.output;
         let value = result.raw_output.as_ref().unwrap_or(&output.value);
         let exit_code = value["exit_code"].as_i64().map(|n| n as i32);

@@ -271,15 +271,46 @@ fn assemble_run_policy_hooks(
     request: &HookAssemblyRequest<'_>,
     rules: PermissionRules,
 ) -> HookRegistry {
+    assemble_command_policy_hooks(CommandPolicyRequest {
+        settings: request.settings,
+        root: request.root,
+        access: request.access,
+        bash_allow: request.bash_allow.clone(),
+        bash_full_access: request.bash_full_access,
+        is_trusted: request.is_trusted,
+        plan: request.plan.clone(),
+        rules,
+        classifier: Arc::new(crate::command_guard_llm::ModelCommandClassifier::new(
+            request.client.clone(),
+            request.model.clone(),
+        )),
+    })
+}
+
+/// Policy assembly shared by model turns and explicit command-only runs.
+/// The classifier may resolve its model lazily; ordinary checks need no key.
+pub(crate) struct CommandPolicyRequest<'a> {
+    pub settings: &'a SettingsService,
+    pub root: &'a Path,
+    pub access: deepagent_builtins::FsAccess,
+    pub bash_allow: Vec<String>,
+    pub bash_full_access: bool,
+    pub is_trusted: bool,
+    pub plan: deepagent_builtins::PlanMode,
+    pub rules: PermissionRules,
+    pub classifier: Arc<dyn crate::command_guard_llm::CommandClassifier>,
+}
+
+pub(crate) fn assemble_command_policy_hooks(request: CommandPolicyRequest<'_>) -> HookRegistry {
     let mut hooks = HookRegistry::new();
     hooks.register(
         HookPoint::BeforeToolUse,
         Arc::new(deepagent_builtins::PlanModeHook::new(request.plan.clone())),
     );
-    if !rules.is_empty() {
+    if !request.rules.is_empty() {
         hooks.register(
             HookPoint::BeforeToolUse,
-            Arc::new(PermissionRulesHook::new(rules)),
+            Arc::new(PermissionRulesHook::new(request.rules)),
         );
     }
     deepagent_builtins::register_guard_hooks_with_bash_full_access(
@@ -301,15 +332,10 @@ fn assemble_run_policy_hooks(
     if !request.bash_full_access
         && (features.command_guard || crate::command_guard_llm::llm_command_guard_enabled())
     {
-        let classifier: Arc<dyn crate::command_guard_llm::CommandClassifier> =
-            Arc::new(crate::command_guard_llm::ModelCommandClassifier::new(
-                request.client.clone(),
-                request.model.clone(),
-            ));
         hooks.register(
             HookPoint::BeforeToolUse,
             Arc::new(crate::command_guard_llm::LlmCommandGuardHook::new(
-                classifier,
+                request.classifier,
             )),
         );
         tracing::info!("registered LLM command-injection guard (BeforeToolUse)");

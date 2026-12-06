@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { gitIntegrationList, gitIntegrationAction, gitRecoveryStatus, gitRecoveryApply, gitRefDiff, type GitIntegrationEntry, type GitRecoveryStatus } from "../../api";
+import { useEffect, useRef, useState } from "react";
+import { cancelRun, resolveApproval, gitIntegrationValidate, gitIntegrationList, gitIntegrationAction, gitRecoveryStatus, gitRecoveryApply, gitRefDiff, type GitIntegrationEntry, type GitRecoveryStatus } from "../../api";
+import type { ApprovalRequest } from "../../types";
+import { ApprovalDialog } from "../ApprovalDialog";
 import { Button } from "../shadcn/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "../shadcn/dialog";
 import { message } from "../message";
@@ -19,6 +21,17 @@ export function GitIntegrationSettings({ path }: { path: string }) {
   const [review, setReview] = useState<{ entry: GitIntegrationEntry; diff: string; truncated: boolean } | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [history, setHistory] = useState<GitIntegrationEntry | null>(null);
+  const [validation, setValidation] = useState<{ id: string; runId: string } | null>(null);
+  const [approval, setApproval] = useState<ApprovalRequest | null>(null);
+  const mounted = useRef(true);
+  const validationRun = useRef<string | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (validationRun.current) void cancelRun(validationRun.current).catch(error => console.warn("Cancel verification on view close failed", error));
+    };
+  }, []);
   const load = async () => {
     try {
       const [queue, state] = await Promise.all([gitIntegrationList(path), gitRecoveryStatus(path)]);
@@ -26,6 +39,39 @@ export function GitIntegrationSettings({ path }: { path: string }) {
     } catch (e) { setError(String(e)); }
   };
   useEffect(() => { void load(); }, [path]);
+  const validating = Boolean(validation) || rows.some(row => row.state === "validating");
+  useEffect(() => {
+    if (!validating) return;
+    const timer = window.setInterval(() => { void load(); }, 1500);
+    return () => window.clearInterval(timer);
+  }, [path, validating]);
+  const validate = async (row: GitIntegrationEntry) => {
+    if (!row.candidate) return;
+    const runId = `git_validation_${crypto.randomUUID()}`;
+    validationRun.current = runId;
+    setValidation({ id: row.id, runId });
+    await execute(async () => {
+      const result = await gitIntegrationValidate(path, row.id, row.candidate!.revision, runId, request => {
+        if (mounted.current) setApproval(request);
+        else void resolveApproval(request.call_id, false).catch(error => console.warn("Resolve closed-view verification approval failed", error));
+      });
+      if (!mounted.current) return;
+      if (verified(result)) message.success("组合检查通过");
+      else message.error(result.error || "组合检查未通过");
+    });
+    validationRun.current = null;
+    if (mounted.current) { setValidation(null); setApproval(null); }
+  };
+  const answerApproval = async (request: ApprovalRequest, approved: boolean, scope?: string) => {
+    try { await resolveApproval(request.call_id, approved, scope); setApproval(null); }
+    catch (e) { message.error(String(e)); }
+  };
+  const cancelValidation = async (runId: string) => {
+    try {
+      const result = await cancelRun(runId);
+      if (!result.accepted) message.info("验证尚在准备或已结束，请刷新后重试");
+    } catch (e) { message.error(String(e)); }
+  };
   const execute = async (work: () => Promise<void>) => {
     setBusy(true);
     try { await work(); } catch (e) { message.error(String(e)); }
@@ -34,13 +80,16 @@ export function GitIntegrationSettings({ path }: { path: string }) {
   const active = rows.find(row => !["merged", "abandoned"].includes(row.state));
   if (!path) return null;
   return <section className="mb-8 max-w-[760px] space-y-3" aria-label="Git 合并与恢复">
+    {approval && <ApprovalDialog request={approval} onApprove={(request, scope) => void answerApproval(request, true, scope)} onReject={request => void answerApproval(request, false)} />}
     <div className="flex items-center justify-between"><h2 className="font-medium text-text-base">合并与恢复</h2><Button variant="ghost" size="sm" disabled={busy} onClick={() => void load()}>刷新</Button></div>
     {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
     {recovery?.checkout && <div className="flex items-center justify-between gap-3 border-y border-border-theme py-2 text-sm"><span>有中断的文件更新</span><Button size="sm" disabled={busy} onClick={() => setConfirmation({ title: "核对并恢复文件更新", detail: "仅核对完整的更新前后状态。混合状态或新增编辑会保留，需手动检查。", run: () => gitRecoveryApply(path, "checkout") })}>恢复</Button></div>}
     <div className="max-h-80 divide-y divide-border-theme overflow-y-auto">
       {rows.length === 0 && <div className="py-2 text-sm text-text-secondary">暂无合并任务</div>}
       {rows.map(row => <div key={row.id} className="py-3 text-sm">
-        <div className="flex min-w-0 items-center gap-2"><span className="min-w-0 flex-1 truncate font-mono">{row.origin_run}</span><span>{labels[row.state] || row.state}</span>
+        <div className="flex min-w-0 flex-wrap items-center gap-2"><span className="min-w-0 flex-1 truncate font-mono">{row.origin_run}</span><span>{validation?.id === row.id ? "组合检查中" : labels[row.state] || row.state}</span>
+          {row === active && ["prepared", "validation_failed"].includes(row.state) && row.candidate && <Button variant="outline" size="sm" disabled={busy || validating} onClick={() => void validate(row)}>{row.verification_required || row.verification ? "重新验证" : "验证候选"}</Button>}
+          {(validation?.id === row.id || row.state === "validating" && row.verification?.run_id) && <Button variant="outline" size="sm" onClick={() => void cancelValidation(validation?.id === row.id ? validation.runId : row.verification!.run_id!)}>取消验证</Button>}
           {row === active && !["merging", "preparing", "validating"].includes(row.state) && <Button variant="outline" size="sm" disabled={busy} onClick={() => void execute(async () => { await gitIntegrationAction(path, row.id, "prepare"); })}>{row.candidate ? "重新生成" : "生成候选"}</Button>}
           {row === active && row.state === "prepared" && row.candidate && <Button size="sm" disabled={busy} onClick={() => void execute(async () => { const candidate = row.candidate!; const diff = await gitRefDiff(path, candidate.baseline, candidate.revision); setReview({ entry: row, diff: diff.text, truncated: diff.truncated }); })}>审阅</Button>}
           {row === active && row.state === "merging" && <Button size="sm" disabled={busy} onClick={() => void execute(async () => { await gitIntegrationAction(path, row.id, "reconcile"); })}>恢复合并</Button>}
@@ -51,6 +100,7 @@ export function GitIntegrationSettings({ path }: { path: string }) {
         </div>
         {row.frozen && <div className="mt-1 flex min-w-0 items-center gap-2 text-xs text-text-secondary"><span className="truncate">目标：{row.frozen.branch.replace(/^refs\/heads\//, "")}</span><span className="shrink-0">{row.frozen.inputs.length} 项成果</span></div>}
         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs"><span>{row.verification ? verificationLabels[row.verification.status] || row.verification.status : "尚未组合验证"}</span>{row.cleanup_state && <span>{labels[`cleanup_${row.cleanup_state}`] || row.cleanup_state}</span>}{Boolean(row.history?.length) && <Button variant="ghost" size="sm" onClick={() => setHistory(row)}>阶段记录</Button>}</div>
+        {Boolean(row.verification?.checks.length) && <ul className="mt-1 space-y-1 text-xs">{row.verification!.checks.map((check, index) => <li key={index}>{check.passed ? "✓" : "×"} {check.name}</li>)}</ul>}
         {row.error && <p className="mt-1 break-words text-red-600">{row.error}</p>}
       </div>)}
     </div>
