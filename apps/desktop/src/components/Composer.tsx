@@ -197,7 +197,7 @@ interface Props {
   ) => void;
   onFollowUp?: (behavior: FollowUpBehavior, attachments: ComposerAttachment[], skills: ComposerSkillSelection[], mentions: ComposerMention[], text: string, requestId: string) => Promise<boolean>;
   placeholder?: string;
-  /** True while a run is streaming: disables submit and shows a busy button. */
+  /** True while a run is streaming: empty drafts stop; new drafts submit a follow-up. */
   busy?: boolean;
   /** Stop the in-flight run (turns the busy button into a stop button). */
   onStop?: () => void;
@@ -964,6 +964,7 @@ export function Composer({
   const hasComposerContent = mode === "goal"
     ? Boolean(draftText)
     : Boolean(draftText || attachments.length || selectedSkills.length || selectedMentions.length);
+  const showStop = !queueEdit && busy && !hasComposerContent;
 
   const submitWithAttachments = async (delivery?: FollowUpBehavior) => {
     if (queueEdit) {
@@ -1940,25 +1941,20 @@ export function Composer({
               onChooseThinking={chooseThinking}
             />
           </div>
-          {busy && onFollowUp && onStop && <HoverInfo content={t("composer.stop")}><Button
-            variant="ghost" size="icon" aria-label={t("composer.stop")} disabled={stopping}
-            onClick={() => onStop()} className="h-8 w-8 shrink-0">
-            <FontAwesomeIcon icon={["fas", "stop"]} className="text-[11px]" />
-          </Button></HoverInfo>}
-          <HoverInfo content={queueEdit ? "发送并回到原位" : busy && onFollowUp ? composerPreferences.preferences.follow_up_behavior === "queue" ? "排队发送" : "引导当前任务" : busy ? t(stopping ? "composer.stopping" : "composer.stop") : undefined}><button
+          <HoverInfo content={queueEdit ? "发送并回到原位" : showStop ? t(stopping ? "composer.stopping" : "composer.stop") : busy && onFollowUp ? composerPreferences.preferences.follow_up_behavior === "queue" ? "排队发送" : "引导当前任务" : undefined}><button
             onClick={() => {
-              if (!queueEdit && busy && !onFollowUp) {
+              if (showStop) {
                 onStop?.();
               } else {
                 submitWithAttachments();
               }
             }}
-            disabled={queueEdit ? queueEdit.pending || !queueEdit.text.trim() : submittingFollowUp || (busy && !onFollowUp ? !onStop || stopping : (busy && !composerPreferences.ready) || !hasComposerContent || attachmentsBlocked)}
-            aria-label={queueEdit ? "发送并回到原位" : busy && onFollowUp ? composerPreferences.preferences.follow_up_behavior === "queue" ? "排队发送" : "引导当前任务" : busy ? t(stopping ? "composer.stopping" : "composer.stop") : t("composer.send")}
+            disabled={queueEdit ? queueEdit.pending || !queueEdit.text.trim() : showStop ? !onStop || stopping : submittingFollowUp || (busy && (!onFollowUp || !composerPreferences.ready)) || !hasComposerContent || attachmentsBlocked}
+            aria-label={queueEdit ? "发送并回到原位" : showStop ? t(stopping ? "composer.stopping" : "composer.stop") : t("composer.send")}
 
             className={cn(
               "composer-send-btn",
-              !queueEdit && busy && !onFollowUp
+              showStop
                 ? onStop
                   ? "composer-send-btn--stop"
                   : "composer-send-btn--idle"
@@ -1969,9 +1965,9 @@ export function Composer({
                   : "composer-send-btn--idle",
             )}
           >
-            {submittingFollowUp || queueEdit?.pending || stopping
+            {submittingFollowUp || queueEdit?.pending || (showStop && stopping)
               ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              : <FontAwesomeIcon icon={busy && !onFollowUp ? ["fas", "stop"] : ["fas", "arrow-up"]} className="text-[11px]" />}
+              : <FontAwesomeIcon icon={showStop ? ["fas", "stop"] : ["fas", "arrow-up"]} className="text-[11px]" />}
           </button></HoverInfo>
         </div>
       </div>

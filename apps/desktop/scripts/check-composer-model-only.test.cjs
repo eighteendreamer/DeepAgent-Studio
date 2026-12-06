@@ -5,7 +5,7 @@ const path = require("node:path");
 const Module = require("node:module");
 const ts = require("typescript");
 
-function mount(controls, preferencesReady = true) {
+function mount(controls, preferencesReady = true, overrides = {}) {
   const effects = [], calls = [];
   const hooks = {
     useState: value => [typeof value === "function" ? value() : value, () => {}],
@@ -48,7 +48,7 @@ function mount(controls, preferencesReady = true) {
   });
   global.window = { addEventListener() {}, removeEventListener() {} };
   global.document = { addEventListener() {}, removeEventListener() {} };
-  const tree = Composer({ value: "/tmp/@server", onChange() {}, onSubmit() {}, controls });
+  const tree = Composer({ value: "/tmp/@server", onChange() {}, onSubmit() {}, controls, ...overrides });
   effects.forEach(fn => fn());
   const nodes = [];
   function visit(node) { if (Array.isArray(node)) return node.forEach(visit); if (!node?.props) return; nodes.push(node); visit(node.props.children); }
@@ -73,4 +73,31 @@ test("an unavailable queue host never disables ordinary message submission", () 
   const send = nodes.find(node => node.type === "button" && node.props["aria-label"] === "composer.send");
   assert.ok(send);
   assert.equal(send.props.disabled, false);
+});
+
+test("one primary button switches from stop to send as a running conversation gets a draft", async () => {
+  for (const value of ["", "   ", "follow up"]) {
+    let stopped = 0, queued = 0;
+    const { nodes } = mount("model-only", true, { value, busy: true,
+      onStop: () => { stopped++; }, onFollowUp: async () => { queued++; return true; },
+    });
+    const actions = nodes.filter(node => ["composer.send", "composer.stop"].includes(node.props["aria-label"]));
+    assert.equal(actions.length, 1, "there must never be a second stop or send button");
+    const action = actions[0];
+    assert.equal(action.props["aria-label"], value.trim() ? "composer.send" : "composer.stop");
+    assert.equal(action.props.disabled, false);
+    await action.props.onClick();
+    assert.equal(stopped, value.trim() ? 0 : 1);
+    assert.equal(queued, value.trim() ? 1 : 0);
+  }
+});
+
+test("an empty idle draft disables send; a stopping run does not turn new text back into stop", () => {
+  const idle = mount("model-only", true, { value: "" }).nodes;
+  assert.equal(idle.find(node => node.props["aria-label"] === "composer.send").props.disabled, true);
+  const running = mount("model-only", true, { value: "next", busy: true, stopping: true, onStop() {}, onFollowUp() {} }).nodes;
+  const send = running.find(node => node.props["aria-label"] === "composer.send");
+  assert.ok(send);
+  assert.equal(send.props.disabled, false);
+  assert.ok(!running.some(node => node.props["aria-label"] === "composer.stop"));
 });
