@@ -622,7 +622,7 @@ async fn sdk_owns_files_multipart_upload_and_accepts_standard_file_ids() {
 }
 
 #[tokio::test]
-async fn openai_server_error_does_not_preserve_structured_provider_code() {
+async fn openai_server_error_preserves_structured_provider_code_after_p1() {
     let fixture = Fixture::start(Reply::json(
         503,
         json!({"error":{
@@ -638,11 +638,8 @@ async fn openai_server_error_does_not_preserve_structured_provider_code() {
     match error {
         async_openai::error::OpenAIError::ApiError(error) => {
             assert_eq!(error.status_code.as_u16(), 503);
-            assert_eq!(error.api_error.code, None);
-            assert!(
-                error.api_error.message.contains("p0_busy"),
-                "SDK retains 5xx body as text"
-            );
+            assert_eq!(error.api_error.code.as_deref(), Some("p0_busy"));
+            assert_eq!(error.api_error.message, "synthetic outage");
         }
         other => panic!("unexpected error: {other}"),
     }

@@ -1,6 +1,7 @@
 # 三协议 SDK P0 探针
 
-仅用于 P0 查证。独立 Cargo workspace 启用 SDK 的 API features，不更改生产 manifest、
+最初用于 P0 查证，P1 后跟随受控 SDK 快照；原始发现保留在 P0 报告。
+独立 Cargo workspace 的额外 Files/Models features 不更改生产 feature 图、
 根 Cargo.lock、模型配置、运行存储或权限。所有请求只到本机 TCP 夹具；代理测试用
 `p0.invalid` 作为请求目标，由显式配置的本机代理直接响应，不连接真实模型。
 提示、认证和文件内容均为合成值，无计费、登录、用户文件或生产会话操作。
@@ -33,9 +34,8 @@ cargo test --manifest-path tests/sdk-protocol-p0/Cargo.toml --target-dir D:/code
   `target`；临时文件和运行日志默认写 `D:/DeepAgent-TestTemp/sdk-p0`。
 - `Cargo.lock` 单独提交，初次由根现有锁文件缩减得到，保留已撤回但已锁定的依赖版本。
   `--offline --locked` 不会选择新版本或更新生产锁文件。
-- async-openai 依赖当前参考目录的 0.43.0 checkout，预期 HEAD 为
-  `e4daebb3ef3f4b89df9fbab5fb319bff077dcfce`，含报告列出的六行 stream 字段扩展。
-  参考目录未随主项目提交；换机器需要准备同一源码，P1 再治理正式依赖来源。
+- SDK 来源现固定在 `vendor/model-sdks/`，来源、版本及最小变更见该目录 README。
+  P1 已将 5xx code 探针改为验证保留结构化 code，其余原始缺口仍按阶段处理。
 - 测试不覆盖三个协议的完整生产投影、计费、重启恢复、真实供应商兼容或 UI。
   单独发送增量事件只验证 SDK 的 wire 解码，不冒充完整 Agent turn。
 - 本机 fixture 是测试服务器；不是新的生产发送器、代理服务或 SSE parser。

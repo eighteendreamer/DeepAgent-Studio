@@ -1,0 +1,154 @@
+--- a/async-openai/Cargo.toml
++++ b/async-openai/Cargo.toml
+@@ -215,38 +215,6 @@
+ tokio-test = "0.4"
+ serde_json = "1"
+ 
+-[[test]]
+-name = "openapi"
+-required-features = ["openapi", "chat-completion-types", "completion-types"]
+-
+-[[test]]
+-name = "bring_your_own_type"
+-required-features = ["full"]
+-
+-[[test]]
+-name = "boxed_future"
+-required-features = ["completions", "chat-completion-types"]
+-
+-[[test]]
+-name = "chat_completion"
+-required-features = ["chat-completion-types"]
+-
+-[[test]]
+-name = "embeddings"
+-required-features = ["embedding-types"]
+-
+-[[test]]
+-name = "ser_de"
+-required-features = ["chat-completion-types"]
+-
+-[[test]]
+-name = "responses_input_item_serde"
+-required-features = ["response-types"]
+-
+-[[test]]
+-name = "whisper"
+-required-features = ["audio"]
+-
+ [package.metadata.docs.rs]
+ all-features = true
+ rustdoc-args = ["--cfg", "docsrs"]
+--- a/async-openai/src/client.rs
++++ b/async-openai/src/client.rs
+@@ -739,27 +739,18 @@
+         Err(e) => return OpenAIError::Reqwest(e),
+     };
+ 
+-    if status.is_server_error() {
+-        // OpenAI does not guarantee server errors are returned as JSON so we cannot deserialize them.
+-        let message: String = String::from_utf8_lossy(&bytes).into_owned();
+-        tracing::warn!("Server error: {status} - {message}");
+-        return OpenAIError::ApiError(ApiErrorResponse {
+-            status_code: status,
+-            api_error: ApiError {
+-                misalignment: None,
+-                message,
+-                r#type: None,
+-                param: None,
+-                code: None,
+-            },
+-        });
+-    }
+-
+     // Deserialize response body from the error object
+     match serde_json::from_slice::<WrappedError>(bytes.as_ref()) {
+         Ok(wrapped) => OpenAIError::ApiError(ApiErrorResponse {
+             status_code: status,
+             api_error: wrapped.error,
++        }),
++        Err(_) if status.is_server_error() => OpenAIError::ApiError(ApiErrorResponse {
++            status_code: status,
++            api_error: ApiError {
++                message: "provider server error (non-JSON body omitted)".into(),
++                ..Default::default()
++            },
+         }),
+         Err(e) => map_deserialization_error(e, bytes.as_ref()),
+     }
+@@ -831,7 +822,7 @@
+ where
+     O: DeserializeOwned + std::marker::Send + 'static,
+ {
+-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
++    let (tx, rx) = tokio::sync::mpsc::channel(16);
+ 
+     tokio::spawn(async move {
+         let byte_stream = response
+@@ -853,7 +844,7 @@
+                 Err(e) => {
+                     let _ = tx.send(Err(OpenAIError::StreamError(Box::new(
+                         StreamError::EventStream(e.to_string()),
+-                    ))));
++                    )))).await;
+                     break;
+                 }
+             };
+@@ -867,13 +858,13 @@
+ 
+             let response = event_mapper(event);
+ 
+-            if tx.send(response).is_err() {
++            if tx.send(response).await.is_err() {
+                 break;
+             }
+         }
+     });
+ 
+-    Box::pin(tokio_stream::wrappers::UnboundedReceiverStream::new(rx))
++    Box::pin(tokio_stream::wrappers::ReceiverStream::new(rx))
+ }
+ 
+ #[cfg(all(test, feature = "middleware", not(target_family = "wasm")))]
+--- a/async-openai/src/error.rs
++++ b/async-openai/src/error.rs
+@@ -143,9 +143,7 @@
+ }
+ 
+ #[cfg(feature = "_api")]
+-pub(crate) fn map_deserialization_error(e: serde_json::Error, bytes: &[u8]) -> OpenAIError {
+-    let json_content = String::from_utf8_lossy(bytes);
+-    tracing::error!("failed deserialization of: {}", json_content);
+-
+-    OpenAIError::JSONDeserialize(e, json_content.to_string())
++pub(crate) fn map_deserialization_error(e: serde_json::Error, _bytes: &[u8]) -> OpenAIError {
++    // Local E2 privacy boundary: response bodies must never enter SDK logs/errors.
++    OpenAIError::JSONDeserialize(e, String::new())
+ }
+--- a/async-openai/src/types/chat/chat_.rs
++++ b/async-openai/src/types/chat/chat_.rs
+@@ -1339,6 +1339,12 @@
+     /// transcript text; the final audio update contains only its expiry timestamp.
+     #[serde(skip_serializing_if = "Option::is_none")]
+     pub audio: Option<ChatCompletionStreamAudio>,
++    /// Streaming chain-of-thought emitted by DeepSeek-compatible providers and
++    /// most OpenAI-compatible relays (`delta.reasoning_content`). Not part of
++    /// the official OpenAI schema, so upstream SDK types silently drop it —
++    /// kept here so relayed reasoning survives typed deserialization.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub reasoning_content: Option<String>,
+ }
+ 
+ #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Default)]
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,8 +1,6 @@
+ [workspace]
+-members = [ "async-openai", "async-openai-*", "examples/*" ]
+-# Only check / build main crates by default (check all with `--workspace`)
+-default-members = ["async-openai", "async-openai-*"]
+ resolver = "2"
++members = ["async-openai", "async-openai-macros"]
+ 
+ [workspace.package]
+ rust-version = "1.75"

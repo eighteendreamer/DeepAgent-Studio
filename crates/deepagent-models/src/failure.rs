@@ -43,6 +43,12 @@ pub fn classify_model_error(error: &CoreError) -> ModelFailureKind {
 }
 
 fn classify_provider(status: Option<u16>, code: Option<&str>, message: &str) -> ModelFailureKind {
+    if code == Some("sdk_response_too_large") {
+        return ModelFailureKind::InvalidRequest;
+    }
+    if code == Some("sdk_request_too_large") {
+        return ModelFailureKind::RequestTooLarge;
+    }
     // In-band Chat generation outcomes carry no HTTP error status. Respect
     // their exact code, not words in provider text or a fabricated local stop.
     if status.is_none() {

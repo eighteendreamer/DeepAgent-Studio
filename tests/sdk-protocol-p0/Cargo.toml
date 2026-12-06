@@ -8,8 +8,8 @@ publish = false
 [workspace]
 
 [dependencies]
-async-openai = { path = "../../借鉴/async-openai/async-openai", default-features = false, features = ["responses", "chat-completion", "file", "model", "middleware"] }
-anthropic-sdk = { git = "https://github.com/Haleclipse/anthropic-sdk-rs.git", rev = "16dc3e424e7c5041bcc952ebb54d9ec4b2b1ced7" }
+async-openai = { path = "../../vendor/model-sdks/async-openai/async-openai", default-features = false, features = ["responses", "chat-completion", "file", "model", "middleware"] }
+anthropic-sdk = { path = "../../vendor/model-sdks/anthropic-sdk" }
 deepagent-models = { path = "../../crates/deepagent-models", features = ["http"] }
 deepagent-core = { path = "../../crates/deepagent-core" }
 tokio = { version = "=1.52.3", features = ["full"] }

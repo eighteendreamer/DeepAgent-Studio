@@ -5,7 +5,7 @@ use std::io::{self, Write};
 
 // https://api-docs.deepseek.com/guides/vision/#limits
 // Applies to the complete JSON body, including inline base64, on every route.
-const MAX_REQUEST_BYTES: usize = 48 * 1024 * 1024;
+pub(crate) const MAX_REQUEST_BYTES: usize = 48 * 1024 * 1024;
 
 /// Reuse the bounded serializers while supplying model-resolved wire effort.
 pub(super) enum ReasoningRequest<'a> {

@@ -47,7 +47,7 @@ members = [
 ]
 # The Tauri desktop shell is its own workspace root (it carries the WebView
 # toolchain dependency tree). Exclude it so this kernel workspace ignores it.
-exclude = ["apps/desktop/src-tauri"]
+exclude = ["apps/desktop/src-tauri", "vendor/model-sdks/async-openai", "vendor/model-sdks/anthropic-sdk"]
 
 # Phase placeholders (created in later phases):
 #   deepagent-prompts      (Phase 11)

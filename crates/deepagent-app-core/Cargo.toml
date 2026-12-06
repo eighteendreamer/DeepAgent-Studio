@@ -11,6 +11,10 @@ description = "Application-service facade: serializable DTOs and commands bridgi
 name = "video_live_check"
 required-features = ["keychain", "runtimes"]
 
+[[example]]
+name = "model_sdk_p1"
+required-features = ["keychain", "web"]
+
 [dependencies]
 git2.workspace = true
 deepagent-core.workspace = true
@@ -149,6 +153,8 @@ pdfium = ["dep:pdfium-render", "dep:image"]
 wasm = ["deepagent-tools/wasm"]
 
 [dev-dependencies]
+async-openai = { path = "../../vendor/model-sdks/async-openai/async-openai", default-features = false, features = ["response-types", "chat-completion-types"] }
+anthropic-sdk = { path = "../../vendor/model-sdks/anthropic-sdk" }
 russh = { version = "0.65.2", default-features = false, features = ["rsa", "flate2", "ring"] }
 russh-sftp = "=2.1.1"
 rand = "0.10"

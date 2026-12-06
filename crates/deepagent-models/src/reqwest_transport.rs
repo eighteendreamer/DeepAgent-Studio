@@ -53,7 +53,7 @@ pub struct TransportTimeouts {
     pub total: Duration,
 }
 
-const MAX_PROVIDER_ERROR_BODY_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_PROVIDER_ERROR_BODY_BYTES: usize = 64 * 1024;
 const MAX_GET_BODY_BYTES: usize = 16 * 1024 * 1024;
 const GET_TOTAL_TIMEOUT_CAP: Duration = Duration::from_secs(30);
 // Extending model generation waits must not extend Files API operations.
@@ -725,7 +725,7 @@ fn provider_response_metadata(response: &reqwest::Response) -> (Option<u64>, Opt
     (retry_after_ms, request_id)
 }
 
-fn parse_retry_after_ms(value: &str) -> Option<u64> {
+pub(crate) fn parse_retry_after_ms(value: &str) -> Option<u64> {
     let value = value.trim();
     if let Ok(seconds) = value.parse::<u64>() {
         return seconds.checked_mul(1_000).filter(|delay| *delay > 0);

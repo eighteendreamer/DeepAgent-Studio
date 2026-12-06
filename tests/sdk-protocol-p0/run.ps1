@@ -36,3 +36,4 @@ if ($Mode -in @('All', 'Red')) {
     }
     Write-Output 'P0: both known production gaps reproduced; raw Cargo red tests still exit 101.'
 }
+exit 0

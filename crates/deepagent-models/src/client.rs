@@ -203,6 +203,9 @@ type PromptCountCache = std::sync::Mutex<Option<([u8; 32], Arc<std::sync::Mutex<
 
 /// A model client over an arbitrary transport.
 pub struct ModelClient {
+    #[cfg(feature = "http")]
+    pub(crate) sdk_runtime:
+        std::sync::OnceLock<std::result::Result<Arc<crate::sdk::SdkRuntime>, String>>,
     transport: Arc<dyn HttpTransport>,
     config: ModelConfig,
     image_file_cache: Option<crate::file_references::DeepSeekImageFileCache>,
@@ -220,6 +223,8 @@ impl ModelClient {
     /// Build a client from a transport and config.
     pub fn new(transport: Arc<dyn HttpTransport>, config: ModelConfig) -> Self {
         Self {
+            #[cfg(feature = "http")]
+            sdk_runtime: std::sync::OnceLock::new(),
             transport,
             config,
             image_file_cache: None,

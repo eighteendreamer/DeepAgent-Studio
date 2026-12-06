@@ -59,6 +59,9 @@ pub mod transport;
 pub mod usage;
 
 #[cfg(feature = "http")]
+pub mod sdk;
+
+#[cfg(feature = "http")]
 pub mod reqwest_transport;
 
 pub use balance::{

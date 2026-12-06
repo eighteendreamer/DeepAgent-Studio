@@ -40,7 +40,6 @@ checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 [[package]]
 name = "anthropic-sdk"
 version = "0.74.0"
-source = "git+https://github.com/Haleclipse/anthropic-sdk-rs.git?rev=16dc3e424e7c5041bcc952ebb54d9ec4b2b1ced7#16dc3e424e7c5041bcc952ebb54d9ec4b2b1ced7"
 dependencies = [
  "async-trait",
  "bytes",
@@ -513,14 +512,18 @@ dependencies = [
  "deepseek-recipe-encoding",
  "flate2",
  "futures",
+ "http",
  "image",
  "reqwest 0.12.28",
+ "reqwest 0.13.5",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
  "time",
  "tokenizers",
  "tokio",
+ "tower",
  "tracing",
  "url",
 ]

@@ -13,16 +13,16 @@ default = []
 # build and CI exercise 100% of the streaming/accumulator logic offline via the
 # mock transport. The pinned offline encoder separately pulls upstream Hub/TLS
 # dependencies, but the adapter never invokes their network-loading APIs.
-http = ["dep:reqwest", "dep:time"]
+http = ["dep:reqwest", "dep:time", "dep:reqwest-sdk", "dep:tower", "dep:http", "dep:rustls", "async-openai/responses", "async-openai/chat-completion", "async-openai/middleware"]
 
 [dependencies]
-# OpenAI protocol DTOs only. Keep HTTP/SSE, cancellation and budgets in our transport.
-# Reference fork: adds relay-compatible `delta.reasoning_content` to the
-# typed chat stream delta (upstream 0.43 silently drops it).
-async-openai = { path = "../../借鉴/async-openai/async-openai", default-features = false, features = ["response-types", "chat-completion-types"] }
-# Plan P0/P5: SDK DTOs only; HttpTransport owns networking and cancellation.
-# This SDK version is not published on crates.io. Pin its audited MIT source.
-anthropic-sdk = { git = "https://github.com/Haleclipse/anthropic-sdk-rs.git", rev = "16dc3e424e7c5041bcc952ebb54d9ec4b2b1ced7" }
+# Audited runtime snapshots and narrowly scoped SDK gaps: vendor/model-sdks/README.md.
+async-openai = { path = "../../vendor/model-sdks/async-openai/async-openai", default-features = false, features = ["response-types", "chat-completion-types"] }
+anthropic-sdk = { path = "../../vendor/model-sdks/anthropic-sdk" }
+reqwest-sdk = { package = "reqwest", version = "=0.13.5", default-features = false, features = ["stream", "rustls-no-provider"], optional = true }
+tower = { version = "0.5", features = ["util"], optional = true }
+http = { version = "1", optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring"], optional = true }
 deepagent-core.workspace = true
 deepagent-tools.workspace = true
 async-trait.workspace = true
@@ -53,3 +53,4 @@ reqwest = { version = "0.12", default-features = false, features = [
 
 [dev-dependencies]
 tokio = { workspace = true }
+tracing-subscriber.workspace = true
