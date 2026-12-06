@@ -8,6 +8,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const readline = require("node:readline");
 const { spawn, spawnSync } = require("node:child_process");
+const { prepareNativeBuildEnv } = require("./native-build-env.cjs");
 
 const repoRoot = path.resolve(__dirname, "..", "..", "..");
 
@@ -59,6 +60,7 @@ function digest(file) {
 
 async function prepareSidecar({
   mode = "dev", root = repoRoot, env = process.env, host, build = runCargo,
+  prepareEnv = prepareNativeBuildEnv,
 } = {}) {
   if (!host) {
     const result = spawnSync(env.RUSTC || "rustc", ["-vV"], {
@@ -69,6 +71,7 @@ async function prepareSidecar({
     host = /^host:\s*(\S+)/m.exec(result.stdout)?.[1];
   }
   const plan = buildPlan(mode, env, host);
+  env = await prepareEnv({ root, env: { ...env, TAURI_ENV_TARGET_TRIPLE: plan.target } });
   console.log(`[prepare-sidecar] building ${plan.target} (${plan.release ? "release" : "debug"})`);
   const executable = await build([
     ...plan.args, "--manifest-path", path.join(root, "Cargo.toml"),
@@ -97,26 +100,43 @@ async function prepareSidecar({
   return { ...plan, executable, destination, copied };
 }
 
+async function runTauriCli(args, env) {
+  // The native Tauri CLI inherits this process environment for its own Cargo
+  // build and beforeBuildCommand; both must use the same Perl as the sidecar.
+  const previous = process.env.OPENSSL_SRC_PERL;
+  if (env.OPENSSL_SRC_PERL) process.env.OPENSSL_SRC_PERL = env.OPENSSL_SRC_PERL;
+  try { await require("@tauri-apps/cli").run(args); } finally {
+    if (previous === undefined) delete process.env.OPENSSL_SRC_PERL;
+    else process.env.OPENSSL_SRC_PERL = previous;
+  }
+}
+
 async function runTauri(args, {
-  env = process.env, prepare = prepareSidecar,
-  run = (values) => require("@tauri-apps/cli").run(values),
+  env = process.env, prepare = prepareSidecar, prepareEnv = prepareNativeBuildEnv,
+  run = runTauriCli,
 } = {}) {
   const separator = args.indexOf("--");
   const options = separator < 0 ? args : args.slice(0, separator);
-  if (options[0] === "dev" && !options.some((arg) => ["-h", "--help", "-V", "--version"].includes(arg))) {
+  const builds = ["dev", "build"].includes(options[0]) &&
+    !options.some((arg) => ["-h", "--help", "-V", "--version"].includes(arg));
+  if (builds) {
     let target;
     for (let i = 1; i < options.length; i++) {
       if (options[i] === "--target" || options[i] === "-t") target = options[++i];
       else if (options[i].startsWith("--target=")) target = options[i].slice("--target=".length);
     }
+    env = await prepareEnv({ root: repoRoot, env: { ...env,
+      ...(target ? { TAURI_ENV_TARGET_TRIPLE: target } : {}),
+    } });
+  }
+  if (builds && options[0] === "dev") {
     // Build before entering Tauri: its async beforeDevCommand has a finite
     // dev-server wait, which a clean Rust build can legitimately exceed.
     await prepare({ mode: "build", env: { ...env,
-      ...(target ? { TAURI_ENV_TARGET_TRIPLE: target } : {}),
       TAURI_ENV_DEBUG: options.includes("--release") ? "false" : "true",
     } });
   }
-  await run(args);
+  await run(args, env);
 }
 
 module.exports = { buildPlan, prepareSidecar, runCargo, runTauri };

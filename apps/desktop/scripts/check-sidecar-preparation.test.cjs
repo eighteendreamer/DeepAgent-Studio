@@ -3,7 +3,11 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { buildPlan, prepareSidecar, runCargo, runTauri } = require("./prepare-sidecar.cjs");
+const { spawnSync } = require("node:child_process");
+const { buildPlan, prepareSidecar: actualPrepareSidecar, runCargo, runTauri: actualRunTauri } = require("./prepare-sidecar.cjs");
+const unchangedEnv = async ({ env }) => env;
+const prepareSidecar = (options) => actualPrepareSidecar({ ...options, prepareEnv: unchangedEnv });
+const runTauri = (args, options) => actualRunTauri(args, { ...options, prepareEnv: unchangedEnv });
 
 const host = "x86_64-pc-windows-msvc";
 
@@ -55,6 +59,58 @@ test("help, info and build pass through; build preparation stays in the target-a
       run: async (actual) => { invoked = true; assert.deepEqual(actual, args); } });
     assert.equal(invoked, true);
   }
+});
+
+test("sidecar and Tauri Cargo builds share the prepared native environment in dev and build", async (t) => {
+  const { root, executable } = fixture(t);
+  await actualPrepareSidecar({ root, host, env: {},
+    prepareEnv: async ({ env }) => {
+      assert.equal(env.TAURI_ENV_TARGET_TRIPLE, host);
+      return { ...env, OPENSSL_SRC_PERL: "native/perl.exe" };
+    }, build: async (_args, { env }) => {
+      assert.equal(env.OPENSSL_SRC_PERL, "native/perl.exe");
+      return executable;
+    },
+  });
+  for (const command of ["dev", "build"]) {
+    const events = [];
+    await actualRunTauri([command, "--target", host], { env: {},
+      prepareEnv: async ({ env }) => {
+        assert.equal(env.TAURI_ENV_TARGET_TRIPLE, host);
+        events.push("native");
+        return { ...env, OPENSSL_SRC_PERL: "native/perl.exe" };
+      }, prepare: async ({ env }) => {
+        assert.equal(env.OPENSSL_SRC_PERL, "native/perl.exe");
+        events.push("sidecar");
+      }, run: async (_args, env) => {
+        assert.equal(env.OPENSSL_SRC_PERL, "native/perl.exe");
+        events.push("tauri");
+      },
+    });
+    assert.deepEqual(events, command === "dev" ? ["native", "sidecar", "tauri"] : ["native", "tauri"]);
+  }
+  await actualRunTauri(["dev", "--help"], {
+    prepareEnv: async () => assert.fail("help must not provision build tools"), run: async () => {},
+  });
+});
+
+test("the native Tauri entry inherits Perl and restores its process environment even on failure", () => {
+  const result = spawnSync(process.execPath, ["-e", `
+    const assert = require("node:assert/strict");
+    const cli = require.resolve("@tauri-apps/cli");
+    require.cache[cli] = { exports: { run: async () => {
+      assert.equal(process.env.OPENSSL_SRC_PERL, "prepared/perl.exe");
+      throw new Error("synthetic Tauri failure");
+    } } };
+    process.env.OPENSSL_SRC_PERL = "original/perl.exe";
+    require("./prepare-sidecar.cjs").runTauri(["build"], {
+      prepareEnv: async ({env}) => ({...env, OPENSSL_SRC_PERL:"prepared/perl.exe"}),
+    }).then(() => { throw new Error("expected failure"); }, error => {
+      assert.match(error.message, /synthetic Tauri failure/);
+      assert.equal(process.env.OPENSSL_SRC_PERL, "original/perl.exe");
+    }).catch(error => { console.error(error); process.exitCode = 1; });
+  `], { cwd: __dirname, encoding: "utf8", windowsHide: true });
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test("debug/release and cross-platform targets follow the Tauri hook environment", () => {

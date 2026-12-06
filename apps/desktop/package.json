@@ -10,7 +10,7 @@
     "prebundle-skills": "node scripts/prebundle-skills.cjs",
     "prebundle-rea": "node scripts/prebundle-rea.cjs",
     "prebundle-cli": "node scripts/prepare-sidecar.cjs dev",
-    "test:sidecar": "node --test scripts/check-sidecar-preparation.test.cjs",
+    "test:sidecar": "node --test scripts/check-sidecar-preparation.test.cjs scripts/check-native-build-env.test.cjs",
     "check-plugin-licenses": "node scripts/check-plugin-licenses.cjs",
     "test:plugin-logos": "node --test scripts/check-bundled-plugin-logos.test.cjs scripts/check-plugin-license-hash.test.cjs",
     "test:skills": "node --test scripts/check-skill-activation.test.cjs",
