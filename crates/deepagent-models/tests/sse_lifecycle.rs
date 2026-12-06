@@ -19,6 +19,164 @@ use tokio::sync::Notify;
 const TOTAL: Duration = Duration::from_millis(250);
 
 #[tokio::test]
+async fn model_timeout_phases_preserve_budget_status_and_request_identity() {
+    use deepagent_core::CoreError;
+    for endpoint in ["responses", "chat/completions"] {
+        for cancel_aware in [false, true] {
+            for headers_timeout in [true, false] {
+                let chunks = vec![
+                    (Duration::ZERO, b"data: {}\n\n".to_vec()),
+                    (Duration::from_millis(150), b"data: [DONE]\n\n".to_vec()),
+                ];
+                let server = fixture::Fixture::start_timed_with_headers(
+                    chunks,
+                    if headers_timeout {
+                        Duration::from_millis(150)
+                    } else {
+                        Duration::ZERO
+                    },
+                    200,
+                    vec![("x-request-id".into(), "synthetic-timeout-id".into())],
+                )
+                .await;
+                let mut limits = timeouts();
+                limits.first_byte = Duration::from_millis(75);
+                limits.idle = Duration::from_millis(50);
+                let transport = fixture::Fixture::transport().with_timeouts(limits);
+                let request = TransportRequest {
+                    auth: deepagent_models::TransportAuth::Bearer,
+                    url: format!("{}/{endpoint}", server.base_url),
+                    api_key: "synthetic-private-key".into(),
+                    body: "{}".into(),
+                };
+                let mut sink = |_: &str| Ok(false);
+                let error = if cancel_aware {
+                    transport
+                        .stream_cancelled(request, &mut sink, Arc::new(AtomicBool::new(false)))
+                        .await
+                } else {
+                    transport.stream(request, &mut sink).await
+                }
+                .unwrap_err();
+                match &error {
+                    CoreError::Provider {
+                        code,
+                        status,
+                        request_id,
+                        message,
+                        ..
+                    } => {
+                        assert_eq!(
+                            code.as_deref(),
+                            Some(if headers_timeout {
+                                "response_headers_timeout"
+                            } else {
+                                "stream_idle_timeout"
+                            })
+                        );
+                        assert_eq!(*status, if headers_timeout { None } else { Some(200) });
+                        assert_eq!(
+                            request_id.as_deref(),
+                            if headers_timeout {
+                                None
+                            } else {
+                                Some("synthetic-timeout-id")
+                            }
+                        );
+                        assert!(message.contains(if headers_timeout { "75 ms" } else { "50 ms" }));
+                    }
+                    other => panic!("timeout phase was flattened: {other:?}"),
+                }
+                assert_eq!(
+                    deepagent_models::classify_model_error(&error),
+                    deepagent_models::ModelFailureKind::Timeout
+                );
+                assert!(!error.to_string().contains("synthetic-private-key"));
+                assert_eq!(server.finish().await.len(), 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn model_wait_defaults_use_the_existing_preparation_budget_and_allow_long_stream_gaps() {
+    let limits = TransportTimeouts::default();
+    assert_eq!(limits.connect, Duration::from_secs(15));
+    assert_eq!(
+        limits.first_byte, limits.total,
+        "model headers must not be cut off at the old 60s gate"
+    );
+    assert_eq!(
+        limits.idle,
+        Duration::from_secs(300),
+        "match the reference agent's stream idle budget"
+    );
+}
+
+#[tokio::test]
+async fn stalled_error_body_preserves_http_failure_metadata() {
+    use deepagent_core::CoreError;
+    for idle in [true, false] {
+        let chunks = if idle {
+            vec![(Duration::from_millis(200), b"{}".to_vec())]
+        } else {
+            (0..10)
+                .map(|_| (Duration::from_millis(40), b"x".to_vec()))
+                .collect()
+        };
+        let server = fixture::Fixture::start_timed_with_headers(
+            chunks,
+            Duration::ZERO,
+            503,
+            vec![
+                ("x-request-id".into(), "synthetic-error-id".into()),
+                ("Retry-After".into(), "2".into()),
+            ],
+        )
+        .await;
+        let mut limits = timeouts();
+        limits.idle = Duration::from_millis(75);
+        let transport = fixture::Fixture::transport().with_timeouts(limits);
+        let mut sink = |_: &str| Ok(false);
+        let error = transport
+            .stream(
+                TransportRequest {
+                    auth: deepagent_models::TransportAuth::Bearer,
+                    url: format!("{}/responses", server.base_url),
+                    api_key: "synthetic".into(),
+                    body: "{}".into(),
+                },
+                &mut sink,
+            )
+            .await
+            .unwrap_err();
+        match error {
+            CoreError::Provider {
+                code,
+                status,
+                request_id,
+                retry_after_ms,
+                ..
+            } => {
+                assert_eq!(status, Some(503));
+                assert_eq!(request_id.as_deref(), Some("synthetic-error-id"));
+                assert_eq!(retry_after_ms, Some(2000));
+                assert_eq!(
+                    code.as_deref(),
+                    Some(if idle {
+                        "response_body_idle_timeout"
+                    } else {
+                        "response_body_timeout"
+                    })
+                );
+            }
+            other => panic!("lost error response metadata: {other:?}"),
+        }
+        server.finish().await;
+    }
+}
+
+#[tokio::test]
 async fn messages_cache_breakpoint_and_usage_survive_http_transport() {
     use deepagent_models::capability::ModelCapabilityResolver;
     use deepagent_models::thinking::ThinkingCapabilities;
@@ -305,7 +463,7 @@ async fn h131_headers_and_dripping_error_bodies_keep_their_bounded_failure_guard
             assert_eq!(server.finish().await.len(), 1);
             assert!(
                 if status == 200 {
-                    error.to_string().contains("first-byte timeout")
+                    error.to_string().contains("response headers timeout")
                 } else {
                     error.to_string().contains("deadline exceeded")
                 },

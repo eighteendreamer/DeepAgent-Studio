@@ -56,6 +56,8 @@ pub struct TransportTimeouts {
 const MAX_PROVIDER_ERROR_BODY_BYTES: usize = 64 * 1024;
 const MAX_GET_BODY_BYTES: usize = 16 * 1024 * 1024;
 const GET_TOTAL_TIMEOUT_CAP: Duration = Duration::from_secs(30);
+// Extending model generation waits must not extend Files API operations.
+const FILES_HEADER_TIMEOUT_CAP: Duration = Duration::from_secs(60);
 
 #[derive(serde::Deserialize)]
 struct FileUploadResponse {
@@ -67,8 +69,11 @@ impl Default for TransportTimeouts {
     fn default() -> Self {
         Self {
             connect: Duration::from_secs(15),
-            first_byte: Duration::from_secs(60),
-            idle: Duration::from_secs(45),
+            // Allow headers to use the existing finite preparation budget.
+            // GET requests retain their separate 30s cap.
+            first_byte: Duration::from_secs(300),
+            // Reference agent's idle budget, not a successful stream lifetime.
+            idle: Duration::from_secs(300),
             total: Duration::from_secs(300),
         }
     }
@@ -277,8 +282,11 @@ impl ReqwestTransport {
             .await_cancelable_timeout(
                 send,
                 cancel.as_ref(),
-                self.timeouts.first_byte.min(self.timeouts.total),
-                "DeepSeek file cleanup timeout",
+                self.timeouts
+                    .first_byte
+                    .min(self.timeouts.total)
+                    .min(FILES_HEADER_TIMEOUT_CAP),
+                || CoreError::other("DeepSeek file cleanup timeout"),
             )
             .await?
             .map_err(|_| CoreError::other("DeepSeek file cleanup failed"))?;
@@ -323,8 +331,11 @@ impl ReqwestTransport {
             .await_cancelable_timeout(
                 send,
                 cancel.as_ref(),
-                self.timeouts.first_byte.min(self.timeouts.total),
-                "DeepSeek Files upload timeout",
+                self.timeouts
+                    .first_byte
+                    .min(self.timeouts.total)
+                    .min(FILES_HEADER_TIMEOUT_CAP),
+                || CoreError::other("DeepSeek Files upload timeout"),
             )
             .await?
             .map_err(|_| CoreError::other("DeepSeek Files upload transport failed"))?;
@@ -372,12 +383,9 @@ impl ReqwestTransport {
             .header("accept", "application/json")
             .send();
         let response = self
-            .await_cancelable_timeout(
-                send,
-                cancel.as_ref(),
-                self.timeouts.first_byte,
-                "GET first-byte timeout",
-            )
+            .await_cancelable_timeout(send, cancel.as_ref(), self.timeouts.first_byte, || {
+                CoreError::other("GET first-byte timeout")
+            })
             .await
             .map_err(|error| CoreError::other(format!("GET {url} failed: {error}")))?
             .map_err(|error| CoreError::other(format!("GET {url} failed: {error}")))?;
@@ -410,6 +418,20 @@ impl ReqwestTransport {
             return Err(CoreError::other("request cancelled"));
         }
 
+        let deadline = tokio::time::Instant::now() + self.timeouts.total;
+        let header_budget = self.timeouts.first_byte.min(self.timeouts.total);
+        let started = std::time::Instant::now();
+        // Only known protocol paths; URLs can contain private query credentials.
+        let protocol = url::Url::parse(&request.url)
+            .ok()
+            .map(|url| match url.path().trim_end_matches('/') {
+                path if path.ends_with("/chat/completions") => "chat_completions",
+                path if path.ends_with("/responses") => "responses",
+                path if path.ends_with("/messages") => "messages",
+                _ => "other",
+            })
+            .unwrap_or("other");
+        let request_bytes = request.body.len();
         let send = self
             .authenticate(
                 self.client.post(&request.url),
@@ -422,20 +444,36 @@ impl ReqwestTransport {
             .send();
 
         let response = self
-            .await_cancelable_timeout(
-                send,
-                cancel,
-                self.timeouts.first_byte,
-                "model first-byte timeout",
-            )
-            .await
-            .map_err(|e| CoreError::other(format!("request failed: {e}")))?
+            .await_cancelable_timeout(send, cancel, header_budget, || {
+                model_timeout_error("response_headers_timeout", header_budget, None, None, None)
+            })
+            .await?
             .map_err(|e| CoreError::other(format_request_error(&e)))?;
+
+        let (retry_after_ms, request_id) = provider_response_metadata(&response);
+        tracing::info!(
+            protocol,
+            request_bytes,
+            headers_wait_ms = started.elapsed().as_millis() as u64,
+            http_status = response.status().as_u16(),
+            provider_request_id = request_id.as_deref(),
+            "model response headers received"
+        );
 
         if !response.status().is_success() {
             let status = response.status();
-            let (retry_after_ms, request_id) = provider_response_metadata(&response);
-            let detail = self.read_provider_error_body(response, cancel).await?;
+            let detail =
+                tokio::time::timeout_at(deadline, self.read_provider_error_body(response, cancel))
+                    .await
+                    .map_err(|_| {
+                        model_timeout_error(
+                            "response_body_timeout",
+                            self.timeouts.total,
+                            Some(status.as_u16()),
+                            retry_after_ms,
+                            request_id.clone(),
+                        )
+                    })??;
             return Err(provider_error_with_metadata(
                 status.as_u16(),
                 &redact_credential(&detail, &request.api_key),
@@ -453,12 +491,9 @@ impl ReqwestTransport {
         sink: &mut dyn EventSink,
         cancel: Option<Arc<AtomicBool>>,
     ) -> Result<()> {
-        let response = tokio::time::timeout(
-            self.timeouts.total,
-            self.open_stream(request, cancel.as_ref()),
-        )
-        .await
-        .map_err(|_| CoreError::other("model response total deadline exceeded"))??;
+        let response = self.open_stream(request, cancel.as_ref()).await?;
+        let status = response.status().as_u16();
+        let (retry_after_ms, request_id) = provider_response_metadata(&response);
 
         let mut parser = SseParser::new();
         let mut body = response.bytes_stream();
@@ -467,12 +502,15 @@ impl ReqwestTransport {
 
         loop {
             let item = self
-                .await_cancelable_timeout(
-                    body.next(),
-                    cancel.as_ref(),
-                    self.timeouts.idle,
-                    "model SSE idle timeout",
-                )
+                .await_cancelable_timeout(body.next(), cancel.as_ref(), self.timeouts.idle, || {
+                    model_timeout_error(
+                        "stream_idle_timeout",
+                        self.timeouts.idle,
+                        Some(status),
+                        retry_after_ms,
+                        request_id.clone(),
+                    )
+                })
                 .await?;
             let Some(item) = item else {
                 break;
@@ -540,14 +578,14 @@ impl ReqwestTransport {
         future: F,
         cancel: Option<&Arc<AtomicBool>>,
         timeout: Duration,
-        label: &'static str,
+        on_timeout: impl FnOnce() -> CoreError,
     ) -> Result<T, CoreError>
     where
         F: std::future::Future<Output = T>,
     {
         tokio::time::timeout(timeout, self.await_cancelable(future, cancel))
             .await
-            .map_err(|_| CoreError::other(label))?
+            .map_err(|_| on_timeout())?
     }
 
     async fn read_provider_error_body(
@@ -555,16 +593,21 @@ impl ReqwestTransport {
         response: reqwest::Response,
         cancel: Option<&Arc<AtomicBool>>,
     ) -> Result<String, CoreError> {
+        let status = response.status().as_u16();
+        let (retry_after_ms, request_id) = provider_response_metadata(&response);
         let mut body_stream = response.bytes_stream();
         let mut body = Vec::new();
 
         while let Some(chunk) = self
-            .await_cancelable_timeout(
-                body_stream.next(),
-                cancel,
-                self.timeouts.idle,
-                "provider error body idle timeout",
-            )
+            .await_cancelable_timeout(body_stream.next(), cancel, self.timeouts.idle, || {
+                model_timeout_error(
+                    "response_body_idle_timeout",
+                    self.timeouts.idle,
+                    Some(status),
+                    retry_after_ms,
+                    request_id.clone(),
+                )
+            })
             .await?
         {
             let chunk = chunk.map_err(|error| {
@@ -589,12 +632,9 @@ impl ReqwestTransport {
         let mut body = Vec::new();
 
         while let Some(chunk) = self
-            .await_cancelable_timeout(
-                body_stream.next(),
-                cancel,
-                self.timeouts.idle,
-                "GET body idle timeout",
-            )
+            .await_cancelable_timeout(body_stream.next(), cancel, self.timeouts.idle, || {
+                CoreError::other("GET body idle timeout")
+            })
             .await?
         {
             let chunk = chunk
@@ -610,6 +650,30 @@ impl ReqwestTransport {
         String::from_utf8(body)
             .map_err(|error| CoreError::other(format!("GET response body is not UTF-8: {error}")))
     }
+}
+
+/// Reuse provider metadata so retry/audit code can distinguish an unanswered
+/// request from a stalled response. Never include URL, body or credential.
+fn model_timeout_error(
+    code: &str,
+    budget: Duration,
+    status: Option<u16>,
+    retry_after_ms: Option<u64>,
+    request_id: Option<String>,
+) -> CoreError {
+    let stage = match code {
+        "response_headers_timeout" => "model response headers timeout",
+        "stream_idle_timeout" => "model SSE idle timeout",
+        "response_body_idle_timeout" => "provider error body idle timeout",
+        _ => "model response error body deadline exceeded",
+    };
+    CoreError::provider_with_metadata(
+        status,
+        Some(code.to_string()),
+        format!("{stage} (budget {} ms)", budget.as_millis()),
+        retry_after_ms,
+        request_id,
+    )
 }
 
 fn redact_credential(detail: &str, api_key: &str) -> String {

@@ -37,6 +37,15 @@ impl Fixture {
         header_delay: Duration,
         status: u16,
     ) -> Self {
+        Self::start_timed_with_headers(chunks, header_delay, status, Vec::new()).await
+    }
+
+    pub async fn start_timed_with_headers(
+        chunks: Vec<(Duration, Vec<u8>)>,
+        header_delay: Duration,
+        status: u16,
+        extra_headers: Vec<(String, String)>,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base_url = format!("http://{}", listener.local_addr().unwrap());
         let (stop, mut stopped) = oneshot::channel();
@@ -56,7 +65,11 @@ impl Fixture {
                 if header_delay > Duration::ZERO {
                     tokio::time::sleep(header_delay).await;
                 }
-                let headers = format!("HTTP/1.1 {status} Synthetic\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n");
+                let extra = extra_headers
+                    .iter()
+                    .map(|(key, value)| format!("{key}: {value}\r\n"))
+                    .collect::<String>();
+                let headers = format!("HTTP/1.1 {status} Synthetic\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n{extra}\r\n");
                 if socket.write_all(headers.as_bytes()).await.is_err() {
                     continue;
                 }

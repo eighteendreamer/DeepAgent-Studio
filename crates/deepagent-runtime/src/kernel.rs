@@ -1054,6 +1054,11 @@ fn classify_terminal_error(error: &CoreError) -> TerminalKind {
     {
         return TerminalKind::ContextExhausted;
     }
+    // A provider failure is not the local run/cost budget stopping execution.
+    // Respect its structured origin before legacy display-text heuristics.
+    if matches!(error, CoreError::Provider { .. }) {
+        return TerminalKind::Failed;
+    }
     let message = error.to_string().to_ascii_lowercase();
     if message.contains("budget") || message.contains("cost limit") {
         TerminalKind::BudgetExceeded
@@ -2029,6 +2034,29 @@ mod tests {
                 .count(),
             1,
             "cooperative engine cleanup already recorded usage; the kernel must not duplicate it"
+        );
+    }
+
+    #[test]
+    fn model_timeout_is_not_a_task_or_cost_budget_stop() {
+        for (code, status) in [
+            ("response_headers_timeout", None),
+            ("stream_idle_timeout", Some(200)),
+            ("response_body_timeout", Some(503)),
+            ("response_body_idle_timeout", Some(429)),
+        ] {
+            let error = CoreError::provider_with_metadata(
+                status,
+                Some(code.into()),
+                "model request timeout (budget 300000 ms)",
+                None,
+                Some("synthetic-request".into()),
+            );
+            assert_eq!(classify_terminal_error(&error), TerminalKind::Failed);
+        }
+        assert_eq!(
+            classify_terminal_error(&CoreError::other("run cost limit reached")),
+            TerminalKind::BudgetExceeded
         );
     }
 

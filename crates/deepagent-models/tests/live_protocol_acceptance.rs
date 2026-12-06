@@ -320,6 +320,7 @@ async fn live_three_protocol_behavior_matrix() {
     let base = std::env::var("DEEPAGENT_ACCEPTANCE_BASE_URL").expect("test base URL env");
     let only_protocol = std::env::var("DEEPAGENT_ACCEPTANCE_PROTOCOL").ok();
     let only_case = std::env::var("DEEPAGENT_ACCEPTANCE_CASE").ok();
+    let selected_model = std::env::var("DEEPAGENT_ACCEPTANCE_MODEL").ok();
     let mut report = vec![];
     for (mode, model) in [
         (WireMode::Responses, "gpt-5.6-sol"),
@@ -332,6 +333,7 @@ async fn live_three_protocol_behavior_matrix() {
         {
             continue;
         }
+        let model = selected_model.as_deref().unwrap_or(model);
         let transport = Arc::new(AuditTransport {
             inner: ReqwestTransport::new(),
             calls: Mutex::new(vec![]),
