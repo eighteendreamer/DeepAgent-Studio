@@ -200,6 +200,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn three_modes_enforce_workspace_scope_at_the_actual_file_tool() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        for preset in [
+            crate::settings::PermissionPreset::Default,
+            crate::settings::PermissionPreset::AutoReview,
+            crate::settings::PermissionPreset::FullAccess,
+        ] {
+            let environment = RunEnvironment::resolve(
+                RunConfigOverlay {
+                    value: serde_json::json!({}),
+                    sources: Vec::new(),
+                    layers: Vec::new(),
+                    errors: Vec::new(),
+                },
+                preset.to_effective_profile(),
+                false,
+                &None,
+                None,
+                Some(SandboxBackendKind::Sandboxie),
+                "mode-file-fixture",
+            )
+            .unwrap();
+            let tool =
+                WriteFileTool::new(WorkspaceRoot::new(root.path()).with_access(environment.access));
+            for (directory, allowed) in [
+                (root.path(), true),
+                (
+                    outside.path(),
+                    preset == crate::settings::PermissionPreset::FullAccess,
+                ),
+            ] {
+                let target = directory.join(format!("{}.txt", preset.label()));
+                let output = tool
+                    .invoke(serde_json::json!({"path":target,"content":"scope check"}))
+                    .await
+                    .unwrap();
+                assert_eq!(output.ok, allowed, "{preset:?}: {output:?}");
+                assert_eq!(target.exists(), allowed);
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn permission_managed_files_constrain_explicit_grants_at_actual_file_tool() {
         let root = tempfile::tempdir().unwrap();
         let home = tempfile::tempdir().unwrap();

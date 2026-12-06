@@ -19,32 +19,43 @@ pub(super) fn host(path: &std::path::Path) -> SettingsService {
 }
 
 #[test]
-fn effective_permission_projection_survives_legacy_edits_and_restart() {
+fn three_permission_modes_share_one_approval_source_after_restart() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("permissions.sqlite");
     let first = host(&path);
-    first
-        .set_active_permission_preset(PermissionPreset::FullAccess)
-        .unwrap();
-    assert_eq!(
-        first
-            .effective_permission_profile()
-            .unwrap()
-            .matching_preset(),
-        Some(PermissionPreset::FullAccess)
-    );
-    first.set_sandbox_mode(SandboxMode::WorkspaceWrite).unwrap();
-    assert_eq!(
-        first
-            .effective_permission_profile()
-            .unwrap()
-            .matching_preset(),
-        None
-    );
+    for (preset, approval, sandbox, execution) in [
+        (
+            PermissionPreset::Default,
+            ApprovalPolicy::AlwaysAsk,
+            SandboxMode::WorkspaceWrite,
+            LocalExecutionMode::SandboxiePreferred,
+        ),
+        (
+            PermissionPreset::AutoReview,
+            ApprovalPolicy::AutoReview,
+            SandboxMode::WorkspaceWrite,
+            LocalExecutionMode::SandboxiePreferred,
+        ),
+        (
+            PermissionPreset::FullAccess,
+            ApprovalPolicy::FullAccess,
+            SandboxMode::FullAccess,
+            LocalExecutionMode::Direct,
+        ),
+    ] {
+        first.set_active_permission_preset(preset).unwrap();
+        let reopened = host(&path);
+        assert_eq!(reopened.active_permission_preset().unwrap(), preset);
+        let profile = reopened.effective_permission_profile().unwrap();
+        assert_eq!(profile.approval_policy, approval);
+        assert_eq!(profile.sandbox_mode, sandbox);
+        assert_eq!(profile.local_execution_mode, execution);
+    }
+    first.set_sandbox_mode(SandboxMode::ReadOnly).unwrap();
     let second = host(&path);
     assert_eq!(
-        second.view().unwrap().unwrap().effective_permission_preset,
-        None
+        second.active_permission_preset().unwrap(),
+        PermissionPreset::FullAccess
     );
     assert_eq!(
         second
@@ -54,18 +65,73 @@ fn effective_permission_projection_survives_legacy_edits_and_restart() {
         LocalExecutionMode::SandboxiePreferred
     );
     second
-        .set_active_permission_preset(PermissionPreset::FullAccess)
+        .set_approval_policy(ApprovalPolicy::AutoReview)
         .unwrap();
     assert_eq!(
-        first.view().unwrap().unwrap().effective_permission_preset,
-        Some(PermissionPreset::FullAccess)
+        first.active_permission_preset().unwrap(),
+        PermissionPreset::AutoReview
     );
     assert_eq!(
-        first
+        first.effective_permission_profile().unwrap().sandbox_mode,
+        SandboxMode::ReadOnly
+    );
+    let view = serde_json::to_value(first.view().unwrap().unwrap()).unwrap();
+    assert!(view.get("effective_permission_preset").is_none());
+}
+
+#[test]
+fn stale_selected_preset_is_retired_without_changing_actual_permissions() {
+    let directory = tempfile::tempdir().unwrap();
+    let settings = host(&directory.path().join("legacy.sqlite"));
+    let store = DocumentStore::new(&settings.db);
+    store.put(SETTINGS_COLLECTION, SETTINGS_ID,
+        r#"{"approval_policy":"always_ask","sandbox_mode":"read_only","active_permission_preset":"full_access","futureSetting":42}"#,
+        None, Timestamp::from_millis(1)).unwrap();
+    assert_eq!(
+        settings.active_permission_preset().unwrap(),
+        PermissionPreset::Default
+    );
+    assert_eq!(
+        settings.approval_policy().unwrap(),
+        ApprovalPolicy::AlwaysAsk
+    );
+    assert_eq!(settings.sandbox_mode().unwrap(), SandboxMode::ReadOnly);
+    settings.set_welcome_name("keep other fields").unwrap();
+    let body: serde_json::Value = serde_json::from_str(
+        &store
+            .get(SETTINGS_COLLECTION, SETTINGS_ID)
+            .unwrap()
+            .unwrap()
+            .body,
+    )
+    .unwrap();
+    assert!(body.get("active_permission_preset").is_none());
+    assert_eq!(body["futureSetting"], 42);
+}
+
+#[test]
+fn preset_only_legacy_document_retains_its_approval_choice_and_scope() {
+    let directory = tempfile::tempdir().unwrap();
+    let settings = host(&directory.path().join("old.sqlite"));
+    DocumentStore::new(&settings.db)
+        .put(
+            SETTINGS_COLLECTION,
+            SETTINGS_ID,
+            r#"{"active_permission_preset":"auto_review","sandbox_mode":"read_only"}"#,
+            None,
+            Timestamp::from_millis(1),
+        )
+        .unwrap();
+    assert_eq!(
+        settings.active_permission_preset().unwrap(),
+        PermissionPreset::AutoReview
+    );
+    assert_eq!(
+        settings
             .effective_permission_profile()
             .unwrap()
-            .local_execution_mode,
-        LocalExecutionMode::Direct
+            .sandbox_mode,
+        SandboxMode::ReadOnly
     );
 }
 

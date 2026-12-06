@@ -50,6 +50,15 @@ pub enum ApprovalPolicy {
 }
 
 impl ApprovalPolicy {
+    /// The three Composer choices name the approval owner, not sandbox combinations.
+    pub const fn permission_preset(self) -> PermissionPreset {
+        match self {
+            Self::AlwaysAsk => PermissionPreset::Default,
+            Self::AutoReview => PermissionPreset::AutoReview,
+            Self::FullAccess => PermissionPreset::FullAccess,
+        }
+    }
+
     /// Stable label.
     pub const fn label(&self) -> &'static str {
         match self {
@@ -164,25 +173,15 @@ impl EffectivePermissionProfile {
             network_always_ask: approval_policy == ApprovalPolicy::AlwaysAsk,
         }
     }
-
-    /// A remembered preset is only a shortcut; custom restrictions must not be
-    /// presented as a broader preset after a legacy or cross-host field edit.
-    pub fn matching_preset(self) -> Option<PermissionPreset> {
-        [
-            PermissionPreset::Default,
-            PermissionPreset::AutoReview,
-            PermissionPreset::FullAccess,
-        ]
-        .into_iter()
-        .find(|preset| preset.to_effective_profile() == self)
-    }
 }
 
 impl PermissionPreset {
     pub fn to_effective_profile(&self) -> EffectivePermissionProfile {
         let (approval, sandbox) = match self {
             PermissionPreset::Default => (ApprovalPolicy::AlwaysAsk, SandboxMode::WorkspaceWrite),
-            PermissionPreset::AutoReview => (ApprovalPolicy::AutoReview, SandboxMode::FullAccess),
+            PermissionPreset::AutoReview => {
+                (ApprovalPolicy::AutoReview, SandboxMode::WorkspaceWrite)
+            }
             PermissionPreset::FullAccess => (ApprovalPolicy::FullAccess, SandboxMode::FullAccess),
         };
         EffectivePermissionProfile::from_parts(approval, sandbox)
@@ -501,9 +500,6 @@ pub struct AppSettings {
     /// default) means "use the currently selected chat model".
     #[serde(default)]
     pub skill_install_ai_review_model: Option<String>,
-    /// The user-selected permission preset (governs the full runtime policy).
-    #[serde(default)]
-    pub active_permission_preset: PermissionPreset,
     /// Which permission presets are visible in the Composer dropdown.
     #[serde(default)]
     pub permission_preset_visibility: PermissionPresetVisibility,
@@ -715,8 +711,6 @@ pub struct SettingsView {
     pub approval_policy: String,
     /// Current sandbox mode label (read_only / workspace_write / full_access).
     pub sandbox_mode: String,
-    /// Preset matching actual runtime fields; None represents a custom restriction.
-    pub effective_permission_preset: Option<PermissionPreset>,
     /// Current preferred integrated-terminal shell.
     pub terminal_shell: String,
     /// Current canonical DeepSeek Responses reasoning effort.
@@ -1340,17 +1334,13 @@ impl SettingsService {
 
     /// The current active permission preset (default `Default`).
     pub fn active_permission_preset(&self) -> Result<PermissionPreset> {
-        Ok(self
-            .load()?
-            .map(|s| s.active_permission_preset)
-            .unwrap_or_default())
+        Ok(self.approval_policy()?.permission_preset())
     }
 
-    /// Set the active permission preset, persisting it. Also syncs the legacy
-    /// `approval_policy` and `sandbox_mode` fields for backward compatibility.
+    /// Apply a user choice atomically. Approval policy is the sole stored mode;
+    /// sandbox_mode records its execution boundary and can be further restricted.
     pub fn set_active_permission_preset(&self, preset: PermissionPreset) -> Result<()> {
         self.update_settings(|settings| {
-            settings.active_permission_preset = preset;
             let profile = preset.to_effective_profile();
             settings.approval_policy = profile.approval_policy;
             settings.sandbox_mode = profile.sandbox_mode;
@@ -1383,13 +1373,11 @@ impl SettingsService {
         }
         self.update_settings(|settings| {
             // If the current preset is being hidden, fall back to the first visible one.
-            let current_hidden =
-                match Self::permission_profile_from_settings(Some(settings)).matching_preset() {
-                    Some(PermissionPreset::Default) => !visibility.default_enabled,
-                    Some(PermissionPreset::AutoReview) => !visibility.auto_review_enabled,
-                    Some(PermissionPreset::FullAccess) => !visibility.full_access_enabled,
-                    None => false,
-                };
+            let current_hidden = match settings.approval_policy.permission_preset() {
+                PermissionPreset::Default => !visibility.default_enabled,
+                PermissionPreset::AutoReview => !visibility.auto_review_enabled,
+                PermissionPreset::FullAccess => !visibility.full_access_enabled,
+            };
             if current_hidden {
                 let fallback = if visibility.default_enabled {
                     PermissionPreset::Default
@@ -1398,7 +1386,6 @@ impl SettingsService {
                 } else {
                     PermissionPreset::FullAccess
                 };
-                settings.active_permission_preset = fallback;
                 let profile = fallback.to_effective_profile();
                 settings.approval_policy = profile.approval_policy;
                 settings.sandbox_mode = profile.sandbox_mode;
@@ -1598,8 +1585,6 @@ impl SettingsService {
             configured,
             approval_policy: settings.approval_policy.label().to_string(),
             sandbox_mode: settings.sandbox_mode.label().to_string(),
-            effective_permission_preset: Self::permission_profile_from_settings(Some(settings))
-                .matching_preset(),
             terminal_shell: settings.terminal_shell.label().to_string(),
             reasoning_effort,
             web_search: normalized_web_search_settings(settings.web_search.clone()),

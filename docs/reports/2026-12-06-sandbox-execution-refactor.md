@@ -8,16 +8,31 @@
 
 ### 权限状态
 
-- `EffectivePermissionProfile::from_parts` 成为实际权限字段的统一解释入口，
-  SettingsService、预设和 RunConfigOverlay 共用它。
-- SettingsView 增加可空的 `effective_permission_preset`，由后端与实际权限匹配。
-  Composer 只投影这个结果，不再用旧的 `active_permission_preset` 冒充实际状态，
-  也不在前端复制权限组合算法。
-- 不匹配任何预设的已有配置显示“自定义权限”；下拉仍保留原来的三个预设。
-  选择一个预设仍原子更新权限字段，未自动把混合配置升级为完全访问。
+- 首次实现错误地把沙箱限制组合投影成“自定义权限”，现已撤除这个显示、翻译、
+  可空 DTO 字段和匹配算法。界面只有请求批准、替我审批、完全访问权限三个选项。
+- `approval_policy` 是审批方式唯一存储来源；`get_active_permission_preset` 从它映射，
+  不再独立保存 `active_permission_preset`。既有命令名和三个枚举值保留。
+- 历史文档通过既有 CAS 加载/更新边界移除旧重复字段；已存在的审批和文件范围优先，
+  仅有旧预设字段时兼容转换审批选择。保留未知字段，不扩大已有文件访问范围。
+- 两种受控模式使用相同的工作区文件范围，只区别审批由用户还是现有自动审核器处理。
+  修正了自动审核预设对文件工具开放全盘、Shell 却仍隔离的不一致行为。
+- `EffectivePermissionProfile::from_parts` 统一解释审批和实际文件范围，
+  RunConfigOverlay 继续应用项目、单轮和管理策略；沙箱限制不变成新的 UI 权限。
+- 选择一个预设仍原子更新审批方式和默认文件范围。完全访问默认直接执行；
+  明确的项目/管理限制和单独设置的文件范围由运行时继续执行。
 - 设置变动刷新投影；同一窗口的陈旧异步读取不能覆盖新结果。
 - 执行适配器捕获不可变 SandboxMode。兼容宿主也获得本轮专用适配器，
   RunEnvironment 不再更新共用执行器的 atomic 模式。
+
+| 用户选择 | 审批路径 | 默认文件范围 | Windows 默认命令后端 |
+| --- | --- | --- | --- |
+| 请求批准 | 既有 PolicyGate 转用户审批 | 当前工作区 | Sandboxie |
+| 替我审批 | 既有 SafetyClassifier 审核，高风险可转用户审批 | 当前工作区 | Sandboxie |
+| 完全访问权限 | 普通审批直接允许，仍保留明确规则和管理约束 | 全盘 | Direct |
+
+这张表描述预设的默认值，不会把明确的只读策略当作执行器可自动解除的限制。
+文件读取/写入工具继续使用既有 WorkspaceRoot/FsAccess 边界；本地 Shell 命令由
+SandboxBackend 包装和执行，不为文件工具另开一套进程沙箱。
 
 ### 进程准备
 
@@ -60,6 +75,11 @@
 
 - Codex 本地参考提交 `ac2a31a717`：PermissionProfileState、SandboxManager、
   DetectedShell、SandboxCommand、WrappedSandboxCommand；详见前置复核报告。
+- 本次重新核对 `sandboxing/src/manager.rs::should_sandbox/select_initial` 与
+  `core/src/tools/orchestrator.rs`：审批编排决定是否允许操作，沙箱按有效文件/网络策略执行。
+- Claude Code 本地还原源码 `src/tools/BashTool/shouldUseSandbox.ts` 与
+  `src/utils/permissions/permissions.ts`：是否包装 Bash 与审批模式分别判断，
+  明确的拒绝/询问规则优先于 bypass 模式。这是本地源码版本的依据，未声称覆盖最新发布版。
 - Sandboxie 官方 `Sandboxie/apps/ini/update.c`：`set <section> *` 删除指定配置段。
 - Sandboxie 官方 `Sandboxie/apps/ini/query.c`：query 查询指定段/设置。
 - Sandboxie 官方 `Sandboxie/apps/start/start.cpp`：`/box`、`/wait`、`/silent`、
@@ -72,6 +92,7 @@
 ## 验证
 
 测试输出放在 D 盘 `D:/DeepAgent-TestTemp/sandbox-refactor/`，不提交运行日志或用户数据。
+下表记录首次执行链改造；撤除额外权限状态后的检查列在其后。
 
 | 检查 | 结果 |
 | --- | --- |
@@ -93,10 +114,30 @@
 全量失败包括 Hook、用量、会话记忆及编译时序测试；部分是缺少测试文件或超时，
 本轮没有完成这些失败的基线归因，不把它们直接归类为已知旧问题。
 
+三档权限收敛后的验证位于 `D:/DeepAgent-TestTemp/sandbox-three-modes/`：
+
+| 检查 | 结果 |
+| --- | --- |
+| 设置、运行配置、运行环境、审批、catalog 定向 Rust 测试 | 111 项通过，1 项已有忽略；包含真实文件读写范围、重启、旧字段退役和并发设置检查 |
+| 受影响的 skill activation 集成测试 | 2 项通过 |
+| Composer 组件回归 | 5 项通过；改造前复现为 `custom`，改造后三个既有模式全部通过 |
+| 真实浏览器脚本 | 单按钮、三个权限标签、菜单包含三项、Escape 关闭及后端状态刷新通过；使用合成 IPC，不改生产权限 |
+| `pnpm build` | 完整通过，包含 TypeScript 检查及既有构建门禁 |
+| CLI / Tauri 原生构建与启动 | 普通 `pnpm tauri dev` 的 sidecar、桌面构建通过，已启动更新后的桌面进程 |
+| 工作区设置专项 | `cargo test --workspace --target x86_64-pc-windows-msvc --offline --lib settings:: -- --test-threads=1` 编译通过；运行参考依赖 `async-openai-macros` 的测试程序时报 `0xc0000135 / STATUS_DLL_NOT_FOUND`，未完成整组测试 |
+| 定向 rustfmt / diff 检查 | 通过 |
+
+工作区专项的 DLL 问题在补充测试进程 PATH 后仍存在；未修改产品代码或系统配置绕过。
+此次没有重跑未筛选的 workspace 全量和严格 Clippy，不把上述定向通过视为全仓通过。
+浏览器脚本使用独立 Composer 测试页，未验收所有真实桌面页面的菜单定位/点击区域。
+
 ## 兼容和边界
 
-- 没有数据库迁移，也没有自动改写用户当前权限或 Git 配置。
-- SettingsView 新字段为可空投影，已有 JSON 字段保留；旧混合配置继续按实际限制运行。
+- 没有数据库表结构迁移；读取旧 settings 文档时经既有 CAS 边界移除重复预设字段，
+  不自动改写已有审批/文件范围，也不改 Git 配置。
+- 撤除本轮新增的 SettingsView 可空投影；三个 UI 选项与既有 Tauri command 保留。
+  AppSettings 的重复预设 Rust 字段删除，仓库内构造方已更新；历史 JSON 经兼容加载转换。
+  旧混合配置继续按实际限制运行，显式选择预设会应用对应默认范围。
 - Rust 内部移除了直接 fallback 和共享模式句柄接口。仓库内消费方已更新；
   外部嵌入者应使用后端 registry 和运行捕获的权限，不再依赖修改共享执行器状态。
 - 此次是 Windows Sandboxie 路径实机验收。未验收 macOS/Linux；未把 `.wsb`、MXC

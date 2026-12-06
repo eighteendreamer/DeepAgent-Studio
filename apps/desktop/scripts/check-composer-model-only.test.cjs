@@ -102,13 +102,13 @@ test("an empty idle draft disables send; a stopping run does not turn new text b
   assert.ok(!running.some(node => node.props["aria-label"] === "composer.stop"));
 });
 
-test("permissions render the backend's canonical projection instead of the stale remembered preset", async () => {
-  for (const [effective_permission_preset, expected] of [[null, "custom"], ["full_access", "full"], ["default", "default"]]) {
-    const host = mount("full", true, {}, { getSettings: async () => ({
-      effective_permission_preset, active_permission_preset: "full_access",
-    }) });
+test("permissions only render the three existing approval modes", async () => {
+  for (const [preset, expected] of [["auto_review", "auto"], ["full_access", "full"], ["default", "default"]]) {
+    const host = mount("full", true, {}, { getActivePermissionPreset: async () => preset });
     await new Promise(setImmediate);
     assert.equal(host.stateWrites.findLast(value => value?.id)?.id, expected);
-    assert.ok(!host.calls.includes("getActivePermissionPreset"));
+    assert.ok(!host.calls.includes("getSettings"));
   }
+  const source = fs.readFileSync(path.resolve(__dirname, "../src/components/Composer.tsx"), "utf8");
+  assert.doesNotMatch(source, /customPermission|effective_permission_preset/);
 });

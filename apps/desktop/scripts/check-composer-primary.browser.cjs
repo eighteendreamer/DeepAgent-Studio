@@ -26,7 +26,7 @@ const { chromium } = require("playwright");
       export const useComposerPreferences=()=>({ready:true,preferences:{long_text_protection:false,follow_up_behavior:'queue'}});
     ` }));
     await page.route("**/__composer-primary", route => route.fulfill({ contentType: "text/html", body: `
-      <html><body style="padding:50px"><div id="root"></div><script type="module">
+      <html><body style="padding:300px 50px 50px"><div id="root"></div><script type="module">
       import RefreshRuntime from '/@react-refresh';
       RefreshRuntime.injectIntoGlobalHook(window);
       window.$RefreshReg$=()=>{}; window.$RefreshSig$=()=>type=>type;
@@ -40,9 +40,10 @@ const { chromium } = require("playwright");
       bootstrapTheme();
       window.check={queued:[],stopped:0};
       function Harness(){const [value,setValue]=React.useState('');const [busy,setBusy]=React.useState(true);
+        const [controls,setControls]=React.useState('model-only');window.check.setControls=setControls;
         return React.createElement(Composer,{value,onChange:setValue,busy,onStop(){window.check.stopped++;setBusy(false)},
           onFollowUp:async(behavior,attachments,skills,mentions,text)=>{window.check.queued.push({behavior,text});return true},
-          onSubmit(){},controls:'model-only'});}
+          onSubmit(){},controls});}
       ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(Harness));
       </script></body></html>
     ` }));
@@ -65,8 +66,35 @@ const { chromium } = require("playwright");
     await action.click();
     await page.getByRole("button", { name: "发送", exact: true, disabled: true }).waitFor();
     assert.equal(await page.evaluate(() => window.check.stopped), 1);
+    // Exercise the real permission selector with synthetic IPC only. No user
+    // database, model, sandbox setting or production privilege is changed.
+    await page.evaluate(() => {
+      window.check.preset = 'default';
+      window.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
+        if (command === 'get_active_permission_preset') return window.check.preset;
+        if (command === 'set_active_permission_preset') { window.check.preset = args.preset; return; }
+        if (command === 'get_permission_preset_visibility') return { default_enabled:true, auto_review_enabled:true, full_access_enabled:true };
+        return [];
+      }};
+      window.check.setControls('full');
+    });
+    const choices = [['default','请求批准'], ['auto_review','替我审批'], ['full_access','完全访问权限']];
+    for (const [preset, label] of choices) {
+      await page.evaluate(preset => {
+        window.check.preset = preset;
+        window.dispatchEvent(new CustomEvent('deepagent:settings-changed', { detail:{reason:'sandbox'} }));
+      }, preset);
+      const trigger = page.getByRole('button', { name:label, exact:true });
+      await trigger.waitFor();
+      await trigger.click();
+      for (const [, option] of choices) await page.getByText(option, { exact:true }).last().waitFor();
+      assert.equal(await page.getByText('自定义权限', { exact:true }).count(), 0);
+      await page.keyboard.press('Escape');
+      await trigger.waitFor();
+    }
+    await page.screenshot({ path:path.join(output,'three-permission-modes.png') });
     assert.deepEqual(errors, []);
-    console.log("PASS single button: stop → draft/send → queued/stop → idle/disabled");
+    console.log("PASS single button and exactly three permission modes with backend refresh");
   } catch (error) {
     console.error(errors);
     await page.screenshot({ path: path.join(output, "failure.png") });

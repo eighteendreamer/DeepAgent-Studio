@@ -1480,7 +1480,6 @@
     "autoReview": "替我审批",
     "autoReviewDesc": "仅对检测到的风险操作请求批准",
     "fullAccess": "完全访问权限",
-    "customPermission": "自定义权限",
     "fullAccessDesc": "可不受限制地访问互联网和您电脑上的任何文件",
     "addMenu": {
       "addFiles": "添加文件",

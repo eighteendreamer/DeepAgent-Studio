@@ -28,7 +28,7 @@ import {
   SETTINGS_CHANGED_EVENT,
   attachmentIngest,
   attachmentRemove,
-  getSettings,
+  getActivePermissionPreset,
   getCommands,
   getPermissionPresetVisibility,
   listPlugins,
@@ -368,20 +368,19 @@ export function Composer({
   const [visibleOptions, setVisibleOptions] = useState(ALL_APPROVAL_OPTIONS);
   const [selectedApproval, setSelectedApproval] = useState(ALL_APPROVAL_OPTIONS[0]);
 
-  // The backend projects its canonical profile; remembered preset names are
-  // not authoritative after field-level edits or another host's update.
+  // Approval mode comes from the backend's single policy source. Sandbox
+  // constraints are resolved by the run, not expanded into extra UI modes.
   useEffect(() => {
     if (!fullControls) return;
     let cancelled = false;
     let request = 0;
     const refresh = () => {
       const revision = ++request;
-      getSettings().then((settings) => {
-        if (cancelled || revision !== request || !settings) return;
-        const preset = settings.effective_permission_preset;
-        const optId = preset ? PRESET_TO_OPTION[preset] : "custom";
+      getActivePermissionPreset().then((preset) => {
+        if (cancelled || revision !== request) return;
+        const optId = PRESET_TO_OPTION[preset];
         const opt = ALL_APPROVAL_OPTIONS.find((o) => o.id === optId);
-        setSelectedApproval(opt ?? { id: "custom", label: "composer.customPermission", desc: "", icon: ShieldHalf });
+        if (opt) setSelectedApproval(opt);
       })
       .catch(() => {
         /* browser preview / uninitialized */
@@ -427,7 +426,6 @@ export function Composer({
         setVisibleOptions(newOptions);
 
         setSelectedApproval((prev) => {
-          if (prev.id === "custom") return prev;
           if (newOptions.find((o) => o.id === prev.id)) return prev;
           return newOptions.length > 0 ? newOptions[0] : prev;
         });

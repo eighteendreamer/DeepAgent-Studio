@@ -36,9 +36,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use deepagent_app_core::settings::{
-    AppSettings, PermissionPreset, PermissionPresetVisibility, SettingsService,
-};
+use deepagent_app_core::settings::{AppSettings, PermissionPresetVisibility, SettingsService};
 use deepagent_app_core::skill_catalog_reminder::SkillCatalogSendState;
 use deepagent_app_core::skills_service::SkillsService;
 use deepagent_builtins::{SkillTool, SKILL_TOOL_NAME};
@@ -172,7 +170,6 @@ fn settings_default() -> AppSettings {
         skill_catalog_char_budget: 8000,
         skill_install_ai_review_enabled: true,
         skill_install_ai_review_model: None,
-        active_permission_preset: PermissionPreset::default(),
         permission_preset_visibility: PermissionPresetVisibility::default(),
         welcome_name: String::new(),
         personalization: Default::default(),

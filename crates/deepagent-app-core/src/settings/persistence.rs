@@ -24,7 +24,21 @@ fn decode(body: &str) -> Result<(serde_json::Value, AppSettings, usize)> {
             "persisted settings must be an object; repair before writing".into(),
         ));
     }
-    let changes = migrate_persisted_reasoning(&mut stored);
+    let mut changes = migrate_persisted_reasoning(&mut stored);
+    let object = stored.as_object_mut().expect("validated settings object");
+    // Older hosts stored a second copy of the approval choice. Retire it;
+    // current approval/filesystem fields keep precedence and are never widened.
+    if let Some(legacy) = object.remove("active_permission_preset") {
+        if !object.contains_key("approval_policy") {
+            let preset: PermissionPreset =
+                serde_json::from_value(legacy).map_err(invalid_document)?;
+            object.insert(
+                "approval_policy".into(),
+                serde_json::to_value(preset.to_effective_profile().approval_policy)?,
+            );
+        }
+        changes += 1;
+    }
     let settings = serde_json::from_value(stored.clone()).map_err(invalid_document)?;
     Ok((stored, settings, changes))
 }
@@ -62,10 +76,7 @@ impl SettingsService {
                 )? {
                     continue;
                 }
-                tracing::info!(
-                    migrated_fields = changes,
-                    "migrated persisted reasoning settings"
-                );
+                tracing::info!(migrated_fields = changes, "migrated persisted settings");
                 body
             } else {
                 doc.body
@@ -97,13 +108,9 @@ impl SettingsService {
                 }
                 None => (serde_json::json!({}), None),
             };
-            let access_before = prior.as_ref().map(|settings| {
-                (
-                    settings.approval_policy,
-                    settings.sandbox_mode,
-                    settings.active_permission_preset,
-                )
-            });
+            let access_before = prior
+                .as_ref()
+                .map(|settings| (settings.approval_policy, settings.sandbox_mode));
             let settings = edit(prior)?;
             // Extend the current object, rather than rebuilding the document:
             // fields unknown to this version must survive ordinary edits.
@@ -131,13 +138,7 @@ impl SettingsService {
                 None => store.insert_if_absent(SETTINGS_COLLECTION, SETTINGS_ID, &body, now)?,
             };
             if committed {
-                if access_before
-                    != Some((
-                        settings.approval_policy,
-                        settings.sandbox_mode,
-                        settings.active_permission_preset,
-                    ))
-                {
+                if access_before != Some((settings.approval_policy, settings.sandbox_mode)) {
                     self.access_changes
                         .send_modify(|revision| *revision = revision.wrapping_add(1));
                 }
