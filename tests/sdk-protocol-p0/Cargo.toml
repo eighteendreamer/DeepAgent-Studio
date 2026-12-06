@@ -1,0 +1,21 @@
+[package]
+name = "deepagent-sdk-protocol-p0"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Deliberately independent: API features must not change the production graph in P0.
+[workspace]
+
+[dependencies]
+async-openai = { path = "../../借鉴/async-openai/async-openai", default-features = false, features = ["responses", "chat-completion", "file", "model", "middleware"] }
+anthropic-sdk = { git = "https://github.com/Haleclipse/anthropic-sdk-rs.git", rev = "16dc3e424e7c5041bcc952ebb54d9ec4b2b1ced7" }
+deepagent-models = { path = "../../crates/deepagent-models", features = ["http"] }
+deepagent-core = { path = "../../crates/deepagent-core" }
+tokio = { version = "=1.52.3", features = ["full"] }
+futures = "=0.3.32"
+serde_json = "=1.0.150"
+reqwest = { version = "=0.13.5", default-features = false }
+reqwest12 = { package = "reqwest", version = "=0.12.28", default-features = false }
+rustls = { version = "=0.23.40", default-features = false, features = ["ring"] }
+tower = { version = "=0.5.3", features = ["util"] }
