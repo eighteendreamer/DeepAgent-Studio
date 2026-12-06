@@ -15,7 +15,7 @@ struct Counter {
 impl HttpTransport for Counter {
     fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
         let calls = self.calls.clone();
-        crate::test_sdk::runtime(crate::test_sdk::complete(), move |_| {
+        crate::test_sdk::success(move |_| {
             calls.fetch_add(1, Ordering::SeqCst);
         })
     }

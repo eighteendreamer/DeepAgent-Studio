@@ -10,6 +10,8 @@ use deepagent_models::{
     ReasoningEffort, Response, ResponseRequest, ToolSchema, TransportRequest,
 };
 use serde_json::{json, Value};
+#[path = "support/sdk_capture.rs"]
+mod sdk_capture;
 
 fn tools() -> Vec<ToolSchema> {
     ["read_file", "other_file"]
@@ -23,10 +25,16 @@ fn chat_choice(name: &str) -> Value {
 }
 
 #[derive(Default)]
-struct Recorder(Mutex<Vec<Value>>);
+struct Recorder(Arc<Mutex<Vec<Value>>>);
 
 #[async_trait]
 impl HttpTransport for Recorder {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        sdk_capture::success(move |request| {
+            requests.lock().unwrap().push(sdk_capture::body(request))
+        })
+    }
     async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
         assert!(request.url.ends_with("/chat/completions"));
         self.0
@@ -146,7 +154,7 @@ async fn chat_choice_request_and_defaults_use_native_shape_on_every_entry() {
                     let wire = transport.0.lock().unwrap();
                     assert_eq!(wire.len(), 1);
                     assert_eq!(wire[0].get("tool_choice"), expected.as_ref());
-                    assert_eq!(wire[0]["thinking"]["type"], "disabled");
+                    assert_eq!(wire[0]["reasoning_effort"], "none");
                 }
             }
         }
@@ -354,8 +362,8 @@ async fn real_chat_http_roundtrip_uses_mapped_request_and_default_choices() {
                 let body: Value =
                     serde_json::from_slice(&bytes[header_end..header_end + length]).unwrap();
                 assert_eq!(body["tool_choice"], chat_choice("read_file"));
-                assert_eq!(body["thinking"]["type"], "disabled");
-                let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+                assert_eq!(body["reasoning_effort"], "none");
+                let sse = "data: {\"id\":\"fixture\",\"created\":1,\"model\":\"fixture\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
                 let response = format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}", sse.len());
                 socket.write_all(response.as_bytes()).await.unwrap();
             });
@@ -366,7 +374,15 @@ async fn real_chat_http_roundtrip_uses_mapped_request_and_default_choices() {
                     .build()
                     .unwrap(),
             );
-            let client = ModelClient::new(Arc::new(transport), cfg);
+            let client = ModelClient::new(Arc::new(transport), cfg).with_sdk_runtime(
+                deepagent_models::sdk::SdkRuntime::new(
+                    reqwest_sdk::Client::builder()
+                        .no_proxy()
+                        .resolve("api.deepseek.com", local_addr),
+                    Default::default(),
+                )
+                .unwrap(),
+            );
             assert_eq!(
                 timeout(Duration::from_secs(5), send(&client, explicit, native, 0))
                     .await

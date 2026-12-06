@@ -27,7 +27,7 @@ fn responses_native_tools_and_reasoning_replay_already_have_sdk_types() {
 }
 
 #[test]
-fn chat_assistant_replay_lacks_nonstandard_reasoning_field() {
+fn chat_assistant_replay_retains_registered_reasoning_extension() {
     let assistant: chat::ChatCompletionRequestAssistantMessage = serde_json::from_value(json!({
         "content":"answer", "reasoning_content":"retained thought"
     }))
@@ -35,7 +35,7 @@ fn chat_assistant_replay_lacks_nonstandard_reasoning_field() {
     assert!(serde_json::to_value(assistant)
         .unwrap()
         .get("reasoning_content")
-        .is_none());
+        .is_some());
 }
 
 #[test]

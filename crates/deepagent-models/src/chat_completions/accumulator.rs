@@ -1,0 +1,337 @@
+//! Host semantics over SDK-decoded chunks. No permissive/raw wire parser.
+use super::*;
+use deepagent_core::response_item::ResponseOutputItem;
+
+#[derive(Debug, Default)]
+pub struct ChatCompletionAccumulator {
+    content: String,
+    reasoning: String,
+    calls: BTreeMap<usize, Call>,
+    identity: Option<(String, String)>,
+    finish_reason: Option<FinishReason>,
+    usage: Option<Usage>,
+    raw_usage: Option<serde_json::Value>,
+    closed: bool,
+    failed: bool,
+}
+#[derive(Debug, Default)]
+struct Call {
+    id: Option<String>,
+    name: Option<String>,
+    arguments: String,
+    started: bool,
+}
+fn invalid() -> CoreError {
+    CoreError::provider(
+        None,
+        Some("malformed_chat_stream".into()),
+        "SDK Chat stream violates identity, choice or completion contract",
+    )
+}
+
+impl ChatCompletionAccumulator {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// Compatibility for callers holding SSE data. Production only supplies typed SDK chunks.
+    pub fn push_sse_data(&mut self, data: &str) -> Result<bool> {
+        self.push_sse_data_observed(data, &mut crate::NoopObserver)
+    }
+    pub fn push_sse_data_observed(
+        &mut self,
+        data: &str,
+        observer: &mut dyn DeltaObserver,
+    ) -> Result<bool> {
+        if self.closed || self.failed {
+            return Err(invalid());
+        }
+        if data == "[DONE]" {
+            self.complete(observer)?;
+            return Ok(true);
+        }
+        let chunk = serde_json::from_str::<sdk::CreateChatCompletionStreamResponse>(data).map_err(
+            |_| {
+                self.failed = true;
+                CoreError::provider(
+                    None,
+                    Some("sdk_decode_error".into()),
+                    "SDK Chat event decoding failed",
+                )
+            },
+        )?;
+        self.push_chunk(chunk, observer)?;
+        Ok(false)
+    }
+    pub fn push_chunk(
+        &mut self,
+        chunk: sdk::CreateChatCompletionStreamResponse,
+        observer: &mut dyn DeltaObserver,
+    ) -> Result<()> {
+        if self.failed || self.closed {
+            return Err(invalid());
+        }
+        let result = self.apply(chunk, observer);
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+    fn apply(
+        &mut self,
+        chunk: sdk::CreateChatCompletionStreamResponse,
+        observer: &mut dyn DeltaObserver,
+    ) -> Result<()> {
+        // Account a reported usage snapshot even if subsequent semantic validation fails.
+        if let Some(value) = chunk.usage {
+            let usage = project_usage(&value)?;
+            let raw = crate::usage::sanitized_provider_usage(&serde_json::to_value(value)?);
+            observer.on_usage(usage, &raw);
+            self.usage = Some(usage);
+            self.raw_usage = Some(raw);
+        }
+        if chunk.id.trim().is_empty()
+            || chunk.model.trim().is_empty()
+            || chunk.object != "chat.completion.chunk"
+        {
+            return Err(invalid());
+        }
+        let identity = (chunk.id, chunk.model);
+        if self.identity.as_ref().is_some_and(|old| old != &identity) {
+            return Err(invalid());
+        }
+        self.identity = Some(identity);
+        observer.on_event(ModelStreamEvent::ResponseStreamEvent {
+            event_type: "chat.completion.chunk".into(),
+            response_id: None,
+            provider_model: None,
+            sequence_number: None,
+            sequence_gap: None,
+            item_id: None,
+            item_type: None,
+            delta_chars: None,
+        });
+        // The host requests one candidate. Never merge alternatives into a single answer/tool plan.
+        if chunk.choices.len() > 1 {
+            return Err(invalid());
+        }
+        for choice in chunk.choices {
+            if choice.index != 0 || self.finish_reason.is_some() {
+                return Err(invalid());
+            }
+            let delta = choice.delta;
+            #[allow(deprecated)]
+            if delta.function_call.is_some() || delta.audio.is_some() {
+                return Err(CoreError::invalid(
+                    "SDK Chat delta has no configured host projection",
+                ));
+            }
+            if let Some(text) = delta.reasoning_content.filter(|v| !v.is_empty()) {
+                self.reasoning.push_str(&text);
+                observer.on_event(ModelStreamEvent::ReasoningDelta { text });
+            }
+            for text in [delta.content, delta.refusal]
+                .into_iter()
+                .flatten()
+                .filter(|v| !v.is_empty())
+            {
+                self.content.push_str(&text);
+                observer.on_event(ModelStreamEvent::ContentDelta { text });
+            }
+            for call in delta.tool_calls.into_iter().flatten() {
+                self.push_call(call, observer)?;
+            }
+            if let Some(reason) = choice.finish_reason {
+                self.finish_reason = Some(match reason {
+                    sdk::FinishReason::Stop => FinishReason::Stop,
+                    sdk::FinishReason::Length => FinishReason::Length,
+                    sdk::FinishReason::ContentFilter => FinishReason::ContentFilter,
+                    sdk::FinishReason::ToolCalls => FinishReason::ToolCalls,
+                    sdk::FinishReason::Aborted => FinishReason::Aborted,
+                    sdk::FinishReason::InsufficientSystemResource => {
+                        FinishReason::InsufficientSystemResource
+                    }
+                    sdk::FinishReason::FunctionCall => {
+                        return Err(CoreError::invalid(
+                            "legacy function_call finish has no configured host projection",
+                        ))
+                    }
+                });
+            }
+        }
+        Ok(())
+    }
+    fn push_call(
+        &mut self,
+        call: sdk::ChatCompletionMessageToolCallChunk,
+        observer: &mut dyn DeltaObserver,
+    ) -> Result<()> {
+        let index = call.index as usize;
+        let builder = self.calls.entry(index).or_default();
+        for (target, value) in [
+            (&mut builder.id, call.id),
+            (
+                &mut builder.name,
+                call.function.as_ref().and_then(|f| f.name.clone()),
+            ),
+        ] {
+            if let Some(value) = value {
+                if value.trim().is_empty() || target.as_ref().is_some_and(|old| old != &value) {
+                    return Err(invalid());
+                }
+                *target = Some(value);
+            }
+        }
+        if !builder.started {
+            if let Some(name) = &builder.name {
+                deepagent_tools::validate_tool_name(name)?;
+                observer.on_event(ModelStreamEvent::ToolCallStarted {
+                    index,
+                    id: builder.id.clone(),
+                    name: name.clone(),
+                });
+                builder.started = true;
+            }
+        }
+        if let Some(fragment) = call
+            .function
+            .and_then(|f| f.arguments)
+            .filter(|v| !v.is_empty())
+        {
+            builder.arguments.push_str(&fragment);
+            observer.on_event(ModelStreamEvent::ToolArgumentsDelta {
+                index,
+                delta: fragment,
+            });
+        }
+        Ok(())
+    }
+    /// Called only after the SDK stream confirms [DONE]. Validate all tools before publishing any.
+    pub(crate) fn complete(&mut self, observer: &mut dyn DeltaObserver) -> Result<()> {
+        if self.failed || self.closed || self.finish_reason.is_none() {
+            self.failed = true;
+            return Err(invalid());
+        }
+        let result = self.validate_completion();
+        if result.is_err() {
+            self.failed = true;
+        }
+        let calls = result?;
+        self.closed = true;
+        for event in calls {
+            observer.on_event(event);
+        }
+        observer.on_event(ModelStreamEvent::Finished {
+            reason: self.finish_reason,
+        });
+        Ok(())
+    }
+    fn validate_completion(&self) -> Result<Vec<ModelStreamEvent>> {
+        if self.finish_reason == Some(FinishReason::ToolCalls) {
+            if self.calls.is_empty() {
+                return Err(invalid());
+            }
+            let mut ids = std::collections::BTreeSet::new();
+            self.calls
+                .iter()
+                .map(|(index, call)| {
+                    let id = call.id.clone().ok_or_else(invalid)?;
+                    let name = call.name.clone().ok_or_else(invalid)?;
+                    deepagent_tools::validate_tool_name(&name)?;
+                    if !ids.insert(id.clone()) {
+                        return Err(invalid());
+                    }
+                    let arguments: serde_json::Value =
+                        serde_json::from_str(&call.arguments).map_err(|_| invalid())?;
+                    if !arguments.is_object() {
+                        return Err(invalid());
+                    }
+                    Ok(ModelStreamEvent::ToolCallCompleted {
+                        index: *index,
+                        id,
+                        name,
+                        arguments,
+                    })
+                })
+                .collect()
+        } else {
+            if self.finish_reason == Some(FinishReason::Stop)
+                && (!self.calls.is_empty()
+                    || (self.content.is_empty() && self.reasoning.is_empty()))
+            {
+                return Err(invalid());
+            }
+            Ok(vec![])
+        }
+    }
+    pub fn finish(self) -> Result<Response> {
+        if !self.closed || self.failed {
+            return Err(CoreError::provider(
+                None,
+                Some("response_stream_incomplete".into()),
+                "SDK Chat stream ended without [DONE] or valid completion",
+            ));
+        }
+        let mut items = Vec::new();
+        if !self.reasoning.is_empty() {
+            items.push(ResponseOutputItem::Reasoning {
+                id: None,
+                content: self.reasoning,
+                signature: None,
+                responses_replay: None,
+            });
+        }
+        if self.finish_reason == Some(FinishReason::ToolCalls) {
+            for call in self.calls.into_values() {
+                items.push(ResponseOutputItem::FunctionCall {
+                    call_id: call.id.ok_or_else(invalid)?,
+                    name: call.name.ok_or_else(invalid)?,
+                    arguments: call.arguments,
+                });
+            }
+        }
+        if !self.content.is_empty() || items.is_empty() {
+            items.push(ResponseOutputItem::Message {
+                role: "assistant".into(),
+                content: self.content,
+            });
+        }
+        Ok(Response::from_parts(
+            items,
+            self.finish_reason,
+            self.usage,
+            self.raw_usage,
+        ))
+    }
+}
+
+pub(super) fn project_usage(value: &sdk::CompletionUsage) -> Result<Usage> {
+    let hit = value
+        .prompt_tokens_details
+        .as_ref()
+        .and_then(|d| d.cached_tokens)
+        .or(value.prompt_cache_hit_tokens)
+        .unwrap_or(0);
+    let miss = value
+        .prompt_cache_miss_tokens
+        .unwrap_or(value.prompt_tokens.saturating_sub(hit));
+    let reasoning = value
+        .completion_tokens_details
+        .as_ref()
+        .and_then(|d| d.reasoning_tokens)
+        .unwrap_or(0);
+    if value.prompt_tokens.checked_add(value.completion_tokens) != Some(value.total_tokens)
+        || hit.checked_add(miss) != Some(value.prompt_tokens)
+        || reasoning > value.completion_tokens
+        || value.prompt_cache_hit_tokens.is_some_and(|v| v != hit)
+    {
+        return Err(CoreError::invalid("invalid SDK Chat usage counters"));
+    }
+    Ok(Usage {
+        prompt_tokens: value.prompt_tokens,
+        completion_tokens: value.completion_tokens,
+        total_tokens: value.total_tokens,
+        reasoning_tokens: reasoning,
+        prompt_cache_hit_tokens: hit,
+        prompt_cache_miss_tokens: miss,
+    })
+}

@@ -194,26 +194,6 @@ async fn in_worker<T: Send + 'static, R: Send + 'static>(
         .map_err(|_| invalid("image_input_decoder_failed: raster validation job failed"))?
 }
 
-/// Files preparation uses the same bounded decoder and Drop/cancellation owner
-/// as inline validation; a second decode must never block the async executor.
-pub(crate) async fn decode_for_file_upload(
-    url: String,
-    declared: Option<String>,
-    cancel: Option<Arc<AtomicBool>>,
-) -> Result<(Vec<u8>, ImageIdentity)> {
-    in_worker(
-        (url, declared),
-        cancel,
-        |(url, declared), stopped, cancel| {
-            check_cancelled(stopped, cancel)?;
-            let image = decode_image_data_url(url, declared.as_deref())?;
-            check_cancelled(stopped, cancel)?;
-            Ok(image)
-        },
-    )
-    .await
-}
-
 pub(crate) async fn validate_response_payloads(
     request: crate::ResponseRequest,
     cancel: Option<Arc<AtomicBool>>,

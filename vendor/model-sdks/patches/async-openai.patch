@@ -50,7 +50,17 @@
  rustdoc-args = ["--cfg", "docsrs"]
 --- a/async-openai/src/client.rs
 +++ b/async-openai/src/client.rs
-@@ -739,27 +739,18 @@
+@@ -683,7 +683,8 @@
+         )?;
+         // Stream setup is still request/response first. We only create the SSE
+         // stream after the HTTP layer has returned a response object.
+-        self.execute_stream(request_factory).await
++        let response = self.execute_response(request_factory).await?;
++        Ok(stream_with_done(response, path == "/chat/completions").await)
+     }
+ 
+     #[allow(unused)]
+@@ -739,28 +740,19 @@
          Err(e) => return OpenAIError::Reqwest(e),
      };
  
@@ -75,17 +85,143 @@
          Ok(wrapped) => OpenAIError::ApiError(ApiErrorResponse {
              status_code: status,
              api_error: wrapped.error,
-+        }),
+         }),
 +        Err(_) if status.is_server_error() => OpenAIError::ApiError(ApiErrorResponse {
 +            status_code: status,
 +            api_error: ApiError {
 +                message: "provider server error (non-JSON body omitted)".into(),
 +                ..Default::default()
 +            },
-         }),
++        }),
          Err(e) => map_deserialization_error(e, bytes.as_ref()),
      }
-@@ -831,7 +822,7 @@
+ }
+@@ -771,17 +763,72 @@
+ where
+     O: DeserializeOwned + crate::traits::MaybeSend + 'static,
+ {
+-    stream_mapped_raw_events(response, |event| {
+-        serde_json::from_str::<O>(&event.data)
+-            .map_err(|error| map_deserialization_error(error, event.data.as_bytes()))
+-    })
++    stream_with_done(response, false).await
++}
++
++fn stream_read_error<E>(error: eventsource_stream::EventStreamError<E>) -> StreamError {
++    match error {
++        eventsource_stream::EventStreamError::Utf8(error) => StreamError::InvalidUtf8 {
++            incomplete: error.utf8_error().error_len().is_none(),
++        },
++        eventsource_stream::EventStreamError::Parser(_) => {
++            StreamError::EventStream("invalid SSE framing".into())
++        }
++        eventsource_stream::EventStreamError::Transport(_) => {
++            StreamError::EventStream("stream transport failed".into())
++        }
++    }
++}
++
++async fn stream_with_done<O>(
++    response: Response,
++    require_done: bool,
++) -> crate::types::stream::StreamResponse<O>
++where
++    O: DeserializeOwned + crate::traits::MaybeSend + 'static,
++{
++    stream_mapped_raw_events_with_done(
++        response,
++        move |event| {
++            match serde_json::from_str::<O>(&event.data) {
++                Ok(value) => Ok(value),
++                Err(error) => {
++                    // Chat can report a structured API error after HTTP 200.
++                    // Decode only the SDK's error schema, never a permissive success fallback.
++                    if require_done {
++                        if let Ok(error) = serde_json::from_str::<WrappedError>(&event.data) {
++                            return Err(OpenAIError::ApiError(ApiErrorResponse {
++                                status_code: reqwest::StatusCode::OK,
++                                api_error: error.error,
++                            }));
++                        }
++                    }
++                    Err(map_deserialization_error(error, event.data.as_bytes()))
++                }
++            }
++        },
++        require_done,
++    )
+     .await
+ }
+ 
+-#[cfg(target_family = "wasm")]
+ pub(crate) async fn stream_mapped_raw_events<O>(
+     response: Response,
++    event_mapper: impl Fn(eventsource_stream::Event) -> Result<O, OpenAIError>
++        + crate::traits::MaybeSend
++        + 'static,
++) -> crate::types::stream::StreamResponse<O>
++where
++    O: DeserializeOwned + crate::traits::MaybeSend + 'static,
++{
++    stream_mapped_raw_events_with_done(response, event_mapper, false).await
++}
++
++#[cfg(target_family = "wasm")]
++async fn stream_mapped_raw_events_with_done<O>(
++    response: Response,
+     event_mapper: impl Fn(eventsource_stream::Event) -> Result<O, OpenAIError> + 'static,
++    require_done: bool,
+ ) -> crate::types::stream::StreamResponse<O>
+ where
+     O: DeserializeOwned + 'static,
+@@ -792,18 +839,24 @@
+     let event_stream = Box::pin(eventsource_stream::EventStream::new(byte_stream));
+ 
+     Box::pin(futures::stream::unfold(
+-        (event_stream, event_mapper),
+-        |(mut event_stream, event_mapper)| async move {
++        (event_stream, event_mapper, require_done),
++        |(mut event_stream, event_mapper, require_done)| async move {
+             loop {
+                 let event = match event_stream.next().await {
+                     Some(Ok(event)) => event,
+                     Some(Err(error)) => {
+                         return Some((
++                            Err(OpenAIError::StreamError(Box::new(stream_read_error(error)))),
++                            (event_stream, event_mapper, false),
++                        ));
++                    }
++                    None if require_done => {
++                        return Some((
+                             Err(OpenAIError::StreamError(Box::new(
+-                                StreamError::EventStream(error.to_string()),
++                                StreamError::UnexpectedEof,
+                             ))),
+-                            (event_stream, event_mapper),
+-                        ));
++                            (event_stream, event_mapper, false),
++                        ))
+                     }
+                     None => return None,
+                 };
+@@ -817,21 +870,22 @@
+                 }
+ 
+                 let response = event_mapper(event);
+-                return Some((response, (event_stream, event_mapper)));
++                return Some((response, (event_stream, event_mapper, require_done)));
+             }
+         },
+     ))
+ }
+ 
+ #[cfg(not(target_family = "wasm"))]
+-pub(crate) async fn stream_mapped_raw_events<O>(
++async fn stream_mapped_raw_events_with_done<O>(
+     response: Response,
+     event_mapper: impl Fn(eventsource_stream::Event) -> Result<O, OpenAIError> + Send + 'static,
++    require_done: bool,
+ ) -> crate::types::stream::StreamResponse<O>
  where
      O: DeserializeOwned + std::marker::Send + 'static,
  {
@@ -94,16 +230,36 @@
  
      tokio::spawn(async move {
          let byte_stream = response
-@@ -853,7 +844,7 @@
+@@ -843,6 +897,7 @@
+         // `tx.send(..).is_err()` alone would keep this task - and the upstream
+         // response it holds - alive until the next event arrives, which never
+         // happens when upstream is open but idle.
++        let mut saw_done = false;
+         while let Some(ev) = tokio::select! {
+             biased;
+             _ = tx.closed() => None,
+@@ -851,13 +906,16 @@
+             let event = match ev {
+                 Ok(e) => e,
                  Err(e) => {
-                     let _ = tx.send(Err(OpenAIError::StreamError(Box::new(
-                         StreamError::EventStream(e.to_string()),
+-                    let _ = tx.send(Err(OpenAIError::StreamError(Box::new(
+-                        StreamError::EventStream(e.to_string()),
 -                    ))));
-+                    )))).await;
-                     break;
+-                    break;
++                    let _ = tx
++                        .send(Err(OpenAIError::StreamError(Box::new(stream_read_error(
++                            e,
++                        )))))
++                        .await;
++                    return;
                  }
              };
-@@ -867,13 +858,13 @@
+             if event.data == "[DONE]" {
++                saw_done = true;
+                 break;
+             }
+ 
+@@ -867,13 +925,20 @@
  
              let response = event_mapper(event);
  
@@ -112,6 +268,13 @@
                  break;
              }
          }
++        if require_done && !saw_done && !tx.is_closed() {
++            let _ = tx
++                .send(Err(OpenAIError::StreamError(Box::new(
++                    StreamError::UnexpectedEof,
++                ))))
++                .await;
++        }
      });
  
 -    Box::pin(tokio_stream::wrappers::UnboundedReceiverStream::new(rx))
@@ -121,7 +284,18 @@
  #[cfg(all(test, feature = "middleware", not(target_family = "wasm")))]
 --- a/async-openai/src/error.rs
 +++ b/async-openai/src/error.rs
-@@ -143,9 +143,7 @@
+@@ -70,6 +70,10 @@
+ #[cfg(feature = "_api")]
+ #[derive(Debug, thiserror::Error)]
+ pub enum StreamError {
++    #[error("Chat stream ended before [DONE]")]
++    UnexpectedEof,
++    #[error("invalid UTF-8 in stream (incomplete: {incomplete})")]
++    InvalidUtf8 { incomplete: bool },
+     /// Error when a stream event does not match one of the expected values
+     #[error("Unknown event: {0:#?}")]
+     UnknownEvent(eventsource_stream::Event),
+@@ -143,9 +147,7 @@
  }
  
  #[cfg(feature = "_api")]
@@ -136,7 +310,76 @@
  }
 --- a/async-openai/src/types/chat/chat_.rs
 +++ b/async-openai/src/types/chat/chat_.rs
-@@ -1339,6 +1339,12 @@
+@@ -103,6 +103,11 @@
+ #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+ #[cfg_attr(feature = "openapi", schema(as = async_openai::CompletionUsage))]
+ pub struct CompletionUsage {
++    /// Optional cache accounting extension; retained without provider-name inference.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub prompt_cache_hit_tokens: Option<u32>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub prompt_cache_miss_tokens: Option<u32>,
+     /// Number of tokens in the prompt.
+     pub prompt_tokens: u32,
+     /// Number of tokens in the generated completion.
+@@ -382,6 +387,9 @@
+ #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+ #[cfg_attr(feature = "openapi", schema(as = async_openai::ChatCompletionRequestAssistantMessage))]
+ pub struct ChatCompletionRequestAssistantMessage {
++    /// Explicit reasoning replay extension (P0 E1).
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub reasoning_content: Option<String>,
+     /// The contents of the assistant message. Required unless `tool_calls` or `function_call` is specified.
+     #[serde(skip_serializing_if = "Option::is_none")]
+     pub content: Option<ChatCompletionRequestAssistantMessageContent>,
+@@ -528,6 +536,9 @@
+ #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+ #[cfg_attr(feature = "openapi", schema(as = async_openai::ChatCompletionResponseMessage))]
+ pub struct ChatCompletionResponseMessage {
++    /// Optional reasoning returned by compatible Chat endpoints (E1).
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub reasoning_content: Option<String>,
+     /// The contents of the message.
+     #[serde(skip_serializing_if = "Option::is_none")]
+     pub content: Option<String>,
+@@ -887,6 +898,9 @@
+ #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+ #[cfg_attr(feature = "openapi", schema(as = async_openai::CreateChatCompletionRequest))]
+ pub struct CreateChatCompletionRequest {
++    /// Explicit thinking extension (P0 E1); never inferred from endpoint/model.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub thinking: Option<ChatThinking>,
+     /// A list of messages comprising the conversation so far. Depending on the
+     /// [model](https://platform.openai.com/docs/models) you use, different message types (modalities)
+     /// are supported, like [text](https://platform.openai.com/docs/guides/text-generation),
+@@ -1188,6 +1202,26 @@
+     ToolCalls,
+     ContentFilter,
+     FunctionCall,
++    /// Interrupted outcomes used by existing configured Chat routes.
++    Aborted,
++    InsufficientSystemResource,
++}
++
++/// Finite, explicit Chat thinking extension. The SDK still owns all serialization.
++#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
++#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
++pub struct ChatThinking {
++    #[serde(rename = "type")]
++    pub kind: ChatThinkingType,
++}
++
++#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
++#[serde(rename_all = "snake_case")]
++#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
++pub enum ChatThinkingType {
++    Enabled,
++    Disabled,
++    Adaptive,
+ }
+ 
+ #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Default)]
+@@ -1339,6 +1373,12 @@
      /// transcript text; the final audio update contains only its expiry timestamp.
      #[serde(skip_serializing_if = "Option::is_none")]
      pub audio: Option<ChatCompletionStreamAudio>,

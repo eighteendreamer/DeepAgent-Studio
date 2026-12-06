@@ -1,8 +1,10 @@
 //! Registry-bound model client. Protocol codecs own request/semantic projection;
-//! the Responses SDK runtime owns wire encoding, HTTP and SSE decoding.
+//! the Responses/Chat SDK runtime owns wire encoding, HTTP and SSE decoding.
 //! Legacy HttpTransport remains for protocols and management APIs not yet migrated.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+#[cfg(test)]
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use deepagent_core::error::{CoreError, Result};
@@ -16,7 +18,6 @@ use crate::responses::ResponseInputItem;
 
 use crate::transport::{HttpTransport, TransportRequest};
 
-pub(crate) mod files;
 pub(crate) mod request_body;
 
 #[cfg(test)]
@@ -276,10 +277,6 @@ impl ModelClient {
         }
     }
 
-    pub(crate) fn uses_deepseek_chat_extensions(&self) -> bool {
-        self.is_official_deepseek_endpoint()
-    }
-
     fn is_official_deepseek_endpoint(&self) -> bool {
         url::Url::parse(&self.config.base_url)
             .is_ok_and(|url| url.host_str() == Some("api.deepseek.com"))
@@ -418,7 +415,7 @@ impl ModelClient {
             .await
     }
 
-    /// Legacy physical send path for unmigrated codecs and Chat Files retry.
+    /// Legacy physical send path for the unmigrated Messages codec.
     pub(crate) async fn stream_attempt(
         &self,
         codec: &dyn crate::protocol::WireCodec,
@@ -644,50 +641,40 @@ impl ModelClient {
         ))
     }
 
-    pub(crate) fn encode_chat_body(&self, request: &ChatCompletionRequest) -> Result<String> {
-        let requested = request.reasoning_effort.or_else(|| {
-            request
-                .thinking
-                .as_ref()
-                .filter(|thinking| thinking.kind == "disabled")
-                .map(|_| ReasoningEffort::None)
-        });
-        let effective = self.effective_reasoning_effort(&request.model, requested)?;
-        let mut effort = self.wire_reasoning_effort(&request.model, effective)?;
-        let thinking_capability = self.capability(&request.model).thinking;
-        let projected_thinking = thinking_capability
-            .as_ref()
-            .map(|capability| capability.chat_thinking(effective))
-            .transpose()?;
-        let supports_thinking_block = self.uses_deepseek_chat_extensions()
-            || thinking_capability.as_ref().is_some_and(|capability| {
-                matches!(
-                    capability.thinking_format,
-                    crate::thinking::ThinkingFormat::Enabled
-                        | crate::thinking::ThinkingFormat::Adaptive
-                )
-            });
-        let thinking = supports_thinking_block
-            .then(|| {
-                projected_thinking
-                    .as_ref()
-                    .and_then(Option::as_ref)
-                    .or(request.thinking.as_ref())
-            })
+    pub(crate) fn project_chat_request(
+        &self,
+        request: &ChatCompletionRequest,
+    ) -> Result<async_openai::types::chat::CreateChatCompletionRequest> {
+        let capability = self
+            .config
+            .capabilities
+            .iter()
+            .find(|cap| cap.model_id == request.model);
+        let effective = request.reasoning_effort;
+        let thinking = capability.and_then(|cap| cap.thinking.as_ref());
+        let effort = if let Some(thinking) = thinking {
+            effective
+                .map(|value| {
+                    thinking
+                        .wire_effort(value.into())
+                        .map(|v| v.map(str::to_owned))
+                })
+                .transpose()?
+                .flatten()
+        } else {
+            effective.map(|value| value.label().to_owned())
+        };
+        let projected = thinking
+            .map(|cap| cap.chat_thinking(effective))
+            .transpose()?
             .flatten();
-        // Standalone legacy DeepSeek clients express off through the toggle.
-        if self.uses_deepseek_chat_extensions()
-            && self.capability(&request.model).thinking.is_none()
-            && requested == Some(ReasoningEffort::None)
-        {
-            effort = None;
-        }
-        request_body::encode(&request_body::ReasoningRequest::Chat(
-            request,
+        request.project(
             effort.as_deref(),
-            thinking,
-            self.uses_deepseek_chat_extensions(),
-        ))
+            projected.as_ref().or(request.thinking.as_ref()),
+        )
+    }
+    pub(crate) fn encode_chat_body(&self, request: &ChatCompletionRequest) -> Result<String> {
+        request_body::encode(&self.project_chat_request(request)?)
     }
 
     /// Project through the exact defaulting and serializers used by dispatch.
@@ -757,10 +744,8 @@ impl ModelClient {
     }
 
     pub(crate) fn apply_chat_defaults(&self, request: &mut ChatCompletionRequest) -> Result<()> {
-        if self.config.defaults.top_logprobs.is_some() {
-            return Err(deepagent_core::error::CoreError::invalid(
-                "top_logprobs is not supported by DeepSeek Chat Completions",
-            ));
+        if request.top_logprobs.is_none() {
+            request.top_logprobs = self.config.defaults.top_logprobs;
         }
         if request.temperature.is_none() {
             request.temperature = self.config.defaults.temperature;
@@ -768,21 +753,32 @@ impl ModelClient {
         if request.top_p.is_none() {
             request.top_p = self.config.defaults.top_p;
         }
-        request.max_tokens = self.effective_output_tokens(&request.model, request.max_tokens);
+        let capability = self
+            .config
+            .capabilities
+            .iter()
+            .find(|cap| cap.model_id == request.model);
+        request.max_tokens = request
+            .max_tokens
+            .or(self.config.defaults.max_output_tokens)
+            .map(|value| {
+                capability
+                    .map(|cap| cap.bound_output_tokens(value as usize) as u32)
+                    .unwrap_or(value)
+            });
         if request.reasoning_effort.is_none() && request.thinking.is_none() {
-            if let Some(effort) = self.effective_reasoning_effort(&request.model, None)? {
-                *request = request.clone().with_reasoning_effort(effort);
+            request.reasoning_effort = self.config.configured_reasoning_effort();
+            if request.reasoning_effort.is_none() {
+                request.reasoning_effort = capability
+                    .map(|cap| cap.resolve_reasoning_effort(None))
+                    .transpose()?
+                    .flatten();
             }
         }
-        if self.config.capability(&request.model).thinking.is_some() {
-            let requested = request.reasoning_effort.or_else(|| {
-                request
-                    .thinking
-                    .as_ref()
-                    .filter(|thinking| thinking.kind == "disabled")
-                    .map(|_| ReasoningEffort::None)
-            });
-            self.effective_reasoning_effort(&request.model, requested)?;
+        if let Some(thinking) = capability.and_then(|cap| cap.thinking.as_ref()) {
+            if let Some(effort) = request.reasoning_effort {
+                thinking.wire_effort(effort.into())?;
+            }
         }
         if request.tool_choice.is_none() {
             request.tool_choice = self
@@ -812,11 +808,6 @@ pub(crate) fn response_to_chat_completion(
     request.validate_image_roles(WireMode::ChatCompletions)?;
     request.validate_message_roles()?;
     crate::responses::validate_tool_call_history(&request.input)?;
-    if request.top_logprobs.is_some() {
-        return Err(deepagent_core::error::CoreError::invalid(
-            "top_logprobs is not supported by DeepSeek Chat Completions",
-        ));
-    }
     let response_format = request
         .text
         .as_ref()
@@ -846,21 +837,33 @@ pub(crate) fn response_to_chat_completion(
     if let Some(value) = request.reasoning_effort {
         chat = chat.with_reasoning_effort(value);
     }
+    chat.top_logprobs = request.top_logprobs;
     chat.user = request.user;
     chat.attachment_data_urls = request.attachment_data_urls;
+    chat.image_file_ids = request.image_file_ids;
     Ok(chat)
 }
 
 fn chat_response_format(text: &serde_json::Value) -> Result<serde_json::Value> {
-    let format = text
-        .as_object()
-        .and_then(|object| object.get("format"))
-        .ok_or_else(|| {
-            deepagent_core::error::CoreError::invalid(
-                "Chat text format must contain a format object",
-            )
-        })?;
-    crate::chat_completions::normalize_response_format(format)
+    use async_openai::types::{
+        chat::ResponseFormat,
+        responses::{ResponseTextParam, TextResponseFormatConfiguration},
+    };
+    if text.get("format").is_none() {
+        return Err(CoreError::invalid(
+            "Chat text format must contain a format object",
+        ));
+    }
+    let text: ResponseTextParam = serde_json::from_value(text.clone())
+        .map_err(|_| CoreError::invalid("invalid SDK text configuration"))?;
+    let format = match text.format {
+        TextResponseFormatConfiguration::Text => ResponseFormat::Text,
+        TextResponseFormatConfiguration::JsonObject => ResponseFormat::JsonObject,
+        TextResponseFormatConfiguration::JsonSchema(json_schema) => {
+            ResponseFormat::JsonSchema { json_schema }
+        }
+    };
+    Ok(serde_json::to_value(format)?)
 }
 
 #[cfg(test)]
@@ -969,6 +972,19 @@ mod tests {
 
         #[async_trait]
         impl HttpTransport for CaptureBodyTransport {
+            fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
+                let body = self.body.clone();
+                crate::test_sdk::runtime(
+                    crate::test_sequence::numbered(self.events.clone()),
+                    move |request| {
+                        let value =
+                            String::from_utf8(request.body().unwrap().as_bytes().unwrap().to_vec())
+                                .unwrap();
+                        *body.lock().unwrap() = Some(value);
+                    },
+                )
+            }
+
             async fn stream(
                 &self,
                 request: TransportRequest,
@@ -1036,59 +1052,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn audit_chat_top_logprobs_default_is_rejected_before_transport() {
-        struct CountingTransport {
-            calls: Arc<std::sync::atomic::AtomicUsize>,
-            events: Vec<String>,
-        }
-
-        #[async_trait]
-        impl HttpTransport for CountingTransport {
-            async fn stream(
-                &self,
-                _request: TransportRequest,
-                sink: &mut dyn EventSink,
-            ) -> Result<()> {
-                let sink: &mut dyn deepagent_models::transport::EventSink =
-                    &mut crate::test_sequence::sink(sink);
-                self.calls.fetch_add(1, Ordering::SeqCst);
-                for event in &self.events {
-                    if sink.on_event(event)? {
-                        break;
-                    }
-                }
-                Ok(())
-            }
-        }
-
-        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let mut config = ModelConfig::deepseek_chat("test-key");
+    async fn sdk_chat_top_logprobs_defaults_reach_the_typed_request() {
+        let captured = Arc::new(std::sync::Mutex::new(None));
+        let output = captured.clone();
+        let runtime = crate::test_sdk::success(move |request| {
+            *output.lock().unwrap() = Some(crate::test_sdk::body(request))
+        })
+        .unwrap();
+        let mut config = ModelConfig::deepseek_chat("synthetic");
         config.defaults.top_logprobs = Some(5);
-        let client = ModelClient::new(
-            Arc::new(CountingTransport {
-                calls: calls.clone(),
-                events: vec![
-                    r#"{"choices":[{"delta":{"content":"Hello"},"finish_reason":null}]}"#.into(),
-                    r#"{"choices":[{"delta":{"content":""},"finish_reason":"stop"}]}"#.into(),
-                    r#"{"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2},"choices":[]}"#.into(),
-                    "[DONE]".into(),
-                ],
-            }),
-            config,
-        );
-
-        let result = client
+        let client = ModelClient::new(Arc::new(crate::MockTransport::default()), config)
+            .with_sdk_runtime(runtime);
+        client
             .stream_response(ResponseRequest::new(
-                "deepseek-flash",
-                vec![Message::user("Say hello.")],
+                "fixture",
+                vec![Message::user("synthetic")],
             ))
-            .await;
-
-        assert!(
-            result.is_err(),
-            "unsupported top_logprobs default must fail instead of being ignored"
-        );
-        assert_eq!(calls.load(Ordering::SeqCst), 0);
+            .await
+            .unwrap();
+        let wire = captured.lock().unwrap().clone().unwrap();
+        assert_eq!(wire["top_logprobs"], 5);
+        assert_eq!(wire["logprobs"], true);
     }
 
     #[tokio::test]
@@ -1100,6 +1084,19 @@ mod tests {
 
         #[async_trait]
         impl HttpTransport for CaptureBodyTransport {
+            fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
+                let body = self.bodies.clone();
+                crate::test_sdk::runtime(
+                    crate::test_sequence::numbered(self.events.clone()),
+                    move |request| {
+                        let value =
+                            String::from_utf8(request.body().unwrap().as_bytes().unwrap().to_vec())
+                                .unwrap();
+                        body.lock().unwrap().push(value);
+                    },
+                )
+            }
+
             async fn stream(
                 &self,
                 request: TransportRequest,
@@ -1154,13 +1151,13 @@ mod tests {
         let default_wire: serde_json::Value = serde_json::from_str(&bodies[0]).unwrap();
         let request_wire: serde_json::Value = serde_json::from_str(&bodies[1]).unwrap();
         assert!(
-            default_wire.get("user_id").is_some(),
-            "DeepSeek Chat must receive its provider-specific user_id field"
+            default_wire.get("user").is_some(),
+            "Chat must use the SDK identity field"
         );
-        assert_eq!(default_wire["user_id"], "audit-user-123");
-        assert!(default_wire.get("user").is_none());
-        assert_eq!(request_wire["user_id"], "audit-user-override");
-        assert!(request_wire.get("user").is_none());
+        assert_eq!(default_wire["user"], "audit-user-123");
+        assert!(default_wire.get("user_id").is_none());
+        assert_eq!(request_wire["user"], "audit-user-override");
+        assert!(request_wire.get("user_id").is_none());
     }
 
     #[test]
@@ -1194,7 +1191,7 @@ mod tests {
         ))
         .unwrap();
         assert!(wire.get("user_id").is_none());
-        assert!(wire.get("user").is_none());
+        assert!(wire.get("user_id").is_none());
     }
 
     #[test]
@@ -1202,8 +1199,8 @@ mod tests {
         let mut request = ChatCompletionRequest::new("deepseek-flash", vec![Message::user("hi")]);
         request.user = Some("user-42".into());
         let wire = serde_json::to_value(request).unwrap();
-        assert_eq!(wire["user_id"], "user-42");
-        assert!(wire.get("user").is_none());
+        assert_eq!(wire["user"], "user-42");
+        assert!(wire.get("user_id").is_none());
     }
 
     #[test]
@@ -1672,7 +1669,9 @@ mod tests {
             .to_string(),
             "[DONE]".into(),
         ] {
-            accumulator.push_sse_data(&event).unwrap();
+            accumulator
+                .push_sse_data(&crate::test_sequence::FixtureSequence::default().event(&event))
+                .unwrap();
         }
         let response = accumulator.finish().unwrap();
         let mut items = vec![ResponseInputItem::Message {
@@ -1918,6 +1917,9 @@ mod tests {
 
     #[async_trait]
     impl HttpTransport for WaitingTransport {
+        fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
+            crate::test_sdk::waiting_headers(self.entered.clone())
+        }
         async fn stream(
             &self,
             _request: TransportRequest,

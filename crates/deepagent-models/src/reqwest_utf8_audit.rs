@@ -160,7 +160,18 @@ async fn observe_http(fault: InputFault, cancel_aware: bool, mode: WireMode) -> 
     let mut config = ModelConfig::deepseek("synthetic-audit-placeholder").with_wire_mode(mode);
     config.base_url = format!("http://{address}");
     config.defaults.max_output_tokens = Some(32);
-    let client = ModelClient::new(Arc::new(transport), config);
+    let client = ModelClient::new(Arc::new(transport), config).with_sdk_runtime(
+        crate::sdk::SdkRuntime::new(
+            reqwest_sdk::Client::builder().no_proxy(),
+            TransportTimeouts {
+                connect: Duration::from_secs(2),
+                first_byte: Duration::from_secs(2),
+                idle: Duration::from_secs(2),
+                total: Duration::from_secs(5),
+            },
+        )
+        .unwrap(),
+    );
     let text = Arc::new(Mutex::new(String::new()));
     let mut observer = Observer {
         text: text.clone(),
@@ -310,7 +321,9 @@ async fn audit_invalid_utf8_is_rejected_before_eof_with_encoding_context() {
         "invalid byte must produce an encoding error before EOF; early={} error={error}",
         observation.settled_before_eof,
     );
-    assert!(matches!(core_error, CoreError::Serialization(_)));
+    assert!(
+        matches!(core_error, CoreError::Provider{code:Some(ref code),..} if code=="sdk_decode_error")
+    );
     assert_eq!(
         crate::classify_model_error(&core_error),
         ModelFailureKind::InvalidRequest,
@@ -322,7 +335,9 @@ async fn audit_invalid_utf8_is_rejected_before_eof_with_encoding_context() {
     let cancelled_error = cancelled.result.unwrap_err();
     let error = cancelled_error.to_string();
     assert!(cancelled.settled_before_eof && error.to_ascii_lowercase().contains("invalid utf-8"));
-    assert!(matches!(cancelled_error, CoreError::Serialization(_)));
+    assert!(
+        matches!(cancelled_error, CoreError::Provider{code:Some(ref code),..} if code=="sdk_decode_error")
+    );
 }
 
 #[tokio::test]
@@ -345,7 +360,9 @@ async fn incomplete_utf8_at_eof_is_reported_as_truncation_not_missing_terminal()
         "{error}"
     );
     assert!(!error.contains("terminal response"), "{error}");
-    assert!(matches!(core_error, CoreError::Serialization(_)));
+    assert!(
+        matches!(core_error, CoreError::Provider{code:Some(ref code),..} if code=="sdk_decode_error")
+    );
     assert_eq!(observation.text, "before|");
 }
 

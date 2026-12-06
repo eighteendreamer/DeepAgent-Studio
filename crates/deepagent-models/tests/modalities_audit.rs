@@ -76,7 +76,7 @@ async fn h169_non_cancel_send_entries_have_the_same_raster_gate() {
 impl HttpTransport for RoleImageTransport {
     fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
         let requests = self.requests.clone();
-        sdk_capture::runtime(sdk_capture::complete(), move |request| {
+        sdk_capture::success(move |request| {
             requests.lock().unwrap().push(sdk_capture::body(request))
         })
     }

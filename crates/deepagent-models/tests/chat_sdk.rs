@@ -37,10 +37,10 @@ fn chat_standard_fields_round_trip_through_sdk() {
     let typed: sdk::CreateChatCompletionRequest = serde_json::from_value(standard.clone()).unwrap();
     assert_eq!(serde_json::to_value(typed).unwrap(), standard);
     assert_eq!(wire["tool_choice"]["function"]["name"], "read_file");
-    assert_eq!(wire["parallel_tool_calls"], false);
+    assert!(wire.get("parallel_tool_calls").is_none());
     assert_eq!(wire["messages"][0]["content"], "hello");
     assert_eq!(wire["response_format"]["type"], "json_object");
-    assert_eq!(wire["max_tokens"], 128);
+    assert_eq!(wire["max_completion_tokens"], 128);
 }
 
 #[test]
@@ -55,8 +55,8 @@ fn chat_extensions_survive_sdk_projection() {
     request.user = Some("fixture-user".into());
     let wire: Value = serde_json::to_value(request).unwrap();
     assert_eq!(wire["reasoning_effort"], "max");
-    assert_eq!(wire["thinking"]["type"], "enabled");
-    assert_eq!(wire["user_id"], "fixture-user");
+    assert!(wire.get("thinking").is_none());
+    assert_eq!(wire["user"], "fixture-user");
     assert_eq!(wire["messages"][1]["reasoning_content"], "thinking");
     assert_eq!(wire["messages"][1]["content"], "answer");
     assert_eq!(wire["messages"][2]["content"], "continue");

@@ -102,50 +102,41 @@ fn chunk(reason: &str, call: Option<(&str, &str)>, sample: Option<Value>) -> Vec
 }
 
 pub(super) struct Transport {
-    program: Mutex<VecDeque<Vec<String>>>,
-    requests: Mutex<Vec<Value>>,
+    program: Arc<Mutex<VecDeque<Vec<String>>>>,
+    requests: Arc<Mutex<Vec<Value>>>,
     cancel: Option<RunHandle>,
 }
 
 #[async_trait::async_trait]
 impl deepagent_models::HttpTransport for Transport {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let program = self.program.clone();
+        let requests = self.requests.clone();
+        crate::chat_sdk_fixture::runtime(
+            move |request| {
+                let body = crate::chat_sdk_fixture::body(request);
+                assert!(
+                    !body.to_string().contains("rejected-call"),
+                    "interrupted tool must not enter later history"
+                );
+                requests.lock().unwrap().push(body);
+                crate::test_sequence::numbered(
+                    program
+                        .lock()
+                        .unwrap()
+                        .pop_front()
+                        .expect("bounded synthetic program"),
+                )
+            },
+            self.cancel.is_some(),
+        )
+    }
     async fn stream(
         &self,
-        request: deepagent_models::TransportRequest,
-        sink: &mut dyn deepagent_models::transport::EventSink,
+        _: deepagent_models::TransportRequest,
+        _: &mut dyn deepagent_models::transport::EventSink,
     ) -> Result<()> {
-        assert!(request.url.ends_with("/chat/completions"));
-        let body: Value = serde_json::from_str(&request.body)?;
-        assert!(
-            !request.body.contains("rejected-call"),
-            "an interrupted invocation must never enter subsequent history"
-        );
-        self.requests.lock().unwrap().push(body);
-        let events = self
-            .program
-            .lock()
-            .unwrap()
-            .pop_front()
-            .expect("bounded synthetic program");
-        let mut result = Ok(());
-        for event in events {
-            if event == "__CONNECTION_ERROR__" {
-                result = Err(CoreError::other("synthetic connection interrupted"));
-                break;
-            }
-            match sink.on_event(&event) {
-                Ok(true) => break,
-                Ok(false) => {}
-                Err(error) => {
-                    result = Err(error);
-                    break;
-                }
-            }
-        }
-        if let Some(handle) = &self.cancel {
-            assert!(handle.cancel());
-        }
-        result
+        unreachable!("Chat must use SDK HTTP")
     }
 }
 
@@ -222,7 +213,7 @@ async fn observe(scenario: Scenario, sample: Option<Value>) {
         },
         "h144",
     )
-    .with_events(live);
+    .with_events(live.clone());
     let sink = kernel.event_sink();
     let owner = RunCallUsageOwner {
         db: db.clone(),
@@ -233,10 +224,22 @@ async fn observe(scenario: Scenario, sample: Option<Value>) {
     };
     let booked = owner.main_loop();
     let transport = Arc::new(Transport {
-        program: Mutex::new(scenario.program(sample)),
-        requests: Mutex::new(Vec::new()),
+        program: Arc::new(Mutex::new(scenario.program(sample))),
+        requests: Arc::new(Mutex::new(Vec::new())),
         cancel: matches!(scenario, Scenario::LocalCancel).then(|| kernel.handle()),
     });
+    if let Some(handle) = transport.cancel.clone() {
+        let live = live.clone();
+        tokio::spawn(async move {
+            tokio::time::timeout(std::time::Duration::from_secs(3),async {
+                loop {
+                    if live.0.lock().unwrap().iter().any(|event|matches!(event,deepagent_runtime::RuntimeEvent::ResponsesStreamEvent{event_type,..} if event_type=="chat.completion.chunk")) {break;}
+                    tokio::task::yield_now().await;
+                }
+            }).await.unwrap();
+            assert!(handle.cancel());
+        });
+    }
     let client = Arc::new(ModelClient::new(
         transport.clone(),
         ModelConfig::deepseek_chat("synthetic"),
@@ -493,12 +496,12 @@ fn text_client_with_usage(
         terminal["usage"] = sample;
     }
     let transport = Arc::new(Transport {
-        program: Mutex::new(VecDeque::from([vec![
+        program: Arc::new(Mutex::new(VecDeque::from([vec![
             json!({"choices":[{"delta":{"content":text},"finish_reason":null}]}).to_string(),
             terminal.to_string(),
             "[DONE]".into(),
-        ]])),
-        requests: Mutex::new(Vec::new()),
+        ]]))),
+        requests: Arc::new(Mutex::new(Vec::new())),
         cancel: None,
     });
     (

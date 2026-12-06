@@ -9,6 +9,8 @@ use serde_json::Value;
 
 #[derive(Default)]
 pub struct FixtureSequence {
+    chat_id: Option<String>,
+    chat_model: Option<String>,
     next: u64,
     indexes: std::collections::BTreeMap<String, u64>,
     calls: std::collections::BTreeMap<String, String>,
@@ -19,6 +21,24 @@ impl FixtureSequence {
         let Ok(mut event) = serde_json::from_str::<Value>(text) else {
             return text.to_owned();
         };
+        if event.get("choices").is_some() {
+            if event.get("id").is_none() {
+                event["id"] = self
+                    .chat_id
+                    .clone()
+                    .unwrap_or_else(|| "fixture-chat".into())
+                    .into();
+            }
+            if event.get("model").is_none() {
+                event["model"] = self
+                    .chat_model
+                    .clone()
+                    .unwrap_or_else(|| "fixture-model".into())
+                    .into();
+            }
+            fixture_chat(&mut event);
+            return event.to_string();
+        }
         if !event
             .get("type")
             .and_then(Value::as_str)
@@ -119,6 +139,35 @@ impl FixtureSequence {
     }
 }
 
+/// Historical positive fixture producer only; never used for schema-negative tests.
+pub fn fixture_chat(event: &mut Value) {
+    let Some(map) = event.as_object_mut() else {
+        return;
+    };
+    map.entry("id").or_insert("fixture-chat".into());
+    map.entry("model").or_insert("fixture-model".into());
+    map.entry("created").or_insert(1.into());
+    map.entry("object")
+        .or_insert("chat.completion.chunk".into());
+    if let Some(choices) = map.get_mut("choices").and_then(Value::as_array_mut) {
+        for (index, choice) in choices.iter_mut().enumerate() {
+            if let Some(choice) = choice.as_object_mut() {
+                choice.entry("index").or_insert(index.into());
+            }
+        }
+    }
+    if let Some(usage) = map.get_mut("usage").and_then(Value::as_object_mut) {
+        if let (Some(prompt), Some(completion)) = (
+            usage.get("prompt_tokens").and_then(Value::as_u64),
+            usage.get("completion_tokens").and_then(Value::as_u64),
+        ) {
+            usage
+                .entry("total_tokens")
+                .or_insert((prompt + completion).into());
+        }
+    }
+}
+
 fn fixture_item(item: &mut Value, complete: bool) {
     let kind = item["type"].as_str().unwrap_or_default().to_owned();
     let Some(map) = item.as_object_mut() else {
@@ -144,7 +193,20 @@ fn fixture_item(item: &mut Value, complete: bool) {
 }
 
 pub fn numbered(events: impl IntoIterator<Item = String>) -> Vec<String> {
+    let events: Vec<_> = events.into_iter().collect();
     let mut sequence = FixtureSequence::default();
+    for event in &events {
+        if let Ok(event) = serde_json::from_str::<Value>(event) {
+            if event.get("choices").is_some() {
+                sequence.chat_id = sequence
+                    .chat_id
+                    .or_else(|| event["id"].as_str().map(str::to_owned));
+                sequence.chat_model = sequence
+                    .chat_model
+                    .or_else(|| event["model"].as_str().map(str::to_owned));
+            }
+        }
+    }
     events
         .into_iter()
         .map(|event| sequence.event(&event))

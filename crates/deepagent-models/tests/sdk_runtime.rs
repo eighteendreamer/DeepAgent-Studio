@@ -107,7 +107,11 @@ async fn wait_request(fixture: &Fixture) {
 #[tokio::test]
 async fn all_protocols_use_sdk_http_and_configured_auth_and_prefix() {
     for mode in MODES {
-        let fixture = Fixture::start(Reply::sse(delta(mode))).await;
+        let mut data = delta(mode);
+        if mode == WireMode::ChatCompletions {
+            data.extend_from_slice(b"data: [DONE]\n\n");
+        }
+        let fixture = Fixture::start(Reply::sse(data)).await;
         let client = client(&fixture, mode, timeouts());
         let mut stream = client.stream_sdk(request(mode), cancel()).await.unwrap();
         match stream.next().await.unwrap().unwrap() {
@@ -176,6 +180,11 @@ async fn active_and_heartbeat_streams_outlive_preparation_budget_in_all_protocol
             .map(|_| (Duration::from_millis(40), b": heartbeat\n\n".to_vec()))
             .collect();
         reply.chunks.push((Duration::ZERO, delta(mode)));
+        if mode == WireMode::ChatCompletions {
+            reply
+                .chunks
+                .push((Duration::ZERO, b"data: [DONE]\n\n".to_vec()));
+        }
         let fixture = Fixture::start(reply).await;
         let mut budget = timeouts();
         budget.first_byte = Duration::from_millis(120);

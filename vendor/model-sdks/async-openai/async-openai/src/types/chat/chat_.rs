@@ -103,6 +103,11 @@ pub enum Role {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(as = async_openai::CompletionUsage))]
 pub struct CompletionUsage {
+    /// Optional cache accounting extension; retained without provider-name inference.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_cache_hit_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_cache_miss_tokens: Option<u32>,
     /// Number of tokens in the prompt.
     pub prompt_tokens: u32,
     /// Number of tokens in the generated completion.
@@ -382,6 +387,9 @@ pub struct ChatCompletionRequestAssistantMessageAudio {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(as = async_openai::ChatCompletionRequestAssistantMessage))]
 pub struct ChatCompletionRequestAssistantMessage {
+    /// Explicit reasoning replay extension (P0 E1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning_content: Option<String>,
     /// The contents of the assistant message. Required unless `tool_calls` or `function_call` is specified.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<ChatCompletionRequestAssistantMessageContent>,
@@ -528,6 +536,9 @@ pub struct UrlCitation {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(as = async_openai::ChatCompletionResponseMessage))]
 pub struct ChatCompletionResponseMessage {
+    /// Optional reasoning returned by compatible Chat endpoints (E1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning_content: Option<String>,
     /// The contents of the message.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
@@ -887,6 +898,9 @@ pub struct ChatCompletionAudio {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(as = async_openai::CreateChatCompletionRequest))]
 pub struct CreateChatCompletionRequest {
+    /// Explicit thinking extension (P0 E1); never inferred from endpoint/model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<ChatThinking>,
     /// A list of messages comprising the conversation so far. Depending on the
     /// [model](https://platform.openai.com/docs/models) you use, different message types (modalities)
     /// are supported, like [text](https://platform.openai.com/docs/guides/text-generation),
@@ -1188,6 +1202,26 @@ pub enum FinishReason {
     ToolCalls,
     ContentFilter,
     FunctionCall,
+    /// Interrupted outcomes used by existing configured Chat routes.
+    Aborted,
+    InsufficientSystemResource,
+}
+
+/// Finite, explicit Chat thinking extension. The SDK still owns all serialization.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ChatThinking {
+    #[serde(rename = "type")]
+    pub kind: ChatThinkingType,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub enum ChatThinkingType {
+    Enabled,
+    Disabled,
+    Adaptive,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Default)]

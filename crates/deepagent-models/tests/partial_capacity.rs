@@ -83,7 +83,7 @@ async fn h296_partial_capacities_bound_wire_without_inventing_request_defaults()
                         let field = if mode == WireMode::Responses {
                             "max_output_tokens"
                         } else {
-                            "max_tokens"
+                            "max_completion_tokens"
                         };
                         assert_eq!(
                             bodies[0].get(field).and_then(Value::as_u64),

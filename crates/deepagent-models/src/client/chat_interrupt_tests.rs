@@ -161,7 +161,7 @@ async fn h144_known_interruptions_still_require_done_and_unknown_values_stay_err
                 .iter()
                 .filter(|event| matches!(event, ModelStreamEvent::Usage { .. }))
                 .count(),
-            1
+            usize::from(reason != "future_h144_reason")
         );
     }
 }

@@ -17,7 +17,7 @@ struct Recorder(Arc<Mutex<Vec<usize>>>);
 impl HttpTransport for Recorder {
     fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
         let sizes = self.0.clone();
-        crate::test_sdk::runtime(crate::test_sdk::complete(), move |request| {
+        crate::test_sdk::success(move |request| {
             sizes
                 .lock()
                 .unwrap()
@@ -144,7 +144,7 @@ async fn h69_all_dispatch_entries_reject_final_oversize_and_keep_small_controls(
             let error = send(&client, request(&oversized), route, entry, true)
                 .await
                 .unwrap_err();
-            if route == 0 {
+            if route != 3 {
                 assert!(error.to_string().contains("cancelled"));
             } else {
                 invalid(error);

@@ -14,12 +14,6 @@ pub(super) enum ReasoningRequest<'a> {
         Option<&'a str>,
         Option<deepagent_core::id::SessionId>,
     ),
-    Chat(
-        &'a crate::ChatCompletionRequest,
-        Option<&'a str>,
-        Option<&'a crate::chat::ThinkingToggle>,
-        bool,
-    ),
 }
 
 impl Serialize for ReasoningRequest<'_> {
@@ -30,9 +24,6 @@ impl Serialize for ReasoningRequest<'_> {
         match self {
             Self::Responses(request, effort, cache_session) => {
                 request.serialize_with_effort(serializer, *effort, *cache_session)
-            }
-            Self::Chat(request, effort, thinking, deepseek_extensions) => {
-                request.serialize_for_provider(serializer, *effort, *thinking, *deepseek_extensions)
             }
         }
     }

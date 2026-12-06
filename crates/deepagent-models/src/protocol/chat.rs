@@ -1,6 +1,4 @@
 use super::*;
-use crate::client::files::ImageRequest;
-use crate::transport::TransportRequest;
 use crate::ResponseInputItem;
 
 pub(crate) struct ChatCompletionsCodec;
@@ -25,7 +23,9 @@ impl WireCodec for ChatCompletionsCodec {
     }
 
     fn decoder(&self) -> Result<Box<dyn StreamDecoder>> {
-        Ok(Box::new(crate::ChatCompletionAccumulator::new()))
+        Err(deepagent_core::error::CoreError::invalid(
+            "Chat uses SDK typed events",
+        ))
     }
 
     fn validate_image_role(&self, role: &str) -> Result<()> {
@@ -60,7 +60,7 @@ impl WireCodec for ChatCompletionsCodec {
         _client: &ModelClient,
         tools: &[ToolSchema],
     ) -> Result<Vec<serde_json::Value>> {
-        Ok(crate::chat_completions::chat_tools_to_wire(tools))
+        crate::chat_completions::chat_tools_to_wire(tools)
     }
 
     fn encode_body(&self, client: &ModelClient, request: ResponseRequest) -> Result<String> {
@@ -85,29 +85,29 @@ impl ChatCompletionsCodec {
         client.validate_output_tokens(request.max_tokens)?;
         client.validate_chat_image_contract(&request)?;
         crate::image_input::validate_chat_payloads(request.clone(), cancel.clone()).await?;
-        client
-            .prepare_chat_files_for_attempt(&mut request, cancel.clone())
+        let typed = client.project_chat_request(&request)?;
+        let mut stream = client
+            .stream_sdk_request(
+                crate::sdk::SdkRequest::Chat(typed),
+                cancel.unwrap_or_else(|| Arc::new(AtomicBool::new(false))),
+            )
             .await?;
-        let body = client.encode_chat_body(&request)?;
-        let mut transport = TransportRequest {
-            auth: self.auth(),
-            url: client.config().chat_endpoint(),
-            api_key: client.config().api_key.clone(),
-            body,
-        };
-        if !request.image_file_ids.is_empty() {
-            return client
-                .stream_files_aware_attempt(
-                    self,
-                    ImageRequest::Chat(&mut request),
-                    &mut transport,
-                    observer,
-                    cancel,
-                )
-                .await;
+        let mut accumulator = crate::ChatCompletionAccumulator::new();
+        while let Some(event) = stream.next().await? {
+            let crate::sdk::SdkEvent::Chat(chunk) = event else {
+                return Err(deepagent_core::error::CoreError::invalid(
+                    "SDK event protocol mismatch",
+                ));
+            };
+            accumulator
+                .push_chunk(chunk, observer)
+                .map_err(|error| stream.contextualize(error))?;
         }
-        client
-            .stream_attempt(self, transport, observer, cancel)
-            .await
+        accumulator
+            .complete(observer)
+            .map_err(|error| stream.contextualize(error))?;
+        accumulator
+            .finish()
+            .map_err(|error| stream.contextualize(error))
     }
 }

@@ -14,18 +14,18 @@
 ./tests/sdk-protocol-p0/run.ps1
 ```
 
-默认先跑绿色 SDK 能力探针，再检查尚未进入 P3 的 Chat 生产缺陷确实失败。后者保留原始 Cargo
-输出，只在退出码为 101、指定 Chat 行为测试失败且汇总恰为 1 失败时接受为 P0 基线；
-编译失败、环境失败、意外通过或新增失败均使脚本报错。单独运行可传 `-Mode Green/Red`。
+默认运行 SDK 能力探针和两项生产迁移回归；任一失败均报错。P2/P3 已把原生产红测试修复并
+移入普通回归，不再把 exit101 当成功。单独运行可传 `-Mode Green`；`-Mode Red` 保留原调用
+兼容，但现在执行的是已转绿的 migration_red 测试文件，失败仍会报错。
 
-直接查看真正红测试的非零退出结果：
+单独复跑原红测试：
 
 ```powershell
-cargo test --manifest-path tests/sdk-protocol-p0/Cargo.toml --target-dir D:/code/DeepAgent-Studio/target --target x86_64-pc-windows-msvc --offline --locked --test migration_red -- --ignored --test-threads=1
+cargo test --manifest-path tests/sdk-protocol-p0/Cargo.toml --target-dir D:/code/DeepAgent-Studio/target --target x86_64-pc-windows-msvc --offline --locked --test migration_red -- --test-threads=1
 ```
 
-绿色探针现为 22 项：原有 21 项，加上 P2 已转绿的未知 Responses 事件生产回归。
-仅 P3 Chat 红测试仍默认 ignored；不是 `should_panic`，修复后应移入正常回归。
+原有 21 项能力探针，加上 P2/P3 已转绿的两项生产回归。reasoning replay/cache探针已改为
+验证登记的有限SDK扩展保留字段，不再断言这些字段必须被丢弃。
 实际结果与证据说明见 [P0 报告](../../docs/reviews/2026-12-06-sdk-protocol-p0.md)。
 
 ## 前提与边界

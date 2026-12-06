@@ -70,6 +70,10 @@ impl std::error::Error for OpenAIError {}
 #[cfg(feature = "_api")]
 #[derive(Debug, thiserror::Error)]
 pub enum StreamError {
+    #[error("Chat stream ended before [DONE]")]
+    UnexpectedEof,
+    #[error("invalid UTF-8 in stream (incomplete: {incomplete})")]
+    InvalidUtf8 { incomplete: bool },
     /// Error when a stream event does not match one of the expected values
     #[error("Unknown event: {0:#?}")]
     UnknownEvent(eventsource_stream::Event),

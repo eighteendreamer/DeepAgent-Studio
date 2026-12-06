@@ -21,18 +21,8 @@ if ($Mode -in @('All', 'Green')) {
         Tee-Object -FilePath (Join-Path $EvidenceDirectory 'green.txt')
     if ($LASTEXITCODE -ne 0) { throw 'SDK capability probes failed; see green.txt.' }
 }
-if ($Mode -in @('All', 'Red')) {
-    $result = & cargo @arguments --test migration_red -- --ignored --test-threads=1 2>&1
-    $resultCode = $LASTEXITCODE
-    $result | Tee-Object -FilePath (Join-Path $EvidenceDirectory 'migration-red.txt')
-    $text = $result -join "`n"
-    $expectedFailures = @('production_must_reject_chat_envelope_rejected_by_sdk')
-    if ($resultCode -ne 101 -or $text -notmatch 'test result: FAILED\. 0 passed; 1 failed;') {
-        throw 'Red baseline changed or failed to execute. Inspect migration-red.txt; do not accept a compile error as a red test.'
-    }
-    foreach ($name in $expectedFailures) {
-        if ($text -notmatch "test $name \.\.\. FAILED") { throw "Missing expected behavioral failure: $name" }
-    }
-    Write-Output 'P0: remaining Chat production gap reproduced; raw Cargo red tests still exit 101.'
+if ($Mode -eq 'Red') {
+    & cargo @arguments --test migration_red 2>&1 | Tee-Object -FilePath (Join-Path $EvidenceDirectory 'migration-green.txt')
+    if ($LASTEXITCODE -ne 0) { throw 'Migrated protocol regression failed.' }
 }
 exit 0

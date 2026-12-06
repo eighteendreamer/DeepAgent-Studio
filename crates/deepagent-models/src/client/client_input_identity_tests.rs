@@ -15,7 +15,7 @@ struct RecordingTransport(Arc<Mutex<Vec<Value>>>);
 impl HttpTransport for RecordingTransport {
     fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
         let requests = self.0.clone();
-        crate::test_sdk::runtime(crate::test_sdk::complete(), move |request| {
+        crate::test_sdk::success(move |request| {
             requests
                 .lock()
                 .unwrap()

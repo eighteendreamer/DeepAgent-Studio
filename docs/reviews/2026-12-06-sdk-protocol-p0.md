@@ -202,3 +202,17 @@ metadata 内容为 opaque map，不手写解码、不过滤其他未知事件、
 应用只投影脱敏事件摘要，沿用身份/顺序/终态约束，不把元数据视为完成或权限信号。
 补充后 HTTP 专项20项及 Responses 真实生产短文本验收通过；来源差异及删除条件见 vendor
 README，三协议真实测试边界见 P2 报告。
+
+## P3 已验证的SDK有限扩展
+
+E1有限扩展已落在同一SDK类型：thinking、assistant reasoning回传及非流式响应reasoning、cache hit/miss和两个已有
+中断finish。原来“缺字段”的类型/HTTP探针已改为验证字段保留，未知字段/未知finish继续拒绝。
+没有新增user_id、任意effort字符串、域名参数改写或手拼成功DTO。
+
+E8：独立HTTP红测证明SDK把无DONE的EOF隐藏为None，无法维持原工具提交边界。仅SDK Chat
+流增加DONE完整性及UTF8错误分类，应用继续消费SDK类型；上游提供等价能力后删除。
+E9：独立HTTP红测证明HTTP200流内error丢失code；仅SDK错误分支使用已有WrappedError/API错误
+类型，不是另一条成功解析链，不新增网络请求。
+
+证据、约束和删除条件在vendor README及[P3记录](2026-12-07-sdk-protocol-p3.md)。
+P0两项生产迁移红测试现均进入普通绿色回归；run.ps1不再接受预期失败作为成功。

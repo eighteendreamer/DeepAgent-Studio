@@ -91,15 +91,16 @@ mod tests {
         fn assemble(chunks: &[&str]) -> deepagent_core::error::Result<crate::Response> {
             let mut parser = SseParser::new();
             let mut accumulator = crate::ChatCompletionAccumulator::new();
+            let mut sequence = crate::test_sequence::FixtureSequence::default();
             for chunk in chunks {
                 for payload in parser.feed(chunk) {
-                    if accumulator.push_sse_data(&payload)? {
+                    if accumulator.push_sse_data(&sequence.event(&payload))? {
                         return accumulator.finish();
                     }
                 }
             }
             if let Some(payload) = parser.flush() {
-                accumulator.push_sse_data(&payload)?;
+                accumulator.push_sse_data(&sequence.event(&payload))?;
             }
             accumulator.finish()
         }

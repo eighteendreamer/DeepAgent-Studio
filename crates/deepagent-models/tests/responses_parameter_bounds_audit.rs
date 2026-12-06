@@ -19,9 +19,7 @@ struct RecordingTransport {
 impl HttpTransport for RecordingTransport {
     fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
         let requests = self.requests.clone();
-        sdk_capture::runtime(sdk_capture::complete(), move |r| {
-            requests.lock().unwrap().push(sdk_capture::body(r))
-        })
+        sdk_capture::success(move |r| requests.lock().unwrap().push(sdk_capture::body(r)))
     }
 
     async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {

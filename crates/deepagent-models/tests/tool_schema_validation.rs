@@ -18,7 +18,7 @@ struct RecordingTransport(Arc<Mutex<Vec<Value>>>);
 impl HttpTransport for RecordingTransport {
     fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
         let requests = self.0.clone();
-        sdk_capture::runtime(sdk_capture::complete(), move |request| {
+        sdk_capture::success(move |request| {
             requests.lock().unwrap().push(sdk_capture::body(request))
         })
     }

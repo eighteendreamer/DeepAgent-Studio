@@ -37,7 +37,7 @@ const PROMPT: &str =
 
 async fn run(client: &ModelClient, mode: WireMode, model: &str) -> Result<serde_json::Value> {
     let start = Instant::now();
-    if mode == WireMode::Responses {
+    if matches!(mode, WireMode::Responses | WireMode::ChatCompletions) {
         let mut seen = Seen {
             start: Some(start),
             ..Default::default()
@@ -58,7 +58,7 @@ async fn run(client: &ModelClient, mode: WireMode, model: &str) -> Result<serde_
             ));
         }
         return Ok(
-            json!({"protocol":"responses","productionPath":true,"model":model,"events":seen.events,"firstEventMs":seen.first_ms,"elapsedMs":start.elapsed().as_millis(),"markerMatched":true,"usageReported":response.usage.is_some(),"terminal":"completed"}),
+            json!({"protocol":if mode==WireMode::Responses{"responses"}else{"chat_completions"},"productionPath":true,"model":model,"events":seen.events,"firstEventMs":seen.first_ms,"elapsedMs":start.elapsed().as_millis(),"markerMatched":true,"usageReported":response.usage.is_some(),"terminal":"completed"}),
         );
     }
     let request = match mode {

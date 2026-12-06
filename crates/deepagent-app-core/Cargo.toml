@@ -153,6 +153,8 @@ pdfium = ["dep:pdfium-render", "dep:image"]
 wasm = ["deepagent-tools/wasm"]
 
 [dev-dependencies]
+reqwest-sdk = { package = "reqwest", version = "=0.13.5", default-features = false, features = ["stream", "rustls-no-provider"] }
+http = "1"
 async-openai = { path = "../../vendor/model-sdks/async-openai/async-openai", default-features = false, features = ["response-types", "chat-completion-types"] }
 anthropic-sdk = { path = "../../vendor/model-sdks/anthropic-sdk" }
 russh = { version = "0.65.2", default-features = false, features = ["rsa", "flate2", "ring"] }

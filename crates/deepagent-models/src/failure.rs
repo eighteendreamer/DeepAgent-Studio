@@ -46,6 +46,7 @@ fn classify_provider(status: Option<u16>, code: Option<&str>, message: &str) -> 
     match code {
         Some(
             "sdk_decode_error"
+            | "malformed_chat_stream"
             | "invalid_response_sequence"
             | "response_item_identity_conflict"
             | "incomplete_reason_unknown"
@@ -244,6 +245,7 @@ fn sdk_in_band_errors_and_transport_closure_keep_retry_ownership() {
         ("vector_store_timeout", ModelFailureKind::Timeout),
         ("response_stream_incomplete", ModelFailureKind::Transport),
         ("sdk_decode_error", ModelFailureKind::InvalidRequest),
+        ("malformed_chat_stream", ModelFailureKind::InvalidRequest),
     ] {
         for status in [None, Some(200)] {
             assert_eq!(

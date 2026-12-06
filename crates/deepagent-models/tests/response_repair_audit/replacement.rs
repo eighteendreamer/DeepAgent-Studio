@@ -158,7 +158,7 @@ async fn h174_all_public_refresh_paths_keep_pairs_and_retry_parameters_on_both_w
                         body[if mode == WireMode::Responses {
                             "max_output_tokens"
                         } else {
-                            "max_tokens"
+                            "max_completion_tokens"
                         }],
                         777
                     );

@@ -95,6 +95,40 @@ pub(super) fn openai(error: OpenAIError, context: &Context) -> CoreError {
             };
             local(context, "sdk_decode_error", &message)
         }
+        OpenAIError::StreamError(error)
+            if matches!(*error, async_openai::error::StreamError::InvalidUtf8 { .. }) =>
+        {
+            let async_openai::error::StreamError::InvalidUtf8 { incomplete } = *error else {
+                unreachable!()
+            };
+            local(
+                context,
+                "sdk_decode_error",
+                if incomplete {
+                    "incomplete UTF-8 in SDK stream"
+                } else {
+                    "invalid UTF-8 in SDK stream"
+                },
+            )
+        }
+        OpenAIError::StreamError(error)
+            if matches!(*error, async_openai::error::StreamError::UnexpectedEof) =>
+        {
+            local(
+                context,
+                "response_stream_incomplete",
+                "Chat stream ended before [DONE]",
+            )
+        }
+        OpenAIError::StreamError(error)
+            if matches!(*error, async_openai::error::StreamError::EventStream(_)) =>
+        {
+            local(
+                context,
+                "sdk_connection_error",
+                "SDK stream framing or UTF-8 decoding failed",
+            )
+        }
         OpenAIError::StreamError(_) => {
             local(context, "sdk_decode_error", "SDK response decoding failed")
         }

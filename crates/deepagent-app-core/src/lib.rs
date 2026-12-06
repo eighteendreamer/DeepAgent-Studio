@@ -23,6 +23,9 @@ mod registry_fixture;
 extern crate self as deepagent_app_core;
 
 #[cfg(test)]
+#[path = "../tests/support/chat_sdk.rs"]
+mod chat_sdk_fixture;
+#[cfg(test)]
 #[path = "../../deepagent-models/tests/support/sequence.rs"]
 pub mod test_sequence;
 
@@ -33,8 +36,8 @@ pub(crate) mod atomic_file;
 pub mod attachment_service;
 pub mod builtin_resources;
 mod call_usage;
-pub(crate) mod model_calibration;
 mod canvas;
+pub(crate) mod model_calibration;
 pub use canvas::canvas_artifact_service;
 pub use canvas::canvas_artifact_uploads;
 pub use canvas::canvas_documents;

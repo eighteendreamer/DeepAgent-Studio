@@ -49,6 +49,7 @@ use deepagent_tools::{
 mod media_byte_limit;
 use media_byte_limit::{MediaByteLimit, MediaLimitKind};
 
+mod chat_sdk;
 mod speech_output;
 pub use crate::canvas::canvas_documents::AdmittedDocuments;
 pub use deepagent_runtime::workflow::{CanvasImageRequest, CanvasModelBridge, CanvasVideoRequest};
@@ -683,6 +684,7 @@ pub struct CanvasConnectionTestResult {
 pub struct CanvasModelGateway {
     providers: std::sync::Arc<CanvasProviderService>,
     http: reqwest::Client,
+    sdk_runtime: Arc<std::sync::OnceLock<Result<deepagent_models::sdk::SdkRuntime, String>>>,
     /// Where generated media is stored. Without it, image calls have nowhere to
     /// put their bytes, so they fail instead of emitting inline base64.
     artifacts: Option<std::sync::Arc<crate::canvas::canvas_artifact_service::CanvasArtifactService>>,
@@ -875,6 +877,7 @@ impl CanvasModelGateway {
         Self {
             providers,
             http,
+            sdk_runtime: Arc::new(std::sync::OnceLock::new()),
             artifacts: None,
             document_inputs: Arc::new(Default::default()),
             workspace_id: None,
@@ -896,6 +899,7 @@ impl CanvasModelGateway {
         Ok(Arc::new(Self {
             providers: self.providers.clone(),
             http: self.http.clone(),
+            sdk_runtime: self.sdk_runtime.clone(),
             artifacts: self.artifacts.clone(),
             document_inputs: Arc::new(Default::default()),
             workspace_id: crate::canvas::canvas_scope::normalize_workspace_id(workspace_id)?,
@@ -1498,6 +1502,10 @@ impl CanvasModelGateway {
     ) -> CanvasResult<GatewayOutput> {
         let api_key = provider_api_key(candidate)?;
         let kind = request_kind(request.operation)?;
+        if candidate.provider.protocol == CanvasProtocol::OpenAi && kind == CanvasRequestKind::Chat
+        {
+            return self.call_chat_sdk(candidate, request, usage_sink).await;
+        }
         let endpoint = endpoint_url(
             candidate.provider.protocol,
             &candidate.provider.base_url,
@@ -2230,26 +2238,8 @@ fn build_request_body(
     validate_native_document_inputs(protocol, kind, request)?;
     Ok(match (protocol, kind) {
         (CanvasProtocol::OpenAi, CanvasRequestKind::Chat) => {
-            let mut messages = Vec::new();
-            if let Some(system) = request
-                .system_prompt
-                .as_ref()
-                .filter(|s| !s.trim().is_empty())
-            {
-                messages.push(json!({ "role": "system", "content": system }));
-            }
-            messages.push(json!({
-                "role": "user",
-                "content": openai_user_content(request),
-            }));
-            let mut body = json!({ "model": model_id, "messages": messages, "stream": false });
-            if let Some(temperature) = request.temperature {
-                body["temperature"] = json!(temperature);
-            }
-            if let Some(max_tokens) = request.max_tokens {
-                body["max_tokens"] = json!(max_tokens);
-            }
-            body
+            serde_json::to_value(chat_sdk::request(model_id, request)?)
+                .map_err(|error| CanvasError::invalid(error.to_string()))?
         }
         (CanvasProtocol::OpenAi, CanvasRequestKind::Embeddings) => json!({
             "model": model_id,
@@ -2433,29 +2423,6 @@ fn validate_generation_options(
 }
 
 const MAX_ANTHROPIC_IMAGES: usize = 20;
-
-fn openai_user_content(request: &CanvasModelRequest) -> Value {
-    if request.images.is_empty() && request.documents.is_none() {
-        return json!(request.prompt);
-    }
-    let mut parts = vec![json!({ "type": "text", "text": request.prompt })];
-    for image in &request.images {
-        parts.push(json!({ "type": "image_url", "image_url": { "url": image.data_url } }));
-    }
-    if let Some(documents) = &request.documents {
-        for file in &documents.files {
-            parts.push(json!({
-                "type": "file",
-                "file": {
-                    "filename": file.name,
-                    "file_data": format!("data:{};base64,{}", file.mime,
-                        base64::engine::general_purpose::STANDARD.encode(&file.bytes))
-                }
-            }));
-        }
-    }
-    Value::Array(parts)
-}
 
 fn anthropic_user_content(request: &CanvasModelRequest) -> CanvasResult<Value> {
     let mut parts = vec![json!({ "type": "text", "text": request.prompt })];
@@ -3258,15 +3225,7 @@ fn extract_reasoning(protocol: CanvasProtocol, value: &Value) -> Option<String> 
                 .join("\n"),
         )
         .and_then(non_empty),
-        CanvasProtocol::OpenAi => value
-            .get("choices")?
-            .as_array()?
-            .first()?
-            .get("message")?
-            .get("reasoning_content")
-            .and_then(Value::as_str)
-            .filter(|text| !text.trim().is_empty())
-            .map(ToString::to_string),
+        CanvasProtocol::OpenAi => None, // SDK-only Chat projection.
         CanvasProtocol::Gemini => None,
     }
 }
@@ -3274,13 +3233,7 @@ fn extract_reasoning(protocol: CanvasProtocol, value: &Value) -> Option<String> 
 /// Pull assistant text out of any supported protocol's response shape.
 fn extract_text(protocol: CanvasProtocol, value: &Value) -> Option<String> {
     match protocol {
-        CanvasProtocol::OpenAi => value
-            .get("choices")?
-            .as_array()?
-            .first()?
-            .get("message")?
-            .get("content")
-            .and_then(content_to_text),
+        CanvasProtocol::OpenAi => None, // SDK-only Chat projection.
         CanvasProtocol::Anthropic => Some(
             value
                 .get("content")?
@@ -3312,26 +3265,6 @@ fn extract_text(protocol: CanvasProtocol, value: &Value) -> Option<String> {
 /// Keep provider text only when it is not blank.
 fn non_empty(text: String) -> Option<String> {
     (!text.trim().is_empty()).then_some(text)
-}
-
-/// OpenAI chat content is either a plain string or a part list.
-fn content_to_text(value: &Value) -> Option<String> {
-    match value {
-        Value::String(text) => Some(text.clone()),
-        Value::Array(parts) => {
-            let text: String = parts
-                .iter()
-                .filter_map(|part| {
-                    part.get("text")
-                        .and_then(Value::as_str)
-                        .or_else(|| part.get("content").and_then(Value::as_str))
-                })
-                .collect::<Vec<_>>()
-                .join("");
-            (!text.is_empty()).then_some(text)
-        }
-        _ => None,
-    }
 }
 
 /// The separator the canvas UI uses to address one model of one provider.
@@ -4878,7 +4811,7 @@ mod tests {
         )
         .expect("openai body");
         assert!((openai["temperature"].as_f64().expect("temperature") - 0.2).abs() < 1e-6);
-        assert_eq!(openai["max_tokens"], json!(17));
+        assert_eq!(openai["max_completion_tokens"], json!(17));
 
         let anthropic = build_request_body(
             CanvasProtocol::Anthropic,
@@ -5183,7 +5116,7 @@ mod tests {
         let openai = json!({ "choices": [{ "message": { "content": "你好" } }] });
         assert_eq!(
             extract_text(CanvasProtocol::OpenAi, &openai).as_deref(),
-            Some("你好")
+            None // OpenAI Chat is decoded exclusively by the SDK.
         );
         let anthropic = json!({ "content": [{ "type": "text", "text": "claude" }] });
         assert_eq!(
@@ -5620,7 +5553,7 @@ mod tests {
             "the configured node temperature must reach the provider: {temperature}"
         );
         assert_eq!(
-            body.get("max_tokens").and_then(Value::as_u64),
+            body.get("max_completion_tokens").and_then(Value::as_u64),
             Some(17),
             "the configured node output limit must reach the provider"
         );
@@ -6015,7 +5948,8 @@ mod tests {
                 } else if request_line.contains("/images/generations") {
                     format!("{{\"data\":[{{\"b64_json\":\"{image_payload}\"}}]}}")
                 } else {
-                    "{\"choices\":[{\"message\":{\"content\":\"pong\"}}]}".to_string()
+                    json!({"id":"canvas-test", "object":"chat.completion", "created":1, "model":"fixture",
+                        "choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"pong"}}]}).to_string()
                 };
                 let response = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
@@ -6246,9 +6180,8 @@ mod tests {
                 } else {
                     (
                         "200 OK",
-                        format!(
-                            "{{\"choices\":[{{\"message\":{{\"content\":\"pong:{model}\"}}}}]}}"
-                        ),
+                        json!({"id":"canvas-test", "object":"chat.completion", "created":1, "model":model,
+                            "choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":format!("pong:{model}")}}]}).to_string(),
                     )
                 };
                 let response = format!(
@@ -6871,10 +6804,36 @@ mod tests {
             .count()
     }
 
+    #[tokio::test]
+    async fn canvas_chat_sdk_rejects_malformed_completion_envelope() {
+        let (url, _) =
+            spawn_single_chat_json_responder(json!({"choices":[{"message":{"content":"bad"}}]}));
+        let (gateway, id) = local_text_gateway(url, "fixture");
+        let result = gateway
+            .complete(CanvasCompletionRequest {
+                documents: None,
+                model_ref: format!("{id}::fixture"),
+                node_kind: String::new(),
+                prompt_policy: CanvasPromptPolicy::Professional,
+                skill_ids: vec![],
+                system_prompt: None,
+                prompt: "synthetic".into(),
+                temperature: None,
+                max_tokens: Some(42),
+                images: vec![],
+            })
+            .await;
+        assert!(
+            result.is_err(),
+            "incomplete envelope must not become a successful completion"
+        );
+    }
+
     pub(super) fn deepseek_usage_completion_payload() -> Value {
         json!({
-            "choices": [{
-                "message": {
+            "id":"canvas-positive", "object":"chat.completion", "created":1, "model":"fixture",
+            "choices": [{"index":0, "finish_reason":"stop",
+                "message": {"role":"assistant",
                     "content": "answer",
                     "reasoning_content": "reasoning"
                 }
@@ -6895,11 +6854,12 @@ mod tests {
         answer: &'static str,
     ) -> (String, Arc<std::sync::Mutex<Option<Value>>>) {
         spawn_single_chat_json_responder(
-            json!({ "choices": [{ "message": { "content": answer } }] }),
+            json!({"id":"canvas-positive", "object":"chat.completion", "created":1, "model":"fixture",
+                "choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":answer}}]}),
         )
     }
 
-    fn spawn_single_chat_json_responder(
+    pub(super) fn spawn_single_chat_json_responder(
         payload: Value,
     ) -> (String, Arc<std::sync::Mutex<Option<Value>>>) {
         use std::io::{Read, Write};

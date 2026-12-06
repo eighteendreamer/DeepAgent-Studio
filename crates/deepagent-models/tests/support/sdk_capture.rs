@@ -6,13 +6,36 @@ use async_openai::{
 };
 use deepagent_models::sdk::SdkRuntime;
 use std::sync::Arc;
+type EventFactory = dyn Fn(&reqwest_sdk::Request) -> Vec<String> + Send + Sync;
 
 pub fn runtime(
     events: Vec<String>,
     capture: impl Fn(&reqwest_sdk::Request) + Send + Sync + 'static,
 ) -> deepagent_core::Result<SdkRuntime> {
+    routed(move |_| events.clone(), capture)
+}
+
+pub fn success(
+    capture: impl Fn(&reqwest_sdk::Request) + Send + Sync + 'static,
+) -> deepagent_core::Result<SdkRuntime> {
+    routed(
+        |request| {
+            if request.url().path().ends_with("/chat/completions") {
+                chat_complete()
+            } else {
+                complete()
+            }
+        },
+        capture,
+    )
+}
+
+pub fn routed(
+    events: impl Fn(&reqwest_sdk::Request) -> Vec<String> + Send + Sync + 'static,
+    capture: impl Fn(&reqwest_sdk::Request) + Send + Sync + 'static,
+) -> deepagent_core::Result<SdkRuntime> {
     struct Executor {
-        events: Vec<String>,
+        events: Arc<EventFactory>,
         capture: Arc<dyn Fn(&reqwest_sdk::Request) + Send + Sync>,
     }
     impl HttpExecutor for Executor {
@@ -24,13 +47,13 @@ pub fn runtime(
             std::result::Result<reqwest_sdk::Response, OpenAIError>,
         > {
             let capture = self.capture.clone();
-            let body = self
-                .events
-                .iter()
-                .map(|e| format!("data: {e}\n\n"))
-                .collect::<String>();
+            let events = self.events.clone();
             Box::pin(async move {
                 let request = factory.build().await?;
+                let body = events(&request)
+                    .iter()
+                    .map(|e| format!("data: {e}\n\n"))
+                    .collect::<String>();
                 capture(&request);
                 Ok(http::Response::builder()
                     .header("content-type", "text/event-stream")
@@ -45,9 +68,35 @@ pub fn runtime(
         Default::default(),
     )?
     .with_openai_executor(Arc::new(Executor {
-        events,
+        events: Arc::new(events),
         capture: Arc::new(capture),
     })))
+}
+
+pub fn chat_complete() -> Vec<String> {
+    vec![serde_json::json!({"id":"fixture-chat","object":"chat.completion.chunk","model":"fixture-model","created":1,"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}).to_string(),"[DONE]".into()]
+}
+
+pub fn waiting_headers(entered: Arc<tokio::sync::Notify>) -> deepagent_core::Result<SdkRuntime> {
+    struct Waiting(Arc<tokio::sync::Notify>);
+    impl HttpExecutor for Waiting {
+        fn execute(
+            &self,
+            _: HttpRequestFactory,
+        ) -> futures::future::BoxFuture<'static, Result<reqwest_sdk::Response, OpenAIError>>
+        {
+            let entered = self.0.clone();
+            Box::pin(async move {
+                entered.notify_one();
+                std::future::pending().await
+            })
+        }
+    }
+    Ok(SdkRuntime::new(
+        reqwest_sdk::Client::builder().no_proxy(),
+        Default::default(),
+    )?
+    .with_openai_executor(Arc::new(Waiting(entered))))
 }
 
 pub fn complete() -> Vec<String> {

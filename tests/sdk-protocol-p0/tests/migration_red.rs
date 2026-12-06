@@ -11,7 +11,6 @@ use serde_json::json;
 use support::{Fixture, Reply};
 
 #[tokio::test]
-#[ignore = "P3: production still accepts malformed Chat via handwritten fallback"]
 async fn production_must_reject_chat_envelope_rejected_by_sdk() {
     let data = b"data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"invalid envelope\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
     let fixture = Fixture::start(Reply::sse(data.to_vec())).await;

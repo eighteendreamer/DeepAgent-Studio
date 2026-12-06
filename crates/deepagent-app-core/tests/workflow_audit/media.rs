@@ -310,7 +310,8 @@ impl LocalTextProvider {
             arrived.notify_one();
             release.notified().await;
             let payload = json!({
-                "choices": [{ "message": { "content": "delayed answer" } }]
+                "id":"delayed", "object":"chat.completion", "created":1,"model":"fixture",
+                "choices": [{"index":0,"finish_reason":"stop", "message": {"role":"assistant", "content": "delayed answer" } }]
             })
             .to_string();
             let header = format!(

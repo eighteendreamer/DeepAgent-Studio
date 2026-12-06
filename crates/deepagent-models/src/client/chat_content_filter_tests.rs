@@ -161,54 +161,10 @@ async fn h132_unknown_reason_empty_stop_and_missing_done_still_fail_without_fake
                 .iter()
                 .filter(|event| matches!(event, ModelStreamEvent::Usage { .. }))
                 .count(),
-            1,
-            "paid usage precedes terminal validation"
+            usize::from(reason != "h132_future_reason"),
+            "SDK-decoded usage precedes semantic validation"
         );
     }
 }
 
-#[tokio::test]
-async fn h132_cancel_after_filtered_usage_before_done_is_not_a_completed_response() {
-    use crate::transport::EventSink;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    struct Waiting(tokio::sync::Semaphore);
-    #[async_trait::async_trait]
-    impl HttpTransport for Waiting {
-        async fn stream(&self, _: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            sink.on_event(&terminal("content_filter", Some(usage())))?;
-            self.0.add_permits(1);
-            std::future::pending().await
-        }
-    }
-    let transport = Arc::new(Waiting(tokio::sync::Semaphore::new(0)));
-    let client = ModelClient::new(transport.clone(), ModelConfig::deepseek_chat("synthetic"));
-    let cancel = Arc::new(AtomicBool::new(false));
-    let mut observer = Observer::default();
-    let request = client.stream_response_observed_cancelled(
-        ResponseRequest::new("deepseek-flash", vec![Message::user("synthetic")]),
-        &mut observer,
-        cancel.clone(),
-    );
-    let signal = async {
-        transport.0.acquire().await.unwrap().forget();
-        cancel.store(true, Ordering::Release);
-    };
-    let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(2), async {
-        tokio::join!(request, signal)
-    })
-    .await
-    .unwrap();
-    assert!(result.unwrap_err().to_string().contains("cancelled"));
-    assert_eq!(
-        observer
-            .0
-            .iter()
-            .filter(|event| matches!(event, ModelStreamEvent::Usage { .. }))
-            .count(),
-        1
-    );
-    assert!(!observer
-        .0
-        .iter()
-        .any(|event| matches!(event, ModelStreamEvent::Finished { .. })));
-}
+// Cancellation after usage is exercised through real SDK HTTP in tests/chat_sdk_http.rs.

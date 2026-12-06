@@ -1,7 +1,7 @@
 # 三协议 SDK 完整替换执行计划
 
-状态：P0、P1 已完成，P2 代码替换及专项验收已落地，P3—P6 待实施。用户最新要求优先于此前核查报告中的保留建议。
-P2仅Responses生产协议已迁移；三协议整体替换尚未完成，真实供应商与桌面限制单独记录。
+状态：P0、P1、P2已落地；P3 Chat生产SDK替换及验收见下方记录，P4—P6待实施。
+用户最新要求优先于此前核查报告中的保留建议。三协议整体替换尚未完成，完整门禁和桌面限制单独记录。
 
 ## 目标与完成定义
 
@@ -76,8 +76,8 @@ SDK 类型转换到内部事件/领域对象属于应用职责，可以保留；
 ### P2：完整替换 Responses
 
 代码/专项记录：[P2 Responses 替换与验证](2026-12-06-sdk-protocol-p2.md)。
-生产Responses只走SDK；已移除旧parser/发送回退。真实服务验收未通过：已配置Responses
-路由缺少API Key；当前Chat路由不强制改成Responses。P6继续真实服务/桌面验收。
+生产Responses只走SDK；已移除旧parser/发送回退。用户补充LaySoAi凭据后，Responses生产短文本
+验收已通过，并补齐有依据的元数据事件SDK缺口。P6继续长输出/历史/计费及桌面组合验收。
 
 - 用 async-openai 请求与 item/tool 类型直接构造请求，调用 Responses API。
 - 消费 SDK ResponseStreamEvent；只做类型化事件到现有 ModelStreamEvent/领域结果的映射。
@@ -90,6 +90,10 @@ SDK 类型转换到内部事件/领域对象属于应用职责，可以保留；
 生产 Responses 请求只走 SDK，不允许失败后回到旧 parser。
 
 ### P3：完整替换 Chat Completions
+
+实施/验证记录：[P3 Chat SDK迁移](2026-12-07-sdk-protocol-p3.md)。Chat生产入口使用SDK命名类型、
+原生HTTP/SSE及chunk解码；画布非流式Chat也复用同一SDK运行时及Chat::create。已删除宽松回退与推理Files自动重发；真实LaySoAi生产短文本通过。
+完整检查结果和既有Messages失败见报告，不将专项通过等同workspace/桌面通过。
 
 - 使用 SDK Chat 请求/消息/工具类型，调用 Chat API；不再先手拼 JSON 再 round-trip SDK。
 - 消费 SDK chunk 类型，删除标准路径和 permissive 手写路径的双解码。

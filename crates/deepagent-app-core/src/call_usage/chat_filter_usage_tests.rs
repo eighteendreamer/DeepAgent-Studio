@@ -13,27 +13,31 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct Transport {
     events: Vec<String>,
-    calls: AtomicUsize,
+    calls: Arc<AtomicUsize>,
 }
 #[async_trait::async_trait]
 impl deepagent_models::HttpTransport for Transport {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let calls = self.calls.clone();
+        let events = crate::test_sequence::numbered(self.events.clone());
+        crate::chat_sdk_fixture::runtime(
+            move |request| {
+                assert_eq!(
+                    crate::chat_sdk_fixture::body(request)["model"],
+                    "deepseek-flash"
+                );
+                calls.fetch_add(1, Ordering::SeqCst);
+                events.clone()
+            },
+            false,
+        )
+    }
     async fn stream(
         &self,
-        request: deepagent_models::TransportRequest,
-        sink: &mut dyn deepagent_models::transport::EventSink,
+        _: deepagent_models::TransportRequest,
+        _: &mut dyn deepagent_models::transport::EventSink,
     ) -> Result<()> {
-        assert!(request.url.ends_with("/chat/completions"));
-        assert_eq!(
-            serde_json::from_str::<Value>(&request.body)?["model"],
-            "deepseek-flash"
-        );
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        for event in &self.events {
-            if sink.on_event(event)? {
-                break;
-            }
-        }
-        Ok(())
+        unreachable!("Chat must use SDK HTTP")
     }
 }
 
@@ -73,7 +77,7 @@ async fn observe(sample: Option<Value>, filtered: bool) {
     }
     let transport = Arc::new(Transport {
         events: vec![chunk.to_string(), "[DONE]".into()],
-        calls: AtomicUsize::new(0),
+        calls: Arc::new(AtomicUsize::new(0)),
     });
     let registry = ToolRegistry::new();
     let live = Arc::new(Events::default());

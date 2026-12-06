@@ -126,7 +126,7 @@ async fn h257_invalid_bytes_preserve_valid_prefix_and_absolute_offset_across_htt
                     ] {
                         let (result, observed) = observe(mode, cancel_aware, chunks).await;
                         let error = result.unwrap_err();
-                        if mode == WireMode::Responses {
+                        if mode != WireMode::Messages {
                             assert!(
                                 matches!(&error,CoreError::Provider{code:Some(code),..} if code=="sdk_decode_error")
                             );
@@ -162,7 +162,7 @@ async fn h257_eof_rejects_each_incomplete_tail_without_fabricating_a_terminal() 
                 wire.extend(&tail);
                 let (result, observed) = observe(mode, cancel_aware, vec![wire]).await;
                 let error = result.unwrap_err();
-                if mode == WireMode::Responses {
+                if mode != WireMode::Messages {
                     assert!(
                         matches!(&error,CoreError::Provider{code:Some(code),..} if code=="sdk_decode_error")
                     );

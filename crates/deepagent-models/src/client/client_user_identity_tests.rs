@@ -87,20 +87,20 @@ async fn h146_user_identity_all_chat_entries_preserve_defaults_overrides_and_utf
                 let bodies = transport.0.lock().unwrap();
                 assert_eq!(bodies.len(), 1);
                 assert_eq!(
-                    bodies[0].get("user_id"),
+                    bodies[0].get("user"),
                     expected
                         .as_ref()
                         .map(|value| Value::String(value.clone()))
                         .as_ref()
                 );
-                assert!(bodies[0].get("user").is_none());
+                assert!(bodies[0].get("user_id").is_none());
             }
         }
     }
 }
 
 #[tokio::test]
-async fn h146_user_identity_oversized_chat_values_fail_before_transport_without_value_leak() {
+async fn sdk_chat_identity_is_not_subject_to_a_hidden_provider_byte_limit() {
     for native_chat in [false, true] {
         for cancel_entry in [false, true] {
             for defaults in [false, true] {
@@ -119,9 +119,9 @@ async fn h146_user_identity_oversized_chat_values_fail_before_transport_without_
                     )
                     .await;
                     let error = result.unwrap_err();
-                    assert!(matches!(error, CoreError::Invalid(_)));
+                    assert!(error.to_string().contains("response_stream_incomplete"));
                     assert!(!error.to_string().contains(&value));
-                    assert!(transport.0.lock().unwrap().is_empty());
+                    assert_eq!(transport.0.lock().unwrap()[0]["user"], value);
                 }
             }
         }
@@ -187,7 +187,7 @@ async fn openai_compatible_chat_uses_sdk_fields_and_omits_deepseek_extensions() 
             .await
             .unwrap_err()
             .to_string(),
-        "synthetic-dispatched"
+        "provider error (HTTP 200) [response_stream_incomplete]: Chat stream ended before [DONE]"
     );
     let bodies = transport.0.lock().unwrap();
     let body = &bodies[0];
@@ -196,8 +196,8 @@ async fn openai_compatible_chat_uses_sdk_fields_and_omits_deepseek_extensions() 
     assert_eq!(body["reasoning_effort"], "high");
     assert!(body.get("user_id").is_none());
     assert!(body.get("max_tokens").is_none());
-    assert!(body.get("thinking").is_none());
-    assert!(body["messages"][0].get("reasoning_content").is_none());
+    assert_eq!(body["thinking"]["type"], "enabled");
+    assert!(body["messages"][0].get("reasoning_content").is_some());
 }
 
 #[tokio::test]
@@ -219,11 +219,15 @@ async fn openai_chat_explicit_off_is_not_lost_with_legacy_configuration() {
                 .await
                 .unwrap_err()
                 .to_string(),
-            "synthetic-dispatched"
+            "provider error (HTTP 200) [response_stream_incomplete]: Chat stream ended before [DONE]"
         );
         let bodies = transport.0.lock().unwrap();
         assert_eq!(bodies.len(), 1);
-        assert_eq!(bodies[0]["reasoning_effort"], "none");
-        assert!(bodies[0].get("thinking").is_none());
+        if toggle_only {
+            assert_eq!(bodies[0]["thinking"]["type"], "disabled");
+        } else {
+            assert_eq!(bodies[0]["reasoning_effort"], "none");
+            assert!(bodies[0].get("thinking").is_none());
+        }
     }
 }

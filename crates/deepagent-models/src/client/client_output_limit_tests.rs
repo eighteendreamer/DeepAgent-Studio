@@ -99,7 +99,7 @@ async fn h49_all_response_and_native_chat_entries_use_the_prepared_ceiling() {
                 let body = transport.0.lock().unwrap()[0].clone();
                 let value = body
                     .get("max_output_tokens")
-                    .or_else(|| body.get("max_tokens"))
+                    .or_else(|| body.get("max_completion_tokens"))
                     .unwrap();
                 assert_eq!(*value, json!(explicit.unwrap_or(32_768).min(8_192)));
                 assert_eq!(*value, json!(prepared.max_output_tokens.unwrap()));
@@ -115,7 +115,10 @@ async fn h49_all_response_and_native_chat_entries_use_the_prepared_ceiling() {
                     client.stream_chat_completion(chat).await
                 };
                 assert!(result.is_err());
-                assert_eq!(transport.0.lock().unwrap()[1]["max_tokens"], *value);
+                assert_eq!(
+                    transport.0.lock().unwrap()[1]["max_completion_tokens"],
+                    *value
+                );
             }
         }
     }

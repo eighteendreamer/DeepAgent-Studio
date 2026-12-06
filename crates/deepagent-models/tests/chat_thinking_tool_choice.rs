@@ -1,14 +1,11 @@
 use std::sync::{atomic::AtomicBool, Arc, Mutex};
 
 use async_trait::async_trait;
-use deepagent_core::{
-    error::{CoreError, Result},
-    message::Message,
-};
+use deepagent_core::{error::Result, message::Message};
 use deepagent_models::{
     transport::EventSink, ChatCompletionRequest, HttpTransport, ModelClient, ModelConfig,
-    ModelFailureKind, NoopObserver, ReasoningEffort, Response, ResponseRequest, ThinkingToggle,
-    ToolSchema, TransportRequest,
+    NoopObserver, ReasoningEffort, Response, ResponseRequest, ThinkingToggle, ToolSchema,
+    TransportRequest,
 };
 use serde_json::{json, Value};
 
@@ -35,7 +32,7 @@ struct Recorder(Arc<Mutex<Vec<Value>>>);
 impl HttpTransport for Recorder {
     fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
         let requests = self.0.clone();
-        sdk_capture::runtime(sdk_capture::complete(), move |request| {
+        sdk_capture::success(move |request| {
             requests.lock().unwrap().push(sdk_capture::body(request))
         })
     }
@@ -120,265 +117,75 @@ async fn send(client: &ModelClient, request: Request, entry: usize) -> Result<Re
     }
 }
 
-fn invalid(error: &CoreError) -> bool {
-    let kind = deepagent_models::classify_model_error(error);
-    matches!(error, CoreError::Invalid(_))
-        && kind == ModelFailureKind::InvalidRequest
-        && !kind.retryable()
-        && !error.to_string().contains("lookup")
-}
-
 #[tokio::test]
-async fn final_chat_mode_and_choice_matrix_uses_defaults_overrides_and_all_entries() {
-    let mut violations = Vec::new();
+async fn sdk_chat_choices_are_not_rejected_by_implicit_thinking_modes() {
     for native in [false, true] {
         for entry in 0..4 {
-            for (label, explicit, default, enabled) in [
-                ("provider-default", None, None, true),
-                ("request-low", Some(ReasoningEffort::Low), None, true),
-                ("request-high", Some(ReasoningEffort::High), None, true),
-                ("request-max", Some(ReasoningEffort::Max), None, true),
-                ("request-none", Some(ReasoningEffort::None), None, false),
-                ("default-high", None, Some(ReasoningEffort::High), true),
-                ("default-none", None, Some(ReasoningEffort::None), false),
-                (
-                    "override-off",
-                    Some(ReasoningEffort::None),
-                    Some(ReasoningEffort::High),
-                    false,
-                ),
-                (
-                    "override-on",
-                    Some(ReasoningEffort::High),
-                    Some(ReasoningEffort::None),
-                    true,
-                ),
+            for effort in [
+                None,
+                Some(ReasoningEffort::None),
+                Some(ReasoningEffort::High),
+                Some(ReasoningEffort::Max),
             ] {
-                for from_defaults in [false, true] {
-                    for (choice, forced) in [
-                        (None, false),
-                        (Some(json!("auto")), false),
-                        (Some(json!("none")), false),
-                        (Some(json!("required")), true),
-                        (Some(named(native && !from_defaults)), true),
-                    ] {
-                        let transport = Arc::new(Recorder::default());
-                        let mut cfg = ModelConfig::deepseek_chat("synthetic");
-                        cfg.defaults.reasoning_effort = default;
-                        let requested = if from_defaults {
-                            cfg.defaults.tool_choice = choice;
-                            None
-                        } else {
-                            choice
-                        };
-                        let client = ModelClient::new(transport.clone(), cfg);
-                        let result =
-                            send(&client, request(native, explicit, requested), entry).await;
-                        let wire = transport.0.lock().unwrap();
-                        let correct = if enabled && forced {
-                            result.as_ref().err().is_some_and(invalid) && wire.is_empty()
-                        } else {
-                            result.is_ok() && wire.len() == 1
-                        };
-                        if !correct {
-                            violations.push((
-                                native,
-                                entry,
-                                label,
-                                from_defaults,
-                                enabled,
-                                forced,
-                                result.is_ok(),
-                                wire.len(),
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-    }
-    assert!(
-        violations.is_empty(),
-        "Chat mode/choice violations: {violations:?}"
-    );
-}
-
-#[test]
-fn chat_direct_serde_and_validation_share_effective_mode_gate() {
-    let mut violations = Vec::new();
-    for (label, toggle, effort, enabled) in [
-        ("default", None, None, true),
-        ("toggle-on", Some("enabled"), None, true),
-        ("toggle-off", Some("disabled"), None, false),
-        ("raw-effort", None, Some(ReasoningEffort::High), true),
-        (
-            "canonical-off",
-            Some("disabled"),
-            Some(ReasoningEffort::None),
-            false,
-        ),
-    ] {
-        for (choice, forced) in [
-            (None, false),
-            (Some(json!("auto")), false),
-            (Some(json!("none")), false),
-            (Some(json!("required")), true),
-            (Some(named(true)), true),
-        ] {
-            let mut request =
-                ChatCompletionRequest::new("deepseek-flash", vec![Message::user("fixture")])
-                    .with_tools(tools());
-            request.thinking = toggle.map(|kind| ThinkingToggle { kind: kind.into() });
-            request.reasoning_effort = effort;
-            request.tool_choice = choice;
-            let expected = !(enabled && forced);
-            if request.validate().is_ok() != expected
-                || serde_json::to_value(request).is_ok() != expected
-            {
-                violations.push((label, forced));
-            }
-        }
-    }
-    assert!(
-        violations.is_empty(),
-        "direct Chat gate violations: {violations:?}"
-    );
-}
-
-#[tokio::test]
-async fn explicit_chat_toggle_wins_over_unused_defaults_and_responses_does_not_inherit_chat_rules()
-{
-    for enabled in [false, true] {
-        for entry in 0..4 {
-            let transport = Arc::new(Recorder::default());
-            let mut cfg = ModelConfig::deepseek("synthetic");
-            cfg.defaults.reasoning_effort = Some(if enabled {
-                ReasoningEffort::None
-            } else {
-                ReasoningEffort::High
-            });
-            let client = ModelClient::new(transport.clone(), cfg);
-            let request =
-                ChatCompletionRequest::new("deepseek-flash", vec![Message::user("fixture")])
-                    .with_tools(tools())
-                    .with_thinking(enabled)
-                    .with_tool_choice(named(true));
-            let result = send(&client, Request::Chat(request), entry).await;
-            if enabled {
-                assert!(invalid(&result.unwrap_err()));
-                assert!(transport.0.lock().unwrap().is_empty());
-            } else {
-                result.unwrap();
-                assert_eq!(
-                    transport.0.lock().unwrap()[0]["thinking"]["type"],
-                    "disabled"
-                );
-            }
-        }
-    }
-    for entry in 0..4 {
-        for choice in [json!("required"), named(false)] {
-            let transport = Arc::new(Recorder::default());
-            let client = ModelClient::new(transport.clone(), ModelConfig::deepseek("synthetic"));
-            send(
-                &client,
-                request(false, Some(ReasoningEffort::High), Some(choice.clone())),
-                entry,
-            )
-            .await
-            .unwrap();
-            assert_eq!(transport.0.lock().unwrap()[0]["tool_choice"], choice);
-            assert_eq!(
-                transport.0.lock().unwrap()[0]["reasoning"]["effort"],
-                "high"
-            );
-        }
-    }
-}
-
-#[cfg(feature = "http")]
-#[tokio::test]
-async fn actual_http_transport_has_zero_connections_for_rejected_thinking_and_accepts_disabled_control(
-) {
-    use tokio::{
-        io::{AsyncReadExt, AsyncWriteExt},
-        net::TcpListener,
-        time::{timeout, Duration},
-    };
-
-    for native in [false, true] {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let local_addr = listener.local_addr().unwrap();
-        let mut cfg = ModelConfig::deepseek_chat("synthetic");
-        cfg.base_url = format!("http://api.deepseek.com:{}", local_addr.port());
-        cfg.defaults.reasoning_effort = Some(ReasoningEffort::High);
-        let transport = deepagent_models::ReqwestTransport::with_client(
-            reqwest::Client::builder()
-                .no_proxy()
-                .resolve("api.deepseek.com", local_addr)
-                .build()
-                .unwrap(),
-        );
-        let client = ModelClient::new(Arc::new(transport), cfg);
-        for choice in [json!("required"), named(native)] {
-            let result = send(&client, request(native, None, Some(choice)), 0).await;
-            assert!(invalid(&result.unwrap_err()));
-        }
-        assert!(timeout(Duration::from_millis(50), listener.accept())
-            .await
-            .is_err());
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut bytes = Vec::new();
-            let (header_end, length) = loop {
-                let mut chunk = [0; 1024];
-                let n = socket.read(&mut chunk).await.unwrap();
-                assert!(n > 0);
-                bytes.extend_from_slice(&chunk[..n]);
-                assert!(bytes.len() < 64 * 1024);
-                if let Some(end) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
-                    let headers = std::str::from_utf8(&bytes[..end]).unwrap();
-                    assert!(headers.starts_with("POST /chat/completions HTTP/1.1"));
-                    let length = headers
-                        .lines()
-                        .find_map(|line| {
-                            let (key, value) = line.split_once(':')?;
-                            key.eq_ignore_ascii_case("content-length")
-                                .then(|| value.trim().parse::<usize>().unwrap())
-                        })
+                for choice in [
+                    json!("auto"),
+                    json!("none"),
+                    json!("required"),
+                    named(native),
+                ] {
+                    let transport = Arc::new(Recorder::default());
+                    let client = ModelClient::new(
+                        transport.clone(),
+                        ModelConfig::deepseek_chat("synthetic"),
+                    );
+                    send(&client, request(native, effort, Some(choice)), entry)
+                        .await
                         .unwrap();
-                    break (end + 4, length);
+                    let wire = transport.0.lock().unwrap();
+                    assert_eq!(wire.len(), 1);
+                    assert!(wire[0].get("thinking").is_none());
+                    assert_eq!(
+                        wire[0].get("reasoning_effort"),
+                        effort.map(|v| json!(v.label())).as_ref()
+                    );
                 }
-            };
-            while bytes.len() < header_end + length {
-                let mut chunk = [0; 1024];
-                let n = socket.read(&mut chunk).await.unwrap();
-                assert!(n > 0);
-                bytes.extend_from_slice(&chunk[..n]);
-                assert!(bytes.len() < 64 * 1024);
             }
-            let body: Value =
-                serde_json::from_slice(&bytes[header_end..header_end + length]).unwrap();
-            assert_eq!(body["thinking"]["type"], "disabled");
-            assert_eq!(body["tool_choice"], named(true));
-            let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
-            socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}", sse.len()).as_bytes()).await.unwrap();
-        });
-        let request = request(native, Some(ReasoningEffort::None), Some(named(native)));
-        assert_eq!(
-            timeout(Duration::from_secs(5), send(&client, request, 0))
-                .await
-                .unwrap()
-                .unwrap()
-                .output_text_projection(),
-            "ok"
-        );
-        timeout(Duration::from_secs(5), server)
-            .await
-            .unwrap()
-            .unwrap();
+        }
     }
 }
-
+#[test]
+fn explicit_chat_thinking_and_reasoning_use_finite_sdk_fields() {
+    for kind in ["enabled", "disabled", "adaptive"] {
+        let mut request = ChatCompletionRequest::new("fixture", vec![Message::user("synthetic")])
+            .with_tools(tools());
+        request.thinking = Some(ThinkingToggle { kind: kind.into() });
+        request.tool_choice = Some(named(true));
+        request.validate().unwrap();
+        let wire = serde_json::to_value(request).unwrap();
+        assert_eq!(wire["thinking"]["type"], kind);
+    }
+    let mut request = ChatCompletionRequest::new("fixture", vec![Message::user("synthetic")]);
+    request.thinking = Some(ThinkingToggle {
+        kind: "future-secret".into(),
+    });
+    assert!(serde_json::to_value(request).is_err());
+}
+#[tokio::test]
+async fn explicit_toggle_does_not_inherit_unused_effort_defaults() {
+    let transport = Arc::new(Recorder::default());
+    let mut config = ModelConfig::deepseek_chat("synthetic");
+    config.defaults.reasoning_effort = Some(ReasoningEffort::High);
+    let client = ModelClient::new(transport.clone(), config);
+    client
+        .stream_chat_completion(
+            ChatCompletionRequest::new("fixture", vec![Message::user("synthetic")])
+                .with_thinking(false),
+        )
+        .await
+        .unwrap();
+    let wire = transport.0.lock().unwrap();
+    assert_eq!(wire[0]["thinking"]["type"], "disabled");
+    assert!(wire[0].get("reasoning_effort").is_none());
+}
 #[path = "support/sdk_capture.rs"]
 mod sdk_capture;

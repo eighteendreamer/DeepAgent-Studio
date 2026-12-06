@@ -532,7 +532,7 @@ async fn explicit_proxy_is_honored_by_both_sdk_http_clients() {
 }
 
 #[tokio::test]
-async fn typed_chat_sdk_drops_nonstandard_cache_counters() {
+async fn typed_chat_sdk_retains_registered_cache_counters() {
     let fixture = Fixture::start(Reply::sse(sse(
         "message",
         json!({
@@ -549,8 +549,8 @@ async fn typed_chat_sdk_drops_nonstandard_cache_counters() {
         .unwrap();
     let event = stream.next().await.unwrap().unwrap();
     let value = serde_json::to_value(event.usage.unwrap()).unwrap();
-    assert!(value.get("prompt_cache_hit_tokens").is_none());
-    assert!(value.get("prompt_cache_miss_tokens").is_none());
+    assert_eq!(value["prompt_cache_hit_tokens"], 3);
+    assert_eq!(value["prompt_cache_miss_tokens"], 6);
     assert!(value
         .get("prompt_tokens_details")
         .is_none_or(serde_json::Value::is_null));

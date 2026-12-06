@@ -1,9 +1,9 @@
 //! # deepagent-models
 //!
 //! Configured protocol adapters preserve the existing history, usage, observation and
-//! cancellation contracts. Responses constructs SDK requests and consumes SDK-decoded
-//! events; the SDK owns its HTTP/SSE path. Chat and Messages retain their legacy codec
-//! until their separately tested P3/P4 migrations. Mock Responses use SDK HTTP fixtures.
+//! cancellation contracts. Responses and Chat construct SDK requests and consume
+//! SDK-decoded events; the SDK owns HTTP/SSE. Messages retains its legacy codec until
+//! P4. Tests inject SDK HTTP fixtures rather than a second inference transport.
 
 #[cfg(test)]
 #[path = "../tests/support/metadata.rs"]

@@ -16,9 +16,11 @@ DeepAgent 的 SDK HTTP 边界执行。不要把此目录加入应用 workspace �
 
 | 本地变化 | P0 缺口 | 测试/删除条件 |
 | --- | --- | --- |
-| O Chat delta 的 `reasoning_content`（已有 6 行扩展） | E1，上游类型丢失已有 reasoning 展示 | P0 HTTP reasoning 探针；P3 统一有限扩展类型后移出此 fork，或上游支持后删除 |
+| O Chat E1 有限类型：delta/assistant及非流式响应消息的 `reasoning_content`、可选 `ChatThinking`、usage 的 cache hit/miss、两个中断 finish reason | E1：P0探针证明历史及缓存被SDK丢弃；原有H144测试和官方Chat文档规定 aborted/insufficient_system_resource。P3已核对官方文档及固定SDK类型：原SDK无这些类型。保持在同一SDK类型中，避免BYOT复制整套消息/usage定义 | `chat_sdk_http`、历史续接、缓存计费、中断不提交工具；字段只来自显式请求/声明/已有历史，不根据域名或模型启用。user/max_tokens已有标准SDK字段，未补 user_id 或原始JSON overlay。上游提供同义类型并通过相同测试后逐字段删除本地扩展 |
 | O stream unbounded queue 改为 16 项有界 queue，保留 drop 监听 | E2，消费者慢时缺少背压 | P1 取消/空闲关闭测试；原生上游支持后删除。事件与错误均 await send，不吞发送 future |
 | O 解码错误不存储/记录响应原文 | E2，SDK 自己会输出正文 | malformed/secret 回归；上游提供安全诊断后删除 |
+| O Chat `[DONE]` 完整性及SDK流错误类型 | P3 E8：新增红测确认SDK原先把普通EOF和DONE都变成None，无法保留既有工具提交/中断边界。原SDK还把UTF8及传输错误统一变成含不可信正文的String | SDK自己的SSE流增加有限require_done状态，仅Chat post_stream启用；UnexpectedEof、InvalidUtf8 保留明确错误类型，传输/拆帧错误只留静态原因。应用不读取字节、不拆帧、不抢救JSON。缺DONE、非法UTF8、半个码点、取消和共享Responses回归；上游可区分终止与错误分类后删除 |
+| O Chat流内错误使用SDK WrappedError解码 | P3 E9：HTTP200后的标准error envelope在原SDK仅报JSONDeserialize，丢server_error code及内核分类；真实HTTP红测已复现 | 仅在Chat chunk类型解码失败的错误分支尝试SDK已有WrappedError，并返回SDK ApiErrorResponse(status200)，无第二份成功DTO、宽松parser或发送重试；应用沿原错误转换保留request ID及脱敏。付费usage已上报不丢失。上游create_stream支持流内API错误并通过相同测试后删除 |
 | O 5xx 也优先按 SDK WrappedError 解码，无 JSON 时只保留安全通用原因 | E3，原 SDK 把 5xx JSON 全文塞进 message，丢 code/type | P0 5xx 回归已更新为保留 code；上游修复后删除 |
 | A HttpMiddleware 新增默认恒等 `map_response(Response)`，SDK 发送后、错误/流解码前调用 | E2，原 hook 只有共享引用，无法给 chunked 错误体加字节限额 | P1 三协议 chunked 错误体限额测试；上游提供 owned response hook 后删除。hook 不解析/修改 SSE |
 | eventsource-stream 的 BOM 边界、末尾 CR、非法 UTF-8 提前终止并保留已解码前缀 | P2 E6：sse_http_framing 复现 BOM panic 及 CR-only EOF 丢帧；源码 UTF8 分支会将确定非法字节一直缓冲到 EOF | 保留原 SDK 依赖解析器，仅修上述边界；真实 HTTP framing/UTF8 回归。上游修复并通过相同测试后删除本地依赖。原 manifest 的 dev-only HTTP/examples 依赖未携带，runtime 依赖保持上游定义 |
@@ -28,7 +30,7 @@ DeepAgent 的 SDK HTTP 边界执行。不要把此目录加入应用 workspace �
 | O 新增有限 `ResponseMetadataEvent` variant 及 EventType 实现 | P2 E7，LaySoAi 实测在文本增量后发送 `response.metadata`，当前 SDK 未提供；本地 Codex `codex-api/src/sse/responses.rs` 与端到端测试也明确支持该事件。这是已查证的协议扩展，不宣称公共 Responses 文档已定义完整元数据 schema | HTTP 红测复现中途 sdk_decode_error，补类型后转绿；要求 sequence_number、response_id 和 object metadata，沿用身份/顺序校验，只投影脱敏事件摘要。SDK 中 metadata 为不推断结构的 opaque map，不解析其策略字段、不影响权限、不记录正文；未知其他事件仍拒绝。上游提供该 variant 并通过相同测试后删除本地扩展 |
 | 两个根 workspace 仅列实际携带的 runtime packages；移除未携带的显式test/example target声明 | 打包边界 | 不涉及协议；升级时重新生成 |
 
-应用只通过原生 `Responses::create_stream`、`Chat::create_stream`、
+应用只通过原生 `Responses::create_stream`、`Chat::create_stream` / `Chat::create`、
 `Messages::create_stream` 调用。应用 middleware 只做 pool/预算、字节限额及安全元数据；
 SDK 序列化、SSE 拆帧、类型解析保持唯一。SDK 本地变化不可扩大成供应商名/模型名特判。
 

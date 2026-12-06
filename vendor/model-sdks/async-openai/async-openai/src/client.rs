@@ -683,7 +683,8 @@ impl<C: Config> Client<C> {
         )?;
         // Stream setup is still request/response first. We only create the SSE
         // stream after the HTTP layer has returned a response object.
-        self.execute_stream(request_factory).await
+        let response = self.execute_response(request_factory).await?;
+        Ok(stream_with_done(response, path == "/chat/completions").await)
     }
 
     #[allow(unused)]
@@ -762,17 +763,72 @@ pub(crate) async fn stream<O>(response: Response) -> crate::types::stream::Strea
 where
     O: DeserializeOwned + crate::traits::MaybeSend + 'static,
 {
-    stream_mapped_raw_events(response, |event| {
-        serde_json::from_str::<O>(&event.data)
-            .map_err(|error| map_deserialization_error(error, event.data.as_bytes()))
-    })
+    stream_with_done(response, false).await
+}
+
+fn stream_read_error<E>(error: eventsource_stream::EventStreamError<E>) -> StreamError {
+    match error {
+        eventsource_stream::EventStreamError::Utf8(error) => StreamError::InvalidUtf8 {
+            incomplete: error.utf8_error().error_len().is_none(),
+        },
+        eventsource_stream::EventStreamError::Parser(_) => {
+            StreamError::EventStream("invalid SSE framing".into())
+        }
+        eventsource_stream::EventStreamError::Transport(_) => {
+            StreamError::EventStream("stream transport failed".into())
+        }
+    }
+}
+
+async fn stream_with_done<O>(
+    response: Response,
+    require_done: bool,
+) -> crate::types::stream::StreamResponse<O>
+where
+    O: DeserializeOwned + crate::traits::MaybeSend + 'static,
+{
+    stream_mapped_raw_events_with_done(
+        response,
+        move |event| {
+            match serde_json::from_str::<O>(&event.data) {
+                Ok(value) => Ok(value),
+                Err(error) => {
+                    // Chat can report a structured API error after HTTP 200.
+                    // Decode only the SDK's error schema, never a permissive success fallback.
+                    if require_done {
+                        if let Ok(error) = serde_json::from_str::<WrappedError>(&event.data) {
+                            return Err(OpenAIError::ApiError(ApiErrorResponse {
+                                status_code: reqwest::StatusCode::OK,
+                                api_error: error.error,
+                            }));
+                        }
+                    }
+                    Err(map_deserialization_error(error, event.data.as_bytes()))
+                }
+            }
+        },
+        require_done,
+    )
     .await
 }
 
-#[cfg(target_family = "wasm")]
 pub(crate) async fn stream_mapped_raw_events<O>(
     response: Response,
+    event_mapper: impl Fn(eventsource_stream::Event) -> Result<O, OpenAIError>
+        + crate::traits::MaybeSend
+        + 'static,
+) -> crate::types::stream::StreamResponse<O>
+where
+    O: DeserializeOwned + crate::traits::MaybeSend + 'static,
+{
+    stream_mapped_raw_events_with_done(response, event_mapper, false).await
+}
+
+#[cfg(target_family = "wasm")]
+async fn stream_mapped_raw_events_with_done<O>(
+    response: Response,
     event_mapper: impl Fn(eventsource_stream::Event) -> Result<O, OpenAIError> + 'static,
+    require_done: bool,
 ) -> crate::types::stream::StreamResponse<O>
 where
     O: DeserializeOwned + 'static,
@@ -783,18 +839,24 @@ where
     let event_stream = Box::pin(eventsource_stream::EventStream::new(byte_stream));
 
     Box::pin(futures::stream::unfold(
-        (event_stream, event_mapper),
-        |(mut event_stream, event_mapper)| async move {
+        (event_stream, event_mapper, require_done),
+        |(mut event_stream, event_mapper, require_done)| async move {
             loop {
                 let event = match event_stream.next().await {
                     Some(Ok(event)) => event,
                     Some(Err(error)) => {
                         return Some((
-                            Err(OpenAIError::StreamError(Box::new(
-                                StreamError::EventStream(error.to_string()),
-                            ))),
-                            (event_stream, event_mapper),
+                            Err(OpenAIError::StreamError(Box::new(stream_read_error(error)))),
+                            (event_stream, event_mapper, false),
                         ));
+                    }
+                    None if require_done => {
+                        return Some((
+                            Err(OpenAIError::StreamError(Box::new(
+                                StreamError::UnexpectedEof,
+                            ))),
+                            (event_stream, event_mapper, false),
+                        ))
                     }
                     None => return None,
                 };
@@ -808,16 +870,17 @@ where
                 }
 
                 let response = event_mapper(event);
-                return Some((response, (event_stream, event_mapper)));
+                return Some((response, (event_stream, event_mapper, require_done)));
             }
         },
     ))
 }
 
 #[cfg(not(target_family = "wasm"))]
-pub(crate) async fn stream_mapped_raw_events<O>(
+async fn stream_mapped_raw_events_with_done<O>(
     response: Response,
     event_mapper: impl Fn(eventsource_stream::Event) -> Result<O, OpenAIError> + Send + 'static,
+    require_done: bool,
 ) -> crate::types::stream::StreamResponse<O>
 where
     O: DeserializeOwned + std::marker::Send + 'static,
@@ -834,6 +897,7 @@ where
         // `tx.send(..).is_err()` alone would keep this task - and the upstream
         // response it holds - alive until the next event arrives, which never
         // happens when upstream is open but idle.
+        let mut saw_done = false;
         while let Some(ev) = tokio::select! {
             biased;
             _ = tx.closed() => None,
@@ -842,13 +906,16 @@ where
             let event = match ev {
                 Ok(e) => e,
                 Err(e) => {
-                    let _ = tx.send(Err(OpenAIError::StreamError(Box::new(
-                        StreamError::EventStream(e.to_string()),
-                    )))).await;
-                    break;
+                    let _ = tx
+                        .send(Err(OpenAIError::StreamError(Box::new(stream_read_error(
+                            e,
+                        )))))
+                        .await;
+                    return;
                 }
             };
             if event.data == "[DONE]" {
+                saw_done = true;
                 break;
             }
 
@@ -861,6 +928,13 @@ where
             if tx.send(response).await.is_err() {
                 break;
             }
+        }
+        if require_done && !saw_done && !tx.is_closed() {
+            let _ = tx
+                .send(Err(OpenAIError::StreamError(Box::new(
+                    StreamError::UnexpectedEof,
+                ))))
+                .await;
         }
     });
 

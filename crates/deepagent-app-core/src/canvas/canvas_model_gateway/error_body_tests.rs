@@ -154,7 +154,7 @@ impl CanvasUsageSink for UsageSink {
 }
 
 #[tokio::test]
-async fn h304_small_errors_keep_status_classification_and_unicode_summary() {
+async fn h304_small_errors_keep_status_classification_and_redact_provider_body() {
     for (status, code) in [
         (400, CanvasErrorCode::ProviderFailure),
         (401, CanvasErrorCode::SecretMissing),
@@ -175,10 +175,10 @@ async fn h304_small_errors_keep_status_classification_and_unicode_summary() {
             .await
             .unwrap_err();
         assert_eq!(error.code, code);
-        let prefix = format!("provider returned HTTP {status}: ");
-        assert_eq!(
-            error.message.strip_prefix(&prefix).unwrap(),
-            "错🙂".repeat(200)
+        assert!(error.message.contains(&format!("HTTP {status}")));
+        assert!(
+            !error.message.contains("错🙂"),
+            "SDK errors must not expose provider body"
         );
     }
 }
@@ -324,7 +324,7 @@ async fn h304_each_physical_error_response_reports_usage_or_unknown_once() {
                 .unwrap_err();
             if case == "truncated" {
                 assert_eq!(error.code, CanvasErrorCode::TransientFailure);
-                assert!(error.message.contains("reading HTTP 503"));
+                assert!(error.message.contains("HTTP 503"));
                 assert!(!error.message.contains(&server.base_url));
             }
             let reports = sink.0.lock().unwrap();
@@ -334,7 +334,9 @@ async fn h304_each_physical_error_response_reports_usage_or_unknown_once() {
                 Some(candidate.provider.id.as_str())
             );
             assert_eq!(reports[0].model_id, candidate.model.id);
-            if case == "valid" {
+            // SDK errors do not expose an off-protocol completion body on HTTP503.
+            // Report this request as unknown rather than parsing error bytes ourselves.
+            if case == "valid" && operation == CanvasOperation::Embedding {
                 assert_eq!(reports[0].usage.as_ref().unwrap().prompt_tokens, 100);
                 assert!(reports[0].raw_usage.is_some());
             } else {
@@ -517,7 +519,7 @@ async fn h304_video_error_body_wait_honors_existing_cancellation_and_timeout() {
             if cancel_request {
                 assert!(error.message.contains("Cancelled:"));
             } else {
-                assert!(error.message.contains("reading HTTP 503"));
+                assert!(error.message.contains("HTTP 503"));
             }
             server.assert_closed().await;
         }

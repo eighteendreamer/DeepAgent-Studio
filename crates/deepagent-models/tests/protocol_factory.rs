@@ -19,12 +19,19 @@ struct Capture(Arc<Mutex<Vec<TransportRequest>>>);
 impl HttpTransport for Capture {
     fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
         let requests = self.0.clone();
-        sdk_capture::runtime(
-            wire::start(WireMode::Responses)
-                .into_iter()
-                .chain([wire::delta(WireMode::Responses, "中文 🦀", 0)])
-                .chain(wire::finish(WireMode::Responses, "中文 🦀", 1))
-                .collect(),
+        sdk_capture::routed(
+            move |request| {
+                let mode = if request.url().path().ends_with("/chat/completions") {
+                    WireMode::ChatCompletions
+                } else {
+                    WireMode::Responses
+                };
+                wire::start(mode)
+                    .into_iter()
+                    .chain([wire::delta(mode, "中文 🦀", 0)])
+                    .chain(wire::finish(mode, "中文 🦀", 1))
+                    .collect()
+            },
             move |request| requests.lock().unwrap().push(sdk_capture::request(request)),
         )
     }
@@ -147,15 +154,14 @@ async fn explicit_chat_entry_uses_chat_codec_even_with_a_different_configured_ro
 }
 
 #[test]
-fn client_and_file_retry_do_not_select_protocol_streams_or_decoders() {
+fn client_does_not_select_protocol_streams_or_decoders() {
     let client = include_str!("../src/client.rs");
     let client = client
         .split("pub(crate) fn response_to_chat_completion")
         .next()
         .unwrap();
     let client = client.split("impl ModelClient {").nth(1).unwrap();
-    let files = include_str!("../src/client/files.rs");
-    for (name, source) in [("client", client), ("file retry", files)] {
+    for (name, source) in [("client", client)] {
         for owned_by_codec in [
             "ResponseAccumulator::new",
             "ChatCompletionAccumulator::new",

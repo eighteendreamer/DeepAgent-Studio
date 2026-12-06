@@ -117,9 +117,14 @@ async fn h156_explicit_tool_kind_is_preserved_on_both_client_entries_and_wire_mo
                     request.tool_choice = Some(json!({"type":"function","name":"apply_patch"}));
                 }
                 let original = request.clone();
-                let schemas = client
-                    .project_tool_schemas(&request.model, &request.tools)
-                    .unwrap();
+                let schemas = client.project_tool_schemas(&request.model, &request.tools);
+                if custom && mode == WireMode::ChatCompletions {
+                    assert!(schemas.is_err());
+                    assert!(client.stream_response(request).await.is_err());
+                    assert!(transport.0.lock().unwrap().is_empty());
+                    continue;
+                }
+                let schemas = schemas.unwrap();
                 let result = if cancel_entry {
                     client
                         .stream_response_cancelled(request, Arc::new(AtomicBool::new(false)))

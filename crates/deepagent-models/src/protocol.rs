@@ -108,10 +108,7 @@ macro_rules! decoder {
         }
     )+ };
 }
-decoder!(
-    crate::ChatCompletionAccumulator,
-    crate::messages::MessagesAccumulator
-);
+decoder!(crate::messages::MessagesAccumulator);
 
 mod chat;
 mod messages;
@@ -182,7 +179,7 @@ mod tests {
             codec_for(WireMode::ChatCompletions)
                 .project_tools(&client, &tools)
                 .unwrap(),
-            crate::chat_completions::chat_tools_to_wire(&tools)
+            crate::chat_completions::chat_tools_to_wire(&tools).unwrap()
         );
     }
 }

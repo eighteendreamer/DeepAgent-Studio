@@ -44,7 +44,7 @@ pub fn delta(mode: WireMode, text: &str, sequence: usize) -> String {
         WireMode::Responses => json!({"type":"response.output_text.delta",
             "sequence_number":sequence,"item_id":"h30-output","output_index":0,
             "content_index":0,"delta":text}),
-        WireMode::ChatCompletions => json!({"choices":[{
+        WireMode::ChatCompletions => json!({"id":"h30-chat","model":"fixture","created":1,"object":"chat.completion.chunk","choices":[{
             "index":0,"delta":{"content":text},"finish_reason":null}]}),
         WireMode::Messages => json!({"type":"content_block_delta","index":0,
             "delta":{"type":"text_delta","text":text}}),
@@ -63,8 +63,8 @@ pub fn finish(mode: WireMode, text: &str, sequence: usize) -> Vec<String> {
             "usage":{"input_tokens":9,"output_tokens":2,"total_tokens":11,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}}
         }})],
         WireMode::ChatCompletions => vec![
-            json!({"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}),
-            json!({"choices":[],"usage":{
+            json!({"id":"h30-chat","model":"fixture","created":1,"object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}),
+            json!({"id":"h30-chat","model":"fixture","created":1,"object":"chat.completion.chunk","choices":[],"usage":{
                 "prompt_tokens":9,"completion_tokens":2,"total_tokens":11}}),
         ],
         WireMode::Messages => vec![
