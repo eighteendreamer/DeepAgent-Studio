@@ -536,9 +536,6 @@ pub struct UrlCitation {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(as = async_openai::ChatCompletionResponseMessage))]
 pub struct ChatCompletionResponseMessage {
-    /// Optional reasoning returned by compatible Chat endpoints (E1).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reasoning_content: Option<String>,
     /// The contents of the message.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,

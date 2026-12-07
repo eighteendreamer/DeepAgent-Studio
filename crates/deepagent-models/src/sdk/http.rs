@@ -47,33 +47,6 @@ impl std::fmt::Debug for SdkRuntime {
 }
 
 impl SdkRuntime {
-    /// System proxy and TLS defaults, using the same guarded SDK connection pool.
-    pub fn system(timeouts: TransportTimeouts) -> Result<Self> {
-        Self::new(reqwest_sdk::Client::builder(), timeouts)
-    }
-
-    /// SDK-native non-streaming Chat. The caller owns retries and dropping this
-    /// future cancels the request; the finite deadline includes body decoding.
-    pub async fn complete_chat(
-        &self,
-        config: &ModelConfig,
-        request: async_openai::types::chat::CreateChatCompletionRequest,
-        timeout: std::time::Duration,
-    ) -> Result<async_openai::types::chat::CreateChatCompletionResponse> {
-        validate_config(config)?;
-        let context = Arc::new(Mutex::new(Attempt {
-            secret: config.api_key.clone(),
-            ..Default::default()
-        }));
-        let client = self.openai(config, context.clone());
-        tokio::time::timeout(
-            timeout.min(self.timeouts.total),
-            client.chat().create(request),
-        )
-        .await
-        .map_err(|_| errors::local(&context, "sdk_timeout", "SDK completion deadline exceeded"))?
-        .map_err(|error| errors::openai(error, &context))
-    }
     /// Replace only the SDK's HTTP executor (for host middleware or offline fixtures).
     /// Encoding, decoding, budgets and cancellation retain their existing owners.
     pub fn with_openai_executor(
@@ -140,7 +113,13 @@ impl SdkRuntime {
         request: SdkRequest,
         context: Context,
     ) -> Result<EventStream> {
-        validate_config(config)?;
+        validate_endpoint(&config.base_url)?;
+        if config.api_key.trim().is_empty()
+            || reqwest_sdk::header::HeaderValue::from_str(&format!("Bearer {}", config.api_key))
+                .is_err()
+        {
+            return Err(CoreError::invalid("invalid SDK credential header"));
+        }
         match request {
             SdkRequest::Responses(request) => {
                 let client = self.openai(config, context.clone());
@@ -258,17 +237,6 @@ impl SdkRuntime {
     }
 }
 
-fn validate_config(config: &ModelConfig) -> Result<()> {
-    validate_endpoint(&config.base_url)?;
-    if config.api_key.trim().is_empty()
-        || reqwest_sdk::header::HeaderValue::from_str(&format!("Bearer {}", config.api_key))
-            .is_err()
-    {
-        return Err(CoreError::invalid("invalid SDK credential header"));
-    }
-    Ok(())
-}
-
 fn validate_endpoint(value: &str) -> Result<()> {
     let url = url::Url::parse(value).map_err(|_| CoreError::invalid("invalid SDK API base URL"))?;
     if !matches!(url.scheme(), "http" | "https")
@@ -364,22 +332,8 @@ fn guard(
     } else {
         ERROR_LIMIT
     };
-    let declared_overflow = response
-        .content_length()
-        .is_some_and(|length| length > limit as u64);
     let response: http::Response<reqwest_sdk::Body> = response.into();
     let (parts, body) = response.into_parts();
-    if declared_overflow {
-        context.lock().unwrap().too_large = true;
-        drop(body);
-        let failure = futures::stream::once(async {
-            Err::<Vec<u8>, _>(std::io::Error::other("SDK response byte budget exceeded"))
-        });
-        return Response::from(http::Response::from_parts(
-            parts,
-            reqwest_sdk::Body::wrap_stream(failure),
-        ));
-    }
     let stream = futures::stream::try_unfold(
         (
             Response::from(http::Response::new(body)).bytes_stream(),

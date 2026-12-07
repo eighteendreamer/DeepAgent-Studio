@@ -322,3 +322,31 @@ impl FixtureAccumulator {
         self.inner.finish()
     }
 }
+
+#[test]
+fn independent_canvas_usage_helper_retains_pre_migration_contract() {
+    let input = serde_json::json!({"prompt_tokens":11,"total_tokens":11});
+    assert_eq!(
+        super::parse_chat_usage(&input),
+        Usage {
+            prompt_tokens: 11,
+            total_tokens: 11,
+            prompt_cache_miss_tokens: 11,
+            ..Default::default()
+        }
+    );
+    let input = serde_json::json!({"prompt_tokens":100,"completion_tokens":20,
+        "prompt_tokens_details":{"cached_tokens":80}, "prompt_cache_hit_tokens":70,
+        "completion_tokens_details":{"reasoning_tokens":12}});
+    assert_eq!(
+        super::parse_chat_usage(&input),
+        Usage {
+            prompt_tokens: 100,
+            completion_tokens: 20,
+            total_tokens: 120,
+            reasoning_tokens: 12,
+            prompt_cache_hit_tokens: 80,
+            prompt_cache_miss_tokens: 20
+        }
+    );
+}

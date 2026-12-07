@@ -205,7 +205,7 @@ README，三协议真实测试边界见 P2 报告。
 
 ## P3 已验证的SDK有限扩展
 
-E1有限扩展已落在同一SDK类型：thinking、assistant reasoning回传及非流式响应reasoning、cache hit/miss和两个已有
+E1有限扩展已落在同一SDK类型：thinking、assistant reasoning回传、cache hit/miss和两个已有
 中断finish。原来“缺字段”的类型/HTTP探针已改为验证字段保留，未知字段/未知finish继续拒绝。
 没有新增user_id、任意effort字符串、域名参数改写或手拼成功DTO。
 

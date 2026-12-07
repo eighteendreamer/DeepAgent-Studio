@@ -10,8 +10,6 @@ use deepagent_tools::ToolExecutionContext;
 use futures::{Stream, StreamExt};
 
 use crate::{ModelClient, WireMode};
-/// SDK-native Chat types shared with non-streaming host adapters.
-pub use async_openai::types::chat;
 pub use http::SdkRuntime;
 
 /// Already-typed protocol request. SDK serialization is the only wire encoder here.

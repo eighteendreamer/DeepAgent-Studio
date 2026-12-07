@@ -1,6 +1,6 @@
 # P3：Chat Completions SDK 生产迁移
 
-本轮范围：完整替换现有 Chat 生产请求、发送和流解码，保留 ModelClient、WireCodec、
+本轮范围：替换 Harness 的 Chat 生产请求、发送和流解码，保留 ModelClient、WireCodec、
 ModelAgent、CallUsageObserver、运行时重试、取消与工具 attempt 所有权。Messages 和管理API
 仍按 P4/P5推进，没有修改权限、沙箱、数据库模型选择或前端。
 
@@ -32,8 +32,8 @@ ModelAgent、CallUsageObserver、运行时重试、取消与工具 attempt 所�
   insufficient_system_resource保留文本及usage，均不把未完整工具交给执行器。
 - 已SDK解码的usage先交原观察者，即使后续失败也保留计费；一次usage snapshot只上报一次，
   raw_usage只保留白名单数值。SDK拒绝整个未知/畸形chunk时不再从raw JSON抢救usage。
-- parse_chat_usage改为严格SDK解码并返回Result，唯一跨crate消费者canvas已同步；embedding
-  按其input-only契约单独投影。没有为缺字段推理响应补零或恢复宽松解析。
+- Harness usage直接从SDK CompletionUsage投影；独立画布使用的parse_chat_usage保留原接口及行为。
+  Harness没有为缺字段推理响应补零或恢复宽松解析。
 
 ## SDK例外与来源
 
@@ -107,46 +107,31 @@ P4 Messages旧路径断言及P5辅助API/全局能力推断治理仍独立记录
   最终模型Clippy复查exit0。全部临时目录、构建产物及日志均置D盘。
 
 
-## 画布非流式 Chat 补齐
+## 范围修正：保留画布独立模型管理（2026-12-07）
 
-最终全局扫描发现，CanvasModelGateway 还有独立的手工 Chat JSON/HTTP/响应解析链；仅中央
-ModelClient 迁移不足以完成P3。新增红测分别复现画布接受缺少必要字段的响应、SDK非流式消息
-丢 reasoning_content。补齐后画布从 CanvasModelRequest 直接构造SDK命名消息、图片及嵌套file
-类型，经同一SdkRuntime的 Chat::create 发送并接收SDK完整响应。删除该路径原来的手拼用户
-content及choices/reasoning宽松解析；保留原画布候选/预算/账本所有权，不新建客户端协议层。
+用户明确画布不应改动。本次恢复上一提交混入的CanvasModelGateway、用量映射和相关画布
+测试夹具，删除新加的chat_sdk模块；保留原有未提交格式调整。画布继续使用自身供应商选择、
+非流式HTTP请求、响应处理和错误计费语义，不接Harness的SDK runtime。
 
-SDK E1补充非流式响应消息的可选reasoning_content；已有官方Chat合约同样适用，红测及来源
-审计登记在受控SDK补丁中。系统默认代理/TLS策略保留；Canvas原来没有外部legacy HTTP注入
-接口，不存在把自定义0.12 client静默替换的问题。run作用域共享SDK连接池，临时文件仍隔离。
+移除仅为画布新增且无人使用的非流式complete_chat/system方法、SDK类型再导出、
+project_chat_usage接口、非流式SDK response reasoning扩展及其四项专项测试。
+共享HTTP预算也恢复为此次画布接入前的版本；Harness流式SDK迁移和原有预算保持。
 
-非流式调用设整体deadline，涵盖响应体及SDK解码；drop future沿原取消链关闭连接。
-共享SDK middleware在Content-Length已声明超限时立即拒绝并关闭连接，chunked依旧逐块计数。
-画布保留HTTP状态的原候选切换规则；超限、协议畸形、非stop终止均不触发候选重发。
-usage先记录一次，再做完整文本/终止校验，length/filter/aborted不会伪装成功。
-错误响应SDK不暴露usage时记录一次用量未知，不再从HTTP503等错误体抢救成功响应字段；
-这是严格SDK边界的明确变化。错误正文不回显，状态、错误分类及安全上下文保留。
-所有正面测试producer补齐SDK必填字段，畸形负测保持原始输入。
+旧parse_chat_usage是画布已有的共享兼容接口，保留其原签名/默认值/缓存优先级；
+Harness不调用该JSON工具函数，仍只消费SDK已解码usage。新增兼容回归锁定此边界，
+不要求画布跟随Harness协议迁移。本报告前段画布相关测试记录仅为此前观察，不代表迁移范围。
 
-增补验证结果见本轮交付记录；先前158项画布初跑在已复现边界失败后停止，不计为通过。
+本次回归（日志在D:/DeepAgent-TestTemp/sdk-p3-scope；不改真实配置）：
 
+- `cargo test -p deepagent-models --features http --lib --test chat_sdk_http ...`：
+  277项模型库单测及13项Chat HTTP专项全部通过，新增画布旧用量接口兼容回归包含在内。
+- `cargo test -p deepagent-runtime --test chat_sdk --test responses_sdk ...`：10通过。
+- `cargo test -p deepagent-app-core --features keychain,web --lib call_usage::tests::chat_ ...`：7通过。
+- 恢复后`canvas::`整组：229通过、1失败、10忽略。唯一失败是原有
+  h167_chunked_image_overflow_refuses_before_eof，在高并发回归时5秒截止触发；
+  不改代码、单项`--test-threads=1`复测1通过（1.01秒）。保留整组首次失败事实，不宣称整组全绿。
+- SDK来源审计通过并重建受控补丁；修改的模型文件rustfmt及暂存diff检查通过。
+- 与bae39fac之前版本对比，全部画布生产代码及配套测试的暂存内容逐文件一致；原有未提交
+  Canvas格式调整保持原样。没有重启桌面，未重跑完整workspace或Tauri交互验收。
 
-最终增补实测（同一D盘构建目录，无真实配置写入）：
-
-- `cargo test -p deepagent-models --features http --test chat_sdk_http ...`：17通过。
-  非流式4项覆盖响应reasoning保留、标准请求字段、单次错误/畸形拒绝、整体deadline与连接释放。
-- `cargo test -p deepagent-app-core --features keychain,web --lib canvas::canvas_model_gateway ...`：
-  149通过、10既有忽略、0失败；包含新增畸形envelope及不完整终止先记账的回归。
-- `cargo test -p deepagent-app-core --features keychain,web --test canvas_scenario_binding_audit
-  --test canvas_provider_transaction_tests ...`：29通过、1既有忽略、0失败。
-- 最终模型crate全量重跑：489通过、1既有Messages端点失败、8忽略；没有新增失败。
-- 最终模型Clippy所有target（`--no-deps -- -D warnings`）通过；本轮修改文件专项格式检查通过。
-  SDK来源审计重新通过，生成更新补丁。补丁文件中的单空格空行是unified diff上下文，保留其合法格式；
-  除`.patch`外的暂存diff空白检查通过。
-
-- 最终 `cargo test --workspace --lib --offline --target x86_64-pc-windows-msvc --no-fail-fast
-  -j 2 sdk_`：26通过、0失败。比初次24项新增两项真实画布SDK回归；这是SDK筛选的库测试，
-  不代表整个workspace无筛选测试或Tauri桌面验收。
-
-- 最终Runtime Chat/Responses两组10项、AppCore原有Chat计费/中断/持久化7项复测全部通过。
-- 最终P0脚本复跑23项通过、exit0（18 HTTP、3类型、2生产迁移）。所有最终代码已固定后再执行，
-  没有以旧结果替代新增画布/共享middleware变更的复验。
+本次不改真实模型配置、数据库、权限或桌面UI。

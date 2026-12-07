@@ -73,7 +73,7 @@ fn serve(stream: &mut TcpStream) -> std::io::Result<Observed> {
     } else if route.starts_with("post /v1/video/status ") {
         r#"{"status":"Succeed","results":{"videos":[{"url":"http://127.0.0.1:1/synthetic-not-fetched.mp4"}]}}"#
     } else {
-        r#"{"id":"transaction","object":"chat.completion","created":1,"model":"fixture","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"H290 accepted"}}],"data":[{"id":"model"}]}"#
+        r#"{"choices":[{"message":{"content":"H290 accepted"}}],"data":[{"id":"model"}]}"#
     };
     write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body)?;
     Ok(Observed {

@@ -226,14 +226,44 @@ pub(crate) fn chat_tools_to_wire(tools: &[ToolSchema]) -> Result<Vec<serde_json:
         .map(|tool| Ok(serde_json::to_value(tool)?))
         .collect()
 }
-/// Strict SDK usage decoder for non-stream consumers. Inference receives typed usage directly.
-pub fn parse_chat_usage(value: &serde_json::Value) -> Result<Usage> {
-    let typed: sdk::CompletionUsage = serde_json::from_value(value.clone())
-        .map_err(|_| CoreError::invalid("invalid SDK Chat usage"))?;
-    accumulator::project_usage(&typed)
-}
-
-/// Shared semantic projection for SDK-decoded streaming and complete responses.
-pub fn project_chat_usage(value: &sdk::CompletionUsage) -> Result<Usage> {
-    accumulator::project_usage(value)
+/// Compatibility utility for the independent Canvas provider adapter.
+/// Harness inference receives SDK-decoded CompletionUsage and never calls this parser.
+pub fn parse_chat_usage(value: &serde_json::Value) -> Usage {
+    let prompt_tokens = value
+        .get("prompt_tokens")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0) as u32;
+    let cache_hit = value
+        .get("prompt_tokens_details")
+        .and_then(|details| details.get("cached_tokens"))
+        .or_else(|| value.get("prompt_cache_hit_tokens"))
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0) as u32;
+    let cache_miss = value
+        .get("prompt_cache_miss_tokens")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or_else(|| prompt_tokens.saturating_sub(cache_hit) as u64)
+        as u32;
+    let completion_tokens = value
+        .get("completion_tokens")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0) as u32;
+    Usage {
+        // DeepSeek reports prompt_tokens as the complete input, including
+        // cached input. Cache hit/miss are separate accounting dimensions and
+        // must not be subtracted from the context-window measurement.
+        prompt_tokens,
+        completion_tokens,
+        reasoning_tokens: value
+            .get("completion_tokens_details")
+            .and_then(|details| details.get("reasoning_tokens"))
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0) as u32,
+        total_tokens: value
+            .get("total_tokens")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or((prompt_tokens + completion_tokens) as u64) as u32,
+        prompt_cache_hit_tokens: cache_hit,
+        prompt_cache_miss_tokens: cache_miss,
+    }
 }

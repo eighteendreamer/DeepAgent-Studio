@@ -108,8 +108,7 @@ impl Fixture {
                     } else {
                         (
                             "200 OK",
-                            json!({"id":"scenario", "object":"chat.completion", "created":1,"model":model,
-                                "choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":format!("ok:{model}")}}]}),
+                            json!({"choices":[{"message":{"content":format!("ok:{model}")}}]}),
                         )
                     };
                     let speech = path.starts_with("POST /v1/audio/speech ") && status == "200 OK";

@@ -69,18 +69,7 @@ pub(crate) fn parse_usage(
                         u32::try_from(value.as_u64()?).ok()?;
                     }
                 }
-                let usage = if kind == CanvasRequestKind::Embeddings {
-                    Usage {
-                        prompt_tokens: prompt,
-                        completion_tokens: completion,
-                        total_tokens: count("total_tokens")?,
-                        reasoning_tokens: 0,
-                        prompt_cache_hit_tokens: 0,
-                        prompt_cache_miss_tokens: prompt,
-                    }
-                } else {
-                    parse_chat_usage(&raw).ok()?
-                };
+                let usage = parse_chat_usage(&raw);
                 (usage.total_tokens == prompt.checked_add(completion)?
                     && usage.prompt_cache_hit_tokens <= prompt
                     && usage.reasoning_tokens <= completion
