@@ -114,10 +114,10 @@ async fn complete_catalog_metadata_retains_both_capacity_fields() {
 }
 
 #[tokio::test]
-async fn absent_metadata_keeps_existing_fallbacks() {
+async fn absent_metadata_uses_the_same_conservative_budget_for_every_identity() {
     let known = observe("deepseek-flash", None, None).await;
-    assert_eq!(known.context_window, 1_000_000);
-    assert_eq!(known.max_output_tokens, 384_000);
+    assert_eq!(known.context_window, 128_000);
+    assert_eq!(known.max_output_tokens, 32_000);
     let unknown = observe("audit-capacity-model", None, None).await;
     assert_eq!(unknown.context_window, 128_000);
     assert_eq!(unknown.max_output_tokens, 32_000);

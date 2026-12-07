@@ -35,7 +35,6 @@ mod remote_environment_tests {
             None,
             None,
             "",
-            None,
             false,
             &mut |_| {},
             true,
@@ -118,7 +117,6 @@ pub(crate) fn build_system_manifest_with_permissions(
         user_language,
         permission_rules,
         "",
-        None,
         true,
         &mut |_| {},
         false,
@@ -139,7 +137,6 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
     user_language: Option<&str>,
     permission_rules: Option<&PermissionRules>,
     custom_instructions: &str,
-    model_calibration: Option<String>,
     workspace_context_earned: bool,
     observe_phase: &mut dyn FnMut(&'static str),
     remote_execution: bool,
@@ -180,18 +177,7 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
     let style_prefix = output_style_block
         .map(|block| format!("{block}\n\n"))
         .unwrap_or_default();
-    // Per-model calibration sits inside the cacheable static prefix (before
-    // the dynamic boundary), matching Tianshu: the block is stable per model,
-    // and switching models restarts the snapshot series instead of silently
-    // rewriting the past.
-    let base = match model_calibration.as_deref() {
-        Some(calibration) if !calibration.trim().is_empty() => format!(
-            "{}\n\n{}",
-            crate::system_prompt::system_prompt_base(),
-            calibration.trim()
-        ),
-        _ => crate::system_prompt::system_prompt_base().to_owned(),
-    };
+    let base = crate::system_prompt::system_prompt_base();
     let mut assembler = ContextAssembler::new(root)
         .push(
             ContextSourceKind::System,

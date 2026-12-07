@@ -26,12 +26,11 @@ pub struct ModelInfo {
     /// Owner (e.g. `"deepseek"`).
     #[serde(default)]
     pub owned_by: String,
-    /// Optional future provider metadata. DeepSeek's current `/models` response
-    /// does not include this, but keeping the field here lets live metadata win
-    /// automatically if the endpoint is expanded later.
+    /// Optional provider-declared capacity. Missing values remain unknown in
+    /// the catalog; local budgeting fallbacks belong to the capability layer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u64>,
-    /// Optional future provider metadata for max completion/output tokens.
+    /// Optional provider metadata for max completion/output tokens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_output_tokens: Option<u64>,
     /// Provider-declared input types. Missing is unknown; an explicit empty
@@ -56,46 +55,6 @@ pub struct ModelEffortMetadata {
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct ModelsResponse {
     pub(crate) data: Vec<ModelInfo>,
-}
-
-fn model_id_tokens(model_id: &str) -> Vec<String> {
-    model_id
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|part| !part.is_empty())
-        .map(|part| part.to_ascii_lowercase())
-        .collect()
-}
-
-pub(crate) fn looks_like_chat_model_id(model_id: &str) -> bool {
-    let tokens = model_id_tokens(model_id);
-    has_any_token(
-        &tokens,
-        &[
-            "chat", "flash", "mini", "small", "lite", "base", "general", "default",
-        ],
-    )
-}
-
-pub(crate) fn looks_like_reasoner_model_id(model_id: &str) -> bool {
-    let tokens = model_id_tokens(model_id);
-    has_any_token(
-        &tokens,
-        &[
-            "reason", "reasoner", "think", "thinking", "pro", "deep", "r1", "r2", "o1", "o3",
-        ],
-    )
-}
-
-pub(crate) fn looks_like_high_context_model_id(model_id: &str) -> bool {
-    let lower = model_id.to_ascii_lowercase();
-    lower.contains("deepseek")
-        && (looks_like_chat_model_id(model_id) || looks_like_reasoner_model_id(model_id))
-}
-
-fn has_any_token(tokens: &[String], needles: &[&str]) -> bool {
-    needles
-        .iter()
-        .any(|needle| tokens.iter().any(|token| token == needle))
 }
 
 /// Lists models without assigning roles or selecting a default.

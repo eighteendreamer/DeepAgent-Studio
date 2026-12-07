@@ -2,8 +2,8 @@
 //!
 //! Configured protocol adapters preserve the existing history, usage, observation and
 //! cancellation contracts. Responses and Chat construct SDK requests and consume
-//! SDK-decoded events; the SDK owns HTTP/SSE. Messages retains its legacy codec until
-//! P4. Tests inject SDK HTTP fixtures rather than a second inference transport.
+//! SDK-decoded events; Messages uses the Anthropic SDK. SDKs own HTTP/SSE and
+//! wire decoding. Tests inject SDK HTTP fixtures rather than a second inference transport.
 
 #[cfg(test)]
 #[path = "../tests/support/metadata.rs"]

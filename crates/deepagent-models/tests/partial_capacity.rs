@@ -25,12 +25,8 @@ impl HttpTransport for Recorder {
         })
     }
 
-    async fn stream(&self, request: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
-        self.0
-            .lock()
-            .unwrap()
-            .push(serde_json::from_str(&request.body)?);
-        Err(CoreError::other("h296 synthetic dispatch"))
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("partial capacities must be observed through the SDK HTTP boundary")
     }
 }
 
@@ -48,7 +44,7 @@ fn config(model: &str, context: Option<u64>, output: Option<u64>, mode: WireMode
 #[tokio::test]
 async fn h296_partial_capacities_bound_wire_without_inventing_request_defaults() {
     for (model, base_window, base_output) in [
-        ("deepseek-flash", 1_000_000, 384_000),
+        ("deepseek-flash", 128_000, 32_000),
         ("audit-capacity-model", 128_000, 32_000),
     ] {
         for context in [None, Some(32_768)] {

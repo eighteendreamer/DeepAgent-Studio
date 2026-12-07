@@ -2282,13 +2282,14 @@ mod tests {
 
     #[async_trait::async_trait]
     impl HttpTransport for RecordingTransport {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::test_sequence::sink(sink);
-            *self.last_body.lock().unwrap() = Some(request.body);
-            sink.on_event(r#"{"type":"response.output_text.delta","delta":"dynamic reply"}"#)?;
-            sink.on_event(r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#)?;
-            Ok(())
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            let body = self.last_body.clone();
+            crate::sdk_http_fixture::success(move |request| {
+                *body.lock().unwrap() = Some(crate::sdk_http_fixture::body(request).to_string());
+            })
+        }
+        async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+            panic!("recorded requests must pass through SDK HTTP")
         }
     }
 
@@ -2606,8 +2607,8 @@ mod tests {
 
     pub(super) fn discovery_transport() -> Arc<dyn HttpTransport> {
         let body = r#"{"object":"list","data":[
-            {"id":"deepseek-v4-flash","object":"model","owned_by":"deepseek"},
-            {"id":"deepseek-v4-pro","object":"model","owned_by":"deepseek"}
+            {"id":"deepseek-v4-flash","object":"model","owned_by":"deepseek","effort":{"supported_levels":["none","low","medium","high","max"]}},
+            {"id":"deepseek-v4-pro","object":"model","owned_by":"deepseek","effort":{"supported_levels":["none","low","medium","high","max"]}}
         ]}"#;
         Arc::new(MockTransport::with_get_json(body))
     }
@@ -3630,7 +3631,7 @@ mod tests {
         for (effort, expected_wire) in [
             (ReasoningEffort::None, "none"),
             (ReasoningEffort::Low, "low"),
-            (ReasoningEffort::Medium, "high"),
+            (ReasoningEffort::Medium, "medium"),
             (ReasoningEffort::High, "high"),
             (ReasoningEffort::Max, "max"),
         ] {

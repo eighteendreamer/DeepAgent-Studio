@@ -11,6 +11,41 @@ use deepagent_models::transport::{HttpTransport, MockTransport};
 use deepagent_persistence::harness_registry::HarnessProvider;
 use deepagent_persistence::Database;
 
+#[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
+mod sdk_fixture;
+
+#[allow(dead_code)]
+#[path = "../../../tests/sdk-protocol-p0/tests/support/http_fixture.rs"]
+mod http_fixture;
+
+struct LoopbackTransport;
+#[async_trait::async_trait]
+impl HttpTransport for LoopbackTransport {
+    fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
+        deepagent_models::sdk::SdkRuntime::new(
+            reqwest_sdk::Client::builder().no_proxy(),
+            Default::default(),
+        )
+    }
+
+    async fn stream(
+        &self,
+        _: deepagent_models::TransportRequest,
+        _: &mut dyn deepagent_models::transport::EventSink,
+    ) -> deepagent_core::Result<()> {
+        panic!("catalog must execute through SDK HTTP")
+    }
+}
+
+fn json_response(status: u16, body: String) -> reqwest_sdk::Response {
+    http::Response::builder()
+        .status(status)
+        .header("content-type", "application/json")
+        .body(body)
+        .unwrap()
+        .into()
+}
+
 fn service_with_models_response(body: &str) -> (HarnessModelService, Arc<MemorySecretStore>) {
     let db = Arc::new(Database::open_in_memory().unwrap());
     let secrets = Arc::new(MemorySecretStore::new());
@@ -32,20 +67,28 @@ async fn onboarding_authenticates_both_builtin_routes_without_configuring_chat()
             panic!("onboarding must not send inference");
         }
 
-        async fn get_json(&self, url: &str, key: &str) -> deepagent_core::Result<String> {
-            if key == "fixture-rejected-key" {
-                return Err(deepagent_core::error::CoreError::other(format!(
-                    "401: rejected {key}"
-                )));
-            }
-            Ok(match (url, key) {
-                ("https://api.layso.ai/v1/models", "fixture-layso-key") => {
-                    r#"{"data":[{"id":"fixture-model"}]}"#
-                }
-                ("https://api.deepseek.com/models", "fixture-deepseek-key") => r#"{"data":[]}"#,
-                _ => panic!("unexpected provider or credential"),
-            }
-            .into())
+        fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
+            sdk_fixture::routed_response(
+                |request| {
+                    assert_eq!(request.method(), "GET");
+                    let key = request.headers()["authorization"].to_str().unwrap();
+                    if key == "Bearer fixture-rejected-key" {
+                        return json_response(401, r#"{"error":{"message":"rejected fixture-rejected-key","type":"authentication_error","code":"invalid_api_key"}}"#.into());
+                    }
+                    let body = match (request.url().as_str(), key) {
+                        ("https://api.layso.ai/v1/models", "Bearer fixture-layso-key") => {
+                            r#"{"data":[{"id":"fixture-model"}]}"#
+                        }
+                        ("https://api.deepseek.com/models", "Bearer fixture-deepseek-key") => {
+                            r#"{"data":[]}"#
+                        }
+                        _ => panic!("unexpected provider or credential"),
+                    };
+                    json_response(200, body.into())
+                },
+                |_| {},
+                Default::default(),
+            )
         }
     }
 
@@ -101,64 +144,35 @@ async fn onboarding_rejects_a_success_body_without_a_model_listing() {
 }
 
 #[tokio::test]
-async fn h025_messages_discovery_uses_versioned_base_without_resource_path_in_settings() {
-    struct EndpointTransport(String);
-    #[async_trait::async_trait]
-    impl HttpTransport for EndpointTransport {
-        async fn stream(
-            &self,
-            _: deepagent_models::TransportRequest,
-            _: &mut dyn deepagent_models::transport::EventSink,
-        ) -> deepagent_core::Result<()> {
-            panic!("discovery must not invoke inference");
-        }
-
-        async fn get_json(&self, url: &str, key: &str) -> deepagent_core::Result<String> {
-            assert_eq!(url, self.0);
-            assert_eq!(key, "synthetic");
-            Ok(r#"{"data":[{"id":"fixture"}]}"#.into())
-        }
-
-        async fn get_json_authenticated(
-            &self,
-            url: &str,
-            key: &str,
-            auth: deepagent_models::TransportAuth,
-        ) -> deepagent_core::Result<String> {
-            assert_eq!(auth, deepagent_models::TransportAuth::Messages);
-            self.get_json(url, key).await
-        }
-    }
+async fn messages_discovery_preserves_deployment_prefix_and_sdk_authentication() {
     for (base, expected) in [
-        (
-            "https://provider.test/anthropic",
-            "https://provider.test/anthropic/v1/models",
-        ),
-        (
-            "https://provider.test/anthropic/v1/",
-            "https://provider.test/anthropic/v1/models",
-        ),
-        (
-            "https://api.deepseek.com/anthropic",
-            "https://api.deepseek.com/models",
-        ),
-        (
-            "https://api.deepseek.com/anthropic/v1/",
-            "https://api.deepseek.com/models",
-        ),
+        ("/anthropic", "/anthropic/v1/models"),
+        ("/anthropic/v1/", "/anthropic/v1/models"),
+        ("", "/v1/models"),
+        ("/v1/", "/v1/models"),
     ] {
+        let server = http_fixture::Fixture::start(http_fixture::Reply::json(200, serde_json::json!({
+            "data":[{"id":"fixture","type":"model","display_name":"Fixture","created_at":"2026-01-01T00:00:00Z"}],
+            "has_more":false,"first_id":"fixture","last_id":"fixture"
+        }))).await;
+        let base = format!("{}{base}", server.url);
         let service = HarnessModelService::new(
             Arc::new(Database::open_in_memory().unwrap()),
             Arc::new(MemorySecretStore::new()),
-            Arc::new(EndpointTransport(expected.into())),
+            Arc::new(LoopbackTransport),
         );
         let mut provider = input("messages", Some("synthetic"));
         provider.protocol = "messages".into();
-        provider.model_url = base.into();
+        provider.model_url = base.clone();
         service.save_provider(provider).unwrap();
         let models = service.fetch_models("messages").await.unwrap();
         assert_eq!(models.len(), 1);
         assert_eq!(models[0].model_name, "fixture");
+        let requests = server.requests();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].line, format!("GET {expected} HTTP/1.1"));
+        assert_eq!(requests[0].headers["x-api-key"], "synthetic");
+        assert_eq!(requests[0].headers["anthropic-version"], "2023-06-01");
         assert_eq!(
             service
                 .list_providers()
@@ -422,16 +436,25 @@ fn fetched_models_are_stored_inactive_under_their_provider() {
     assert!(service.active_models().unwrap().is_empty());
 }
 
-#[test]
-fn messages_discovery_uses_128k_when_the_provider_omits_the_ceiling() {
-    let (service, _) = service_with_models_response(
-        r#"{"data":[{"id":"claude-opus-5-5"},{"id":"declared","max_output_tokens":131072}]}"#,
+#[tokio::test]
+async fn messages_discovery_uses_128k_when_the_provider_omits_the_ceiling() {
+    let body = r#"{"data":[{"id":"claude-opus-5-5","type":"model","display_name":"Claude","created_at":"2026-01-01T00:00:00Z"},{"id":"declared","type":"model","display_name":"Declared","created_at":"2026-01-01T00:00:00Z","max_output_tokens":131072}],"has_more":false,"first_id":"claude-opus-5-5","last_id":"declared"}"#;
+    let server = http_fixture::Fixture::start(http_fixture::Reply::json(
+        200,
+        serde_json::from_str(body).unwrap(),
+    ))
+    .await;
+    let service = HarnessModelService::new(
+        Arc::new(Database::open_in_memory().unwrap()),
+        Arc::new(MemorySecretStore::new()),
+        Arc::new(LoopbackTransport),
     );
     let mut provider = input("third-party", Some("synthetic"));
     provider.protocol = "messages".into();
+    provider.model_url = server.url.clone();
     service.save_provider(provider).unwrap();
 
-    let models = futures_block_on(service.fetch_models("third-party")).unwrap();
+    let models = service.fetch_models("third-party").await.unwrap();
     let ceiling = |name| {
         models
             .iter()
@@ -677,7 +700,7 @@ fn active_model_thinking_uses_the_registry_contract_before_legacy_effort() {
 }
 
 #[test]
-fn models_without_reasoning_declarations_receive_explicit_user_controls() {
+fn models_without_reasoning_declarations_do_not_invent_controls_or_defaults() {
     let (service, _) = service_with_models_response("{\"data\":[{\"id\":\"unknown-model\"}]}");
     service
         .save_provider(input("alpha", Some("test-key")))
@@ -687,13 +710,81 @@ fn models_without_reasoning_declarations_receive_explicit_user_controls() {
         .set_model_active("alpha", "unknown-model", true)
         .unwrap();
     let view = service.active_models().unwrap().remove(0);
-    assert_eq!(view.thinking_levels, ["low", "medium", "high", "max"]);
+    assert!(view.thinking_levels.is_empty());
     assert!(
         !view.thinking_disable,
         "missing metadata must not promise thinking can be disabled"
     );
     assert_eq!(view.reasoning_effort, None);
-    assert_eq!(view.default_reasoning_effort.as_deref(), Some("high"));
+    assert_eq!(view.default_reasoning_effort, None);
+}
+
+#[test]
+fn explicit_model_policy_survives_database_reopen_and_catalog_refresh() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("policy.sqlite");
+    let secrets = Arc::new(MemorySecretStore::new());
+    let transport = Arc::new(MockTransport::with_get_json(
+        r#"{"data":[{"id":"deepseek-flash","context_window":64000,"max_output_tokens":4096,"effort":{"supported_levels":["low","high"],"default_level":"low"}}]}"#,
+    ));
+    let original = {
+        let db = Arc::new(Database::open(&path).unwrap());
+        let service = HarnessModelService::new(db.clone(), secrets.clone(), transport.clone());
+        service
+            .save_provider(input("alpha", Some("synthetic")))
+            .unwrap();
+        let fetched = futures_block_on(service.fetch_models("alpha")).unwrap();
+        assert_eq!(fetched[0].thinking_levels, ["low", "high"]);
+        assert_eq!(
+            fetched[0].effective_default_reasoning_effort,
+            Some(deepagent_models::thinking::ThinkingLevel::Low)
+        );
+        service
+            .set_model_active("alpha", "deepseek-flash", true)
+            .unwrap();
+        // A user's explicit map takes precedence over the discovered catalog.
+        service
+            .save_model(HarnessModelInput {
+                provider_id: "alpha".into(),
+                model_name: "deepseek-flash".into(),
+                display_name: "Saved".into(),
+                protocol: None,
+                context_window: 8192,
+                output_limit: 2048,
+                reasoning_efforts: Some(
+                    serde_json::from_value(
+                        serde_json::json!({"off":null,"low":"low","high":"high"}),
+                    )
+                    .unwrap(),
+                ),
+                default_reasoning_effort: Some(deepagent_models::thinking::ThinkingLevel::Low),
+                thinking_format: Some(deepagent_models::thinking::ThinkingFormat::Enabled),
+            })
+            .unwrap();
+        db.list_harness_models("alpha").unwrap().remove(0)
+    };
+    let db = Arc::new(Database::open(&path).unwrap());
+    let service = HarnessModelService::new(db.clone(), secrets, transport);
+    futures_block_on(service.fetch_models("alpha")).unwrap();
+    assert_eq!(db.list_harness_models("alpha").unwrap(), [original]);
+    let route = deepagent_app_core::harness_model_resolver::resolve_active_model(
+        &db,
+        "alpha",
+        "deepseek-flash",
+    )
+    .unwrap();
+    assert_eq!(route.capability.context_window, 8192);
+    assert_eq!(route.capability.max_output_tokens, 2048);
+    assert_eq!(
+        route.capability.resolve_reasoning_effort(None).unwrap(),
+        Some(deepagent_models::ReasoningEffort::Low)
+    );
+    let thinking = route.capability.thinking.unwrap();
+    assert_eq!(
+        thinking.thinking_format,
+        deepagent_models::thinking::ThinkingFormat::Enabled
+    );
+    assert!(thinking.allows(deepagent_models::thinking::ThinkingLevel::Off));
 }
 
 #[test]

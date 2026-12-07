@@ -63,13 +63,8 @@ impl HttpTransport for Capture {
         unreachable!("no discovery is required for a declared model")
     }
 
-    async fn stream(&self, request: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
-        self.0
-            .lock()
-            .unwrap()
-            .push(serde_json::from_str(&request.body)?);
-        // No response is needed to inspect the request at this boundary.
-        Err(deepagent_core::error::CoreError::other("capture complete"))
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("thinking declarations must be observed through the SDK HTTP boundary")
     }
 }
 
@@ -297,7 +292,8 @@ async fn provider_defaults_ignore_global_fallback_and_match_the_wire_on_all_prot
             let mut capability = ModelCapabilityResolver::new().resolve_model_id("declared-model");
             capability.thinking = Some(
                 ThinkingCapabilities::from_registry_json(&if declared_default {
-                    json!({"reasoning_efforts":{"low":"low"}})
+                    json!({"reasoning_efforts":{"low":"low"},"reasoning_default":"low",
+                        "thinking_format":if mode == WireMode::Messages { "adaptive" } else { "effort_only" }})
                 } else {
                     json!({"reasoning_efforts":false})
                 })
@@ -375,7 +371,7 @@ fn thinking_declaration_rejects_empty_null_and_invalid_maps() {
 }
 
 #[tokio::test]
-async fn h029_discovered_deepseek_efforts_keep_the_route_alias_on_the_wire() {
+async fn discovered_efforts_reject_undeclared_aliases_before_http() {
     use deepagent_models::thinking::ThinkingLevel;
 
     let base_url = "https://api.deepseek.com";
@@ -392,13 +388,9 @@ async fn h029_discovered_deepseek_efforts_keep_the_route_alias_on_the_wire() {
     .unwrap();
     assert_eq!(
         thinking.distinct_levels(),
-        [
-            ThinkingLevel::Off,
-            ThinkingLevel::Low,
-            ThinkingLevel::High,
-            ThinkingLevel::Max
-        ]
+        [ThinkingLevel::Low, ThinkingLevel::High, ThinkingLevel::Max]
     );
+    assert_eq!(thinking.default_effort, Some(ThinkingLevel::High));
     capability.thinking = Some(thinking);
     let client = ModelClient::new(
         transport.clone(),
@@ -414,23 +406,27 @@ async fn h029_discovered_deepseek_efforts_keep_the_route_alias_on_the_wire() {
     let request = ResponseRequest::new(model, vec![Message::user("fixture")])
         .with_reasoning_effort(ReasoningEffort::Medium);
     let result = client.stream_response(request).await;
+    assert!(result
+        .unwrap_err()
+        .to_string()
+        .contains("does not support reasoning effort"));
+    assert!(transport.requests().is_empty());
+    let request = ResponseRequest::new(model, vec![Message::user("fixture")])
+        .with_reasoning_effort(ReasoningEffort::Low);
+    let result = client.stream_response(request).await;
     let bodies = transport.requests();
     assert_eq!(bodies.len(), 1, "{result:?}");
-    assert_eq!(bodies[0]["reasoning"]["effort"], "high");
+    assert_eq!(bodies[0]["reasoning"]["effort"], "low");
 }
 
 #[tokio::test]
 async fn h029_user_choices_reach_each_protocol_without_provider_default() {
-    for (model, mode, expected_format, expected_max) in [
-        ("deepseek-flash", WireMode::Responses, None, "max"),
-        (
-            "deepseek-flash",
-            WireMode::ChatCompletions,
-            Some("enabled"),
-            "max",
-        ),
-        ("gpt-6.2-sol", WireMode::Responses, None, "max"),
-        ("grok-4.7", WireMode::Responses, None, "xhigh"),
+    for (model, mode, format) in [
+        ("deepseek-flash", WireMode::Responses, "effort_only"),
+        ("deepseek-flash", WireMode::ChatCompletions, "enabled"),
+        ("gpt-6.2-sol", WireMode::Responses, "effort_only"),
+        ("grok-4.7", WireMode::Responses, "effort_only"),
+        ("custom", WireMode::Messages, "adaptive"),
     ] {
         for requested in [
             None,
@@ -440,8 +436,16 @@ async fn h029_user_choices_reach_each_protocol_without_provider_default() {
             let transport = Arc::new(Capture::new(mode).await);
             let mut capability = ModelCapabilityResolver::new().resolve_model_id(model);
             capability.thinking = Some(
-                ThinkingCapabilities::for_route("https://gateway.test/v1", model, mode, &json!({}))
-                    .unwrap(),
+                ThinkingCapabilities::for_route(
+                    "https://gateway.test/v1",
+                    model,
+                    mode,
+                    &json!({
+                        "reasoning_efforts":{"off":null,"low":"low","max":"max"},
+                        "thinking_format":format
+                    }),
+                )
+                .unwrap(),
             );
             let client = ModelClient::new(
                 transport.clone(),
@@ -461,45 +465,31 @@ async fn h029_user_choices_reach_each_protocol_without_provider_default() {
             request.reasoning_effort = requested;
             let result = client.stream_response(request).await;
             let bodies = transport.requests();
-            if model.starts_with("gpt-") && requested == Some(ReasoningEffort::None) {
-                assert!(result
-                    .unwrap_err()
-                    .to_string()
-                    .contains("does not support reasoning effort"));
-                assert!(bodies.is_empty(), "cannot invent off without a declaration");
-                continue;
-            }
-            assert_eq!(bodies.len(), 1, "{model} {mode:?} {requested:?}");
+            assert_eq!(
+                bodies.len(),
+                1,
+                "{model} {mode:?} {requested:?}: {result:?}"
+            );
             let body = &bodies[0];
             let effort = match mode {
                 WireMode::Responses => &body["reasoning"]["effort"],
                 WireMode::ChatCompletions => &body["reasoning_effort"],
                 WireMode::Messages => &body["output_config"]["effort"],
             };
-            let coerced_low = model.starts_with("grok-") || model.starts_with("claude-");
-            let off = requested == Some(ReasoningEffort::None) && !coerced_low;
-            if off && mode == WireMode::Messages {
-                assert!(effort.is_null());
-                assert_eq!(body["thinking"]["type"], "disabled");
-            } else {
-                let expected = if off {
-                    "none"
-                } else if requested == Some(ReasoningEffort::None) {
-                    "low"
-                } else if requested == Some(ReasoningEffort::Max) {
-                    expected_max
+            assert_eq!(
+                effort,
+                &if requested == Some(ReasoningEffort::Max) {
+                    json!("max")
                 } else {
-                    "high"
-                };
-                assert_eq!(effort, expected, "{model} {mode:?} {requested:?}");
-                if let Some(format) = expected_format {
-                    assert_eq!(
-                        body["thinking"]["type"],
-                        if off { "disabled" } else { format }
-                    );
-                } else {
-                    assert!(body.get("thinking").is_none());
+                    Value::Null
                 }
+            );
+            if requested == Some(ReasoningEffort::None) && format != "effort_only" {
+                assert_eq!(body["thinking"]["type"], "disabled");
+            } else if requested.is_some() && format != "effort_only" {
+                assert_eq!(body["thinking"]["type"], format);
+            } else {
+                assert!(body.get("thinking").is_none());
             }
         }
     }

@@ -40,7 +40,6 @@ pub mod attachment_service;
 pub mod builtin_resources;
 mod call_usage;
 mod canvas;
-pub(crate) mod model_calibration;
 pub use canvas::canvas_artifact_service;
 pub use canvas::canvas_artifact_uploads;
 pub use canvas::canvas_documents;

@@ -7,7 +7,7 @@ fn service(db: Arc<Database>, secrets: Arc<MemorySecretStore>) -> SettingsServic
     SettingsService::new(
         db,
         Arc::new(MockTransport::with_get_json(
-            r#"{"data":[{"id":"deepseek-flash"},{"id":"deepseek-v4-pro"}]}"#,
+            r#"{"data":[{"id":"deepseek-flash","effort":{"supported_levels":["low","medium","high","max"]}},{"id":"deepseek-v4-pro"}]}"#,
         )),
         secrets,
     )

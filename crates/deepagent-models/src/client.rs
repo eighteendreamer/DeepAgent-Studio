@@ -1765,7 +1765,7 @@ mod tests {
         assert_eq!(capability.max_output_tokens, 8_000);
         assert_eq!(
             client.capability("deepseek-v4-flash").context_window,
-            1_000_000
+            128_000
         );
     }
 

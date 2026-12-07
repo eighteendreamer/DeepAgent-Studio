@@ -276,7 +276,7 @@ mod tests {
         let settings = SettingsService::new(
             db.clone(),
             Arc::new(MockTransport::with_get_json(
-                r#"{"data":[{"id":"deepseek-flash"}]}"#,
+                r#"{"data":[{"id":"deepseek-flash","effort":{"supported_levels":["none","low","high"]}}]}"#,
             )),
             Arc::new(MemorySecretStore::new()),
         );

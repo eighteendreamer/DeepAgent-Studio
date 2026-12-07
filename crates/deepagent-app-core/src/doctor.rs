@@ -6,7 +6,6 @@
 
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
 
 use deepagent_core::error::{CoreError, Result};
 use deepagent_persistence::Database;
@@ -88,9 +87,11 @@ pub async fn run_diagnostics(
     workspace_root: &Path,
     app_data_dir: &Path,
 ) -> Vec<DiagnosticResult> {
-    let mut results = Vec::with_capacity(7);
+    let mut results = Vec::with_capacity(6);
+    // The selected provider's SDK /models request also checks connectivity,
+    // including configured HTTP proxy/TLS policy. A fixed-host TCP probe would
+    // diagnose another service and bypass that policy.
     results.push(check_api_key(settings).await);
-    results.push(check_network().await);
     results.push(check_web_search(settings));
     results.push(check_git());
     results.push(check_workspace_permissions(workspace_root));
@@ -208,27 +209,6 @@ fn sanitize_diagnostic_error(error: &CoreError, configured_key: &str) -> String 
         sanitized.push('…');
     }
     sanitized
-}
-
-async fn check_network() -> DiagnosticResult {
-    let connect = tokio::time::timeout(
-        Duration::from_secs(5),
-        tokio::net::TcpStream::connect(("api.deepseek.com", 443)),
-    )
-    .await;
-    match connect {
-        Ok(Ok(_)) => DiagnosticResult::ok("Network", "api.deepseek.com:443 is reachable"),
-        Ok(Err(e)) => DiagnosticResult::error(
-            "Network",
-            format!("could not connect to api.deepseek.com:443: {e}"),
-            "Check network access, DNS, proxy, or firewall settings.",
-        ),
-        Err(_) => DiagnosticResult::error(
-            "Network",
-            "connection to api.deepseek.com:443 timed out after 5s",
-            "Check network access, DNS, proxy, or firewall settings.",
-        ),
-    }
 }
 
 fn check_git() -> DiagnosticResult {
@@ -400,7 +380,7 @@ mod tests {
     use super::*;
     use crate::secret_store::MemorySecretStore;
     use async_trait::async_trait;
-    use deepagent_core::error::{CoreError, Result};
+    use deepagent_core::error::Result;
     use deepagent_models::transport::{EventSink, HttpTransport, MockTransport, TransportRequest};
     use std::sync::Arc;
 
@@ -408,16 +388,28 @@ mod tests {
 
     #[async_trait]
     impl HttpTransport for ErrorTransport {
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            let message = self.0.clone();
+            crate::sdk_http_fixture::routed_status(
+                move |_| {
+                    (
+                        401,
+                        serde_json::json!({"error":{
+                            "type":"authentication_error","code":"invalid_api_key","message":message
+                        }})
+                        .to_string(),
+                    )
+                },
+                |_| {},
+            )
+        }
+
         async fn stream(
             &self,
             _request: TransportRequest,
             _sink: &mut dyn EventSink,
         ) -> Result<()> {
-            Err(CoreError::other("not used"))
-        }
-
-        async fn get_json(&self, _url: &str, _api_key: &str) -> Result<String> {
-            Err(CoreError::other(self.0.clone()))
+            panic!("doctor must use SDK model discovery")
         }
     }
 
@@ -511,6 +503,24 @@ mod tests {
             .unwrap();
         let result = check_api_key(&settings).await;
         assert_eq!(result.status, DiagStatus::Ok);
+    }
+
+    #[tokio::test]
+    async fn diagnostics_use_provider_sdk_validation_without_an_unrelated_host_probe() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let settings = settings_with_models(db.clone());
+        crate::registry_fixture::configure(&settings, "synthetic")
+            .await
+            .unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let results = run_diagnostics(&settings, &db, directory.path(), directory.path()).await;
+        assert_eq!(results.len(), 6);
+        assert_eq!(results[0].name, "API Key");
+        assert_eq!(results[0].status, DiagStatus::Ok);
+        assert!(results.iter().all(|result| result.name != "Network"));
+        assert!(results
+            .iter()
+            .all(|result| !result.detail.contains("api.deepseek.com")));
     }
 
     #[tokio::test]

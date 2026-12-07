@@ -1658,20 +1658,40 @@ mod tests {
 
     #[async_trait]
     impl HttpTransport for GateTransport {
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            let body = self.body.clone();
+            let block = self.block_next.clone();
+            let started = self.started.clone();
+            let release = self.release.clone();
+            crate::sdk_http_fixture::asynchronous(
+                move |_| {
+                    let body = body.clone();
+                    let should_block = block.swap(false, Ordering::SeqCst);
+                    let started = started.clone();
+                    let release = release.clone();
+                    Box::pin(async move {
+                        if should_block {
+                            started.notify_one();
+                            release.notified().await;
+                        }
+                        Ok(http::Response::builder()
+                            .status(200)
+                            .header("content-type", "application/json")
+                            .body(body)
+                            .unwrap()
+                            .into())
+                    })
+                },
+                Default::default(),
+            )
+        }
+
         async fn stream(
             &self,
             _request: TransportRequest,
             _sink: &mut dyn EventSink,
         ) -> Result<()> {
-            Err(CoreError::other("stream not used by settings audit"))
-        }
-
-        async fn get_json(&self, _url: &str, _api_key: &str) -> Result<String> {
-            if self.block_next.swap(false, Ordering::SeqCst) {
-                self.started.notify_one();
-                self.release.notified().await;
-            }
-            Ok(self.body.clone())
+            panic!("settings discovery must pass through SDK HTTP")
         }
     }
 
@@ -1705,8 +1725,8 @@ mod tests {
 
     fn transport_with_models() -> Arc<dyn HttpTransport> {
         let body = r#"{"object":"list","data":[
-            {"id":"deepseek-v4-flash","object":"model","owned_by":"deepseek"},
-            {"id":"deepseek-v4-pro","object":"model","owned_by":"deepseek"}
+            {"id":"deepseek-v4-flash","object":"model","owned_by":"deepseek","effort":{"supported_levels":["none","low","medium","high","max"]}},
+            {"id":"deepseek-v4-pro","object":"model","owned_by":"deepseek","effort":{"supported_levels":["none","low","medium","high","max"]}}
         ]}"#;
         Arc::new(MockTransport::with_get_json(body))
     }

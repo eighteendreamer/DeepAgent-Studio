@@ -1,10 +1,10 @@
-//! Final DeepSeek wire budget, shared by all protocols and send entries.
+//! Local serialized-body safety budget, shared by all protocols and send entries.
 use deepagent_core::error::{CoreError, Result};
 use serde::Serialize;
 use std::io::{self, Write};
 
-// https://api-docs.deepseek.com/guides/vision/#limits
-// Applies to the complete JSON body, including inline base64, on every route.
+// Application memory/transport guard for the complete JSON body, including
+// inline base64. This does not declare any provider's accepted input capacity.
 pub(crate) const MAX_REQUEST_BYTES: usize = 48 * 1024 * 1024;
 
 /// Reuse the bounded serializers while supplying model-resolved wire effort.

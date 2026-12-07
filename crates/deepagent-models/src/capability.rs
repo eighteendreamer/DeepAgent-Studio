@@ -1,16 +1,14 @@
 //! Model capability resolution.
 //!
 //! Provider metadata wins when present. Missing metadata is resolved here,
-//! through the existing official snapshot or conservative fallback; callers
+//! through a model-independent conservative budgeting fallback; callers
 //! must not independently infer image support from model-name substrings.
 
 use serde::{Deserialize, Serialize};
 
 use deepagent_core::error::{CoreError, Result};
 
-use crate::discovery::{
-    looks_like_high_context_model_id, looks_like_reasoner_model_id, ModelEffortMetadata, ModelInfo,
-};
+use crate::discovery::{ModelEffortMetadata, ModelInfo};
 use crate::ReasoningEffort;
 
 /// Where a model capability came from.
@@ -51,7 +49,7 @@ pub struct ModelCapability {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking: Option<crate::thinking::ThinkingCapabilities>,
     /// Provenance of the existing context/output budgeting fields. Input
-    /// modalities are independently merged from metadata or the exact snapshot.
+    /// modalities are independently supplied by explicit metadata.
     pub capability_source: CapabilitySource,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_reason: Option<String>,
@@ -150,32 +148,20 @@ impl ModelCapabilityResolver {
 
     /// Resolve by id when only the selected model name is available.
     pub fn resolve_model_id(&self, model_id: impl AsRef<str>) -> ModelCapability {
-        let model_id = model_id.as_ref();
-        let mut capability = self
-            .official_snapshot_capability(model_id)
-            .unwrap_or_else(|| self.fallback(model_id));
-        capability.input_modalities = official_input_modalities(model_id);
-        capability
+        self.fallback(model_id.as_ref())
     }
 
     /// Resolve from a provider model entry. Future `/models` extensions can
     /// fill the optional fields on [`ModelInfo`] and automatically win.
     pub fn resolve_model(&self, model: &ModelInfo) -> ModelCapability {
         let mut capability = self.resolve_model_id(&model.id);
-        let fallback_source = match capability.capability_source {
-            CapabilitySource::BundledOfficialSnapshot => "bundled_official_snapshot",
-            _ => "conservative_fallback",
-        };
+        let fallback_source = "conservative_fallback";
         // Preserve a supplied zero instead of treating it as absent. On narrow
         // platforms only cap unrepresentable values; never wrap them to a smaller
         // unrelated number. The raw u64 declaration remains in ModelInfo.
         let platform_capacity = |value| usize::try_from(value).unwrap_or(usize::MAX);
         if let Some(context) = model.context_window {
             capability.context_window = platform_capacity(context);
-            // Preserve the existing feature heuristic; this is not capacity provenance.
-            capability.supports_thinking = looks_like_high_context_model_id(&model.id)
-                || looks_like_reasoner_model_id(&model.id)
-                || model.id.contains("reason");
         }
         if let Some(output) = model.max_output_tokens {
             capability.max_output_tokens = platform_capacity(output);
@@ -203,34 +189,12 @@ impl ModelCapabilityResolver {
             }
             (None, None) => {}
         }
-        capability.input_modalities = model
-            .input_modalities
-            .clone()
-            .or_else(|| official_input_modalities(&model.id));
+        capability.input_modalities = model.input_modalities.clone();
         capability.effort = model.effort.clone();
         if let Some(effort) = &model.effort {
             capability.supports_thinking = !effort.supported_levels.is_empty();
         }
         capability
-    }
-
-    fn official_snapshot_capability(&self, model_id: &str) -> Option<ModelCapability> {
-        if !looks_like_high_context_model_id(model_id) {
-            return None;
-        }
-        Some(ModelCapability {
-            input_modalities: None,
-            effort: None,
-            thinking: None,
-            model_id: model_id.to_string(),
-            context_window: 1_000_000,
-            max_output_tokens: 384_000,
-            supports_tools: true,
-            supports_thinking: true,
-            supports_json_output: true,
-            capability_source: CapabilitySource::BundledOfficialSnapshot,
-            fallback_reason: None,
-        })
     }
 
     fn fallback(&self, model_id: &str) -> ModelCapability {
@@ -246,22 +210,11 @@ impl ModelCapabilityResolver {
             supports_json_output: true,
             capability_source: CapabilitySource::ConservativeFallback,
             fallback_reason: Some(
-                "model capability is not published by /models and no official snapshot matched"
+                "model capability is not published by /models; using conservative local budget limits"
                     .to_string(),
             ),
         }
     }
-}
-
-/// Exact official declarations, checked 2026-11-06 against /api/list-models/
-/// and /guides/vision/. Do not extend capacity-name heuristics to modalities.
-fn official_input_modalities(model_id: &str) -> Option<Vec<String>> {
-    let values: &[&str] = match model_id {
-        "deepseek-flash" | "deepseek-v4-flash-vision-exp" => &["text", "image"],
-        "deepseek-v4-pro" => &["text"],
-        _ => return None,
-    };
-    Some(values.iter().map(|value| (*value).to_owned()).collect())
 }
 
 #[cfg(test)]
@@ -269,13 +222,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn deepseek_high_context_model_uses_official_snapshot() {
+    fn model_identity_does_not_supply_a_capacity_snapshot() {
         let cap = ModelCapabilityResolver::new().resolve_model_id("deepseek-v4-flash");
-        assert_eq!(cap.context_window, 1_000_000);
-        assert_eq!(cap.max_output_tokens, 384_000);
+        assert_eq!(cap.context_window, 128_000);
+        assert_eq!(cap.max_output_tokens, 32_000);
         assert_eq!(
             cap.capability_source,
-            CapabilitySource::BundledOfficialSnapshot
+            CapabilitySource::ConservativeFallback
         );
     }
 
@@ -299,12 +252,7 @@ mod tests {
     #[test]
     fn h296_capacity_fields_merge_independently_and_describe_mixed_sources() {
         for (id, window, output, base_source) in [
-            (
-                "deepseek-flash",
-                1_000_000,
-                384_000,
-                "bundled_official_snapshot",
-            ),
+            ("deepseek-flash", 128_000, 32_000, "conservative_fallback"),
             (
                 "audit-capacity-model",
                 128_000,

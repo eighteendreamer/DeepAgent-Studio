@@ -1,5 +1,4 @@
-//! Five user-controlled reasoning levels. Route capabilities own wire mappings.
-//! Reference: Tianshu-harness/src/api/provider.ts (resolution and equivalent choices).
+//! Five user-controlled reasoning levels. Explicit capabilities own wire mappings.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -164,51 +163,14 @@ impl ThinkingCapabilities {
     }
 
     pub fn for_route(
-        base_url: &str,
-        model_id: &str,
-        mode: crate::WireMode,
+        _base_url: &str,
+        _model_id: &str,
+        _mode: crate::WireMode,
         value: &Value,
     ) -> Result<Self> {
-        let id = model_id
-            .rsplit('/')
-            .next()
-            .unwrap_or(model_id)
-            .to_ascii_lowercase();
-        let host = url::Url::parse(base_url)
-            .ok()
-            .and_then(|url| url.host_str().map(str::to_owned));
-        // The official DeepSeek Messages endpoint accepts Claude aliases but
-        // routes them to DeepSeek. Explicit model declarations still win.
-        let official_deepseek = host.as_deref() == Some("api.deepseek.com");
-        let profile = if official_deepseek {
-            "deepseek-route"
-        } else {
-            &id
-        };
-        let mut thinking = if mode == crate::WireMode::Messages {
-            // Messages controls come from declared metadata, never model/host aliases.
-            if ["reasoning_efforts", "thinking_levels", "effort"]
-                .iter()
-                .any(|key| value.get(key).is_some())
-            {
-                Self::resolve_efforts("", value)?
-            } else {
-                Self::default()
-            }
-        } else {
-            Self::resolve_efforts(profile, value)?
-        };
-        let deepseek = official_deepseek || id.starts_with("deepseek-");
-        thinking.thinking_format = match mode {
-            crate::WireMode::Responses => ThinkingFormat::EffortOnly,
-            crate::WireMode::ChatCompletions
-                if deepseek || id.starts_with("kimi-") || id.starts_with("glm-") =>
-            {
-                ThinkingFormat::Enabled
-            }
-            crate::WireMode::ChatCompletions => ThinkingFormat::EffortOnly,
-            crate::WireMode::Messages => ThinkingFormat::EffortOnly,
-        };
+        // Identity and protocol are intentionally not capability declarations.
+        // Only saved model settings and published metadata may select controls.
+        let mut thinking = Self::resolve_efforts(value)?;
         if let Some(format) = value.get("thinking_format") {
             thinking.thinking_format = serde_json::from_value(format.clone())
                 .map_err(|_| CoreError::invalid("invalid reasoning transport format"))?;
@@ -226,22 +188,13 @@ impl ThinkingCapabilities {
             let level: ThinkingLevel = serde_json::from_value(default.clone())
                 .map_err(|_| CoreError::invalid("invalid reasoning default level"))?;
             Some(thinking.normalize(level)?)
-        } else if mode == crate::WireMode::Messages || thinking.levels().is_empty() {
-            None
         } else {
-            Some(thinking.normalize(ThinkingLevel::High).unwrap_or_else(|_| {
-                let levels = thinking.distinct_levels();
-                levels
-                    .iter()
-                    .copied()
-                    .find(|level| *level != ThinkingLevel::Off)
-                    .unwrap_or(levels[0])
-            }))
+            thinking.default_effort
         };
         Ok(thinking)
     }
 
-    fn resolve_efforts(model_id: &str, value: &Value) -> Result<Self> {
+    fn resolve_efforts(value: &Value) -> Result<Self> {
         if let Some(reasoning_efforts) = Self::declaration(value)? {
             return Ok(Self {
                 reasoning_efforts,
@@ -322,29 +275,16 @@ impl ThinkingCapabilities {
             {
                 return Err(CoreError::invalid("invalid registry model effort default"));
             }
-            if let ReasoningEfforts::Levels(builtin) = builtin_reasoning(model_id) {
-                // Keep route aliases only when they map to an advertised value.
-                // An explicitly advertised neutral level takes precedence.
-                for (level, wire) in &builtin {
-                    if !levels.contains_key(level) && levels.values().any(|value| value == wire) {
-                        levels.insert(*level, wire.clone());
-                    }
-                }
-                // Existing routes may declare a separate off control independently
-                // of the positive levels discovered from the model catalog.
-                if let Some(wire) = builtin.get(&ThinkingLevel::Off) {
-                    levels
-                        .entry(ThinkingLevel::Off)
-                        .or_insert_with(|| wire.clone());
-                }
-            }
-            return Ok(Self::from_levels(levels));
+            let mut thinking = Self::from_levels(levels);
+            thinking.default_effort = metadata
+                .default_level
+                .as_deref()
+                .and_then(native_level)
+                .map(|level| thinking.normalize(level))
+                .transpose()?;
+            return Ok(thinking);
         }
-        Ok(Self {
-            reasoning_efforts: builtin_reasoning(model_id),
-            default_effort: None,
-            thinking_format: ThinkingFormat::default(),
-        })
+        Ok(Self::default())
     }
 
     fn from_levels(levels: BTreeMap<ThinkingLevel, Option<String>>) -> Self {
@@ -485,67 +425,6 @@ fn native_level(wire: &str) -> Option<ThinkingLevel> {
     }
 }
 
-fn always_thinking_claude(id: &str) -> bool {
-    [
-        "claude-opus-5",
-        "claude-sonnet-5",
-        "claude-haiku-5",
-        "claude-fable-5-2",
-        "claude-haiku-4-5",
-    ]
-    .iter()
-    .any(|prefix| id.starts_with(prefix))
-}
-
-/// Reference profiles are isolated here; explicit model declarations win.
-/// Compatible gateways retain the chosen model's mapping. Unknown compatible
-/// endpoints get explicit standard positive efforts and can override the map.
-fn builtin_reasoning(model_id: &str) -> ReasoningEfforts {
-    use ThinkingLevel::*;
-    let id = model_id
-        .rsplit('/')
-        .next()
-        .unwrap_or(model_id)
-        .to_ascii_lowercase();
-    let mut map: BTreeMap<_, _> = [
-        (Low, "low"),
-        (Medium, "medium"),
-        (High, "high"),
-        (Max, "max"),
-    ]
-    .into_iter()
-    .map(|(level, wire)| (level, Some(wire.into())))
-    .collect();
-    if id.starts_with("deepseek-") || id.starts_with("kimi-") {
-        map.insert(Off, Some("none".into()));
-        map.insert(Medium, Some("high".into()));
-    } else if id.starts_with("grok-") {
-        map.insert(Off, Some("low".into()));
-        map.insert(Max, Some("xhigh".into()));
-    } else if id.starts_with("claude-") {
-        map.insert(
-            Off,
-            Some(
-                if always_thinking_claude(&id) {
-                    "low"
-                } else {
-                    "none"
-                }
-                .into(),
-            ),
-        );
-        if !always_thinking_claude(&id) && !id.starts_with("claude-opus-") {
-            map.insert(Max, Some("high".into()));
-        }
-    } else if id.starts_with("step-") {
-        map.insert(Off, Some("low".into()));
-        map.insert(Max, Some("high".into()));
-    } else if id.starts_with("glm-") || id.starts_with("doubao-seed-") {
-        map.insert(Off, Some("none".into()));
-    }
-    ReasoningEfforts::Levels(map)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -558,8 +437,16 @@ mod tests {
             ["off", "low", "medium", "high", "max"]
         );
         let unknown = ThinkingCapabilities::for_model("custom-reasoning", &json!({})).unwrap();
-        assert!(!unknown.distinct_levels().is_empty());
-        assert_eq!(unknown.default_effort, Some(ThinkingLevel::High));
+        assert!(unknown.distinct_levels().is_empty());
+        assert_eq!(unknown.default_effort, None);
+        let configured = ThinkingCapabilities::for_model(
+            "custom-reasoning",
+            &json!({
+                "reasoning_efforts":{"low":"low","high":"high"},"reasoning_default":"low"
+            }),
+        )
+        .unwrap();
+        assert_eq!(configured.default_effort, Some(ThinkingLevel::Low));
     }
 
     #[test]
@@ -622,15 +509,7 @@ mod tests {
     #[test]
     fn catalog_inheritance_is_distinct_from_disable_and_unknown_metadata() {
         let known = ThinkingCapabilities::for_model("deepseek-flash", &json!({})).unwrap();
-        assert_eq!(
-            known.distinct_levels(),
-            [
-                ThinkingLevel::Off,
-                ThinkingLevel::Low,
-                ThinkingLevel::High,
-                ThinkingLevel::Max
-            ]
-        );
+        assert!(known.distinct_levels().is_empty());
         assert!(known.wire_effort(ThinkingLevel::Minimal).is_err());
         assert!(known.wire_effort(ThinkingLevel::Xhigh).is_err());
         let value = json!({"reasoning_efforts":false});

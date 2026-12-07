@@ -9,6 +9,10 @@ use deepagent_persistence::Database;
 #[path = "../../deepagent-models/tests/support/sse_protocol_fixture.rs"]
 mod wire_fixture;
 
+#[allow(dead_code)]
+#[path = "../../../tests/sdk-protocol-p0/tests/support/http_fixture.rs"]
+mod http_fixture;
+
 fn provider(id: &str, protocol: &str, enabled: bool) -> HarnessProvider {
     HarnessProvider {
         id: id.into(),
@@ -214,33 +218,25 @@ async fn registry_thinking_contract_controls_dispatch_on_every_protocol() {
         ResponseRequest,
     };
     use serde_json::{json, Value};
-    use std::sync::{atomic::AtomicBool, Arc, Mutex};
+    use std::sync::{atomic::AtomicBool, Arc};
 
-    struct ObservedTransport(WireMode, Mutex<Vec<Value>>);
+    struct ObservedTransport(http_fixture::Fixture);
     #[async_trait::async_trait]
     impl HttpTransport for ObservedTransport {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            assert!(request.url.ends_with(wire_fixture::endpoint(self.0)));
-            self.1
-                .lock()
-                .unwrap()
-                .push(serde_json::from_str(&request.body)?);
-            for event in wire_fixture::start(self.0)
-                .into_iter()
-                .chain([wire_fixture::delta(self.0, "complete", 0)])
-                .chain(wire_fixture::finish(self.0, "complete", 1))
-            {
-                if sink.on_event(&event)? {
-                    break;
-                }
-            }
-            Ok(())
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            deepagent_models::sdk::SdkRuntime::new(
+                reqwest_sdk::Client::builder().no_proxy(),
+                Default::default(),
+            )
+        }
+        async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+            panic!("registry admission must execute through SDK HTTP")
         }
     }
 
     for protocol in ["responses", "chat_completions", "messages"] {
         for (mut capabilities, allowed) in [
-            (json!({}), vec!["low", "medium", "high", "max"]),
+            (json!({}), vec![]),
             (
                 json!({"effort":{"supported_levels":["low"],"default_level":"low"}}),
                 vec!["low"],
@@ -269,12 +265,19 @@ async fn registry_thinking_contract_controls_dispatch_on_every_protocol() {
             assert_eq!(route.capability.supports_thinking, !allowed.is_empty());
             for label in ["none", "low", "medium", "high", "max"] {
                 for entry in 0..if protocol == "chat_completions" { 4 } else { 2 } {
-                    let transport =
-                        Arc::new(ObservedTransport(route.wire_mode, Mutex::new(vec![])));
+                    let events = wire_fixture::start(route.wire_mode)
+                        .into_iter()
+                        .chain([wire_fixture::delta(route.wire_mode, "complete", 0)])
+                        .chain(wire_fixture::finish(route.wire_mode, "complete", 1));
+                    let server = http_fixture::Fixture::start(http_fixture::Reply::sse(
+                        wire_fixture::encode(events),
+                    ))
+                    .await;
+                    let transport = Arc::new(ObservedTransport(server));
                     let client = ModelClient::new(
                         transport.clone(),
                         ModelConfig {
-                            base_url: route.base_url.clone(),
+                            base_url: transport.0.url.clone(),
                             api_key: "synthetic".into(),
                             defaults: ResponseDefaults {
                                 max_output_tokens: Some(1024),
@@ -297,7 +300,7 @@ async fn registry_thinking_contract_controls_dispatch_on_every_protocol() {
                         2 => client.stream_chat_completion(chat).await,
                         _ => client.stream_chat_completion_cancelled(chat, cancel).await,
                     };
-                    let requests = transport.1.lock().unwrap();
+                    let requests = transport.0.requests();
                     if !allowed.contains(&label) {
                         assert!(
                             result
@@ -314,7 +317,10 @@ async fn registry_thinking_contract_controls_dispatch_on_every_protocol() {
                     }
                     assert_eq!(result.unwrap().output_text_projection(), "complete");
                     assert_eq!(requests.len(), 1);
-                    let body = &requests[0];
+                    assert!(requests[0]
+                        .line
+                        .contains(wire_fixture::endpoint(route.wire_mode)));
+                    let body: Value = serde_json::from_slice(&requests[0].body).unwrap();
                     match route.wire_mode {
                         WireMode::Responses => assert_eq!(body["reasoning"]["effort"], label),
                         WireMode::Messages if label == "none" => {

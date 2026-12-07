@@ -1626,10 +1626,6 @@ pub(crate) struct RunContextRequest<'a> {
     pub(crate) response_history: &'a [ResponseInputItem],
     pub(crate) tools: &'a [ToolSchema],
     pub(crate) context_compacted: bool,
-    /// Per-model-family calibration block (`model_calibration.rs`), embedded
-    /// in the cacheable system prefix. `None` for families without a grounded
-    /// calibration.
-    pub(crate) model_calibration: Option<String>,
     /// Per-turn re-anchor (goal + todo progress), rendered by the run
     /// assembler. Appended inside a `<system-reminder>` envelope at the tail
     /// of the model-visible user prompt; never persisted as user content.
@@ -1714,7 +1710,6 @@ pub(crate) async fn build_run_context(request: RunContextRequest<'_>) -> Result<
             (!user_language.is_empty()).then_some(user_language),
             Some(request.permission_rules),
             &settings.personalization.custom_instructions,
-            request.model_calibration.clone(),
             crate::system_context::workspace_context_earned(request.history),
             &mut observe_phase,
             request.effective_env_mode == Some("remote"),

@@ -1222,7 +1222,6 @@ impl<'a> RunAssembler<'a> {
             response_history: &response_history,
             tools: &tools,
             context_compacted,
-            model_calibration: crate::model_calibration::calibration_block(&model),
             turn_anchor: turn_anchor.as_deref(),
         };
         let context_build_started = std::time::Instant::now();
