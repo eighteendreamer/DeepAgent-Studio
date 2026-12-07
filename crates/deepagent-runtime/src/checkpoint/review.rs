@@ -34,6 +34,88 @@ pub struct CheckpointReviewDiff {
 }
 
 impl CheckpointManager {
+    /// File-only undo reuses the existing prepared restore/compensation boundary.
+    /// The host supplies its SDK diff verification; no transcript is rewound.
+    pub fn undo_review_with<T>(
+        record: &CheckpointRecord,
+        mut verify: impl FnMut(&CheckpointFileChange, Option<&[u8]>, Option<&[u8]>, &str) -> Result<()>,
+        finalize: impl FnOnce(Vec<PathBuf>) -> Result<T>,
+    ) -> Result<T> {
+        let mut manifest: CheckpointManifest = serde_json::from_str(&record.manifest)?;
+        let changes = Self::review_files(record)?
+            .ok_or_else(|| CoreError::invalid("该轮次没有完整变更快照"))?;
+        if changes.is_empty() {
+            return Err(CoreError::invalid("该轮次没有可撤销的文件修改"));
+        }
+        let root = normalize_path(Path::new(&record.workspace_root));
+        for change in &changes {
+            if change.truncated
+                || change.unavailable_reason.is_some()
+                || Path::new(&change.path)
+                    .components()
+                    .any(|part| !matches!(part, Component::Normal(_)))
+                || change
+                    .path
+                    .split('/')
+                    .any(|part| part.eq_ignore_ascii_case(".git"))
+            {
+                return Err(CoreError::invalid(
+                    "快照不完整或包含不支持的路径，无法安全撤销",
+                ));
+            }
+        }
+        manifest.entries.retain(|entry| {
+            changes
+                .iter()
+                .any(|change| normalize_path(Path::new(&entry.path)) == root.join(&change.path))
+        });
+        if manifest.entries.len() != changes.len()
+            || manifest.entries.iter().any(|e| e.unreadable || e.was_dir)
+        {
+            return Err(CoreError::invalid("缺少完整文件备份，无法安全撤销"));
+        }
+        let filtered = CheckpointRecord {
+            manifest: serde_json::to_string(&manifest)?,
+            ..record.clone()
+        };
+        restore::RestoreTransaction::run_checked(
+            &[filtered],
+            |entries| {
+                for entry in entries {
+                    // Refuse a file replaced with a symlink rather than following it.
+                    if std::fs::symlink_metadata(&entry.reported)
+                        .is_ok_and(|m| !m.is_file() || m.file_type().is_symlink())
+                    {
+                        return Err(CoreError::invalid("目标文件类型已变化，无法安全撤销"));
+                    }
+                    let relative = normalize_path(&entry.reported)
+                        .strip_prefix(&root)
+                        .map_err(|_| CoreError::invalid("撤销路径越过工作区"))?
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    let change = changes
+                        .iter()
+                        .find(|c| c.path == relative)
+                        .ok_or_else(|| CoreError::invalid("撤销文件与快照不匹配"))?;
+                    let before = entry
+                        .backup
+                        .as_ref()
+                        .map(|path| read_bounded(path, MAX_TEXT_BYTES))
+                        .transpose()?;
+                    let current = if entry.target.try_exists().map_err(fs_error)? {
+                        Some(read_bounded(&entry.target, MAX_TEXT_BYTES)?)
+                    } else {
+                        None
+                    };
+                    let patch = Self::review_diff(record, &change.path)?;
+                    verify(change, before.as_deref(), current.as_deref(), &patch.text)?;
+                }
+                Ok(())
+            },
+            finalize,
+        )
+    }
+
     /// Net changes against first-write baselines. Failures remain visible as
     /// unavailable review; they never change a tool's real execution result.
     pub fn capture_after(&self, targets: &[PathBuf]) -> Result<()> {

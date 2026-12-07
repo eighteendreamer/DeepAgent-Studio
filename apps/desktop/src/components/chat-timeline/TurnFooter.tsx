@@ -11,6 +11,9 @@ export function TurnFooter({
   answer,
   editedFiles,
   onOpenChanges,
+  onUndoChanges,
+  undoing,
+  undone,
   readOnly = false,
 }: {
   usage?: TokenUsage;
@@ -18,6 +21,9 @@ export function TurnFooter({
   answer: string;
   editedFiles?: EditedFile[];
   onOpenChanges?: () => void;
+  onUndoChanges?: () => void;
+  undoing?: boolean;
+  undone?: boolean;
   readOnly?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
@@ -100,7 +106,8 @@ export function TurnFooter({
           </button></HoverInfo>}
         </div>
       </div>
-      <EditedFilesList files={editedFiles ?? []} onOpenChanges={onOpenChanges} />
+      <EditedFilesList files={editedFiles ?? []} onOpenChanges={onOpenChanges}
+        onUndoChanges={onUndoChanges} undoing={undoing} undone={undone} />
     </>
   );
 }

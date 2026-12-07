@@ -28,6 +28,16 @@ function trim<T>(map: Map<string, T>, limit: number) {
   while (map.size > limit) map.delete(map.keys().next().value!);
 }
 export function cachedTurns(session: string) { return turns.get(session)?.data ?? []; }
+/** Fence a read that started before undo so it cannot resurrect stale state. */
+export function saveUndoneTurn(session: string, revision: string, turn: WorkspaceChangeTurn) {
+  const updated = `${revision}:undo:${Date.now()}`;
+  requested.set(session, updated);
+  const saved = turns.get(session)?.data ?? [];
+  turns.set(session, { revision: updated, data: saved.some(t => t.run_id === turn.run_id)
+    ? saved.map(t => t.run_id === turn.run_id ? turn : t) : [turn, ...saved] });
+  trim(turns, 24); trim(requested, 48);
+  listeners.get(session)?.forEach(notify => notify());
+}
 export function loadChangeTurns(session: string, revision: string): Promise<WorkspaceChangeTurn[]> {
   requested.set(session, revision); trim(requested, 48);
   const saved = turns.get(session);

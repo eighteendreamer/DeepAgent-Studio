@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import type { ChatMessage, ComposerMention, ComposerSkillSelection } from "../../types";
+import type { ChatMessage, ComposerMention, ComposerSkillSelection, WorkspaceChangeTurn } from "../../types";
 import { chatMessagesToBlocks } from "./chatMessageMapper";
 import { groupTurns, stableTurnKey } from "./groupTurns";
 import { MessageTurn } from "./MessageTurn";
@@ -30,6 +30,9 @@ export function ChatTimeline({
   onResend,
   onOpenUrl,
   onOpenChanges,
+  onUndoChanges,
+  undoingRunId,
+  changeTurns,
   scrollContainer,
   railHost,
   navigateTo,
@@ -41,6 +44,9 @@ export function ChatTimeline({
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   onOpenChanges?: (runId: string) => void;
+  onUndoChanges?: (runId: string) => void;
+  undoingRunId?: string | null;
+  changeTurns?: WorkspaceChangeTurn[];
   scrollContainer?: HTMLDivElement | null;
   railHost?: HTMLDivElement | null;
   navigateTo?: NavigateTimeline;
@@ -60,6 +66,9 @@ export function ChatTimeline({
       onResend={onResend}
       onOpenUrl={onOpenUrl}
       onOpenChanges={onOpenChanges}
+      onUndoChanges={onUndoChanges}
+      undoingRunId={undoingRunId}
+      changeTurns={changeTurns}
       scrollContainer={scrollContainer}
       railHost={railHost}
       navigateTo={navigateTo}
@@ -75,6 +84,9 @@ function MeasuredChatTimeline({
   onResend,
   onOpenUrl,
   onOpenChanges,
+  onUndoChanges,
+  undoingRunId,
+  changeTurns,
   scrollContainer,
   railHost,
   navigateTo,
@@ -86,12 +98,16 @@ function MeasuredChatTimeline({
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   onOpenChanges?: (runId: string) => void;
+  onUndoChanges?: (runId: string) => void;
+  undoingRunId?: string | null;
+  changeTurns?: WorkspaceChangeTurn[];
   scrollContainer?: HTMLDivElement | null;
   railHost?: HTMLDivElement | null;
   navigateTo?: NavigateTimeline;
   sourceTarget?: SubagentSourceTarget;
   preserveAnchor?: boolean;
 }) {
+  const changesByRun = useMemo(() => new Map((changeTurns ?? []).map(turn => [turn.run_id, turn])), [changeTurns]);
   const rootRef = useRef<HTMLDivElement>(null);
   const processStore = useContext(ProcessStoreContext);
   const elementsRef = useRef(new Map<string, HTMLDivElement>());
@@ -262,6 +278,9 @@ function MeasuredChatTimeline({
             onResend={onResend}
             onOpenUrl={onOpenUrl}
             onOpenChanges={onOpenChanges}
+            onUndoChanges={onUndoChanges}
+            undoing={undoingRunId === item.turn.activity?.id}
+            change={changesByRun.get(item.turn.activity?.id ?? "")}
             onHeightChange={updateMeasuredHeight}
             registerElement={registerElement}
           />
@@ -286,6 +305,9 @@ const MeasuredTurn = memo(function MeasuredTurn({
   onResend,
   onOpenUrl,
   onOpenChanges,
+  onUndoChanges,
+  undoing,
+  change,
   onHeightChange,
   registerElement,
 }: {
@@ -298,6 +320,9 @@ const MeasuredTurn = memo(function MeasuredTurn({
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   onOpenChanges?: (runId: string) => void;
+  onUndoChanges?: (runId: string) => void;
+  undoing?: boolean;
+  change?: WorkspaceChangeTurn;
   onHeightChange: (key: string, height: number) => void;
   registerElement: (key: string, element: HTMLDivElement | null) => void;
 }) {
@@ -332,6 +357,9 @@ const MeasuredTurn = memo(function MeasuredTurn({
         onResend={onResend}
         onOpenUrl={onOpenUrl}
         onOpenChanges={onOpenChanges}
+        onUndoChanges={onUndoChanges}
+        undoing={undoing}
+        change={change}
       />
     </div>
   );

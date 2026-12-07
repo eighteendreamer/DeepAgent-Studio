@@ -23,8 +23,9 @@ import { loadComposerPreferences, useComposerPreferences } from "./composerPrefe
 import { ComposerGoalBar, PlanReviewActions } from "./ConversationModeCards";
 import type { SessionGoal } from "../api";
 import { ComposerActivityBar } from "./ComposerActivityBar";
-import { collectComposerActivity } from "./composerActivityData";
-import { useChangeTurnsSnapshot } from "./changes/changeQueries";
+import { collectComposerActivity, conversationTools } from "./composerActivityData";
+import { loadChangeTurns, saveUndoneTurn, useChangeTurnsSnapshot } from "./changes/changeQueries";
+import { editedFilesFromTools } from "./chat-timeline/editedFiles";
 import { ApprovalDialog } from "./ApprovalDialog";
 import { AskUserQuestionCard } from "./AskUserQuestionCard";
 import { RenameSessionDialog } from "./RenameSessionDialog";
@@ -42,6 +43,7 @@ import {
   previewReadDataUrl,
   projectMapStatus,
   SEND_TO_CHAT_EVENT,
+  workspaceChangeUndo,
 } from "../api";
 import { useGitStatus } from "../hooks/useGitStatus";
 import { FloatingGitWorkbench } from "./git/GitWorkbench";
@@ -817,7 +819,37 @@ export function ChatView({
 
   const activity = useMemo(() => collectComposerActivity(messages), [messages]);
   const changesRevision = `${activity.completionKey}:${busy}`;
-  const latestChangeTurn = useChangeTurnsSnapshot(sessionId, changesRevision)[0];
+  const changeTurns = useChangeTurnsSnapshot(sessionId, changesRevision);
+  const latestChangeTurn = changeTurns[0];
+  const hasEditedFiles = useMemo(() => editedFilesFromTools(conversationTools(messages)).length > 0, [messages]);
+  const [undoingRunId, setUndoingRunId] = useState<string | null>(null);
+  const undoPending = useRef(false);
+  useEffect(() => {
+    if (!sessionId || busy || envMode !== "local" || !hasEditedFiles) return;
+    // One cached checkpoint read for completed file-edit turns. Ordinary chat
+    // and streamed deltas never scan a repository or request this projection.
+    const timer = window.setTimeout(() => {
+      void loadChangeTurns(sessionId, `${changesRevision}:0`).catch(error =>
+        console.error("read completed file-change summaries", error));
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [sessionId, busy, envMode, hasEditedFiles, changesRevision]);
+  const undoChanges = useCallback(async (runId: string) => {
+    if (!sessionId || busy || undoPending.current) return;
+    undoPending.current = true;
+    setUndoingRunId(runId);
+    try {
+      const turn = await workspaceChangeUndo(sessionId, runId);
+      saveUndoneTurn(sessionId, changesRevision, turn);
+      void refreshGitChanges();
+      toast.success("已撤销文件修改");
+    } catch (error) {
+      toast.error(String(error));
+    } finally {
+      undoPending.current = false;
+      setUndoingRunId(null);
+    }
+  }, [sessionId, busy, changesRevision, refreshGitChanges]);
   const composerChanges = useMemo(() => latestChangeTurn ? latestChangeTurn.files.map((file) => ({
     path: file.path, additions: file.additions ?? 0, deletions: file.deletions ?? 0,
     statsAvailable: file.additions !== null,
@@ -1273,6 +1305,9 @@ export function ChatView({
               busy={busy}
               onOpenUrl={openMessageTarget}
               onOpenChanges={envMode === "local" ? openChanges : undefined}
+              onUndoChanges={envMode === "local" && !busy ? undoChanges : undefined}
+              undoingRunId={undoingRunId}
+              changeTurns={changeTurns}
               onResend={handleResend}
               scrollContainer={timelineScroller}
               railHost={timelineRailHost}

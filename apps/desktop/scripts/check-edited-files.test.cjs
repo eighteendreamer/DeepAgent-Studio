@@ -70,6 +70,21 @@ test('footer renders a change-only turn and the existing summary uses filenames'
   assert.match(html, /a\.txt/);
 });
 
+test('one file keeps the same count, actions and directory list as a multi-file summary', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { EditedFilesList } = load('src/components/chat-timeline/EditedFilesList.tsx');
+  const html = renderToStaticMarkup(React.createElement(EditedFilesList, {
+    files: [{ path: 'src/nested/a.rs', lines_added: 4, lines_removed: 2 }],
+    onOpenChanges() {}, onUndoChanges() {},
+  }));
+  assert.match(html, /已编辑 1 个文件/);
+  assert.equal((html.match(/<li>/g) ?? []).length, 1);
+  assert.match(html, /src\/nested\//);
+  assert.match(html, /撤销/);
+  assert.match(html, /查看更改/);
+});
+
 test('multi-file summary keeps three rows and exposes the remaining file count', () => {
   const React = require('react');
   const { renderToStaticMarkup } = require('react-dom/server');
@@ -78,7 +93,7 @@ test('multi-file summary keeps three rows and exposes the remaining file count',
   const html = renderToStaticMarkup(React.createElement(EditedFilesList, { files, onOpenChanges() {} }));
   assert.equal((html.match(/<li>/g) ?? []).length, 3);
   assert.match(html, /再显示 2 个文件/);
-  assert.match(html, /查看变更/);
+  assert.match(html, /查看更改/);
   assert.doesNotMatch(html, /file-3\.rs|file-4\.rs/);
 });
 

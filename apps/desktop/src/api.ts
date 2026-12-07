@@ -2534,6 +2534,14 @@ export async function workspaceChangeDiff(sessionId: string, checkpointId: strin
   return diff;
 }
 
+export async function workspaceChangeUndo(sessionId: string, runId: string): Promise<WorkspaceChangeTurn> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("当前环境不支持撤销文件修改");
+  const turn = await invoke<WorkspaceChangeTurn>("workspace_change_undo", { sessionId, runId });
+  if (turn.version !== 1 || turn.run_id !== runId || !turn.undone) throw new Error("撤销结果无效，请刷新后检查文件状态");
+  return turn;
+}
+
 export async function gitLog(path: string, limit: number = 200): Promise<GitLogEntry[]> {
   const invoke = getInvoke();
   if (invoke) return invoke<GitLogEntry[]>("git_log", { path, limit });

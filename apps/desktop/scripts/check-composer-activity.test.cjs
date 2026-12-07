@@ -50,7 +50,7 @@ function renderActivityBar(props) {
   const React = require("react");
   const { renderToStaticMarkup } = require("react-dom/server");
   const { ComposerActivityBar } = load("src/components/ComposerActivityBar.tsx");
-  return renderToStaticMarkup(React.createElement(ComposerActivityBar, props));
+  return renderToStaticMarkup(React.createElement(ComposerActivityBar, { runActive: true, ...props }));
 }
 
 test("empty, loading-only and clean repositories never create a composer activity entry", () => {
@@ -62,13 +62,13 @@ test("empty, loading-only and clean repositories never create a composer activit
   assert.doesNotMatch(todoOnly, /个文件变更|读取变更/);
 });
 
-test("settled sessions hide both completed and unfinished floating todos while retaining file changes", () => {
+test("settled sessions hide the activity capsule; the response summary owns completed changes", () => {
   for (const status of ["completed", "pending", "in_progress"]) {
     const todos = [{ id:"task", text:"historical task", status }];
     assert.equal(renderActivityBar({runActive:false, todos, changes:[]}), "");
     const html=renderActivityBar({runActive:false,todos,changes:[{path:"a.ts",additions:1,deletions:0,statsAvailable:true}],gitAvailable:true});
     assert.doesNotMatch(html,/待办|historical task/);
-    assert.match(html,/文件变更/);
+    assert.equal(html, "");
   }
 });
 

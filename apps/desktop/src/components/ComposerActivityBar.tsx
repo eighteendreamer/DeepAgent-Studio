@@ -41,7 +41,7 @@ export function ComposerActivityBar({ runActive, todos, changes, gitAvailable = 
   const deletions = changes.reduce((sum, file) => sum + (file.statsAvailable === true ? file.deletions : 0), 0);
   const unknownStats = changes.filter((file) => file.statsAvailable !== true).length;
   const allStatsUnknown = changes.length > 0 && unknownStats === changes.length;
-  const showChanges = changesAvailable || (gitAvailable && changes.length > 0) || !!gitError;
+  const showChanges = runActive && (changesAvailable || (gitAvailable && changes.length > 0) || !!gitError);
   const showTodos = runActive && todos.length > 0;
   useEffect(() => {
     if (active === "todos" && !showTodos) setActive(null);

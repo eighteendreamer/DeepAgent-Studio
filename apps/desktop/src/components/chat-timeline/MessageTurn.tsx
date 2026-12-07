@@ -1,6 +1,6 @@
 import { memo, useMemo } from "react";
 import { PetPreviewCard, readPetPreview } from "../../pet/PetPreviewCard";
-import type { ComposerMention, ComposerSkillSelection } from "../../types";
+import type { ComposerMention, ComposerSkillSelection, WorkspaceChangeTurn } from "../../types";
 import { deriveTurnSections } from "./deriveTurnSections";
 import { turnEpoch } from "./processDisclosure";
 import { AssistantMessageBubble, UserMessageBubble, UserMessageReadOnlyBubble } from "./MessageBubble";
@@ -29,6 +29,9 @@ interface MessageTurnProps {
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   onOpenChanges?: (runId: string) => void;
+  onUndoChanges?: (runId: string) => void;
+  undoing?: boolean;
+  change?: WorkspaceChangeTurn;
 }
 
 function MessageTurnComponent({
@@ -38,6 +41,9 @@ function MessageTurnComponent({
   onResend,
   onOpenUrl,
   onOpenChanges,
+  onUndoChanges,
+  undoing,
+  change,
 }: MessageTurnProps) {
   const { processBlocks, assistantContentBlocks, markerBlocks, orderedBlocks } = useMemo(
     () => deriveTurnSections(turn, processing),
@@ -56,6 +62,10 @@ function MessageTurnComponent({
   const totalMs = turn.runMs ?? totalToolMs(turn);
   const agents = turn.activity?.subagents;
   const hasProcess = processBlocks.length > 0 || !!agents?.length;
+  const editedFiles = useMemo(() => change?.available ? change.files.map(file => ({
+    path: file.path, lines_added: file.additions ?? 0, lines_removed: file.deletions ?? 0,
+    statsAvailable: file.additions !== null && file.deletions !== null,
+  })) : turn.editedFiles, [change, turn.editedFiles]);
 
   return (
     <div className="flex min-w-0 flex-col gap-4" data-process-turn={turnKey}>
@@ -100,8 +110,12 @@ function MessageTurnComponent({
         totalMs={turn.runMs}
         readOnly={!onResend}
         answer={assistantContentBlocks.map((block) => block.text).join("\n").trim()}
-        editedFiles={turn.editedFiles}
+        editedFiles={editedFiles}
         onOpenChanges={onOpenChanges && turn.activity?.id ? () => onOpenChanges(turn.activity!.id) : undefined}
+        onUndoChanges={!processing && onUndoChanges && change?.available && !change.running
+          ? () => onUndoChanges(change.run_id) : undefined}
+        undoing={undoing}
+        undone={change?.undone}
       />
       {markerBlocks.map((block) => (
         <SessionMarkerRow key={block.id} block={block} />
@@ -134,5 +148,8 @@ export const MessageTurn = memo(
     previous.onResend === next.onResend &&
     previous.onOpenUrl === next.onOpenUrl &&
     previous.onOpenChanges === next.onOpenChanges &&
+    previous.onUndoChanges === next.onUndoChanges &&
+    previous.undoing === next.undoing &&
+    previous.change === next.change &&
     sameTurnBlocks(previous.turn, next.turn),
 );

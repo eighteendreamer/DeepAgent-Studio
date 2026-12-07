@@ -101,3 +101,15 @@ test('a slow earlier revision cannot replace the latest turn cache', async () =>
   requests[0]([{ checkpoint_id: 'old', files: [] }]); await old;
   assert.equal(queries.cachedTurns('session')[0].checkpoint_id, 'new');
 });
+
+test('a read started before undo cannot resurrect the original state', async () => {
+  let resolve;
+  const queries = load('src/components/changes/changeQueries.ts', {
+    '../../api': { workspaceChangeTurns: () => new Promise(done => { resolve = done; }) },
+  });
+  const pending = queries.loadChangeTurns('session', 'revision:0');
+  queries.saveUndoneTurn('session', 'revision', { run_id: 'old', checkpoint_id: 'cp', undone: true, files: [] });
+  resolve([{ run_id: 'old', checkpoint_id: 'cp', undone: false, files: [] }]);
+  await pending;
+  assert.equal(queries.cachedTurns('session')[0].undone, true);
+});

@@ -26,7 +26,7 @@ const { rewindModelAttemptParts, syncFileDraftParts, upsertTimelineTool } = load
 
 // Render the shipped turn layout, including its actual child order and keyed
 // parents. Leaf components stand in for syntax highlighting, not for layout.
-function drawTurn(turn, processing = true, expanded = true) {
+function drawTurn(turn, processing = true, expanded = true, options = {}) {
   const dependencies = {
     react: { memo: fn => fn, useMemo: fn => fn() },
     "../../pet/PetPreviewCard": { readPetPreview: () => undefined },
@@ -56,6 +56,7 @@ function drawTurn(turn, processing = true, expanded = true) {
     if (!node || typeof node !== "object") return;
     const next = [...parents, `${typeof node.type === "function" ? node.type.name : String(node.type)}:${node.key ?? ""}`];
     if (typeof node.type === "function") { walk(node.type(node.props), next); return; }
+    if (node.type === "footer") options.captureFooter?.(node.props);
     if (["answer", "process", "draft"].includes(node.type)) {
       const block = node.props.block;
       rows.push({ label: node.type === "draft" ? "write_file" : block.kind === "tool" ? block.tool.name : block.text,
@@ -63,9 +64,27 @@ function drawTurn(turn, processing = true, expanded = true) {
     }
     walk(node.props.children, next);
   }
-  walk(module.exports.MessageTurn({ turn, processing, busy: processing, onResend() {} }));
+  walk(module.exports.MessageTurn({ turn, processing, busy: processing, onResend() {}, ...options }));
   return rows;
 }
+
+test("file summary uses checkpoint net totals and undo addresses only its owning run", () => {
+  let footer, undoneRun;
+  const turn = { blocks: [], activity: { id: "older-run", phase: "settled", generation: 0 },
+    editedFiles: [{ path: "raw.txt", lines_added: 20, lines_removed: 10 }] };
+  const change = { run_id: "older-run", available: true, running: false, undone: false,
+    files: [{ path: "src/final.txt", additions: 2, deletions: 1 }] };
+  const options = { change, captureFooter: props => { footer = props; }, onUndoChanges: id => { undoneRun = id; } };
+  drawTurn(turn, false, false, options);
+  assert.equal(footer.editedFiles[0].path, "src/final.txt");
+  assert.equal(footer.editedFiles[0].lines_added, 2, "intermediate writes must not inflate net totals");
+  footer.onUndoChanges();
+  assert.equal(undoneRun, "older-run");
+  drawTurn(turn, true, false, options);
+  assert.equal(footer.onUndoChanges, undefined, "an executing turn must not offer undo");
+  drawTurn(turn, false, false, { ...options, change: { ...change, undone: true } });
+  assert.equal(footer.undone, true);
+});
 
 function currentTurn(live) {
   return groupTurns(chatMessagesToBlocks([live.user(), live.latest()]))[0];

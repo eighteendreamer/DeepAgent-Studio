@@ -493,6 +493,7 @@ export interface EditedFile {
   path: string;
   lines_added: number;
   lines_removed: number;
+  statsAvailable?: boolean;
 }
 
 /** A message rendered in the chat view. */
@@ -1204,6 +1205,7 @@ export interface WorkspaceChangeTurn {
   created_at: number;
   available: boolean;
   running: boolean;
+  undone?: boolean;
   files: WorkspaceChangeFile[];
 }
 export interface WorkspaceChangeDiff {

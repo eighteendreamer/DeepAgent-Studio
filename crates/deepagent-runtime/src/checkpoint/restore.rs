@@ -16,10 +16,10 @@ use deepagent_persistence::fs_commit::rename_no_replace;
 
 use super::{normalize_path, CheckpointManifest};
 
-struct RestoreEntry {
-    target: PathBuf,
-    reported: PathBuf,
-    backup: Option<PathBuf>,
+pub(super) struct RestoreEntry {
+    pub(super) target: PathBuf,
+    pub(super) reported: PathBuf,
+    pub(super) backup: Option<PathBuf>,
     #[cfg(windows)]
     access: Option<super::access::AccessTree>,
 }
@@ -46,12 +46,23 @@ impl RestoreTransaction {
         records: &[CheckpointRecord],
         finalize: impl FnOnce(Vec<PathBuf>) -> Result<T>,
     ) -> Result<T> {
+        Self::run_checked(records, |_| Ok(()), finalize)
+    }
+
+    pub(super) fn run_checked<T>(
+        records: &[CheckpointRecord],
+        check: impl FnOnce(&[RestoreEntry]) -> Result<()>,
+        finalize: impl FnOnce(Vec<PathBuf>) -> Result<T>,
+    ) -> Result<T> {
         let entries = parse_entries(records)?;
         if entries.is_empty() {
             return finalize(Vec::new());
         }
         let paths = entries.iter().map(|entry| entry.reported.clone()).collect();
         let mut transaction = Self::prepare(&entries)?;
+        // Validate every live target after staging, before moving the first one.
+        // A stale target therefore cannot leave an earlier file half-undone.
+        check(&entries)?;
         transaction.dirty = true;
         let result = transaction.publish().and_then(|()| finalize(paths));
         match result {

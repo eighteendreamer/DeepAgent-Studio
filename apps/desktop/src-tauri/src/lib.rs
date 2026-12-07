@@ -6978,6 +6978,21 @@ async fn workspace_change_diff(
 }
 
 #[tauri::command]
+async fn workspace_change_undo(
+    state: State<'_, AppState>,
+    session_id: String,
+    run_id: String,
+) -> Result<deepagent_app_core::service::workspace_changes::WorkspaceChangeTurn, String> {
+    let service = state.service.lock().map_err(|e| e.to_string())?.clone();
+    run_blocking(move || {
+        service
+            .workspace_change_undo(&session_id, &run_id)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn git_log(
     state: State<'_, AppState>,
     path: String,
@@ -9115,6 +9130,7 @@ pub fn run() {
             git_diff,
             workspace_change_turns,
             workspace_change_diff,
+            workspace_change_undo,
             git_log,
             git_commit_diff,
             git_stage,
