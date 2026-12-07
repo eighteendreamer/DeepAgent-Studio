@@ -7,15 +7,24 @@ use jiff::{tz::TimeZone, Timestamp};
 use time::OffsetDateTime;
 
 #[derive(Debug, Default)]
-struct BudgetModel(AtomicUsize);
+struct BudgetModel(Arc<AtomicUsize>);
 
 #[async_trait]
 impl HttpTransport for BudgetModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: serde_json::Value = serde_json::from_str(&request.body)?;
-        assert_eq!(body["model"], "deepseek-v4-flash");
-        self.0.fetch_add(1, Ordering::SeqCst);
-        emit_responses_events(sink, &response_text("AUDIT_CALENDAR_BUDGET_COMPLETE"))
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let calls = self.0.clone();
+        sdk_fixture::routed(
+            move |request| {
+                assert_eq!(sdk_fixture::body(request)["model"], "deepseek-v4-flash");
+                calls.fetch_add(1, Ordering::SeqCst);
+                response_text("AUDIT_CALENDAR_BUDGET_COMPLETE")
+            },
+            |_| {},
+        )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("calendar budget fixture must use SDK HTTP")
     }
 }
 

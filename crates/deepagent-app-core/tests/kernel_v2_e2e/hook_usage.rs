@@ -50,66 +50,75 @@ impl HookKind {
 
 struct UsageModel {
     kind: HookKind,
-    parent: Mutex<Vec<Value>>,
-    hooks: Mutex<Vec<Value>>,
+    parent: Arc<Mutex<Vec<Value>>>,
+    hooks: Arc<Mutex<Vec<Value>>>,
 }
 
 #[async_trait]
 impl HttpTransport for UsageModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: Value = serde_json::from_str(&request.body)?;
-        assert_eq!(body["model"], MODEL); // No fallback or distinct-model pricing ambiguity.
-        let hook = body["input"].to_string().contains(MARKER);
-        let index = {
-            let mut requests = if hook {
-                self.hooks.lock().unwrap()
-            } else {
-                self.parent.lock().unwrap()
-            };
-            requests.push(body);
-            requests.len() - 1
-        };
-        let item = if hook {
-            assert!(index < if self.kind.is_agent() { 2 } else { 1 });
-            match index {
-                0 if self.kind.is_agent() => call("hook-usage-list", "task_list", json!({})),
-                0 | 1 => text(
-                    "hook-decision",
-                    if self.kind.denies() {
-                        r#"{"ok":false,"reason":"controlled audit denial"}"#
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let kind = self.kind;
+        let parent = self.parent.clone();
+        let hooks = self.hooks.clone();
+        sdk_fixture::routed(
+            move |request| {
+                let body = sdk_fixture::body(request);
+                assert_eq!(body["model"], MODEL); // No fallback or distinct-model pricing ambiguity.
+                let hook = body["input"].to_string().contains(MARKER);
+                let index = {
+                    let mut requests = if hook {
+                        hooks.lock().unwrap()
                     } else {
-                        r#"{"ok":true}"#
-                    },
-                ),
-                _ => panic!("unexpected hook request: {:?}/{index}", self.kind),
-            }
-        } else if index == 0 {
-            call(
-                "parent-usage-read",
-                "read_file",
-                json!({"path":"fixture.txt"}),
-            )
-        } else {
-            assert!(
-                index < 3,
-                "one continuation and at most one follow-up request"
-            );
-            text(
-                &format!("parent-answer-{index}"),
-                "Offline hook usage audit complete.",
-            )
-        };
-        emit_responses_events(
-            sink,
-            &completed(
-                &format!("usage-response-{hook}-{index}"),
-                MODEL,
-                item,
-                json!({"input_tokens":1000,"output_tokens":100,"total_tokens":1100,
+                        parent.lock().unwrap()
+                    };
+                    requests.push(body);
+                    requests.len() - 1
+                };
+                let item = if hook {
+                    assert!(index < if kind.is_agent() { 2 } else { 1 });
+                    match index {
+                        0 if kind.is_agent() => call("hook-usage-list", "task_list", json!({})),
+                        0 | 1 => text(
+                            "hook-decision",
+                            if kind.denies() {
+                                r#"{"ok":false,"reason":"controlled audit denial"}"#
+                            } else {
+                                r#"{"ok":true}"#
+                            },
+                        ),
+                        _ => panic!("unexpected hook request: {kind:?}/{index}"),
+                    }
+                } else if index == 0 {
+                    call(
+                        "parent-usage-read",
+                        "read_file",
+                        json!({"path":"fixture.txt"}),
+                    )
+                } else {
+                    assert!(
+                        index < 3,
+                        "one continuation and at most one follow-up request"
+                    );
+                    text(
+                        &format!("parent-answer-{index}"),
+                        "Offline hook usage audit complete.",
+                    )
+                };
+                sequence_fixture::numbered(completed(
+                    &format!("usage-response-{hook}-{index}"),
+                    MODEL,
+                    item,
+                    json!({"input_tokens":1000,"output_tokens":100,"total_tokens":1100,
                 "input_tokens_details":{"cached_tokens":800},
                 "output_tokens_details":{"reasoning_tokens":0}}),
-            ),
+                ))
+            },
+            |_| {},
         )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("hook accounting fixture must use SDK HTTP")
     }
 }
 
@@ -292,8 +301,8 @@ async fn observe_run(kind: HookKind, budget_calls: f64, budget_stopped: bool) ->
     .unwrap();
     let model = Arc::new(UsageModel {
         kind,
-        parent: Mutex::new(Vec::new()),
-        hooks: Mutex::new(Vec::new()),
+        parent: Arc::new(Mutex::new(Vec::new())),
+        hooks: Arc::new(Mutex::new(Vec::new())),
     });
     let chat =
         ChatService::new(db.clone(), settings, model.clone(), &workspace).with_cost(cost.clone());

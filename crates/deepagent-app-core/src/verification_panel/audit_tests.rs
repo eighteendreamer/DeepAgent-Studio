@@ -15,8 +15,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::sync::Semaphore;
 
-struct ActiveRequest<'a>(&'a AtomicUsize);
-impl Drop for ActiveRequest<'_> {
+struct ActiveRequest(Arc<AtomicUsize>);
+impl Drop for ActiveRequest {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::SeqCst);
     }
@@ -55,54 +55,58 @@ impl CheckKind {
 
 struct WaitingTransport {
     kind: CheckKind,
-    entered: Semaphore,
-    release: Semaphore,
-    active: AtomicUsize,
-    plain_calls: AtomicUsize,
-    cancellable_calls: AtomicUsize,
+    entered: Arc<Semaphore>,
+    release: Arc<Semaphore>,
+    active: Arc<AtomicUsize>,
+    sdk_calls: Arc<AtomicUsize>,
 }
 
 #[async_trait]
 impl HttpTransport for WaitingTransport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
-        self.plain_calls.fetch_add(1, Ordering::SeqCst);
-        // Inspect the actual serialized auxiliary request, not a custom
-        // verifier/classifier which ignores a supplied cancellation signal.
-        assert!(request.body.contains(self.kind.request_marker()));
-        assert!(request.body.contains("answer.txt"));
-        self.active.fetch_add(1, Ordering::SeqCst);
-        let _active = ActiveRequest(&self.active);
-        self.entered.add_permits(1);
-        self.release.acquire().await.unwrap().forget();
-        assert!(!sink.on_event(
-            &serde_json::json!({"type":"response.output_text.delta","delta":self.kind.reply()})
-                .to_string(),
-        )?);
-        assert!(
-            sink.on_event(
-                r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed","usage":{"input_tokens":101,"output_tokens":7,"total_tokens":108}}}"#,
-            )?
-        );
-        Ok(())
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let kind = self.kind;
+        let entered = self.entered.clone();
+        let release = self.release.clone();
+        let active = self.active.clone();
+        let calls = self.sdk_calls.clone();
+        crate::sdk_http_fixture::asynchronous(
+            move |request| {
+                let entered = entered.clone();
+                let release = release.clone();
+                let active = active.clone();
+                let calls = calls.clone();
+                Box::pin(async move {
+                    let body = crate::sdk_http_fixture::body(&request).to_string();
+                    assert!(body.contains(kind.request_marker()));
+                    assert!(body.contains("answer.txt"));
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    active.fetch_add(1, Ordering::SeqCst);
+                    let _active = ActiveRequest(active);
+                    entered.add_permits(1);
+                    release.acquire().await.unwrap().forget();
+                    let events = crate::test_sequence::numbered([
+                    serde_json::json!({"type":"response.output_text.delta","delta":kind.reply()}).to_string(),
+                    r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed","usage":{"input_tokens":101,"output_tokens":7,"total_tokens":108}}}"#.into(),
+                ]);
+                    Ok(http::Response::builder()
+                        .status(200)
+                        .header("content-type", "text/event-stream")
+                        .body(
+                            events
+                                .iter()
+                                .map(|event| format!("data: {event}\n\n"))
+                                .collect::<String>(),
+                        )
+                        .unwrap()
+                        .into())
+                })
+            },
+            Default::default(),
+        )
     }
 
-    async fn stream_cancelled(
-        &self,
-        request: TransportRequest,
-        sink: &mut dyn EventSink,
-        flag: Arc<AtomicBool>,
-    ) -> Result<()> {
-        self.cancellable_calls.fetch_add(1, Ordering::SeqCst);
-        tokio::select! {
-            result = self.stream(request, sink) => result,
-            _ = async {
-                while !flag.load(Ordering::SeqCst) {
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                }
-            } => Err(deepagent_core::error::CoreError::other("request cancelled")),
-        }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("completion check fixture must use SDK HTTP")
     }
 }
 
@@ -135,15 +139,30 @@ fn changed_file_checkpoint(
 }
 
 fn main_agent() -> ModelAgent {
-    ModelAgent::new(
-        Arc::new(ModelClient::new(
-            Arc::new(crate::test_sequence::mock([
+    let transport = Arc::new(crate::test_sequence::mock([
                 r#"{"type":"response.output_text.delta","delta":"Created answer.txt."}"#
                     .to_string(),
                 r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed","usage":{"input_tokens":11,"output_tokens":3,"total_tokens":14}}}"#.to_string(),
-            ])),
-            ModelConfig::deepseek("offline-placeholder"),
-        )),
+    ]));
+    let client = ModelClient::new(
+        transport.clone(),
+        ModelConfig::deepseek("offline-placeholder"),
+    )
+    .with_sdk_runtime(transport.sdk_runtime().unwrap());
+    // This probe measures cancellation of in-flight checks, not cold SDK/tokenizer
+    // initialization. Prepare both before the kernel starts its 300ms task budget;
+    // prompt counting is local and must not consume the scripted HTTP response.
+    client
+        .count_response_prompt(
+            &deepagent_models::ResponseRequest::with_instructions_and_user_input(
+                "deepseek-flash",
+                "system",
+                "create answer.txt",
+            ),
+        )
+        .unwrap();
+    ModelAgent::new(
+        Arc::new(client),
         "deepseek-flash",
         "system",
         "create answer.txt",
@@ -177,16 +196,18 @@ async fn audit_check_lifecycle(
 
     let transport = Arc::new(WaitingTransport {
         kind,
-        entered: Semaphore::new(0),
-        release: Semaphore::new(0),
-        active: AtomicUsize::new(0),
-        plain_calls: AtomicUsize::new(0),
-        cancellable_calls: AtomicUsize::new(0),
+        entered: Arc::new(Semaphore::new(0)),
+        release: Arc::new(Semaphore::new(0)),
+        active: Arc::new(AtomicUsize::new(0)),
+        sdk_calls: Arc::new(AtomicUsize::new(0)),
     });
-    let check_client = Arc::new(ModelClient::new(
-        transport.clone(),
-        ModelConfig::deepseek("offline-placeholder"),
-    ));
+    let check_client = Arc::new(
+        ModelClient::new(
+            transport.clone(),
+            ModelConfig::deepseek("offline-placeholder"),
+        )
+        .with_sdk_runtime(transport.sdk_runtime().unwrap()),
+    );
     let registry = ToolRegistry::new();
     let config = RuntimeConfig {
         checkpoint: Some(checkpoint),
@@ -284,13 +305,12 @@ async fn audit_check_lifecycle(
         .count();
     eprintln!(
         "check={kind:?} cancel={cancel} deadline={deadline}: terminal={:?} persisted={:?} \
-         task={:?} active={} plain_calls={} cancellable_calls={} terminal_count={terminal_count}",
+         task={:?} active={} sdk_calls={} terminal_count={terminal_count}",
         terminal.kind,
         record.terminal_kind,
         session.state().task(task).unwrap().state,
         transport.active.load(Ordering::SeqCst),
-        transport.plain_calls.load(Ordering::SeqCst),
-        transport.cancellable_calls.load(Ordering::SeqCst),
+        transport.sdk_calls.load(Ordering::SeqCst),
     );
     assert_eq!(transport.active.load(Ordering::SeqCst), 0);
     assert_eq!(terminal_count, 1);

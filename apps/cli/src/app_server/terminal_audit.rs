@@ -308,64 +308,62 @@ impl Fixture {
 }
 
 struct BlockingTurnTransport {
-    started: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
-    release: tokio::sync::Notify,
+    started: Arc<Mutex<Option<tokio::sync::oneshot::Sender<()>>>>,
+    release: Arc<tokio::sync::Notify>,
     marker_path: Option<PathBuf>,
 }
 
 /// Keep the first admitted model request pending until the second request has
-/// entered the real transport.  The first request observes the production
-/// cancellation flag; the second only completes after the test releases it.
+/// entered the SDK HTTP executor. SDK cancellation drops the first request;
+/// the second only completes after the test releases it.
 /// This makes the app-server ACK/lease semantic split deterministic without a
 /// provider or network dependency.
 struct ConcurrentTurnTransport {
-    requests: AtomicUsize,
-    entered: tokio::sync::Notify,
-    release: tokio::sync::Notify,
+    requests: Arc<AtomicUsize>,
+    entered: Arc<tokio::sync::Notify>,
+    release: Arc<tokio::sync::Notify>,
 }
 
 impl ConcurrentTurnTransport {
     fn new() -> Self {
         Self {
-            requests: AtomicUsize::new(0),
-            entered: tokio::sync::Notify::new(),
-            release: tokio::sync::Notify::new(),
+            requests: Arc::new(AtomicUsize::new(0)),
+            entered: Arc::new(tokio::sync::Notify::new()),
+            release: Arc::new(tokio::sync::Notify::new()),
         }
     }
 }
 
 #[async_trait::async_trait]
 impl HttpTransport for ConcurrentTurnTransport {
+    fn sdk_runtime(&self) -> CoreResult<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        let entered = self.entered.clone();
+        let release = self.release.clone();
+        crate::test_sdk::asynchronous(
+            move |_| {
+                let requests = requests.clone();
+                let entered = entered.clone();
+                let release = release.clone();
+                Box::pin(async move {
+                    requests.fetch_add(1, Ordering::SeqCst);
+                    entered.notify_waiters();
+                    release.notified().await;
+                    Ok(crate::test_sdk::sse(crate::test_sequence::numbered(
+                        completed_text("released"),
+                    )))
+                })
+            },
+            Default::default(),
+        )
+    }
+
     async fn stream(
         &self,
         _request: TransportRequest,
         _sink: &mut dyn EventSink,
     ) -> CoreResult<()> {
-        panic!("audit transport must use the cancellation-aware stream path")
-    }
-
-    async fn stream_cancelled(
-        &self,
-        _request: TransportRequest,
-        sink: &mut dyn EventSink,
-        cancel: Arc<std::sync::atomic::AtomicBool>,
-    ) -> CoreResult<()> {
-        let sink: &mut dyn EventSink = &mut crate::test_sequence::sink(sink);
-        self.requests.fetch_add(1, Ordering::SeqCst);
-        self.entered.notify_waiters();
-        loop {
-            if cancel.load(Ordering::Acquire) {
-                return Err(CoreError::other("audit turn cancelled"));
-            }
-            tokio::select! {
-                _ = self.release.notified() => {
-                    sink.on_event(r#"{"type":"response.output_text.delta","delta":"released"}"#)?;
-                    sink.on_event(r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#)?;
-                    return Ok(());
-                }
-                _ = tokio::time::sleep(Duration::from_millis(5)) => {}
-            }
-        }
+        panic!("concurrent dispatcher fixture must use SDK HTTP")
     }
 
     async fn get_json(&self, _url: &str, _api_key: &str) -> CoreResult<String> {
@@ -377,19 +375,36 @@ impl HttpTransport for ConcurrentTurnTransport {
 
 #[async_trait::async_trait]
 impl HttpTransport for BlockingTurnTransport {
+    fn sdk_runtime(&self) -> CoreResult<deepagent_models::sdk::SdkRuntime> {
+        let started = self.started.clone();
+        let release = self.release.clone();
+        let marker_path = self.marker_path.clone();
+        crate::test_sdk::asynchronous(
+            move |_| {
+                let started = started.clone();
+                let release = release.clone();
+                let marker_path = marker_path.clone();
+                Box::pin(async move {
+                    if let Some(path) = marker_path {
+                        std::fs::write(path, b"model request entered").unwrap();
+                    }
+                    if let Some(started) = started.lock().unwrap().take() {
+                        let _ = started.send(());
+                    }
+                    release.notified().await;
+                    Ok(crate::test_sdk::sse([]))
+                })
+            },
+            Default::default(),
+        )
+    }
+
     async fn stream(
         &self,
         _request: TransportRequest,
         _sink: &mut dyn EventSink,
     ) -> CoreResult<()> {
-        if let Some(path) = &self.marker_path {
-            std::fs::write(path, b"model request entered").unwrap();
-        }
-        if let Some(started) = self.started.lock().unwrap().take() {
-            let _ = started.send(());
-        }
-        self.release.notified().await;
-        Ok(())
+        panic!("blocking dispatcher fixture must use SDK HTTP")
     }
 
     async fn get_json(&self, _url: &str, _api_key: &str) -> CoreResult<String> {
@@ -405,8 +420,8 @@ fn audit_runtime_shutdown_finalizes_in_flight_stdio_turn() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
     let transport = Arc::new(BlockingTurnTransport {
-        started: Mutex::new(Some(started_tx)),
-        release: tokio::sync::Notify::new(),
+        started: Arc::new(Mutex::new(Some(started_tx))),
+        release: Arc::new(tokio::sync::Notify::new()),
         marker_path: None,
     });
     let fixture = runtime.block_on(Fixture::with_transport(transport));
@@ -474,8 +489,8 @@ fn audit_stdio_eof_child_entrypoint() {
     };
     let marker_path = root.join("model-request-entered");
     let transport = Arc::new(BlockingTurnTransport {
-        started: Mutex::new(None),
-        release: tokio::sync::Notify::new(),
+        started: Arc::new(Mutex::new(None)),
+        release: Arc::new(tokio::sync::Notify::new()),
         marker_path: Some(marker_path),
     });
     let runtime = tokio::runtime::Runtime::new().unwrap();

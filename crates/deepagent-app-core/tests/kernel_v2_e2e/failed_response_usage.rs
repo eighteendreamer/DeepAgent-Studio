@@ -13,20 +13,24 @@ const RUN: &str = "h133-failed-response";
 
 struct TerminalTransport {
     events: Vec<String>,
-    calls: AtomicUsize,
+    calls: Arc<AtomicUsize>,
 }
 
 #[async_trait]
 impl HttpTransport for TerminalTransport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: Value = serde_json::from_str(&request.body)?;
-        assert_eq!(body["model"], MODEL);
-        assert_eq!(
-            self.calls.fetch_add(1, Ordering::SeqCst),
-            0,
-            "unexpected retry"
-        );
-        emit_responses_events(sink, &self.events)
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let calls = self.calls.clone();
+        sdk_fixture::runtime(
+            sequence_fixture::numbered(self.events.clone()),
+            move |request| {
+                assert_eq!(sdk_fixture::body(request)["model"], MODEL);
+                assert_eq!(calls.fetch_add(1, Ordering::SeqCst), 0, "unexpected retry");
+            },
+        )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("failed response fixture must use SDK HTTP")
     }
 }
 
@@ -90,7 +94,7 @@ async fn observe(sample: Option<Value>, success: bool, limit: Option<f64>) {
     };
     let transport = Arc::new(TerminalTransport {
         events,
-        calls: AtomicUsize::new(0),
+        calls: Arc::new(AtomicUsize::new(0)),
     });
     let chat = ChatService::new(db.clone(), settings, transport.clone(), root.path())
         .with_cost(cost.clone());

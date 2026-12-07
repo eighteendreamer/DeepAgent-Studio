@@ -2554,40 +2554,37 @@ mod tests {
 
         struct GatedSummary {
             inner: Arc<ScriptedTransport>,
-            entered: Semaphore,
-            release: Notify,
-            requests: AtomicUsize,
-            cancel_aware_requests: AtomicUsize,
+            entered: Arc<Semaphore>,
+            release: Arc<Notify>,
+            requests: Arc<AtomicUsize>,
         }
 
         #[async_trait]
         impl HttpTransport for GatedSummary {
-            async fn stream(
-                &self,
-                request: TransportRequest,
-                sink: &mut dyn EventSink,
-            ) -> Result<()> {
-                self.requests.fetch_add(1, Ordering::SeqCst);
-                self.entered.add_permits(1);
-                self.release.notified().await;
-                self.inner.stream(request, sink).await
+            fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+                let inner = self.inner.clone();
+                let entered = self.entered.clone();
+                let release = self.release.clone();
+                let requests = self.requests.clone();
+                crate::sdk_http_fixture::asynchronous(
+                    move |request| {
+                        let inner = inner.clone();
+                        let entered = entered.clone();
+                        let release = release.clone();
+                        let requests = requests.clone();
+                        Box::pin(async move {
+                            requests.fetch_add(1, Ordering::SeqCst);
+                            entered.add_permits(1);
+                            release.notified().await;
+                            Ok(inner.reply(&request))
+                        })
+                    },
+                    Default::default(),
+                )
             }
 
-            async fn stream_cancelled(
-                &self,
-                request: TransportRequest,
-                sink: &mut dyn EventSink,
-                cancel: Arc<AtomicBool>,
-            ) -> Result<()> {
-                self.cancel_aware_requests.fetch_add(1, Ordering::SeqCst);
-                tokio::select! {
-                    result = self.stream(request, sink) => result,
-                    _ = async {
-                        while !cancel.load(Ordering::Acquire) {
-                            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-                        }
-                    } => Err(CoreError::other("audit request cancelled")),
-                }
+            async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+                panic!("summary cancellation fixture must use SDK HTTP")
             }
         }
 
@@ -2611,10 +2608,9 @@ mod tests {
         )]);
         let transport = Arc::new(GatedSummary {
             inner,
-            entered: Semaphore::new(0),
-            release: Notify::new(),
-            requests: AtomicUsize::new(0),
-            cancel_aware_requests: AtomicUsize::new(0),
+            entered: Arc::new(Semaphore::new(0)),
+            release: Arc::new(Notify::new()),
+            requests: Arc::new(AtomicUsize::new(0)),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -2653,9 +2649,8 @@ mod tests {
             Err(_) => operation.await.unwrap(),
         };
         let requests = transport.requests.load(Ordering::SeqCst);
-        let cancel_aware = transport.cancel_aware_requests.load(Ordering::SeqCst);
         eprintln!(
-            "stopped_within_500ms={stopped_promptly}, total_requests={requests}, cancel_aware_requests={cancel_aware}, result={result:?}"
+            "stopped_within_500ms={stopped_promptly}, sdk_requests={requests}, result={result:?}"
         );
         assert!(result.unwrap_err().to_string().contains("cancelled"));
         assert_eq!(

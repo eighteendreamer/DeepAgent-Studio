@@ -3,67 +3,77 @@ use super::*;
 use deepagent_app_core::{ApprovalPolicy, BudgetConfig, ExecutionFeatures, ModelPricing};
 use deepagent_persistence::{cost_store::CostStore, run_store::RunStore};
 use deepagent_runtime::events::{CostOrigin, RuntimeEvent};
-use serde_json::{json, Value};
+use serde_json::json;
 
 const RUN: &str = "completion-check-usage";
 
 #[derive(Default)]
 struct Model {
-    main: AtomicUsize,
-    panel: AtomicUsize,
-    stall: AtomicUsize,
+    main: Arc<AtomicUsize>,
+    panel: Arc<AtomicUsize>,
+    stall: Arc<AtomicUsize>,
 }
 
 #[async_trait]
 impl HttpTransport for Model {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: Value = serde_json::from_str(&request.body)?;
-        let instructions = body["instructions"].as_str().unwrap_or_default();
-        let (item, input, output, cached) = if instructions
-            == deepagent_app_core::verification_panel::GOAL_COVERAGE_SKEPTIC_PROMPT
-        {
-            self.panel.fetch_add(1, Ordering::SeqCst);
-            (
-                super::responses_fixture::text("skeptic-text", "VERDICT: PASS"),
-                101,
-                7,
-                80,
-            )
-        } else if instructions == deepagent_runtime::stall_detector::STALL_CLASSIFIER_PROMPT {
-            self.stall.fetch_add(1, Ordering::SeqCst);
-            (
-                super::responses_fixture::text(
-                    "stall-text",
-                    r#"{"category":"not_stalled_complete","confidence":0.9,"evidence":"offline"}"#,
-                ),
-                101,
-                7,
-                80,
-            )
-        } else {
-            let index = self.main.fetch_add(1, Ordering::SeqCst);
-            assert!(index < 3, "unexpected extra main request");
-            let item = if index == 0 {
-                super::responses_fixture::call(
-                    "write-answer",
-                    "write_file",
-                    json!({"path":"answer.txt","content":"offline evidence"}),
-                )
-            } else {
-                super::responses_fixture::text("main-text", "Created answer.txt.")
-            };
-            (item, 11, 3, 2)
-        };
-        emit_responses_events(
-            sink,
-            &super::responses_fixture::completed(
-                "completion-usage",
-                body["model"].as_str().unwrap(),
-                item,
-                json!({"input_tokens":input,"output_tokens":output,"total_tokens":input+output,
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let main = self.main.clone();
+        let panel = self.panel.clone();
+        let stall = self.stall.clone();
+        sdk_fixture::routed(
+            move |request| {
+                let body = sdk_fixture::body(request);
+                let instructions = body["instructions"].as_str().unwrap_or_default();
+                let (item, input, output, cached) = if instructions
+                    == deepagent_app_core::verification_panel::GOAL_COVERAGE_SKEPTIC_PROMPT
+                {
+                    panel.fetch_add(1, Ordering::SeqCst);
+                    (
+                        super::responses_fixture::text("skeptic-text", "VERDICT: PASS"),
+                        101,
+                        7,
+                        80,
+                    )
+                } else if instructions == deepagent_runtime::stall_detector::STALL_CLASSIFIER_PROMPT
+                {
+                    stall.fetch_add(1, Ordering::SeqCst);
+                    (
+                        super::responses_fixture::text(
+                            "stall-text",
+                            r#"{"category":"not_stalled_complete","confidence":0.9,"evidence":"offline"}"#,
+                        ),
+                        101,
+                        7,
+                        80,
+                    )
+                } else {
+                    let index = main.fetch_add(1, Ordering::SeqCst);
+                    assert!(index < 3, "unexpected extra main request");
+                    let item = if index == 0 {
+                        super::responses_fixture::call(
+                            "write-answer",
+                            "write_file",
+                            json!({"path":"answer.txt","content":"offline evidence"}),
+                        )
+                    } else {
+                        super::responses_fixture::text("main-text", "Created answer.txt.")
+                    };
+                    (item, 11, 3, 2)
+                };
+                sequence_fixture::numbered(super::responses_fixture::completed(
+                    "completion-usage",
+                    body["model"].as_str().unwrap(),
+                    item,
+                    json!({"input_tokens":input,"output_tokens":output,"total_tokens":input+output,
                 "input_tokens_details":{"cached_tokens":cached}}),
-            ),
+                ))
+            },
+            |_| {},
         )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("completion accounting fixture must use SDK HTTP")
     }
 }
 

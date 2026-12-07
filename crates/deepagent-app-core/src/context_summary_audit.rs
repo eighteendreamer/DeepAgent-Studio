@@ -556,26 +556,56 @@ const LITERAL_FACT: &str = "<analysis>AUDIT_SUMMARY_LITERAL_269</analysis>";
 #[tokio::test]
 async fn h269_cancelled_partial_literal_checkpoint_does_not_replace_durable_history() {
     use deepagent_models::transport::{EventSink, HttpTransport, TransportRequest};
+    use futures::StreamExt;
     use std::sync::atomic::{AtomicBool, Ordering};
-    struct PartialSummary(tokio::sync::Semaphore);
+    struct PartialSummary(Arc<tokio::sync::Semaphore>);
     #[async_trait::async_trait]
     impl HttpTransport for PartialSummary {
+        fn sdk_runtime(&self) -> deepagent_core::error::Result<deepagent_models::sdk::SdkRuntime> {
+            let read = self.0.clone();
+            crate::sdk_http_fixture::routed_response(
+                move |_| {
+                    let read = read.clone();
+                    let events = crate::test_sequence::numbered([
+                    serde_json::json!({"type":"response.output_text.delta","delta":format!("{{\"completed\":[\"Created {LITERAL_FACT}")}).to_string(),
+                ]);
+                    let wire = events
+                        .iter()
+                        .map(|event| format!("data: {event}\n\n"))
+                        .collect::<String>();
+                    let body = futures::stream::once(async move { Ok::<_, std::io::Error>(wire) })
+                        .chain(futures::stream::once(async move {
+                            // Signal only after the SDK reader asks for more body
+                            // bytes after the partial event; no terminal is emitted.
+                            read.add_permits(1);
+                            std::future::pending::<std::result::Result<String, std::io::Error>>()
+                                .await
+                        }));
+                    http::Response::builder()
+                        .status(200)
+                        .header("content-type", "text/event-stream")
+                        .body(reqwest_sdk::Body::wrap_stream(body))
+                        .unwrap()
+                        .into()
+                },
+                |_| {},
+                Default::default(),
+            )
+        }
+
         async fn stream(
             &self,
             _: TransportRequest,
-            sink: &mut dyn EventSink,
+            _: &mut dyn EventSink,
         ) -> deepagent_core::error::Result<()> {
-            let sink: &mut dyn EventSink = &mut crate::test_sequence::sink(sink);
-            sink.on_event(&serde_json::json!({"type":"response.output_text.delta","delta":format!("{{\"completed\":[\"Created {LITERAL_FACT}")}).to_string())?;
-            self.0.add_permits(1);
-            std::future::pending().await
+            panic!("partial summary fixture must use SDK HTTP")
         }
     }
     let (_dir, path, db, sid, items) = seed_history_for_fact(true, LITERAL_FACT);
     let original = deepagent_persistence::event_store::EventStore::new(&db)
         .load_session(sid)
         .unwrap();
-    let transport = Arc::new(PartialSummary(tokio::sync::Semaphore::new(0)));
+    let transport = Arc::new(PartialSummary(Arc::new(tokio::sync::Semaphore::new(0))));
     let client = Arc::new(deepagent_models::ModelClient::new(
         transport.clone(),
         deepagent_models::ModelConfig::deepseek("synthetic"),

@@ -89,8 +89,8 @@ fn assert_terminal(events: &[Value], turn: &str, kind: &str) {
 async fn h92_eof_cancels_active_model_and_flushes_terminal_before_return() {
     let (started, entered) = tokio::sync::oneshot::channel();
     let fixture = Fixture::with_transport(Arc::new(BlockingTurnTransport {
-        started: Mutex::new(Some(started)),
-        release: tokio::sync::Notify::new(),
+        started: Arc::new(Mutex::new(Some(started))),
+        release: Arc::new(tokio::sync::Notify::new()),
         marker_path: None,
     }))
     .await;
@@ -389,8 +389,8 @@ async fn controlled_connection() -> (
 ) {
     let (started, entered) = tokio::sync::oneshot::channel();
     let fixture = Fixture::with_transport(Arc::new(BlockingTurnTransport {
-        started: Mutex::new(Some(started)),
-        release: tokio::sync::Notify::new(),
+        started: Arc::new(Mutex::new(Some(started))),
+        release: Arc::new(tokio::sync::Notify::new()),
         marker_path: None,
     }))
     .await;

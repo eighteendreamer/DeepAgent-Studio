@@ -6,6 +6,8 @@ mod metadata_fixture;
 mod registry_fixture;
 #[path = "support/responses_events.rs"]
 mod responses_events;
+#[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
+mod sdk_fixture;
 #[path = "../../deepagent-models/tests/support/sequence.rs"]
 pub mod sequence_fixture;
 #[path = "support/usd_pricing.rs"]

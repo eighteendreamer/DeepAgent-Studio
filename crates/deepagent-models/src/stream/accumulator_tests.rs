@@ -711,9 +711,24 @@ fn incomplete_response_drops_added_but_unfinished_tool_call() {
 }
 
 #[test]
-fn responses_usage_requires_sdk_counter_details() {
+fn responses_usage_preserves_optional_details_and_requires_primary_counters() {
     let missing = serde_json::json!({"input_tokens":37,"output_tokens":5,"total_tokens":42});
-    assert!(parse_response_usage(Some(&missing)).is_err());
+    let projected = parse_response_usage(Some(&missing)).unwrap().unwrap();
+    assert_eq!(projected.prompt_tokens, 37);
+    assert_eq!(projected.completion_tokens, 5);
+    assert_eq!(projected.prompt_cache_miss_tokens, 37);
+    assert_eq!(projected.prompt_cache_hit_tokens, 0);
+    assert_eq!(projected.reasoning_tokens, 0);
+    let decoded: sdk::ResponseUsage = serde_json::from_value(missing.clone()).unwrap();
+    assert_eq!(serde_json::to_value(decoded).unwrap(), missing);
+    for field in ["input_tokens", "output_tokens", "total_tokens"] {
+        let mut invalid = missing.clone();
+        invalid.as_object_mut().unwrap().remove(field);
+        assert!(
+            parse_response_usage(Some(&invalid)).is_err(),
+            "{field} remains required"
+        );
+    }
     let value = sdk::ResponseUsage {
         input_tokens: 37,
         output_tokens: 5,
@@ -724,10 +739,10 @@ fn responses_usage_requires_sdk_counter_details() {
     assert_eq!(usage.prompt_cache_miss_tokens, 37);
     let invalid = sdk::ResponseUsage {
         input_tokens: 3,
-        input_tokens_details: sdk::InputTokenDetails {
+        input_tokens_details: Some(sdk::InputTokenDetails {
             cached_tokens: 8,
             ..Default::default()
-        },
+        }),
         ..Default::default()
     };
     assert!(project_usage(&invalid).is_err());
@@ -738,10 +753,10 @@ fn responses_usage_accepts_zero_partial_and_full_cache() {
     for (cached, miss) in [(0, 3), (2, 1), (3, 0)] {
         let value = sdk::ResponseUsage {
             input_tokens: 3,
-            input_tokens_details: sdk::InputTokenDetails {
+            input_tokens_details: Some(sdk::InputTokenDetails {
                 cached_tokens: cached,
                 ..Default::default()
-            },
+            }),
             ..Default::default()
         };
         let usage = project_usage(&value).unwrap();

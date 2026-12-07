@@ -60,7 +60,8 @@ async fn audit_rate_limit_retry_waits_for_provider_recovery() {
                         "text/event-stream",
                         "",
                         concat!(
-                            "data: {\"choices\":[{\"delta\":{\"content\":\"recovered\"},",
+                            "data: {\"id\":\"audit-recovery\",\"object\":\"chat.completion.chunk\",",
+                            "\"created\":1,\"model\":\"deepseek-flash\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"recovered\"},",
                             "\"finish_reason\":\"stop\"}]}\n\n",
                             "data: [DONE]\n\n"
                         ),
@@ -93,7 +94,15 @@ async fn audit_rate_limit_retry_waits_for_provider_recovery() {
     let transport = Arc::new(ReqwestTransport::with_client(http));
     let mut config = ModelConfig::deepseek_chat("audit-placeholder");
     config.base_url = format!("http://{address}/v1");
-    let client = Arc::new(ModelClient::new(transport, config));
+    let client = Arc::new(
+        ModelClient::new(transport, config).with_sdk_runtime(
+            deepagent_models::sdk::SdkRuntime::new(
+                reqwest_sdk::Client::builder().no_proxy(),
+                Default::default(),
+            )
+            .unwrap(),
+        ),
+    );
     let mut agent = ModelAgent::new(client, "deepseek-flash", "audit", "hello", vec![])
         .with_max_model_attempts(2);
     let result = agent.think(0, &[]).await;
@@ -148,10 +157,16 @@ async fn reported_overload_sends_one_http_request_and_ignores_retry_after() {
         let mut config = ModelConfig::deepseek_chat("audit-placeholder");
         config.base_url = format!("http://{address}/v1");
         let mut agent = ModelAgent::new(
-            Arc::new(ModelClient::new(
-                Arc::new(ReqwestTransport::with_client(http)),
-                config,
-            )),
+            Arc::new(
+                ModelClient::new(Arc::new(ReqwestTransport::with_client(http)), config)
+                    .with_sdk_runtime(
+                        deepagent_models::sdk::SdkRuntime::new(
+                            reqwest_sdk::Client::builder().no_proxy(),
+                            Default::default(),
+                        )
+                        .unwrap(),
+                    ),
+            ),
             "primary",
             "rules",
             "synthetic",

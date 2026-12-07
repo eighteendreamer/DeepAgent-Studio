@@ -10,6 +10,9 @@ use deepagent_models::{
 use serde::Deserialize;
 use std::sync::Arc;
 
+#[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
+mod sdk_fixture;
+
 fn measure_text(model: &str, content: String) -> deepagent_context::SurfaceTokenBreakdown {
     let client = ModelClient::new(
         Arc::new(MockTransport::new([])),
@@ -241,22 +244,22 @@ async fn chat_json_defaults_and_overrides_price_the_dispatched_format() {
     use std::sync::{atomic::AtomicBool, Mutex};
 
     #[derive(Default)]
-    struct CaptureTransport(Mutex<Vec<String>>);
+    struct CaptureTransport(Arc<Mutex<Vec<String>>>);
 
     #[async_trait]
     impl HttpTransport for CaptureTransport {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            self.0.lock().unwrap().push(request.body);
-            for event in [
-                r#"{"choices":[{"delta":{"content":"{}"},"finish_reason":null}]}"#,
-                r#"{"choices":[{"delta":{"content":""},"finish_reason":"stop"}]}"#,
-                "[DONE]",
-            ] {
-                if sink.on_event(event)? {
-                    break;
-                }
-            }
-            Ok(())
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            let bodies = self.0.clone();
+            sdk_fixture::runtime(vec![
+                json!({"id":"json-format","object":"chat.completion.chunk","created":1,"model":"fixture","choices":[{"index":0,"delta":{"content":"{}"},"finish_reason":"stop"}]}).to_string(),
+                "[DONE]".into(),
+            ], move |request| {
+                bodies.lock().unwrap().push(String::from_utf8(request.body().unwrap().as_bytes().unwrap().to_vec()).unwrap());
+            })
+        }
+
+        async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+            panic!("JSON format pricing fixture must use SDK HTTP")
         }
     }
 

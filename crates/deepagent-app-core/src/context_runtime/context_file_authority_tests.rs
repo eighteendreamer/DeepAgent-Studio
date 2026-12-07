@@ -321,10 +321,22 @@ async fn production_replacement_and_cold_resume(reject_prune: bool) {
             if reject_prune {
                 // Full compaction retains at least five narrative blocks, not
                 // five tool dumps. Supply real assistant text in those turns.
-                turn.insert(
-                    0,
-                    ScriptedTransport::text("Controlled earlier narrative block.")[0].clone(),
-                );
+                let narrative = json!({"type":"message","id":format!("narrative-{index}"),
+                    "role":"assistant","status":"completed","content":[{
+                        "type":"output_text","text":"Controlled earlier narrative block.","annotations":[]} ]});
+                let mut started = narrative.clone();
+                started["status"] = json!("in_progress");
+                started["content"] = json!([]);
+                turn.splice(0..0, [
+                    json!({"type":"response.output_item.added","output_index":0,"item":started}).to_string(),
+                    json!({"type":"response.output_item.done","output_index":0,"item":narrative}).to_string(),
+                ]);
+                // The final snapshot must preserve the same output indexes as
+                // the streamed narrative and tool, rather than reusing slot 0.
+                let terminal = turn.last_mut().unwrap();
+                let mut event: Value = serde_json::from_str(terminal).unwrap();
+                event["response"]["output"].as_array_mut().unwrap().insert(0, narrative);
+                *terminal = event.to_string();
             }
             // ScriptedTransport::call normally reports a constant 120 input
             // tokens. That would hide growing history from the calibrated

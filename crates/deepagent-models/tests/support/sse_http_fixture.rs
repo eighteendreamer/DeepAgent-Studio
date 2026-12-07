@@ -192,7 +192,7 @@ async fn read_request(socket: &mut TcpStream) -> Value {
 pub fn response_terminal() -> String {
     serde_json::json!({"type":"response.completed","sequence_number":0,"response":{
         "id":"h30-response","object":"response","created_at":1,"model":"deepseek-v4-flash",
-        "status":"completed","output":[{"type":"message","id":"h30-output","role":"assistant",
+        "status":"completed","output":[{"type":"message","id":"h30-output","role":"assistant","status":"completed",
             "content":[{"type":"output_text","text":"H30 complete 中文🙂","annotations":[]}]}]
     }})
     .to_string()

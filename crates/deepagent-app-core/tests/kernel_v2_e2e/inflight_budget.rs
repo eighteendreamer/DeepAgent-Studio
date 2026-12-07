@@ -8,7 +8,7 @@ use deepagent_core::{event::EventPayload, id::SessionId};
 use deepagent_persistence::cost_store::CostStore;
 use deepagent_persistence::event_store::EventStore;
 use deepagent_runtime::events::RuntimeEvent;
-use serde_json::{json, Value};
+use serde_json::json;
 use std::str::FromStr;
 
 const MODEL: &str = "deepseek-flash";
@@ -26,53 +26,63 @@ struct BudgetLoopModel {
     final_answer: bool,
     cost: Arc<CostService>,
     usage_events: Arc<AtomicUsize>,
-    dispatches: Mutex<Vec<Dispatch>>,
+    dispatches: Arc<Mutex<Vec<Dispatch>>>,
 }
 
 #[async_trait]
 impl HttpTransport for BudgetLoopModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: Value = serde_json::from_str(&request.body)?;
-        assert_eq!(body["model"], MODEL);
-        let index = {
-            let mut dispatches = self.dispatches.lock().unwrap();
-            let index = dispatches.len();
-            assert!(
-                index < 2,
-                "unexpected retry, fallback or extra model request"
-            );
-            let input = body["input"].as_array().unwrap();
-            let tool_output_paired = input.iter().any(|item| {
-                item["type"] == "function_call_output" && item["call_id"] == "budget-list"
-            }) && input.iter().any(|item| {
-                item["type"] == "function_call"
-                    && item["call_id"] == "budget-list"
-                    && item["name"] == "task_list"
-            });
-            dispatches.push(Dispatch {
-                prior_usage_events: self.usage_events.load(Ordering::SeqCst),
-                ledger_cost: self.cost.summary("")?.total_cost,
-                budget_allowed: self.cost.check_budget().is_ok(),
-                tool_output_paired,
-            });
-            index
-        };
-        let item = if index == 0 && !self.final_answer {
-            call("budget-list", "task_list", json!({}))
-        } else {
-            text("budget-answer", "Offline budget audit complete.")
-        };
-        emit_responses_events(
-            sink,
-            &completed(
-                &format!("budget-response-{index}"),
-                MODEL,
-                item,
-                json!({"input_tokens":1000,"output_tokens":10,"total_tokens":1010,
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let dispatches = self.dispatches.clone();
+        let usage_events = self.usage_events.clone();
+        let cost = self.cost.clone();
+        let final_answer = self.final_answer;
+        sdk_fixture::routed(
+            move |request| {
+                let body = sdk_fixture::body(request);
+                assert_eq!(body["model"], MODEL);
+                let index = {
+                    let mut dispatches = dispatches.lock().unwrap();
+                    let index = dispatches.len();
+                    assert!(
+                        index < 2,
+                        "unexpected retry, fallback or extra model request"
+                    );
+                    let input = body["input"].as_array().unwrap();
+                    let tool_output_paired = input.iter().any(|item| {
+                        item["type"] == "function_call_output" && item["call_id"] == "budget-list"
+                    }) && input.iter().any(|item| {
+                        item["type"] == "function_call"
+                            && item["call_id"] == "budget-list"
+                            && item["name"] == "task_list"
+                    });
+                    dispatches.push(Dispatch {
+                        prior_usage_events: usage_events.load(Ordering::SeqCst),
+                        ledger_cost: cost.summary("").unwrap().total_cost,
+                        budget_allowed: cost.check_budget().is_ok(),
+                        tool_output_paired,
+                    });
+                    index
+                };
+                let item = if index == 0 && !final_answer {
+                    call("budget-list", "task_list", json!({}))
+                } else {
+                    text("budget-answer", "Offline budget audit complete.")
+                };
+                sequence_fixture::numbered(completed(
+                    &format!("budget-response-{index}"),
+                    MODEL,
+                    item,
+                    json!({"input_tokens":1000,"output_tokens":10,"total_tokens":1010,
                     "input_tokens_details":{"cached_tokens":0},
                     "output_tokens_details":{"reasoning_tokens":0}}),
-            ),
+                ))
+            },
+            |_| {},
         )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("inflight budget fixture must use SDK HTTP")
     }
 }
 
@@ -137,7 +147,7 @@ async fn observe_case(monthly: bool, limit: f64, prebook: bool, final_answer: bo
         final_answer,
         cost: cost.clone(),
         usage_events: usage_events.clone(),
-        dispatches: Mutex::new(Vec::new()),
+        dispatches: Arc::new(Mutex::new(Vec::new())),
     });
     let chat =
         ChatService::new(db.clone(), settings, model.clone(), root.path()).with_cost(cost.clone());
@@ -379,49 +389,60 @@ const CHILD: &str = "h272-private-child";
 struct DelegatedBudgetModel {
     child_loop: bool,
     cost: Arc<CostService>,
-    parent_calls: AtomicUsize,
-    child_calls: AtomicUsize,
-    dispatches: Mutex<Vec<(bool, f64)>>,
+    parent_calls: Arc<AtomicUsize>,
+    child_calls: Arc<AtomicUsize>,
+    dispatches: Arc<Mutex<Vec<(bool, f64)>>>,
 }
 
 #[async_trait]
 impl HttpTransport for DelegatedBudgetModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: Value = serde_json::from_str(&request.body)?;
-        assert_eq!(body["model"], MODEL);
-        // Match only user input, not the parent's task call arguments/result.
-        let child = request_contains_user_input(&body, CHILD);
-        let index = if child {
-            self.child_calls.fetch_add(1, Ordering::AcqRel)
-        } else {
-            self.parent_calls.fetch_add(1, Ordering::AcqRel)
-        };
-        assert!(index < 2, "unexpected delegated model retry or extra turn");
-        self.dispatches
-            .lock()
-            .unwrap()
-            .push((child, self.cost.summary("")?.total_cost));
-        let item = match (child, index, self.child_loop) {
-            (false, 0, _) => call(
-                "budget-delegate",
-                "task",
-                json!({"description":"offline budget child", "prompt":CHILD,
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let child_loop = self.child_loop;
+        let cost = self.cost.clone();
+        let parent_calls = self.parent_calls.clone();
+        let child_calls = self.child_calls.clone();
+        let dispatches = self.dispatches.clone();
+        sdk_fixture::routed(
+            move |request| {
+                let body = sdk_fixture::body(request);
+                assert_eq!(body["model"], MODEL);
+                // Match only user input, not the parent's task call arguments/result.
+                let child = request_contains_user_input(&body, CHILD);
+                let index = if child {
+                    child_calls.fetch_add(1, Ordering::AcqRel)
+                } else {
+                    parent_calls.fetch_add(1, Ordering::AcqRel)
+                };
+                assert!(index < 2, "unexpected delegated model retry or extra turn");
+                dispatches
+                    .lock()
+                    .unwrap()
+                    .push((child, cost.summary("").unwrap().total_cost));
+                let item = match (child, index, child_loop) {
+                    (false, 0, _) => call(
+                        "budget-delegate",
+                        "task",
+                        json!({"description":"offline budget child", "prompt":CHILD,
                     "allowed_tools":["task_list"]}),
-            ),
-            (true, 0, true) => call("budget-child-list", "task_list", json!({})),
-            (true, _, _) => text("budget-child-answer", "Synthetic private child result."),
-            _ => text("budget-parent-answer", "Synthetic delegation complete."),
-        };
-        emit_responses_events(
-            sink,
-            &completed(
-                &format!("delegated-{child}-{index}"),
-                MODEL,
-                item,
-                json!({"input_tokens":1000,"output_tokens":10,"total_tokens":1010,
+                    ),
+                    (true, 0, true) => call("budget-child-list", "task_list", json!({})),
+                    (true, _, _) => text("budget-child-answer", "Synthetic private child result."),
+                    _ => text("budget-parent-answer", "Synthetic delegation complete."),
+                };
+                sequence_fixture::numbered(completed(
+                    &format!("delegated-{child}-{index}"),
+                    MODEL,
+                    item,
+                    json!({"input_tokens":1000,"output_tokens":10,"total_tokens":1010,
                     "input_tokens_details":{"cached_tokens":0}}),
-            ),
+                ))
+            },
+            |_| {},
         )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("delegated budget fixture must use SDK HTTP")
     }
 }
 
@@ -436,9 +457,9 @@ async fn assert_delegated_budget(child_loop: bool) {
             let model = Arc::new(DelegatedBudgetModel {
                 child_loop,
                 cost: cost.clone(),
-                parent_calls: AtomicUsize::new(0),
-                child_calls: AtomicUsize::new(0),
-                dispatches: Mutex::new(Vec::new()),
+                parent_calls: Arc::new(AtomicUsize::new(0)),
+                child_calls: Arc::new(AtomicUsize::new(0)),
+                dispatches: Arc::new(Mutex::new(Vec::new())),
             });
             let chat = ChatService::new(db.clone(), settings, model.clone(), root.path())
                 .with_cost(cost.clone());

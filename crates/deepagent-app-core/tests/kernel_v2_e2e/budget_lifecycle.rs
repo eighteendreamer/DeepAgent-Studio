@@ -10,18 +10,28 @@ const MODEL: &str = "deepseek-flash";
 const CALL_COST: f64 = 0.0014;
 
 #[derive(Debug, Default)]
-struct UsageModel(AtomicUsize);
+struct UsageModel(Arc<AtomicUsize>);
 
 #[async_trait]
 impl HttpTransport for UsageModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: serde_json::Value = serde_json::from_str(&request.body)?;
-        assert_eq!(body["model"], MODEL);
-        self.0.fetch_add(1, Ordering::SeqCst);
-        emit_responses_events(
-            sink,
-            &answer_with_usage("AUDIT_BUDGET_LIFECYCLE_COMPLETE", 1000, 100),
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let calls = self.0.clone();
+        sdk_fixture::routed(
+            move |request| {
+                assert_eq!(sdk_fixture::body(request)["model"], MODEL);
+                calls.fetch_add(1, Ordering::SeqCst);
+                sequence_fixture::numbered(answer_with_usage(
+                    "AUDIT_BUDGET_LIFECYCLE_COMPLETE",
+                    1000,
+                    100,
+                ))
+            },
+            |_| {},
         )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("budget fixture must use SDK HTTP")
     }
 }
 

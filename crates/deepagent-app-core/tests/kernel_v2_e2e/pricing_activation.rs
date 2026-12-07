@@ -36,19 +36,20 @@ impl HttpTransport for DiscoveryTransport {
 }
 
 #[derive(Debug, Default)]
-struct UsageModel(Mutex<Vec<String>>);
+struct UsageModel(Arc<Mutex<Vec<String>>>);
 
 #[async_trait]
 impl HttpTransport for UsageModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: serde_json::Value = serde_json::from_str(&request.body)?;
-        self.0
-            .lock()
-            .unwrap()
-            .push(body["model"].as_str().unwrap().to_string());
-        emit_responses_events(
-            sink,
-            &[
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        sdk_fixture::routed(
+            move |request| {
+                let body = sdk_fixture::body(request);
+                requests
+                    .lock()
+                    .unwrap()
+                    .push(body["model"].as_str().unwrap().to_string());
+                sequence_fixture::numbered([
                 serde_json::json!({
                     "type": "response.output_text.delta",
                     "delta": "AUDIT_FIRST_LOGIN_PRICING_COMPLETE"
@@ -67,8 +68,14 @@ impl HttpTransport for UsageModel {
                     }
                 })
                 .to_string(),
-            ],
+            ])
+            },
+            |_| {},
         )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("pricing activation fixture must use SDK HTTP")
     }
 }
 

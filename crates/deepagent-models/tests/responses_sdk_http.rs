@@ -58,6 +58,62 @@ async fn fixture(events: Vec<Value>) -> Fixture {
 }
 
 #[tokio::test]
+async fn optional_usage_details_preserve_presence_through_sdk_http() {
+    #[derive(Default)]
+    struct Observed(Vec<(deepagent_models::Usage, Value)>);
+    impl DeltaObserver for Observed {
+        fn on_usage(&mut self, usage: deepagent_models::Usage, raw: &Value) {
+            self.0.push((usage, raw.clone()));
+        }
+    }
+    for status in ["completed", "incomplete", "failed"] {
+        for (cached, reasoning) in [
+            (None, None),
+            (Some(4), None),
+            (None, Some(1)),
+            (Some(4), Some(1)),
+        ] {
+            let mut event = terminal(status, json!([message("done")]));
+            let mut usage = json!({"input_tokens":9,"output_tokens":3,"total_tokens":12});
+            if let Some(cached) = cached {
+                usage["input_tokens_details"] = json!({"cached_tokens":cached});
+            }
+            if let Some(reasoning) = reasoning {
+                usage["output_tokens_details"] = json!({"reasoning_tokens":reasoning});
+            }
+            event["response"]["usage"] = usage.clone();
+            let f = fixture(vec![event]).await;
+            let mut observed = Observed::default();
+            let response = client(&f)
+                .stream_response_observed(
+                    ResponseRequest::with_instructions_and_user_input("fixture", "rules", "hello"),
+                    &mut observed,
+                )
+                .await;
+            if status == "failed" {
+                assert!(
+                    matches!(response.unwrap_err(), deepagent_core::CoreError::Provider { code, .. }
+                if code.as_deref() == Some("server_error"))
+                );
+            } else {
+                let response = response.unwrap();
+                assert_eq!(response.raw_usage, Some(usage.clone()));
+                assert_eq!(response.usage, Some(observed.0[0].0));
+            }
+            assert_eq!(observed.0.len(), 1);
+            let (projected, raw) = &observed.0[0];
+            assert_eq!(projected.prompt_tokens, 9);
+            assert_eq!(projected.completion_tokens, 3);
+            assert_eq!(projected.prompt_cache_hit_tokens, cached.unwrap_or(0));
+            assert_eq!(projected.prompt_cache_miss_tokens, 9 - cached.unwrap_or(0));
+            assert_eq!(projected.reasoning_tokens, reasoning.unwrap_or(0));
+            assert_eq!(*raw, usage);
+            assert_eq!(f.requests().len(), 1);
+        }
+    }
+}
+
+#[tokio::test]
 async fn production_responses_uses_sdk_custom_format_and_replays_opaque_reasoning() {
     let fixture = fixture(vec![terminal("completed", json!([message("done")]))]).await;
     let mut custom = ToolSchema::function("apply_patch", "Patch", json!({"type":"object"}));

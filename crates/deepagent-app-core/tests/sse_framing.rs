@@ -8,45 +8,28 @@ mod registry_fixture;
 #[path = "../../deepagent-models/tests/support/sse_http_fixture.rs"]
 mod fixture;
 
-use async_trait::async_trait;
 use deepagent_app_core::{ChatService, MemorySecretStore, SettingsService};
-use deepagent_core::error::Result;
-use deepagent_models::{
-    transport::{EventSink, HttpTransport, TransportRequest},
-    MockTransport, ReqwestTransport, WireMode,
-};
+use deepagent_models::{MockTransport, WireMode};
 use deepagent_persistence::{run_store::RunStore, Database};
-use std::sync::{atomic::AtomicBool, Arc};
+use std::sync::Arc;
 
-struct LocalTransport {
-    base_url: String,
-    inner: ReqwestTransport,
-}
-
-impl LocalTransport {
-    fn local(&self, mut request: TransportRequest) -> TransportRequest {
-        assert!(request.url.ends_with("/responses"));
-        request.url = format!("{}/responses", self.base_url);
-        request
-    }
-}
-
-#[async_trait]
-impl HttpTransport for LocalTransport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        self.inner.stream(self.local(request), sink).await
-    }
-
-    async fn stream_cancelled(
-        &self,
-        request: TransportRequest,
-        sink: &mut dyn EventSink,
-        cancel: Arc<AtomicBool>,
-    ) -> Result<()> {
-        self.inner
-            .stream_cancelled(self.local(request), sink, cancel)
-            .await
-    }
+fn route_to_fixture(settings: &SettingsService, fixture: &fixture::Fixture) {
+    settings
+        .harness_models()
+        .save_provider(
+            deepagent_app_core::harness_model_service::HarnessProviderInput {
+                id: Some("deepseek".into()),
+                channel: "DeepSeek".into(),
+                logo: String::new(),
+                website_url: None,
+                model_url: fixture.config(WireMode::Responses).base_url,
+                protocol: "responses".into(),
+                balance_kind: "official".into(),
+                enabled: true,
+                api_key: None,
+            },
+        )
+        .unwrap();
 }
 
 #[tokio::test]
@@ -81,10 +64,8 @@ async fn h30_real_http_framing_controls_the_single_terminal_after_sqlite_reopen(
         crate::registry_fixture::configure(&settings, "h30-synthetic")
             .await
             .unwrap();
-        let transport = Arc::new(LocalTransport {
-            base_url: server.config(WireMode::Responses).base_url,
-            inner: fixture::Fixture::transport(),
-        });
+        route_to_fixture(&settings, &server);
+        let transport = Arc::new(fixture::Fixture::transport());
         let chat = ChatService::new(db.clone(), settings.clone(), transport, root.path());
         let run = format!("h30-{name}");
         let session = chat.create_session(None).unwrap();
@@ -187,10 +168,8 @@ async fn h257_real_http_encoding_failures_are_not_retried_and_survive_sqlite_reo
         crate::registry_fixture::configure(&settings, "h257-synthetic")
             .await
             .unwrap();
-        let transport = Arc::new(LocalTransport {
-            base_url: server.config(WireMode::Responses).base_url,
-            inner: fixture::Fixture::transport(),
-        });
+        route_to_fixture(&settings, &server);
+        let transport = Arc::new(fixture::Fixture::transport());
         let cost = Arc::new(CostService::new(db.clone()));
         let chat = ChatService::new(db.clone(), settings.clone(), transport, root.path())
             .with_cost(cost.clone());
@@ -326,10 +305,8 @@ async fn h131_real_http_progress_succeeds_once_but_actual_idle_failure_stays_fai
             idle: Duration::from_millis(if idle_failure { 200 } else { 1000 }),
             total: Duration::from_millis(if idle_failure { 500 } else { 250 }),
         };
-        let transport = Arc::new(LocalTransport {
-            base_url: server.config(WireMode::Responses).base_url,
-            inner: fixture::Fixture::transport().with_timeouts(limits),
-        });
+        route_to_fixture(&settings, &server);
+        let transport = Arc::new(fixture::Fixture::transport().with_timeouts(limits));
         let cost = Arc::new(CostService::new(db.clone()));
         cost.set_pricing(std::collections::HashMap::from([(
             "deepseek-v4-flash".into(),
@@ -378,7 +355,9 @@ async fn h131_real_http_progress_succeeds_once_but_actual_idle_failure_stays_fai
         assert!(elapsed > limits.total);
         assert_eq!(requests.len(), if idle_failure { 3 } else { 1 });
         if idle_failure {
-            assert!(result.unwrap_err().to_string().contains("SSE idle timeout"));
+            let error = result.unwrap_err();
+            // SDK errors expose a stable code; internal byte-reader wording is redacted.
+            assert!(error.to_string().contains("[sdk_timeout]"), "{error}");
         }
         let live = events.lock().unwrap();
         assert_eq!(

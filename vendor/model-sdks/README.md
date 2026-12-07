@@ -23,6 +23,7 @@
 | O 解码错误不存储/记录响应原文 | E2，SDK 自己会输出正文 | malformed/secret 回归；上游提供安全诊断后删除 |
 | O Chat `[DONE]` 完整性及SDK流错误类型 | P3 E8：新增红测确认SDK原先把普通EOF和DONE都变成None，无法保留既有工具提交/中断边界。原SDK还把UTF8及传输错误统一变成含不可信正文的String | SDK自己的SSE流增加有限require_done状态，仅Chat post_stream启用；UnexpectedEof、InvalidUtf8 保留明确错误类型，传输/拆帧错误只留静态原因。应用不读取字节、不拆帧、不抢救JSON。缺DONE、非法UTF8、半个码点、取消和共享Responses回归；上游可区分终止与错误分类后删除 |
 | O Chat流内错误使用SDK WrappedError解码 | P3 E9：HTTP200后的标准error envelope在原SDK仅报JSONDeserialize，丢server_error code及内核分类；真实HTTP红测已复现 | 仅在Chat chunk类型解码失败的错误分支尝试SDK已有WrappedError，并返回SDK ApiErrorResponse(status200)，无第二份成功DTO、宽松parser或发送重试；应用沿原错误转换保留request ID及脱敏。付费usage已上报不丢失。上游create_stream支持流内API错误并通过相同测试后删除 |
+| O ResponseUsage 两组明细改为可选 SDK 类型，缺席时序列化省略 | 2026-12-07 真实 SDK HTTP 红测复现缺 `input_tokens_details` 时解码失败；原有费用／历史契约要求缺少明细仍可读取并保留缺席状态，用户明确选择保留此兼容能力 | `responses_sdk_http` 覆盖两组明细缺席／单组存在／全部存在，费用工具延续及 SQLite 重启比对原样本；宿主仅在数值投影时缺省为零，主计数仍必填，负数／溢出／不一致缓存仍拒绝。没有手写解析或按模型特判；上游具备同义可选类型并通过同组回归后删除 |
 | O 5xx 也优先按 SDK WrappedError 解码，无 JSON 时只保留安全通用原因 | E3，原 SDK 把 5xx JSON 全文塞进 message，丢 code/type | P0 5xx 回归已更新为保留 code；上游修复后删除 |
 | A HttpMiddleware 新增默认恒等 `map_response(Response)`，SDK 发送后、错误/流解码前调用 | E2，原 hook 只有共享引用，无法给 chunked 错误体加字节限额 | P1 三协议 chunked 错误体限额测试；上游提供 owned response hook 后删除。hook 不解析/修改 SSE |
 | A 流内错误增加有限 `ApiError::Stream`；事件 schema 错误只保留静态诊断 | P4 E10：真实 HTTP 红测证明 `event:error` 原先一律变为 Connection，丢失 overloaded/context 分类；schema 错误含原始事件正文 | `messages_sdk_http` 的过载、上下文、私密 canary、无 SDK 重试测试。只在 SDK 已有 error-event 分支解码 type/code/message，应用复用统一分类并丢弃不可信原文；不增加第二份成功响应类型。上游保留流错误结构且不记录正文后删除 |

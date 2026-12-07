@@ -971,7 +971,7 @@ pub(crate) mod testing {
     use std::sync::{Arc, Mutex};
 
     use async_trait::async_trait;
-    use deepagent_core::error::{CoreError, Result};
+    use deepagent_core::error::Result;
     use deepagent_models::transport::{EventSink, HttpTransport, TransportRequest};
     use deepagent_models::{ModelClient, ModelConfig};
 
@@ -1009,9 +1009,10 @@ pub(crate) mod testing {
         store.load_session(session).unwrap()
     }
 
+    #[derive(Clone)]
     pub(crate) struct ScriptedTransport {
-        turns: Mutex<VecDeque<Vec<String>>>,
-        last_body: Mutex<Option<String>>,
+        turns: Arc<Mutex<VecDeque<Vec<String>>>>,
+        last_body: Arc<Mutex<Option<String>>>,
     }
 
     impl ScriptedTransport {
@@ -1072,8 +1073,8 @@ pub(crate) mod testing {
 
         fn new(turns: Vec<Vec<String>>) -> Arc<Self> {
             Arc::new(Self {
-                turns: Mutex::new(turns.into_iter().collect()),
-                last_body: Mutex::new(None),
+                turns: Arc::new(Mutex::new(turns.into_iter().collect())),
+                last_body: Arc::new(Mutex::new(None)),
             })
         }
 
@@ -1086,28 +1087,40 @@ pub(crate) mod testing {
                 .clone()
                 .unwrap_or_default()
         }
-    }
 
-    #[async_trait]
-    impl HttpTransport for ScriptedTransport {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            let sink: &mut dyn EventSink = &mut crate::test_sequence::sink(sink);
+        pub(crate) fn reply(&self, request: &reqwest_sdk::Request) -> reqwest_sdk::Response {
             *self
                 .last_body
                 .lock()
-                .unwrap_or_else(|poison| poison.into_inner()) = Some(request.body);
+                .unwrap_or_else(|poison| poison.into_inner()) = Some(
+                String::from_utf8(request.body().unwrap().as_bytes().unwrap().to_vec()).unwrap(),
+            );
             let events = self
                 .turns
                 .lock()
                 .unwrap_or_else(|poison| poison.into_inner())
-                .pop_front()
-                .ok_or_else(|| CoreError::other("scripted model has no remaining turn"))?;
-            for event in &events {
-                if sink.on_event(event)? {
-                    break;
-                }
+                .pop_front();
+            match events {
+                Some(events) => crate::sdk_http_fixture::sse(crate::test_sequence::numbered(events)),
+                None => http::Response::builder().status(400).header("content-type", "application/json")
+                    .body(r#"{"error":{"code":"fixture_exhausted","message":"scripted model has no remaining turn"}}"#).unwrap().into(),
             }
-            Ok(())
+        }
+    }
+
+    #[async_trait]
+    impl HttpTransport for ScriptedTransport {
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            let script = self.clone();
+            crate::sdk_http_fixture::routed_response(
+                move |request| script.reply(request),
+                |_| {},
+                Default::default(),
+            )
+        }
+
+        async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+            panic!("session memory fixture must use SDK HTTP")
         }
     }
 
@@ -1118,14 +1131,16 @@ pub(crate) mod testing {
 
         #[async_trait]
         impl HttpTransport for Refusing {
+            fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+                panic!("the model must not be called for this compaction")
+            }
+
             async fn stream(
                 &self,
                 _request: TransportRequest,
                 _sink: &mut dyn EventSink,
             ) -> Result<()> {
-                Err(CoreError::other(
-                    "the model must not be called for this compaction",
-                ))
+                panic!("the model must not be called for this compaction")
             }
         }
 
@@ -1400,31 +1415,48 @@ mod tests {
 
     struct PausedNoteTransport {
         inner: Arc<ScriptedTransport>,
-        calls: std::sync::atomic::AtomicUsize,
-        entered: tokio::sync::Notify,
-        release: tokio::sync::Notify,
+        calls: Arc<std::sync::atomic::AtomicUsize>,
+        entered: Arc<tokio::sync::Notify>,
+        release: Arc<tokio::sync::Notify>,
         fail: bool,
     }
 
     #[async_trait]
     impl deepagent_models::transport::HttpTransport for PausedNoteTransport {
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            let inner = self.inner.clone();
+            let calls = self.calls.clone();
+            let entered = self.entered.clone();
+            let release = self.release.clone();
+            let fail = self.fail;
+            crate::sdk_http_fixture::asynchronous(
+                move |request| {
+                    let inner = inner.clone();
+                    let calls = calls.clone();
+                    let entered = entered.clone();
+                    let release = release.clone();
+                    Box::pin(async move {
+                        if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 2 {
+                            entered.notify_one();
+                            release.notified().await;
+                            if fail {
+                                return Ok(http::Response::builder().status(400).header("content-type", "application/json")
+                                .body(r#"{"error":{"code":"note_completion_failed","message":"injected note completion failure"}}"#).unwrap().into());
+                            }
+                        }
+                        Ok(inner.reply(&request))
+                    })
+                },
+                Default::default(),
+            )
+        }
+
         async fn stream(
             &self,
-            request: deepagent_models::transport::TransportRequest,
-            sink: &mut dyn deepagent_models::transport::EventSink,
+            _: deepagent_models::transport::TransportRequest,
+            _: &mut dyn deepagent_models::transport::EventSink,
         ) -> Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::test_sequence::sink(sink);
-            if self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 2 {
-                // Both real pinned read/edit tools have finished, publication
-                // has not. This is not merely a lock-only unit test.
-                self.entered.notify_one();
-                self.release.notified().await;
-                if self.fail {
-                    return Err(CoreError::other("injected note completion failure"));
-                }
-            }
-            self.inner.stream(request, sink).await
+            panic!("paused session memory fixture must use SDK HTTP")
         }
     }
 

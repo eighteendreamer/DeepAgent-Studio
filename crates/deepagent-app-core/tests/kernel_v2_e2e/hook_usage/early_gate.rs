@@ -27,8 +27,8 @@ async fn assert_rejected_prompt_is_billed(kind: HookKind, expected_calls: usize)
     .unwrap();
     let model = Arc::new(UsageModel {
         kind,
-        parent: Mutex::new(Vec::new()),
-        hooks: Mutex::new(Vec::new()),
+        parent: Arc::new(Mutex::new(Vec::new())),
+        hooks: Arc::new(Mutex::new(Vec::new())),
     });
     let chat = ChatService::new(db.clone(), settings.clone(), model.clone(), &workspace)
         .with_cost(cost.clone());

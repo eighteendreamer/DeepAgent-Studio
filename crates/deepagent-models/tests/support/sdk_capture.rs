@@ -6,13 +6,28 @@ use async_openai::{
 };
 use deepagent_models::sdk::SdkRuntime;
 use std::sync::Arc;
-type ResponseFactory = dyn Fn(&reqwest_sdk::Request) -> reqwest_sdk::Response + Send + Sync;
+type ResponseFuture =
+    futures::future::BoxFuture<'static, std::result::Result<reqwest_sdk::Response, OpenAIError>>;
+type ResponseFactory = dyn Fn(reqwest_sdk::Request) -> ResponseFuture + Send + Sync;
 
 pub fn runtime(
     events: Vec<String>,
     capture: impl Fn(&reqwest_sdk::Request) + Send + Sync + 'static,
 ) -> deepagent_core::Result<SdkRuntime> {
     routed(move |_| events.clone(), capture)
+}
+
+pub fn sse(events: impl IntoIterator<Item = String>) -> reqwest_sdk::Response {
+    let body: String = events
+        .into_iter()
+        .map(|event| format!("data: {event}\n\n"))
+        .collect();
+    http::Response::builder()
+        .status(200)
+        .header("content-type", "text/event-stream")
+        .body(body)
+        .unwrap()
+        .into()
 }
 
 pub fn success(
@@ -79,9 +94,24 @@ pub fn routed_response(
     capture: impl Fn(&reqwest_sdk::Request) + Send + Sync + 'static,
     timeouts: deepagent_models::TransportTimeouts,
 ) -> deepagent_core::Result<SdkRuntime> {
+    asynchronous(
+        move |request| {
+            let response = response(&request);
+            capture(&request);
+            Box::pin(async move { Ok(response) })
+        },
+        timeouts,
+    )
+}
+
+/// A request barrier lives in the actual SDK HTTP future, so dropping a request
+/// also drops the fixture's guards and pending waits. No legacy transport is driven.
+pub fn asynchronous(
+    response: impl Fn(reqwest_sdk::Request) -> ResponseFuture + Send + Sync + 'static,
+    timeouts: deepagent_models::TransportTimeouts,
+) -> deepagent_core::Result<SdkRuntime> {
     struct Executor {
         response: Arc<ResponseFactory>,
-        capture: Arc<dyn Fn(&reqwest_sdk::Request) + Send + Sync>,
     }
     impl HttpExecutor for Executor {
         fn execute(
@@ -91,13 +121,10 @@ pub fn routed_response(
             'static,
             std::result::Result<reqwest_sdk::Response, OpenAIError>,
         > {
-            let capture = self.capture.clone();
             let response = self.response.clone();
             Box::pin(async move {
                 let request = factory.build().await?;
-                let response = response(&request);
-                capture(&request);
-                Ok(response)
+                response(request).await
             })
         }
     }
@@ -105,7 +132,6 @@ pub fn routed_response(
         SdkRuntime::new(reqwest_sdk::Client::builder().no_proxy(), timeouts)?.with_openai_executor(
             Arc::new(Executor {
                 response: Arc::new(response),
-                capture: Arc::new(capture),
             }),
         ),
     )

@@ -12,24 +12,32 @@ const MODEL: &str = "deepseek-flash";
 #[derive(Debug)]
 struct UsageTransport {
     usage: Value,
-    calls: AtomicUsize,
+    calls: Arc<AtomicUsize>,
 }
 
 #[async_trait]
 impl HttpTransport for UsageTransport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: Value = serde_json::from_str(&request.body)?;
-        assert_eq!(body["model"], MODEL);
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        emit_responses_events(
-            sink,
-            &completed(
-                "usage-contract-response",
-                MODEL,
-                text("usage-contract-answer", "offline usage contract audit"),
-                self.usage.clone(),
-            ),
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let calls = self.calls.clone();
+        let usage = self.usage.clone();
+        sdk_fixture::routed(
+            move |request| {
+                let body = sdk_fixture::body(request);
+                assert_eq!(body["model"], MODEL);
+                calls.fetch_add(1, Ordering::SeqCst);
+                sequence_fixture::numbered(completed(
+                    "usage-contract-response",
+                    MODEL,
+                    text("usage-contract-answer", "offline usage contract audit"),
+                    usage.clone(),
+                ))
+            },
+            |_| {},
         )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("usage contract fixture must use SDK HTTP")
     }
 }
 
@@ -68,7 +76,7 @@ async fn observe(usage: Value) -> Observation {
     .unwrap();
     let transport = Arc::new(UsageTransport {
         usage,
-        calls: AtomicUsize::new(0),
+        calls: Arc::new(AtomicUsize::new(0)),
     });
     let chat = ChatService::new(db.clone(), settings, transport.clone(), root.path())
         .with_cost(cost.clone());
@@ -138,49 +146,59 @@ async fn consistent_cached_usage_reaches_the_existing_cost_owner() {
 
 struct ToolLoopUsageTransport {
     samples: [Value; 2],
-    requests: Mutex<Vec<Value>>,
+    requests: Arc<Mutex<Vec<Value>>>,
 }
 
 #[async_trait]
 impl HttpTransport for ToolLoopUsageTransport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: Value = serde_json::from_str(&request.body)?;
-        assert_eq!(body["model"], MODEL);
-        let index = {
-            let mut requests = self.requests.lock().unwrap();
-            let index = requests.len();
-            assert!(index < 2, "unexpected retry, fallback or extra model call");
-            requests.push(body.clone());
-            index
-        };
-        let item = if index == 0 {
-            super::responses_fixture::call("usage-task-list", "task_list", json!({}))
-        } else {
-            let input = body["input"].as_array().unwrap();
-            assert_eq!(
-                input
-                    .iter()
-                    .filter(|item| {
-                        item["type"] == "function_call_output"
-                            && item["call_id"] == "usage-task-list"
-                    })
-                    .count(),
-                1
-            );
-            text(
-                "tool-loop-answer",
-                "Offline main-loop usage audit complete.",
-            )
-        };
-        emit_responses_events(
-            sink,
-            &completed(
-                &format!("tool-loop-usage-{index}"),
-                MODEL,
-                item,
-                self.samples[index].clone(),
-            ),
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let samples = self.samples.clone();
+        let requests = self.requests.clone();
+        sdk_fixture::routed(
+            move |request| {
+                let body = sdk_fixture::body(request);
+                assert_eq!(body["model"], MODEL);
+                let index = {
+                    let mut requests = requests.lock().unwrap();
+                    let index = requests.len();
+                    assert!(index < 2, "unexpected retry, fallback or extra model call");
+                    requests.push(body.clone());
+                    index
+                };
+                let item = if index == 0 {
+                    super::responses_fixture::call("usage-task-list", "task_list", json!({}))
+                } else {
+                    let input = body["input"].as_array().unwrap();
+                    assert_eq!(
+                        input
+                            .iter()
+                            .filter(|item| {
+                                item["type"] == "function_call_output"
+                                    && item["call_id"] == "usage-task-list"
+                            })
+                            .count(),
+                        1
+                    );
+                    text(
+                        "tool-loop-answer",
+                        "Offline main-loop usage audit complete.",
+                    )
+                };
+                // This producer already supplies complete event metadata. Keep
+                // usage detail presence untouched for the absent-detail case.
+                completed(
+                    &format!("tool-loop-usage-{index}"),
+                    MODEL,
+                    item,
+                    samples[index].clone(),
+                )
+            },
+            |_| {},
         )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("tool loop usage fixture must use SDK HTTP")
     }
 }
 
@@ -342,7 +360,7 @@ async fn observe_tool_loop_usage(with_details: bool) {
     }
     let transport = Arc::new(ToolLoopUsageTransport {
         samples: samples.clone(),
-        requests: Mutex::new(Vec::new()),
+        requests: Arc::new(Mutex::new(Vec::new())),
     });
     let chat = ChatService::new(db.clone(), settings, transport.clone(), &workspace)
         .with_cost(cost.clone());

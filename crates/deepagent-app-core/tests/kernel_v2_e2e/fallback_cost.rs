@@ -21,39 +21,40 @@ enum RouteBudget {
 struct RouteModel {
     retry_at: Option<usize>,
     tool_first: bool,
-    requests: Mutex<Vec<String>>,
+    requests: Arc<Mutex<Vec<String>>>,
 }
 
 #[async_trait]
 impl HttpTransport for RouteModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: serde_json::Value = serde_json::from_str(&request.body)?;
-        let call = {
-            let mut requests = self.requests.lock().unwrap();
-            let call = requests.len();
-            requests.push(body["model"].as_str().unwrap().to_string());
-            call
-        };
-        if self.retry_at == Some(call) {
-            return Err(CoreError::provider(
-                Some(503),
-                Some("service_unavailable".into()),
-                "AUDIT_CONTROLLED_TRANSIENT_FAILURE",
-            ));
-        }
-        let mut events = if call == 0 && self.tool_first {
-            response_function_call(
-                "audit-cost-read",
-                "read_file",
-                serde_json::json!({"path":"fixture.txt"}),
-            )
-        } else {
-            response_text("AUDIT_FALLBACK_COST_COMPLETE")
-        };
-        let output = serde_json::from_str::<serde_json::Value>(&events.pop().unwrap())?["response"]
-            ["output"]
-            .clone();
-        events.push(
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        let retry_at = self.retry_at;
+        let tool_first = self.tool_first;
+        sdk_fixture::routed_status(
+            move |request| {
+                let body = sdk_fixture::body(request);
+                let call = {
+                    let mut requests = requests.lock().unwrap();
+                    let call = requests.len();
+                    requests.push(body["model"].as_str().unwrap().to_string());
+                    call
+                };
+                if retry_at == Some(call) {
+                    return (503, serde_json::json!({"error":{"code":"service_unavailable","message":"AUDIT_CONTROLLED_TRANSIENT_FAILURE"}}).to_string());
+                }
+                let mut events = if call == 0 && tool_first {
+                    response_function_call(
+                        "audit-cost-read",
+                        "read_file",
+                        serde_json::json!({"path":"fixture.txt"}),
+                    )
+                } else {
+                    response_text("AUDIT_FALLBACK_COST_COMPLETE")
+                };
+                let output = serde_json::from_str::<serde_json::Value>(&events.pop().unwrap())
+                    .unwrap()["response"]["output"]
+                    .clone();
+                events.push(
             serde_json::json!({
                 "type":"response.completed",
                 "response":{"id":"fixture-response","object":"response","created_at":1,"output":output,
@@ -69,7 +70,20 @@ impl HttpTransport for RouteModel {
             })
             .to_string(),
         );
-        emit_responses_events(sink, &events)
+                (
+                    200,
+                    sequence_fixture::numbered(events)
+                        .iter()
+                        .map(|event| format!("data: {event}\n\n"))
+                        .collect(),
+                )
+            },
+            |_| {},
+        )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("route accounting fixture must use SDK HTTP")
     }
 }
 
@@ -135,7 +149,7 @@ async fn observe_route(
     let model = Arc::new(RouteModel {
         retry_at: retry.then_some(usize::from(tool_first)),
         tool_first,
-        requests: Mutex::new(Vec::new()),
+        requests: Arc::new(Mutex::new(Vec::new())),
     });
     let chat =
         ChatService::new(db.clone(), settings, model.clone(), root.path()).with_cost(cost.clone());

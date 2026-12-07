@@ -357,7 +357,11 @@ impl ResponseAccumulator {
     }
 }
 fn project_usage(value: &sdk::ResponseUsage) -> Result<Usage> {
-    if value.input_tokens_details.cached_tokens > value.input_tokens {
+    let cached_tokens = value
+        .input_tokens_details
+        .as_ref()
+        .map_or(0, |v| v.cached_tokens);
+    if cached_tokens > value.input_tokens {
         return Err(CoreError::invalid(
             "Responses usage cached_tokens exceeds input_tokens",
         ));
@@ -366,9 +370,12 @@ fn project_usage(value: &sdk::ResponseUsage) -> Result<Usage> {
         prompt_tokens: value.input_tokens,
         completion_tokens: value.output_tokens,
         total_tokens: value.total_tokens,
-        reasoning_tokens: value.output_tokens_details.reasoning_tokens,
-        prompt_cache_hit_tokens: value.input_tokens_details.cached_tokens,
-        prompt_cache_miss_tokens: value.input_tokens - value.input_tokens_details.cached_tokens,
+        reasoning_tokens: value
+            .output_tokens_details
+            .as_ref()
+            .map_or(0, |v| v.reasoning_tokens),
+        prompt_cache_hit_tokens: cached_tokens,
+        prompt_cache_miss_tokens: value.input_tokens - cached_tokens,
     })
 }
 fn stream_error(code: Option<&str>, message: &str, secret: &str) -> CoreError {
