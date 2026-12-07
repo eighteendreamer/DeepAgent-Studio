@@ -2,8 +2,10 @@
 
 这些是第三方 SDK 的 **runtime 源码快照**，不是 DeepAgent 的第二套协议客户端。
 正式依赖不再指向被忽略的 `借鉴/` 目录。原始 MIT 许可证及版权保留在各目录。
-未复制上游示例、测试和非当前 SDK 的云厂商子包；依赖按普通 library 构建，测试在
-DeepAgent 的 SDK HTTP 边界执行。不要把此目录加入应用 workspace 或整仓格式化。
+未携带上游示例、独立测试套件和非当前 SDK 的云厂商子包；Anthropic 源码内的单元测试
+引用 `tests/support/child_env.rs`，该辅助文件按同一锁定提交原样保留，确保模块引用完整。
+依赖按普通 library 构建，协议验收在 DeepAgent 的 SDK HTTP 边界执行。
+不要把此目录加入应用 workspace；本地修改保持格式规范并纳入下述来源审计。
 
 | SDK | 来源 | 锁定 commit | 版本 |
 | --- | --- | --- | --- |

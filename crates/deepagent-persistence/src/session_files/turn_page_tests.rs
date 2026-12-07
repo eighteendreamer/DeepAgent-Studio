@@ -121,7 +121,7 @@ fn turn_history_legacy_native_first_pair_stays_on_the_same_page() {
     let root = db.session_files_root();
     let current = load(&root, id).unwrap().unwrap();
     let mut events = current.events.clone();
-    for pair in events.chunks_exact_mut(2) {
+    for pair in events.as_chunks_mut::<2>().0 {
         pair.swap(0, 1);
     }
     for (sequence, event) in events.iter_mut().enumerate() {

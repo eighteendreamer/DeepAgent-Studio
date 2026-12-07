@@ -20,7 +20,6 @@ mod owned_runs;
 
 #[cfg(test)]
 #[path = "cron_service/shutdown_tests.rs"]
-#[path = "cron_service/shutdown_tests.rs"]
 mod shutdown_tests;
 
 /// Production backend: file-backed store + fire→run via ChatService.
@@ -191,7 +190,6 @@ mod store_audit;
 mod calendar_audit;
 
 #[cfg(test)]
-#[path = "cron_service/delivery_tests.rs"]
 #[path = "cron_service/delivery_tests.rs"]
 mod delivery_tests;
 
@@ -461,5 +459,4 @@ mod audit_tests {
 
 #[cfg(all(test, windows))]
 #[path = "cron_service/process_tests.rs"]
-#[path = "settings/process_tests.rs"]
 mod process_tests;

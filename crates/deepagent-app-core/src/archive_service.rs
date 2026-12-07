@@ -22,7 +22,6 @@ const ARCHIVE_COLLECTION: &str = "archived_conversations";
 
 #[cfg(test)]
 #[path = "archive_service/archive_lifecycle_tests.rs"]
-#[path = "verification_commands/lifecycle_tests.rs"]
 mod lifecycle_tests;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

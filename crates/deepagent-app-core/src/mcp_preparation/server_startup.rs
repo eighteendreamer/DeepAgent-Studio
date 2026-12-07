@@ -2,6 +2,8 @@
 use super::*;
 use tokio::sync::watch;
 
+type StartupTransportSlot = Arc<Mutex<Option<Arc<dyn deepagent_mcp::McpTransport>>>>;
+
 #[derive(Clone)]
 enum StartupState {
     Pending,
@@ -15,7 +17,7 @@ pub(super) struct ServerSlot {
     state: watch::Sender<StartupState>,
     phase: watch::Sender<String>,
     startup_done: watch::Sender<bool>,
-    startup_transport: Arc<Mutex<Option<Arc<dyn deepagent_mcp::McpTransport>>>>,
+    startup_transport: StartupTransportSlot,
 }
 
 impl ServerSlot {
@@ -195,10 +197,7 @@ async fn connect(
     name: &str,
     cfg: &McpServerConfig,
     phase: watch::Sender<String>,
-    managed: Option<(
-        &deepagent_runtime::CancellationTree,
-        &Arc<Mutex<Option<Arc<dyn deepagent_mcp::McpTransport>>>>,
-    )>,
+    managed: Option<(&deepagent_runtime::CancellationTree, &StartupTransportSlot)>,
 ) -> Result<Arc<McpRegistry>> {
     phase.send_replace(
         if cfg.launches_npx() {

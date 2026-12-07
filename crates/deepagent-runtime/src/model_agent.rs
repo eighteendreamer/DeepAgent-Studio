@@ -15,10 +15,9 @@ mod file_draft;
 mod tool_progress;
 
 #[cfg(test)]
-use deepagent_models::WireMode;
+use crate::test_http::protocol as protocol_fixture;
 #[cfg(test)]
-#[path = "../../deepagent-models/tests/support/sse_protocol_fixture.rs"]
-mod protocol_fixture;
+use deepagent_models::WireMode;
 
 use async_trait::async_trait;
 

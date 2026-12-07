@@ -299,7 +299,7 @@ fn clean_text(text: &str) -> String {
     let mut redacted = scrub_secret_literals(text);
     if let Some((offset, _)) = redacted.char_indices().nth(MAX_TEXT_CHARS) {
         redacted.truncate(offset);
-        redacted.push_str("…");
+        redacted.push('…');
     }
     redacted
 }

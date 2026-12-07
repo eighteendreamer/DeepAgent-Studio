@@ -207,18 +207,21 @@ async fn configuration_legacy_resume_explicitly_reports_missing_snapshot() {
 }
 
 struct WireTransport {
-    bodies: Mutex<Vec<Value>>,
+    bodies: Arc<Mutex<Vec<Value>>>,
     script: ScriptedTransport,
 }
 
 #[async_trait::async_trait]
 impl HttpTransport for WireTransport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> CoreResult<()> {
-        self.bodies
-            .lock()
-            .unwrap()
-            .push(serde_json::from_str(&request.body).unwrap());
-        self.script.stream(request, sink).await
+    fn sdk_runtime(&self) -> CoreResult<deepagent_models::sdk::SdkRuntime> {
+        let bodies = self.bodies.clone();
+        self.script.sdk_recording(move |request| {
+            bodies.lock().unwrap().push(crate::test_sdk::body(request));
+        })
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> CoreResult<()> {
+        panic!("configuration fixture must use SDK HTTP")
     }
     async fn get_json(&self, _: &str, _: &str) -> CoreResult<String> {
         Ok(
@@ -270,7 +273,7 @@ async fn configuration_cold_resume_retains_wire_model_and_read_only_after_defaul
         )
     };
     let transport = Arc::new(WireTransport {
-        bodies: Mutex::new(Vec::new()),
+        bodies: Arc::new(Mutex::new(Vec::new())),
         script: ScriptedTransport {
             responses: vec![
                 call("write-canary-denied"),
@@ -278,7 +281,7 @@ async fn configuration_cold_resume_retains_wire_model_and_read_only_after_defaul
                 call("write-canary-accepted"),
                 completed_text("write accepted"),
             ],
-            next_response: AtomicUsize::new(0),
+            next_response: Arc::new(AtomicUsize::new(0)),
         },
     });
     let mut fixture = Fixture::with_transport(transport.clone()).await;

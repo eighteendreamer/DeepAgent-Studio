@@ -61,11 +61,11 @@ fn authorized_window(owner: u32, window_id: u64, allowed: Option<&[u32]>) -> Opt
         let scan = &mut *(context as *mut Scan);
         if class_is(window, "Windows.UI.Core.CoreWindow") {
             let mut pid = 0;
-            if GetWindowThreadProcessId(window, &mut pid) == 0 || pid == 0 {
-                scan.ambiguous = true;
-            } else if scan
-                .app
-                .is_some_and(|previous| previous.0 != pid || previous.1 != window)
+            if GetWindowThreadProcessId(window, &mut pid) == 0
+                || pid == 0
+                || scan
+                    .app
+                    .is_some_and(|previous| previous.0 != pid || previous.1 != window)
             {
                 scan.ambiguous = true;
             } else {

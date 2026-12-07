@@ -12,10 +12,10 @@ fn thread(fixture: &Fixture, effort: Option<&str>) -> Value {
 
 fn recorder(responses: Vec<Vec<String>>) -> Arc<WireTransport> {
     Arc::new(WireTransport {
-        bodies: Mutex::new(Vec::new()),
+        bodies: Arc::new(Mutex::new(Vec::new())),
         script: ScriptedTransport {
             responses,
-            next_response: AtomicUsize::new(0),
+            next_response: Arc::new(AtomicUsize::new(0)),
         },
     })
 }

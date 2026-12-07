@@ -116,7 +116,7 @@ fn version_identity(path: &Path) -> Result<String> {
         .ok_or_else(|| CoreError::invalid("application translation identity unavailable"))?;
     let translations = unsafe { std::slice::from_raw_parts(translations, length / 2) };
     let mut output = String::new();
-    for pair in translations.chunks_exact(2) {
+    for pair in translations.as_chunks::<2>().0 {
         for field in ["OriginalFilename", "ProductName", "FileDescription"] {
             if let Some((value, len)) = query(&format!(
                 r"\StringFileInfo\{:04x}{:04x}\{field}",

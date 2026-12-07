@@ -137,54 +137,6 @@ impl AgentCliManagementProgress {
     }
 }
 
-#[cfg(test)]
-mod progress_tests {
-    use super::*;
-    #[test]
-    fn progress_logs_survive_coalesced_updates_and_have_a_bounded_ordered_history() {
-        let mut current = AgentCliManagementProgress {
-            cli_id: "fixture".into(),
-            phase: "downloading".into(),
-            downloaded: 0,
-            total: None,
-            logs: vec![],
-        };
-        for index in 0..200 {
-            current.update(AgentCliManagementProgress {
-                cli_id: "fixture".into(),
-                phase: "downloading".into(),
-                downloaded: index * 1048576,
-                total: None,
-                logs: vec![AgentCliManagementLog {
-                    sequence: 0,
-                    timestamp_ms: 0,
-                    message: format!("source {index} {}", "x".repeat(3000)),
-                }],
-            });
-        }
-        current.update(AgentCliManagementProgress {
-            cli_id: "fixture".into(),
-            phase: "verifying_version".into(),
-            downloaded: 0,
-            total: None,
-            logs: vec![],
-        });
-        assert_eq!(current.logs.len(), 128);
-        assert!(current
-            .logs
-            .iter()
-            .all(|line| line.message.chars().count() <= 2000));
-        assert!(current
-            .logs
-            .windows(2)
-            .all(|lines| lines[0].sequence < lines[1].sequence));
-        assert_eq!(current.logs.last().unwrap().message, "校验 CLI 版本");
-        assert!(current
-            .logs
-            .iter()
-            .any(|line| line.message.starts_with("source 199")));
-    }
-}
 pub type AgentCliManagementProgressFn = Arc<dyn Fn(AgentCliManagementProgress) + Send + Sync>;
 
 #[async_trait]
@@ -582,5 +534,54 @@ async fn stop_management<F: std::future::Future<Output = Result<AgentCliManageme
     match future.await {
         Ok(outcome) => Ok(outcome),
         Err(error) => Err(CoreError::other(format!("{reason}: {error}"))),
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::*;
+    #[test]
+    fn progress_logs_survive_coalesced_updates_and_have_a_bounded_ordered_history() {
+        let mut current = AgentCliManagementProgress {
+            cli_id: "fixture".into(),
+            phase: "downloading".into(),
+            downloaded: 0,
+            total: None,
+            logs: vec![],
+        };
+        for index in 0..200 {
+            current.update(AgentCliManagementProgress {
+                cli_id: "fixture".into(),
+                phase: "downloading".into(),
+                downloaded: index * 1048576,
+                total: None,
+                logs: vec![AgentCliManagementLog {
+                    sequence: 0,
+                    timestamp_ms: 0,
+                    message: format!("source {index} {}", "x".repeat(3000)),
+                }],
+            });
+        }
+        current.update(AgentCliManagementProgress {
+            cli_id: "fixture".into(),
+            phase: "verifying_version".into(),
+            downloaded: 0,
+            total: None,
+            logs: vec![],
+        });
+        assert_eq!(current.logs.len(), 128);
+        assert!(current
+            .logs
+            .iter()
+            .all(|line| line.message.chars().count() <= 2000));
+        assert!(current
+            .logs
+            .windows(2)
+            .all(|lines| lines[0].sequence < lines[1].sequence));
+        assert_eq!(current.logs.last().unwrap().message, "校验 CLI 版本");
+        assert!(current
+            .logs
+            .iter()
+            .any(|line| line.message.starts_with("source 199")));
     }
 }

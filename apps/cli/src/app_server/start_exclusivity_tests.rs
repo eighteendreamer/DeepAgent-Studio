@@ -32,7 +32,7 @@ fn reject_busy(fixture: &Fixture) {
 async fn start_busy_covers_ack_retry_concurrent_dispatch_resume_and_restart() {
     let transport = Arc::new(ScriptedTransport {
         responses: vec![completed_text("first input only")],
-        next_response: AtomicUsize::new(0),
+        next_response: Arc::new(AtomicUsize::new(0)),
     });
     let mut fixture = Fixture::with_transport(transport.clone()).await;
     let first = launch(&fixture, "first input");
@@ -86,7 +86,7 @@ async fn start_busy_covers_ack_retry_concurrent_dispatch_resume_and_restart() {
 async fn start_busy_uses_session_identity_not_the_resumed_id_spelling() {
     let transport = Arc::new(ScriptedTransport {
         responses: vec![completed_text("unused")],
-        next_response: AtomicUsize::new(0),
+        next_response: Arc::new(AtomicUsize::new(0)),
     });
     let fixture = Fixture::with_transport(transport.clone()).await;
     let first = launch(&fixture, "admitted canonical session");
@@ -132,7 +132,7 @@ async fn start_busy_uses_session_identity_not_the_resumed_id_spelling() {
 async fn start_busy_does_not_confuse_other_threads_or_recovered_unfinished_runs() {
     let transport = Arc::new(ScriptedTransport {
         responses: vec![completed_text("independent thread")],
-        next_response: AtomicUsize::new(0),
+        next_response: Arc::new(AtomicUsize::new(0)),
     });
     let mut fixture = Fixture::with_transport(transport.clone()).await;
     let abandoned = launch(&fixture, "old admitted input");

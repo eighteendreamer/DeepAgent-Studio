@@ -52,7 +52,6 @@ mod run_interruption;
 
 #[cfg(test)]
 #[path = "service/fork_preparation_tests.rs"]
-#[path = "service/fork_preparation_tests.rs"]
 mod fork_preparation_tests;
 
 /// Elect this process as the data root's primary host, or mark it standby.
@@ -478,7 +477,7 @@ impl AppService {
             return Err(CoreError::not_found(format!("session {session_id}")));
         }
 
-        let timeline = build_timeline(&events)
+        let timeline = build_timeline(events)
             .into_iter()
             .filter(|t| {
                 history
@@ -497,7 +496,7 @@ impl AppService {
             })
             .collect();
 
-        let s = SessionStats::from_events(&events);
+        let s = SessionStats::from_events(events);
         let stats = SessionStatsDto {
             event_count: s.event_count,
             messages: s.messages,

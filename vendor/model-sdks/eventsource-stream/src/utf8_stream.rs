@@ -54,7 +54,9 @@ where
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context) -> Poll<Option<Self::Item>> {
         let this = self.project();
-        if let Some(error)=this.pending_error.take(){return Poll::Ready(Some(Err(Utf8StreamError::Utf8(error))));}
+        if let Some(error) = this.pending_error.take() {
+            return Poll::Ready(Some(Err(Utf8StreamError::Utf8(error))));
+        }
         if *this.terminated {
             return Poll::Ready(None);
         }
@@ -66,11 +68,14 @@ where
                     Ok(string) => Poll::Ready(Some(Ok(string))),
                     Err(err) => {
                         let valid_size = err.utf8_error().valid_up_to();
-                        if err.utf8_error().error_len().is_some(){
-                            *this.terminated=true;
-                            if valid_size==0 {return Poll::Ready(Some(Err(Utf8StreamError::Utf8(err))));}
-                            let prefix=String::from_utf8(err.as_bytes()[..valid_size].to_vec()).expect("valid_up_to is a UTF-8 boundary");
-                            *this.pending_error=Some(err);
+                        if err.utf8_error().error_len().is_some() {
+                            *this.terminated = true;
+                            if valid_size == 0 {
+                                return Poll::Ready(Some(Err(Utf8StreamError::Utf8(err))));
+                            }
+                            let prefix = String::from_utf8(err.as_bytes()[..valid_size].to_vec())
+                                .expect("valid_up_to is a UTF-8 boundary");
+                            *this.pending_error = Some(err);
                             return Poll::Ready(Some(Ok(prefix)));
                         }
                         let mut bytes = err.into_bytes();

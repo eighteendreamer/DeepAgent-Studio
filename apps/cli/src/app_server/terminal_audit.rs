@@ -33,23 +33,40 @@ use std::time::Duration;
 
 struct ScriptedTransport {
     responses: Vec<Vec<String>>,
-    next_response: AtomicUsize,
+    next_response: Arc<AtomicUsize>,
+}
+
+impl ScriptedTransport {
+    fn sdk_recording(
+        &self,
+        capture: impl Fn(&reqwest_sdk::Request) + Send + Sync + 'static,
+    ) -> CoreResult<deepagent_models::sdk::SdkRuntime> {
+        let responses = self.responses.clone();
+        let next = self.next_response.clone();
+        crate::test_sdk::routed(
+            move |_| {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                let events = responses
+                    .get(index)
+                    .or_else(|| responses.last())
+                    .cloned()
+                    .unwrap_or_default();
+                // Empty scripts exercise a real EOF through the SDK.
+                crate::test_sequence::numbered(events)
+            },
+            capture,
+        )
+    }
 }
 
 #[async_trait::async_trait]
 impl HttpTransport for ScriptedTransport {
-    async fn stream(&self, _request: TransportRequest, sink: &mut dyn EventSink) -> CoreResult<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
-        let index = self.next_response.fetch_add(1, Ordering::Relaxed);
-        if let Some(response) = self.responses.get(index).or_else(|| self.responses.last()) {
-            for event in response {
-                if sink.on_event(event)? {
-                    break;
-                }
-            }
-        }
-        Ok(())
+    fn sdk_runtime(&self) -> CoreResult<deepagent_models::sdk::SdkRuntime> {
+        self.sdk_recording(|_| {})
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> CoreResult<()> {
+        panic!("scripted dispatcher fixture must use SDK HTTP")
     }
 
     async fn get_json(&self, _url: &str, _api_key: &str) -> CoreResult<String> {
@@ -134,7 +151,7 @@ impl Fixture {
     async fn new_scripted(responses: Vec<Vec<String>>) -> Self {
         Self::with_transport(Arc::new(ScriptedTransport {
             responses,
-            next_response: AtomicUsize::new(0),
+            next_response: Arc::new(AtomicUsize::new(0)),
         }))
         .await
     }

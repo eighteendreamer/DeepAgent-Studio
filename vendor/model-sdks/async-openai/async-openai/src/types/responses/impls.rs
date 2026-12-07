@@ -1056,9 +1056,13 @@ impl From<ToolSearchOutput> for ToolSearchOutputItemParam {
             execution: Some(o.execution),
             tools: o.tools.into_iter().map(Into::into).collect(),
             status: Some(match o.status {
-                FunctionCallOutputStatusEnum::InProgress => super::ToolSearchOutputStatus::InProgress,
+                FunctionCallOutputStatusEnum::InProgress => {
+                    super::ToolSearchOutputStatus::InProgress
+                }
                 FunctionCallOutputStatusEnum::Completed => super::ToolSearchOutputStatus::Completed,
-                FunctionCallOutputStatusEnum::Incomplete => super::ToolSearchOutputStatus::Incomplete,
+                FunctionCallOutputStatusEnum::Incomplete => {
+                    super::ToolSearchOutputStatus::Incomplete
+                }
             }),
         }
     }

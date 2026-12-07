@@ -13,16 +13,13 @@ use server_startup::ServerSlot;
 
 #[cfg(test)]
 #[path = "mcp_preparation/h47_tests.rs"]
-#[path = "mcp_preparation/h47_tests.rs"]
 mod h47_tests;
 
 #[cfg(test)]
 #[path = "mcp_preparation/h48_tests.rs"]
-#[path = "mcp_preparation/h48_tests.rs"]
 mod h48_tests;
 
 #[cfg(test)]
-#[path = "mcp_preparation/h137_tests.rs"]
 #[path = "mcp_preparation/h137_tests.rs"]
 mod h137_tests;
 

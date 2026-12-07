@@ -289,11 +289,16 @@ where
                     *this.state = EventStreamState::Terminated;
                     // At EOF a lone CR is a complete line terminator. Resolve the
                     // streaming parser's CR/CRLF ambiguity without adding a blank line.
-                    if this.buffer.ends_with('\r') {this.buffer.push('\n');}
-                    return match parse_event(this.buffer,this.builder) {
-                        Ok(Some(event))=>{*this.last_event_id=event.id.clone();Poll::Ready(Some(Ok(event)))},
-                        Ok(None)=>Poll::Ready(None),
-                        Err(error)=>Poll::Ready(Some(Err(error))),
+                    if this.buffer.ends_with('\r') {
+                        this.buffer.push('\n');
+                    }
+                    return match parse_event(this.buffer, this.builder) {
+                        Ok(Some(event)) => {
+                            *this.last_event_id = event.id.clone();
+                            Poll::Ready(Some(Ok(event)))
+                        }
+                        Ok(None) => Poll::Ready(None),
+                        Err(error) => Poll::Ready(Some(Err(error))),
                     };
                 }
                 Poll::Pending => return Poll::Pending,

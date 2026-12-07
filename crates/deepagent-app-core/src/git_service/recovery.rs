@@ -36,7 +36,7 @@ impl GitService {
     }
     pub fn recovery_status(&self, path: &str) -> Result<GitRecoveryStatusDto> {
         let repository = open(path)?;
-        let repo = git2::Repository::discover(&repository.root()).map_err(reads::sdk_error)?;
+        let repo = git2::Repository::discover(repository.root()).map_err(reads::sdk_error)?;
         let base = ManagedWorktrees::dag_base(&repository.root());
         let mut rows = Vec::new();
         let names = repo.worktrees().map_err(reads::sdk_error)?;

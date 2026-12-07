@@ -35,7 +35,6 @@ mod memory_surface;
 
 #[cfg(all(test, windows))]
 #[path = "context_runtime/h111_tests.rs"]
-#[path = "context_runtime/h111_tests.rs"]
 mod h111_tests;
 
 pub(crate) type RemoteContextFuture = Pin<Box<dyn Future<Output = Result<Option<String>>> + Send>>;

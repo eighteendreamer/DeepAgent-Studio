@@ -1636,21 +1636,17 @@ mod harness_registry;
 
 #[cfg(test)]
 #[path = "settings/reasoning_tests.rs"]
-#[path = "settings/reasoning_tests.rs"]
 mod reasoning_tests;
 
 #[cfg(test)]
-#[path = "settings/repair_tests.rs"]
 #[path = "settings/repair_tests.rs"]
 mod repair_tests;
 
 #[cfg(test)]
 #[path = "settings/process_tests.rs"]
-#[path = "settings/process_tests.rs"]
 mod process_tests;
 
 #[cfg(test)]
-#[path = "settings/web_search_tests.rs"]
 #[path = "settings/web_search_tests.rs"]
 mod web_search_tests;
 

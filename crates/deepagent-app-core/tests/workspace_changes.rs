@@ -112,7 +112,9 @@ fn undo_turn_requires_owning_idle_session_and_complete_snapshot() {
     let path = workspace.path().join("a.txt");
     checkpoint.capture_before(&path).unwrap();
     std::fs::write(&path, "new\n").unwrap();
-    checkpoint.capture_after(&[path.clone()]).unwrap();
+    checkpoint
+        .capture_after(std::slice::from_ref(&path))
+        .unwrap();
     let app = AppService::from_shared(db.clone());
     assert!(
         app.workspace_change_undo(&id, "undo-run").is_err(),
@@ -165,9 +167,13 @@ fn turn_changes_are_net_durable_and_do_not_include_preexisting_user_edits() {
     .unwrap();
     checkpoint.capture_before(&path).unwrap();
     std::fs::write(&path, "user edit\nintermediate\n").unwrap();
-    checkpoint.capture_after(&[path.clone()]).unwrap();
+    checkpoint
+        .capture_after(std::slice::from_ref(&path))
+        .unwrap();
     std::fs::write(&path, "user edit\nfinal\n").unwrap();
-    checkpoint.capture_after(&[path.clone()]).unwrap();
+    checkpoint
+        .capture_after(std::slice::from_ref(&path))
+        .unwrap();
     let app = AppService::from_shared(db.clone());
     let turns = app.workspace_change_turns(&session_id).unwrap();
     assert_eq!(turns.len(), 1);
@@ -393,7 +399,9 @@ fn turn_review_survives_closing_and_reopening_the_database() {
             CheckpointManager::new(db.clone(), "persisted-turn", 0, &workspace, &storage).unwrap();
         checkpoint.capture_before(&file).unwrap();
         std::fs::write(&file, "saved before restart\n").unwrap();
-        checkpoint.capture_after(&[file.clone()]).unwrap();
+        checkpoint
+            .capture_after(std::slice::from_ref(&file))
+            .unwrap();
         (session_id, checkpoint.id().to_owned())
     };
     std::fs::write(&file, "changed after restart\n").unwrap();

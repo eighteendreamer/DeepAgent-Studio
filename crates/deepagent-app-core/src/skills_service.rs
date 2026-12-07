@@ -657,7 +657,6 @@ fn malformed(raw: &str, why: &str) -> AiReviewResult {
 
 #[cfg(test)]
 #[path = "skills_service/snapshot_tests.rs"]
-#[path = "skills_service/snapshot_tests.rs"]
 mod snapshot_tests;
 
 #[cfg(test)]

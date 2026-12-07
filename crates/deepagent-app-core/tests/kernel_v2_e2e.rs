@@ -37,6 +37,9 @@ use persisted_responses::PersistedResponsesFixture;
 #[path = "../../deepagent-models/tests/support/sequence.rs"]
 pub mod sequence_fixture;
 
+#[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
+mod sdk_fixture;
+
 #[path = "support/canonical_schema_hash.rs"]
 mod schema_hash_fixture;
 use schema_hash_fixture::canonical_schema_hash;
@@ -283,29 +286,37 @@ mod native_search_history;
 
 #[derive(Debug)]
 struct ReplayTransport {
-    turns: Mutex<VecDeque<Vec<String>>>,
+    turns: Arc<Mutex<VecDeque<Vec<String>>>>,
 }
 
 impl ReplayTransport {
     fn new(turns: impl IntoIterator<Item = Vec<String>>) -> Self {
         Self {
-            turns: Mutex::new(turns.into_iter().collect()),
+            turns: Arc::new(Mutex::new(turns.into_iter().collect())),
         }
     }
 }
 
 #[async_trait]
 impl HttpTransport for ReplayTransport {
-    async fn stream(&self, _request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::sequence_fixture::sink(sink);
-        let events = self
-            .turns
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .pop_front()
-            .ok_or_else(|| CoreError::other("fake model has no remaining turn"))?;
-        emit_responses_events(sink, &events)
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let turns = self.turns.clone();
+        sdk_fixture::routed(
+            move |_| {
+                sequence_fixture::numbered(
+                    turns
+                        .lock()
+                        .unwrap_or_else(|poison| poison.into_inner())
+                        .pop_front()
+                        .expect("fake model has no remaining turn"),
+                )
+            },
+            |_| {},
+        )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("kernel replay fixture must use SDK HTTP")
     }
 }
 
@@ -451,21 +462,12 @@ impl HttpTransport for BackgroundRoutingTransport {
 
 #[async_trait]
 impl HttpTransport for HangingTransport {
-    async fn stream(&self, _request: TransportRequest, _sink: &mut dyn EventSink) -> Result<()> {
-        Err(CoreError::other("hanging transport requires cancellation"))
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        sdk_fixture::waiting_headers(self.started.clone())
     }
 
-    async fn stream_cancelled(
-        &self,
-        _request: TransportRequest,
-        _sink: &mut dyn EventSink,
-        cancel: Arc<AtomicBool>,
-    ) -> Result<()> {
-        self.started.notify_one();
-        while !cancel.load(Ordering::Acquire) {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-        Err(CoreError::other("request cancelled"))
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("kernel cancellation fixture must use SDK HTTP")
     }
 }
 
@@ -1495,7 +1497,9 @@ async fn cancel_by_run_id_stops_model_stream_and_reaches_terminal_under_two_seco
             )
             .await
     });
-    started.notified().await;
+    tokio::time::timeout(std::time::Duration::from_secs(5), started.notified())
+        .await
+        .expect("kernel request must reach the SDK HTTP executor");
     let cancel_started = std::time::Instant::now();
     assert!(chat.cancel_session(&run_id));
     let result = tokio::time::timeout(std::time::Duration::from_secs(2), task)

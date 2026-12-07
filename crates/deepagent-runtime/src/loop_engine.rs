@@ -36,6 +36,9 @@ use crate::tool_budget::ToolResultBudgetConfig;
 use crate::tool_pipeline::ToolResultPolicy;
 use crate::tool_result_decorator::ToolResultDecorator;
 
+/// Select verification steps for the files changed during a run.
+pub type VerificationStepSelector = fn(&[String], &[VerificationStep]) -> Vec<VerificationStep>;
+
 /// An optional post-completion verification plan (开发计划.md Phase 7).
 ///
 /// When attached, the runtime runs these steps after the agent declares
@@ -52,7 +55,7 @@ pub struct VerificationPlan {
     /// Absolute cap on verification attempts.
     pub max_attempts: u32,
     /// Structural discovery may narrow the suite to actual changed files.
-    pub select_steps: Option<fn(&[String], &[VerificationStep]) -> Vec<VerificationStep>>,
+    pub select_steps: Option<VerificationStepSelector>,
 }
 
 impl VerificationPlan {

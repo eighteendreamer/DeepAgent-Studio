@@ -2229,6 +2229,7 @@ name = "deepagent-cli"
 version = "0.1.0"
 dependencies = [
  "aes-gcm 0.10.3",
+ "async-openai",
  "async-trait",
  "base64 0.22.1",
  "crossterm",
@@ -2242,8 +2243,10 @@ dependencies = [
  "deepagent-session",
  "deepagent-tracing",
  "futures",
+ "http",
  "insta",
  "ratatui",
+ "reqwest 0.13.5",
  "serde",
  "serde_json",
  "tempfile",

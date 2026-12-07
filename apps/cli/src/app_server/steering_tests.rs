@@ -27,7 +27,7 @@ fn continuations(fixture: &Fixture, id: &str) -> Vec<Value> {
 async fn h130_lost_ack_and_concurrent_duplicates_keep_one_admission_and_survive_reopen() {
     let transport = Arc::new(ScriptedTransport {
         responses: vec![completed_text("single replacement")],
-        next_response: AtomicUsize::new(0),
+        next_response: Arc::new(AtomicUsize::new(0)),
     });
     let fixture = Fixture::with_transport(transport.clone()).await;
     let original = launch(&fixture, "original");
@@ -109,7 +109,7 @@ async fn h130_failed_admission_leaves_no_phantom_claim_or_cancel() {
 async fn failed_claim(condition: &str) {
     let transport = Arc::new(ScriptedTransport {
         responses: vec![completed_text("original remains healthy")],
-        next_response: AtomicUsize::new(0),
+        next_response: Arc::new(AtomicUsize::new(0)),
     });
     let fixture = Fixture::with_transport(transport.clone()).await;
     let original = launch(&fixture, "must not cancel on failed claim");
@@ -149,7 +149,7 @@ async fn failed_claim(condition: &str) {
 async fn h130_queued_replacement_can_be_steered_once_without_reopening_ancestors() {
     let transport = Arc::new(ScriptedTransport {
         responses: vec![completed_text("latest correction")],
-        next_response: AtomicUsize::new(0),
+        next_response: Arc::new(AtomicUsize::new(0)),
     });
     let fixture = Fixture::with_transport(transport.clone()).await;
     let first = launch(&fixture, "first");
@@ -182,7 +182,7 @@ async fn h130_queued_replacement_can_be_steered_once_without_reopening_ancestors
 async fn h130_failed_replacement_ack_cannot_reclaim_the_original_turn() {
     let transport = Arc::new(ScriptedTransport {
         responses: vec![completed_text("unused")],
-        next_response: AtomicUsize::new(0),
+        next_response: Arc::new(AtomicUsize::new(0)),
     });
     let fixture = Fixture::with_transport(transport.clone()).await;
     let original = launch(&fixture, "original");
@@ -243,7 +243,7 @@ async fn h130_steer_rejects_a_committed_terminal_even_before_worker_cleanup() {
 async fn h130_foreign_thread_cannot_consume_claim_and_other_threads_remain_independent() {
     let transport = Arc::new(ScriptedTransport {
         responses: vec![completed_text("independent replacement")],
-        next_response: AtomicUsize::new(0),
+        next_response: Arc::new(AtomicUsize::new(0)),
     });
     let fixture = Fixture::with_transport(transport.clone()).await;
     let first = launch(&fixture, "first thread");

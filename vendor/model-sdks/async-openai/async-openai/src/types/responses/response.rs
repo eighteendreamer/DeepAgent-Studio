@@ -187,7 +187,12 @@ pub struct ToolSearchOutput {
 /// Tool search output status, including a host-executed discovery failure.
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum ToolSearchOutputStatus { InProgress, Completed, Incomplete, Failed }
+pub enum ToolSearchOutputStatus {
+    InProgress,
+    Completed,
+    Incomplete,
+    Failed,
+}
 
 /// A tool search output input item.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default)]
@@ -982,7 +987,6 @@ pub struct CreateResponse {
     /// This is not implicitly mapped to safety_identifier or prompt_cache_key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
-
 
     /// Specifies the processing type used for serving the request.
     /// - If set to 'auto', then the request will be processed with the service tier configured in the Project settings. Unless otherwise configured, the Project will use 'default'.

@@ -24,7 +24,6 @@ pub(crate) type CancellationMap =
 
 #[cfg(test)]
 #[path = "run_coordinator/capability_tests.rs"]
-#[path = "run_coordinator/capability_tests.rs"]
 mod capability_tests;
 
 #[derive(Clone)]

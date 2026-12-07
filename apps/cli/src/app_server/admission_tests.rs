@@ -6,7 +6,7 @@ use deepagent_persistence::runtime_log_store::RuntimeLogStore;
 async fn h107_end_control_uses_real_dispatch_and_remains_read_only_after_reopen() {
     let transport = Arc::new(ScriptedTransport {
         responses: vec![completed_text("must not call the main model")],
-        next_response: AtomicUsize::new(0),
+        next_response: Arc::new(AtomicUsize::new(0)),
     });
     let fixture = Fixture::with_transport(transport.clone()).await;
     let ending = launch(&fixture, "/end");
@@ -138,7 +138,7 @@ async fn admission_immediate_interrupt_skips_model_and_tools_and_allows_next_inp
             ),
             completed_text("done"),
         ],
-        next_response: AtomicUsize::new(0),
+        next_response: Arc::new(AtomicUsize::new(0)),
     });
     let fixture = Fixture::with_transport(transport.clone()).await;
     let pending = launch(&fixture, "Create canary.txt");
@@ -219,7 +219,7 @@ async fn admission_failure_does_not_publish_started_or_install_a_turn() {
 async fn admission_failed_ack_finalizes_before_returning_the_transport_error() {
     let transport = Arc::new(ScriptedTransport {
         responses: vec![completed_text("unused")],
-        next_response: AtomicUsize::new(0),
+        next_response: Arc::new(AtomicUsize::new(0)),
     });
     let fixture = Fixture::with_transport(transport.clone()).await;
     let pending = launch(&fixture, "undeliverable ACK");
@@ -278,7 +278,7 @@ async fn admission_interrupt_rejects_a_finished_run_even_when_connection_view_is
 async fn admission_steering_replacement_is_cancellable_before_execution() {
     let transport = Arc::new(ScriptedTransport {
         responses: vec![completed_text("unused")],
-        next_response: AtomicUsize::new(0),
+        next_response: Arc::new(AtomicUsize::new(0)),
     });
     let fixture = Fixture::with_transport(transport.clone()).await;
     let original = launch(&fixture, "original");

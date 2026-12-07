@@ -89,8 +89,8 @@ mod tests {
             Some(ModelFamily::DeepSeek)
         ));
         // openai family exists upstream without calibration text.
-        assert!(matches!(detect_model_family("gpt-6-luna"), None));
-        assert!(matches!(detect_model_family("claude-opus-5"), None));
+        assert!(detect_model_family("gpt-6-luna").is_none());
+        assert!(detect_model_family("claude-opus-5").is_none());
         assert!(detect_model_family("").is_none());
     }
 

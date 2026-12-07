@@ -8,10 +8,10 @@ fn read(state: &mut ServerState, params: Value) -> Value {
 #[tokio::test]
 async fn h89_thread_models_turn_overrides_and_unknowns_match_snapshot_wire_and_failed_terminal() {
     let transport = Arc::new(WireTransport {
-        bodies: Mutex::new(Vec::new()),
+        bodies: Arc::new(Mutex::new(Vec::new())),
         script: ScriptedTransport {
             responses: vec![completed_text("synthetic model choice")],
-            next_response: AtomicUsize::new(0),
+            next_response: Arc::new(AtomicUsize::new(0)),
         },
     });
     let mut fixture = Fixture::with_transport(transport.clone()).await;
@@ -259,13 +259,13 @@ async fn h221_admission_guard_rejects_stale_configuration_before_publishing_run(
 #[tokio::test]
 async fn h221_admitted_snapshot_is_consumed_by_real_provider_after_settings_change() {
     let transport = Arc::new(WireTransport {
-        bodies: Mutex::new(Vec::new()),
+        bodies: Arc::new(Mutex::new(Vec::new())),
         script: ScriptedTransport {
             responses: vec![
                 function_call("h221-read", "read_file", json!({"path":"h221.txt"})),
                 completed_text("frozen model"),
             ],
-            next_response: AtomicUsize::new(0),
+            next_response: Arc::new(AtomicUsize::new(0)),
         },
     });
     let fixture = Fixture::with_transport(transport.clone()).await;
@@ -463,10 +463,10 @@ impl deepagent_app_core::secret_store::SecretStore for NoSecrets {
 #[tokio::test]
 async fn h221_read_does_not_bind_credentials_or_start_configured_mcp() {
     let transport = Arc::new(WireTransport {
-        bodies: Mutex::new(Vec::new()),
+        bodies: Arc::new(Mutex::new(Vec::new())),
         script: ScriptedTransport {
             responses: vec![],
-            next_response: AtomicUsize::new(0),
+            next_response: Arc::new(AtomicUsize::new(0)),
         },
     });
     let fixture = Fixture::with_transport(transport.clone()).await;

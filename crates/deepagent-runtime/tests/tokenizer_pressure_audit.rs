@@ -18,6 +18,11 @@ use deepagent_runtime::model_agent::{
 };
 use serde_json::{json, Value};
 
+#[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
+mod sdk_fixture;
+#[path = "../../deepagent-models/tests/support/sequence.rs"]
+mod sequence_fixture;
+
 #[derive(Default)]
 struct CountingCompactor(AtomicUsize);
 
@@ -37,40 +42,45 @@ impl ReactiveContextCompactor for CountingCompactor {
 }
 
 struct RecordingModel {
-    calls: AtomicUsize,
+    calls: Arc<AtomicUsize>,
     expected_input: String,
     model: String,
 }
 
 #[async_trait]
 impl HttpTransport for RecordingModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        assert_eq!(self.calls.fetch_add(1, Ordering::AcqRel), 0);
-        let body: Value = serde_json::from_str(&request.body).unwrap();
-        assert_eq!(body["model"], self.model);
-        assert_eq!(body["max_output_tokens"], 8192);
-        let user = body["input"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|item| item["role"] == "user")
-            .unwrap();
-        assert_eq!(user["content"], self.expected_input);
-        let item = json!({"type":"message","id":"audit-message","role":"assistant",
-            "status":"completed","content":[{"type":"output_text","text":"received","annotations":[]}]});
-        let events = [
-            json!({"type":"response.created","response":{"id":"audit-response","object":"response","created_at":1,"model":self.model,"status":"in_progress","output":[]}}),
-            json!({"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"audit-message","role":"assistant","status":"in_progress","content":[]}}),
-            json!({"type":"response.output_item.done","output_index":0,"item":item}),
-            json!({"type":"response.completed","response":{"id":"audit-response","object":"response","created_at":1,"model":self.model,"status":"completed","output":[item],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2},"error":null,"incomplete_details":null}}),
-        ];
-        for (sequence, mut event) in events.into_iter().enumerate() {
-            event["sequence_number"] = sequence.into();
-            if sink.on_event(&event.to_string())? {
-                break;
-            }
-        }
-        Ok(())
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let calls = self.calls.clone();
+        let expected_input = self.expected_input.clone();
+        let model = self.model.clone();
+        sdk_fixture::routed(
+            move |request| {
+                assert_eq!(calls.fetch_add(1, Ordering::AcqRel), 0);
+                let body = sdk_fixture::body(request);
+                assert_eq!(body["model"], model);
+                assert_eq!(body["max_output_tokens"], 8192);
+                let user = body["input"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|item| item["role"] == "user")
+                    .unwrap();
+                assert_eq!(user["content"], expected_input);
+                let item = json!({"type":"message","id":"audit-message","role":"assistant",
+                    "status":"completed","content":[{"type":"output_text","text":"received","annotations":[]}]});
+                sequence_fixture::numbered([
+                    json!({"type":"response.created","response":{"id":"audit-response","object":"response","created_at":1,"model":model,"status":"in_progress","output":[]}}).to_string(),
+                    json!({"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"audit-message","role":"assistant","status":"in_progress","content":[]}}).to_string(),
+                    json!({"type":"response.output_item.done","output_index":0,"item":item}).to_string(),
+                    json!({"type":"response.completed","response":{"id":"audit-response","object":"response","created_at":1,"model":model,"status":"completed","output":[item],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2},"error":null,"incomplete_details":null}}).to_string(),
+                ])
+            },
+            |_| {},
+        )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("tokenizer pressure fixture must use SDK HTTP")
     }
 }
 
@@ -103,7 +113,7 @@ async fn observe(sample: &Value, model: &str) -> (usize, usize) {
         .repeat(sample["repeat"].as_u64().unwrap() as usize);
     let compactor = Arc::new(CountingCompactor::default());
     let transport = Arc::new(RecordingModel {
-        calls: AtomicUsize::new(0),
+        calls: Arc::new(AtomicUsize::new(0)),
         expected_input: content.clone(),
         model: model.into(),
     });

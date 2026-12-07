@@ -11,6 +11,10 @@ mod tui;
 #[path = "../../../crates/deepagent-models/tests/support/sequence.rs"]
 pub mod test_sequence;
 
+#[cfg(test)]
+#[path = "../../../crates/deepagent-models/tests/support/sdk_capture.rs"]
+mod test_sdk;
+
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

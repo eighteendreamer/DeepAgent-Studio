@@ -17,6 +17,11 @@ use deepagent_tools::{PermissionSet, RiskLevel, Tool, ToolDescriptor, ToolOutput
 use deepagent_tracing::metrics::Metrics;
 use serde_json::{json, Value};
 
+#[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
+mod sdk_fixture;
+#[path = "../../deepagent-models/tests/support/sequence.rs"]
+mod sequence_fixture;
+
 struct SameNameExtension(Arc<Mutex<Vec<Value>>>);
 
 #[async_trait]
@@ -38,29 +43,31 @@ impl Tool for SameNameExtension {
 }
 
 struct ObservedTransport {
-    replay: Mutex<VecDeque<Vec<String>>>,
-    requests: Mutex<Vec<Value>>,
+    replay: Arc<Mutex<VecDeque<Vec<String>>>>,
+    requests: Arc<Mutex<Vec<Value>>>,
 }
 
 #[async_trait]
 impl HttpTransport for ObservedTransport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        self.requests
-            .lock()
-            .unwrap()
-            .push(serde_json::from_str(&request.body)?);
-        let events = self
-            .replay
-            .lock()
-            .unwrap()
-            .pop_front()
-            .expect("one synthetic response per request");
-        for event in events {
-            if sink.on_event(&event)? {
-                break;
-            }
-        }
-        Ok(())
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let replay = self.replay.clone();
+        let requests = self.requests.clone();
+        sdk_fixture::routed(
+            move |_| {
+                sequence_fixture::numbered(
+                    replay
+                        .lock()
+                        .unwrap()
+                        .pop_front()
+                        .expect("one synthetic response per request"),
+                )
+            },
+            move |request| requests.lock().unwrap().push(sdk_fixture::body(request)),
+        )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("tool identity fixture must use SDK HTTP")
     }
 }
 
@@ -109,8 +116,8 @@ async fn h156_same_name_function_and_explicit_custom_execute_once_and_recover_na
                     "resumed",
                     json!([{"type":"message","id":"item-next","role":"assistant","content":[{"type":"output_text","text":"resumed","annotations":[]}]}]),
                 ),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ])).into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),

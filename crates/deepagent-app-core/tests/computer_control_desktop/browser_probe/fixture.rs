@@ -220,7 +220,7 @@ fn serve(
     } else if route.starts_with("GET /links ") {
         ("200 OK", String::new(), format!(
             "<!doctype html><title>P3 links</title><a aria-label='P3 new tab' href='/page' target='_blank'>Open tab</a><a aria-label='P3 foreign tab' href='{}' target='_blank'>Foreign tab</a><button aria-label='P3 new window' onclick=\"window.open('/popup','p3-owned-popup','popup,width=500,height=400')\">Open window</button>",
-            redirect.as_deref().unwrap_or("/foreign")
+            redirect.unwrap_or("/foreign")
         ))
     } else if route.starts_with("GET /frames ") {
         let src = redirect.expect("frame fixture requires a selected synthetic destination");
