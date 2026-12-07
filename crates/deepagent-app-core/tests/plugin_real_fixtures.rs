@@ -11,13 +11,16 @@ use deepagent_app_core::{PluginExecutionKind, PluginHealthStatus, PluginService}
 const EXPECTED: &[(&str, u32, u32, u32, u32, u32, u32)] = &[
     // name, skills, mcp, hooks, commands, apps, output styles
     ("browser", 0, 0, 0, 1, 1, 0),
+    ("computer-control", 1, 0, 0, 0, 0, 0),
     ("files", 0, 0, 0, 1, 1, 0),
     ("meeting-recorder", 0, 0, 0, 1, 1, 0),
     ("office-agent", 0, 0, 0, 1, 1, 1),
     ("project-map", 0, 0, 0, 1, 1, 0),
     ("rea", 1, 1, 0, 0, 0, 0),
     ("side-chat", 0, 0, 0, 1, 1, 0),
+    ("subagent-manager", 0, 0, 0, 0, 0, 0),
     ("terminal", 0, 0, 0, 1, 1, 0),
+    ("utilities", 0, 0, 0, 0, 1, 0),
     ("wedecode", 0, 0, 0, 1, 0, 0),
 ];
 
@@ -259,6 +262,7 @@ fn existing_host_adapters_only_expose_registered_renderable_apps() {
         "project-map",
         "side-chat",
         "terminal",
+        "utilities",
     ] {
         assert!(
             app_ids.contains_key(&format!("{name}@builtin")),
@@ -267,7 +271,7 @@ fn existing_host_adapters_only_expose_registered_renderable_apps() {
     }
     assert_eq!(
         app_ids.len(),
-        7,
+        8,
         "only the remaining host apps should be rendered"
     );
 }

@@ -6,7 +6,7 @@ use async_openai::{
 };
 use deepagent_models::sdk::SdkRuntime;
 use std::sync::Arc;
-type EventFactory = dyn Fn(&reqwest_sdk::Request) -> Vec<String> + Send + Sync;
+type EventFactory = dyn Fn(&reqwest_sdk::Request) -> (u16, String) + Send + Sync;
 
 pub fn runtime(
     events: Vec<String>,
@@ -34,6 +34,23 @@ pub fn routed(
     events: impl Fn(&reqwest_sdk::Request) -> Vec<String> + Send + Sync + 'static,
     capture: impl Fn(&reqwest_sdk::Request) + Send + Sync + 'static,
 ) -> deepagent_core::Result<SdkRuntime> {
+    routed_status(
+        move |request| {
+            let body = events(request)
+                .iter()
+                .map(|event| format!("data: {event}\n\n"))
+                .collect();
+            (200, body)
+        },
+        capture,
+    )
+}
+
+/// HTTP failure/recovery fixtures still pass through the SDK's request and error decoder.
+pub fn routed_status(
+    events: impl Fn(&reqwest_sdk::Request) -> (u16, String) + Send + Sync + 'static,
+    capture: impl Fn(&reqwest_sdk::Request) + Send + Sync + 'static,
+) -> deepagent_core::Result<SdkRuntime> {
     struct Executor {
         events: Arc<EventFactory>,
         capture: Arc<dyn Fn(&reqwest_sdk::Request) + Send + Sync>,
@@ -50,13 +67,18 @@ pub fn routed(
             let events = self.events.clone();
             Box::pin(async move {
                 let request = factory.build().await?;
-                let body = events(&request)
-                    .iter()
-                    .map(|e| format!("data: {e}\n\n"))
-                    .collect::<String>();
+                let (status, body) = events(&request);
                 capture(&request);
                 Ok(http::Response::builder()
-                    .header("content-type", "text/event-stream")
+                    .status(status)
+                    .header(
+                        "content-type",
+                        if status == 200 {
+                            "text/event-stream"
+                        } else {
+                            "application/json"
+                        },
+                    )
                     .body(body)
                     .unwrap()
                     .into())

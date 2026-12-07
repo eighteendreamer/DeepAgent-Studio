@@ -447,6 +447,10 @@ fn extend_unique(dst: &mut Vec<String>, src: Vec<String>) {
 }
 
 #[cfg(test)]
+#[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
+mod sdk_fixture;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use deepagent_models::ModelConfig;
@@ -828,43 +832,59 @@ mod tests {
 
     /// First call fails with a context-overflow (PTL) error; the retry succeeds.
     struct PtlThenOkTransport {
-        calls: std::sync::atomic::AtomicUsize,
+        calls: Arc<std::sync::atomic::AtomicUsize>,
         events: Vec<String>,
-        requests: std::sync::Mutex<Vec<String>>,
+        requests: Arc<std::sync::Mutex<Vec<String>>>,
     }
 
     #[async_trait::async_trait]
     impl deepagent_models::transport::HttpTransport for PtlThenOkTransport {
+        fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
+            let calls = self.calls.clone();
+            let requests = self.requests.clone();
+            let body = crate::test_sequence::numbered(self.events.clone())
+                .iter()
+                .map(|event| format!("data: {event}\n\n"))
+                .collect::<String>();
+            super::sdk_fixture::routed_status(
+                move |_| {
+                    if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                        // The real SDK decodes the HTTP status; no legacy stream is called.
+                        (
+                            413,
+                            serde_json::json!({"error":{
+                                "type":"invalid_request_error", "code":"context_length_exceeded",
+                                "message":"maximum context window exceeded"
+                            }})
+                            .to_string(),
+                        )
+                    } else {
+                        (200, body.clone())
+                    }
+                },
+                move |request| {
+                    requests.lock().unwrap().push(
+                        String::from_utf8(request.body().unwrap().as_bytes().unwrap().to_vec())
+                            .unwrap(),
+                    );
+                },
+            )
+        }
+
         async fn stream(
             &self,
-            request: deepagent_models::TransportRequest,
-            sink: &mut dyn deepagent_models::transport::EventSink,
+            _: deepagent_models::TransportRequest,
+            _: &mut dyn deepagent_models::transport::EventSink,
         ) -> deepagent_core::error::Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::test_sequence::sink(sink);
-            self.requests.lock().unwrap().push(request.body);
-            let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            if call == 0 {
-                return Err(deepagent_core::error::CoreError::provider(
-                    Some(413),
-                    Some("context_length_exceeded".to_string()),
-                    "maximum context window exceeded".to_string(),
-                ));
-            }
-            for event in &self.events {
-                if sink.on_event(event)? {
-                    break;
-                }
-            }
-            Ok(())
+            panic!("compaction fixture must use SDK HTTP, never the legacy stream")
         }
     }
 
     #[tokio::test]
     async fn retries_compaction_on_context_overflow() {
         let transport = Arc::new(PtlThenOkTransport {
-            calls: std::sync::atomic::AtomicUsize::new(0),
-            requests: std::sync::Mutex::new(Vec::new()),
+            calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            requests: Arc::new(std::sync::Mutex::new(Vec::new())),
             events: vec![
                 r#"{"type":"response.output_text.delta","delta":"{\"goal\":\"g\",\"completed\":[\"ok\"]}"}"#
                     .to_string(),
@@ -891,8 +911,8 @@ mod tests {
     #[tokio::test]
     async fn h111_ptl_truncates_history_but_keeps_custom_instructions_as_user_data() {
         let transport = Arc::new(PtlThenOkTransport {
-            calls: std::sync::atomic::AtomicUsize::new(0),
-            requests: std::sync::Mutex::new(Vec::new()),
+            calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            requests: Arc::new(std::sync::Mutex::new(Vec::new())),
             events: vec![
                 r#"{"type":"response.output_text.delta","delta":"{\"completed\":[\"retained fact\"]}"}"#.into(),
                 usage_events()[1].clone(),

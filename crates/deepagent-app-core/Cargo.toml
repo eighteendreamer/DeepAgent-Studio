@@ -15,6 +15,10 @@ required-features = ["keychain", "runtimes"]
 name = "model_sdk_p1"
 required-features = ["keychain", "web"]
 
+[[test]]
+name = "office_agent_acceptance"
+required-features = ["runtimes"]
+
 [dependencies]
 git2.workspace = true
 deepagent-core.workspace = true

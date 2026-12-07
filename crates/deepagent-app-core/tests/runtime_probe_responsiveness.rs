@@ -63,7 +63,7 @@ fn count(exe: &Path) -> usize {
 }
 
 #[test]
-fn failed_probe_is_reused_across_calls_and_restart_until_retry_expiry() {
+fn failed_local_probe_is_reused_warm_and_revalidated_after_restart() {
     let root = tempfile::tempdir().unwrap();
     let exe = place(root.path(), "broken", "broken");
     let first = service(root.path());
@@ -71,21 +71,22 @@ fn failed_probe_is_reused_across_calls_and_restart_until_retry_expiry() {
     for _ in 0..5 {
         assert!(!resolve(&first, &exe));
     }
+    assert_eq!(count(&exe), 1);
     let restarted = service(root.path());
     assert!(!resolve(&restarted, &exe));
-    assert_eq!(count(&exe), 1);
-    for entry in std::fs::read_dir(root.path().join("cache/runtime-probes")).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_none_or(|e| e != "json") {
-            continue;
-        }
-        let mut record: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        record["failed_at"] = serde_json::to_value(std::time::UNIX_EPOCH).unwrap();
-        std::fs::write(path, serde_json::to_vec(&record).unwrap()).unwrap();
-    }
-    assert!(!resolve(&service(root.path()), &exe));
     assert_eq!(count(&exe), 2);
+    // External launchers can change targets without changing their own binary.
+    std::fs::write(exe.with_extension("mode"), "ok").unwrap();
+    assert!(!resolve(&restarted, &exe));
+    assert_eq!(count(&exe), 2, "warm failed probes remain bounded");
+    let recovered = service(root.path());
+    assert!(resolve(&recovered, &exe));
+    assert!(resolve(&recovered, &exe));
+    assert_eq!(
+        count(&exe),
+        3,
+        "a new host revalidates the changed launcher"
+    );
 }
 
 #[test]
