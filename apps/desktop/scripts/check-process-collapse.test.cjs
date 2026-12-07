@@ -453,6 +453,18 @@ test("cancelled tool-only runs settle; successful final text is not duplicated",
   assert.equal(sections.processBlocks.length, 0);
 });
 
+test("cancelling an interleaved stream preserves every visible text and reasoning segment", () => {
+  const live = liveAccumulator();
+  live.dispatch({ type: "reasoning_delta", text: "first thought" });
+  live.dispatch({ type: "content_delta", text: "first text" });
+  live.dispatch({ type: "reasoning_delta", text: "second thought" });
+  live.dispatch({ type: "content_delta", text: "second text" });
+  live.dispatch({ type: "run_cancelled" });
+  assert.equal(live.latest().content, "first textsecond text");
+  assert.equal(live.latest().reasoning, "first thoughtsecond thought");
+  assert.deepEqual(Array.from(live.latest().parts, part => part.text), ["first thought", "first text", "second thought", "second text"]);
+});
+
 test("a cancelled child timeline keeps narration in the process and retains the full run duration", () => {
   const activity = { id: "child", phase: "settled", generation: 0, finalAnswer: null };
   const messages = [

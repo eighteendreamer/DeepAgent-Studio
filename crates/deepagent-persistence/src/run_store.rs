@@ -1057,6 +1057,32 @@ impl<'db> RunStore<'db> {
         })
     }
 
+    /// Only cancelled, currently selected runs can contribute an interrupted
+    /// desktop prefix. Successful/failed runs and other history pages are not read.
+    pub fn cancelled_output_for_runs(
+        &self,
+        session_id: &str,
+        run_ids: &[String],
+    ) -> Result<Vec<StoredRunEvent>> {
+        if run_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let filter = serde_json::to_string(run_ids)?;
+        self.db.with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT e.run_id,e.sequence,e.timestamp,e.phase,e.status,e.event_type,e.data
+                 FROM runs r JOIN run_events e ON e.run_id=r.id
+                 WHERE r.session_id=?1 AND r.terminal_kind='cancelled'
+                   AND r.id IN (SELECT value FROM json_each(?2))
+                   AND e.event_type IN ('model_request_started','model_attempt_reset',
+                     'model_request_completed','content_delta_batch','reasoning_delta_batch')
+                 ORDER BY e.run_id,e.sequence"
+            ).map_err(map_sqlite)?;
+            let rows = stmt.query_map(params![session_id, filter], run_event_from_row).map_err(map_sqlite)?;
+            rows.map(|row| row.map_err(map_sqlite)).collect()
+        })
+    }
+
     /// Batch tool receipts for one session, excluding unrelated streamed output.
     pub fn tool_completions_for_session(&self, session_id: &str) -> Result<Vec<StoredRunEvent>> {
         self.tool_completions_for_runs(session_id, None)

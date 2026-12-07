@@ -9,6 +9,9 @@ use std::str::FromStr;
 #[path = "workspace_changes.rs"]
 pub mod workspace_changes;
 
+#[path = "service/cancelled_output.rs"]
+mod cancelled_output;
+
 #[cfg(test)]
 #[path = "service/history_page_tests.rs"]
 mod history_page_tests;
@@ -1201,6 +1204,10 @@ impl AppService {
         hydrate_file_change_receipts(
             &mut messages,
             RunStore::new(&self.db).tool_completions_for_runs(session_id, filter)?,
+        );
+        cancelled_output::hydrate_cancelled_output(
+            &mut messages,
+            RunStore::new(&self.db).cancelled_output_for_runs(session_id, &selected_runs)?,
         );
 
         messages.retain(|m| {

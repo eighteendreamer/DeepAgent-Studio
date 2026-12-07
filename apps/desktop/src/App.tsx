@@ -2069,12 +2069,10 @@ export function App() {
       };
 
       // Cancellation is a distinct terminal state. Do not turn the streamed
-      // prefix into an assistant error message: that text was never accepted
-      // as a complete answer. Keep durable tool cards, close any still-running
-      // card with an explicit partial-execution result, and remove all
-      // reasoning/output fragments so the next turn starts from a clean
-      // transcript. The backend session replay supplies the paired tool
-      // result and the next model turn receives its abort reminder there.
+      // prefix into an assistant error message: it remains interrupted output,
+      // not a completed answer. Preserve visible text/reasoning in order, drop
+      // unexecuted drafts, and close any still-running tool card explicitly.
+      // Historical desktop recovery reads the same durable run-event prefix.
       const finalizeCancelled = (editedFiles?: EditedFile[]) => {
         updateTranscript((prev) => {
           const next = [...prev];
@@ -2098,8 +2096,8 @@ export function App() {
             });
           // 已流式输出的思考与正文是用户看过的内容，中断时必须保留——
           // 只把 running 工具标记为部分执行，其余原文原样留存。
-          const streamedReasoning = (msg.parts ?? []).find((p) => p.kind === "reasoning")?.text;
-          const streamedContent = (msg.parts ?? []).find((p) => p.kind === "text")?.text;
+          const streamedReasoning = parts.flatMap(p => p.kind === "reasoning" ? [p.text] : []).join("");
+          const streamedContent = parts.flatMap(p => p.kind === "text" ? [p.text] : []).join("");
           next[lastIdx] = {
             ...msg,
             parts,

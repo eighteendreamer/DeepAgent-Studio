@@ -70,6 +70,17 @@ test('footer renders a change-only turn and the existing summary uses filenames'
   assert.match(html, /a\.txt/);
 });
 
+test('file changes render before the turn statistics', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { TurnFooter } = load('src/components/chat-timeline/TurnFooter.tsx');
+  const html = renderToStaticMarkup(React.createElement(TurnFooter, {
+    answer: 'Saved', totalMs: 1000,
+    editedFiles: [{ path: 'a.txt', lines_added: 1, lines_removed: 0 }],
+  }));
+  assert.ok(html.indexOf('已编辑') < html.indexOf('总耗时'), 'summary → changed files → statistics');
+});
+
 test('one file keeps the same count, actions and directory list as a multi-file summary', () => {
   const React = require('react');
   const { renderToStaticMarkup } = require('react-dom/server');

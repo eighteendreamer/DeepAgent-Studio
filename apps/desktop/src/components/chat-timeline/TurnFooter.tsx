@@ -45,6 +45,8 @@ export function TurnFooter({
 
   return (
     <>
+      <EditedFilesList files={editedFiles ?? []} onOpenChanges={onOpenChanges}
+        onUndoChanges={onUndoChanges} undoing={undoing} undone={undone} />
       <div className="mt-2 flex min-h-7 items-center justify-between gap-3 text-[11.5px] text-text-secondary">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
           {usage && (
@@ -106,8 +108,6 @@ export function TurnFooter({
           </button></HoverInfo>}
         </div>
       </div>
-      <EditedFilesList files={editedFiles ?? []} onOpenChanges={onOpenChanges}
-        onUndoChanges={onUndoChanges} undoing={undoing} undone={undone} />
     </>
   );
 }
