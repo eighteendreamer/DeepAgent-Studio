@@ -69,12 +69,10 @@ pub use responses::{
     response_items_from_messages, response_items_from_messages_with_native_calls,
     ResponseInputItem, ResponseItem, ResponseOutputItem,
 };
-pub use sampling::{resolve_responses_sampling, EffectiveSamplingConfig, SamplingReason};
+pub use sampling::{EffectiveSamplingConfig, SamplingReason};
 pub use stream::{DeltaObserver, ModelStreamEvent, NoopObserver, ResponseAccumulator};
 pub use tool_choice::validate_responses_tool_choice;
-pub use transport::{
-    FileUploadRequest, HttpTransport, MockTransport, TransportAuth, TransportRequest, UploadedFile,
-};
+pub use transport::{HttpTransport, MockTransport, TransportAuth, TransportRequest};
 
 #[cfg(feature = "http")]
 pub use reqwest_transport::ReqwestTransport;

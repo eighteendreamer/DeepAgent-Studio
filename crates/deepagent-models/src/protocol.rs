@@ -19,11 +19,6 @@ pub(crate) trait WireCodec: Send + Sync {
     /// Stable protocol name for logs and diagnostics.
     fn name(&self) -> &'static str;
 
-    /// Legacy model discovery only, pending P5. Inference auth belongs to SDKs.
-    fn auth(&self) -> crate::transport::TransportAuth {
-        crate::transport::TransportAuth::Bearer
-    }
-
     /// Serialize tools into this protocol's tool vocabulary.
     fn project_tools(
         &self,

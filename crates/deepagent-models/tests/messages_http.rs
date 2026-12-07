@@ -58,12 +58,13 @@ async fn messages_inference_and_discovery_send_native_headers_with_sdk_auth() {
         let server = tokio::spawn(async move {
             let mut received = Vec::new();
             for body in [
-                r#"{"data":[{"id":"deepseek-flash"}]}"#.to_owned(),
+                r#"{"data":[{"id":"deepseek-flash","type":"model","display_name":"Fixture","created_at":"2026-01-01T00:00:00Z"}],"has_more":false}"#.to_owned(),
                 response_body(),
             ] {
                 let (mut socket, _) = listener.accept().await.unwrap();
                 received.push(read_request(&mut socket).await);
-                socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+                let content_type=if body.starts_with('{') {"application/json"} else {"text/event-stream"};
+                socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
             }
             received
         });
@@ -118,7 +119,7 @@ async fn messages_inference_and_discovery_send_native_headers_with_sdk_auth() {
         let body: serde_json::Value =
             serde_json::from_str(received[1].split_once("\r\n\r\n").unwrap().1).unwrap();
         assert_eq!(body["messages"][0]["content"][1]["source"]["data"], encoded);
-        for (index, raw) in received.into_iter().enumerate() {
+        for raw in received {
             let headers = raw.split("\r\n\r\n").next().unwrap().to_ascii_lowercase();
             assert!(
                 headers.contains("x-api-key: synthetic-key\r\n"),
@@ -128,10 +129,9 @@ async fn messages_inference_and_discovery_send_native_headers_with_sdk_auth() {
                 headers.contains("anthropic-version: 2023-06-01\r\n"),
                 "version header missing"
             );
-            assert_eq!(
-                headers.contains("authorization: bearer synthetic-key\r\n"),
-                index == 0,
-                "only legacy discovery still sends its compatibility header"
+            assert!(
+                !headers.contains("authorization:"),
+                "native SDK resources must use their own authentication"
             );
         }
     }
@@ -224,22 +224,17 @@ async fn a_custom_client_must_prove_its_redirect_policy_before_native_credential
 }
 
 #[tokio::test]
-async fn legacy_discovery_redirects_preserve_native_headers_and_redact_errors() {
+async fn sdk_discovery_preserves_native_headers_and_redacts_errors() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        read_request(&mut socket).await;
-        socket.write_all(b"HTTP/1.1 307 Temporary Redirect\r\nLocation: /v1/target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
         let (mut socket, _) = listener.accept().await.unwrap();
         let raw = read_request(&mut socket).await;
         let body = r#"{"error":{"type":"authentication_error","message":"rejected x-api-key PRIVATE_SYNTHETIC_KEY"}}"#;
         socket.write_all(format!("HTTP/1.1 401 Unauthorized\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
         raw
     });
-    let transport = Arc::new(
-        ReqwestTransport::with_client_builder(reqwest::Client::builder().no_proxy()).unwrap(),
-    );
+    let transport = Arc::new(ReqwestTransport::new());
     let result = ModelDiscovery::with_base_url(transport, base)
         .with_wire_mode(WireMode::Messages)
         .list_models("PRIVATE_SYNTHETIC_KEY")

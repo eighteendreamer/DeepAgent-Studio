@@ -32,10 +32,10 @@ pub(super) type Context = Arc<Mutex<Attempt>>;
 /// Shared SDK connection pool and existing runtime budgets; SDKs own encoding and SSE.
 #[derive(Clone)]
 pub struct SdkRuntime {
-    client: reqwest_sdk::Client,
+    pub(super) client: reqwest_sdk::Client,
     pub(super) timeouts: TransportTimeouts,
-    stream_limit: usize,
-    executor: Option<Arc<dyn async_openai::middleware::HttpExecutor>>,
+    pub(super) stream_limit: usize,
+    pub(super) executor: Option<Arc<dyn async_openai::middleware::HttpExecutor>>,
 }
 
 impl std::fmt::Debug for SdkRuntime {
@@ -74,12 +74,12 @@ impl SdkRuntime {
 
     /// In-memory HTTP fixture consumed by the real SDK SSE decoder. Never falls back to
     /// HttpTransport::stream and never performs network I/O or repairs wire schemas.
-    pub(crate) fn fixture(events: Vec<String>) -> Result<Self> {
-        struct Fixture(Vec<String>);
+    pub(crate) fn fixture(events: Vec<String>, catalog: Option<String>) -> Result<Self> {
+        struct Fixture(Vec<String>, Option<String>);
         impl async_openai::middleware::HttpExecutor for Fixture {
             fn execute(
                 &self,
-                _: async_openai::middleware::HttpRequestFactory,
+                request: async_openai::middleware::HttpRequestFactory,
             ) -> futures::future::BoxFuture<
                 'static,
                 std::result::Result<reqwest_sdk::Response, async_openai::error::OpenAIError>,
@@ -89,10 +89,24 @@ impl SdkRuntime {
                     .iter()
                     .map(|data| format!("data: {data}\n\n"))
                     .collect::<String>();
+                let catalog = self.1.clone();
                 Box::pin(async move {
+                    let request = request.build().await?;
+                    let (body, content_type) = if request.method() == reqwest_sdk::Method::GET {
+                        (
+                            catalog.ok_or_else(|| {
+                                async_openai::error::OpenAIError::InvalidArgument(
+                                    "mock has no catalog response".into(),
+                                )
+                            })?,
+                            "application/json",
+                        )
+                    } else {
+                        (body, "text/event-stream")
+                    };
                     Ok(http::Response::builder()
                         .status(200)
-                        .header("content-type", "text/event-stream")
+                        .header("content-type", content_type)
                         .body(body)
                         .expect("valid fixture response")
                         .into())
@@ -103,7 +117,7 @@ impl SdkRuntime {
             reqwest_sdk::Client::builder().no_proxy(),
             Default::default(),
         )?;
-        runtime.executor = Some(Arc::new(Fixture(events)));
+        runtime.executor = Some(Arc::new(Fixture(events, catalog)));
         Ok(runtime)
     }
 
@@ -151,25 +165,7 @@ impl SdkRuntime {
                 if self.executor.is_some() {
                     return Err(CoreError::invalid("OpenAI HTTP executor cannot send Messages; inject a Messages SDK HTTP runtime"));
                 }
-                // Existing configuration accepts roots with or without /v1;
-                // the SDK Messages resource appends /v1/messages itself.
-                let api_root = crate::messages::api_root(&config.base_url);
-                let client = anthropic_sdk::Anthropic::new(anthropic_sdk::ClientOptions {
-                    api_key: anthropic_sdk::Nullable::Set(config.api_key.clone()),
-                    auth_token: anthropic_sdk::Nullable::Null,
-                    base_url: Some(api_root.strip_suffix("/v1").unwrap_or(&api_root).into()),
-                    timeout: Some(self.timeouts.total.as_millis().min(u64::MAX as u128) as u64),
-                    max_retries: Some(0),
-                    http_client: Some(self.client.clone()),
-                    middlewares: vec![Arc::new(Guard {
-                        context: context.clone(),
-                        stream_limit: self.stream_limit,
-                        idle: self.timeouts.idle,
-                    })],
-                    log_level: Some(anthropic_sdk::LogLevel::Off),
-                    ..Default::default()
-                })
-                .map_err(|e| errors::anthropic(e, &context))?;
+                let client = self.anthropic(config, context.clone())?;
                 let stream = client
                     .messages()
                     .create_stream(&request)
@@ -184,7 +180,7 @@ impl SdkRuntime {
         }
     }
 
-    fn openai(
+    pub(super) fn openai(
         &self,
         config: &ModelConfig,
         context: Context,
@@ -217,12 +213,12 @@ impl SdkRuntime {
                     }
                     let response = match executor {
                         Some(executor) => {
-                            let protected = Arc::new(request);
+                            let protected = Arc::new(Mutex::new(Some(request)));
                             let factory = async_openai::middleware::HttpRequestFactory::new(
                                 move || {
-                                    let request = protected.try_clone();
+                                    let request = protected.lock().unwrap().take();
                                     async move {
-                                        request.ok_or_else(||async_openai::error::OpenAIError::InvalidArgument("SDK inference middleware requires a replayable JSON body".into()))
+                                        request.ok_or_else(||async_openai::error::OpenAIError::InvalidArgument("SDK HTTP request already consumed; retries belong to the caller".into()))
                                     }
                                 },
                             );
@@ -243,7 +239,7 @@ impl SdkRuntime {
     }
 }
 
-fn validate_endpoint(value: &str) -> Result<()> {
+pub(super) fn validate_endpoint(value: &str) -> Result<()> {
     let url = url::Url::parse(value).map_err(|_| CoreError::invalid("invalid SDK API base URL"))?;
     if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
@@ -259,10 +255,10 @@ fn validate_endpoint(value: &str) -> Result<()> {
     Ok(())
 }
 
-struct Guard {
-    context: Context,
-    stream_limit: usize,
-    idle: std::time::Duration,
+pub(super) struct Guard {
+    pub(super) context: Context,
+    pub(super) stream_limit: usize,
+    pub(super) idle: std::time::Duration,
 }
 
 impl HttpMiddleware for Guard {
@@ -301,6 +297,27 @@ impl HttpMiddleware for Guard {
 }
 
 fn request_within_budget(request: &reqwest_sdk::Request, limit: usize) -> bool {
+    if request.body().is_none() {
+        return matches!(
+            *request.method(),
+            reqwest_sdk::Method::GET | reqwest_sdk::Method::DELETE
+        );
+    }
+    // SDK multipart bodies are streams with an SDK-computed length. JSON bodies
+    // remain checked against their actual bytes, never a declared header.
+    if request
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("multipart/form-data;"))
+    {
+        return request
+            .headers()
+            .get("content-length")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok())
+            .is_some_and(|v| v <= limit as u64);
+    }
     request
         .body()
         .and_then(reqwest_sdk::Body::as_bytes)

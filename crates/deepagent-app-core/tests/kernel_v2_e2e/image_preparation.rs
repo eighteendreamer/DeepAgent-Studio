@@ -2,7 +2,6 @@
 
 use super::*;
 use deepagent_app_core::{AttachmentIngestDto, AttachmentService};
-use deepagent_models::transport::{FileUploadRequest, UploadedFile};
 use deepagent_runtime::InputAttachment;
 
 #[path = "image_integrity.rs"]
@@ -17,12 +16,14 @@ mod modalities;
 #[path = "image_mime.rs"]
 mod mime;
 
+#[derive(Clone)]
 struct ImageAnswer {
     images_per_request: Arc<Mutex<Vec<usize>>>,
     request_bytes: Option<Arc<Mutex<Vec<usize>>>>,
     image_hashes: Option<Arc<Mutex<Vec<Vec<String>>>>>,
 }
 
+#[derive(Clone)]
 struct ImageUrlAnswer {
     urls_per_request: Arc<Mutex<Vec<Vec<String>>>>,
 }
@@ -34,171 +35,130 @@ struct ImageReferenceObservation {
     file_ids: Vec<String>,
 }
 
+#[derive(Clone)]
 struct ImageReferenceAnswer {
     observations: Arc<Mutex<Vec<ImageReferenceObservation>>>,
-    uploads: Arc<AtomicUsize>,
-    upload_details: Arc<Mutex<Vec<(String, String, usize)>>>,
 }
 
 #[async_trait]
 impl HttpTransport for ImageReferenceAnswer {
-    fn supports_file_upload(&self) -> bool {
-        true
-    }
-
-    async fn upload_file(
-        &self,
-        request: FileUploadRequest,
-    ) -> Result<deepagent_models::transport::UploadedFile> {
-        let upload_id = self.uploads.fetch_add(1, Ordering::SeqCst) + 1;
-        self.upload_details.lock().unwrap().push((
-            request.filename,
-            request.mime,
-            request.bytes.len(),
-        ));
-        Ok(UploadedFile {
-            id: format!("file-api-audit-{upload_id}"),
-            expires_at: Some(
-                deepagent_models::file_references::DeepSeekImageFileCache::now_unix_seconds()
-                    + deepagent_models::file_references::FILES_TTL_SECONDS as i64,
-            ),
-        })
-    }
-
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
-        let parts: Vec<&serde_json::Value> = body["input"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|item| item["content"].as_array())
-            .flatten()
-            .filter(|part| part["type"] == "input_image")
-            .collect();
-        self.observations
-            .lock()
-            .unwrap()
-            .push(ImageReferenceObservation {
-                request_bytes: request.body.len(),
-                inline_urls: parts
-                    .iter()
-                    .filter_map(|part| part["image_url"].as_str().map(str::to_string))
-                    .collect(),
-                file_ids: parts
-                    .iter()
-                    .filter_map(|part| part["file_id"].as_str().map(str::to_string))
-                    .collect(),
-            });
-        let item = serde_json::json!({
-            "type": "message", "id": "audit-image-file-reference-answer", "role": "assistant",
-            "content": [{"type": "output_text", "text": "Offline image file reference audit."}],
-        });
-        emit_responses_events(
-            sink,
-            &[
-                serde_json::json!({"type":"response.output_item.done","item":item}).to_string(),
-                serde_json::json!({"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash",
-                    "status":"completed","output":[item]
-                }})
-                .to_string(),
-            ],
-        )
-    }
-}
-
-#[async_trait]
-impl HttpTransport for ImageUrlAnswer {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
-        let urls = body["input"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|item| item["content"].as_array())
-            .flatten()
-            .filter(|part| part["type"] == "input_image")
-            .filter_map(|part| part["image_url"].as_str().map(str::to_string))
-            .collect();
-        self.urls_per_request.lock().unwrap().push(urls);
-        let item = serde_json::json!({
-            "type": "message", "id": "audit-image-mime-answer", "role": "assistant",
-            "content": [{"type": "output_text", "text": "Offline image MIME audit."}],
-        });
-        emit_responses_events(
-            sink,
-            &[
-                serde_json::json!({"type":"response.output_item.done","item":item}).to_string(),
-                serde_json::json!({"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash",
-                    "status":"completed","output":[item]
-                }})
-                .to_string(),
-            ],
-        )
-    }
-}
-
-#[async_trait]
-impl HttpTransport for ImageAnswer {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        if let Some(sizes) = self.request_bytes.as_ref() {
-            sizes.lock().unwrap().push(request.body.len());
-        }
-        let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
-        assert_eq!(body["model"], "deepseek-flash");
-        let images = body["input"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|item| item["content"].as_array())
-            .flatten()
-            .filter(|part| part["type"] == "input_image")
-            .inspect(|part| {
-                assert!(part["image_url"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("data:image/png;base64,"));
-            })
-            .count();
-        self.images_per_request.lock().unwrap().push(images);
-        if let Some(hashes) = &self.image_hashes {
-            use base64::Engine;
-            use sha2::{Digest, Sha256};
-            let current = body["input"]
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let fixture = self.clone();
+        sdk_fixture::runtime(sdk_fixture::complete(), move |request| {
+            let wire =
+                String::from_utf8(request.body().unwrap().as_bytes().unwrap().to_vec()).unwrap();
+            let body: serde_json::Value = serde_json::from_str(&wire).unwrap();
+            let parts: Vec<&serde_json::Value> = body["input"]
                 .as_array()
                 .unwrap()
                 .iter()
                 .filter_map(|item| item["content"].as_array())
                 .flatten()
                 .filter(|part| part["type"] == "input_image")
-                .map(|part| {
-                    let encoded = part["image_url"]
+                .collect();
+            fixture
+                .observations
+                .lock()
+                .unwrap()
+                .push(ImageReferenceObservation {
+                    request_bytes: wire.len(),
+                    inline_urls: parts
+                        .iter()
+                        .filter_map(|part| part["image_url"].as_str().map(str::to_string))
+                        .collect(),
+                    file_ids: parts
+                        .iter()
+                        .filter_map(|part| part["file_id"].as_str().map(str::to_string))
+                        .collect(),
+                });
+        })
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("image fixture must use SDK HTTP")
+    }
+}
+
+#[async_trait]
+impl HttpTransport for ImageUrlAnswer {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let fixture = self.clone();
+        sdk_fixture::runtime(sdk_fixture::complete(), move |request| {
+            let wire =
+                String::from_utf8(request.body().unwrap().as_bytes().unwrap().to_vec()).unwrap();
+            let body: serde_json::Value = serde_json::from_str(&wire).unwrap();
+            let urls = body["input"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|item| item["content"].as_array())
+                .flatten()
+                .filter(|part| part["type"] == "input_image")
+                .filter_map(|part| part["image_url"].as_str().map(str::to_string))
+                .collect();
+            fixture.urls_per_request.lock().unwrap().push(urls);
+        })
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("image fixture must use SDK HTTP")
+    }
+}
+
+#[async_trait]
+impl HttpTransport for ImageAnswer {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let fixture = self.clone();
+        sdk_fixture::runtime(sdk_fixture::complete(), move |request| {
+            let wire =
+                String::from_utf8(request.body().unwrap().as_bytes().unwrap().to_vec()).unwrap();
+            if let Some(sizes) = fixture.request_bytes.as_ref() {
+                sizes.lock().unwrap().push(wire.len());
+            }
+            let body: serde_json::Value = serde_json::from_str(&wire).unwrap();
+            assert_eq!(body["model"], "deepseek-flash");
+            let images = body["input"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|item| item["content"].as_array())
+                .flatten()
+                .filter(|part| part["type"] == "input_image")
+                .inspect(|part| {
+                    assert!(part["image_url"]
                         .as_str()
                         .unwrap()
-                        .split_once(',')
-                        .unwrap()
-                        .1;
-                    let bytes = base64::engine::general_purpose::STANDARD
-                        .decode(encoded)
-                        .unwrap();
-                    format!("{:x}", Sha256::digest(bytes))
+                        .starts_with("data:image/png;base64,"));
                 })
-                .collect();
-            hashes.lock().unwrap().push(current);
-        }
-        let item = serde_json::json!({
-            "type": "message", "id": "audit-image-answer", "role": "assistant",
-            "content": [{"type": "output_text", "text": "Offline image preparation audit."}],
-        });
-        emit_responses_events(
-            sink,
-            &[
-                serde_json::json!({"type":"response.output_item.done","item":item}).to_string(),
-                serde_json::json!({"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash",
-                    "status":"completed","output":[item]
-                }})
-                .to_string(),
-            ],
-        )
+                .count();
+            fixture.images_per_request.lock().unwrap().push(images);
+            if let Some(hashes) = &fixture.image_hashes {
+                use base64::Engine;
+                use sha2::{Digest, Sha256};
+                let current = body["input"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|item| item["content"].as_array())
+                    .flatten()
+                    .filter(|part| part["type"] == "input_image")
+                    .map(|part| {
+                        let encoded = part["image_url"]
+                            .as_str()
+                            .unwrap()
+                            .split_once(',')
+                            .unwrap()
+                            .1;
+                        let bytes = base64::engine::general_purpose::STANDARD
+                            .decode(encoded)
+                            .unwrap();
+                        format!("{:x}", Sha256::digest(bytes))
+                    })
+                    .collect();
+                hashes.lock().unwrap().push(current);
+            }
+        })
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("image fixture must use SDK HTTP")
     }
 }
 
@@ -477,7 +437,7 @@ async fn audit_unsupported_image_mime_is_rejected_before_transport() {
     mime::invalid_reference_is_rejected(SVG, "image/svg+xml", "h169-original-raw", false).await;
 }
 #[tokio::test]
-async fn retained_image_reuses_deepseek_file_id() {
+async fn retained_image_uses_sdk_inline_input_without_automatic_files_upload() {
     let root = tempfile::tempdir().unwrap();
     let attachments = AttachmentService::new(root.path().join("attachments"));
     let imported = attachments
@@ -504,12 +464,8 @@ async fn retained_image_reuses_deepseek_file_id() {
     let secrets = Arc::new(MemorySecretStore::new());
     let settings = image_settings_with_secrets(db.clone(), secrets.clone()).await;
     let observations = Arc::new(Mutex::new(Vec::new()));
-    let uploads = Arc::new(AtomicUsize::new(0));
-    let upload_details = Arc::new(Mutex::new(Vec::new()));
     let transport = Arc::new(ImageReferenceAnswer {
         observations: observations.clone(),
-        uploads: uploads.clone(),
-        upload_details: upload_details.clone(),
     });
     let chat = ChatService::new(db.clone(), settings, transport.clone(), root.path());
     let session = chat
@@ -578,30 +534,17 @@ async fn retained_image_reuses_deepseek_file_id() {
         .map(|item| item.file_ids.len())
         .collect();
     let request_bytes: Vec<_> = observations.iter().map(|item| item.request_bytes).collect();
-    eprintln!(
-        "image file-reference regression: inline_counts={inline_counts:?} file_id_counts={file_id_counts:?} request_bytes={request_bytes:?} uploads={} upload_details={:?}",
-        uploads.load(Ordering::SeqCst),
-        upload_details.lock().unwrap().as_slice()
-    );
+    eprintln!("SDK retained image: inline={inline_counts:?} files={file_id_counts:?} bytes={request_bytes:?}");
     assert_eq!(
         (inline_counts, file_id_counts),
-        (vec![0, 0, 0], vec![1, 1, 1]),
-        "every real image-bearing turn should use the same uploaded provider file identity"
+        (vec![1, 1, 1], vec![0, 0, 0]),
+        "inference must retain inline images without probing a provider Files endpoint"
     );
     assert_eq!(
-        observations[0].file_ids, observations[1].file_ids,
-        "the uploaded file identity must persist into the first continuation"
+        observations[0].inline_urls, observations[1].inline_urls,
+        "the verified image bytes must survive SQLite reopen"
     );
-    assert_eq!(
-        observations[1].file_ids, observations[2].file_ids,
-        "the uploaded file identity must persist into later continuations"
-    );
-    assert_eq!(uploads.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        upload_details.lock().unwrap().as_slice(),
-        &[("image.png".into(), "image/png".into(), 68)],
-        "one exact validated PNG should be uploaded once with its original MIME"
-    );
+    assert_eq!(observations[1].inline_urls, observations[2].inline_urls);
 }
 
 #[tokio::test]

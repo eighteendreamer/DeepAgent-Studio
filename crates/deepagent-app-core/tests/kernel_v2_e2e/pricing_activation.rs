@@ -19,19 +19,40 @@ enum Activation {
 const DISCOVERY: &str =
     r#"{"data":[{"id":"deepseek-flash","object":"model","owned_by":"deepseek"}]}"#;
 
-struct DiscoveryTransport(AtomicBool);
+struct DiscoveryTransport(Arc<AtomicBool>);
 
 #[async_trait]
 impl HttpTransport for DiscoveryTransport {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let fail = self.0.clone();
+        sdk_fixture::routed_response(
+            move |request| {
+                assert_eq!(request.method(), "GET");
+                let (status, body) = if fail.swap(false, Ordering::SeqCst) {
+                    (
+                        400,
+                        r#"{"error":{"code":"synthetic_discovery_failure","message":"synthetic discovery failure"}}"#,
+                    )
+                } else {
+                    (200, DISCOVERY)
+                };
+                http::Response::builder()
+                    .status(status)
+                    .header("content-type", "application/json")
+                    .body(body)
+                    .unwrap()
+                    .into()
+            },
+            |_| {},
+            Default::default(),
+        )
+    }
     async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
         Err(CoreError::other("discovery fixture cannot stream"))
     }
 
     async fn get_json(&self, _: &str, _: &str) -> Result<String> {
-        if self.0.swap(false, Ordering::SeqCst) {
-            return Err(CoreError::other("synthetic discovery failure"));
-        }
-        Ok(DISCOVERY.to_string())
+        panic!("pricing discovery must use SDK HTTP")
     }
 }
 
@@ -121,7 +142,7 @@ async fn observe_activation(activation: Activation) -> PricingObservation {
         }
     }
     let db = Arc::new(Database::open(&path).unwrap());
-    let discovery = Arc::new(DiscoveryTransport(AtomicBool::new(false)));
+    let discovery = Arc::new(DiscoveryTransport(Arc::new(AtomicBool::new(false))));
     let settings = Arc::new(SettingsService::new(db.clone(), discovery.clone(), secrets));
 
     // The production binding is shared by desktop startup and this regression.
@@ -135,7 +156,7 @@ async fn observe_activation(activation: Activation) -> PricingObservation {
                 .await
                 .unwrap_err()
                 .to_string()
-                .contains("synthetic discovery failure")
+                .contains("synthetic_discovery_failure")
         );
         assert!(!settings.view().unwrap().unwrap().configured);
     }

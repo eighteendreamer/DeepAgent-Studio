@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use deepagent_core::error::{CoreError, Result};
+use deepagent_core::error::Result;
 
 use crate::transport::HttpTransport;
 
@@ -54,8 +54,8 @@ pub struct ModelEffortMetadata {
 
 /// The raw `GET /models` response envelope.
 #[derive(Debug, Clone, Deserialize)]
-struct ModelsResponse {
-    data: Vec<ModelInfo>,
+pub(crate) struct ModelsResponse {
+    pub(crate) data: Vec<ModelInfo>,
 }
 
 fn model_id_tokens(model_id: &str) -> Vec<String> {
@@ -102,7 +102,7 @@ fn has_any_token(tokens: &[String], needles: &[&str]) -> bool {
 pub struct ModelDiscovery {
     transport: Arc<dyn HttpTransport>,
     base_url: String,
-    auth: crate::transport::TransportAuth,
+    wire_mode: crate::WireMode,
 }
 
 impl ModelDiscovery {
@@ -111,7 +111,7 @@ impl ModelDiscovery {
         Self {
             transport,
             base_url: DEEPSEEK_BASE_URL.to_string(),
-            auth: crate::transport::TransportAuth::Bearer,
+            wire_mode: crate::WireMode::Responses,
         }
     }
 
@@ -120,29 +120,15 @@ impl ModelDiscovery {
         Self {
             transport,
             base_url: base_url.into(),
-            auth: crate::transport::TransportAuth::Bearer,
+            wire_mode: crate::WireMode::Responses,
         }
     }
 
     /// Select the protocol's listing root without changing the configured inference root.
     pub fn with_wire_mode(mut self, wire_mode: crate::WireMode) -> Self {
-        self.auth = crate::protocol::codec_for(wire_mode).auth();
+        self.wire_mode = wire_mode;
         if wire_mode == crate::WireMode::Messages {
-            // The official DeepSeek Messages route lists models at its origin,
-            // as llm-deepseek::modelListingURL does. Other Anthropic-compatible
-            // providers retain their deployment prefix and native `/v1` path.
-            let deepseek_messages = url::Url::parse(&self.base_url).is_ok_and(|url| {
-                url.origin().ascii_serialization() == DEEPSEEK_BASE_URL
-                    && matches!(
-                        url.path().trim_end_matches('/'),
-                        "/anthropic" | "/anthropic/v1"
-                    )
-            });
-            self.base_url = if deepseek_messages {
-                DEEPSEEK_BASE_URL.to_owned()
-            } else {
-                crate::messages::api_root(&self.base_url)
-            };
+            self.base_url = crate::messages::api_root(&self.base_url);
         }
         self
     }
@@ -154,13 +140,11 @@ impl ModelDiscovery {
 
     /// Query `GET /models` with the user's `api_key` and return the raw list.
     pub async fn list_models(&self, api_key: &str) -> Result<Vec<ModelInfo>> {
-        let body = self
-            .transport
-            .get_json_authenticated(&self.models_endpoint(), api_key, self.auth)
-            .await?;
-        let parsed: ModelsResponse = serde_json::from_str(&body)
-            .map_err(|e| CoreError::Serialization(format!("bad /models response: {e}")))?;
-        Ok(parsed.data)
+        let config = crate::ModelConfig {
+            base_url: self.base_url.clone(),
+            ..crate::ModelConfig::deepseek(api_key).with_wire_mode(self.wire_mode)
+        };
+        self.transport.sdk_runtime()?.list_models(&config).await
     }
 }
 

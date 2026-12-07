@@ -1,6 +1,7 @@
 //! Typed SDK entry for P1. Protocol projections migrate here in P2-P4; no wire fallback.
 mod errors;
 mod http;
+mod management;
 
 use std::pin::Pin;
 use std::sync::{atomic::AtomicBool, Arc};

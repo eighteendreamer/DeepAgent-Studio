@@ -152,7 +152,7 @@ async fn measured_failed_title_attempt_can_retry_without_losing_or_rebooking_usa
         .await
         .unwrap_err()
         .to_string()
-        .contains("controlled title provider failure"));
+        .contains("sdk_connection_error"));
     assert_lifecycle(&db, &session, &parent, &["failed"], 1);
     *model.behavior.lock().unwrap() = TitleBehavior::Normal;
     assert_eq!(
@@ -192,7 +192,7 @@ async fn native_failed_title_terminal_retains_reported_usage_before_propagating_
         .await
         .unwrap_err()
         .to_string()
-        .contains("controlled title provider failure"));
+        .contains("offline_title_failed"));
     assert_lifecycle(&db, &session, &parent, &["failed"], 1);
     assert_eq!(cost.summary(&session).unwrap().input_tokens, 3000);
 }

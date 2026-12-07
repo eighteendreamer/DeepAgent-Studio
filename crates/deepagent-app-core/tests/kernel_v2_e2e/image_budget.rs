@@ -230,27 +230,45 @@ async fn sqlite_reopen_rejects_accumulated_images_without_rewriting_their_refere
 }
 
 struct RetryTransport {
-    sizes: Mutex<Vec<usize>>,
+    sizes: Arc<Mutex<Vec<usize>>>,
     failure_status: u16,
 }
 
 #[async_trait]
 impl HttpTransport for RetryTransport {
-    async fn stream(&self, request: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
-        let mut sizes = self.sizes.lock().unwrap();
-        sizes.push(request.body.len());
-        assert!(request.body.len() <= LIMIT);
-        if sizes.len() == 1 {
-            Err(CoreError::Provider {
-                status: Some(self.failure_status),
-                code: None,
-                message: "synthetic failure".into(),
-                retry_after_ms: None,
-                request_id: None,
-            })
-        } else {
-            Err(CoreError::invalid("h69 valid retry reached transport"))
-        }
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let sizes = self.sizes.clone();
+        let failure = self.failure_status;
+        sdk_fixture::routed_response(
+            move |request| {
+                let size = request.body().unwrap().as_bytes().unwrap().len();
+                assert!(size <= LIMIT);
+                let index = {
+                    let mut sizes = sizes.lock().unwrap();
+                    sizes.push(size);
+                    sizes.len()
+                };
+                let (status, code) = if index == 1 {
+                    (failure, "synthetic_failure")
+                } else {
+                    (400, "h69_retry_reached")
+                };
+                http::Response::builder()
+                    .status(status)
+                    .header("content-type", "application/json")
+                    .body(
+                        serde_json::json!({"error":{"code":code,"message":"synthetic failure"}})
+                            .to_string(),
+                    )
+                    .unwrap()
+                    .into()
+            },
+            |_| {},
+            Default::default(),
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("image budget fixture must use SDK HTTP")
     }
 }
 
@@ -278,7 +296,7 @@ async fn retry_overload_and_cancel_share_the_same_final_wire_gate() {
     for mode in [WireMode::Responses, WireMode::ChatCompletions] {
         for status in [503, 529] {
             let transport = Arc::new(RetryTransport {
-                sizes: Mutex::new(vec![]),
+                sizes: Arc::new(Mutex::new(vec![])),
                 failure_status: status,
             });
             let make = |images| {
@@ -314,9 +332,7 @@ async fn retry_overload_and_cancel_share_the_same_final_wire_gate() {
                 assert_eq!(transport.sizes.lock().unwrap().len(), 1);
             } else {
                 let error = valid.think(0, &[]).await.unwrap_err();
-                assert!(error
-                    .to_string()
-                    .contains("h69 valid retry reached transport"));
+                assert!(error.to_string().contains("h69_retry_reached"));
                 assert_eq!(transport.sizes.lock().unwrap().len(), 2);
             }
         }

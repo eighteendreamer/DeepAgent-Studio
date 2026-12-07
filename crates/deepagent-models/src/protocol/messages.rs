@@ -4,10 +4,6 @@ pub(super) struct MessagesCodec;
 
 #[async_trait::async_trait]
 impl WireCodec for MessagesCodec {
-    fn auth(&self) -> crate::transport::TransportAuth {
-        crate::transport::TransportAuth::Messages
-    }
-
     async fn stream(
         &self,
         client: &ModelClient,

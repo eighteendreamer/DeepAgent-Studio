@@ -207,7 +207,6 @@ pub struct ModelClient {
         std::sync::OnceLock<std::result::Result<Arc<crate::sdk::SdkRuntime>, String>>,
     transport: Arc<dyn HttpTransport>,
     config: ModelConfig,
-    image_file_cache: Option<crate::file_references::DeepSeekImageFileCache>,
     origin: Option<deepagent_core::event::ModelOrigin>,
     prompt_count_cache: PromptCountCache,
     #[cfg(test)]
@@ -229,7 +228,6 @@ impl ModelClient {
             sdk_runtime: std::sync::OnceLock::new(),
             transport,
             config,
-            image_file_cache: None,
             origin: None,
             prompt_count_cache: std::sync::Mutex::new(None),
             #[cfg(test)]
@@ -248,14 +246,6 @@ impl ModelClient {
             origin.model_name = model.to_owned();
             origin
         })
-    }
-
-    pub fn with_image_file_cache(
-        mut self,
-        cache: crate::file_references::DeepSeekImageFileCache,
-    ) -> Self {
-        self.image_file_cache = Some(cache);
-        self
     }
 
     /// Provider metadata wins; uncatalogued ids use the same bundled resolver.

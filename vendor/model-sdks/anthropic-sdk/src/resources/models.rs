@@ -32,6 +32,24 @@ pub struct ModelInfo {
     /// Object type. For Models, this is always `"model"`.
     #[serde(rename = "type")]
     pub type_name: String,
+
+    /// Optional compatible catalog capacity, without model-name inference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_output_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_modalities: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<ModelEffortMetadata>,
+}
+
+/// Published reasoning metadata carried by compatible model catalogs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelEffortMetadata {
+    pub supported_levels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_level: Option<String>,
 }
 
 impl Default for ModelInfo {
@@ -41,6 +59,10 @@ impl Default for ModelInfo {
             created_at: String::new(),
             display_name: String::new(),
             type_name: "model".to_owned(),
+            context_window: None,
+            max_output_tokens: None,
+            input_modalities: None,
+            effort: None,
         }
     }
 }

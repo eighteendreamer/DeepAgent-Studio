@@ -51,11 +51,7 @@ impl RunModelPlan {
             protocol: self.protocol,
         };
         Ok(RunModelSelection {
-            client: Arc::new(
-                ModelClient::new(transport, config)
-                    .with_model_origin(origin)
-                    .with_image_file_cache(settings.image_file_cache()),
-            ),
+            client: Arc::new(ModelClient::new(transport, config).with_model_origin(origin)),
             model: self.model,
             // This value sizes local context policy only. ModelConfig resolves
             // the explicit application level; no level means no effort control.

@@ -13,62 +13,53 @@ const CATALOG: &str = r#"{"data":[
 
 #[derive(Default)]
 struct Model {
-    requests: Mutex<Vec<Value>>,
+    requests: Arc<Mutex<Vec<Value>>>,
     failure_status: Option<u16>,
     corrupt_after_first: Option<PathBuf>,
 }
 
 #[async_trait]
 impl HttpTransport for Model {
-    async fn get_json(&self, url: &str, _: &str) -> Result<String> {
-        assert_eq!(url, "https://api.deepseek.com/models");
-        Ok(CATALOG.into())
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        let status = self.failure_status;
+        let path = self.corrupt_after_first.clone();
+        sdk_fixture::routed_response(
+            move |request| {
+                if request.method() == reqwest_sdk::Method::GET {
+                    assert_eq!(request.url().as_str(), "https://api.deepseek.com/models");
+                    return http::Response::builder()
+                        .status(200)
+                        .header("content-type", "application/json")
+                        .body(CATALOG)
+                        .unwrap()
+                        .into();
+                }
+                let index = {
+                    let mut requests = requests.lock().unwrap();
+                    requests.push(sdk_fixture::body(request));
+                    requests.len()
+                };
+                if index == 1 {
+                    if let Some(status) = status {
+                        if let Some(path) = &path {
+                            std::fs::write(path, b"changed synthetic image").unwrap();
+                        }
+                        return http::Response::builder().status(status).header("content-type","application/json").body(r#"{"error":{"code":"synthetic_unavailable","message":"synthetic unavailable"}}"#).unwrap().into();
+                    }
+                }
+                sdk_fixture::sse(if request.url().path().ends_with("/responses") {
+                    sdk_fixture::complete()
+                } else {
+                    sdk_fixture::chat_complete()
+                })
+            },
+            |_| {},
+            Default::default(),
+        )
     }
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::sequence_fixture::sink(sink);
-        let index = {
-            let mut requests = self.requests.lock().unwrap();
-            requests.push(serde_json::from_str(&request.body)?);
-            requests.len()
-        };
-        if index == 1 {
-            if let Some(status) = self.failure_status {
-                if let Some(path) = &self.corrupt_after_first {
-                    std::fs::write(path, b"changed synthetic image").unwrap();
-                }
-                return Err(CoreError::Provider {
-                    status: Some(status),
-                    code: None,
-                    message: "synthetic unavailable".into(),
-                    retry_after_ms: None,
-                    request_id: None,
-                });
-            }
-        }
-        if request.url.ends_with("/responses") {
-            let item = json!({"type":"message","id":"h71-answer","role":"assistant",
-                "content":[{"type":"output_text","text":"synthetic answer"}]});
-            emit_responses_events(
-                sink,
-                &[
-                    json!({"type":"response.output_item.done","item":item}).to_string(),
-                    json!({"type":"response.completed","response":{"id":"h71","object":"response",
-                    "created_at":1,"model":"fixture","status":"completed","output":[item]}})
-                    .to_string(),
-                ],
-            )
-        } else {
-            for event in [
-                r#"{"choices":[{"delta":{"content":"synthetic answer"},"finish_reason":"stop"}]}"#,
-                "[DONE]",
-            ] {
-                if sink.on_event(event)? {
-                    break;
-                }
-            }
-            Ok(())
-        }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("image modality fixture must use SDK HTTP")
     }
 }
 

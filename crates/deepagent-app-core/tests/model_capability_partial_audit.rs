@@ -4,6 +4,9 @@
 #[path = "../../deepagent-models/tests/support/metadata.rs"]
 mod metadata_fixture;
 
+#[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
+mod sdk_fixture;
+
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -16,14 +19,28 @@ use serde_json::{json, Value};
 
 struct CatalogTransport {
     entry: Value,
-    gets: Mutex<Vec<String>>,
+    gets: Arc<Mutex<Vec<String>>>,
 }
 
 #[async_trait]
 impl HttpTransport for CatalogTransport {
-    async fn get_json(&self, url: &str, _api_key: &str) -> Result<String> {
-        self.gets.lock().unwrap().push(url.to_string());
-        Ok(json!({"object":"list", "data":[self.entry]}).to_string())
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let gets = self.gets.clone();
+        let entry = self.entry.clone();
+        sdk_fixture::routed_response(
+            move |request| {
+                assert_eq!(request.method(), "GET");
+                gets.lock().unwrap().push(request.url().to_string());
+                http::Response::builder()
+                    .status(200)
+                    .header("content-type", "application/json")
+                    .body(json!({"object":"list","data":[entry]}).to_string())
+                    .unwrap()
+                    .into()
+            },
+            |_| {},
+            Default::default(),
+        )
     }
 
     async fn stream(&self, _request: TransportRequest, _sink: &mut dyn EventSink) -> Result<()> {
@@ -43,7 +60,7 @@ async fn observe(model: &str, context: Option<u64>, output: Option<u64>) -> Mode
     }
     let transport = Arc::new(CatalogTransport {
         entry,
-        gets: Mutex::new(Vec::new()),
+        gets: Arc::new(Mutex::new(Vec::new())),
     });
     let catalog = ModelDiscovery::deepseek(transport.clone())
         .list_models("offline-capability-audit")

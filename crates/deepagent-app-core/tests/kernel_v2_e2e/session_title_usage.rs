@@ -23,86 +23,121 @@ enum TitleBehavior {
     Rename(Arc<Database>, SessionId),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct TitleModel {
-    requests: Mutex<Vec<Value>>,
-    behavior: Mutex<TitleBehavior>,
-    observed: Notify,
-    release: Notify,
+    requests: Arc<Mutex<Vec<Value>>>,
+    behavior: Arc<Mutex<TitleBehavior>>,
+    observed: Arc<Notify>,
+    release: Arc<Notify>,
 }
 
 #[async_trait]
 impl HttpTransport for TitleModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::sequence_fixture::sink(sink);
-        let body: Value = serde_json::from_str(&request.body)?;
-        let is_title = body["instructions"]
-            .as_str()
-            .is_some_and(|text| text.contains("You generate concise conversation titles"));
-        self.requests.lock().unwrap().push(body.clone());
-        let behavior = self.behavior.lock().unwrap().clone();
-        if is_title && matches!(behavior, TitleBehavior::FailedTerminal) {
-            sink.on_event(&json!({"type":"response.failed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"failed",
-                "error":{"code":"offline_title_failed","message":"controlled title provider failure"},
-                "usage":{"input_tokens":2000,"output_tokens":7,"total_tokens":2007,
-                    "input_tokens_details":{"cached_tokens":1500}}}}).to_string())?;
-            return Ok(());
-        }
-        let (text, usage) = if is_title {
-            assert_eq!(body["max_output_tokens"], 48);
-            assert_eq!(body["reasoning"]["effort"], "none");
-            (
-                if matches!(behavior, TitleBehavior::Empty) {
-                    ""
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        use futures::StreamExt;
+        let fixture = self.clone();
+        sdk_fixture::routed_response(
+            move |request| {
+                let body = sdk_fixture::body(request);
+                let is_title = body["instructions"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("You generate concise conversation titles"));
+                fixture.requests.lock().unwrap().push(body.clone());
+                let behavior = fixture.behavior.lock().unwrap().clone();
+                let usage = if is_title {
+                    json!({"input_tokens":2000,"output_tokens":7,"total_tokens":2007,"input_tokens_details":{"cached_tokens":1500}})
                 } else {
-                    TITLE
-                },
-                json!({"input_tokens":2000,"output_tokens":7,"total_tokens":2007,
-                    "input_tokens_details":{"cached_tokens":1500}}),
-            )
-        } else {
-            (
-                "Offline acknowledgement.",
-                json!({"input_tokens":1000,"output_tokens":100,"total_tokens":1100,
-                    "input_tokens_details":{"cached_tokens":800}}),
-            )
-        };
-        let frames = super::responses_fixture::completed(
-            if is_title {
-                "audit-title"
-            } else {
-                "audit-main"
-            },
-            body["model"].as_str().unwrap(),
-            super::responses_fixture::text("audit-text", text),
-            usage,
-        );
-        emit_responses_events(sink, &frames)?;
-        if is_title {
-            // Repeated final snapshots must still book one physical attempt.
-            // Give the distinct snapshot its own provider sequence; a replay
-            // of the original event is an H-210 integrity error.
-            let mut repeat: Value = serde_json::from_str(frames.last().unwrap()).unwrap();
-            repeat["sequence_number"] = json!(frames.len());
-            sink.on_event(&repeat.to_string())?;
-            self.observed.notify_one();
-            match behavior {
-                TitleBehavior::FailedMeasured => {
-                    return Err(CoreError::other("controlled title provider failure"))
+                    json!({"input_tokens":1000,"output_tokens":100,"total_tokens":1100,"input_tokens_details":{"cached_tokens":800}})
+                };
+                if is_title {
+                    assert_eq!(body["max_output_tokens"], 48);
+                    assert_eq!(body["reasoning"]["effort"], "none");
                 }
-                TitleBehavior::WaitMeasured => self.release.notified().await,
-                TitleBehavior::Rename(db, id) => {
-                    EventStore::new(&db).rename_session(
+                let text = if is_title {
+                    if matches!(behavior, TitleBehavior::Empty) {
+                        ""
+                    } else {
+                        TITLE
+                    }
+                } else {
+                    "Offline acknowledgement."
+                };
+                let id = if is_title {
+                    "audit-title"
+                } else {
+                    "audit-main"
+                };
+                let mut terminal: Value = serde_json::from_str(
+                    super::responses_fixture::completed(
                         id,
-                        Some("用户在生成期间命名"),
-                        Timestamp::from_millis(2),
-                    )?;
+                        body["model"].as_str().unwrap(),
+                        super::responses_fixture::text("audit-text", text),
+                        usage.clone(),
+                    )
+                    .last()
+                    .unwrap(),
+                )
+                .unwrap();
+                terminal["sequence_number"] = json!(2);
+                if is_title && matches!(behavior, TitleBehavior::FailedTerminal) {
+                    terminal["type"] = json!("response.failed");
+                    terminal["response"]["status"] = json!("failed");
+                    terminal["response"]["error"] = json!({"code":"offline_title_failed","message":"controlled title provider failure"});
+                    terminal["sequence_number"] = json!(0);
+                    return sdk_fixture::sse([terminal.to_string()]);
                 }
-                _ => {}
-            }
-        }
-        Ok(())
+                let mut progress = terminal.clone();
+                progress["type"] = json!("response.in_progress");
+                progress["response"]["status"] = json!("in_progress");
+                progress["response"]["output"] = json!([]);
+                progress["sequence_number"] = json!(0);
+                let mut repeat = progress.clone();
+                repeat["sequence_number"] = json!(1);
+                let measured = format!("data: {progress}\n\ndata: {repeat}\n\n");
+                let observed = fixture.observed.clone();
+                let release = fixture.release.clone();
+                // The SDK must consume usage before the error/barrier. The terminal is
+                // emitted only after release; no synthetic callback runs after success.
+                let stream = futures::stream::once(
+                    async move { Ok::<_, std::io::Error>(measured) },
+                )
+                .chain(futures::stream::once(async move {
+                    if is_title {
+                        observed.notify_one();
+                        match behavior {
+                            TitleBehavior::WaitMeasured => release.notified().await,
+                            TitleBehavior::FailedMeasured => {
+                                return Err(std::io::Error::other(
+                                    "controlled title provider failure",
+                                ))
+                            }
+                            TitleBehavior::Rename(db, id) => {
+                                EventStore::new(&db)
+                                    .rename_session(
+                                        id,
+                                        Some("用户在生成期间命名"),
+                                        Timestamp::from_millis(2),
+                                    )
+                                    .unwrap();
+                            }
+                            _ => {}
+                        }
+                    }
+                    Ok(format!("data: {terminal}\n\n"))
+                }));
+                http::Response::builder()
+                    .status(200)
+                    .header("content-type", "text/event-stream")
+                    .body(reqwest_sdk::Body::wrap_stream(stream))
+                    .unwrap()
+                    .into()
+            },
+            |_| {},
+            Default::default(),
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("title fixtures must use SDK HTTP")
     }
 }
 
@@ -427,7 +462,7 @@ async fn discarded_title_and_measured_transport_failure_still_book_usage() {
             assert!(result
                 .unwrap_err()
                 .to_string()
-                .contains("controlled title provider failure"));
+                .contains("sdk_connection_error"));
             "failed"
         };
         assert!(fixture.title().is_none());

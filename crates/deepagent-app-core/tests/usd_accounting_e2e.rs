@@ -4,7 +4,7 @@
 mod metadata_fixture;
 #[path = "support/model_registry.rs"]
 mod registry_fixture;
-#[path = "support/responses_events.rs"]
+#[path = "support/responses_samples.rs"]
 mod responses_events;
 #[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
 mod sdk_fixture;
@@ -13,8 +13,7 @@ pub mod sequence_fixture;
 #[path = "support/usd_pricing.rs"]
 mod usd_pricing_fixture;
 use responses_events::{
-    answer_with_usage, emit_responses_events, request_contains_user_input, response_function_call,
-    response_text,
+    answer_with_usage, request_contains_user_input, response_function_call, response_text,
 };
 
 use async_trait::async_trait;

@@ -231,28 +231,32 @@ async fn legacy_history_is_readable_but_not_resigned_from_current_files() {
 
 #[derive(Default)]
 struct BoundaryTransport {
-    requests: Mutex<Vec<serde_json::Value>>,
+    requests: Arc<Mutex<Vec<serde_json::Value>>>,
     replace_after_first: Option<PathBuf>,
 }
 
 #[async_trait]
 impl HttpTransport for BoundaryTransport {
-    async fn stream(&self, request: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
-        self.requests
-            .lock()
-            .unwrap()
-            .push(serde_json::from_str(&request.body).unwrap());
-        if let Some(path) = &self.replace_after_first {
-            std::fs::write(path, b"replaced after a retryable provider failure").unwrap();
-            return Err(CoreError::Provider {
-                status: Some(503),
-                code: None,
-                message: "synthetic unavailable".into(),
-                retry_after_ms: None,
-                request_id: None,
-            });
-        }
-        Err(CoreError::invalid("h70 synthetic transport reached"))
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        let path = self.replace_after_first.clone();
+        sdk_fixture::routed_response(
+            move |request| {
+                requests.lock().unwrap().push(sdk_fixture::body(request));
+                let (status, code) = if let Some(path) = &path {
+                    std::fs::write(path, b"replaced after a retryable provider failure").unwrap();
+                    (503, "synthetic_unavailable")
+                } else {
+                    (400, "h70_transport_reached")
+                };
+                http::Response::builder().status(status).header("content-type","application/json").body(serde_json::json!({"error":{"code":code,"message":"synthetic controlled failure"}}).to_string()).unwrap().into()
+            },
+            |_| {},
+            Default::default(),
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("image integrity fixture must use SDK HTTP")
     }
 }
 
@@ -313,7 +317,7 @@ async fn both_provider_projections_keep_verified_bytes_and_reject_id_collisions(
             .await
             .unwrap_err()
             .to_string()
-            .contains("h70 synthetic transport reached"));
+            .contains("h70_transport_reached"));
         {
             let requests = transport.requests.lock().unwrap();
             assert_eq!(requests.len(), 1);

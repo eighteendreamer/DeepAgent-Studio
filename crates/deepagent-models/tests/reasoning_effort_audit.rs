@@ -35,31 +35,33 @@ struct AuditTransport {
 impl HttpTransport for AuditTransport {
     fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
         let requests = self.requests.clone();
-        sdk_capture::success(move |request| {
-            requests.lock().unwrap().push(sdk_capture::body(request))
-        })
+        sdk_capture::routed_response(
+            move |request| {
+                if request.method() == reqwest_sdk::Method::GET {
+                    assert_eq!(request.url().as_str(), "https://api.deepseek.com/models");
+                    http::Response::builder()
+                        .status(200)
+                        .header("content-type", "application/json")
+                        .body(CATALOG)
+                        .unwrap()
+                        .into()
+                } else {
+                    requests.lock().unwrap().push(sdk_capture::body(request));
+                    sdk_capture::sse(sdk_capture::complete())
+                }
+            },
+            |_| {},
+            Default::default(),
+        )
     }
 
     async fn get_json(&self, url: &str, _key: &str) -> Result<String> {
-        assert_eq!(url, "https://api.deepseek.com/models");
-        Ok(CATALOG.to_string())
+        let _ = (url, _key);
+        panic!("discovery must use SDK HTTP")
     }
 
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn EventSink = &mut sequence_fixture::sink(sink);
-        self.requests
-            .lock()
-            .unwrap()
-            .push(serde_json::from_str(&request.body)?);
-        for event in [
-            r#"{"type":"response.output_text.delta","delta":"offline audit"}"#,
-            r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#,
-        ] {
-            if sink.on_event(event)? {
-                break;
-            }
-        }
-        Ok(())
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("reasoning fixture must use SDK HTTP")
     }
 }
 
