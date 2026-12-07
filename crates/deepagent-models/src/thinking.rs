@@ -185,7 +185,19 @@ impl ThinkingCapabilities {
         } else {
             &id
         };
-        let mut thinking = Self::resolve_efforts(profile, value)?;
+        let mut thinking = if mode == crate::WireMode::Messages {
+            // Messages controls come from declared metadata, never model/host aliases.
+            if ["reasoning_efforts", "thinking_levels", "effort"]
+                .iter()
+                .any(|key| value.get(key).is_some())
+            {
+                Self::resolve_efforts("", value)?
+            } else {
+                Self::default()
+            }
+        } else {
+            Self::resolve_efforts(profile, value)?
+        };
         let deepseek = official_deepseek || id.starts_with("deepseek-");
         thinking.thinking_format = match mode {
             crate::WireMode::Responses => ThinkingFormat::EffortOnly,
@@ -195,9 +207,7 @@ impl ThinkingCapabilities {
                 ThinkingFormat::Enabled
             }
             crate::WireMode::ChatCompletions => ThinkingFormat::EffortOnly,
-            crate::WireMode::Messages if deepseek => ThinkingFormat::Enabled,
-            crate::WireMode::Messages if adaptive_claude(&id) => ThinkingFormat::Adaptive,
-            crate::WireMode::Messages => ThinkingFormat::Budget,
+            crate::WireMode::Messages => ThinkingFormat::EffortOnly,
         };
         if let Some(format) = value.get("thinking_format") {
             thinking.thinking_format = serde_json::from_value(format.clone())
@@ -216,7 +226,7 @@ impl ThinkingCapabilities {
             let level: ThinkingLevel = serde_json::from_value(default.clone())
                 .map_err(|_| CoreError::invalid("invalid reasoning default level"))?;
             Some(thinking.normalize(level)?)
-        } else if thinking.levels().is_empty() {
+        } else if mode == crate::WireMode::Messages || thinking.levels().is_empty() {
             None
         } else {
             Some(thinking.normalize(ThinkingLevel::High).unwrap_or_else(|_| {
@@ -475,24 +485,6 @@ fn native_level(wire: &str) -> Option<ThinkingLevel> {
     }
 }
 
-// Explicit current Anthropic model generations, rather than treating every
-// Claude-compatible identifier as having identical thinking capabilities.
-// Primary source: platform.claude.com/docs/en/build-with-claude/thinking.
-fn adaptive_claude(id: &str) -> bool {
-    [
-        "claude-opus-5",
-        "claude-sonnet-5",
-        "claude-haiku-5",
-        "claude-fable-5-2",
-        "claude-opus-4-6",
-        "claude-opus-4-7",
-        "claude-opus-4-8",
-        "claude-sonnet-4-6",
-    ]
-    .iter()
-    .any(|prefix| id.starts_with(prefix))
-}
-
 fn always_thinking_claude(id: &str) -> bool {
     [
         "claude-opus-5",
@@ -582,57 +574,35 @@ mod tests {
     }
 
     #[test]
-    fn h029_official_route_and_current_claude_constraints_override_generic_family_rules() {
-        let alias = ThinkingCapabilities::for_route(
+    fn messages_has_no_implicit_host_or_model_thinking_policy() {
+        for base in [
             "https://api.deepseek.com/anthropic",
-            "claude-opus-5-5",
-            crate::WireMode::Messages,
-            &json!({}),
-        )
-        .unwrap();
-        assert_eq!(
-            alias.wire_effort(ThinkingLevel::Medium).unwrap(),
-            Some("high")
-        );
-        assert_eq!(alias.thinking_format, ThinkingFormat::Enabled);
-        for model in ["claude-opus-5-5", "claude-fable-5-2", "claude-haiku-5-5"] {
-            let caps = ThinkingCapabilities::for_route(
-                "https://api.layso.ai/v1",
-                model,
-                crate::WireMode::Messages,
-                &json!({}),
-            )
-            .unwrap();
-            assert_eq!(
-                caps.wire_effort(ThinkingLevel::Max).unwrap(),
-                Some("max"),
-                "{model}"
-            );
-            assert_eq!(
-                caps.normalize(ThinkingLevel::Off).unwrap(),
-                ThinkingLevel::Low,
-                "{model}"
-            );
-            assert!(
-                !caps.distinct_levels().contains(&ThinkingLevel::Off),
-                "{model}"
-            );
-        }
-        let legacy = ThinkingCapabilities::for_route(
             "https://gateway.test/v1",
-            "claude-sonnet-4-5",
-            crate::WireMode::Messages,
-            &json!({}),
-        )
-        .unwrap();
-        assert_eq!(legacy.thinking_format, ThinkingFormat::Budget);
+        ] {
+            for model in ["deepseek-flash", "claude-opus-5-5", "claude-sonnet-4-5"] {
+                let caps = ThinkingCapabilities::for_route(
+                    base,
+                    model,
+                    crate::WireMode::Messages,
+                    &json!({}),
+                )
+                .unwrap();
+                assert_eq!(caps, ThinkingCapabilities::default());
+                let caps=ThinkingCapabilities::for_route(base,model,crate::WireMode::Messages,&json!({
+                    "thinking_format":"adaptive","reasoning_efforts":{"off":null,"high":"high"},"reasoning_default":"high"
+                })).unwrap();
+                assert_eq!(caps.thinking_format, ThinkingFormat::Adaptive);
+                assert_eq!(caps.default_effort, Some(ThinkingLevel::High));
+                assert_eq!(caps.wire_effort(ThinkingLevel::Off).unwrap(), None);
+            }
+        }
     }
 
     #[test]
     fn h029_budget_choices_merge_the_actual_clamped_token_budgets() {
         let caps = ThinkingCapabilities::for_route(
             "https://gateway.test/v1", "claude-sonnet-4-5", crate::WireMode::Messages,
-            &json!({"max_output_tokens":2048,"reasoning_efforts":{"off":"none","low":"low","medium":"medium","high":"high","max":"max"}}),
+            &json!({"thinking_format":"budget","max_output_tokens":2048,"reasoning_efforts":{"off":"none","low":"low","medium":"medium","high":"high","max":"max"}}),
         ).unwrap();
         assert_eq!(
             caps.distinct_levels(),

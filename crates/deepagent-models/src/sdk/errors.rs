@@ -141,6 +141,18 @@ pub(super) fn anthropic(error: anthropic_sdk::ApiError, context: &Context) -> Co
         return error;
     }
     let metadata = context.lock().unwrap();
+    if let anthropic_sdk::ApiError::Stream {
+        error_type,
+        message,
+    } = &error
+    {
+        return normalized_http_error(
+            metadata.status,
+            error_type.as_deref(),
+            message.as_deref().unwrap_or("streaming API error"),
+            &metadata,
+        );
+    }
     let code = error
         .body()
         .and_then(|body| body.get("error"))
@@ -157,6 +169,14 @@ pub(super) fn anthropic(error: anthropic_sdk::ApiError, context: &Context) -> Co
             ("sdk_connection_error", "SDK connection failed")
         }
         anthropic_sdk::ApiError::UserAbort { .. } => ("sdk_cancelled", "request cancelled"),
+        anthropic_sdk::ApiError::InvalidUtf8 { incomplete } => (
+            "sdk_decode_error",
+            if incomplete {
+                "incomplete UTF-8 in SDK stream"
+            } else {
+                "invalid UTF-8 in SDK stream"
+            },
+        ),
         anthropic_sdk::ApiError::Sdk(_) => ("sdk_decode_error", "SDK response decoding failed"),
         _ => ("sdk_provider_error", "model provider rejected the request"),
     };

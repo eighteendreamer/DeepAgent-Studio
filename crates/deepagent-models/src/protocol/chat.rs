@@ -22,12 +22,6 @@ impl WireCodec for ChatCompletionsCodec {
         .await
     }
 
-    fn decoder(&self) -> Result<Box<dyn StreamDecoder>> {
-        Err(deepagent_core::error::CoreError::invalid(
-            "Chat uses SDK typed events",
-        ))
-    }
-
     fn validate_image_role(&self, role: &str) -> Result<()> {
         if role == "user" {
             return Ok(());

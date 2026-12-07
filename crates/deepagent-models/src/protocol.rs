@@ -19,6 +19,7 @@ pub(crate) trait WireCodec: Send + Sync {
     /// Stable protocol name for logs and diagnostics.
     fn name(&self) -> &'static str;
 
+    /// Legacy model discovery only, pending P5. Inference auth belongs to SDKs.
     fn auth(&self) -> crate::transport::TransportAuth {
         crate::transport::TransportAuth::Bearer
     }
@@ -52,8 +53,6 @@ pub(crate) trait WireCodec: Send + Sync {
         observer: &mut dyn DeltaObserver,
         cancel: Option<Arc<AtomicBool>>,
     ) -> Result<Response>;
-
-    fn decoder(&self) -> Result<Box<dyn StreamDecoder>>;
 
     fn validate_image_role(&self, role: &str) -> Result<()>;
 
@@ -91,24 +90,6 @@ pub(crate) trait WireCodec: Send + Sync {
     /// Build the streaming request body for one prepared turn.
     fn encode_body(&self, client: &ModelClient, request: ResponseRequest) -> Result<String>;
 }
-
-/// Stateful semantic stream, including protocol-owned usage and stop mapping.
-pub(crate) trait StreamDecoder: Send {
-    fn push(&mut self, data: &str, observer: &mut dyn DeltaObserver) -> Result<bool>;
-    fn finish(self: Box<Self>) -> Result<Response>;
-}
-
-macro_rules! decoder {
-    ($($accumulator:ty),+ $(,)?) => { $(
-        impl StreamDecoder for $accumulator {
-            fn push(&mut self, data: &str, observer: &mut dyn DeltaObserver) -> Result<bool> {
-                self.push_sse_data_observed(data, observer)
-            }
-            fn finish(self: Box<Self>) -> Result<Response> { (*self).finish() }
-        }
-    )+ };
-}
-decoder!(crate::messages::MessagesAccumulator);
 
 mod chat;
 mod messages;

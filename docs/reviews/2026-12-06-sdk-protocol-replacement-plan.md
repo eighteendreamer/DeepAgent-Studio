@@ -112,6 +112,10 @@ SDK 类型转换到内部事件/领域对象属于应用职责，可以保留；
 
 ### P4：完整替换 Anthropic Messages
 
+实施及验证记录：[P4 Messages SDK 迁移](2026-12-07-sdk-protocol-p4.md)。
+生产 Messages 已切换 SDK 请求/HTTP/事件类型；旧发送、二次解码、自动路径和缓存规则已删除。
+完整验证范围和后续 P5/P6 边界以该记录为准。
+
 - 由 anthropic-sdk-rs Messages API 发送流式和系统需要的非流式请求。
 - 使用 SDK MessageCreateParams、ContentBlock、MessageStreamEvent 等类型；删除手拼正文、
   raw JSON 预解析后再二次解析、项目自己的 Messages SSE 通道。
@@ -166,4 +170,5 @@ SDK 类型转换到内部事件/领域对象属于应用职责，可以保留；
 - 任务证据来自 `2026-12-06-model-sdk-migration-audit.md`；该报告较宽的“保留供应商规则”
   建议已被本轮用户的严格 SDK 优先与例外条件取代。
 
-计划最初提交时仅制定步骤；当前 P0/P1 已完成查证、SDK typed 接入与测试，真实配置仅发送固定合成提示。
+计划最初提交时仅制定步骤；当前 P0—P4 的实现与专项验证分别记录在各阶段报告中。
+P5/P6 及完整验收仍需继续，不能用单阶段专项通过替代全系统验收。

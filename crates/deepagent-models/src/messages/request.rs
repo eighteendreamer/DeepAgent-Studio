@@ -1,21 +1,139 @@
-//! Messages request projection from the canonical Responses item surface.
+//! Typed domain-to-SDK projection. SDK owns the complete Messages wire schema.
+use crate::chat::{ResponseRequest, ToolSchema};
 use anthropic_sdk::{
-    CacheControlEphemeral, ContentBlockParam, ImageBlockParam, ImageSource, MessageCreateParams,
-    SystemPrompt, TextBlockParam, ThinkingConfig, ToolChoice,
+    ContentBlockParam, Effort, ImageBlockParam, ImageSource, JsonOutputFormat, MessageContent,
+    MessageCreateParams, MessageParam, Metadata, OutputConfig, SystemPrompt, TextBlockParam,
+    ThinkingBlockParam, ThinkingConfig, Tool, ToolChoice, ToolResultBlockParam, ToolResultContent,
+    ToolUnion, ToolUseBlockParam,
 };
 use deepagent_core::error::{CoreError, Result};
 use deepagent_core::message::MessageAttachment;
 use deepagent_core::response_item::ResponseItem;
 use deepagent_core::tool_content::{ToolResultBody, ToolResultPart};
-use serde_json::{json, Value};
+#[cfg(test)]
+use serde_json::json;
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
-use crate::chat::{ResponseRequest, ToolSchema};
+pub(crate) fn project_request(
+    request: &ResponseRequest,
+    max_tokens: u32,
+    wire_effort: Option<&str>,
+    format: crate::thinking::ThinkingFormat,
+) -> Result<MessageCreateParams> {
+    if request.top_logprobs.is_some() {
+        return Err(invalid("top_logprobs is unsupported by Messages"));
+    }
+    if !request.image_file_ids.is_empty() {
+        return Err(invalid("Responses file IDs are unsupported by Messages"));
+    }
+    let (systems, messages) = project_messages(request)?;
+    let mut body = MessageCreateParams {
+        model: request.model.clone(),
+        max_tokens: i64::from(max_tokens),
+        messages,
+        stream: Some(request.stream),
+        system: (!systems.is_empty()).then(|| {
+            SystemPrompt::Blocks(
+                systems
+                    .into_iter()
+                    .map(|text| TextBlockParam {
+                        text,
+                        cache_control: None,
+                        citations: None,
+                        type_name: Some("text".into()),
+                    })
+                    .collect(),
+            )
+        }),
+        temperature: request.temperature.map(f64::from),
+        top_p: request.top_p.map(f64::from),
+        metadata: request.user.clone().map(|user_id| Metadata {
+            user_id: Some(user_id),
+        }),
+        tools: (!request.tools.is_empty())
+            .then(|| project_tools(&request.tools))
+            .transpose()?,
+        tool_choice: request
+            .tool_choice
+            .as_ref()
+            .map(messages_tool_choice)
+            .transpose()?,
+        ..Default::default()
+    };
+    let effort = wire_effort
+        .filter(|_| request.reasoning_effort != Some(crate::ReasoningEffort::None))
+        .filter(|_| format != crate::thinking::ThinkingFormat::Budget)
+        .map(|value| match value {
+            "low" => Ok(Effort::Low),
+            "medium" => Ok(Effort::Medium),
+            "high" => Ok(Effort::High),
+            "max" => Ok(Effort::Max),
+            _ => Err(invalid(
+                "configured reasoning effort has no SDK representation",
+            )),
+        })
+        .transpose()?;
+    let output_format = request
+        .text
+        .as_ref()
+        .map(|text| {
+            let format = text
+                .get("format")
+                .ok_or_else(|| invalid("text configuration requires a format"))?;
+            if format.get("type").and_then(Value::as_str) != Some("json_schema") {
+                return Err(invalid("Messages output format requires json_schema"));
+            }
+            let schema = format
+                .get("schema")
+                .filter(|v| v.is_object())
+                .ok_or_else(|| invalid("json_schema requires an object schema"))?;
+            Ok(JsonOutputFormat {
+                schema: schema.clone(),
+                ..Default::default()
+            })
+        })
+        .transpose()?;
+    if effort.is_some() || output_format.is_some() {
+        body.output_config = Some(OutputConfig {
+            effort,
+            format: output_format,
+        });
+    }
+    if let Some(effort) = request.reasoning_effort {
+        body.thinking = if effort == crate::ReasoningEffort::None {
+            Some(ThinkingConfig::Disabled)
+        } else {
+            match format {
+                crate::thinking::ThinkingFormat::Adaptive => Some(ThinkingConfig::Adaptive),
+                crate::thinking::ThinkingFormat::Budget => Some(ThinkingConfig::Enabled { budget_tokens: i64::from(crate::thinking::thinking_budget(effort.into(), max_tokens)?) }),
+                crate::thinking::ThinkingFormat::EffortOnly => None,
+                crate::thinking::ThinkingFormat::Enabled => return Err(invalid("enabled thinking requires an explicit budget configuration supported by the SDK")),
+            }
+        };
+    }
+    Ok(body)
+}
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CachePolicy {
-    Automatic,
-    Explicit,
+pub(crate) fn project_tools(tools: &[ToolSchema]) -> Result<Vec<ToolUnion>> {
+    crate::chat::validate_function_tool_schemas(tools)?;
+    tools
+        .iter()
+        .map(|tool| {
+            if tool.kind != "function" {
+                return Err(invalid("Messages supports function tool schemas only"));
+            }
+            Ok(ToolUnion::Custom(Tool {
+                name: tool.function.name.clone(),
+                description: Some(tool.function.description.clone()),
+                input_schema: tool.function.parameters.clone(),
+                cache_control: None,
+                eager_input_streaming: None,
+                strict: None,
+                type_name: None,
+            }))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -24,181 +142,12 @@ fn encode_request(
     max_tokens: u32,
     wire_effort: Option<&str>,
 ) -> Result<String> {
-    encode_request_with_format(
+    crate::client::request_body::encode(&project_request(
         request,
         max_tokens,
         wire_effort,
         crate::thinking::ThinkingFormat::Adaptive,
-        CachePolicy::Explicit,
-    )
-}
-
-pub(crate) fn encode_request_with_format(
-    request: &ResponseRequest,
-    max_tokens: u32,
-    wire_effort: Option<&str>,
-    format: crate::thinking::ThinkingFormat,
-    cache_policy: CachePolicy,
-) -> Result<String> {
-    let (systems, mut messages) = project_messages(request)?;
-    if cache_policy == CachePolicy::Explicit {
-        cache_message_anchors(&mut messages);
-    }
-    let system = if systems.is_empty() {
-        None
-    } else if cache_policy == CachePolicy::Automatic {
-        Some(SystemPrompt::Text(systems.join("\n\n")))
-    } else {
-        let stable_instructions = request
-            .instructions
-            .as_ref()
-            .is_some_and(|value| !value.is_empty());
-        Some(SystemPrompt::Blocks(
-            systems
-                .into_iter()
-                .enumerate()
-                .map(|(index, text)| TextBlockParam {
-                    text,
-                    // Run admission has already separated frozen instructions
-                    // from runtime system items. Do not move this breakpoint
-                    // past changing environment snapshots.
-                    cache_control: (stable_instructions && index == 0).then(stable_cache_control),
-                    citations: None,
-                    type_name: Some("text".into()),
-                })
-                .collect(),
-        ))
-    };
-    let mut body = MessageCreateParams {
-        model: request.model.clone(),
-        max_tokens: i64::from(max_tokens),
-        messages: serde_json::from_value(Value::Array(messages))
-            .map_err(|_| invalid("content does not match the Messages SDK schema"))?,
-        stream: Some(true),
-        system,
-        temperature: request.temperature.map(f64::from),
-        top_p: request.top_p.map(f64::from),
-        ..Default::default()
-    };
-    if let Some(effort) = request.reasoning_effort {
-        if effort == crate::ReasoningEffort::None {
-            body.thinking = Some(ThinkingConfig::Disabled);
-        } else if format == crate::thinking::ThinkingFormat::Adaptive {
-            body.thinking = Some(ThinkingConfig::Adaptive);
-        } else if format == crate::thinking::ThinkingFormat::Budget {
-            let budget = crate::thinking::thinking_budget(effort.into(), max_tokens)?;
-            body.thinking = Some(ThinkingConfig::Enabled {
-                budget_tokens: i64::from(budget),
-            });
-        }
-    }
-    if !request.tools.is_empty() {
-        body.tools = Some(
-            serde_json::from_value(json!(project_tools(&request.tools, cache_policy)))
-                .map_err(|_| invalid("tools do not match the Messages SDK schema"))?,
-        );
-    }
-    if let Some(choice) = request.tool_choice.as_ref() {
-        body.tool_choice = Some(messages_tool_choice(choice)?);
-    }
-    // SDK effort enums cannot represent custom route wire values (e.g. ultra).
-    // Keep the SDK message/tool schema and serialize this extension explicitly.
-    #[derive(serde::Serialize)]
-    struct EffortConfig<'a> {
-        effort: &'a str,
-    }
-    #[derive(serde::Serialize)]
-    struct Wire<'a> {
-        #[serde(flatten)]
-        body: &'a MessageCreateParams,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        output_config: Option<EffortConfig<'a>>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        thinking: Option<Value>,
-    }
-    let output_config = wire_effort
-        .filter(|_| request.reasoning_effort != Some(crate::ReasoningEffort::None))
-        .filter(|_| format != crate::thinking::ThinkingFormat::Budget)
-        .map(|effort| EffortConfig { effort });
-    crate::client::request_body::encode(&Wire {
-        body: &body,
-        output_config,
-        thinking: (request
-            .reasoning_effort
-            .is_some_and(|effort| effort != crate::ReasoningEffort::None)
-            && format == crate::thinking::ThinkingFormat::Enabled)
-            .then(|| json!({"type":"enabled"})),
-    })
-}
-
-pub(crate) fn project_tools(tools: &[ToolSchema], cache_policy: CachePolicy) -> Vec<Value> {
-    let mut ordered = tools.iter().collect::<Vec<_>>();
-    ordered.sort_by(|left, right| left.function.name.cmp(&right.function.name));
-    let mut projected = ordered.into_iter().map(tool_to_wire).collect::<Vec<_>>();
-    if cache_policy == CachePolicy::Explicit {
-        if let Some(last) = projected.last_mut() {
-            last["cache_control"] = json!(stable_cache_control());
-        }
-    }
-    projected
-}
-
-fn stable_cache_control() -> CacheControlEphemeral {
-    CacheControlEphemeral {
-        ttl: Some("1h".into()),
-        ..CacheControlEphemeral::default()
-    }
-}
-
-fn cache_message_anchors(messages: &mut [Value]) {
-    // Tianshu reserves five blocks of Anthropic's 20-block lookback for
-    // growth between consecutive requests. Count the folded wire blocks.
-    const LOOKBACK: usize = 15;
-    if let Some(first_user) = messages
-        .iter_mut()
-        .find(|message| message["role"] == "user")
-    {
-        if let Some(last) = first_user["content"]
-            .as_array_mut()
-            .and_then(|blocks| blocks.last_mut())
-        {
-            last["cache_control"] = json!(CacheControlEphemeral::default());
-        }
-    }
-    let mut remaining: usize = messages
-        .iter()
-        .filter_map(|message| message["content"].as_array())
-        .map(Vec::len)
-        .sum();
-    for message in messages {
-        let assistant = message["role"] == "assistant";
-        let Some(blocks) = message["content"].as_array_mut() else {
-            continue;
-        };
-        remaining -= blocks.len();
-        if !assistant || remaining >= LOOKBACK {
-            continue;
-        }
-        // Signed thinking cannot carry a breakpoint; use the last legal
-        // block only if it is itself within the lookback window.
-        if let Some(block) = blocks
-            .iter_mut()
-            .rev()
-            .take(LOOKBACK - remaining)
-            .find(|block| matches!(block["type"].as_str(), Some("text" | "tool_use")))
-        {
-            block["cache_control"] = json!(CacheControlEphemeral::default());
-            break;
-        }
-    }
-}
-
-fn tool_to_wire(tool: &ToolSchema) -> Value {
-    json!({
-        "name": tool.function.name,
-        "description": tool.function.description,
-        "input_schema": tool.function.parameters,
-    })
+    )?)
 }
 
 fn messages_tool_choice(choice: &Value) -> Result<ToolChoice> {
@@ -211,10 +160,7 @@ fn messages_tool_choice(choice: &Value) -> Result<ToolChoice> {
             disable_parallel_tool_use: None,
         }),
         Value::Object(value)
-            if matches!(
-                value.get("type").and_then(Value::as_str),
-                Some("function" | "custom")
-            ) =>
+            if matches!(value.get("type").and_then(Value::as_str), Some("function")) =>
         {
             let name = value
                 .get("name")
@@ -230,7 +176,7 @@ fn messages_tool_choice(choice: &Value) -> Result<ToolChoice> {
     }
 }
 
-fn project_messages(request: &ResponseRequest) -> Result<(Vec<String>, Vec<Value>)> {
+fn project_messages(request: &ResponseRequest) -> Result<(Vec<String>, Vec<MessageParam>)> {
     request.validate_image_roles(crate::WireMode::Messages)?;
     let mut systems = Vec::new();
     if let Some(instructions) = request
@@ -240,7 +186,7 @@ fn project_messages(request: &ResponseRequest) -> Result<(Vec<String>, Vec<Value
     {
         systems.push(instructions.to_owned());
     }
-    let mut messages = Vec::<Value>::new();
+    let mut messages = Vec::<MessageParam>::new();
     let mut pending_tool_ids = Vec::new();
     let mut index = 0;
     while index < request.input.len() {
@@ -253,13 +199,13 @@ fn project_messages(request: &ResponseRequest) -> Result<(Vec<String>, Vec<Value
                     // Like Tianshu's user appendix, host updates stay at their
                     // original conversation boundary rather than changing the
                     // system head when the next snapshot is appended.
-                    push_message(&mut messages, "user", json!({"type":"text","text":content}))?;
+                    push_message(&mut messages, "user", text_block(content.clone()))?;
                 } else if role == "system" {
                     if !content.is_empty() {
                         systems.push(content.clone());
                     }
                 } else {
-                    push_message(&mut messages, role, json!({"type":"text","text":content}))?;
+                    push_message(&mut messages, role, text_block(content.clone()))?;
                 }
                 if let ResponseItem::InputMessage { attachments, .. } = item {
                     for attachment in attachments {
@@ -271,11 +217,14 @@ fn project_messages(request: &ResponseRequest) -> Result<(Vec<String>, Vec<Value
                 content, signature, ..
             } => {
                 ensure_no_pending_tools(&pending_tool_ids)?;
-                let mut block = json!({"type":"thinking","thinking":content});
-                if let Some(signature) = signature {
-                    block["signature"] = Value::String(signature.clone());
-                }
-                push_message(&mut messages, "assistant", block)?;
+                push_message(
+                    &mut messages,
+                    "assistant",
+                    ContentBlockParam::Thinking(ThinkingBlockParam {
+                        thinking: content.clone(),
+                        signature: signature.clone().unwrap_or_default(),
+                    }),
+                )?;
             }
             ResponseItem::FunctionCall {
                 call_id,
@@ -291,23 +240,20 @@ fn project_messages(request: &ResponseRequest) -> Result<(Vec<String>, Vec<Value
                 push_message(
                     &mut messages,
                     "assistant",
-                    json!({"type":"tool_use","id":call_id,"name":name,"input":input}),
+                    ContentBlockParam::ToolUse(ToolUseBlockParam {
+                        id: call_id.clone(),
+                        name: name.clone(),
+                        input,
+                        cache_control: None,
+                    }),
                 )?;
             }
-            ResponseItem::CustomToolCall {
-                call_id,
-                name,
-                input,
-            } => {
-                pending_tool_ids.push(call_id.clone());
-                push_message(
-                    &mut messages,
-                    "assistant",
-                    json!({"type":"tool_use","id":call_id,"name":name,
-                        "input":{"patch":input}}),
-                )?;
+            ResponseItem::CustomToolCall { .. } | ResponseItem::CustomToolCallOutput { .. } => {
+                return Err(invalid(
+                    "arbitrary-text custom tools have no Messages representation",
+                ));
             }
-            ResponseItem::FunctionCallOutput { .. } | ResponseItem::CustomToolCallOutput { .. } => {
+            ResponseItem::FunctionCallOutput { .. } => {
                 if pending_tool_ids.is_empty() {
                     return Err(invalid(
                         "Messages tool_result must follow an assistant tool_use",
@@ -316,8 +262,7 @@ fn project_messages(request: &ResponseRequest) -> Result<(Vec<String>, Vec<Value
                 let mut results = Vec::new();
                 while index < request.input.len() {
                     let (call_id, output) = match &request.input[index] {
-                        ResponseItem::FunctionCallOutput { call_id, output }
-                        | ResponseItem::CustomToolCallOutput { call_id, output } => {
+                        ResponseItem::FunctionCallOutput { call_id, output } => {
                             (call_id.clone(), output)
                         }
                         _ => break,
@@ -351,7 +296,12 @@ fn project_messages(request: &ResponseRequest) -> Result<(Vec<String>, Vec<Value
                     push_message(
                         &mut messages,
                         "user",
-                        json!({"type":"tool_result","tool_use_id":call_id,"content":content}),
+                        ContentBlockParam::ToolResult(ToolResultBlockParam {
+                            tool_use_id: call_id,
+                            content: Some(content),
+                            cache_control: None,
+                            is_error: None,
+                        }),
                     )?;
                 }
                 pending_tool_ids.clear();
@@ -381,7 +331,10 @@ fn project_messages(request: &ResponseRequest) -> Result<(Vec<String>, Vec<Value
 
 /// The shared raster gate validates bytes before dispatch. Projection only
 /// separates the data URL envelope; it never fetches or re-encodes an image.
-fn image_block(request: &ResponseRequest, attachment: &MessageAttachment) -> Result<Value> {
+fn image_block(
+    request: &ResponseRequest,
+    attachment: &MessageAttachment,
+) -> Result<ContentBlockParam> {
     if attachment.kind != "image" {
         return Err(invalid("only image attachments are supported"));
     }
@@ -408,25 +361,32 @@ fn image_block(request: &ResponseRequest, attachment: &MessageAttachment) -> Res
             media_type: media_type.to_owned(),
         }
     };
-    serde_json::to_value(ContentBlockParam::Image(ImageBlockParam {
+    Ok(ContentBlockParam::Image(ImageBlockParam {
         source,
         cache_control: None,
     }))
-    .map_err(Into::into)
 }
 
-fn tool_result_content(request: &ResponseRequest, output: &ToolResultBody) -> Result<Value> {
+fn tool_result_content(
+    request: &ResponseRequest,
+    output: &ToolResultBody,
+) -> Result<ToolResultContent> {
     match output {
-        ToolResultBody::Text(text) => Ok(Value::String(text.clone())),
+        ToolResultBody::Text(text) => Ok(ToolResultContent::Text(text.clone())),
         ToolResultBody::Parts(parts) => parts
             .iter()
             .filter(|part| !matches!(part, ToolResultPart::Text { text } if text.is_empty()))
-            .map(|part| match part {
-                ToolResultPart::Text { text } => Ok(json!({"type":"text","text":text})),
-                ToolResultPart::Image { attachment } => image_block(request, attachment),
+            .map(|part| {
+                let block = match part {
+                    ToolResultPart::Text { text } => text_block(text.clone()),
+                    ToolResultPart::Image { attachment } => image_block(request, attachment)?,
+                };
+                // SDK ToolResultContent::Blocks exposes Value, so serialize its
+                // own ContentBlockParam rather than duplicate the block schema.
+                serde_json::to_value(block).map_err(Into::into)
             })
             .collect::<Result<Vec<_>>>()
-            .map(Value::Array),
+            .map(ToolResultContent::Blocks),
     }
 }
 
@@ -440,33 +400,38 @@ fn ensure_no_pending_tools(pending_tool_ids: &[String]) -> Result<()> {
     }
 }
 
-fn push_message(messages: &mut Vec<Value>, role: &str, block: Value) -> Result<()> {
-    let role = match role {
-        "user" | "assistant" => role,
-        "tool" => return Err(invalid("Messages tool role must use tool_result blocks")),
-        _ => return Err(invalid("Messages message role is unsupported")),
-    };
-    // Harness also omits empty text blocks. Image-only input must remain a
-    // valid image block array rather than acquire an invalid empty text block.
-    if block["type"] == "text" && block["text"].as_str() == Some("") {
+fn text_block(text: String) -> ContentBlockParam {
+    ContentBlockParam::Text(TextBlockParam {
+        text,
+        cache_control: None,
+        citations: None,
+        type_name: None,
+    })
+}
+
+fn push_message(
+    messages: &mut Vec<MessageParam>,
+    role: &str,
+    block: ContentBlockParam,
+) -> Result<()> {
+    if !matches!(role, "user" | "assistant") {
+        return Err(invalid(
+            "Messages message role is unsupported; use tool_result for tools",
+        ));
+    }
+    if matches!(&block, ContentBlockParam::Text(text) if text.text.is_empty()) {
         return Ok(());
     }
-    let needs_new = messages
-        .last()
-        .and_then(Value::as_object)
-        .and_then(|message| message.get("role"))
-        .and_then(Value::as_str)
-        != Some(role);
-    if needs_new {
-        messages.push(json!({"role":role,"content":[block]}));
+    if let Some(last) = messages.last_mut().filter(|last| last.role == role) {
+        let MessageContent::Blocks(blocks) = &mut last.content else {
+            return Err(invalid("internal content projection failed"));
+        };
+        blocks.push(block);
     } else {
-        messages
-            .last_mut()
-            .and_then(Value::as_object_mut)
-            .and_then(|message| message.get_mut("content"))
-            .and_then(Value::as_array_mut)
-            .ok_or_else(|| invalid("Messages internal content projection failed"))?
-            .push(block);
+        messages.push(MessageParam {
+            role: role.into(),
+            content: MessageContent::Blocks(vec![block]),
+        });
     }
     Ok(())
 }
@@ -479,6 +444,84 @@ fn invalid(message: &str) -> CoreError {
 mod tests {
     use super::*;
     use deepagent_models::responses::ResponseInputItem;
+
+    #[test]
+    fn explicit_parameters_use_sdk_fields_and_unsupported_effort_is_rejected() {
+        let mut request = ResponseRequest::new(
+            "fixture",
+            vec![deepagent_core::message::Message::user("hello")],
+        );
+        request.stream = true;
+        request.user = Some("synthetic-user".into());
+        request.temperature = Some(0.4);
+        request.top_p = Some(0.8);
+        request.reasoning_effort = Some(crate::ReasoningEffort::High);
+        request.text = Some(
+            json!({"format":{"type":"json_schema","name":"result","schema":{"type":"object"}}}),
+        );
+        let body = project_request(
+            &request,
+            4096,
+            Some("high"),
+            crate::thinking::ThinkingFormat::Adaptive,
+        )
+        .unwrap();
+        assert_eq!(
+            body.metadata.unwrap().user_id.as_deref(),
+            Some("synthetic-user")
+        );
+        assert_eq!(body.temperature, request.temperature.map(f64::from));
+        assert_eq!(body.top_p, request.top_p.map(f64::from));
+        assert!(matches!(body.thinking, Some(ThinkingConfig::Adaptive)));
+        let config = body.output_config.unwrap();
+        assert!(matches!(config.effort, Some(Effort::High)));
+        assert_eq!(config.format.unwrap().schema, json!({"type":"object"}));
+        assert!(project_request(
+            &request,
+            4096,
+            Some("ultra"),
+            crate::thinking::ThinkingFormat::Adaptive
+        )
+        .is_err());
+        assert!(project_request(
+            &request,
+            4096,
+            Some("high"),
+            crate::thinking::ThinkingFormat::Enabled
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn arbitrary_text_tools_are_not_reencoded_as_patch_objects() {
+        let request = ResponseRequest::from_response_items(
+            "fixture",
+            None,
+            vec![
+                ResponseInputItem::CustomToolCall {
+                    call_id: "a".into(),
+                    name: "apply_patch".into(),
+                    input: "opaque text".into(),
+                },
+                ResponseInputItem::CustomToolCallOutput {
+                    call_id: "a".into(),
+                    output: ToolResultBody::Text("ok".into()),
+                },
+            ],
+        );
+        assert!(project_request(
+            &request,
+            4096,
+            None,
+            crate::thinking::ThinkingFormat::EffortOnly
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("no Messages representation"));
+        let mut schema = ToolSchema::function("apply_patch", "Apply", json!({"type":"object"}));
+        schema.kind = "custom".into();
+        assert!(project_tools(&[schema]).is_err());
+    }
 
     #[test]
     fn system_projection_preserves_message_and_tool_boundaries() {

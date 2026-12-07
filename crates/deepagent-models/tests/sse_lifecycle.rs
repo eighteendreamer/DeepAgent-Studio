@@ -177,7 +177,7 @@ async fn stalled_error_body_preserves_http_failure_metadata() {
 }
 
 #[tokio::test]
-async fn messages_cache_breakpoint_and_usage_survive_http_transport() {
+async fn messages_declared_thinking_and_cache_usage_survive_sdk_http() {
     use deepagent_models::capability::ModelCapabilityResolver;
     use deepagent_models::thinking::ThinkingCapabilities;
     use deepagent_models::{ReasoningEffort, ResponseItem};
@@ -196,8 +196,15 @@ async fn messages_cache_breakpoint_and_usage_survive_http_transport() {
     let mut capability = ModelCapabilityResolver::new().resolve_model_id(model);
     capability.max_output_tokens = 128_000;
     capability.thinking = Some(
-        ThinkingCapabilities::for_route(&server.base_url, model, mode, &serde_json::json!({}))
-            .unwrap(),
+        ThinkingCapabilities::for_route(
+            &server.base_url,
+            model,
+            mode,
+            &serde_json::json!({
+                "thinking_format":"adaptive", "reasoning_efforts":{"high":"high"}
+            }),
+        )
+        .unwrap(),
     );
     config.capabilities = vec![capability];
     let client = ModelClient::new(Arc::new(fixture::Fixture::transport()), config);
@@ -229,13 +236,10 @@ async fn messages_cache_breakpoint_and_usage_survive_http_transport() {
     assert_eq!(body["max_tokens"], 128_000);
     assert_eq!(body["thinking"]["type"], "adaptive");
     assert_eq!(body["output_config"]["effort"], "high");
-    assert_eq!(body["system"][0]["cache_control"]["type"], "ephemeral");
+    assert!(body["system"][0].get("cache_control").is_none());
     assert_eq!(body["system"][1]["text"], "Current workspace");
     assert!(body["system"][1].get("cache_control").is_none());
-    assert_eq!(
-        body["messages"][0]["content"][0]["cache_control"]["type"],
-        "ephemeral"
-    );
+    assert!(!body.to_string().contains("cache_control"));
 }
 
 fn timeouts() -> TransportTimeouts {

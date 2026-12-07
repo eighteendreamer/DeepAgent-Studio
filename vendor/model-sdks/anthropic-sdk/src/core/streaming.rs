@@ -72,6 +72,7 @@ pin_project! {
         line_decoder: LineDecoder,
         sse_decoder: SSEDecoder,
         done: bool,
+        pending_error: Option<ApiError>,
         _marker: std::marker::PhantomData<T>,
     }
 }
@@ -93,6 +94,7 @@ where
             line_decoder: LineDecoder::new(),
             sse_decoder: SSEDecoder::new(),
             done: false,
+            pending_error: None,
             _marker: std::marker::PhantomData,
         }
     }
@@ -104,10 +106,11 @@ where
         line_decoder: &mut LineDecoder,
         sse_decoder: &mut SSEDecoder,
         pending_events: &mut Vec<ServerSentEvent>,
-    ) {
+    ) -> Result<(), ApiError> {
         // Yield complete SSE chunks (delimited by double newlines).
         while let Some(boundary) = find_double_newline_index(pending_bytes) {
             let chunk: Vec<u8> = pending_bytes.drain(..boundary).collect();
+            std::str::from_utf8(&chunk).map_err(|_| ApiError::InvalidUtf8 { incomplete: false })?;
             let lines = line_decoder.decode(&chunk);
             for line in lines {
                 if let Some(evt) = sse_decoder.decode(&line) {
@@ -115,6 +118,12 @@ where
                 }
             }
         }
+        if let Err(error) = std::str::from_utf8(pending_bytes) {
+            if error.error_len().is_some() {
+                return Err(ApiError::InvalidUtf8 { incomplete: false });
+            }
+        }
+        Ok(())
     }
 
     /// Flush any remaining buffered data (called once the body stream ends).
@@ -123,10 +132,13 @@ where
         line_decoder: &mut LineDecoder,
         sse_decoder: &mut SSEDecoder,
         pending_events: &mut Vec<ServerSentEvent>,
-    ) {
+    ) -> Result<(), ApiError> {
         // Flush leftover bytes that did not end with a double newline.
         if !pending_bytes.is_empty() {
             let rest: Vec<u8> = std::mem::take(pending_bytes);
+            std::str::from_utf8(&rest).map_err(|error| ApiError::InvalidUtf8 {
+                incomplete: error.error_len().is_none(),
+            })?;
             let lines = line_decoder.decode(&rest);
             for line in lines {
                 if let Some(evt) = sse_decoder.decode(&line) {
@@ -148,32 +160,13 @@ where
         if let Some(evt) = sse_decoder.decode("") {
             pending_events.push(evt);
         }
+        Ok(())
     }
 }
 
 /// Try to consume one event from `pending_events` and convert it into a
 /// stream item.  Returns `Some(Poll::Ready(...))` if an item was produced or
 /// an error was encountered, or `None` if there are no actionable events.
-fn sse_error_message(data: &str) -> String {
-    match serde_json::from_str::<serde_json::Value>(data) {
-        Ok(value) => {
-            if let Some(message) = value.get("message") {
-                return match message {
-                    serde_json::Value::String(text) => text.clone(),
-                    other => other.to_string(),
-                };
-            }
-
-            // In the normal Anthropic SSE error shape there is no top-level
-            // `message`, so TS falls back to JSON.stringify(error). Server SSE
-            // JSON is already compact; preserving the raw string also preserves
-            // field order for snapshot parity.
-            data.to_owned()
-        }
-        Err(_) => serde_json::to_string(data).unwrap_or_else(|_| format!("\"{data}\"")),
-    }
-}
-
 fn try_yield_event<T: serde::de::DeserializeOwned>(
     pending_events: &mut Vec<ServerSentEvent>,
 ) -> Option<Poll<Option<Result<T, ApiError>>>> {
@@ -185,10 +178,26 @@ fn try_yield_event<T: serde::de::DeserializeOwned>(
         // event's displayed message is the SSE body (or top-level `message`) even
         // without an HTTP status/headers pair.
         if evt.event.as_deref() == Some("error") {
-            return Some(Poll::Ready(Some(Err(ApiError::Connection {
-                message: sse_error_message(&evt.data),
-                cause: None,
-            }))));
+            #[derive(serde::Deserialize)]
+            struct Envelope {
+                error: ErrorBody,
+            }
+            #[derive(serde::Deserialize)]
+            struct ErrorBody {
+                #[serde(rename = "type")]
+                error_type: Option<String>,
+                code: Option<String>,
+                message: Option<String>,
+            }
+            return Some(Poll::Ready(Some(Err(
+                match serde_json::from_str::<Envelope>(&evt.data) {
+                    Ok(value) => ApiError::Stream {
+                        error_type: value.error.code.or(value.error.error_type),
+                        message: value.error.message,
+                    },
+                    Err(_) => ApiError::Sdk("invalid streaming error schema".into()),
+                },
+            ))));
         }
 
         // "event: ping" -> skip
@@ -201,10 +210,9 @@ fn try_yield_event<T: serde::de::DeserializeOwned>(
             if is_message_event(event_name) {
                 return Some(match serde_json::from_str::<T>(&evt.data) {
                     Ok(item) => Poll::Ready(Some(Ok(item))),
-                    Err(e) => Poll::Ready(Some(Err(ApiError::Sdk(format!(
-                        "Failed to parse SSE data as JSON: {e}; raw: {:?}",
-                        evt.raw
-                    ))))),
+                    Err(_) => Poll::Ready(Some(Err(ApiError::Sdk(
+                        "invalid streaming event schema".into(),
+                    )))),
                 });
             }
         }
@@ -229,6 +237,9 @@ where
             return poll;
         }
 
+        if let Some(error) = this.pending_error.take() {
+            return Poll::Ready(Some(Err(error)));
+        }
         if *this.done {
             return Poll::Ready(None);
         }
@@ -238,14 +249,21 @@ where
             match this.body_stream.as_mut().poll_next(cx) {
                 Poll::Ready(Some(Ok(chunk))) => {
                     this.pending_bytes.extend_from_slice(&chunk);
-                    SseStream::<T>::drain_bytes(
+                    let decoded = SseStream::<T>::drain_bytes(
                         this.pending_bytes,
                         this.line_decoder,
                         this.sse_decoder,
                         this.pending_events,
                     );
+                    if let Err(error) = decoded {
+                        *this.done = true;
+                        *this.pending_error = Some(error);
+                    }
                     if let Some(poll) = try_yield_event::<T>(this.pending_events) {
                         return poll;
+                    }
+                    if let Some(error) = this.pending_error.take() {
+                        return Poll::Ready(Some(Err(error)));
                     }
                     // No event ready yet -- loop to read more chunks.
                 }
@@ -259,14 +277,20 @@ where
                 Poll::Ready(None) => {
                     // Body exhausted -- flush remaining bytes.
                     *this.done = true;
-                    SseStream::<T>::flush_remaining(
+                    let decoded = SseStream::<T>::flush_remaining(
                         this.pending_bytes,
                         this.line_decoder,
                         this.sse_decoder,
                         this.pending_events,
                     );
+                    if let Err(error) = decoded {
+                        *this.pending_error = Some(error);
+                    }
                     if let Some(poll) = try_yield_event::<T>(this.pending_events) {
                         return poll;
+                    }
+                    if let Some(error) = this.pending_error.take() {
+                        return Poll::Ready(Some(Err(error)));
                     }
                     return Poll::Ready(None);
                 }

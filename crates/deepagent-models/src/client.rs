@@ -1,6 +1,6 @@
 //! Registry-bound model client. Protocol codecs own request/semantic projection;
-//! the Responses/Chat SDK runtime owns wire encoding, HTTP and SSE decoding.
-//! Legacy HttpTransport remains for protocols and management APIs not yet migrated.
+//! the three-protocol SDK runtime owns wire encoding, HTTP and SSE decoding.
+//! Legacy HttpTransport remains for management APIs not yet migrated.
 
 use std::sync::atomic::AtomicBool;
 #[cfg(test)]
@@ -16,7 +16,9 @@ use crate::chat_completions::ChatCompletionAccumulator;
 use crate::chat_completions::ChatCompletionRequest;
 use crate::responses::ResponseInputItem;
 
-use crate::transport::{HttpTransport, TransportRequest};
+use crate::transport::HttpTransport;
+#[cfg(test)]
+use crate::transport::TransportRequest;
 
 pub(crate) mod request_body;
 
@@ -269,19 +271,6 @@ impl ModelClient {
         self.config.prefer_model_reasoning_default
     }
 
-    pub(crate) fn messages_cache_policy(&self) -> crate::messages::CachePolicy {
-        if self.is_official_deepseek_endpoint() {
-            crate::messages::CachePolicy::Automatic
-        } else {
-            crate::messages::CachePolicy::Explicit
-        }
-    }
-
-    fn is_official_deepseek_endpoint(&self) -> bool {
-        url::Url::parse(&self.config.base_url)
-            .is_ok_and(|url| url.host_str() == Some("api.deepseek.com"))
-    }
-
     /// Resolve the requested reasoning level against model metadata before a
     /// Responses request reaches the provider. `none` is the documented
     /// thinking-off switch and is valid even when no thinking level is listed.
@@ -413,27 +402,6 @@ impl ModelClient {
         crate::protocol::codec_for(self.config.wire_mode)
             .stream(self, request, observer, Some(cancel))
             .await
-    }
-
-    /// Legacy physical send path for the unmigrated Messages codec.
-    pub(crate) async fn stream_attempt(
-        &self,
-        codec: &dyn crate::protocol::WireCodec,
-        request: TransportRequest,
-        observer: &mut dyn crate::stream::DeltaObserver,
-        cancel: Option<Arc<AtomicBool>>,
-    ) -> Result<Response> {
-        let mut decoder = codec.decoder()?;
-        let mut sink = |data: &str| decoder.push(data, observer);
-        match cancel {
-            Some(cancel) => {
-                self.transport
-                    .stream_cancelled(request, &mut sink, cancel)
-                    .await?
-            }
-            None => self.transport.stream(request, &mut sink).await?,
-        }
-        decoder.finish()
     }
 
     /// Send a DeepSeek Chat Completions request and assemble its SSE stream.

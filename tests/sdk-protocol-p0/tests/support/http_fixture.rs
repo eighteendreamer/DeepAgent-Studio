@@ -139,7 +139,7 @@ async fn serve(
         let n = socket.read(&mut buf).await.unwrap();
         assert!(n > 0, "incomplete HTTP request");
         bytes.extend_from_slice(&buf[..n]);
-        assert!(bytes.len() <= 1024 * 1024, "fixture request too large");
+        assert!(bytes.len() <= 64 * 1024 * 1024, "fixture request too large");
         if let Some(end) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
             let head = std::str::from_utf8(&bytes[..end]).unwrap();
             let headers: BTreeMap<String, String> = head

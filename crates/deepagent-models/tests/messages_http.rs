@@ -43,12 +43,15 @@ fn response_body() -> String {
     wire::start(WireMode::Messages)
         .into_iter()
         .chain(wire::finish(WireMode::Messages, "ok", 0))
-        .map(|event| format!("data: {event}\n\n"))
+        .map(|event| {
+            let v: serde_json::Value = serde_json::from_str(&event).unwrap();
+            format!("event: {}\ndata: {event}\n\n", v["type"].as_str().unwrap())
+        })
         .collect()
 }
 
 #[tokio::test]
-async fn messages_inference_and_discovery_send_native_headers_and_keep_bearer_compatibility() {
+async fn messages_inference_and_discovery_send_native_headers_with_sdk_auth() {
     for cancel_aware in [false, true] {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -115,7 +118,7 @@ async fn messages_inference_and_discovery_send_native_headers_and_keep_bearer_co
         let body: serde_json::Value =
             serde_json::from_str(received[1].split_once("\r\n\r\n").unwrap().1).unwrap();
         assert_eq!(body["messages"][0]["content"][1]["source"]["data"], encoded);
-        for raw in received {
+        for (index, raw) in received.into_iter().enumerate() {
             let headers = raw.split("\r\n\r\n").next().unwrap().to_ascii_lowercase();
             assert!(
                 headers.contains("x-api-key: synthetic-key\r\n"),
@@ -125,9 +128,10 @@ async fn messages_inference_and_discovery_send_native_headers_and_keep_bearer_co
                 headers.contains("anthropic-version: 2023-06-01\r\n"),
                 "version header missing"
             );
-            assert!(
+            assert_eq!(
                 headers.contains("authorization: bearer synthetic-key\r\n"),
-                "gateway compatibility header missing"
+                index == 0,
+                "only legacy discovery still sends its compatibility header"
             );
         }
     }
@@ -220,57 +224,37 @@ async fn a_custom_client_must_prove_its_redirect_policy_before_native_credential
 }
 
 #[tokio::test]
-async fn same_origin_redirects_preserve_native_headers_and_errors_redact_the_key() {
-    for inference in [false, true] {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            read_request(&mut socket).await;
-            socket.write_all(b"HTTP/1.1 307 Temporary Redirect\r\nLocation: /v1/target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let raw = read_request(&mut socket).await;
-            let body = r#"{"error":{"type":"authentication_error","message":"rejected x-api-key PRIVATE_SYNTHETIC_KEY"}}"#;
-            socket.write_all(format!("HTTP/1.1 401 Unauthorized\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
-            raw
-        });
-        let transport = Arc::new(
-            ReqwestTransport::with_client_builder(reqwest::Client::builder().no_proxy()).unwrap(),
-        );
-        let result = if inference {
-            let mut config =
-                ModelConfig::deepseek("PRIVATE_SYNTHETIC_KEY").with_wire_mode(WireMode::Messages);
-            config.base_url = base;
-            ModelClient::new(transport, config)
-                .stream_response(
-                    ResponseRequest::with_instructions_and_user_input(
-                        "deepseek-flash",
-                        "rules",
-                        "hello",
-                    )
-                    .with_max_output_tokens(128),
-                )
-                .await
-                .map(|_| ())
-        } else {
-            ModelDiscovery::with_base_url(transport, base)
-                .with_wire_mode(WireMode::Messages)
-                .list_models("PRIVATE_SYNTHETIC_KEY")
-                .await
-                .map(|_| ())
-        };
-        let error = result.unwrap_err().to_string();
-        assert!(
-            !error.contains("PRIVATE_SYNTHETIC_KEY"),
-            "credential echoed in provider error"
-        );
-        assert!(error.contains("authentication_error"));
-        let raw = tokio::time::timeout(Duration::from_secs(5), server)
-            .await
-            .unwrap()
-            .unwrap()
-            .to_ascii_lowercase();
-        assert!(raw.contains("x-api-key: private_synthetic_key"));
-        assert!(raw.contains("anthropic-version: 2023-06-01"));
-    }
+async fn legacy_discovery_redirects_preserve_native_headers_and_redact_errors() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        read_request(&mut socket).await;
+        socket.write_all(b"HTTP/1.1 307 Temporary Redirect\r\nLocation: /v1/target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let raw = read_request(&mut socket).await;
+        let body = r#"{"error":{"type":"authentication_error","message":"rejected x-api-key PRIVATE_SYNTHETIC_KEY"}}"#;
+        socket.write_all(format!("HTTP/1.1 401 Unauthorized\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+        raw
+    });
+    let transport = Arc::new(
+        ReqwestTransport::with_client_builder(reqwest::Client::builder().no_proxy()).unwrap(),
+    );
+    let result = ModelDiscovery::with_base_url(transport, base)
+        .with_wire_mode(WireMode::Messages)
+        .list_models("PRIVATE_SYNTHETIC_KEY")
+        .await;
+    let error = result.unwrap_err().to_string();
+    assert!(
+        !error.contains("PRIVATE_SYNTHETIC_KEY"),
+        "credential echoed in provider error"
+    );
+    assert!(error.contains("authentication_error"));
+    let raw = tokio::time::timeout(Duration::from_secs(5), server)
+        .await
+        .unwrap()
+        .unwrap()
+        .to_ascii_lowercase();
+    assert!(raw.contains("x-api-key: private_synthetic_key"));
+    assert!(raw.contains("anthropic-version: 2023-06-01"));
 }

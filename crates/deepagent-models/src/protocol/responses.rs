@@ -45,13 +45,6 @@ impl WireCodec for ResponsesCodec {
             .map_err(|error| stream.contextualize(error))
     }
 
-    fn decoder(&self) -> Result<Box<dyn StreamDecoder>> {
-        // Never reachable from the Responses entry; the legacy sender must not dispatch here.
-        Err(deepagent_core::error::CoreError::invalid(
-            "Responses uses SDK typed events",
-        ))
-    }
-
     fn validate_image_role(&self, role: &str) -> Result<()> {
         if matches!(role, "user" | "developer") {
             return Ok(());

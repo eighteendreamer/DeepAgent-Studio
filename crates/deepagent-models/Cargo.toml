@@ -9,7 +9,7 @@ description = "DeepSeek-native Responses client: input/output items, semantic SS
 
 [features]
 default = []
-# Legacy HTTP transport remains optional until Chat/Messages/management migration.
+# Legacy HTTP transport remains optional for management APIs until P5/P6 cleanup.
 # SDK runtime is always available; offline tests inject an in-memory SDK HTTP executor.
 http = ["dep:reqwest"]
 

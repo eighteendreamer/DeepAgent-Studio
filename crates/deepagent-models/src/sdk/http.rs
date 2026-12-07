@@ -148,10 +148,16 @@ impl SdkRuntime {
                 })))
             }
             SdkRequest::Messages(request) => {
+                if self.executor.is_some() {
+                    return Err(CoreError::invalid("OpenAI HTTP executor cannot send Messages; inject a Messages SDK HTTP runtime"));
+                }
+                // Existing configuration accepts roots with or without /v1;
+                // the SDK Messages resource appends /v1/messages itself.
+                let api_root = crate::messages::api_root(&config.base_url);
                 let client = anthropic_sdk::Anthropic::new(anthropic_sdk::ClientOptions {
                     api_key: anthropic_sdk::Nullable::Set(config.api_key.clone()),
                     auth_token: anthropic_sdk::Nullable::Null,
-                    base_url: Some(config.base_url.trim_end_matches('/').into()),
+                    base_url: Some(api_root.strip_suffix("/v1").unwrap_or(&api_root).into()),
                     timeout: Some(self.timeouts.total.as_millis().min(u64::MAX as u128) as u64),
                     max_retries: Some(0),
                     http_client: Some(self.client.clone()),

@@ -96,7 +96,7 @@ async fn observe(
 }
 
 #[tokio::test]
-async fn h257_invalid_bytes_preserve_valid_prefix_and_absolute_offset_across_http_chunks() {
+async fn h257_invalid_bytes_preserve_valid_prefix_and_sdk_error_across_http_chunks() {
     for mode in fixture::protocol::MODES {
         for cancel_aware in [false, true] {
             for before_delta in [false, true] {
@@ -109,8 +109,6 @@ async fn h257_invalid_bytes_preserve_valid_prefix_and_absolute_offset_across_htt
                     if before_delta {
                         prefix.extend(delta(mode, "before|"));
                     }
-                    let offset = fixture::protocol::encode(fixture::protocol::start(mode)).len()
-                        + prefix.len();
                     let mut wire = prefix.clone();
                     wire.extend(&invalid);
                     wire.extend(delta(mode, "after|"));
@@ -126,18 +124,12 @@ async fn h257_invalid_bytes_preserve_valid_prefix_and_absolute_offset_across_htt
                     ] {
                         let (result, observed) = observe(mode, cancel_aware, chunks).await;
                         let error = result.unwrap_err();
-                        if mode != WireMode::Messages {
-                            assert!(
-                                matches!(&error,CoreError::Provider{code:Some(code),..} if code=="sdk_decode_error")
-                            );
-                        } else {
-                            assert!(matches!(error, CoreError::Serialization(_)), "{error}");
-                            assert!(
-                                error
-                                    .to_string()
-                                    .contains(&format!("invalid UTF-8 at byte {offset} ")),
-                                "{mode:?}: {error}"
-                            );
+                        assert!(
+                            matches!(&error,CoreError::Provider{code:Some(code),..} if code=="sdk_decode_error"),
+                            "{error}"
+                        );
+                        if mode == WireMode::Messages {
+                            assert!(error.to_string().contains("invalid UTF-8"));
                         }
                         assert_eq!(
                             classify_model_error(&error),
@@ -162,19 +154,12 @@ async fn h257_eof_rejects_each_incomplete_tail_without_fabricating_a_terminal() 
                 wire.extend(&tail);
                 let (result, observed) = observe(mode, cancel_aware, vec![wire]).await;
                 let error = result.unwrap_err();
-                if mode != WireMode::Messages {
-                    assert!(
-                        matches!(&error,CoreError::Provider{code:Some(code),..} if code=="sdk_decode_error")
-                    );
-                } else {
-                    assert!(matches!(error, CoreError::Serialization(_)), "{error}");
-                    assert!(
-                        error.to_string().contains(&format!(
-                            "incomplete UTF-8 sequence ({} trailing bytes)",
-                            tail.len()
-                        )),
-                        "{error}"
-                    );
+                assert!(
+                    matches!(&error,CoreError::Provider{code:Some(code),..} if code=="sdk_decode_error"),
+                    "{error}"
+                );
+                if mode == WireMode::Messages {
+                    assert!(error.to_string().contains("incomplete UTF-8"));
                 }
                 assert_eq!(observed.text(), "before|é中🙂");
                 observed.assert_no_terminal_or_generated_usage(mode);

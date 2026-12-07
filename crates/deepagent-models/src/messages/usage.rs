@@ -1,90 +1,105 @@
-//! Messages usage is a sequence of snapshots; omitted counters retain their value.
-use deepagent_core::error::{CoreError, Result};
-use serde_json::{Map, Value};
-
+//! SDK usage snapshots projected to host counters. Missing delta fields retain values.
 use crate::Usage;
+use anthropic_sdk::{MessageDeltaUsage, Usage as SdkUsage};
+use deepagent_core::error::{CoreError, Result};
+use serde_json::{json, Value};
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(super) struct UsageState {
-    raw: Map<String, Value>,
+    input: u32,
+    output: u32,
+    cached: Option<u32>,
+    created: Option<u32>,
+    creation: Option<(u32, u32)>,
     usage: Option<Usage>,
 }
-
 impl UsageState {
-    pub(super) fn apply(&mut self, value: Value) -> Result<Usage> {
-        let Value::Object(update) = value else {
-            return Err(CoreError::invalid("Messages usage must be an object"));
-        };
-        // Only the shared numeric allowlist reaches this state. Validate a
-        // candidate before publishing so a bad snapshot cannot corrupt billing.
-        let mut candidate = self.raw.clone();
-        for (key, value) in update {
-            if let Value::Object(nested) = value {
-                for count in nested.values() {
-                    counter(Some(count))?;
-                }
-                let target = candidate
-                    .entry(key)
-                    .or_insert_with(|| Value::Object(Map::new()));
-                let Value::Object(target) = target else {
-                    return Err(CoreError::invalid("Messages usage detail is not an object"));
-                };
-                target.extend(nested);
-            } else {
-                counter(Some(&value))?;
-                candidate.insert(key, value);
-            }
+    pub(super) fn start(&mut self, value: SdkUsage) -> Result<Usage> {
+        let creation = value
+            .cache_creation
+            .map(|value| -> Result<(u32, u32)> {
+                Ok((
+                    counter(value.ephemeral_1h_input_tokens)?,
+                    counter(value.ephemeral_5m_input_tokens)?,
+                ))
+            })
+            .transpose()?;
+        self.update(
+            Some(value.input_tokens),
+            value.output_tokens,
+            value.cache_read_input_tokens,
+            value.cache_creation_input_tokens,
+            creation,
+        )
+    }
+    pub(super) fn delta(&mut self, value: MessageDeltaUsage) -> Result<Usage> {
+        self.update(
+            value.input_tokens,
+            value.output_tokens,
+            value.cache_read_input_tokens,
+            value.cache_creation_input_tokens,
+            None,
+        )
+    }
+    fn update(
+        &mut self,
+        input: Option<i64>,
+        output: i64,
+        cached: Option<i64>,
+        created: Option<i64>,
+        creation: Option<(u32, u32)>,
+    ) -> Result<Usage> {
+        let mut next = self.clone();
+        if let Some(input) = input {
+            next.input = counter(input)?;
         }
-        let input = counter(candidate.get("input_tokens"))?;
-        let output = counter(candidate.get("output_tokens"))?;
-        let cached = counter(candidate.get("cache_read_input_tokens"))?;
-        let created = counter(candidate.get("cache_creation_input_tokens"))?;
-        let reasoning = counter(
-            candidate
-                .get("output_tokens_details")
-                .and_then(|v| v.get("thinking_tokens")),
-        )?;
-        if reasoning > output {
-            return Err(CoreError::invalid(
-                "Messages thinking tokens exceed output tokens",
-            ));
+        next.output = counter(output)?;
+        if let Some(cached) = cached {
+            next.cached = Some(counter(cached)?);
         }
-        let miss = checked_add(input, created)?;
-        let prompt = checked_add(miss, cached)?;
+        if let Some(created) = created {
+            next.created = Some(counter(created)?);
+        }
+        if creation.is_some() {
+            next.creation = creation;
+        }
+        let miss = checked_add(next.input, next.created.unwrap_or_default())?;
+        let prompt = checked_add(miss, next.cached.unwrap_or_default())?;
         let usage = Usage {
             prompt_tokens: prompt,
-            completion_tokens: output,
-            reasoning_tokens: reasoning,
-            total_tokens: checked_add(prompt, output)?,
-            prompt_cache_hit_tokens: cached,
+            completion_tokens: next.output,
+            reasoning_tokens: 0,
+            total_tokens: checked_add(prompt, next.output)?,
+            prompt_cache_hit_tokens: next.cached.unwrap_or_default(),
             prompt_cache_miss_tokens: miss,
         };
-        self.raw = candidate;
-        self.usage = Some(usage);
+        next.usage = Some(usage);
+        *self = next;
         Ok(usage)
     }
-
     pub(super) fn raw(&self) -> Value {
-        Value::Object(self.raw.clone())
+        let mut raw = json!({"input_tokens":self.input,"output_tokens":self.output});
+        if let Some(value) = self.cached {
+            raw["cache_read_input_tokens"] = value.into();
+        }
+        if let Some(value) = self.created {
+            raw["cache_creation_input_tokens"] = value.into();
+        }
+        if let Some((hour, minute)) = self.creation {
+            raw["cache_creation"] =
+                json!({"ephemeral_1h_input_tokens":hour,"ephemeral_5m_input_tokens":minute});
+        }
+        raw
     }
-
     pub(super) fn into_parts(self) -> (Option<Usage>, Option<Value>) {
-        (self.usage, self.usage.map(|_| Value::Object(self.raw)))
+        (self.usage, self.usage.map(|_| self.raw()))
     }
 }
-
-fn counter(value: Option<&Value>) -> Result<u32> {
-    match value {
-        None => Ok(0),
-        Some(value) => value
-            .as_u64()
-            .and_then(|n| u32::try_from(n).ok())
-            .ok_or_else(|| {
-                CoreError::invalid("Messages token counter must be an unsigned 32-bit integer")
-            }),
-    }
+fn counter(value: i64) -> Result<u32> {
+    u32::try_from(value).map_err(|_| {
+        CoreError::invalid("Messages token counter must be an unsigned 32-bit integer")
+    })
 }
-
 fn checked_add(left: u32, right: u32) -> Result<u32> {
     left.checked_add(right)
         .ok_or_else(|| CoreError::invalid("Messages token total exceeds the host counter range"))

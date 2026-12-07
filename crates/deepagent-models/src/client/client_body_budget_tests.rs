@@ -10,12 +10,60 @@ use crate::test_wire as wire_fixture;
 // Deliberately use the documented production limit, not a lowered test limit.
 const LIMIT: usize = 48 * 1024 * 1024;
 
-#[derive(Default)]
-struct Recorder(Arc<Mutex<Vec<usize>>>);
+#[allow(dead_code)]
+#[path = "../../../../tests/sdk-protocol-p0/tests/support/http_fixture.rs"]
+mod fixture;
+struct Recorder(Arc<Mutex<Vec<usize>>>, Option<fixture::Fixture>);
+impl Recorder {
+    async fn new(route: usize) -> Self {
+        Self(
+            Default::default(),
+            if route == 3 {
+                Some(
+                    fixture::Fixture::start(fixture::Reply::sse(wire_fixture::encode(
+                        wire_fixture::start(WireMode::Messages)
+                            .into_iter()
+                            .chain([wire_fixture::delta(WireMode::Messages, "ok", 0)])
+                            .chain(wire_fixture::finish(WireMode::Messages, "ok", 1)),
+                    )))
+                    .await,
+                )
+            } else {
+                None
+            },
+        )
+    }
+    fn sizes(&self) -> Vec<usize> {
+        self.1
+            .as_ref()
+            .map(|f| f.requests().iter().map(|r| r.body.len()).collect())
+            .unwrap_or_else(|| self.0.lock().unwrap().clone())
+    }
+    fn clear(&self) {
+        if let Some(f) = &self.1 {
+            f.requests().clear();
+        } else {
+            self.0.lock().unwrap().clear();
+        }
+    }
+    fn config(&self, route: usize) -> ModelConfig {
+        let mut config = config(route);
+        if let Some(f) = &self.1 {
+            config.base_url = f.url.clone();
+        }
+        config
+    }
+}
 
 #[async_trait]
 impl HttpTransport for Recorder {
     fn sdk_runtime(&self) -> Result<crate::sdk::SdkRuntime> {
+        if self.1.is_some() {
+            return crate::sdk::SdkRuntime::new(
+                reqwest_sdk::Client::builder().no_proxy(),
+                Default::default(),
+            );
+        }
         let sizes = self.0.clone();
         crate::test_sdk::success(move |request| {
             sizes
@@ -130,28 +178,24 @@ async fn h69_all_dispatch_entries_reject_final_oversize_and_keep_small_controls(
     let oversized = format!("PRIVATE_PAYLOAD{}", "\\".repeat(LIMIT / 2));
     assert!(oversized.len() < LIMIT);
     for route in 0..4 {
-        let transport = Arc::new(Recorder::default());
-        let client = ModelClient::new(transport.clone(), config(route));
+        let transport = Arc::new(Recorder::new(route).await);
+        let client = ModelClient::new(transport.clone(), transport.config(route));
         for entry in 0..4 {
             invalid(
                 send(&client, request(&oversized), route, entry, false)
                     .await
                     .unwrap_err(),
             );
-            assert!(transport.0.lock().unwrap().is_empty());
+            assert!(transport.sizes().is_empty());
         }
         for entry in [2, 3] {
             let error = send(&client, request(&oversized), route, entry, true)
                 .await
                 .unwrap_err();
-            if route != 3 {
-                assert!(error.to_string().contains("cancelled"));
-            } else {
-                invalid(error);
-            }
-            assert!(transport.0.lock().unwrap().is_empty());
+            assert!(error.to_string().contains("cancelled"));
+            assert!(transport.sizes().is_empty());
         }
-        assert!(transport.0.lock().unwrap().is_empty());
+        assert!(transport.sizes().is_empty());
         for entry in 0..4 {
             assert_eq!(
                 send(&client, request("正常对照 🦀"), route, entry, false)
@@ -161,18 +205,18 @@ async fn h69_all_dispatch_entries_reject_final_oversize_and_keep_small_controls(
                 "ok"
             );
         }
-        assert_eq!(transport.0.lock().unwrap().len(), 4);
+        assert_eq!(transport.sizes().len(), 4);
     }
 }
 
 #[tokio::test]
 async fn h69_exact_production_boundary_is_inclusive_on_every_wire() {
     for route in 0..4 {
-        let transport = Arc::new(Recorder::default());
-        let client = ModelClient::new(transport.clone(), config(route));
+        let transport = Arc::new(Recorder::new(route).await);
+        let client = ModelClient::new(transport.clone(), transport.config(route));
         send(&client, request("x"), route, 3, false).await.unwrap();
-        let overhead = transport.0.lock().unwrap()[0] - 1;
-        transport.0.lock().unwrap().clear();
+        let overhead = transport.sizes()[0] - 1;
+        transport.clear();
         for size in [LIMIT - 1, LIMIT, LIMIT + 1] {
             let padded = request(&"x".repeat(size - overhead));
             if size > LIMIT {
@@ -181,7 +225,7 @@ async fn h69_exact_production_boundary_is_inclusive_on_every_wire() {
                 send(&client, padded, route, 3, false).await.unwrap();
             }
         }
-        assert_eq!(*transport.0.lock().unwrap(), vec![LIMIT - 1, LIMIT]);
+        assert_eq!(transport.sizes(), vec![LIMIT - 1, LIMIT]);
     }
 }
 
@@ -189,8 +233,8 @@ async fn h69_exact_production_boundary_is_inclusive_on_every_wire() {
 async fn h69_tools_defaults_and_history_refresh_share_the_full_body_budget() {
     let half = "x".repeat(LIMIT / 2);
     for route in 0..4 {
-        let transport = Arc::new(Recorder::default());
-        let client = ModelClient::new(transport.clone(), config(route));
+        let transport = Arc::new(Recorder::new(route).await);
+        let client = ModelClient::new(transport.clone(), transport.config(route));
         let mut tools = request(&half);
         tools.tools.push(crate::ToolSchema::function(
             "synthetic_tool",
@@ -202,22 +246,22 @@ async fn h69_tools_defaults_and_history_refresh_share_the_full_body_budget() {
         let mut refreshed = request("small original history");
         refreshed.replace_history_from(&request(&"PRIVATE".repeat(LIMIT / 7 + 1)));
         invalid(send(&client, refreshed, route, 0, false).await.unwrap_err());
-        assert!(transport.0.lock().unwrap().is_empty());
+        assert!(transport.sizes().is_empty());
 
         // Measure this route's real overhead, then prove a valid default is
         // included in the final budget. A multi-MiB function name is not a
         // valid Responses choice and would now fail before body encoding.
         send(&client, request("x"), route, 2, false).await.unwrap();
-        let overhead = transport.0.lock().unwrap()[0] - 1;
-        transport.0.lock().unwrap().clear();
+        let overhead = transport.sizes()[0] - 1;
+        transport.clear();
         let at_limit = "x".repeat(LIMIT - overhead);
         send(&client, request(&at_limit), route, 2, false)
             .await
             .unwrap();
-        assert_eq!(*transport.0.lock().unwrap(), vec![LIMIT]);
-        transport.0.lock().unwrap().clear();
+        assert_eq!(transport.sizes(), vec![LIMIT]);
+        transport.clear();
 
-        let mut with_defaults = config(route);
+        let mut with_defaults = transport.config(route);
         with_defaults.defaults.tool_choice = Some(json!("auto"));
         let client = ModelClient::new(transport.clone(), with_defaults);
         invalid(
@@ -225,7 +269,7 @@ async fn h69_tools_defaults_and_history_refresh_share_the_full_body_budget() {
                 .await
                 .unwrap_err(),
         );
-        assert!(transport.0.lock().unwrap().is_empty());
+        assert!(transport.sizes().is_empty());
     }
 }
 

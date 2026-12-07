@@ -2,41 +2,40 @@
 use std::{
     collections::BTreeMap,
     io::Cursor,
-    sync::{atomic::AtomicBool, Arc, Mutex},
+    sync::{atomic::AtomicBool, Arc},
 };
 
-use async_trait::async_trait;
 use base64::Engine;
 use deepagent_core::{
     message::{Message, MessageAttachment},
     tool_content::{ToolResultBody, ToolResultPart},
-    Result,
 };
 use deepagent_models::{
-    transport::EventSink, HttpTransport, ModelClient, ModelConfig, ResponseItem, ResponseRequest,
-    TransportRequest, WireMode,
+    MockTransport, ModelClient, ModelConfig, ResponseItem, ResponseRequest, WireMode,
 };
 use serde_json::{json, Value};
 
 #[path = "support/sse_protocol_fixture.rs"]
 mod wire;
 
-#[derive(Default)]
-struct Capture(Mutex<Vec<TransportRequest>>);
-
-#[async_trait]
-impl HttpTransport for Capture {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        self.0.lock().unwrap().push(request);
-        for event in wire::start(WireMode::Messages)
+#[allow(dead_code)]
+#[path = "../../../tests/sdk-protocol-p0/tests/support/http_fixture.rs"]
+mod fixture;
+struct Capture(fixture::Fixture);
+impl Capture {
+    async fn new() -> Self {
+        let bytes = wire::start(WireMode::Messages)
             .into_iter()
             .chain(wire::finish(WireMode::Messages, "ok", 0))
-        {
-            if sink.on_event(&event)? {
-                break;
-            }
-        }
-        Ok(())
+            .map(|event| {
+                let value: Value = serde_json::from_str(&event).unwrap();
+                format!(
+                    "event: {}\ndata: {event}\n\n",
+                    value["type"].as_str().unwrap()
+                )
+            })
+            .collect::<String>();
+        Self(fixture::Fixture::start(fixture::Reply::sse(bytes.into_bytes())).await)
     }
 }
 
@@ -51,9 +50,14 @@ fn attachment() -> MessageAttachment {
 }
 
 fn client(transport: Arc<Capture>) -> ModelClient {
-    ModelClient::new(
-        transport,
-        ModelConfig::deepseek("synthetic").with_wire_mode(WireMode::Messages),
+    let mut config = ModelConfig::deepseek("synthetic").with_wire_mode(WireMode::Messages);
+    config.base_url = transport.0.url.clone();
+    ModelClient::new(Arc::new(MockTransport::default()), config).with_sdk_runtime(
+        deepagent_models::sdk::SdkRuntime::new(
+            reqwest_sdk::Client::builder().no_proxy(),
+            Default::default(),
+        )
+        .unwrap(),
     )
 }
 
@@ -89,7 +93,7 @@ async fn user_images_preserve_all_four_original_formats_on_both_send_entries() {
             if let ResponseItem::InputMessage { attachments, .. } = &mut request.input[0] {
                 attachments[0].media_type = Some(mime.into());
             }
-            let capture = Arc::new(Capture::default());
+            let capture = Arc::new(Capture::new().await);
             let client = client(capture.clone());
             if cancelled {
                 client
@@ -99,9 +103,9 @@ async fn user_images_preserve_all_four_original_formats_on_both_send_entries() {
                 client.stream_response(request).await
             }
             .unwrap();
-            let recorded = capture.0.lock().unwrap();
+            let recorded = capture.0.requests();
             assert_eq!(recorded.len(), 1);
-            let body: Value = serde_json::from_str(&recorded[0].body).unwrap();
+            let body: Value = serde_json::from_slice(&recorded[0].body).unwrap();
             let content = &body["messages"][0]["content"];
             assert_eq!(content[0]["text"], "inspect");
             assert_eq!(
@@ -146,12 +150,12 @@ async fn tool_images_keep_occurrences_text_order_and_nested_tool_result_shape() 
             ]),
         },
     ]);
-    let capture = Arc::new(Capture::default());
+    let capture = Arc::new(Capture::new().await);
     client(capture.clone())
         .stream_response(request)
         .await
         .unwrap();
-    let body: Value = serde_json::from_str(&capture.0.lock().unwrap()[0].body).unwrap();
+    let body: Value = serde_json::from_slice(&capture.0.requests()[0].body).unwrap();
     assert_eq!(
         body["messages"][0]["content"][1]["source"],
         json!({"type":"url","url":url})
@@ -192,12 +196,12 @@ async fn image_only_messages_and_tool_results_omit_empty_text_blocks() {
             ]),
         },
     ]);
-    let capture = Arc::new(Capture::default());
+    let capture = Arc::new(Capture::new().await);
     client(capture.clone())
         .stream_response(request)
         .await
         .unwrap();
-    let body: Value = serde_json::from_str(&capture.0.lock().unwrap()[0].body).unwrap();
+    let body: Value = serde_json::from_slice(&capture.0.requests()[0].body).unwrap();
     let content = body["messages"][0]["content"].as_array().unwrap();
     assert_eq!(
         content.len(),
@@ -224,12 +228,12 @@ async fn invalid_unresolved_role_and_cancelled_images_never_reach_transport() {
         "file:///private.png",
         "",
     ] {
-        let capture = Arc::new(Capture::default());
+        let capture = Arc::new(Capture::new().await);
         assert!(client(capture.clone())
             .stream_response(request(url))
             .await
             .is_err());
-        assert!(capture.0.lock().unwrap().is_empty());
+        assert!(capture.0.requests().is_empty());
     }
     let png = format!(
         "data:image/png;base64,{}",
@@ -243,7 +247,7 @@ async fn invalid_unresolved_role_and_cancelled_images_never_reach_transport() {
         "developer",
         "cancelled",
     ] {
-        let capture = Arc::new(Capture::default());
+        let capture = Arc::new(Capture::new().await);
         let mut request = request(&png);
         if case == "unknown" {
             request.model = "unknown-model".into();
@@ -261,17 +265,17 @@ async fn invalid_unresolved_role_and_cancelled_images_never_reach_transport() {
             .await;
         if matches!(case, "unknown" | "text-only") {
             result.unwrap();
-            assert_eq!(capture.0.lock().unwrap().len(), 1, "{case}");
+            assert_eq!(capture.0.requests().len(), 1, "{case}");
             continue;
         }
         assert!(result.is_err(), "{case}");
-        assert!(capture.0.lock().unwrap().is_empty());
+        assert!(capture.0.requests().is_empty());
     }
 }
 
 #[tokio::test]
 async fn final_messages_image_body_is_still_bounded_before_transport() {
-    let capture = Arc::new(Capture::default());
+    let capture = Arc::new(Capture::new().await);
     let mut request = request("https://images.invalid/a.png");
     // Valid remote references can exceed the full JSON budget in aggregate.
     request.attachment_data_urls.insert(
@@ -286,5 +290,5 @@ async fn final_messages_image_body_is_still_bounded_before_transport() {
         error.to_string().contains("request_body_too_large"),
         "{error}"
     );
-    assert!(capture.0.lock().unwrap().is_empty());
+    assert!(capture.0.requests().is_empty());
 }

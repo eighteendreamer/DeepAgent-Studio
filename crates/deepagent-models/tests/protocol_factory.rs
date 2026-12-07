@@ -1,61 +1,43 @@
 //! The protocol factory owns both sides of a physical model call.
-use std::sync::{atomic::AtomicBool, Arc, Mutex};
+use std::sync::{atomic::AtomicBool, Arc};
 
-use async_trait::async_trait;
-use deepagent_core::{message::Message, Result};
+use deepagent_core::message::Message;
 use deepagent_models::{
-    ChatCompletionRequest, DeltaObserver, HttpTransport, ModelClient, ModelConfig,
-    ModelStreamEvent, TransportRequest, Usage, WireMode,
+    ChatCompletionRequest, DeltaObserver, ModelClient, ModelConfig, ModelStreamEvent, Usage,
+    WireMode,
 };
 use serde_json::{json, Value};
 
 #[path = "support/sse_protocol_fixture.rs"]
 mod wire;
 
-#[derive(Default)]
-struct Capture(Arc<Mutex<Vec<TransportRequest>>>);
-
-#[async_trait]
-impl HttpTransport for Capture {
-    fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
-        let requests = self.0.clone();
-        sdk_capture::routed(
-            move |request| {
-                let mode = if request.url().path().ends_with("/chat/completions") {
-                    WireMode::ChatCompletions
-                } else {
-                    WireMode::Responses
-                };
+#[allow(dead_code)]
+#[path = "../../../tests/sdk-protocol-p0/tests/support/http_fixture.rs"]
+mod fixture;
+struct Capture(fixture::Fixture);
+impl Capture {
+    async fn new(mode: WireMode) -> Self {
+        Self(
+            fixture::Fixture::start(fixture::Reply::sse(wire::encode(
                 wire::start(mode)
                     .into_iter()
                     .chain([wire::delta(mode, "中文 🦀", 0)])
-                    .chain(wire::finish(mode, "中文 🦀", 1))
-                    .collect()
-            },
-            move |request| requests.lock().unwrap().push(sdk_capture::request(request)),
+                    .chain(wire::finish(mode, "中文 🦀", 1)),
+            )))
+            .await,
         )
     }
-
-    async fn stream(
-        &self,
-        request: TransportRequest,
-        sink: &mut dyn deepagent_models::transport::EventSink,
-    ) -> Result<()> {
-        let mode = wire::MODES
-            .into_iter()
-            .find(|mode| request.url.ends_with(wire::endpoint(*mode)))
-            .expect("factory endpoint");
-        self.0.lock().unwrap().push(request);
-        for event in wire::start(mode)
-            .into_iter()
-            .chain([wire::delta(mode, "中文 🦀", 0)])
-            .chain(wire::finish(mode, "中文 🦀", 1))
-        {
-            if sink.on_event(&event)? {
-                break;
-            }
-        }
-        Ok(())
+    fn client(&self, mode: WireMode) -> ModelClient {
+        let mut config = ModelConfig::deepseek("synthetic").with_wire_mode(mode);
+        config.base_url = self.0.url.clone();
+        ModelClient::new(Arc::new(deepagent_models::MockTransport::default()), config)
+            .with_sdk_runtime(
+                deepagent_models::sdk::SdkRuntime::new(
+                    reqwest_sdk::Client::builder().no_proxy(),
+                    Default::default(),
+                )
+                .unwrap(),
+            )
     }
 }
 
@@ -81,11 +63,8 @@ impl DeltaObserver for Observer {
 async fn every_factory_route_keeps_pricing_send_decode_and_usage_in_agreement() {
     for mode in wire::MODES {
         for cancelled in [false, true] {
-            let transport = Arc::new(Capture::default());
-            let client = ModelClient::new(
-                transport.clone(),
-                ModelConfig::deepseek("synthetic").with_wire_mode(mode),
-            );
+            let transport = Arc::new(Capture::new(mode).await);
+            let client = transport.client(mode);
             let request = deepagent_models::ResponseRequest::new(
                 "deepseek-v4-flash",
                 vec![Message::user("fixture")],
@@ -112,16 +91,13 @@ async fn every_factory_route_keeps_pricing_send_decode_and_usage_in_agreement() 
                     .await
             }
             .unwrap();
-            let sent = transport.0.lock().unwrap();
+            let sent = transport.0.requests();
             assert_eq!(sent.len(), 1, "{mode:?}");
-            assert_eq!(
-                sent[0].auth,
-                if mode == WireMode::Messages {
-                    deepagent_models::TransportAuth::Messages
-                } else {
-                    deepagent_models::TransportAuth::Bearer
-                }
-            );
+            if mode == WireMode::Messages {
+                assert!(sent[0].headers.contains_key("x-api-key"));
+            } else {
+                assert!(sent[0].headers.contains_key("authorization"));
+            }
             assert_eq!(sent[0].body.len(), size, "{mode:?}");
             assert_eq!(response.output_text_projection(), "中文 🦀");
             assert_eq!(observer.text, "中文 🦀");
@@ -134,11 +110,8 @@ async fn every_factory_route_keeps_pricing_send_decode_and_usage_in_agreement() 
 #[tokio::test]
 async fn explicit_chat_entry_uses_chat_codec_even_with_a_different_configured_route() {
     for mode in wire::MODES {
-        let transport = Arc::new(Capture::default());
-        let client = ModelClient::new(
-            transport.clone(),
-            ModelConfig::deepseek("synthetic").with_wire_mode(mode),
-        );
+        let transport = Arc::new(Capture::new(WireMode::ChatCompletions).await);
+        let client = transport.client(mode);
         let response = client
             .stream_chat_completion(ChatCompletionRequest::new(
                 "deepseek-v4-flash",
@@ -147,9 +120,9 @@ async fn explicit_chat_entry_uses_chat_codec_even_with_a_different_configured_ro
             .await
             .unwrap();
         assert_eq!(response.output_text_projection(), "中文 🦀");
-        assert!(transport.0.lock().unwrap()[0]
-            .url
-            .ends_with("/chat/completions"));
+        assert!(transport.0.requests()[0]
+            .line
+            .starts_with("POST /chat/completions "));
     }
 }
 
@@ -177,6 +150,3 @@ fn client_does_not_select_protocol_streams_or_decoders() {
         }
     }
 }
-
-#[path = "support/sdk_capture.rs"]
-mod sdk_capture;

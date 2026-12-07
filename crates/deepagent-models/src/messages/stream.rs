@@ -3,7 +3,6 @@ use std::collections::HashSet;
 
 use anthropic_sdk::{ContentBlock, ContentBlockDelta, MessageStreamEvent, StopReason};
 use deepagent_core::error::{CoreError, Result};
-use serde_json::Value;
 
 use super::usage::UsageState;
 use crate::stream::{DeltaObserver, ModelStreamEvent};
@@ -33,58 +32,27 @@ impl MessagesAccumulator {
         Self::default()
     }
 
-    /// Consume one de-framed SSE data payload. True means message_stop was seen.
-    pub fn push_sse_data_observed(
+    /// Consume an SDK-decoded event. True means message_stop was accepted.
+    pub fn push_event(
         &mut self,
-        data: &str,
+        event: MessageStreamEvent,
         observer: &mut dyn DeltaObserver,
     ) -> Result<bool> {
-        let result = self.push(data, observer);
+        let result = self.push(event, observer);
         if result.is_err() {
             self.failed = true;
         }
         result
     }
 
-    fn push(&mut self, data: &str, observer: &mut dyn DeltaObserver) -> Result<bool> {
+    fn push(
+        &mut self,
+        event: MessageStreamEvent,
+        observer: &mut dyn DeltaObserver,
+    ) -> Result<bool> {
         if self.failed || self.stopped {
             return Err(invalid("event after failed or stopped stream"));
         }
-        let value: Value = serde_json::from_str(data).map_err(schema_error)?;
-        let kind = value
-            .get("type")
-            .and_then(Value::as_str)
-            .ok_or_else(|| invalid("event requires a type"))?;
-        if kind == "error" {
-            return Err(crate::provider_error::from_json_error(
-                None,
-                value.get("error"),
-                Some("messages_error"),
-                "Messages stream reported a provider error",
-                None,
-                None,
-            ));
-        }
-        // Anthropic specifies forward-compatible unknown event handling.
-        if !matches!(
-            kind,
-            "message_start"
-                | "message_delta"
-                | "message_stop"
-                | "content_block_start"
-                | "content_block_delta"
-                | "content_block_stop"
-                | "ping"
-        ) {
-            return Ok(false);
-        }
-        let raw_usage = match kind {
-            "message_start" => value.pointer("/message/usage"),
-            "message_delta" => value.get("usage"),
-            _ => None,
-        }
-        .map(crate::usage::sanitized_provider_usage);
-        let event: MessageStreamEvent = serde_json::from_value(value).map_err(schema_error)?;
         match event {
             MessageStreamEvent::MessageStart { message } => {
                 if self.started
@@ -97,7 +65,8 @@ impl MessagesAccumulator {
                     return Err(invalid("invalid or repeated message_start"));
                 }
                 self.started = true;
-                self.observe_usage(raw_usage, observer)?;
+                let usage = self.usage.start(message.usage)?;
+                observer.on_usage(usage, &self.usage.raw());
             }
             MessageStreamEvent::ContentBlockStart {
                 content_block,
@@ -112,9 +81,9 @@ impl MessagesAccumulator {
             }
             MessageStreamEvent::ContentBlockStop { index } => {
                 self.require_content_phase()?;
-                self.close_block(index, observer)?;
+                self.close_block(index)?;
             }
-            MessageStreamEvent::MessageDelta { delta, .. } => {
+            MessageStreamEvent::MessageDelta { delta, usage } => {
                 if !self.started {
                     return Err(invalid("message_delta before message_start"));
                 }
@@ -125,7 +94,8 @@ impl MessagesAccumulator {
                     }
                     self.terminal = Some(reason);
                 }
-                self.observe_usage(raw_usage, observer)?;
+                let usage = self.usage.delta(usage)?;
+                observer.on_usage(usage, &self.usage.raw());
             }
             MessageStreamEvent::MessageStop => {
                 let reason = self
@@ -136,6 +106,21 @@ impl MessagesAccumulator {
                 }
                 if reason == FinishReason::ToolCalls && self.tool_ids.is_empty() {
                     return Err(invalid("tool_use stop reason without a tool call"));
+                }
+                if reason == FinishReason::Stop && !self.tool_ids.is_empty() {
+                    return Err(invalid("tool blocks require a tool_use stop reason"));
+                }
+                if reason == FinishReason::ToolCalls {
+                    for (index, block) in self.blocks.iter().enumerate() {
+                        if let ContentBlock::ToolUse { id, name, input } = &block.content {
+                            observer.on_event(ModelStreamEvent::ToolCallCompleted {
+                                index,
+                                id: id.clone(),
+                                name: name.clone(),
+                                arguments: input.clone(),
+                            });
+                        }
+                    }
                 }
                 self.stopped = true;
                 observer.on_event(ModelStreamEvent::Finished {
@@ -155,28 +140,14 @@ impl MessagesAccumulator {
         Ok(())
     }
 
-    fn observe_usage(
-        &mut self,
-        raw: Option<Value>,
-        observer: &mut dyn DeltaObserver,
-    ) -> Result<()> {
-        let usage = self
-            .usage
-            .apply(raw.ok_or_else(|| invalid("missing usage snapshot"))?)?;
-        observer.on_usage(usage, &self.usage.raw());
-        Ok(())
-    }
-
     fn start_block(
         &mut self,
         index: usize,
         content: ContentBlock,
         observer: &mut dyn DeltaObserver,
     ) -> Result<()> {
-        if index != self.blocks.len() || self.blocks.iter().any(|block| !block.closed) {
-            return Err(invalid(
-                "invalid content block start index or overlapping blocks",
-            ));
+        if index != self.blocks.len() {
+            return Err(invalid("invalid content block start index"));
         }
         match &content {
             ContentBlock::Text { text, .. } => {
@@ -264,25 +235,19 @@ impl MessagesAccumulator {
         Ok(())
     }
 
-    fn close_block(&mut self, index: usize, observer: &mut dyn DeltaObserver) -> Result<()> {
+    fn close_block(&mut self, index: usize) -> Result<()> {
         let block = self
             .blocks
             .get_mut(index)
             .filter(|block| !block.closed)
             .ok_or_else(|| invalid("stop for absent or stopped content block"))?;
-        if let ContentBlock::ToolUse { id, name, input } = &mut block.content {
+        if let ContentBlock::ToolUse { input, .. } = &mut block.content {
             if !block.arguments.is_empty() {
                 *input = serde_json::from_str(&block.arguments).map_err(schema_error)?;
             }
             if !input.is_object() {
                 return Err(invalid("tool input must be a JSON object"));
             }
-            observer.on_event(ModelStreamEvent::ToolCallCompleted {
-                index,
-                id: id.clone(),
-                name: name.clone(),
-                arguments: input.clone(),
-            });
         }
         block.closed = true;
         Ok(())
@@ -290,8 +255,15 @@ impl MessagesAccumulator {
 
     /// Require an explicit terminal. Incomplete tools never become executable.
     pub fn finish(self) -> Result<Response> {
-        if self.failed || !self.stopped {
-            return Err(invalid("stream ended without an accepted message_stop"));
+        if self.failed {
+            return Err(invalid("stream previously failed validation"));
+        }
+        if !self.stopped {
+            return Err(CoreError::provider(
+                None,
+                Some("response_stream_incomplete".into()),
+                "Messages stream ended without an accepted message_stop",
+            ));
         }
         let mut items = Vec::with_capacity(self.blocks.len());
         for block in self.blocks {
@@ -309,7 +281,9 @@ impl MessagesAccumulator {
                     signature: (!signature.is_empty()).then_some(signature),
                     responses_replay: None,
                 },
-                ContentBlock::ToolUse { id, name, input } if block.closed => {
+                ContentBlock::ToolUse { id, name, input }
+                    if block.closed && self.terminal == Some(FinishReason::ToolCalls) =>
+                {
                     ResponseItem::FunctionCall {
                         call_id: id,
                         name,

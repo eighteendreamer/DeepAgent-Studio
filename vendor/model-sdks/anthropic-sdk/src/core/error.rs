@@ -113,6 +113,17 @@ pub enum ApiError {
 
     #[error("SDK error: {0}")]
     Sdk(String),
+
+    /// A provider error received after successful streaming HTTP headers.
+    /// Local E10 extension: retain classification without treating it as I/O.
+    #[error("streaming API error")]
+    Stream {
+        error_type: Option<String>,
+        message: Option<String>,
+    },
+
+    #[error("invalid stream UTF-8 (incomplete: {incomplete})")]
+    InvalidUtf8 { incomplete: bool },
 }
 
 /// TS export-name compatibility alias for `AnthropicError`.

@@ -1,9 +1,6 @@
 //! Messages wire fixtures exercise the existing neutral result/observer boundary.
 use deepagent_models::messages::MessagesAccumulator;
-use deepagent_models::{
-    classify_model_error, DeltaObserver, FinishReason, ModelFailureKind, ModelStreamEvent,
-    ResponseItem, Usage,
-};
+use deepagent_models::{DeltaObserver, FinishReason, ModelStreamEvent, ResponseItem, Usage};
 use serde_json::{json, Value};
 
 #[derive(Default)]
@@ -27,7 +24,7 @@ fn start() -> Value {
         "id":"msg-fixture","type":"message","role":"assistant","model":"fixture-model",
         "content":[],"stop_reason":null,"stop_sequence":null,
         "usage":{"input_tokens":11,"output_tokens":0,"cache_read_input_tokens":13,
-            "cache_creation_input_tokens":5}
+            "cache_creation_input_tokens":5,"cache_creation":{"ephemeral_1h_input_tokens":3,"ephemeral_5m_input_tokens":2}}
     }})
 }
 
@@ -48,9 +45,19 @@ fn terminal(reason: &str, usage: Value) -> Value {
         "usage":usage})
 }
 
+// The fixture decodes through the SDK type, matching the HTTP decoder contract.
+fn feed(
+    acc: &mut MessagesAccumulator,
+    value: Value,
+    observer: &mut Observed,
+) -> deepagent_core::Result<bool> {
+    let event = serde_json::from_value(value)
+        .map_err(|_| deepagent_core::CoreError::invalid("invalid SDK fixture schema"))?;
+    acc.push_event(event, observer)
+}
+
 fn push(acc: &mut MessagesAccumulator, observer: &mut Observed, event: Value) -> bool {
-    acc.push_sse_data_observed(&event.to_string(), observer)
-        .unwrap()
+    feed(acc, event, observer).unwrap()
 }
 
 fn text_events() -> Vec<Value> {
@@ -142,7 +149,7 @@ fn text_thinking_signature_and_parallel_tools_keep_their_order_and_identity() {
         Some(Usage {
             prompt_tokens: 29,
             completion_tokens: 7,
-            reasoning_tokens: 3,
+            reasoning_tokens: 0,
             total_tokens: 36,
             prompt_cache_hit_tokens: 13,
             prompt_cache_miss_tokens: 16
@@ -170,6 +177,66 @@ fn text_thinking_signature_and_parallel_tools_keep_their_order_and_identity() {
             .filter(|event| matches!(event, ModelStreamEvent::Finished { .. }))
             .count(),
         1
+    );
+}
+
+#[test]
+fn interleaved_block_deltas_keep_indices_and_commit_tools_in_start_order() {
+    let mut acc = MessagesAccumulator::new();
+    let mut seen = Observed::default();
+    for event in [
+        start(),
+        block(0, json!({"type":"thinking","thinking":""})),
+        block(1, json!({"type":"text","text":""})),
+        block(
+            2,
+            json!({"type":"tool_use","id":"a","name":"read_file","input":{}}),
+        ),
+        block(
+            3,
+            json!({"type":"tool_use","id":"b","name":"list_directory","input":{}}),
+        ),
+        delta(
+            2,
+            json!({"type":"input_json_delta","partial_json":"{\"path\":"}),
+        ),
+        delta(0, json!({"type":"thinking_delta","thinking":"thought"})),
+        delta(3, json!({"type":"input_json_delta","partial_json":"{}"})),
+        delta(1, json!({"type":"text_delta","text":"answer"})),
+        delta(0, json!({"type":"signature_delta","signature":"sig"})),
+        close(3),
+        delta(
+            2,
+            json!({"type":"input_json_delta","partial_json":"\"a.txt\"}"}),
+        ),
+        close(2),
+        close(1),
+        close(0),
+        terminal("tool_use", json!({"output_tokens":7})),
+    ] {
+        push(&mut acc, &mut seen, event);
+    }
+    assert!(!seen
+        .events
+        .iter()
+        .any(|event| matches!(event, ModelStreamEvent::ToolCallCompleted { .. })));
+    push(&mut acc, &mut seen, json!({"type":"message_stop"}));
+    let ids: Vec<_> = seen
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            ModelStreamEvent::ToolCallCompleted { id, .. } => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ids, ["a", "b"]);
+    let result = acc.finish().unwrap();
+    assert_eq!(result.output_text_projection(), "answer");
+    assert!(
+        matches!(&result.output_items[0],ResponseItem::Reasoning{signature:Some(signature),..} if signature=="sig")
+    );
+    assert!(
+        matches!(&result.output_items[2],ResponseItem::FunctionCall{arguments,..} if arguments==r#"{"path":"a.txt"}"#)
     );
 }
 
@@ -205,37 +272,6 @@ fn usage_snapshots_replace_counters_and_preserve_omitted_cache_counts() {
         response.raw_usage.unwrap()["cache_creation"]["ephemeral_1h_input_tokens"],
         3
     );
-}
-
-#[test]
-fn overload_keeps_latest_usage_and_uses_the_shared_redacted_provider_error() {
-    let mut acc = MessagesAccumulator::new();
-    let mut seen = Observed::default();
-    push(&mut acc, &mut seen, start());
-    push(
-        &mut acc,
-        &mut seen,
-        terminal("end_turn", json!({"output_tokens":7})),
-    );
-    let error = acc
-        .push_sse_data_observed(
-            &json!({"type":"error","error":{
-                "type":"overloaded_error","message":"Busy Bearer private-canary sk-private-canary"
-            }})
-            .to_string(),
-            &mut seen,
-        )
-        .unwrap_err();
-    let kind = classify_model_error(&error);
-    assert_eq!(kind, ModelFailureKind::Overloaded);
-    assert!(!kind.retryable());
-    assert!(!error.to_string().contains("private-canary"));
-    assert_eq!(seen.usage.last().unwrap().0.completion_tokens, 7);
-    assert!(!seen
-        .events
-        .iter()
-        .any(|event| matches!(event, ModelStreamEvent::Finished { .. })));
-    assert!(acc.finish().is_err());
 }
 
 #[test]
@@ -275,12 +311,17 @@ fn every_truncated_prefix_is_rejected_even_after_a_stop_reason() {
         for event in &events[..length] {
             push(&mut acc, &mut seen, event.clone());
         }
-        assert!(acc.finish().is_err(), "accepted prefix length {length}");
+        let error = acc.finish().unwrap_err();
+        assert_eq!(
+            deepagent_models::classify_model_error(&error),
+            deepagent_models::ModelFailureKind::Transport,
+            "prefix length {length}"
+        );
     }
 }
 
 #[test]
-fn refusal_is_a_typed_failure_and_unknown_events_do_not_drop_text() {
+fn refusal_and_stop_reasons_keep_the_typed_result() {
     for (stop, reason) in [
         ("end_turn", FinishReason::Stop),
         ("stop_sequence", FinishReason::Stop),
@@ -290,7 +331,6 @@ fn refusal_is_a_typed_failure_and_unknown_events_do_not_drop_text() {
         let mut seen = Observed::default();
         for event in text_events().into_iter().take(4).chain([
             json!({"type":"ping"}),
-            json!({"type":"future_event","unknown":"private-canary"}),
             terminal(stop, json!({"output_tokens":7})),
             json!({"type":"message_stop"}),
         ]) {
@@ -361,7 +401,7 @@ fn invalid_lifecycle_or_block_identity_poisons_the_result() {
         let mut seen = Observed::default();
         let mut failed = false;
         for event in events {
-            if let Err(error) = acc.push_sse_data_observed(&event.to_string(), &mut seen) {
+            if let Err(error) = feed(&mut acc, event, &mut seen) {
                 assert!(!error.to_string().contains("private-canary"));
                 failed = true;
                 break;
@@ -397,9 +437,7 @@ fn malformed_tool_arguments_never_reach_the_execution_observer() {
             &mut seen,
             delta(0, json!({"type":"input_json_delta","partial_json":input})),
         );
-        let error = acc
-            .push_sse_data_observed(&close(0).to_string(), &mut seen)
-            .unwrap_err();
+        let error = feed(&mut acc, close(0), &mut seen).unwrap_err();
         assert!(!error.to_string().contains("private-canary"));
         assert!(!seen
             .events
@@ -422,16 +460,13 @@ fn invalid_or_overflowing_usage_is_rejected_without_echoing_values() {
             json!(1.5),
             json!("private-canary"),
             json!(u64::MAX),
-            Value::Null,
         ] {
             let mut acc = MessagesAccumulator::new();
             let mut seen = Observed::default();
             push(&mut acc, &mut seen, start());
             let mut usage = json!({"output_tokens":7});
             usage[field] = bad;
-            let error = acc
-                .push_sse_data_observed(&terminal("end_turn", usage).to_string(), &mut seen)
-                .unwrap_err();
+            let error = feed(&mut acc, terminal("end_turn", usage), &mut seen).unwrap_err();
             assert!(!error.to_string().contains("private-canary"));
             assert_eq!(seen.usage.len(), 1);
             assert!(acc.finish().is_err());
@@ -440,14 +475,11 @@ fn invalid_or_overflowing_usage_is_rejected_without_echoing_values() {
     for usage in [
         json!({"output_tokens":u32::MAX}),
         json!({"input_tokens":u32::MAX,"output_tokens":7}),
-        json!({"output_tokens":7,"output_tokens_details":{"thinking_tokens":8}}),
     ] {
         let mut acc = MessagesAccumulator::new();
         let mut seen = Observed::default();
         push(&mut acc, &mut seen, start());
-        assert!(acc
-            .push_sse_data_observed(&terminal("end_turn", usage).to_string(), &mut seen)
-            .is_err());
+        assert!(feed(&mut acc, terminal("end_turn", usage), &mut seen).is_err());
         assert!(acc.finish().is_err());
     }
 }
@@ -459,9 +491,7 @@ fn completed_stream_cannot_emit_a_second_terminal() {
     for event in text_events() {
         push(&mut acc, &mut seen, event);
     }
-    assert!(acc
-        .push_sse_data_observed(r#"{"type":"message_stop"}"#, &mut seen)
-        .is_err());
+    assert!(feed(&mut acc, json!({"type":"message_stop"}), &mut seen).is_err());
     assert_eq!(
         seen.events
             .iter()

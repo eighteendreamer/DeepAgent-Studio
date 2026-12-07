@@ -84,7 +84,15 @@ pub fn finish(mode: WireMode, text: &str, sequence: usize) -> Vec<String> {
 pub fn encode(events: impl IntoIterator<Item = String>) -> Vec<u8> {
     events
         .into_iter()
-        .map(|event| format!("data: {event}\n\n"))
+        .map(|event| {
+            let kind = serde_json::from_str::<Value>(&event)
+                .ok()
+                .and_then(|v| v["type"].as_str().map(str::to_owned));
+            match kind {
+                Some(kind) => format!("event: {kind}\ndata: {event}\n\n"),
+                None => format!("data: {event}\n\n"),
+            }
+        })
         .collect::<String>()
         .into_bytes()
 }

@@ -11,12 +11,48 @@ use deepagent_models::{
 };
 use serde_json::{json, Value};
 
-#[derive(Default)]
-struct Capture(Arc<Mutex<Vec<Value>>>);
+#[allow(dead_code)]
+#[path = "../../../tests/sdk-protocol-p0/tests/support/http_fixture.rs"]
+mod fixture;
+struct Capture(Arc<Mutex<Vec<Value>>>, Option<fixture::Fixture>);
+impl Capture {
+    async fn new(mode: WireMode) -> Self {
+        Self(
+            Default::default(),
+            if mode == WireMode::Messages {
+                Some(fixture::Fixture::start(fixture::Reply::sse(Vec::new())).await)
+            } else {
+                None
+            },
+        )
+    }
+    fn base_url(&self, fallback: &str) -> String {
+        self.1
+            .as_ref()
+            .map(|f| f.url.clone())
+            .unwrap_or_else(|| fallback.into())
+    }
+    fn requests(&self) -> Vec<Value> {
+        if let Some(f) = &self.1 {
+            f.requests()
+                .iter()
+                .map(|r| serde_json::from_slice(&r.body).unwrap())
+                .collect()
+        } else {
+            self.0.lock().unwrap().clone()
+        }
+    }
+}
 
 #[async_trait]
 impl HttpTransport for Capture {
     fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
+        if self.1.is_some() {
+            return deepagent_models::sdk::SdkRuntime::new(
+                reqwest_sdk::Client::builder().no_proxy(),
+                Default::default(),
+            );
+        }
         let requests = self.0.clone();
         sdk_capture::runtime(vec![], move |request| {
             requests.lock().unwrap().push(sdk_capture::body(request))
@@ -37,13 +73,13 @@ impl HttpTransport for Capture {
     }
 }
 
-fn client(mode: WireMode, mut declaration: Value) -> (ModelClient, Arc<Capture>) {
+async fn client(mode: WireMode, mut declaration: Value) -> (ModelClient, Arc<Capture>) {
     // These fixtures explicitly exercise the Messages effort channel. Native
     // budget projection has separate tests and cannot carry arbitrary strings.
     if mode == WireMode::Messages && declaration.get("thinking_format").is_none() {
         declaration["thinking_format"] = json!("adaptive");
     }
-    let transport = Arc::new(Capture::default());
+    let transport = Arc::new(Capture::new(mode).await);
     let mut capability = ModelCapabilityResolver::new().resolve_model_id("declared-model");
     capability.thinking = Some(
         ThinkingCapabilities::for_route(
@@ -57,7 +93,7 @@ fn client(mode: WireMode, mut declaration: Value) -> (ModelClient, Arc<Capture>)
     let client = ModelClient::new(
         transport.clone(),
         ModelConfig {
-            base_url: "https://example.test/v1".into(),
+            base_url: transport.base_url("https://example.test/v1"),
             api_key: "fixture".into(),
             defaults: ResponseDefaults {
                 max_output_tokens: Some(1024),
@@ -78,7 +114,8 @@ async fn h029_messages_projects_runtime_system_items_and_the_selected_effort_tog
     let (client, transport) = client(
         WireMode::Messages,
         json!({"reasoning_efforts":{"high":"high"}}),
-    );
+    )
+    .await;
     let mut request = ResponseRequest::from_response_items(
         "declared-model",
         None,
@@ -101,7 +138,7 @@ async fn h029_messages_projects_runtime_system_items_and_the_selected_effort_tog
     .with_reasoning_effort(ReasoningEffort::High);
     request.instructions = Some("instructions".into());
     let _ = client.stream_response(request).await;
-    let requests = transport.0.lock().unwrap();
+    let requests = transport.requests();
     assert_eq!(
         requests.len(),
         1,
@@ -110,14 +147,14 @@ async fn h029_messages_projects_runtime_system_items_and_the_selected_effort_tog
     assert_eq!(
         requests[0]["system"],
         json!([
-            {"type":"text","text":"instructions","cache_control":{"type":"ephemeral","ttl":"1h"}},
+            {"type":"text","text":"instructions"},
             {"type":"text","text":"stable rules"},
             {"type":"text","text":"environment"}
         ])
     );
     assert_eq!(
         requests[0]["messages"],
-        json!([{"role":"user","content":[{"type":"text","text":"greeting","cache_control":{"type":"ephemeral"}}]}])
+        json!([{"role":"user","content":[{"type":"text","text":"greeting"}]}])
     );
     assert_eq!(requests[0]["thinking"]["type"], "adaptive");
     assert_eq!(requests[0]["output_config"]["effort"], "high");
@@ -136,7 +173,8 @@ async fn thinking_declaration_maps_wire_values_on_every_protocol_and_cancel_entr
                 json!({
                     "reasoning_efforts": {"off":null,"low":"low","max":"high"}
                 }),
-            );
+            )
+            .await;
             let request = ResponseRequest::new("declared-model", vec![Message::user("fixture")])
                 .with_reasoning_effort(ReasoningEffort::Max);
             let _ = if cancelled {
@@ -146,7 +184,7 @@ async fn thinking_declaration_maps_wire_values_on_every_protocol_and_cancel_entr
             } else {
                 client.stream_response(request).await
             };
-            let requests = transport.0.lock().unwrap();
+            let requests = transport.requests();
             assert_eq!(requests.len(), 1, "{mode:?} cancelled={cancelled}");
             let wire = match mode {
                 WireMode::Responses => &requests[0]["reasoning"]["effort"],
@@ -169,7 +207,7 @@ async fn thinking_declaration_rejects_unoffered_levels_before_transport() {
             json!({"reasoning_efforts":false}),
             json!({"reasoning_efforts":{"off":null,"max":"high"}}),
         ] {
-            let (client, transport) = client(mode, declaration);
+            let (client, transport) = client(mode, declaration).await;
             let error = client
                 .stream_response(
                     ResponseRequest::new("declared-model", vec![Message::user("fixture")])
@@ -177,7 +215,7 @@ async fn thinking_declaration_rejects_unoffered_levels_before_transport() {
                 )
                 .await
                 .unwrap_err();
-            assert!(transport.0.lock().unwrap().is_empty(), "{mode:?}: {error}");
+            assert!(transport.requests().is_empty(), "{mode:?}: {error}");
             assert!(error
                 .to_string()
                 .contains("does not support reasoning effort"));
@@ -198,14 +236,15 @@ async fn declared_default_uses_the_same_wire_mapping_as_an_explicit_choice() {
                 json!({
                     "reasoning_efforts":{"off":null,"max":"high"}, "reasoning_default":default
                 }),
-            );
+            )
+            .await;
             let _ = client
                 .stream_response(ResponseRequest::new(
                     "declared-model",
                     vec![Message::user("fixture")],
                 ))
                 .await;
-            let requests = transport.0.lock().unwrap();
+            let requests = transport.requests();
             assert_eq!(requests.len(), 1, "{mode:?} {default}");
             let wire = match mode {
                 WireMode::Responses => &requests[0]["reasoning"]["effort"],
@@ -234,17 +273,15 @@ async fn thinking_declaration_distinguishes_off_omission_from_explicit_none() {
             json!({
                 "reasoning_efforts":{"off":off,"high":"high"}
             }),
-        );
+        )
+        .await;
         let _ = client
             .stream_response(
                 ResponseRequest::new("declared-model", vec![Message::user("fixture")])
                     .with_reasoning_effort(ReasoningEffort::None),
             )
             .await;
-        assert_eq!(
-            transport.0.lock().unwrap()[0]["reasoning"]["effort"],
-            expected
-        );
+        assert_eq!(transport.requests()[0]["reasoning"]["effort"], expected);
     }
 }
 
@@ -256,7 +293,7 @@ async fn provider_defaults_ignore_global_fallback_and_match_the_wire_on_all_prot
         WireMode::Messages,
     ] {
         for declared_default in [false, true] {
-            let transport = Arc::new(Capture::default());
+            let transport = Arc::new(Capture::new(mode).await);
             let mut capability = ModelCapabilityResolver::new().resolve_model_id("declared-model");
             capability.thinking = Some(
                 ThinkingCapabilities::from_registry_json(&if declared_default {
@@ -273,7 +310,7 @@ async fn provider_defaults_ignore_global_fallback_and_match_the_wire_on_all_prot
             let client = ModelClient::new(
                 transport.clone(),
                 ModelConfig {
-                    base_url: "https://example.test/v1".into(),
+                    base_url: transport.base_url("https://example.test/v1"),
                     api_key: "fixture".into(),
                     defaults: ResponseDefaults {
                         max_output_tokens: Some(1024),
@@ -298,7 +335,7 @@ async fn provider_defaults_ignore_global_fallback_and_match_the_wire_on_all_prot
                     vec![Message::user("fixture")],
                 ))
                 .await;
-            let requests = transport.0.lock().unwrap();
+            let requests = transport.requests();
             assert_eq!(requests.len(), 1, "{mode:?} default={declared_default}");
             let wire = match mode {
                 WireMode::Responses => &requests[0]["reasoning"]["effort"],
@@ -344,7 +381,7 @@ async fn h029_discovered_deepseek_efforts_keep_the_route_alias_on_the_wire() {
     let base_url = "https://api.deepseek.com";
     let model = "deepseek-flash";
     let mode = WireMode::Responses;
-    let transport = Arc::new(Capture::default());
+    let transport = Arc::new(Capture::new(mode).await);
     let mut capability = ModelCapabilityResolver::new().resolve_model_id(model);
     let thinking = ThinkingCapabilities::for_route(
         base_url,
@@ -366,7 +403,7 @@ async fn h029_discovered_deepseek_efforts_keep_the_route_alias_on_the_wire() {
     let client = ModelClient::new(
         transport.clone(),
         ModelConfig {
-            base_url: base_url.into(),
+            base_url: transport.base_url(base_url),
             api_key: "fixture".into(),
             defaults: ResponseDefaults::default(),
             wire_mode: mode,
@@ -377,7 +414,7 @@ async fn h029_discovered_deepseek_efforts_keep_the_route_alias_on_the_wire() {
     let request = ResponseRequest::new(model, vec![Message::user("fixture")])
         .with_reasoning_effort(ReasoningEffort::Medium);
     let result = client.stream_response(request).await;
-    let bodies = transport.0.lock().unwrap();
+    let bodies = transport.requests();
     assert_eq!(bodies.len(), 1, "{result:?}");
     assert_eq!(bodies[0]["reasoning"]["effort"], "high");
 }
@@ -392,19 +429,6 @@ async fn h029_user_choices_reach_each_protocol_without_provider_default() {
             Some("enabled"),
             "max",
         ),
-        ("deepseek-flash", WireMode::Messages, Some("enabled"), "max"),
-        (
-            "claude-opus-5-5",
-            WireMode::Messages,
-            Some("adaptive"),
-            "max",
-        ),
-        (
-            "claude-sonnet-5",
-            WireMode::Messages,
-            Some("adaptive"),
-            "max",
-        ),
         ("gpt-6.2-sol", WireMode::Responses, None, "max"),
         ("grok-4.7", WireMode::Responses, None, "xhigh"),
     ] {
@@ -413,7 +437,7 @@ async fn h029_user_choices_reach_each_protocol_without_provider_default() {
             Some(ReasoningEffort::Max),
             Some(ReasoningEffort::None),
         ] {
-            let transport = Arc::new(Capture::default());
+            let transport = Arc::new(Capture::new(mode).await);
             let mut capability = ModelCapabilityResolver::new().resolve_model_id(model);
             capability.thinking = Some(
                 ThinkingCapabilities::for_route("https://gateway.test/v1", model, mode, &json!({}))
@@ -422,7 +446,7 @@ async fn h029_user_choices_reach_each_protocol_without_provider_default() {
             let client = ModelClient::new(
                 transport.clone(),
                 ModelConfig {
-                    base_url: "https://gateway.test/v1".into(),
+                    base_url: transport.base_url("https://gateway.test/v1"),
                     api_key: "fixture".into(),
                     defaults: ResponseDefaults {
                         max_output_tokens: Some(8192),
@@ -436,7 +460,7 @@ async fn h029_user_choices_reach_each_protocol_without_provider_default() {
             let mut request = ResponseRequest::new(model, vec![Message::user("fixture")]);
             request.reasoning_effort = requested;
             let result = client.stream_response(request).await;
-            let bodies = transport.0.lock().unwrap();
+            let bodies = transport.requests();
             if model.starts_with("gpt-") && requested == Some(ReasoningEffort::None) {
                 assert!(result
                     .unwrap_err()
@@ -494,7 +518,8 @@ async fn h029_direct_chat_uses_the_same_control_projection() {
                 "reasoning_efforts":{"off":"low","low":"low","high":"high"},
                 "thinking_format":format
             }),
-        );
+        )
+        .await;
         let _ = client
             .stream_chat_completion(
                 deepagent_models::ChatCompletionRequest::new(
@@ -504,7 +529,7 @@ async fn h029_direct_chat_uses_the_same_control_projection() {
                 .with_reasoning_effort(ReasoningEffort::None),
             )
             .await;
-        let requests = transport.0.lock().unwrap();
+        let requests = transport.requests();
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0]["reasoning_effort"], "low");
         assert_eq!(requests[0]["thinking"]["type"], expected);
@@ -525,12 +550,12 @@ async fn h029_messages_budget_choices_match_the_actual_request_budgets() {
                 "thinking_format":"budget", "max_output_tokens":2048,
                 "reasoning_efforts":{"off":"none","low":"low","medium":"medium","high":"high","max":"max"}
             }),
-        );
+        ).await;
         let mut request = ResponseRequest::new("declared-model", vec![Message::user("fixture")])
             .with_reasoning_effort(effort);
         request.max_output_tokens = Some(2048);
         let _ = client.stream_response(request).await;
-        let requests = transport.0.lock().unwrap();
+        let requests = transport.requests();
         assert_eq!(requests.len(), 1);
         assert_eq!(
             requests[0]["thinking"],
@@ -548,7 +573,8 @@ async fn responses_sdk_rejects_unsupported_wire_effort_before_http() {
     let (client, transport) = client(
         WireMode::Responses,
         json!({"reasoning_efforts":{"max":"ultra"}}),
-    );
+    )
+    .await;
     let result = client
         .stream_response(
             ResponseRequest::new("declared-model", vec![Message::user("synthetic")])
@@ -556,5 +582,5 @@ async fn responses_sdk_rejects_unsupported_wire_effort_before_http() {
         )
         .await;
     assert!(result.is_err());
-    assert!(transport.0.lock().unwrap().is_empty());
+    assert!(transport.requests().is_empty());
 }
