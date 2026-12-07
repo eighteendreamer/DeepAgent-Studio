@@ -1,9 +1,7 @@
 #![cfg(feature = "http")]
 //! Opt-in, synthetic-only remote matrix. Credentials are read only from env.
-use async_trait::async_trait;
 use deepagent_core::{message::MessageAttachment, Result};
 use deepagent_models::{
-    transport::{EventSink, HttpTransport, TransportRequest},
     ModelClient, ModelConfig, ReasoningEffort, ReqwestTransport, Response, ResponseItem,
     ResponseRequest, ToolSchema, WireMode,
 };
@@ -11,64 +9,10 @@ use serde_json::{json, Value};
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc,
     },
     time::{Duration, Instant},
 };
-
-struct AuditTransport {
-    inner: ReqwestTransport,
-    calls: Mutex<Vec<Value>>,
-}
-
-fn count_field(value: &Value, key: &str) -> usize {
-    match value {
-        Value::Object(fields) => {
-            usize::from(fields.get(key).is_some_and(|value| !value.is_null()))
-                + fields
-                    .values()
-                    .map(|value| count_field(value, key))
-                    .sum::<usize>()
-        }
-        Value::Array(values) => values.iter().map(|value| count_field(value, key)).sum(),
-        _ => 0,
-    }
-}
-
-impl AuditTransport {
-    fn record(&self, request: &TransportRequest) {
-        let body: Value = serde_json::from_str(&request.body).unwrap();
-        // Whitelist only: no key, prompts, image payloads or complete responses.
-        self.calls.lock().unwrap().push(json!({
-            "url": request.url, "model": body["model"], "stream": body["stream"],
-            "reasoning": body["reasoning"], "reasoning_effort": body["reasoning_effort"],
-            "thinking": body["thinking"], "output_config": body["output_config"],
-            "max_tokens": body["max_tokens"], "max_output_tokens": body["max_output_tokens"],
-            "max_completion_tokens": body["max_completion_tokens"],
-            "body_bytes": request.body.len(),
-            "signature_fields":count_field(&body,"signature"),
-            "encrypted_content_fields":count_field(&body,"encrypted_content"),
-            "tool_choice":body["tool_choice"],"tools":body["tools"]
-        }));
-    }
-}
-
-#[async_trait]
-impl HttpTransport for AuditTransport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        self.record(&request);
-        self.inner.stream(request, sink).await
-    }
-    async fn stream_cancelled(
-        &self,
-        request: TransportRequest,
-        sink: &mut dyn EventSink,
-        cancel: Arc<AtomicBool>,
-    ) -> Result<()> {
-        self.record(&request);
-        self.inner.stream_cancelled(request, sink, cancel).await
-    }
-}
 
 fn request(model: &str, text: &str) -> ResponseRequest {
     ResponseRequest::with_instructions_and_user_input(model, "Follow the synthetic acceptance instruction exactly. Use no tools unless explicitly requested.", text)
@@ -91,7 +35,7 @@ fn checked(response: Response, expected: &str) -> Result<Response> {
 }
 
 fn client(
-    transport: Arc<AuditTransport>,
+    transport: Arc<ReqwestTransport>,
     key: &str,
     base: &str,
     mode: WireMode,
@@ -334,10 +278,7 @@ async fn live_three_protocol_behavior_matrix() {
             continue;
         }
         let model = selected_model.as_deref().unwrap_or(model);
-        let transport = Arc::new(AuditTransport {
-            inner: ReqwestTransport::new(),
-            calls: Mutex::new(vec![]),
-        });
+        let transport = Arc::new(ReqwestTransport::new());
         let client = client(transport.clone(), &key, &base, mode, model);
         for case in [
             "text",
@@ -359,7 +300,7 @@ async fn live_three_protocol_behavior_matrix() {
             let result =
                 tokio::time::timeout(Duration::from_secs(100), scenario(&client, model, case))
                     .await;
-            let (mut passed, mut details) = match result {
+            let (passed, details) = match result {
                 Ok(Ok(value)) => (true, value),
                 Ok(Err(error)) => (
                     false,
@@ -367,34 +308,10 @@ async fn live_three_protocol_behavior_matrix() {
                 ),
                 Err(_) => (false, json!({"error":"acceptance_case_timeout_100s"})),
             };
-            let calls = std::mem::take(&mut *transport.calls.lock().unwrap());
-            if passed && case.starts_with("thinking_") {
-                let expected = match case {
-                    "thinking_off" if mode == WireMode::Messages => None,
-                    "thinking_off" => Some("none"),
-                    "thinking_low" => Some("low"),
-                    "thinking_medium" => Some("medium"),
-                    "thinking_max" if mode != WireMode::Messages => Some("max"),
-                    _ => Some("high"),
-                };
-                let matches = !calls.is_empty()
-                    && calls.iter().all(|call| {
-                        call["reasoning"]["effort"]
-                            .as_str()
-                            .or_else(|| call["reasoning_effort"].as_str())
-                            .or_else(|| call["output_config"]["effort"].as_str())
-                            == expected
-                            && (case != "thinking_off"
-                                || mode != WireMode::Messages
-                                || call["thinking"]["type"] == "disabled")
-                    });
-                if !matches {
-                    passed = false;
-                    details["error"] = json!("acceptance_outbound_thinking_mismatch");
-                }
-                details["expected_wire_effort"] = json!(expected);
-            }
-            let row = json!({"protocol":format!("{mode:?}"),"model":model,"case":case,"passed":passed,"elapsed_ms":start.elapsed().as_millis(),"calls":calls,"details":details});
+            // Old HttpTransport::stream cannot observe SDK HTTP requests. Exact
+            // outbound types/parameters are asserted by SDK loopback HTTP fixtures;
+            // this remote matrix verifies actual provider outcomes instead.
+            let row = json!({"protocol":format!("{mode:?}"),"model":model,"case":case,"passed":passed,"elapsed_ms":start.elapsed().as_millis(),"details":details});
             println!(
                 "{}",
                 json!({"protocol":row["protocol"],"case":case,"passed":passed,"elapsed_ms":row["elapsed_ms"]})
@@ -440,10 +357,7 @@ async fn live_cross_protocol_history_matrix() {
             "claude-sonnet-4-6",
         ),
     ] {
-        let transport = Arc::new(AuditTransport {
-            inner: ReqwestTransport::new(),
-            calls: Mutex::new(vec![]),
-        });
+        let transport = Arc::new(ReqwestTransport::new());
         let source = client(transport.clone(), &key, &base, source_mode, source_model);
         let target = client(transport.clone(), &key, &base, target_mode, target_model);
         let start = Instant::now();
@@ -479,8 +393,7 @@ async fn live_cross_protocol_history_matrix() {
         report.push(
             json!({"source":format!("{source_mode:?}"),"target":format!("{target_mode:?}"),
             "source_model":source_model,"target_model":target_model,"passed":passed,
-            "elapsed_ms":start.elapsed().as_millis(),"details":details,
-            "calls":std::mem::take(&mut *transport.calls.lock().unwrap())}),
+            "elapsed_ms":start.elapsed().as_millis(),"details":details}),
         );
     }
     if let Ok(path) = std::env::var("DEEPAGENT_ACCEPTANCE_REPORT") {

@@ -18,14 +18,16 @@ async fn h30_real_http_uses_event_boundaries_for_all_protocols_and_dispatch_entr
                 for cancel_aware in [false, true] {
                     let mut wire = format!("\u{feff}: heartbeat{newline}");
                     for payload in &payloads {
-                        let payload = if multiline {
-                            payload.replacen(':', &format!(":{newline}data: "), 1)
-                        } else {
-                            payload.clone()
-                        };
-                        wire.push_str(&format!(
-                            "event: message{newline}data: {payload}{newline}{newline}"
-                        ));
+                        // Keep each protocol's event name: Messages SDK dispatches
+                        // on the SSE event, not just the JSON payload's type.
+                        let mut frame =
+                            String::from_utf8(fixture::protocol::encode([payload.clone()]))
+                                .unwrap();
+                        if multiline {
+                            frame =
+                                frame.replacen(payload, &payload.replacen(':', ":\ndata: ", 1), 1);
+                        }
+                        wire.push_str(&frame.replace('\n', newline));
                     }
                     // Every byte gets its own HTTP chunk, including UTF-8 and CRLF splits.
                     let server =

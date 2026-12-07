@@ -79,6 +79,57 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         db.clone(),
         Arc::new(ReadOnlyKeychain(KeychainStore::new(KEYCHAIN_SERVICE))),
     ));
+    // Opt-in acceptance runner: the credential stays in process/child environment,
+    // never stdout, arguments or a plaintext file. The live registry is untouched.
+    if let Some(executable) = argument("--matrix-executable=") {
+        let executable = std::path::PathBuf::from(executable).canonicalize()?;
+        let target_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(std::path::Path::parent)
+            .ok_or("workspace root missing")?
+            .join("target")
+            .canonicalize()?;
+        if !executable.starts_with(target_root)
+            || !executable.is_file()
+            || !executable.file_stem().is_some_and(|name| {
+                name.to_string_lossy()
+                    .starts_with("live_protocol_acceptance")
+            })
+        {
+            return Err(
+                "matrix executable must be a workspace-built live_protocol_acceptance target"
+                    .into(),
+            );
+        }
+        let protocol = argument("--matrix-protocol=").ok_or("matrix protocol required")?;
+        if !["Responses", "ChatCompletions", "Messages"].contains(&protocol.as_str()) {
+            return Err("unsupported matrix protocol".into());
+        }
+        let provider = db
+            .list_harness_providers()?
+            .into_iter()
+            .find(|provider| provider.id == route.provider_id)
+            .ok_or("provider missing")?;
+        let key = secrets
+            .get(&provider.api_key_ref)?
+            .filter(|key| !key.is_empty())
+            .ok_or("selected provider has no stored credential")?;
+        let status = std::process::Command::new(executable)
+            .args([
+                "live_three_protocol_behavior_matrix",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("DEEPAGENT_ACCEPTANCE_API_KEY", key)
+            .env("DEEPAGENT_ACCEPTANCE_BASE_URL", &route.base_url)
+            .env("DEEPAGENT_ACCEPTANCE_MODEL", &route.model_name)
+            .env("DEEPAGENT_ACCEPTANCE_PROTOCOL", protocol)
+            .status()?;
+        if !status.success() {
+            return Err("live matrix failed; inspect sanitized report".into());
+        }
+        return Ok(());
+    }
     let settings = SettingsService::new(db, transport.clone(), secrets);
     let (client, model, _) = build_chat_model_client(&settings, transport)?;
     const PROMPT: &str = "Synthetic SDK connectivity test. Reply with SDK_P1_OK. Do not use tools.";
