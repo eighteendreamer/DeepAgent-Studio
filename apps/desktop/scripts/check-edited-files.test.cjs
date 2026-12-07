@@ -1,0 +1,89 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+const root = path.resolve(__dirname, '..');
+const cache = new Map();
+function load(relative) {
+  if (cache.has(relative)) return cache.get(relative);
+  const module = { exports: {} };
+  const code = ts.transpileModule(fs.readFileSync(path.join(root, relative), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  new Function('module', 'exports', 'require', code)(module, module.exports, name => {
+    if (!name.startsWith('.')) return require(name);
+    if (name.endsWith('.css')) return {};
+    const base = path.join(path.dirname(relative), name);
+    return load([base + '.ts', base + '.tsx'].find(file => fs.existsSync(path.join(root, file))));
+  });
+  cache.set(relative, module.exports);
+  return module.exports;
+}
+const { chatMessagesToBlocks } = load('src/components/chat-timeline/chatMessageMapper.ts');
+const { groupTurns } = load('src/components/chat-timeline/groupTurns.ts');
+const { collectComposerActivity } = load('src/components/composerActivityData.ts');
+const write = (id, path, added, removed, status = 'ok') => ({
+  call_id: id, name: 'write_file', toolKind: 'file_change', filePath: path,
+  status, output: { path, lines_added: added, lines_removed: removed },
+});
+const assistant = (tools, text = 'Saved') => ({ role: 'assistant', content: text,
+  parts: [...tools.map(tool => ({ kind: 'tool', tool })), ...(text ? [{ kind: 'text', text }] : [])] });
+const summarize = messages => groupTurns(chatMessagesToBlocks(messages)).at(-1).editedFiles;
+
+test('successful persisted tool receipts restore the summary without terminal edited_files', () => {
+  const messages = [{ role: 'user', content: 'write' }, assistant([
+    write('a', 'src/a.ts', 3, 1), write('b', 'src/a.ts', 2, 0),
+    write('failed', 'bad.ts', 99, 99, 'error'), write('draft', 'draft.ts', 99, 99, 'running'),
+  ])];
+  const expected = [{ path: 'src/a.ts', lines_added: 5, lines_removed: 1 }];
+  assert.deepEqual(summarize(messages), expected);
+  assert.deepEqual(summarize(JSON.parse(JSON.stringify(messages))), expected);
+  assert.deepEqual(collectComposerActivity(messages).editedFiles, expected);
+});
+
+test('tool-only, failed and cancelled turns retain confirmed edits without metrics or final text', () => {
+  for (const phase of ['working', 'settled']) {
+    const messages = [{ role: 'user', content: 'write' }, {
+      ...assistant([write('saved', 'a.txt', 1, 0)], ''), turn: { id: 'run', phase, generation: 0 },
+    }];
+    assert.equal(summarize(messages)[0].path, 'a.txt');
+  }
+});
+
+test('new turns never inherit changes, terminal totals do not double-count receipts', () => {
+  const old = assistant([write('a', 'a.txt', 1, 0)]);
+  const files = [{ path: 'a.txt', lines_added: 1, lines_removed: 0 }];
+  assert.deepEqual(summarize([{ ...old, editedFiles: files }]), files);
+  const next = [old, { role: 'user', content: 'next' }, assistant([], 'No edits')];
+  assert.equal(summarize(next)?.length ?? 0, 0);
+  assert.deepEqual(collectComposerActivity(next).editedFiles, []);
+});
+
+test('footer renders a change-only turn and the existing summary uses filenames', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { TurnFooter } = load('src/components/chat-timeline/TurnFooter.tsx');
+  const files = [{ path: 'deep/nested/a.txt', lines_added: 1, lines_removed: 0 }];
+  const html = renderToStaticMarkup(React.createElement(TurnFooter, { answer: '', readOnly: true, editedFiles: files }));
+  assert.match(html, /已编辑/);
+  assert.match(html, /a\.txt/);
+});
+
+test('multi-file summary keeps three rows and exposes the remaining file count', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { EditedFilesList } = load('src/components/chat-timeline/EditedFilesList.tsx');
+  const files = Array.from({ length: 5 }, (_, i) => ({ path: `src/file-${i}.rs`, lines_added: 1, lines_removed: 0 }));
+  const html = renderToStaticMarkup(React.createElement(EditedFilesList, { files, onOpenChanges() {} }));
+  assert.equal((html.match(/<li>/g) ?? []).length, 3);
+  assert.match(html, /再显示 2 个文件/);
+  assert.match(html, /查看变更/);
+  assert.doesNotMatch(html, /file-3\.rs|file-4\.rs/);
+});
+
+test('reads and receipts without counts never fabricate zero-line edits', () => {
+  const tools = [write('a', 'a.txt', 1, 0), { ...write('read', 'read.txt', 99, 99), name: 'read_file', toolKind: 'file_read' },
+    { ...write('unknown', 'unknown.txt', 1, 0), output: { path: 'unknown.txt' } }];
+  assert.deepEqual(summarize([assistant(tools)]), [{ path: 'a.txt', lines_added: 1, lines_removed: 0 }]);
+});

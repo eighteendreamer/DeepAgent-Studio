@@ -12,8 +12,9 @@ import {
 } from "lucide-react";
 import type { EditedFile } from "../../types";
 import { HoverInfo } from "../ui/HoverInfo";
+import { Button } from "../shadcn/button";
 
-const COLLAPSED_ROWS = 4;
+const COLLAPSED_ROWS = 3;
 
 function getFileIcon(path: string): LucideIcon {
   const ext = path.split(".").pop()?.toLowerCase();
@@ -87,7 +88,7 @@ function Counts({
   );
 }
 
-export function EditedFilesList({ files }: { files: EditedFile[] }) {
+export function EditedFilesList({ files, onOpenChanges }: { files: EditedFile[]; onOpenChanges?: () => void }) {
   const [expanded, setExpanded] = useState(false);
 
   if (!files || files.length === 0) return null;
@@ -103,7 +104,7 @@ export function EditedFilesList({ files }: { files: EditedFile[] }) {
   return (
     <div className="mt-3 flex flex-col overflow-hidden rounded-lg border border-[var(--theme-border)]">
       {/* Header */}
-      <div className="flex h-[52px] items-center gap-2.5 bg-[var(--theme-elevated,var(--theme-bg))] px-3">
+      <div className="flex min-h-[52px] items-center gap-2.5 bg-[var(--theme-elevated,var(--theme-bg))] px-3 py-2">
         <span className="grid h-9 w-9 flex-none place-items-center rounded-[8px] border border-[var(--theme-border)] bg-[var(--theme-bg)]">
           <SingleIcon size={18} className="text-[var(--theme-text-secondary)]" />
         </span>
@@ -117,6 +118,7 @@ export function EditedFilesList({ files }: { files: EditedFile[] }) {
             <Counts added={totalAdded} deleted={totalDeleted} />
           </span>
         </span>
+        {onOpenChanges && <Button variant="outline" size="sm" className="h-7 shrink-0 px-2 text-xs" onClick={onOpenChanges}>查看变更</Button>}
       </div>
 
       {/* File list (multi-file only) */}
@@ -133,8 +135,9 @@ export function EditedFilesList({ files }: { files: EditedFile[] }) {
                         size={14}
                         className="flex-none opacity-60"
                       />
-                      <span className="truncate font-mono">
-                        {file.path}
+                      <span className="flex min-w-0 font-mono">
+                        <span className="truncate">{file.path.slice(0, -basename(file.path).length)}</span>
+                        <span className="max-w-full shrink-0 truncate text-text-base">{basename(file.path)}</span>
                       </span>
                     </span>
                     <span className="flex-none">
@@ -153,22 +156,23 @@ export function EditedFilesList({ files }: { files: EditedFile[] }) {
 
       {/* Fold toggle */}
       {foldable && (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
           className="flex w-full items-center justify-start gap-1 border-t border-[var(--theme-border)] px-3 py-2.5 text-left text-[12px] leading-[18px] text-[var(--theme-text-secondary)] transition-colors hover:bg-[var(--theme-hover,rgba(0,0,0,0.04))]"
         >
           <span>
             {expanded
               ? "收起"
-              : `显示全部 ${files.length} 个文件`}
+              : `再显示 ${files.length - COLLAPSED_ROWS} 个文件`}
           </span>
           {expanded ? (
             <ChevronUp size={14} />
           ) : (
             <ChevronDown size={14} />
           )}
-        </button>
+        </Button>
       )}
     </div>
   );

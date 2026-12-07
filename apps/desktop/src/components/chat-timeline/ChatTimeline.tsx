@@ -29,6 +29,7 @@ export function ChatTimeline({
   busy,
   onResend,
   onOpenUrl,
+  onOpenChanges,
   scrollContainer,
   railHost,
   navigateTo,
@@ -39,6 +40,7 @@ export function ChatTimeline({
   busy: boolean;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
+  onOpenChanges?: (runId: string) => void;
   scrollContainer?: HTMLDivElement | null;
   railHost?: HTMLDivElement | null;
   navigateTo?: NavigateTimeline;
@@ -57,6 +59,7 @@ export function ChatTimeline({
       busy={busy}
       onResend={onResend}
       onOpenUrl={onOpenUrl}
+      onOpenChanges={onOpenChanges}
       scrollContainer={scrollContainer}
       railHost={railHost}
       navigateTo={navigateTo}
@@ -71,6 +74,7 @@ function MeasuredChatTimeline({
   busy,
   onResend,
   onOpenUrl,
+  onOpenChanges,
   scrollContainer,
   railHost,
   navigateTo,
@@ -81,6 +85,7 @@ function MeasuredChatTimeline({
   busy: boolean;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
+  onOpenChanges?: (runId: string) => void;
   scrollContainer?: HTMLDivElement | null;
   railHost?: HTMLDivElement | null;
   navigateTo?: NavigateTimeline;
@@ -256,6 +261,7 @@ function MeasuredChatTimeline({
             busy={busy}
             onResend={onResend}
             onOpenUrl={onOpenUrl}
+            onOpenChanges={onOpenChanges}
             onHeightChange={updateMeasuredHeight}
             registerElement={registerElement}
           />
@@ -279,6 +285,7 @@ const MeasuredTurn = memo(function MeasuredTurn({
   busy,
   onResend,
   onOpenUrl,
+  onOpenChanges,
   onHeightChange,
   registerElement,
 }: {
@@ -290,6 +297,7 @@ const MeasuredTurn = memo(function MeasuredTurn({
   busy: boolean;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
+  onOpenChanges?: (runId: string) => void;
   onHeightChange: (key: string, height: number) => void;
   registerElement: (key: string, element: HTMLDivElement | null) => void;
 }) {
@@ -323,6 +331,7 @@ const MeasuredTurn = memo(function MeasuredTurn({
         busy={busy}
         onResend={onResend}
         onOpenUrl={onOpenUrl}
+        onOpenChanges={onOpenChanges}
       />
     </div>
   );

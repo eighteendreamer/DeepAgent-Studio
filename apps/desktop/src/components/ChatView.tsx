@@ -818,10 +818,11 @@ export function ChatView({
   const activity = useMemo(() => collectComposerActivity(messages), [messages]);
   const changesRevision = `${activity.completionKey}:${busy}`;
   const latestChangeTurn = useChangeTurnsSnapshot(sessionId, changesRevision)[0];
-  const composerChanges = useMemo(() => (latestChangeTurn?.files ?? []).map((file) => ({
+  const composerChanges = useMemo(() => latestChangeTurn ? latestChangeTurn.files.map((file) => ({
     path: file.path, additions: file.additions ?? 0, deletions: file.deletions ?? 0,
     statsAvailable: file.additions !== null,
-  })), [latestChangeTurn]);
+  })) : activity.editedFiles.map(file => ({ path: file.path, additions: file.lines_added,
+    deletions: file.lines_removed, statsAvailable: true })), [latestChangeTurn, activity.editedFiles]);
   const previousGitActivity = useRef<{
     sessionId: string | null | undefined; path: string; completionKey: string; busy: boolean;
   } | null>(null);
@@ -1102,14 +1103,15 @@ export function ChatView({
     setActiveSidebarTabId(tab.id);
     setIsRightSidebarOpen(true);
   };
-  const openChanges = () => {
+  const openChanges = useCallback((runId?: string) => {
     const id = "workspace-changes";
-    setSidebarTabs(tabs => tabs.some(tab => tab.id === id) ? tabs : [
-      ...tabs, createPluginTab("changes", {}, { id, title: "变更" }),
+    const changeTarget = { runId: runId ?? "", request: Date.now() };
+    setSidebarTabs(tabs => tabs.some(tab => tab.id === id) ? tabs.map(tab => tab.id === id ? { ...tab, changeTarget } : tab) : [
+      ...tabs, { ...createPluginTab("changes", {}, { id, title: "变更" }), changeTarget },
     ]);
     setActiveSidebarTabId(id);
     setIsRightSidebarOpen(true);
-  };
+  }, []);
   const openFiles = () => {
     const tab = createPluginTab("files", { activeProjectPath, envMode, selectedConnection, t });
     setSidebarTabs(tabs => [...tabs, tab]); setActiveSidebarTabId(tab.id); setIsRightSidebarOpen(true);
@@ -1270,6 +1272,7 @@ export function ChatView({
               preserveAnchor={historyLoading}
               busy={busy}
               onOpenUrl={openMessageTarget}
+              onOpenChanges={envMode === "local" ? openChanges : undefined}
               onResend={handleResend}
               scrollContainer={timelineScroller}
               railHost={timelineRailHost}
@@ -1328,7 +1331,7 @@ export function ChatView({
               runActive={busy}
               todos={activity.todos}
               changes={composerChanges}
-              gitAvailable={latestChangeTurn?.available ?? false}
+              gitAvailable={latestChangeTurn?.available ?? activity.editedFiles.length > 0}
               gitLoading={gitLoading}
               changesAvailable={!!gitProjectPath}
               changesOpen={isRightSidebarOpen && activeSidebarTabId === "workspace-changes"}

@@ -11,7 +11,8 @@ function compile(relative, context = {}) {
   const code = ts.transpileModule(fs.readFileSync(path.join(root, relative), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
-  vm.runInNewContext(code, { module, exports: module.exports, ...context });
+  vm.runInNewContext(code, { module, exports: module.exports, require: name => name.startsWith('.')
+    ? compile(path.join(path.dirname(relative), name + '.ts')) : require(name), ...context });
   return module.exports;
 }
 const { collectComposerActivity, resolveChatRepositoryPath } = compile("src/components/composerActivityData.ts");

@@ -20,6 +20,7 @@ type Props = {
   active?: boolean;
   remote?: boolean;
   onOpenFile?: (path: string) => void;
+  target?: { runId: string; request: number };
 };
 function readView(key: string): ViewState {
   try {
@@ -34,7 +35,7 @@ const scopeDate = (turn: WorkspaceChangeTurn) => new Date(turn.created_at).toLoc
   month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit",
 });
 
-export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessionId, projectPath, revision = "", active = true, remote = false, onOpenFile }: Props) {
+export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessionId, projectPath, revision = "", active = true, remote = false, onOpenFile, target }: Props) {
   const viewKey = `deepagent:changes-view:${sessionId ?? "new"}:${projectPath ?? ""}`;
   const [view, setView] = useState(() => readView(viewKey));
   const [turns, setTurns] = useState(() => sessionId ? cachedTurns(sessionId) : []);
@@ -42,6 +43,9 @@ export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessi
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [limit, setLimit] = useState(100);
+  useEffect(() => {
+    if (target) { setView(v => ({ ...v, scope: target.runId ? `run:${target.runId}` : "latest", expanded: [] })); setLimit(100); }
+  }, [target]);
   const git = useGitStatus(remote ? null : projectPath, undefined, { automatic: false, cacheScope: sessionId ? `chat:${sessionId}` : null });
 
   useEffect(() => {
@@ -63,7 +67,8 @@ export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessi
   useEffect(() => {
     if (active && !remote && view.scope === "workspace") void refreshWorkspace();
   }, [active, remote, view.scope, refreshWorkspace]);
-  const selected = view.scope === "latest" ? turns[0] : turns.find(t => t.checkpoint_id === view.scope);
+  const selected = view.scope === "latest" ? turns[0] : turns.find(t =>
+    view.scope.startsWith("run:") ? t.run_id === view.scope.slice(4) : t.checkpoint_id === view.scope);
   const isWorkspace = view.scope === "workspace";
   const root = isWorkspace ? git.changes?.repo_root ?? projectPath : selected?.workspace_root;
   const files = useMemo<FileEntry[]>(() => {

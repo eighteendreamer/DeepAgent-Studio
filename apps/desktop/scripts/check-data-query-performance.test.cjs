@@ -8,7 +8,9 @@ const ts = require('typescript');
 
 test('streaming one turn retains all unchanged historical turn identities at 10k messages', () => {
   const {chatMessagesToBlocks} = loadTypeScript('../src/components/chat-timeline/chatMessageMapper.ts');
-  const {groupTurns} = loadTypeScript('../src/components/chat-timeline/groupTurns.ts');
+  const {groupTurns} = loadTypeScript('../src/components/chat-timeline/groupTurns.ts', {
+    './editedFiles': loadTypeScript('../src/components/chat-timeline/editedFiles.ts'),
+  });
   const messages = Array.from({length:5000},(_,i)=>[
     {id:`u${i}`,role:'user',content:`question ${i}`},
     {id:`a${i}`,role:'assistant',content:`answer ${i}`,parts:[{kind:'text',text:`answer ${i}`}]},

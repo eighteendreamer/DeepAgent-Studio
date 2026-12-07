@@ -1,4 +1,5 @@
 import type { ChatBlock, Turn } from "./timelineTypes";
+import { editedFilesFromTools } from "./editedFiles";
 
 // Immutable blocks already have an identity cache in the message mapper.
 // Preserve the corresponding turn so streaming the tail doesn't rerender every
@@ -11,6 +12,9 @@ function reuseTurn(turn: Turn): Turn {
   const previous = turnCache.get(key);
   if (previous && previous.user === turn.user && previous.blocks.length === turn.blocks.length
     && previous.blocks.every((block, index) => block === turn.blocks[index])) return previous;
+  if (!turn.editedFiles?.length) {
+    turn.editedFiles = editedFilesFromTools(turn.blocks.flatMap(block => block.kind === "tool" ? [block.tool] : []));
+  }
   turnCache.set(key, turn);
   return turn;
 }

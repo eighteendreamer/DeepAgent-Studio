@@ -61,10 +61,10 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   {
     type: "changes", icon: ["fas", "code-compare"], titleKey: "changes", descKey: "changesDesc",
     fallbackTitle: "变更", fallbackDesc: "查看文件差异",
-    render: ({ sessionId, changesProjectPath, changesRevision, envMode, active, onOpenWorkspaceFile }) => renderLazyPlugin(
+    render: ({ tab, sessionId, changesProjectPath, changesRevision, envMode, active, onOpenWorkspaceFile }) => renderLazyPlugin(
       <WorkspaceChangesPanel key={`${sessionId}:${changesProjectPath}:${envMode}`} sessionId={sessionId}
         projectPath={changesProjectPath} revision={changesRevision} active={active} remote={envMode === "remote"}
-        onOpenFile={onOpenWorkspaceFile} />,
+        onOpenFile={onOpenWorkspaceFile} target={tab.changeTarget} />,
     ),
   },
   {

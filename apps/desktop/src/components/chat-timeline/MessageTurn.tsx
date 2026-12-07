@@ -28,6 +28,7 @@ interface MessageTurnProps {
   busy: boolean;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
+  onOpenChanges?: (runId: string) => void;
 }
 
 function MessageTurnComponent({
@@ -36,6 +37,7 @@ function MessageTurnComponent({
   busy,
   onResend,
   onOpenUrl,
+  onOpenChanges,
 }: MessageTurnProps) {
   const { processBlocks, assistantContentBlocks, markerBlocks, orderedBlocks } = useMemo(
     () => deriveTurnSections(turn, processing),
@@ -99,6 +101,7 @@ function MessageTurnComponent({
         readOnly={!onResend}
         answer={assistantContentBlocks.map((block) => block.text).join("\n").trim()}
         editedFiles={turn.editedFiles}
+        onOpenChanges={onOpenChanges && turn.activity?.id ? () => onOpenChanges(turn.activity!.id) : undefined}
       />
       {markerBlocks.map((block) => (
         <SessionMarkerRow key={block.id} block={block} />
@@ -130,5 +133,6 @@ export const MessageTurn = memo(
     previous.busy === next.busy &&
     previous.onResend === next.onResend &&
     previous.onOpenUrl === next.onOpenUrl &&
+    previous.onOpenChanges === next.onOpenChanges &&
     sameTurnBlocks(previous.turn, next.turn),
 );

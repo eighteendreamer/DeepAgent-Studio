@@ -10,12 +10,14 @@ export function TurnFooter({
   totalMs,
   answer,
   editedFiles,
+  onOpenChanges,
   readOnly = false,
 }: {
   usage?: TokenUsage;
   totalMs?: number;
   answer: string;
   editedFiles?: EditedFile[];
+  onOpenChanges?: () => void;
   readOnly?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
@@ -33,7 +35,7 @@ export function TurnFooter({
     );
   };
 
-  if (!hasMetrics && !answer) return null;
+  if (!hasMetrics && !answer && !editedFiles?.length) return null;
 
   return (
     <>
@@ -98,7 +100,7 @@ export function TurnFooter({
           </button></HoverInfo>}
         </div>
       </div>
-      <EditedFilesList files={editedFiles ?? []} />
+      <EditedFilesList files={editedFiles ?? []} onOpenChanges={onOpenChanges} />
     </>
   );
 }

@@ -5,7 +5,8 @@ const path = require("node:path");
 const vm = require("node:vm");
 const ts = require("typescript");
 const root = path.resolve(__dirname,"..");
-function load(file, requireFn = require, globals = {}) {
+function load(file, requireFn = name => name.startsWith('.')
+  ? load(path.join(path.dirname(file), name + '.ts')) : require(name), globals = {}) {
   const module = {exports:{}};
   const js = ts.transpileModule(fs.readFileSync(path.join(root,file),"utf8"), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
   vm.runInNewContext(js,{module,exports:module.exports,require:requireFn,Date,document:{activeElement:{}},...globals});

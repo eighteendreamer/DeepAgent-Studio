@@ -1,5 +1,6 @@
 import type { ChatMessage, SessionDetail, ToolCall } from "../types";
 import type { ComposerTodo } from "./ComposerActivityBar";
+import { editedFilesFromTools } from "./chat-timeline/editedFiles";
 
 /** Existing chats use their persisted path; names and stale details cannot identify a repository. */
 export function resolveChatRepositoryPath(
@@ -88,12 +89,16 @@ function activityForMessage(message: ChatMessage): MessageActivity {
 
 export function collectComposerActivity(messages: ChatMessage[]) {
   let todos: ComposerTodo[] = [];
+  let tools: ToolCall[] = [];
+  let terminalFiles: ChatMessage["editedFiles"];
   const completed: string[] = [];
   for (const message of messages) {
-    if (message.role === "user") todos = [];
+    if (message.role === "user") { todos = []; tools = []; terminalFiles = undefined; }
+    tools.push(...toolsForMessage(message));
+    if (message.editedFiles?.length) terminalFiles = message.editedFiles;
     const activity = activityForMessage(message);
     if (activity.completed) completed.push(activity.completed);
     if (activity.todos !== null) todos = activity.todos;
   }
-  return { todos, completionKey: `[${completed.join(",")}]` };
+  return { todos, completionKey: `[${completed.join(",")}]`, editedFiles: terminalFiles ?? editedFilesFromTools(tools) };
 }

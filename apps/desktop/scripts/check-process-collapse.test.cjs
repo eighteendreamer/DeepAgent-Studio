@@ -7,7 +7,8 @@ const ts = require("typescript");
 const root = path.resolve(__dirname, "..");
 const timeline = "src/components/chat-timeline/";
 
-function load(relative, importer = require) {
+function load(relative, importer = name => name.startsWith('.')
+  ? load(path.join(path.dirname(relative), name + '.ts')) : require(name)) {
   const filename = path.join(root, relative);
   const module = { exports: {} };
   const source = ts.transpileModule(fs.readFileSync(filename, "utf8"), {

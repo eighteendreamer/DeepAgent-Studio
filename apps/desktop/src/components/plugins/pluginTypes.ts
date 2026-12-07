@@ -21,6 +21,7 @@ export type PluginTab = {
   icon: IconProp;
   url?: string;
   filePath?: string;
+  changeTarget?: { runId: string; request: number };
   subagent?: { agent: SubagentSummary; returnTabId: string };
 };
 

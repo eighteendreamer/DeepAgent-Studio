@@ -598,18 +598,23 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
     fn record_file_edit(
         &self,
         tool_name: &str,
-        file_path: &str,
-        tool_kind: Option<&str>,
-        lines_added: usize,
-        lines_removed: usize,
+        arguments: &serde_json::Value,
+        output: &deepagent_tools::ToolOutput,
     ) {
-        let is_file_edit = matches!(tool_kind, Some("file_change"))
+        if !output.ok {
+            return;
+        }
+        let metadata = tool_ui_metadata(tool_name, arguments, Some(&output.value))
+            .with_client_metadata(output.client_metadata.as_ref());
+        let is_file_edit = matches!(metadata.tool_kind.as_deref(), Some("file_change"))
             || matches!(tool_name, "write_file" | "edit_file" | "multi_edit");
-
+        let file_path = metadata.file_path.as_deref().unwrap_or_default();
         if !is_file_edit || file_path.is_empty() {
             return;
         }
-
+        let count = |field: &str| output.value[field].as_u64().unwrap_or(0) as usize;
+        let lines_added = count("lines_added");
+        let lines_removed = count("lines_removed");
         let path = std::path::PathBuf::from(file_path);
         let mut files = self.edited_files.lock().unwrap();
 
@@ -1888,6 +1893,7 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
 
         let ok = output.ok;
         let value = &output.value;
+        self.record_file_edit(&result.name, &result.arguments, &result.output);
         if !ok {
             self.metrics.incr(names::TOOL_FAILURES, 1);
         }
@@ -1988,6 +1994,7 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
         };
 
         let result = &completion.result;
+        self.record_file_edit(&result.name, &result.arguments, &result.output);
         if !result.output.ok {
             self.metrics.incr(names::TOOL_FAILURES, 1);
         }
@@ -2291,28 +2298,7 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
                     meta: metadata.meta,
                 });
 
-                // Record file edit if this was a successful file write/edit operation
-                if out.ok {
-                    if let Some(ref path) = metadata.file_path {
-                        let la = out
-                            .value
-                            .get("lines_added")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0) as usize;
-                        let lr = out
-                            .value
-                            .get("lines_removed")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0) as usize;
-                        self.record_file_edit(
-                            &tool_name,
-                            path,
-                            metadata.tool_kind.as_deref(),
-                            la,
-                            lr,
-                        );
-                    }
-                }
+                self.record_file_edit(&tool_name, &invocation.arguments, &out);
 
                 self.append_tool_completion(
                     session,
@@ -2716,6 +2702,10 @@ enum VerifyStep {
 #[cfg(test)]
 #[path = "loop_engine/post_tool_commit_tests.rs"]
 mod post_tool_commit_tests;
+
+#[cfg(test)]
+#[path = "loop_engine/edited_files_tests.rs"]
+mod edited_files_tests;
 
 #[cfg(test)]
 #[path = "loop_engine/completion_policy_tests.rs"]
