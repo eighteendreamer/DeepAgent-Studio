@@ -15,6 +15,8 @@
 #[path = "support/model_registry.rs"]
 mod registry_fixture;
 
+#[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
+mod sdk_fixture;
 #[path = "../../deepagent-models/tests/support/sequence.rs"]
 pub mod sequence_fixture;
 use std::collections::VecDeque;
@@ -23,7 +25,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use deepagent_app_core::{AppService, ChatService, MemorySecretStore, SettingsService};
-use deepagent_core::error::{CoreError, Result};
+use deepagent_core::error::Result;
 use deepagent_core::event::EventPayload;
 use deepagent_models::transport::{EventSink, HttpTransport, MockTransport, TransportRequest};
 use deepagent_persistence::event_store::EventStore;
@@ -172,34 +174,36 @@ fn assert_terminal_invariants(chat: &ChatService, run_id: &str) {
 
 #[derive(Debug)]
 struct ReplayTransport {
-    turns: Mutex<VecDeque<Vec<String>>>,
+    turns: Arc<Mutex<VecDeque<Vec<String>>>>,
 }
 
 impl ReplayTransport {
     fn new(turns: impl IntoIterator<Item = Vec<String>>) -> Self {
         Self {
-            turns: Mutex::new(turns.into_iter().collect()),
+            turns: Arc::new(Mutex::new(turns.into_iter().collect())),
         }
     }
 }
 
 #[async_trait]
 impl HttpTransport for ReplayTransport {
-    async fn stream(&self, _request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::sequence_fixture::sink(sink);
-        let events = self
-            .turns
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .pop_front()
-            .ok_or_else(|| CoreError::other("fake model has no remaining turn"))?;
-        for event in events {
-            if sink.on_event(&event)? {
-                break;
-            }
-        }
-        Ok(())
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let turns = self.turns.clone();
+        sdk_fixture::routed(
+            move |_| {
+                let events = turns
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner())
+                    .pop_front()
+                    .expect("golden model has no remaining turn");
+                sequence_fixture::numbered(events)
+            },
+            |_| {},
+        )
+    }
+
+    async fn stream(&self, _request: TransportRequest, _sink: &mut dyn EventSink) -> Result<()> {
+        panic!("golden fixture must use SDK HTTP")
     }
 }
 
@@ -271,6 +275,8 @@ async fn golden_trace_simple_answer_matches_fixture() {
     //
     // Model lifecycle events and coalesced delta metrics now share the
     // kernel's canonical durable sink. Raw per-token text remains excluded.
+    // ResponsesCodec uses explicit SDK fields and WireCodec::sampling=None;
+    // it no longer emits a host-specific sampling-resolution event.
     let expected = vec![
         "accepted:run_accepted",
         "preparing:capability.snapshot",
@@ -280,7 +286,6 @@ async fn golden_trace_simple_answer_matches_fixture() {
         "preparing:session_registered",
         "running_turn:turn_started",
         "running_turn:model_request_started",
-        "running_turn:model_sampling_resolved",
         "running_turn:context_usage",
         "running_turn:capability_wire_snapshot",
         "running_turn:model_first_token",
@@ -414,25 +419,16 @@ async fn cancel_request_acknowledged_within_200ms() {
 
     #[async_trait]
     impl HttpTransport for NotifyHangTransport {
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            sdk_fixture::waiting_headers(self.started.clone())
+        }
+
         async fn stream(
             &self,
             _request: TransportRequest,
             _sink: &mut dyn EventSink,
         ) -> Result<()> {
-            Err(CoreError::other("requires cancellation-aware streaming"))
-        }
-
-        async fn stream_cancelled(
-            &self,
-            _request: TransportRequest,
-            _sink: &mut dyn EventSink,
-            cancel: Arc<std::sync::atomic::AtomicBool>,
-        ) -> Result<()> {
-            self.started.notify_one();
-            while !cancel.load(std::sync::atomic::Ordering::Acquire) {
-                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-            }
-            Err(CoreError::other("request cancelled"))
+            panic!("golden cancellation fixture must use SDK HTTP")
         }
     }
 
@@ -465,7 +461,9 @@ async fn cancel_request_acknowledged_within_200ms() {
             )
             .await
     });
-    started.notified().await;
+    tokio::time::timeout(std::time::Duration::from_secs(5), started.notified())
+        .await
+        .expect("SDK request must reach the HTTP executor");
 
     let ack_started = std::time::Instant::now();
     let accepted = chat.cancel_session(&run_id);

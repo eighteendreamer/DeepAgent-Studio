@@ -28,8 +28,8 @@ mod h157_tests {
             }
         }
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([response_text_completed("default")])),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(VecDeque::from([response_text_completed("default")])).into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let mut config = ModelConfig::deepseek("synthetic").with_model_reasoning_defaults(true);
         let mut capability = ModelCapabilityResolver::new().resolve_model_id("unknown");
@@ -55,8 +55,9 @@ mod h157_tests {
     #[tokio::test]
     async fn explicit_unsupported_effort_never_retries() {
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([response_text_completed("not dispatched")])),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(VecDeque::from([response_text_completed("not dispatched")]))
+                .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(transport.clone(), config(&["low"])));
         let mut agent = ModelAgent::new(client, "primary", "synthetic", "synthetic", vec![])
@@ -84,8 +85,9 @@ mod h157_tests {
                 vec!["__ERROR_503__".into()],
                 response_text_completed("recovered"),
                 response_text_completed("next"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let mut config = config(&["low"]).with_model_reasoning_defaults(true);
         config.defaults.reasoning_effort = Some(ReasoningEffort::High);
@@ -108,8 +110,8 @@ mod h157_tests {
     #[tokio::test]
     async fn explicit_none_remains_a_thinking_off_control_for_an_empty_level_list() {
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([response_text_completed("off")])),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(VecDeque::from([response_text_completed("off")])).into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(transport.clone(), config(&[])));
         let mut agent = ModelAgent::new(client, "primary", "synthetic", "synthetic", vec![])

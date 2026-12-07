@@ -3854,71 +3854,149 @@ mod tests {
     }
 
     struct AttemptTransport {
-        attempts: Mutex<VecDeque<Vec<String>>>,
-        requests: Mutex<Vec<serde_json::Value>>,
+        attempts: Arc<Mutex<VecDeque<Vec<String>>>>,
+        requests: Arc<Mutex<Vec<serde_json::Value>>>,
     }
 
     #[async_trait]
     impl HttpTransport for AttemptTransport {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            self.requests
-                .lock()
-                .unwrap()
-                .push(serde_json::from_str(&request.body)?);
-            let events = self
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            use futures::StreamExt;
+            fn reply(status: u16, body: impl Into<reqwest_sdk::Body>) -> reqwest_sdk::Response {
+                http::Response::builder()
+                    .status(status)
+                    .header(
+                        "content-type",
+                        if status == 200 {
+                            "text/event-stream"
+                        } else {
+                            "application/json"
+                        },
+                    )
+                    .body(body.into())
+                    .unwrap()
+                    .into()
+            }
+            let mut timeouts = deepagent_models::TransportTimeouts::default();
+            if self
                 .attempts
                 .lock()
                 .unwrap()
-                .pop_front()
-                .ok_or_else(|| CoreError::other("no attempt"))?;
-            for event in crate::test_sequence::numbered(events) {
-                if event == "__ERROR_TOTAL_DEADLINE__" {
-                    return Err(CoreError::other("model stream total deadline exceeded"));
-                }
-                if event == "__ERROR_EOF__" {
-                    return Err(CoreError::other("unexpected EOF in provider stream"));
-                }
-                if event == "__ERROR_OVERLOADED__" {
-                    return Err(CoreError::provider(
-                        Some(529),
-                        Some("overloaded_error".into()),
-                        "provider overloaded",
-                    ));
-                }
-                if event == "__ERROR_429__" {
-                    return Err(CoreError::provider(
-                        Some(429),
-                        Some("rate_limit_exceeded".into()),
-                        "too many requests",
-                    ));
-                }
-                if event == "__ERROR_503__" {
-                    return Err(CoreError::provider(
-                        Some(503),
-                        Some("service_unavailable".into()),
-                        "upstream unavailable",
-                    ));
-                }
-                if event == "__ERROR_BUDGET_CONTEXT__" {
-                    return Err(CoreError::provider(
-                        Some(400),
-                        Some("context_length_exceeded".into()),
-                        "maximum context window exceeded",
-                    ));
-                }
-                if event == "__ERROR_CONTEXT__" {
-                    return Err(CoreError::provider(
-                        Some(413),
-                        Some("context_length_exceeded".into()),
-                        "maximum context window exceeded",
-                    ));
-                }
-                if sink.on_event(&event)? {
-                    break;
-                }
+                .iter()
+                .flatten()
+                .any(|event| event == "__ERROR_TOTAL_DEADLINE__")
+            {
+                timeouts.idle = std::time::Duration::from_millis(100);
             }
-            Ok(())
+            let attempts = self.attempts.clone();
+            let requests = self.requests.clone();
+            crate::test_sdk::routed_response(
+                move |request| {
+                    let events = attempts.lock().unwrap().pop_front().expect("no attempt");
+                    let mut body = String::new();
+                    for event in crate::test_sequence::numbered(events) {
+                        if event == "__ERROR_TOTAL_DEADLINE__" {
+                            return reply(
+                                200,
+                                reqwest_sdk::Body::wrap_stream(
+                                    futures::stream::once(
+                                        async move { Ok::<_, std::io::Error>(body) },
+                                    )
+                                    .chain(futures::stream::pending()),
+                                ),
+                            );
+                        }
+                        if event == "__ERROR_EOF__" {
+                            break; // A real body EOF, without a protocol terminal.
+                        }
+                        let error = match event.as_str() {
+                            "__ERROR_OVERLOADED__" => {
+                                Some((529, "overloaded_error", "provider overloaded"))
+                            }
+                            "__ERROR_429__" => {
+                                Some((429, "rate_limit_exceeded", "too many requests"))
+                            }
+                            "__ERROR_503__" => Some((503, "server_error", "upstream unavailable")),
+                            "__ERROR_BUDGET_CONTEXT__" => Some((
+                                400,
+                                "context_length_exceeded",
+                                "maximum context window exceeded",
+                            )),
+                            "__ERROR_CONTEXT__" => Some((
+                                413,
+                                "context_length_exceeded",
+                                "maximum context window exceeded",
+                            )),
+                            _ => None,
+                        };
+                        if let Some((status, code, message)) = error {
+                            if body.is_empty() {
+                                return reply(status, serde_json::json!({"error":{"code":code,"type":code,"message":message}}).to_string());
+                            }
+                            // After headers, use the protocol's native error event;
+                            // preceding usage must still reach the attempt ledger.
+                            let error = if request.url().path().ends_with("/chat/completions") {
+                                serde_json::json!({"error":{"code":code,"type":code,"message":message}})
+                            } else {
+                                serde_json::json!({"type":"error","sequence_number":body.matches("data: ").count(),"code":code,"message":message,"param":null})
+                            };
+                            body.push_str(&format!("data: {error}\n\n"));
+                            break;
+                        }
+                        body.push_str(&format!("data: {event}\n\n"));
+                    }
+                    reply(200, body)
+                },
+                move |request| {
+                    requests
+                        .lock()
+                        .unwrap()
+                        .push(crate::test_sdk::body(request))
+                },
+                timeouts,
+            )
         }
+
+        async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+            panic!("attempt fixtures must use the SDK HTTP executor")
+        }
+    }
+
+    async fn protocol_attempt_client(
+        transport: Arc<AttemptTransport>,
+        mut config: ModelConfig,
+    ) -> (Arc<ModelClient>, Option<crate::test_http::Fixture>) {
+        if config.wire_mode != deepagent_models::WireMode::Messages {
+            return (Arc::new(ModelClient::new(transport, config)), None);
+        }
+        let fixture = crate::test_http::Fixture::start_routed(
+            move |request| {
+                transport.requests.lock().unwrap().push(request.clone());
+                let events = transport
+                    .attempts
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .expect("no Messages attempt");
+                let body = events
+                    .into_iter()
+                    .map(|event| {
+                        let value: serde_json::Value = serde_json::from_str(&event).unwrap();
+                        format!(
+                            "event: {}\ndata: {event}\n\n",
+                            value["type"].as_str().unwrap()
+                        )
+                    })
+                    .collect::<String>();
+                (200, vec![(std::time::Duration::ZERO, body.into_bytes())])
+            },
+            std::time::Duration::ZERO,
+            Vec::new(),
+        )
+        .await;
+        config.base_url = fixture.base_url.clone();
+        let client = ModelClient::new(Arc::new(deepagent_models::ReqwestTransport::new()), config);
+        (Arc::new(client), Some(fixture))
     }
 
     #[tokio::test]
@@ -3967,8 +4045,9 @@ mod tests {
                     response_text_delta("partial answer"),
                     "__ERROR_TOTAL_DEADLINE__".into(),
                 ],
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             attempts.clone(),
@@ -3992,8 +4071,8 @@ mod tests {
     #[tokio::test]
     async fn initial_request_is_built_from_response_history_items() {
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([response_text_completed("done")])),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(VecDeque::from([response_text_completed("done")])).into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -4022,8 +4101,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 response_web_search_then_text("ws_1", "completed", "found it"),
                 response_text_completed("done"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -4060,8 +4140,8 @@ mod tests {
     #[tokio::test]
     async fn response_history_seed_updates_runtime_projection() {
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([response_text_completed("child done")])),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(VecDeque::from([response_text_completed("child done")])).into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -4159,8 +4239,8 @@ mod tests {
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let client = Arc::new(ModelClient::new(
             Arc::new(AttemptTransport {
-                attempts: Mutex::new(VecDeque::new()),
-                requests: Mutex::new(Vec::new()),
+                attempts: Mutex::new(VecDeque::new()).into(),
+                requests: Mutex::new(Vec::new()).into(),
             }),
             ModelConfig::deepseek("test"),
         ));
@@ -4194,8 +4274,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 response_text_completed("All done, tests pass."),
                 response_text_completed("Here is the real result."),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -4242,8 +4323,9 @@ mod tests {
     async fn not_stalled_verdict_completes_without_nudge() {
         use crate::stall_detector::StallCategory;
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([response_text_completed("Genuinely done.")])),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(VecDeque::from([response_text_completed("Genuinely done.")]))
+                .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -4272,8 +4354,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 response_text_completed("done 1"),
                 response_text_completed("done 2"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -4323,8 +4406,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 vec![response_text_delta("")],
                 response_text_completed("recovered"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -4345,8 +4429,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 vec![response_text_delta("partial"), "__ERROR_EOF__".to_string()],
                 response_text_completed("final"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(transport, ModelConfig::deepseek("test")));
         let (sink, mut rx) = crate::events::ChannelSink::new();
@@ -4373,8 +4458,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 vec!["__ERROR_CONTEXT__".to_string()],
                 response_text_completed("must not run"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -4422,8 +4508,8 @@ mod tests {
                     })
                     .to_string()],
                     response_text_completed("after compact"),
-                ])),
-                requests: Mutex::new(Vec::new()),
+                ])).into(),
+                requests: Mutex::new(Vec::new()).into(),
             });
             let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let client = Arc::new(ModelClient::new(
@@ -4483,8 +4569,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 vec!["__ERROR_CONTEXT__".to_string()],
                 response_text_completed("after compact"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let client = Arc::new(ModelClient::new(
@@ -4564,8 +4651,9 @@ mod tests {
                 response_text_completed_with_usage("one", 1_000, 20, 800),
                 response_text_completed_with_usage("two", 1_200, 30, 1_000),
                 response_text_completed_with_usage("three", 1_500, 40, 1_200),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(transport, ModelConfig::deepseek("test")));
         let mut agent = ModelAgent::new(client, "model", "system", "current", vec![]);
@@ -4629,8 +4717,9 @@ mod tests {
                     chat_usage_chunk(2000, 200),
                     "[DONE]".into(),
                 ],
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -4721,8 +4810,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 vec![failed_response_with_usage(Some(raw), "connection_error")],
                 response_text_completed_with_usage("done", 100, 10, 80),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -4755,10 +4845,41 @@ mod tests {
 
     #[async_trait]
     impl HttpTransport for UsageThenWait {
-        async fn stream(&self, _request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            sink.on_event(&chat_usage_chunk(1000, 100))?;
-            self.ready.notify_one();
-            std::future::pending().await
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            use futures::StreamExt;
+            crate::test_sdk::routed_response(
+                |_| {
+                    let events = crate::test_sequence::numbered(vec![chat_usage_chunk(1000, 100)]);
+                    let data = format!("data: {}\n\n", events[0]);
+                    let body = reqwest_sdk::Body::wrap_stream(
+                        futures::stream::once(async move { Ok::<_, std::io::Error>(data) })
+                            .chain(futures::stream::pending()),
+                    );
+                    http::Response::builder()
+                        .header("content-type", "text/event-stream")
+                        .body(body)
+                        .unwrap()
+                        .into()
+                },
+                |_| {},
+                Default::default(),
+            )
+        }
+
+        async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+            panic!("usage fixture must use the SDK HTTP executor")
+        }
+    }
+
+    impl RuntimeEventSink for UsageThenWait {
+        fn emit(&self, event: RuntimeEvent) {
+            // Chat projects usage before this diagnostic event. Waiting for Usage
+            // would deadlock: that event is only emitted when the attempt settles.
+            if matches!(event, RuntimeEvent::ResponsesStreamEvent { ref event_type, .. }
+                if event_type == "chat.completion.chunk")
+            {
+                self.ready.notify_one();
+            }
         }
     }
 
@@ -4766,13 +4887,15 @@ mod tests {
     async fn route_usage_survives_cancelled_and_dropped_think_futures() {
         for drop_future in [false, true] {
             let ready = Arc::new(tokio::sync::Notify::new());
+            let transport = Arc::new(UsageThenWait {
+                ready: ready.clone(),
+            });
             let client = Arc::new(ModelClient::new(
-                Arc::new(UsageThenWait {
-                    ready: ready.clone(),
-                }),
+                transport.clone(),
                 ModelConfig::deepseek_chat("test"),
             ));
-            let mut agent = ModelAgent::new(client, "primary", "sys", "prompt", vec![]);
+            let mut agent =
+                ModelAgent::new(client, "primary", "sys", "prompt", vec![]).with_events(transport);
             let cancel = Arc::new(AtomicBool::new(false));
             tokio::time::timeout(std::time::Duration::from_secs(2), async {
                 let mut future = Box::pin(agent.think_cancelled(0, &[], Some(cancel.clone())));
@@ -4813,8 +4936,9 @@ mod tests {
                 truncated,
                 vec!["__ERROR_503__".into()],
                 response_text_completed_with_usage("done", 2000, 40, 1600),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -4877,8 +5001,9 @@ mod tests {
         let transport = Arc::new(AttemptTransport {
             attempts: Mutex::new(VecDeque::from([response_text_completed_with_usage(
                 "done", 51_200, 40, 50_000,
-            )])),
-            requests: Mutex::new(Vec::new()),
+            )]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(transport, ModelConfig::deepseek("test")));
         let (sink, mut rx) = crate::events::ChannelSink::new();
@@ -4935,8 +5060,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 call_events,
                 response_text_completed_with_usage(&answer, 12_000, 500, 9_000),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -5052,8 +5178,9 @@ mod tests {
                 vec!["__ERROR_CONTEXT__".to_string()],
                 vec!["__ERROR_CONTEXT__".to_string()],
                 response_text_completed("must not run"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let client = Arc::new(ModelClient::new(
@@ -5081,8 +5208,8 @@ mod tests {
         // A tiny threshold guarantees the pre-request estimate crosses it on
         // step 0, so proactive compaction runs before the (only) model call.
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([response_text_completed("done")])),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(VecDeque::from([response_text_completed("done")])).into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let client = Arc::new(ModelClient::new(
@@ -5119,8 +5246,8 @@ mod tests {
     #[tokio::test]
     async fn proactive_compaction_skipped_below_threshold() {
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([response_text_completed("done")])),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(VecDeque::from([response_text_completed("done")])).into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let client = Arc::new(ModelClient::new(
@@ -5472,8 +5599,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 vec!["__ERROR_429__".to_string()],
                 response_text_completed("after backoff"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -5498,8 +5626,9 @@ mod tests {
                 vec!["__ERROR_503__".to_string()],
                 vec!["__ERROR_503__".to_string()],
                 vec!["__ERROR_503__".to_string()],
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -5549,8 +5678,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 vec!["__ERROR_OVERLOADED__".to_string()],
                 response_text_completed("must not be reached"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -5580,8 +5710,9 @@ mod tests {
                 response_text_completed("second"),
                 response_text_completed("other session"),
                 response_text_completed("native"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let mut config = ModelConfig::deepseek("test");
         config.base_url = "https://api.layso.ai/v1".into();
@@ -5609,7 +5740,8 @@ mod tests {
             requests[0]["prompt_cache_key"]
         );
         assert_eq!(requests[2]["prompt_cache_key"], other.to_string());
-        assert!(requests[3].get("prompt_cache_key").is_none());
+        // The explicit session key is protocol configuration, independent of host name.
+        assert_eq!(requests[3]["prompt_cache_key"], session.to_string());
     }
 
     #[tokio::test]
@@ -5618,8 +5750,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 vec!["__ERROR_503__".to_string()],
                 response_text_completed("done"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -5647,14 +5780,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn h166_retry_recomputes_sampling_per_attempt_without_mutating_defaults() {
-        for (primary, expected) in [("deepseek-flash", 0.96_f32), ("deepseek-v4-pro", 0.95_f32)] {
+    async fn h166_responses_retry_preserves_explicit_sampling_without_model_rules() {
+        for primary in ["deepseek-flash", "deepseek-v4-pro"] {
             let transport = Arc::new(AttemptTransport {
                 attempts: Mutex::new(VecDeque::from([
                     vec!["__ERROR_503__".into()],
                     response_text_completed("done"),
-                ])),
-                requests: Mutex::new(Vec::new()),
+                ]))
+                .into(),
+                requests: Mutex::new(Vec::new()).into(),
             });
             let client = Arc::new(ModelClient::new(
                 transport.clone(),
@@ -5694,14 +5828,14 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-            assert_eq!(resolved.len(), 2);
-            for index in 0..2 {
-                assert_eq!(resolved[index].0, index + 1);
-                assert_eq!(resolved[index].1, primary);
-                assert_eq!(resolved[index].2.configured_top_p, Some(0.96));
-                assert_eq!(resolved[index].2.effective_top_p, Some(expected));
-                assert_eq!(requests[index]["top_p"].as_f64().unwrap() as f32, expected);
-                assert!(requests[index].get("sampling").is_none());
+            assert!(
+                resolved.is_empty(),
+                "Responses has no model-specific sampling projection"
+            );
+            for request in requests.iter() {
+                assert_eq!(request["model"], primary);
+                assert_eq!(request["top_p"].as_f64().unwrap() as f32, 0.96_f32);
+                assert!(request.get("sampling").is_none());
             }
             assert_eq!(
                 events
@@ -5714,7 +5848,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reasoning_effort_none_maps_to_chat_thinking_disabled() {
+    async fn reasoning_effort_uses_sdk_protocol_fields_without_inferred_thinking_format() {
         let mut results = Vec::new();
         for wire_mode in protocol_fixture::MODES {
             for effort in [
@@ -5727,13 +5861,13 @@ mod tests {
                 events.push(protocol_fixture::delta(wire_mode, "done", 0));
                 events.extend(protocol_fixture::finish(wire_mode, "done", 1));
                 let transport = Arc::new(AttemptTransport {
-                    attempts: Mutex::new(VecDeque::from([events])),
-                    requests: Mutex::new(Vec::new()),
+                    attempts: Mutex::new(VecDeque::from([events])).into(),
+                    requests: Mutex::new(Vec::new()).into(),
                 });
                 let mut config =
                     ModelConfig::deepseek("audit-placeholder").with_wire_mode(wire_mode);
                 config.defaults.max_output_tokens = Some(512);
-                let client = Arc::new(ModelClient::new(transport.clone(), config));
+                let (client, _http) = protocol_attempt_client(transport.clone(), config).await;
                 let mut agent =
                     ModelAgent::new(client, "deepseek-flash", "system", "hello", vec![])
                         .with_reasoning_effort(effort);
@@ -5765,19 +5899,24 @@ mod tests {
         );
         assert!(
             results.iter().all(|case| case["completed"] == true),
-            "none effort must disable Chat Completions thinking instead of failing validation"
+            "every explicit effort must complete through its SDK"
         );
         for case in &results {
             if case["mode"] == "Responses" {
                 assert_eq!(case["wire_effort"]["effort"], case["selected_effort"]);
-            } else if case["mode"] == "Messages" && case["selected_effort"] != "none" {
-                assert_eq!(case["thinking"], serde_json::json!({"type":"adaptive"}));
-                assert_eq!(case["wire_effort"]["effort"], case["selected_effort"]);
-            } else if case["selected_effort"] == "none" {
-                assert_eq!(case["thinking"], serde_json::json!({"type":"disabled"}));
-                assert!(case["wire_effort"].is_null());
+            } else if case["mode"] == "Messages" {
+                if case["selected_effort"] == "none" {
+                    assert_eq!(case["thinking"], serde_json::json!({"type":"disabled"}));
+                    assert!(case["wire_effort"].is_null());
+                } else {
+                    assert!(
+                        case["thinking"].is_null(),
+                        "adaptive requires explicit metadata"
+                    );
+                    assert_eq!(case["wire_effort"]["effort"], case["selected_effort"]);
+                }
             } else {
-                assert_eq!(case["thinking"], serde_json::json!({"type":"enabled"}));
+                assert!(case["thinking"].is_null(), "SDK Chat uses reasoning_effort");
                 assert_eq!(case["wire_effort"], case["selected_effort"]);
             }
         }
@@ -5826,14 +5965,15 @@ mod tests {
                 success.push(protocol_fixture::delta(wire_mode, "recovered", 0));
                 success.extend(protocol_fixture::finish(wire_mode, "recovered", 1));
                 let transport = Arc::new(AttemptTransport {
-                    attempts: Mutex::new(VecDeque::from([events.clone(), events, success])),
-                    requests: Mutex::new(Vec::new()),
+                    attempts: Mutex::new(VecDeque::from([events.clone(), events, success])).into(),
+                    requests: Mutex::new(Vec::new()).into(),
                 });
                 let mut config = ModelConfig::deepseek("audit-placeholder");
                 config.wire_mode = wire_mode;
                 config.defaults.max_output_tokens = Some(512);
+                let (client, _http) = protocol_attempt_client(transport.clone(), config).await;
                 let mut agent = ModelAgent::new(
-                    Arc::new(ModelClient::new(transport.clone(), config)),
+                    client,
                     "deepseek-flash", "system", "inspect", vec![ToolSchema::function(
                         "audit_default", "Audit fixture only; no real side effects",
                         serde_json::json!({"type":"object","properties":{"value":{"type":"string"}}}),
@@ -5873,8 +6013,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 response_function_call_incomplete("stale", "read_file", r#"{"path":"a.txt"}"#),
                 response_text_completed("recovered"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -5918,8 +6059,9 @@ mod tests {
                 response_text_incomplete("part one"),
                 response_text_incomplete_with_usage(" part two", 11, 7, 3),
                 response_text_completed(" done"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -5973,8 +6115,9 @@ mod tests {
                 truncated(),
                 truncated(),
                 truncated(),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -5999,8 +6142,9 @@ mod tests {
                 vec!["__ERROR_429__".to_string()],
                 vec!["__ERROR_429__".to_string()],
                 response_text_completed("unreached"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -6071,10 +6215,42 @@ mod tests {
         assert!(assistant.reasoning_content.is_none());
     }
 
+    fn reasoning_and_call(
+        id: &str,
+        text: &str,
+        call_id: &str,
+        name: &str,
+        arguments: &str,
+    ) -> Vec<String> {
+        let reasoning = serde_json::json!({"type":"reasoning","id":id,"summary":[],
+            "content":[{"type":"reasoning_text","text":text}]});
+        let mut call = response_function_call_done(call_id, name, arguments);
+        for event in &mut call[..2] {
+            let mut value: serde_json::Value = serde_json::from_str(event).unwrap();
+            value["output_index"] = 1.into();
+            *event = value.to_string();
+        }
+        let tool: serde_json::Value = serde_json::from_str(&call[1]).unwrap();
+        *call.last_mut().unwrap() =
+            response_completed(serde_json::json!([reasoning, tool["item"]]));
+        let mut events = vec![
+            serde_json::json!({"type":"response.reasoning_text.delta","item_id":id,
+                "output_index":0,"content_index":0,"delta":text}).to_string(),
+            serde_json::json!({"type":"response.output_item.done","output_index":0,"item":reasoning}).to_string(),
+        ];
+        events.extend(call);
+        events
+    }
+
     #[tokio::test]
     async fn requests_tool_then_persists_reasoning() {
-        let mut events = vec![response_reasoning_delta("I should add.")];
-        events.extend(response_function_call_done("c1", "add", r#"{"a":1,"b":2}"#));
+        let events = reasoning_and_call(
+            "fixture-reasoning",
+            "I should add.",
+            "c1",
+            "add",
+            r#"{"a":1,"b":2}"#,
+        );
         let mut agent = ModelAgent::new(client(events), "deepseek-v4-pro", "sys", "add", vec![]);
         let decision = agent.think(0, &[]).await.unwrap();
         match decision {
@@ -6100,30 +6276,20 @@ mod tests {
 
     #[tokio::test]
     async fn tool_followup_replays_reasoning_item_id_and_text() {
-        let reasoning_item = serde_json::json!({
-            "type": "reasoning",
-            "id": "rs_42",
-            "content": [{"type": "reasoning_text", "text": "I should inspect first."}],
-        });
-        let mut first = vec![
-            response_reasoning_delta("I should inspect first."),
-            serde_json::json!({
-                "type": "response.output_item.done",
-                "item": reasoning_item,
-            })
-            .to_string(),
-        ];
-        first.extend(response_function_call_done(
+        let first = reasoning_and_call(
+            "rs_42",
+            "I should inspect first.",
             "c1",
             "read_file",
             r#"{"path":"fixture.txt"}"#,
-        ));
+        );
         let transport = Arc::new(AttemptTransport {
             attempts: Mutex::new(VecDeque::from([
                 first,
                 response_text_completed("read complete"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -6163,8 +6329,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 response_function_call_done("c1", "tool_search", r#"{"query":"rea managed"}"#),
                 response_text_completed("schema loaded"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -6225,8 +6392,9 @@ mod tests {
                     response_completed(serde_json::json!([native])),
                 ],
                 response_text_completed("discovery loaded"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -6290,8 +6458,9 @@ mod tests {
                     response_completed(serde_json::json!([native])),
                 ],
                 response_text_completed("search failed"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -6351,8 +6520,9 @@ mod tests {
                     vec![r#"{"choices":[{"index":0,"delta":{"content":"retry ok"},"finish_reason":"stop"}]}"#.into(), "[DONE]".into()]
                 };
                 let transport = Arc::new(AttemptTransport {
-                    attempts: Mutex::new(VecDeque::from([vec!["__ERROR_503__".into()], done])),
-                    requests: Mutex::new(Vec::new()),
+                    attempts: Mutex::new(VecDeque::from([vec!["__ERROR_503__".into()], done]))
+                        .into(),
+                    requests: Mutex::new(Vec::new()).into(),
                 });
                 let client = Arc::new(ModelClient::new(
                     transport.clone(),
@@ -6419,8 +6589,8 @@ mod tests {
     #[tokio::test]
     async fn h219_fallible_schema_source_stops_before_provider_or_tool_attempt() {
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([response_text_completed("not reached")])),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(VecDeque::from([response_text_completed("not reached")])).into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -6480,8 +6650,9 @@ mod tests {
                 attempts: Mutex::new(VecDeque::from([
                     first,
                     response_text_completed("recovered"),
-                ])),
-                requests: Mutex::new(Vec::new()),
+                ]))
+                .into(),
+                requests: Mutex::new(Vec::new()).into(),
             });
             let client = Arc::new(ModelClient::new(
                 transport.clone(),
@@ -6513,8 +6684,8 @@ mod tests {
             serde_json::json!({"input_tokens":12,"output_tokens":6,"total_tokens":18});
         *events.last_mut().unwrap() = terminal.to_string();
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([events])),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(VecDeque::from([events])).into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -6556,8 +6727,8 @@ mod tests {
             events.push(serde_json::json!({"choices":[{"index":0,"delta":{},"finish_reason":"content_filter"}],"usage":raw}).to_string());
             events.push("[DONE]".into());
             let transport = Arc::new(AttemptTransport {
-                attempts: Mutex::new(VecDeque::from([events])),
-                requests: Mutex::new(Vec::new()),
+                attempts: Mutex::new(VecDeque::from([events])).into(),
+                requests: Mutex::new(Vec::new()).into(),
             });
             let client = Arc::new(ModelClient::new(
                 transport.clone(),
@@ -6613,8 +6784,9 @@ mod tests {
                     events
                 },
                 response_function_call_done("fresh", "add", r#"{"a":2,"b":3}"#),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(transport, ModelConfig::deepseek("test")));
         let mut agent =
@@ -6683,8 +6855,8 @@ mod tests {
     #[tokio::test]
     async fn observation_feedback_enters_request_as_response_item() {
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([response_text_completed("sum is 3")])),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(VecDeque::from([response_text_completed("sum is 3")])).into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -6716,8 +6888,8 @@ mod tests {
     #[tokio::test]
     async fn apply_patch_observation_feedback_enters_request_as_custom_tool_output() {
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([response_text_completed("patched")])),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(VecDeque::from([response_text_completed("patched")])).into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -6953,8 +7125,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 response_function_call_done("c1", "read_file", r#"{"path":"a.txt"}"#),
                 response_text_completed("done"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -7008,8 +7181,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 response_function_call_done("c1", "read_file", r#"{"path":"a.txt"}"#),
                 response_text_completed("done"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -7060,8 +7234,9 @@ mod tests {
             attempts: Mutex::new(VecDeque::from([
                 response_function_call_done("c1", "read_file", r#"{"path":"a.txt"}"#),
                 response_text_completed("done"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -7120,8 +7295,9 @@ mod tests {
                     response_function_call_done("before-2", "read_file", r#"{"path":"b"}"#),
                     response_function_call_done("after-1", "read_file", r#"{"path":"c"}"#),
                     response_text_completed("done"),
-                ])),
-                requests: Mutex::new(Vec::new()),
+                ]))
+                .into(),
+                requests: Mutex::new(Vec::new()).into(),
             });
             let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let provider = Arc::new(ScriptedMemoryProvider {
@@ -7218,8 +7394,8 @@ mod tests {
         // loop on one tool would otherwise repeat it up to the failure window and
         // make the retrieval hint look like a broad tool list.
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([response_text_completed("ok")])),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(VecDeque::from([response_text_completed("ok")])).into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(transport, ModelConfig::deepseek("test")));
         let mut agent = ModelAgent::new(client, "model", "system", "q", vec![]);
@@ -7243,8 +7419,8 @@ mod tests {
         let mut empty = ModelAgent::new(
             Arc::new(ModelClient::new(
                 Arc::new(AttemptTransport {
-                    attempts: Mutex::new(VecDeque::new()),
-                    requests: Mutex::new(Vec::new()),
+                    attempts: Mutex::new(VecDeque::new()).into(),
+                    requests: Mutex::new(Vec::new()).into(),
                 }),
                 ModelConfig::deepseek("test"),
             )),
@@ -7263,8 +7439,8 @@ mod tests {
     #[tokio::test]
     async fn relevant_memory_prefetch_skips_single_word_query() {
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([response_text_completed("ok")])),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(VecDeque::from([response_text_completed("ok")])).into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -7390,8 +7566,8 @@ mod tests {
     #[tokio::test]
     async fn cache_prefix_keeps_tool_results_when_request_fits() {
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([response_text_completed("done")])),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(VecDeque::from([response_text_completed("done")])).into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let mut agent = agent_with_stale_tool_result();
         agent.client = Arc::new(ModelClient::new(

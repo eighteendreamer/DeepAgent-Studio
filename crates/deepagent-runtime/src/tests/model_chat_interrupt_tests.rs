@@ -18,8 +18,8 @@ fn h144_events(reason: &str, with_tool: bool) -> Vec<String> {
 
 fn h144_agent(attempts: Vec<Vec<String>>) -> (ModelAgent, Arc<AttemptTransport>) {
     let transport = Arc::new(AttemptTransport {
-        attempts: Mutex::new(attempts.into()),
-        requests: Mutex::new(Vec::new()),
+        attempts: Mutex::new(attempts.into()).into(),
+        requests: Mutex::new(Vec::new()).into(),
     });
     let client = Arc::new(ModelClient::new(
         transport.clone(),
@@ -116,32 +116,47 @@ async fn h144_resource_failure_aborts_partial_tools_and_bills_once_at_every_atte
 async fn h144_local_cancel_interrupts_transport_backoff_without_a_second_physical_call() {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     struct Ready {
-        calls: AtomicUsize,
+        calls: Arc<AtomicUsize>,
         ready: tokio::sync::Semaphore,
     }
     #[async_trait]
     impl HttpTransport for Ready {
-        async fn stream(&self, _: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            assert_eq!(
-                self.calls.fetch_add(1, Ordering::SeqCst),
-                0,
-                "no request after local cancel"
-            );
-            self.ready.add_permits(1);
-            sink.on_event(&chat_usage_chunk(9, 2))?;
-            Err(CoreError::other("synthetic connection interrupted"))
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            let calls = self.calls.clone();
+            crate::test_sdk::routed(
+                |_| crate::test_sequence::numbered(vec![chat_usage_chunk(9, 2)]),
+                move |_| {
+                    assert_eq!(
+                        calls.fetch_add(1, Ordering::SeqCst),
+                        0,
+                        "no request after local cancel"
+                    )
+                },
+            )
+        }
+
+        async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+            panic!("cancel fixture must use the SDK HTTP executor")
+        }
+    }
+    impl RuntimeEventSink for Ready {
+        fn emit(&self, event: RuntimeEvent) {
+            if matches!(event, RuntimeEvent::ModelAttemptReset { .. }) {
+                self.ready.add_permits(1);
+            }
         }
     }
     let transport = Arc::new(Ready {
-        calls: AtomicUsize::new(0),
+        calls: Arc::new(AtomicUsize::new(0)),
         ready: tokio::sync::Semaphore::new(0),
     });
     let client = Arc::new(ModelClient::new(
         transport.clone(),
         ModelConfig::deepseek_chat("synthetic"),
     ));
-    let mut agent =
-        ModelAgent::new(client, "primary", "rules", "synthetic", vec![]).with_max_model_attempts(3);
+    let mut agent = ModelAgent::new(client, "primary", "rules", "synthetic", vec![])
+        .with_events(transport.clone())
+        .with_max_model_attempts(3);
     let cancel = Arc::new(AtomicBool::new(false));
     let mut tools = RecordingToolAttempt::default();
     let signal = async {

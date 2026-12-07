@@ -46,6 +46,20 @@ impl Fixture {
         status: u16,
         extra_headers: Vec<(String, String)>,
     ) -> Self {
+        Self::start_routed(
+            move |_| (status, chunks.clone()),
+            header_delay,
+            extra_headers,
+        )
+        .await
+    }
+
+    /// Each physical SDK request can receive a different synthetic response.
+    pub async fn start_routed(
+        reply: impl Fn(&Value) -> (u16, Vec<(Duration, Vec<u8>)>) + Send + 'static,
+        header_delay: Duration,
+        extra_headers: Vec<(String, String)>,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base_url = format!("http://{}", listener.local_addr().unwrap());
         let (stop, mut stopped) = oneshot::channel();
@@ -61,6 +75,7 @@ impl Fixture {
                     tokio::time::timeout(Duration::from_secs(5), read_request(&mut socket))
                         .await
                         .expect("fixture request deadline");
+                let (status, chunks) = reply(&request);
                 received.lock().unwrap().push(request);
                 if header_delay > Duration::ZERO {
                     tokio::time::sleep(header_delay).await;

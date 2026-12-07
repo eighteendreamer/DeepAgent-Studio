@@ -2593,6 +2593,7 @@ dependencies = [
 name = "deepagent-runtime"
 version = "0.1.0"
 dependencies = [
+ "async-openai",
  "async-trait",
  "deepagent-context",
  "deepagent-core",
@@ -2605,6 +2606,8 @@ dependencies = [
  "deepagent-verification",
  "fs2",
  "futures",
+ "http",
+ "reqwest 0.13.5",
  "serde",
  "serde_json",
  "sha2 0.10.9",

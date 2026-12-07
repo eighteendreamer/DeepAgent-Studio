@@ -6,7 +6,7 @@ use async_openai::{
 };
 use deepagent_models::sdk::SdkRuntime;
 use std::sync::Arc;
-type EventFactory = dyn Fn(&reqwest_sdk::Request) -> (u16, String) + Send + Sync;
+type ResponseFactory = dyn Fn(&reqwest_sdk::Request) -> reqwest_sdk::Response + Send + Sync;
 
 pub fn runtime(
     events: Vec<String>,
@@ -51,8 +51,36 @@ pub fn routed_status(
     events: impl Fn(&reqwest_sdk::Request) -> (u16, String) + Send + Sync + 'static,
     capture: impl Fn(&reqwest_sdk::Request) + Send + Sync + 'static,
 ) -> deepagent_core::Result<SdkRuntime> {
+    routed_response(
+        move |request| {
+            let (status, body) = events(request);
+            http::Response::builder()
+                .status(status)
+                .header(
+                    "content-type",
+                    if status == 200 {
+                        "text/event-stream"
+                    } else {
+                        "application/json"
+                    },
+                )
+                .body(body)
+                .unwrap()
+                .into()
+        },
+        capture,
+        Default::default(),
+    )
+}
+
+/// SDK HTTP bodies may remain open, fail, or time out after delivering partial events.
+pub fn routed_response(
+    response: impl Fn(&reqwest_sdk::Request) -> reqwest_sdk::Response + Send + Sync + 'static,
+    capture: impl Fn(&reqwest_sdk::Request) + Send + Sync + 'static,
+    timeouts: deepagent_models::TransportTimeouts,
+) -> deepagent_core::Result<SdkRuntime> {
     struct Executor {
-        events: Arc<EventFactory>,
+        response: Arc<ResponseFactory>,
         capture: Arc<dyn Fn(&reqwest_sdk::Request) + Send + Sync>,
     }
     impl HttpExecutor for Executor {
@@ -64,35 +92,23 @@ pub fn routed_status(
             std::result::Result<reqwest_sdk::Response, OpenAIError>,
         > {
             let capture = self.capture.clone();
-            let events = self.events.clone();
+            let response = self.response.clone();
             Box::pin(async move {
                 let request = factory.build().await?;
-                let (status, body) = events(&request);
+                let response = response(&request);
                 capture(&request);
-                Ok(http::Response::builder()
-                    .status(status)
-                    .header(
-                        "content-type",
-                        if status == 200 {
-                            "text/event-stream"
-                        } else {
-                            "application/json"
-                        },
-                    )
-                    .body(body)
-                    .unwrap()
-                    .into())
+                Ok(response)
             })
         }
     }
-    Ok(SdkRuntime::new(
-        reqwest_sdk::Client::builder().no_proxy(),
-        Default::default(),
-    )?
-    .with_openai_executor(Arc::new(Executor {
-        events: Arc::new(events),
-        capture: Arc::new(capture),
-    })))
+    Ok(
+        SdkRuntime::new(reqwest_sdk::Client::builder().no_proxy(), timeouts)?.with_openai_executor(
+            Arc::new(Executor {
+                response: Arc::new(response),
+                capture: Arc::new(capture),
+            }),
+        ),
+    )
 }
 
 pub fn chat_complete() -> Vec<String> {

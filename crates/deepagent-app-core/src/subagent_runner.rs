@@ -1634,61 +1634,68 @@ mod tests {
 
     #[derive(Default)]
     struct AuditChildWriteTransport {
-        tools_seen: std::sync::Mutex<Vec<Vec<String>>>,
-        runtime_contexts_seen: std::sync::Mutex<Vec<String>>,
+        tools_seen: Arc<std::sync::Mutex<Vec<Vec<String>>>>,
+        runtime_contexts_seen: Arc<std::sync::Mutex<Vec<String>>>,
     }
 
     #[async_trait::async_trait]
     impl deepagent_models::transport::HttpTransport for AuditChildWriteTransport {
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            let tools_seen = self.tools_seen.clone();
+            let runtime_contexts_seen = self.runtime_contexts_seen.clone();
+            crate::sdk_http_fixture::routed(
+                move |request| {
+                    let body = crate::sdk_http_fixture::body(request);
+                    let context = body["input"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find_map(|item| {
+                            let item = serde_json::from_value(item.clone()).ok()?;
+                            deepagent_core::runtime_snapshot::RuntimeSnapshot::from_item(&item)
+                                .map(|snapshot| snapshot.context)
+                        })
+                        .unwrap_or_default();
+                    runtime_contexts_seen.lock().unwrap().push(context);
+                    let tools = body["tools"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter_map(|tool| tool["name"].as_str().map(str::to_owned))
+                        .collect();
+                    let step = {
+                        let mut seen = tools_seen.lock().unwrap();
+                        seen.push(tools);
+                        seen.len()
+                    };
+                    let item = if step == 1 {
+                        crate::responses_fixture::call(
+                            "hidden-write",
+                            "write_file",
+                            serde_json::json!({"path":"audit-child.txt","content":"hidden tool executed"}),
+                        )
+                    } else {
+                        crate::responses_fixture::text("audit-finished", "audit finished")
+                    };
+                    crate::responses_fixture::completed(
+                        "fixture-response",
+                        "deepseek-flash",
+                        item,
+                        serde_json::json!({"input_tokens":2,"output_tokens":1,"total_tokens":3,
+                            "input_tokens_details":{"cached_tokens":0},
+                            "output_tokens_details":{"reasoning_tokens":0}}),
+                    )
+                },
+                |_| {},
+            )
+        }
+
         async fn stream(
             &self,
-            request: deepagent_models::transport::TransportRequest,
-            sink: &mut dyn deepagent_models::transport::EventSink,
+            _: deepagent_models::transport::TransportRequest,
+            _: &mut dyn deepagent_models::transport::EventSink,
         ) -> Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::test_sequence::sink(sink);
-            let body: serde_json::Value = serde_json::from_str(&request.body)?;
-            let context = body["input"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find_map(|item| {
-                    let item = serde_json::from_value(item.clone()).ok()?;
-                    deepagent_core::runtime_snapshot::RuntimeSnapshot::from_item(&item)
-                        .map(|snapshot| snapshot.context)
-                })
-                .unwrap_or_default();
-            self.runtime_contexts_seen.lock().unwrap().push(context);
-            let tools = body["tools"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter_map(|tool| tool["name"].as_str().map(str::to_string))
-                .collect();
-            let step = {
-                let mut seen = self.tools_seen.lock().unwrap();
-                seen.push(tools);
-                seen.len()
-            };
-            let mut output = Vec::new();
-            if step == 1 {
-                let item = serde_json::json!({"type":"function_call","id":"write-item",
-                    "call_id":"hidden-write","name":"write_file",
-                    "arguments":r#"{"path":"audit-child.txt","content":"hidden tool executed"}"#});
-                output.push(item.clone());
-                sink.on_event(
-                    &serde_json::json!({"type":"response.output_item.added","item":item})
-                        .to_string(),
-                )?;
-                sink.on_event(
-                    &serde_json::json!({"type":"response.output_item.done","item":item})
-                        .to_string(),
-                )?;
-            } else {
-                sink.on_event(r#"{"type":"response.output_text.delta","delta":"audit finished"}"#)?;
-            }
-            sink.on_event(&serde_json::json!({"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":output,"status":"completed"}}).to_string())?;
-            Ok(())
+            panic!("child write fixture must use SDK HTTP")
         }
     }
 

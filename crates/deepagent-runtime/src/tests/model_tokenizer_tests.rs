@@ -9,8 +9,9 @@ async fn h297_calibration_tracks_unicode_deltas_and_invalidates_changed_headers(
                 20_000,
                 12,
                 15_000,
-            )])),
-            requests: Mutex::new(Vec::new()),
+            )]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let client = Arc::new(ModelClient::new(
             transport.clone(),
@@ -119,8 +120,8 @@ async fn h297_selected_model_prices_the_actual_tokenizer_before_dispatch() {
     }
     let pressure = Arc::new(Pressure(std::sync::atomic::AtomicUsize::new(0)));
     let transport = Arc::new(AttemptTransport {
-        attempts: Mutex::new(VecDeque::from([response_text_completed("done")])),
-        requests: Mutex::new(Vec::new()),
+        attempts: Mutex::new(VecDeque::from([response_text_completed("done")])).into(),
+        requests: Mutex::new(Vec::new()).into(),
     });
     let mut config = ModelConfig::deepseek("synthetic");
     config.defaults.max_output_tokens = Some(8192);
@@ -138,12 +139,16 @@ async fn h297_selected_model_prices_the_actual_tokenizer_before_dispatch() {
         vec![],
     )
     .with_reasoning_effort(ReasoningEffort::None)
-    .with_context_policy(
-        deepagent_context::ContextPolicy::for_capability(&selected, ReasoningEffort::None),
-    )
+    .with_context_policy(deepagent_context::ContextPolicy::for_capability(
+        &selected,
+        ReasoningEffort::None,
+    ))
     .with_reactive_compactor(pressure.clone());
     let result = agent.think(0, &[]).await;
-    assert!(result.unwrap_err().to_string().contains("context budget exceeded"));
+    assert!(result
+        .unwrap_err()
+        .to_string()
+        .contains("context budget exceeded"));
     assert_eq!(pressure.0.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert!(transport.requests.lock().unwrap().is_empty());
     assert!(agent.context_measurement().1.source.contains(":v41:"));

@@ -31,8 +31,8 @@ mod h49_tests {
         config.defaults.max_output_tokens = Some(32_768.min(first_limit as u32));
         config.capabilities = vec![primary.clone()];
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(events.into()),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(events.into()).into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let (sink, rx) = crate::events::ChannelSink::new();
         let agent = ModelAgent::new(
@@ -43,9 +43,10 @@ mod h49_tests {
             vec![],
         )
         .with_max_model_attempts(6)
-        .with_context_policy(
-            deepagent_context::ContextPolicy::for_capability(&primary, ReasoningEffort::Max),
-        )
+        .with_context_policy(deepagent_context::ContextPolicy::for_capability(
+            &primary,
+            ReasoningEffort::Max,
+        ))
         .with_context_snapshot(snapshot_estimating(1, primary.context_window))
         .with_events(Arc::new(sink));
         (agent, transport, rx)
@@ -132,9 +133,10 @@ mod h49_tests {
     fn h49_policy_cannot_replace_client_capability_with_a_second_model_limit() {
         let (agent, _, _) = configured_agent(vec![], 8_192);
         let stale = capability("primary", 2_000_000, 384_000);
-        let agent = agent.with_context_policy(
-            deepagent_context::ContextPolicy::for_capability(&stale, ReasoningEffort::Max),
-        );
+        let agent = agent.with_context_policy(deepagent_context::ContextPolicy::for_capability(
+            &stale,
+            ReasoningEffort::Max,
+        ));
         let actual = agent.current_context_policy().unwrap();
         assert_eq!(actual.context_window, 1_000_000);
         assert_eq!(actual.max_output_tokens, 8_192);
@@ -186,8 +188,9 @@ mod h296_tests {
             attempts: Mutex::new(VecDeque::from([
                 response_text_completed("selected"),
                 response_text_completed("next"),
-            ])),
-            requests: Mutex::new(Vec::new()),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let (sink, mut rx) = crate::events::ChannelSink::new();
         let mut agent = ModelAgent::new(
@@ -197,9 +200,10 @@ mod h296_tests {
             "synthetic",
             vec![],
         )
-        .with_context_policy(
-            deepagent_context::ContextPolicy::for_capability(&selected, ReasoningEffort::High),
-        )
+        .with_context_policy(deepagent_context::ContextPolicy::for_capability(
+            &selected,
+            ReasoningEffort::High,
+        ))
         .with_context_snapshot(snapshot_estimating(1, selected.context_window))
         .with_events(Arc::new(sink));
         agent.think(0, &[]).await.unwrap();
@@ -226,14 +230,18 @@ mod h296_tests {
 
     fn request_budget_fixture(
         user: String,
-    ) -> (ModelAgent, Arc<AttemptTransport>, Arc<std::sync::atomic::AtomicUsize>) {
+    ) -> (
+        ModelAgent,
+        Arc<AttemptTransport>,
+        Arc<std::sync::atomic::AtomicUsize>,
+    ) {
         let model = h49_tests::capability("small-window", 10_000, 512);
         let mut config = ModelConfig::deepseek("synthetic");
         config.defaults.max_output_tokens = Some(512);
         config.capabilities = vec![model.clone()];
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([response_text_completed("done")])),
-            requests: Mutex::new(Vec::new()),
+            attempts: Mutex::new(VecDeque::from([response_text_completed("done")])).into(),
+            requests: Mutex::new(Vec::new()).into(),
         });
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let agent = ModelAgent::new(
@@ -243,10 +251,13 @@ mod h296_tests {
             user,
             vec![],
         )
-        .with_context_policy(
-            deepagent_context::ContextPolicy::for_capability(&model, ReasoningEffort::None),
-        )
-        .with_reactive_compactor(Arc::new(StaticReactiveCompactor { calls: calls.clone() }));
+        .with_context_policy(deepagent_context::ContextPolicy::for_capability(
+            &model,
+            ReasoningEffort::None,
+        ))
+        .with_reactive_compactor(Arc::new(StaticReactiveCompactor {
+            calls: calls.clone(),
+        }));
         (agent, transport, calls)
     }
 
@@ -276,10 +287,13 @@ mod h296_tests {
     #[tokio::test]
     async fn request_budget_sends_one_rebuilt_request_when_candidate_fits() {
         let (mut agent, transport, calls) = request_budget_fixture("current input".into());
-        agent.response_history.items.insert(0, ResponseInputItem::Message {
-            role: "user".into(),
-            content: "long history ".repeat(12_000),
-        });
+        agent.response_history.items.insert(
+            0,
+            ResponseInputItem::Message {
+                role: "user".into(),
+                content: "long history ".repeat(12_000),
+            },
+        );
         agent.think(0, &[]).await.unwrap();
         assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire), 1);
         let requests = transport.requests.lock().unwrap();
@@ -297,15 +311,20 @@ mod h296_tests {
             vec!["__ERROR_BUDGET_CONTEXT__".into()],
         ]);
         let error = agent.think(0, &[]).await.unwrap_err();
-        assert_eq!(classify_model_error(&error), ModelFailureKind::ContextOverflow);
+        assert_eq!(
+            classify_model_error(&error),
+            ModelFailureKind::ContextOverflow
+        );
         assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire), 1);
         let requests = transport.requests.lock().unwrap();
         assert_eq!(requests.len(), 2);
         assert!(!requests[0].to_string().contains("compacted summary"));
         assert!(requests[1].to_string().contains("compacted summary"));
-        assert_eq!(requests[1]["max_output_tokens"], requests[0]["max_output_tokens"]);
+        assert_eq!(
+            requests[1]["max_output_tokens"],
+            requests[0]["max_output_tokens"]
+        );
     }
-
 
     #[tokio::test]
     async fn request_budget_does_not_treat_every_wire_byte_as_an_input_token() {
@@ -316,5 +335,4 @@ mod h296_tests {
         assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire), 0);
         assert_eq!(transport.requests.lock().unwrap().len(), 1);
     }
-
 }

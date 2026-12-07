@@ -25,8 +25,9 @@ async fn h53_agent_with_memory() -> (ModelAgent, Arc<AttemptTransport>) {
                     )
                 })
                 .collect(),
-        ),
-        requests: Mutex::new(Vec::new()),
+        )
+        .into(),
+        requests: Mutex::new(Vec::new()).into(),
     });
     let mut agent = ModelAgent::new(
         Arc::new(ModelClient::new(
@@ -162,15 +163,21 @@ async fn h53_ids_without_visible_bodies_do_not_consume_quota() {
 
 #[tokio::test]
 async fn h53_identity_and_body_reach_both_production_wire_adapters() {
-    struct Recorder(Mutex<Vec<serde_json::Value>>);
+    struct Recorder(Arc<Mutex<Vec<serde_json::Value>>>);
     #[async_trait]
     impl HttpTransport for Recorder {
-        async fn stream(&self, request: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
-            self.0
-                .lock()
-                .unwrap()
-                .push(serde_json::from_str(&request.body)?);
-            Err(CoreError::other("h53 synthetic wire recorded"))
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            let captured = self.0.clone();
+            crate::test_sdk::success(move |request| {
+                captured
+                    .lock()
+                    .unwrap()
+                    .push(crate::test_sdk::body(request));
+            })
+        }
+
+        async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+            panic!("memory fixture must use SDK HTTP")
         }
     }
     let item = deepagent_context::memory_attachment::memory_attachment(&[RelevantMemory {
@@ -182,20 +189,16 @@ async fn h53_identity_and_body_reach_both_production_wire_adapters() {
         deepagent_models::WireMode::Responses,
         deepagent_models::WireMode::ChatCompletions,
     ] {
-        let transport = Arc::new(Recorder(Mutex::new(Vec::new())));
+        let transport = Arc::new(Recorder(Arc::new(Mutex::new(Vec::new()))));
         let client = ModelClient::new(
             transport.clone(),
             ModelConfig::deepseek("synthetic").with_wire_mode(mode),
         );
         let request =
             ResponseRequest::from_response_items("deepseek-v4-flash", None, vec![item.clone()]);
-        assert_eq!(
-            client
-                .stream_response(request)
-                .await
-                .unwrap_err()
-                .to_string(),
-            "h53 synthetic wire recorded"
+        let response = client.stream_response(request).await.unwrap();
+        assert!(
+            matches!(&response.output_items[0], ResponseOutputItem::Message { content, .. } if content == "ok")
         );
         let bodies = transport.0.lock().unwrap();
         assert_eq!(bodies.len(), 1);

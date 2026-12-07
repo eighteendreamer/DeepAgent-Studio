@@ -3294,69 +3294,85 @@ mod tests {
         use deepagent_models::{ModelClient, ModelConfig, ToolSchema};
 
         struct SemanticTransport {
-            requests: std::sync::Mutex<Vec<serde_json::Value>>,
+            requests: Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
             calls: Arc<std::sync::atomic::AtomicUsize>,
             conflict: bool,
         }
 
         #[async_trait]
         impl HttpTransport for SemanticTransport {
-            async fn stream(
-                &self,
-                request: TransportRequest,
-                sink: &mut dyn EventSink,
-            ) -> Result<()> {
-                let sink: &mut dyn deepagent_models::transport::EventSink =
-                    &mut crate::test_sequence::sink(sink);
-                let index = {
-                    let mut requests = self.requests.lock().unwrap();
-                    requests.push(serde_json::from_str(&request.body)?);
-                    requests.len() - 1
-                };
-                let mut output = Vec::new();
-                if index == 0 {
-                    let arguments = r#"{"path":"fixture.txt"}"#;
-                    let item = serde_json::json!({
-                        "type":"function_call", "id":"stream-item", "call_id":"stream-call",
-                        "name":"counting_read", "arguments":arguments
-                    });
-                    let mut added = item.clone();
-                    added["arguments"] = serde_json::json!("");
-                    let mut completed = item.clone();
-                    if self.conflict {
-                        completed["arguments"] = serde_json::json!(r#"{"path":"changed.txt"}"#);
-                    }
-                    output.push(completed.clone());
-                    for event in [
-                        serde_json::json!({"type":"response.output_item.added","item":added}),
-                        serde_json::json!({"type":"response.function_call_arguments.delta",
-                            "item_id":"stream-item","delta":arguments}),
-                        serde_json::json!({"type":"response.function_call_arguments.done",
-                            "item_id":"stream-item","arguments":arguments}),
-                        serde_json::json!({"type":"response.output_item.done","item":completed}),
-                    ] {
-                        assert!(!sink.on_event(&event.to_string())?);
-                        tokio::task::yield_now().await;
-                        assert_eq!(self.calls.load(Ordering::Acquire), 0);
-                    }
-                    // Responses completion identity is provisional until the
-                    // terminal output agrees with every complete item. Even a
-                    // Safe tool must not run against unvalidated arguments.
-                    tokio::task::yield_now().await;
-                    let early = self.calls.load(Ordering::Acquire);
-                    assert_eq!(early, 0);
-                    eprintln!("dual-completion stream: early_calls={early}");
-                } else {
-                    assert_eq!(index, 1, "only one tool round and one final response");
-                    assert!(!sink.on_event(
-                        &serde_json::json!({"type":"response.output_text.delta","delta":"done"})
-                            .to_string()
-                    )?);
-                }
-                assert!(sink.on_event(
-                    &serde_json::json!({"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":output,"status":"completed"}}).to_string()
-                )?);
-                Ok(())
+            fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+                use futures::StreamExt;
+                let captured = self.requests.clone();
+                let calls = self.calls.clone();
+                let conflict = self.conflict;
+                crate::test_sdk::routed_response(
+                    move |request| {
+                        let index = {
+                            let mut requests = captured.lock().unwrap();
+                            requests.push(crate::test_sdk::body(request));
+                            requests.len() - 1
+                        };
+                        let mut events = Vec::new();
+                        let mut output = Vec::new();
+                        if index == 0 {
+                            let arguments = r#"{"path":"fixture.txt"}"#;
+                            let item = serde_json::json!({"type":"function_call",
+                                "id":"stream-item","call_id":"stream-call",
+                                "name":"counting_read","arguments":arguments});
+                            let mut added = item.clone();
+                            added["arguments"] = "".into();
+                            let mut completed = item;
+                            if conflict {
+                                completed["arguments"] =
+                                    serde_json::json!(r#"{"path":"changed.txt"}"#);
+                            }
+                            output.push(completed.clone());
+                            events.extend([
+                                serde_json::json!({"type":"response.output_item.added","item":added}).to_string(),
+                                serde_json::json!({"type":"response.function_call_arguments.delta","item_id":"stream-item","delta":arguments}).to_string(),
+                                serde_json::json!({"type":"response.function_call_arguments.done","item_id":"stream-item","arguments":arguments}).to_string(),
+                                serde_json::json!({"type":"response.output_item.done","item":completed}).to_string(),
+                            ]);
+                        } else {
+                            assert_eq!(index, 1, "only one tool round and one final response");
+                            events.push(serde_json::json!({"type":"response.output_text.delta","delta":"done"}).to_string());
+                        }
+                        events.push(
+                            serde_json::json!({"type":"response.completed","response":{
+                            "id":"fixture-response","object":"response","created_at":1,
+                            "model":"deepseek-flash","output":output,"status":"completed"}})
+                            .to_string(),
+                        );
+                        let calls = calls.clone();
+                        let body = reqwest_sdk::Body::wrap_stream(
+                            futures::stream::iter(crate::test_sequence::numbered(events)).then(
+                                move |event| {
+                                    let calls = calls.clone();
+                                    async move {
+                                        tokio::task::yield_now().await;
+                                        if index == 0 {
+                                            assert_eq!(calls.load(Ordering::Acquire), 0,
+                                            "no tool before the matching terminal reaches the SDK");
+                                        }
+                                        Ok::<_, std::io::Error>(format!("data: {event}\n\n"))
+                                    }
+                                },
+                            ),
+                        );
+                        http::Response::builder()
+                            .header("content-type", "text/event-stream")
+                            .body(body)
+                            .unwrap()
+                            .into()
+                    },
+                    |_| {},
+                    Default::default(),
+                )
+            }
+
+            async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+                panic!("semantic fixture must use SDK HTTP")
             }
         }
 
@@ -3392,7 +3408,7 @@ mod tests {
                 }))
                 .unwrap();
             let transport = Arc::new(SemanticTransport {
-                requests: std::sync::Mutex::new(Vec::new()),
+                requests: Arc::new(std::sync::Mutex::new(Vec::new())),
                 calls: calls.clone(),
                 conflict,
             });
@@ -3437,7 +3453,8 @@ mod tests {
                 assert!(
                     matches!(result, Err(deepagent_core::error::CoreError::Provider {
                     code: Some(ref code), ..
-                }) if code == "tool_call_identity_conflict")
+                    }) if code == "response_item_identity_conflict"),
+                    "{result:?}"
                 );
                 assert_eq!(calls.load(Ordering::Acquire), 0, "{label}");
                 let history = EventStore::new(&db).load_session(session_id).unwrap();

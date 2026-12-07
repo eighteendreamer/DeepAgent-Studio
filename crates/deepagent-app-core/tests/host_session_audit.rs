@@ -9,7 +9,6 @@ mod registry_fixture;
 pub mod sequence_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -42,42 +41,64 @@ async fn wait_for_file(path: &Path, budget: Duration) -> bool {
 
 #[async_trait]
 impl HttpTransport for GatedModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::sequence_fixture::sink(sink);
-        std::fs::write(
-            self.root.join(format!("{}-request.json", self.label)),
-            request.body,
-        )
-        .map_err(|error| CoreError::other(error.to_string()))?;
-        if !wait_for_file(&self.root.join("release"), Duration::from_secs(15)).await {
-            return Err(CoreError::other("audit response barrier timed out"));
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        use async_openai::middleware::{HttpExecutor, HttpRequestFactory};
+        struct Executor {
+            root: PathBuf,
+            label: &'static str,
         }
-        for event in [
-            serde_json::json!({"type":"response.output_text.delta","delta":format!("audit-{}-answer", self.label)}),
-            serde_json::json!({"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}),
-        ] {
-            if sink.on_event(&event.to_string())? {
-                break;
+        impl HttpExecutor for Executor {
+            fn execute(
+                &self,
+                factory: HttpRequestFactory,
+            ) -> futures::future::BoxFuture<
+                'static,
+                std::result::Result<reqwest_sdk::Response, async_openai::error::OpenAIError>,
+            > {
+                let root = self.root.clone();
+                let label = self.label;
+                Box::pin(async move {
+                    let request = factory.build().await?;
+                    std::fs::write(
+                        root.join(format!("{label}-request.json")),
+                        request
+                            .body()
+                            .and_then(|body| body.as_bytes())
+                            .expect("SDK JSON request"),
+                    )
+                    .expect("persist synthetic request barrier");
+                    assert!(
+                        wait_for_file(&root.join("release"), Duration::from_secs(15)).await,
+                        "audit response barrier timed out"
+                    );
+                    let events = sequence_fixture::numbered([
+                        serde_json::json!({"type":"response.output_text.delta","delta":format!("audit-{label}-answer")}).to_string(),
+                        serde_json::json!({"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}).to_string(),
+                    ]);
+                    let body = events
+                        .iter()
+                        .map(|event| format!("data: {event}\n\n"))
+                        .collect::<String>();
+                    Ok(http::Response::builder()
+                        .header("content-type", "text/event-stream")
+                        .body(body)
+                        .unwrap()
+                        .into())
+                })
             }
         }
-        Ok(())
+        Ok(deepagent_models::sdk::SdkRuntime::new(
+            reqwest_sdk::Client::builder().no_proxy(),
+            Default::default(),
+        )?
+        .with_openai_executor(Arc::new(Executor {
+            root: self.root.clone(),
+            label: self.label,
+        })))
     }
 
-    async fn stream_cancelled(
-        &self,
-        request: TransportRequest,
-        sink: &mut dyn EventSink,
-        cancel: Arc<AtomicBool>,
-    ) -> Result<()> {
-        tokio::select! {
-            result = self.stream(request, sink) => result,
-            _ = async {
-                while !cancel.load(Ordering::Acquire) {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
-            } => Err(CoreError::other("fixture request cancelled")),
-        }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("host ownership fixture must use SDK HTTP")
     }
 }
 

@@ -22,6 +22,15 @@
 #[path = "../../deepagent-models/tests/support/sequence.rs"]
 pub mod test_sequence;
 
+#[cfg(test)]
+#[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
+mod test_sdk;
+
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../../deepagent-models/tests/support/sse_http_fixture.rs"]
+mod test_http;
+
 pub mod adversarial;
 pub mod agent;
 pub mod approval;
