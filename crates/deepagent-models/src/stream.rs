@@ -130,10 +130,10 @@ impl ResponseAccumulator {
             delta_chars,
         });
         match event {
-            E::ResponseCreated(_)
-            | E::ResponseInProgress(_)
-            | E::ResponseQueued(_)
-            | E::ResponseMetadata(_) => {}
+            E::ResponseCreated(v) => self.observe_usage(v.response.usage, observer)?,
+            E::ResponseInProgress(v) => self.observe_usage(v.response.usage, observer)?,
+            E::ResponseQueued(v) => self.observe_usage(v.response.usage, observer)?,
+            E::ResponseMetadata(_) => {}
             E::ResponseOutputItemAdded(v) => {
                 self.items.item(v.output_index, v.item, false, observer)?
             }
@@ -267,19 +267,27 @@ impl ResponseAccumulator {
         }
         Ok(self.terminal.is_some())
     }
-    fn terminal(
+    fn observe_usage(
         &mut self,
-        response: sdk::Response,
-        expected: sdk::Status,
+        value: Option<sdk::ResponseUsage>,
         observer: &mut dyn DeltaObserver,
     ) -> Result<()> {
-        if let Some(value) = response.usage {
+        if let Some(value) = value {
             let usage = project_usage(&value)?;
             let raw = crate::usage::sanitized_provider_usage(&serde_json::to_value(value)?);
             observer.on_usage(usage, &raw);
             self.usage = Some(usage);
             self.raw_usage = Some(raw);
         }
+        Ok(())
+    }
+    fn terminal(
+        &mut self,
+        response: sdk::Response,
+        expected: sdk::Status,
+        observer: &mut dyn DeltaObserver,
+    ) -> Result<()> {
+        self.observe_usage(response.usage, observer)?;
         if response.status != expected {
             return Err(CoreError::provider(
                 None,

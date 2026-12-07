@@ -2081,34 +2081,21 @@ mod tests {
 
     #[derive(Default)]
     struct AuditPendingChildTransport {
-        entered: tokio::sync::Notify,
+        entered: Arc<tokio::sync::Notify>,
     }
 
     #[async_trait::async_trait]
     impl deepagent_models::transport::HttpTransport for AuditPendingChildTransport {
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            crate::sdk_http_fixture::waiting_headers(self.entered.clone())
+        }
+
         async fn stream(
             &self,
             _request: deepagent_models::transport::TransportRequest,
             _sink: &mut dyn deepagent_models::transport::EventSink,
         ) -> Result<()> {
-            self.entered.notify_one();
-            std::future::pending().await
-        }
-
-        async fn stream_cancelled(
-            &self,
-            request: deepagent_models::transport::TransportRequest,
-            sink: &mut dyn deepagent_models::transport::EventSink,
-            cancel: Arc<AtomicBool>,
-        ) -> Result<()> {
-            tokio::select! {
-                result = self.stream(request, sink) => result,
-                _ = async {
-                    while !cancel.load(std::sync::atomic::Ordering::Acquire) {
-                        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-                    }
-                } => Err(CoreError::other("audit child cancelled")),
-            }
+            panic!("pending child fixture must use the SDK HTTP executor")
         }
     }
 
@@ -2394,7 +2381,7 @@ mod tests {
 
     #[derive(Default)]
     struct AuditResumeTransport {
-        requests: std::sync::Mutex<Vec<serde_json::Value>>,
+        requests: Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
     }
 
     #[tokio::test]
@@ -2556,24 +2543,35 @@ mod tests {
 
     #[async_trait::async_trait]
     impl deepagent_models::transport::HttpTransport for AuditResumeTransport {
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            let requests = self.requests.clone();
+            crate::sdk_http_fixture::runtime(
+                crate::responses_fixture::completed(
+                    "fixture-response",
+                    "deepseek-flash",
+                    crate::responses_fixture::text(
+                        "fixture-message",
+                        r#"{"audit_resume_value":"kept"}"#,
+                    ),
+                    serde_json::json!({"input_tokens":2,"output_tokens":1,"total_tokens":3,
+                        "input_tokens_details":{"cached_tokens":0},
+                        "output_tokens_details":{"reasoning_tokens":0}}),
+                ),
+                move |request| {
+                    requests
+                        .lock()
+                        .unwrap()
+                        .push(crate::sdk_http_fixture::body(request))
+                },
+            )
+        }
+
         async fn stream(
             &self,
-            request: deepagent_models::transport::TransportRequest,
-            sink: &mut dyn deepagent_models::transport::EventSink,
+            _: deepagent_models::transport::TransportRequest,
+            _: &mut dyn deepagent_models::transport::EventSink,
         ) -> Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::test_sequence::sink(sink);
-            self.requests
-                .lock()
-                .unwrap()
-                .push(serde_json::from_str(&request.body)?);
-            sink.on_event(
-                &serde_json::json!({"type":"response.output_text.delta",
-                "delta":r#"{"audit_resume_value":"kept"}"#})
-                .to_string(),
-            )?;
-            sink.on_event(r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#)?;
-            Ok(())
+            panic!("resume fixture must use SDK HTTP")
         }
     }
 

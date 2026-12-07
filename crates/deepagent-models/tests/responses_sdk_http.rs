@@ -138,6 +138,154 @@ fn created() -> Value {
 }
 
 #[tokio::test]
+async fn sdk_progress_usage_survives_cancel_without_a_terminal() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    struct UsageThenCancel {
+        cancel: Arc<AtomicBool>,
+        seen: Seen,
+    }
+    impl DeltaObserver for UsageThenCancel {
+        fn on_event(&mut self, event: ModelStreamEvent) {
+            if matches!(event, ModelStreamEvent::Usage { .. }) {
+                self.cancel.store(true, Ordering::Release);
+            }
+            self.seen.on_event(event);
+        }
+    }
+
+    let mut progress = terminal("completed", json!([]));
+    progress["type"] = json!("response.in_progress");
+    progress["sequence_number"] = json!(0);
+    progress["response"]["status"] = json!("in_progress");
+    let mut reply = Reply::sse(sse("response.in_progress", progress));
+    reply.hold_open = true;
+    let fixture = Fixture::start(reply).await;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let mut observer = UsageThenCancel {
+        cancel: cancel.clone(),
+        seen: Seen::default(),
+    };
+    // Bound the red case too: absence of a usage callback must fail, never hang.
+    let fallback = cancel.clone();
+    let watchdog = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        fallback.store(true, Ordering::Release);
+    });
+    let result = tokio::time::timeout(
+        Duration::from_secs(3),
+        client(&fixture).stream_response_observed_cancelled(
+            ResponseRequest::new("p2-fixture", vec![Message::user("synthetic")]),
+            &mut observer,
+            cancel,
+        ),
+    )
+    .await
+    .unwrap();
+    watchdog.abort();
+    assert_eq!(
+        deepagent_models::classify_model_error(&result.unwrap_err()),
+        deepagent_models::ModelFailureKind::Cancelled
+    );
+    let usage = observer
+        .seen
+        .0
+        .iter()
+        .find_map(|event| match event {
+            ModelStreamEvent::Usage { usage } => Some(usage),
+            _ => None,
+        })
+        .expect("SDK-decoded progress usage must survive cancellation");
+    assert_eq!(
+        (
+            usage.prompt_tokens,
+            usage.completion_tokens,
+            usage.prompt_cache_hit_tokens
+        ),
+        (9, 3, 4)
+    );
+    assert!(!observer
+        .seen
+        .0
+        .iter()
+        .any(|event| matches!(event, ModelStreamEvent::Finished { .. })));
+    assert_eq!(fixture.requests().len(), 1);
+    fixture.wait_closed().await;
+}
+
+#[tokio::test]
+async fn lifecycle_usage_snapshots_are_not_added_and_survive_a_missing_final_usage() {
+    for kind in ["created", "in_progress", "queued"] {
+        let mut progress = terminal("completed", json!([]));
+        progress["type"] = json!(format!("response.{kind}"));
+        progress["sequence_number"] = json!(1);
+        progress["response"]["status"] = json!(if kind == "queued" {
+            "queued"
+        } else {
+            "in_progress"
+        });
+        let mut repeated = progress.clone();
+        repeated["sequence_number"] = json!(2);
+        let mut done = terminal("completed", json!([message("done")]));
+        done["response"]["usage"] = Value::Null;
+        let fixture = fixture(vec![progress, repeated, done]).await;
+        let mut seen = Seen::default();
+        let response = client(&fixture)
+            .stream_response_observed(
+                ResponseRequest::new("p2-fixture", vec![Message::user("synthetic")]),
+                &mut seen,
+            )
+            .await
+            .unwrap();
+        let usage = response.usage.expect("latest explicit usage is retained");
+        assert_eq!(
+            (
+                usage.prompt_tokens,
+                usage.completion_tokens,
+                usage.total_tokens
+            ),
+            (9, 3, 12)
+        );
+        assert_eq!(
+            seen.0
+                .iter()
+                .filter(|event| matches!(event, ModelStreamEvent::Usage { .. }))
+                .count(),
+            2
+        );
+        assert_eq!(
+            seen.0
+                .iter()
+                .filter(|event| matches!(event, ModelStreamEvent::Finished { .. }))
+                .count(),
+            1
+        );
+    }
+}
+
+#[tokio::test]
+async fn progress_usage_reuses_existing_counter_validation() {
+    let mut progress = terminal("completed", json!([]));
+    progress["type"] = json!("response.in_progress");
+    progress["response"]["status"] = json!("in_progress");
+    progress["response"]["usage"]["input_tokens_details"]["cached_tokens"] = json!(10);
+    let fixture = fixture(vec![progress]).await;
+    let mut seen = Seen::default();
+    assert!(client(&fixture)
+        .stream_response_observed(
+            ResponseRequest::new("p2-fixture", vec![Message::user("synthetic")]),
+            &mut seen,
+        )
+        .await
+        .is_err());
+    assert!(!seen.0.iter().any(|event| matches!(
+        event,
+        ModelStreamEvent::Usage { .. } | ModelStreamEvent::Finished { .. }
+    )));
+}
+
+#[tokio::test]
 async fn sdk_metadata_is_observed_without_completing_or_exposing_payload() {
     let fixture = fixture(vec![
         created(),

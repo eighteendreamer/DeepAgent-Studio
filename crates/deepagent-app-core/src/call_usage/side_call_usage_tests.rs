@@ -23,53 +23,114 @@ enum Reply {
 struct Transport {
     reply: Reply,
     text: &'static str,
-    calls: AtomicUsize,
-    observed: Notify,
+    calls: Arc<AtomicUsize>,
+    observed: Arc<Notify>,
 }
 
 #[async_trait]
 impl HttpTransport for Transport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        let body: serde_json::Value = serde_json::from_str(&request.body)?;
-        assert_eq!(body["model"], "side-model");
-        if self.reply == Reply::FailedTerminal {
-            sink.on_event(
-                &json!({"type":"response.failed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"failed",
-                "error":{"code":"offline_failed","message":"controlled side provider failure"},
-                "usage":{"input_tokens":1000,"output_tokens":100,"total_tokens":1100,
-                    "input_tokens_details":{"cached_tokens":800}}}})
-                .to_string(),
-            )?;
-            return Ok(());
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        use async_openai::middleware::{HttpExecutor, HttpRequestFactory};
+        use futures::StreamExt;
+
+        struct Executor {
+            reply: Reply,
+            text: &'static str,
+            calls: Arc<AtomicUsize>,
+            observed: Arc<Notify>,
         }
-        if self.reply != Reply::FailedUnmeasured {
-            let frames = responses_fixture::completed(
-                "side-response",
-                "side-model",
-                responses_fixture::text("side-text", self.text),
-                json!({"input_tokens":1000,"output_tokens":100,"total_tokens":1100,
-                    "input_tokens_details":{"cached_tokens":800},"secret":"secret-canary"}),
-            );
-            for frame in &frames {
-                sink.on_event(frame)?;
+        impl HttpExecutor for Executor {
+            fn execute(
+                &self,
+                factory: HttpRequestFactory,
+            ) -> futures::future::BoxFuture<
+                'static,
+                std::result::Result<reqwest_sdk::Response, async_openai::error::OpenAIError>,
+            > {
+                let reply = self.reply;
+                let text = self.text;
+                let calls = self.calls.clone();
+                let observed = self.observed.clone();
+                Box::pin(async move {
+                    let request = factory.build().await?;
+                    assert_eq!(
+                        crate::sdk_http_fixture::body(&request)["model"],
+                        "side-model"
+                    );
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    let mut frames = responses_fixture::completed(
+                        "side-response",
+                        "side-model",
+                        responses_fixture::text("side-text", text),
+                        json!({"input_tokens":1000,"output_tokens":100,"total_tokens":1100,
+                            "input_tokens_details":{"cached_tokens":800},
+                            "output_tokens_details":{"reasoning_tokens":0},"secret":"secret-canary"}),
+                    );
+                    // Usage must arrive before a terminal when testing interruption.
+                    if matches!(reply, Reply::WaitMeasured | Reply::FailedMeasured) {
+                        let mut progress: serde_json::Value =
+                            serde_json::from_str(frames.last().unwrap()).unwrap();
+                        frames.pop();
+                        progress["type"] = json!("response.in_progress");
+                        progress["response"]["status"] = json!("in_progress");
+                        frames.push(progress.to_string());
+                        let mut repeated: serde_json::Value =
+                            serde_json::from_str(frames.last().unwrap()).unwrap();
+                        repeated["sequence_number"] = json!(frames.len());
+                        frames.push(repeated.to_string());
+                    } else if reply == Reply::FailedTerminal {
+                        let terminal = frames.last_mut().unwrap();
+                        let mut failed: serde_json::Value = serde_json::from_str(terminal).unwrap();
+                        failed["type"] = json!("response.failed");
+                        failed["response"]["status"] = json!("failed");
+                        failed["response"]["error"] = json!({"code":"server_error","message":"controlled side provider failure"});
+                        *terminal = failed.to_string();
+                    } else if reply == Reply::FailedUnmeasured {
+                        frames.clear();
+                    }
+                    let data = frames
+                        .iter()
+                        .map(|event| format!("data: {event}\n\n"))
+                        .collect::<String>();
+                    let first = futures::stream::once(async move { Ok::<_, std::io::Error>(data) });
+                    let tail = futures::stream::once(async move {
+                        // This is polled after the SDK consumed the preceding usage frame.
+                        observed.notify_one();
+                        if reply == Reply::WaitMeasured {
+                            std::future::pending::<()>().await;
+                        }
+                        Err::<String, _>(std::io::Error::new(
+                            std::io::ErrorKind::ConnectionReset,
+                            "controlled side provider failure",
+                        ))
+                    });
+                    let body = if reply == Reply::Completed || reply == Reply::FailedTerminal {
+                        reqwest_sdk::Body::wrap_stream(first)
+                    } else {
+                        reqwest_sdk::Body::wrap_stream(first.chain(tail))
+                    };
+                    Ok(http::Response::builder()
+                        .header("content-type", "text/event-stream")
+                        .body(body)
+                        .unwrap()
+                        .into())
+                })
             }
-            // A repeated terminal usage snapshot is not another physical call.
-            // It is still a distinct semantic event, not a replay of the same
-            // provider sequence (which H-210 must reject before accounting).
-            let mut repeat: serde_json::Value =
-                serde_json::from_str(frames.last().unwrap()).unwrap();
-            repeat["sequence_number"] = json!(frames.len());
-            sink.on_event(&repeat.to_string())?;
         }
-        self.observed.notify_one();
-        match self.reply {
-            Reply::Completed => Ok(()),
-            Reply::WaitMeasured => std::future::pending().await,
-            _ => Err(CoreError::other("controlled side provider failure")),
-        }
+        Ok(deepagent_models::sdk::SdkRuntime::new(
+            reqwest_sdk::Client::builder().no_proxy(),
+            Default::default(),
+        )?
+        .with_openai_executor(Arc::new(Executor {
+            reply: self.reply,
+            text: self.text,
+            calls: self.calls.clone(),
+            observed: self.observed.clone(),
+        })))
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("side-call fixture must use SDK HTTP, never legacy stream")
     }
 }
 
@@ -77,8 +138,8 @@ fn client(reply: Reply, text: &'static str) -> (Arc<ModelClient>, Arc<Transport>
     let transport = Arc::new(Transport {
         reply,
         text,
-        calls: AtomicUsize::new(0),
-        observed: Notify::new(),
+        calls: Arc::new(AtomicUsize::new(0)),
+        observed: Arc::new(Notify::new()),
     });
     (
         Arc::new(ModelClient::new(
@@ -183,6 +244,10 @@ async fn dropping_a_measured_skeptic_books_before_its_cancelled_lifecycle_event(
         result = &mut call => panic!("request must still be waiting: {result:?}"),
         _ = transport.observed.notified() => {}
     }
+    assert!(
+        futures::poll!(&mut call).is_pending(),
+        "drain queued usage before dropping the call"
+    );
     drop(call);
     assert_settled(&owner, "adversarial_verification", "cancelled", true);
 }
@@ -193,12 +258,16 @@ async fn explicit_panel_cancellation_keeps_usage_without_another_terminal() {
     let (client, transport) = client(Reply::WaitMeasured, "VERDICT: PASS");
     let spawner = ModelSkepticSpawner::new(client, "side-model").with_call_usage(owner.clone());
     let token = CancellationToken::new();
-    let call = spawner.spawn_cancelled(0, "offline", token.clone());
-    let cancel = async {
-        transport.observed.notified().await;
-        token.cancel();
-    };
-    let (result, ()) = tokio::join!(call, cancel);
+    let mut call = Box::pin(spawner.spawn_cancelled(0, "offline", token.clone()));
+    tokio::select! {
+        result = &mut call => panic!("measured stream must still be pending: {result:?}"),
+        _ = transport.observed.notified() => {}
+    }
+    // SDK SSE decoding runs on its own task. Drive its already-queued snapshots
+    // through the application observer before cancelling, without a timed sleep.
+    assert!(futures::poll!(&mut call).is_pending());
+    token.cancel();
+    let result = call.await;
     assert!(result.is_err());
     assert_settled(&owner, "adversarial_verification", "cancelled", true);
     assert!(RunStore::new(&owner.db)
@@ -236,7 +305,7 @@ async fn missing_cost_service_keeps_auditable_usage_without_fabricating_a_ledger
         .session_costs_detailed(&owner.session_id)
         .unwrap()
         .is_empty());
-    assert!(events.0.lock().unwrap().is_empty());
+    assert_only_verification_started(&events);
 }
 
 #[tokio::test]
@@ -280,7 +349,7 @@ async fn auxiliary_budget_rejection_precedes_dispatch_and_failed_writes_are_not_
                 "rejected"
             }
         );
-        assert!(events.0.lock().unwrap().is_empty());
+        assert_only_verification_started(&events);
         assert!(CostStore::new(&owner.db)
             .session_costs_detailed(&owner.session_id)
             .unwrap()
@@ -313,4 +382,16 @@ async fn auxiliary_budget_rejection_precedes_dispatch_and_failed_writes_are_not_
             assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
         }
     }
+}
+
+fn assert_only_verification_started(events: &Events) {
+    let events = events.0.lock().unwrap();
+    assert_eq!(
+        events.len(),
+        1,
+        "no success cost or run terminal may be emitted"
+    );
+    assert!(
+        matches!(&events[0], RuntimeEvent::VerificationStarted { kind } if kind == "adversarial")
+    );
 }
