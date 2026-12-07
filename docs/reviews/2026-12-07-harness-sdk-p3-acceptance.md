@@ -90,6 +90,27 @@
 
 ## 本地证据与交付
 
+### 取消正文恢复桌面复验（2026-12-07）
+
+- 基于 `437ed4f3` 构建最新 Tauri 后端：`cargo build --manifest-path
+  apps/desktop/src-tauri/Cargo.toml --offline -j 1`，退出码 0。
+  构建、临时文件和日志均在 D 盘。存在 OpenSSL 调试符号链接警告，未阻止构建。
+- 实测程序 SHA256：`B58162BA6EE7E78C6CFC1B926E309A93F23F94A572E6C1C20BD9570EC907718E`。
+  关闭旧程序后启动该程序，确认使用现有数据库，且没有运行中的任务。
+- 使用 computer-use 连续完成两次进程冷启动；两次均正常进入首页，再从侧边栏打开
+  “Harness SDK 桌面验收”。取消的历史回复可见，保留 656 个完整的 `SDK_CANCEL_TEST`
+  标记，第 657 行停在原中断位置。
+- 两次分别点击该回复的“复制回答”，与只读查询所得原始增量正文比较：均为 13,022 字，
+  全文完全一致，SHA256 均为
+  `5b07613c1b14c1ee8fc4c3527841b14d2534f009f0c8f96ac3aa4eebd4a32a95`。
+  不再只显示 `cancelled by user`，没有文本重复。
+- 原运行的 241 条 run_events 未变化，run_terminal 仍只有一条，未新增模型请求。
+  文件变更列表显示在总结正文之后、数据统计之前；结束后输入框上方的变更胶囊未显示。
+- 本次复验范围为既有取消回复的重启恢复，未新发生成请求、未修改权限或模型配置，
+  未执行文件撤销。应用最后保留运行。该专项通过不代表前述 Workspace 全量失败已解决。
+- 脱敏摘要与比对脚本保存在
+  `D:/DeepAgent-TestTemp/cancelled-prefix-desktop-acceptance/`；不提交数据库正文和运行日志。
+
 完整证据目录：`D:/DeepAgent-TestTemp/sdk-p3-acceptance/`。
 `final-backend-summary.json`为275目标逐项结果，`resume-plan.json`记录复用/续跑分配，
 `resume-results.json`记录199目标退出码、耗时、超时与日志；`cold-start-summary.json`和
