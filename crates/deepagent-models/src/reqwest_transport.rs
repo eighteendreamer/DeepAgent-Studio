@@ -1,7 +1,7 @@
 //! Real HTTP transport backed by `reqwest` (only compiled with `--features http`).
 //!
-//! Streams the response body in chunks, decodes UTF-8 incrementally, and runs
-//! decoded text through [`SseParser`], forwarding only complete SSE events.
+//! Model requests are owned by the typed SDK runtime. This transport remains
+//! for management endpoints such as model discovery and balance lookup.
 
 use async_trait::async_trait;
 use futures::StreamExt;
@@ -11,7 +11,6 @@ use std::time::Duration;
 
 use deepagent_core::error::{CoreError, Result};
 
-use crate::sse::SseParser;
 use crate::transport::{EventSink, HttpTransport, TransportAuth, TransportRequest};
 
 /// `reqwest`-backed transport with connection reuse.
@@ -22,23 +21,6 @@ pub struct ReqwestTransport {
     sensitive_headers_guarded: bool,
     sdk_default_policy: bool,
     sdk_runtime: std::sync::OnceLock<std::result::Result<crate::sdk::SdkRuntime, String>>,
-}
-
-/// Flatten a reqwest error with its full source chain into one line.
-///
-/// `reqwest::Error`'s `Display` only names the top-level phase ("error
-/// sending request for url ..."), while the actionable cause (DNS lookup
-/// failure, TCP connect refused/reset, TLS alert) lives in the `source()`
-/// chain. Persisting only `format!("{e}")` made transport failures
-/// undiagnosable from the runtime log; this keeps every cause on record.
-fn format_request_error(error: &reqwest::Error) -> String {
-    let mut text = format!("request failed: {error}");
-    let mut cause = std::error::Error::source(error);
-    while let Some(current) = cause {
-        text.push_str(&format!(" | caused by: {current}"));
-        cause = current.source();
-    }
-    text
 }
 
 pub use crate::transport::TransportTimeouts;
@@ -152,8 +134,10 @@ impl HttpTransport for ReqwestTransport {
         .map_err(|_| CoreError::other("GET total deadline exceeded"))?
     }
 
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        self.stream_inner(request, sink, None).await
+    async fn stream(&self, _request: TransportRequest, _sink: &mut dyn EventSink) -> Result<()> {
+        Err(CoreError::invalid(
+            "legacy model streaming transport is disabled; use the typed SDK runtime",
+        ))
     }
 
     async fn get_json_authenticated(
@@ -172,11 +156,13 @@ impl HttpTransport for ReqwestTransport {
 
     async fn stream_cancelled(
         &self,
-        request: TransportRequest,
-        sink: &mut dyn EventSink,
-        cancel: Arc<AtomicBool>,
+        _request: TransportRequest,
+        _sink: &mut dyn EventSink,
+        _cancel: Arc<AtomicBool>,
     ) -> Result<()> {
-        self.stream_inner(request, sink, Some(cancel)).await
+        Err(CoreError::invalid(
+            "legacy model streaming transport is disabled; use the typed SDK runtime",
+        ))
     }
 }
 
@@ -245,172 +231,6 @@ impl ReqwestTransport {
         self.read_get_body(response, cancel.as_ref()).await
     }
 
-    /// The finite HTTP preparation phase keeps its total deadline even if a
-    /// non-success response drips an error body often enough to avoid idle.
-    async fn open_stream(
-        &self,
-        request: TransportRequest,
-        cancel: Option<&Arc<AtomicBool>>,
-    ) -> Result<reqwest::Response> {
-        if is_cancelled(cancel) {
-            return Err(CoreError::other("request cancelled"));
-        }
-
-        let deadline = tokio::time::Instant::now() + self.timeouts.total;
-        let header_budget = self.timeouts.first_byte.min(self.timeouts.total);
-        let started = std::time::Instant::now();
-        // Only known protocol paths; URLs can contain private query credentials.
-        let protocol = url::Url::parse(&request.url)
-            .ok()
-            .map(|url| match url.path().trim_end_matches('/') {
-                path if path.ends_with("/chat/completions") => "chat_completions",
-                path if path.ends_with("/responses") => "responses",
-                path if path.ends_with("/messages") => "messages",
-                _ => "other",
-            })
-            .unwrap_or("other");
-        let request_bytes = request.body.len();
-        let send = self
-            .authenticate(
-                self.client.post(&request.url),
-                &request.api_key,
-                request.auth,
-            )?
-            .header("content-type", "application/json")
-            .header("accept", "text/event-stream")
-            .body(request.body)
-            .send();
-
-        let response = self
-            .await_cancelable_timeout(send, cancel, header_budget, || {
-                model_timeout_error("response_headers_timeout", header_budget, None, None, None)
-            })
-            .await?
-            .map_err(|e| CoreError::other(format_request_error(&e)))?;
-
-        let (retry_after_ms, request_id) = provider_response_metadata(&response);
-        tracing::info!(
-            protocol,
-            request_bytes,
-            headers_wait_ms = started.elapsed().as_millis() as u64,
-            http_status = response.status().as_u16(),
-            provider_request_id = request_id.as_deref(),
-            "model response headers received"
-        );
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let detail =
-                tokio::time::timeout_at(deadline, self.read_provider_error_body(response, cancel))
-                    .await
-                    .map_err(|_| {
-                        model_timeout_error(
-                            "response_body_timeout",
-                            self.timeouts.total,
-                            Some(status.as_u16()),
-                            retry_after_ms,
-                            request_id.clone(),
-                        )
-                    })??;
-            return Err(provider_error_with_metadata(
-                status.as_u16(),
-                &redact_credential(&detail, &request.api_key),
-                retry_after_ms,
-                request_id,
-            ));
-        }
-
-        Ok(response)
-    }
-
-    async fn stream_inner(
-        &self,
-        request: TransportRequest,
-        sink: &mut dyn EventSink,
-        cancel: Option<Arc<AtomicBool>>,
-    ) -> Result<()> {
-        let response = self.open_stream(request, cancel.as_ref()).await?;
-        let status = response.status().as_u16();
-        let (retry_after_ms, request_id) = provider_response_metadata(&response);
-
-        let mut parser = SseParser::new();
-        let mut body = response.bytes_stream();
-        let mut pending = Vec::new();
-        let mut consumed_stream_bytes = 0usize;
-
-        loop {
-            let item = self
-                .await_cancelable_timeout(body.next(), cancel.as_ref(), self.timeouts.idle, || {
-                    model_timeout_error(
-                        "stream_idle_timeout",
-                        self.timeouts.idle,
-                        Some(status),
-                        retry_after_ms,
-                        request_id.clone(),
-                    )
-                })
-                .await?;
-            let Some(item) = item else {
-                break;
-            };
-            let bytes = item.map_err(|e| CoreError::other(format_request_error(&e)))?;
-            pending.extend_from_slice(&bytes);
-
-            // Decode as much valid UTF-8 as possible, retaining a trailing
-            // partial code point for the next chunk.
-            let (text, consumed, invalid) = match decode_utf8_prefix(&pending) {
-                Ok((text, consumed)) => (text, consumed, None),
-                Err(error) => (error.valid_prefix, error.valid_up_to, Some(error.error_len)),
-            };
-            if !text.is_empty() {
-                for payload in parser.feed(&text) {
-                    if sink.on_event(&payload)? {
-                        return Ok(());
-                    }
-                }
-            }
-            pending.drain(..consumed);
-            let invalid_offset = consumed_stream_bytes.saturating_add(consumed);
-            consumed_stream_bytes = invalid_offset;
-            if let Some(error_len) = invalid {
-                return Err(CoreError::Serialization(format!(
-                    "provider SSE contains invalid UTF-8 at byte {invalid_offset} (sequence length {error_len})"
-                )));
-            }
-        }
-
-        if !pending.is_empty() {
-            return Err(CoreError::Serialization(format!(
-                "provider SSE ended with an incomplete UTF-8 sequence ({} trailing bytes)",
-                pending.len()
-            )));
-        }
-
-        // EOF is not an SSE event boundary. The model accumulator diagnoses a
-        // missing terminal instead of accepting an unterminated terminal line.
-        let _ = parser.flush();
-        Ok(())
-    }
-
-    async fn await_cancelable<F, T>(
-        &self,
-        future: F,
-        cancel: Option<&Arc<AtomicBool>>,
-    ) -> Result<T, CoreError>
-    where
-        F: std::future::Future<Output = T>,
-    {
-        match cancel {
-            Some(cancel) => {
-                tokio::select! {
-                    value = future => Ok(value),
-                    _ = wait_for_cancel(cancel.clone()) => Err(CoreError::other("request cancelled")),
-                }
-            }
-            None => Ok(future.await),
-        }
-    }
-
     async fn await_cancelable_timeout<F, T>(
         &self,
         future: F,
@@ -426,6 +246,26 @@ impl ReqwestTransport {
             .map_err(|_| on_timeout())?
     }
 
+    async fn await_cancelable<F, T>(
+        &self,
+        future: F,
+        cancel: Option<&Arc<AtomicBool>>,
+    ) -> Result<T, CoreError>
+    where
+        F: std::future::Future<Output = T>,
+    {
+        match cancel {
+            Some(cancel) => {
+                let execution = deepagent_tools::ToolExecutionContext::new(cancel.clone());
+                tokio::select! {
+                    value = future => Ok(value),
+                    _ = execution.cancelled() => Err(CoreError::other("request cancelled")),
+                }
+            }
+            None => Ok(future.await),
+        }
+    }
+
     async fn read_provider_error_body(
         &self,
         response: reqwest::Response,
@@ -438,7 +278,7 @@ impl ReqwestTransport {
 
         while let Some(chunk) = self
             .await_cancelable_timeout(body_stream.next(), cancel, self.timeouts.idle, || {
-                model_timeout_error(
+                management_timeout_error(
                     "response_body_idle_timeout",
                     self.timeouts.idle,
                     Some(status),
@@ -490,9 +330,9 @@ impl ReqwestTransport {
     }
 }
 
-/// Reuse provider metadata so retry/audit code can distinguish an unanswered
-/// request from a stalled response. Never include URL, body or credential.
-fn model_timeout_error(
+/// Timeout metadata for finite management responses. Model streaming timeouts
+/// are owned by the typed SDK runtime and never enter this transport.
+fn management_timeout_error(
     code: &str,
     budget: Duration,
     status: Option<u16>,
@@ -500,10 +340,8 @@ fn model_timeout_error(
     request_id: Option<String>,
 ) -> CoreError {
     let stage = match code {
-        "response_headers_timeout" => "model response headers timeout",
-        "stream_idle_timeout" => "model SSE idle timeout",
         "response_body_idle_timeout" => "provider error body idle timeout",
-        _ => "model response error body deadline exceeded",
+        _ => "management response deadline exceeded",
     };
     CoreError::provider_with_metadata(
         status,
@@ -565,49 +403,10 @@ fn provider_response_metadata(response: &reqwest::Response) -> (Option<u64>, Opt
 
 pub(crate) use crate::transport::parse_retry_after_ms;
 
-#[derive(Debug)]
-struct InvalidUtf8Prefix {
-    valid_prefix: String,
-    valid_up_to: usize,
-    error_len: usize,
-}
-
-/// Keep only a trailing incomplete code point for the next HTTP chunk. A
-/// sequence with a known error length cannot be repaired by future bytes.
-fn decode_utf8_prefix(bytes: &[u8]) -> std::result::Result<(String, usize), InvalidUtf8Prefix> {
-    match std::str::from_utf8(bytes) {
-        Ok(s) => Ok((s.to_string(), bytes.len())),
-        Err(e) => {
-            let valid = e.valid_up_to();
-            let s = std::str::from_utf8(&bytes[..valid])
-                .expect("valid_up_to guarantees valid UTF-8")
-                .to_string();
-            match e.error_len() {
-                Some(error_len) => Err(InvalidUtf8Prefix {
-                    valid_prefix: s,
-                    valid_up_to: valid,
-                    error_len,
-                }),
-                None => Ok((s, valid)),
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-#[path = "reqwest_utf8_audit.rs"]
-mod utf8_audit;
-
 fn is_cancelled(cancel: Option<&Arc<AtomicBool>>) -> bool {
     cancel
         .map(|flag| flag.load(Ordering::Relaxed))
         .unwrap_or(false)
-}
-
-async fn wait_for_cancel(cancel: Arc<AtomicBool>) {
-    while !cancel.load(Ordering::Relaxed) {
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
 }
 
 #[cfg(test)]
@@ -615,98 +414,17 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn audit_active_provider_stream_is_not_cut_off_by_total_deadline() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::net::TcpListener;
-
-        async fn write_chunk(
-            socket: &mut tokio::net::TcpStream,
-            data: &[u8],
-        ) -> std::io::Result<()> {
-            socket
-                .write_all(format!("{:X}\r\n", data.len()).as_bytes())
-                .await?;
-            socket.write_all(data).await?;
-            socket.write_all(b"\r\n").await
-        }
-
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let (response_started, response_ready) = tokio::sync::oneshot::channel();
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = Vec::new();
-            let mut buffer = [0; 1024];
-            loop {
-                let count = socket.read(&mut buffer).await.unwrap();
-                assert!(count > 0);
-                request.extend_from_slice(&buffer[..count]);
-                if request.windows(4).any(|part| part == b"\r\n\r\n") {
-                    break;
-                }
-            }
-
-            socket
-                .write_all(
-                    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
-                )
-                .await
-                .unwrap();
-            response_started.send(()).unwrap();
-
-            let mut writes_ok = true;
-            for index in 0..8 {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                let event = format!("data: {{\"type\":\"progress\",\"index\":{index}}}\n\n");
-                if write_chunk(&mut socket, event.as_bytes()).await.is_err() {
-                    writes_ok = false;
-                    break;
-                }
-            }
-            if writes_ok {
-                let _ = write_chunk(&mut socket, b"data: [DONE]\n\n").await;
-                let _ = socket.write_all(b"0\r\n\r\n").await;
-            }
-        });
-
-        let transport =
-            ReqwestTransport::with_client(reqwest::Client::builder().no_proxy().build().unwrap())
-                .with_timeouts(TransportTimeouts {
-                    connect: Duration::from_secs(1),
-                    first_byte: Duration::from_secs(1),
-                    idle: Duration::from_secs(1),
-                    total: Duration::from_millis(250),
-                });
+    async fn legacy_model_stream_entrypoint_is_disabled() {
+        let transport = ReqwestTransport::new();
         let request = TransportRequest {
-            auth: crate::transport::TransportAuth::Bearer,
-            url: format!("http://{address}/responses"),
-            api_key: "audit-placeholder".to_string(),
-            body: "{}".to_string(),
+            url: "https://provider.invalid/responses".into(),
+            api_key: "synthetic".into(),
+            auth: TransportAuth::Bearer,
+            body: "{}".into(),
         };
-        let events = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let sink_events = events.clone();
-        let mut sink = move |data: &str| {
-            sink_events.lock().unwrap().push(data.to_string());
-            Ok(data == "[DONE]")
-        };
-        let operation = tokio::spawn(async move { transport.stream(request, &mut sink).await });
-        tokio::time::timeout(Duration::from_secs(1), response_ready)
-            .await
-            .unwrap()
-            .unwrap();
-        let result = tokio::time::timeout(Duration::from_secs(2), operation)
-            .await
-            .unwrap()
-            .unwrap();
-        server.await.unwrap();
-        let events = events.lock().unwrap().clone();
-
-        assert!(
-            result.is_ok(),
-            "active provider stream ended after {} progress events and before its terminal event: {result:?}",
-            events.len()
-        );
-        assert_eq!(events.last().map(String::as_str), Some("[DONE]"));
+        let mut sink = |_data: &str| Ok(false);
+        let error = transport.stream(request, &mut sink).await.unwrap_err();
+        assert!(error.to_string().contains("typed SDK runtime"));
     }
 
     #[tokio::test]
@@ -1060,143 +778,6 @@ mod tests {
                 ..
             } if request_id.as_deref() == Some("audit-request-id")
         ));
-    }
-
-    #[tokio::test]
-    async fn audit_cancel_interrupts_stalled_success_and_error_bodies() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::net::TcpListener;
-        use tokio::sync::oneshot;
-
-        let mut stalled = Vec::new();
-        for status in [200, 429, 503] {
-            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let address = listener.local_addr().unwrap();
-            let (headers_sent, headers_received) = oneshot::channel();
-            let (release, released) = oneshot::channel();
-            let server = tokio::spawn(async move {
-                let (mut socket, _) = listener.accept().await.unwrap();
-                let mut request = Vec::new();
-                let mut chunk = [0; 1024];
-                loop {
-                    let count = socket.read(&mut chunk).await.unwrap();
-                    assert!(count > 0);
-                    request.extend_from_slice(&chunk[..count]);
-                    assert!(request.len() < 16 * 1024);
-                    if let Some(end) = request.windows(4).position(|part| part == b"\r\n\r\n") {
-                        let headers = std::str::from_utf8(&request[..end]).unwrap();
-                        let length: usize = headers
-                            .lines()
-                            .filter_map(|line| line.split_once(':'))
-                            .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
-                            .unwrap()
-                            .1
-                            .trim()
-                            .parse()
-                            .unwrap();
-                        if request.len() >= end + 4 + length {
-                            break;
-                        }
-                    }
-                }
-                let body = if status == 200 {
-                    "data: [DONE]\n\n"
-                } else {
-                    r#"{"error":{"code":"audit_error","message":"temporary failure"}}"#
-                };
-                let content_type = if status == 200 {
-                    "text/event-stream"
-                } else {
-                    "application/json"
-                };
-                let header = format!(
-                    "HTTP/1.1 {status} Audit\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                );
-                socket.write_all(header.as_bytes()).await.unwrap();
-                socket.write_all(&body.as_bytes()[..1]).await.unwrap();
-                headers_sent.send(()).unwrap();
-                released.await.unwrap();
-                // A correctly cancelled client may already have closed its socket.
-                let _ = socket.write_all(&body.as_bytes()[1..]).await;
-            });
-            let transport = ReqwestTransport::with_client(
-                reqwest::Client::builder().no_proxy().build().unwrap(),
-            )
-            .with_timeouts(TransportTimeouts {
-                connect: Duration::from_secs(1),
-                first_byte: Duration::from_secs(1),
-                idle: Duration::from_secs(2),
-                total: Duration::from_secs(4),
-            });
-            let cancel = Arc::new(AtomicBool::new(false));
-            let request_cancel = cancel.clone();
-            let mut operation = tokio::spawn(async move {
-                let request = TransportRequest {
-                    auth: crate::transport::TransportAuth::Bearer,
-                    url: format!("http://{address}/v1/chat/completions"),
-                    api_key: "audit-placeholder".to_string(),
-                    body: "{}".to_string(),
-                };
-                transport
-                    .stream_cancelled(request, &mut |_: &str| Ok(false), request_cancel)
-                    .await
-            });
-            tokio::time::timeout(Duration::from_secs(2), headers_received)
-                .await
-                .unwrap()
-                .unwrap();
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            assert!(
-                !operation.is_finished(),
-                "fixture body must still be pending"
-            );
-            let requested_at = std::time::Instant::now();
-            cancel.store(true, Ordering::Release);
-            let completion = tokio::time::timeout(Duration::from_millis(500), &mut operation).await;
-            let elapsed = requested_at.elapsed();
-            let prompt = completion.is_ok();
-            let result = match completion {
-                Ok(completed) => {
-                    release.send(()).unwrap();
-                    completed.unwrap()
-                }
-                Err(_) => {
-                    release.send(()).unwrap();
-                    operation.await.unwrap()
-                }
-            };
-            server.await.unwrap();
-            eprintln!(
-                "status={status}, cancelled_within_500ms={prompt}, observed_ms={}, result={result:?}",
-                elapsed.as_millis()
-            );
-            if prompt {
-                assert!(result.unwrap_err().to_string().contains("cancelled"));
-            } else {
-                stalled.push(status);
-            }
-        }
-        assert!(
-            stalled.is_empty(),
-            "cancellation did not interrupt stalled response bodies: {stalled:?}"
-        );
-    }
-
-    #[test]
-    fn decodes_full_utf8() {
-        let (s, n) = decode_utf8_prefix("hello".as_bytes()).unwrap();
-        assert_eq!(s, "hello");
-        assert_eq!(n, 5);
-    }
-
-    #[test]
-    fn retains_partial_codepoint() {
-        // "é" is 0xC3 0xA9; feed only the first byte.
-        let bytes = [b'a', 0xC3];
-        let (s, n) = decode_utf8_prefix(&bytes).unwrap();
-        assert_eq!(s, "a");
-        assert_eq!(n, 1);
     }
 
     #[test]

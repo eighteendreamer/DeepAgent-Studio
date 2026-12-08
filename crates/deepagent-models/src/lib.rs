@@ -38,7 +38,6 @@ mod protocol;
 mod provider_error;
 pub mod responses;
 pub mod sampling;
-pub mod sse;
 pub mod stream;
 pub mod thinking;
 pub mod tokenizer;
