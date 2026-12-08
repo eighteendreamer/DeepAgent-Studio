@@ -1,15 +1,13 @@
 use super::{
     super::controls as ui,
+    controls::{CompactButton, CompactButtonKind, CompactSwitch, SelectAlign, SelectItem},
     model::{self, Change},
     view::{ConfigPage, PickSpec},
 };
 use crate::backend::{self, approvals::Approval};
 use arc_gpui::motion::{arc_spring, is_reduced_motion};
 use arc_gpui::tokens::ActiveArcTheme as _;
-use arc_gpui::ui::{
-    accordion_content_sample, Button as ArcButton, ButtonSize, ButtonVariant, MorphSelectAlign,
-    MorphSelectOption, Switch as ArcSwitch,
-};
+use arc_gpui::ui::accordion_content_sample;
 use deepagent_app_core::{
     WebSearchConfigState as State, WebSearchEngineId as Engine, WebSearchRankingProfile as Ranking,
     WebSearchStrategy as Strategy,
@@ -26,8 +24,8 @@ use gpui_kit::{
     *,
 };
 
-const SEARXNG_PANEL_H: f32 = 62.0;
-const ANYSEARCH_PANEL_H: f32 = 42.0;
+const SEARXNG_PANEL_H: f32 = 54.0;
+const ANYSEARCH_PANEL_H: f32 = 34.0;
 
 #[derive(Clone)]
 struct EngineDrag {
@@ -299,10 +297,11 @@ impl ConfigPage {
                 .child(grip);
             let mut row = div()
                 .id(format!("config-engine-{}", id.label()))
-                .p_4()
+                .px_4()
+                .py_3()
                 .flex()
                 .flex_col()
-                .gap_3()
+                .gap_2p5()
                 .when(!is_last, |d| d.border_b_1().border_color(cx.theme().border))
                 .drag_over::<EngineDrag>(|style, _, _, cx| style.bg(cx.theme().secondary))
                 .on_drop(
@@ -360,10 +359,8 @@ impl ConfigPage {
                                 .flex_shrink_0()
                                 .when(id == Engine::Anysearch && engine.enabled, |d| {
                                     d.child(
-                                        ArcButton::new("config-anysearch-website")
-                                            .variant(ButtonVariant::Ghost)
-                                            .size(ButtonSize::Sm)
-                                            .label("访问官网")
+                                        CompactButton::new("config-anysearch-website", "访问官网")
+                                            .kind(CompactButtonKind::Ghost)
                                             .icon_end(IconName::ExternalLink)
                                             .on_click(|_, _, cx| {
                                                 cx.open_url("https://www.anysearch.com/")
@@ -371,20 +368,19 @@ impl ConfigPage {
                                     )
                                 })
                                 .child(
-                                    ArcButton::new(("config-engine-test", index))
-                                        .variant(ButtonVariant::Secondary)
-                                        .size(ButtonSize::Sm)
-                                        .label(if testing { "测试中…" } else { "测试" })
-                                        .loading(testing)
-                                        .disabled(locked)
-                                        .on_click(
-                                            cx.listener(move |p, _, w, cx| {
-                                                p.test_engine(id, w, cx)
-                                            }),
-                                        ),
+                                    CompactButton::new(
+                                        ("config-engine-test", index),
+                                        if testing { "测试中…" } else { "测试" },
+                                    )
+                                    .kind(CompactButtonKind::Secondary)
+                                    .loading(testing)
+                                    .disabled(locked)
+                                    .on_click(
+                                        cx.listener(move |p, _, w, cx| p.test_engine(id, w, cx)),
+                                    ),
                                 )
                                 .child(
-                                    ArcSwitch::new(("config-engine-enabled", index))
+                                    CompactSwitch::new(("config-engine-enabled", index))
                                         .checked(engine.enabled)
                                         .disabled(locked)
                                         .accessibility_label(format!(
@@ -416,7 +412,7 @@ impl ConfigPage {
                         .pl(px(36.))
                         .flex()
                         .flex_col()
-                        .gap_2()
+                        .gap_1p5()
                         .child(
                             div()
                                 .text_xs()
@@ -429,6 +425,9 @@ impl ConfigPage {
                                 .child(
                                     Input::new(&self.url)
                                         .id("config-searxng-url")
+                                        .small()
+                                        .h(px(28.))
+                                        .text_size(px(12.))
                                         .focus_bordered(false)
                                         .disabled(locked),
                                 ),
@@ -465,15 +464,16 @@ impl ConfigPage {
                                 .child(
                                     Input::new(&self.key)
                                         .id("config-anysearch-key")
+                                        .small()
+                                        .h(px(28.))
+                                        .text_size(px(12.))
                                         .focus_bordered(false)
                                         .disabled(locked),
                                 ),
                         )
                         .child(
-                            ArcButton::new("config-key-clear")
-                                .variant(ButtonVariant::Secondary)
-                                .size(ButtonSize::Sm)
-                                .label("清除")
+                            CompactButton::new("config-key-clear", "清除")
+                                .kind(CompactButtonKind::Secondary)
                                 .disabled(locked || !v.has_key)
                                 .on_click(
                                     cx.listener(|p, _, w, cx| p.save(Change::ClearKey, w, cx)),
@@ -498,11 +498,12 @@ impl ConfigPage {
                 }
                 .into(),
                 options: vec![
-                    MorphSelectOption::new("fallback", "按序兜底"),
-                    MorphSelectOption::new("verify", "多源核验（并行）"),
+                    SelectItem::new("fallback", "按序兜底"),
+                    SelectItem::new("verify", "多源核验（并行）"),
                 ],
-                panel_width: 200.,
-                align: MorphSelectAlign::Start,
+                trigger_width: Some(148.),
+                panel_width: 180.,
+                align: SelectAlign::Start,
                 disabled: false,
             },
             cx,
@@ -526,11 +527,12 @@ impl ConfigPage {
                 }
                 .into(),
                 options: vec![
-                    MorphSelectOption::new("balanced", "均衡"),
-                    MorphSelectOption::new("timely", "时效性"),
+                    SelectItem::new("balanced", "均衡"),
+                    SelectItem::new("timely", "时效性"),
                 ],
-                panel_width: 160.,
-                align: MorphSelectAlign::Start,
+                trigger_width: Some(108.),
+                panel_width: 140.,
+                align: SelectAlign::Start,
                 disabled: false,
             },
             cx,
@@ -579,10 +581,8 @@ impl ConfigPage {
                     )
                     .when(self.testing.is_some(), |d| {
                         d.child(
-                            ArcButton::new("config-test-cancel")
-                                .variant(ButtonVariant::Secondary)
-                                .size(ButtonSize::Sm)
-                                .label("取消测试")
+                            CompactButton::new("config-test-cancel", "取消测试")
+                                .kind(CompactButtonKind::Secondary)
                                 .on_click(cx.listener(|p, _, w, cx| p.cancel_test(w, cx))),
                         )
                     }),

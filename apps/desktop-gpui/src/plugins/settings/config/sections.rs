@@ -1,16 +1,13 @@
 use super::{
     super::{controls as ui, copy},
+    controls::{CompactButton, CompactButtonKind, CompactSwitch, SelectAlign, SelectItem},
     model::Change,
     view::{ConfigPage, PickSpec},
-};
-use arc_gpui::ui::{
-    Button as ArcButton, ButtonSize, ButtonVariant, MorphSelectAlign, MorphSelectOption,
-    Switch as ArcSwitch,
 };
 use deepagent_app_core::{SandboxMode, ToolSearchMode};
 use gpui_kit::{
     assets::IconName,
-    component::{input::Input, ActiveTheme, Icon},
+    component::{input::Input, ActiveTheme, Icon, Sizable},
     prelude::*,
     *,
 };
@@ -40,11 +37,14 @@ fn number_field(
         .flex_shrink_0()
         .child(
             div()
-                .w(px(110.))
+                .w(px(96.))
                 .font_family(cx.theme().mono_font_family.clone())
                 .child(
                     Input::new(state)
                         .id(id)
+                        .small()
+                        .h(px(28.))
+                        .text_size(px(12.))
                         .focus_bordered(false)
                         .disabled(disabled),
                 ),
@@ -68,8 +68,8 @@ impl ConfigPage {
         ]
         .into_iter()
         .map(|(k, title, desc)| {
-            MorphSelectOption::new(k, copy::text(&format!("settings.config.{title}")))
-                .meta(copy::text(&format!("settings.config.{desc}")))
+            SelectItem::new(k, copy::text(&format!("settings.config.{title}")))
+                .description(copy::text(&format!("settings.config.{desc}")))
         })
         .collect();
         let approval = self.pick(
@@ -78,8 +78,9 @@ impl ConfigPage {
                 label: copy::text("settings.config.approvalStrategy"),
                 value: v.ui.approval.clone(),
                 options: approval_options,
+                trigger_width: Some(196.),
                 panel_width: 300.,
-                align: MorphSelectAlign::End,
+                align: SelectAlign::End,
                 disabled: false,
             },
             cx,
@@ -96,8 +97,8 @@ impl ConfigPage {
         ]
         .into_iter()
         .map(|(k, title, desc)| {
-            MorphSelectOption::new(k, copy::text(&format!("settings.config.{title}")))
-                .meta(copy::text(&format!("settings.config.{desc}")))
+            SelectItem::new(k, copy::text(&format!("settings.config.{title}")))
+                .description(copy::text(&format!("settings.config.{desc}")))
         })
         .collect();
         let sandbox = self.pick(
@@ -106,8 +107,9 @@ impl ConfigPage {
                 label: copy::text("settings.config.sandboxSettings"),
                 value: v.sandbox.label().into(),
                 options: sandbox_options,
+                trigger_width: Some(196.),
                 panel_width: 300.,
-                align: MorphSelectAlign::End,
+                align: SelectAlign::End,
                 disabled: false,
             },
             cx,
@@ -193,10 +195,10 @@ impl ConfigPage {
             ToolSearchMode::Auto => "auto",
         };
         let tool_options = vec![
-            MorphSelectOption::new("disabled", "Disabled").meta("全部工具立即可调（默认；最稳定）"),
-            MorphSelectOption::new("enabled", "Enabled")
-                .meta("MCP 工具默认隐藏，按需用 tool_search 检索"),
-            MorphSelectOption::new("auto", "Auto").meta("超阈值时启用懒加载"),
+            SelectItem::new("disabled", "Disabled").description("全部工具立即可调（默认；最稳定）"),
+            SelectItem::new("enabled", "Enabled")
+                .description("MCP 工具默认隐藏，按需用 tool_search 检索"),
+            SelectItem::new("auto", "Auto").description("超阈值时启用懒加载"),
         ];
         let menu = self.pick(
             PickSpec {
@@ -204,8 +206,9 @@ impl ConfigPage {
                 label: "tool-search 模式".into(),
                 value: mode.into(),
                 options: tool_options,
+                trigger_width: Some(180.),
                 panel_width: 300.,
-                align: MorphSelectAlign::End,
+                align: SelectAlign::End,
                 disabled: false,
             },
             cx,
@@ -275,12 +278,13 @@ impl ConfigPage {
 
     pub(super) fn skills(&self, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let v = self.value.as_ref().unwrap();
-        let mut models =
-            vec![MorphSelectOption::new("", "默认（跟随 chat 模型）").meta("跟随当前 chat 模型")];
+        let mut models = vec![
+            SelectItem::new("", "默认（跟随 chat 模型）").description("复审跟随当前 chat 模型")
+        ];
         models.extend(
-            v.models
-                .iter()
-                .map(|s| MorphSelectOption::new(s.clone(), s.clone())),
+            v.models.iter().map(|s| {
+                SelectItem::new(s.clone(), s.clone()).description(format!("固定使用 {s}"))
+            }),
         );
         let menu = self.pick(
             PickSpec {
@@ -288,8 +292,9 @@ impl ConfigPage {
                 label: "复审使用的模型".into(),
                 value: v.review_model.clone().unwrap_or_default(),
                 options: models,
+                trigger_width: Some(196.),
                 panel_width: 300.,
-                align: MorphSelectAlign::End,
+                align: SelectAlign::End,
                 disabled: !v.review,
             },
             cx,
@@ -298,7 +303,8 @@ impl ConfigPage {
         let budget_opacity = Self::row_opacity("config-budget-row", v.catalog, w, cx);
         let review_model_opacity = Self::row_opacity("config-review-model-row", v.review, w, cx);
         let catalog_row = div()
-            .p_4()
+            .px_4()
+            .py_3()
             .flex()
             .items_center()
             .justify_between()
@@ -332,7 +338,7 @@ impl ConfigPage {
                     ),
             )
             .child(
-                ArcSwitch::new("config-catalog")
+                CompactSwitch::new("config-catalog")
                     .checked(v.catalog)
                     .disabled(self.testing.is_some())
                     .accessibility_label("技能目录 reminder")
@@ -371,7 +377,7 @@ impl ConfigPage {
                     .child(ui::row(
                         "安装前 AI 安全复审",
                         "从市场安装第三方 skill 时，在静态扫描之外额外调一次 LLM 评估风险。关闭后只看扫描报告。",
-                        ArcSwitch::new("config-review")
+                        CompactSwitch::new("config-review")
                             .checked(v.review)
                             .disabled(self.testing.is_some())
                             .accessibility_label("安装前 AI 安全复审")
@@ -411,7 +417,7 @@ impl ConfigPage {
             .child(ui::row(
                 copy::text("settings.config.codexDependencies"),
                 copy::text("settings.config.codexDependenciesDesc"),
-                ArcSwitch::new("config-dependencies")
+                CompactSwitch::new("config-dependencies")
                     .checked(v.ui.dependencies)
                     .disabled(self.testing.is_some())
                     .accessibility_label(copy::text("settings.config.codexDependencies"))
@@ -427,21 +433,17 @@ impl ConfigPage {
             .child(ui::row(
                 copy::text("settings.config.diagnose"),
                 copy::text("settings.config.diagnoseDesc"),
-                ArcButton::new("config-diagnose")
-                    .variant(ButtonVariant::Secondary)
-                    .size(ButtonSize::Sm)
-                    .icon(IconName::Search)
-                    .label(copy::text("settings.config.diagnoseBtn")),
+                CompactButton::new("config-diagnose", copy::text("settings.config.diagnoseBtn"))
+                    .kind(CompactButtonKind::Secondary)
+                    .icon(IconName::Search),
                 cx,
             ))
             .child(ui::last_row(
                 copy::text("settings.config.resetWorkspace"),
                 copy::text("settings.config.resetDesc"),
-                ArcButton::new("config-reinstall")
-                    .variant(ButtonVariant::Danger)
-                    .size(ButtonSize::Sm)
-                    .icon(IconName::Download)
-                    .label(copy::text("settings.config.reinstall")),
+                CompactButton::new("config-reinstall", copy::text("settings.config.reinstall"))
+                    .kind(CompactButtonKind::Danger)
+                    .icon(IconName::Download),
                 cx,
             ));
         div()

@@ -106,6 +106,16 @@ test("off may omit the parameter or explicitly send none", async () => {
   assert.equal(host.saved[0].reasoningEfforts.off, "none");
 });
 
+test("saving without an application default does not select high or persist a provider default", async () => {
+  const host = editor({ model: { ...model, defaultReasoningEffort: null, effectiveDefaultReasoningEffort: "high" } });
+  await host.submit();
+  assert.equal(host.saved[0].defaultReasoningEffort, null);
+  const explicit = editor({ model: { ...model, defaultReasoningEffort: "high" } });
+  explicit.find(node => node.type === "Select" && node.props.value === "high").props.onValueChange("model_default");
+  await explicit.submit();
+  assert.equal(explicit.saved[0].defaultReasoningEffort, null);
+});
+
 test("configured model defaults survive reopening and only offered levels can be saved", async () => {
   const configured = { ...model, defaultReasoningEffort: "max", effectiveDefaultReasoningEffort: "max" };
   const host = editor({ model: configured });

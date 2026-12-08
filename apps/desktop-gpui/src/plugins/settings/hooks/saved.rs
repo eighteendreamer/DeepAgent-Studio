@@ -1,8 +1,8 @@
-use super::{super::controls as ui, view::HooksPage};
+use super::view::HooksPage;
 use crate::backend::{self, hooks};
+use arc_controls::{Button, ButtonSize, ButtonVariant};
 use gpui_kit::{
-    base::Disableable,
-    component::{button::Button, ActiveTheme, WindowExt},
+    component::{ActiveTheme, WindowExt},
     prelude::*,
     *,
 };
@@ -53,39 +53,36 @@ impl HooksPage {
             let actions = g
                 .actions
                 .iter()
-                .map(|a| {
-                    format!(
-                        "{:?} · {}",
-                        a.action_type,
-                        if !a.command.is_empty() {
-                            &a.command
-                        } else if !a.url.is_empty() {
-                            &a.url
-                        } else {
-                            &a.prompt
-                        }
-                    )
+                .find_map(|a| {
+                    if !a.command.trim().is_empty() {
+                        Some(a.command.clone())
+                    } else if !a.url.trim().is_empty() {
+                        Some(a.url.clone())
+                    } else if !a.prompt.trim().is_empty() {
+                        Some(a.prompt.clone())
+                    } else {
+                        None
+                    }
                 })
-                .collect::<Vec<_>>()
-                .join("\n");
+                .unwrap_or_else(|| "无 action".into());
             list = list.child(
-                ui::card(cx)
-                    .p_4()
-                    .gap_2()
+                div().w_full().flex().flex_col().py(px(10.)).gap_1().border_t_1().border_color(cx.theme().border)
                     .child(
                         div()
                             .flex()
-                            .justify_between()
+                            .items_center().justify_between()
+                            .gap_3()
                             .child(format!(
                                 "{} · {} · {}",
                                 g.event,
-                                g.source,
+                                if g.source == "user" { "用户" } else { "插件" },
                                 g.matcher.as_deref().unwrap_or("全部匹配")
                             ))
+                            .child(div().text_size(px(11.)).text_color(cx.theme().muted_foreground).child(format!("{} actions", g.actions.len())))
                             .when(g.source == "user", |d| {
                                 d.child(
                                     Button::new(("hook-delete", n))
-                                        .outline()
+                                        .size(ButtonSize::Sm).variant(ButtonVariant::Secondary).anchors_layer(true)
                                         .label("删除")
                                         .disabled(self.busy)
                                         .on_click(cx.listener(move |_, _, w, cx| {
@@ -125,7 +122,7 @@ impl HooksPage {
                                 )
                             }),
                     )
-                    .child(actions),
+                    .child(div().text_size(px(12.)).text_color(cx.theme().muted_foreground).child(actions)),
             );
         }
         if saved.groups.is_empty() {
@@ -142,6 +139,6 @@ impl HooksPage {
         for e in &saved.errors {
             list = list.child(e.clone());
         }
-        list.child("内置钩子由原运行内核管理；插件钩子只读。测试结果显示生产调度的结论与耗时。")
+        list
     }
 }

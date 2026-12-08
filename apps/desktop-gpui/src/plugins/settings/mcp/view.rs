@@ -1,7 +1,4 @@
-use super::{
-    super::{controls as ui, copy},
-    editor::Editor,
-};
+use super::{super::copy, editor::Editor};
 use crate::backend::{self, mcp};
 use gpui_kit::{prelude::*, *};
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,6 +7,8 @@ pub struct McpPage {
     pub(super) statuses: BTreeMap<String, mcp::Status>,
     pub(super) expanded: BTreeSet<String>,
     pub(super) busy: bool,
+    pub(super) checking: bool,
+    status_poll: Option<Task<()>>,
     pub(super) error: Option<String>,
     pub(super) editor: Option<Entity<Editor>>,
 }
@@ -20,6 +19,8 @@ impl McpPage {
             statuses: BTreeMap::new(),
             expanded: BTreeSet::new(),
             busy: false,
+            checking: false,
+            status_poll: None,
             error: None,
             editor: None,
         };
@@ -28,12 +29,13 @@ impl McpPage {
     }
     pub(super) fn load(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.busy = true;
-        backend::run(w, cx, mcp::list, |p, r, _, _| {
+        backend::run(w, cx, mcp::initialize, |p, r, w, cx| {
             p.busy = false;
             match r {
                 Ok(s) => {
                     p.servers = s;
                     p.error = None;
+                    p.refresh_status(w, cx);
                 }
                 Err(e) => p.error = Some(e),
             }
@@ -45,16 +47,26 @@ impl McpPage {
         cx.notify();
     }
     pub(super) fn refresh_status(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.checking {
             return;
         }
-        self.busy = true;
-        backend::run(w, cx, mcp::status, |p, r, _, _| {
-            p.busy = false;
+        self.status_poll = None;
+        self.checking = true;
+        backend::run(w, cx, mcp::status, |p, r, w, cx| {
+            p.checking = false;
             match r {
                 Ok(s) => {
                     p.statuses = s.into_iter().map(|s| (s.name.clone(), s)).collect();
                     p.error = None;
+                    if p.statuses.values().any(|s| s.status == "preparing") {
+                        let timer = cx
+                            .background_executor()
+                            .timer(std::time::Duration::from_millis(750));
+                        p.status_poll = Some(cx.spawn_in(w, async move |page, cx| {
+                            timer.await;
+                            let _ = page.update_in(cx, |p, w, cx| p.refresh_status(w, cx));
+                        }));
+                    }
                 }
                 Err(e) => p.error = Some(e),
             }
@@ -91,6 +103,7 @@ impl McpPage {
                         p.servers = s;
                         p.statuses.remove(&key);
                         p.error = None;
+                        p.refresh_status(w, cx);
                     }
                     Err(e) => {
                         p.error = Some(e);
@@ -108,7 +121,28 @@ impl Render for McpPage {
             return div().size_full().child(editor.clone());
         }
         div().size_full().child(
-            ui::page("settings-mcp", copy::text("settings.mcp.title"), cx).child(self.list(cx)),
+            div()
+                .id("settings-mcp")
+                .test_support()
+                .size_full()
+                .overflow_y_scroll()
+                .p_8()
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(700.))
+                        .mx_auto()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .text_2xl()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .mb_1()
+                                .child(copy::text("settings.mcp.title")),
+                        )
+                        .child(self.list(cx)),
+                ),
         )
     }
 }

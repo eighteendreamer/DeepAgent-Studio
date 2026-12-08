@@ -2,6 +2,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::AppContext;
 
 use crate::plugins::PagePlugin;
+mod controls;
 mod model;
 mod search;
 mod sections;

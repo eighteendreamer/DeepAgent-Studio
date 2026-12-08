@@ -10,6 +10,39 @@
 
 原 Tauri/React 前端保留，生产入口未切换，桌宠继续暂缓。工作区其他未提交改动不随本次推送自动纳入。
 
+## 快捷键行内录入整改（2026-11-28）
+
+- 设置 → 键盘快捷键：移除录入 Dialog，点击绑定直接使用固定提交 Arc ShortcutRecorder 的紧凑源码适配版（vendor/arc-controls），录入框 28px、键帽 20px；不新增动画。
+- 沿用 Bindings.assign 与 save_ui_preferences，冲突绑定按既有规则清除；支持 Escape 取消、Backspace 清除、恢复默认。增加 ShortcutRecorder 键盘上下文，阻止录入触发全局命令，修复受控空值同步。
+- 已通过 cargo fmt、GPUI all-targets Clippy（-D warnings）及原生快捷键回归（保存、取消、清除、冲突覆盖、搜索框按键隔离）。
+- 尚未进行实际窗口截图视觉验收，不宣称像素级复现；生产入口与旧 Tauri 回退不变。
+
+## MCP 页面布局整改（2026-11-29，实现中）
+
+- 对照旧版 MCPSettings.tsx：列表与新增表单限宽 700px，服务器归入统一卡片，工具仅在 connected 且非空时可展开，工具名与描述在内嵌列表展示。
+- 新增服务器保留既有 args 动态数组、env 动态键值对的增删与 AppCore 保存链；收紧字段分组、输入框和 Arc 操作按钮，添加按钮铺满字段区域。传输改分段选择，保留既有 SSE/WS 兼容入口。
+- cargo fmt 与本轮 diff whitespace 检查通过。Clippy 曾检出本轮尺寸 API/导入问题，已修正；完整编译仍被并行 resources 模块的 aria_label、Div 返回类型等错误阻塞，未完成回归测试。未执行实际连接探测，未改生产数据。
+- 已加入名称旁状态徽章及插件只读提示；工具入口位置及整体视觉仍需验收。用户图片未完成读取/视觉核对，不能宣称 1:1，生产入口不变。
+- 最后一次 MCP 原生回归尝试在编译阶段被 shortcuts/view.rs 引用的 arc_controls::ShortcutRecorder 缺失阻塞；测试未运行成功，不将本轮标为验证完成。
+
+## 钩子页面布局整改（2026-11-29，实现中）
+
+- 对照旧版 HooksSettings.tsx：内容限宽700px，编辑区取消外围卡片，使用顶部分隔线；标题与测试第一条/格式化/保存同排，说明置于下方，编辑器高度310px。操作复用紧凑 Arc 按钮，不添加动效。
+- 已保存钩子改为紧凑分隔行，移除常驻刷新按钮和冗余页尾解释，加载失败时保留重试；草稿变化清理过期测试反馈，追加保存与删除确认链路不变。
+- cargo fmt 通过。原生 hooks_format_append_and_delete_use_real_controls_without_running_commands 回归在编译阶段被 shortcuts/view.rs 的 arc_controls::ShortcutRecorder 导出缺失阻塞，未运行成功；未执行任何钩子命令。截图未视觉验收，不宣称1:1完成，生产入口未变。
+
+## MCP 状态与布局返修（2026-11-29）
+
+- 根因：原生页仅手动读状态缓存，未在进入页面时启动准备或持续更新；缓存缺少启动结果也返回 preparing。现已初始化调用既有 start_preparation，加载后自动查询，preparing 时750ms串行轮询；checking与配置busy隔离，配置变更后自动刷新。未改变共享连接超时。
+- 修正页面标题760px与正文700px错位；新增页返回入口置于标题前，使用旧版说明；移除重复状态行、使用实际设置图标，工具入口归服务器信息区。
+- cargo fmt及bin Clippy -D warnings通过；原生MCP回归被测试构建的ShortcutRecorder缺失阻塞。截图读取失败，视觉未验收；未测实际服务器连接耗时，不宣称完整1:1或性能问题已全部解决。
+
+## 钩子原版结构返修（2026-11-29）
+
+- 重新核对 HooksSettings.tsx 414–545行：标题说明与编辑/列表统一700px容器，移除公共page标题760px错位；空编辑器恢复原版PreToolUse JSON示例，12px等宽文本，底部恢复动作计数，测试结果改普通小字而非卡片。
+- 已保存行改命令/URL/提示词摘要而非展开全部动作，并增加actions与groups计数、中文来源；保存与执行边界不变。
+- fmt与bin Clippy -D warnings通过；钩子原生回归仍被测试构建ShortcutRecorder缺失阻塞，未执行钩子命令。视觉未验收，不标记1:1完成。
+
 ## 状态口径
 
 - **待迁移**：现有功能仍由 React/Tauri 提供。

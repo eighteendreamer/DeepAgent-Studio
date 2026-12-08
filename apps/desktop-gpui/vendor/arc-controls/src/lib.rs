@@ -5,12 +5,14 @@ mod dialog;
 mod drawer;
 mod segmented_control;
 mod select;
+mod shortcut_recorder;
 pub use button::{Button, ButtonSize, ButtonVariant};
 pub use color_picker::ColorPicker;
 pub use dialog::Dialog;
 pub use drawer::Drawer;
 pub use segmented_control::{Segment, SegmentedControl};
 pub use select::{Select, SelectOption};
+pub use shortcut_recorder::*;
 
 /// GPUI fades individual primitives. Ramp shadows faster so they cannot show
 /// through the popup as a dark rectangle during the old popover enter motion.

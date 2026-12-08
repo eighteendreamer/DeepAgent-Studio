@@ -227,7 +227,8 @@ impl Render for ProviderEditor {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap_4()
+            .gap_2()
+            .text_size(px(13.))
             .when_some(self.error.clone(), |d, e| {
                 d.child(div().text_color(cx.theme().danger).child(e))
             })
@@ -246,36 +247,64 @@ impl Render for ProviderEditor {
                             .on_click(cx.listener(|p, _, w, cx| p.upload(w, cx))),
                     )
                     .child(
-                        div().flex_1().min_w_0().child("供应商名称").child(
-                            Input::new(&self.fields[0])
-                                .id("provider-name")
-                                .disabled(self.busy),
-                        ),
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child("供应商名称")
+                            .child(
+                                Input::new(&self.fields[0])
+                                    .id("provider-name")
+                                    .focus_bordered(false)
+                                    .disabled(self.busy),
+                            ),
                     ),
             )
-            .child("API 地址")
+            .child(div().mt_2().child("API 地址"))
             .child(
                 Input::new(&self.fields[1])
                     .id("provider-api-url")
+                    .focus_bordered(false)
                     .disabled(self.busy),
             )
             .child(
                 div()
                     .flex()
                     .gap_4()
-                    .child(div().flex_1().child("协议").child(protocol))
-                    .child(div().flex_1().child("余额查询").child(balance)),
+                    .mt_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child("协议")
+                            .child(protocol),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child("余额查询")
+                            .child(balance),
+                    ),
             )
-            .child("API Key")
+            .child(div().mt_2().child("API Key"))
             .child(
                 Input::new(&self.fields[3])
                     .id("provider-api-key")
+                    .focus_bordered(false)
                     .disabled(self.busy),
             )
-            .child("官网")
+            .child(div().mt_2().child("官网"))
             .child(
                 Input::new(&self.fields[2])
                     .id("provider-website")
+                    .focus_bordered(false)
                     .disabled(self.busy),
             )
             .child(ui::row(
@@ -294,6 +323,10 @@ impl Render for ProviderEditor {
                 div()
                     .flex()
                     .justify_end()
+                    .mt_3()
+                    .pt_4()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
                     .gap_2()
                     .child(
                         Button::new("provider-cancel")

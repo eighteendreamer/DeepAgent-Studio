@@ -1,9 +1,8 @@
 use super::super::{controls as ui, copy};
 use crate::backend::{self, hooks};
+use arc_controls::{Button, ButtonSize, ButtonVariant};
 use gpui_kit::{
-    base::Disableable,
     component::{
-        button::{Button, ButtonVariants},
         input::{Textarea, TextareaState},
         ActiveTheme,
     },
@@ -22,12 +21,32 @@ impl HooksPage {
     pub fn new(w: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut p = Self {
             saved: None,
-            draft: cx.new(|cx| TextareaState::new(w, cx)),
+            draft: cx.new(|cx| {
+                TextareaState::new(w, cx).placeholder(
+                    r#"{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "python3 validate.py", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}"#,
+                )
+            }),
             busy: false,
             error: None,
             result: None,
         };
-        cx.observe(&p.draft, |_, _, cx| cx.notify()).detach();
+        cx.observe(&p.draft, |p, _, cx| {
+            p.result = None;
+            p.error = None;
+            cx.notify();
+        })
+        .detach();
         p.load(w, cx);
         p
     }
@@ -129,8 +148,7 @@ impl Render for HooksPage {
         });
         let validation = match &parsed {
             Ok(g) => format!(
-                "{} 个分组 · {} 个动作",
-                g.len(),
+                "已注册 {} 个动作",
                 g.iter().map(|g| g.actions.len()).sum::<usize>()
             ),
             Err(e) => e.clone(),
@@ -140,47 +158,70 @@ impl Render for HooksPage {
             .gap_2()
             .child(
                 Button::new("hook-test")
-                    .outline()
+                    .size(ButtonSize::Sm)
+                    .variant(ButtonVariant::Secondary)
+                    .anchors_layer(true)
                     .label(if self.busy {
                         "处理中…"
                     } else {
                         "测试第一条"
                     })
                     .disabled(self.busy || !testable)
-                    .tooltip("执行草稿中的第一条 command，经过原生产钩子调度链")
                     .on_click(cx.listener(|p, _, w, cx| p.test(w, cx))),
             )
             .child(
                 Button::new("hook-format")
-                    .outline()
+                    .size(ButtonSize::Sm)
+                    .variant(ButtonVariant::Secondary)
+                    .anchors_layer(true)
                     .label(copy::text("settings.hooks.format"))
                     .disabled(self.busy || !has_input)
                     .on_click(cx.listener(|p, _, w, cx| p.format(w, cx))),
             )
             .child(
                 Button::new("hook-save")
-                    .primary()
+                    .size(ButtonSize::Sm)
+                    .variant(ButtonVariant::Primary)
+                    .anchors_layer(true)
                     .label(copy::text("settings.hooks.save"))
                     .disabled(self.busy || !valid || self.saved.is_none())
                     .on_click(cx.listener(|p, _, w, cx| p.save(w, cx))),
             );
-        let editor = ui::card(cx)
-            .p_4()
-            .gap_3()
+        let editor = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .pt_4()
+            .gap_2()
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(copy::text("settings.hooks.editorTitle"))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(copy::text("settings.hooks.editorTitle")),
+                    )
                     .child(actions),
             )
-            .child(copy::text("settings.hooks.editorDesc"))
             .child(
                 div()
-                    .id("hook-draft")
-                    .test_support()
-                    .child(Textarea::new(&self.draft).h(px(230.)).disabled(self.busy)),
+                    .text_size(px(12.))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(copy::text("settings.hooks.editorDesc")),
+            )
+            .child(
+                div().id("hook-draft").test_support().child(
+                    Textarea::new(&self.draft)
+                        .h(px(310.))
+                        .text_size(px(12.))
+                        .font_family("monospace")
+                        .disabled(self.busy),
+                ),
             )
             .child(
                 div()
@@ -189,27 +230,61 @@ impl Render for HooksPage {
                     .child(if has_input {
                         validation
                     } else {
-                        "仅新增：保存后追加到下方列表并清空草稿".into()
+                        "已注册 0 个动作".into()
                     }),
             );
         let body = ui::body()
-            .child(copy::text("settings.hooks.desc"))
+            .max_w(px(700.))
+            .gap_5()
+            .text_size(px(13.))
+            .child(
+                div()
+                    .mb_3()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_2xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(copy::text("settings.hooks.title")),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(copy::text("settings.hooks.desc")),
+                    ),
+            )
             .child(editor)
             .when_some(self.error.clone(), |d, e| {
                 d.child(div().text_color(cx.theme().danger).child(e))
             })
             .when_some(self.result.clone(), |d, r| {
-                d.child(ui::card(cx).p_4().child(r))
+                d.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(cx.theme().muted_foreground)
+                        .child(r),
+                )
             })
-            .child(
-                Button::new("hook-refresh")
-                    .outline()
-                    .label("刷新已保存配置")
-                    .disabled(self.busy)
-                    .on_click(cx.listener(|p, _, w, cx| p.load(w, cx))),
-            )
+            .when(self.saved.is_none() && !self.busy, |d| {
+                d.child(
+                    Button::new("hook-refresh")
+                        .size(ButtonSize::Sm)
+                        .variant(ButtonVariant::Secondary)
+                        .label("重试加载")
+                        .on_click(cx.listener(|p, _, w, cx| p.load(w, cx))),
+                )
+            })
             .child(self.saved_list(cx));
-        ui::page("settings-hooks", copy::text("settings.hooks.title"), cx).child(body)
+        div()
+            .id("settings-hooks")
+            .test_support()
+            .size_full()
+            .overflow_y_scroll()
+            .p_8()
+            .child(body)
     }
 }
 impl HooksPage {

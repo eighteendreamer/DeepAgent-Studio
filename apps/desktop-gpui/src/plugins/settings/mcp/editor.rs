@@ -1,11 +1,12 @@
 use super::{super::controls as ui, view::McpPage};
 use crate::backend::{self, mcp};
+use arc_controls::{Button, ButtonSize, ButtonVariant};
 use gpui_kit::{
-    base::Disableable,
+    base::{Disableable, FocusableExt},
     component::{
-        button::{Button, ButtonVariants},
+        button::{Button as FooterButton, ButtonVariants},
         input::{Input, InputState},
-        ActiveTheme,
+        ActiveTheme, Sizable,
     },
     prelude::*,
     *,
@@ -157,9 +158,14 @@ impl Render for Editor {
                 !self.url.read(cx).value().trim().is_empty()
             };
         let mut body = ui::body()
+            .max_w(px(700.))
+            .gap_6()
+            .text_size(px(13.))
             .child(
                 Button::new("mcp-back")
-                    .ghost()
+                    .size(ButtonSize::Sm)
+                    .variant(ButtonVariant::Ghost)
+                    .anchors_layer(true)
                     .label("← 返回 MCP 服务器")
                     .disabled(self.busy)
                     .on_click(cx.listener(|p, _, _, cx| {
@@ -169,37 +175,70 @@ impl Render for Editor {
                         });
                     })),
             )
-            .child("服务器名称")
-            .child(Input::new(&self.name).disabled(self.busy))
-            .child(ui::dropdown(
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .mb_2()
+                    .child(
+                        div()
+                            .text_2xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("连接自定义 MCP 服务器"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(super::super::copy::text("settings.mcp.connectCustomDesc")),
+                    ),
+            )
+            .child(
+                div().flex().flex_col().gap_2().child("服务器名称").child(
+                    Input::new(&self.name)
+                        .small()
+                        .focus_bordered(false)
+                        .disabled(self.busy),
+                ),
+            )
+            .child(ui::segmented(
                 "mcp-transport",
-                self.value.transport.clone(),
-                [
-                    ("stdio", "STDIO"),
-                    ("http", "Streaming HTTP"),
-                    ("sse", "SSE"),
-                    ("ws", "WebSocket"),
-                ]
-                .into_iter()
-                .map(|(k, v)| (k.into(), v.into()))
-                .collect(),
+                &self.value.transport,
+                &[
+                    ("stdio", "STDIO".into()),
+                    ("http", "Streaming HTTP".into()),
+                    ("sse", "SSE".into()),
+                    ("ws", "WebSocket".into()),
+                ],
                 self.busy,
                 cx,
                 |p, v, _, cx| {
-                    p.value.transport = v;
+                    p.value.transport = v.into();
                     p.result = None;
                     cx.notify();
                 },
             ));
         if self.value.transport == "stdio" {
             body = body
-                .child("启动命令")
-                .child(Input::new(&self.command).disabled(self.busy))
+                .child(
+                    div().flex().flex_col().gap_2().child("启动命令").child(
+                        Input::new(&self.command)
+                            .small()
+                            .focus_bordered(false)
+                            .disabled(self.busy),
+                    ),
+                )
                 .child(self.arguments(cx));
         } else {
-            body = body
-                .child("服务器 URL")
-                .child(Input::new(&self.url).disabled(self.busy));
+            body = body.child(
+                div().flex().flex_col().gap_2().child("服务器 URL").child(
+                    Input::new(&self.url)
+                        .small()
+                        .focus_bordered(false)
+                        .disabled(self.busy),
+                ),
+            );
         }
         body = body.child(self.environment(cx));
         if let Some(e) = &self.error {
@@ -222,11 +261,19 @@ impl Render for Editor {
         body = body.child(
             div()
                 .flex()
-                .gap_2()
+                .gap_3()
+                .pt_4()
+                .pb(px(80.))
+                .items_center()
                 .justify_end()
                 .child(
-                    Button::new("mcp-test")
+                    FooterButton::new("mcp-test")
                         .outline()
+                        .focus_ring(false)
+                        .h(px(32.))
+                        .px(px(20.))
+                        .rounded_full()
+                        .text_size(px(13.))
                         .label(if self.busy {
                             "处理中…"
                         } else {
@@ -236,13 +283,26 @@ impl Render for Editor {
                         .on_click(cx.listener(|p, _, w, cx| p.submit(true, w, cx))),
                 )
                 .child(
-                    Button::new("mcp-save")
+                    FooterButton::new("mcp-save")
                         .primary()
+                        .focus_ring(false)
+                        .h(px(32.))
+                        .px(px(20.))
+                        .rounded_full()
+                        .text_size(px(13.))
+                        .bg(cx.theme().foreground)
+                        .text_color(cx.theme().background)
                         .label("保存")
                         .disabled(!enabled)
                         .on_click(cx.listener(|p, _, w, cx| p.submit(false, w, cx))),
                 ),
         );
-        ui::page("settings-mcp-editor", "连接自定义 MCP 服务器", cx).child(body)
+        div()
+            .id("settings-mcp-editor")
+            .test_support()
+            .size_full()
+            .overflow_y_scroll()
+            .p_8()
+            .child(body)
     }
 }

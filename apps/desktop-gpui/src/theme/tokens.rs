@@ -95,6 +95,8 @@ pub fn apply(value: &ThemeState, sample: Option<&image::DynamicImage>, cx: &mut 
         );
         t.font_size = px(14.);
         t.mono_font_size = px(12.);
+        t.focus_ring = false;
+        t.notification.width = px(340.);
         let c = &mut t.colors;
         c.background = color(&p.background);
         // A single Host wallpaper sits beneath native content. Input/menu surfaces stay solid.
@@ -150,11 +152,12 @@ pub fn apply(value: &ThemeState, sample: Option<&image::DynamicImage>, cx: &mut 
         c.sidebar_accent_foreground = c.foreground;
         c.button_hover = hover;
         c.secondary_hover = hover;
-        c.input = color(&p.elevated);
+        let surface = color(&p.elevated);
+        c.input = c.border;
         c.popover = materials.popover;
         c.popover_foreground = c.foreground;
-        c.list = c.input;
-        c.table = c.input;
+        c.list = surface;
+        c.table = surface;
         c.table_head = c.sidebar;
         c.table_head_foreground = c.foreground;
         c.table_hover = hover;
@@ -165,7 +168,7 @@ pub fn apply(value: &ThemeState, sample: Option<&image::DynamicImage>, cx: &mut 
         c.tab_bar = c.sidebar;
         c.tab = c.sidebar;
         c.tab_foreground = c.muted_foreground;
-        c.tab_active = c.input;
+        c.tab_active = surface;
         c.tab_active_foreground = c.foreground;
         c.overlay = rgba(0x00000033).into();
     });

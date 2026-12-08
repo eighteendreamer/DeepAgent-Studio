@@ -4,16 +4,21 @@ use super::{
 };
 use crate::backend;
 use gpui_kit::{
-    base::Disableable,
+    base::FocusableExt,
     component::{
-        button::{Button, ButtonVariants},
-        input::TextareaState,
+        input::{InputEvent, TextareaState},
         switch::Switch,
         ActiveTheme,
     },
     prelude::*,
     *,
 };
+
+const RULE_PLACEHOLDERS: [&str; 3] = [
+    "Bash(git:*)\nread_file",
+    "Bash(rm:*)\nwrite_file",
+    "WebSearch\nBash(sudo:*)",
+];
 
 pub struct GeneralPage {
     pub(super) value: Option<Snapshot>,
@@ -23,14 +28,48 @@ pub struct GeneralPage {
 }
 impl GeneralPage {
     pub fn new(w: &mut Window, cx: &mut Context<Self>) -> Self {
+        let rules = std::array::from_fn(|i| {
+            cx.new(|cx| TextareaState::new(w, cx).placeholder(RULE_PLACEHOLDERS[i]))
+        });
+        for rule in &rules {
+            cx.observe(rule, |_, _, cx| cx.notify()).detach();
+            cx.subscribe_in(rule, w, |p, _, e, w, cx| {
+                if matches!(e, InputEvent::Blur) {
+                    p.save_rules_if_changed(w, cx);
+                }
+            })
+            .detach();
+        }
         let mut p = Self {
             value: None,
-            rules: std::array::from_fn(|_| cx.new(|cx| TextareaState::new(w, cx))),
+            rules,
             busy: false,
             error: None,
         };
         p.load(w, cx);
         p
+    }
+    pub(super) fn save_rules_if_changed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let Some(v) = &self.value else {
+            return;
+        };
+        let [allow, ask, deny] = self.rules.each_ref().map(|s| {
+            s.read(cx)
+                .value()
+                .lines()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        });
+        let next = deepagent_hooks::PermissionRules { allow, ask, deny };
+        if next.allow == v.rules.allow && next.ask == v.rules.ask && next.deny == v.rules.deny {
+            return;
+        }
+        self.save(Change::Rules(next), w, cx);
     }
     fn accept(
         &mut self,
@@ -56,7 +95,7 @@ impl GeneralPage {
             Err(e) => self.error = Some(e),
         }
     }
-    fn load(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn load(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
@@ -66,6 +105,18 @@ impl GeneralPage {
     pub(super) fn save(&mut self, change: Change, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
+        }
+        if let Some(v) = &mut self.value {
+            match &change {
+                Change::Visibility(next) => v.visibility = next.clone(),
+                Change::Features(next) => v.features = *next,
+                Change::Rules(next) => v.rules = next.clone(),
+                Change::Style(next) => v.style = *next,
+                Change::Shell(next) => v.shell = *next,
+                Change::Revoke(path) => v.trusted.retain(|p| p != path),
+                Change::Target(next) => v.target = next.clone(),
+                Change::Ui(next) => v.ui = next.clone(),
+            }
         }
         self.busy = true;
         backend::run(
@@ -84,7 +135,7 @@ impl GeneralPage {
         cx: &mut Context<Self>,
         change: impl Fn(&Snapshot, String) -> Change + 'static,
     ) -> impl IntoElement {
-        ui::dropdown(id, value, options, self.busy, cx, move |p, value, w, cx| {
+        ui::dropdown(id, value, options, false, cx, move |p, value, w, cx| {
             if let Some(v) = &p.value {
                 let change = change(v, value);
                 p.save(change, w, cx);
@@ -100,42 +151,79 @@ impl GeneralPage {
         update: fn(&mut model::UiPreferences, bool),
         cx: &mut Context<Self>,
     ) -> Div {
-        ui::row(
-            title.clone(),
-            desc,
-            Switch::new(id)
-                .checked(checked)
-                .disabled(self.busy)
-                .accessibility_label(title)
-                .on_click(cx.listener(move |p, on, w, cx| {
-                    if let Some(v) = &p.value {
-                        let mut ui = v.ui.clone();
-                        update(&mut ui, *on);
-                        p.save(Change::Ui(ui), w, cx);
-                    }
-                })),
-            cx,
-        )
+        let control = Switch::new(id)
+            .focus_ring(false)
+            .checked(checked)
+            .accessibility_label(title.clone())
+            .on_click(cx.listener(move |p, on, w, cx| {
+                if let Some(v) = &p.value {
+                    let mut ui = v.ui.clone();
+                    update(&mut ui, *on);
+                    p.save(Change::Ui(ui), w, cx);
+                }
+            }));
+        ui::row(title, desc, control, cx)
+    }
+    pub(super) fn last_local_toggle(
+        &self,
+        id: &'static str,
+        title: SharedString,
+        desc: SharedString,
+        checked: bool,
+        update: fn(&mut model::UiPreferences, bool),
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let control = Switch::new(id)
+            .focus_ring(false)
+            .checked(checked)
+            .accessibility_label(title.clone())
+            .on_click(cx.listener(move |p, on, w, cx| {
+                if let Some(v) = &p.value {
+                    let mut ui = v.ui.clone();
+                    update(&mut ui, *on);
+                    p.save(Change::Ui(ui), w, cx);
+                }
+            }));
+        ui::last_row(title, desc, control, cx)
     }
 }
 impl Render for GeneralPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut body = ui::body().when_some(self.error.clone(), |d, e| {
-            d.child(div().text_color(cx.theme().danger).child(e))
-        });
+        let mut body = div()
+            .w_full()
+            .max_w(px(700.))
+            .mx_auto()
+            .flex()
+            .flex_col()
+            .gap_10()
+            .pb_12()
+            .when_some(self.error.clone(), |d, e| {
+                d.child(div().text_color(cx.theme().danger).child(e))
+            });
         if self.value.is_some() {
             body = body
                 .child(self.execution_settings(cx))
                 .child(self.other_settings(cx));
         }
-
-        body = body.child(
-            Button::new("general-reload")
-                .ghost()
-                .label("重新加载")
-                .disabled(self.busy)
-                .on_click(cx.listener(|p, _, w, cx| p.load(w, cx))),
-        );
-        ui::page("general-page", copy::text("settings.general.title"), cx).child(body)
+        div()
+            .id("general-page")
+            .test_support()
+            .size_full()
+            .overflow_y_scroll()
+            .bg(crate::theme::workspace(cx))
+            .p_8()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(700.))
+                    .mx_auto()
+                    .pb_8()
+                    .text_2xl()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(copy::text("settings.general.title")),
+            )
+            .child(body)
     }
 }

@@ -194,45 +194,55 @@ impl Render for PersonalizePage {
         let name = self.name.read(cx).value();
         let instructions = self.instructions.read(cx).value();
         let content = ui::body()
+            .max_w(px(700.))
+            .gap_8()
             .when_some(self.error.clone(), |d, error| {
                 d.child(div().text_color(cx.theme().danger).child(error))
             })
             .child(
-                ui::card(cx).child(ui::row(
-                    copy::text("settings.personalize.greeting"),
-                    copy::text("settings.personalize.greetingDesc"),
-                    div()
-                        .w(px(380.))
-                        .flex()
-                        .gap_2()
-                        .child(
-                            Input::new(&self.name)
-                                .prefix(
-                                    div()
-                                        .text_xs()
-                                        .child(copy::text("settings.personalize.greetingPrefix")),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(ui::section_header(
+                        copy::text("settings.personalize.greeting"),
+                        Some(copy::text("settings.personalize.greetingDesc")),
+                        cx,
+                    ))
+                    .child(
+                        ui::card(cx).p_4().child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .gap_2()
+                                .child(
+                                    Input::new(&self.name)
+                                        .prefix(div().text_xs().child(copy::text(
+                                            "settings.personalize.greetingPrefix",
+                                        )))
+                                        .id("personalize-name")
+                                        .focus_bordered(false)
+                                        .accessibility_id("personalize-name")
+                                        .disabled(busy),
                                 )
-                                .id("personalize-name")
-                                .accessibility_id("personalize-name")
-                                .disabled(busy),
-                        )
-                        .child(
-                            Button::new("personalize-name-save")
-                                .primary()
-                                .label("保存")
-                                .disabled(
-                                    busy || name.trim().is_empty()
-                                        || name.trim() == self.saved_name,
-                                )
-                                .on_click(cx.listener(|p, _, w, cx| p.save_name(w, cx))),
+                                .child(
+                                    Button::new("personalize-name-save")
+                                        .primary()
+                                        .label("保存")
+                                        .disabled(
+                                            busy || name.trim().is_empty()
+                                                || name.trim() == self.saved_name,
+                                        )
+                                        .on_click(cx.listener(|p, _, w, cx| p.save_name(w, cx))),
+                                ),
                         ),
-                    cx,
-                )),
+                    ),
             )
             .child(
-                ui::card(cx)
-                    .p_4()
-                    .gap_3()
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
                     .child(copy::text("settings.personalize.customInstructions"))
                     .child(
                         div()
@@ -320,7 +330,7 @@ impl Render for PersonalizePage {
                             })),
                         cx,
                     ))
-                    .child(ui::row(
+                    .child(ui::last_row(
                         copy::text("settings.personalize.resetMemory"),
                         copy::text("settings.personalize.resetMemoryDesc"),
                         Button::new("personalize-reset")
@@ -330,13 +340,6 @@ impl Render for PersonalizePage {
                             .on_click(cx.listener(|p, _, w, cx| p.reset(w, cx))),
                         cx,
                     )),
-            )
-            .child(
-                Button::new("personalize-reload")
-                    .ghost()
-                    .label("重新加载")
-                    .disabled(self.busy)
-                    .on_click(cx.listener(|p, _, w, cx| p.load(w, cx))),
             );
         ui::page(
             "personalize-page",

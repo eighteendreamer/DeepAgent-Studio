@@ -7,20 +7,21 @@ use gpui_kit::{
     component::{
         button::Button,
         input::{Input, InputState},
-        ActiveTheme,
+        ActiveTheme, Sizable,
     },
     prelude::*,
     *,
 };
 pub struct ShortcutsPage {
     query: Entity<InputState>,
+    pub(super) busy: bool,
 }
 impl ShortcutsPage {
     pub fn new(w: &mut Window, cx: &mut Context<Self>) -> Self {
         shortcuts::load(w, cx);
         let query = cx.new(|cx| InputState::new(w, cx).placeholder("搜索快捷键"));
         cx.observe(&query, |_, _, cx| cx.notify()).detach();
-        Self { query }
+        Self { query, busy: false }
     }
 }
 impl Render for ShortcutsPage {
@@ -58,27 +59,30 @@ impl Render for ShortcutsPage {
             let mut keys = div().w(px(300.)).flex().flex_wrap().gap_2();
             for (slot, value) in slots.into_iter().enumerate() {
                 let id = def.id.clone();
-                let title = name.clone();
                 keys = keys.child(
-                    Button::new(format!("shortcut-{}-{slot}", def.id))
-                        .outline()
-                        .label(value.as_deref().unwrap_or("未指定").replace(
-                            "mod+",
-                            if cfg!(target_os = "macos") {
-                                "⌘+"
-                            } else {
-                                "Ctrl+"
-                            },
-                        ))
-                        .disabled(!shortcuts::supported(&def.id) || !b.loaded)
-                        .tooltip(if shortcuts::supported(&def.id) {
-                            "点击录入快捷键"
-                        } else {
-                            "此命令尚未接入原生执行"
-                        })
-                        .on_click(cx.listener(move |_, _, w, cx| {
-                            super::recorder::open(id.clone(), slot, title.clone(), w, cx)
-                        })),
+                    arc_controls::ShortcutRecorder::new(
+                        format!("shortcut-{}-{slot}", def.id),
+                        name.clone(),
+                    )
+                    .hide_label(true)
+                    .value(value.map(Into::into))
+                    .reset_value(def.keys.get(slot).cloned().map(Into::into))
+                    .warn_reserved(false)
+                    .require_modifier(false)
+                    .placeholder("未指定")
+                    .width(px(140.))
+                    .disabled(!shortcuts::supported(&def.id) || !b.loaded || self.busy)
+                    .on_value_change(cx.listener(
+                        move |p, value: &Option<SharedString>, w, cx| {
+                            p.save_binding(
+                                &id,
+                                slot,
+                                value.as_ref().map(ToString::to_string),
+                                w,
+                                cx,
+                            );
+                        },
+                    )),
                 );
             }
             list = list.child(ui::row(name, desc, keys, cx));
@@ -106,7 +110,7 @@ impl Render for ShortcutsPage {
                     div()
                         .id("shortcuts-search")
                         .test_support()
-                        .child(Input::new(&self.query)),
+                        .child(Input::new(&self.query).small().focus_bordered(false)),
                 )
                 .child(list),
         )

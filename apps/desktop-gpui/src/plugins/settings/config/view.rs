@@ -1,11 +1,11 @@
 use super::{
     super::copy,
+    controls::{CompactSelect, SelectAlign, SelectItem},
     model::{self, Change, Snapshot},
 };
 use crate::backend;
 use arc_gpui::motion::{arc_transition, is_reduced_motion};
 use arc_gpui::tokens::ActiveArcTheme as _;
-use arc_gpui::ui::{MorphSearchable, MorphSelect, MorphSelectAlign, MorphSelectOption};
 use gpui_kit::{
     component::{
         input::{InputEvent, InputState},
@@ -39,9 +39,10 @@ pub(super) struct PickSpec {
     pub id: &'static str,
     pub label: SharedString,
     pub value: String,
-    pub options: Vec<MorphSelectOption>,
+    pub options: Vec<SelectItem>,
+    pub trigger_width: Option<f32>,
     pub panel_width: f32,
-    pub align: MorphSelectAlign,
+    pub align: SelectAlign,
     pub disabled: bool,
 }
 
@@ -271,20 +272,22 @@ impl ConfigPage {
         cx: &mut Context<Self>,
         change: impl Fn(&Snapshot, String) -> Change + 'static,
     ) -> impl IntoElement {
-        MorphSelect::new(spec.id, spec.label)
-            .hide_label(true)
+        let mut select = CompactSelect::new(spec.id, spec.label)
             .value(spec.value)
             .options(spec.options)
             .panel_width(spec.panel_width)
             .align(spec.align)
-            .searchable(MorphSearchable::Disabled)
             .disabled(self.testing.is_some() || spec.disabled)
             .on_value_change(cx.listener(move |p, next: &SharedString, w, cx| {
                 if let Some(v) = &p.value {
                     let change = change(v, next.to_string());
                     p.save(change, w, cx);
                 }
-            }))
+            }));
+        if let Some(w) = spec.trigger_width {
+            select = select.trigger_width(w);
+        }
+        select
     }
 
     pub(super) fn row_opacity(id: &'static str, active: bool, w: &mut Window, cx: &mut App) -> f32 {
@@ -312,7 +315,7 @@ impl Render for ConfigPage {
             .mx_auto()
             .flex()
             .flex_col()
-            .gap_10()
+            .gap_8()
             .pb_12()
             .when_some(self.error.clone(), |d, e| {
                 d.child(div().text_sm().text_color(cx.theme().danger).child(e))

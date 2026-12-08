@@ -1,50 +1,60 @@
 use super::{super::controls as ui, view::McpPage};
 use crate::backend::mcp;
+use arc_controls::{Button, ButtonSize, ButtonVariant};
 use gpui_kit::{
     base::Disableable,
-    component::{
-        button::{Button, ButtonVariants},
-        switch::Switch,
-        ActiveTheme, WindowExt,
-    },
+    component::{switch::Switch, ActiveTheme, WindowExt},
     prelude::*,
     *,
 };
 impl McpPage {
     pub(super) fn list(&self, cx: &mut Context<Self>) -> Div {
         let mut body = ui::body()
+            .max_w(px(700.))
+            .gap_4()
+            .text_size(px(13.))
             .child(
                 div()
-                    .flex()
-                    .gap_2()
-                    .child(
-                        Button::new("mcp-add")
-                            .primary()
-                            .label("添加服务器")
-                            .disabled(self.busy)
-                            .on_click(cx.listener(|p, _, w, cx| p.open(mcp::empty(), w, cx))),
-                    )
-                    .child(
-                        Button::new("mcp-reload")
-                            .outline()
-                            .label("刷新列表")
-                            .disabled(self.busy)
-                            .on_click(cx.listener(|p, _, w, cx| p.load(w, cx))),
-                    )
-                    .child(
-                        Button::new("mcp-status")
-                            .outline()
-                            .label("刷新连接状态")
-                            .disabled(self.busy)
-                            .tooltip("连接启用的服务器并发现工具")
-                            .on_click(cx.listener(|p, _, w, cx| p.refresh_status(w, cx))),
-                    ),
+                    .text_size(px(13.))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(super::super::copy::text("settings.mcp.desc")),
             )
             .child(
                 div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("插件服务器由插件管理。刷新连接状态会探测服务器；首次打开仅加载配置。"),
+                    .mt_4()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().font_weight(FontWeight::MEDIUM).child("服务器"))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(
+                                Button::new("mcp-status")
+                                    .size(ButtonSize::Sm)
+                                    .variant(ButtonVariant::Ghost)
+                                    .anchors_layer(true)
+                                    .label(if self.checking {
+                                        "读取状态…"
+                                    } else {
+                                        "刷新状态"
+                                    })
+                                    .disabled(self.checking)
+                                    .on_click(cx.listener(|p, _, w, cx| p.refresh_status(w, cx))),
+                            )
+                            .child(
+                                Button::new("mcp-add")
+                                    .size(ButtonSize::Sm)
+                                    .variant(ButtonVariant::Ghost)
+                                    .anchors_layer(true)
+                                    .label("＋ 添加服务器")
+                                    .disabled(self.busy)
+                                    .on_click(
+                                        cx.listener(|p, _, w, cx| p.open(mcp::empty(), w, cx)),
+                                    ),
+                            ),
+                    ),
             );
         if let Some(e) = &self.error {
             body = body.child(div().text_color(cx.theme().danger).child(e.clone()));
@@ -56,6 +66,7 @@ impl McpPage {
                 "尚未配置 MCP 服务器"
             });
         }
+        let mut servers = ui::card(cx).flex_shrink_0();
         for (i, s) in self.servers.iter().enumerate() {
             let server = s.clone();
             let name = s.name.clone();
@@ -73,9 +84,29 @@ impl McpPage {
             } else {
                 "用户配置".into()
             };
-            let mut card = ui::card(cx)
-                .p_4()
-                .gap_3()
+            let can_expand = status.is_some_and(|s| s.status == "connected" && !s.tools.is_empty());
+            let expanded = can_expand && self.expanded.contains(&s.name);
+            let mut disclosure = div().flex().items_center().gap_2();
+            if can_expand {
+                disclosure = disclosure.child(
+                    Button::new(("mcp-tools", i))
+                        .size(ButtonSize::Sm)
+                        .variant(ButtonVariant::Ghost)
+                        .anchors_layer(true)
+                        .label(format!(
+                            "{} 工具 ({})",
+                            if expanded { "⌄" } else { "›" },
+                            status.map(|s| s.tools.len()).unwrap_or(0)
+                        ))
+                        .on_click(cx.listener(move |p, _, _, cx| {
+                            if !p.expanded.remove(&name) {
+                                p.expanded.insert(name.clone());
+                            }
+                            cx.notify();
+                        })),
+                );
+            }
+            let mut card = div().w_full().flex().flex_col().p_4().gap_2().when(i > 0, |d| d.border_t_1().border_color(cx.theme().border))
                 .child(
                     div()
                         .flex()
@@ -85,10 +116,12 @@ impl McpPage {
                         .child(
                             div()
                                 .flex_1()
-                                .child(format!("{} · {}", s.name, s.transport))
-                                .child(div().text_xs().child(source)),
+                                .min_w_0().flex().flex_col().gap_1()
+                                .child(div().flex().items_center().gap_2().child(s.name.clone()).child(div().px_2().py(px(2.)).rounded_full().bg(cx.theme().muted).text_size(px(11.)).child(status.map(|st| label(&st.status).to_string()).unwrap_or_else(|| if s.enabled { "未检查".into() } else { "已停用".into() }))).child(div().text_size(px(11.)).text_color(cx.theme().muted_foreground).child(source)))
+                                .child(div().text_size(px(11.)).text_color(cx.theme().muted_foreground).child(format!("{} · {}", s.transport, if s.transport == "stdio" { s.command.as_deref().unwrap_or("") } else { s.url.as_deref().unwrap_or("") })))
+                                .child(disclosure),
                         )
-                        .child(
+                        .when(!s.read_only, |row| row.child(
                             Switch::new(("mcp-enabled", i))
                                 .checked(s.enabled)
                                 .disabled(self.busy || s.read_only)
@@ -98,8 +131,8 @@ impl McpPage {
                         )
                         .child(
                             Button::new(("mcp-edit", i))
-                                .outline()
-                                .label("编辑")
+                                .size(ButtonSize::Sm).variant(ButtonVariant::Ghost).anchors_layer(true)
+                                .icon(gpui_kit::assets::IconName::Settings).accessibility_label("编辑服务器")
                                 .disabled(self.busy || s.read_only)
                                 .on_click(
                                     cx.listener(move |p, _, w, cx| p.open(server.clone(), w, cx)),
@@ -107,8 +140,8 @@ impl McpPage {
                         )
                         .child(
                             Button::new(("mcp-remove", i))
-                                .ghost()
-                                .label("删除")
+                                .size(ButtonSize::Sm).variant(ButtonVariant::Ghost).anchors_layer(true)
+                                .label("−").accessibility_label("删除服务器")
                                 .disabled(self.busy || s.read_only)
                                 .on_click(cx.listener(move |_, _, w, cx| {
                                     let page = cx.entity().downgrade();
@@ -128,60 +161,42 @@ impl McpPage {
                                             })
                                     });
                                 })),
-                        ),
+                        ))
+                        .when(s.read_only, |row| row.child(div().text_size(px(11.)).text_color(cx.theme().muted_foreground).child("在插件页管理"))),
                 )
-                .child(
-                    status
-                        .map(|s| {
-                            format!(
-                                "{}{}",
-                                label(&s.status),
-                                s.error
-                                    .as_ref()
-                                    .map(|e| format!(" · {e}"))
-                                    .unwrap_or_default()
-                            )
-                        })
-                        .unwrap_or_else(|| {
-                            if s.enabled {
-                                "状态尚未检查".into()
-                            } else {
-                                "已停用".into()
-                            }
-                        }),
+                ;
+            if let Some(error) = status.and_then(|s| s.error.as_ref()) {
+                card = card.child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(cx.theme().danger)
+                        .child(error.clone()),
                 );
+            }
             if let Some(conflict) = &s.conflict {
                 card = card.child(format!("配置冲突：{conflict}"));
             }
-            let expanded = self.expanded.contains(&s.name);
-            card = card.child(
-                Button::new(("mcp-tools", i))
-                    .ghost()
-                    .label(format!(
-                        "{} 工具 ({})",
-                        if expanded { "收起" } else { "展开" },
-                        status.map(|s| s.tools.len()).unwrap_or(0)
-                    ))
-                    .on_click(cx.listener(move |p, _, _, cx| {
-                        if !p.expanded.remove(&name) {
-                            p.expanded.insert(name.clone());
-                        }
-                        cx.notify();
-                    })),
-            );
             if expanded {
                 if let Some(status) = status {
+                    let mut tools = ui::card(cx).bg(cx.theme().muted);
                     for tool in &status.tools {
-                        card = card.child(
+                        tools = tools.child(
                             div()
-                                .text_sm()
+                                .p_2()
+                                .border_b_1()
+                                .border_color(cx.theme().border)
+                                .text_size(px(12.))
                                 .child(tool.name.clone())
                                 .child(div().text_xs().child(tool.description.clone())),
                         );
                     }
+                    card = card.child(tools);
                 }
             }
-            body = body.child(card);
+            servers = servers.child(card);
+        }
+        if !self.servers.is_empty() {
+            body = body.child(servers);
         }
         body
     }

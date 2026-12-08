@@ -18,6 +18,7 @@ pub fn row(
     control: impl IntoElement,
     cx: &App,
 ) -> Div {
+    let description = description.into();
     div()
         .p_4()
         .flex()
@@ -39,12 +40,14 @@ pub fn row(
                         .font_weight(FontWeight::MEDIUM)
                         .child(title.into()),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(description.into()),
-                ),
+                .when(!description.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(description),
+                    )
+                }),
         )
         .child(control)
 }

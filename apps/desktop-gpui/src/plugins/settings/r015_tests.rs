@@ -26,13 +26,21 @@ async fn shortcut_recorder_persists_conflicts_and_input_keeps_its_keys(cx: &mut 
     cx.update_window(h, |_, w, cx| {
         w.click("shortcuts-search", cx);
         w.input("新对话", cx);
-        w.click("shortcut-newChat-0", cx);
+        w.click(
+            gpui_kit::ElementId::NamedChild(
+                gpui_kit::ElementId::Name("shortcut-newChat-0".into()).into(),
+                "recorder".into(),
+            ),
+            cx,
+        );
+        assert!(!w.has_active_dialog(cx));
         w.press("ctrl-alt-u", cx);
-        w.click("shortcut-save", cx);
     })
     .unwrap();
-    cx.wait_for(h, Duration::from_secs(5), |w, cx| !w.has_active_dialog(cx))
-        .await;
+    cx.wait_for(h, Duration::from_secs(5), |_, cx| {
+        cx.global::<Bindings>().slots("newChat")[0].as_deref() == Some("mod+alt+u")
+    })
+    .await;
     cx.update_window(h, |_, w, cx| {
         assert_eq!(
             cx.global::<Bindings>().slots("newChat")[0].as_deref(),
@@ -41,6 +49,53 @@ async fn shortcut_recorder_persists_conflicts_and_input_keeps_its_keys(cx: &mut 
         let s = backend::test_services(cx);
         let saved = s.ui_preferences::<Bindings>("shortcuts").unwrap();
         assert_eq!(saved.slots("newChat")[0].as_deref(), Some("mod+alt+u"));
+        let recorder = gpui_kit::ElementId::NamedChild(
+            gpui_kit::ElementId::Name("shortcut-newChat-0".into()).into(),
+            "recorder".into(),
+        );
+        w.click(recorder.clone(), cx);
+        w.press("escape", cx);
+        assert!(!w.has_active_dialog(cx));
+        assert_eq!(
+            cx.global::<Bindings>().slots("newChat")[0].as_deref(),
+            Some("mod+alt+u")
+        );
+        w.click(recorder, cx);
+        w.press("backspace", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(5), |_, cx| {
+        cx.global::<Bindings>().slots("newChat")[0].is_none()
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        assert_eq!(
+            backend::test_services(cx)
+                .ui_preferences::<Bindings>("shortcuts")
+                .unwrap()
+                .slots("newChat")[0],
+            None
+        );
+        w.click(
+            gpui_kit::ElementId::NamedChild(
+                gpui_kit::ElementId::Name("shortcut-newChat-0".into()).into(),
+                "recorder".into(),
+            ),
+            cx,
+        );
+        w.press("ctrl-b", cx);
+    })
+    .unwrap();
+    cx.wait_for(h, Duration::from_secs(5), |_, cx| {
+        cx.global::<Bindings>().slots("newChat")[0].as_deref() == Some("mod+b")
+    })
+    .await;
+    cx.update_window(h, |_, w, cx| {
+        assert!(cx
+            .global::<Bindings>()
+            .slots("toggleSidebar")
+            .iter()
+            .all(|key| key.as_deref() != Some("mod+b")));
         w.click("shortcuts-search", cx);
         w.press("ctrl-a", cx);
         w.input("", cx);

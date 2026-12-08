@@ -5,14 +5,16 @@ use super::{
     provider_editor::ProviderEditor,
 };
 use crate::backend;
+use arc_controls::{Button as ArcButton, ButtonSize, ButtonVariant};
 use deepagent_app_core::harness_model_service::{HarnessModelView, HarnessProviderView};
+use gpui_kit::assets::IconName;
 use gpui_kit::{
     base::Disableable,
     component::{
         button::{Button, ButtonVariants},
         input::{Input, InputEvent, InputState},
         switch::Switch,
-        ActiveTheme, Selectable, WindowExt,
+        ActiveTheme, Selectable, Sizable, WindowExt,
     },
     prelude::*,
     *,
@@ -112,6 +114,8 @@ impl ModelsPage {
         let editor = cx.new(|cx| ProviderEditor::new(provider, parent, w, cx));
         w.open_dialog(cx, move |dialog, _, cx| {
             crate::theme::dialog(dialog, cx)
+                .centered()
+                .w(px(520.))
                 .title(if editor.read(cx).is_new() {
                     "添加供应商"
                 } else {
@@ -129,6 +133,8 @@ impl ModelsPage {
         let editor = cx.new(|cx| ModelEditor::new(model, parent, w, cx));
         w.open_dialog(cx, move |dialog, _, cx| {
             crate::theme::dialog(dialog, cx)
+                .centered()
+                .w(px(520.))
                 .title(title.clone())
                 .overlay_closable(false)
                 .keyboard(!editor.read(cx).busy())
@@ -205,6 +211,8 @@ impl ModelsPage {
             let parent = parent.clone();
             let id = provider.id.clone();
             crate::theme::dialog(dialog, cx)
+                .centered()
+                .w(px(520.))
                 .title(format!("删除 {}？", provider.channel))
                 .child("此供应商的模型与已保存的密钥会一并删除。")
                 .footer(
@@ -248,7 +256,8 @@ impl ModelsPage {
         let toggle = model.clone();
         div()
             .id(("model-row", index))
-            .h(px(54.))
+            .h(px(52.))
+            .text_size(px(13.))
             .w_full()
             .border_b_1()
             .border_color(cx.theme().border)
@@ -284,9 +293,12 @@ impl ModelsPage {
                     ),
             )
             .child(
-                Button::new(("model-edit", index))
-                    .ghost()
-                    .label("编辑")
+                ArcButton::new(("model-edit", index))
+                    .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::Sm)
+                    .anchors_layer(true)
+                    .icon(IconName::Pencil)
+                    .accessibility_label(format!("编辑 {}", model.model_name))
                     .disabled(self.busy)
                     .on_click(cx.listener(move |p, _, w, cx| p.edit_model(edit.clone(), w, cx))),
             )
@@ -295,7 +307,10 @@ impl ModelsPage {
 impl Render for ModelsPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut sidebar = div()
-            .w(px(170.))
+            .h_full()
+            .min_h_0()
+            .overflow_hidden()
+            .w(px(184.))
             .flex_shrink_0()
             .border_r_1()
             .border_color(cx.theme().border)
@@ -363,7 +378,15 @@ impl Render for ModelsPage {
                     .find(|p| Some(&p.id) == self.selected.as_ref())
             })
             .cloned();
-        let mut content = div().flex_1().min_w_0().min_h_0().flex().flex_col().gap_3();
+        let mut content = div()
+            .flex_1()
+            .h_full()
+            .min_w_0()
+            .min_h_0()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .gap_3();
         if let Some(provider) = selected {
             let edit = provider.clone();
             let remove = provider.clone();
@@ -461,6 +484,8 @@ impl Render for ModelsPage {
                 .child(
                     Input::new(&self.query)
                         .id("models-query")
+                        .small()
+                        .focus_bordered(false)
                         .disabled(self.busy),
                 );
             let query = self.query.read(cx).value().trim().to_lowercase();
@@ -515,10 +540,14 @@ impl Render for ModelsPage {
                 "添加供应商以配置模型"
             });
         }
-        div()
+        let page = div()
             .id("models-page")
             .test_support()
-            .size_full()
+            .w_full()
+            .max_w(px(960.))
+            .h_full()
+            .min_h_0()
+            .overflow_hidden()
             .p_8()
             .flex()
             .flex_col()
@@ -528,7 +557,12 @@ impl Render for ModelsPage {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().text_2xl().child("模型"))
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("模型"),
+                    )
                     .child(
                         div()
                             .flex()
@@ -562,6 +596,15 @@ impl Render for ModelsPage {
                     .min_h_0()
                     .child(sidebar)
                     .child(content),
-            )
+            );
+        // 外层占满设置内容插槽，以明确的 flex 对齐居中限宽页面。
+        div()
+            .size_full()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .justify_center()
+            .overflow_hidden()
+            .child(page)
     }
 }
