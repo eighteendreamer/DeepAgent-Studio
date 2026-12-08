@@ -371,7 +371,7 @@ fn thinking_declaration_rejects_empty_null_and_invalid_maps() {
 }
 
 #[tokio::test]
-async fn discovered_efforts_reject_undeclared_aliases_before_http() {
+async fn discovered_efforts_retain_compatible_aliases_without_overriding_explicit_choices() {
     use deepagent_models::thinking::ThinkingLevel;
 
     let base_url = "https://api.deepseek.com";
@@ -406,17 +406,15 @@ async fn discovered_efforts_reject_undeclared_aliases_before_http() {
     let request = ResponseRequest::new(model, vec![Message::user("fixture")])
         .with_reasoning_effort(ReasoningEffort::Medium);
     let result = client.stream_response(request).await;
-    assert!(result
-        .unwrap_err()
-        .to_string()
-        .contains("does not support reasoning effort"));
-    assert!(transport.requests().is_empty());
+    let bodies = transport.requests();
+    assert_eq!(bodies.len(), 1, "{result:?}");
+    assert_eq!(bodies[0]["reasoning"]["effort"], "high");
     let request = ResponseRequest::new(model, vec![Message::user("fixture")])
         .with_reasoning_effort(ReasoningEffort::Low);
     let result = client.stream_response(request).await;
     let bodies = transport.requests();
-    assert_eq!(bodies.len(), 1, "{result:?}");
-    assert_eq!(bodies[0]["reasoning"]["effort"], "low");
+    assert_eq!(bodies.len(), 2, "{result:?}");
+    assert_eq!(bodies[1]["reasoning"]["effort"], "low");
 }
 
 #[tokio::test]
@@ -523,6 +521,66 @@ async fn h029_direct_chat_uses_the_same_control_projection() {
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0]["reasoning_effort"], "low");
         assert_eq!(requests[0]["thinking"]["type"], expected);
+    }
+}
+
+#[tokio::test]
+async fn restored_claude_profile_sends_low_for_old_off_and_omits_an_unselected_effort() {
+    for mode in [
+        WireMode::Responses,
+        WireMode::ChatCompletions,
+        WireMode::Messages,
+    ] {
+        for requested in [
+            None,
+            Some(ReasoningEffort::None),
+            Some(ReasoningEffort::Low),
+        ] {
+            let transport = Arc::new(Capture::new(mode).await);
+            let model = "claude-opus-5-5";
+            let mut capability = ModelCapabilityResolver::new().resolve_model_id(model);
+            capability.thinking = Some(
+                ThinkingCapabilities::for_route("https://gateway.test/v1", model, mode, &json!({}))
+                    .unwrap(),
+            );
+            let client = ModelClient::new(
+                transport.clone(),
+                ModelConfig {
+                    base_url: transport.base_url("https://gateway.test/v1"),
+                    api_key: "synthetic".into(),
+                    defaults: ResponseDefaults {
+                        max_output_tokens: Some(4096),
+                        ..Default::default()
+                    },
+                    wire_mode: mode,
+                    capabilities: vec![capability],
+                    prefer_model_reasoning_default: true,
+                },
+            );
+            let mut request = ResponseRequest::new(model, vec![Message::user("synthetic")]);
+            request.reasoning_effort = requested;
+            let _ = client.stream_response(request).await;
+            let requests = transport.requests();
+            assert_eq!(requests.len(), 1, "{mode:?} {requested:?}");
+            let body = &requests[0];
+            let effort = match mode {
+                WireMode::Responses => &body["reasoning"]["effort"],
+                WireMode::ChatCompletions => &body["reasoning_effort"],
+                WireMode::Messages => &body["output_config"]["effort"],
+            };
+            assert_eq!(
+                effort,
+                &if requested.is_some() {
+                    json!("low")
+                } else {
+                    Value::Null
+                }
+            );
+            assert_ne!(body["thinking"]["type"], "disabled");
+            if mode == WireMode::Messages && requested.is_some() {
+                assert_eq!(body["thinking"]["type"], "adaptive");
+            }
+        }
     }
 }
 

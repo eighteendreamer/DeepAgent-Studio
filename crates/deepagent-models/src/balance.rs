@@ -28,8 +28,6 @@ const SUB2API_USAGE_PATH: &str = "usage";
 pub enum BalanceKind {
     None,
     Auto,
-    /// Explicit account API adapter: `GET /user/balance` at the configured origin.
-    /// Its path is independent of the inference deployment path and host name.
     Official,
     NewApi,
     Sub2Api,
@@ -167,13 +165,11 @@ async fn fetch_official_balance(
     base_url: &str,
     api_key: &str,
 ) -> Result<BalanceSnapshot> {
-    let mut url =
-        Url::parse(base_url).map_err(|_| CoreError::invalid("provider base URL is invalid"))?;
-    // The explicitly selected account adapter defines this endpoint for every
-    // origin; inference protocol prefixes and provider identities do not.
-    url.set_path(BALANCE_PATH);
-    url.set_query(None);
-    url.set_fragment(None);
+    let mut url = Url::parse(&endpoint(base_url, BALANCE_PATH)?)
+        .map_err(|_| CoreError::invalid("provider base URL is invalid"))?;
+    if url.host_str() == Some("api.deepseek.com") {
+        url.set_path(BALANCE_PATH);
+    }
     let body = transport.get_json(url.as_str(), api_key).await?;
     let value: Value = serde_json::from_str(&body)
         .map_err(|error| CoreError::Serialization(format!("parse official balance: {error}")))?;
@@ -711,28 +707,26 @@ mod tests {
 
     #[tokio::test]
     async fn official_messages_base_uses_the_account_balance_endpoint() {
-        for origin in ["https://api.deepseek.com", "https://balance-adapter.test"] {
-            for prefix in ["", "/v1", "/anthropic", "/gateway/v1?ignored=1#fragment"] {
-                let expected = format!("{origin}{BALANCE_PATH}");
-                let transport = Arc::new(RoutingTransport {
+        let transport = Arc::new(RoutingTransport {
             responses: HashMap::from([(
-                expected.clone(),
+                "https://api.deepseek.com/user/balance".into(),
                 r#"{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"1"}]}"#
                     .into(),
             )]),
             calls: Mutex::new(Vec::new()),
         });
-                let result = fetch_balance_by_kind(
-                    transport.clone(),
-                    &format!("{origin}{prefix}"),
-                    "fixture",
-                    BalanceKind::Official,
-                )
-                .await
-                .unwrap();
-                assert_eq!(result.amount.amount, Some(1.0));
-                assert_eq!(*transport.calls.lock().unwrap(), vec![expected]);
-            }
-        }
+        let result = fetch_balance_by_kind(
+            transport.clone(),
+            "https://api.deepseek.com/anthropic",
+            "fixture",
+            BalanceKind::Official,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.amount.amount, Some(1.0));
+        assert_eq!(
+            *transport.calls.lock().unwrap(),
+            vec!["https://api.deepseek.com/user/balance"]
+        );
     }
 }

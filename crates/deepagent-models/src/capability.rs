@@ -135,7 +135,7 @@ pub struct ModelCapabilityResolver {
 impl Default for ModelCapabilityResolver {
     fn default() -> Self {
         Self {
-            fallback_context_window: 128_000,
+            fallback_context_window: 1_000_000,
             fallback_max_output_tokens: 32_000,
         }
     }
@@ -148,7 +148,10 @@ impl ModelCapabilityResolver {
 
     /// Resolve by id when only the selected model name is available.
     pub fn resolve_model_id(&self, model_id: impl AsRef<str>) -> ModelCapability {
-        self.fallback(model_id.as_ref())
+        let model_id = model_id.as_ref();
+        let mut capability = self.fallback(model_id);
+        capability.input_modalities = official_input_modalities(model_id);
+        capability
     }
 
     /// Resolve from a provider model entry. Future `/models` extensions can
@@ -189,7 +192,10 @@ impl ModelCapabilityResolver {
             }
             (None, None) => {}
         }
-        capability.input_modalities = model.input_modalities.clone();
+        capability.input_modalities = model
+            .input_modalities
+            .clone()
+            .or_else(|| official_input_modalities(&model.id));
         capability.effort = model.effort.clone();
         if let Some(effort) = &model.effort {
             capability.supports_thinking = !effort.supported_levels.is_empty();
@@ -217,6 +223,17 @@ impl ModelCapabilityResolver {
     }
 }
 
+/// Exact official declarations, checked 2026-11-06 against /api/list-models/
+/// and /guides/vision/. Do not extend capacity-name heuristics to modalities.
+fn official_input_modalities(model_id: &str) -> Option<Vec<String>> {
+    let values: &[&str] = match model_id {
+        "deepseek-flash" | "deepseek-v4-flash-vision-exp" => &["text", "image"],
+        "deepseek-v4-pro" => &["text"],
+        _ => return None,
+    };
+    Some(values.iter().map(|value| (*value).to_owned()).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,7 +241,7 @@ mod tests {
     #[test]
     fn model_identity_does_not_supply_a_capacity_snapshot() {
         let cap = ModelCapabilityResolver::new().resolve_model_id("deepseek-v4-flash");
-        assert_eq!(cap.context_window, 128_000);
+        assert_eq!(cap.context_window, 1_000_000);
         assert_eq!(cap.max_output_tokens, 32_000);
         assert_eq!(
             cap.capability_source,
@@ -252,10 +269,10 @@ mod tests {
     #[test]
     fn h296_capacity_fields_merge_independently_and_describe_mixed_sources() {
         for (id, window, output, base_source) in [
-            ("deepseek-flash", 128_000, 32_000, "conservative_fallback"),
+            ("deepseek-flash", 1_000_000, 32_000, "conservative_fallback"),
             (
                 "audit-capacity-model",
-                128_000,
+                1_000_000,
                 32_000,
                 "conservative_fallback",
             ),
@@ -311,7 +328,7 @@ mod tests {
             .unwrap();
             let cap = ModelCapabilityResolver::new().resolve_model(&model);
             let platform = |value| usize::try_from(value).unwrap_or(usize::MAX);
-            assert_eq!(cap.context_window, platform(context.unwrap_or(128_000)));
+            assert_eq!(cap.context_window, platform(context.unwrap_or(1_000_000)));
             assert_eq!(cap.max_output_tokens, platform(output.unwrap_or(32_000)));
             assert_eq!(
                 cap.bound_output_tokens(65_536),
@@ -421,7 +438,7 @@ mod tests {
     #[test]
     fn unknown_model_uses_conservative_fallback() {
         let cap = ModelCapabilityResolver::new().resolve_model_id("custom-model");
-        assert_eq!(cap.context_window, 128_000);
+        assert_eq!(cap.context_window, 1_000_000);
         assert_eq!(cap.max_output_tokens, 32_000);
         assert_eq!(
             cap.capability_source,

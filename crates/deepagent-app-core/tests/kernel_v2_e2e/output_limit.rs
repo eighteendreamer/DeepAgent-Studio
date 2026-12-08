@@ -40,7 +40,7 @@ async fn h49_selected_model_matches_wire_context_and_reopened_terminals() {
         let db = Arc::new(Database::open(&path).unwrap());
         let catalog = serde_json::json!({"data":[
             {"id":PRIMARY,"context_window":1_000_000,"max_output_tokens":32_768},
-            {"id":FALLBACK,"context_window":128_000,"max_output_tokens":limit}
+            {"id":FALLBACK,"context_window":1_000_000,"max_output_tokens":limit}
         ]});
         let settings = Arc::new(SettingsService::new(
             db.clone(),
@@ -93,7 +93,7 @@ async fn h49_selected_model_matches_wire_context_and_reopened_terminals() {
                 .rev()
                 .find(|s| s.model_id == FALLBACK)
                 .unwrap();
-            assert_eq!(fallback.context_window, 128_000);
+            assert_eq!(fallback.context_window, 1_000_000);
             assert_eq!(fallback.reserved_output_tokens, limit as usize);
         }
         let calls = transport.requests.lock().unwrap().clone();

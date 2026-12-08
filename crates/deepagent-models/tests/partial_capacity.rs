@@ -44,8 +44,8 @@ fn config(model: &str, context: Option<u64>, output: Option<u64>, mode: WireMode
 #[tokio::test]
 async fn h296_partial_capacities_bound_wire_without_inventing_request_defaults() {
     for (model, base_window, base_output) in [
-        ("deepseek-flash", 128_000, 32_000),
-        ("audit-capacity-model", 128_000, 32_000),
+        ("deepseek-flash", 1_000_000, 32_000),
+        ("audit-capacity-model", 1_000_000, 32_000),
     ] {
         for context in [None, Some(32_768)] {
             for output in [None, Some(8_192)] {

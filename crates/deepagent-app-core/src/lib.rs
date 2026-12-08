@@ -94,6 +94,7 @@ pub mod memory_migration;
 pub mod memory_service;
 pub mod migrate;
 pub mod mobile_service;
+pub(crate) mod model_calibration;
 pub mod model_runtime;
 pub mod nested_instructions;
 pub mod office_service;

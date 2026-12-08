@@ -1,4 +1,4 @@
-//! P5: identities never supply capabilities or change an explicit declaration.
+//! Restored route mappings remain separate from application defaults and capacities.
 use deepagent_models::{
     thinking::{ThinkingCapabilities, ThinkingFormat, ThinkingLevel},
     CapabilitySource, ModelCapabilityResolver, ModelInfo, WireMode,
@@ -19,7 +19,7 @@ const MODELS: &[&str] = &[
 ];
 
 #[test]
-fn absent_declarations_do_not_invent_controls_format_or_default() {
+fn route_presets_never_force_an_application_default() {
     for base in [
         "https://api.deepseek.com/anthropic",
         "https://gateway.test/v1",
@@ -32,18 +32,14 @@ fn absent_declarations_do_not_invent_controls_format_or_default() {
             ] {
                 let policy =
                     ThinkingCapabilities::for_route(base, model, mode, &json!({})).unwrap();
-                assert_eq!(
-                    policy,
-                    ThinkingCapabilities::default(),
-                    "{base} {model} {mode:?}"
-                );
+                assert_eq!(policy.default_effort, None, "{base} {model} {mode:?}");
             }
         }
     }
 }
 
 #[test]
-fn explicit_efforts_never_gain_aliases_off_or_an_unselected_default() {
+fn explicit_maps_and_catalog_defaults_survive_route_presets() {
     for model in MODELS {
         let policy = ThinkingCapabilities::for_model(
             model,
@@ -53,12 +49,10 @@ fn explicit_efforts_never_gain_aliases_off_or_an_unselected_default() {
         )
         .unwrap();
         assert_eq!(
-            policy.levels(),
+            policy.distinct_levels(),
             [ThinkingLevel::Low, ThinkingLevel::High, ThinkingLevel::Max]
         );
         assert_eq!(policy.default_effort, Some(ThinkingLevel::Low));
-        assert!(!policy.allows(ThinkingLevel::Medium));
-        assert!(!policy.allows(ThinkingLevel::Off));
         let map = ThinkingCapabilities::for_model(
             model,
             &json!({"reasoning_efforts":{"off":null,"high":"high"}}),
@@ -73,16 +67,63 @@ fn explicit_efforts_never_gain_aliases_off_or_an_unselected_default() {
 }
 
 #[test]
-fn capacity_and_modalities_are_metadata_owned_not_model_name_owned() {
+fn compatibility_mappings_are_not_removed_with_the_high_default() {
+    let deepseek = ThinkingCapabilities::for_model("deepseek-flash", &json!({})).unwrap();
+    assert_eq!(
+        deepseek.wire_effort(ThinkingLevel::Medium).unwrap(),
+        Some("high")
+    );
+    assert_eq!(
+        deepseek.wire_effort(ThinkingLevel::Max).unwrap(),
+        Some("max")
+    );
+    let grok = ThinkingCapabilities::for_model("grok-4", &json!({})).unwrap();
+    assert_eq!(grok.wire_effort(ThinkingLevel::Max).unwrap(), Some("xhigh"));
+    assert_eq!(
+        grok.normalize(ThinkingLevel::Off).unwrap(),
+        ThinkingLevel::Low
+    );
+    assert_eq!(deepseek.default_effort, None);
+    assert_eq!(grok.default_effort, None);
+}
+
+#[test]
+fn claude_minimum_is_low_and_old_off_selections_normalize_to_it() {
+    for mode in [
+        WireMode::Responses,
+        WireMode::ChatCompletions,
+        WireMode::Messages,
+    ] {
+        let policy = ThinkingCapabilities::for_route(
+            "https://gateway.test/v1",
+            "claude-opus-5-5",
+            mode,
+            &json!({}),
+        )
+        .unwrap();
+        assert_eq!(policy.distinct_levels().first(), Some(&ThinkingLevel::Low));
+        assert!(!policy.distinct_levels().contains(&ThinkingLevel::Off));
+        assert_eq!(
+            policy.normalize(ThinkingLevel::Off).unwrap(),
+            ThinkingLevel::Low
+        );
+        assert_eq!(policy.default_effort, None);
+        if mode == WireMode::Messages {
+            assert_eq!(policy.thinking_format, ThinkingFormat::Adaptive);
+        }
+    }
+}
+
+#[test]
+fn capacities_are_not_guessed_and_explicit_modalities_win_over_legacy_snapshots() {
     let resolver = ModelCapabilityResolver::new();
     for model in MODELS {
         let fallback = resolver.resolve_model_id(model);
         assert_eq!(
             (fallback.context_window, fallback.max_output_tokens),
-            (128_000, 32_000),
+            (1_000_000, 32_000),
             "{model}"
         );
-        assert_eq!(fallback.input_modalities, None, "{model}");
         assert!(!fallback.supports_thinking, "{model}");
         assert_eq!(
             fallback.capability_source,
@@ -103,4 +144,8 @@ fn capacity_and_modalities_are_metadata_owned_not_model_name_owned() {
             "capacity metadata must not infer thinking"
         );
     }
+    assert_eq!(
+        resolver.resolve_model_id("deepseek-flash").input_modalities,
+        Some(vec!["text".into(), "image".into()])
+    );
 }

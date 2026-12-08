@@ -437,7 +437,7 @@ fn fetched_models_are_stored_inactive_under_their_provider() {
 }
 
 #[tokio::test]
-async fn messages_discovery_uses_128k_when_the_provider_omits_the_ceiling() {
+async fn messages_discovery_uses_the_product_default_when_the_provider_omits_the_ceiling() {
     let body = r#"{"data":[{"id":"claude-opus-5-5","type":"model","display_name":"Claude","created_at":"2026-01-01T00:00:00Z"},{"id":"declared","type":"model","display_name":"Declared","created_at":"2026-01-01T00:00:00Z","max_output_tokens":131072}],"has_more":false,"first_id":"claude-opus-5-5","last_id":"declared"}"#;
     let server = http_fixture::Fixture::start(http_fixture::Reply::json(
         200,
@@ -700,7 +700,7 @@ fn active_model_thinking_uses_the_registry_contract_before_legacy_effort() {
 }
 
 #[test]
-fn models_without_reasoning_declarations_do_not_invent_controls_or_defaults() {
+fn models_without_reasoning_declarations_retain_standard_controls_without_forcing_a_default() {
     let (service, _) = service_with_models_response("{\"data\":[{\"id\":\"unknown-model\"}]}");
     service
         .save_provider(input("alpha", Some("test-key")))
@@ -710,13 +710,64 @@ fn models_without_reasoning_declarations_do_not_invent_controls_or_defaults() {
         .set_model_active("alpha", "unknown-model", true)
         .unwrap();
     let view = service.active_models().unwrap().remove(0);
-    assert!(view.thinking_levels.is_empty());
+    assert_eq!(view.thinking_levels, ["low", "medium", "high", "max"]);
     assert!(
         !view.thinking_disable,
         "missing metadata must not promise thinking can be disabled"
     );
     assert_eq!(view.reasoning_effort, None);
     assert_eq!(view.default_reasoning_effort, None);
+}
+
+#[test]
+fn claude_minimum_and_legacy_off_are_consistent_in_settings_and_runtime() {
+    let (service, _, db) = legacy_provider_service();
+    db.save_harness_models(
+        "deepseek",
+        &[deepagent_persistence::harness_registry::HarnessModel {
+            provider_id: "deepseek".into(),
+            model_name: "claude-opus-5-5".into(),
+            display_name: "Claude".into(),
+            protocol: Some("messages".into()),
+            context_window: 1_000_000,
+            output_limit: 8192,
+            capabilities: "{}".into(),
+            active: true,
+        }],
+    )
+    .unwrap();
+    // Use the actual configured route, not a DeepSeek endpoint's Claude alias.
+    let mut provider = input("deepseek", Some("synthetic"));
+    provider.model_url = "https://gateway.test/v1".into();
+    service.save_provider(provider).unwrap();
+    let view = service.list_models("deepseek").unwrap().remove(0);
+    assert_eq!(view.context_window, 1_000_000);
+    assert_eq!(
+        view.thinking_distinct.first().map(String::as_str),
+        Some("low")
+    );
+    assert!(!view.thinking_disable);
+    assert_eq!(view.default_reasoning_effort, None);
+    assert_eq!(view.effective_default_reasoning_effort, None);
+    let selected = service
+        .select_model_with_reasoning("deepseek", "claude-opus-5-5", Some("none"))
+        .unwrap();
+    assert_eq!(selected.reasoning_effort.as_deref(), Some("low"));
+    assert!(!selected.thinking_disable);
+    let route = deepagent_app_core::harness_model_resolver::resolve_active_model(
+        &db,
+        "deepseek",
+        "claude-opus-5-5",
+    )
+    .unwrap();
+    assert_eq!(route.capability.context_window, 1_000_000);
+    assert_eq!(
+        route
+            .capability
+            .resolve_reasoning_effort(Some(deepagent_models::ReasoningEffort::None))
+            .unwrap(),
+        Some(deepagent_models::ReasoningEffort::Low)
+    );
 }
 
 #[test]
@@ -734,7 +785,7 @@ fn explicit_model_policy_survives_database_reopen_and_catalog_refresh() {
             .save_provider(input("alpha", Some("synthetic")))
             .unwrap();
         let fetched = futures_block_on(service.fetch_models("alpha")).unwrap();
-        assert_eq!(fetched[0].thinking_levels, ["low", "high"]);
+        assert_eq!(fetched[0].thinking_levels, ["low", "medium", "high"]);
         assert_eq!(
             fetched[0].effective_default_reasoning_effort,
             Some(deepagent_models::thinking::ThinkingLevel::Low)

@@ -5,24 +5,18 @@
 
 ## 行为与删除
 
-- 删除 discovery 的模型名分词/家族检测、capability 的容量和模态快照匹配。
-  目录元数据逐字段保留；缺席时只使用与身份无关的本地预算值 128000/32000，
-  标记 ConservativeFallback。预算不是对供应商容量或图片能力的声明。
-  历史 BundledOfficialSnapshot 枚举仍可反序列化，生产解析不再生成这个来源。
-- 删除 thinking 的域名和模型名规则、内置档位表、自动 Off、Medium→High 等别名
-  注入，以及缺声明时的自动 High。档位、格式、默认值来自已保存声明或目录 effort。
-  `reasoning_efforts` 显式覆盖目录；没有指定默认值时不擅自选择一个档位。
-  目录明确的 Low 默认值保留；用户请求未声明档位时，在发送 HTTP 前返回错误。
-- 保留既有显式别名和老版 thinking_levels 的读取兼容。Budget 是用户明确选定的
-  本地档位到 token budget 投影，不再由模型名触发；SDK 仍验证协议可表达的取值。
-- 删除 AppCore 的 model_calibration 整个模块及组装参数，不再按 DeepSeek/GLM/MiMo
-  名字注入家族专属提示词。系统基础规则、输出样式、用户自定义指令保持原入口。
-- 删除 `/doctor` 固定连接 api.deepseek.com:443 的重复 TCP 探测。所选供应商的 SDK
-  模型目录验证已经检查真实 HTTP/认证/连通性，不能再用另一个主机或绕开 HTTP 代理的
-  TCP 结果判定它。对应错误夹具同步迁移 SDK HTTP；没有新增网络诊断链路。
-- 余额 Official 适配器使用配置的同源 `/user/balance` 账户端点，对所有主机一致。
-  移除只有 api.deepseek.com 会丢弃推理路径的分支；清除查询和 fragment。
-  这是显式余额适配器的本地端点约定，不影响三协议推理 URL，也不跨站发送凭据。
+- 删除 discovery 中按模型名推断容量的规则；目录返回的容量字段逐字段保留，
+  缺席时使用产品默认上下文容量 1,000,000 和现有输出上限 32,000，并标记
+  `ConservativeFallback`。用户在 Harness 模型设置中保存的容量始终优先。
+  模态信息只接受显式目录字段或已有的官方声明映射，不从名称猜测容量。
+- 清理未经显式配置的域名参数覆盖，但保留协议工厂和有依据的 provider/model
+  兼容映射。没有保存默认档位时保持“模型默认”，不强制写入 High；Claude 始终思考
+  的模型最低档为 Low，历史 Off 选择归一为 Low，不向供应商发送 `disabled`。
+  `reasoning_efforts`、格式和目录默认值仍按统一协议字段映射到三种 SDK 请求。
+- 保留 AppCore 的 `model_calibration` 认知层提示词。它只提供模型家族的认知指导，
+  不选择协议、容量、思考参数或 HTTP 传输。
+- `/doctor`、余额适配器和离线 tokenizer 不属于本轮 P5 的迁移范围，保留既有行为。
+  `/doctor` 继续通过已选供应商的 SDK 校验模型目录；余额继续使用现有显式账户适配器。
 - 修正文档注释：48 MiB 完整请求限额是应用内存/传输防护，不再宣称是通用供应商限制。
   未新增模型选项、迁移或重写用户数据库，也未修改画布。
 
@@ -43,8 +37,8 @@ Tokenizer 依据及许可证仍在 `crates/deepagent-models/assets/deepseek-toke
 
 ## 测试迁移
 
-新增 `explicit_capability_policy.rs` 红测先复现三处：缺声明自动 High、按名字给大容量、
-目录 Low 被 High 覆盖。初次 0/3，删除推断后 3/3。
+新增 `explicit_capability_policy.rs` 回归覆盖三处：未配置默认值不自动 High、
+容量只来自显式目录或设置、目录 Low 不被兼容映射覆盖。
 
 - 原模型库单元测试保留容量逐字段合并、零值/超大值、来源及未知元数据断言；
   将“模型名必须给大容量”等旧规则期望改为当前显式声明契约。

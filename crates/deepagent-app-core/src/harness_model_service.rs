@@ -183,7 +183,7 @@ impl HarnessModelView {
                 .iter()
                 .map(|level| level.label().into())
                 .collect(),
-            thinking_disable: thinking.allows(ThinkingLevel::Off),
+            thinking_disable: thinking.distinct_levels().contains(&ThinkingLevel::Off),
         })
     }
 }
@@ -748,7 +748,7 @@ impl HarnessModelService {
                 .iter()
                 .map(|level| level.label().to_owned())
                 .collect(),
-            thinking_disable: thinking.allows(ThinkingLevel::Off),
+            thinking_disable: thinking.distinct_levels().contains(&ThinkingLevel::Off),
         })
     }
 }
