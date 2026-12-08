@@ -92,7 +92,9 @@ pub use stall_detector::{
     StallCategory, StallClassifier, StallDecision, StallParseError, StallVerdict,
     MAX_STALL_NUDGES_PER_RUN, STALL_CLASSIFIER_PROMPT, STALL_MIN_CONFIDENCE,
 };
-pub use tool_budget::ToolResultBudgetConfig;
+pub use tool_budget::{
+    execution_receipt_text, ToolExecutionReceipt, ToolResultBudgetConfig, ToolResultSurface,
+};
 pub use tool_pipeline::{
     PreparedToolInvocation, ToolActionPersistence, ToolArtifactPersistence, ToolExecutionPipeline,
     ToolPipelineResult, ToolPipelineStage, ToolPreparation,

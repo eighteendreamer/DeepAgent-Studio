@@ -39,6 +39,7 @@ use crate::stall_detector::{
     build_stall_nudge, evaluate_stall, render_stall_transcript_from_response_items,
     StallClassifier, StallDecision, MAX_STALL_NUDGES_PER_RUN,
 };
+use crate::tool_budget::execution_receipt_text;
 use crate::usage::{
     CallUsageObserver, CallUsageReport, CallUsageSink, ModelUsage, RunUsageTracker,
 };
@@ -1032,7 +1033,6 @@ impl ModelAgent {
     }
 
     fn prune_stale_tool_results(&mut self, min_tokens: usize, strategy: &str) -> Result<usize> {
-        const CLEARED_MARKER: &str = "[tool result content cleared]";
         let protected_start = self
             .response_history
             .items
@@ -1047,16 +1047,37 @@ impl ModelAgent {
                 ResponseInputItem::FunctionCallOutput { call_id, output }
                 | ResponseInputItem::CustomToolCallOutput { call_id, output }
                     if (!output.text().is_empty() || output.attachments().next().is_some())
-                        && output.text() != CLEARED_MARKER
+                        && !output.text().contains("\"surface\":\"execution_receipt\"")
                         && deepagent_context::TokenCounter::count(
                             &deepagent_context::HeuristicTokenizer::new(),
                             &output.text(),
                         ) > min_tokens.max(deepagent_context::TokenCounter::count(
                             &deepagent_context::HeuristicTokenizer::new(),
-                            CLEARED_MARKER,
+                            "{\"surface\":\"execution_receipt\"}",
                         )) =>
                 {
-                    Some((call_id.clone(), CLEARED_MARKER.to_string()))
+                    let tool_name = self
+                        .response_history
+                        .items
+                        .iter()
+                        .find_map(|item| match item {
+                            ResponseInputItem::FunctionCall {
+                                call_id: id, name, ..
+                            }
+                            | ResponseInputItem::CustomToolCall {
+                                call_id: id, name, ..
+                            } if id == call_id => Some(name.as_str()),
+                            _ => None,
+                        })
+                        .unwrap_or("unknown");
+                    let ok = serde_json::from_str::<serde_json::Value>(&output.text())
+                        .ok()
+                        .and_then(|value| value.get("ok").and_then(serde_json::Value::as_bool))
+                        .unwrap_or(true);
+                    Some((
+                        call_id.clone(),
+                        execution_receipt_text(tool_name, call_id, ok, &output.text()),
+                    ))
                 }
                 _ => None,
             })

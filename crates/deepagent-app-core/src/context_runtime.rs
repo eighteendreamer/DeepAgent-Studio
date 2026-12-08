@@ -19,7 +19,7 @@ use deepagent_models::{ModelClient, ToolSchema};
 use deepagent_persistence::Database;
 use deepagent_runtime::{
     CompactionFailure, CompactionOutcome, CompactionTrigger, PrefireNote, ReactiveCompaction,
-    ReactiveContextCompactor,
+    ReactiveContextCompactor, ToolResultSurface,
 };
 
 use crate::knowledge_service::KnowledgeService;
@@ -1242,8 +1242,6 @@ fn micro_compact_tool_results(
     split: usize,
 ) -> Option<(Vec<Message>, usize)> {
     const MIN_CLEAR_CHARS: usize = 240;
-    const CLEARED_STUB: &str = r#"{"status":"cleared","note":"tool result cleared by micro-compact to free context; re-run the tool if this data is needed again"}"#;
-
     let zone_end = system_end + split;
     let mut cleared = 0usize;
     let mut out = messages.to_vec();
@@ -1251,7 +1249,16 @@ fn micro_compact_tool_results(
         if message.role == deepagent_core::message::Role::Tool
             && message.content.chars().count() > MIN_CLEAR_CHARS
         {
-            message.content = CLEARED_STUB.to_string();
+            message.content = ToolResultSurface::receipt(
+                "unknown",
+                message.tool_call_id.as_deref().unwrap_or("unknown"),
+                true,
+                message.content.len(),
+                true,
+                None,
+                Some(&ToolResultSurface::bounded(&message.content, 320)),
+            )
+            .render();
             cleared += 1;
         }
     }
@@ -1374,8 +1381,6 @@ fn micro_compact_response_item_outputs(
     split: usize,
 ) -> Option<(Vec<ResponseInputItem>, usize)> {
     const MIN_CLEAR_CHARS: usize = 240;
-    const CLEARED_STUB: &str = r#"{"status":"cleared","note":"tool result cleared by micro-compact to free context; re-run the tool if this data is needed again"}"#;
-
     let mut cleared = 0usize;
     let mut out = items.to_vec();
     for item in out.iter_mut().take(split) {
@@ -1384,7 +1389,17 @@ fn micro_compact_response_item_outputs(
             | ResponseInputItem::CustomToolCallOutput { output, .. }
                 if output.text().chars().count() > MIN_CLEAR_CHARS =>
             {
-                *output = CLEARED_STUB.into();
+                *output = ToolResultSurface::receipt(
+                    "unknown",
+                    "unknown",
+                    true,
+                    output.text().len(),
+                    true,
+                    None,
+                    Some(&ToolResultSurface::bounded(&output.text(), 320)),
+                )
+                .render()
+                .into();
                 cleared += 1;
             }
             _ => {}
@@ -2906,7 +2921,7 @@ mod tests {
         agent.think(0, &[]).await.unwrap();
         let wire = transport.last_prompt();
         assert!(!wire.contains("original-large-tool-result"));
-        assert!(wire.contains("tool result content cleared"));
+        assert!(wire.contains("\"surface\":\"execution_receipt\""));
         assert!(wire.contains("read_file") && wire.contains("old-c1"));
         drop(agent);
         drop(session);
@@ -2931,7 +2946,7 @@ mod tests {
             .contains("original-large-tool-result"));
         assert!(replay_wire
             .to_string()
-            .contains("tool result content cleared"));
+            .contains("\"surface\":\"execution_receipt\""));
     }
 
     #[tokio::test]
@@ -3344,7 +3359,7 @@ mod tests {
         // system_end=1, split=3 -> zone is indices [1..4)
         let (out, cleared) = micro_compact_tool_results(&messages, 1, 3).unwrap();
         assert_eq!(cleared, 1);
-        assert!(out[3].content.contains("cleared by micro-compact"));
+        assert!(out[3].content.contains("\"surface\":\"execution_receipt\""));
         assert_eq!(out[3].tool_call_id.as_deref(), Some("c1"));
         // Retained-tail tool result untouched.
         assert_eq!(out[5].content, big);
@@ -3673,7 +3688,7 @@ mod tests {
         assert!(matches!(
             &out[1],
             ResponseInputItem::FunctionCallOutput { call_id, output }
-                if call_id == "c1" && output.text().contains("cleared by micro-compact")
+                if call_id == "c1" && output.text().contains("\"surface\":\"execution_receipt\"")
         ));
     }
 

@@ -77,14 +77,14 @@ fn p0_request_measurement_is_repeatable_for_the_same_surface() {
 }
 
 #[tokio::test]
-async fn p0_current_large_tool_preview_is_head_biased_before_p2() {
+async fn p0_large_tool_preview_preserves_head_and_tail_after_p2() {
     use crate::tool_budget::{apply_tool_result_budget, ToolResultBudgetConfig};
     use deepagent_tools::ToolOutput;
 
     let dir = tempfile::tempdir().unwrap();
     let config = ToolResultBudgetConfig {
         max_tokens: 8,
-        preview_tokens: 4,
+        preview_tokens: 100,
         output_dir: dir.path().to_owned(),
         ..Default::default()
     };
@@ -103,10 +103,10 @@ async fn p0_current_large_tool_preview_is_head_biased_before_p2() {
     .await;
     let preview = output.value["preview"].as_str().unwrap();
     assert!(preview.contains("head_marker"));
-    assert!(
-        !preview.contains("tail_marker"),
-        "P0 records the current head-only behavior; P2 will replace this assertion"
-    );
+    assert!(preview.contains("tail_marker"));
+    assert_eq!(output.value["surface"], "bounded_preview");
+    assert!(output.value["preview_head"].as_str().is_some());
+    assert!(output.value["preview_tail"].as_str().is_some());
     assert!(output.truncated);
     assert!(output.value["saved_path"].as_str().is_some());
 }

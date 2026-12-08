@@ -2767,7 +2767,7 @@ mod tests {
                     replacements: vec![deepagent_core::event::ToolResultReplacement {
                         source_sequence: 1,
                         call_id: "c1".into(),
-                        replacement_output: "[tool result content cleared]".into(),
+                        replacement_output: "{\"surface\":\"execution_receipt\",\"tool\":\"read_file\",\"call_id\":\"c1\",\"ok\":true,\"output_bytes\":11,\"truncated\":true,\"artifact_id\":null,\"head_preview\":null,\"tail_preview\":null,\"note\":\"full output is retained as an artifact; read it by range when needed\"}".into(),
                     }],
                 },
             ),
@@ -2776,7 +2776,7 @@ mod tests {
         assert!(items.iter().any(|item| matches!(
             item,
             ResponseItem::FunctionCallOutput { call_id, output }
-                if call_id == "c1" && output == &"[tool result content cleared]".into()
+                if call_id == "c1" && output.text().contains("\"surface\":\"execution_receipt\"")
         )));
     }
 

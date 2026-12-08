@@ -110,6 +110,177 @@ pub(crate) struct SavedToolResult {
     pub(crate) digest: String,
 }
 
+/// The model-visible representation of a tool result.
+///
+/// Full output is kept in the artifact store when it is too large. The live
+/// conversation only carries one of these bounded surfaces, so compaction and
+/// execution use the same vocabulary instead of inventing independent marker
+/// strings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolResultSurface {
+    FullPreview {
+        text: String,
+    },
+    BoundedPreview {
+        head: String,
+        tail: String,
+        omitted_chars: usize,
+    },
+    ExecutionReceipt(ToolExecutionReceipt),
+    ArtifactReference {
+        artifact_id: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ToolExecutionReceipt {
+    pub tool_name: String,
+    pub call_id: String,
+    pub ok: bool,
+    pub exit_code: Option<i32>,
+    pub duration_ms: Option<u64>,
+    pub output_bytes: usize,
+    pub truncated: bool,
+    pub artifact_id: Option<String>,
+    pub head_preview: Option<String>,
+    pub tail_preview: Option<String>,
+}
+
+impl ToolResultSurface {
+    pub fn bounded(text: &str, max_chars: usize) -> Self {
+        let chars = text.chars().count();
+        if chars <= max_chars {
+            return Self::FullPreview {
+                text: text.to_owned(),
+            };
+        }
+        let marker_chars = "\n... [middle omitted] ...\n".chars().count();
+        let available = max_chars.saturating_sub(marker_chars);
+        let head_chars = available.div_ceil(2);
+        let tail_chars = available.saturating_sub(head_chars);
+        let head = text.chars().take(head_chars).collect();
+        let tail = if tail_chars == 0 {
+            String::new()
+        } else {
+            text.chars()
+                .skip(chars.saturating_sub(tail_chars))
+                .collect()
+        };
+        Self::BoundedPreview {
+            head,
+            tail,
+            omitted_chars: chars.saturating_sub(head_chars + tail_chars),
+        }
+    }
+
+    pub fn receipt(
+        tool_name: impl Into<String>,
+        call_id: impl Into<String>,
+        ok: bool,
+        output_bytes: usize,
+        truncated: bool,
+        artifact_id: Option<String>,
+        preview: Option<&Self>,
+    ) -> Self {
+        let (head_preview, tail_preview) = match preview {
+            Some(Self::FullPreview { text }) => (Some(text.clone()), None),
+            Some(Self::BoundedPreview { head, tail, .. }) => {
+                (Some(head.clone()), (!tail.is_empty()).then(|| tail.clone()))
+            }
+            _ => (None, None),
+        };
+        Self::ExecutionReceipt(ToolExecutionReceipt {
+            tool_name: tool_name.into(),
+            call_id: call_id.into(),
+            ok,
+            exit_code: None,
+            duration_ms: None,
+            output_bytes,
+            truncated,
+            artifact_id,
+            head_preview,
+            tail_preview,
+        })
+    }
+
+    pub fn render(&self) -> String {
+        match self {
+            Self::FullPreview { text } => text.clone(),
+            Self::BoundedPreview {
+                head,
+                tail,
+                omitted_chars,
+            } => {
+                format!("{head}\n... [{omitted_chars} characters omitted] ...\n{tail}")
+            }
+            Self::ExecutionReceipt(receipt) => serde_json::to_string(&serde_json::json!({
+                "surface": "execution_receipt",
+                "tool": receipt.tool_name,
+                "call_id": receipt.call_id,
+                "ok": receipt.ok,
+                "exit_code": receipt.exit_code,
+                "duration_ms": receipt.duration_ms,
+                "output_bytes": receipt.output_bytes,
+                "truncated": receipt.truncated,
+                "artifact_id": receipt.artifact_id,
+                "head_preview": receipt.head_preview,
+                "tail_preview": receipt.tail_preview,
+                "note": "full output is retained as an artifact; read it by range when needed"
+            }))
+            .unwrap_or_else(|_| "{\"surface\":\"execution_receipt\"}".to_string()),
+            Self::ArtifactReference { artifact_id } => {
+                serde_json::json!({"surface":"artifact_reference","artifact_id":artifact_id})
+                    .to_string()
+            }
+        }
+    }
+}
+
+/// Convert an old model-visible tool result into the shared receipt surface.
+/// This is intentionally conservative: historical records may not contain
+/// duration or a provider exit code, so those fields remain absent.
+pub fn execution_receipt_text(tool_name: &str, call_id: &str, ok: bool, output: &str) -> String {
+    let metadata = serde_json::from_str::<serde_json::Value>(output).ok();
+    let output_bytes = metadata
+        .as_ref()
+        .and_then(|value| {
+            value
+                .get("output_bytes")
+                .and_then(serde_json::Value::as_u64)
+        })
+        .map_or_else(|| output.len(), |bytes| bytes as usize);
+    let artifact_id = metadata.as_ref().and_then(|value| {
+        value
+            .get("artifact_id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+    });
+    let duration_ms = metadata
+        .as_ref()
+        .and_then(|value| value.get("duration_ms").and_then(serde_json::Value::as_u64));
+    let exit_code = metadata.as_ref().and_then(|value| {
+        value
+            .get("exit_code")
+            .and_then(serde_json::Value::as_i64)
+            .and_then(|code| i32::try_from(code).ok())
+    });
+    let preview = ToolResultSurface::bounded(output, 320);
+    let mut surface = ToolResultSurface::receipt(
+        tool_name,
+        call_id,
+        ok,
+        output_bytes,
+        true,
+        artifact_id,
+        Some(&preview),
+    );
+    if let ToolResultSurface::ExecutionReceipt(receipt) = &mut surface {
+        receipt.duration_ms = duration_ms;
+        receipt.exit_code = exit_code;
+    }
+    surface.render()
+}
+
 /// Provenance travels out-of-band: arbitrary tool JSON containing `saved_path`
 /// is not proof that the host created an artifact and must never be indexed or
 /// admitted to an automatic deletion list.
@@ -176,10 +347,11 @@ pub(crate) async fn budget_tool_result(
 
     let file_path = config.session_result_path(session_id, call_id);
     let persisted = persist_full_output(&config.output_dir, &file_path, &serialized).await;
-    let preview = truncate_chars(
+    let preview_surface = ToolResultSurface::bounded(
         &serialized,
         config.preview_for().saturating_mul(CHARS_PER_TOKEN),
     );
+    let preview = preview_surface.render();
     output.truncated = true;
     // Text may be offloaded, but a byte-budgeted image reference must not be
     // truncated into JSON or silently discarded by the textual token budget.
@@ -191,12 +363,27 @@ pub(crate) async fn budget_tool_result(
     });
     output.value = serde_json::json!({
         "truncated": true,
+        "surface": "bounded_preview",
         "tool": tool_name,
         "call_id": call_id,
+        "output_bytes": serialized.len(),
         "saved_path": null,
         "original_estimated_tokens": estimated_tokens,
         "max_tokens": max_tokens,
         "preview": preview,
+        "preview_head": match &preview_surface {
+            ToolResultSurface::BoundedPreview { head, .. } => head,
+            ToolResultSurface::FullPreview { text } => text,
+            _ => "",
+        },
+        "preview_tail": match &preview_surface {
+            ToolResultSurface::BoundedPreview { tail, .. } => tail,
+            _ => "",
+        },
+        "omitted_chars": match &preview_surface {
+            ToolResultSurface::BoundedPreview { omitted_chars, .. } => *omitted_chars,
+            _ => 0,
+        },
     });
     let mut budgeted = BudgetedToolResult {
         output,
@@ -210,8 +397,9 @@ pub(crate) async fn budget_tool_result(
                 .unwrap()
                 .to_owned();
             budgeted.output.value["saved_path"] = path.to_string_lossy().as_ref().into();
+            budgeted.output.value["artifact_id"] = id.clone().into();
             budgeted.output.value["message"] = format!(
-                "output truncated; full output saved to {}; do NOT draw conclusions (especially negative ones) from the preview alone -- read the saved file, or re-run with offset / a narrower query, before claiming anything is missing",
+                "output truncated; full output saved to {}; do NOT draw conclusions (especially negative ones) from the preview alone -- read the saved file by range, or re-run with offset / a narrower query, before claiming anything is missing",
                 path.display()
             ).into();
             budgeted.saved = Some(SavedToolResult {
@@ -253,15 +441,6 @@ pub async fn cleanup_tool_result_paths(paths: Vec<PathBuf>) {
 
 fn estimate_tokens(s: &str) -> usize {
     s.chars().count().div_ceil(CHARS_PER_TOKEN)
-}
-
-fn truncate_chars(s: &str, max_chars: usize) -> String {
-    if s.chars().count() <= max_chars {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(max_chars).collect();
-    out.push_str("\n... [output truncated]");
-    out
 }
 
 async fn persist_full_output(
@@ -410,6 +589,36 @@ mod tests {
             .starts_with("tool_result_"));
         let full = tokio::fs::read_to_string(saved).await.unwrap();
         assert!(full.contains("abcdefghijklmnopqrstuvwxyz"));
+    }
+
+    #[test]
+    fn bounded_surface_keeps_head_and_tail() {
+        let surface = ToolResultSurface::bounded(&format!("HEAD{}TAIL", "x".repeat(100)), 40);
+        let rendered = surface.render();
+        assert!(rendered.contains("HEAD"));
+        assert!(rendered.contains("TAIL"));
+        assert!(rendered.contains("omitted"));
+    }
+
+    #[test]
+    fn execution_receipt_is_small_and_contains_recovery_metadata() {
+        let preview = ToolResultSurface::bounded(&"x".repeat(2_000), 64);
+        let receipt = ToolResultSurface::receipt(
+            "bash",
+            "call-1",
+            true,
+            2_000,
+            true,
+            Some("artifact-1".to_string()),
+            Some(&preview),
+        );
+        let text = receipt.render();
+        assert!(text.contains("\"tool\":\"bash\""));
+        assert!(text.contains("\"call_id\":\"call-1\""));
+        assert!(text.contains("\"output_bytes\":2000"));
+        assert!(text.contains("\"exit_code\":null"));
+        assert!(text.contains("\"artifact_id\":\"artifact-1\""));
+        assert!(!text.contains(&"x".repeat(500)));
     }
 
     #[tokio::test]

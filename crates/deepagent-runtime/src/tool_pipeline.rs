@@ -1035,6 +1035,25 @@ impl<'a> ToolExecutionPipeline<'a> {
             .result_policy
             .apply(&prepared.name, &prepared.call_id, output)
             .await;
+        if output
+            .value
+            .get("truncated")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+        {
+            let output_bytes = output
+                .value
+                .get("output_bytes")
+                .and_then(serde_json::Value::as_u64)
+                .map_or_else(
+                    || serde_json::to_vec(&output.value).map_or(0, |bytes| bytes.len()),
+                    |bytes| bytes as usize,
+                );
+            if let Some(object) = output.value.as_object_mut() {
+                object.insert("duration_ms".to_string(), serde_json::json!(duration_ms));
+                object.insert("output_bytes".to_string(), serde_json::json!(output_bytes));
+            }
+        }
 
         let metadata = tool_ui_metadata(&prepared.name, &prepared.arguments, Some(&output.value))
             .with_client_metadata(output.client_metadata.as_ref());
