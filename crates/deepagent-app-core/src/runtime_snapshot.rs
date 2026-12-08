@@ -9,6 +9,11 @@ use deepagent_core::runtime_snapshot::{latest_snapshot, RuntimeSnapshot};
 use deepagent_core::{CoreError, Result};
 use sha2::{Digest, Sha256};
 
+#[cfg(all(test, feature = "web"))]
+#[allow(dead_code)]
+#[path = "../../deepagent-models/tests/support/sse_http_fixture.rs"]
+mod cache_http_fixture;
+
 pub(crate) struct SnapshotPlan {
     pub instructions: String,
     pub update: Option<ResponseItem>,
@@ -359,37 +364,28 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(feature = "web")]
     async fn all_protocols_keep_mode_updates_outside_the_stable_instructions() {
-        use deepagent_models::{
-            transport::EventSink, HttpTransport, ModelClient, ModelConfig, ResponseRequest,
-            TransportRequest, WireMode,
-        };
+        use deepagent_models::{ModelClient, ResponseRequest, WireMode};
         use serde_json::Value;
-        use std::sync::{Arc, Mutex};
-
-        #[derive(Default)]
-        struct Capture(Mutex<Vec<Value>>);
-        #[async_trait::async_trait]
-        impl HttpTransport for Capture {
-            async fn stream(&self, request: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
-                self.0
-                    .lock()
-                    .unwrap()
-                    .push(serde_json::from_str(&request.body)?);
-                // This fixture stops after encoding; no provider response is needed.
-                Err(CoreError::invalid("captured request"))
-            }
-        }
+        use std::sync::Arc;
 
         for mode in [
             WireMode::Responses,
             WireMode::ChatCompletions,
             WireMode::Messages,
         ] {
-            let transport = Arc::new(Capture::default());
+            let mut events = cache_http_fixture::protocol::start(mode);
+            events.push(cache_http_fixture::protocol::delta(mode, "ok", 1));
+            events.extend(cache_http_fixture::protocol::finish(mode, "ok", 2));
+            let fixture =
+                cache_http_fixture::Fixture::start(vec![cache_http_fixture::protocol::encode(
+                    events,
+                )])
+                .await;
             let client = ModelClient::new(
-                transport.clone(),
-                ModelConfig::deepseek("synthetic").with_wire_mode(mode),
+                Arc::new(cache_http_fixture::Fixture::transport()),
+                fixture.config(mode),
             );
             let mut history = Vec::new();
             for (planning, prompt) in [(true, "Draft the plan"), (false, "Implement it")] {
@@ -411,11 +407,7 @@ mod tests {
                     history.clone(),
                 );
                 request.max_output_tokens = Some(128);
-                let error = client.stream_response(request).await.unwrap_err();
-                assert!(
-                    error.to_string().contains("captured request"),
-                    "{mode:?}: {error}"
-                );
+                client.stream_response(request).await.unwrap();
                 if planning {
                     history.push(ResponseItem::Message {
                         role: "assistant".into(),
@@ -423,7 +415,7 @@ mod tests {
                     });
                 }
             }
-            let requests = transport.0.lock().unwrap();
+            let requests = fixture.finish().await;
             assert_eq!(requests.len(), 2, "{mode:?}");
             let head = |body: &Value| match mode {
                 WireMode::Responses => body["instructions"].clone(),
@@ -466,6 +458,84 @@ mod tests {
                     < switched.find("Execution mode is active").unwrap(),
                 "{mode:?}"
             );
+        }
+    }
+
+    #[test]
+    fn p4_environment_changes_and_compaction_preserve_stable_prefix_on_all_protocols() {
+        use deepagent_models::{
+            MockTransport, ModelClient, ModelConfig, ResponseRequest, WireMode,
+        };
+        use std::sync::Arc;
+        for mode in [
+            WireMode::Responses,
+            WireMode::ChatCompletions,
+            WireMode::Messages,
+        ] {
+            let client = ModelClient::new(
+                Arc::new(MockTransport::new(Vec::<String>::new())),
+                ModelConfig::deepseek("canary").with_wire_mode(mode),
+            );
+            let mut history = Vec::new();
+            let mut previous = None;
+            let mut first_stable = None;
+            for revision in 0..3 {
+                let plan = SnapshotPlan::from_sections(
+                    "fixed rules".into(),
+                    BTreeMap::from([
+                        (
+                            "permissions".into(),
+                            format!("permission revision {revision}"),
+                        ),
+                        (
+                            "environment".into(),
+                            format!("date/path/session revision {revision}"),
+                        ),
+                    ]),
+                    &history,
+                    false,
+                )
+                .unwrap();
+                history.push(ResponseItem::Message {
+                    role: "user".into(),
+                    content: "same text".into(),
+                });
+                history.extend(plan.update);
+                let request = ResponseRequest::from_response_items(
+                    "synthetic",
+                    Some(plan.instructions.clone()),
+                    history.clone(),
+                );
+                let evidence = client
+                    .cache_prefix_diagnostics(&request, previous.as_ref())
+                    .unwrap();
+                let stable =
+                    first_stable.get_or_insert_with(|| evidence.stable_prefix_fingerprint.clone());
+                assert_eq!(&evidence.stable_prefix_fingerprint, stable, "{mode:?}");
+                if revision > 0 {
+                    assert_eq!(evidence.local_change_reason, "history_appended", "{mode:?}");
+                }
+                previous = Some(evidence);
+                assert_eq!(history.iter().filter(|item| matches!(item, ResponseItem::Message {role,content} if role == "user" && content == "same text")).count(), revision + 1);
+                let mut compacted = Vec::new();
+                deepagent_core::runtime_snapshot::retain_latest_snapshot(&history, &mut compacted);
+                let compacted = ResponseRequest::from_response_items(
+                    "synthetic",
+                    Some(plan.instructions),
+                    compacted,
+                );
+                let evidence = client
+                    .cache_prefix_diagnostics(&compacted, previous.as_ref())
+                    .unwrap();
+                assert_eq!(&evidence.stable_prefix_fingerprint, stable, "{mode:?}");
+                // A fresh process compares exactly the same content-free evidence.
+                previous = Some(
+                    serde_json::from_str(
+                        &serde_json::to_string(previous.as_ref().unwrap()).unwrap(),
+                    )
+                    .unwrap(),
+                );
+            }
         }
     }
 

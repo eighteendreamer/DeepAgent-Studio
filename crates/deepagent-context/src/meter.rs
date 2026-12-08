@@ -7,7 +7,8 @@ use crate::{ByteTokenCounter, CacheScope, ContextBlockKind, ContextBlockUsage, T
 use std::hash::{Hash, Hasher};
 
 /// Shared assembly boundary; the separator itself remains model-visible.
-pub const DYNAMIC_INSTRUCTIONS_BOUNDARY: &str = "\n\n<<<DYNAMIC>>>\n\n";
+pub const DYNAMIC_INSTRUCTIONS_BOUNDARY: &str =
+    deepagent_core::runtime_snapshot::DYNAMIC_INSTRUCTIONS_BOUNDARY;
 
 /// Token categories used by the context panel and compaction decisions.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

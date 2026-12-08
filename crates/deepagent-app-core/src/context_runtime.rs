@@ -46,6 +46,14 @@ pub(crate) struct SessionSurfaceStore {
 }
 
 impl deepagent_runtime::ContextSurfacePersistence for SessionSurfaceStore {
+    fn load_cache_diagnostics(
+        &self,
+    ) -> Result<Option<deepagent_models::cache_diagnostics::CachePrefixDiagnostics>> {
+        deepagent_persistence::run_store::RunStore::new(&self.db)
+            .latest_model_cache_diagnostics(&self.session_id.to_string())?
+            .map(|value| serde_json::from_value(value).map_err(Into::into))
+            .transpose()
+    }
     fn record_memory_attachment(&self, item: &ResponseInputItem) -> Result<()> {
         let clock = deepagent_core::clock::SystemClock;
         let mut session = deepagent_session::Session::recover(&self.db, &clock, self.session_id)?;

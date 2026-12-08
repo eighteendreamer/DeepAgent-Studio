@@ -25,6 +25,7 @@ pub(crate) mod test_wire;
 pub(crate) mod test_sdk;
 
 pub mod balance;
+pub mod cache_diagnostics;
 pub mod capability;
 pub mod chat;
 pub mod chat_completions;

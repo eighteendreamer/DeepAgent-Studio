@@ -1001,6 +1001,31 @@ impl<'db> RunStore<'db> {
         })
     }
 
+    /// Content-free cache evidence from the most recently dispatched attempt
+    /// across runs of this session, including after a host restart. This is a
+    /// projection of run_events, not another cache or history store.
+    pub fn latest_model_cache_diagnostics(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<serde_json::Value>> {
+        self.db.with_conn(|conn| {
+            let data: Option<String> = conn
+                .query_row(
+                    "SELECT json_extract(e.data,'$.receipt.cache_diagnostics')
+                 FROM run_events e JOIN runs r ON r.id=e.run_id
+                 WHERE r.session_id=?1 AND e.event_type='model_attempt_receipt'
+                 ORDER BY e.id DESC LIMIT 1",
+                    [session_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(map_sqlite)?
+                .flatten();
+            data.map(|text| serde_json::from_str(&text).map_err(Into::into))
+                .transpose()
+        })
+    }
+
     /// An exclusive u64 lower bound. Any future sequence, including one above
     /// SQLite's signed representation, has an empty suffix (never a rewind).
     pub fn events_page(
@@ -1195,6 +1220,47 @@ mod terminal_notification_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn p4_cache_baseline_survives_reopen_and_is_scoped_to_session() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("cache.db");
+        {
+            let db = Database::open(&path).unwrap();
+            db.with_conn(|conn| {
+                conn.execute_batch("INSERT INTO sessions (id,created_at,updated_at) VALUES ('s',1,1),('other',1,1);").map_err(map_sqlite)?;
+                Ok(())
+            }).unwrap();
+            let store = RunStore::new(&db);
+            for (id, session, value) in [
+                ("r1", "s", "old"),
+                ("r2", "s", "new"),
+                ("r3", "other", "unrelated"),
+            ] {
+                store.create(id, session, None, 1).unwrap();
+                store.append_event(id, 2, "running_turn", "running", "model_attempt_receipt", &serde_json::json!({"receipt":{"cache_diagnostics":{"context_fingerprint":value}}})).unwrap();
+            }
+            // An accepted next run without any HTTP attempt must not hide the last receipt.
+            store.create("r4", "s", None, 3).unwrap();
+        }
+        let db = Database::open(&path).unwrap();
+        let store = RunStore::new(&db);
+        assert_eq!(
+            store.latest_model_cache_diagnostics("s").unwrap().unwrap()["context_fingerprint"],
+            "new"
+        );
+        assert_eq!(
+            store
+                .latest_model_cache_diagnostics("other")
+                .unwrap()
+                .unwrap()["context_fingerprint"],
+            "unrelated"
+        );
+        assert!(store
+            .latest_model_cache_diagnostics("absent")
+            .unwrap()
+            .is_none());
+    }
 
     #[test]
     fn terminal_and_cancel_audit_commit_once_and_replay_in_order() {

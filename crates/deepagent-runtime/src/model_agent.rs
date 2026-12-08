@@ -378,6 +378,12 @@ pub trait AttachmentDataResolver: Send + Sync {
 
 /// Writes model Surface changes to the existing session log before adoption.
 pub trait ContextSurfacePersistence: Send + Sync {
+    /// Restore content-free cache evidence from the existing run ledger.
+    fn load_cache_diagnostics(
+        &self,
+    ) -> Result<Option<deepagent_models::cache_diagnostics::CachePrefixDiagnostics>> {
+        Ok(None)
+    }
     fn replace_tool_results(&self, strategy: &str, replacements: &[(String, String)])
         -> Result<()>;
     fn record_snip(&self, tags: &[String]) -> Result<()>;
@@ -630,6 +636,7 @@ pub struct ModelAgent {
     /// Provider-native Responses history used for every model request.
     response_history: ResponseHistory,
     cache_session: Option<SessionId>,
+    cache_diagnostics: Option<deepagent_models::cache_diagnostics::CachePrefixDiagnostics>,
     /// Tool schemas advertised to the model each turn.
     tools: Vec<ToolSchema>,
     /// Host-owned visibility policy, refreshed before each model turn so a
@@ -792,6 +799,7 @@ impl ModelAgent {
             messages,
             response_history,
             cache_session: None,
+            cache_diagnostics: None,
             tools,
             tool_schema_source: None,
             tool_schema_observer: None,
@@ -2844,6 +2852,15 @@ impl ModelAgent {
         if let Some(source) = &self.tool_schema_source {
             self.tools = source()?;
         }
+        // The registry is ordered, but child agents and dynamic schema sources
+        // can supply arbitrary Vec order. Canonicalize at this one Harness seam.
+        self.tools
+            .sort_by(|a, b| (&a.function.name, &a.kind).cmp(&(&b.function.name, &b.kind)));
+        if self.cache_diagnostics.is_none() {
+            if let Some(persistence) = &self.surface_persistence {
+                self.cache_diagnostics = persistence.load_cache_diagnostics()?;
+            }
+        }
         self.report_preparation("model_agent_state_refreshed", state_refresh_started);
 
         // Feed back every tool result from the previous step (more than one when
@@ -2969,6 +2986,9 @@ impl ModelAgent {
                 "model_agent_tool_schema_observed",
                 tool_schema_observer_started,
             );
+            let mut cache_diagnostics = self
+                .client
+                .cache_prefix_diagnostics(&request, self.cache_diagnostics.as_ref())?;
             if let Some(tools) = tools.as_deref_mut() {
                 tools.begin(attempt);
             }
@@ -2994,6 +3014,11 @@ impl ModelAgent {
                 .await;
             tools = returned_tools;
             let failure_kind = result.as_ref().err().map(classify_model_error);
+            cache_diagnostics.record_usage(
+                result.as_ref().ok().and_then(|r| r.usage),
+                result.as_ref().ok().and_then(|r| r.raw_usage.as_ref()),
+            );
+            self.cache_diagnostics = Some(cache_diagnostics.clone());
             let retryable = failure_kind.is_some_and(ModelFailureKind::retryable);
             let (prompt_tokens, cache_hit_tokens, cache_miss_tokens) = result
                 .as_ref()
@@ -3031,6 +3056,7 @@ impl ModelAgent {
                             .is_some_and(|snapshot| snapshot.compacted),
                         pruned_chars: 0,
                         error_kind: sdk_receipt.error_kind,
+                        cache_diagnostics: Some(cache_diagnostics),
                     },
                 });
             }
@@ -6505,6 +6531,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn p4_dynamic_mcp_tool_order_is_stable_at_the_sdk_boundary() {
+        let transport = Arc::new(AttemptTransport {
+            attempts: Mutex::new(VecDeque::from([
+                response_text_completed("first"),
+                response_text_completed("second"),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
+        });
+        let client = Arc::new(ModelClient::new(
+            transport.clone(),
+            ModelConfig::deepseek("synthetic"),
+        ));
+        let schema = |name| {
+            ToolSchema::function(
+                name,
+                "fixture",
+                serde_json::json!({"type":"object","properties":{}}),
+            )
+        };
+        let source = Arc::new(Mutex::new(vec![
+            schema("mcp__z__read"),
+            schema("mcp__a__read"),
+        ]));
+        let (sink, mut rx) = crate::events::ChannelSink::new();
+        let current = source.clone();
+        let mut agent = ModelAgent::new(client, "model", "stable", "same", vec![])
+            .with_tool_schema_source(Arc::new(move || current.lock().unwrap().clone()))
+            .with_events(Arc::new(sink));
+        agent.think(0, &[]).await.unwrap();
+        source.lock().unwrap().reverse();
+        agent.think(1, &[]).await.unwrap();
+        let requests = transport.requests.lock().unwrap();
+        assert_eq!(requests[0]["tools"], requests[1]["tools"]);
+        assert_eq!(requests[0]["tools"][0]["name"], "mcp__a__read");
+        let diagnostics: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
+            .filter_map(|event| {
+                if let RuntimeEvent::ModelAttemptReceipt { receipt, .. } = event {
+                    receipt.cache_diagnostics
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(diagnostics.len(), 2);
+        assert_eq!(
+            diagnostics[0].tool_schema_hash,
+            diagnostics[1].tool_schema_hash
+        );
+        assert_ne!(diagnostics[1].local_change_reason, "tool_schema_changed");
+    }
+
+    #[tokio::test]
     async fn native_tool_search_observation_uses_paired_output_and_existing_discovery_set() {
         let native = serde_json::json!({
             "type": "tool_search_call",
@@ -6676,7 +6755,8 @@ mod tests {
                     .collect();
                 let observed = Arc::new(Mutex::new(Vec::new()));
                 let captured = observed.clone();
-                let expected_tools = tools.clone();
+                let mut expected_tools = tools.clone();
+                expected_tools.sort_by(|a, b| a.function.name.cmp(&b.function.name));
                 let mut agent =
                     ModelAgent::new(client, "primary", "private prompt", "private input", tools)
                         .with_tool_schema_observer(Arc::new(move |source, projection| {

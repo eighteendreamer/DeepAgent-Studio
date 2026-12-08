@@ -81,6 +81,9 @@ pub struct ModelAttemptReceipt {
     pub pruned_chars: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_kind: Option<String>,
+    /// P4 local prefix evidence. Absent in historical P1 receipts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_diagnostics: Option<deepagent_models::cache_diagnostics::CachePrefixDiagnostics>,
 }
 
 /// UI-oriented metadata for rendering a tool call as a lightweight timeline
@@ -878,6 +881,7 @@ mod tests {
                 compacted: false,
                 pruned_chars: 0,
                 error_kind: Some("provider_error".into()),
+                cache_diagnostics: None,
             },
         };
         let json = serde_json::to_value(&event).unwrap();

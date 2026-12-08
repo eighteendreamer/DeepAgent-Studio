@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::response_item::ResponseItem;
 
+/// Shared legacy instruction split used by assembly, metering and diagnostics.
+pub const DYNAMIC_INSTRUCTIONS_BOUNDARY: &str = "\n\n<<<DYNAMIC>>>\n\n";
+
 const MARKER: &str = "[DeepAgent runtime context snapshot]\n";
 const PREFIX: &str = "[DeepAgent runtime context snapshot]\n\
 This complete snapshot replaces only earlier DeepAgent runtime context snapshots. \
