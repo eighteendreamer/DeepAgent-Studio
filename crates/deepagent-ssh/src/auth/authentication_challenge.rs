@@ -120,7 +120,7 @@ pub(crate) struct AuthenticationChallengeRegistry(
 );
 
 impl AuthenticationChallengeRegistry {
-#[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn present(
         self: &Arc<Self>,
         config: &SshConnectionConfig,
