@@ -123,3 +123,15 @@
 ## 本机证据
 
 脱敏数值日志位于 `target/p5-*`，截图与隔离数据位于 `target/p5-desktop/`、`apps/desktop/target/history-pages/`、`apps/desktop/target/files-workspace/`。它们是未提交验收产物；数据库副本、密钥、真实正文、完整工具结果不入 Git。桌面验收使用独立 data root / workspace，启动回首页属于用户认可的正常行为。
+
+## 2026-12-09：复用已保存模型与 SSH 配置补测
+
+用户明确指出系统已有配置可以用于测试，本次直接使用它们，经只读 SQLite 快照及既有 SecretStore 解密；没有在代码、参数或日志中写入密钥，也未改原数据库。
+
+- 新增 opt-in example `configured_services_acceptance`，复用桌面使用的 `SqliteSshConfigStore` / `SshService` / `SshHostKeyStore`。原 SSH 配置复制到临时数据根目录，沿用现有 known_hosts 及信任记录；只对副本使用 Strict，避免验收自动登记未知主机。原配置与密钥不改写。
+- 当前有 1 个保存的 SSH 连接；`--ssh` 实际连接、执行固定 `printf` 标记、断开全部通过，总耗时 2,298ms，远端命令 125ms。未创建远程文件、未修改系统配置、未安装依赖。日志只保留序号、状态、耗时。
+- 当前有 5 个启用模型可以读取凭据，协议均为 Chat；另一个默认 Responses 条目凭据为空。这是这次读取的配置状态，不代表供应商只支持 Chat。
+- 使用现有 `cache_prefix_p4 --execute --groups=1 --turns=2`，通过正式 ChatService 向当前选中 `gpt-6.1-sol` 发送两轮真实请求；两轮均成功且历史答案正确。第二轮 prompt 9,840 tokens，缓存命中 9,600 tokens（97.56%）；第一轮缓存计数未报告，不当作零命中。
+- 这次真实 SSH 通过不能替代本机 WSL Bash 失败用例；两者的执行环境不同。两轮模型通过也不能替代三协议全部矩阵或整仓失败项。
+
+构建、整仓格式检查、新增 example 严格 Clippy（`-- -D warnings`）通过；新增 example 的命令为 `build -p deepagent-app-core --example configured_services_acceptance --features keychain,web --offline`，只输出脱敏状态。真实结果保留在 `target/p5-configured-*`，不提交数据库或凭据。本轮仅增加验收入口与报告，没有重跑整套 workspace 或修改正式业务代码。
