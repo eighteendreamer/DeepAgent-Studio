@@ -59,6 +59,30 @@ pub struct EditedFile {
     pub lines_removed: usize,
 }
 
+/// Safe measurements for one physical provider request attempt. Bodies,
+/// credentials, and complete tool output are intentionally excluded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelAttemptReceipt {
+    pub request_bytes: usize,
+    pub response_bytes: usize,
+    pub prompt_tokens: Option<u32>,
+    pub estimated_prompt_tokens: usize,
+    pub first_byte_ms: Option<u64>,
+    pub first_visible_token_ms: Option<u64>,
+    pub stream_gap_max_ms: Option<u64>,
+    pub attempt: usize,
+    pub cache_hit_tokens: u32,
+    pub cache_miss_tokens: u32,
+    pub tool_schema_tokens: usize,
+    pub tool_result_tokens: usize,
+    pub context_fingerprint: u64,
+    pub retryable: bool,
+    pub compacted: bool,
+    pub pruned_chars: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_kind: Option<String>,
+}
+
 /// UI-oriented metadata for rendering a tool call as a lightweight timeline
 /// row. This is a derived projection: the persisted event log remains the
 /// source of truth, while live/replayed UI surfaces can use these fields
@@ -154,6 +178,11 @@ pub enum RuntimeEvent {
         step: usize,
         /// Total milliseconds spent inside the provider streaming request.
         elapsed_ms: u64,
+    },
+    /// Content-free measurements for one physical provider request attempt.
+    ModelAttemptReceipt {
+        step: usize,
+        receipt: ModelAttemptReceipt,
     },
     /// Progress while the model assembles a tool invocation.
     /// This is not an executable or approved tool call.
@@ -707,6 +736,7 @@ impl RuntimeEvent {
             RuntimeEvent::ModelSamplingResolved { .. } => "model_sampling_resolved",
             RuntimeEvent::ModelFirstToken { .. } => "model_first_token",
             RuntimeEvent::ModelRequestCompleted { .. } => "model_request_completed",
+            RuntimeEvent::ModelAttemptReceipt { .. } => "model_attempt_receipt",
             RuntimeEvent::ModelToolProgress { .. } => "model_tool_progress",
             RuntimeEvent::VerificationStarted { .. } => "verification_started",
             RuntimeEvent::ModelAttemptReset { .. } => "model_attempt_reset",
@@ -818,6 +848,36 @@ mod tests {
         }
         .is_terminal());
         assert!(!RuntimeEvent::TurnStarted { step: 0 }.is_terminal());
+    }
+
+    #[test]
+    fn model_attempt_receipt_roundtrips_without_content_fields() {
+        let event = RuntimeEvent::ModelAttemptReceipt {
+            step: 2,
+            receipt: ModelAttemptReceipt {
+                request_bytes: 128,
+                response_bytes: 64,
+                prompt_tokens: Some(32),
+                estimated_prompt_tokens: 40,
+                first_byte_ms: Some(12),
+                first_visible_token_ms: Some(18),
+                stream_gap_max_ms: Some(7),
+                attempt: 1,
+                cache_hit_tokens: 24,
+                cache_miss_tokens: 8,
+                tool_schema_tokens: 5,
+                tool_result_tokens: 3,
+                context_fingerprint: 99,
+                retryable: false,
+                compacted: false,
+                pruned_chars: 0,
+                error_kind: Some("provider_error".into()),
+            },
+        };
+        let json = serde_json::to_value(&event).unwrap();
+        assert!(!json.to_string().contains("secret"));
+        assert!(!json.to_string().contains("payload"));
+        assert_eq!(serde_json::from_value::<RuntimeEvent>(json).unwrap(), event);
     }
 
     #[test]

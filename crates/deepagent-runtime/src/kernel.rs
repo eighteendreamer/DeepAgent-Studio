@@ -536,6 +536,7 @@ fn phase_for_event(event: &RuntimeEvent) -> (RunPhase, &'static str) {
         | RuntimeEvent::ModelFirstToken { .. }
         | RuntimeEvent::ModelToolProgress { .. }
         | RuntimeEvent::ModelRequestCompleted { .. }
+        | RuntimeEvent::ModelAttemptReceipt { .. }
         | RuntimeEvent::ModelAttemptReset { .. }
         | RuntimeEvent::ResponsesStreamEvent { .. }
         | RuntimeEvent::ResponsesWebSearchCall { .. }

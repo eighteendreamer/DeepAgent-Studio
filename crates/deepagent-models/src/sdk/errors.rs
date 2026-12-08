@@ -36,11 +36,26 @@ fn oversized(context: &Context) -> Option<CoreError> {
             "provider response too large",
         ))
     } else if timed_out {
-        Some(local(context, "sdk_timeout", "SDK request timed out"))
+        let (code, message) = {
+            let state = context.lock().unwrap();
+            if state.first_byte_timed_out {
+                (
+                    "first_byte_timeout",
+                    "SDK response headers deadline exceeded",
+                )
+            } else if state.stream_idle_timed_out {
+                ("stream_idle_timeout", "SDK stream idle timeout")
+            } else if state.total_timed_out {
+                ("total_timeout", "SDK total request deadline exceeded")
+            } else {
+                ("sdk_timeout", "SDK request timed out")
+            }
+        };
+        Some(local(context, code, message))
     } else if transport_failed {
         Some(local(
             context,
-            "sdk_connection_error",
+            "transport_error",
             "SDK connection failed while reading the stream",
         ))
     } else {
@@ -67,9 +82,9 @@ pub(super) fn openai(error: OpenAIError, context: &Context) -> CoreError {
             )
         }
         OpenAIError::Reqwest(error) if error.is_timeout() => {
-            local(context, "sdk_timeout", "SDK request timed out")
+            local(context, "total_timeout", "SDK request timed out")
         }
-        OpenAIError::Reqwest(_) => local(context, "sdk_connection_error", "SDK connection failed"),
+        OpenAIError::Reqwest(_) => local(context, "transport_error", "SDK connection failed"),
         OpenAIError::JSONDeserialize(error, _) => {
             // Only SDK-generated missing-field diagnostics are safe to expose.
             // Serde's invalid-value and unknown-variant messages may contain provider text.
@@ -125,7 +140,7 @@ pub(super) fn openai(error: OpenAIError, context: &Context) -> CoreError {
         {
             local(
                 context,
-                "sdk_connection_error",
+                "transport_error",
                 "SDK stream framing or UTF-8 decoding failed",
             )
         }
@@ -163,11 +178,9 @@ pub(super) fn anthropic(error: anthropic_sdk::ApiError, context: &Context) -> Co
     }
     let (fallback_code, message) = match error {
         anthropic_sdk::ApiError::ConnectionTimeout { .. } => {
-            ("sdk_timeout", "SDK request timed out")
+            ("total_timeout", "SDK request timed out")
         }
-        anthropic_sdk::ApiError::Connection { .. } => {
-            ("sdk_connection_error", "SDK connection failed")
-        }
+        anthropic_sdk::ApiError::Connection { .. } => ("transport_error", "SDK connection failed"),
         anthropic_sdk::ApiError::UserAbort { .. } => ("sdk_cancelled", "request cancelled"),
         anthropic_sdk::ApiError::InvalidUtf8 { incomplete } => (
             "sdk_decode_error",

@@ -1,4 +1,5 @@
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use anthropic_sdk::HttpMiddleware;
 use deepagent_core::error::{CoreError, Result};
@@ -15,19 +16,75 @@ mod tests;
 use crate::transport::MAX_PROVIDER_ERROR_BODY_BYTES as ERROR_LIMIT;
 const STREAM_LIMIT: usize = 64 * 1024 * 1024;
 
-#[derive(Default)]
 pub(super) struct Attempt {
+    pub started_at: Instant,
     pub status: Option<u16>,
     pub request_id: Option<String>,
     pub retry_after_ms: Option<u64>,
     pub too_large: bool,
     pub request_too_large: bool,
     pub timed_out: bool,
+    pub first_byte_timed_out: bool,
+    pub stream_idle_timed_out: bool,
+    pub total_timed_out: bool,
     pub transport_failed: bool,
+    pub request_bytes: usize,
+    pub response_bytes: usize,
+    pub first_byte_ms: Option<u64>,
+    pub stream_gap_max_ms: Option<u64>,
+    pub last_chunk_at: Option<Instant>,
     pub secret: String,
 }
 
 pub(super) type Context = Arc<Mutex<Attempt>>;
+
+impl Default for Attempt {
+    fn default() -> Self {
+        Self {
+            started_at: Instant::now(),
+            status: None,
+            request_id: None,
+            retry_after_ms: None,
+            too_large: false,
+            request_too_large: false,
+            timed_out: false,
+            first_byte_timed_out: false,
+            stream_idle_timed_out: false,
+            total_timed_out: false,
+            transport_failed: false,
+            request_bytes: 0,
+            response_bytes: 0,
+            first_byte_ms: None,
+            stream_gap_max_ms: None,
+            last_chunk_at: None,
+            secret: String::new(),
+        }
+    }
+}
+
+impl Attempt {
+    pub(super) fn receipt(&self) -> super::SdkAttemptReceipt {
+        super::SdkAttemptReceipt {
+            request_bytes: self.request_bytes,
+            response_bytes: self.response_bytes,
+            first_byte_ms: self.first_byte_ms,
+            stream_gap_max_ms: self.stream_gap_max_ms,
+            error_kind: if self.first_byte_timed_out {
+                Some("first_byte_timeout".into())
+            } else if self.stream_idle_timed_out {
+                Some("stream_idle_timeout".into())
+            } else if self.total_timed_out {
+                Some("total_timeout".into())
+            } else if self.transport_failed {
+                Some("transport_error".into())
+            } else if self.status.is_some_and(|status| status >= 400) {
+                Some("provider_error".into())
+            } else {
+                None
+            },
+        }
+    }
+}
 
 /// Shared SDK connection pool and existing runtime budgets; SDKs own encoding and SSE.
 #[derive(Clone)]
@@ -202,6 +259,8 @@ impl SdkRuntime {
                 async move {
                     let mut request = factory.build().await?;
                     protect_auth_headers(&mut request);
+                    context.lock().unwrap().request_bytes =
+                        request_size(&request).unwrap_or_default();
                     if !request_within_budget(
                         &request,
                         crate::client::request_body::MAX_REQUEST_BYTES,
@@ -270,6 +329,7 @@ impl HttpMiddleware for Guard {
         // Header budget is owned by stream_sdk; byte idle is applied after headers.
         *request.timeout_mut() = None;
         protect_auth_headers(request);
+        self.context.lock().unwrap().request_bytes = request_size(request).unwrap_or_default();
         if !request_within_budget(request, crate::client::request_body::MAX_REQUEST_BYTES) {
             self.context.lock().unwrap().request_too_large = true;
             return Box::pin(async {
@@ -324,6 +384,23 @@ fn request_within_budget(request: &reqwest_sdk::Request, limit: usize) -> bool {
         .is_some_and(|bytes| bytes.len() <= limit)
 }
 
+fn request_size(request: &reqwest_sdk::Request) -> Option<usize> {
+    if request.body().is_none() {
+        return Some(0);
+    }
+    request
+        .body()
+        .and_then(reqwest_sdk::Body::as_bytes)
+        .map(<[u8]>::len)
+        .or_else(|| {
+            request
+                .headers()
+                .get("content-length")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.parse::<usize>().ok())
+        })
+}
+
 fn protect_auth_headers(request: &mut reqwest_sdk::Request) {
     for name in ["authorization", "x-api-key"] {
         if let Some(value) = request.headers_mut().get_mut(name) {
@@ -361,14 +438,17 @@ fn guard(
         (
             Response::from(http::Response::new(body)).bytes_stream(),
             0usize,
+            None::<Instant>,
         ),
-        move |(mut stream, used)| {
+        move |(mut stream, used, last_chunk_at)| {
             let context = context.clone();
             async move {
                 let next = match tokio::time::timeout(idle, stream.try_next()).await {
                     Ok(result) => result,
                     Err(_) => {
-                        context.lock().unwrap().timed_out = true;
+                        let mut metadata = context.lock().unwrap();
+                        metadata.timed_out = true;
+                        metadata.stream_idle_timed_out = true;
                         return Err(std::io::Error::new(
                             std::io::ErrorKind::TimedOut,
                             "SDK stream idle timeout",
@@ -378,11 +458,25 @@ fn guard(
                 match next {
                     Ok(Some(bytes)) => {
                         let next = used.saturating_add(bytes.len());
+                        context.lock().unwrap().response_bytes = next;
                         if next > limit {
                             context.lock().unwrap().too_large = true;
                             return Err(std::io::Error::other("SDK response byte budget exceeded"));
                         }
-                        Ok(Some((bytes, (stream, next))))
+                        let now = Instant::now();
+                        let mut metadata = context.lock().unwrap();
+                        if metadata.first_byte_ms.is_none() {
+                            metadata.first_byte_ms =
+                                Some(metadata.started_at.elapsed().as_millis() as u64);
+                        }
+                        if let Some(previous) = last_chunk_at {
+                            let gap = now.duration_since(previous).as_millis() as u64;
+                            metadata.stream_gap_max_ms =
+                                Some(metadata.stream_gap_max_ms.unwrap_or_default().max(gap));
+                        }
+                        metadata.last_chunk_at = Some(now);
+                        drop(metadata);
+                        Ok(Some((bytes, (stream, next, Some(now)))))
                     }
                     Ok(None) => Ok(None),
                     Err(e) => {

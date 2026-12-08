@@ -53,6 +53,10 @@ fn classify_provider(status: Option<u16>, code: Option<&str>, message: &str) -> 
             | "malformed_response_terminal",
         ) => return ModelFailureKind::InvalidRequest,
         Some("response_stream_incomplete") => return ModelFailureKind::Transport,
+        Some("first_byte_timeout" | "stream_idle_timeout" | "total_timeout") => {
+            return ModelFailureKind::Timeout
+        }
+        Some("transport_error") => return ModelFailureKind::Transport,
         Some("server_error") => return ModelFailureKind::Server,
         Some("rate_limit_exceeded") => return ModelFailureKind::RateLimited,
         Some("vector_store_timeout") => return ModelFailureKind::Timeout,
@@ -211,6 +215,24 @@ mod tests {
             classify_model_error(&CoreError::other("model API returned HTTP 503")),
             ModelFailureKind::Server
         );
+    }
+
+    #[test]
+    fn classifies_sdk_attempt_transport_codes_without_changing_retry_policy() {
+        for (code, expected) in [
+            ("first_byte_timeout", ModelFailureKind::Timeout),
+            ("stream_idle_timeout", ModelFailureKind::Timeout),
+            ("total_timeout", ModelFailureKind::Timeout),
+            ("transport_error", ModelFailureKind::Transport),
+        ] {
+            let kind = classify_model_error(&CoreError::provider(
+                None,
+                Some(code.into()),
+                "safe failure",
+            ));
+            assert_eq!(kind, expected);
+            assert!(kind.retryable());
+        }
     }
 
     #[test]

@@ -211,6 +211,8 @@ pub struct ModelClient {
     config: ModelConfig,
     origin: Option<deepagent_core::event::ModelOrigin>,
     prompt_count_cache: PromptCountCache,
+    pub(crate) sdk_attempt_receipt:
+        std::sync::Arc<std::sync::Mutex<Option<crate::sdk::SdkAttemptReceipt>>>,
     #[cfg(test)]
     prompt_count_calls: std::sync::atomic::AtomicUsize,
 }
@@ -232,9 +234,16 @@ impl ModelClient {
             config,
             origin: None,
             prompt_count_cache: std::sync::Mutex::new(None),
+            sdk_attempt_receipt: std::sync::Arc::new(std::sync::Mutex::new(None)),
             #[cfg(test)]
             prompt_count_calls: std::sync::atomic::AtomicUsize::new(0),
         }
+    }
+
+    /// Take the last physical SDK request receipt produced by a protocol
+    /// stream. The runtime calls this once per attempt; the SDK owns capture.
+    pub fn take_sdk_attempt_receipt(&self) -> Option<crate::sdk::SdkAttemptReceipt> {
+        self.sdk_attempt_receipt.lock().unwrap().take()
     }
 
     pub fn with_model_origin(mut self, origin: deepagent_core::event::ModelOrigin) -> Self {

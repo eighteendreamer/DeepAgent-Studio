@@ -39,10 +39,24 @@ pub enum SdkEvent {
 
 type EventStream = Pin<Box<dyn Stream<Item = Result<SdkEvent>> + Send>>;
 
+/// Safe, content-free measurements for one physical SDK request attempt.
+///
+/// Request/response bodies and credentials are deliberately excluded. The
+/// runtime adds prompt/context accounting before persisting its own receipt.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SdkAttemptReceipt {
+    pub request_bytes: usize,
+    pub response_bytes: usize,
+    pub first_byte_ms: Option<u64>,
+    pub stream_gap_max_ms: Option<u64>,
+    pub error_kind: Option<String>,
+}
+
 pub struct SdkStream {
     stream: Option<EventStream>,
     execution: ToolExecutionContext,
     context: http::Context,
+    receipt_sink: Arc<std::sync::Mutex<Option<SdkAttemptReceipt>>>,
 }
 
 impl SdkStream {
@@ -86,6 +100,13 @@ impl SdkStream {
     }
 }
 
+impl Drop for SdkStream {
+    fn drop(&mut self) {
+        let receipt = self.context.lock().unwrap().receipt();
+        *self.receipt_sink.lock().unwrap() = Some(receipt);
+    }
+}
+
 impl ModelClient {
     /// Reuse the current registry-bound endpoint/key and protocol. This is the single
     /// typed migration seam; legacy codecs are removed individually in P2-P4.
@@ -124,18 +145,54 @@ impl ModelClient {
             secret: self.config().api_key.clone(),
             ..Default::default()
         }));
+        let receipt_sink = self.sdk_attempt_receipt.clone();
         let make = runtime.start(self.config(), request, context.clone());
         let stream = tokio::select! {
             biased;
-            _ = execution.cancelled() => return Err(CoreError::other("request cancelled")),
+            _ = execution.cancelled() => {
+                *receipt_sink.lock().unwrap() = Some(context.lock().unwrap().receipt());
+                return Err(CoreError::other("request cancelled"));
+            }
             result = tokio::time::timeout(runtime.timeouts.first_byte.min(runtime.timeouts.total), make) => {
-                result.map_err(|_| errors::local(&context, "sdk_header_timeout", "response headers deadline exceeded"))??
+                match result {
+                    Ok(Ok(stream)) => stream,
+                    Ok(Err(error)) => {
+                        *receipt_sink.lock().unwrap() = Some(context.lock().unwrap().receipt());
+                        return Err(error);
+                    }
+                    Err(_) => {
+                        let (code, message, receipt) = {
+                            let mut metadata = context.lock().unwrap();
+                            metadata.timed_out = true;
+                            if runtime.timeouts.total <= runtime.timeouts.first_byte {
+                                metadata.total_timed_out = true;
+                            } else {
+                                metadata.first_byte_timed_out = true;
+                            }
+                            let code = if metadata.total_timed_out {
+                                "total_timeout"
+                            } else {
+                                "first_byte_timeout"
+                            };
+                            let message = if metadata.total_timed_out {
+                                "SDK total request deadline exceeded"
+                            } else {
+                                "SDK response headers deadline exceeded"
+                            };
+                            (code, message, metadata.receipt())
+                        };
+                        let error = errors::local(&context, code, message);
+                        *receipt_sink.lock().unwrap() = Some(receipt);
+                        return Err(error);
+                    }
+                }
             }
         };
         Ok(SdkStream {
             stream: Some(stream),
             execution,
             context,
+            receipt_sink,
         })
     }
 

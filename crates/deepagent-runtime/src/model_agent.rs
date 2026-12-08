@@ -2498,6 +2498,7 @@ struct SinkObserver<'a> {
     step: usize,
     request_started_at: std::time::Instant,
     first_token_seen: bool,
+    first_visible_token_ms: Option<u64>,
     stream_activity_seen: bool,
     tool_progress: tool_progress::ToolProgress,
     chat_metadata_seen: bool,
@@ -2632,6 +2633,7 @@ impl SinkObserver<'_> {
             return;
         }
         self.first_token_seen = true;
+        self.first_visible_token_ms = Some(self.request_started_at.elapsed().as_millis() as u64);
         if let Some(sink) = &self.sink {
             sink.emit(RuntimeEvent::ModelFirstToken {
                 step: self.step,
@@ -2654,9 +2656,11 @@ async fn stream_model_attempt<'a>(
     Result<Response>,
     bool,
     Option<&'a mut dyn ToolAttemptController>,
+    Option<deepagent_models::sdk::SdkAttemptReceipt>,
+    Option<u64>,
 ) {
     if let Err(error) = usage_sink.before_call() {
-        return (Err(error), false, tools);
+        return (Err(error), false, tools, None, None);
     }
     let sink = usage_sink.events.clone();
     let mut observer = SinkObserver {
@@ -2666,6 +2670,7 @@ async fn stream_model_attempt<'a>(
         step,
         request_started_at: started_at,
         first_token_seen: false,
+        first_visible_token_ms: None,
         stream_activity_seen: false,
         tool_progress: Default::default(),
         chat_metadata_seen: false,
@@ -2685,13 +2690,20 @@ async fn stream_model_attempt<'a>(
             .completed(response.usage, response.raw_usage.as_ref());
     }
     let stream_activity_seen = observer.stream_activity_seen;
+    let first_visible_token_ms = observer.first_visible_token_ms;
     let tools = observer.tools.take();
     drop(observer);
     let result = match usage_sink.checkpoint() {
         Ok(()) => result,
         Err(error) => Err(error),
     };
-    (result, stream_activity_seen, tools)
+    (
+        result,
+        stream_activity_seen,
+        tools,
+        client.take_sdk_attempt_receipt(),
+        first_visible_token_ms,
+    )
 }
 
 #[async_trait]
@@ -2944,21 +2956,63 @@ impl ModelAgent {
             if attempt == 1 {
                 self.mark_preparation("model_agent_transport_invoked");
             }
-            let (result, stream_activity_seen, returned_tools) = stream_model_attempt(
-                &self.client,
-                request.clone(),
-                Arc::new(MainUsageSink {
-                    usage: self.usage.clone(),
-                    events: self.events.clone(),
-                    external: self.call_usage_sink.clone(),
-                }),
-                step,
-                attempt_started_at,
-                cancel.clone(),
-                current_tools,
-            )
-            .await;
+            let (result, stream_activity_seen, returned_tools, sdk_receipt, first_visible_token_ms) =
+                stream_model_attempt(
+                    &self.client,
+                    request.clone(),
+                    Arc::new(MainUsageSink {
+                        usage: self.usage.clone(),
+                        events: self.events.clone(),
+                        external: self.call_usage_sink.clone(),
+                    }),
+                    step,
+                    attempt_started_at,
+                    cancel.clone(),
+                    current_tools,
+                )
+                .await;
             tools = returned_tools;
+            let failure_kind = result.as_ref().err().map(classify_model_error);
+            let retryable = failure_kind.is_some_and(ModelFailureKind::retryable);
+            let (prompt_tokens, cache_hit_tokens, cache_miss_tokens) = result
+                .as_ref()
+                .ok()
+                .and_then(|response| response.usage)
+                .map(|usage| {
+                    (
+                        Some(usage.prompt_tokens),
+                        usage.prompt_cache_hit_tokens,
+                        usage.prompt_cache_miss_tokens,
+                    )
+                })
+                .unwrap_or((None, 0, 0));
+            if let (Some(sink), Some(sdk_receipt)) = (&self.events, sdk_receipt) {
+                sink.emit(RuntimeEvent::ModelAttemptReceipt {
+                    step,
+                    receipt: crate::events::ModelAttemptReceipt {
+                        request_bytes: sdk_receipt.request_bytes,
+                        response_bytes: sdk_receipt.response_bytes,
+                        prompt_tokens,
+                        estimated_prompt_tokens: request_surface.total(),
+                        first_byte_ms: sdk_receipt.first_byte_ms,
+                        first_visible_token_ms,
+                        stream_gap_max_ms: sdk_receipt.stream_gap_max_ms,
+                        attempt,
+                        cache_hit_tokens,
+                        cache_miss_tokens,
+                        tool_schema_tokens: request_surface.tools,
+                        tool_result_tokens: request_surface.tool_outputs,
+                        context_fingerprint: request_fingerprint,
+                        retryable,
+                        compacted: self
+                            .context_snapshot
+                            .as_ref()
+                            .is_some_and(|snapshot| snapshot.compacted),
+                        pruned_chars: 0,
+                        error_kind: sdk_receipt.error_kind,
+                    },
+                });
+            }
             // All non-authorizing provider terminals use the existing error
             // policy. Account/anchor their measured context before deciding
             // retry or failure; none may reach tool commit/Length.

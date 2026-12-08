@@ -73,7 +73,7 @@ impl SdkRuntime {
         tokio::time::timeout(self.timeouts.total, operation)
             .await
             .map_err(|_| {
-                errors::local(context, "sdk_timeout", "SDK management request timed out")
+                errors::local(context, "total_timeout", "SDK management request timed out")
             })?
     }
 

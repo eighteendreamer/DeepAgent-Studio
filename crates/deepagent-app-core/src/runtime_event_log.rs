@@ -249,6 +249,7 @@ fn responses_diagnostic_event(event: &RuntimeEvent) -> &str {
         RuntimeEvent::ModelRequestStarted { .. } => "responses_request_started",
         RuntimeEvent::ModelSamplingResolved { .. } => "responses_sampling_resolved",
         RuntimeEvent::ModelRequestCompleted { .. } => "responses_completed",
+        RuntimeEvent::ModelAttemptReceipt { .. } => "responses_attempt_receipt",
         RuntimeEvent::Usage { .. } => "responses_usage_received",
         RuntimeEvent::ResponsesStreamEvent {
             event_type,
@@ -335,6 +336,7 @@ fn runtime_event_category(event: &RuntimeEvent) -> &'static str {
         | RuntimeEvent::ModelFirstToken { .. }
         | RuntimeEvent::ModelToolProgress { .. }
         | RuntimeEvent::ModelRequestCompleted { .. }
+        | RuntimeEvent::ModelAttemptReceipt { .. }
         | RuntimeEvent::ModelAttemptReset { .. }
         | RuntimeEvent::ReasoningDelta { .. }
         | RuntimeEvent::ContentDelta { .. }
@@ -460,6 +462,20 @@ fn runtime_event_message(event: &RuntimeEvent) -> String {
         RuntimeEvent::ModelRequestCompleted { step, elapsed_ms } => {
             format!("model request completed step={step} elapsed={elapsed_ms}ms")
         }
+        RuntimeEvent::ModelAttemptReceipt { step, receipt } => format!(
+            "model attempt receipt step={step} attempt={} request_bytes={} response_bytes={} first_byte_ms={} first_visible_token_ms={} stream_gap_max_ms={} error_kind={}",
+            receipt.attempt,
+            receipt.request_bytes,
+            receipt.response_bytes,
+            receipt.first_byte_ms.map_or_else(|| "none".into(), |v| v.to_string()),
+            receipt
+                .first_visible_token_ms
+                .map_or_else(|| "none".into(), |v| v.to_string()),
+            receipt
+                .stream_gap_max_ms
+                .map_or_else(|| "none".into(), |v| v.to_string()),
+            receipt.error_kind.as_deref().unwrap_or("none"),
+        ),
         RuntimeEvent::ModelToolProgress {step,index,name,argument_chars,complete,..} =>
             format!("tool arguments step={step} index={index} name={name} chars={argument_chars} complete={complete}"),
         RuntimeEvent::VerificationStarted {kind} => format!("verification started kind={kind}"),
