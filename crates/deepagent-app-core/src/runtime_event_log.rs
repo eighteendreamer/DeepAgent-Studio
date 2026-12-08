@@ -482,8 +482,12 @@ fn runtime_event_message(event: &RuntimeEvent) -> String {
         RuntimeEvent::ModelAttemptReset {
             step,
             attempt,
+            retrying,
+            max_attempts,
             reason,
-        } => format!("model stream reset step={step} attempt={attempt}: {reason}"),
+        } => format!(
+            "model stream reset step={step} attempt={attempt}/{max_attempts} retrying={retrying}: {reason}"
+        ),
         RuntimeEvent::ReasoningDelta { text } => {
             format!("reasoning delta {} chars", text.chars().count())
         }

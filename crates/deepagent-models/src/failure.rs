@@ -14,6 +14,9 @@ pub enum ModelFailureKind {
     Server,
     ContextOverflow,
     RequestTooLarge,
+    FirstByteTimeout,
+    StreamIdleTimeout,
+    TotalTimeout,
     Timeout,
     Transport,
     InvalidRequest,
@@ -24,7 +27,12 @@ impl ModelFailureKind {
     pub const fn retryable(self) -> bool {
         matches!(
             self,
-            Self::RateLimited | Self::Server | Self::Timeout | Self::Transport
+            Self::RateLimited
+                | Self::Server
+                | Self::StreamIdleTimeout
+                | Self::TotalTimeout
+                | Self::Timeout
+                | Self::Transport
         )
     }
 }
@@ -53,9 +61,9 @@ fn classify_provider(status: Option<u16>, code: Option<&str>, message: &str) -> 
             | "malformed_response_terminal",
         ) => return ModelFailureKind::InvalidRequest,
         Some("response_stream_incomplete") => return ModelFailureKind::Transport,
-        Some("first_byte_timeout" | "stream_idle_timeout" | "total_timeout") => {
-            return ModelFailureKind::Timeout
-        }
+        Some("first_byte_timeout") => return ModelFailureKind::FirstByteTimeout,
+        Some("stream_idle_timeout") => return ModelFailureKind::StreamIdleTimeout,
+        Some("total_timeout") => return ModelFailureKind::TotalTimeout,
         Some("transport_error") => return ModelFailureKind::Transport,
         Some("server_error") => return ModelFailureKind::Server,
         Some("rate_limit_exceeded") => return ModelFailureKind::RateLimited,
@@ -140,6 +148,14 @@ fn classify_unstructured(message: &str) -> ModelFailureKind {
         ModelFailureKind::Server
     } else if is_context_overflow(&message) {
         ModelFailureKind::ContextOverflow
+    } else if message.contains("first_byte_timeout")
+        || message.contains("response headers deadline")
+    {
+        ModelFailureKind::FirstByteTimeout
+    } else if message.contains("stream_idle_timeout") || message.contains("stream idle timeout") {
+        ModelFailureKind::StreamIdleTimeout
+    } else if message.contains("total_timeout") || message.contains("total request deadline") {
+        ModelFailureKind::TotalTimeout
     } else if message.contains("timed out")
         || message.contains("timeout")
         || message.contains("deadline exceeded")
@@ -220,9 +236,9 @@ mod tests {
     #[test]
     fn classifies_sdk_attempt_transport_codes_without_changing_retry_policy() {
         for (code, expected) in [
-            ("first_byte_timeout", ModelFailureKind::Timeout),
-            ("stream_idle_timeout", ModelFailureKind::Timeout),
-            ("total_timeout", ModelFailureKind::Timeout),
+            ("first_byte_timeout", ModelFailureKind::FirstByteTimeout),
+            ("stream_idle_timeout", ModelFailureKind::StreamIdleTimeout),
+            ("total_timeout", ModelFailureKind::TotalTimeout),
             ("transport_error", ModelFailureKind::Transport),
         ] {
             let kind = classify_model_error(&CoreError::provider(
@@ -231,7 +247,7 @@ mod tests {
                 "safe failure",
             ));
             assert_eq!(kind, expected);
-            assert!(kind.retryable());
+            assert_eq!(kind.retryable(), code != "first_byte_timeout");
         }
     }
 

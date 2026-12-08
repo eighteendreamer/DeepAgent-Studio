@@ -3075,6 +3075,8 @@ impl ModelAgent {
                                 self.events.as_ref(),
                                 step,
                                 attempt,
+                                self.max_model_attempts,
+                                true,
                                 format!(
                                     "model output reached max_tokens; retrying with max_tokens={escalated_max}"
                                 ),
@@ -3117,6 +3119,8 @@ impl ModelAgent {
                             self.events.as_ref(),
                             step,
                             attempt,
+                            self.max_model_attempts,
+                            true,
                             format!(
                                 "max_tokens truncation; injected continue prompt (recovery {max_output_recoveries}/{MAX_OUTPUT_TOKENS_RECOVERY_LIMIT})"
                             ),
@@ -3137,6 +3141,21 @@ impl ModelAgent {
                         .as_ref()
                         .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire));
                     if cancelled || failure == ModelFailureKind::Cancelled {
+                        return Err(error);
+                    }
+                    // A missing first byte means the provider never accepted a
+                    // usable attempt. Do not resend the complete context
+                    // automatically: surface a terminal, classified failure
+                    // and let the caller decide whether to retry.
+                    if failure == ModelFailureKind::FirstByteTimeout {
+                        emit_attempt_reset(
+                            self.events.as_ref(),
+                            step,
+                            attempt,
+                            self.max_model_attempts,
+                            false,
+                            "first byte timeout; automatic retry suppressed".into(),
+                        );
                         return Err(error);
                     }
                     if let Some(budget) = budget {
@@ -3165,6 +3184,8 @@ impl ModelAgent {
                                     self.events.as_ref(),
                                     step,
                                     attempt,
+                                    self.max_model_attempts,
+                                    true,
                                     "context overflow recovered by budget compaction".into(),
                                 );
                                 continue;
@@ -3229,6 +3250,8 @@ impl ModelAgent {
                                             self.events.as_ref(),
                                             step,
                                             attempt,
+                                            self.max_model_attempts,
+                                            true,
                                             format!(
                                                 "context overflow recovered by compaction ({} -> {} estimated tokens)",
                                                 compacted.tokens_before, compacted.tokens_after
@@ -3260,6 +3283,16 @@ impl ModelAgent {
                     // Only classified retryable failures share the admission
                     // budget. Overload is terminal on the first attempt.
                     if attempt >= self.max_model_attempts || !failure.retryable() {
+                        if stream_activity_seen || self.events.is_some() {
+                            emit_attempt_reset(
+                                self.events.as_ref(),
+                                step,
+                                attempt,
+                                self.max_model_attempts,
+                                false,
+                                error.to_string(),
+                            );
+                        }
                         return Err(error);
                     }
                     // Rate-limit low cap (Grok retry.rs RATE_LIMIT_RETRY_THRESHOLD):
@@ -3275,11 +3308,28 @@ impl ModelAgent {
                                 rate_limited_failures,
                                 "rate-limit retry threshold reached; escalating to caller"
                             );
+                            if stream_activity_seen || self.events.is_some() {
+                                emit_attempt_reset(
+                                    self.events.as_ref(),
+                                    step,
+                                    attempt,
+                                    self.max_model_attempts,
+                                    false,
+                                    error.to_string(),
+                                );
+                            }
                             return Err(error);
                         }
                     }
                     if stream_activity_seen || self.events.is_some() {
-                        emit_attempt_reset(self.events.as_ref(), step, attempt, error.to_string());
+                        emit_attempt_reset(
+                            self.events.as_ref(),
+                            step,
+                            attempt,
+                            self.max_model_attempts,
+                            true,
+                            error.to_string(),
+                        );
                     }
                     let provider_retry_after_ms = provider_retry_after_ms(&error);
                     let provider_request_id = provider_request_id(&error);
@@ -3483,12 +3533,16 @@ fn emit_attempt_reset(
     events: Option<&Arc<dyn RuntimeEventSink>>,
     step: usize,
     attempt: usize,
+    max_attempts: usize,
+    retrying: bool,
     reason: String,
 ) {
     if let Some(sink) = events {
         sink.emit(RuntimeEvent::ModelAttemptReset {
             step,
             attempt,
+            max_attempts,
+            retrying,
             reason,
         });
     }

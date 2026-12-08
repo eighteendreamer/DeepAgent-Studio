@@ -23,7 +23,7 @@ export interface TurnProgress {
   callId?: string;
   draft?: ModelFileDraft;
   /** Display-only retry metadata; raw provider errors never enter the view. */
-  retry?: { attempt: number; reason: string };
+  retry?: { attempt: number; maxAttempts: number; retrying: boolean; reason: string };
 }
 
 function retrySummary(data: Record<string, unknown>): NonNullable<TurnProgress["retry"]> {
@@ -37,7 +37,9 @@ function retrySummary(data: Record<string, unknown>): NonNullable<TurnProgress["
   else if (/\b5\d\d\b|server error/.test(error)) reason = "模型服务暂时不可用";
   const attempt = typeof data.attempt === "number" && Number.isFinite(data.attempt)
     ? Math.max(1, Math.floor(data.attempt)) : 1;
-  return { attempt, reason };
+  const maxAttempts = typeof data.max_attempts === "number" && Number.isFinite(data.max_attempts)
+    ? Math.max(attempt, Math.floor(data.max_attempts)) : attempt;
+  return { attempt, maxAttempts, retrying: data.retrying !== false, reason };
 }
 
 export interface ModelFileDraft {
@@ -120,7 +122,11 @@ export function projectTurnProgress(activity: TurnActivity | undefined, type: st
 }
 
 export function progressLabel(progress?: TurnProgress): string {
-  if (progress?.retry) return `正在重试（第 ${progress.retry.attempt} 次）`;
+  if (progress?.retry) {
+    return progress.retry.retrying
+      ? `正在重试（${progress.retry.attempt}/${progress.retry.maxAttempts}）`
+      : `模型请求失败（第 ${progress.retry.attempt}/${progress.retry.maxAttempts}）`;
+  }
   switch (progress?.kind) {
     case "waiting": return "等待模型响应";
     case "reasoning": return "正在思考";

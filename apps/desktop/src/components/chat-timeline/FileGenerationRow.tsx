@@ -37,7 +37,9 @@ export function FileGenerationRow({ processing, progress }: {
       <ChevronRight size={12} className={`shrink-0 ${open ? "rotate-90" : ""}`} aria-hidden="true" />
     </Button>
     {retry && <div role="status" className="px-3 pb-2 text-xs text-text-secondary">
-      {`尚未写入，正在第 ${retry.attempt} 次重试 · ${retry.reason}`}
+      {retry.retrying
+        ? `尚未写入，正在第 ${retry.attempt}/${retry.maxAttempts} 次重试 · ${retry.reason}`
+        : `尚未写入，请求失败（第 ${retry.attempt}/${retry.maxAttempts} 次） · ${retry.reason}`}
     </div>}
     {open && <div className="border-t border-border-theme">
       <div className="flex gap-2 px-3 py-1 text-[11px] text-text-secondary">

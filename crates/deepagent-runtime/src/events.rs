@@ -209,6 +209,12 @@ pub enum RuntimeEvent {
         step: usize,
         /// Failed provider attempt, starting at 1.
         attempt: usize,
+        /// Maximum attempts admitted for this model turn.
+        #[serde(default)]
+        max_attempts: usize,
+        /// Whether the runtime will issue another physical request.
+        #[serde(default)]
+        retrying: bool,
         /// Sanitized provider error used to explain the retry in logs.
         reason: String,
     },

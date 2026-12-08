@@ -15,6 +15,8 @@ fn reset(step: usize, attempt: usize) -> RuntimeEvent {
     RuntimeEvent::ModelAttemptReset {
         step,
         attempt,
+        max_attempts: 3,
+        retrying: true,
         reason: "synthetic connection error".into(),
     }
 }

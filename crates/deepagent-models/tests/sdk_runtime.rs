@@ -218,7 +218,10 @@ async fn idle_stream_times_out_and_closes_connection_in_all_protocols() {
             .unwrap()
             .err()
             .unwrap();
-        assert_eq!(classify_model_error(&error), ModelFailureKind::Timeout);
+        assert_eq!(
+            classify_model_error(&error),
+            ModelFailureKind::StreamIdleTimeout
+        );
         fixture.wait_closed().await;
     }
 }
@@ -294,7 +297,10 @@ async fn header_budget_expires_without_hidden_retry() {
             .await
             .err()
             .unwrap();
-        assert_eq!(classify_model_error(&error), ModelFailureKind::Timeout);
+        assert_eq!(
+            classify_model_error(&error),
+            ModelFailureKind::FirstByteTimeout
+        );
         assert_eq!(fixture.requests().len(), 1);
         fixture.wait_closed().await;
     }
