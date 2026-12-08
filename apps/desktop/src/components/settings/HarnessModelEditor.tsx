@@ -28,10 +28,8 @@ export function HarnessModelEditor({ model, onSave, onCancel }: Props) {
     ? "inherit" : model.reasoningEfforts === false ? "disabled" : "custom");
   const [efforts, setEfforts] = useState<Exclude<HarnessReasoningEfforts, false>>(
     model.reasoningEfforts || model.effectiveReasoningEfforts || { off: null, low: "low", medium: "medium", high: "high" });
-  const initialEfforts = model.reasoningEfforts || model.effectiveReasoningEfforts;
-  const [defaultEffort, setDefaultEffort] = useState<HarnessThinkingLevel>(
-    model.defaultReasoningEffort ?? model.effectiveDefaultReasoningEffort
-    ?? HARNESS_THINKING_LEVELS.find(level => level !== "off" && initialEfforts && Object.prototype.hasOwnProperty.call(initialEfforts, level)) ?? "high");
+  const [defaultEffort, setDefaultEffort] = useState<HarnessThinkingLevel | "model_default">(
+    model.defaultReasoningEffort ?? "model_default");
   const [format, setFormat] = useState<HarnessThinkingFormat | "auto">(model.thinkingFormat ?? "auto");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +51,7 @@ export function HarnessModelEditor({ model, onSave, onCancel }: Props) {
       return;
     }
     if (mode !== "disabled"
+      && defaultEffort !== "model_default"
       && (!offeredEfforts || !Object.prototype.hasOwnProperty.call(offeredEfforts, defaultEffort))) {
       setError("默认档位必须是已启用的思考档位");
       return;
@@ -64,7 +63,7 @@ export function HarnessModelEditor({ model, onSave, onCancel }: Props) {
         providerId: model.providerId, modelName: model.modelName, displayName: name.trim(),
         protocol, contextWindow, outputLimit,
         ...(mode === "inherit" ? {} : { reasoningEfforts: mode === "disabled" ? false : efforts }),
-        defaultReasoningEffort: mode === "disabled" ? null : defaultEffort,
+        defaultReasoningEffort: mode === "disabled" || defaultEffort === "model_default" ? null : defaultEffort,
         thinkingFormat: format === "auto" ? null : format,
       });
     } catch (failure) {
@@ -143,9 +142,10 @@ export function HarnessModelEditor({ model, onSave, onCancel }: Props) {
         <Label htmlFor="model-reasoning-default">默认档位</Label>
         <Select value={defaultEffort} onValueChange={value => setDefaultEffort(value as typeof defaultEffort)}>
           <SelectTrigger id="model-reasoning-default" disabled={saving}>
-            <SelectValue placeholder={LEVEL_LABEL[defaultEffort]} />
+            <SelectValue placeholder={defaultEffort === "model_default" ? "模型默认" : LEVEL_LABEL[defaultEffort]} />
           </SelectTrigger>
           <SelectContent>
+            <SelectItem value="model_default">模型默认</SelectItem>
             {HARNESS_THINKING_LEVELS.filter(level => offeredEfforts && Object.prototype.hasOwnProperty.call(offeredEfforts, level))
               .map(level => <SelectItem key={level} value={level}>{LEVEL_LABEL[level]} · {level}</SelectItem>)}
           </SelectContent>
