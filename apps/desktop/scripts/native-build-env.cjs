@@ -53,8 +53,8 @@ function extractPerl(archive, destination) {
 }
 
 async function installPortablePerl({ root, env = process.env, probe = isNativePerl,
-  download = downloadArchive, extract = extractPerl } = {}) {
-  const cache = path.join(root, "target/native-tools");
+  download = downloadArchive, extract = extractPerl, cacheRoot } = {}) {
+  const cache = cacheRoot || path.join(root, "target/native-tools");
   const destination = path.join(cache, `strawberry-perl-${perlVersion}`);
   const executable = path.join(destination, "perl/bin/perl.exe");
   if (probe(executable, env)) return executable;
@@ -86,6 +86,13 @@ async function installPortablePerl({ root, env = process.env, probe = isNativePe
   }
 }
 
+function nativeToolsCacheRoot(root, env = process.env) {
+  const localAppData = env.LOCALAPPDATA;
+  return localAppData
+    ? path.join(localAppData, "DeepAgent-Studio", "native-tools")
+    : path.join(root, "target/native-tools");
+}
+
 async function prepareNativeBuildEnv({ root, env = process.env, platform = process.platform,
   arch = process.arch, probe = isNativePerl, install = installPortablePerl } = {}) {
   const target = env.TAURI_ENV_TARGET_TRIPLE;
@@ -101,9 +108,19 @@ async function prepareNativeBuildEnv({ root, env = process.env, platform = proce
   }
   if (probe("perl", env)) return { ...env, OPENSSL_SRC_PERL: "perl" };
   if (arch !== "x64") throw new Error("Install native Windows Perl and set OPENSSL_SRC_PERL");
-  const executable = await install({ root, env, probe });
+  const executable = await install({
+    root,
+    env,
+    probe,
+    cacheRoot: nativeToolsCacheRoot(root, env),
+  });
   if (!probe(executable, env)) throw new Error(`Expected native Windows Perl: ${executable}`);
   return { ...env, OPENSSL_SRC_PERL: executable };
 }
 
-module.exports = { prepareNativeBuildEnv, installPortablePerl, isNativePerl };
+module.exports = {
+  prepareNativeBuildEnv,
+  installPortablePerl,
+  isNativePerl,
+  nativeToolsCacheRoot,
+};

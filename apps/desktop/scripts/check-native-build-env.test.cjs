@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const { prepareNativeBuildEnv, installPortablePerl } = require("./native-build-env.cjs");
+const { prepareNativeBuildEnv, installPortablePerl, nativeToolsCacheRoot } = require("./native-build-env.cjs");
 
 const host = "x86_64-pc-windows-msvc";
 const options = { platform: "win32", arch: "x64", root: path.resolve(__dirname, "../../..") };
@@ -52,6 +52,18 @@ test("a failed provision never hands Cargo an unusable executable", async () => 
     install: async () => "invalid-cache/perl.exe" }), /native Windows Perl/);
   await assert.rejects(prepareNativeBuildEnv({ ...options, env: {}, probe: () => false,
     install: async () => { throw new Error("download failed"); } }), /download failed/);
+});
+
+test("the managed dependency cache survives repository build-directory cleanup", () => {
+  const root = "D:/repo";
+  assert.equal(
+    nativeToolsCacheRoot(root, { LOCALAPPDATA: "C:/Users/test/AppData/Local" }),
+    path.join("C:/Users/test/AppData/Local", "DeepAgent-Studio", "native-tools"),
+  );
+  assert.equal(
+    nativeToolsCacheRoot(root, {}),
+    path.join(root, "target/native-tools"),
+  );
 });
 
 test("a valid cache is reused offline without downloading or extracting", async (t) => {

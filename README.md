@@ -56,8 +56,9 @@ Phase A（让平台真正可用）和 Phase B（声明式配置面）已全部�
 - 内置 SQLite（无需系统安装）。
 - Windows 源码构建需要 MSVC C++ 工具链；Git SSH 使用静态 OpenSSL，因此还需要原生 Windows Perl。
   `pnpm tauri dev/build` 会优先复用 `OPENSSL_SRC_PERL`、`PERL` 或 PATH 上的原生 Perl；
-  Windows x64 缺失时从 Strawberry Perl 官方发布下载固定版本并校验 SHA-256，仅缓存 Perl 到仓库
-  `target/native-tools/`，不修改系统 PATH。首次下载约 290 MB，后续复用；Git/Cygwin Perl 不适用。
+  Windows x64 缺失时从 Strawberry Perl 官方发布下载固定版本并校验 SHA-256，缓存到用户的
+  `%LOCALAPPDATA%\DeepAgent-Studio\native-tools\`，不修改系统 PATH。首次下载约 290 MB，
+  后续复用；Git/Cygwin Perl 不适用。这样清理仓库 `target/` 不会删除已安装的构建依赖。
   直接执行 Cargo 时需自行提供原生 Perl，或将 `OPENSSL_SRC_PERL` 指向上述缓存的 `perl/bin/perl.exe`。
   已显式配置 `OPENSSL_NO_VENDOR=1` 的开发环境继续使用自己的 OpenSSL。安装包用户无需安装这些构建工具。
 - 一个 DeepSeek API Key 才能进行真实对话（在应用登录界面输入；存入操作系统钥匙串）。
@@ -67,6 +68,10 @@ Phase A（让平台真正可用）和 Phase B（声明式配置面）已全部�
 ### 内核（无头）
 
 ```bash
+# Windows 推荐使用这个包装器；它会在 target 被清理后自动准备固定版本的
+# Strawberry Perl，并把 OPENSSL_SRC_PERL 只传给本次 Cargo 子进程。
+scripts\cargo-native.bat test --workspace --offline
+
 # 运行完整测试套件（离线）
 cargo test --workspace --offline
 
@@ -74,6 +79,11 @@ cargo test --workspace --offline
 # 然后纯从事件日志恢复会话。
 cargo run -p deepagent-cli
 ```
+
+`scripts\cargo-native.bat` 只在 Windows MSVC 构建需要时下载并缓存 Perl，下载包会
+做 SHA-256 校验，缓存位于用户本地应用缓存目录，不会修改系统 PATH。桌面端的
+`pnpm tauri dev/build` 已经自动走同一套准备逻辑；Linux/macOS 和显式设置
+`OPENSSL_NO_VENDOR=1` 的环境不会执行这一步。
 
 ### 桌面应用
 
