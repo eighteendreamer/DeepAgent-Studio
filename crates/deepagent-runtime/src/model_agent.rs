@@ -3493,6 +3493,10 @@ mod input_presence_tests;
 mod context_authority_tests;
 
 #[cfg(test)]
+#[path = "model_agent/p0_baseline_tests.rs"]
+mod p0_baseline_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use deepagent_models::transport::{EventSink, HttpTransport, TransportRequest};

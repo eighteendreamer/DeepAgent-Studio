@@ -2295,6 +2295,10 @@ mod file_authority_tests;
 mod cache_live_tests;
 
 #[cfg(test)]
+#[path = "context_runtime/p0_baseline_tests.rs"]
+mod p0_baseline_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use deepagent_context::TokenCounter;
