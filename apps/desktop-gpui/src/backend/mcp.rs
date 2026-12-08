@@ -36,6 +36,11 @@ pub fn enable(s: &Services, name: &str, on: bool) -> Result<()> {
     prepare(s);
     Ok(())
 }
+pub fn initialize(s: &Services) -> Result<Vec<Server>> {
+    let servers = list(s)?;
+    prepare(s);
+    Ok(servers)
+}
 fn prepare(s: &Services) {
     let mcp = s.ext.mcp.clone();
     s.async_runtime.spawn(async move {
