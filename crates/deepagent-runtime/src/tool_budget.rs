@@ -33,9 +33,6 @@ pub struct ToolResultBudgetConfig {
     pub context_window: Option<usize>,
     /// Base directory where full tool results are saved.
     pub output_dir: PathBuf,
-    /// Legacy temporary-file cleanup preference. Published result references
-    /// are durable history assets and are never removed at turn completion.
-    pub cleanup_on_run_end: bool,
 }
 
 impl Default for ToolResultBudgetConfig {
@@ -48,7 +45,6 @@ impl Default for ToolResultBudgetConfig {
             output_dir: std::env::temp_dir()
                 .join("deepagent-studio")
                 .join("tool_results"),
-            cleanup_on_run_end: false,
         }
     }
 }
@@ -139,6 +135,8 @@ pub struct ToolExecutionReceipt {
     pub ok: bool,
     pub exit_code: Option<i32>,
     pub duration_ms: Option<u64>,
+    #[serde(default)]
+    pub timed_out: Option<bool>,
     pub output_bytes: usize,
     pub truncated: bool,
     pub artifact_id: Option<String>,
@@ -195,6 +193,7 @@ impl ToolResultSurface {
             ok,
             exit_code: None,
             duration_ms: None,
+            timed_out: None,
             output_bytes,
             truncated,
             artifact_id,
@@ -220,12 +219,17 @@ impl ToolResultSurface {
                 "ok": receipt.ok,
                 "exit_code": receipt.exit_code,
                 "duration_ms": receipt.duration_ms,
+                "timed_out": receipt.timed_out,
                 "output_bytes": receipt.output_bytes,
                 "truncated": receipt.truncated,
                 "artifact_id": receipt.artifact_id,
                 "head_preview": receipt.head_preview,
                 "tail_preview": receipt.tail_preview,
-                "note": "full output is retained as an artifact; read it by range when needed"
+                "note": if receipt.artifact_id.is_some() {
+                    "full output is retained as an artifact; read it by range when needed"
+                } else {
+                    "original output remains in durable session history; this is a bounded preview"
+                }
             }))
             .unwrap_or_else(|_| "{\"surface\":\"execution_receipt\"}".to_string()),
             Self::ArtifactReference { artifact_id } => {
@@ -241,29 +245,52 @@ impl ToolResultSurface {
 /// duration or a provider exit code, so those fields remain absent.
 pub fn execution_receipt_text(tool_name: &str, call_id: &str, ok: bool, output: &str) -> String {
     let metadata = serde_json::from_str::<serde_json::Value>(output).ok();
-    let output_bytes = metadata
+    if metadata
         .as_ref()
+        .is_some_and(|value| value["surface"] == "execution_receipt" && value["call_id"] == call_id)
+    {
+        return output.to_owned();
+    }
+    // Native observations wrap tool JSON in status/result or status/error.
+    // Decode that application envelope once here for every context consumer.
+    let facts = metadata.as_ref().map(|value| {
+        value
+            .get("result")
+            .or_else(|| value.get("error").filter(|v| v.is_object()))
+            .unwrap_or(value)
+    });
+    let output_bytes = facts
         .and_then(|value| {
             value
                 .get("output_bytes")
                 .and_then(serde_json::Value::as_u64)
         })
         .map_or_else(|| output.len(), |bytes| bytes as usize);
-    let artifact_id = metadata.as_ref().and_then(|value| {
+    let artifact_id = facts.and_then(|value| {
         value
             .get("artifact_id")
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned)
     });
-    let duration_ms = metadata
-        .as_ref()
-        .and_then(|value| value.get("duration_ms").and_then(serde_json::Value::as_u64));
-    let exit_code = metadata.as_ref().and_then(|value| {
+    let duration_ms =
+        facts.and_then(|value| value.get("duration_ms").and_then(serde_json::Value::as_u64));
+    let exit_code = facts.and_then(|value| {
         value
             .get("exit_code")
             .and_then(serde_json::Value::as_i64)
             .and_then(|code| i32::try_from(code).ok())
     });
+    let timed_out =
+        facts.and_then(|value| value.get("timed_out").and_then(serde_json::Value::as_bool));
+    let ok = ok
+        && !metadata
+            .as_ref()
+            .is_some_and(|value| value["status"] == "error")
+        && !facts.is_some_and(|value| {
+            value.get("ok").and_then(serde_json::Value::as_bool) == Some(false)
+        })
+        && !exit_code.is_some_and(|code| code != 0)
+        && timed_out != Some(true);
     let preview = ToolResultSurface::bounded(output, 320);
     let mut surface = ToolResultSurface::receipt(
         tool_name,
@@ -277,8 +304,21 @@ pub fn execution_receipt_text(tool_name: &str, call_id: &str, ok: bool, output: 
     if let ToolResultSurface::ExecutionReceipt(receipt) = &mut surface {
         receipt.duration_ms = duration_ms;
         receipt.exit_code = exit_code;
+        receipt.timed_out = timed_out;
     }
     surface.render()
+}
+
+/// One retirement rule used by age, pressure, compaction and legacy replay.
+/// It never expands a small result or recursively wraps an existing receipt.
+pub fn retire_tool_result_text(
+    tool_name: &str,
+    call_id: &str,
+    ok: bool,
+    output: &str,
+) -> Option<String> {
+    let rendered = execution_receipt_text(tool_name, call_id, ok, output);
+    (rendered.chars().count() < output.chars().count()).then_some(rendered)
 }
 
 /// Provenance travels out-of-band: arbitrary tool JSON containing `saved_path`
@@ -563,7 +603,6 @@ mod tests {
             max_tokens: 4,
             preview_tokens: 2,
             output_dir: dir.path().to_path_buf(),
-            cleanup_on_run_end: false,
             ..Default::default()
         };
         let out = ToolOutput::success(serde_json::json!({
@@ -632,7 +671,6 @@ mod tests {
             per_tool_max_tokens: per_tool,
             context_window: None,
             output_dir: dir.path().to_path_buf(),
-            cleanup_on_run_end: false,
         };
         let out = ToolOutput::success(serde_json::json!({"hits": ["abcdefghi"]}));
 
@@ -715,7 +753,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let config = ToolResultBudgetConfig {
             output_dir: dir.path().to_path_buf(),
-            cleanup_on_run_end: true,
             ..Default::default()
         };
         let file = config.result_path("call");
@@ -736,7 +773,6 @@ mod tests {
             max_tokens: 2,
             preview_tokens: 1,
             output_dir: dir.path().to_path_buf(),
-            cleanup_on_run_end: false,
             ..Default::default()
         };
         let first = apply_tool_result_budget(
@@ -1028,5 +1064,37 @@ mod tests {
         );
         assert!(output.value["preview"].as_str().unwrap().len() < 500);
         assert!(!serde_json::to_string(&output).unwrap().contains("base64"));
+    }
+}
+#[cfg(test)]
+mod p5_tests {
+    use super::*;
+    #[test]
+    fn p5_receipt_preserves_nested_execution_facts_and_is_idempotent() {
+        let source = serde_json::json!({"status":"error","error":{
+            "exit_code":7,"timed_out":true,"duration_ms":42,"artifact_id":"stored-result",
+            "stdout":format!("HEAD{}TAIL", "x".repeat(8_000))
+        }})
+        .to_string();
+        let first = execution_receipt_text("bash", "call", false, &source);
+        let receipt: serde_json::Value = serde_json::from_str(&first).unwrap();
+        assert_eq!(receipt["ok"], false);
+        assert_eq!(receipt["exit_code"], 7);
+        assert_eq!(receipt["timed_out"], true);
+        assert_eq!(receipt["duration_ms"], 42);
+        assert_eq!(receipt["artifact_id"], "stored-result");
+        assert_eq!(first, execution_receipt_text("bash", "call", false, &first));
+        assert!(first.len() < source.len());
+    }
+
+    #[test]
+    fn p5_receipt_does_not_claim_an_artifact_that_does_not_exist() {
+        let rendered = execution_receipt_text("read_file", "call", true, &"x".repeat(2_000));
+        let receipt: serde_json::Value = serde_json::from_str(&rendered).unwrap();
+        assert!(receipt["artifact_id"].is_null());
+        assert!(!receipt["note"]
+            .as_str()
+            .unwrap()
+            .contains("retained as an artifact"));
     }
 }

@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use deepagent_app_core::secret_store::SecretStore;
 use deepagent_app_core::{
-    data_root, ChatService, KeychainStore, SettingsService, SqliteSecretStore, KEYCHAIN_SERVICE,
+    data_root, ChatService, HarnessRunOverrides, KeychainStore, SettingsService, SqliteSecretStore,
+    KEYCHAIN_SERVICE,
 };
 use deepagent_core::error::{CoreError, Result};
 use deepagent_models::ReqwestTransport;
@@ -49,6 +50,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error + Send + Syn
     let argument =
         |prefix: &str| std::env::args().find_map(|arg| arg.strip_prefix(prefix).map(str::to_owned));
     let execute = std::env::args().any(|arg| arg == "--execute");
+    let commands = std::env::args().any(|arg| arg == "--commands");
     let turns: usize = argument("--turns=").unwrap_or_else(|| "8".into()).parse()?;
     let groups: usize = argument("--groups=")
         .unwrap_or_else(|| "2".into())
@@ -83,7 +85,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error + Send + Syn
         )?;
         println!(
             "{}",
-            json!({"kind":"configuration","model":route.model_name,"protocol":route.protocol,"execute":execute,"groups":groups,"turns":turns})
+            json!({"kind":"configuration","model":route.model_name,"protocol":route.protocol,"execute":execute,"groups":groups,"turns":turns,"commands":commands})
         );
     }
     if !execute {
@@ -116,10 +118,23 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error + Send + Syn
             let receipts = captured.clone();
             let answer = Arc::new(Mutex::new(String::new()));
             let final_answer = answer.clone();
+            let tool_facts = Arc::new(Mutex::new(Vec::new()));
+            let tool_events = tool_facts.clone();
             let deny = chat.clone();
             // Equal messages intentionally recur; the production assembler must
             // append by position, never identify snapshots by user text.
-            let prompt = if turn == 1 {
+            let prompt = if commands {
+                match turn {
+                    1 => "Synthetic tool acceptance, no subagents, no memory writes. Remember Aurora has a blue label and seven samples. Call bash exactly once using shell powershell and command Write-Output 'P5_SHORT'. Then answer only P4_OK.",
+                    2 => "Synthetic output-budget test. Call bash exactly once using shell powershell and command Write-Output ('HEAD' + ('x' * 300000) + 'TAIL'). Do not repeat or read back the huge output. Then answer only blue.",
+                    3 => "Synthetic failure-output test. Call bash exactly once using shell powershell and command Write-Error 'P5_EXPECTED_FAILURE'; exit 7 . This failure is intentional; do not retry it or fix anything. Then answer only seven.",
+                    4 => "Call bash exactly once with shell powershell and command Write-Output 'P5_FOUR'. Then answer only blue.",
+                    5 => "Call bash exactly once with shell powershell and command Write-Output 'P5_FIVE'. Then answer only seven.",
+                    6 => "Call bash exactly once with shell powershell and command Write-Output 'P5_SIX'. Then answer only blue.",
+                    n if n % 2 == 0 => "Without tools, reply only with the project label color from this conversation.",
+                    _ => "Without tools, reply only with the number of samples from this conversation.",
+                }
+            } else if turn == 1 {
                 "This is a synthetic multi-turn cache acceptance conversation. Do not use any tools or subagents, do not inspect files, and do not save memories. Remember: project Aurora has a blue label and exactly seven samples. Answer only P4_OK."
             } else if turn % 2 == 0 {
                 "Without tools, reply only with the project label color from this conversation."
@@ -128,7 +143,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error + Send + Syn
             };
             let result = tokio::time::timeout(
                 Duration::from_secs(180),
-                chat.run_in_session(
+                chat.run_in_session_with_overrides(
                     prompt,
                     session.as_deref(),
                     None,
@@ -137,12 +152,16 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error + Send + Syn
                     None,
                     false,
                     None,
+                    HarnessRunOverrides {permission_profile:commands.then(|| "full_access".into()),..Default::default()},
                     move |event| match event {
                         RuntimeEvent::ModelAttemptReceipt { receipt, .. } => {
                             receipts.lock().unwrap().push(receipt)
                         }
                         RuntimeEvent::RunCompleted { message, .. } => {
                             *final_answer.lock().unwrap() = message.chars().take(4096).collect();
+                        }
+                        RuntimeEvent::ToolCompleted {name,ok,output,duration_ms,..} => {
+                            tool_events.lock().unwrap().push(json!({"name":name,"ok":ok,"duration_ms":duration_ms,"truncated":output.get("truncated").and_then(serde_json::Value::as_bool).unwrap_or(false),"artifact_published":output.get("artifact_id").is_some()}));
                         }
                         _ => {}
                     },
@@ -200,7 +219,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error + Send + Syn
             }
             println!(
                 "{}",
-                json!({"kind":"turn","group":group,"turn":turn,"succeeded":succeeded,"history_answer_correct":history_answer_correct,"physical_attempts":receipts.len()})
+                json!({"kind":"turn","group":group,"turn":turn,"succeeded":succeeded,"history_answer_correct":history_answer_correct,"physical_attempts":receipts.len(),"tools":*tool_facts.lock().unwrap()})
             );
             if !succeeded {
                 return Err("ChatService turn failed; inspect sanitized attempt receipts".into());

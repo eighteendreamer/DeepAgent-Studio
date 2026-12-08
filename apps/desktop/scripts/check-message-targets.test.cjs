@@ -104,9 +104,14 @@ test('file generation has a visible draft row and is removed when actual executi
   assert.equal(FileGenerationRow({ ...props, progress: { kind: 'tool', name: 'write_file' } }), null);
   assert.equal(FileGenerationRow({ ...props, progress: { kind: 'tool_arguments', name: 'read_file' } }), null);
   const retry = FileGenerationRow({ ...props, progress: { ...props.progress,
-    retry: { attempt: 2, reason: '连接模型服务超时' } } });
+    retry: { attempt: 2, maxAttempts: 3, retrying: true, reason: '连接模型服务超时' } } });
   assert.match(JSON.stringify(retry), /生成中断/);
-  assert.match(JSON.stringify(retry), /第 2 次重试/);
+  assert.match(JSON.stringify(retry), /第 2\/3 次重试/);
+  assert.doesNotMatch(JSON.stringify(retry), /undefined/);
+  const failed = FileGenerationRow({ ...props, progress: { ...props.progress,
+    retry: { attempt: 3, maxAttempts: 3, retrying: false, reason: '连接模型服务超时' } } });
+  assert.match(JSON.stringify(failed), /请求失败（第 3\/3 次）/);
+  assert.doesNotMatch(JSON.stringify(failed), /正在第/);
   assert.match(JSON.stringify(retry), /尚未写入/);
   assert.match(JSON.stringify(retry), /连接模型服务超时/);
   assert.match(JSON.stringify(retry), /partial code/);

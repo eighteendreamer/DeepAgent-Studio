@@ -199,7 +199,7 @@ impl VerificationCommands {
                 .with_auto_approve(config.auto_approve)
                 .with_execution_controls(context.cancellation.legacy_flag(), config.tool_timeout)
                 .with_execution_token(Some(context.cancellation.token()))
-                .with_result_policy(config.tool_result_budget.clone(), None, Arc::default())
+                .with_result_policy(config.tool_result_budget.clone(), None)
                 .with_artifact_persistence(config.artifact_persistence.clone())
                 .with_action_persistence(config.action_persistence.clone())
                 .with_raw_output(true);

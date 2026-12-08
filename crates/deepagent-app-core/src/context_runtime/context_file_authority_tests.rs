@@ -266,10 +266,20 @@ async fn production_full_summary_after_prune_rejection_revokes_file_authority() 
     production_replacement_and_cold_resume(true).await;
 }
 
-struct RejectPrune;
+struct RejectPrune(SessionSurfaceStore);
 
 impl deepagent_runtime::ContextSurfacePersistence for RejectPrune {
-    fn replace_tool_results(&self, _: &str, _: &[(String, String)]) -> Result<()> {
+    fn record_context_attachment(&self, item: &ResponseInputItem) -> Result<()> {
+        self.0.record_context_attachment(item)
+    }
+    fn replace_tool_results(
+        &self,
+        strategy: &str,
+        replacements: &[(String, String)],
+    ) -> Result<()> {
+        if strategy == "tool_result_observation" {
+            return self.0.replace_tool_results(strategy, replacements);
+        }
         Err(CoreError::other("controlled prune persistence refusal"))
     }
 
@@ -369,7 +379,10 @@ async fn production_replacement_and_cold_resume(reject_prune: bool) {
                 r#"{"goal":"controlled sequence","completed":["earlier padding"]}"#,
             )]);
         let persistence: Arc<dyn deepagent_runtime::ContextSurfacePersistence> = if reject_prune {
-            Arc::new(RejectPrune)
+            Arc::new(RejectPrune(SessionSurfaceStore {
+                db: db.clone(),
+                session_id: sid,
+            }))
         } else {
             Arc::new(SessionSurfaceStore {
                 db: db.clone(),
@@ -441,9 +454,9 @@ async fn production_replacement_and_cold_resume(reject_prune: bool) {
                     ..
                 }
             )));
-            assert!(!events
-                .iter()
-                .any(|event| matches!(&event.payload, EventPayload::ContextSurfacePatched { .. })));
+            assert!(!events.iter().any(|event| matches!(&event.payload,
+                    EventPayload::ContextSurfacePatched { strategy, .. }
+                        if strategy != "tool_result_observation")));
         } else {
             assert!(
                 events.iter().any(|event| matches!(&event.payload,
@@ -455,11 +468,20 @@ async fn production_replacement_and_cold_resume(reject_prune: bool) {
             EventPayload::ResponseItemAppended { item: ResponseInputItem::FunctionCallOutput { call_id, output } , .. }
                 if call_id == "first-read" && output.text().contains("H260 real production read"))));
         let replay = crate::input_runtime::response_items_from_events(&events);
-        assert!(
-            !replay.iter().any(|item| matches!(item,
+        let retired = replay.iter().find_map(|item| match item {
             ResponseInputItem::FunctionCallOutput { call_id, output }
-                if call_id == "first-read" && output.text().contains("H260 real production read")))
-        );
+                if call_id == "first-read" =>
+            {
+                Some(output.text())
+            }
+            _ => None,
+        });
+        if let Some(output) = retired {
+            let receipt: Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(receipt["surface"], "execution_receipt");
+            assert_eq!(receipt["call_id"], "first-read");
+            assert!(output.len() < 1_500);
+        }
         let mut session = Session::recover(&db, &SystemClock, sid).unwrap();
         match tool {
             "edit_file" => {

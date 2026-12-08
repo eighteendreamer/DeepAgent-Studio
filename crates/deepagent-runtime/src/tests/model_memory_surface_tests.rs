@@ -311,7 +311,7 @@ async fn h53_attachment_persistence_failure_stops_adoption_and_model_dispatch() 
     let error = agent.think(3, &[]).await.unwrap_err();
     assert!(error
         .to_string()
-        .contains("Surface persistence does not support memory attachments"));
+        .contains("Surface persistence does not support context attachments"));
     assert_eq!(transport.requests.lock().unwrap().len(), before);
     assert!(agent.surfaced_memory_ids.is_empty());
     assert!(agent.drain_memory_injections().is_empty());

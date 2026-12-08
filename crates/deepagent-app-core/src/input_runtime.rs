@@ -867,7 +867,7 @@ pub(crate) fn response_items_from_events(events: &[Event]) -> Vec<ResponseInputI
                         | ResponseInputItem::CustomToolCallOutput { call_id, output }
                             if call_id == &replacement.call_id =>
                         {
-                            *output = replacement.replacement_output.clone().into()
+                            output.replace_text(replacement.replacement_output.clone())
                         }
                         _ => {}
                     }
@@ -974,21 +974,12 @@ fn bounded_tool_result(ok: bool, output: &serde_json::Value) -> String {
     } else {
         serde_json::json!({ "status": "error", "error": output })
     };
-    let mut rendered = envelope.to_string();
-    if rendered.chars().count() > REPLAY_TOOL_RESULT_MAX_CHARS {
-        let truncated: String = rendered
-            .chars()
-            .take(REPLAY_TOOL_RESULT_MAX_CHARS)
-            .collect();
-        let status = if ok { "ok" } else { "error" };
-        rendered = serde_json::json!({
-            "status": status,
-            "truncated_result": truncated,
-            "note": "tool output truncated during session replay",
-        })
-        .to_string();
-    }
-    rendered
+    // Legacy events use the same surface renderer as live context. The raw
+    // append-only event remains intact for transcript/artifact viewing.
+    let rendered = envelope.to_string();
+    deepagent_runtime::retire_tool_result_text("unknown", "unknown", ok, &rendered)
+        .filter(|_| rendered.chars().count() > REPLAY_TOOL_RESULT_MAX_CHARS)
+        .unwrap_or(rendered)
 }
 
 /// Extract the cumulative set of discovered-tool names from a session's
@@ -2450,7 +2441,10 @@ mod tests {
         ];
 
         let convo = model_history_from_events(&events);
-        assert!(convo[1].content.contains("tool output truncated"));
+        let receipt: serde_json::Value = serde_json::from_str(&convo[1].content).unwrap();
+        assert_eq!(receipt["surface"], "execution_receipt");
+        assert!(receipt["head_preview"].as_str().unwrap().len() > 0);
+        assert!(receipt["tail_preview"].as_str().unwrap().len() > 0);
         assert!(convo[1].content.chars().count() < REPLAY_TOOL_RESULT_MAX_CHARS + 300);
     }
 

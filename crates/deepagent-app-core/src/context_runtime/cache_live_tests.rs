@@ -45,22 +45,65 @@ impl Receipts {
 
 struct RecordingTransport {
     inner: ReqwestTransport,
-    inputs: Mutex<Vec<Vec<ResponseInputItem>>>,
+    inputs: Arc<Mutex<Vec<Vec<ResponseInputItem>>>>,
+}
+
+struct RecordingHttp {
+    client: reqwest_sdk::Client,
+    inputs: Arc<Mutex<Vec<Vec<ResponseInputItem>>>>,
+}
+
+impl async_openai::middleware::HttpExecutor for RecordingHttp {
+    fn execute(
+        &self,
+        factory: async_openai::middleware::HttpRequestFactory,
+    ) -> futures::future::BoxFuture<
+        'static,
+        std::result::Result<reqwest_sdk::Response, async_openai::error::OpenAIError>,
+    > {
+        let client = self.client.clone();
+        let inputs = self.inputs.clone();
+        Box::pin(async move {
+            let request = factory.build().await?;
+            let bytes = request.body().and_then(|body| body.as_bytes()).unwrap();
+            let wire: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+            inputs
+                .lock()
+                .unwrap()
+                .push(serde_json::from_value(wire["input"].clone()).unwrap());
+            client
+                .execute(request)
+                .await
+                .map_err(async_openai::error::OpenAIError::Reqwest)
+        })
+    }
 }
 
 #[async_trait::async_trait]
 impl HttpTransport for RecordingTransport {
+    fn sdk_runtime(&self) -> deepagent_core::error::Result<deepagent_models::sdk::SdkRuntime> {
+        let client = reqwest_sdk::Client::builder()
+            .redirect(reqwest_sdk::redirect::Policy::none())
+            .retry(reqwest_sdk::retry::never())
+            .build()
+            .unwrap();
+        Ok(self
+            .inner
+            .sdk_runtime()?
+            .with_openai_executor(Arc::new(RecordingHttp {
+                client,
+                inputs: self.inputs.clone(),
+            })))
+    }
+
     async fn stream(
         &self,
-        request: TransportRequest,
-        sink: &mut dyn EventSink,
+        _request: TransportRequest,
+        _sink: &mut dyn EventSink,
     ) -> deepagent_core::error::Result<()> {
-        let wire: serde_json::Value = serde_json::from_str(&request.body).unwrap();
-        self.inputs
-            .lock()
-            .unwrap()
-            .push(serde_json::from_value(wire["input"].clone()).unwrap());
-        self.inner.stream(request, sink).await
+        Err(CoreError::invalid(
+            "live fixture requires SDK HTTP execution",
+        ))
     }
 }
 
@@ -86,7 +129,7 @@ async fn real_request_budget_compaction_survives_reopen_and_reports_cache() {
     config.capabilities.push(capability.clone());
     let transport = Arc::new(RecordingTransport {
         inner: ReqwestTransport::new(),
-        inputs: Mutex::default(),
+        inputs: Arc::default(),
     });
     let client = Arc::new(ModelClient::new(transport.clone(), config));
     let policy = ContextPolicy::for_capability(&capability, ReasoningEffort::None);

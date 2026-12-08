@@ -19,7 +19,7 @@ use deepagent_models::{ModelClient, ToolSchema};
 use deepagent_persistence::Database;
 use deepagent_runtime::{
     CompactionFailure, CompactionOutcome, CompactionTrigger, PrefireNote, ReactiveCompaction,
-    ReactiveContextCompactor, ToolResultSurface,
+    ReactiveContextCompactor,
 };
 
 use crate::knowledge_service::KnowledgeService;
@@ -54,7 +54,7 @@ impl deepagent_runtime::ContextSurfacePersistence for SessionSurfaceStore {
             .map(|value| serde_json::from_value(value).map_err(Into::into))
             .transpose()
     }
-    fn record_memory_attachment(&self, item: &ResponseInputItem) -> Result<()> {
+    fn record_context_attachment(&self, item: &ResponseInputItem) -> Result<()> {
         let clock = deepagent_core::clock::SystemClock;
         let mut session = deepagent_session::Session::recover(&self.db, &clock, self.session_id)?;
         session.append_response_item(item.clone())?;
@@ -1257,17 +1257,15 @@ fn micro_compact_tool_results(
         if message.role == deepagent_core::message::Role::Tool
             && message.content.chars().count() > MIN_CLEAR_CHARS
         {
-            message.content = ToolResultSurface::receipt(
+            if let Some(receipt) = deepagent_runtime::retire_tool_result_text(
                 "unknown",
                 message.tool_call_id.as_deref().unwrap_or("unknown"),
                 true,
-                message.content.len(),
-                true,
-                None,
-                Some(&ToolResultSurface::bounded(&message.content, 320)),
-            )
-            .render();
-            cleared += 1;
+                &message.content,
+            ) {
+                message.content = receipt;
+                cleared += 1;
+            }
         }
     }
     (cleared > 0).then_some((out, cleared))
@@ -1381,39 +1379,6 @@ fn is_tool_output_item(item: &ResponseInputItem) -> bool {
         ResponseInputItem::FunctionCallOutput { .. }
             | ResponseInputItem::CustomToolCallOutput { .. }
     )
-}
-
-#[cfg(test)]
-fn micro_compact_response_item_outputs(
-    items: &[ResponseInputItem],
-    split: usize,
-) -> Option<(Vec<ResponseInputItem>, usize)> {
-    const MIN_CLEAR_CHARS: usize = 240;
-    let mut cleared = 0usize;
-    let mut out = items.to_vec();
-    for item in out.iter_mut().take(split) {
-        match item {
-            ResponseInputItem::FunctionCallOutput { output, .. }
-            | ResponseInputItem::CustomToolCallOutput { output, .. }
-                if output.text().chars().count() > MIN_CLEAR_CHARS =>
-            {
-                *output = ToolResultSurface::receipt(
-                    "unknown",
-                    "unknown",
-                    true,
-                    output.text().len(),
-                    true,
-                    None,
-                    Some(&ToolResultSurface::bounded(&output.text(), 320)),
-                )
-                .render()
-                .into();
-                cleared += 1;
-            }
-            _ => {}
-        }
-    }
-    (cleared > 0).then_some((out, cleared))
 }
 
 fn render_response_item_for_compaction(item: &ResponseInputItem) -> String {
@@ -2322,6 +2287,10 @@ mod cache_live_tests;
 mod p0_baseline_tests;
 
 #[cfg(test)]
+#[path = "context_runtime/p5_acceptance_tests.rs"]
+mod p5_acceptance_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use deepagent_context::TokenCounter;
@@ -2928,8 +2897,20 @@ mod tests {
                 .with_proactive_compaction(2_000);
         agent.think(0, &[]).await.unwrap();
         let wire = transport.last_prompt();
-        assert!(!wire.contains("original-large-tool-result"));
-        assert!(wire.contains("\"surface\":\"execution_receipt\""));
+        assert!(!wire.contains(&original));
+        let request: serde_json::Value = serde_json::from_str(&wire).unwrap();
+        let rendered = request["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["call_id"] == "old-c1" && item["type"] == "function_call_output")
+            .unwrap()["output"]
+            .as_str()
+            .unwrap();
+        let receipt: serde_json::Value = serde_json::from_str(rendered).unwrap();
+        assert_eq!(receipt["surface"], "execution_receipt");
+        assert_eq!(receipt["tool"], "read_file");
+        assert!(rendered.len() < 1500);
         assert!(wire.contains("read_file") && wire.contains("old-c1"));
         drop(agent);
         drop(session);
@@ -2949,12 +2930,12 @@ mod tests {
             replay,
         );
         let replay_wire = serde_json::to_value(replay_wire).unwrap();
-        assert!(!replay_wire
-            .to_string()
-            .contains("original-large-tool-result"));
-        assert!(replay_wire
-            .to_string()
-            .contains("\"surface\":\"execution_receipt\""));
+        assert!(!replay_wire.to_string().contains(&original));
+        // This direct ModelAgent fixture adds an unpersisted "current" user
+        // prompt; compare the persisted trajectory, not that live-only tail.
+        // User tags are added at request preparation; compare the durable
+        // tool output independently of those routing tags.
+        assert_eq!(request["input"][2], replay_wire["input"][2]);
     }
 
     #[tokio::test]
@@ -3673,31 +3654,6 @@ mod tests {
         assert!(!response_item_carries_text(&items[1]));
         assert!(!response_item_carries_text(&items[2]));
         assert!(response_item_carries_text(&items[3]));
-    }
-
-    #[test]
-    fn response_item_micro_compact_keeps_output_item_native() {
-        let big = "x".repeat(1_000);
-        let items = vec![
-            ResponseInputItem::FunctionCall {
-                call_id: "c1".into(),
-                name: "read_file".into(),
-                arguments: "{}".into(),
-            },
-            ResponseInputItem::FunctionCallOutput {
-                call_id: "c1".into(),
-                output: big.into(),
-            },
-        ];
-
-        let (out, cleared) = micro_compact_response_item_outputs(&items, 2).unwrap();
-
-        assert_eq!(cleared, 1);
-        assert!(matches!(
-            &out[1],
-            ResponseInputItem::FunctionCallOutput { call_id, output }
-                if call_id == "c1" && output.text().contains("\"surface\":\"execution_receipt\"")
-        ));
     }
 
     #[test]

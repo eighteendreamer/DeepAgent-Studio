@@ -194,28 +194,46 @@ async fn messages_credentials_and_body_never_follow_a_cross_origin_redirect() {
 
 #[tokio::test]
 async fn a_custom_client_must_prove_its_redirect_policy_before_native_credentials_are_sent() {
-    use deepagent_models::{HttpTransport, TransportAuth, TransportRequest};
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/v1/messages", listener.local_addr().unwrap());
-    let transport =
-        ReqwestTransport::with_client(reqwest::Client::builder().no_proxy().build().unwrap());
-    let request = TransportRequest {
-        url: url.clone(),
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    // Keep the metadata-redaction contract without executing the old stream.
+    let metadata = deepagent_models::TransportRequest {
+        url: format!("{base}/v1/messages"),
         api_key: "PRIVATE_SYNTHETIC_KEY".into(),
-        auth: TransportAuth::Messages,
+        auth: deepagent_models::TransportAuth::Messages,
         body: "PRIVATE_SYNTHETIC_BODY".into(),
     };
-    let debug = format!("{request:?}");
-    assert!(!debug.contains("PRIVATE_SYNTHETIC"));
-    let error = transport
-        .stream(request, &mut |_: &str| Ok(false))
+    assert!(!format!("{metadata:?}").contains("PRIVATE_SYNTHETIC"));
+    let transport = Arc::new(ReqwestTransport::with_client(
+        reqwest::Client::builder().no_proxy().build().unwrap(),
+    ));
+    let mut config =
+        ModelConfig::deepseek("PRIVATE_SYNTHETIC_KEY").with_wire_mode(WireMode::Messages);
+    config.base_url = base.clone();
+    let client = ModelClient::new(transport.clone(), config);
+    let error = client
+        .stream_response(
+            ResponseRequest::with_instructions_and_user_input(
+                "deepseek-flash",
+                "rules",
+                "PRIVATE_SYNTHETIC_BODY",
+            )
+            .with_max_output_tokens(128),
+        )
         .await
         .unwrap_err();
-    assert!(error.to_string().contains("with_client_builder"));
-    assert!(transport
-        .get_json_authenticated(&url, "PRIVATE_SYNTHETIC_KEY", TransportAuth::Messages)
+    assert!(matches!(
+        &error,
+        deepagent_core::error::CoreError::Invalid(_)
+    ));
+    assert!(error.to_string().contains("with_sdk_runtime"));
+    assert!(!error.to_string().contains("PRIVATE_SYNTHETIC"));
+    let discovery_error = ModelDiscovery::with_base_url(transport, base)
+        .with_wire_mode(WireMode::Messages)
+        .list_models("PRIVATE_SYNTHETIC_KEY")
         .await
-        .is_err());
+        .unwrap_err();
+    assert!(discovery_error.to_string().contains("policy"));
     assert!(
         tokio::time::timeout(Duration::from_millis(100), listener.accept())
             .await

@@ -224,7 +224,7 @@ mod h296_tests {
         assert!(snapshots
             .iter()
             .all(|s| s.model_id == "audit-capacity-model"
-                && s.context_window == 128_000
+                && s.context_window == 1_000_000
                 && s.reserved_output_tokens == 8_192));
     }
 

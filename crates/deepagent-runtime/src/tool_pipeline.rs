@@ -2,7 +2,9 @@
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+#[cfg(test)]
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
@@ -494,10 +496,7 @@ impl<'a> ToolExecutionPipeline<'a> {
         mut self,
         budget: ToolResultBudgetConfig,
         decorator: Option<Arc<dyn ToolResultDecorator>>,
-        _created_paths: Arc<Mutex<Vec<std::path::PathBuf>>>,
     ) -> Self {
-        // Keep the old builder signature source-compatible, but never enqueue
-        // published history assets for unconditional end-of-turn deletion.
         self.result_policy.budget = budget;
         self.result_policy.decorator = decorator;
         self
@@ -938,12 +937,16 @@ impl<'a> ToolExecutionPipeline<'a> {
         let result = if enforce_budget {
             match tokio::time::timeout(self.timeout, invocation).await {
                 Ok(result) => result,
-                Err(_elapsed) => Err(deepagent_core::error::CoreError::other(format!(
+                Err(_elapsed) => {
+                    let mut output = ToolOutput::failure(format!(
                     "tool '{}' exceeded its {} ms budget and was abandoned; its work may still \
                      be finishing in the background",
                     prepared.name,
                     self.timeout.as_millis()
-                ))),
+                    ));
+                    output.value["timed_out"] = true.into();
+                    Ok(output)
+                }
             }
         } else {
             invocation.await
@@ -1035,11 +1038,12 @@ impl<'a> ToolExecutionPipeline<'a> {
             .result_policy
             .apply(&prepared.name, &prepared.call_id, output)
             .await;
-        if output
-            .value
-            .get("truncated")
-            .and_then(serde_json::Value::as_bool)
-            == Some(true)
+        if matches!(prepared.name.as_str(), "bash" | "shell" | "exec_command")
+            || output
+                .value
+                .get("truncated")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
         {
             let output_bytes = output
                 .value
@@ -1499,7 +1503,6 @@ mod tests {
                 output_dir: dir.to_owned(),
                 max_tokens: 1,
                 preview_tokens: 1,
-                cleanup_on_run_end: true,
                 ..Default::default()
             },
             None,

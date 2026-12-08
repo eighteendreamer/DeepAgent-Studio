@@ -23,6 +23,15 @@ pub enum ToolResultBody {
 }
 
 impl ToolResultBody {
+    /// Replace model-visible text while retaining every admitted image reference.
+    pub fn replace_text(&mut self, text: String) {
+        let images = self
+            .attachments()
+            .cloned()
+            .map(|attachment| ToolResultPart::Image { attachment })
+            .collect::<Vec<_>>();
+        *self = Self::with_parts(text, &images);
+    }
     pub fn from_message(message: &Message) -> Self {
         if message.attachments.is_empty() {
             return message.content.clone().into();
@@ -97,6 +106,31 @@ impl From<&str> for ToolResultBody {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn p5_retiring_text_keeps_admitted_images_in_order() {
+        let image = MessageAttachment {
+            id: "image".into(),
+            kind: "image".into(),
+            media_type: Some("image/png".into()),
+            path: Some("admitted.png".into()),
+            sha256: Some("a".repeat(64)),
+        };
+        let mut output = ToolResultBody::Parts(vec![
+            ToolResultPart::Text {
+                text: "original".into(),
+            },
+            ToolResultPart::Image {
+                attachment: image.clone(),
+            },
+        ]);
+        output.replace_text("receipt".into());
+        assert_eq!(output.text(), "receipt");
+        assert_eq!(
+            output.attachments().cloned().collect::<Vec<_>>(),
+            vec![image]
+        );
+    }
 
     #[test]
     fn legacy_strings_and_ordered_references_roundtrip_without_inline_data() {

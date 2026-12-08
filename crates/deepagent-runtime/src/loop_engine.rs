@@ -1316,7 +1316,6 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
         .with_result_policy(
             self.config.tool_result_budget.clone(),
             self.config.tool_result_decorator.clone(),
-            Default::default(),
         )
         .with_checkpoint(self.config.checkpoint.clone())
         .with_artifact_persistence(self.config.artifact_persistence.clone())
@@ -4189,7 +4188,6 @@ mod tests {
                 max_tokens: 10,
                 preview_tokens: 4,
                 output_dir: temp.path().to_path_buf(),
-                cleanup_on_run_end: true,
                 ..Default::default()
             },
             ..Default::default()
@@ -4270,7 +4268,6 @@ mod tests {
                         output_dir: dir.path().to_owned(),
                         max_tokens: 1,
                         preview_tokens: 1,
-                        cleanup_on_run_end: true,
                         ..Default::default()
                     },
                     ..Default::default()

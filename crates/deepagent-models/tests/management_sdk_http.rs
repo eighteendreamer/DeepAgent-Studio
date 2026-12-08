@@ -307,7 +307,15 @@ async fn sdk_files_deadline_and_cancellation_drop_the_actual_http_future() {
             drop(upload);
         } else {
             let error = upload.await.unwrap_err();
-            assert!(error.to_string().contains("sdk_timeout"));
+            assert!(matches!(
+                &error,
+                deepagent_core::error::CoreError::Provider { code: Some(code), .. }
+                    if code == "total_timeout"
+            ));
+            assert_eq!(
+                deepagent_models::classify_model_error(&error),
+                deepagent_models::ModelFailureKind::TotalTimeout
+            );
         }
         assert_eq!(fixture.requests().len(), 1);
         fixture.wait_closed().await;

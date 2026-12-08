@@ -292,6 +292,8 @@ async fn golden_trace_simple_answer_matches_fixture() {
         "running_turn:model_output",
         "running_turn:responses_stream_event",
         "running_turn:model_call_usage",
+        // P1 persists the physical-attempt receipt before request completion.
+        "running_turn:model_attempt_receipt",
         "running_turn:model_request_completed",
         "running_turn:context_usage",
         "verifying:completion_evidence",

@@ -39,7 +39,7 @@ use crate::stall_detector::{
     build_stall_nudge, evaluate_stall, render_stall_transcript_from_response_items,
     StallClassifier, StallDecision, MAX_STALL_NUDGES_PER_RUN,
 };
-use crate::tool_budget::execution_receipt_text;
+use crate::tool_budget::retire_tool_result_text;
 use crate::usage::{
     CallUsageObserver, CallUsageReport, CallUsageSink, ModelUsage, RunUsageTracker,
 };
@@ -398,11 +398,11 @@ pub trait ContextSurfacePersistence: Send + Sync {
         Ok(())
     }
     /// Commit the complete identity/body before it becomes model-visible.
-    /// Existing hosts remain source-compatible but must opt in to durable
-    /// memory injection; an unsupported writer must not silently lose content.
-    fn record_memory_attachment(&self, _item: &ResponseInputItem) -> Result<()> {
+    /// Hosts must support durable context attachments before enabling this
+    /// writer; an unsupported writer must not silently lose model-visible content.
+    fn record_context_attachment(&self, _item: &ResponseInputItem) -> Result<()> {
         Err(CoreError::invalid(
-            "Surface persistence does not support memory attachments",
+            "Surface persistence does not support context attachments",
         ))
     }
 }
@@ -637,6 +637,7 @@ pub struct ModelAgent {
     response_history: ResponseHistory,
     cache_session: Option<SessionId>,
     cache_diagnostics: Option<deepagent_models::cache_diagnostics::CachePrefixDiagnostics>,
+    pruned_chars_since_request: usize,
     /// Tool schemas advertised to the model each turn.
     tools: Vec<ToolSchema>,
     /// Host-owned visibility policy, refreshed before each model turn so a
@@ -800,6 +801,7 @@ impl ModelAgent {
             response_history,
             cache_session: None,
             cache_diagnostics: None,
+            pruned_chars_since_request: 0,
             tools,
             tool_schema_source: None,
             tool_schema_observer: None,
@@ -1040,7 +1042,12 @@ impl ModelAgent {
             .collect()
     }
 
-    fn prune_stale_tool_results(&mut self, min_tokens: usize, strategy: &str) -> Result<usize> {
+    fn retire_stale_tool_results(
+        &mut self,
+        min_tokens: usize,
+        strategy: &str,
+        commands_only: bool,
+    ) -> Result<usize> {
         let protected_start = self
             .response_history
             .items
@@ -1055,14 +1062,10 @@ impl ModelAgent {
                 ResponseInputItem::FunctionCallOutput { call_id, output }
                 | ResponseInputItem::CustomToolCallOutput { call_id, output }
                     if (!output.text().is_empty() || output.attachments().next().is_some())
-                        && !output.text().contains("\"surface\":\"execution_receipt\"")
                         && deepagent_context::TokenCounter::count(
                             &deepagent_context::HeuristicTokenizer::new(),
                             &output.text(),
-                        ) > min_tokens.max(deepagent_context::TokenCounter::count(
-                            &deepagent_context::HeuristicTokenizer::new(),
-                            "{\"surface\":\"execution_receipt\"}",
-                        )) =>
+                        ) > min_tokens =>
                 {
                     let tool_name = self
                         .response_history
@@ -1078,14 +1081,15 @@ impl ModelAgent {
                             _ => None,
                         })
                         .unwrap_or("unknown");
+                    if commands_only && !matches!(tool_name, "bash" | "shell" | "exec_command") {
+                        return None;
+                    }
                     let ok = serde_json::from_str::<serde_json::Value>(&output.text())
                         .ok()
                         .and_then(|value| value.get("ok").and_then(serde_json::Value::as_bool))
                         .unwrap_or(true);
-                    Some((
-                        call_id.clone(),
-                        execution_receipt_text(tool_name, call_id, ok, &output.text()),
-                    ))
+                    retire_tool_result_text(tool_name, call_id, ok, &output.text())
+                        .map(|text| (call_id.clone(), text))
                 }
                 _ => None,
             })
@@ -1103,7 +1107,12 @@ impl ModelAgent {
                     if let Some((_, replacement)) =
                         replacements.iter().find(|(id, _)| id == call_id)
                     {
-                        *output = replacement.clone().into();
+                        self.pruned_chars_since_request += output
+                            .text()
+                            .chars()
+                            .count()
+                            .saturating_sub(replacement.chars().count());
+                        output.replace_text(replacement.clone());
                     }
                 }
                 _ => {}
@@ -1426,7 +1435,7 @@ impl ModelAgent {
     /// from failure. On failure a short recovery hint is appended, nudging the
     /// model to retry with corrected arguments or try a different tool rather
     /// than giving up — the behaviour that makes tool use feel "smooth".
-    fn record_observation(&mut self, obs: &Observation) {
+    fn record_observation(&mut self, obs: &Observation) -> Result<()> {
         // Correlate by the observation's own call id (set by the loop engine).
         // Fall back to the single most-recent pending id, then a synthetic one,
         // so older single-call paths keep working.
@@ -1507,6 +1516,14 @@ impl ModelAgent {
             if obs.tool == "tool_search" && native_discovery {
                 self.push_native_tool_search_observation(call_id, &obs.output, obs.ok);
             } else {
+                if !obs.ok {
+                    if let Some(persistence) = &self.surface_persistence {
+                        persistence.replace_tool_results(
+                            "tool_result_observation",
+                            &[(call_id.clone(), content.clone())],
+                        )?;
+                    }
+                }
                 self.push_tool_observation(
                     call_id,
                     deepagent_core::tool_content::ToolResultBody::with_parts(content, &obs.content),
@@ -1525,6 +1542,20 @@ impl ModelAgent {
         if obs.ok && self.snip_tool.as_deref() == Some(obs.tool.as_str()) {
             self.apply_snip_from_output(&obs.output);
         }
+        Ok(())
+    }
+
+    fn push_context_reminder(&mut self, content: String) -> Result<()> {
+        let item = ResponseInputItem::Message {
+            role: "user".into(),
+            content,
+        };
+        if let Some(persistence) = &self.surface_persistence {
+            persistence.record_context_attachment(&item)?;
+        }
+        self.response_history.items.push(item);
+        self.sync_message_projection();
+        Ok(())
     }
 
     fn context_request(&self) -> ResponseRequest {
@@ -1864,7 +1895,7 @@ impl ModelAgent {
         if estimated < threshold {
             return Ok(());
         }
-        match self.prune_stale_tool_results(60, "tool_result_prune") {
+        match self.retire_stale_tool_results(60, "tool_result_prune", false) {
             Ok(_) if self.estimate_context_tokens() < threshold => return Ok(()),
             Ok(_) => {}
             Err(error) => {
@@ -2255,7 +2286,7 @@ impl ModelAgent {
         let injected_ids: Vec<String> = fresh.iter().map(|m| m.id.clone()).collect();
         let item = deepagent_context::memory_attachment::memory_attachment(&fresh)?;
         if let Some(persistence) = &self.surface_persistence {
-            persistence.record_memory_attachment(&item)?;
+            persistence.record_context_attachment(&item)?;
         }
         self.response_history.items.push(item);
         self.sync_message_projection();
@@ -2298,25 +2329,26 @@ impl ModelAgent {
     /// growth without a snip, remind the model — advisory wording only — that
     /// it may snip finished earlier segments. Paced by a baseline reset on
     /// every nudge, snip and compaction.
-    fn maybe_inject_snip_nudge(&mut self) {
+    fn maybe_inject_snip_nudge(&mut self) -> Result<()> {
         if self.snip_tool.is_none() {
-            return;
+            return Ok(());
         }
         let estimated = self.estimate_context_tokens();
         let baseline = *self.snip_nudge_baseline_tokens.get_or_insert(estimated);
         if estimated.saturating_sub(baseline) < SNIP_NUDGE_INTERVAL_TOKENS {
-            return;
+            return Ok(());
         }
         self.snip_nudge_baseline_tokens = Some(estimated);
         // No upstream counterpart recoverable (snipCompact.ts::SNIP_NUDGE_TEXT
         // was not restored): wording self-written, kept advisory per the
         // "attachments are reference, not commands" baseline.
-        self.push_message(Message::user(deepagent_context::reminder::wrap(
+        self.push_context_reminder(deepagent_context::reminder::wrap(
             "Context is growing. If earlier conversation segments are clearly \
              no longer needed for the remaining work, you may call the history-snip tool with \
              their [id:uN] tags to free context space. Only snip segments you are confident \
              are finished; when unsure, keep them.",
-        )));
+        ))?;
+        Ok(())
     }
 
     /// Client-side doom-loop detection (Grok's doom-loop is a server signal via
@@ -2328,35 +2360,36 @@ impl ModelAgent {
     /// advisory only — it never aborts the run (误杀更糟 baseline). Orthogonal to
     /// the failure-escalation window (which counts FAILURES); doom-loop counts
     /// REPEATS regardless of success.
-    fn maybe_inject_doom_loop_nudge(&mut self) {
+    fn maybe_inject_doom_loop_nudge(&mut self) -> Result<()> {
         if self.recent_call_signatures.len() < DOOM_LOOP_REPEAT_THRESHOLD {
-            return;
+            return Ok(());
         }
         let Some(first) = self.recent_call_signatures.front().cloned() else {
-            return;
+            return Ok(());
         };
         let all_same = self.recent_call_signatures.iter().all(|sig| *sig == first);
         if !all_same {
             // The stall broke on its own; allow a future nudge.
             self.doom_loop_nudged_signature = None;
-            return;
+            return Ok(());
         }
         if self.doom_loop_nudged_signature.as_deref() == Some(first.as_str()) {
-            return; // already nudged for this exact stall
+            return Ok(()); // already nudged for this exact stall
         }
         self.doom_loop_nudged_signature = Some(first);
         tracing::warn!(
             repeats = self.recent_call_signatures.len(),
             "doom-loop: repeated identical tool call detected; injecting nudge"
         );
-        self.push_message(Message::user(deepagent_context::reminder::wrap(
+        self.push_context_reminder(deepagent_context::reminder::wrap(
             "You have issued the same tool call with identical arguments \
              several times in a row with no new result — this is a stall (doom-loop). STOP \
              repeating it. Do NOT run the identical call again. Instead: (1) change the \
              arguments or the approach, (2) use a different tool or a built-in capability, \
              or (3) if you are genuinely blocked, say so explicitly and state exactly what \
              you need to proceed.",
-        )));
+        ))?;
+        Ok(())
     }
 
     /// Periodic on-plan todo reminder (§3.1, Claude Code
@@ -2388,7 +2421,7 @@ impl ModelAgent {
                 body.push_str("\n\nCurrent todo list:\n");
                 body.push_str(snapshot.rendered.trim());
             }
-            self.push_message(Message::user(deepagent_context::reminder::wrap(&body)));
+            self.push_context_reminder(deepagent_context::reminder::wrap(&body))?;
             tracing::info!(
                 turns_since_write = self.turns_since_todo_write,
                 has_items = snapshot.has_items,
@@ -2868,7 +2901,13 @@ impl ModelAgent {
         // must follow the assistant turn that requested them.
         let surface_prepare_started = self.start_preparation_timer();
         for obs in last {
-            self.record_observation(obs);
+            self.record_observation(obs)?;
+        }
+        // Bounded previews are recent working context, not permanent history.
+        // Persist retirement before adopting it, independent of a 1M window's
+        // pressure threshold; the existing recent-item protection stays intact.
+        if let Err(error) = self.retire_stale_tool_results(60, "tool_result_retention", true) {
+            tracing::warn!(%error, "result retirement was not persisted; retaining original context");
         }
 
         // Gather the completed Surface mutations and pending reminders before
@@ -2878,8 +2917,8 @@ impl ModelAgent {
         self.collect_finished_memory_prefetch().await?;
         self.maybe_schedule_prefire(cancel.clone());
         self.maybe_schedule_memory_prefetch();
-        self.maybe_inject_snip_nudge();
-        self.maybe_inject_doom_loop_nudge();
+        self.maybe_inject_snip_nudge()?;
+        self.maybe_inject_doom_loop_nudge()?;
         self.maybe_inject_todo_reminder()?;
         self.report_preparation("model_agent_surface_prepared", surface_prepare_started);
 
@@ -3054,7 +3093,7 @@ impl ModelAgent {
                             .context_snapshot
                             .as_ref()
                             .is_some_and(|snapshot| snapshot.compacted),
-                        pruned_chars: 0,
+                        pruned_chars: std::mem::take(&mut self.pruned_chars_since_request),
                         error_kind: sdk_receipt.error_kind,
                         cache_diagnostics: Some(cache_diagnostics),
                     },
@@ -3222,7 +3261,11 @@ impl ModelAgent {
                     {
                         if !overflow_prune_attempted {
                             overflow_prune_attempted = true;
-                            match self.prune_stale_tool_results(60, "overflow_tool_result_prune") {
+                            match self.retire_stale_tool_results(
+                                60,
+                                "overflow_tool_result_prune",
+                                false,
+                            ) {
                                 Ok(count) if count > 0 => {
                                     if cancel.as_ref().is_some_and(|flag| {
                                         flag.load(std::sync::atomic::Ordering::Acquire)
@@ -5606,7 +5649,7 @@ mod tests {
         }
         assert_eq!(
             agent
-                .prune_stale_tool_results(60, "tool_result_prune")
+                .retire_stale_tool_results(60, "tool_result_prune", false)
                 .unwrap(),
             0
         );
@@ -5713,7 +5756,7 @@ mod tests {
             agent.recent_call_signatures.push_back(sig.clone());
         }
         let before = agent.conversation().len();
-        agent.maybe_inject_doom_loop_nudge();
+        agent.maybe_inject_doom_loop_nudge().unwrap();
         assert_eq!(
             agent.conversation().len(),
             before + 1,
@@ -5726,7 +5769,7 @@ mod tests {
             .content
             .contains("doom-loop"));
         // Same stall again → no re-nudge.
-        agent.maybe_inject_doom_loop_nudge();
+        agent.maybe_inject_doom_loop_nudge().unwrap();
         assert_eq!(agent.conversation().len(), before + 1);
     }
 
@@ -5743,7 +5786,7 @@ mod tests {
             .recent_call_signatures
             .push_back("read_file:{}".to_string());
         let before = agent.conversation().len();
-        agent.maybe_inject_doom_loop_nudge();
+        agent.maybe_inject_doom_loop_nudge().unwrap();
         assert_eq!(
             agent.conversation().len(),
             before,
@@ -6584,6 +6627,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn p5_first_byte_timeout_records_one_attempt_without_compaction_or_retry() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Headers(deepagent_models::sdk::SdkRuntime);
+        #[async_trait]
+        impl HttpTransport for Headers {
+            fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+                Ok(self.0.clone())
+            }
+            async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+                panic!("SDK HTTP only")
+            }
+        }
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let mut timeouts = deepagent_models::TransportTimeouts::default();
+        timeouts.first_byte = std::time::Duration::from_millis(100);
+        let runtime = crate::test_sdk::asynchronous(
+            move |_| {
+                count.fetch_add(1, Ordering::SeqCst);
+                Box::pin(std::future::pending())
+            },
+            timeouts,
+        )
+        .unwrap();
+        let (sink, mut rx) = crate::events::ChannelSink::new();
+        let mut agent = ModelAgent::new(
+            Arc::new(ModelClient::new(
+                Arc::new(Headers(runtime)),
+                ModelConfig::deepseek("synthetic"),
+            )),
+            "fixture",
+            "stable",
+            "prompt",
+            vec![],
+        )
+        .with_events(Arc::new(sink))
+        .with_max_model_attempts(3);
+        let error = agent.think(0, &[]).await.unwrap_err();
+        assert_eq!(
+            classify_model_error(&error),
+            ModelFailureKind::FirstByteTimeout
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let events = std::iter::from_fn(|| rx.try_recv().ok()).collect::<Vec<_>>();
+        assert!(events.iter().any(|event| matches!(event,RuntimeEvent::ModelAttemptReceipt {receipt,..} if receipt.error_kind.as_deref()==Some("first_byte_timeout") && !receipt.retryable)));
+        assert!(!events.iter().any(|event| matches!(
+            event,
+            RuntimeEvent::ContextCompacted { .. }
+                | RuntimeEvent::ModelAttemptReset { retrying: true, .. }
+        )));
+    }
+
+    #[tokio::test]
     async fn native_tool_search_observation_uses_paired_output_and_existing_discovery_set() {
         let native = serde_json::json!({
             "type": "tool_search_call",
@@ -7233,10 +7329,10 @@ mod tests {
             call_id: Some(id.to_string()),
         };
         // Interleaved successes must NOT reset the failure count.
-        agent.record_observation(&fail("c1"));
-        agent.record_observation(&ok("c2"));
-        agent.record_observation(&fail("c3"));
-        agent.record_observation(&fail("c4"));
+        agent.record_observation(&fail("c1")).unwrap();
+        agent.record_observation(&ok("c2")).unwrap();
+        agent.record_observation(&fail("c3")).unwrap();
+        agent.record_observation(&fail("c4")).unwrap();
         let hints: Vec<String> = agent
             .conversation()
             .iter()
@@ -7247,7 +7343,7 @@ mod tests {
         // First three failures: standard shell hint, no escalation yet.
         assert!(hints[..3].iter().all(|h| !h.contains("APPROACH CHANGE")));
         // Fourth same-tool failure crosses the threshold and escalates.
-        agent.record_observation(&fail("c5"));
+        agent.record_observation(&fail("c5")).unwrap();
         let last = agent
             .conversation()
             .iter()
@@ -7259,14 +7355,16 @@ mod tests {
         assert!(hint.contains("APPROACH CHANGE REQUIRED"), "hint: {hint}");
         assert!(hint.contains("built-in tools"), "hint: {hint}");
         // A different tool failing once keeps the standard hint.
-        agent.record_observation(&Observation {
-            content: Vec::new(),
-            tool: "web_search".to_string(),
-            ok: false,
-            raw_output: None,
-            output: serde_json::json!({"error": "timeout"}),
-            call_id: Some("c6".to_string()),
-        });
+        agent
+            .record_observation(&Observation {
+                content: Vec::new(),
+                tool: "web_search".to_string(),
+                ok: false,
+                raw_output: None,
+                output: serde_json::json!({"error": "timeout"}),
+                call_id: Some("c6".to_string()),
+            })
+            .unwrap();
         let last = agent
             .conversation()
             .iter()
@@ -7776,25 +7874,49 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cache_prefix_keeps_tool_results_when_request_fits() {
+    async fn p5_age_retires_old_output_without_pressure_and_then_stabilizes() {
         let transport = Arc::new(AttemptTransport {
-            attempts: Mutex::new(VecDeque::from([response_text_completed("done")])).into(),
+            attempts: Mutex::new(VecDeque::from([
+                response_text_completed("done"),
+                response_text_completed("again"),
+            ]))
+            .into(),
             requests: Mutex::new(Vec::new()).into(),
         });
         let mut agent = agent_with_stale_tool_result();
+        agent.response_history.items.insert(
+            1,
+            ResponseInputItem::FunctionCall {
+                call_id: "c1".into(),
+                name: "bash".into(),
+                arguments: "{}".into(),
+            },
+        );
         agent.client = Arc::new(ModelClient::new(
             transport.clone(),
             ModelConfig::deepseek("test"),
         ));
-        // The production pressure check must leave this small request intact.
+        // Age retirement is independent of pressure. Once retired, its prefix
+        // is unchanged on the next request rather than recursively shrinking.
         let mut agent = agent.with_proactive_compaction(50_000);
-        let expected = agent.request_for_current_history().unwrap().input;
         agent.think(0, &[]).await.unwrap();
+        let retired = agent.response_history.items.clone();
+        agent.think(1, &[]).await.unwrap();
         let requests = transport.requests.lock().unwrap();
-        assert_eq!(requests.len(), 1);
-        assert_eq!(
-            requests[0]["input"],
-            serde_json::to_value(expected).unwrap()
-        );
+        assert_eq!(requests.len(), 2);
+        assert!(agent.response_history.items.starts_with(&retired));
+        let output = requests[0]["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["type"] == "function_call_output")
+            .unwrap()["output"]
+            .as_str()
+            .unwrap();
+        let receipt: serde_json::Value = serde_json::from_str(output).unwrap();
+        assert_eq!(receipt["surface"], "execution_receipt");
+        assert_eq!(receipt["call_id"], "c1");
+        assert!(output.len() < "big tool output".repeat(100).len());
+        assert_eq!(requests[0]["instructions"], requests[1]["instructions"]);
     }
 }

@@ -143,5 +143,5 @@ fn h53_missing_session_rejects_attachment_persistence() {
         block: "synthetic excerpt".into(),
     }])
     .unwrap();
-    assert!(store.record_memory_attachment(&item).is_err());
+    assert!(store.record_context_attachment(&item).is_err());
 }

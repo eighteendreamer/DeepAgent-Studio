@@ -463,21 +463,21 @@ fn tool_prune_keeps_authority_on_persistence_failure_and_on_empty_replacements()
         let original = agent.response_history.items.clone();
         store.reject.store(true, Ordering::Release);
         assert!(agent
-            .prune_stale_tool_results(60, "tool_result_prune")
+            .retire_stale_tool_results(60, "tool_result_prune", false)
             .is_err());
         assert_eq!(agent.response_history.items, original);
         assert_eq!(resets.load(Ordering::Acquire), 0);
         store.reject.store(false, Ordering::Release);
         assert_eq!(
             agent
-                .prune_stale_tool_results(60, "tool_result_prune")
+                .retire_stale_tool_results(60, "tool_result_prune", false)
                 .unwrap(),
             1
         );
         assert_eq!(resets.load(Ordering::Acquire), 1);
         assert_eq!(
             agent
-                .prune_stale_tool_results(60, "tool_result_prune")
+                .retire_stale_tool_results(60, "tool_result_prune", false)
                 .unwrap(),
             0
         );
