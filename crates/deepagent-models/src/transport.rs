@@ -1,9 +1,9 @@
 //! Transport abstraction.
 //!
-//! The model client is decoupled from any concrete HTTP stack via the
-//! [`HttpTransport`] trait. This keeps all the streaming-assembly logic
-//! testable offline (via [`MockTransport`]) and lets the real `reqwest`-based
-//! transport live behind the optional `http` feature.
+//! The model client is decoupled from concrete HTTP through the SDK runtime.
+//! [`HttpTransport`] remains for management requests and test/runtime injection.
+//! Its raw stream methods are deprecated compatibility shims and are not part
+//! of the production model request path.
 
 use async_trait::async_trait;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -57,13 +57,20 @@ pub trait HttpTransport: Send + Sync {
         ))
     }
 
-    /// Perform the request and drive `sink` with each SSE payload string.
+    /// Legacy raw SSE entrypoint retained for test compatibility.
+    ///
+    /// Production model requests use the typed SDK runtime instead. Concrete
+    /// transports should return an error here rather than perform model I/O.
+    #[deprecated(note = "use the typed SDK runtime for model streaming")]
     async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()>;
 
-    /// Cancel-aware streaming variant. Dropping the in-flight stream future is
+    /// Legacy cancel-aware raw SSE entrypoint retained for test compatibility.
+    /// Dropping the in-flight stream future is
     /// the common local boundary; transports may override it to also interrupt
     /// their socket read. This keeps test transports and embedders cooperative
     /// without requiring a second cancellation API.
+    #[deprecated(note = "use the typed SDK runtime for model streaming")]
+    #[allow(deprecated)]
     async fn stream_cancelled(
         &self,
         request: TransportRequest,

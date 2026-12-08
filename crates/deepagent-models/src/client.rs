@@ -1,6 +1,8 @@
 //! Registry-bound model client. Protocol codecs own request/semantic projection;
 //! the three-protocol SDK runtime owns wire encoding, HTTP and SSE decoding.
-//! Legacy HttpTransport remains for management APIs not yet migrated.
+//! `HttpTransport` remains as the management/runtime injection seam. Its
+//! deprecated raw stream methods are test-compatibility shims only; production
+//! model requests never call them.
 
 use std::sync::atomic::AtomicBool;
 #[cfg(test)]
