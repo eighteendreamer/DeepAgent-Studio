@@ -1,7 +1,7 @@
 //! A real host repository must not bypass the selected confined executor.
 use super::*;
-use std::sync::atomic::Ordering;
 use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 
 struct RecordedBackend {
     calls: Arc<AtomicUsize>,

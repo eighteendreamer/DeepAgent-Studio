@@ -3357,12 +3357,14 @@ async fn h292_revoked_workflow_selection_never_dispatches_and_replays_one_failur
             .providers
             .save_bindings(
                 None,
-                vec![crate::canvas::canvas_provider_service::CanvasScenarioBinding {
-                    scenario: "text".into(),
-                    provider_id: saved.id.clone(),
-                    model_id: "deepseek-flash".into(),
-                    enabled: true,
-                }],
+                vec![
+                    crate::canvas::canvas_provider_service::CanvasScenarioBinding {
+                        scenario: "text".into(),
+                        provider_id: saved.id.clone(),
+                        model_id: "deepseek-flash".into(),
+                        enabled: true,
+                    },
+                ],
             )
             .unwrap();
         fixture

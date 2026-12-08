@@ -60,15 +60,13 @@ impl TokenCounter for HeuristicTokenizer {
         if text.is_empty() {
             return 0;
         }
-        let (other, cjk) =
-            text.chars()
-                .fold((0usize, 0usize), |(other, cjk), ch| {
-                    if is_cjk_per_char(ch) {
-                        (other, cjk + 1)
-                    } else {
-                        (other + 1, cjk)
-                    }
-                });
+        let (other, cjk) = text.chars().fold((0usize, 0usize), |(other, cjk), ch| {
+            if is_cjk_per_char(ch) {
+                (other, cjk + 1)
+            } else {
+                (other + 1, cjk)
+            }
+        });
         let by_script = other.div_ceil(4) + cjk.saturating_mul(5).div_ceil(6);
         let by_words = text.split_whitespace().count();
         by_script.max(by_words).max(1)

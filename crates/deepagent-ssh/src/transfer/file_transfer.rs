@@ -260,7 +260,8 @@ pub(crate) async fn upload_guarded(
     expected_hash: Option<&Option<String>>,
 ) -> Result<FileTransferReceipt> {
     if let Some(expected) = expected_hash {
-        if &crate::transfer::conditional_upload::content_hash(sftp, &request.remote_path, cancel).await?
+        if &crate::transfer::conditional_upload::content_hash(sftp, &request.remote_path, cancel)
+            .await?
             != expected
         {
             return Err(FileTransferError::new(
@@ -277,7 +278,8 @@ pub(crate) async fn upload_guarded(
         return Err(fail("integrity"));
     }
     let target = if request.conflict == FileConflictPolicy::KeepBoth {
-        crate::transfer::conflict_target::remote_target(sftp, &request.remote_path, false, cancel).await?
+        crate::transfer::conflict_target::remote_target(sftp, &request.remote_path, false, cancel)
+            .await?
     } else {
         request.remote_path.clone()
     };
@@ -334,7 +336,9 @@ pub(crate) async fn upload_guarded(
             return Err(fail("cancelled"));
         }
         if let Some(expected) = expected_hash {
-            if &crate::transfer::conditional_upload::content_hash(sftp, &target, cancel).await? != expected {
+            if &crate::transfer::conditional_upload::content_hash(sftp, &target, cancel).await?
+                != expected
+            {
                 return Err(FileTransferError::new(
                     "conflict",
                     "remote content changed before publication; auto upload paused",

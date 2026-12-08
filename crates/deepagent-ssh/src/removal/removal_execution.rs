@@ -1,7 +1,7 @@
 //! Confirmed metadata is an execution precondition, never an approval grant.
+use crate::removal::removal_preview::comparison_metadata;
 use crate::transfer::directory_walk::RemoteFileSession;
 use crate::transfer::file_transfer::error_detail;
-use crate::removal::removal_preview::comparison_metadata;
 use crate::{
     DirectoryWalkLimits, FileTransferError, RemoteFileKind, RemoteFileMetadata,
     RemoteRemovalPreview, SshService,

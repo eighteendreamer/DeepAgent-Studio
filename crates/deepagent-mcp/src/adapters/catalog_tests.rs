@@ -1,6 +1,6 @@
 use super::*;
-use crate::protocol::{JsonRpcRequest, JsonRpcResponse};
 use crate::adapters::registry::McpRegistry;
+use crate::protocol::{JsonRpcRequest, JsonRpcResponse};
 use crate::transports::transport::McpTransport;
 use async_trait::async_trait;
 use deepagent_core::error::{CoreError, Result};

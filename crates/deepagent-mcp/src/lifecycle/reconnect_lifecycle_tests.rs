@@ -17,7 +17,9 @@ impl ReconnectFactory for FailingFactory {
 }
 
 fn dead() -> Arc<dyn McpTransport> {
-    Arc::new(crate::transports::transport::MockTransport::new().with_failure_after(0, "broken pipe"))
+    Arc::new(
+        crate::transports::transport::MockTransport::new().with_failure_after(0, "broken pipe"),
+    )
 }
 
 fn ping(id: u64) -> JsonRpcRequest {

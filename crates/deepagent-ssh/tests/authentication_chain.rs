@@ -178,12 +178,7 @@ async fn distinct_public_keys_are_signed_for_the_correct_stage() {
     let expected = server.counts.factor_keys.read().unwrap();
     assert_eq!(
         *server.counts.received_keys.read().unwrap(),
-        [
-            expected[&9],
-            expected[&0],
-            expected[&9],
-            expected[&1]
-        ]
+        [expected[&9], expected[&0], expected[&9], expected[&1]]
     );
 }
 

@@ -71,7 +71,10 @@ pub(crate) async fn open(
     tokio::time::timeout(Duration::from_secs(5), async {
         if client.extensions.options.forward_agent {
             // Check the explicitly selected provider before requesting remote forwarding.
-            drop(crate::auth::agent::forwarding_stream(client.extensions.options.agent_provider).await?);
+            drop(
+                crate::auth::agent::forwarding_stream(client.extensions.options.agent_provider)
+                    .await?,
+            );
             writer
                 .agent_forward(true)
                 .await

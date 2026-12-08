@@ -19,18 +19,17 @@
 
 use serde::{Deserialize, Serialize};
 mod auth;
-mod host_trust;
 mod connection;
-mod transfer;
-mod removal;
 mod forwarding;
+mod host_trust;
 mod protocol;
+mod removal;
+mod transfer;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
 pub use transfer::archive::{ArchivePreview, ArchiveRequest, ArchiveSpec};
 pub use transfer::conditional_upload::ConditionalUploadRequest;
-
 
 pub use advanced::{SshAdvancedOptions, SshNegotiatedAlgorithms};
 pub use auth::agent::{
@@ -44,54 +43,16 @@ pub use auth::authentication_factors::{
     SshAuthenticationFactor, SshAuthenticationFactorDto, SshAuthenticationFactorRequest,
     MAX_AUTHENTICATION_FACTORS,
 };
-pub use transfer::chmod::{
-    ChmodProgressCallback, RemoteChmodPreview, RemoteChmodProgress, RemoteChmodReceipt,
-    RemoteChmodRequest,
-};
-pub use protocol::config::{
-    CreateSshConnectionRequest, SshAuthType, SshConnectionConfig, SshConnectionDto,
-    SshHostKeyPolicy, SshStatus, UpdateSshConnectionRequest,
-};
-pub use connection::connection_challenge::{SshConnectionAttempt, SshHostKeyChallenge, SshHostKeyDecision};
 pub use auth::default_identities::{
     discover_default_ssh_identities, discover_default_ssh_identities_in, SshDefaultIdentity,
     SshDefaultIdentityState,
 };
-pub use transfer::direct_copy::DirectCopyProbe;
-pub use transfer::directory_plan::{DirectoryTransferEntry, DirectoryTransferPlan};
-pub use transfer::directory_transfer::{
-    DirectoryConflictPolicy, DirectoryConflictResolver, DirectoryFileConflict,
-    DirectoryFileConflictResolver, DirectoryRootConflict, DirectoryTransferOptions,
-    DirectoryTransferProgress, DirectoryTransferReceipt, FileConflictDecision,
-};
-pub use transfer::directory_walk::{DirectoryWalkLimits, RemoteDirectoryEntry, RemoteDirectoryTree};
-pub use error::{SshError, SshResult};
-pub use protocol::extensions::SshConnectionDetails;
-pub use transfer::file_transfer::{
-    FileConflictPolicy, FileTransferDirection, FileTransferError, FileTransferProgress,
-    FileTransferReceipt, FileTransferRequest,
-};
-pub use transfer::files::{RemoteFileKind, RemoteFileMetadata, RemoteRealpath};
-pub use forwarding::tcp_forwarding::{SshForwardKind, SshForwardRequest, SshForwardStatus, SshForwardTask};
-pub use host_trust::host_key_rotation::{SshHostKeyRotationPreview, SshHostKeyRotationResult};
-pub use host_trust::host_key_store::{
-    SshHostIdentity, SshHostKeyRecord, SshHostKeyRotationRecord, SshHostKeyStore,
-};
-pub use host_trust::trust_boundary::{SshHostTrustInspection, SshKnownHostKey};
-pub use host_trust::host_trust_audit::{
-    SshHostKeyFingerprint, SshHostTrustAction, SshHostTrustAudit, SshHostTrustAuditRecord,
+pub use connection::connection_challenge::{
+    SshConnectionAttempt, SshHostKeyChallenge, SshHostKeyDecision,
 };
 pub use connection::jump::{
     SshConnectionRole, SshJumpConfig, SshJumpDto, SshJumpEndpoint, SshJumpRequest,
     SshJumpSettingsRequest,
-};
-pub use host_trust::known_hosts_import::{
-    SshKnownHostsImportPreview, SshKnownHostsImportResult, SshKnownHostsImportRow,
-    SshKnownHostsImportStatus,
-};
-pub use host_trust::openssh_config::{
-    preview_ssh_config, preview_ssh_config_in, resolve_ssh_config, SshConfigImportPreview,
-    SshConfigImportedConnection, SshConfigImportedEndpoint, SshConfigOverrides,
 };
 pub use connection::proxy::{
     SshProxyConfig, SshProxyDto, SshProxyEndpoint, SshProxyRequest, SshProxySettingsRequest,
@@ -103,31 +64,71 @@ pub use connection::remote::{
     RemotePushFileResult, RemoteRequireRequest, RemoteRequireResult, RemoteRuntimeRequirement,
     RemoteVerifyMode,
 };
-pub use removal::removal_execution::{
-    RemoteRemovalFailure, RemoteRemovalProgress, RemoteRemovalReceipt, RemoteRemovalRequest,
-    RemovalProgressCallback,
-};
-pub use removal::removal_preview::RemoteRemovalPreview;
-pub use transfer::server_copy::{ServerCopyMethod, ServerCopyPreview, ServerCopyRequest, ServerCopySpec};
 pub use connection::session::{
     SshDirEntry, SshDirListing, SshExecResult, SshFileBinary, SshFileContent, SshPtyHandle,
     SshSession, SshStatusSnapshot, SshTestResult,
 };
 pub use connection::timing::SshConnectionTiming;
-pub use protocol::transport::{SshClient, SshCommandOutput};
+pub use error::{SshError, SshResult};
+pub use forwarding::tcp_forwarding::{
+    SshForwardKind, SshForwardRequest, SshForwardStatus, SshForwardTask,
+};
 pub use forwarding::x11::{probe_x11, SshX11Options, SshX11Probe};
+pub use host_trust::host_key_rotation::{SshHostKeyRotationPreview, SshHostKeyRotationResult};
+pub use host_trust::host_key_store::{
+    SshHostIdentity, SshHostKeyRecord, SshHostKeyRotationRecord, SshHostKeyStore,
+};
+pub use host_trust::host_trust_audit::{
+    SshHostKeyFingerprint, SshHostTrustAction, SshHostTrustAudit, SshHostTrustAuditRecord,
+};
+pub use host_trust::known_hosts_import::{
+    SshKnownHostsImportPreview, SshKnownHostsImportResult, SshKnownHostsImportRow,
+    SshKnownHostsImportStatus,
+};
+pub use host_trust::openssh_config::{
+    preview_ssh_config, preview_ssh_config_in, resolve_ssh_config, SshConfigImportPreview,
+    SshConfigImportedConnection, SshConfigImportedEndpoint, SshConfigOverrides,
+};
+pub use host_trust::trust_boundary::{SshHostTrustInspection, SshKnownHostKey};
+pub use protocol::config::{
+    CreateSshConnectionRequest, SshAuthType, SshConnectionConfig, SshConnectionDto,
+    SshHostKeyPolicy, SshStatus, UpdateSshConnectionRequest,
+};
+pub use protocol::extensions::SshConnectionDetails;
+pub use protocol::transport::{SshClient, SshCommandOutput};
+pub use removal::removal_execution::{
+    RemoteRemovalFailure, RemoteRemovalProgress, RemoteRemovalReceipt, RemoteRemovalRequest,
+    RemovalProgressCallback,
+};
+pub use removal::removal_preview::RemoteRemovalPreview;
+pub use transfer::chmod::{
+    ChmodProgressCallback, RemoteChmodPreview, RemoteChmodProgress, RemoteChmodReceipt,
+    RemoteChmodRequest,
+};
+pub use transfer::direct_copy::DirectCopyProbe;
+pub use transfer::directory_plan::{DirectoryTransferEntry, DirectoryTransferPlan};
+pub use transfer::directory_transfer::{
+    DirectoryConflictPolicy, DirectoryConflictResolver, DirectoryFileConflict,
+    DirectoryFileConflictResolver, DirectoryRootConflict, DirectoryTransferOptions,
+    DirectoryTransferProgress, DirectoryTransferReceipt, FileConflictDecision,
+};
+pub use transfer::directory_walk::{
+    DirectoryWalkLimits, RemoteDirectoryEntry, RemoteDirectoryTree,
+};
+pub use transfer::file_transfer::{
+    FileConflictPolicy, FileTransferDirection, FileTransferError, FileTransferProgress,
+    FileTransferReceipt, FileTransferRequest,
+};
+pub use transfer::files::{RemoteFileKind, RemoteFileMetadata, RemoteRealpath};
+pub use transfer::server_copy::{
+    ServerCopyMethod, ServerCopyPreview, ServerCopyRequest, ServerCopySpec,
+};
 
 mod advanced;
-
-
-
-
 
 mod error;
 
 mod service;
-
-
 
 use async_trait::async_trait;
 use deepagent_terminal::{

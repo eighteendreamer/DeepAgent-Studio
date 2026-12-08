@@ -11,8 +11,8 @@ use sha2::{Digest, Sha256};
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use crate::host_trust::trust_boundary::HostTrust;
 use crate::connection::timing::ChallengeDeadline;
+use crate::host_trust::trust_boundary::HostTrust;
 use crate::{SshAuthenticationChallenge, SshConnectionConfig, SshError, SshResult};
 
 const CHALLENGE_TTL: Duration = Duration::from_secs(120);
@@ -246,9 +246,11 @@ impl HostKeyChallenges {
             attempts.remove(id);
             return Err(stale());
         }
-        if attempt.pending.as_ref().is_none_or(|pending| {
-            pending.challenge.challenge_id != challenge_id
-        }) {
+        if attempt
+            .pending
+            .as_ref()
+            .is_none_or(|pending| pending.challenge.challenge_id != challenge_id)
+        {
             return Err(stale());
         }
         attempt.pending.take().ok_or_else(stale)

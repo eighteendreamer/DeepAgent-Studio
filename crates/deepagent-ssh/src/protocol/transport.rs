@@ -4,8 +4,8 @@
 //! revalidated before any credentials are offered, not just after authentication.
 
 use crate::auth::authentication_challenge::{SshAuthenticationKind, SshAuthenticationPrompt};
-use crate::host_trust::trust_boundary::HostTrust;
 use crate::auth::transport_authentication::AuthenticationNegotiation;
+use crate::host_trust::trust_boundary::HostTrust;
 use crate::{SshConnectionConfig, SshError, SshHostKeyStore, SshResult};
 use russh::client::{self, Handle, Msg};
 use russh::keys::{HashAlg, PublicKey, PublicKeyOrCertificate};
@@ -234,7 +234,9 @@ impl PendingHostVerification {
         }
         let stream = match &self.jump {
             Some(jump) => SshClient::forward_stream(config, jump).await?,
-            None => Box::new(crate::connection::proxy::open_tcp(config).await?) as Box<dyn SshStream>,
+            None => {
+                Box::new(crate::connection::proxy::open_tcp(config).await?) as Box<dyn SshStream>
+            }
         };
         SshClient::authenticate_stream(config, &trust, store, stream, self.jump).await
     }
@@ -444,7 +446,9 @@ impl SshClient {
                 rejected: observed.clone(),
                 accepted: Arc::new(Mutex::new(None)),
                 closed_by_timer: Arc::new(Mutex::new(None)),
-                extensions: crate::protocol::extensions::ConnectionExtensions::new(Default::default()),
+                extensions: crate::protocol::extensions::ConnectionExtensions::new(
+                    Default::default(),
+                ),
             },
         )
         .await;
@@ -586,7 +590,8 @@ impl SshClient {
             return Ok(SshClientConnection::ConfirmationRequired { pending });
         }
         let mut handler = IdentityHandler::verified(trust.clone());
-        handler.extensions = crate::protocol::extensions::ConnectionExtensions::new(config.advanced.clone());
+        handler.extensions =
+            crate::protocol::extensions::ConnectionExtensions::new(config.advanced.clone());
         let extensions = handler.extensions.clone();
         let rejected = handler.rejected.clone();
         let accepted = handler.accepted.clone();

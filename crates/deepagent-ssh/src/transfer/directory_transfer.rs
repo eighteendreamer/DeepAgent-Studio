@@ -154,12 +154,15 @@ impl SshService {
         if conflict == DirectoryConflictPolicy::KeepBoth
             && request.direction == FileTransferDirection::Download
         {
-            request.local_path =
-                crate::transfer::conflict_target::local_target(Path::new(&request.local_path), true, &cancel)
-                    .await?
-                    .to_str()
-                    .ok_or_else(|| failure("invalid", "target is not UTF-8"))?
-                    .to_owned();
+            request.local_path = crate::transfer::conflict_target::local_target(
+                Path::new(&request.local_path),
+                true,
+                &cancel,
+            )
+            .await?
+            .to_str()
+            .ok_or_else(|| failure("invalid", "target is not UTF-8"))?
+            .to_owned();
         }
         let mut plan = self
             .plan_directory_transfer(connection_id, request.clone(), limits, cancel.clone())
@@ -169,9 +172,13 @@ impl SshService {
             if conflict == DirectoryConflictPolicy::KeepBoth
                 && request.direction == FileTransferDirection::Upload
             {
-                plan.remote_root =
-                    crate::transfer::conflict_target::remote_target(&sftp, &plan.remote_root, true, &cancel)
-                        .await?;
+                plan.remote_root = crate::transfer::conflict_target::remote_target(
+                    &sftp,
+                    &plan.remote_root,
+                    true,
+                    &cancel,
+                )
+                .await?;
                 for entry in &plan.entries {
                     crate::transfer::directory_walk::validate_root(&format!(
                         "{}/{}",
@@ -430,15 +437,16 @@ impl Execution<'_> {
     }
 
     async fn run_replace(&mut self) -> Result<DirectoryTransferReceipt, FileTransferError> {
-        let mut publication = crate::transfer::directory_publication::DirectoryPublication::prepare(
-            self.ssh,
-            self.connection_id,
-            self.sftp,
-            self.plan,
-            self.limits,
-            self.cancel,
-        )
-        .await?;
+        let mut publication =
+            crate::transfer::directory_publication::DirectoryPublication::prepare(
+                self.ssh,
+                self.connection_id,
+                self.sftp,
+                self.plan,
+                self.limits,
+                self.cancel,
+            )
+            .await?;
         publication.stage_plan(self.plan);
         self.created_directories += 1;
         let staged = self.entries().await;

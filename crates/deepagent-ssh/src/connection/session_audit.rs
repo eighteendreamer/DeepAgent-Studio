@@ -1,11 +1,11 @@
 //! Audit the production SSH session reader with exact transport chunks. This
 //! does not substitute the read implementation or claim a real remote login.
-use super::SshSession;
 use super::PtyState;
+use super::SshSession;
 use crate::protocol::config::{SshAuthType, SshConnectionConfig};
-use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
 use std::collections::VecDeque;
+use std::sync::atomic::AtomicU64;
+use std::sync::Arc;
 use tokio::sync::mpsc;
 
 async fn session_with_output(bytes: &[u8]) -> Arc<SshSession> {

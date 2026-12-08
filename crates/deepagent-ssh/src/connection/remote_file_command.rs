@@ -19,7 +19,8 @@ pub(crate) async fn run(
         ssh.inner.file_client_for_generation(id, generation),
     )
     .await?;
-    let mut channel = crate::transfer::file_transfer::operation(cancel, client.get_channel()).await?;
+    let mut channel =
+        crate::transfer::file_transfer::operation(cancel, client.get_channel()).await?;
     let work = async {
         crate::transfer::file_transfer::operation(cancel, channel.exec(true, command)).await?;
         let mut output = Vec::new();

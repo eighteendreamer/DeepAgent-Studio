@@ -79,12 +79,14 @@ impl PluginService {
         let mut projection = self.project_candidates(&configured);
         for plugin in loaded {
             for error in plugin.errors {
-                projection.errors.push(crate::plugin_runtime::PluginRuntimeError {
-                    plugin_id: plugin.id.clone(),
-                    component: error.component.unwrap_or_else(|| "manifest".into()),
-                    path: error.path,
-                    message: error.message,
-                });
+                projection
+                    .errors
+                    .push(crate::plugin_runtime::PluginRuntimeError {
+                        plugin_id: plugin.id.clone(),
+                        component: error.component.unwrap_or_else(|| "manifest".into()),
+                        path: error.path,
+                        message: error.message,
+                    });
             }
         }
         Ok(projection)

@@ -314,11 +314,7 @@ impl server::Handler for Handler {
     ) -> Result<Auth, Self::Error> {
         self.counts.public_keys.fetch_add(1, Ordering::SeqCst);
         let fingerprint = key.public_key.fingerprint(Default::default());
-        self.counts
-            .received_keys
-            .write()
-            .unwrap()
-            .push(fingerprint);
+        self.counts.received_keys.write().unwrap().push(fingerprint);
         if self
             .counts
             .factor_keys

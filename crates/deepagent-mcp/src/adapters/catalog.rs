@@ -11,8 +11,8 @@ use std::time::Duration;
 use deepagent_core::id::EventId;
 use deepagent_core::redaction::scrub_secret_literals;
 
-use crate::client::McpClient;
 use crate::adapters::registry::{validated_tools, RemoteTool};
+use crate::client::McpClient;
 
 const REFRESH_DEBOUNCE: Duration = Duration::from_millis(100);
 // A discovery deadline, independent of business-call and liveness policies.

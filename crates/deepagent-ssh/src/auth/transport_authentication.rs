@@ -2,8 +2,8 @@
 //! Only server success completes authentication; partial success advances a bounded stage.
 
 use crate::auth::authentication_challenge::{SshAuthenticationKind, SshAuthenticationPrompt};
-use crate::host_trust::trust_boundary::HostTrust;
 use crate::auth::public_key_candidates::{PublicKeyCandidate, PublicKeyCandidates};
+use crate::host_trust::trust_boundary::HostTrust;
 use crate::protocol::transport::{protocol_error, IdentityHandler, SshAuthenticationRound};
 use crate::{SshAuthType, SshConnectionConfig, SshError, SshHostKeyStore, SshResult};
 use russh::client::{self, Handle};

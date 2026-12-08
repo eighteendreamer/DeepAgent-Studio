@@ -370,7 +370,8 @@ impl Walker<'_> {
                 let attrs = operation(self.cancel, self.session.lstat(full.as_str()))
                     .await?
                     .attrs;
-                let metadata = crate::transfer::files::metadata(self.connection_id, &full, false, attrs);
+                let metadata =
+                    crate::transfer::files::metadata(self.connection_id, &full, false, attrs);
                 let relative_path = full
                     .strip_prefix(self.root.trim_end_matches('/'))
                     .and_then(|suffix| suffix.strip_prefix('/'))

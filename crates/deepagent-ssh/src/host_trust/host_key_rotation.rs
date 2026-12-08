@@ -3,9 +3,9 @@
 
 use crate::connection::connection_challenge::{config_proof, HostKeyPurpose, PendingHostKey};
 use crate::connection::connection_operation::ConnectionPermit;
+use crate::connection::timing::ChallengeDeadline;
 use crate::host_trust::trust_boundary::HostTrust;
 use crate::service::SshServiceImpl;
-use crate::connection::timing::ChallengeDeadline;
 use crate::{
     SshClient, SshConnectionConfig, SshError, SshHostIdentity, SshHostKeyChallenge,
     SshHostKeyRotationRecord, SshKnownHostKey, SshResult,

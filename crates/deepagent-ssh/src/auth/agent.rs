@@ -98,10 +98,12 @@ async fn identity_for_agent(request: &SshAgentAddRequest) -> SshResult<keys::Pri
     );
     config.key_path = request.key_path.clone();
     config.key_content = request.key_content.clone();
-    let identity =
-        crate::auth::private_identity::read_private_identity(&config, request.passphrase.as_deref())
-            .await?
-            .ok_or_else(|| SshError::InvalidConfig("private-key passphrase is required".into()))?;
+    let identity = crate::auth::private_identity::read_private_identity(
+        &config,
+        request.passphrase.as_deref(),
+    )
+    .await?
+    .ok_or_else(|| SshError::InvalidConfig("private-key passphrase is required".into()))?;
     Ok(identity.key)
 }
 

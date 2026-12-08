@@ -146,9 +146,9 @@ fn read_cookie(bytes: &[u8], number: u16) -> SshResult<Vec<u8>> {
             && !matching
                 .iter()
                 .any(|existing: &Vec<u8>| existing.as_slice() == fields[3])
-            {
-                matching.push(fields[3].to_vec());
-            }
+        {
+            matching.push(fields[3].to_vec());
+        }
     }
     if matching.len() != 1 {
         return Err(extension_error(

@@ -262,7 +262,10 @@ pub(crate) fn resolve_jump(
             .or_else(|| same.map(|old| old.host_key_policy))
             .unwrap_or_default(),
     };
-    crate::protocol::config::normalize_agent_fingerprint(config.auth_type, &mut config.agent_fingerprint);
+    crate::protocol::config::normalize_agent_fingerprint(
+        config.auth_type,
+        &mut config.agent_fingerprint,
+    );
     crate::protocol::config::normalize_credential(
         config.auth_type,
         &mut config.key_path,

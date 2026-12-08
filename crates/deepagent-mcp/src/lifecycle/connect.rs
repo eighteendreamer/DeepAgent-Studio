@@ -40,7 +40,9 @@ pub async fn connect_transport_async(config: &McpServerConfig) -> Result<Arc<dyn
 
 #[cfg(feature = "http")]
 fn connect_network(config: &McpServerConfig) -> Result<Arc<dyn McpTransport>> {
-    Ok(Arc::new(crate::transports::http::HttpTransport::connect(config)?))
+    Ok(Arc::new(crate::transports::http::HttpTransport::connect(
+        config,
+    )?))
 }
 
 #[cfg(not(feature = "http"))]

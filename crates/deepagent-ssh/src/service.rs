@@ -1,14 +1,10 @@
+use super::error::{SshError, SshResult};
+use super::{SshConfigStore, SshConnectionAttempt, SshServiceHandle};
 use crate::auth::authentication_challenge::{
     next_challenge, stale_error as stale_authentication_challenge, AuthenticationChallengeRegistry,
 };
-use crate::protocol::config::{
-    CreateSshConnectionRequest, SshAuthType, SshConnectionConfig, SshConnectionDto, SshStatus,
-    UpdateSshConnectionRequest,
-};
 use crate::connection::connection_lease::SessionLease;
 use crate::connection::connection_operation::{ConnectionOperations, ConnectionPermit};
-use super::error::{SshError, SshResult};
-use crate::host_trust::trust_boundary::{HostTrust, SshHostTrustInspection};
 use crate::connection::remote::{
     RemoteBundleManifest, RemoteBundleRequest, RemoteBundleResult, RemoteInstallRequest,
     RemoteInstallResult, RemoteManifestEntry, RemoteProbeResult, RemotePushFileRequest,
@@ -19,8 +15,12 @@ use crate::connection::session::{
     SshStatusSnapshot, SshTestResult,
 };
 use crate::connection::timing::ChallengeDeadline;
+use crate::host_trust::trust_boundary::{HostTrust, SshHostTrustInspection};
+use crate::protocol::config::{
+    CreateSshConnectionRequest, SshAuthType, SshConnectionConfig, SshConnectionDto, SshStatus,
+    UpdateSshConnectionRequest,
+};
 use crate::protocol::transport::{AuthenticationStep, SshClient as Client, SshClientConnection};
-use super::{SshConfigStore, SshConnectionAttempt, SshServiceHandle};
 use async_trait::async_trait;
 use base64::Engine;
 use deepagent_core::clock::Clock;
@@ -759,7 +759,7 @@ impl SshServiceImpl {
         .await
     }
 
-#[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn accept_connection_progress(
         &self,
         cfg: &SshConnectionConfig,
@@ -1163,7 +1163,7 @@ impl SshServiceImpl {
         }
     }
 
-#[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn publish_connected_client(
         &self,
         cfg: &SshConnectionConfig,
@@ -1580,7 +1580,8 @@ impl SshServiceImpl {
             .await
             .ok_or_else(|| SshError::ConnectionLost(handle.connection_id.clone()))?;
 
-        let mut pty = crate::connection::pty::open(&client, &handle.connection_id, cols, rows, cwd).await?;
+        let mut pty =
+            crate::connection::pty::open(&client, &handle.connection_id, cols, rows, cwd).await?;
         pty._resource = Some(
             session
                 .resources

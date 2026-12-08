@@ -177,7 +177,8 @@ impl SshService {
         let result = async {
             for entry in &plan.entries {
                 let target = target_path(spec, &entry.relative_path)?;
-                crate::transfer::directory_transfer::remote_chain(&ds, parent(&target), &cancel).await?;
+                crate::transfer::directory_transfer::remote_chain(&ds, parent(&target), &cancel)
+                    .await?;
                 let current = optional_metadata(&dest, &target, &cancel).await?;
                 if current != entry.destination {
                     return Err(fail("conflict", &format!("copy target changed: {target}")));
@@ -193,7 +194,8 @@ impl SshService {
                     continue;
                 }
                 let target = if current.is_some() && spec.conflict == FileConflictPolicy::KeepBoth {
-                    crate::transfer::conflict_target::remote_target(&ds, &target, false, &cancel).await?
+                    crate::transfer::conflict_target::remote_target(&ds, &target, false, &cancel)
+                        .await?
                 } else {
                     target
                 };
@@ -409,7 +411,12 @@ async fn copy_file(
         {
             return Err(fail("integrity", "copy source or staged content changed"));
         }
-        crate::transfer::directory_transfer::remote_chain(source, parent(&entry.source.path), cancel).await?;
+        crate::transfer::directory_transfer::remote_chain(
+            source,
+            parent(&entry.source.path),
+            cancel,
+        )
+        .await?;
         crate::transfer::directory_transfer::remote_chain(dest, parent(target), cancel).await?;
         let current = remote_metadata(source, &entry.source.path)
             .await?
@@ -472,13 +479,17 @@ async fn optional_metadata(
             attrs.attrs,
         )))),
         Ok(Err(SftpError::Status(s))) if s.status_code == StatusCode::NoSuchFile => Ok(None),
-        Ok(Err(error)) => Err(fail("io", &crate::transfer::file_transfer::error_detail(error))),
+        Ok(Err(error)) => Err(fail(
+            "io",
+            &crate::transfer::file_transfer::error_detail(error),
+        )),
         Err(_) => Err(fail("timeout", "copy metadata timed out")),
     }
 }
 fn validate(spec: &ServerCopySpec) -> Result<(), FileTransferError> {
     for path in [&spec.source_path, &spec.destination_path] {
-        crate::transfer::files::validate_absolute_path(path).map_err(|e| fail("invalid", &e.to_string()))?;
+        crate::transfer::files::validate_absolute_path(path)
+            .map_err(|e| fail("invalid", &e.to_string()))?;
         if path == "/" {
             return Err(fail("invalid", "select a path below filesystem root"));
         }
@@ -504,7 +515,8 @@ fn target_path(spec: &ServerCopySpec, relative: &str) -> Result<String, FileTran
     } else {
         format!("{}/{}", spec.destination_path, relative)
     };
-    crate::transfer::files::validate_absolute_path(&p).map_err(|e| fail("invalid", &e.to_string()))?;
+    crate::transfer::files::validate_absolute_path(&p)
+        .map_err(|e| fail("invalid", &e.to_string()))?;
     Ok(p)
 }
 fn parent(p: &str) -> &str {

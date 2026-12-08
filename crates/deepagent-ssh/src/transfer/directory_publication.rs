@@ -199,7 +199,10 @@ impl<'a> DirectoryPublication<'a> {
         if let Destination::Remote(path) = &publication.stage {
             crate::transfer::directory_walk::validate_root(path)?;
             for entry in &plan.entries {
-                crate::transfer::directory_walk::validate_root(&format!("{path}/{}", entry.relative_path))?;
+                crate::transfer::directory_walk::validate_root(&format!(
+                    "{path}/{}",
+                    entry.relative_path
+                ))?;
             }
         }
         if cancel.is_cancelled() {
