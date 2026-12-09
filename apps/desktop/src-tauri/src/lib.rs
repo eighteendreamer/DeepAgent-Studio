@@ -5122,13 +5122,20 @@ async fn add_project(state: State<'_, AppState>, path: String) -> Result<Project
 
 #[tauri::command]
 async fn create_project(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
-    parent: String,
+    parent: Option<String>,
     name: String,
 ) -> Result<ProjectDto, String> {
     let projects = state.projects.clone();
     let knowledge = state.knowledge.clone();
     run_blocking(move || {
+        let default_parent = resolve_default_project_parent(&app)?;
+        let parent = parent.unwrap_or_else(|| default_parent.clone());
+        if parent == default_parent {
+            std::fs::create_dir_all(&parent)
+                .map_err(|error| format!("创建默认项目目录失败：{error}"))?;
+        }
         let dto = projects
             .create_project(&parent, &name)
             .map_err(|e| e.to_string())?;
@@ -5138,6 +5145,23 @@ async fn create_project(
         Ok(dto)
     })
     .await
+}
+
+#[tauri::command]
+fn default_project_parent(app: tauri::AppHandle) -> Result<String, String> {
+    resolve_default_project_parent(&app)
+}
+
+fn resolve_default_project_parent(app: &tauri::AppHandle) -> Result<String, String> {
+    let base = app
+        .path()
+        .document_dir()
+        .or_else(|_| app.path().home_dir())
+        .map_err(|error| format!("无法确定默认项目位置：{error}"))?;
+    base.join("DeepAgent Projects")
+        .to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| "默认项目路径不是有效文本".to_string())
 }
 
 #[tauri::command]
@@ -9021,6 +9045,7 @@ pub fn run() {
             active_project,
             add_project,
             create_project,
+            default_project_parent,
             set_active_project,
             remove_project,
             set_project_pinned,

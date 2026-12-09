@@ -1409,7 +1409,7 @@ export function App() {
       })
       .catch(error => message.error(`打开项目失败：${String(error)}`));
   }, []);
-  const onCreateProject = useCallback(async (parent: string, name: string) => {
+  const onCreateProject = useCallback(async (parent: string | null, name: string) => {
     const project = await createProject(parent, name);
     setActiveProjectPath(project.path);
     setProjects(await listProjects());

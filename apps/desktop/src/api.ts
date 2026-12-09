@@ -3377,10 +3377,16 @@ export async function pickProjectFolder(): Promise<string | null> {
   return null;
 }
 
-export async function createProject(parent: string, name: string): Promise<Project> {
+export async function createProject(parent: string | null, name: string): Promise<Project> {
   const invoke = getInvoke();
   if (!invoke) throw new Error("请在桌面应用中创建项目");
   return invoke("create_project", { parent, name });
+}
+
+export async function defaultProjectParent(): Promise<string> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("请在桌面应用中创建项目");
+  return invoke("default_project_parent");
 }
 
 export interface GitIdentity { name: string; email: string }

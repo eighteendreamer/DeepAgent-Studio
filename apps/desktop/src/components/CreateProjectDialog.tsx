@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Folder, FolderPlus, Laptop, LoaderCircle, Plus, Server, X } from "lucide-react";
-import { pickProjectFolder, sshListConnections, type SshConnection } from "../api";
+import { defaultProjectParent, pickProjectFolder, sshListConnections, type SshConnection } from "../api";
 import { Button } from "./shadcn/button";
 import { Input } from "./shadcn/input";
 import { Label } from "./shadcn/label";
@@ -13,11 +13,12 @@ import {
 export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }: {
   open: boolean;
   onClose: () => void;
-  onCreate: (parent: string, name: string) => Promise<void>;
+  onCreate: (parent: string | null, name: string) => Promise<void>;
   onManageRemote: (connectionId?: string) => void;
 }) {
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
+  const [defaultFolder, setDefaultFolder] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -38,7 +39,17 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
   useEffect(() => {
     generation.current++;
     if (open) {
-      setName(""); setFolder(""); setError(""); setSourceOpen(false);
+      setName(""); setFolder(""); setDefaultFolder(""); setError(""); setSourceOpen(false);
+      const epoch = generation.current;
+      void defaultProjectParent()
+        .then(value => {
+          if (generation.current !== epoch) return;
+          setDefaultFolder(value);
+          setFolder(current => current || value);
+        })
+        .catch(failure => {
+          if (generation.current === epoch) setError(`读取默认项目位置失败：${String(failure)}`);
+        });
       setConnectionsLoading(true);
       setConnectionsError("");
       void sshListConnections()
@@ -75,10 +86,10 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
       </DialogHeader>
       <form className="mt-4" onSubmit={async event => {
         event.preventDefault();
-        if (pending.current || !name.trim() || !folder) return;
+        if (pending.current || !name.trim()) return;
         pending.current = true; setBusy(true); setError("");
         try {
-          await onCreate(folder, name.trim());
+          await onCreate(folder || null, name.trim());
           onClose();
         } catch (failure) { setError(String(failure)); }
         finally { pending.current = false; setBusy(false); }
@@ -135,23 +146,24 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
           <Button type="button" variant="secondary" size="sm" className="h-8 rounded-full px-2.5 font-normal" disabled={locked}
             onClick={() => void chooseFolder()}>
             <FolderPlus className="size-4" aria-hidden="true" />
-            {picking ? "选择中…" : folder ? "更换位置" : "选择位置"}
+            {picking ? "选择中…" : folder === defaultFolder ? "更改位置" : "选择位置"}
           </Button>
         </div>
         {folder && <div className="mt-2 flex min-w-0 items-center gap-2 pl-2 text-xs text-text-secondary">
           <Folder className="size-3.5 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate" title={workspacePath || folder}>
-            <span className="block text-[10px]">将创建工作区</span>
+          <span className="min-w-0 flex-1 truncate" aria-label={workspacePath || folder}>
+            <span className="block text-[10px]">{folder === defaultFolder ? "默认位置 · 将新建项目文件夹" : "将在所选位置下新建项目文件夹"}</span>
             <span className="block truncate">{workspacePath || folder}</span>
           </span>
-          <Button type="button" variant="ghost" size="icon" aria-label="移除文件夹" className="size-7" disabled={locked} onClick={() => setFolder("")}>
+          {folder !== defaultFolder && <Button type="button" variant="ghost" size="icon" aria-label="恢复默认位置" className="size-7" disabled={locked}
+            onClick={() => setFolder(defaultFolder)}>
             <X className="size-3.5" aria-hidden="true" />
-          </Button>
+          </Button>}
         </div>}
         {error && <p role="alert" className="mt-2 break-words text-xs text-red-600">{error}</p>}
         <DialogFooter className="mt-5 p-0">
           <Button type="button" variant="ghost" className="text-text-secondary" disabled={locked} onClick={onClose}>取消</Button>
-          <Button type="submit" disabled={locked || !name.trim() || !folder}>{busy ? "创建中…" : "创建项目"}</Button>
+          <Button type="submit" disabled={locked || !name.trim()}>{busy ? "创建中…" : "创建项目"}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

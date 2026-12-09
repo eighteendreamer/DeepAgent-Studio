@@ -15,7 +15,11 @@ test("new-project flow uses a compact source-folder form with local and remote c
   assert.match(dialog, /在此电脑上创建工作区/);
   assert.match(dialog, /工作区位置/);
   assert.match(dialog, /const workspacePath = folder/);
-  assert.match(dialog, /将创建工作区/);
+  assert.match(dialog, /将新建项目文件夹/);
+  assert.match(dialog, /defaultProjectParent\(\)/);
+  assert.match(dialog, /setFolder\(current => current \|\| value\)/);
+  assert.match(dialog, /folder === defaultFolder \? "默认位置/);
+  assert.match(dialog, /disabled=\{locked \|\| !name\.trim\(\)\}/);
   assert.match(dialog, /min-h-\[104px\].*flex-col items-center justify-center/);
   assert.match(dialog, /未连接任何远程主机/);
   assert.match(dialog, /<DropdownMenuItem disabled/);
@@ -24,7 +28,10 @@ test("new-project flow uses a compact source-folder form with local and remote c
   assert.match(dialog, /connections\.map\(connection/);
   assert.match(dialog, /onManageRemote\(connection\.id\)/);
   assert.match(dialog, /type="button" variant="secondary"[^]*onClick=\{\(\) => void chooseFolder\(\)\}/);
-  assert.match(dialog, /onCreate\(folder, name\.trim\(\)\)/);
+  assert.match(dialog, /onCreate\(folder \|\| null, name\.trim\(\)\)/);
+  const api = fs.readFileSync(path.join(root, "api.ts"), "utf8");
+  assert.match(api, /defaultProjectParent/);
+  assert.match(api, /createProject\(parent: string \| null, name: string\)/);
   assert.doesNotMatch(dialog, /新建空白文件夹/);
   const remoteSidebar = fs.readFileSync(path.join(root, "components/remote/RemoteSidebar.tsx"), "utf8");
   assert.match(remoteSidebar, /connection\.id === connectRequestId/);
