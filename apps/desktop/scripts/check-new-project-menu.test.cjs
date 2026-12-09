@@ -14,6 +14,8 @@ test("new-project flow uses a compact source-folder form with local and remote c
   assert.match(dialog, /<DialogContent[^>]*className="max-w-\[520px\]/);
   assert.match(dialog, /在此电脑上创建工作区/);
   assert.match(dialog, /工作区位置/);
+  assert.match(dialog, /const workspacePath = folder/);
+  assert.match(dialog, /将创建工作区/);
   assert.match(dialog, /min-h-\[104px\].*flex-col items-center justify-center/);
   assert.match(dialog, /未连接任何远程主机/);
   assert.match(dialog, /<DropdownMenuItem disabled/);

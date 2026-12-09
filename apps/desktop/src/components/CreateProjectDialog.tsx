@@ -29,6 +29,11 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
   const pending = useRef(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const locked = busy || picking;
+  const pathSeparator = folder.includes("\\") ? "\\" : "/";
+  const parentPath = folder.replace(/[\\/]+$/, "");
+  const workspacePath = folder
+    ? `${parentPath || pathSeparator}${parentPath ? pathSeparator : ""}${name.trim()}`
+    : "";
 
   useEffect(() => {
     generation.current++;
@@ -135,7 +140,10 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
         </div>
         {folder && <div className="mt-2 flex min-w-0 items-center gap-2 pl-2 text-xs text-text-secondary">
           <Folder className="size-3.5 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate" title={folder}>{folder}</span>
+          <span className="min-w-0 flex-1 truncate" title={workspacePath || folder}>
+            <span className="block text-[10px]">将创建工作区</span>
+            <span className="block truncate">{workspacePath || folder}</span>
+          </span>
           <Button type="button" variant="ghost" size="icon" aria-label="移除文件夹" className="size-7" disabled={locked} onClick={() => setFolder("")}>
             <X className="size-3.5" aria-hidden="true" />
           </Button>
