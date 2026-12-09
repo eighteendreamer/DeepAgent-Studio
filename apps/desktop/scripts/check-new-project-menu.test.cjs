@@ -17,9 +17,15 @@ test("new-project flow uses a compact source-folder form with local and remote c
   assert.match(dialog, /未连接任何远程主机/);
   assert.match(dialog, /<DropdownMenuItem disabled/);
   assert.match(dialog, /添加远程主机/);
+  assert.match(dialog, /sshListConnections\(\)/);
+  assert.match(dialog, /connections\.map\(connection/);
+  assert.match(dialog, /onManageRemote\(connection\.id\)/);
   assert.match(dialog, /type="button" variant="secondary"[^]*onClick=\{\(\) => void chooseFolder\(\)\}/);
   assert.match(dialog, /onAddExisting\(folder, name\.trim\(\)\)/);
   assert.doesNotMatch(dialog, /新建空白文件夹|onCreate\(/);
+  const remoteSidebar = fs.readFileSync(path.join(root, "components/remote/RemoteSidebar.tsx"), "utf8");
+  assert.match(remoteSidebar, /connection\.id === connectRequestId/);
+  assert.match(remoteSidebar, /void handleSelect\(requested\)/);
   for (const locale of [zh.sidebar, en.sidebar]) assert.ok(locale.newProject);
 });
 

@@ -42,6 +42,8 @@ type ManagerMode = "list" | "create" | "edit" | "import";
 
 interface RemoteSidebarProps {
   selected: SshConnection | null;
+  connectRequestId: string | null;
+  onConnectRequestHandled: () => void;
   onSelect: (conn: SshConnection) => void;
   onBack: () => void;
 }
@@ -61,6 +63,8 @@ const statusDotClassName = (status: SshConnection["status"]) => {
 
 export function RemoteSidebar({
   selected,
+  connectRequestId,
+  onConnectRequestHandled,
   onSelect,
   onBack,
 }: RemoteSidebarProps) {
@@ -116,6 +120,24 @@ export function RemoteSidebar({
       }
     }
   };
+
+  useEffect(() => {
+    if (!connectRequestId) return;
+    let cancelled = false;
+    void sshListConnections().then(rows => {
+      if (cancelled) return;
+      setConnections(rows);
+      const requested = rows.find(connection => connection.id === connectRequestId);
+      onConnectRequestHandled();
+      if (requested) void handleSelect(requested);
+      else message.error("找不到所选 SSH 连接，请检查连接列表。");
+    }).catch(error => {
+      if (cancelled) return;
+      onConnectRequestHandled();
+      message.error(`读取 SSH 连接失败：${String(error)}`);
+    });
+    return () => { cancelled = true; };
+  }, [connectRequestId]);
 
   const handlePickKeyFile = async () => {
     const selectedPath = await pickSshIdentityFile();

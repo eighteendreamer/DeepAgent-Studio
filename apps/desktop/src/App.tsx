@@ -2943,6 +2943,7 @@ export function App() {
 
   // Remote Connection State
   const [remoteConnection, setRemoteConnection] = useState<SshConnection | null>(null);
+  const [remoteConnectRequestId, setRemoteConnectRequestId] = useState<string | null>(null);
 
   const onSelectSettingsCategory = useCallback((categoryId: string) => {
     runUiTransition(() => {
@@ -3023,8 +3024,10 @@ export function App() {
         open={createProjectOpen}
         onClose={() => setCreateProjectOpen(false)}
         onAddExisting={onAddExistingProject}
-        onManageRemote={() => navigateFromRail("remote")}
-        remoteHostName={remoteConnection?.name}
+        onManageRemote={connectionId => {
+          setRemoteConnectRequestId(connectionId ?? null);
+          navigateFromRail("remote");
+        }}
       />
       <DictationStatus />
       <SidebarSectionDialog open={sectionDialogFor !== null} onClose={() => setSectionDialogFor(null)}
@@ -3119,7 +3122,12 @@ export function App() {
               <Suspense fallback={<RemoteSidebarFallback />}>
                 <RemoteSidebar
                   selected={remoteConnection}
-                  onSelect={setRemoteConnection}
+                  connectRequestId={remoteConnectRequestId}
+                  onConnectRequestHandled={() => setRemoteConnectRequestId(null)}
+                  onSelect={connection => {
+                    setRemoteConnection(connection);
+                    setRemoteConnectRequestId(null);
+                  }}
                   onBack={goBack}
                 />
               </Suspense>

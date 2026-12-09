@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Folder, FolderPlus, Laptop, Plus, X } from "lucide-react";
-import { pickProjectFolder } from "../api";
+import { Check, ChevronDown, Folder, FolderPlus, Laptop, LoaderCircle, Plus, Server, X } from "lucide-react";
+import { pickProjectFolder, sshListConnections, type SshConnection } from "../api";
 import { Button } from "./shadcn/button";
 import { Input } from "./shadcn/input";
 import { Label } from "./shadcn/label";
@@ -10,12 +10,11 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "./shadcn/dropdown-menu";
 
-export function CreateProjectDialog({ open, onClose, onAddExisting, onManageRemote, remoteHostName }: {
+export function CreateProjectDialog({ open, onClose, onAddExisting, onManageRemote }: {
   open: boolean;
   onClose: () => void;
   onAddExisting: (path: string, name: string) => Promise<void>;
-  onManageRemote: () => void;
-  remoteHostName?: string;
+  onManageRemote: (connectionId?: string) => void;
 }) {
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
@@ -23,6 +22,9 @@ export function CreateProjectDialog({ open, onClose, onAddExisting, onManageRemo
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
+  const [connections, setConnections] = useState<SshConnection[]>([]);
+  const [connectionsLoading, setConnectionsLoading] = useState(false);
+  const [connectionsError, setConnectionsError] = useState("");
   const generation = useRef(0);
   const pending = useRef(false);
   const nameInput = useRef<HTMLInputElement>(null);
@@ -32,6 +34,12 @@ export function CreateProjectDialog({ open, onClose, onAddExisting, onManageRemo
     generation.current++;
     if (open) {
       setName(""); setFolder(""); setError(""); setSourceOpen(false);
+      setConnectionsLoading(true);
+      setConnectionsError("");
+      void sshListConnections()
+        .then(setConnections)
+        .catch(failure => setConnectionsError(String(failure)))
+        .finally(() => setConnectionsLoading(false));
       nameInput.current?.focus();
     }
     return () => { generation.current++; };
@@ -96,9 +104,25 @@ export function CreateProjectDialog({ open, onClose, onAddExisting, onManageRemo
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>远程设备</DropdownMenuLabel>
-              <DropdownMenuItem disabled className="block truncate text-text-secondary">
-                {remoteHostName ? `${remoteHostName}（已连接）` : "未连接任何远程主机"}
-              </DropdownMenuItem>
+              {connectionsLoading
+                ? <DropdownMenuItem disabled><LoaderCircle className="size-4 animate-spin" />正在加载 SSH 连接…</DropdownMenuItem>
+                : connections.map(connection => (
+                  <DropdownMenuItem key={connection.id} className="gap-2" onSelect={() => {
+                    onClose();
+                    onManageRemote(connection.id);
+                  }}>
+                    <Server className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">{connection.name}</span>
+                    <span className="shrink-0 text-[10px] text-text-secondary">
+                      {connection.status === "connected" ? "已连接" : `${connection.username}@${connection.host}`}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+              {!connectionsLoading && connections.length === 0 && (
+                <DropdownMenuItem disabled className="text-text-secondary">
+                  {connectionsError ? "读取 SSH 连接失败" : "未连接任何远程主机"}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem className="gap-2" onSelect={() => { onClose(); onManageRemote(); }}>
                 <Plus className="size-4" aria-hidden="true" />添加远程主机
               </DropdownMenuItem>
