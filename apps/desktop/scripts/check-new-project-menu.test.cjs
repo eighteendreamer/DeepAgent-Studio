@@ -11,8 +11,8 @@ test("new-project flow uses a compact source-folder form with local and remote c
   const dialog = fs.readFileSync(path.join(root, "components/CreateProjectDialog.tsx"), "utf8");
   assert.doesNotMatch(sidebar, /isNewProjectMenuOpen|newBlankProjectDescription|useExistingFolderDescription/);
   assert.match(sidebar, /onCreateProject\(\);/);
-  assert.match(dialog, /max-w-\[780px\]/);
-  assert.match(dialog, /在此电脑上添加文件夹/);
+  assert.match(dialog, /<DialogContent[^>]*className="max-w-sm\b/);
+  assert.match(dialog, /aria-label="文件夹来源：此电脑"/);
   assert.match(dialog, /未连接任何远程主机/);
   assert.match(dialog, /<DropdownMenuItem disabled/);
   assert.match(dialog, /添加远程主机/);

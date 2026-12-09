@@ -53,15 +53,15 @@ export function CreateProjectDialog({ open, onClose, onAddExisting, onManageRemo
   };
 
   return <Dialog open={open} onOpenChange={next => { if (!next && !pending.current) onClose(); }}>
-    <DialogContent aria-label="创建项目" className="w-full max-w-[780px] rounded-[24px] p-7 sm:p-8"
+    <DialogContent aria-label="创建项目" className="max-w-sm p-4 sm:p-5"
       closeOnEscape={!locked && !sourceOpen} closeOnBackdrop={!locked}>
       <DialogHeader className="items-center p-0">
-        <DialogTitle className="text-[28px] leading-9">创建项目</DialogTitle>
+        <DialogTitle className="text-base">创建项目</DialogTitle>
         <Button variant="ghost" size="icon" aria-label="关闭" className="size-7" disabled={locked} onClick={onClose}>
           <X className="size-4" aria-hidden="true" />
         </Button>
       </DialogHeader>
-      <form className="mt-4" onSubmit={async event => {
+      <form className="mt-3" onSubmit={async event => {
         event.preventDefault();
         if (pending.current || !name.trim() || !folder) return;
         pending.current = true; setBusy(true); setError("");
@@ -71,54 +71,57 @@ export function CreateProjectDialog({ open, onClose, onAddExisting, onManageRemo
         } catch (failure) { setError(String(failure)); }
         finally { pending.current = false; setBusy(false); }
       }}>
-        <div className="flex h-[60px] items-center overflow-hidden rounded-[18px] border border-border-theme bg-bg-base focus-within:border-text-secondary">
-          <span className="flex size-[60px] shrink-0 items-center justify-center border-r border-border-theme text-text-secondary">
+        <div className="flex h-9 items-center rounded-lg border border-border-theme bg-bg-base focus-within:border-text-secondary">
+          <span className="flex size-8 shrink-0 items-center justify-center text-text-secondary">
             <Folder className="size-4" aria-hidden="true" />
           </span>
           <Input ref={nameInput} aria-label="项目名称" placeholder="项目名称" maxLength={128} value={name} disabled={locked}
-            className="min-w-0 rounded-none border-0 bg-transparent px-3 text-base shadow-none focus:border-transparent"
+            className="h-full min-w-0 border-0 bg-transparent pl-0 shadow-none"
             onChange={event => setName(event.target.value)} />
         </div>
-        <Label className="mb-2 mt-5 block text-base text-text-base">源文件夹</Label>
-        <div className="flex min-h-[154px] flex-col items-center justify-center gap-2 rounded-[18px] border border-border-theme bg-bg-base px-5 py-5">
+        <Label className="mb-1.5 mt-3 block text-[13px]">源文件夹</Label>
+        <div className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-border-theme bg-bg-base px-2 py-1">
           <DropdownMenu open={sourceOpen} onOpenChange={setSourceOpen}>
             <DropdownMenuTrigger asChild>
-              <Button type="button" variant="ghost" disabled={locked} className="h-8 max-w-full px-1 text-base font-normal text-text-secondary">
-                <span className="truncate">在此电脑上添加文件夹</span>
-                <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
+              <Button type="button" variant="ghost" size="sm" aria-label="文件夹来源：此电脑" disabled={locked}
+                className="h-7 gap-1.5 px-1.5 font-normal text-text-secondary">
+                <Laptop className="size-3.5" aria-hidden="true" />
+                此电脑
+                <ChevronDown className="size-3" aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="center" sideOffset={4} collisionPadding={12} className="w-[300px] max-w-[calc(100vw-24px)] rounded-xl p-1.5">
-              <DropdownMenuItem className="gap-2 text-sm" onSelect={() => setSourceOpen(false)}>
+            <DropdownMenuContent align="start" sideOffset={4} collisionPadding={12} className="w-48 rounded-xl">
+              <DropdownMenuItem className="gap-2" onSelect={() => setSourceOpen(false)}>
                 <Laptop className="size-4" aria-hidden="true" />此电脑
                 <Check className="ml-auto size-4" aria-hidden="true" />
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuLabel className="px-2 py-1 text-sm font-normal text-text-secondary">远程设备</DropdownMenuLabel>
-              <DropdownMenuItem disabled className="text-sm text-text-secondary">
+              <DropdownMenuLabel>远程设备</DropdownMenuLabel>
+              <DropdownMenuItem disabled className="block truncate text-text-secondary">
                 {remoteHostName ? `${remoteHostName}（已连接）` : "未连接任何远程主机"}
               </DropdownMenuItem>
-              <DropdownMenuItem className="gap-2 text-sm" onSelect={() => { onClose(); onManageRemote(); }}>
+              <DropdownMenuItem className="gap-2" onSelect={() => { onClose(); onManageRemote(); }}>
                 <Plus className="size-4" aria-hidden="true" />添加远程主机
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          {folder ? <div className="flex w-full min-w-0 items-center gap-2">
-            <Folder className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate text-sm text-text-base" title={folder}>{folder}</span>
-            <Button type="button" variant="ghost" size="sm" className="h-7 px-2" disabled={locked} onClick={() => void chooseFolder()}>更换</Button>
-            <Button type="button" variant="ghost" size="icon" aria-label="移除文件夹" className="size-7" disabled={locked} onClick={() => setFolder("")}>
-              <X className="size-3.5" aria-hidden="true" />
-            </Button>
-          </div> : <Button type="button" variant="secondary" size="sm" className="h-9 rounded-full px-3 font-normal" disabled={locked}
+          <Button type="button" variant="secondary" size="sm" className="h-7 gap-1.5 px-2 font-normal" disabled={locked}
             onClick={() => void chooseFolder()}>
-            <FolderPlus className="size-4" aria-hidden="true" />{picking ? "选择中…" : "添加"}
-          </Button>}
+            <FolderPlus className="size-3.5" aria-hidden="true" />
+            {picking ? "选择中…" : folder ? "更换文件夹" : "添加文件夹"}
+          </Button>
         </div>
-        {error && <p role="alert" className="mt-3 break-words text-xs text-red-600">{error}</p>}
-        <DialogFooter className="mt-6 p-0">
-          <Button type="button" variant="ghost" className="text-text-secondary" disabled={locked} onClick={onClose}>取消</Button>
-          <Button type="submit" disabled={locked || !name.trim() || !folder}>{busy ? "创建中…" : "创建项目"}</Button>
+        {folder && <div className="mt-1 flex min-w-0 items-center gap-2 pl-2 text-xs text-text-secondary">
+          <Folder className="size-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate" title={folder}>{folder}</span>
+          <Button type="button" variant="ghost" size="icon" aria-label="移除文件夹" className="size-7" disabled={locked} onClick={() => setFolder("")}>
+            <X className="size-3.5" aria-hidden="true" />
+          </Button>
+        </div>}
+        {error && <p role="alert" className="mt-2 break-words text-xs text-red-600">{error}</p>}
+        <DialogFooter className="mt-4 p-0">
+          <Button type="button" variant="ghost" size="sm" className="text-text-secondary" disabled={locked} onClick={onClose}>取消</Button>
+          <Button type="submit" size="sm" disabled={locked || !name.trim() || !folder}>{busy ? "创建中…" : "创建项目"}</Button>
         </DialogFooter>
       </form>
     </DialogContent>
