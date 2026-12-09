@@ -2,7 +2,7 @@ import { HoverInfo } from "./ui/HoverInfo";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { VirtualList, type VirtualListPosition } from "./ui/VirtualList";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { Archive, ArrowDown, Check, ChevronDown, Clock, Ellipsis, Folder, FolderOpen, FolderPlus, PanelLeft, SquarePen, X } from "lucide-react";
+import { Archive, ArrowDown, Check, ChevronDown, Clock, Ellipsis, Folder, FolderPlus, PanelLeft, SquarePen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SidebarProjectMenu } from "./SidebarProjectMenu";
 import { SidebarSectionGroup } from "./SidebarSectionGroup";
@@ -17,7 +17,6 @@ import { Panel } from "./ui/Panel";
 import { TintButton } from "./ui/TintButton";
 import { PinThumbtackIcon } from "./ui/PinThumbtackIcon";
 import { cn } from "./shadcn/utils";
-import { Dialog, DialogCloseIcon, DialogContent, DialogHeader, DialogTitle } from "./shadcn/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -43,7 +42,6 @@ interface Props {
   onNewChat: (projectPath?: string | null) => void;
   onNewSectionChat?: (sectionId: string) => void;
   onArchiveSection?: (sectionId: string) => Promise<void>;
-  onAddProject: () => void;
   onCreateProject: () => void;
   onPinSession: (id: string, pinned: boolean) => void;
   onArchiveSession: (id: string) => void;
@@ -129,11 +127,10 @@ function writeRecentCollapsed(collapsed: boolean) {
   window.localStorage.setItem(SIDEBAR_RECENT_COLLAPSED_KEY, collapsed ? "1" : "0");
 }
 
-export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSelect, onSelectProject, onNewChat, onNewSectionChat, onArchiveSection, onAddProject, onCreateProject, onPinSession, onArchiveSession, sessionActions, sessionMenuOptions, onArchiveAllSessions, onRemoveProject, onPinProject, onOpenProject, onOpenProjectMap, onEditProject, onAddProjectSection, onArchiveProject, onCollapse, runningSessionIds }: Props) {
+export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSelect, onSelectProject, onNewChat, onNewSectionChat, onArchiveSection, onCreateProject, onPinSession, onArchiveSession, sessionActions, sessionMenuOptions, onArchiveAllSessions, onRemoveProject, onPinProject, onOpenProject, onOpenProjectMap, onEditProject, onAddProjectSection, onArchiveProject, onCollapse, runningSessionIds }: Props) {
   const { t } = useTranslation();
 
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
-  const [isNewProjectMenuOpen, setIsNewProjectMenuOpen] = useState(false);
   const [isRecentMenuOpen, setIsRecentMenuOpen] = useState(false);
   const [sessionMenu, setSessionMenu] = useState<{
     id: string; position: { left: number; top: number }; open: boolean;
@@ -550,14 +547,13 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
               />
             </CollapsibleTrigger>
             <div
-              className={cn("flex shrink-0 items-center space-x-1 transition-opacity", isMoreMenuOpen || isNewProjectMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100")}
+              className={cn("flex shrink-0 items-center space-x-1 transition-opacity", isMoreMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100")}
               onClick={(e) => e.stopPropagation()}
             >
               <DropdownMenu
                 open={isMoreMenuOpen}
                 onOpenChange={(next) => {
                   setIsMoreMenuOpen(next);
-                  if (next) setIsNewProjectMenuOpen(false);
                 }}
               >
                 <HoverInfo content={t("sidebar.more")}><DropdownMenuTrigger asChild >
@@ -624,54 +620,18 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
                 </DropdownMenuContent>
               </DropdownMenu>
 
-              <Dialog open={isNewProjectMenuOpen} onOpenChange={setIsNewProjectMenuOpen}>
-                <HoverInfo content={t("sidebar.newProject")}><Button
-                  variant="ghost"
-                  size="icon"
-                  className="sidebar-action-button hover:bg-sidebar-highlight"
-                  aria-label={t("sidebar.newProject")}
-                  aria-haspopup="dialog"
-                  aria-expanded={isNewProjectMenuOpen}
-                  onClick={() => {
-                    setIsMoreMenuOpen(false);
-                    setIsNewProjectMenuOpen(true);
-                  }}
-                >
-                  <FolderPlus className="h-4 w-4" />
-                </Button></HoverInfo>
-                <DialogContent aria-label={t("sidebar.newProject")} className="w-[min(92vw,22rem)] p-4">
-                  <DialogHeader className="items-center px-1 py-0">
-                    <DialogTitle className="text-[15px]">{t("sidebar.newProject")}</DialogTitle>
-                    <DialogCloseIcon aria-label={t("common.close")} className="h-7 w-7">
-                      <X aria-hidden="true" className="size-4" />
-                    </DialogCloseIcon>
-                  </DialogHeader>
-                  <div className="mt-3 grid gap-1">
-                    <Button
-                      variant="ghost"
-                      className="h-10 min-h-10 justify-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-sidebar-highlight"
-                      onClick={() => {
-                        setIsNewProjectMenuOpen(false);
-                        onCreateProject();
-                      }}
-                    >
-                      <FolderPlus aria-hidden="true" className="size-4 shrink-0 text-text-secondary" />
-                      <span className="text-[13px] font-medium leading-5">{t("sidebar.newBlankProject")}</span>
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      className="h-10 min-h-10 justify-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-sidebar-highlight"
-                      onClick={() => {
-                        setIsNewProjectMenuOpen(false);
-                        onAddProject();
-                      }}
-                    >
-                      <FolderOpen aria-hidden="true" className="size-4 shrink-0 text-text-secondary" />
-                      <span className="text-[13px] font-medium leading-5">{t("sidebar.useExistingFolder")}</span>
-                    </Button>
-                  </div>
-                </DialogContent>
-              </Dialog>
+              <HoverInfo content={t("sidebar.newProject")}><Button
+                variant="ghost"
+                size="icon"
+                className="sidebar-action-button hover:bg-sidebar-highlight"
+                aria-label={t("sidebar.newProject")}
+                onClick={() => {
+                  setIsMoreMenuOpen(false);
+                  onCreateProject();
+                }}
+              >
+                <FolderPlus className="h-4 w-4" />
+              </Button></HoverInfo>
             </div>
           </div>
           <CollapsibleContent className="sidebar-section-content">

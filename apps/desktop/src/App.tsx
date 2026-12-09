@@ -43,7 +43,6 @@ import {
   getActiveProject,
   setActiveProject,
   addProject,
-  createProject,
   archiveProjectConversations,
   openProjectInFileManager,
   pickProjectFolder,
@@ -1409,12 +1408,14 @@ export function App() {
       })
       .catch(error => message.error(`打开项目失败：${String(error)}`));
   }, []);
-  const [createProjectOpen, setCreateProjectOpen] = useState(false);
-  const onCreateProject = useCallback(async (parent: string, name: string) => {
-    const project = await createProject(parent, name);
+  const onAddExistingProject = useCallback(async (path: string, name: string) => {
+    // The alias is a display name; adding a folder never renames it on disk.
+    const project = await addProject(path);
+    if (name !== project.name) await renameProject(project.path, name);
     setActiveProjectPath(project.path);
     setProjects(await listProjects());
   }, []);
+  const [createProjectOpen, setCreateProjectOpen] = useState(false);
   useEffect(() => { void loadGitUiSettings().catch(error => console.warn("Load Git preferences failed", error)); }, []);
 
   // Close (remove) a project from the sidebar; its sessions stay in the DB.
@@ -3018,7 +3019,13 @@ export function App() {
   return (
     <div className="bg-sidebar-bg text-text-base font-sans h-screen w-full overflow-hidden flex flex-col relative">
       <AppContextMenu />
-      <CreateProjectDialog open={createProjectOpen} onClose={() => setCreateProjectOpen(false)} onCreate={onCreateProject} />
+      <CreateProjectDialog
+        open={createProjectOpen}
+        onClose={() => setCreateProjectOpen(false)}
+        onAddExisting={onAddExistingProject}
+        onManageRemote={() => navigateFromRail("remote")}
+        remoteHostName={remoteConnection?.name}
+      />
       <DictationStatus />
       <SidebarSectionDialog open={sectionDialogFor !== null} onClose={() => setSectionDialogFor(null)}
         onCreate={(name) => changeSidebarPreferences({ type: "create_section", name, session_id: sectionDialogFor?.session ?? null })}/>
@@ -3073,7 +3080,6 @@ export function App() {
                 onNewChat={(path) => { void onNewChat(path); closeCompactSidebar(); }}
                 onNewSectionChat={onNewSectionChat}
                 onArchiveSection={onArchiveSection}
-                onAddProject={onAddProject}
                 onCreateProject={() => setCreateProjectOpen(true)}
                 onPinSession={onPinSession}
                 onArchiveSession={onArchiveSession}
