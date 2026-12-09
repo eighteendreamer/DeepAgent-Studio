@@ -5,17 +5,24 @@ use deepagent_persistence::{event_store::EventStore, run_store::RunStore};
 use deepagent_session::Session;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-struct CountTransport(AtomicUsize);
+#[derive(Default)]
+struct CountTransport(Arc<AtomicUsize>);
 
 #[async_trait::async_trait]
 impl HttpTransport for CountTransport {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let calls = self.0.clone();
+        crate::sdk_http_fixture::success(move |_| {
+            calls.fetch_add(1, Ordering::SeqCst);
+        })
+    }
+
     async fn stream(
         &self,
-        request: deepagent_models::transport::TransportRequest,
-        sink: &mut dyn deepagent_models::transport::EventSink,
+        _: deepagent_models::transport::TransportRequest,
+        _: &mut dyn deepagent_models::transport::EventSink,
     ) -> Result<()> {
-        self.0.fetch_add(1, Ordering::SeqCst);
-        super::tests::chat_transport().stream(request, sink).await
+        panic!("session lifecycle fixture must use SDK HTTP, never legacy stream")
     }
 }
 
@@ -59,7 +66,7 @@ async fn h107_explicit_end_is_once_and_future_turns_are_read_only() {
     let (db, settings, dir) = super::tests::seeded().await;
     let marker = dir.path().join("ends.txt");
     configure_end(&settings, &marker);
-    let transport = Arc::new(CountTransport(AtomicUsize::new(0)));
+    let transport = Arc::new(CountTransport::default());
     let chat = ChatService::new(db.clone(), settings, transport.clone(), dir.path());
     let id = chat.run("hello", |_| {}, |_| {}).await.unwrap();
     let fork_sequence = EventStore::new(&db)
@@ -198,7 +205,7 @@ async fn h107_fork_of_ended_history_starts_a_fresh_independent_lifecycle() {
     let (db, settings, dir) = super::tests::seeded().await;
     let marker = dir.path().join("ends.txt");
     configure_end(&settings, &marker);
-    let transport = Arc::new(CountTransport(AtomicUsize::new(0)));
+    let transport = Arc::new(CountTransport::default());
     let chat = ChatService::new(db.clone(), settings, transport.clone(), dir.path());
     let id = Session::create(&db, &SystemClock, None)
         .unwrap()
@@ -252,7 +259,7 @@ async fn h107_host_drop_and_reopen_do_not_end_a_persistent_conversation() {
     let (db, settings, dir) = super::tests::seeded().await;
     let marker = dir.path().join("ends.txt");
     configure_end(&settings, &marker);
-    let transport = Arc::new(CountTransport(AtomicUsize::new(0)));
+    let transport = Arc::new(CountTransport::default());
     let chat = ChatService::new(db.clone(), settings.clone(), transport.clone(), dir.path());
     let id = chat.run("hello", |_| {}, |_| {}).await.unwrap();
     drop(chat);
@@ -337,7 +344,7 @@ async fn h107_normal_turn_failure_and_cancellation_never_end_the_session() {
 #[tokio::test]
 async fn h107_busy_session_refuses_end_before_any_new_admission() {
     let (db, settings, dir) = super::tests::seeded().await;
-    let transport = Arc::new(CountTransport(AtomicUsize::new(0)));
+    let transport = Arc::new(CountTransport::default());
     let chat = ChatService::new(db.clone(), settings, transport.clone(), dir.path());
     let id = Session::create(&db, &SystemClock, None)
         .unwrap()
@@ -358,7 +365,7 @@ async fn h107_cancelled_end_intent_stays_read_only_until_explicit_retry() {
     let (db, settings, dir) = super::tests::seeded().await;
     let marker = dir.path().join("ends.txt");
     configure_end(&settings, &marker);
-    let transport = Arc::new(CountTransport(AtomicUsize::new(0)));
+    let transport = Arc::new(CountTransport::default());
     let chat = ChatService::new(db.clone(), settings, transport.clone(), dir.path());
     let id = Session::create(&db, &SystemClock, None)
         .unwrap()
@@ -400,7 +407,7 @@ async fn h107_failed_observational_hook_is_not_replayed_by_repeated_end() {
         "type":"command","shell":"powershell","timeout":5,
         "command":format!("[System.IO.File]::AppendAllText('{path}', 'effect' + [Environment]::NewLine); exit 17")
     }]}]}}).to_string()).unwrap();
-    let transport = Arc::new(CountTransport(AtomicUsize::new(0)));
+    let transport = Arc::new(CountTransport::default());
     let chat = ChatService::new(db.clone(), settings, transport.clone(), dir.path());
     let id = Session::create(&db, &SystemClock, None)
         .unwrap()
@@ -434,7 +441,7 @@ async fn h107_failed_observational_hook_is_not_replayed_by_repeated_end() {
 async fn h107_command_end_needs_no_login_and_uses_admitted_control() {
     let dir = tempfile::tempdir().unwrap();
     let db = Arc::new(Database::open(dir.path().join("end.sqlite")).unwrap());
-    let transport = Arc::new(CountTransport(AtomicUsize::new(0)));
+    let transport = Arc::new(CountTransport::default());
     let settings = Arc::new(SettingsService::new(
         db.clone(),
         super::tests::discovery_transport(),

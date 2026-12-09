@@ -310,39 +310,49 @@ fn a_live_run_observes_another_connections_committed_spend_before_its_next_call(
 }
 
 struct SummaryTransport {
-    calls: AtomicUsize,
+    calls: Arc<AtomicUsize>,
     overflow_first: bool,
 }
 
 #[async_trait::async_trait]
 impl deepagent_models::HttpTransport for SummaryTransport {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let calls = self.calls.clone();
+        let overflow_first = self.overflow_first;
+        crate::sdk_http_fixture::routed(
+            move |_| {
+                let index = calls.fetch_add(1, Ordering::AcqRel);
+                let mut events = crate::responses_fixture::completed(
+                    &format!("summary-{index}"),
+                    "flash",
+                    crate::responses_fixture::text("summary", r#"{"goal":"g","completed":["ok"]}"#),
+                    json!({"input_tokens":1000,"output_tokens":100,"total_tokens":1100,
+                        "input_tokens_details":{"cached_tokens":800}}),
+                );
+                if overflow_first && index == 0 {
+                    // Measured failure is a failed terminal, not an error
+                    // returned after an already completed SDK response.
+                    let terminal = events.last_mut().unwrap();
+                    let mut failed: serde_json::Value = serde_json::from_str(terminal).unwrap();
+                    failed["type"] = json!("response.failed");
+                    failed["response"]["status"] = json!("failed");
+                    failed["response"]["error"] = json!({
+                        "code":"context_length_exceeded", "message":"controlled summary overflow"
+                    });
+                    *terminal = failed.to_string();
+                }
+                events
+            },
+            |_| {},
+        )
+    }
+
     async fn stream(
         &self,
         _request: deepagent_models::TransportRequest,
-        sink: &mut dyn deepagent_models::transport::EventSink,
+        _: &mut dyn deepagent_models::transport::EventSink,
     ) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
-        let index = self.calls.fetch_add(1, Ordering::AcqRel);
-        for event in crate::responses_fixture::completed(
-            &format!("summary-{index}"),
-            "flash",
-            crate::responses_fixture::text("summary", r#"{"goal":"g","completed":["ok"]}"#),
-            json!({"input_tokens":1000,"output_tokens":100,"total_tokens":1100,
-                "input_tokens_details":{"cached_tokens":800}}),
-        ) {
-            if sink.on_event(&event)? {
-                break;
-            }
-        }
-        if self.overflow_first && index == 0 {
-            return Err(CoreError::provider(
-                Some(413),
-                Some("context_length_exceeded".into()),
-                "controlled summary overflow",
-            ));
-        }
-        Ok(())
+        panic!("compaction budget fixture must use SDK HTTP, never legacy stream")
     }
 }
 
@@ -357,7 +367,7 @@ async fn paid_compaction_is_committed_before_the_parent_next_request() {
     })
     .unwrap();
     let transport = Arc::new(SummaryTransport {
-        calls: AtomicUsize::new(0),
+        calls: Arc::new(AtomicUsize::new(0)),
         overflow_first: false,
     });
     let compactor = deepagent_context::ModelCompactor::new(
@@ -399,7 +409,7 @@ async fn measured_summary_overflow_cannot_bypass_the_gate_on_its_ptl_retry() {
             .unwrap();
         }
         let transport = Arc::new(SummaryTransport {
-            calls: AtomicUsize::new(0),
+            calls: Arc::new(AtomicUsize::new(0)),
             overflow_first: true,
         });
         let compactor = deepagent_context::ModelCompactor::new(
