@@ -7,7 +7,7 @@ import { SshHostTrustManager } from "../remote/SshHostTrustManager";
 import { useSshConnectionConfirmation } from "../remote/SshHostKeyPrompt";
 import { Button } from "../shadcn/button";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { message } from "../message";
 
@@ -81,7 +81,7 @@ export function normalizeSshError(
   return cleaned || t("settings.connections.errors.generic");
 }
 
-export function ConnectionsSettings() {
+export function ConnectionsSettings({ openSshCreateRequest = 0 }: { openSshCreateRequest?: number }) {
   const { t } = useTranslation();
   const [connections, setConnections] = useState<SshConnection[]>([]);
   const confirmation = useSshConnectionConfirmation();
@@ -91,6 +91,7 @@ export function ConnectionsSettings() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<SshConnectionForm>(emptyForm);
   const [testingId, setTestingId] = useState<string | null>(null);
+  const lastOpenCreateRequest = useRef(0);
 
   const load = () => {
     sshListConnections().then(setConnections).catch(() => setConnections([]));
@@ -105,6 +106,12 @@ export function ConnectionsSettings() {
     setForm(value);
     setIsModalOpen(true);
   };
+
+  useEffect(() => {
+    if (openSshCreateRequest === 0 || lastOpenCreateRequest.current === openSshCreateRequest) return;
+    lastOpenCreateRequest.current = openSshCreateRequest;
+    openCreate();
+  }, [openSshCreateRequest]);
 
   const openEdit = (conn: SshConnection) => {
     setEditingId(conn.id);

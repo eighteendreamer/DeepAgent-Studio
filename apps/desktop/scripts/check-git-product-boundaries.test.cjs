@@ -12,10 +12,10 @@ test('settings contain preferences; repository delivery belongs to the Git workb
   assert.match(read('components/settings/GitSettings.tsx'), /GitIdentitySettings/);
 });
 
-test('new project and open folder use separate actions', () => {
+test('new project opens its form directly from the sidebar action', () => {
   const sidebar = read('components/Sidebar.tsx');
-  assert.match(sidebar, /onSelect=\{\(\) => onCreateProject\(\)\}/);
-  assert.match(sidebar, /onSelect=\{\(\) => onAddProject\(\)\}/);
+  assert.match(sidebar, /onClick=\{\(\) => \{\s*setIsMoreMenuOpen\(false\);\s*onCreateProject\(\);/);
+  assert.doesNotMatch(sidebar, /onAddProject:\s*\(\)\s*=>\s*void/);
 });
 
 test('Git preference cache is backed by desktop persistence', () => {

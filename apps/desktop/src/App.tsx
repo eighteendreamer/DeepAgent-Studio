@@ -2940,6 +2940,7 @@ export function App() {
 
   // Settings State
   const [activeSettingsCategory, setActiveSettingsCategory] = useState(DEFAULT_SETTINGS_CATEGORY);
+  const [openSshCreateRequest, setOpenSshCreateRequest] = useState(0);
 
   // Remote Connection State
   const [remoteConnection, setRemoteConnection] = useState<SshConnection | null>(null);
@@ -3025,8 +3026,14 @@ export function App() {
         onClose={() => setCreateProjectOpen(false)}
         onAddExisting={onAddExistingProject}
         onManageRemote={connectionId => {
-          setRemoteConnectRequestId(connectionId ?? null);
-          navigateFromRail("remote");
+          if (connectionId) {
+            setRemoteConnectRequestId(connectionId);
+            navigateFromRail("remote");
+          } else {
+            setActiveSettingsCategory("connections");
+            setOpenSshCreateRequest(request => request + 1);
+            navigateFromRail("settings");
+          }
         }}
       />
       <DictationStatus />
@@ -3248,7 +3255,13 @@ export function App() {
             {view === "operations" && <div key={viewFrameKey} data-surface="operations" className="view-frame"><WorkspacePlaceholder title="运维面板" showTitle={false} /></div>}
             {(view === "settings" || visitedViews.includes("settings")) && (
               <div key="settings" data-surface="settings" hidden={view !== "settings"} className={view === "settings" ? "view-frame" : "hidden"}>
-                <SettingsView activeCategoryId={activeSettingsCategory} visible={view === "settings"} onCreatePet={openPetDraft} onConfigureComputer={configureComputerSettings} />
+                <SettingsView
+                  activeCategoryId={activeSettingsCategory}
+                  visible={view === "settings"}
+                  onCreatePet={openPetDraft}
+                  onConfigureComputer={configureComputerSettings}
+                  openSshCreateRequest={openSshCreateRequest}
+                />
               </div>
             )}
           </Suspense>

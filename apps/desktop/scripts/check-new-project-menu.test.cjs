@@ -26,6 +26,12 @@ test("new-project flow uses a compact source-folder form with local and remote c
   const remoteSidebar = fs.readFileSync(path.join(root, "components/remote/RemoteSidebar.tsx"), "utf8");
   assert.match(remoteSidebar, /connection\.id === connectRequestId/);
   assert.match(remoteSidebar, /void handleSelect\(requested\)/);
+  const app = fs.readFileSync(path.join(root, "App.tsx"), "utf8");
+  assert.match(app, /setActiveSettingsCategory\("connections"\)/);
+  assert.match(app, /setOpenSshCreateRequest\(request => request \+ 1\)/);
+  const settings = fs.readFileSync(path.join(root, "components/settings/ConnectionsSettings.tsx"), "utf8");
+  assert.match(settings, /openSshCreateRequest/);
+  assert.match(settings, /openCreate\(\)/);
   for (const locale of [zh.sidebar, en.sidebar]) assert.ok(locale.newProject);
 });
 

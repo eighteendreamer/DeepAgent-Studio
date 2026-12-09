@@ -22,9 +22,10 @@ async function main() {
     import { GitPushPanel } from '/src/components/git/GitPushPanel';
     i18n.changeLanguage('zh');
     function Fixture() {
-      const [pane, setPane] = useState('general'); window.__setPane = setPane;
+      const [pane, setPane] = useState('general'); const [openSshCreateRequest, setOpenSshCreateRequest] = useState(0);
+      window.__setPane = setPane; window.__openSshCreate = () => setOpenSshCreateRequest(value => value + 1);
       return <ThemeProvider><main className="settings-section" style={{ padding: 40, maxWidth: 1100, margin: '0 auto' }}>
-        {pane === 'general' ? <><DictationSettingsSection /><NotificationSettingsSection /></> : pane === 'git' ? <GitSettings /> : pane === 'connections' ? <ConnectionsSettings /> : pane === 'push' ? <div style={{height: 700}}><GitPushPanel projectPath="D:/fixture/repo" /></div> : <div style={{height: 700}}><GitChangesPanel projectPath="D:/fixture/repo" changes={{project_path:'D:/fixture/repo',repo_root:'D:/fixture/repo',is_repo:true,additions:1,deletions:0,files:[{path:'src/settings.ts',old_path:null,status:'M ',category:'staged',additions:1,deletions:0,line_stats_available:true}]}} /></div>}
+        {pane === 'general' ? <><DictationSettingsSection /><NotificationSettingsSection /></> : pane === 'git' ? <GitSettings /> : pane === 'connections' ? <ConnectionsSettings openSshCreateRequest={openSshCreateRequest} /> : pane === 'push' ? <div style={{height: 700}}><GitPushPanel projectPath="D:/fixture/repo" /></div> : <div style={{height: 700}}><GitChangesPanel projectPath="D:/fixture/repo" changes={{project_path:'D:/fixture/repo',repo_root:'D:/fixture/repo',is_repo:true,additions:1,deletions:0,files:[{path:'src/settings.ts',old_path:null,status:'M ',category:'staged',additions:1,deletions:0,line_stats_available:true}]}} /></div>}
       </main></ThemeProvider>;
     }
     createRoot(document.getElementById('root')!).render(<Fixture />);
@@ -137,6 +138,11 @@ async function main() {
     assert.equal(await page.getByRole("dialog").count(), 0);
     await page.evaluate(() => window.__setPane("connections"));
     await page.getByText("测试连接", { exact: true }).waitFor();
+    await page.evaluate(() => window.__openSshCreate());
+    const sshCreateDialog = page.getByRole("dialog", { name: "新建 SSH 连接" });
+    await sshCreateDialog.waitFor();
+    await sshCreateDialog.getByRole("button", { name: "取消", exact: true }).click();
+    assert.equal(await page.getByRole("dialog").count(), 0, "settings route opens and closes the existing SSH create form");
     const trust = page.getByRole("button", { name: "主机信任", exact: true });
     const testButton = page.getByRole("button", { name: "测试", exact: true });
     const trustBounds = await trust.boundingBox(), testBounds = await testButton.boundingBox();
