@@ -1494,6 +1494,8 @@ mod tests {
             deepagent_models::ModelConfig::deepseek("sk-synthetic-test-key"),
         ));
         let extractor = SessionMemoryExtractor::new(db.clone(), client, "deepseek-chat");
+        let preparation_started = std::time::Instant::now();
+        let preparation = crate::preparation_clock::hold_preparation_clock("edited session note");
         let task = tokio::spawn(async move {
             extractor
                 .run_if_due(session, &history, &events, 100_000, false)
@@ -1504,7 +1506,16 @@ mod tests {
             transport.entered.notified(),
         )
         .await
-        .expect("pass reached completion after editing the real note");
+        .unwrap_or_else(|error| panic!("pass reached completion after editing the real note: {error}; mode={mode}, sdk_calls={}, elapsed_ms={}",
+            transport.calls.load(std::sync::atomic::Ordering::SeqCst), preparation_started.elapsed().as_millis()));
+        eprintln!(
+            "extraction_boundary mode={mode} elapsed_ms={}",
+            preparation_started.elapsed().as_millis()
+        );
+        crate::preparation_clock::release_preparation_clock(preparation).await;
+        // Preparation is wall-clock work, outside the lifecycle assertion.
+        // From the real edit boundary onwards use the original real-time budget.
+        tokio::time::resume();
         let store = SessionMemoryStore::new(db.clone());
         assert!(
             !store.memory_path(session).exists(),
@@ -1573,17 +1584,17 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn extraction_holds_control_gate_through_real_edit_and_publication() {
         check_extraction_control_gate("success").await;
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn aborted_extraction_releases_control_and_cannot_poison_next_branch() {
         check_extraction_control_gate("abort").await;
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn failed_extraction_releases_control_and_cannot_poison_next_branch() {
         check_extraction_control_gate("failure").await;
     }

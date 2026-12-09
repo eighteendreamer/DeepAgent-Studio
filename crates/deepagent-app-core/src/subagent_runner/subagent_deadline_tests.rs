@@ -173,6 +173,8 @@ async fn run_deadline(
         isolation,
         background,
     };
+    let started = std::time::Instant::now();
+    let preparation = crate::preparation_clock::hold_preparation_clock("child lifecycle boundary");
     let (terminal, ()) = tokio::time::timeout(Duration::from_secs(6), async {
         tokio::join!(
             kernel.start(RunRequest::new(&mut session, task, &mut agent)),
@@ -180,11 +182,18 @@ async fn run_deadline(
                 tokio::time::timeout(Duration::from_secs(3), wait.entered.notified())
                     .await
                     .expect("the actual child must reach the selected boundary before termination");
+                eprintln!("child_deadline_boundary elapsed_ms={}", started.elapsed().as_millis());
+                crate::preparation_clock::release_preparation_clock(preparation).await;
+                tokio::time::advance(Duration::from_secs(1)).await;
             }
         )
     })
     .await
-    .expect("kernel must stop within its execution budget plus cleanup grace");
+    .unwrap_or_else(|error| panic!("kernel must stop within its execution budget plus cleanup grace: {error}; elapsed_ms={}, active_waits={}", started.elapsed().as_millis(), wait.active.load(Ordering::SeqCst)));
+    eprintln!(
+        "child_deadline_terminal elapsed_ms={}",
+        started.elapsed().as_millis()
+    );
     let terminal = terminal.unwrap();
     assert_eq!(terminal.kind, TerminalKind::BudgetExceeded);
     assert!(control.is_cancelled());
@@ -243,7 +252,7 @@ fn assert_child_finalized(db: &Database) -> String {
     child.id.clone()
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn h45_deadline_finalizes_child_during_tool_and_approval() {
     for boundary in ["tool", "uncooperative_tool", "approval"] {
         let dir = tempfile::tempdir().unwrap();
@@ -316,7 +325,7 @@ async fn h45_deadline_finalizes_child_during_tool_and_approval() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn h45_forced_drop_finalizes_child_during_preparation_and_stop_hook() {
     for point in [
         HookPoint::SubagentStart,
@@ -401,7 +410,7 @@ async fn h45_deadline_does_not_cancel_independent_background_child() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn h45_forced_drop_retains_real_worktree_for_existing_cleanup() {
     fn git(root: &Path, args: &[&str]) -> String {
         let mut command = std::process::Command::new("git");
