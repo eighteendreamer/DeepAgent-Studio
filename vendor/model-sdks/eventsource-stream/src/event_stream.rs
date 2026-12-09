@@ -42,7 +42,7 @@ impl EventBuilder {
     ///
     /// -> Otherwise
     ///    The field is ignored.
-    fn add(&mut self, line: RawEventLine) {
+    fn add(&mut self, line: RawEventLine<'_>) {
         match line {
             RawEventLine::Field(field, val) => {
                 let val = val.unwrap_or("");
@@ -67,7 +67,7 @@ impl EventBuilder {
                     _ => {}
                 }
             }
-            RawEventLine::Comment(_) => {}
+            RawEventLine::Comment => {}
             RawEventLine::Empty => self.is_complete = true,
         }
     }
@@ -75,23 +75,23 @@ impl EventBuilder {
     /// From the HTML spec
     ///
     /// 1. Set the last event ID string of the event source to the value of the last event ID
-    /// buffer. The buffer does not get reset, so the last event ID string of the event source
-    /// remains set to this value until the next time it is set by the server.
+    ///    buffer. The buffer does not get reset, so the last event ID string of the event source
+    ///    remains set to this value until the next time it is set by the server.
     /// 2. If the data buffer is an empty string, set the data buffer and the event type buffer
-    /// to the empty string and return.
+    ///    to the empty string and return.
     /// 3. If the data buffer's last character is a U+000A LINE FEED (LF) character, then remove
-    /// the last character from the data buffer.
+    ///    the last character from the data buffer.
     /// 4. Let event be the result of creating an event using MessageEvent, in the relevant Realm
-    /// of the EventSource object.
+    ///    of the EventSource object.
     /// 5. Initialize event's type attribute to message, its data attribute to data, its origin
-    /// attribute to the serialization of the origin of the event stream's final URL (i.e., the
-    /// URL after redirects), and its lastEventId attribute to the last event ID string of the
-    /// event source.
+    ///    attribute to the serialization of the origin of the event stream's final URL (i.e., the
+    ///    URL after redirects), and its lastEventId attribute to the last event ID string of the
+    ///    event source.
     /// 6. If the event type buffer has a value other than the empty string, change the type of
-    /// the newly created event to equal the value of the event type buffer.
+    ///    the newly created event to equal the value of the event type buffer.
     /// 7. Set the data buffer and the event type buffer to the empty string.
     /// 8. Queue a task which, if the readyState attribute is set to a value other than CLOSED,
-    /// dispatches the newly created event at the EventSource object.
+    ///    dispatches the newly created event at the EventSource object.
     fn dispatch(&mut self) -> Option<Event> {
         let builder = core::mem::take(self);
         let mut event = builder.event;
@@ -110,6 +110,44 @@ impl EventBuilder {
         }
 
         Some(event)
+    }
+}
+
+#[cfg(test)]
+mod comment_tests {
+    use super::*;
+
+    #[test]
+    fn comments_are_consumed_without_dispatching_or_changing_event_data() {
+        for ending in ["\n", "\r", "\r\n"] {
+            let input = [
+                "data: first",
+                ": heartbeat 中文",
+                ":",
+                "data: second",
+                "",
+                "data: pending",
+            ]
+            .join(ending);
+            let mut remaining = input.as_str();
+            let mut builder = EventBuilder::default();
+            while !builder.is_complete {
+                let (rest, parsed) = line(remaining).unwrap();
+                builder.add(parsed);
+                if rest != "data: pending" {
+                    assert!(!builder.is_complete, "comments must not dispatch an event");
+                }
+                remaining = rest;
+            }
+            assert!(builder.is_complete);
+            assert_eq!(remaining, "data: pending");
+            assert_eq!(builder.dispatch().unwrap().data, "first\nsecond");
+        }
+    }
+
+    #[test]
+    fn incomplete_comment_waits_for_its_line_ending() {
+        assert!(matches!(line(": heartbeat"), Err(nom::Err::Incomplete(_))));
     }
 }
 
