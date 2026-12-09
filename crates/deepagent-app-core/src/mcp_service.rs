@@ -501,9 +501,7 @@ impl McpService {
     }
 
     fn save_state(&self, state: &McpState) -> Result<()> {
-        let store = DocumentStore::new(&self.db);
-        let body = serde_json::to_string(state)?;
-        store.put(MCP_COLLECTION, MCP_ID, &body, None, SystemClock.now())
+        self.persist_user_state(state)
     }
 
     fn user_entries(state: &McpState) -> Vec<EffectiveMcpServer> {

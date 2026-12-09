@@ -109,6 +109,7 @@ pub(crate) fn runtime_snapshot(
 )> {
     let (registry, configs, generation) = mcp.ready_runtime_snapshot()?;
     let mut ready = (*registry).clone();
+    ready.retain_servers(|name| configs.contains_key(name));
     if let Some(plugins) = plugins {
         let mut plugins = (*plugins).clone();
         let user_names = ready.server_names();

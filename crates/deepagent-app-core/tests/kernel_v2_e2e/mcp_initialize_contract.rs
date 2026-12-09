@@ -161,7 +161,13 @@ async fn observe(mode: &'static str) -> Observation {
         loop {
             let statuses = mcp.connection_status().await.unwrap();
             assert_eq!(statuses.len(), 1);
-            if statuses[0].status != "preparing" {
+            let status_is_terminal = statuses[0].status != "preparing";
+            let valid_tool_is_published = mode != "valid"
+                || mcp
+                    .ready_registry()
+                    .find_tool("mcp__initialize_audit__inspect")
+                    .is_some();
+            if status_is_terminal && valid_tool_is_published {
                 break statuses.into_iter().next().unwrap();
             }
             tokio::time::sleep(Duration::from_millis(5)).await;

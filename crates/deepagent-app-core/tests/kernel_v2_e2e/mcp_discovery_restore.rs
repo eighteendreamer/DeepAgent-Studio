@@ -335,6 +335,10 @@ async fn check_prepared_mcp_config_generation(environment_only: bool) {
         .await
         .unwrap();
     mcp.set_enabled("discovery_audit", false).unwrap();
+    assert!(
+        mcp.ready_registry().find_tool(INSPECT).is_none(),
+        "disable must withdraw host capabilities before background preparation"
+    );
     mcp.start_preparation();
     let disabled = chat
         .admit_prepared_run("h219-mcp-disabled", &session, overrides())

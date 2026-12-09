@@ -79,6 +79,90 @@ impl Default for McpPreparation {
 }
 
 impl McpService {
+    /// Persist configuration and withdraw changed capabilities before returning.
+    /// Serialize with host preparation so an older job cannot republish them.
+    /// Already-admitted runs retain their own frozen client Arcs.
+    pub(super) fn persist_user_state(&self, state: &McpState) -> Result<()> {
+        let mut active = self
+            .preparation
+            .active_fingerprint
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let previous = self.load_state()?;
+        let changed = previous
+            .config
+            .servers
+            .keys()
+            .chain(state.config.servers.keys())
+            .filter(|name| {
+                previous.config.servers.get(*name) != state.config.servers.get(*name)
+                    || previous.enabled.get(*name).copied().unwrap_or(true)
+                        != state.enabled.get(*name).copied().unwrap_or(true)
+            })
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        let body = serde_json::to_string(state)?;
+        DocumentStore::new(&self.db).put(MCP_COLLECTION, MCP_ID, &body, None, SystemClock.now())?;
+        if changed.is_empty() {
+            return Ok(());
+        }
+        // Invalidate the host view even when a plugin still owns its slot.
+        // Cancelling this waiter never retires that shared server instance.
+        self.preparation.generation.fetch_add(1, Ordering::AcqRel);
+        self.preparation
+            .cancelled
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .cancel();
+        let mut enabled_names = state
+            .config
+            .servers
+            .keys()
+            .filter(|name| state.enabled.get(*name).copied().unwrap_or(true))
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        // Bundled servers are also host-owned. A user-config edit must not
+        // retire their in-flight startup or read their payload configuration.
+        if let Some(host) = self
+            .preparation
+            .owners
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get("host")
+        {
+            enabled_names.extend(
+                host.iter()
+                    .filter(|name| {
+                        !previous.config.servers.contains_key(*name)
+                            && !state.config.servers.contains_key(*name)
+                    })
+                    .cloned(),
+            );
+        }
+        // Reconcile the synchronous host owner now. A plugin sharing a running
+        // server keeps its slot; host run snapshots independently filter through
+        // enabled config below. Unowned servers retire at this boundary.
+        self.reconcile_owner_now("host", enabled_names);
+        let mut fingerprints = self
+            .preparation
+            .ready_fingerprints
+            .write()
+            .unwrap_or_else(|p| p.into_inner());
+        *active = None;
+        let mut ready = (*self.live_ready_registry()).clone();
+        ready.retain_servers(|name| !changed.contains(name));
+        fingerprints
+            .configs
+            .retain(|name, _| !changed.contains(name));
+        fingerprints.advance();
+        *self
+            .preparation
+            .ready
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = Arc::new(ready);
+        Ok(())
+    }
+
     async fn refresh_builtin_payload_after_change(self: &Arc<Self>) {
         let user_names = match self.load_state() {
             Ok(state) => state
@@ -171,6 +255,15 @@ impl McpService {
 
     pub fn ready_registry(&self) -> Arc<McpRegistry> {
         Arc::new(self.live_ready_registry().catalog_snapshot())
+    }
+
+    fn preparation_is_current(&self, name: &str, fingerprint: &str) -> bool {
+        self.preparation
+            .slots
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(name)
+            .is_some_and(|slot| slot.matches(fingerprint))
     }
 
     fn live_ready_registry(&self) -> Arc<McpRegistry> {
@@ -720,11 +813,21 @@ impl McpService {
                 });
             }
             while let Some(result) = jobs.next().await {
+                // Configuration persistence and publication must be atomic
+                // with respect to each other, including shared plugin slots.
+                let _active = service
+                    .preparation
+                    .active_fingerprint
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner());
                 if service.preparation.generation.load(Ordering::Acquire) != generation {
                     return;
                 }
                 match result {
                     Ok((name, fingerprint, registry)) => {
+                        if !service.preparation_is_current(&name, &fingerprint) {
+                            continue;
+                        }
                         if ready.server_names().iter().any(|server| server == &name) {
                             continue;
                         }
@@ -779,6 +882,53 @@ mod tests {
             url: None,
             headers: BTreeMap::new(),
         }
+    }
+
+    #[test]
+    fn config_update_preserves_unrelated_bundled_and_plugin_owners() {
+        let service = McpService::new(Arc::new(Database::open_in_memory().unwrap()));
+        let config = missing_stdio_config();
+        service
+            .upsert(McpServerDto::from_config("user", &config, true))
+            .unwrap();
+        service.reconcile_owner_now("host", BTreeSet::from(["user".into(), "bundled".into()]));
+        service.reconcile_owner_now("plugin:test", BTreeSet::from(["user".into()]));
+        let generation = service.preparation.generation.load(Ordering::Acquire);
+        let cancelled = deepagent_runtime::CancellationTree::new();
+        *service.preparation.cancelled.lock().unwrap() = cancelled.clone();
+        service.save_state(&service.load_state().unwrap()).unwrap();
+        assert_eq!(
+            service.preparation.generation.load(Ordering::Acquire),
+            generation
+        );
+        assert!(
+            !cancelled.is_cancelled(),
+            "unchanged config preserves host preparation"
+        );
+        service.set_enabled("user", false).unwrap();
+        assert_ne!(
+            service.preparation.generation.load(Ordering::Acquire),
+            generation
+        );
+        assert!(
+            cancelled.is_cancelled(),
+            "old host view cannot publish a plugin-owned slot"
+        );
+        let owners = service.preparation.owners.lock().unwrap();
+        assert_eq!(
+            owners.get("host"),
+            Some(&BTreeSet::from(["bundled".into()]))
+        );
+        assert_eq!(
+            owners.get("plugin:test"),
+            Some(&BTreeSet::from(["user".into()]))
+        );
+        drop(owners);
+        service.remove("user").unwrap();
+        assert_eq!(
+            service.preparation.owners.lock().unwrap().get("host"),
+            Some(&BTreeSet::from(["bundled".into()]))
+        );
     }
 
     #[tokio::test]
