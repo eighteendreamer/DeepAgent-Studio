@@ -52,6 +52,49 @@ async fn exec_drains_output_after_status_and_preserves_errors() {
 }
 
 #[tokio::test]
+async fn p5_ssh_exec_capture_baseline_returns_complete_large_channel_output() {
+    // Real loopback SSH channels, not a mocked SshCommandOutput. This is a
+    // characterization of the current unbounded collector, not a memory pass.
+    let server = SshServer::start("127.0.0.1").await;
+    let data = tempfile::tempdir().unwrap();
+    let trust = data.path().join("known_hosts");
+    server.write_trust(&trust);
+    let text = format!("HEAD{}TAIL", "x".repeat(2 * 1024 * 1024));
+    server.counts.exec_replies.write().unwrap().push((
+        "p5-large-output".into(),
+        0,
+        text.clone(),
+        "尾部诊断".into(),
+    ));
+    let service = SshService::new(data.path().to_path_buf());
+    let connection = server.create(&service, Some(&trust)).await;
+    let handle = tokio::time::timeout(Duration::from_secs(10), service.connect(&connection.id))
+        .await
+        .unwrap()
+        .unwrap();
+    let result = tokio::time::timeout(
+        Duration::from_secs(10),
+        service.exec(&handle, "p5-large-output"),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    service.disconnect(&connection.id).await.unwrap();
+    assert_eq!(result.stdout, text);
+    assert_eq!(result.stderr, "尾部诊断");
+    assert_eq!(result.exit_code, 0);
+    eprintln!(
+        "p5_ssh_exec_capture returned_bytes={} bounded_64k={}",
+        result.stdout.len(),
+        result.stdout.len() <= 64 * 1024
+    );
+    assert!(
+        result.stdout.len() > 64 * 1024,
+        "baseline changed: re-evaluate collector"
+    );
+}
+
+#[tokio::test]
 async fn rejected_exec_is_closed_without_disconnecting_other_channels() {
     bounded(async {
         let server = SshServer::start("127.0.0.1").await;

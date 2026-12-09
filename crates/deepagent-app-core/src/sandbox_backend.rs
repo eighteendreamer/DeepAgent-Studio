@@ -909,16 +909,7 @@ async fn launch_windows_sandbox(
             ));
         }
         if done.is_file() {
-            let stdout = std::fs::read_to_string(output_dir.join("stdout.txt")).unwrap_or_default();
-            let stderr = std::fs::read_to_string(output_dir.join("stderr.txt")).unwrap_or_default();
-            let exit_code = std::fs::read_to_string(output_dir.join("exit_code.txt"))
-                .ok()
-                .and_then(|value| value.trim().parse::<i32>().ok());
-            return Ok(CommandOutcome {
-                exit_code,
-                stdout,
-                stderr,
-            });
+            return Ok(read_windows_sandbox_output(output_dir));
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(CoreError::other(
@@ -929,10 +920,47 @@ async fn launch_windows_sandbox(
     }
 }
 
+fn read_windows_sandbox_output(output_dir: &Path) -> CommandOutcome {
+    let stdout = std::fs::read_to_string(output_dir.join("stdout.txt")).unwrap_or_default();
+    let stderr = std::fs::read_to_string(output_dir.join("stderr.txt")).unwrap_or_default();
+    let exit_code = std::fs::read_to_string(output_dir.join("exit_code.txt"))
+        .ok()
+        .and_then(|value| value.trim().parse::<i32>().ok());
+    CommandOutcome {
+        exit_code,
+        stdout,
+        stderr,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use deepagent_builtins::bash_tool::CommandShell;
+
+    #[test]
+    fn p5_windows_sandbox_capture_baseline_returns_entire_file() {
+        // Characterize the existing collector without launching a VM. WSB
+        // MemoryInMB governs the guest; it does not bound these host strings.
+        let root = tempfile::tempdir().unwrap();
+        let text = format!("HEAD{}TAIL", "x".repeat(2 * 1024 * 1024));
+        std::fs::write(root.path().join("stdout.txt"), &text).unwrap();
+        std::fs::write(root.path().join("stderr.txt"), "诊断").unwrap();
+        std::fs::write(root.path().join("exit_code.txt"), "7").unwrap();
+        let result = read_windows_sandbox_output(root.path());
+        assert_eq!(result.stdout, text);
+        assert_eq!(result.stderr, "诊断");
+        assert_eq!(result.exit_code, Some(7));
+        eprintln!(
+            "p5_windows_sandbox_capture returned_bytes={} bounded_64k={}",
+            result.stdout.len(),
+            result.stdout.len() <= 64 * 1024
+        );
+        assert!(
+            result.stdout.len() > 64 * 1024,
+            "baseline changed: re-evaluate collector"
+        );
+    }
 
     #[test]
     fn backend_profile_parses_stable_labels() {

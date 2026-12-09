@@ -741,6 +741,39 @@ mod tests {
     }
 
     #[test]
+    fn p5_sandboxie_capture_baseline_returns_entire_utf8_and_utf16_files() {
+        let root = tempfile::tempdir().unwrap();
+        let text = format!("HEAD{}TAIL", "x".repeat(2 * 1024 * 1024));
+        for utf16 in [false, true] {
+            let path = root
+                .path()
+                .join(if utf16 { "utf16.out" } else { "utf8.out" });
+            if utf16 {
+                use std::io::Write;
+                let mut file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+                file.write_all(&[0xff, 0xfe]).unwrap();
+                for unit in text.encode_utf16() {
+                    file.write_all(&unit.to_le_bytes()).unwrap();
+                }
+                file.flush().unwrap();
+            } else {
+                std::fs::write(&path, &text).unwrap();
+            }
+            let output = read_capture_text(&path).unwrap();
+            assert_eq!(output, text);
+            eprintln!(
+                "p5_sandboxie_capture utf16={utf16} returned_bytes={} bounded_64k={}",
+                output.len(),
+                output.len() <= 64 * 1024
+            );
+            assert!(
+                output.len() > 64 * 1024,
+                "baseline changed: re-evaluate collector"
+            );
+        }
+    }
+
+    #[test]
     fn collect_reads_and_deletes_from_the_working_directory() {
         let dir = std::env::temp_dir().join(format!("da-collect-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
