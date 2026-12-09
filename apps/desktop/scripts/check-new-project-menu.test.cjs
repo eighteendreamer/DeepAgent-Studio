@@ -14,11 +14,9 @@ test("new-project flow uses a compact source-folder form with local and remote c
   assert.match(dialog, /<DialogContent[^>]*className="max-w-\[520px\]/);
   assert.match(dialog, /在此电脑上创建工作区/);
   assert.match(dialog, /工作区位置/);
-  assert.match(dialog, /const workspacePath = folder/);
-  assert.match(dialog, /将新建项目文件夹/);
+  assert.doesNotMatch(dialog, /workspacePath|默认位置 · 将新建项目文件夹/);
   assert.match(dialog, /defaultProjectParent\(\)/);
   assert.match(dialog, /setFolder\(current => current \|\| value\)/);
-  assert.match(dialog, /folder === defaultFolder \? "默认位置/);
   assert.match(dialog, /disabled=\{locked \|\| !name\.trim\(\)\}/);
   assert.match(dialog, /min-h-\[104px\].*flex-col items-center justify-center/);
   assert.match(dialog, /未连接任何远程主机/);

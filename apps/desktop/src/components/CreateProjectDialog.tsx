@@ -18,7 +18,6 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
 }) {
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
-  const [defaultFolder, setDefaultFolder] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -30,21 +29,14 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
   const pending = useRef(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const locked = busy || picking;
-  const pathSeparator = folder.includes("\\") ? "\\" : "/";
-  const parentPath = folder.replace(/[\\/]+$/, "");
-  const workspacePath = folder
-    ? `${parentPath || pathSeparator}${parentPath ? pathSeparator : ""}${name.trim()}`
-    : "";
-
   useEffect(() => {
     generation.current++;
     if (open) {
-      setName(""); setFolder(""); setDefaultFolder(""); setError(""); setSourceOpen(false);
+      setName(""); setFolder(""); setError(""); setSourceOpen(false);
       const epoch = generation.current;
       void defaultProjectParent()
         .then(value => {
           if (generation.current !== epoch) return;
-          setDefaultFolder(value);
           setFolder(current => current || value);
         })
         .catch(failure => {
@@ -146,20 +138,9 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
           <Button type="button" variant="secondary" size="sm" className="h-8 rounded-full px-2.5 font-normal" disabled={locked}
             onClick={() => void chooseFolder()}>
             <FolderPlus className="size-4" aria-hidden="true" />
-            {picking ? "选择中…" : folder === defaultFolder ? "更改位置" : "选择位置"}
+            {picking ? "选择中…" : "更改位置"}
           </Button>
         </div>
-        {folder && <div className="mt-2 flex min-w-0 items-center gap-2 pl-2 text-xs text-text-secondary">
-          <Folder className="size-3.5 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate" aria-label={workspacePath || folder}>
-            <span className="block text-[10px]">{folder === defaultFolder ? "默认位置 · 将新建项目文件夹" : "将在所选位置下新建项目文件夹"}</span>
-            <span className="block truncate">{workspacePath || folder}</span>
-          </span>
-          {folder !== defaultFolder && <Button type="button" variant="ghost" size="icon" aria-label="恢复默认位置" className="size-7" disabled={locked}
-            onClick={() => setFolder(defaultFolder)}>
-            <X className="size-3.5" aria-hidden="true" />
-          </Button>}
-        </div>}
         {error && <p role="alert" className="mt-2 break-words text-xs text-red-600">{error}</p>}
         <DialogFooter className="mt-5 p-0">
           <Button type="button" variant="ghost" className="text-text-secondary" disabled={locked} onClick={onClose}>取消</Button>
