@@ -43,6 +43,7 @@ import {
   getActiveProject,
   setActiveProject,
   addProject,
+  createProject,
   archiveProjectConversations,
   openProjectInFileManager,
   pickProjectFolder,
@@ -1408,10 +1409,8 @@ export function App() {
       })
       .catch(error => message.error(`打开项目失败：${String(error)}`));
   }, []);
-  const onAddExistingProject = useCallback(async (path: string, name: string) => {
-    // The alias is a display name; adding a folder never renames it on disk.
-    const project = await addProject(path);
-    if (name !== project.name) await renameProject(project.path, name);
+  const onCreateProject = useCallback(async (parent: string, name: string) => {
+    const project = await createProject(parent, name);
     setActiveProjectPath(project.path);
     setProjects(await listProjects());
   }, []);
@@ -3024,7 +3023,7 @@ export function App() {
       <CreateProjectDialog
         open={createProjectOpen}
         onClose={() => setCreateProjectOpen(false)}
-        onAddExisting={onAddExistingProject}
+        onCreate={onCreateProject}
         onManageRemote={connectionId => {
           if (connectionId) {
             setRemoteConnectRequestId(connectionId);
