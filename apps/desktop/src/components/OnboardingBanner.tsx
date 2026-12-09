@@ -11,6 +11,13 @@ export interface OnboardingBannerSlide {
 
 export const ONBOARDING_BANNER_SLIDES: readonly OnboardingBannerSlide[] = [
   {
+    id: "laysoai",
+    image: "/onboarding/laysoai-sponsor.png",
+    tag: "OFFICIAL SPONSOR",
+    title: "LaySoAI",
+    subtitle: "DeepAgent Studio 推荐模型服务商",
+  },
+  {
     id: "workspace",
     image: "/onboarding/banner-1.svg",
     tag: "01",
@@ -59,13 +66,13 @@ export const OnboardingBanner = memo(function OnboardingBanner() {
         showControls={false}
         className="onboarding-banner-stack"
         renderCard={slide => (
-          <figure className="onboarding-banner-card">
+          <figure className={slide.id === "laysoai" ? "onboarding-banner-card onboarding-banner-card-sponsor" : "onboarding-banner-card"}>
             <img src={slide.image} alt={slide.title} draggable={false} />
-            <figcaption className="onboarding-banner-caption">
+            {slide.id !== "laysoai" && <figcaption className="onboarding-banner-caption">
               <span className="onboarding-banner-tag">{slide.tag}</span>
               <h2>{slide.title}</h2>
               <p>{slide.subtitle}</p>
-            </figcaption>
+            </figcaption>}
           </figure>
         )}
         renderControls={({ activeIndex, count, goTo }) => (

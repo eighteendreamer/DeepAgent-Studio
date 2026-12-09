@@ -43,6 +43,7 @@
     "database": "Database Management",
     "operations": "Operations Panel",
     "newProject": "New Project",
+    "newProjectDescription": "Choose how to add a project.",
     "noProjects": "No projects",
     "noChats": "No chats",
     "archiveAll": "Archive all chats",

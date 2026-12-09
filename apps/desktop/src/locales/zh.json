@@ -43,6 +43,7 @@
     "database": "数据库管理",
     "operations": "运维面板",
     "newProject": "新建项目",
+    "newProjectDescription": "选择如何添加项目文件夹。",
     "noProjects": "暂无项目",
     "noChats": "暂无对话",
     "archiveAll": "归档所有聊天",

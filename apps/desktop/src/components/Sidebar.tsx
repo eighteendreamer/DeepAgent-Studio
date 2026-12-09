@@ -17,6 +17,7 @@ import { Panel } from "./ui/Panel";
 import { TintButton } from "./ui/TintButton";
 import { PinThumbtackIcon } from "./ui/PinThumbtackIcon";
 import { cn } from "./shadcn/utils";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./shadcn/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -623,39 +624,62 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
                 </DropdownMenuContent>
               </DropdownMenu>
 
-              <DropdownMenu
-                open={isNewProjectMenuOpen}
-                onOpenChange={(next) => {
-                  setIsNewProjectMenuOpen(next);
-                  if (next) setIsMoreMenuOpen(false);
-                }}
-              >
-                <HoverInfo content={t("sidebar.newProject")}><DropdownMenuTrigger asChild >
-                  <Button variant="ghost" size="icon" className="sidebar-action-button hover:bg-sidebar-highlight" aria-label={t("sidebar.newProject")}>
-                    <FolderPlus className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger></HoverInfo>
-                <DropdownMenuContent align="end" className="w-60 p-1.5">
-                  <DropdownMenuItem className="h-auto min-h-[3.75rem] items-start gap-3 rounded-xl px-3 py-2.5" onSelect={() => onCreateProject()}>
-                    <span aria-hidden="true" className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-highlight text-text-secondary">
-                      <FolderPlus className="size-4" />
-                    </span>
-                    <span className="flex min-w-0 flex-col gap-0.5 whitespace-normal">
-                      <span className="text-[13px] font-medium leading-5">{t("sidebar.newBlankProject")}</span>
-                      <span className="text-[11px] leading-4 text-text-secondary">{t("sidebar.newBlankProjectDescription")}</span>
-                    </span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem className="h-auto min-h-[3.75rem] items-start gap-3 rounded-xl px-3 py-2.5" onSelect={() => onAddProject()}>
-                    <span aria-hidden="true" className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-highlight text-text-secondary">
-                      <FolderOpen className="size-4" />
-                    </span>
-                    <span className="flex min-w-0 flex-col gap-0.5 whitespace-normal">
-                      <span className="text-[13px] font-medium leading-5">{t("sidebar.useExistingFolder")}</span>
-                      <span className="text-[11px] leading-4 text-text-secondary">{t("sidebar.useExistingFolderDescription")}</span>
-                    </span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <Dialog open={isNewProjectMenuOpen} onOpenChange={setIsNewProjectMenuOpen}>
+                <HoverInfo content={t("sidebar.newProject")}><Button
+                  variant="ghost"
+                  size="icon"
+                  className="sidebar-action-button hover:bg-sidebar-highlight"
+                  aria-label={t("sidebar.newProject")}
+                  aria-haspopup="dialog"
+                  aria-expanded={isNewProjectMenuOpen}
+                  onClick={() => {
+                    setIsMoreMenuOpen(false);
+                    setIsNewProjectMenuOpen(true);
+                  }}
+                >
+                  <FolderPlus className="h-4 w-4" />
+                </Button></HoverInfo>
+                <DialogContent className="w-[min(92vw,28rem)] p-6">
+                  <DialogHeader>
+                    <DialogTitle>{t("sidebar.newProject")}</DialogTitle>
+                    <DialogDescription>{t("sidebar.newProjectDescription")}</DialogDescription>
+                  </DialogHeader>
+                  <div className="mt-5 grid gap-2">
+                    <Button
+                      variant="ghost"
+                      className="h-auto min-h-[4.5rem] justify-start gap-3 rounded-xl border border-border-theme px-3 py-3 text-left hover:bg-sidebar-highlight"
+                      onClick={() => {
+                        setIsNewProjectMenuOpen(false);
+                        onCreateProject();
+                      }}
+                    >
+                      <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-sidebar-highlight text-text-secondary">
+                        <FolderPlus className="size-4" />
+                      </span>
+                      <span className="flex min-w-0 flex-col items-start gap-0.5 whitespace-normal">
+                        <span className="text-[13px] font-medium leading-5">{t("sidebar.newBlankProject")}</span>
+                        <span className="text-[11px] leading-4 text-text-secondary">{t("sidebar.newBlankProjectDescription")}</span>
+                      </span>
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      className="h-auto min-h-[4.5rem] justify-start gap-3 rounded-xl border border-border-theme px-3 py-3 text-left hover:bg-sidebar-highlight"
+                      onClick={() => {
+                        setIsNewProjectMenuOpen(false);
+                        onAddProject();
+                      }}
+                    >
+                      <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-sidebar-highlight text-text-secondary">
+                        <FolderOpen className="size-4" />
+                      </span>
+                      <span className="flex min-w-0 flex-col items-start gap-0.5 whitespace-normal">
+                        <span className="text-[13px] font-medium leading-5">{t("sidebar.useExistingFolder")}</span>
+                        <span className="text-[11px] leading-4 text-text-secondary">{t("sidebar.useExistingFolderDescription")}</span>
+                      </span>
+                    </Button>
+                  </div>
+                </DialogContent>
+              </Dialog>
             </div>
           </div>
           <CollapsibleContent className="sidebar-section-content">
