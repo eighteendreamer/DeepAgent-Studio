@@ -46,6 +46,7 @@ fn config(mode: WireMode, window: usize, limit: usize, configured: Option<u32>) 
         supports_tools: true,
         supports_thinking: true,
         supports_json_output: true,
+        inline_thinking_tags: false,
         capability_source: crate::CapabilitySource::ProviderMetadata,
         fallback_reason: None,
     }];

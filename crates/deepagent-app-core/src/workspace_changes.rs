@@ -29,28 +29,34 @@ impl AppService {
         let records = CheckpointStore::new(self.database())
             .list_for_session_after_sequence(session_id, -1)?;
         let store = RunStore::new(self.database());
-        let mut turns = records
-            .into_iter()
-            .take(100)
-            .map(|record| {
-                let files = CheckpointManager::review_files(&record)?;
-                let run = store.get(&record.run_id)?;
-                let undone = serde_json::from_str::<serde_json::Value>(&record.manifest)?
-                    ["review_undone"]
-                    == true;
-                Ok(WorkspaceChangeTurn {
-                    version: 1,
-                    checkpoint_id: record.id,
-                    run_id: record.run_id,
-                    workspace_root: record.workspace_root,
-                    created_at: run.as_ref().map_or(record.created_at, |r| r.created_at),
-                    available: files.is_some(),
-                    running: run.is_some_and(|r| r.finished_at.is_none()),
-                    undone,
-                    files: files.unwrap_or_default(),
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let mut turns = Vec::new();
+        for record in records {
+            let run = store.get(&record.run_id)?;
+            // A checkpoint may be captured while tools are still running.
+            // Keep it out of the user-facing change history until the run has
+            // reached a terminal state, so its file list cannot look final
+            // before the assistant has completed the turn.
+            if run.as_ref().is_some_and(|run| run.finished_at.is_none()) {
+                continue;
+            }
+            let files = CheckpointManager::review_files(&record)?;
+            let undone = serde_json::from_str::<serde_json::Value>(&record.manifest)?["review_undone"]
+                == true;
+            turns.push(WorkspaceChangeTurn {
+                version: 1,
+                checkpoint_id: record.id,
+                run_id: record.run_id,
+                workspace_root: record.workspace_root,
+                created_at: run.as_ref().map_or(record.created_at, |r| r.created_at),
+                available: files.is_some(),
+                running: false,
+                undone,
+                files: files.unwrap_or_default(),
+            });
+            if turns.len() == 100 {
+                break;
+            }
+        }
         turns.sort_by(|a, b| {
             b.created_at
                 .cmp(&a.created_at)

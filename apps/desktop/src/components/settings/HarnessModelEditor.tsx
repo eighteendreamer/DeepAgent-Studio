@@ -31,6 +31,7 @@ export function HarnessModelEditor({ model, onSave, onCancel }: Props) {
   const [defaultEffort, setDefaultEffort] = useState<HarnessThinkingLevel | "model_default">(
     model.defaultReasoningEffort ?? "model_default");
   const [format, setFormat] = useState<HarnessThinkingFormat | "auto">(model.thinkingFormat ?? "auto");
+  const [inlineThinkingTags, setInlineThinkingTags] = useState(model.inlineThinkingTags ?? false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const offeredEfforts = mode === "custom" ? efforts : mode === "inherit" ? model.effectiveReasoningEfforts : false;
@@ -62,6 +63,7 @@ export function HarnessModelEditor({ model, onSave, onCancel }: Props) {
       await onSave({
         providerId: model.providerId, modelName: model.modelName, displayName: name.trim(),
         protocol, contextWindow, outputLimit,
+        inlineThinkingTags,
         ...(mode === "inherit" ? {} : { reasoningEfforts: mode === "disabled" ? false : efforts }),
         defaultReasoningEffort: mode === "disabled" || defaultEffort === "model_default" ? null : defaultEffort,
         thinkingFormat: format === "auto" ? null : format,
@@ -116,6 +118,14 @@ export function HarnessModelEditor({ model, onSave, onCancel }: Props) {
           <SelectContent>{Object.entries(FORMAT_LABEL).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
         </Select>
       </div>}
+      <div className="flex items-start gap-2">
+        <Checkbox id="model-inline-thinking-tags" checked={inlineThinkingTags} disabled={saving}
+          onCheckedChange={checked => setInlineThinkingTags(checked === true)} />
+        <div className="grid gap-1">
+          <Label htmlFor="model-inline-thinking-tags">从正文中的 &lt;thinking&gt; 标签提取思考内容</Label>
+          <p className="text-xs text-text-secondary">仅适用于 Chat Completions 返回 &lt;thinking&gt;…&lt;/thinking&gt; 标签的模型</p>
+        </div>
+      </div>
       {mode === "custom" && <fieldset className="space-y-2" disabled={saving}>
         <legend className="mb-2 text-sm font-medium">档位 / API 参数值</legend>
         {HARNESS_THINKING_LEVELS.map((level: HarnessThinkingLevel) => {

@@ -549,6 +549,7 @@ fn model_editor_updates_registry_capabilities_and_preserves_activation_and_other
         protocol: Some("messages".into()),
         context_window: 64_000,
         output_limit: 4_096,
+        inline_thinking_tags: false,
         reasoning_efforts: Some(
             serde_json::from_value(serde_json::json!({"off":null,"medium":"deep"})).unwrap(),
         ),
@@ -611,6 +612,38 @@ fn model_editor_updates_registry_capabilities_and_preserves_activation_and_other
 }
 
 #[test]
+fn inline_thinking_tag_capability_persists_into_the_runtime_route() {
+    let (service, _, db) = legacy_provider_service();
+    futures_block_on(service.fetch_models("deepseek")).unwrap();
+    service
+        .set_model_active("deepseek", "deepseek-flash", true)
+        .unwrap();
+    let saved = service
+        .save_model(HarnessModelInput {
+            provider_id: "deepseek".into(),
+            model_name: "deepseek-flash".into(),
+            display_name: "DeepSeek Flash".into(),
+            protocol: Some("chat_completions".into()),
+            context_window: 1_000_000,
+            output_limit: 32_000,
+            inline_thinking_tags: true,
+            reasoning_efforts: None,
+            default_reasoning_effort: None,
+            thinking_format: None,
+        })
+        .unwrap();
+
+    assert!(saved.inline_thinking_tags);
+    let route = deepagent_app_core::harness_model_resolver::resolve_active_model(
+        &db,
+        "deepseek",
+        "deepseek-flash",
+    )
+    .unwrap();
+    assert!(route.capability.inline_thinking_tags);
+}
+
+#[test]
 fn model_views_expose_ui_fields_in_camel_case() {
     let (service, _secrets) = service_with_models_response("{\"data\":[{\"id\":\"m-a\"}]}");
     service
@@ -630,6 +663,7 @@ fn model_views_expose_ui_fields_in_camel_case() {
     assert_eq!(json["contextWindow"], 1_000_000);
     assert_eq!(json["outputLimit"], 131_072);
     assert_eq!(json["active"], true);
+    assert_eq!(json["inlineThinkingTags"], false);
 }
 
 #[test]
@@ -802,6 +836,7 @@ fn explicit_model_policy_survives_database_reopen_and_catalog_refresh() {
                 protocol: None,
                 context_window: 8192,
                 output_limit: 2048,
+                inline_thinking_tags: false,
                 reasoning_efforts: Some(
                     serde_json::from_value(
                         serde_json::json!({"off":null,"low":"low","high":"high"}),

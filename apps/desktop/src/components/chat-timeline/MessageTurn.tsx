@@ -14,6 +14,7 @@ import { WorkingOrb } from "./WorkingOrb";
 import { CollapseBlurPanel } from "./CollapseBlurPanel";
 import { FileGenerationRow } from "./FileGenerationRow";
 import { ProcessDetailsContext, useTurnDisclosure } from "./ProcessDisclosureContext";
+import { completedEditedFiles } from "./editedFiles";
 
 function totalToolMs(turn: Turn): number {
   return turn.blocks.reduce((sum, block) => {
@@ -62,10 +63,10 @@ function MessageTurnComponent({
   const totalMs = turn.runMs ?? totalToolMs(turn);
   const agents = turn.activity?.subagents;
   const hasProcess = processBlocks.length > 0 || !!agents?.length;
-  const editedFiles = useMemo(() => change?.available ? change.files.map(file => ({
-    path: file.path, lines_added: file.additions ?? 0, lines_removed: file.deletions ?? 0,
-    statsAvailable: file.additions !== null && file.deletions !== null,
-  })) : turn.editedFiles, [change, turn.editedFiles]);
+  const editedFiles = useMemo(
+    () => completedEditedFiles(processing, change, turn.editedFiles),
+    [change, processing, turn.editedFiles],
+  );
 
   return (
     <div className="flex min-w-0 flex-col gap-4" data-process-turn={turnKey}>

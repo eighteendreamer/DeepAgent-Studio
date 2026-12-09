@@ -24,14 +24,20 @@ export function ChangeDiffView({ cacheKey, load, wrap }: {
     <Button variant="ghost" size="sm" onClick={() => setRetry(v => v + 1)}>重试</Button></div>;
   if (!result) return <div className="px-4 py-3 text-xs text-text-secondary" role="status">正在读取差异…</div>;
   if (result.unavailable_reason) return <div className="px-4 py-4 text-xs text-text-secondary">{result.unavailable_reason}</div>;
-  const line = (row: ChangeDiffLine, key: string | number) => <div key={key} className={`change-diff-line change-diff-${row.kind}`}>
-    {row.kind === "hunk" || row.kind === "meta" ? <span className="change-diff-hunk">{row.kind === "hunk" && row.omittedLines
-      ? `${row.omittedLines} 行未修改` : row.text}</span> : <>
-      <span className="change-line-number">{row.oldLine}</span><span className="change-line-number">{row.newLine}</span>
-      <span className="change-line-sign">{row.kind === "add" ? "+" : row.kind === "remove" ? "−" : " "}</span>
-      <code>{row.text || " "}</code>
-    </>}
-  </div>;
+  const line = (row: ChangeDiffLine, key: string | number) => {
+    if (row.kind === "hunk") {
+      return row.omittedLines
+        ? <div key={key} className="change-diff-line change-diff-hunk">{row.omittedLines} 行未修改</div>
+        : null;
+    }
+    return <div key={key} className={`change-diff-line change-diff-${row.kind}`}>
+      {row.kind === "meta" ? <span className="change-diff-hunk">{row.text}</span> : <>
+        <span className="change-line-number">{row.oldLine}</span><span className="change-line-number">{row.newLine}</span>
+        <span className="change-line-sign">{row.kind === "add" ? "+" : row.kind === "remove" ? "−" : " "}</span>
+        <code>{row.text || " "}</code>
+      </>}
+    </div>;
+  };
   return <>
     <div className={`change-diff-scroll ${wrap ? "change-diff-wrap" : ""}`} tabIndex={0} role="region" aria-label="代码差异">
       <div className="change-diff-content">{rows.slice(0, limit).map((row, index) => row.kind === "fold" ? <div key={`fold:${row.key}`}>

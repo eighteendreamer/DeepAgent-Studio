@@ -22,6 +22,7 @@ function load(relative) {
 }
 const { chatMessagesToBlocks } = load('src/components/chat-timeline/chatMessageMapper.ts');
 const { groupTurns } = load('src/components/chat-timeline/groupTurns.ts');
+const { completedEditedFiles } = load('src/components/chat-timeline/editedFiles.ts');
 const { collectComposerActivity } = load('src/components/composerActivityData.ts');
 const write = (id, path, added, removed, status = 'ok') => ({
   call_id: id, name: 'write_file', toolKind: 'file_change', filePath: path,
@@ -40,6 +41,25 @@ test('successful persisted tool receipts restore the summary without terminal ed
   assert.deepEqual(summarize(messages), expected);
   assert.deepEqual(summarize(JSON.parse(JSON.stringify(messages))), expected);
   assert.deepEqual(collectComposerActivity(messages).editedFiles, expected);
+});
+
+test('timeline file summary waits for a settled backend checkpoint snapshot', () => {
+  const checkpoint = {
+    available: true, running: false,
+    files: [{ path: 'src/final.ts', additions: 4, deletions: 2 }],
+  };
+  const fallback = [{ path: 'src/tool-receipt.ts', lines_added: 1, lines_removed: 0 }];
+  assert.deepEqual(completedEditedFiles(true, checkpoint, fallback), []);
+  assert.deepEqual(completedEditedFiles(false, { ...checkpoint, running: true }, fallback), []);
+  assert.deepEqual(completedEditedFiles(false, checkpoint, fallback), [
+    { path: 'src/final.ts', lines_added: 4, lines_removed: 2, statsAvailable: true },
+  ]);
+  assert.deepEqual(completedEditedFiles(false, undefined, fallback), fallback);
+  assert.deepEqual(completedEditedFiles(false, { ...checkpoint, files: [{
+    path: 'src/unknown.ts', additions: null, deletions: null,
+  }] }, fallback), [
+    { path: 'src/unknown.ts', lines_added: 0, lines_removed: 0, statsAvailable: false },
+  ]);
 });
 
 test('tool-only, failed and cancelled turns retain confirmed edits without metrics or final text', () => {

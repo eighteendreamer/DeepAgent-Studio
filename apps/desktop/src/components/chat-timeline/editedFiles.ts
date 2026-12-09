@@ -1,4 +1,4 @@
-import type { EditedFile, ToolCall } from "../../types";
+import type { EditedFile, ToolCall, WorkspaceChangeTurn } from "../../types";
 
 const receipts = new WeakMap<ToolCall, EditedFile | null>();
 
@@ -37,4 +37,20 @@ export function editedFilesFromTools(tools: ToolCall[]): EditedFile[] {
     } : receipt);
   }
   return [...files.values()];
+}
+
+/** Timeline summaries use the backend's final checkpoint, never live tool receipts. */
+export function completedEditedFiles(
+  processing: boolean,
+  change: WorkspaceChangeTurn | undefined,
+  fallback: EditedFile[] | undefined,
+): EditedFile[] {
+  if (processing || change?.running) return [];
+  if (!change?.available) return fallback ?? [];
+  return change.files.map(file => ({
+    path: file.path,
+    lines_added: file.additions ?? 0,
+    lines_removed: file.deletions ?? 0,
+    statsAvailable: file.additions !== null && file.deletions !== null,
+  }));
 }

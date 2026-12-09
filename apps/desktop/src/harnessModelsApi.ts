@@ -56,6 +56,7 @@ export interface HarnessModelView {
   contextWindow: number;
   outputLimit: number;
   active: boolean;
+  inlineThinkingTags: boolean;
   thinkingLevels: string[];
   thinkingDistinct: string[];
   thinkingDisable: boolean;

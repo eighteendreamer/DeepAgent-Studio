@@ -57,6 +57,27 @@ test('diff parser preserves real old/new line numbers, hunk gaps and metadata', 
   assert.ok(!rows.some(r => r.text === '--- a/x' || r.text === '+++ b/x'));
 });
 
+test('workspace diff hides zero-context hunk headers but keeps changed lines', () => {
+  const diff = { text: '@@ -0,0 +1,2 @@\n+first\n+second\n', truncated: false, unavailable_reason: null };
+  const jsx = (type, props) => ({ type, props });
+  const component = load('src/components/changes/ChangeDiffView.tsx', {
+    react: {
+      useEffect() {},
+      useMemo: fn => fn(),
+      useState: value => [typeof value === 'function' ? value() : value, () => {}],
+    },
+    'react/jsx-runtime': { jsx, jsxs: jsx },
+    '../shadcn/button': { Button: 'button' },
+    './changeDiff': load('src/components/changes/changeDiff.ts'),
+    './changeQueries': { cachedDiff: () => diff, loadChangeDiff: async () => diff },
+  }).ChangeDiffView;
+  const tree = component({ cacheKey: 'fixture', load: async () => diff, wrap: false });
+  const rendered = JSON.stringify(tree);
+  assert.ok(!rendered.includes('@@ -0,0 +1,2 @@'));
+  assert.ok(rendered.includes('first'));
+  assert.ok(rendered.includes('second'));
+});
+
 test('long unchanged context is folded without losing lines', () => {
   const { parseChangeDiff, foldChangeContext } = load('src/components/changes/changeDiff.ts');
   const text = '@@ -1,16 +1,16 @@\n' + Array.from({ length: 15 }, (_, i) => ' line ' + i).join('\n') + '\n-old\n+new\n';

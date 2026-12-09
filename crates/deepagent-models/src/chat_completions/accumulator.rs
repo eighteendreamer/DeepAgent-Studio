@@ -6,6 +6,9 @@ use deepagent_core::response_item::ResponseOutputItem;
 pub struct ChatCompletionAccumulator {
     content: String,
     reasoning: String,
+    inline_thinking_tags: bool,
+    inline_thinking_open: bool,
+    inline_thinking_pending: String,
     calls: BTreeMap<usize, Call>,
     identity: Option<(String, String)>,
     finish_reason: Option<FinishReason>,
@@ -32,6 +35,13 @@ fn invalid() -> CoreError {
 impl ChatCompletionAccumulator {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Interpret explicitly declared `<thinking>...</thinking>` blocks in
+    /// Chat Completions content as reasoning deltas.
+    pub fn with_inline_thinking_tags(mut self, enabled: bool) -> Self {
+        self.inline_thinking_tags = enabled;
+        self
     }
     /// Compatibility for callers holding SSE data. Production only supplies typed SDK chunks.
     pub fn push_sse_data(&mut self, data: &str) -> Result<bool> {
@@ -129,11 +139,10 @@ impl ChatCompletionAccumulator {
                 self.reasoning.push_str(&text);
                 observer.on_event(ModelStreamEvent::ReasoningDelta { text });
             }
-            for text in [delta.content, delta.refusal]
-                .into_iter()
-                .flatten()
-                .filter(|v| !v.is_empty())
-            {
+            if let Some(text) = delta.content.filter(|v| !v.is_empty()) {
+                self.push_content(&text, observer);
+            }
+            if let Some(text) = delta.refusal.filter(|v| !v.is_empty()) {
                 self.content.push_str(&text);
                 observer.on_event(ModelStreamEvent::ContentDelta { text });
             }
@@ -211,6 +220,7 @@ impl ChatCompletionAccumulator {
             self.failed = true;
             return Err(invalid());
         }
+        self.flush_inline_thinking_pending(observer);
         let result = self.validate_completion();
         if result.is_err() {
             self.failed = true;
@@ -225,6 +235,68 @@ impl ChatCompletionAccumulator {
         });
         Ok(())
     }
+
+    fn push_content(&mut self, text: &str, observer: &mut dyn DeltaObserver) {
+        if !self.inline_thinking_tags {
+            self.content.push_str(text);
+            observer.on_event(ModelStreamEvent::ContentDelta {
+                text: text.to_owned(),
+            });
+            return;
+        }
+
+        self.inline_thinking_pending.push_str(text);
+        loop {
+            let marker = if self.inline_thinking_open {
+                "</thinking>"
+            } else {
+                "<thinking>"
+            };
+            if self.inline_thinking_pending.starts_with(marker) {
+                self.inline_thinking_pending.drain(..marker.len());
+                self.inline_thinking_open = !self.inline_thinking_open;
+                continue;
+            }
+
+            let candidate = self
+                .inline_thinking_pending
+                .match_indices('<')
+                .find(|(index, _)| marker.starts_with(&self.inline_thinking_pending[*index..]));
+            match candidate {
+                Some((index, _)) if index > 0 => {
+                    let text: String = self.inline_thinking_pending.drain(..index).collect();
+                    self.emit_inline_segment(text, observer);
+                }
+                Some((0, _)) => break,
+                _ => {
+                    let text = std::mem::take(&mut self.inline_thinking_pending);
+                    self.emit_inline_segment(text, observer);
+                    break;
+                }
+            }
+        }
+    }
+
+    fn flush_inline_thinking_pending(&mut self, observer: &mut dyn DeltaObserver) {
+        if !self.inline_thinking_pending.is_empty() {
+            let text = std::mem::take(&mut self.inline_thinking_pending);
+            self.emit_inline_segment(text, observer);
+        }
+    }
+
+    fn emit_inline_segment(&mut self, text: String, observer: &mut dyn DeltaObserver) {
+        if text.is_empty() {
+            return;
+        }
+        if self.inline_thinking_open {
+            self.reasoning.push_str(&text);
+            observer.on_event(ModelStreamEvent::ReasoningDelta { text });
+        } else {
+            self.content.push_str(&text);
+            observer.on_event(ModelStreamEvent::ContentDelta { text });
+        }
+    }
+
     fn validate_completion(&self) -> Result<Vec<ModelStreamEvent>> {
         if self.finish_reason == Some(FinishReason::ToolCalls) {
             if self.calls.is_empty() {

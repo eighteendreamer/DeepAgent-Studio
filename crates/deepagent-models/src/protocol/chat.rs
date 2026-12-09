@@ -86,7 +86,9 @@ impl ChatCompletionsCodec {
                 cancel.unwrap_or_else(|| Arc::new(AtomicBool::new(false))),
             )
             .await?;
-        let mut accumulator = crate::ChatCompletionAccumulator::new();
+        let inline_thinking_tags = client.capability(&request.model).inline_thinking_tags;
+        let mut accumulator =
+            crate::ChatCompletionAccumulator::new().with_inline_thinking_tags(inline_thinking_tags);
         while let Some(event) = stream.next().await? {
             let crate::sdk::SdkEvent::Chat(chunk) = event else {
                 return Err(deepagent_core::error::CoreError::invalid(

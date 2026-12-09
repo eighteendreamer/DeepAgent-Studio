@@ -36,6 +36,11 @@ pub struct ModelCapability {
     pub supports_tools: bool,
     pub supports_thinking: bool,
     pub supports_json_output: bool,
+    /// Chat Completions content contains explicit
+    /// `<thinking>...</thinking>` blocks that should be projected as reasoning.
+    /// This is a user-declared response capability, never inferred from model ids.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub inline_thinking_tags: bool,
     /// Provider-declared input types, retained for display and diagnostics.
     /// The declaration is advisory; the selected protocol codec validates the
     /// actual request shape and the upstream model decides whether it accepts
@@ -53,6 +58,10 @@ pub struct ModelCapability {
     pub capability_source: CapabilitySource,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_reason: Option<String>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 impl ModelCapability {
@@ -214,6 +223,7 @@ impl ModelCapabilityResolver {
             supports_tools: true,
             supports_thinking: false,
             supports_json_output: true,
+            inline_thinking_tags: false,
             capability_source: CapabilitySource::ConservativeFallback,
             fallback_reason: Some(
                 "model capability is not published by /models; using conservative local budget limits"

@@ -94,6 +94,7 @@ pub struct HarnessModelView {
     pub context_window: i64,
     pub output_limit: i64,
     pub active: bool,
+    pub inline_thinking_tags: bool,
     pub thinking_levels: Vec<String>,
     pub thinking_distinct: Vec<String>,
     pub thinking_disable: bool,
@@ -116,6 +117,8 @@ pub struct HarnessModelInput {
     pub protocol: Option<String>,
     pub context_window: i64,
     pub output_limit: i64,
+    #[serde(default)]
+    pub inline_thinking_tags: bool,
     #[serde(default, deserialize_with = "deserialize_reasoning_declaration")]
     pub reasoning_efforts: Option<ReasoningEfforts>,
     #[serde(default)]
@@ -152,6 +155,10 @@ impl HarnessModelView {
                 .map(|_| thinking.reasoning_efforts.clone())
         });
         Ok(Self {
+            inline_thinking_tags: value
+                .get("inline_thinking_tags")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
             reasoning_efforts,
             thinking_format: value
                 .get("thinking_format")
@@ -532,6 +539,11 @@ impl HarnessModelService {
             fields.insert("thinking_format".into(), serde_json::to_value(format)?);
         } else {
             fields.remove("thinking_format");
+        }
+        if input.inline_thinking_tags {
+            fields.insert("inline_thinking_tags".into(), true.into());
+        } else {
+            fields.remove("inline_thinking_tags");
         }
         model.protocol = input.protocol.clone();
         crate::harness_model_resolver::registry_thinking(&provider, &model, &capabilities)?;

@@ -174,6 +174,9 @@ fn turn_changes_are_net_durable_and_do_not_include_preexisting_user_edits() {
     checkpoint
         .capture_after(std::slice::from_ref(&path))
         .unwrap();
+    RunStore::new(&db)
+        .finish("review-run", "succeeded", None, 2)
+        .unwrap();
     let app = AppService::from_shared(db.clone());
     let turns = app.workspace_change_turns(&session_id).unwrap();
     assert_eq!(turns.len(), 1);
@@ -191,6 +194,47 @@ fn turn_changes_are_net_durable_and_do_not_include_preexisting_user_edits() {
     assert!(!diff.text.contains("+user edit"));
     assert!(!diff.text.contains("intermediate"));
     assert!(!diff.text.contains("unrelated"));
+}
+
+#[test]
+fn turn_changes_are_hidden_until_the_run_finishes() {
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let clock = FixedClock::new(1);
+    let session = Session::create(&db, &clock, Some("review")).unwrap();
+    let session_id = session.id().to_string();
+    RunStore::new(&db)
+        .create("review-running", &session_id, None, 1)
+        .unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let storage = tempfile::tempdir().unwrap();
+    let path = workspace.path().join("during-run.txt");
+    let checkpoint = CheckpointManager::new(
+        db.clone(),
+        "review-running",
+        0,
+        workspace.path(),
+        storage.path(),
+    )
+    .unwrap();
+    checkpoint.capture_before(&path).unwrap();
+    std::fs::write(&path, "in progress\n").unwrap();
+    checkpoint
+        .capture_after(std::slice::from_ref(&path))
+        .unwrap();
+
+    let app = AppService::from_shared(db.clone());
+    assert!(
+        app.workspace_change_turns(&session_id).unwrap().is_empty(),
+        "an intermediate checkpoint must not be presented as a completed turn"
+    );
+
+    RunStore::new(&db)
+        .finish("review-running", "succeeded", None, 2)
+        .unwrap();
+    let turns = app.workspace_change_turns(&session_id).unwrap();
+    assert_eq!(turns.len(), 1);
+    assert!(!turns[0].running);
+    assert_eq!(turns[0].files[0].path, "during-run.txt");
 }
 
 #[test]
@@ -226,6 +270,9 @@ fn turn_changes_cover_creation_deletion_noop_and_binary_without_fake_counts() {
     std::fs::write(&binary, [0, 1, 2, 0]).unwrap();
     checkpoint
         .capture_after(&[created, deleted, noop, binary])
+        .unwrap();
+    RunStore::new(&db)
+        .finish("review-kinds", "succeeded", None, 2)
         .unwrap();
     let app = AppService::from_shared(db);
     let turns = app.workspace_change_turns(&session_id).unwrap();
@@ -363,6 +410,9 @@ fn an_empty_new_turn_does_not_inherit_the_previous_turns_files() {
     std::fs::write(&file, "first\n").unwrap();
     first.capture_after(&[file]).unwrap();
     RunStore::new(&db)
+        .finish("first-turn", "succeeded", None, 2)
+        .unwrap();
+    RunStore::new(&db)
         .create("empty-turn", &id, None, 2)
         .unwrap();
     let _empty = CheckpointManager::new(
@@ -373,6 +423,9 @@ fn an_empty_new_turn_does_not_inherit_the_previous_turns_files() {
         storage.path(),
     )
     .unwrap();
+    RunStore::new(&db)
+        .finish("empty-turn", "succeeded", None, 3)
+        .unwrap();
     let app = AppService::from_shared(db);
     let turns = app.workspace_change_turns(&id).unwrap();
     assert_eq!(turns[0].run_id, "empty-turn");
@@ -401,6 +454,9 @@ fn turn_review_survives_closing_and_reopening_the_database() {
         std::fs::write(&file, "saved before restart\n").unwrap();
         checkpoint
             .capture_after(std::slice::from_ref(&file))
+            .unwrap();
+        RunStore::new(&db)
+            .finish("persisted-turn", "succeeded", None, 2)
             .unwrap();
         (session_id, checkpoint.id().to_owned())
     };

@@ -109,6 +109,7 @@ fn registry_capability(
         supports_tools: true,
         supports_thinking: true,
         supports_json_output: true,
+        inline_thinking_tags: false,
         input_modalities: None,
         effort: None,
         thinking: None,

@@ -212,6 +212,69 @@ fn accumulates_reasoning_content_and_parallel_tool_call_fragments() {
 }
 
 #[test]
+fn declared_inline_thinking_tags_stream_to_reasoning_and_visible_content_separately() {
+    let chunk = |content: &str, finish_reason: Option<&str>| {
+        serde_json::json!({
+            "id":"inline-thinking", "object":"chat.completion.chunk", "created":1, "model":"fixture",
+            "choices":[{
+                "index":0,
+                "delta":{"content":content},
+                "finish_reason":finish_reason
+            }]
+        })
+        .to_string()
+    };
+    let mut accumulator = ChatCompletionAccumulator::new().with_inline_thinking_tags(true);
+    let mut observer = RecordingObserver::default();
+    for payload in [
+        chunk("before <think", None),
+        chunk("ing>private<", None),
+        chunk("/thinking> after", Some("stop")),
+        "[DONE]".into(),
+    ] {
+        accumulator
+            .push_sse_data_observed(&payload, &mut observer)
+            .unwrap();
+    }
+
+    let response = accumulator.finish().unwrap();
+    assert_eq!(response.output_text_projection(), "before  after");
+    assert_eq!(
+        response.reasoning_text_projection().as_deref(),
+        Some("private")
+    );
+    assert!(observer.events.iter().any(
+        |event| matches!(event, ModelStreamEvent::ReasoningDelta { text } if text == "private")
+    ));
+    assert!(!observer.events.iter().any(
+        |event| matches!(event, ModelStreamEvent::ContentDelta { text } if text.contains("thinking"))
+    ));
+}
+
+#[test]
+fn inline_thinking_tags_remain_literal_without_the_explicit_model_capability() {
+    let payload = serde_json::json!({
+        "id":"inline-thinking-off", "object":"chat.completion.chunk", "created":1, "model":"fixture",
+        "choices":[{
+            "index":0,
+            "delta":{"content":"<thinking>literal</thinking>"},
+            "finish_reason":"stop"
+        }]
+    })
+    .to_string();
+    let mut accumulator = ChatCompletionAccumulator::new();
+    accumulator.push_sse_data(&payload).unwrap();
+    accumulator.push_sse_data("[DONE]").unwrap();
+
+    let response = accumulator.finish().unwrap();
+    assert_eq!(
+        response.output_text_projection(),
+        "<thinking>literal</thinking>"
+    );
+    assert_eq!(response.reasoning_text_projection(), None);
+}
+
+#[test]
 fn requires_done_sentinel_and_rejects_unknown_finish_reason() {
     let mut accumulator = FixtureAccumulator::new();
     accumulator

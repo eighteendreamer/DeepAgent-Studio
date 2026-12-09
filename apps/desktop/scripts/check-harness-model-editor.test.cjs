@@ -8,6 +8,7 @@ const ts = require("typescript");
 const model = {
   providerId: "provider", modelName: "model", displayName: "Model", protocol: null,
   contextWindow: 64000, outputLimit: 4096, active: true,
+  inlineThinkingTags: false,
   thinkingLevels: ["off", "low", "medium", "high", "max"], thinkingDistinct: [], thinkingDisable: true,
   reasoningEfforts: { off: null, low: "tiny", high: "extra", max: "ultra" },
   effectiveReasoningEfforts: { off: null, low: "tiny", high: "extra", max: "ultra" },
@@ -66,6 +67,15 @@ test("model editing saves capacity and exact neutral-to-wire declarations", asyn
   for (const field of ["thinkingLevels", "thinkingDistinct", "thinkingDisable", "effectiveReasoningEfforts"]) {
     assert.equal(Object.hasOwn(host.saved[0], field), false, `derived field ${field} must not be saved`);
   }
+});
+
+test("model editor persists explicit inline thinking-tag capability", async () => {
+  const host = editor();
+  const checkbox = host.find(node => node.props?.id === "model-inline-thinking-tags");
+  assert.equal(checkbox.props.checked, false);
+  checkbox.props.onCheckedChange(true);
+  await host.submit();
+  assert.equal(host.saved[0].inlineThinkingTags, true);
 });
 
 test("invalid capacity never reaches the settings bridge", async () => {

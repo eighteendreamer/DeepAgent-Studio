@@ -34,6 +34,7 @@ fn configure_thinking(settings: &SettingsService, default: &str, allow_high: boo
             protocol: model.protocol,
             context_window: model.context_window,
             output_limit: model.output_limit,
+            inline_thinking_tags: false,
             reasoning_efforts: Some(
                 serde_json::from_value(if allow_high {
                     serde_json::json!({"low":"low","high":"high"})
