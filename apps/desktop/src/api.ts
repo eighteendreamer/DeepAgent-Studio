@@ -1520,14 +1520,7 @@ function unwrapRunPayload<T>(
 ): T | null {
   const maybe = payload as RunEventEnvelope<T>;
   if (maybe && typeof maybe === "object" && "run_id" in maybe && "payload" in maybe) {
-    const matches = maybe.run_id === runId;
-    console.log("[DEBUG unwrapRunPayload]", {
-      expected_run_id: runId,
-      actual_run_id: maybe.run_id,
-      matches,
-      payload_type: (maybe.payload as any)?.type
-    });
-    return matches ? maybe.payload : null;
+    return maybe.run_id === runId ? maybe.payload : null;
   }
   // Browser/mock fallback and older desktop builds emitted the raw payload.
   return payload as T;

@@ -49,6 +49,25 @@ function appCallbacks() {
 const callbacksCode = appCallbacks();
 const { parsePetCommand } = loadTypeScript("../src/pet/command.ts");
 
+test("stream envelopes filter other runs without logging every incoming event", () => {
+  const source = readFileSync(path.join(__dirname, "../src/api.ts"), "utf8");
+  const ast = ts.createSourceFile("api.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const unwrap = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "unwrapRunPayload");
+  assert.ok(unwrap);
+  const logs = [];
+  const context = { console: { log: (...args) => logs.push(args) } };
+  vm.runInNewContext(ts.transpileModule(unwrap.getText(ast) + ";globalThis.unwrap=unwrapRunPayload;", {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText, context);
+  for (let chunk = 0; chunk < 100; chunk++) {
+    const payload = { type: "content_delta", text: String(chunk) };
+    assert.equal(context.unwrap({ run_id: "current", payload }, "current"), payload);
+    assert.equal(context.unwrap({ run_id: "other", payload }, "current"), null);
+    assert.equal(context.unwrap(payload, "current"), payload);
+  }
+  assert.deepEqual(logs, []);
+});
+
 test("/pet without a description or reference prompts before admission", async () => {
   const warnings = [];
   const context = {

@@ -179,7 +179,7 @@ export function UserMessageBubble({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(block.text.replace(/[\uE000\uE001]/g, ""));
   const { slotRef, shellRef, compactRef, editorRef, textareaRef, actionsRef, editButtonRef } =
-    useMessageEditMotion(editing, draft, block);
+    useMessageEditMotion(editing, draft);
   const bubbleRef = useMessageSendTarget(block.source.id ?? block.id);
   const hasVisibleMessage = Boolean(block.text || block.selectedSkills.length > 0 || block.mentions.length > 0);
 

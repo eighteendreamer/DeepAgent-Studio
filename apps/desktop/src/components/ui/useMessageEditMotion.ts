@@ -5,7 +5,7 @@ import { motionColor, prefersReducedMotion, SHARE_MOTION, springEase } from "./s
 
 /** Approved E dimensions with A's model-menu timing. A single slot owns all
  * physical height changes; neither the answer nor the text is scaled. */
-export function useMessageEditMotion(open: boolean, draft: string, contentVersion: unknown) {
+export function useMessageEditMotion(open: boolean, draft: string) {
   const slotRef = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const compactRef = useRef<HTMLDivElement>(null);
@@ -96,7 +96,7 @@ export function useMessageEditMotion(open: boolean, draft: string, contentVersio
         }, [], d(0.36));
       }
     };
-    if (first && !open) finish(); else play();
+    if (!entering && !leaving) finish(); else play();
     const resize = () => {
       const next = dimensions();
       if (open && Math.abs(next.width - size.width) < 0.5 && Math.abs(next.height - size.height) < 0.5) return;
@@ -129,12 +129,14 @@ export function useMessageEditMotion(open: boolean, draft: string, contentVersio
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const onMotionChange = () => play(true);
     media.addEventListener("change", onMotionChange);
+    // Only edit-state transitions own this animation. Streaming replaces user
+    // projections; ResizeObserver handles actual resting-content size changes.
     return () => {
       disposed = true; observer.disconnect(); timeline?.kill(); resizing?.kill();
       media.removeEventListener("change", onMotionChange);
       resizeRef.current = undefined;
     };
-  }, [open, contentVersion]);
+  }, [open]);
 
   useLayoutEffect(() => {
     // A cancel also restores the draft. Resizing the closed face here would

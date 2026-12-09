@@ -70,17 +70,21 @@ function fixture(width = 896) {
     if (name === "../../theme/continuousCorners") return { continuousRadius: value => value };
     throw Error(`unexpected import: ${name}`);
   });
-  const block = {};
   const render = (open, draft = "你是谁") => {
     cursor = 0;
-    const refs = useMessageEditMotion(open, draft, block);
+    const refs = useMessageEditMotion(open, draft);
     for (const [key, node] of Object.entries(nodes)) refs[key].current = node;
     for (const { cell, effect, deps } of pending.splice(0)) {
       cell.cleanup?.(); cell.deps = deps; cell.cleanup = effect();
     }
   };
   render(false);
-  return { nodes, sets, timelines, motion, media, render, resize: () => observers.at(-1).callback(), get editorMeasurements() { return editorMeasurements; } };
+  return { nodes, sets, timelines, motion, media, render,
+    replayEffects() {
+      for (const cell of cells) if (cell?.deps) { cell.cleanup?.(); cell.deps = undefined; cell.cleanup = undefined; }
+      render(false);
+    },
+    resize: () => observers.at(-1).callback(), get editorMeasurements() { return editorMeasurements; } };
 }
 
 test("a resting message never measures its hidden editor", () => {
@@ -88,6 +92,24 @@ test("a resting message never measures its hidden editor", () => {
   assert.equal(f.editorMeasurements, 0);
   f.render(true);
   assert.ok(f.editorMeasurements > 0);
+});
+
+test("streaming parent renders never restart the resting bubble morph", () => {
+  const f = fixture();
+  const before = f.sets.length;
+  for (let chunk = 0; chunk < 100; chunk++) f.render(false);
+  assert.equal(f.timelines.length, 0);
+  assert.equal(f.sets.length, before);
+  assert.equal(f.editorMeasurements, 0);
+});
+
+test("development StrictMode effect replay does not animate a resting bubble", () => {
+  const f = fixture();
+  f.replayEffects();
+  assert.equal(f.timelines.length, 0);
+  assert.equal(f.nodes.shellRef.dataset.editAnimating, "false");
+  f.nodes.compactRef.offsetHeight = 200; f.resize();
+  assert.equal(f.nodes.shellRef.style.height, 200);
 });
 
 test("expanding or collapsing a resting message resizes its shell and timeline slot", () => {

@@ -141,6 +141,40 @@ async fn all_protocols_use_sdk_http_and_configured_auth_and_prefix() {
 }
 
 #[tokio::test]
+async fn sdk_delivers_each_increment_before_the_upstream_stream_finishes() {
+    for mode in MODES {
+        let mut reply = Reply::sse(delta(mode));
+        reply.chunks.push((Duration::from_millis(300), delta(mode)));
+        reply.hold_open = true;
+        let fixture = Fixture::start(reply).await;
+        let mut budget = timeouts();
+        budget.idle = Duration::from_secs(3);
+        let mut stream = client(&fixture, mode, budget)
+            .stream_sdk(request(mode), cancel())
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), stream.next())
+            .await
+            .expect("first increment must arrive while upstream is open")
+            .unwrap()
+            .unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(60), stream.next())
+                .await
+                .is_err(),
+            "the delayed increment must not already be buffered"
+        );
+        tokio::time::timeout(Duration::from_secs(2), stream.next())
+            .await
+            .expect("second increment must arrive before upstream EOF")
+            .unwrap()
+            .unwrap();
+        drop(stream);
+        fixture.wait_closed().await;
+    }
+}
+
+#[tokio::test]
 async fn sdk_retry_is_disabled_and_http_error_metadata_survives() {
     for mode in MODES {
         let mut reply = Reply::json(
