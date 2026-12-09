@@ -68,39 +68,47 @@ setTimeout(() => process.exit(2), 15000).unref();
 struct ParentModel {
     tool_site: bool,
     ordinary_mcp: bool,
-    calls: AtomicUsize,
+    calls: Arc<AtomicUsize>,
 }
 
 #[async_trait]
 impl HttpTransport for ParentModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: Value = serde_json::from_str(&request.body)?;
-        assert_eq!(body["model"], MODEL);
-        let index = self.calls.fetch_add(1, Ordering::AcqRel);
-        let item = if self.ordinary_mcp && index == 0 {
-            call(
-                "mcp-hook-parent-read",
-                "mcp__hook_cancel_audit__review",
-                json!({"hook_event_name":"ordinary-tool-control"}),
-            )
-        } else if self.tool_site && index == 0 {
-            call(
-                "mcp-hook-parent-read",
-                "read_file",
-                json!({"path":"fixture.txt"}),
-            )
-        } else {
-            text("mcp-hook-parent-answer", "Offline MCP hook audit complete.")
-        };
-        emit_responses_events(
-            sink,
-            &completed(
-                &format!("mcp-hook-response-{index}"),
-                MODEL,
-                item,
-                json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
-            ),
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let calls = self.calls.clone();
+        let ordinary_mcp = self.ordinary_mcp;
+        let tool_site = self.tool_site;
+        sdk_fixture::routed(
+            move |request| {
+                let body = sdk_fixture::body(request);
+                assert_eq!(body["model"], MODEL);
+                let index = calls.fetch_add(1, Ordering::AcqRel);
+                let item = if ordinary_mcp && index == 0 {
+                    call(
+                        "mcp-hook-parent-read",
+                        "mcp__hook_cancel_audit__review",
+                        json!({"hook_event_name":"ordinary-tool-control"}),
+                    )
+                } else if tool_site && index == 0 {
+                    call(
+                        "mcp-hook-parent-read",
+                        "read_file",
+                        json!({"path":"fixture.txt"}),
+                    )
+                } else {
+                    text("mcp-hook-parent-answer", "Offline MCP hook audit complete.")
+                };
+                completed(
+                    &format!("mcp-hook-response-{index}"),
+                    MODEL,
+                    item,
+                    json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
+                )
+            },
+            |_| {},
         )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("MCP hook cancellation fixture must use SDK HTTP")
     }
 }
 
@@ -204,7 +212,7 @@ async fn fixture_with_timeout(event: &'static str, timeout: u64) -> Fixture {
     let model = Arc::new(ParentModel {
         tool_site,
         ordinary_mcp,
-        calls: AtomicUsize::new(0),
+        calls: Arc::new(AtomicUsize::new(0)),
     });
     let chat = ChatService::new(db.clone(), settings, model.clone(), root.path()).with_mcp(mcp);
     Fixture {

@@ -41,21 +41,24 @@ struct ChildTransport {
 
 #[async_trait::async_trait]
 impl HttpTransport for ChildTransport {
-    async fn stream(&self, _request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
         let item = if self.call_tool {
-            serde_json::json!({"type":"function_call","call_id":"child-probe","name":"deadline_probe","arguments":"{}"})
+            crate::responses_fixture::call("child-probe", "deadline_probe", serde_json::json!({}))
         } else {
-            serde_json::json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":"child complete"}]})
+            crate::responses_fixture::text("child-answer", "child complete")
         };
-        sink.on_event(
-            &serde_json::json!({"type":"response.output_item.done","item":item}).to_string(),
-        )?;
-        sink.on_event(&serde_json::json!({"type":"response.completed","response":{
-            "id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[item],"status":"completed"
-        }}).to_string())?;
-        Ok(())
+        crate::sdk_http_fixture::runtime(
+            crate::responses_fixture::completed(
+                "fixture-response",
+                "deepseek-flash",
+                item,
+                serde_json::Value::Null,
+            ),
+            |_| {},
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("child deadline fixture must use SDK HTTP")
     }
 }
 

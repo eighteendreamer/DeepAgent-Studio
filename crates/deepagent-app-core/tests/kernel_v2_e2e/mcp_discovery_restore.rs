@@ -21,16 +21,17 @@ enum DiscoveryStep {
     Finish,
 }
 
+#[derive(Clone)]
 struct DiscoveryModel {
     steps: Vec<DiscoveryStep>,
-    requests: Mutex<Vec<serde_json::Value>>,
+    requests: Arc<Mutex<Vec<serde_json::Value>>>,
 }
 
 impl Default for DiscoveryModel {
     fn default() -> Self {
         Self {
             steps: vec![DiscoveryStep::Finish; 2],
-            requests: Mutex::new(Vec::new()),
+            requests: Default::default(),
         }
     }
 }
@@ -46,15 +47,14 @@ impl DiscoveryModel {
             .into_iter()
             .chain(tail)
             .collect(),
-            requests: Mutex::new(Vec::new()),
+            requests: Default::default(),
         }
     }
 }
 
-#[async_trait]
-impl HttpTransport for DiscoveryModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let request: serde_json::Value = serde_json::from_str(&request.body)?;
+impl DiscoveryModel {
+    fn events(&self, request: &reqwest_sdk::Request) -> Vec<String> {
+        let request = sdk_fixture::body(request);
         let model = request["model"].clone();
         let attempt = {
             let mut requests = self.requests.lock().unwrap();
@@ -64,7 +64,7 @@ impl HttpTransport for DiscoveryModel {
         let step = self
             .steps
             .get(attempt - 1)
-            .ok_or_else(|| CoreError::other("unexpected discovery audit request"))?;
+            .expect("unexpected discovery audit request");
         let id = format!("discovery-item-{attempt}");
         let item = match step {
             DiscoveryStep::NativeSearch(call_id) => serde_json::json!({
@@ -88,22 +88,23 @@ impl HttpTransport for DiscoveryModel {
                     "annotations":[]}]
             }),
         };
-        let events = [
-            serde_json::json!({"type":"response.created", "sequence_number":0,
-                "response":{"id":format!("discovery-response-{attempt}"),
-                    "object":"response", "model":model, "status":"in_progress"}}),
-            serde_json::json!({"type":"response.output_item.added", "sequence_number":1,
-                "output_index":0, "item":item}),
-            serde_json::json!({"type":"response.output_item.done", "sequence_number":2,
-                "output_index":0, "item":item}),
-            serde_json::json!({"type":"response.completed", "sequence_number":3,
-                "response":{"created_at":1,"id":format!("discovery-response-{attempt}"),
-                    "object":"response", "model":model, "status":"completed", "output":[item]}}),
-        ];
-        emit_responses_events(
-            sink,
-            &events.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        responses_fixture::completed(
+            &format!("discovery-response-{attempt}"),
+            model.as_str().unwrap(),
+            item,
+            serde_json::Value::Null,
         )
+    }
+}
+
+#[async_trait]
+impl HttpTransport for DiscoveryModel {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let model = self.clone();
+        sdk_fixture::routed(move |request| model.events(request), |_| {})
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("MCP discovery fixture must use SDK HTTP")
     }
 }
 
@@ -297,7 +298,7 @@ async fn check_prepared_mcp_config_generation(environment_only: bool) {
             DiscoveryStep::Inspect("h219-mcp-new"),
             DiscoveryStep::Finish,
         ],
-        requests: Mutex::new(Vec::new()),
+        requests: Default::default(),
     });
     let chat =
         ChatService::new(db.clone(), settings, model.clone(), root.path()).with_mcp(mcp.clone());
@@ -552,14 +553,41 @@ async fn h152_native_discovery_executes_once_and_cold_replays_its_catalog() {
 async fn h152_native_discovery_respects_permission_denial_and_cancellation() {
     struct HeldDiscovery {
         model: Arc<DiscoveryModel>,
-        streamed: tokio::sync::Notify,
+        streamed: Arc<tokio::sync::Notify>,
     }
     #[async_trait]
     impl HttpTransport for HeldDiscovery {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            self.model.stream(request, sink).await?;
-            self.streamed.notify_one();
-            std::future::pending().await
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            use futures::StreamExt;
+            let model = self.model.clone();
+            let streamed = self.streamed.clone();
+            sdk_fixture::routed_response(
+                move |request| {
+                    let mut events = model.events(request);
+                    // No completed terminal: the SDK must remain cancellable.
+                    events.pop();
+                    let data = events
+                        .into_iter()
+                        .map(|event| format!("data: {event}\n\n"))
+                        .collect::<String>();
+                    let streamed = streamed.clone();
+                    let body = futures::stream::once(async move { Ok::<_, std::io::Error>(data) })
+                        .chain(futures::stream::once(async move {
+                            streamed.notify_one();
+                            std::future::pending::<std::io::Result<String>>().await
+                        }));
+                    http::Response::builder()
+                        .header("content-type", "text/event-stream")
+                        .body(reqwest_sdk::Body::wrap_stream(body))
+                        .unwrap()
+                        .into()
+                },
+                |_| {},
+                Default::default(),
+            )
+        }
+        async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+            panic!("held MCP discovery fixture must use SDK HTTP")
         }
     }
     for cancel in [false, true] {
@@ -590,11 +618,11 @@ async fn h152_native_discovery_respects_permission_denial_and_cancellation() {
                 DiscoveryStep::NativeSearch("discovery-search"),
                 DiscoveryStep::Finish,
             ],
-            requests: Mutex::new(Vec::new()),
+            requests: Default::default(),
         });
         let held = Arc::new(HeldDiscovery {
             model: model.clone(),
-            streamed: tokio::sync::Notify::new(),
+            streamed: Arc::new(tokio::sync::Notify::new()),
         });
         let transport: Arc<dyn HttpTransport> = if cancel { held.clone() } else { model.clone() };
         let chat =

@@ -7,62 +7,73 @@ use deepagent_persistence::subagent_store::SubagentRunStore;
 use serde_json::{json, Value};
 use std::sync::{atomic::Ordering, Mutex};
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Model {
-    requests: Mutex<Vec<Value>>,
+    requests: Arc<Mutex<Vec<Value>>>,
     read: bool,
-    fail: AtomicBool,
-    wait: AtomicBool,
-    entered: tokio::sync::Notify,
-    hold: AtomicBool,
-    release: tokio::sync::Notify,
-    break_transcript: Mutex<Option<PathBuf>>,
+    fail: Arc<AtomicBool>,
+    wait: Arc<AtomicBool>,
+    entered: Arc<tokio::sync::Notify>,
+    hold: Arc<AtomicBool>,
+    release: Arc<tokio::sync::Notify>,
+    break_transcript: Arc<Mutex<Option<PathBuf>>>,
 }
 
 #[async_trait::async_trait]
 impl HttpTransport for Model {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
-        let index = {
-            let mut requests = self.requests.lock().unwrap();
-            requests.push(serde_json::from_str(&request.body)?);
-            requests.len() - 1
-        };
-        if index == 1 && self.hold.load(Ordering::Acquire) {
-            self.entered.notify_one();
-            self.release.notified().await;
-        }
-        if let Some(path) = self.break_transcript.lock().unwrap().take() {
-            std::fs::rename(&path, path.with_extension("old")).unwrap();
-            std::fs::create_dir(&path).unwrap();
-        }
-        if self.read && index == 1 {
-            self.entered.notify_one();
-            if self.wait.load(Ordering::Acquire) {
-                std::future::pending::<()>().await;
-            }
-            if self.fail.load(Ordering::Acquire) {
-                return Err(CoreError::invalid("synthetic child model failure"));
-            }
-        }
-        let item = if self.read && index == 0 {
-            json!({"type":"function_call","id":"item-read","status":"completed",
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let model = self.clone();
+        crate::sdk_http_fixture::asynchronous(
+            move |request| {
+                let model = model.clone();
+                Box::pin(async move {
+                    let index = {
+                        let mut requests = model.requests.lock().unwrap();
+                        requests.push(crate::sdk_http_fixture::body(&request));
+                        requests.len() - 1
+                    };
+                    if index == 1 && model.hold.load(Ordering::Acquire) {
+                        model.entered.notify_one();
+                        model.release.notified().await;
+                    }
+                    if let Some(path) = model.break_transcript.lock().unwrap().take() {
+                        std::fs::rename(&path, path.with_extension("old")).unwrap();
+                        std::fs::create_dir(&path).unwrap();
+                    }
+                    if model.read && index == 1 {
+                        model.entered.notify_one();
+                        if model.wait.load(Ordering::Acquire) {
+                            std::future::pending::<()>().await;
+                        }
+                        if model.fail.load(Ordering::Acquire) {
+                            return Ok(http::Response::builder().status(400)
+                    .header("content-type", "application/json")
+                    .body(r#"{"error":{"type":"invalid_request_error","message":"synthetic child model failure"}}"#)
+                    .unwrap().into());
+                        }
+                    }
+                    let item = if model.read && index == 0 {
+                        json!({"type":"function_call","id":"item-read","status":"completed",
                 "call_id":"read-once","name":"read_file","arguments":r#"{"path":"fact.txt"}"#})
-        } else {
-            json!({"type":"message","id":format!("answer-{index}"),"role":"assistant",
+                    } else {
+                        json!({"type":"message","id":format!("answer-{index}"),"role":"assistant",
                 "status":"completed","content":[{"type":"output_text","text":format!("ANSWER_{index}_{}", "研".repeat(2100)),"annotations":[]}]})
-        };
-        sink.on_event(
-            &json!({"type":"response.output_item.done","output_index":0,"item":item}).to_string(),
-        )?;
-        sink.on_event(
-            &json!({"type":"response.completed","response":{"id":format!("response-{index}"),
-            "object":"response","created_at":1,"model":"deepseek-flash","status":"completed",
-            "output":[item],"usage":{"input_tokens":10,"output_tokens":10,"total_tokens":20}}})
-            .to_string(),
-        )?;
-        Ok(())
+                    };
+                    Ok(crate::sdk_http_fixture::sse(
+                        crate::responses_fixture::completed(
+                            &format!("response-{index}"),
+                            "deepseek-flash",
+                            item,
+                            json!({"input_tokens":10,"output_tokens":10,"total_tokens":20}),
+                        ),
+                    ))
+                })
+            },
+            Default::default(),
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("child resume fixture must use SDK HTTP")
     }
 }
 

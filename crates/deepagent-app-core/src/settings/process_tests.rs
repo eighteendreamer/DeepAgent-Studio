@@ -15,27 +15,44 @@ const BUDGET: Duration = Duration::from_secs(30);
 
 struct Discovery {
     root: PathBuf,
-    armed: AtomicBool,
+    armed: Arc<AtomicBool>,
 }
 
 #[async_trait]
 impl HttpTransport for Discovery {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let root = self.root.clone();
+        let armed = self.armed.clone();
+        crate::sdk_http_fixture::asynchronous(
+            move |request| {
+                let root = root.clone();
+                let armed = armed.clone();
+                Box::pin(async move {
+                    assert_eq!(request.method(), reqwest_sdk::Method::GET);
+                    if armed.load(Ordering::Acquire) {
+                        std::fs::write(root.join("refresh-waiting"), b"ready").unwrap();
+                        let deadline = Instant::now() + BUDGET;
+                        while !root.join("resume").is_file() {
+                            assert!(Instant::now() < deadline, "H87 discovery barrier timed out");
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                    }
+                    Ok(http::Response::builder()
+                        .header("content-type", "application/json")
+                        .body(repair_tests::MODELS)
+                        .unwrap()
+                        .into())
+                })
+            },
+            Default::default(),
+        )
+    }
     async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
         Err(CoreError::other("unexpected streaming in settings fixture"))
     }
 
     async fn get_json(&self, _: &str, _: &str) -> Result<String> {
-        if self.armed.load(Ordering::Acquire) {
-            std::fs::write(self.root.join("refresh-waiting"), b"ready").unwrap();
-            let deadline = Instant::now() + BUDGET;
-            while !self.root.join("resume").is_file() {
-                if Instant::now() >= deadline {
-                    return Err(CoreError::other("H87 discovery barrier timed out"));
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        }
-        Ok(repair_tests::MODELS.to_owned())
+        panic!("settings discovery fixture must use SDK HTTP")
     }
 }
 
@@ -55,7 +72,7 @@ async fn h87_host_process_entry() {
     let app = AppService::open(root.join("settings.sqlite")).unwrap();
     let discovery = Arc::new(Discovery {
         root: root.clone(),
-        armed: AtomicBool::new(false),
+        armed: Arc::new(AtomicBool::new(false)),
     });
     let settings = SettingsService::new(
         app.shared_database(),

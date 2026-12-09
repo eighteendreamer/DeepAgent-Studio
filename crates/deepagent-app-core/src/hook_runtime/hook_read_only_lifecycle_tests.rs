@@ -45,18 +45,13 @@ fn result(body: &Value) -> Option<Value> {
         .map(|item| serde_json::from_str(item["output"].as_str().unwrap()).unwrap())
 }
 
-fn emit(sink: &mut dyn EventSink, item: Value) -> Result<()> {
-    for event in completed(
+fn response(item: Value) -> reqwest_sdk::Response {
+    crate::sdk_http_fixture::sse(completed(
         "h234-response",
         "deepseek-flash",
         item,
         json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
-    ) {
-        if sink.on_event(&event)? {
-            break;
-        }
-    }
-    Ok(())
+    ))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -70,9 +65,9 @@ enum Finish {
 
 struct Attempt {
     finish: Finish,
-    entered: Notify,
+    entered: Arc<Notify>,
     waiting_dropped: Arc<AtomicBool>,
-    rejected: AtomicUsize,
+    rejected: Arc<AtomicUsize>,
 }
 
 struct Dropped(Arc<AtomicBool>);
@@ -84,43 +79,55 @@ impl Drop for Dropped {
 
 #[async_trait]
 impl HttpTransport for Attempt {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
-        let body: Value = serde_json::from_str(&request.body)?;
-        assert!(!body["tools"]
-            .as_array()
-            .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == "todo_write")));
-        if let Some(output) = result(&body) {
-            assert_eq!(output["status"], "error");
-            assert!(output.to_string().contains("unknown tool"));
-            self.rejected.fetch_add(1, Ordering::SeqCst);
-            let decision = match self.finish {
-                Finish::Allow => r#"{"ok":true}"#,
-                Finish::Deny => r#"{"ok":false,"reason":"H234 controlled denial"}"#,
-                Finish::Malformed => "not a JSON decision",
-                Finish::Cancel | Finish::Drop => {
-                    let _guard = Dropped(self.waiting_dropped.clone());
-                    self.entered.notify_one();
-                    std::future::pending::<()>().await;
-                    unreachable!()
-                }
-            };
-            emit(sink, text("h234-decision", decision))
-        } else {
-            // A provider can return a call that was not advertised. Real
-            // RuntimeEngine validation must reject it before any state write.
-            emit(
-                sink,
-                call(
-                    "h234-attempt",
-                    "todo_write",
-                    json!({"todos":[{
-                        "content":"H234 private canary","status":"pending","active_form":"Changing parent"
-                    }]}),
-                ),
-            )
-        }
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let finish = self.finish;
+        let entered = self.entered.clone();
+        let dropped = self.waiting_dropped.clone();
+        let rejected = self.rejected.clone();
+        crate::sdk_http_fixture::asynchronous(
+            move |request| {
+                let entered = entered.clone();
+                let dropped = dropped.clone();
+                let rejected = rejected.clone();
+                Box::pin(async move {
+                    let body = crate::sdk_http_fixture::body(&request);
+                    assert!(!body["tools"].as_array().is_some_and(|tools| tools
+                        .iter()
+                        .any(|tool| tool["name"] == "todo_write")));
+                    if let Some(output) = result(&body) {
+                        assert_eq!(output["status"], "error");
+                        assert!(output.to_string().contains("unknown tool"));
+                        rejected.fetch_add(1, Ordering::SeqCst);
+                        let decision = match finish {
+                            Finish::Allow => r#"{"ok":true}"#,
+                            Finish::Deny => r#"{"ok":false,"reason":"H234 controlled denial"}"#,
+                            Finish::Malformed => "not a JSON decision",
+                            Finish::Cancel | Finish::Drop => {
+                                let _guard = Dropped(dropped);
+                                entered.notify_one();
+                                std::future::pending::<()>().await;
+                                unreachable!()
+                            }
+                        };
+                        Ok(response(text("h234-decision", decision)))
+                    } else {
+                        // A provider can return a call that was not advertised. Real
+                        // RuntimeEngine validation must reject it before any state write.
+                        Ok(response(call(
+                            "h234-attempt",
+                            "todo_write",
+                            json!({"todos":[{
+                                "content":"H234 private canary","status":"pending","active_form":"Changing parent"
+                            }]}),
+                        )))
+                    }
+                })
+            },
+            Default::default(),
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("hook read-only lifecycle fixture must use SDK HTTP")
     }
 }
 
@@ -147,9 +154,9 @@ async fn h234_parent_state_survives_allow_deny_invalid_decision_cancel_and_drop(
             .unwrap();
         let model = Arc::new(Attempt {
             finish,
-            entered: Notify::new(),
+            entered: Arc::new(Notify::new()),
             waiting_dropped: Default::default(),
-            rejected: AtomicUsize::new(0),
+            rejected: Arc::new(AtomicUsize::new(0)),
         });
         let host = Arc::new(host(source, model.clone()));
         let parent = ToolExecutionContext::default();
@@ -241,17 +248,24 @@ impl Tool for Probe {
 struct Observer;
 #[async_trait]
 impl HttpTransport for Observer {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
-        let body: Value = serde_json::from_str(&request.body)?;
-        if let Some(output) = result(&body) {
-            assert_eq!(output["status"], "ok");
-            assert_eq!(output["result"]["seen"], 1);
-            emit(sink, text("h234-allow", r#"{"ok":true}"#))
-        } else {
-            emit(sink, call("h234-read", "h234_probe", json!({})))
-        }
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        crate::sdk_http_fixture::routed_response(
+            move |request| {
+                let body = crate::sdk_http_fixture::body(request);
+                if let Some(output) = result(&body) {
+                    assert_eq!(output["status"], "ok");
+                    assert_eq!(output["result"]["seen"], 1);
+                    response(text("h234-allow", r#"{"ok":true}"#))
+                } else {
+                    response(call("h234-read", "h234_probe", json!({})))
+                }
+            },
+            |_| {},
+            Default::default(),
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("hook independent observer fixture must use SDK HTTP")
     }
 }
 

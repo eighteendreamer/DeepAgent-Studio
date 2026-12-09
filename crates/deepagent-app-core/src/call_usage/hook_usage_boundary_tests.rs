@@ -25,65 +25,111 @@ enum Answer {
 
 struct Transport {
     answer: Answer,
-    calls: AtomicUsize,
-    observed: Notify,
+    calls: Arc<AtomicUsize>,
+    observed: Arc<Notify>,
 }
 
 #[async_trait]
 impl HttpTransport for Transport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
-        let index = self.calls.fetch_add(1, Ordering::AcqRel);
-        tokio::task::yield_now().await;
-        let fail = || CoreError::Provider {
-            status: Some(503),
-            code: None,
-            message: "controlled offline failure".into(),
-            retry_after_ms: Some(1),
-            request_id: None,
-        };
-        if self.answer == Answer::FailedUnmeasured {
-            return Err(fail());
-        }
-        let body: serde_json::Value = serde_json::from_str(&request.body)?;
-        let model = body["model"].as_str().unwrap();
-        assert!(matches!(model, "flash" | "pro"));
-        let text = if self.answer == Answer::InvalidJson {
-            "not JSON"
-        } else {
-            r#"{"ok":true}"#
-        };
-        for event in responses_fixture::completed(
-            &format!("hook-response-{index}"),
-            model,
-            responses_fixture::text(&format!("decision-{index}"), text),
-            json!({"input_tokens":1000,"output_tokens":100,"total_tokens":1100,
-                "input_tokens_details":{"cached_tokens":800},
-                "output_tokens_details":{"reasoning_tokens":0}}),
-        ) {
-            if sink.on_event(&event)? {
-                break;
-            }
-        }
-        self.observed.notify_one();
-        if self.answer == Answer::WaitMeasured {
-            return std::future::pending().await;
-        }
-        if self.answer == Answer::FailedMeasured
-            || (self.answer == Answer::RetryMeasured && index == 0)
-        {
-            return Err(fail());
-        }
-        Ok(())
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        use futures::StreamExt;
+        let answer = self.answer;
+        let calls = self.calls.clone();
+        let observed = self.observed.clone();
+        crate::sdk_http_fixture::asynchronous(
+            move |request| {
+                let index = calls.fetch_add(1, Ordering::AcqRel);
+                let observed = observed.clone();
+                Box::pin(async move {
+                    tokio::task::yield_now().await;
+                    if answer == Answer::FailedUnmeasured {
+                        return Ok(http::Response::builder()
+                            .status(503)
+                            .header("content-type", "application/json")
+                            .header("retry-after-ms", "1")
+                            .body(r#"{"error":{"type":"server_error","code":"server_error","message":"controlled offline failure"}}"#)
+                            .unwrap()
+                            .into());
+                    }
+                    let body = crate::sdk_http_fixture::body(&request);
+                    let model = body["model"].as_str().unwrap();
+                    assert!(matches!(model, "flash" | "pro"));
+                    let text = if answer == Answer::InvalidJson {
+                        "not JSON"
+                    } else {
+                        r#"{"ok":true}"#
+                    };
+                    let mut events = responses_fixture::completed(
+                        &format!("hook-response-{index}"),
+                        model,
+                        responses_fixture::text(&format!("decision-{index}"), text),
+                        json!({"input_tokens":1000,"output_tokens":100,"total_tokens":1100,
+                            "input_tokens_details":{"cached_tokens":800},
+                            "output_tokens_details":{"reasoning_tokens":0}}),
+                    );
+                    // A completed SDK response ends the stream. Model measured
+                    // failure or interruption before that terminal instead.
+                    if answer == Answer::FailedMeasured
+                        || (answer == Answer::RetryMeasured && index == 0)
+                    {
+                        let terminal = events.last_mut().unwrap();
+                        let mut failed: serde_json::Value = serde_json::from_str(terminal).unwrap();
+                        failed["type"] = json!("response.failed");
+                        failed["response"]["status"] = json!("failed");
+                        failed["response"]["error"] =
+                            json!({"code":"server_error","message":"controlled offline failure"});
+                        *terminal = failed.to_string();
+                    } else if answer == Answer::WaitMeasured {
+                        let mut progress: serde_json::Value =
+                            serde_json::from_str(&events.pop().unwrap()).unwrap();
+                        progress["type"] = json!("response.in_progress");
+                        progress["response"]["status"] = json!("in_progress");
+                        events.push(progress.to_string());
+                        // The SDK decodes into a 16-event channel (client.rs,
+                        // stream_mapped_raw_events_with_done). Cross that queue
+                        // after usage, so polling the body tail proves the host
+                        // consumed usage, rather than merely SDK prefetching it.
+                        for _ in 0..=16 {
+                            progress["sequence_number"] = json!(events.len());
+                            events.push(progress.to_string());
+                        }
+                    }
+                    let data = events
+                        .iter()
+                        .map(|event| format!("data: {event}\n\n"))
+                        .collect::<String>();
+                    let first = futures::stream::once(async move { Ok::<_, std::io::Error>(data) });
+                    let tail = futures::stream::once(async move {
+                        // Backpressure above makes this a consumer barrier.
+                        observed.notify_one();
+                        std::future::pending::<std::result::Result<String, std::io::Error>>().await
+                    });
+                    let body = if answer == Answer::WaitMeasured {
+                        reqwest_sdk::Body::wrap_stream(first.chain(tail))
+                    } else {
+                        reqwest_sdk::Body::wrap_stream(first)
+                    };
+                    Ok(http::Response::builder()
+                        .header("content-type", "text/event-stream")
+                        .body(body)
+                        .unwrap()
+                        .into())
+                })
+            },
+            Default::default(),
+        )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("hook usage fixture must use SDK HTTP, never legacy stream")
     }
 }
 
 fn executor(owner: RunCallUsageOwner, answer: Answer) -> (AppHookActionExecutor, Arc<Transport>) {
     let transport = Arc::new(Transport {
         answer,
-        calls: AtomicUsize::new(0),
-        observed: Notify::new(),
+        calls: Arc::new(AtomicUsize::new(0)),
+        observed: Arc::new(Notify::new()),
     });
     let host = AppHookActionExecutor {
         client: Arc::new(ModelClient::new(
@@ -293,15 +339,22 @@ async fn measured_agent_failure_reaches_the_budget_before_any_retry() {
         .contains("daily budget exhausted"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn cancellation_after_usage_is_accounted_for_prompt_and_private_agent() {
     for kind in [HookActionType::Prompt, HookActionType::Agent] {
         let (owner, _events) = setup();
         let (host, transport) = executor(owner.clone(), Answer::WaitMeasured);
         let execution = ToolExecutionContext::default();
+        let preparation = crate::preparation_clock::hold_preparation_clock("SDK usage");
+        let started = std::time::Instant::now();
         let cancel = async {
             transport.observed.notified().await;
+            eprintln!(
+                "hook_cancel_barrier kind={kind:?} elapsed_ms={}",
+                started.elapsed().as_millis()
+            );
             execution.cancellation_token().cancel();
+            crate::preparation_clock::release_preparation_clock(preparation).await;
         };
         // The registered resource owner bridges hierarchical cancellation to
         // the private agent's legacy model flag. Do not bypass that owner.
@@ -312,10 +365,15 @@ async fn cancellation_after_usage_is_accounted_for_prompt_and_private_agent() {
             HookData::None,
         );
         let run = hooks.dispatch(&context);
-        let (result, ()) =
-            tokio::time::timeout(Duration::from_secs(2), async { tokio::join!(run, cancel) })
-                .await
-                .unwrap();
+        let waited =
+            tokio::time::timeout(Duration::from_secs(2), async { tokio::join!(run, cancel) }).await;
+        let (result, ()) = waited.unwrap_or_else(|error| {
+            panic!(
+                "hook cancel boundary {kind:?}: {error}; calls={}, elapsed_ms={}",
+                transport.calls.load(Ordering::Acquire),
+                started.elapsed().as_millis()
+            )
+        });
         assert!(result.is_err());
         assert_eq!(transport.calls.load(Ordering::Acquire), 1);
         assert_eq!(
@@ -331,11 +389,12 @@ async fn cancellation_after_usage_is_accounted_for_prompt_and_private_agent() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn registered_hook_timeout_keeps_prompt_and_agent_usage() {
     for kind in [HookActionType::Prompt, HookActionType::Agent] {
         let (owner, _events) = setup();
-        let (host, _) = executor(owner.clone(), Answer::WaitMeasured);
+        let (host, transport) = executor(owner.clone(), Answer::WaitMeasured);
+        let preparation = crate::preparation_clock::hold_preparation_clock("SDK usage");
         let mut config = action(kind);
         config.timeout = Some(1);
         let hooks = registered(host, &config, ToolExecutionContext::default());
@@ -344,9 +403,18 @@ async fn registered_hook_timeout_keeps_prompt_and_agent_usage() {
             HookPoint::SessionStart,
             HookData::None,
         );
-        let result = tokio::time::timeout(Duration::from_secs(3), hooks.dispatch(&context))
-            .await
-            .unwrap();
+        let drive_timeout = async {
+            transport.observed.notified().await;
+            crate::preparation_clock::release_preparation_clock(preparation).await;
+            // Only protocol-observed usage is expected to survive timeout.
+            // Database preparation is real work, but not the event under test.
+            tokio::time::advance(Duration::from_secs(1)).await;
+        };
+        let (result, ()) = tokio::time::timeout(Duration::from_secs(3), async {
+            tokio::join!(hooks.dispatch(&context), drive_timeout)
+        })
+        .await
+        .unwrap();
         assert!(result.is_err());
         assert_eq!(
             owner

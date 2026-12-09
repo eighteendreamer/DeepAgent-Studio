@@ -1775,22 +1775,39 @@ mod tests {
         use deepagent_models::transport::{EventSink, HttpTransport, TransportRequest};
         #[derive(Default)]
         struct DelayedCapture {
-            entered: tokio::sync::Notify,
-            release: tokio::sync::Notify,
+            entered: Arc<tokio::sync::Notify>,
+            release: Arc<tokio::sync::Notify>,
         }
         #[async_trait::async_trait]
         impl HttpTransport for DelayedCapture {
-            async fn stream(&self, _: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-                let sink: &mut dyn deepagent_models::transport::EventSink =
-                    &mut crate::test_sequence::sink(sink);
-                self.entered.notify_one();
-                self.release.notified().await;
-                sink.on_event(&serde_json::json!({"type":"response.output_text.delta", "delta":
-                    r#"{"worth_saving":true,"title":"Late shared capture","body":"late deployment evidence"}"#}).to_string())?;
-                sink.on_event(
-                    r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#,
-                )?;
-                Ok(())
+            fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+                let entered = self.entered.clone();
+                let release = self.release.clone();
+                crate::sdk_http_fixture::asynchronous(
+                    move |_| {
+                        let entered = entered.clone();
+                        let release = release.clone();
+                        Box::pin(async move {
+                            entered.notify_one();
+                            release.notified().await;
+                            Ok(crate::sdk_http_fixture::sse(
+                                crate::responses_fixture::completed(
+                                    "capture-response",
+                                    "deepseek-flash",
+                                    crate::responses_fixture::text(
+                                        "capture-text",
+                                        r#"{"worth_saving":true,"title":"Late shared capture","body":"late deployment evidence"}"#,
+                                    ),
+                                    serde_json::Value::Null,
+                                ),
+                            ))
+                        })
+                    },
+                    Default::default(),
+                )
+            }
+            async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+                panic!("knowledge capture fixture must use SDK HTTP")
             }
         }
         let tmp = tempfile::tempdir().unwrap();

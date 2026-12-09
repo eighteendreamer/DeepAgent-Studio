@@ -6,30 +6,38 @@ use deepagent_builtins::ToolSearchMode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 struct McpCancellationModel {
-    calls: AtomicUsize,
+    calls: Arc<AtomicUsize>,
     argument_bytes: usize,
 }
 
 #[async_trait]
 impl HttpTransport for McpCancellationModel {
-    async fn stream(&self, _request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let events = match self.calls.fetch_add(1, Ordering::AcqRel) {
-            0 => response_function_call(
-                "audit-cancel-mcp-call",
-                "mcp__cancel_audit__wait_for_release",
-                if self.argument_bytes == 0 {
-                    serde_json::json!({})
-                } else {
-                    serde_json::json!({ "payload": "x".repeat(self.argument_bytes) })
-                },
-            ),
-            _ => {
-                return Err(CoreError::other(
-                    "unexpected model request after cancellation",
-                ))
-            }
-        };
-        emit_responses_events(sink, &events)
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let calls = self.calls.clone();
+        let argument_bytes = self.argument_bytes;
+        sdk_fixture::routed(
+            move |_| {
+                let events = match calls.fetch_add(1, Ordering::AcqRel) {
+                    0 => response_function_call(
+                        "audit-cancel-mcp-call",
+                        "mcp__cancel_audit__wait_for_release",
+                        if argument_bytes == 0 {
+                            serde_json::json!({})
+                        } else {
+                            serde_json::json!({ "payload": "x".repeat(argument_bytes) })
+                        },
+                    ),
+                    _ => {
+                        panic!("unexpected model request after cancellation")
+                    }
+                };
+                sequence_fixture::numbered(events)
+            },
+            |_| {},
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("MCP cancellation fixture must use SDK HTTP")
     }
 }
 
@@ -173,7 +181,7 @@ setTimeout(() => process.exit(2), 15000).unref();
     }
 
     let model = Arc::new(McpCancellationModel {
-        calls: AtomicUsize::new(0),
+        calls: Arc::new(AtomicUsize::new(0)),
         argument_bytes,
     });
     let chat = ChatService::new(db.clone(), settings, model.clone(), root.path()).with_mcp(mcp);

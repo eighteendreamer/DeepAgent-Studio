@@ -6,22 +6,28 @@ use serde_json::{json, Value};
 use std::sync::Mutex;
 
 #[derive(Default)]
-struct Model(Mutex<Vec<Value>>);
+struct Model(Arc<Mutex<Vec<Value>>>);
 #[async_trait::async_trait]
 impl HttpTransport for Model {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
-        self.0
-            .lock()
-            .unwrap()
-            .push(serde_json::from_str(&request.body)?);
-        let item = json!({"type":"message","id":"h71-child","role":"assistant",
-            "content":[{"type":"output_text","text":"synthetic child answer"}]});
-        sink.on_event(&json!({"type":"response.output_item.done","item":item}).to_string())?;
-        sink.on_event(&json!({"type":"response.completed","response":{"id":"h71-child",
-            "object":"response","created_at":1,"model":"h71-vision","status":"completed","output":[item]}}).to_string())?;
-        Ok(())
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        crate::sdk_http_fixture::runtime(
+            crate::responses_fixture::completed(
+                "h71-child",
+                "h71-vision",
+                crate::responses_fixture::text("h71-answer", "synthetic child answer"),
+                Value::Null,
+            ),
+            move |request| {
+                requests
+                    .lock()
+                    .unwrap()
+                    .push(crate::sdk_http_fixture::body(request));
+            },
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("child modalities fixture must use SDK HTTP")
     }
 }
 

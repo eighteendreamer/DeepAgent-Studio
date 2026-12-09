@@ -55,54 +55,74 @@ impl Tool for WaitingRead {
 }
 
 struct CompletedToolCall {
-    requests: AtomicUsize,
-    delivered: AtomicBool,
-    cancel_after_parse: Option<ToolExecutionContext>,
+    requests: Arc<AtomicUsize>,
+    delivered: Arc<AtomicBool>,
     complete: bool,
 }
 
 #[async_trait]
 impl HttpTransport for CompletedToolCall {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
-        let index = self.requests.fetch_add(1, Ordering::AcqRel);
-        assert!(index <= usize::from(self.complete));
-        let item = if index == 0 {
-            responses_fixture::call("h236-private-read", "h236_read_gate", json!({}))
-        } else {
-            let body: Value = serde_json::from_str(&request.body)?;
-            let results: Vec<_> = body["input"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|item| {
-                    item["type"] == "function_call_output" && item["call_id"] == "h236-private-read"
-                })
-                .collect();
-            assert_eq!(results.len(), 1);
-            let output: Value = serde_json::from_str(results[0]["output"].as_str().unwrap())?;
-            assert_eq!(output["status"], "ok");
-            responses_fixture::text("h236-private-decision", r#"{"ok":true}"#)
-        };
-        let events = responses_fixture::completed(
-            &format!("h236-private-response-{index}"),
-            "deepseek-flash",
-            item,
-            json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
-        );
-        for event in events {
-            if sink.on_event(&event)? {
-                self.delivered.store(true, Ordering::Release);
-                break;
-            }
-        }
-        if let Some(parent) = &self.cancel_after_parse {
-            // The real accumulator has accepted the complete tool call. Stop
-            // before RuntimeEngine is allowed to dispatch the resulting tool.
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        let complete = self.complete;
+        crate::sdk_http_fixture::routed(
+            move |request| {
+                let index = requests.fetch_add(1, Ordering::AcqRel);
+                assert!(index <= usize::from(complete));
+                let item = if index == 0 {
+                    responses_fixture::call("h236-private-read", "h236_read_gate", json!({}))
+                } else {
+                    let body = crate::sdk_http_fixture::body(request);
+                    let results: Vec<_> = body["input"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter(|item| {
+                            item["type"] == "function_call_output"
+                                && item["call_id"] == "h236-private-read"
+                        })
+                        .collect();
+                    assert_eq!(results.len(), 1);
+                    let output: Value =
+                        serde_json::from_str(results[0]["output"].as_str().unwrap()).unwrap();
+                    assert_eq!(output["status"], "ok");
+                    responses_fixture::text("h236-private-decision", r#"{"ok":true}"#)
+                };
+                responses_fixture::completed(
+                    &format!("h236-private-response-{index}"),
+                    "deepseek-flash",
+                    item,
+                    json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
+                )
+            },
+            |_| {},
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("private hook cancellation fixture must use SDK HTTP")
+    }
+}
+
+struct ParsedCallBoundary {
+    delivered: Arc<AtomicBool>,
+    parsed: Arc<Notify>,
+    cancel: Option<ToolExecutionContext>,
+}
+
+#[async_trait]
+impl deepagent_hooks::Hook for ParsedCallBoundary {
+    fn name(&self) -> &str {
+        "h236-parsed-call-boundary"
+    }
+    async fn run(&self, _: &HookContext) -> Result<HookOutcome> {
+        // Existing runtime lifecycle seam: the SDK response and tool arguments
+        // are parsed, but Tool::invoke has not run. No HTTP prefetch assumption.
+        self.delivered.store(true, Ordering::Release);
+        self.parsed.notify_one();
+        if let Some(parent) = &self.cancel {
             parent.cancellation_token().cancel();
         }
-        Ok(())
+        Ok(HookOutcome::Continue)
     }
 }
 
@@ -124,11 +144,20 @@ async fn exercise(point: StopPoint) {
     let mut tools = ToolRegistry::new();
     tools.register(tool.clone()).unwrap();
     let transport = Arc::new(CompletedToolCall {
-        requests: AtomicUsize::new(0),
-        delivered: AtomicBool::new(false),
-        cancel_after_parse: (point == StopPoint::ParsedCall).then(|| parent.clone()),
+        requests: Arc::new(AtomicUsize::new(0)),
+        delivered: Arc::new(AtomicBool::new(false)),
         complete: point == StopPoint::Complete,
     });
+    let mut policy = HookRegistry::new();
+    let parsed = Arc::new(Notify::new());
+    policy.register(
+        deepagent_hooks::HookPoint::BeforeToolUse,
+        Arc::new(ParsedCallBoundary {
+            delivered: transport.delivered.clone(),
+            parsed: parsed.clone(),
+            cancel: (point == StopPoint::ParsedCall).then(|| parent.clone()),
+        }),
+    );
     let sink: Arc<dyn RuntimeEventSink> = Arc::new(NoopEventSink);
     let host = Arc::new(AppHookActionExecutor {
         client: Arc::new(ModelClient::new(
@@ -139,7 +168,7 @@ async fn exercise(point: StopPoint) {
         reasoning_effort: ReasoningEffort::None,
         mcp: None,
         agent_registry: Arc::new(tools),
-        agent_policy: Arc::new(HookRegistry::new()),
+        agent_policy: Arc::new(policy),
         agent_permissions: PermissionSet::empty(),
         events: Arc::downgrade(&sink),
         usage_owner: None,
@@ -155,17 +184,26 @@ async fn exercise(point: StopPoint) {
         deepagent_hooks::HookPoint::SessionStart,
         HookData::None,
     );
+    let preparation = crate::preparation_clock::hold_preparation_clock("parsed hook tool call");
     let stop = async {
         if point == StopPoint::ToolWait {
             tool.entered.notified().await;
             parent.cancellation_token().cancel();
+        } else {
+            parsed.notified().await;
         }
+        crate::preparation_clock::release_preparation_clock(preparation).await;
     };
+    let started = std::time::Instant::now();
     let (result, ()) = tokio::time::timeout(Duration::from_secs(3), async {
         tokio::join!(hooks.dispatch(&ctx), stop)
     })
     .await
     .expect("private runtime must stop with its owning hook");
+    eprintln!(
+        "hook lifecycle elapsed_ms={}",
+        started.elapsed().as_millis()
+    );
     if point == StopPoint::Complete {
         assert_eq!(result.unwrap(), HookOutcome::Continue);
     } else {
@@ -186,17 +224,17 @@ async fn exercise(point: StopPoint) {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn h236_cancel_after_parsing_a_tool_call_prevents_its_dispatch() {
     exercise(StopPoint::ParsedCall).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn h236_cancel_during_a_child_tool_wait_drops_the_wait_without_a_model_followup() {
     exercise(StopPoint::ToolWait).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn h236_uncancelled_child_tool_completes_and_reaches_its_decision() {
     exercise(StopPoint::Complete).await;
 }

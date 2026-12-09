@@ -7,24 +7,28 @@ use serde_json::{json, Value};
 use std::sync::Mutex;
 
 #[derive(Default)]
-struct Capture(Mutex<Vec<Value>>);
+struct Capture(Arc<Mutex<Vec<Value>>>);
 #[async_trait::async_trait]
 impl HttpTransport for Capture {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: Value = serde_json::from_str(&request.body)?;
-        let model = body["model"].as_str().unwrap().to_owned();
-        self.0.lock().unwrap().push(body);
-        for event in crate::responses_fixture::completed(
-            "h66-child",
-            &model,
-            crate::responses_fixture::text("answer", "synthetic child answer"),
-            Value::Null,
-        ) {
-            if sink.on_event(&event)? {
-                break;
-            }
-        }
-        Ok(())
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        crate::sdk_http_fixture::routed(
+            move |request| {
+                let body = crate::sdk_http_fixture::body(request);
+                let model = body["model"].as_str().unwrap().to_owned();
+                requests.lock().unwrap().push(body);
+                crate::responses_fixture::completed(
+                    "h66-child",
+                    &model,
+                    crate::responses_fixture::text("answer", "synthetic child answer"),
+                    Value::Null,
+                )
+            },
+            |_| {},
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("child search capability fixture must use SDK HTTP")
     }
 }
 

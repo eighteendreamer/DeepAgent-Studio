@@ -6,33 +6,43 @@ use deepagent_builtins::ToolSearchMode;
 use std::time::Duration;
 
 struct CatalogChangeModel {
-    requests: Mutex<Vec<serde_json::Value>>,
+    requests: Arc<Mutex<Vec<serde_json::Value>>>,
     next_call: Option<(&'static str, serde_json::Value)>,
 }
 
 #[async_trait]
 impl HttpTransport for CatalogChangeModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let request: serde_json::Value = serde_json::from_str(&request.body)?;
-        let call = {
-            let mut requests = self.requests.lock().unwrap();
-            requests.push(request);
-            requests.len()
-        };
-        let events = match call {
-            1 => response_function_call(
-                "audit-catalog-call",
-                "mcp__catalog_audit__initial_tool",
-                serde_json::json!({}),
-            ),
-            3 if self.next_call.is_some() => {
-                let (name, arguments) = self.next_call.as_ref().unwrap();
-                response_function_call("h137-next-call", name, arguments.clone())
-            }
-            2..=4 => response_text("Catalog audit turn completed."),
-            _ => return Err(CoreError::other("unexpected catalog audit model request")),
-        };
-        emit_responses_events(sink, &events)
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let recorded = self.requests.clone();
+        let next_call = self.next_call.clone();
+        sdk_fixture::routed(
+            move |request| {
+                let request = sdk_fixture::body(request);
+                let call = {
+                    let mut requests = recorded.lock().unwrap();
+                    requests.push(request);
+                    requests.len()
+                };
+                let events = match call {
+                    1 => response_function_call(
+                        "audit-catalog-call",
+                        "mcp__catalog_audit__initial_tool",
+                        serde_json::json!({}),
+                    ),
+                    3 if next_call.is_some() => {
+                        let (name, arguments) = next_call.as_ref().unwrap();
+                        response_function_call("h137-next-call", name, arguments.clone())
+                    }
+                    2..=4 => response_text("Catalog audit turn completed."),
+                    _ => panic!("unexpected catalog audit model request"),
+                };
+                sequence_fixture::numbered(events)
+            },
+            |_| {},
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("MCP catalog fixture must use SDK HTTP")
     }
 }
 
@@ -214,7 +224,7 @@ setTimeout(() => process.exit(2), 15000).unref();
     }
 
     let model = Arc::new(CatalogChangeModel {
-        requests: Mutex::new(Vec::new()),
+        requests: Default::default(),
         next_call: next_call.clone(),
     });
     let chat = ChatService::new(db, settings, model.clone(), root.path()).with_mcp(mcp.clone());

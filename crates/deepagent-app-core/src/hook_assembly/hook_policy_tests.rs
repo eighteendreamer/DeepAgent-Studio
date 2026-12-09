@@ -31,35 +31,40 @@ impl Hook for ParentSessionHook {
 
 struct ForcedRead {
     path: String,
-    requests: Mutex<Vec<Value>>,
+    requests: Arc<Mutex<Vec<Value>>>,
 }
 
 #[async_trait]
 impl HttpTransport for ForcedRead {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
-        let body: Value = serde_json::from_str(&request.body)?;
-        let index = {
-            let mut requests = self.requests.lock().unwrap();
-            requests.push(body);
-            requests.len() - 1
-        };
-        let item = match index {
-            // Deliberately request even if a capability hid the schema.
-            0 => responses_fixture::call("forced-read", "read_file", json!({"path":self.path})),
-            1 => responses_fixture::text("decision", r#"{"ok":true}"#),
-            _ => panic!("extension callback recursed into the hook runtime"),
-        };
-        for event in responses_fixture::completed(
-            &format!("hook-{index}"),
-            "deepseek-flash",
-            item,
-            json!({"input_tokens":10,"output_tokens":5,"total_tokens":15}),
-        ) {
-            sink.on_event(&event)?;
-        }
-        Ok(())
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let recorded = self.requests.clone();
+        let path = self.path.clone();
+        crate::sdk_http_fixture::routed(
+            move |request| {
+                let body = crate::sdk_http_fixture::body(request);
+                let index = {
+                    let mut requests = recorded.lock().unwrap();
+                    requests.push(body);
+                    requests.len() - 1
+                };
+                let item = match index {
+                    // Deliberately request even if a capability hid the schema.
+                    0 => responses_fixture::call("forced-read", "read_file", json!({"path":path})),
+                    1 => responses_fixture::text("decision", r#"{"ok":true}"#),
+                    _ => panic!("extension callback recursed into the hook runtime"),
+                };
+                responses_fixture::completed(
+                    &format!("hook-{index}"),
+                    "deepseek-flash",
+                    item,
+                    json!({"input_tokens":10,"output_tokens":5,"total_tokens":15}),
+                )
+            },
+            |_| {},
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("hook policy fixture must use SDK HTTP")
     }
 }
 
@@ -96,7 +101,7 @@ async fn assembled_read(
     }]}}).to_string()).unwrap();
     let transport = Arc::new(ForcedRead {
         path: path.to_string_lossy().into_owned(),
-        requests: Mutex::new(Vec::new()),
+        requests: Default::default(),
     });
     let mut registry = ToolRegistry::new();
     registry

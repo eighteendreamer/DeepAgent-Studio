@@ -15,30 +15,37 @@ const CALL: &str = "audit-image-call";
 const RUN: &str = "audit-mcp-image-result";
 
 struct McpOutputModel {
-    calls: AtomicUsize,
-    requests: Mutex<Vec<serde_json::Value>>,
+    calls: Arc<AtomicUsize>,
+    requests: Arc<Mutex<Vec<serde_json::Value>>>,
 }
 
 #[async_trait]
 impl HttpTransport for McpOutputModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        self.requests
-            .lock()
-            .unwrap()
-            .push(serde_json::from_str(&request.body).unwrap());
-        let index = self.calls.fetch_add(1, Ordering::AcqRel);
-        let item = match index {
-            0 => call(CALL, "mcp__image_output__get_image", serde_json::json!({})),
-            1 => text("audit-mcp-final", "MCP result received."),
-            _ => return Err(CoreError::other("unexpected model request")),
-        };
-        let events = completed(
-            &format!("audit-mcp-response-{index}"),
-            "deepseek-v4-flash",
-            item,
-            serde_json::json!({"input_tokens":20,"output_tokens":5,"total_tokens":25}),
-        );
-        emit_responses_events(sink, &events)
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let calls = self.calls.clone();
+        let requests = self.requests.clone();
+        sdk_fixture::routed(
+            move |request| {
+                requests.lock().unwrap().push(sdk_fixture::body(request));
+                let index = calls.fetch_add(1, Ordering::AcqRel);
+                let item = match index {
+                    0 => call(CALL, "mcp__image_output__get_image", serde_json::json!({})),
+                    1 => text("audit-mcp-final", "MCP result received."),
+                    _ => panic!("unexpected model request"),
+                };
+                let events = completed(
+                    &format!("audit-mcp-response-{index}"),
+                    "deepseek-v4-flash",
+                    item,
+                    serde_json::json!({"input_tokens":20,"output_tokens":5,"total_tokens":25}),
+                );
+                events
+            },
+            |_| {},
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("MCP image fixture must use SDK HTTP")
     }
 }
 
@@ -470,8 +477,8 @@ setTimeout(() => process.exit(2), 15000).unref();
     }
 
     let model = Arc::new(McpOutputModel {
-        calls: AtomicUsize::new(0),
-        requests: Mutex::new(Vec::new()),
+        calls: Arc::new(AtomicUsize::new(0)),
+        requests: Default::default(),
     });
     let logs = Arc::new(RuntimeLogStore::open_in_memory().unwrap());
     let chat = ChatService::new(db.clone(), settings, model.clone(), root.path())
@@ -574,8 +581,8 @@ setTimeout(() => process.exit(2), 15000).unref();
         secrets,
     ));
     let replay_model = Arc::new(McpOutputModel {
-        calls: AtomicUsize::new(1),
-        requests: Mutex::new(Vec::new()),
+        calls: Arc::new(AtomicUsize::new(1)),
+        requests: Default::default(),
     });
     let resumed = ChatService::new(
         reopened.clone(),

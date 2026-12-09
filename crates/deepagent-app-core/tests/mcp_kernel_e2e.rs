@@ -17,6 +17,8 @@ mod registry_fixture;
 #[path = "support/canonical_schema_hash.rs"]
 mod schema_hash_fixture;
 use schema_hash_fixture::canonical_schema_hash;
+#[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
+mod sdk_fixture;
 #[path = "../../deepagent-models/tests/support/sequence.rs"]
 pub mod sequence_fixture;
 
@@ -24,7 +26,7 @@ pub mod sequence_fixture;
 #[allow(dead_code)]
 #[path = "support/responses_events.rs"]
 mod responses_events;
-use responses_events::{emit_responses_events, response_function_call, response_text};
+use responses_events::{response_function_call, response_text};
 
 #[path = "kernel_v2_e2e/responses_fixture.rs"]
 mod responses_fixture;

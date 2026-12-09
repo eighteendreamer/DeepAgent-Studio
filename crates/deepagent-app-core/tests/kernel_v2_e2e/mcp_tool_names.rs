@@ -58,25 +58,28 @@ fn valid(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-struct WireCapture(Mutex<Vec<Value>>);
+struct WireCapture(Arc<Mutex<Vec<Value>>>);
 
 #[async_trait]
 impl HttpTransport for WireCapture {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::sequence_fixture::sink(sink);
-        let body: Value = serde_json::from_str(&request.body)?;
-        let chat = body.get("messages").is_some();
-        self.0.lock().unwrap().push(body);
-        if chat {
-            sink.on_event(
-                r#"{"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}"#,
-            )?;
-            sink.on_event("[DONE]")?;
-            Ok(())
-        } else {
-            emit_responses_events(sink, &response_text("ok"))
-        }
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        sdk_fixture::routed(
+            move |request| {
+                let body = sdk_fixture::body(request);
+                let chat = body.get("messages").is_some();
+                requests.lock().unwrap().push(body);
+                if chat {
+                    sdk_fixture::chat_complete()
+                } else {
+                    sequence_fixture::numbered(response_text("ok"))
+                }
+            },
+            |_| {},
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("MCP name projection fixture must use SDK HTTP")
     }
 }
 
@@ -108,7 +111,7 @@ async fn h147_real_stdio_snapshot_reaches_both_wires_and_routes_only_raw_names()
         .into_iter()
         .map(|d| ToolSchema::function(d.name, d.description, d.parameters))
         .collect();
-    let capture = Arc::new(WireCapture(Mutex::new(Vec::new())));
+    let capture = Arc::new(WireCapture(Default::default()));
     for mode in [WireMode::Responses, WireMode::ChatCompletions] {
         ModelClient::new(
             capture.clone(),
@@ -194,30 +197,39 @@ async fn h147_real_stdio_snapshot_reaches_both_wires_and_routes_only_raw_names()
 struct KernelModel {
     alias: String,
     discover: bool,
-    requests: Mutex<Vec<Value>>,
+    requests: Arc<Mutex<Vec<Value>>>,
 }
 
 #[async_trait]
 impl HttpTransport for KernelModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::sequence_fixture::sink(sink);
-        let body: Value = serde_json::from_str(&request.body)?;
-        let index = {
-            let mut requests = self.requests.lock().unwrap();
-            requests.push(body);
-            requests.len()
-        };
-        let events = match (self.discover, index) {
-            (true, 1) => response_function_call(
-                "h147-search",
-                "tool_search",
-                json!({"query":format!("select:{}", self.alias)}),
-            ),
-            (true, 2) => response_function_call("h147-call", &self.alias, json!({})),
-            _ => response_text("Synthetic identity test complete."),
-        };
-        emit_responses_events(sink, &events)
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        let discover = self.discover;
+        let alias = self.alias.clone();
+        sdk_fixture::routed(
+            move |request| {
+                let body = sdk_fixture::body(request);
+                let index = {
+                    let mut requests = requests.lock().unwrap();
+                    requests.push(body);
+                    requests.len()
+                };
+                let events = match (discover, index) {
+                    (true, 1) => response_function_call(
+                        "h147-search",
+                        "tool_search",
+                        json!({"query":format!("select:{alias}")}),
+                    ),
+                    (true, 2) => response_function_call("h147-call", &alias, json!({})),
+                    _ => response_text("Synthetic identity test complete."),
+                };
+                sequence_fixture::numbered(events)
+            },
+            |_| {},
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("MCP name dispatch fixture must use SDK HTTP")
     }
 }
 
@@ -275,7 +287,7 @@ async fn h147_alias_is_shared_by_discovery_approval_history_and_reopened_kernel(
         let model = Arc::new(KernelModel {
             alias: alias.clone(),
             discover: true,
-            requests: Mutex::new(Vec::new()),
+            requests: Default::default(),
         });
         let chat = ChatService::new(db, settings, model.clone(), root.path()).with_mcp(mcp.clone());
         session = chat.create_session(None).unwrap();
@@ -341,7 +353,7 @@ async fn h147_alias_is_shared_by_discovery_approval_history_and_reopened_kernel(
     let model = Arc::new(KernelModel {
         alias: alias.clone(),
         discover: false,
-        requests: Mutex::new(Vec::new()),
+        requests: Default::default(),
     });
     let chat = ChatService::new(db, settings, model.clone(), root.path()).with_mcp(mcp.clone());
     let result = chat

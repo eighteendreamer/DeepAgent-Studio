@@ -65,39 +65,45 @@ setTimeout(() => process.exit(2), 15000).unref();
 "#;
 
 struct ParentModel {
-    requests: Mutex<Vec<Value>>,
+    requests: Arc<Mutex<Vec<Value>>>,
 }
 
 #[async_trait]
 impl HttpTransport for ParentModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: Value = serde_json::from_str(&request.body)?;
-        assert_eq!(body["model"], MODEL);
-        let index = {
-            let mut requests = self.requests.lock().unwrap();
-            requests.push(body.clone());
-            requests.len() - 1
-        };
-        let advertised = body["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|tool| tool["name"] == TOOL);
-        let item = if index == 0 && advertised {
-            call("initialize-tool-call", TOOL, json!({}))
-        } else {
-            text("initialize-final", "Offline initialization audit complete.")
-        };
-        assert!(index < 2);
-        emit_responses_events(
-            sink,
-            &completed(
-                &format!("initialize-response-{index}"),
-                MODEL,
-                item,
-                json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
-            ),
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let recorded = self.requests.clone();
+        sdk_fixture::routed(
+            move |request| {
+                let body = sdk_fixture::body(request);
+                assert_eq!(body["model"], MODEL);
+                let index = {
+                    let mut requests = recorded.lock().unwrap();
+                    requests.push(body.clone());
+                    requests.len() - 1
+                };
+                let advertised = body["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|tool| tool["name"] == TOOL);
+                let item = if index == 0 && advertised {
+                    call("initialize-tool-call", TOOL, json!({}))
+                } else {
+                    text("initialize-final", "Offline initialization audit complete.")
+                };
+                assert!(index < 2);
+                completed(
+                    &format!("initialize-response-{index}"),
+                    MODEL,
+                    item,
+                    json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
+                )
+            },
+            |_| {},
         )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("MCP initialization fixture must use SDK HTTP")
     }
 }
 
@@ -171,7 +177,7 @@ async fn observe(mode: &'static str) -> Observation {
         }
     };
     let model = Arc::new(ParentModel {
-        requests: Mutex::new(Vec::new()),
+        requests: Default::default(),
     });
     let chat = ChatService::new(db.clone(), settings, model.clone(), root.path()).with_mcp(mcp);
     let run = tokio::time::timeout(

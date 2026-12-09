@@ -9,34 +9,37 @@ use std::time::Duration;
 
 #[derive(Default)]
 struct HeldTransport {
-    calls: AtomicUsize,
-    cancelled: AtomicUsize,
-    release: AtomicBool,
-    uncooperative: bool,
+    calls: Arc<AtomicUsize>,
+    cancelled: Arc<AtomicUsize>,
 }
 
 #[async_trait]
 impl HttpTransport for HeldTransport {
-    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
-        panic!("kernel must use controlled streaming");
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let calls = self.calls.clone();
+        let cancelled = self.cancelled.clone();
+        crate::sdk_http_fixture::asynchronous(
+            move |_| {
+                // An actual SDK HTTP future is owned by the request. Dropping it
+                // on cancellation is the new boundary, not stream_cancelled.
+                struct PendingRequest(Arc<AtomicUsize>);
+                impl Drop for PendingRequest {
+                    fn drop(&mut self) {
+                        self.0.fetch_add(1, Ordering::SeqCst);
+                    }
+                }
+                let guard = PendingRequest(cancelled.clone());
+                calls.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async move {
+                    let _guard = guard;
+                    std::future::pending().await
+                })
+            },
+            Default::default(),
+        )
     }
-    async fn stream_cancelled(
-        &self,
-        _: TransportRequest,
-        _: &mut dyn EventSink,
-        cancel: Arc<AtomicBool>,
-    ) -> Result<()> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        loop {
-            if !self.uncooperative && cancel.load(Ordering::Acquire) {
-                self.cancelled.fetch_add(1, Ordering::SeqCst);
-                return Err(CoreError::other("H97 synthetic model cancelled"));
-            }
-            if self.release.load(Ordering::Acquire) {
-                return Ok(());
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("cron shutdown fixture must use SDK HTTP");
     }
 }
 
@@ -49,7 +52,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    async fn new(uncooperative: bool) -> Self {
+    async fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         let db = Arc::new(Database::open(root.path().join("state.sqlite")).unwrap());
         let settings = Arc::new(SettingsService::new(
@@ -62,10 +65,7 @@ impl Fixture {
         crate::registry_fixture::configure(&settings, "h97-synthetic-credential")
             .await
             .unwrap();
-        let transport = Arc::new(HeldTransport {
-            uncooperative,
-            ..Default::default()
-        });
+        let transport = Arc::new(HeldTransport::default());
         let chat = Arc::new(ChatService::new(
             db.clone(),
             settings,
@@ -162,7 +162,7 @@ async fn wait(mut ready: impl FnMut() -> bool) {
 
 #[tokio::test]
 async fn h97_pre_cancelled_loop_never_admits_due_work() {
-    let fixture = Fixture::new(false).await;
+    let fixture = Fixture::new().await;
     fixture.due();
     for _ in 0..32 {
         let stop = CancellationToken::new();
@@ -176,7 +176,7 @@ async fn h97_pre_cancelled_loop_never_admits_due_work() {
 
 #[tokio::test]
 async fn h97_shutdown_drains_multiple_runs_without_cancelling_other_scope() {
-    let fixture = Fixture::new(false).await;
+    let fixture = Fixture::new().await;
     fixture.due();
     fixture.due();
     let stop = CancellationToken::new();
@@ -228,7 +228,7 @@ async fn h97_shutdown_drains_multiple_runs_without_cancelling_other_scope() {
 
 #[tokio::test]
 async fn h97_aborted_loop_routes_cancel_and_does_not_abort_the_terminal_writer() {
-    let fixture = Fixture::new(false).await;
+    let fixture = Fixture::new().await;
     fixture.due();
     let worker = fixture.start(CancellationToken::new());
     fixture.started(1).await;
@@ -250,28 +250,60 @@ async fn h97_aborted_loop_routes_cancel_and_does_not_abort_the_terminal_writer()
 
 #[tokio::test]
 async fn h97_noncooperative_run_is_reported_unresolved_without_fabricated_terminal() {
-    let fixture = Fixture::new(true).await;
-    fixture.due();
-    let stop = CancellationToken::new();
-    let worker = fixture.start(stop.clone());
-    fixture.started(1).await;
-    let id = fixture.run_ids().pop().unwrap();
-    stop.cancel();
-    let result = tokio::time::timeout(Duration::from_secs(13), worker)
+    // SDK requests are cancellation-cooperative. Exercise the ownership seam
+    // directly for a worker that has yet to finish its terminal transaction;
+    // do not pretend the SDK can ignore cancellation to manufacture this case.
+    let fixture = Fixture::new().await;
+    let session =
+        deepagent_session::Session::create(&fixture.db, &deepagent_core::clock::SystemClock, None)
+            .unwrap();
+    let id = "h97-held-writer";
+    let store = RunStore::new(&fixture.db);
+    fixture
+        .chat
+        .admit_run(id, &session.id().to_string())
+        .unwrap();
+    store
+        .append_event(
+            id,
+            1,
+            "admitted",
+            "active",
+            "schedule.accepted",
+            &serde_json::json!({}),
+        )
+        .unwrap();
+    let release = Arc::new(tokio::sync::Notify::new());
+    let released = release.clone();
+    let db = fixture.db.clone();
+    let owned = super::owned_runs::OwnedRuns::new(fixture.chat.clone());
+    owned.spawn(id.into(), async move {
+        released.notified().await;
+        RunStore::new(&db)
+            .finish_with_event(
+                id,
+                "cancelled",
+                None,
+                &serde_json::json!({"kind":"cancelled"}),
+                Some(id),
+                2,
+            )
+            .unwrap();
+    });
+    let result = tokio::time::timeout(Duration::from_secs(13), owned.drain())
         .await
-        .unwrap()
         .unwrap();
     let unfinished = RunStore::new(&fixture.db)
-        .get(&id)
+        .get(id)
         .unwrap()
         .unwrap()
         .finished_at
         .is_none();
     // Release even a red assertion so the fixture never leaves live work.
-    fixture.transport.release.store(true, Ordering::Release);
+    release.notify_one();
     wait(|| {
         RunStore::new(&fixture.db)
-            .get(&id)
+            .get(id)
             .unwrap()
             .unwrap()
             .finished_at
@@ -286,12 +318,12 @@ async fn h97_noncooperative_run_is_reported_unresolved_without_fabricated_termin
         unfinished,
         "timeout must not manufacture a terminal for a live request"
     );
-    fixture.terminal(&id, "cancelled");
+    fixture.terminal(id, "cancelled");
 }
 
 #[tokio::test]
 async fn h97_failed_terminal_transaction_is_not_hidden_by_worker_completion() {
-    let fixture = Fixture::new(false).await;
+    let fixture = Fixture::new().await;
     fixture.due();
     let stop = CancellationToken::new();
     let worker = fixture.start(stop.clone());
@@ -325,7 +357,7 @@ async fn h97_failed_terminal_transaction_is_not_hidden_by_worker_completion() {
 
 #[tokio::test]
 async fn h97_poll_read_failure_cancels_and_drains_already_admitted_work() {
-    let fixture = Fixture::new(false).await;
+    let fixture = Fixture::new().await;
     fixture.due();
     let worker = fixture.start(CancellationToken::new());
     fixture.started(1).await;

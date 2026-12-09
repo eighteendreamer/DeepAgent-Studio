@@ -26,6 +26,9 @@ extern crate self as deepagent_app_core;
 #[path = "../tests/support/chat_sdk.rs"]
 mod chat_sdk_fixture;
 #[cfg(test)]
+#[path = "../tests/support/preparation_clock.rs"]
+mod preparation_clock;
+#[cfg(test)]
 #[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
 mod sdk_http_fixture;
 #[cfg(test)]

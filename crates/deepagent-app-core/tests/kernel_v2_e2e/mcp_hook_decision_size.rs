@@ -40,37 +40,43 @@ setTimeout(() => process.exit(2), 15000).unref();
 "#;
 
 struct ParentModel {
-    requests: Mutex<Vec<Value>>,
+    requests: Arc<Mutex<Vec<Value>>>,
 }
 
 #[async_trait]
 impl HttpTransport for ParentModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: Value = serde_json::from_str(&request.body)?;
-        assert_eq!(body["model"], MODEL);
-        let index = {
-            let mut requests = self.requests.lock().unwrap();
-            requests.push(body);
-            requests.len() - 1
-        };
-        let item = match index {
-            0 => call(
-                CALL,
-                "write_file",
-                json!({"path":"target.txt","content":WRITTEN}),
-            ),
-            1 => text("size-parent-final", "Offline decision-size audit complete."),
-            _ => panic!("unexpected parent model request {index}"),
-        };
-        emit_responses_events(
-            sink,
-            &completed(
-                &format!("size-parent-response-{index}"),
-                MODEL,
-                item,
-                json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
-            ),
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let recorded = self.requests.clone();
+        sdk_fixture::routed(
+            move |request| {
+                let body = sdk_fixture::body(request);
+                assert_eq!(body["model"], MODEL);
+                let index = {
+                    let mut requests = recorded.lock().unwrap();
+                    requests.push(body);
+                    requests.len() - 1
+                };
+                let item = match index {
+                    0 => call(
+                        CALL,
+                        "write_file",
+                        json!({"path":"target.txt","content":WRITTEN}),
+                    ),
+                    1 => text("size-parent-final", "Offline decision-size audit complete."),
+                    _ => panic!("unexpected parent model request {index}"),
+                };
+                completed(
+                    &format!("size-parent-response-{index}"),
+                    MODEL,
+                    item,
+                    json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
+                )
+            },
+            |_| {},
         )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("MCP decision-size fixture must use SDK HTTP")
     }
 }
 
@@ -148,7 +154,7 @@ async fn observe(ok: bool, chars: usize, letter: char) -> Observation {
         panic!("the real MCP server must finish discovery before the parent run");
     }
     let model = Arc::new(ParentModel {
-        requests: Mutex::new(Vec::new()),
+        requests: Default::default(),
     });
     let chat = ChatService::new(db.clone(), settings, model.clone(), root.path()).with_mcp(mcp);
     let events = Arc::new(Mutex::new(Vec::new()));

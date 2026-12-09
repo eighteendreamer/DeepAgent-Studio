@@ -200,7 +200,7 @@ mod audit_tests {
     use deepagent_builtins::bash_tool::{CommandExecutor, CommandOutcome};
     use deepagent_models::transport::{EventSink, HttpTransport, MockTransport, TransportRequest};
     use deepagent_persistence::{run_store::RunStore, Database};
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     struct NeverExecutes(Arc<AtomicUsize>);
@@ -314,28 +314,33 @@ mod audit_tests {
 
         #[async_trait]
         impl HttpTransport for NotifyHangTransport {
+            fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+                let started = self.started.clone();
+                let cancelled = self.cancelled.clone();
+                crate::sdk_http_fixture::asynchronous(
+                    move |_| {
+                        struct RequestGuard(Arc<tokio::sync::Notify>);
+                        impl Drop for RequestGuard {
+                            fn drop(&mut self) {
+                                self.0.notify_one();
+                            }
+                        }
+                        let guard = RequestGuard(cancelled.clone());
+                        started.notify_one();
+                        Box::pin(async move {
+                            let _guard = guard;
+                            std::future::pending().await
+                        })
+                    },
+                    Default::default(),
+                )
+            }
             async fn stream(
                 &self,
                 _request: TransportRequest,
                 _sink: &mut dyn EventSink,
             ) -> Result<()> {
-                Err(deepagent_core::error::CoreError::other(
-                    "requires cancellation-aware streaming",
-                ))
-            }
-
-            async fn stream_cancelled(
-                &self,
-                _request: TransportRequest,
-                _sink: &mut dyn EventSink,
-                cancel: Arc<AtomicBool>,
-            ) -> Result<()> {
-                self.started.notify_one();
-                while !cancel.load(Ordering::Acquire) {
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                }
-                self.cancelled.notify_one();
-                Err(deepagent_core::error::CoreError::other("request cancelled"))
+                panic!("cron cancellation audit must use SDK HTTP")
             }
         }
 

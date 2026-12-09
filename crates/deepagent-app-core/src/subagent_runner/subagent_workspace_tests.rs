@@ -11,11 +11,12 @@ use std::sync::Mutex;
 
 type Calls = Vec<(&'static str, Value)>;
 
+#[derive(Clone)]
 struct WorkspaceTransport {
     namespace: &'static str,
     calls: Calls,
     consumer_calls: Option<Calls>,
-    requests: Mutex<Vec<Value>>,
+    requests: Arc<Mutex<Vec<Value>>>,
 }
 
 impl WorkspaceTransport {
@@ -48,50 +49,60 @@ impl WorkspaceTransport {
 
 #[async_trait::async_trait]
 impl deepagent_models::transport::HttpTransport for WorkspaceTransport {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let transport = self.clone();
+        crate::sdk_http_fixture::routed(
+            move |request| {
+                let body = crate::sdk_http_fixture::body(request);
+                let input = body["input"].as_array().unwrap();
+                // Count this attempt's settled outputs. A resumed context also contains
+                // prior attempts; their outputs must not advance this scripted sequence
+                // or cause the fixture to reuse a previously persisted call identity.
+                let prefix = format!("{}-call-", transport.namespace);
+                let step = input
+                    .iter()
+                    .filter(|item| {
+                        item["type"] == "function_call_output"
+                            && item["call_id"]
+                                .as_str()
+                                .is_some_and(|id| id.starts_with(&prefix))
+                    })
+                    .count();
+                let calls = if input.iter().any(|item| {
+                    item["role"] == "user"
+                        && item["content"].to_string().contains("consumer-fixture")
+                }) {
+                    transport
+                        .consumer_calls
+                        .as_ref()
+                        .unwrap_or(&transport.calls)
+                } else {
+                    &transport.calls
+                };
+                transport.requests.lock().unwrap().push(body.clone());
+                let item = if let Some((name, arguments)) = calls.get(step) {
+                    json!({"type":"function_call", "id":format!("{}-item-{step}", transport.namespace),
+                "call_id":format!("{}-call-{step}", transport.namespace), "name":name,
+                "status":"completed", "arguments":arguments.to_string()})
+                } else {
+                    crate::responses_fixture::text("workspace-answer", "workspace done")
+                };
+                crate::responses_fixture::completed(
+                    "fixture-response",
+                    "deepseek-flash",
+                    item,
+                    Value::Null,
+                )
+            },
+            |_| {},
+        )
+    }
     async fn stream(
         &self,
-        request: deepagent_models::transport::TransportRequest,
-        sink: &mut dyn deepagent_models::transport::EventSink,
+        _: deepagent_models::transport::TransportRequest,
+        _: &mut dyn deepagent_models::transport::EventSink,
     ) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
-        let body: Value = serde_json::from_str(&request.body)?;
-        let input = body["input"].as_array().unwrap();
-        // Count this attempt's settled outputs. A resumed context also contains
-        // prior attempts; their outputs must not advance this scripted sequence
-        // or cause the fixture to reuse a previously persisted call identity.
-        let prefix = format!("{}-call-", self.namespace);
-        let step = input
-            .iter()
-            .filter(|item| {
-                item["type"] == "function_call_output"
-                    && item["call_id"]
-                        .as_str()
-                        .is_some_and(|id| id.starts_with(&prefix))
-            })
-            .count();
-        let calls = if input.iter().any(|item| {
-            item["role"] == "user" && item["content"].to_string().contains("consumer-fixture")
-        }) {
-            self.consumer_calls.as_ref().unwrap_or(&self.calls)
-        } else {
-            &self.calls
-        };
-        self.requests.lock().unwrap().push(body.clone());
-        let mut output = Vec::new();
-        if let Some((name, arguments)) = calls.get(step) {
-            let item = json!({"type":"function_call", "id":format!("{}-item-{step}", self.namespace),
-                "call_id":format!("{}-call-{step}", self.namespace), "name":name,
-                "arguments":arguments.to_string()});
-            output.push(item.clone());
-            for kind in ["response.output_item.added", "response.output_item.done"] {
-                sink.on_event(&json!({"type":kind,"item":item}).to_string())?;
-            }
-        } else {
-            sink.on_event(r#"{"type":"response.output_text.delta","delta":"workspace done"}"#)?;
-        }
-        sink.on_event(&serde_json::json!({"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":output,"status":"completed"}}).to_string())?;
-        Ok(())
+        panic!("child workspace fixture must use SDK HTTP")
     }
 }
 
@@ -325,23 +336,32 @@ async fn h112_create_veto_prevents_git_and_model_without_changing_parent() {
 #[cfg(windows)]
 #[tokio::test]
 async fn h112_failed_child_notifies_before_real_git_cleanup() {
-    struct FailedChild(AtomicUsize);
+    struct FailedChild(Arc<AtomicUsize>);
     #[async_trait::async_trait]
     impl deepagent_models::transport::HttpTransport for FailedChild {
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            let calls = self.0.clone();
+            crate::sdk_http_fixture::routed_status(
+                move |_| {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    (400, r#"{"error":{"type":"invalid_request_error","message":"h112 synthetic child failure"}}"#.into())
+                },
+                |_| {},
+            )
+        }
         async fn stream(
             &self,
             _: deepagent_models::transport::TransportRequest,
             _: &mut dyn deepagent_models::transport::EventSink,
         ) -> Result<()> {
-            self.0.fetch_add(1, Ordering::SeqCst);
-            Err(CoreError::invalid("h112 synthetic child failure"))
+            panic!("failed child fixture must use SDK HTTP")
         }
     }
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("repo");
     repo(&root);
     let head = git(&root, &["rev-parse", "HEAD"]);
-    let transport = Arc::new(FailedChild(AtomicUsize::new(0)));
+    let transport = Arc::new(FailedChild(Arc::new(AtomicUsize::new(0))));
     let mut runner = audit_child_runner(&root, transport.clone());
     runner.transcript_root = temp.path().join("transcripts");
     let log = temp.path().join("failed-child.jsonl");

@@ -7,46 +7,54 @@ use serde_json::{json, Value};
 use std::sync::Mutex;
 
 #[derive(Default)]
-struct Recorder(Mutex<Vec<Value>>);
+struct Recorder(Arc<Mutex<Vec<Value>>>);
 
 #[async_trait::async_trait]
 impl HttpTransport for Recorder {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: Value = serde_json::from_str(&request.body)?;
-        let summary = body["instructions"]
-            .as_str()
-            .is_some_and(|text| text.starts_with("You compress an agent"));
-        let mut requests = self.0.lock().unwrap();
-        if summary {
-            assert!(
-                requests.is_empty(),
-                "native summary must precede the child's answer request"
-            );
-            assert_eq!(body["max_output_tokens"], 1024);
-        } else {
-            assert_eq!(requests.len(), 1);
-            assert!(body["input"]
-                .to_string()
-                .contains("Earlier conversation compacted to summary"));
-            assert!(!body["input"]
-                .to_string()
-                .contains(&"请保留工具调用结果并核对每一步证据。".repeat(10000)));
-        }
-        assert_eq!(body["model"], "deepseek-flash");
-        requests.push(body);
-        drop(requests);
-        let answer = if summary {
-            json!({"goal":"continue synthetic work","completed":["preserved evidence"],"pending":[],"decisions":[],"failures":[]}).to_string()
-        } else {
-            "child finished".into()
-        };
-        let events = vec![json!({"type":"response.output_text.delta","delta":answer}).to_string(),json!({"type":"response.completed","response":{"id":"h297-child","object":"response","created_at":1,"model":"deepseek-flash","status":"completed","output":[]}}).to_string()];
-        for event in crate::test_sequence::numbered(events) {
-            if sink.on_event(&event)? {
-                break;
-            }
-        }
-        Ok(())
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let recorded = self.0.clone();
+        crate::sdk_http_fixture::routed(
+            move |request| {
+                let body = crate::sdk_http_fixture::body(request);
+                let summary = body["instructions"]
+                    .as_str()
+                    .is_some_and(|text| text.starts_with("You compress an agent"));
+                let mut requests = recorded.lock().unwrap();
+                if summary {
+                    assert!(
+                        requests.is_empty(),
+                        "native summary must precede the child's answer request"
+                    );
+                    assert_eq!(body["max_output_tokens"], 1024);
+                } else {
+                    assert_eq!(requests.len(), 1);
+                    assert!(body["input"]
+                        .to_string()
+                        .contains("Earlier conversation compacted to summary"));
+                    assert!(!body["input"]
+                        .to_string()
+                        .contains(&"请保留工具调用结果并核对每一步证据。".repeat(10000)));
+                }
+                assert_eq!(body["model"], "deepseek-flash");
+                requests.push(body);
+                drop(requests);
+                let answer = if summary {
+                    json!({"goal":"continue synthetic work","completed":["preserved evidence"],"pending":[],"decisions":[],"failures":[]}).to_string()
+                } else {
+                    "child finished".into()
+                };
+                crate::responses_fixture::completed(
+                    "h297-child",
+                    "deepseek-flash",
+                    crate::responses_fixture::text("h297-answer", &answer),
+                    Value::Null,
+                )
+            },
+            |_| {},
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("child tokenizer fixture must use SDK HTTP")
     }
 }
 

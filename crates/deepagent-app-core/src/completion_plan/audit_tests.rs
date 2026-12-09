@@ -140,7 +140,7 @@ fn main() {
     let db = Arc::new(Database::open_in_memory().unwrap());
     let clock = FixedClock::new(1);
     let mut session = Session::create(&db, &clock, Some("real build audit")).unwrap();
-    let task = session.create_task("create answer.txt").unwrap();
+    let task = session.create_task("update src/lib.rs").unwrap();
     let run_id = "audit-real-verification";
     RunStore::new(&db)
         .create(
@@ -160,12 +160,14 @@ fn main() {
         )
         .unwrap(),
     );
-    let answer = root.join("answer.txt");
+    // The real selector runs Cargo only for Rust/manifests. A .txt mutation
+    // correctly selects no build and cannot exercise build lifecycle ownership.
+    let answer = root.join("src/lib.rs");
     checkpoint.capture_before(&answer).unwrap();
-    std::fs::write(&answer, "fixture answer").unwrap();
+    std::fs::write(&answer, "pub fn fixture() {}\npub fn answer() {}\n").unwrap();
     assert_eq!(
         checkpoint.mutation_evidence().unwrap()[0].kind,
-        deepagent_runtime::checkpoint::MutationKind::Created,
+        deepagent_runtime::checkpoint::MutationKind::Modified,
     );
     let registry = ToolRegistry::new();
     // AppCore always attaches a hook registry. Do not omit it and infer
@@ -185,7 +187,7 @@ fn main() {
     let mut agent = ModelAgent::new(
         Arc::new(ModelClient::new(
             Arc::new(crate::test_sequence::mock([
-                r#"{"type":"response.output_text.delta","delta":"Created answer.txt."}"#
+                r#"{"type":"response.output_text.delta","delta":"Updated src/lib.rs."}"#
                     .to_string(),
                 r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#.to_string(),
             ])),
@@ -193,7 +195,7 @@ fn main() {
         )),
         "deepseek-flash",
         "system",
-        "create answer.txt",
+        "update src/lib.rs",
         vec![],
     );
     let exited = AtomicBool::new(false);
@@ -202,6 +204,7 @@ fn main() {
             .start(RunRequest::new(&mut session, task, &mut agent))
             .await
             .unwrap();
+        eprintln!("discovered-build kernel terminal: {terminal:?}");
         exited.store(true, Ordering::SeqCst);
         terminal
     };

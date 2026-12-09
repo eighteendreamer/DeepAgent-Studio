@@ -5,26 +5,30 @@ use deepagent_core::error::CoreError;
 use deepagent_models::transport::{EventSink, HttpTransport, MockTransport, TransportRequest};
 use deepagent_persistence::{run_store::RunStore, Database};
 use deepagent_runtime::schedule::cron::local_to_epoch_ms;
+use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-pub(super) struct CountingTransport(pub(super) AtomicUsize);
+pub(super) struct CountingTransport(pub(super) Arc<AtomicUsize>);
 
 #[async_trait]
 impl HttpTransport for CountingTransport {
-    async fn stream(&self, _request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
-        self.0.fetch_add(1, Ordering::SeqCst);
-        for event in [
-            r#"{"type":"response.output_text.delta","delta":"H96 done"}"#,
-            r#"{"type":"response.completed","response":{"id":"h96-local","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#,
-        ] {
-            if sink.on_event(event)? {
-                break;
-            }
-        }
-        Ok(())
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let calls = self.0.clone();
+        crate::sdk_http_fixture::runtime(
+            crate::responses_fixture::completed(
+                "h96-local",
+                "deepseek-flash",
+                crate::responses_fixture::text("h96-answer", "H96 done"),
+                Value::Null,
+            ),
+            move |_| {
+                calls.fetch_add(1, Ordering::SeqCst);
+            },
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("cron delivery fixture must use SDK HTTP")
     }
 }
 
@@ -57,7 +61,7 @@ impl Fixture {
         crate::registry_fixture::configure(&settings, "h96-synthetic-credential")
             .await
             .unwrap();
-        let transport = Arc::new(CountingTransport(AtomicUsize::new(0)));
+        let transport = Arc::new(CountingTransport(Arc::new(AtomicUsize::new(0))));
         let chat = Arc::new(ChatService::new(
             db.clone(),
             settings.clone(),

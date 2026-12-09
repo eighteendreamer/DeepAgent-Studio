@@ -37,35 +37,41 @@ setTimeout(() => process.exit(3), 30000).unref();
 "#;
 
 struct Model {
-    requests: Mutex<Vec<Value>>,
+    requests: Arc<Mutex<Vec<Value>>>,
 }
 
 #[async_trait]
 impl HttpTransport for Model {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let index = {
-            let mut requests = self.requests.lock().unwrap();
-            let index = requests.len();
-            requests.push(serde_json::from_str(&request.body)?);
-            index
-        };
-        let item = match index {
-            0 => call(CALL, TOOL, json!({"label":"primary"})),
-            1 => text(
-                "h06-answer",
-                "Tool result received. Verify uncertain remote state before retrying.",
-            ),
-            _ => return Err(CoreError::other("unexpected extra model request")),
-        };
-        emit_responses_events(
-            sink,
-            &completed(
-                &format!("h06-response-{index}"),
-                "deepseek-v4-flash",
-                item,
-                json!({"input_tokens":20,"output_tokens":5,"total_tokens":25}),
-            ),
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let recorded = self.requests.clone();
+        sdk_fixture::routed(
+            move |request| {
+                let index = {
+                    let mut requests = recorded.lock().unwrap();
+                    let index = requests.len();
+                    requests.push(sdk_fixture::body(request));
+                    index
+                };
+                let item = match index {
+                    0 => call(CALL, TOOL, json!({"label":"primary"})),
+                    1 => text(
+                        "h06-answer",
+                        "Tool result received. Verify uncertain remote state before retrying.",
+                    ),
+                    _ => panic!("unexpected extra model request"),
+                };
+                completed(
+                    &format!("h06-response-{index}"),
+                    "deepseek-v4-flash",
+                    item,
+                    json!({"input_tokens":20,"output_tokens":5,"total_tokens":25}),
+                )
+            },
+            |_| {},
         )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("MCP unknown outcome fixture must use SDK HTTP")
     }
 }
 
@@ -120,7 +126,7 @@ async fn assert_production_outcome(lose_reply: bool) {
     .expect("real Node server must become ready");
     let ready = mcp.ready_registry();
     let model = Arc::new(Model {
-        requests: Mutex::new(Vec::new()),
+        requests: Arc::new(Mutex::new(Vec::new())),
     });
     let chat = ChatService::new(db.clone(), settings, model.clone(), root.path()).with_mcp(mcp);
     let outcome = tokio::time::timeout(

@@ -2258,25 +2258,28 @@ mod tests {
 
     #[async_trait::async_trait]
     impl HttpTransport for RetryThenSuccessTransport {
-        async fn stream(&self, _: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            let attempt = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let events: &[&str] = if attempt == 0 {
-                &[
-                    r#"{"type":"response.failed","response":{"id":"retry-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"failed","error":{"code":"server_error","message":"HTTP 503 synthetic transient failure"}}}"#,
-                ]
-            } else {
-                &[
-                    r#"{"type":"response.output_text.delta","delta":"Recovered successfully."}"#,
-                    r#"{"type":"response.completed","response":{"id":"retry-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#,
-                ]
-            };
-            let mut sink = crate::test_sequence::sink(sink);
-            for event in events {
-                if sink.on_event(event)? {
-                    break;
-                }
-            }
-            Ok(())
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            let calls = self.calls.clone();
+            crate::sdk_http_fixture::routed(
+                move |_| {
+                    let attempt = calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let events: &[&str] = if attempt == 0 {
+                        &[
+                            r#"{"type":"response.failed","response":{"id":"retry-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"failed","error":{"code":"server_error","message":"HTTP 503 synthetic transient failure"}}}"#,
+                        ]
+                    } else {
+                        &[
+                            r#"{"type":"response.output_text.delta","delta":"Recovered successfully."}"#,
+                            r#"{"type":"response.completed","response":{"id":"retry-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#,
+                        ]
+                    };
+                    crate::test_sequence::numbered(events.iter().map(|event| (*event).to_owned()))
+                },
+                |_| {},
+            )
+        }
+        async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+            panic!("chat retry fixture must use SDK HTTP")
         }
     }
 
@@ -3743,15 +3746,23 @@ mod tests {
         }
         #[async_trait::async_trait]
         impl HttpTransport for RevokeDuringModel {
-            async fn stream(&self, _: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-                let sink: &mut dyn deepagent_models::transport::EventSink =
-                    &mut crate::test_sequence::sink(sink);
-                self.projects.set_hooks_trusted(&self.root, false)?;
-                sink.on_event(r#"{"type":"response.output_text.delta","delta":"done"}"#)?;
-                sink.on_event(
-                    r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#,
-                )?;
-                Ok(())
+            fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+                let projects = self.projects.clone();
+                let root = self.root.clone();
+                crate::sdk_http_fixture::runtime(
+                    crate::responses_fixture::completed(
+                        "fixture-response",
+                        "deepseek-flash",
+                        crate::responses_fixture::text("trust-answer", "done"),
+                        serde_json::Value::Null,
+                    ),
+                    move |_| {
+                        projects.set_hooks_trusted(&root, false).unwrap();
+                    },
+                )
+            }
+            async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+                panic!("project trust fixture must use SDK HTTP")
             }
         }
         for file_name in ["hooks.json", "settings.json"] {
@@ -4166,7 +4177,16 @@ mod tests {
                 .await;
             if api_failure {
                 let error = result.unwrap_err();
-                assert!(error.to_string().contains("audit invalid request"));
+                // Match the SDK model-layer error contract (see
+                // audit_failed_responses_terminal_emits_included_usage):
+                // KernelTerminal::into_completion_result returns a display
+                // error. StopFailure below retains the structured code.
+                assert_eq!(
+                    error.to_string(),
+                    "provider error (HTTP 200) [invalid_request_error]: Responses stream failed",
+                    "{label}"
+                );
+                assert!(!error.to_string().contains("audit invalid request"));
             } else {
                 result.unwrap();
             }
@@ -4216,9 +4236,11 @@ mod tests {
                 assert_eq!(
                     failure["error"],
                     serde_json::json!({
-                        "origin":"provider", "code":"invalid_request_error", "message":"audit invalid request"
+                        "origin":"provider", "code":"invalid_request_error",
+                        "message":"Responses stream failed", "status":200
                     })
                 );
+                assert!(!failure.to_string().contains("audit invalid request"));
             } else {
                 assert_eq!(events, expected_events, "successful command-hook control");
             }
@@ -4361,30 +4383,37 @@ mod tests {
 
     struct PermissionWriteTransport {
         arguments: String,
-        calls: std::sync::atomic::AtomicUsize,
+        calls: Arc<std::sync::atomic::AtomicUsize>,
     }
 
     #[async_trait::async_trait]
     impl HttpTransport for PermissionWriteTransport {
-        async fn stream(&self, _request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::test_sequence::sink(sink);
-            let mut output = Vec::new();
-            if self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
-                let item = serde_json::json!({
-                    "type": "function_call", "id": "audit-write-item",
-                    "call_id": "audit-write-call", "name": "write_file",
-                    "arguments": self.arguments
-                });
-                output.push(item.clone());
-                for event in ["response.output_item.added", "response.output_item.done"] {
-                    sink.on_event(&serde_json::json!({"type": event, "item": item}).to_string())?;
-                }
-            } else {
-                sink.on_event(r#"{"type":"response.output_text.delta","delta":"finished"}"#)?;
-            }
-            sink.on_event(&serde_json::json!({"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":output,"status":"completed"}}).to_string())?;
-            Ok(())
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            let calls = self.calls.clone();
+            let arguments = self.arguments.clone();
+            crate::sdk_http_fixture::routed(
+                move |_| {
+                    let item = if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                        crate::responses_fixture::call(
+                            "audit-write-call",
+                            "write_file",
+                            serde_json::from_str(&arguments).unwrap(),
+                        )
+                    } else {
+                        crate::responses_fixture::text("permission-answer", "finished")
+                    };
+                    crate::responses_fixture::completed(
+                        "fixture-response",
+                        "deepseek-flash",
+                        item,
+                        serde_json::Value::Null,
+                    )
+                },
+                |_| {},
+            )
+        }
+        async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+            panic!("permission write fixture must use SDK HTTP")
         }
     }
 
@@ -4414,7 +4443,7 @@ mod tests {
             let transport = Arc::new(PermissionWriteTransport {
                 arguments: serde_json::json!({"path": target, "content": "audit unapproved write"})
                     .to_string(),
-                calls: std::sync::atomic::AtomicUsize::new(0),
+                calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             });
             let approvals = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let approval_sink = approvals.clone();
@@ -4487,7 +4516,7 @@ mod tests {
             let transport = Arc::new(PermissionWriteTransport {
                 arguments: serde_json::json!({"path":target,"content":"permission fixture"})
                     .to_string(),
-                calls: std::sync::atomic::AtomicUsize::new(0),
+                calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             });
             let chat = ChatService::new(db, settings.clone(), transport.clone(), dir.path())
                 .with_projects(projects);
@@ -4595,7 +4624,7 @@ mod tests {
         let target = dir.path().join("approval-fixture.txt");
         let transport = Arc::new(PermissionWriteTransport {
             arguments: serde_json::json!({"path":target,"content":"approved fixture"}).to_string(),
-            calls: std::sync::atomic::AtomicUsize::new(0),
+            calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         });
         let chat = Arc::new(ChatService::new(
             db,
