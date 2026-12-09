@@ -97,7 +97,7 @@ async fn p5_failed_observation_and_context_attachment_replay_exactly_without_ui_
 #[cfg(windows)]
 #[tokio::test]
 async fn p5_real_commands_publish_bounded_artifact_and_read_by_range() {
-    use deepagent_builtins::bash_tool::{BashTool, SystemExecutor};
+    use deepagent_builtins::bash_tool::{BashTool, CommandExecutor};
     use deepagent_runtime::{
         ToolArtifactPersistence, ToolExecutionPipeline, ToolResultBudgetConfig,
     };
@@ -111,9 +111,34 @@ async fn p5_real_commands_publish_bounded_artifact_and_read_by_range() {
         .create("commands", &sid.to_string(), None, 1)
         .unwrap();
     let mut registry = ToolRegistry::new();
+    // Runtime discovery is preparation, not the process/capture budget under
+    // test. Keep its cache isolated and warm it before starting that clock.
+    let broker = Arc::new(crate::RuntimeBroker::new(Arc::new(
+        crate::RuntimeService::new(
+            &[temp.path().join("runtimes")],
+            Arc::new(crate::UnavailableDownloader),
+        )
+        .with_state_root(temp.path()),
+    )));
+    let prepared = std::time::Instant::now();
+    broker.build_process_environment(Some(temp.path()));
+    eprintln!(
+        "p5_runtime_preparation_ms={}",
+        prepared.elapsed().as_millis()
+    );
+    let executor: Arc<dyn CommandExecutor> =
+        Arc::new(crate::tool_runtime::RuntimeCommandExecutor::new(
+            Arc::new(crate::sandbox_backend::SandboxBackendCommandExecutor::new(
+                Arc::new(crate::sandbox_backend::DirectSandboxBackend::new()),
+                temp.path(),
+                crate::settings::SandboxMode::FullAccess,
+            )),
+            broker,
+            temp.path(),
+        ));
     registry
         .register(Arc::new(BashTool::new(
-            SystemExecutor,
+            executor,
             temp.path().to_string_lossy(),
             [
                 "Write-Output".to_owned(),

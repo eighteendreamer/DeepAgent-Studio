@@ -67,6 +67,7 @@ mod tests {
 
     fn ok_with(value: Value) -> ToolOutput {
         ToolOutput {
+            staged_output: None,
             client_metadata: None,
             content: Vec::new(),
             ok: true,
@@ -122,6 +123,7 @@ mod tests {
     #[test]
     fn preserves_failure_status_when_replacing() {
         let mut out = ToolOutput {
+            staged_output: None,
             client_metadata: None,
             content: Vec::new(),
             ok: false,
@@ -137,6 +139,7 @@ mod tests {
     #[test]
     fn preserves_truncated_flag() {
         let mut out = ToolOutput {
+            staged_output: None,
             client_metadata: None,
             content: Vec::new(),
             ok: true,

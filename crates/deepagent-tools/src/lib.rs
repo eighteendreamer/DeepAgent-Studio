@@ -21,6 +21,8 @@
 //! holds the policy/ABI while [`wasm`](crate::wasm) holds the engine backend.
 
 mod observation;
+mod staged_output;
+pub use staged_output::StagedToolOutput;
 pub mod permission;
 pub mod registry;
 pub mod sandbox;
@@ -84,6 +86,10 @@ impl ToolInvocation {
 /// The outcome of a tool invocation.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolOutput {
+    /// Owned host output, excluded from model/guest JSON and logs. The result
+    /// publisher consumes it without materializing its contents in memory.
+    #[serde(skip)]
+    pub staged_output: Option<Arc<StagedToolOutput>>,
     /// Host/client-only data. Deliberately excluded from generic ToolOutput
     /// serialization (including nested tool results) and Debug diagnostics.
     /// The runtime explicitly publishes it through run-event `meta` only;
@@ -107,6 +113,7 @@ impl ToolOutput {
     pub fn success(value: serde_json::Value) -> Self {
         Self {
             client_metadata: None,
+            staged_output: None,
             ok: true,
             value,
             content: Vec::new(),
@@ -118,6 +125,7 @@ impl ToolOutput {
     pub fn failure(message: impl Into<String>) -> Self {
         Self {
             client_metadata: None,
+            staged_output: None,
             ok: false,
             value: serde_json::json!({ "error": message.into() }),
             content: Vec::new(),

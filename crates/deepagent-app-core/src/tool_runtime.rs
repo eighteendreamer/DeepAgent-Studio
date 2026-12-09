@@ -123,6 +123,19 @@ impl RuntimeCommandExecutor {
 
 #[async_trait]
 impl deepagent_builtins::bash_tool::CommandExecutor for RuntimeCommandExecutor {
+    async fn run_captured(
+        &self,
+        command: &str,
+        cwd: &str,
+        shell: deepagent_builtins::bash_tool::CommandShell,
+        context: ToolExecutionContext,
+        environment: &[(String, String)],
+    ) -> Result<deepagent_builtins::bash_tool::CapturedCommand> {
+        let _git_context = deepagent_workspace::GitContextMutation::all_workspaces();
+        self.inner
+            .run_captured(command, cwd, shell, context, &self.environment(environment))
+            .await
+    }
     fn native_git(&self) -> bool {
         self.inner.native_git()
     }

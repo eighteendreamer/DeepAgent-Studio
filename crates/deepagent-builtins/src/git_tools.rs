@@ -69,6 +69,7 @@ fn command_result(
                 "stderr": cap(out.stderr),
             });
             Ok(ToolOutput {
+                staged_output: None,
                 client_metadata: None,
                 content: Vec::new(),
                 ok,
@@ -278,6 +279,7 @@ impl<E: CommandExecutor> Tool for GitCommitTool<E> {
             if let Ok(o) = &add {
                 if o.exit_code != Some(0) {
                     return Ok(ToolOutput {
+                        staged_output: None,
                         client_metadata: None,
                         content: Vec::new(),
                         ok: false,
@@ -333,6 +335,7 @@ impl<E: CommandExecutor> Tool for GitCommitTool<E> {
             .collect();
         if !blocking.is_empty() {
             return Ok(ToolOutput {
+                staged_output: None,
                 client_metadata: None,
                 content: Vec::new(),
                 ok: false,

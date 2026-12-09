@@ -23,6 +23,8 @@ use tokio::io::AsyncReadExt;
 use deepagent_core::error::Result;
 use deepagent_tools::permission::{Permission, PermissionSet, RiskLevel};
 use deepagent_tools::{Tool, ToolDescriptor, ToolExecutionContext, ToolOutput};
+mod capture;
+use capture::CapturedStream;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -30,6 +32,26 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 /// Executes a shell command, returning (exit_code, stdout, stderr).
 #[async_trait]
 pub trait CommandExecutor: Send + Sync {
+    /// Carry owned raw output to the publisher without adding it to JSON.
+    async fn run_captured(
+        &self,
+        command: &str,
+        cwd: &str,
+        shell: CommandShell,
+        context: ToolExecutionContext,
+        environment: &[(String, String)],
+    ) -> Result<CapturedCommand> {
+        self.run_controlled_with_environment(
+            command,
+            cwd,
+            shell,
+            context.cancel_flag(),
+            context.timeout(),
+            environment,
+        )
+        .await
+        .map(CapturedCommand::plain)
+    }
     /// Only explicit host executors may opt into native repository writes.
     fn native_git(&self) -> bool {
         false
@@ -198,10 +220,63 @@ pub struct CommandOutcome {
     pub stderr: String,
 }
 
+/// Command result with bounded text and an owned, unpublished full-output file.
+#[derive(Debug)]
+pub struct CapturedCommand {
+    /// Text returned immediately to the caller.
+    pub outcome: CommandOutcome,
+    /// Full raw stream JSON, consumed by the existing artifact publisher.
+    pub staged_output: Option<Arc<deepagent_tools::StagedToolOutput>>,
+    /// The executor's existing deadline expired.
+    pub timed_out: bool,
+    /// Execution observed the caller's cancellation signal.
+    pub cancelled: bool,
+}
+
+impl CapturedCommand {
+    /// Adapt an executor that already owns its output capture policy.
+    pub fn plain(outcome: CommandOutcome) -> Self {
+        Self {
+            outcome,
+            staged_output: None,
+            timed_out: false,
+            cancelled: false,
+        }
+    }
+
+    fn legacy(self) -> Result<CommandOutcome> {
+        if self.timed_out || self.cancelled {
+            return Err(deepagent_core::CoreError::other(format!(
+                "command {}; output so far:\n{}{}",
+                if self.timed_out {
+                    "timed out"
+                } else {
+                    "cancelled"
+                },
+                self.outcome.stdout,
+                self.outcome.stderr
+            )));
+        }
+        Ok(self.outcome)
+    }
+}
+
 /// Allow `Box<dyn CommandExecutor>` to be used as a `CommandExecutor` so it
 /// can be substituted into the generic bash/git tool constructors.
 #[async_trait]
 impl CommandExecutor for Box<dyn CommandExecutor> {
+    async fn run_captured(
+        &self,
+        command: &str,
+        cwd: &str,
+        shell: CommandShell,
+        context: ToolExecutionContext,
+        environment: &[(String, String)],
+    ) -> Result<CapturedCommand> {
+        self.as_ref()
+            .run_captured(command, cwd, shell, context, environment)
+            .await
+    }
     fn native_git(&self) -> bool {
         self.as_ref().native_git()
     }
@@ -283,6 +358,18 @@ impl CommandExecutor for Box<dyn CommandExecutor> {
 
 #[async_trait]
 impl CommandExecutor for std::sync::Arc<dyn CommandExecutor> {
+    async fn run_captured(
+        &self,
+        command: &str,
+        cwd: &str,
+        shell: CommandShell,
+        context: ToolExecutionContext,
+        environment: &[(String, String)],
+    ) -> Result<CapturedCommand> {
+        self.as_ref()
+            .run_captured(command, cwd, shell, context, environment)
+            .await
+    }
     fn native_git(&self) -> bool {
         self.as_ref().native_git()
     }
@@ -368,6 +455,24 @@ pub struct SystemExecutor;
 
 #[async_trait]
 impl CommandExecutor for SystemExecutor {
+    async fn run_captured(
+        &self,
+        command: &str,
+        cwd: &str,
+        shell: CommandShell,
+        context: ToolExecutionContext,
+        environment: &[(String, String)],
+    ) -> Result<CapturedCommand> {
+        run_process_captured(
+            command,
+            cwd,
+            shell.resolve(),
+            context.cancel_flag(),
+            context.timeout(),
+            environment,
+        )
+        .await
+    }
     fn native_git(&self) -> bool {
         true
     }
@@ -508,6 +613,19 @@ async fn run_process_controlled(
     timeout: Duration,
     environment: &[(String, String)],
 ) -> Result<CommandOutcome> {
+    run_process_captured(command, cwd, shell, cancel, timeout, environment)
+        .await?
+        .legacy()
+}
+
+async fn run_process_captured(
+    command: &str,
+    cwd: &str,
+    shell: CommandShell,
+    cancel: Arc<AtomicBool>,
+    timeout: Duration,
+    environment: &[(String, String)],
+) -> Result<CapturedCommand> {
     if cancel.load(Ordering::Acquire) {
         return Err(deepagent_core::error::CoreError::other(
             "command cancelled before start",
@@ -535,6 +653,12 @@ async fn run_process_controlled(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
+    let out_bytes = Arc::new(std::sync::Mutex::new(
+        CapturedStream::new().map_err(capture_error)?,
+    ));
+    let err_bytes = Arc::new(std::sync::Mutex::new(
+        CapturedStream::new().map_err(capture_error)?,
+    ));
     let mut child = tokio::process::Command::from(std_command)
         .kill_on_drop(true)
         .spawn()
@@ -545,10 +669,10 @@ async fn run_process_controlled(
 
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
-    let out_bytes: Arc<std::sync::Mutex<Vec<u8>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let err_bytes: Arc<std::sync::Mutex<Vec<u8>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
     let stdout_task = tokio::spawn(drain_pipe(stdout, out_bytes.clone()));
     let stderr_task = tokio::spawn(drain_pipe(stderr, err_bytes.clone()));
+    let _stdout_guard = AbortCapture(stdout_task.abort_handle());
+    let _stderr_guard = AbortCapture(stderr_task.abort_handle());
 
     #[derive(Clone, Copy)]
     enum WaitResult {
@@ -612,9 +736,16 @@ async fn run_process_controlled(
     // by resolving on 'exit' rather than 'close' (utils/ShellCommand.ts:269-272).
     let drained = join_drain(stdout_task, IO_DRAIN_GRACE).await
         & join_drain(stderr_task, IO_DRAIN_GRACE).await;
-    let stdout = take_buffer(&out_bytes);
-    let stderr = take_buffer(&err_bytes);
-    let mut stderr_text = String::from_utf8_lossy(&stderr).into_owned();
+    let mut stdout = out_bytes
+        .lock()
+        .map_err(|_| deepagent_core::CoreError::other("stdout capture lock poisoned"))?;
+    let mut stderr = err_bytes
+        .lock()
+        .map_err(|_| deepagent_core::CoreError::other("stderr capture lock poisoned"))?;
+    stdout.check().map_err(capture_error)?;
+    stderr.check().map_err(capture_error)?;
+    let stdout_text = stdout.preview();
+    let mut stderr_text = stderr.preview();
     if !drained {
         stderr_text.push_str(&format!(
             "\n[deepagent] the shell is done but a child process still holds this command's \
@@ -623,22 +754,37 @@ async fn run_process_controlled(
              you can read, and record their pid so you can stop them.",
         ));
     }
-    let stdout_text = String::from_utf8_lossy(&stdout).into_owned();
-
-    match result {
-        WaitResult::Cancelled => Err(deepagent_core::error::CoreError::other(format!(
-            "command cancelled (pid {pid}); output so far:\n{stdout_text}{stderr_text}"
-        ))),
-        WaitResult::TimedOut => Err(deepagent_core::error::CoreError::other(format!(
-            "command timed out after {} ms (pid {pid}); output so far:\n{stdout_text}{stderr_text}",
-            timeout.as_millis()
-        ))),
-        WaitResult::Exited(_) => Ok(CommandOutcome {
+    let timed_out = matches!(result, WaitResult::TimedOut);
+    let cancelled = matches!(result, WaitResult::Cancelled);
+    let staged_output =
+        if stdout.len() > capture::CAPTURE_BYTES || stderr.len() > capture::CAPTURE_BYTES {
+            Some(Arc::new(
+                capture::stage(
+                    &mut stdout,
+                    &mut stderr,
+                    status.code(),
+                    timed_out,
+                    cancelled,
+                )
+                .map_err(capture_error)?,
+            ))
+        } else {
+            None
+        };
+    Ok(CapturedCommand {
+        outcome: CommandOutcome {
             exit_code: status.code(),
             stdout: stdout_text,
             stderr: stderr_text,
-        }),
-    }
+        },
+        staged_output,
+        timed_out,
+        cancelled,
+    })
+}
+
+fn capture_error(error: std::io::Error) -> deepagent_core::CoreError {
+    deepagent_core::CoreError::other(format!("command output capture failed: {error}; the command may have run; do not repeat it merely to recover output"))
 }
 
 /// How long the output drain may take once we are done waiting for the process.
@@ -647,11 +793,20 @@ async fn run_process_controlled(
 /// leaked handle cannot stall the run.
 const IO_DRAIN_GRACE: Duration = Duration::from_secs(2);
 
+struct AbortCapture(tokio::task::AbortHandle);
+
+impl Drop for AbortCapture {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 /// Copy one pipe into a shared buffer until EOF, keeping whatever arrived even if
 /// the caller stops waiting for us.
-async fn drain_pipe<R>(pipe: Option<R>, sink: Arc<std::sync::Mutex<Vec<u8>>>)
+async fn drain_pipe<R, S>(pipe: Option<R>, sink: Arc<std::sync::Mutex<S>>)
 where
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
+    S: CaptureSink,
 {
     let Some(mut pipe) = pipe else { return };
     let mut chunk = [0u8; 8 * 1024];
@@ -660,12 +815,39 @@ where
             Ok(0) => return,
             Ok(read) => {
                 if let Ok(mut buffer) = sink.lock() {
-                    buffer.extend_from_slice(&chunk[..read]);
+                    buffer.push_bytes(&chunk[..read]);
                 }
             }
-            Err(_) => return,
+            Err(error) => {
+                if let Ok(mut buffer) = sink.lock() {
+                    buffer.read_error(error);
+                }
+                return;
+            }
         }
     }
+}
+
+trait CaptureSink: Send + 'static {
+    fn push_bytes(&mut self, bytes: &[u8]);
+    fn read_error(&mut self, error: std::io::Error);
+}
+
+impl CaptureSink for CapturedStream {
+    fn push_bytes(&mut self, bytes: &[u8]) {
+        self.push(bytes);
+    }
+    fn read_error(&mut self, error: std::io::Error) {
+        CapturedStream::read_error(self, error);
+    }
+}
+
+#[cfg(test)]
+impl CaptureSink for Vec<u8> {
+    fn push_bytes(&mut self, bytes: &[u8]) {
+        self.extend_from_slice(bytes);
+    }
+    fn read_error(&mut self, _: std::io::Error) {}
 }
 
 /// True when the reader finished on its own; false when it was still holding the
@@ -683,6 +865,7 @@ async fn join_drain(mut task: tokio::task::JoinHandle<()>, grace: Duration) -> b
     }
 }
 
+#[cfg(test)]
 fn take_buffer(sink: &std::sync::Mutex<Vec<u8>>) -> Vec<u8> {
     sink.lock()
         .map(|mut guard| std::mem::take(&mut *guard))
@@ -1379,19 +1562,16 @@ impl<E: CommandExecutor> Tool for BashTool<E> {
         let _git_context = deepagent_workspace::GitContextMutation::all_workspaces();
         match self
             .executor
-            .run_controlled(
-                command,
-                &self.cwd,
-                shell,
-                context.cancel_flag(),
-                context.timeout(),
-            )
+            .run_captured(command, &self.cwd, shell, context.clone(), &[])
             .await
         {
-            Ok(out) => {
+            Ok(captured) => {
+                let out = captured.outcome;
                 let interactive = self.executor.is_interactive_session();
-                let mut ok = out.exit_code == Some(0)
-                    || (interactive && out.exit_code.is_none() && !context.is_cancelled());
+                let mut ok = !captured.timed_out
+                    && !captured.cancelled
+                    && (out.exit_code == Some(0)
+                        || (interactive && out.exit_code.is_none() && !context.is_cancelled()));
                 let remote = self.executor.is_remote();
                 let verification = if remote {
                     None
@@ -1418,7 +1598,22 @@ impl<E: CommandExecutor> Tool for BashTool<E> {
                     value["session_id"] = "visible".into();
                     value["process_may_be_running"] = true.into();
                 }
+                if captured.timed_out {
+                    value["timed_out"] = true.into();
+                }
+                if captured.cancelled {
+                    value["cancelled"] = true.into();
+                }
+                if captured.timed_out || captured.cancelled {
+                    value["error"] = if captured.timed_out {
+                        "command timed out"
+                    } else {
+                        "command cancelled"
+                    }
+                    .into();
+                }
                 Ok(ToolOutput {
+                    staged_output: captured.staged_output,
                     client_metadata: None,
                     content: Vec::new(),
                     ok,
@@ -1529,6 +1724,53 @@ fn looks_like_windows_absolute(path: &str) -> bool {
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn large_command_retains_only_bounded_head_and_tail_in_memory() {
+        let temp = tempfile::tempdir().unwrap();
+        let output = SystemExecutor
+            .run_controlled(
+                "[Console]::Out.Write('HEAD' + ('x' * 4194304) + 'TAIL')",
+                temp.path().to_str().unwrap(),
+                CommandShell::Powershell,
+                Arc::new(AtomicBool::new(false)),
+                Duration::from_secs(20),
+            )
+            .await
+            .unwrap();
+        assert_eq!(output.exit_code, Some(0));
+        assert!(output.stdout.starts_with("HEAD"));
+        assert!(output.stdout.ends_with("TAIL"));
+        assert!(
+            output.stdout.len() < 70_000,
+            "stdout grew with command output"
+        );
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn captured_timeout_keeps_complete_output_and_execution_facts() {
+        let temp = tempfile::tempdir().unwrap();
+        let captured = SystemExecutor
+            .run_captured(
+                "[Console]::Out.Write('HEAD' + ('x' * 131072) + 'TAIL'); Start-Sleep -Seconds 20",
+                temp.path().to_str().unwrap(),
+                CommandShell::Powershell,
+                ToolExecutionContext::default().with_timeout(Duration::from_secs(4)),
+                &[],
+            )
+            .await
+            .unwrap();
+        assert!(captured.timed_out);
+        assert!(!captured.cancelled);
+        assert!(captured.outcome.stdout.len() < 70_000);
+        let mut bytes = Vec::new();
+        captured.staged_output.unwrap().copy_to(&mut bytes).unwrap();
+        let original: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(original["stdout"].as_str().unwrap().len(), 131080);
+        assert_eq!(original["timed_out"], true);
+    }
 
     /// Records commands and returns a canned success.
     #[derive(Default)]

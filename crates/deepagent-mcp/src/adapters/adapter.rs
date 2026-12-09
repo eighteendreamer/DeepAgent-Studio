@@ -40,6 +40,7 @@ fn tool_output(
         Ok(result) => result,
         Err(error @ CoreError::McpUnavailable { .. }) => {
             return Ok(ToolOutput {
+                staged_output: None,
                 client_metadata: None,
                 content: Vec::new(),
                 ok: false,
@@ -63,6 +64,7 @@ fn tool_output(
                 source,
             };
             return Ok(ToolOutput {
+                staged_output: None,
                 client_metadata: None,
                 content: Vec::new(),
                 ok: false,
@@ -159,6 +161,7 @@ fn project_tool_result(
         value["error"] = text.into();
     }
     Ok(ToolOutput {
+        staged_output: None,
         client_metadata: None,
         content,
         ok: !is_error,

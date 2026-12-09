@@ -341,6 +341,7 @@ mod tests {
         std::fs::create_dir_all(&sub).unwrap();
         std::fs::write(sub.join("AGENTS.md"), "sub rules").unwrap();
         let mut failed = ToolOutput {
+            staged_output: None,
             client_metadata: None,
             content: Vec::new(),
             ok: false,

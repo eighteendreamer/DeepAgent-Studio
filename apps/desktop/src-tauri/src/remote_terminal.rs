@@ -190,6 +190,7 @@ impl deepagent_tools::Tool for TerminalIoTool {
         }
         .map_err(|error| CoreError::other(format!("visible SSH terminal: {error}")))?;
         Ok(deepagent_tools::ToolOutput {
+            staged_output: None,
             ok: !output.cancelled,
             value: serde_json::json!({"session_id":"visible", "stdout":output.output, "exit_code":null, "eof":output.eof, "completion":"output_observed", "process_may_be_running":!output.eof}),
             truncated: output.truncated,

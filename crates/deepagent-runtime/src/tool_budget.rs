@@ -333,6 +333,7 @@ impl BudgetedToolResult {
     pub(crate) fn persistence_failed(&mut self, error: &str) {
         self.saved = None;
         self.output.value["saved_path"] = serde_json::Value::Null;
+        self.output.value["artifact_id"] = serde_json::Value::Null;
         self.output.value["persistence_error"] = error.into();
         self.output.value["message"] =
             "output truncated; full output could not be saved; do not repeat side-effecting tools merely to recover output".into();
@@ -360,6 +361,78 @@ pub(crate) async fn budget_tool_result(
     call_id: &str,
     mut output: ToolOutput,
 ) -> BudgetedToolResult {
+    if let Some(staged) = output.staged_output.take() {
+        let file_path = config.session_result_path(session_id, call_id);
+        let directory = config.output_dir.clone();
+        let persisted = tokio::task::spawn_blocking(move || -> std::io::Result<SavedToolResult> {
+            std::fs::create_dir_all(&directory)?;
+            let directory = std::fs::canonicalize(directory)?;
+            let path = model_readable_path(directory.join(file_path.file_name().unwrap()));
+            let mut destination = tempfile::NamedTempFile::new_in(&directory)?;
+            let size = staged.copy_to(destination.as_file_mut())?;
+            destination.as_file().sync_all()?;
+            use std::io::{Read, Seek, SeekFrom};
+            destination.as_file_mut().seek(SeekFrom::Start(0))?;
+            let mut digest = Sha256::new();
+            let mut bytes = [0; 8192];
+            loop {
+                let read = destination.read(&mut bytes)?;
+                if read == 0 {
+                    break;
+                }
+                digest.update(&bytes[..read]);
+            }
+            let id = path
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .unwrap()
+                .to_owned();
+            destination
+                .persist_noclobber(&path)
+                .map_err(|error| error.error)?;
+            Ok(SavedToolResult {
+                id,
+                path,
+                byte_size: size as i64,
+                digest: format!("sha256:{:x}", digest.finalize()),
+            })
+        })
+        .await
+        .map_err(std::io::Error::other)
+        .and_then(|result| result);
+        output.truncated = true;
+        let preview = serde_json::to_string_pretty(&output.value).unwrap_or_default();
+        let facts = output.value.clone();
+        output.value = bounded_preview_value(config, tool_name, call_id, &preview);
+        for field in ["exit_code", "timed_out", "cancelled", "duration_ms"] {
+            if let Some(value) = facts.get(field) {
+                output.value[field] = value.clone();
+            }
+        }
+        let mut budgeted = BudgetedToolResult {
+            output,
+            saved: None,
+        };
+        match persisted {
+            Ok(saved) => {
+                budgeted.output.value["output_bytes"] = saved.byte_size.into();
+                budgeted.output.value["original_estimated_tokens"] =
+                    (saved.byte_size as usize).div_ceil(CHARS_PER_TOKEN).into();
+                budgeted
+                    .output
+                    .value
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("omitted_chars");
+                budgeted.output.value["saved_path"] = saved.path.to_string_lossy().as_ref().into();
+                budgeted.output.value["artifact_id"] = saved.id.clone().into();
+                budgeted.output.value["message"] = "Complete command output is saved; read the artifact by range. Do not repeat commands merely to recover output.".into();
+                budgeted.saved = Some(saved);
+            }
+            Err(error) => budgeted.persistence_failed(&error.to_string()),
+        }
+        return budgeted;
+    }
     if output.truncated {
         return BudgetedToolResult {
             output,
@@ -387,11 +460,6 @@ pub(crate) async fn budget_tool_result(
 
     let file_path = config.session_result_path(session_id, call_id);
     let persisted = persist_full_output(&config.output_dir, &file_path, &serialized).await;
-    let preview_surface = ToolResultSurface::bounded(
-        &serialized,
-        config.preview_for().saturating_mul(CHARS_PER_TOKEN),
-    );
-    let preview = preview_surface.render();
     output.truncated = true;
     // Text may be offloaded, but a byte-budgeted image reference must not be
     // truncated into JSON or silently discarded by the textual token budget.
@@ -401,30 +469,7 @@ pub(crate) async fn budget_tool_result(
             deepagent_core::tool_content::ToolResultPart::Image { .. }
         )
     });
-    output.value = serde_json::json!({
-        "truncated": true,
-        "surface": "bounded_preview",
-        "tool": tool_name,
-        "call_id": call_id,
-        "output_bytes": serialized.len(),
-        "saved_path": null,
-        "original_estimated_tokens": estimated_tokens,
-        "max_tokens": max_tokens,
-        "preview": preview,
-        "preview_head": match &preview_surface {
-            ToolResultSurface::BoundedPreview { head, .. } => head,
-            ToolResultSurface::FullPreview { text } => text,
-            _ => "",
-        },
-        "preview_tail": match &preview_surface {
-            ToolResultSurface::BoundedPreview { tail, .. } => tail,
-            _ => "",
-        },
-        "omitted_chars": match &preview_surface {
-            ToolResultSurface::BoundedPreview { omitted_chars, .. } => *omitted_chars,
-            _ => 0,
-        },
-    });
+    output.value = bounded_preview_value(config, tool_name, call_id, &serialized);
     let mut budgeted = BudgetedToolResult {
         output,
         saved: None,
@@ -455,6 +500,42 @@ pub(crate) async fn budget_tool_result(
         }
     }
     budgeted
+}
+
+fn bounded_preview_value(
+    config: &ToolResultBudgetConfig,
+    tool_name: &str,
+    call_id: &str,
+    serialized: &str,
+) -> serde_json::Value {
+    let preview_surface = ToolResultSurface::bounded(
+        serialized,
+        config.preview_for().saturating_mul(CHARS_PER_TOKEN),
+    );
+    serde_json::json!({
+        "truncated": true,
+        "surface": "bounded_preview",
+        "tool": tool_name,
+        "call_id": call_id,
+        "output_bytes": serialized.len(),
+        "saved_path": null,
+        "original_estimated_tokens": estimate_tokens(serialized),
+        "max_tokens": config.limit_for(tool_name),
+        "preview": preview_surface.render(),
+        "preview_head": match &preview_surface {
+            ToolResultSurface::BoundedPreview { head, .. } => head,
+            ToolResultSurface::FullPreview { text } => text,
+            _ => "",
+        },
+        "preview_tail": match &preview_surface {
+            ToolResultSurface::BoundedPreview { tail, .. } => tail,
+            _ => "",
+        },
+        "omitted_chars": match &preview_surface {
+            ToolResultSurface::BoundedPreview { omitted_chars, .. } => *omitted_chars,
+            _ => 0,
+        },
+    })
 }
 
 /// Extract the saved path from a budgeted output, if one was recorded.
@@ -1069,6 +1150,45 @@ mod tests {
 #[cfg(test)]
 mod p5_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn staged_host_output_is_published_without_using_json_paths() {
+        let root = tempfile::tempdir().unwrap();
+        let original = serde_json::json!({"stdout":format!("HEAD{}TAIL", "x".repeat(1_000_000)),"stderr":"","exit_code":0});
+        let mut staging = tempfile::NamedTempFile::new().unwrap();
+        serde_json::to_writer(staging.as_file_mut(), &original).unwrap();
+        let mut output =
+            ToolOutput::success(serde_json::json!({"stdout":"HEAD ... TAIL","exit_code":0}));
+        output.staged_output = Some(std::sync::Arc::new(
+            deepagent_tools::StagedToolOutput::new(staging).unwrap(),
+        ));
+        assert!(!serde_json::to_value(&output)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .contains_key("staged_output"));
+        let result = budget_tool_result(
+            &ToolResultBudgetConfig {
+                output_dir: root.path().into(),
+                ..Default::default()
+            },
+            "session",
+            "bash",
+            "call",
+            output,
+        )
+        .await;
+        let saved = result.saved.unwrap();
+        assert!(saved.byte_size > 1_000_000);
+        let bytes = std::fs::read(saved.path).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+            original
+        );
+        assert_eq!(saved.digest, format!("sha256:{:x}", Sha256::digest(bytes)));
+        assert!(result.output.staged_output.is_none());
+        assert!(result.output.value.to_string().len() < 2000);
+    }
     #[test]
     fn p5_receipt_preserves_nested_execution_facts_and_is_idempotent() {
         let source = serde_json::json!({"status":"error","error":{

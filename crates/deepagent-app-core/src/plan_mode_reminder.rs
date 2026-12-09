@@ -83,6 +83,7 @@ mod tests {
 
     fn ok_with(value: serde_json::Value) -> ToolOutput {
         ToolOutput {
+            staged_output: None,
             client_metadata: None,
             content: Vec::new(),
             ok: true,
@@ -159,6 +160,7 @@ mod tests {
         assert!(out.ok);
 
         let mut err = ToolOutput {
+            staged_output: None,
             client_metadata: None,
             content: Vec::new(),
             ok: false,

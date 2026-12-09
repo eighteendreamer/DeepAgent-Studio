@@ -257,6 +257,7 @@ mod tests {
 
     fn ok_write(path: &Path) -> ToolOutput {
         ToolOutput {
+            staged_output: None,
             client_metadata: None,
             content: Vec::new(),
             ok: true,
@@ -314,6 +315,7 @@ mod tests {
         let dec = VerificationDecorator::new(dispatcher, Some(dir.path().to_path_buf()));
         // Failed write: ok = false → no verification.
         let mut out = ToolOutput {
+            staged_output: None,
             client_metadata: None,
             content: Vec::new(),
             ok: false,
@@ -440,6 +442,7 @@ mod tests {
         let dispatcher = Arc::new(VerificationDispatcher::new(vec![]));
         let dec = VerificationDecorator::new(dispatcher, None);
         let mut out = ToolOutput {
+            staged_output: None,
             client_metadata: None,
             content: Vec::new(),
             ok: true,

@@ -181,6 +181,15 @@ pub trait SandboxBackend: Send + Sync {
 
     async fn execute(&self, request: SandboxExecutionRequest) -> Result<SandboxExecutionResult>;
 
+    async fn execute_captured(
+        &self,
+        request: SandboxExecutionRequest,
+    ) -> Result<deepagent_builtins::bash_tool::CapturedCommand> {
+        self.execute(request)
+            .await
+            .map(|result| deepagent_builtins::bash_tool::CapturedCommand::plain(result.outcome))
+    }
+
     async fn execute_code(
         &self,
         _request: SandboxCodeRequest,
@@ -204,6 +213,20 @@ impl DirectSandboxBackend {
 
 #[async_trait]
 impl SandboxBackend for DirectSandboxBackend {
+    async fn execute_captured(
+        &self,
+        request: SandboxExecutionRequest,
+    ) -> Result<deepagent_builtins::bash_tool::CapturedCommand> {
+        self.executor
+            .run_captured(
+                &request.command,
+                &request.cwd.to_string_lossy(),
+                request.shell,
+                ToolExecutionContext::new(request.cancel).with_timeout(request.timeout),
+                &request.environment,
+            )
+            .await
+    }
     async fn execute_code(
         &self,
         request: SandboxCodeRequest,
@@ -576,6 +599,29 @@ impl SandboxBackendCommandExecutor {
 
 #[async_trait]
 impl CommandExecutor for SandboxBackendCommandExecutor {
+    async fn run_captured(
+        &self,
+        command: &str,
+        cwd: &str,
+        shell: CommandShell,
+        context: ToolExecutionContext,
+        environment: &[(String, String)],
+    ) -> Result<deepagent_builtins::bash_tool::CapturedCommand> {
+        self.backend
+            .execute_captured(SandboxExecutionRequest {
+                command: command.into(),
+                cwd: cwd.into(),
+                workspace_root: self.workspace_root.clone(),
+                shell,
+                timeout: context.timeout(),
+                cancel: context.cancel_flag(),
+                environment: environment.to_vec(),
+                sandbox_mode: self.current_mode(),
+                network: self.network,
+                allow_writable_host_workspace: self.allow_writable_host_workspace,
+            })
+            .await
+    }
     fn native_git(&self) -> bool {
         self.backend.capabilities().kind == SandboxBackendKind::Direct
             && self.current_mode() == SandboxMode::FullAccess

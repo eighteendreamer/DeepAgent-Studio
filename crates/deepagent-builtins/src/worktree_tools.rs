@@ -476,6 +476,7 @@ impl<E: CommandExecutor> ExitWorktreeTool<E> {
         if (!uncommitted.is_empty() || unmerged_commits > 0) && !discard {
             let listed: Vec<&str> = uncommitted.iter().take(MAX_LISTED_FILES).copied().collect();
             return Ok(ToolOutput {
+                staged_output: None,
                 client_metadata: None,
                 content: Vec::new(),
                 ok: false,
@@ -533,6 +534,7 @@ impl<E: CommandExecutor> ExitWorktreeTool<E> {
 
 fn refused_removal(result: SessionRemoval) -> ToolOutput {
     ToolOutput {
+        staged_output: None,
         client_metadata: None,
         content: Vec::new(),
         ok: false,
