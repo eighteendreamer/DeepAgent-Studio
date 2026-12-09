@@ -2,7 +2,7 @@ import { HoverInfo } from "./ui/HoverInfo";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { VirtualList, type VirtualListPosition } from "./ui/VirtualList";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { Archive, ArrowDown, Check, ChevronDown, Clock, Ellipsis, Folder, FolderPlus, PanelLeft, SquarePen } from "lucide-react";
+import { Archive, ArrowDown, Check, ChevronDown, Clock, Ellipsis, Folder, FolderOpen, FolderPlus, PanelLeft, SquarePen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SidebarProjectMenu } from "./SidebarProjectMenu";
 import { SidebarSectionGroup } from "./SidebarSectionGroup";
@@ -635,14 +635,24 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
                     <FolderPlus className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger></HoverInfo>
-                <DropdownMenuContent align="end" className="min-w-[10rem]">
-                  <DropdownMenuItem className="gap-2" onSelect={() => onCreateProject()}>
-                    <FolderPlus className="h-4 w-4 shrink-0 text-text-secondary" />
-                    {t("sidebar.newBlankProject")}
+                <DropdownMenuContent align="end" className="w-60 p-1.5">
+                  <DropdownMenuItem className="h-auto min-h-[3.75rem] items-start gap-3 rounded-xl px-3 py-2.5" onSelect={() => onCreateProject()}>
+                    <span aria-hidden="true" className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-highlight text-text-secondary">
+                      <FolderPlus className="size-4" />
+                    </span>
+                    <span className="flex min-w-0 flex-col gap-0.5 whitespace-normal">
+                      <span className="text-[13px] font-medium leading-5">{t("sidebar.newBlankProject")}</span>
+                      <span className="text-[11px] leading-4 text-text-secondary">{t("sidebar.newBlankProjectDescription")}</span>
+                    </span>
                   </DropdownMenuItem>
-                  <DropdownMenuItem className="gap-2" onSelect={() => onAddProject()}>
-                    <FolderPlus className="h-4 w-4 shrink-0 text-text-secondary" />
-                    {t("sidebar.useExistingFolder")}
+                  <DropdownMenuItem className="h-auto min-h-[3.75rem] items-start gap-3 rounded-xl px-3 py-2.5" onSelect={() => onAddProject()}>
+                    <span aria-hidden="true" className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-highlight text-text-secondary">
+                      <FolderOpen className="size-4" />
+                    </span>
+                    <span className="flex min-w-0 flex-col gap-0.5 whitespace-normal">
+                      <span className="text-[13px] font-medium leading-5">{t("sidebar.useExistingFolder")}</span>
+                      <span className="text-[11px] leading-4 text-text-secondary">{t("sidebar.useExistingFolderDescription")}</span>
+                    </span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
