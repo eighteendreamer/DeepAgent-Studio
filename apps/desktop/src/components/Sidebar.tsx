@@ -2,7 +2,7 @@ import { HoverInfo } from "./ui/HoverInfo";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { VirtualList, type VirtualListPosition } from "./ui/VirtualList";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { Archive, ArrowDown, Check, ChevronDown, Clock, Ellipsis, Folder, FolderOpen, FolderPlus, PanelLeft, SquarePen } from "lucide-react";
+import { Archive, ArrowDown, Check, ChevronDown, Clock, Ellipsis, Folder, FolderOpen, FolderPlus, PanelLeft, SquarePen, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SidebarProjectMenu } from "./SidebarProjectMenu";
 import { SidebarSectionGroup } from "./SidebarSectionGroup";
@@ -17,7 +17,7 @@ import { Panel } from "./ui/Panel";
 import { TintButton } from "./ui/TintButton";
 import { PinThumbtackIcon } from "./ui/PinThumbtackIcon";
 import { cn } from "./shadcn/utils";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./shadcn/dialog";
+import { Dialog, DialogCloseIcon, DialogContent, DialogHeader, DialogTitle } from "./shadcn/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -639,43 +639,35 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
                 >
                   <FolderPlus className="h-4 w-4" />
                 </Button></HoverInfo>
-                <DialogContent className="w-[min(92vw,28rem)] p-6">
-                  <DialogHeader>
-                    <DialogTitle>{t("sidebar.newProject")}</DialogTitle>
-                    <DialogDescription>{t("sidebar.newProjectDescription")}</DialogDescription>
+                <DialogContent aria-label={t("sidebar.newProject")} className="w-[min(92vw,22rem)] p-4">
+                  <DialogHeader className="items-center px-1 py-0">
+                    <DialogTitle className="text-[15px]">{t("sidebar.newProject")}</DialogTitle>
+                    <DialogCloseIcon aria-label={t("common.close")} className="h-7 w-7">
+                      <X aria-hidden="true" className="size-4" />
+                    </DialogCloseIcon>
                   </DialogHeader>
-                  <div className="mt-5 grid gap-2">
+                  <div className="mt-3 grid gap-1">
                     <Button
                       variant="ghost"
-                      className="h-auto min-h-[4.5rem] justify-start gap-3 rounded-xl border border-border-theme px-3 py-3 text-left hover:bg-sidebar-highlight"
+                      className="h-10 min-h-10 justify-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-sidebar-highlight"
                       onClick={() => {
                         setIsNewProjectMenuOpen(false);
                         onCreateProject();
                       }}
                     >
-                      <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-sidebar-highlight text-text-secondary">
-                        <FolderPlus className="size-4" />
-                      </span>
-                      <span className="flex min-w-0 flex-col items-start gap-0.5 whitespace-normal">
-                        <span className="text-[13px] font-medium leading-5">{t("sidebar.newBlankProject")}</span>
-                        <span className="text-[11px] leading-4 text-text-secondary">{t("sidebar.newBlankProjectDescription")}</span>
-                      </span>
+                      <FolderPlus aria-hidden="true" className="size-4 shrink-0 text-text-secondary" />
+                      <span className="text-[13px] font-medium leading-5">{t("sidebar.newBlankProject")}</span>
                     </Button>
                     <Button
                       variant="ghost"
-                      className="h-auto min-h-[4.5rem] justify-start gap-3 rounded-xl border border-border-theme px-3 py-3 text-left hover:bg-sidebar-highlight"
+                      className="h-10 min-h-10 justify-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-sidebar-highlight"
                       onClick={() => {
                         setIsNewProjectMenuOpen(false);
                         onAddProject();
                       }}
                     >
-                      <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-sidebar-highlight text-text-secondary">
-                        <FolderOpen className="size-4" />
-                      </span>
-                      <span className="flex min-w-0 flex-col items-start gap-0.5 whitespace-normal">
-                        <span className="text-[13px] font-medium leading-5">{t("sidebar.useExistingFolder")}</span>
-                        <span className="text-[11px] leading-4 text-text-secondary">{t("sidebar.useExistingFolderDescription")}</span>
-                      </span>
+                      <FolderOpen aria-hidden="true" className="size-4 shrink-0 text-text-secondary" />
+                      <span className="text-[13px] font-medium leading-5">{t("sidebar.useExistingFolder")}</span>
                     </Button>
                   </div>
                 </DialogContent>
