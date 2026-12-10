@@ -5,6 +5,12 @@ use deepagent_models::transport::MockTransport;
 use deepagent_persistence::Database;
 
 fn fixture() -> (tempfile::TempDir, Arc<ComputerControlService>, ComputerTool) {
+    fixture_with_permissions(crate::settings::PermissionPreset::Default)
+}
+
+fn fixture_with_permissions(
+    preset: crate::settings::PermissionPreset,
+) -> (tempfile::TempDir, Arc<ComputerControlService>, ComputerTool) {
     let root = tempfile::tempdir().unwrap();
     let db = Arc::new(Database::open(root.path().join("app.sqlite")).unwrap());
     let settings = Arc::new(SettingsService::new(
@@ -12,6 +18,7 @@ fn fixture() -> (tempfile::TempDir, Arc<ComputerControlService>, ComputerTool) {
         Arc::new(MockTransport::default()),
         Arc::new(MemorySecretStore::new()),
     ));
+    settings.set_active_permission_preset(preset).unwrap();
     let plugins = Arc::new(PluginService::new(
         PluginRoots {
             session: Vec::new(),
@@ -56,6 +63,66 @@ fn fixture() -> (tempfile::TempDir, Arc<ComputerControlService>, ComputerTool) {
         false,
     );
     (root, host, ComputerTool(lease))
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[tokio::test]
+async fn explicit_direct_chat_publishes_only_authorized_computer_tools() {
+    use crate::{
+        ChatService, DirectSandboxBackend, HarnessRunOverrides, SandboxBackendKind,
+        SandboxBackendRegistry,
+    };
+
+    let (root, host, _tool) =
+        fixture_with_permissions(crate::settings::PermissionPreset::FullAccess);
+    {
+        let mut state = host.state.lock().unwrap();
+        state.policy_allowed = true;
+        state.driver = Some(root.path().join("never-launch.exe"));
+    }
+    let db = Arc::new(Database::open(root.path().join("app.sqlite")).unwrap());
+    let backends = SandboxBackendRegistry::new(
+        SandboxBackendKind::Direct,
+        [Arc::new(DirectSandboxBackend::new()) as Arc<dyn crate::SandboxBackend>],
+    );
+    let chat = ChatService::new(
+        db,
+        host.settings.clone(),
+        Arc::new(MockTransport::default()),
+        root.path(),
+    )
+    .with_computer_control(host.clone())
+    .with_sandbox_backend_registry(Arc::new(backends));
+    let session = chat.create_session(None).unwrap();
+    let prepare = || {
+        chat.run_assembler()
+            .prepare_chat_run(
+                &deepagent_core::id::EventId::new().to_string(),
+                &session,
+                HarnessRunOverrides::default(),
+                None,
+                None,
+            )
+            .unwrap()
+    };
+    let prepared = prepare();
+    let snapshot = prepared.capability_snapshot();
+    assert_eq!(snapshot["context"]["sandboxBackend"], "direct");
+    let model_tools = |snapshot: &serde_json::Value| {
+        snapshot["modelSchema"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .filter(|name| matches!(*name, "computer" | "computer_browser"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(model_tools(snapshot), ["computer"]);
+
+    host.state.lock().unwrap().grant = None;
+    assert!(model_tools(prepare().capability_snapshot()).is_empty());
+    assert!(!root.path().join("control").exists());
 }
 
 #[tokio::test]

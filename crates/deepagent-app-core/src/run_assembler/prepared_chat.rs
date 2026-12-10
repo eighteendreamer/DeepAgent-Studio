@@ -414,7 +414,11 @@ impl RunAssembler<'_> {
                 session_id,
                 run_id,
                 environment.policy,
-                effective_env_mode != Some("remote") && environment.sandbox_backend.is_none(),
+                effective_env_mode != Some("remote")
+                    && !matches!(
+                        environment.sandbox_backend,
+                        Some(SandboxBackendKind::Sandboxie | SandboxBackendKind::WindowsSandbox)
+                    ),
                 accepts_tool_images,
             ),
             browser_tool,
