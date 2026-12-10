@@ -13,10 +13,12 @@ use deepagent_mcp::config::{McpConfig, McpServerConfig, TransportType};
 use serde::{Deserialize, Serialize};
 
 use crate::plugin::component::{parse_mcp, PluginMcpTransport};
+use crate::plugin::contributions::PluginContribution;
 use crate::plugin::dialect::ManifestDialect;
 use crate::plugin::model::{PluginDiagnostic, ResolvedPlugin};
 use crate::plugin::spec::placeholder::{PLUGIN_DATA_VAR, PLUGIN_ROOT_VAR};
 use crate::plugin::spec::schema::{AGENT_PLUGIN_MCP_RELATIVE_PATH, AGENT_PLUGIN_SCHEMA_URI};
+use crate::plugin_loader::PluginOrigin;
 use crate::plugin_manifest::PluginManifest;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,8 +42,20 @@ pub struct PluginMcpServerSource {
     pub plugin_name: String,
     pub declared_name: String,
     pub runtime_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub origin: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginContributionEntry {
+    pub plugin_id: String,
+    pub origin: String,
+    pub contract_version: u32,
+    #[serde(flatten)]
+    pub declaration: PluginContribution,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +101,10 @@ pub struct PluginOutputStyleEntry {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginRuntimeProjection {
+    /// Declarations from the effective plugin set. Host bindings and resource
+    /// installation still need authorization by their owning consumer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contributions: Vec<PluginContributionEntry>,
     pub skill_roots: Vec<PathBuf>,
     pub mcp_config: McpConfig,
     #[serde(default)]
@@ -106,6 +124,7 @@ pub struct PluginRuntimeProjection {
 impl Default for PluginRuntimeProjection {
     fn default() -> Self {
         Self {
+            contributions: Vec::new(),
             skill_roots: Vec::new(),
             mcp_config: McpConfig {
                 servers: Default::default(),
@@ -135,7 +154,7 @@ pub struct PluginRuntimeError {
 pub(crate) struct EnabledPluginRuntimeInput<'a> {
     pub id: &'a str,
     pub name: &'a str,
-    pub source_priority: u8,
+    pub origin: PluginOrigin,
     pub root: &'a Path,
     pub data_dir: PathBuf,
     pub plugin: &'a ResolvedPlugin,
@@ -147,11 +166,7 @@ impl PluginRuntimeProjection {
     ) -> Self {
         let mut projection = PluginRuntimeProjection::default();
         let mut plugins = plugins.into_iter().collect::<Vec<_>>();
-        plugins.sort_by(|a, b| {
-            b.source_priority
-                .cmp(&a.source_priority)
-                .then_with(|| a.id.cmp(b.id))
-        });
+        plugins.sort_by(|a, b| b.origin.cmp(&a.origin).then_with(|| a.id.cmp(b.id)));
         let mut seen_mcp_declared_names = BTreeMap::<String, PluginMcpServerSource>::new();
         for plugin in plugins {
             project_plugin(plugin, &mut projection, &mut seen_mcp_declared_names);
@@ -166,6 +181,18 @@ fn project_plugin(
     seen_mcp_declared_names: &mut BTreeMap<String, PluginMcpServerSource>,
 ) {
     let manifest = &plugin.plugin.manifest;
+    if let Some(contract) = &manifest.contributions {
+        projection
+            .contributions
+            .extend(contract.contributions.iter().cloned().map(|declaration| {
+                PluginContributionEntry {
+                    plugin_id: plugin.id.to_string(),
+                    origin: plugin.origin.as_str().to_string(),
+                    contract_version: contract.version,
+                    declaration,
+                }
+            }));
+    }
     for path in existing_dirs(&manifest.paths.skills) {
         push_unique_path(&mut projection.skill_roots, path);
     }
@@ -196,15 +223,7 @@ fn project_plugin(
         }
     }
 
-    project_mcp(
-        plugin.id,
-        plugin.name,
-        plugin.root,
-        &plugin.data_dir,
-        manifest,
-        projection,
-        seen_mcp_declared_names,
-    );
+    project_mcp(&plugin, projection, seen_mcp_declared_names);
     project_hooks(
         plugin.id,
         plugin.root,
@@ -265,14 +284,14 @@ pub(crate) fn load_plugin_app_entries(
 }
 
 fn project_mcp(
-    plugin_id: &str,
-    plugin_name: &str,
-    plugin_root: &Path,
-    plugin_data: &Path,
-    manifest: &PluginManifest,
+    plugin: &EnabledPluginRuntimeInput<'_>,
     projection: &mut PluginRuntimeProjection,
     seen_declared_names: &mut BTreeMap<String, PluginMcpServerSource>,
 ) {
+    let manifest = &plugin.plugin.manifest;
+    let plugin_id = plugin.id;
+    let plugin_root = plugin.root;
+    let plugin_data = &plugin.data_dir;
     for path in &manifest.paths.mcp_server_paths {
         if !path.is_file() {
             continue;
@@ -289,11 +308,7 @@ fn project_mcp(
                         push_diagnostic(projection, plugin_id, Some(path), diagnostic);
                     }
                     merge_mcp_config(
-                        plugin_id,
-                        plugin_name,
-                        plugin_root,
-                        plugin_data,
-                        &manifest.runtime,
+                        plugin,
                         plugin_mcp_servers_to_config(servers),
                         projection,
                         Some(path),
@@ -310,11 +325,7 @@ fn project_mcp(
             .and_then(|text| McpConfig::parse(&text))
         {
             Ok(config) => merge_mcp_config(
-                plugin_id,
-                plugin_name,
-                plugin_root,
-                plugin_data,
-                &manifest.runtime,
+                plugin,
                 config,
                 projection,
                 Some(path),
@@ -330,43 +341,32 @@ fn project_mcp(
             .map_err(CoreError::from)
             .and_then(|text| McpConfig::parse(&text))
         {
-            Ok(config) => merge_mcp_config(
-                plugin_id,
-                plugin_name,
-                plugin_root,
-                plugin_data,
-                &manifest.runtime,
-                config,
-                projection,
-                None,
-                seen_declared_names,
-                true,
-            ),
+            Ok(config) => {
+                merge_mcp_config(plugin, config, projection, None, seen_declared_names, true)
+            }
             Err(error) => push_error(projection, plugin_id, "mcp", None, error),
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn merge_mcp_config(
-    plugin_id: &str,
-    plugin_name: &str,
-    plugin_root: &Path,
-    plugin_data: &Path,
-    runtime: &crate::plugin_manifest::PluginRuntimeRequirements,
+    plugin: &EnabledPluginRuntimeInput<'_>,
     mut config: McpConfig,
     projection: &mut PluginRuntimeProjection,
     path: Option<&PathBuf>,
     seen_declared_names: &mut BTreeMap<String, PluginMcpServerSource>,
     expand_placeholders: bool,
 ) {
+    let plugin_id = plugin.id;
+    let plugin_root = plugin.root;
+    let plugin_data = &plugin.data_dir;
     if expand_placeholders {
         config.expand_with(&|var| plugin_env(var, plugin_id, plugin_root, plugin_data));
     }
-    let plugin_key = safe_identifier(plugin_name);
+    let plugin_key = safe_identifier(plugin.name);
     for (server_name, mut server) in config.servers {
         inject_plugin_env(&mut server, plugin_id, plugin_root, plugin_data);
-        inject_plugin_runtime_requirement(&mut server, runtime);
+        inject_plugin_runtime_requirement(&mut server, &plugin.plugin.manifest.runtime);
         if let Err(error) = server.validate() {
             push_error(projection, plugin_id, "mcp", path, error);
             continue;
@@ -397,9 +397,10 @@ fn merge_mcp_config(
         }
         let source = PluginMcpServerSource {
             plugin_id: plugin_id.to_string(),
-            plugin_name: plugin_name.to_string(),
+            plugin_name: plugin.name.to_string(),
             declared_name: server_name.clone(),
             runtime_name: namespaced.clone(),
+            origin: plugin.origin.as_str().to_string(),
             source_path: path.map(|p| p.display().to_string()),
         };
         seen_declared_names.insert(declared_key, source.clone());
@@ -1239,7 +1240,7 @@ mod tests {
             PluginRuntimeProjection::from_enabled_plugins([EnabledPluginRuntimeInput {
                 id: "demo-plugin@builtin",
                 name: "demo-plugin",
-                source_priority: 10,
+                origin: PluginOrigin::BuiltIn,
                 root: &root,
                 data_dir: data_dir.clone(),
                 plugin: &resolved,
@@ -1351,7 +1352,7 @@ mod tests {
             PluginRuntimeProjection::from_enabled_plugins([EnabledPluginRuntimeInput {
                 id: "figma-like-plugin@builtin",
                 name: "figma-like-plugin",
-                source_priority: 10,
+                origin: PluginOrigin::BuiltIn,
                 root: &root,
                 data_dir,
                 plugin: &resolved,
@@ -1404,7 +1405,7 @@ mod tests {
             PluginRuntimeProjection::from_enabled_plugins([EnabledPluginRuntimeInput {
                 id: "connector-plugin@builtin",
                 name: "connector-plugin",
-                source_priority: 10,
+                origin: PluginOrigin::BuiltIn,
                 root: &root,
                 data_dir,
                 plugin: &resolved,
@@ -1455,7 +1456,7 @@ mod tests {
             PluginRuntimeProjection::from_enabled_plugins([EnabledPluginRuntimeInput {
                 id: "env-plugin@personal",
                 name: "env-plugin",
-                source_priority: 30,
+                origin: PluginOrigin::Personal,
                 root: &root,
                 data_dir: data_dir.clone(),
                 plugin: &resolved,
@@ -1515,7 +1516,7 @@ mod tests {
             PluginRuntimeProjection::from_enabled_plugins([EnabledPluginRuntimeInput {
                 id: "ph-plugin@personal",
                 name: "ph-plugin",
-                source_priority: 30,
+                origin: PluginOrigin::Personal,
                 root: &root,
                 data_dir: data_dir.clone(),
                 plugin: &resolved,
@@ -1561,7 +1562,7 @@ mod tests {
             PluginRuntimeProjection::from_enabled_plugins([EnabledPluginRuntimeInput {
                 id: "style-plugin@personal",
                 name: "style-plugin",
-                source_priority: 30,
+                origin: PluginOrigin::Personal,
                 root: &root,
                 data_dir: tmp.path().join("data"),
                 plugin: &resolved,
@@ -1609,7 +1610,7 @@ mod tests {
             EnabledPluginRuntimeInput {
                 id: "builtin-plugin@builtin",
                 name: "builtin-plugin",
-                source_priority: 10,
+                origin: PluginOrigin::BuiltIn,
                 root: &low,
                 data_dir: tmp.path().join("data").join("builtin"),
                 plugin: &low_resolved,
@@ -1617,7 +1618,7 @@ mod tests {
             EnabledPluginRuntimeInput {
                 id: "workspace-plugin@workspace",
                 name: "workspace-plugin",
-                source_priority: 40,
+                origin: PluginOrigin::Workspace,
                 root: &high,
                 data_dir: tmp.path().join("data").join("workspace"),
                 plugin: &high_resolved,
@@ -1665,7 +1666,7 @@ mod tests {
             PluginRuntimeProjection::from_enabled_plugins([EnabledPluginRuntimeInput {
                 id: "inline-hooks@personal",
                 name: "inline-hooks",
-                source_priority: 30,
+                origin: PluginOrigin::Personal,
                 root: &root,
                 data_dir: tmp.path().join("data"),
                 plugin: &resolved,

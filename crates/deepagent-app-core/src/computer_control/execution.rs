@@ -3,7 +3,8 @@ use super::*;
 use async_trait::async_trait;
 use deepagent_mcp::{McpRegistry, McpServerConfig, McpToolAdapter};
 use deepagent_tools::{
-    Permission, PermissionSet, RiskLevel, ToolDescriptor, ToolExecutionContext, ToolOutput,
+    Permission, PermissionSet, PluginToolOwner, RiskLevel, ToolDescriptor, ToolExecutionContext,
+    ToolOutput, ToolProvenance,
 };
 use tokio::sync::{watch, Mutex as AsyncMutex};
 
@@ -480,6 +481,15 @@ impl Drop for RunLease {
 pub(super) struct ComputerTool(pub(super) Arc<RunLease>);
 #[async_trait]
 impl Tool for ComputerTool {
+    fn provenance(&self) -> ToolProvenance {
+        ToolProvenance::PluginTool {
+            plugin: PluginToolOwner {
+                plugin_id: PLUGIN_ID.into(),
+                origin: crate::plugin_loader::PluginOrigin::BuiltIn.as_str().into(),
+            },
+        }
+    }
+
     // Own the deadline so hardware ownership is retained through process exit.
     fn bounded_by_run_timeout(&self) -> bool {
         false

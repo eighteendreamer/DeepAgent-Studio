@@ -14,7 +14,9 @@ use deepagent_core::error::{CoreError, Result};
 use deepagent_core::message::MessageAttachment;
 use deepagent_core::tool_content::ToolResultPart;
 use deepagent_tools::permission::{Permission, PermissionSet, RiskLevel};
-use deepagent_tools::{Tool, ToolDescriptor, ToolExecutionContext, ToolOutput};
+use deepagent_tools::{
+    PluginToolOwner, Tool, ToolDescriptor, ToolExecutionContext, ToolOutput, ToolProvenance,
+};
 
 use crate::adapters::registry::{McpRegistry, RemoteTool};
 
@@ -175,6 +177,7 @@ pub struct McpToolAdapter {
     tool: RemoteTool,
     registry: Arc<McpRegistry>,
     image_store: Option<Arc<dyn McpImageStore>>,
+    plugin: Option<PluginToolOwner>,
 }
 
 impl McpToolAdapter {
@@ -184,11 +187,17 @@ impl McpToolAdapter {
             tool,
             registry,
             image_store: None,
+            plugin: None,
         }
     }
 
     pub fn with_image_store(mut self, image_store: Arc<dyn McpImageStore>) -> Self {
         self.image_store = Some(image_store);
+        self
+    }
+
+    pub fn with_plugin_owner(mut self, plugin: PluginToolOwner) -> Self {
+        self.plugin = Some(plugin);
         self
     }
 }
@@ -239,6 +248,13 @@ impl Tool for McpToolAdapter {
 
     fn discovery_source(&self) -> Option<&str> {
         Some(&self.tool.server)
+    }
+
+    fn provenance(&self) -> ToolProvenance {
+        ToolProvenance::Mcp {
+            server: self.tool.server.clone(),
+            plugin: self.plugin.clone(),
+        }
     }
 }
 

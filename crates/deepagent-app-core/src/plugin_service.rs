@@ -1170,11 +1170,7 @@ impl PluginService {
                     && !dependencies.demoted.contains(&plugin.id)
             })
             .collect::<Vec<_>>();
-        enabled_plugins.sort_by(|a, b| {
-            plugin_runtime_priority(b.origin)
-                .cmp(&plugin_runtime_priority(a.origin))
-                .then_with(|| a.id.cmp(&b.id))
-        });
+        enabled_plugins.sort_by(|a, b| b.origin.cmp(&a.origin).then_with(|| a.id.cmp(&b.id)));
         let mut inputs = Vec::new();
         for plugin in enabled_plugins {
             let Some(resolved) = plugin.resolved() else {
@@ -1197,7 +1193,7 @@ impl PluginService {
             inputs.push(EnabledPluginRuntimeInput {
                 id: &plugin.id,
                 name: &plugin.name,
-                source_priority: plugin_runtime_priority(plugin.origin),
+                origin: plugin.origin,
                 root: &plugin.root,
                 data_dir,
                 plugin: resolved,
@@ -1220,11 +1216,7 @@ impl PluginService {
                     && !dependencies.demoted.contains(&plugin.id)
             })
             .collect::<Vec<_>>();
-        enabled_plugins.sort_by(|a, b| {
-            plugin_runtime_priority(b.origin)
-                .cmp(&plugin_runtime_priority(a.origin))
-                .then_with(|| a.id.cmp(&b.id))
-        });
+        enabled_plugins.sort_by(|a, b| b.origin.cmp(&a.origin).then_with(|| a.id.cmp(&b.id)));
         Ok(enabled_plugins
             .iter()
             .filter_map(|plugin| {
@@ -1686,7 +1678,7 @@ impl PluginService {
             PluginRuntimeProjection::from_enabled_plugins([EnabledPluginRuntimeInput {
                 id: &loaded.id,
                 name: &loaded.name,
-                source_priority: plugin_runtime_priority(loaded.origin),
+                origin: loaded.origin,
                 root: &loaded.root,
                 data_dir: data_dir.clone(),
                 plugin: resolved,
@@ -4905,15 +4897,6 @@ fn path_is_under(path: &Path, base: &Path) -> bool {
     }
 }
 
-fn plugin_runtime_priority(origin: PluginOrigin) -> u8 {
-    match origin {
-        PluginOrigin::BuiltIn => 10,
-        PluginOrigin::Personal => 30,
-        PluginOrigin::Workspace => 40,
-        PluginOrigin::Session => 50,
-    }
-}
-
 /// Normalize a display name into a filesystem-safe slug. Shared by plugin creation and
 /// marketplace-free source keys; returns empty when nothing survives.
 fn slugify(input: &str) -> String {
@@ -5022,6 +5005,24 @@ fn runtime_watch_paths(
         push_unique_watch_path(&mut paths, plugin.root.clone());
         if let Some(manifest) = plugin.manifest() {
             push_unique_watch_path(&mut paths, manifest.manifest_path.clone());
+            for contribution in manifest
+                .contributions
+                .iter()
+                .flat_map(|contract| &contract.contributions)
+            {
+                use crate::plugin::contributions::{PageEntry, PluginContribution};
+                if let PluginContribution::Page {
+                    entry: PageEntry::SettingsSchema { path },
+                    ..
+                } = contribution
+                {
+                    if let Ok(path) =
+                        crate::plugin::spec::path::resolve_plugin_relative(&plugin.root, path)
+                    {
+                        push_unique_watch_path(&mut paths, path);
+                    }
+                }
+            }
             for path in &manifest.paths.skills {
                 push_unique_watch_path(&mut paths, path.clone());
             }

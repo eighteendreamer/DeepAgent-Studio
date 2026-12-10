@@ -531,7 +531,7 @@ impl PluginService {
             Some(EnabledPluginRuntimeInput {
                 id: &plugin.id,
                 name: &plugin.name,
-                source_priority: plugin_runtime_priority(plugin.origin),
+                origin: plugin.origin,
                 root: &plugin.root,
                 data_dir: self.data_root.join(sanitize_file_name(&plugin.id)),
                 plugin: plugin.resolved()?,

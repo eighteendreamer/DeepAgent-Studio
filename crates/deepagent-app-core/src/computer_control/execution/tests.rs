@@ -119,6 +119,26 @@ async fn explicit_direct_chat_publishes_only_authorized_computer_tools() {
             .collect::<Vec<_>>()
     };
     assert_eq!(model_tools(snapshot), ["computer"]);
+    let catalog = snapshot["tools"].as_array().unwrap();
+    let computer = catalog
+        .iter()
+        .find(|tool| tool["name"] == "computer")
+        .unwrap();
+    assert_eq!(
+        computer["provenance"],
+        json!({
+            "kind": "plugin_tool",
+            "plugin": {"pluginId": PLUGIN_ID, "origin": "builtin"}
+        })
+    );
+    assert!(catalog
+        .iter()
+        .any(|tool| tool["provenance"]["kind"] == "host"));
+    assert!(!snapshot["modelSchema"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|tool| tool.get("provenance").is_some()));
 
     host.state.lock().unwrap().driver = None;
     assert!(model_tools(prepare().capability_snapshot()).is_empty());

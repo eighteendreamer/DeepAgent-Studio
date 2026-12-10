@@ -128,7 +128,7 @@ impl RunAssembler<'_> {
             .as_ref()
             .map(|mcp| {
                 crate::mcp_runtime::runtime_snapshot(mcp, plugin_registry)
-                    .map(|(_, _, generation)| generation)
+                    .map(|snapshot| snapshot.generation)
             })
             .transpose()?;
         let sources: Vec<_> = config

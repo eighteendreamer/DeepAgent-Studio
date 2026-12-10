@@ -3,9 +3,26 @@ use std::sync::{Arc, Mutex};
 
 use deepagent_core::error::Result;
 use deepagent_models::ToolSchema;
-use deepagent_tools::{PermissionSet, ToolRegistry};
+use deepagent_tools::{PermissionSet, Tool, ToolProvenance, ToolRegistry};
 
 pub(crate) type DiscoveredToolSet = Arc<Mutex<HashSet<String>>>;
+
+fn discovery_label(tool: &dyn Tool) -> Option<String> {
+    match tool.provenance() {
+        ToolProvenance::Host => tool.discovery_source().map(str::to_owned),
+        ToolProvenance::PluginTool { plugin } => {
+            Some(format!("Plugin tool ({})", plugin.plugin_id))
+        }
+        ToolProvenance::Mcp {
+            server,
+            plugin: Some(plugin),
+        } => Some(format!("MCP server {server} (plugin {})", plugin.plugin_id)),
+        ToolProvenance::Mcp {
+            server,
+            plugin: None,
+        } => Some(format!("MCP server {server}")),
+    }
+}
 
 pub(crate) fn live_tool_schema_source(
     registry: ToolRegistry,
@@ -124,6 +141,9 @@ impl deepagent_tools::Tool for OptionalBuiltin {
     fn discovery_source(&self) -> Option<&str> {
         Some(self.source)
     }
+    fn provenance(&self) -> deepagent_tools::ToolProvenance {
+        self.inner.provenance()
+    }
     fn always_load(&self) -> bool {
         self.inner.always_load()
     }
@@ -185,7 +205,7 @@ pub(crate) fn register_tool_search_into(
         .filter(|spec| deepagent_builtins::is_deferred_tool(spec.tool.as_ref(), mode))
         .map(|spec| deepagent_builtins::DeferredToolSnapshot {
             name: spec.descriptor.name.clone(),
-            description: match spec.tool.discovery_source() {
+            description: match discovery_label(spec.tool.as_ref()) {
                 Some(source) => format!("{source}: {}", spec.descriptor.description),
                 None => spec.descriptor.description.clone(),
             },
@@ -278,10 +298,7 @@ fn undiscovered_deferred_sources(
         .filter(|name| !set.contains(name.as_str()))
         .filter_map(|name| registry.get(name))
         .map(|spec| {
-            spec.tool
-                .discovery_source()
-                .unwrap_or("Other deferred tools")
-                .to_string()
+            discovery_label(spec.tool.as_ref()).unwrap_or_else(|| "Other deferred tools".into())
         })
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -464,6 +481,7 @@ mod tests {
     struct CatalogTool {
         name: String,
         source: String,
+        provenance: deepagent_tools::ToolProvenance,
     }
 
     #[async_trait::async_trait]
@@ -491,6 +509,10 @@ mod tests {
         fn discovery_source(&self) -> Option<&str> {
             Some(&self.source)
         }
+
+        fn provenance(&self) -> deepagent_tools::ToolProvenance {
+            self.provenance.clone()
+        }
     }
 
     fn catalog(count: usize) -> ToolRegistry {
@@ -500,10 +522,53 @@ mod tests {
                 .register(Arc::new(CatalogTool {
                     name: format!("mcp__plugin__rea__rea__inspect_{index}"),
                     source: "plugin__rea__rea".into(),
+                    provenance: deepagent_tools::ToolProvenance::Host,
                 }))
                 .unwrap();
         }
         registry
+    }
+
+    #[tokio::test]
+    async fn discovery_labels_keep_provider_kind_and_plugin_origin_distinct() {
+        use deepagent_tools::PluginToolOwner;
+
+        let mut registry = ToolRegistry::new();
+        registry
+            .register(Arc::new(CatalogTool {
+                name: "mcp__plugin__rea__rea__inspect".into(),
+                source: "plugin__rea__rea".into(),
+                provenance: ToolProvenance::Mcp {
+                    server: "plugin__rea__rea".into(),
+                    plugin: Some(PluginToolOwner {
+                        plugin_id: "rea@personal".into(),
+                        origin: "personal".into(),
+                    }),
+                },
+            }))
+            .unwrap();
+        let manifest = prepare_tool_manifest(
+            &mut registry,
+            ToolSearchMode::Enabled,
+            Arc::default(),
+            0,
+            &PermissionSet::developer(),
+        )
+        .unwrap();
+        assert_eq!(
+            manifest.undiscovered_deferred_sources,
+            ["MCP server plugin__rea__rea (plugin rea@personal)"]
+        );
+        let tool = registry.get("tool_search").unwrap();
+        let found = tool
+            .tool
+            .invoke(serde_json::json!({"query":"inspect"}))
+            .await
+            .unwrap();
+        assert!(found.value["matches"][0]["description"]
+            .as_str()
+            .unwrap()
+            .starts_with("MCP server plugin__rea__rea (plugin rea@personal):"));
     }
 
     #[test]

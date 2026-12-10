@@ -49,6 +49,28 @@ pub use registry::{
 pub use sandbox::{Capabilities, Sandbox, SandboxPolicy, SandboxStats};
 pub use sandboxed_tool::SandboxedTool;
 
+/// Provenance is display and audit data, never a permission grant.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ToolProvenance {
+    Host,
+    PluginTool {
+        plugin: PluginToolOwner,
+    },
+    Mcp {
+        server: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        plugin: Option<PluginToolOwner>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginToolOwner {
+    pub plugin_id: String,
+    pub origin: String,
+}
+
 #[cfg(feature = "wasm")]
 pub use wasm::WasmSandbox;
 
@@ -367,6 +389,10 @@ pub trait Tool: Send + Sync {
     /// the host registry until searched. This metadata grants no permissions.
     fn discovery_source(&self) -> Option<&str> {
         None
+    }
+
+    fn provenance(&self) -> ToolProvenance {
+        ToolProvenance::Host
     }
 
     /// Whether this tool MUST always be loaded — overrides `should_defer`.

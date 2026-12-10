@@ -1244,6 +1244,7 @@ rl.on('line',line=>{
                 .to_string(),
             declared_name: declared_name.to_string(),
             runtime_name: runtime_name.to_string(),
+            origin: "workspace".into(),
             source_path: Some("plugin/.mcp.json".to_string()),
         }
     }

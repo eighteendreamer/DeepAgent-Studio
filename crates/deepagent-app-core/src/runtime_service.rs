@@ -52,11 +52,14 @@ mod probe_cache_tests;
 mod download_integrity_tests;
 
 /// Target platform of a runtime artifact.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Platform {
     WindowsX64,
     WindowsArm64,
+    #[serde(rename = "macos-x64")]
     MacOsX64,
+    #[serde(rename = "macos-arm64")]
     MacOsArm64,
     LinuxX64,
     LinuxArm64,

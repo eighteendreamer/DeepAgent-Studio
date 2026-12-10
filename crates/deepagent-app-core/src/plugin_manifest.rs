@@ -12,11 +12,13 @@ use deepagent_core::error::{CoreError, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::plugin::component::discover_skills;
+use crate::plugin::contributions::PluginContributions;
 use crate::plugin::dialect::{
     discover as discover_manifest, discover_conventions, supplement, DiscoveryError,
     ManifestDialect,
 };
 use crate::plugin::model::PluginDiagnostic;
+use crate::plugin::spec::schema::DEEPAGENT_EXTENSION_NAMESPACE;
 use crate::plugin::spec::{parse_portable, PortableManifest};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,6 +124,8 @@ pub struct PluginManifest {
     pub interface: PluginInterface,
     #[serde(default)]
     pub runtime: PluginRuntimeRequirements,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contributions: Option<PluginContributions>,
     pub manifest_path: PathBuf,
     #[serde(default = "default_manifest_dialect")]
     pub dialect: ManifestDialect,
@@ -158,6 +162,24 @@ impl PluginManifest {
             })
             .map(str::to_string)
     }
+}
+
+fn raw_manifest_contributions(
+    root: &Path,
+    extensions: Option<&serde_json::Value>,
+) -> Result<Option<PluginContributions>> {
+    let Some(extensions) = extensions else {
+        return Ok(None);
+    };
+    let extensions = extensions.as_object().ok_or_else(|| {
+        CoreError::invalid(format!(
+            "extensions.{DEEPAGENT_EXTENSION_NAMESPACE} must be an object"
+        ))
+    })?;
+    extensions
+        .get(DEEPAGENT_EXTENSION_NAMESPACE)
+        .map(|value| PluginContributions::parse(root, value))
+        .transpose()
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -199,6 +221,8 @@ struct RawPluginManifest {
     interface: Option<RawPluginInterface>,
     #[serde(default)]
     runtime: Option<RawPluginRuntimeRequirements>,
+    #[serde(default)]
+    extensions: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -391,6 +415,7 @@ fn raw_manifest_to_manifest(
     raw: RawPluginManifest,
     dialect: ManifestDialect,
 ) -> Result<PluginManifest> {
+    let contributions = raw_manifest_contributions(root, raw.extensions.as_ref())?;
     let name = raw.name.trim().to_string();
     if name.is_empty() {
         return Err(CoreError::invalid("plugin name cannot be empty"));
@@ -421,6 +446,7 @@ fn raw_manifest_to_manifest(
         apps,
         interface,
         runtime,
+        extensions: _,
     } = raw;
     let raw_paths = raw_paths.unwrap_or_default();
 
@@ -505,6 +531,7 @@ fn raw_manifest_to_manifest(
                 preference: runtime.preference.and_then(trimmed_string),
             })
             .unwrap_or_default(),
+        contributions,
         manifest_path,
         dialect,
         diagnostics: Vec::new(),
@@ -535,8 +562,19 @@ fn portable_to_manifest(
         repository,
         license,
         keywords,
+        extensions,
         ..
     } = portable;
+    if diagnostics.iter().any(|diagnostic| {
+        matches!(diagnostic,
+            PluginDiagnostic::UnknownManifestField { field }
+                if field.strip_prefix("extensions.") == Some(DEEPAGENT_EXTENSION_NAMESPACE)
+        )
+    }) {
+        return Err(CoreError::invalid(format!(
+            "extensions.{DEEPAGENT_EXTENSION_NAMESPACE} must be an object"
+        )));
+    }
 
     let mut manifest = PluginManifest {
         name: name.as_ref().to_string(),
@@ -555,6 +593,10 @@ fn portable_to_manifest(
         paths: PluginManifestPaths::default(),
         interface: PluginInterface::default(),
         runtime: PluginRuntimeRequirements::default(),
+        contributions: extensions
+            .get(DEEPAGENT_EXTENSION_NAMESPACE)
+            .map(|value| PluginContributions::parse(root, value))
+            .transpose()?,
         manifest_path: discovered.path.clone(),
         dialect: ManifestDialect::AgentPluginV1,
         diagnostics,
@@ -584,6 +626,7 @@ fn apply_overlay_manifest(
     raw: RawPluginManifest,
     manifest: &mut PluginManifest,
 ) -> Result<()> {
+    let contributions = raw_manifest_contributions(root, raw.extensions.as_ref())?;
     let RawPluginManifest {
         paths: raw_paths,
         commands,
@@ -593,8 +636,17 @@ fn apply_overlay_manifest(
         apps,
         interface,
         runtime,
+        extensions: _,
         ..
     } = raw;
+    if let Some(contributions) = contributions {
+        if manifest.contributions.is_some() {
+            return Err(CoreError::invalid(format!(
+                "extensions.{DEEPAGENT_EXTENSION_NAMESPACE} declared in both plugin manifests"
+            )));
+        }
+        manifest.contributions = Some(contributions);
+    }
     let raw_paths = raw_paths.unwrap_or_default();
     push_unique_paths(
         &mut manifest.paths.commands,

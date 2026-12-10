@@ -29,6 +29,7 @@
 //! the refactor never mixes with behavior changes.
 
 pub mod component;
+pub mod contributions;
 pub mod dialect;
 pub mod model;
 pub mod spec;

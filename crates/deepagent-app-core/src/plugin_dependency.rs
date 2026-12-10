@@ -280,6 +280,7 @@ mod tests {
                     paths: PluginManifestPaths::default(),
                     interface: Default::default(),
                     runtime: Default::default(),
+                    contributions: None,
                     manifest_path: Path::new("/plugins").join(name).join("plugin.json"),
                     dialect: ManifestDialect::DeepAgentLegacy,
                     diagnostics: Vec::new(),

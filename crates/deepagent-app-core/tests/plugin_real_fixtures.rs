@@ -35,6 +35,207 @@ const EXISTING_HOST_ADAPTERS: &[&str] = &[
     "wedecode",
 ];
 
+fn contribution_fixture() -> serde_json::Value {
+    serde_json::json!({
+        "name": "r1-fixture",
+        "version": "0.1.0",
+        "extensions": {"com.deepagent.studio": {
+            "version": 1,
+            "contributions": [
+                {"kind":"host_tool","id":"fixture_tool","binding":"fixture.tool"},
+                {"kind":"page","id":"fixture_settings","title":"Fixture settings",
+                 "placement":"settings","entry":{"kind":"settings_schema","path":"./settings.json"}},
+                {"kind":"download_resource","id":"fixture_driver","title":"Fixture Driver",
+                 "version":"1.0","artifacts":[{"platform":"windows-x64","url":"https://example.invalid/driver.zip",
+                 "sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                 "archive":"zip","sizeBytes":42,"probe":"bin/driver.exe"}]}
+            ]
+        }}
+    })
+}
+
+#[tokio::test]
+async fn versioned_contributions_use_the_same_contract_for_bundled_and_installed_plugins() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (origin, portable) in [("builtin", false), ("personal", true)] {
+        let dir = tmp.path().join(origin);
+        let roots = PluginRoots {
+            session: vec![],
+            builtin: dir.join("builtin"),
+            workspace: None,
+            personal: dir.join("personal"),
+        };
+        let source = if portable {
+            dir.join("source")
+        } else {
+            roots.builtin.join("r1-fixture")
+        };
+        std::fs::create_dir_all(source.join(".codex-plugin")).unwrap();
+        let mut manifest = contribution_fixture();
+        let manifest_path = if portable {
+            manifest["$schema"] =
+                deepagent_app_core::plugin::spec::schema::AGENT_PLUGIN_SCHEMA_URI.into();
+            source.join("plugin.json")
+        } else {
+            source.join(".codex-plugin/plugin.json")
+        };
+        std::fs::write(manifest_path, manifest.to_string()).unwrap();
+        std::fs::write(source.join("settings.json"), r#"{"type":"object"}"#).unwrap();
+        let svc = std::sync::Arc::new(PluginService::new(roots, &dir));
+        let id = format!("r1-fixture@{origin}");
+        if portable {
+            assert_eq!(svc.install_from_dir(&source).unwrap().id, id);
+        }
+        let before = serde_json::to_value(svc.ready_snapshot().0).unwrap();
+        assert!(svc.list_summaries().unwrap()[0].enabled);
+        let projection = serde_json::to_value(svc.configured_projection().unwrap()).unwrap();
+        let entries = projection["contributions"]
+            .as_array()
+            .expect("R1 contributions");
+        assert_eq!(entries.len(), 3);
+        for entry in entries {
+            assert_eq!(entry["pluginId"], id);
+            assert_eq!(entry["origin"], origin);
+            assert_eq!(entry["contractVersion"], 1);
+        }
+        assert_eq!(entries[0]["kind"], "host_tool");
+        assert_eq!(entries[1]["kind"], "page");
+        assert_eq!(entries[2]["kind"], "download_resource");
+        let roundtrip: deepagent_app_core::plugin_runtime::PluginRuntimeProjection =
+            serde_json::from_value(projection.clone()).unwrap();
+        assert_eq!(roundtrip.contributions.len(), 3);
+        assert_eq!(
+            before,
+            serde_json::to_value(svc.ready_snapshot().0).unwrap()
+        );
+        let mcp = std::sync::Arc::new(deepagent_app_core::McpService::new(std::sync::Arc::new(
+            deepagent_persistence::Database::open_in_memory().unwrap(),
+        )));
+        svc.start_preparation(mcp, std::sync::Arc::new(|| {}));
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                let ready = svc.ready_snapshot().0;
+                if !ready.contributions.is_empty() {
+                    assert_eq!(
+                        serde_json::to_value(ready).unwrap()["contributions"],
+                        projection["contributions"]
+                    );
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("background preparation should publish valid declarations for both origins");
+        svc.set_enabled(&id, false).unwrap();
+        assert!(svc.ready_snapshot().0.contributions.is_empty());
+        let disabled = serde_json::to_value(svc.configured_projection().unwrap()).unwrap();
+        assert!(disabled
+            .get("contributions")
+            .is_none_or(|entries| entries.as_array().is_some_and(Vec::is_empty)));
+    }
+}
+
+#[test]
+fn invalid_bundle_contributions_cannot_enter_the_configured_snapshot() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("builtin/r1-fixture");
+    std::fs::create_dir_all(root.join(".codex-plugin")).unwrap();
+    std::fs::write(root.join("settings.json"), r#"{"type":"object"}"#).unwrap();
+    let svc = PluginService::new(
+        PluginRoots {
+            session: vec![],
+            builtin: tmp.path().join("builtin"),
+            workspace: None,
+            personal: tmp.path().join("personal"),
+        },
+        tmp.path(),
+    );
+    let mut manifest = contribution_fixture();
+    manifest["extensions"]["com.deepagent.studio"]["version"] = 99.into();
+    std::fs::write(root.join(".codex-plugin/plugin.json"), manifest.to_string()).unwrap();
+    let projection = svc.configured_projection().unwrap();
+    assert!(projection.errors.iter().any(|error| {
+        error.plugin_id == "r1-fixture@builtin"
+            && error.message.contains("unsupported contribution version")
+    }));
+    assert!(!svc.read("r1-fixture@builtin").unwrap().unwrap().available);
+    assert!(svc
+        .install_from_dir(&root)
+        .unwrap_err()
+        .to_string()
+        .contains("unsupported contribution version"));
+
+    for (index, field, value, expected) in [
+        (0, "binding", serde_json::json!("../tool"), "host binding"),
+        (
+            1,
+            "entry",
+            serde_json::json!({"kind":"settings_schema","path":"./../outside.json"}),
+            "contained ./ path",
+        ),
+        (
+            2,
+            "artifacts",
+            serde_json::json!([]),
+            "at least one artifact",
+        ),
+        (
+            0,
+            "pluginId",
+            serde_json::json!("trusted@builtin"),
+            "unknown field",
+        ),
+    ] {
+        let mut manifest = contribution_fixture();
+        manifest["extensions"]["com.deepagent.studio"]["contributions"][index][field] = value;
+        std::fs::write(root.join(".codex-plugin/plugin.json"), manifest.to_string()).unwrap();
+        let projection = svc.configured_projection().unwrap();
+        assert!(projection.contributions.is_empty());
+        assert!(
+            projection
+                .errors
+                .iter()
+                .any(|error| error.message.contains(expected)),
+            "{:?}",
+            projection.errors
+        );
+    }
+
+    std::fs::write(
+        root.join(".codex-plugin/plugin.json"),
+        r#"{"name":"r1-fixture","version":"0.1.0","extensions":"invalid"}"#,
+    )
+    .unwrap();
+    let projection = svc.configured_projection().unwrap();
+    assert!(projection.contributions.is_empty());
+    assert!(projection.errors.iter().any(|error| error
+        .message
+        .contains("extensions.com.deepagent.studio must be an object")));
+
+    std::fs::write(root.join("settings.json"), "not JSON").unwrap();
+    let mut manifest = contribution_fixture();
+    std::fs::write(root.join(".codex-plugin/plugin.json"), manifest.to_string()).unwrap();
+    assert!(svc
+        .configured_projection()
+        .unwrap()
+        .errors
+        .iter()
+        .any(|error| error.message.contains("valid JSON")));
+
+    std::fs::write(root.join("settings.json"), r#"{"type":"object"}"#).unwrap();
+    let mut manifest = contribution_fixture();
+    manifest["extensions"]["com.deepagent.studio"]["contributions"][2]["artifacts"][0]["sha256"] =
+        "invalid".into();
+    std::fs::write(root.join(".codex-plugin/plugin.json"), manifest.to_string()).unwrap();
+    let projection = svc.configured_projection().unwrap();
+    assert!(projection.contributions.is_empty());
+    assert!(projection
+        .errors
+        .iter()
+        .any(|error| error.message.contains("SHA-256")));
+}
+
 #[test]
 fn bundled_plugins_keep_their_component_counts() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))

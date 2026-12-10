@@ -256,6 +256,7 @@ impl ResolvedRunCapabilities {
                     "requiredPermissions": descriptor.required_permissions,
                     // `None` means host-owned, not necessarily a built-in.
                     "source": spec.tool.discovery_source().unwrap_or("host"),
+                    "provenance": spec.tool.provenance(),
                     "eligibleForDeferral": spec.tool.should_defer() && !spec.tool.always_load(),
                     "initiallyVisible": visible.contains(descriptor.name.as_str()),
                     "grantedByRegistry": PermissionSet::developer().grants_all(&descriptor.required_permissions),

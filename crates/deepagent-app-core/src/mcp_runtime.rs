@@ -1,7 +1,10 @@
-use std::sync::Arc;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use deepagent_core::error::Result;
-use deepagent_tools::ToolRegistry;
+use deepagent_tools::{PluginToolOwner, ToolRegistry};
 use sha2::{Digest, Sha256};
 
 use crate::mcp_service::McpService;
@@ -49,9 +52,25 @@ pub(crate) fn attach_mcp_tools(
         return Ok(McpRuntimeTools::default());
     };
 
-    let (mcp_registry, configs, generation) = runtime_snapshot(mcp, plugin_registry)?;
+    let McpReadySnapshot {
+        registry: mcp_registry,
+        configs,
+        generation,
+        plugin_servers,
+    } = runtime_snapshot(mcp, plugin_registry)?;
     for tool in mcp_registry.all_tools() {
+        let plugin = if plugin_servers.contains(&tool.server) {
+            plugin_projection.and_then(|projection| projection.mcp_server_sources.get(&tool.server))
+        } else {
+            None
+        };
         let mut adapter = deepagent_mcp::McpToolAdapter::new(tool, mcp_registry.clone());
+        if let Some(source) = plugin {
+            adapter = adapter.with_plugin_owner(PluginToolOwner {
+                plugin_id: source.plugin_id.clone(),
+                origin: source.origin.clone(),
+            });
+        }
         if let Some(store) = image_store.as_ref() {
             adapter = adapter.with_image_store(store.clone());
         }
@@ -99,28 +118,39 @@ pub(crate) fn attach_mcp_tools(
 
 /// Config/read and run assembly must identify the exact same host/plugin
 /// catalog projection. This helper only reads already-published revisions.
+pub(crate) struct McpReadySnapshot {
+    registry: Arc<deepagent_mcp::McpRegistry>,
+    configs: BTreeMap<String, deepagent_mcp::McpServerConfig>,
+    pub(crate) generation: String,
+    plugin_servers: BTreeSet<String>,
+}
+
 pub(crate) fn runtime_snapshot(
     mcp: &McpService,
     plugins: Option<Arc<deepagent_mcp::McpRegistry>>,
-) -> Result<(
-    Arc<deepagent_mcp::McpRegistry>,
-    std::collections::BTreeMap<String, deepagent_mcp::McpServerConfig>,
-    String,
-)> {
+) -> Result<McpReadySnapshot> {
     let (registry, configs, generation) = mcp.ready_runtime_snapshot()?;
     let mut ready = (*registry).clone();
     ready.retain_servers(|name| configs.contains_key(name));
+    let mut plugin_servers = BTreeSet::new();
     if let Some(plugins) = plugins {
         let mut plugins = (*plugins).clone();
         let user_names = ready.server_names();
         plugins.retain_servers(|name| !user_names.iter().any(|user| user == name));
         if let Err(error) = ready.extend_ready(&plugins) {
             tracing::warn!(%error, "MCP plugin snapshot conflict; excluding plugin capabilities from this run");
+        } else {
+            plugin_servers.extend(plugins.server_names());
         }
     }
     let registry = Arc::new(ready.discovery_snapshot());
     let generation = format!("{generation}:{}", registry.catalog_generation());
-    Ok((registry, configs, generation))
+    Ok(McpReadySnapshot {
+        registry,
+        configs,
+        generation,
+        plugin_servers,
+    })
 }
 
 fn lifecycle_status(
@@ -205,6 +235,72 @@ mod resource_tests {
     use super::*;
     use deepagent_mcp::{McpClient, McpRegistry, MockTransport};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn run_catalog_marks_mcp_plugin_ownership_only_for_a_matched_route() {
+        let mut plugin_registry = McpRegistry::new();
+        for server in ["plugin__fixture__docs", "plain_docs"] {
+            let client = Arc::new(McpClient::new(Arc::new(
+                MockTransport::new()
+                    .with_result(
+                        "initialize",
+                        json!({
+                            "protocolVersion":"2025-11-25","capabilities":{"tools":{}},
+                            "serverInfo":{"name":server,"version":"1"}
+                        }),
+                    )
+                    .with_result(
+                        "tools/list",
+                        json!({"tools":[
+                            {"name":"echo","description":"Fixture", "inputSchema":{"type":"object"}}
+                        ]}),
+                    ),
+            )));
+            client.initialize("r1-provenance").await.unwrap();
+            plugin_registry.register(server, client).await.unwrap();
+        }
+        let projection = PluginRuntimeProjection {
+            mcp_server_sources: [(
+                "plugin__fixture__docs".into(),
+                crate::plugin_runtime::PluginMcpServerSource {
+                    plugin_id: "fixture@personal".into(),
+                    plugin_name: "fixture".into(),
+                    declared_name: "docs".into(),
+                    runtime_name: "plugin__fixture__docs".into(),
+                    origin: "personal".into(),
+                    source_path: None,
+                },
+            )]
+            .into_iter()
+            .collect(),
+            ..PluginRuntimeProjection::default()
+        };
+        let service = McpService::new(Arc::new(
+            deepagent_persistence::Database::open_in_memory().unwrap(),
+        ));
+        let mut registry = ToolRegistry::new();
+        attach_mcp_tools(
+            &mut registry,
+            Some(&service),
+            Some(&projection),
+            Some(Arc::new(plugin_registry)),
+            None,
+        )
+        .unwrap();
+        let provenance = |server| {
+            let name = deepagent_mcp::namespaced_name(server, "echo");
+            serde_json::to_value(registry.get(&name).unwrap().tool.provenance()).unwrap()
+        };
+        assert_eq!(
+            provenance("plugin__fixture__docs"),
+            json!({"kind":"mcp","server":"plugin__fixture__docs",
+                "plugin":{"pluginId":"fixture@personal","origin":"personal"}})
+        );
+        assert_eq!(
+            provenance("plain_docs"),
+            json!({"kind":"mcp","server":"plain_docs"})
+        );
+    }
 
     #[tokio::test]
     async fn ready_resource_only_plugin_enters_the_real_run_registry_without_discovery_io() {
