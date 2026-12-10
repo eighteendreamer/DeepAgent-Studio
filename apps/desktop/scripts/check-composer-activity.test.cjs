@@ -54,12 +54,18 @@ function renderActivityBar(props) {
 }
 
 test("empty, loading-only and clean repositories never create a composer activity entry", () => {
-  for (const props of [{}, { gitLoading: true }, { gitAvailable: true }, { gitAvailable: true, gitLoading: true }]) {
+  for (const props of [{}, { gitLoading: true }, { gitLoading: true, changes: [] }]) {
     assert.equal(renderActivityBar({ todos: [], changes: [], ...props }), "");
   }
-  const todoOnly = renderActivityBar({ runActive: true, todos: [{ id: "a", text: "work", status: "pending" }], changes: [], gitAvailable: true });
+  const todoOnly = renderActivityBar({ runActive: true, todos: [{ id: "a", text: "work", status: "pending" }], changes: [] });
   assert.match(todoOnly, /待办/);
   assert.doesNotMatch(todoOnly, /个文件变更|读取变更/);
+});
+
+test("composer change capsule reads only current-turn edits, never the prior checkpoint", () => {
+  const source = fs.readFileSync(path.join(root, "src/components/ChatView.tsx"), "utf8");
+  assert.match(source, /const composerChanges = useMemo\(\(\) => activity\.editedFiles\.map/);
+  assert.doesNotMatch(source, /const composerChanges = useMemo\(\(\) => latestChangeTurn/);
 });
 
 test("settled sessions hide the activity capsule; the response summary owns completed changes", () => {

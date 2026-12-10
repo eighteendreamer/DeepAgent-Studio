@@ -22,18 +22,16 @@ interface Props {
   runActive: boolean;
   todos: ComposerTodo[];
   changes: ComposerFileChange[];
-  gitAvailable?: boolean;
   gitLoading?: boolean;
   gitError?: string | null;
   onOpenChanges?: () => void;
   changesOpen?: boolean;
-  changesAvailable?: boolean;
 }
 
 const triggerClass = "h-8 gap-1.5 rounded-none px-2 text-[11px] font-normal text-text-secondary hover:bg-hover-bg data-[popup-open]:bg-hover-bg data-[popup-open]:text-text-base sm:gap-2 sm:px-3 sm:text-[12px]";
 
 /** Presentation only: data is supplied by the chat view, never fetched here. */
-export function ComposerActivityBar({ runActive, todos, changes, gitAvailable = false, gitLoading = false, gitError, onOpenChanges, changesOpen = false, changesAvailable = false }: Props) {
+export function ComposerActivityBar({ runActive, todos, changes, gitLoading = false, gitError, onOpenChanges, changesOpen = false }: Props) {
   const barRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<"todos" | null>(null);
   const completed = todos.filter((todo) => todo.status === "completed").length;
@@ -41,7 +39,7 @@ export function ComposerActivityBar({ runActive, todos, changes, gitAvailable = 
   const deletions = changes.reduce((sum, file) => sum + (file.statsAvailable === true ? file.deletions : 0), 0);
   const unknownStats = changes.filter((file) => file.statsAvailable !== true).length;
   const allStatsUnknown = changes.length > 0 && unknownStats === changes.length;
-  const showChanges = runActive && (changesAvailable || (gitAvailable && changes.length > 0) || !!gitError);
+  const showChanges = runActive && changes.length > 0;
   const showTodos = runActive && todos.length > 0;
   useEffect(() => {
     if (active === "todos" && !showTodos) setActive(null);

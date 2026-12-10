@@ -820,7 +820,6 @@ export function ChatView({
   const activity = useMemo(() => collectComposerActivity(messages), [messages]);
   const changesRevision = `${activity.completionKey}:${busy}`;
   const changeTurns = useChangeTurnsSnapshot(sessionId, changesRevision);
-  const latestChangeTurn = changeTurns[0];
   const hasEditedFiles = useMemo(() => editedFilesFromTools(conversationTools(messages)).length > 0, [messages]);
   const [undoingRunId, setUndoingRunId] = useState<string | null>(null);
   const undoPending = useRef(false);
@@ -850,11 +849,8 @@ export function ChatView({
       setUndoingRunId(null);
     }
   }, [sessionId, busy, changesRevision, refreshGitChanges]);
-  const composerChanges = useMemo(() => latestChangeTurn ? latestChangeTurn.files.map((file) => ({
-    path: file.path, additions: file.additions ?? 0, deletions: file.deletions ?? 0,
-    statsAvailable: file.additions !== null,
-  })) : activity.editedFiles.map(file => ({ path: file.path, additions: file.lines_added,
-    deletions: file.lines_removed, statsAvailable: true })), [latestChangeTurn, activity.editedFiles]);
+  const composerChanges = useMemo(() => activity.editedFiles.map(file => ({ path: file.path, additions: file.lines_added,
+    deletions: file.lines_removed, statsAvailable: true })), [activity.editedFiles]);
   const previousGitActivity = useRef<{
     sessionId: string | null | undefined; path: string; completionKey: string; busy: boolean;
   } | null>(null);
@@ -1366,9 +1362,7 @@ export function ChatView({
               runActive={busy}
               todos={activity.todos}
               changes={composerChanges}
-              gitAvailable={latestChangeTurn?.available ?? activity.editedFiles.length > 0}
               gitLoading={gitLoading}
-              changesAvailable={!!gitProjectPath}
               changesOpen={isRightSidebarOpen && activeSidebarTabId === "workspace-changes"}
               onOpenChanges={openChanges}
             />}
