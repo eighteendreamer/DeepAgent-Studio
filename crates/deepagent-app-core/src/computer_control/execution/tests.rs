@@ -120,8 +120,48 @@ async fn explicit_direct_chat_publishes_only_authorized_computer_tools() {
     };
     assert_eq!(model_tools(snapshot), ["computer"]);
 
+    host.state.lock().unwrap().driver = None;
+    assert!(model_tools(prepare().capability_snapshot()).is_empty());
+    host.state.lock().unwrap().driver = Some(root.path().join("never-launch.exe"));
     host.state.lock().unwrap().grant = None;
     assert!(model_tools(prepare().capability_snapshot()).is_empty());
+    assert!(!root.path().join("control").exists());
+}
+
+#[tokio::test]
+async fn disabling_the_plugin_blocks_a_tool_held_by_an_existing_run() {
+    let (root, host, tool) =
+        fixture_with_permissions(crate::settings::PermissionPreset::FullAccess);
+    let manifest = host
+        .plugins
+        .roots()
+        .builtin
+        .join("computer-control/.codex-plugin/plugin.json");
+    std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+    std::fs::write(
+        manifest,
+        include_bytes!("../../../../../apps/desktop/src-tauri/resources/plugins/computer-control/.codex-plugin/plugin.json"),
+    )
+    .unwrap();
+    assert!(host.plugins.computer_provider_enabled().unwrap());
+    let action = json!({"action":"observe","pid":1,"window_id":2});
+    assert!(tool.validate_input(action.clone()).is_ok());
+
+    let mut changes = host.subscribe_changes();
+    host.plugins.set_enabled(PLUGIN_ID, false).unwrap();
+    assert!(!host.plugins.computer_provider_enabled().unwrap());
+    let reason = "computer access settings changed during this run";
+    let error = tool.validate_input(action.clone()).unwrap_err();
+    assert!(error.to_string().contains(reason), "{error}");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while host.status().plugin_enabled {
+            changes.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("the existing computer service must observe the persisted disable");
+    let error = tool.invoke(action).await.unwrap_err();
+    assert!(error.to_string().contains(reason), "{error}");
     assert!(!root.path().join("control").exists());
 }
 

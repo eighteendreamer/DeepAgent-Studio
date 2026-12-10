@@ -117,6 +117,138 @@ fn rea_is_available_as_builtin_without_personal_installation() {
 }
 
 #[test]
+fn rea_enablement_controls_its_skill_and_mcp_declarations() {
+    let tmp = tempfile::tempdir().unwrap();
+    let service = PluginService::new(
+        PluginRoots {
+            session: Vec::new(),
+            builtin: bundled_plugins_root(),
+            workspace: None,
+            personal: tmp.path().join("personal"),
+        },
+        tmp.path(),
+    );
+    let skill_root = bundled_plugins_root().join("rea/skills");
+    for enabled in [true, false, true] {
+        assert_eq!(
+            service.set_enabled("rea@builtin", enabled).unwrap().enabled,
+            enabled
+        );
+        let projection = service.configured_projection().unwrap();
+        assert_eq!(projection.skill_roots.contains(&skill_root), enabled);
+        let rea_servers = projection
+            .mcp_server_sources
+            .values()
+            .filter(|source| source.plugin_id == "rea@builtin")
+            .collect::<Vec<_>>();
+        assert_eq!(rea_servers.len(), usize::from(enabled));
+        if let Some(source) = rea_servers.first() {
+            assert_eq!(source.declared_name, "rea");
+            assert!(projection
+                .mcp_config
+                .servers
+                .contains_key(&source.runtime_name));
+        }
+        assert!(projection
+            .app_entries
+            .iter()
+            .any(|app| app.plugin_id == "browser@builtin"));
+    }
+}
+
+#[test]
+fn bundled_and_installed_packages_share_enablement_and_restart_semantics() {
+    for origin in ["builtin", "personal"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let roots = PluginRoots {
+            session: Vec::new(),
+            builtin: tmp.path().join("builtin"),
+            workspace: None,
+            personal: tmp.path().join("personal"),
+        };
+        let source = if origin == "builtin" {
+            roots.builtin.join("r0-example")
+        } else {
+            tmp.path().join("external-source")
+        };
+        std::fs::create_dir_all(source.join(".codex-plugin")).unwrap();
+        std::fs::create_dir_all(source.join("skills/example")).unwrap();
+        std::fs::write(
+            source.join(".codex-plugin/plugin.json"),
+            r#"{"name":"r0-example","version":"0.1.0","skills":"skills"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            source.join("skills/example/SKILL.md"),
+            "---\nname: example\ndescription: R0 lifecycle fixture\n---\nExample.\n",
+        )
+        .unwrap();
+
+        let id = format!("r0-example@{origin}");
+        let service = PluginService::new(roots.clone(), tmp.path());
+        if origin == "personal" {
+            assert_eq!(service.install_from_dir(&source).unwrap().id, id);
+        }
+        let expected_skill_root = if origin == "builtin" {
+            source.join("skills")
+        } else {
+            roots.personal.join("r0-example/skills")
+        };
+        let check = |service: &PluginService, enabled: bool| {
+            let plugin = service.read(&id).unwrap().unwrap();
+            assert_eq!(plugin.origin, origin);
+            assert_eq!(plugin.enabled, enabled);
+            assert_eq!(
+                service.configured_projection().unwrap().skill_roots,
+                if enabled {
+                    vec![expected_skill_root.clone()]
+                } else {
+                    vec![]
+                }
+            );
+        };
+        check(&service, true);
+        service.set_enabled(&id, false).unwrap();
+        check(&service, false);
+        drop(service);
+
+        let restarted = PluginService::new(roots, tmp.path());
+        check(&restarted, false);
+        assert!(expected_skill_root.join("example/SKILL.md").is_file());
+        restarted.set_enabled(&id, true).unwrap();
+        check(&restarted, true);
+    }
+}
+
+#[test]
+fn every_bundled_plugin_uses_the_same_persisted_switch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let roots = PluginRoots {
+        session: Vec::new(),
+        builtin: bundled_plugins_root(),
+        workspace: None,
+        personal: tmp.path().join("personal"),
+    };
+    let service = PluginService::new(roots.clone(), tmp.path());
+    for (name, ..) in EXPECTED {
+        let id = format!("{name}@builtin");
+        assert!(service.set_enabled(&id, true).unwrap().enabled, "{id}");
+        assert!(!service.set_enabled(&id, false).unwrap().enabled, "{id}");
+    }
+    drop(service);
+
+    let restarted = PluginService::new(roots, tmp.path());
+    let summaries = restarted.list_summaries().unwrap();
+    assert_eq!(summaries.len(), EXPECTED.len());
+    // Exercise the inverse transition as well, including plugins that default
+    // to disabled, without falling back to their default on restart.
+    for plugin in summaries {
+        assert!(plugin.installed && !plugin.enabled, "{}", plugin.id);
+        assert!(restarted.set_enabled(&plugin.id, true).unwrap().enabled);
+    }
+}
+
+#[test]
 fn existing_host_adapters_preserve_state_and_data_from_install_dir() {
     let root = bundled_plugins_root();
     if !root.is_dir() {
