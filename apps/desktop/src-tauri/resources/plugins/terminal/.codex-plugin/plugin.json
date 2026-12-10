@@ -2,12 +2,22 @@
   "name": "terminal",
   "version": "0.1.0",
   "description": "Use the integrated project terminal.",
+  "extensions": {
+    "com.deepagent.studio": {
+      "version": 1,
+      "contributions": [{
+        "kind": "page", "id": "terminal", "title": "Terminal",
+        "description": "Open the integrated terminal", "placement": "right_sidebar",
+        "entry": {"kind": "host_component", "binding": "builtin.terminal"},
+        "icon": "terminal", "category": "Developer Tools"
+      }]
+    }
+  },
   "author": {
     "name": "程序员Eighteen"
   },
   "keywords": ["terminal", "shell", "developer-tools"],
   "commands": "commands",
-  "apps": ".app.json",
   "interface": {
     "displayName": "Terminal",
     "shortDescription": "Open the integrated terminal",

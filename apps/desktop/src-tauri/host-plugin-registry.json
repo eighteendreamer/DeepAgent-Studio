@@ -2,7 +2,7 @@
   "$comment": [
     "Host-rendered plugin capabilities available in the desktop shell.",
     "Keep builtinComponents aligned with apps/desktop/src/components/plugins/pluginRegistry.tsx.",
-    "This registry validates plugin .app.json component references without hardcoding plugin ids."
+    "This registry validates host component bindings declared by plugin manifests."
   ],
   "builtinComponents": [
     "browser",
@@ -19,6 +19,16 @@
     "utilities"
   ],
   "tauriComponents": [],
+  "settingsComponents": {
+    "computer-control.settings": {
+      "pluginId": "computer-control@builtin",
+      "category": "computer"
+    },
+    "subagent-manager.settings": {
+      "pluginId": "subagent-manager@builtin",
+      "category": "subagents"
+    }
+  },
   "commandBindings": [
     {
       "command": "inspect",

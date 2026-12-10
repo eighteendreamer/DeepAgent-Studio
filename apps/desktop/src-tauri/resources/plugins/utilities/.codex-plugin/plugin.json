@@ -4,7 +4,17 @@
   "description": "实用工具工作区",
   "author": { "name": "程序员Eighteen" },
   "license": "Apache-2.0",
-  "apps": ".app.json",
+  "extensions": {
+    "com.deepagent.studio": {
+      "version": 1,
+      "contributions": [{
+        "kind": "page", "id": "utilities", "title": "小工具",
+        "description": "实用工具工作区", "placement": "right_sidebar",
+        "entry": {"kind": "host_component", "binding": "builtin.utilities"},
+        "icon": "utilities", "category": "Productivity"
+      }]
+    }
+  },
   "interface": {
     "displayName": "小工具",
     "shortDescription": "实用工具工作区",

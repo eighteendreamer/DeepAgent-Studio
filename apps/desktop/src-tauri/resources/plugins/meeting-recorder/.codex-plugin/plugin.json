@@ -2,12 +2,22 @@
   "name": "meeting-recorder",
   "version": "0.1.0",
   "description": "Record, transcribe, and generate meeting minutes.",
+  "extensions": {
+    "com.deepagent.studio": {
+      "version": 1,
+      "contributions": [{
+        "kind": "page", "id": "meeting-recorder", "title": "会议记录",
+        "description": "Record and summarize meetings", "placement": "right_sidebar",
+        "entry": {"kind": "host_component", "binding": "builtin.recording"},
+        "icon": "microphone", "category": "Productivity"
+      }]
+    }
+  },
   "author": {
     "name": "程序员Eighteen"
   },
   "keywords": ["audio", "recording", "transcription", "minutes"],
   "commands": "commands",
-  "apps": ".app.json",
   "interface": {
     "displayName": "会议记录",
     "shortDescription": "Record and summarize meetings",

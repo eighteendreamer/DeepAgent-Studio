@@ -8,14 +8,15 @@ import {
   Download,
   type LucideIcon,
   GitBranch,
-  GitFork,
   Info,
   Keyboard,
   Leaf,
   Link,
-  Monitor,
   Network,
   PawPrint,
+  Puzzle,
+  GitFork,
+  Monitor,
   Server,
   Settings,
   SlidersHorizontal,
@@ -24,7 +25,6 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useEffect } from "react";
-import { useAgentCliCatalog } from "../hooks/useAgentCliCatalog";
 import { usePluginContributions } from "../hooks/usePluginContributions";
 import { useSlidingIndicator, SlidingPill } from "./ui/SlidingPill";
 import { preloadSettingsCategory } from "./settings/settingsCategories";
@@ -35,6 +35,12 @@ interface Category {
   label: string;
   icon: LucideIcon;
 }
+
+const PLUGIN_PAGE_ICONS: Record<string, LucideIcon> = {
+  "git-fork": GitFork,
+  monitor: Monitor,
+  puzzle: Puzzle,
+};
 
 const CATEGORIES: Category[] = [
   { id: "usage", label: "使用统计", icon: ChartColumnIncreasing },
@@ -52,8 +58,6 @@ const CATEGORIES: Category[] = [
   { id: "git", label: "Git", icon: GitBranch },
   { id: "env", label: "环境", icon: Leaf },
   { id: "browser", label: "浏览器", icon: Compass },
-  { id: "computer", label: "电脑操控", icon: Monitor },
-  { id: "subagents", label: "子代理", icon: GitFork },
   { id: "project_map_debug", label: "项目地图调试", icon: Network },
   { id: "archive", label: "已归档对话", icon: Archive },
   { id: "about", label: "关于", icon: Info },
@@ -69,17 +73,24 @@ interface Props {
 
 export function SettingsSidebar({ onBack, activeCategoryId, onSelectCategory }: Props) {
   const { t } = useTranslation();
-  const { status } = useAgentCliCatalog();
   const plugins = usePluginContributions();
   const pluginPages = pluginSettingsPages(plugins);
   const categories = [
-    ...CATEGORIES.filter(cat => cat.id !== "computer" && (cat.id !== "subagents" || status?.plugin_enabled)),
-    ...pluginPages.map(page => ({ id: page.id, label: page.title, icon: Monitor })),
+    ...CATEGORIES,
+    ...pluginPages.map(page => ({
+      id: page.id,
+      label: page.title,
+      icon: PLUGIN_PAGE_ICONS[page.icon] ?? Puzzle,
+    })),
   ];
   useEffect(() => {
-    if (activeCategoryId === "subagents" && status && !status.plugin_enabled) onSelectCategory("general");
+    const oldPluginPage = pluginPages.find(page => page.category === activeCategoryId);
+    if (oldPluginPage && activeCategoryId !== oldPluginPage.id) {
+      onSelectCategory(oldPluginPage.id);
+      return;
+    }
     if (activeCategoryId.startsWith("plugin:") && !pluginPages.some(page => page.id === activeCategoryId)) onSelectCategory("general");
-  }, [activeCategoryId, status?.plugin_enabled, onSelectCategory, pluginPages]);
+  }, [activeCategoryId, onSelectCategory, pluginPages]);
 
   /* 滑动药丸指示器（静默着色）：悬停跟随，离开滑回激活项 */
   const { containerRef: listRef, containerProps, indicatorStyle } = useSlidingIndicator({

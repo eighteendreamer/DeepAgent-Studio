@@ -84,15 +84,19 @@ impl Extensions {
         let session = Vec::new();
         #[cfg(not(test))]
         let session = deepagent_app_core::builtin_resources::session_plugin_roots_from_env();
-        let plugins = Arc::new(PluginService::new(
-            PluginRoots {
-                session,
-                builtin,
-                workspace: None,
-                personal: paths.plugins.clone(),
-            },
-            &paths.root,
-        ));
+        let plugins = Arc::new(
+            PluginService::new(
+                PluginRoots {
+                    session,
+                    builtin,
+                    workspace: None,
+                    personal: paths.plugins.clone(),
+                },
+                &paths.root,
+            )
+            .with_database(db.clone())
+            .map_err(|error| format!("initialize plugin database catalog: {error}"))?,
+        );
         Ok(Self {
             runtime,
             mcp,

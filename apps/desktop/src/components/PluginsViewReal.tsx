@@ -107,7 +107,7 @@ const emptyCreateDraft: CreatePluginDraft = {
   category: "Developer Tools",
 };
 
-export function PluginsView({ onConfigureComputer, onConfigureSubagents }: { onConfigureComputer?: () => void; onConfigureSubagents?: () => void } = {}) {
+export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (pluginId: string, pageId: string) => void } = {}) {
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
   const [selectedPlugin, setSelectedPlugin] = useState<Plugin | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -443,8 +443,7 @@ export function PluginsView({ onConfigureComputer, onConfigureSubagents }: { onC
             onBack={() => setSelectedId(null)}
             onToggle={(enabled) => togglePlugin(selected, enabled)}
             onRemove={() => removePlugin(selected)}
-            onConfigureComputer={selected.id === "computer-control@builtin" ? onConfigureComputer : undefined}
-            onConfigureSubagents={selected.id === "subagent-manager@builtin" && selected.enabled ? onConfigureSubagents : undefined}
+            onOpenSettingsPage={onOpenSettingsPage}
           />
         ) : (
           <div className="mx-auto w-full max-w-[940px] px-8 py-8">
@@ -655,8 +654,7 @@ function PluginDetail({
   onBack,
   onToggle,
   onRemove,
-  onConfigureComputer,
-  onConfigureSubagents,
+  onOpenSettingsPage,
 }: {
   plugin: Plugin;
   outputStyles: PluginOutputStyle[];
@@ -665,9 +663,15 @@ function PluginDetail({
   onBack: () => void;
   onToggle: (enabled: boolean) => void;
   onRemove: () => void;
-  onConfigureComputer?: () => void;
-  onConfigureSubagents?: () => void;
+  onOpenSettingsPage?: (pluginId: string, pageId: string) => void;
 }) {
+  const settingsPages = (plugin.contributions ?? []).filter(
+    (contribution): contribution is Extract<PluginContributionEntry, { kind: "page" }> =>
+      contribution.kind === "page"
+        && contribution.placement === "settings"
+        && contribution.entry.kind === "host_component",
+  );
+
   return (
     <div className="h-full overflow-y-auto custom-scrollbar">
       <div className="mx-auto w-full max-w-[940px] px-8 py-8">
@@ -702,8 +706,15 @@ function PluginDetail({
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            {onConfigureComputer && <Button variant="outline" onClick={onConfigureComputer}>电脑操控设置</Button>}
-            {onConfigureSubagents && <Button variant="outline" onClick={onConfigureSubagents}>子代理设置</Button>}
+            {plugin.enabled && onOpenSettingsPage && settingsPages.map(contribution => (
+              <Button
+                key={contribution.id}
+                variant="outline"
+                onClick={() => onOpenSettingsPage(plugin.id, contribution.id)}
+              >
+                {contribution.title}
+              </Button>
+            ))}
             <Button
               disabled={busy || !plugin.available}
               onClick={() => onToggle(!plugin.enabled)}

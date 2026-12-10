@@ -95,7 +95,7 @@ function sourceLabel(server: McpServer): string {
   return `插件：${server.source_plugin_name || server.source_plugin_id || "unknown"}`;
 }
 
-export function MCPSettings({ onConfigureComputer }: { onConfigureComputer?: () => void } = {}) {
+export function MCPSettings() {
   const { t } = useTranslation();
   const [view, setView] = useState<"list" | "add">("list");
   const [servers, setServers] = useState<McpServer[]>([]);
@@ -646,11 +646,7 @@ export function MCPSettings({ onConfigureComputer }: { onConfigureComputer?: () 
                           <ToggleSwitch checked={s.enabled} onChange={() => onToggle(s)} />
                         </>
                       )}
-                      {s.read_only && (
-                        s.source_plugin_id === "computer-control@builtin" && onConfigureComputer
-                          ? <Button size="sm" variant="ghost" onClick={onConfigureComputer}>电脑操控设置</Button>
-                          : <span className="text-[11px] text-text-secondary">在插件页管理</span>
-                      )}
+                      {s.read_only && <span className="text-[11px] text-text-secondary">在插件页管理</span>}
                     </div>
                   </div>
                   {isOpen && canExpand && (

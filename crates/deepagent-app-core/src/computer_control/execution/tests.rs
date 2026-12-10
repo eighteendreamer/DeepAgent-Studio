@@ -91,7 +91,19 @@ async fn explicit_direct_chat_publishes_only_authorized_computer_tools() {
         Arc::new(MockTransport::default()),
         root.path(),
     )
-    .with_computer_control(host.clone())
+    .with_host_plugin_tool_binding(
+        "computer-control.tools",
+        deepagent_tools::PluginToolOwner {
+            plugin_id: crate::computer_control::PLUGIN_ID.into(),
+            origin: crate::plugin_loader::PluginOrigin::BuiltIn.as_str().into(),
+        },
+        {
+            let host = host.clone();
+            move |session, run, policy, local, images| {
+                host.tools_for_run(session, run, policy, local, images)
+            }
+        },
+    )
     .with_sandbox_backend_registry(Arc::new(backends));
     let session = chat.create_session(None).unwrap();
     let prepare = || {

@@ -1303,8 +1303,12 @@ fn sync_plugin_skill_roots_from_services(
 
 async fn sync_plugin_runtime_after_change(state: &AppState) -> Result<(), String> {
     subagent_manager::sync_active(state.agent_cli.clone(), state.plugins.clone()).await?;
-    let projection = state.plugins.runtime_projection().map_err(|error| error.to_string())?;
-    state.runtime
+    let projection = state
+        .plugins
+        .runtime_projection()
+        .map_err(|error| error.to_string())?;
+    state
+        .runtime
         .set_plugin_resources(RuntimeService::plugin_resource_entries(&projection))
         .map_err(|error| error.to_string())?;
     sync_plugin_skill_roots(state)?;
@@ -3930,15 +3934,10 @@ fn set_skill_install_ai_review_model(
 async fn list_mcp_servers(state: State<'_, AppState>) -> Result<Vec<McpServerDto>, String> {
     let plugins = state.plugins.clone();
     let mcp = state.mcp.clone();
-    let computer = state.computer_control.status();
     run_blocking(move || {
         let projection = plugins.configured_projection().map_err(|e| e.to_string())?;
-        let mut rows = mcp.list_with_plugin_overlay(projection.mcp_config, &projection.mcp_server_sources).map_err(|e| e.to_string())?;
-        if computer.plugin_enabled {
-            rows.push(serde_json::from_value(serde_json::json!({"name":"Computer Control","transport":"stdio","enabled":true,"source":"plugin",
-                "source_plugin_id":"computer-control@builtin","source_plugin_name":"电脑控制","read_only":true})).map_err(|e|e.to_string())?);
-        }
-        Ok(rows)
+        mcp.list_with_plugin_overlay(projection.mcp_config, &projection.mcp_server_sources)
+            .map_err(|e| e.to_string())
     })
     .await
 }
@@ -4004,7 +4003,7 @@ async fn mcp_connection_status(
     let plugins = state.plugins.clone();
     let mcp = state.mcp.clone();
     let runtime = tokio::runtime::Handle::current();
-    let mut statuses = run_blocking(move || {
+    let statuses = run_blocking(move || {
         let projection = plugins.configured_projection().map_err(|e| e.to_string())?;
         runtime
             .block_on(async {
@@ -4025,13 +4024,6 @@ async fn mcp_connection_status(
             .map_err(|e| e.to_string())
     })
     .await?;
-    let computer = state.computer_control.status();
-    if computer.plugin_enabled {
-        statuses.push(deepagent_app_core::McpConnectionStatusDto {
-            name:"Computer Control".into(),status:if !computer.active_runs.is_empty(){"connected"}else{"disabled"}.into(),
-            error:computer.error,tools:Vec::new(),lifecycle:Default::default(),
-        });
-    }
     Ok(statuses)
 }
 
@@ -8245,7 +8237,9 @@ pub fn run() {
                     personal: plugins_dir.clone(),
                 },
                 &paths.root,
-            ));
+            )
+            .with_database(service.shared_database())
+            .map_err(|error| format!("initialize plugin database catalog: {error}"))?);
             plugins.set_active_workspace_root(
                 projects.active().map_err(|error| format!("read active project for plugins: {error}"))?
                     .map(std::path::PathBuf::from),
@@ -8578,7 +8572,23 @@ pub fn run() {
                     .with_desktop_browser_tool(move |session, images| {
                         browser.tool(&browser_app, &browser_attachments, session, images)
                     })
-                    .with_computer_control(computer_control.clone())
+                    .with_host_plugin_tool_binding(
+                        "computer-control.tools",
+                        deepagent_tools::PluginToolOwner {
+                            plugin_id: deepagent_app_core::computer_control::PLUGIN_ID.into(),
+                            origin: deepagent_app_core::plugin_loader::PluginOrigin::BuiltIn
+                                .as_str()
+                                .into(),
+                        },
+                        {
+                            let computer_control = computer_control.clone();
+                            move |session, run, policy, local, images| {
+                                computer_control.tools_for_run(
+                                    session, run, policy, local, images,
+                                )
+                            }
+                        },
+                    )
                     .with_agent_cli(agent_cli.clone())
                     .with_desktop_pet_tool(move |reference| {
                         Arc::new(pet_workflow::PetWorkflow::new(

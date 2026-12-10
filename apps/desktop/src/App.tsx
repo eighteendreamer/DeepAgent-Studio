@@ -2950,7 +2950,9 @@ export function App() {
       setActiveSettingsCategory(categoryId);
     });
   }, []);
-  const configureComputerSettings = useCallback(() => setActiveSettingsCategory("plugin:computer-control@builtin:computer_settings"), []);
+  const openPluginSettings = useCallback((pluginId: string, pageId: string) => {
+    setActiveSettingsCategory(`plugin:${pluginId}:${pageId}`);
+  }, []);
 
   const selectChatAt = (index: number) => { if (sessions[index]) onSelect(sessions[index].id); };
   const selectAdjacentChat = (delta: number) => {
@@ -3236,7 +3238,7 @@ export function App() {
             {(view === "plugins" || visitedViews.includes("plugins")) && (
               <div key="plugins" data-surface="plugins" hidden={view !== "plugins"} className={view === "plugins" ? "view-frame" : "hidden"}>
                 <SurfaceVisibility.Provider value={view === "plugins"}>
-                <PluginsView onConfigureComputer={() => { setActiveSettingsCategory("plugin:computer-control@builtin:computer_settings"); navigateTo(activeId, "settings"); }} onConfigureSubagents={() => { setActiveSettingsCategory("subagents"); navigateTo(activeId, "settings"); }} />
+                <PluginsView onOpenSettingsPage={openPluginSettings} />
                 </SurfaceVisibility.Provider>
               </div>
             )}
@@ -3258,7 +3260,6 @@ export function App() {
                   activeCategoryId={activeSettingsCategory}
                   visible={view === "settings"}
                   onCreatePet={openPetDraft}
-                  onConfigureComputer={configureComputerSettings}
                   openSshCreateRequest={openSshCreateRequest}
                 />
               </div>

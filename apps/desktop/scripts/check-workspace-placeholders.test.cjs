@@ -23,7 +23,14 @@ test('utilities is a first-party host app exposed through the enabled-plugin pro
   const root = 'src-tauri/resources/plugins/utilities/';
   const manifest = JSON.parse(read(root + '.codex-plugin/plugin.json'));
   assert.equal(manifest.interface.displayName, '小工具');
-  assert.equal(JSON.parse(read(root + '.app.json')).apps[0].component, 'builtin:utilities');
+  assert.deepEqual(
+    manifest.extensions['com.deepagent.studio'].contributions.find(item => item.kind === 'page'),
+    {
+      kind: 'page', id: 'utilities', title: '小工具', description: '实用工具工作区',
+      placement: 'right_sidebar', entry: {kind: 'host_component', binding: 'builtin.utilities'},
+      icon: 'utilities', category: 'Productivity',
+    },
+  );
   assert.ok(JSON.parse(read('src-tauri/bundled-plugins.json')).firstParty.includes('utilities'));
   assert.ok(JSON.parse(read('src-tauri/host-plugin-registry.json')).builtinComponents.includes('utilities'));
   assert.match(read('src/components/plugins/pluginRegistry.tsx'), /type: "utilities"/);

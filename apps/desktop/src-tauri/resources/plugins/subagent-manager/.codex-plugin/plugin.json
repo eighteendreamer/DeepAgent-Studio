@@ -4,6 +4,17 @@
   "description": "Discover and manage local agent, modeling, mail and productivity CLIs.",
   "author": {"name": "程序员Eighteen"},
   "license": "Apache-2.0",
+  "extensions": {
+    "com.deepagent.studio": {
+      "version": 1,
+      "contributions": [{
+        "kind": "page", "id": "subagents_settings", "title": "子代理",
+        "description": "发现和管理电脑上的 CLI 子代理", "placement": "settings",
+        "entry": {"kind": "host_component", "binding": "subagent-manager.settings"},
+        "icon": "git-fork"
+      }]
+    }
+  },
   "interface": {
     "displayName": "子代理管理",
     "shortDescription": "发现和管理电脑上的 CLI 子代理",

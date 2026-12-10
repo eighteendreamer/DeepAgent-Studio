@@ -2,12 +2,22 @@
   "name": "browser",
   "version": "0.1.0",
   "description": "Control the in-app browser with DeepAgent.",
+  "extensions": {
+    "com.deepagent.studio": {
+      "version": 1,
+      "contributions": [{
+        "kind": "page", "id": "browser-panel", "title": "Browser",
+        "description": "Open the built-in browser panel", "placement": "right_sidebar",
+        "entry": {"kind": "host_component", "binding": "builtin.browser"},
+        "icon": "browser", "category": "Developer Tools"
+      }]
+    }
+  },
   "author": {
     "name": "程序员Eighteen"
   },
   "keywords": ["browser", "web", "testing"],
   "commands": "commands",
-  "apps": ".app.json",
   "interface": {
     "displayName": "Browser",
     "shortDescription": "Control the in-app browser",

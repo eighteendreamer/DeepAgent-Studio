@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use deepagent_core::error::{CoreError, Result};
 use deepagent_mcp::config::{McpConfig, McpServerConfig, TransportType};
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -38,6 +39,8 @@ use crate::plugin_runtime::{
 use crate::plugin_security::{scan_plugin_dir, PluginScanReportDto};
 
 const PLUGIN_STATE_SCHEMA_VERSION: u32 = 1;
+const PLUGIN_CATALOG_COLLECTION: &str = "plugin_catalog";
+const PLUGIN_STATE_DOCUMENT_ID: &str = "state_v1";
 const MCP_SIDECAR_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginSourceDto {
@@ -335,6 +338,7 @@ pub struct PluginService {
     /// recorded paths stay relative across a root move.
     state_root: PathBuf,
     ledger: LedgerStore,
+    database: Option<std::sync::Arc<deepagent_persistence::Database>>,
     #[cfg(test)]
     runtime_cache: Mutex<Option<PluginRuntimeCache>>,
     list_cache: Mutex<Option<PluginListCache>>,
@@ -458,6 +462,7 @@ impl PluginService {
             data_root: plugin_data.join("data"),
             state_root,
             ledger,
+            database: None,
             #[cfg(test)]
             runtime_cache: Mutex::new(None),
             list_cache: Mutex::new(None),
@@ -467,6 +472,19 @@ impl PluginService {
         service.reclaim_decommissioned_marketplace_storage(&plugin_data);
         service.adopt_unledgered_plugins();
         service
+    }
+
+    /// Attach the host database as the durable source for plugin status and
+    /// the imported manifest catalog. Existing state.json is migrated once.
+    pub fn with_database(
+        mut self,
+        database: std::sync::Arc<deepagent_persistence::Database>,
+    ) -> Result<Self> {
+        self.database = Some(database);
+        let _ = self.load_state()?;
+        let loaded = self.load_plugins_in_scope();
+        self.sync_plugin_catalog(&loaded)?;
+        Ok(self)
     }
 
     /// Personal plugins that were installed before the ledger existed have no
@@ -626,6 +644,7 @@ impl PluginService {
         let state = self.load_state()?;
         let roots = self.effective_roots();
         let loaded = load_plugins(&roots);
+        self.sync_plugin_catalog(&loaded)?;
         let dependencies = self.dependency_outcome(&loaded, &state);
         let plugins = loaded
             .iter()
@@ -643,6 +662,7 @@ impl PluginService {
         let state = self.load_state()?;
         let roots = self.effective_roots();
         let loaded = load_plugins(&roots);
+        self.sync_plugin_catalog(&loaded)?;
         let dependencies = self.dependency_outcome(&loaded, &state);
         let plugins = loaded
             .iter()
@@ -662,6 +682,7 @@ impl PluginService {
         let state = self.load_state()?;
         let roots = self.effective_roots();
         let loaded = load_plugins(&roots);
+        self.sync_plugin_catalog(&loaded)?;
         let dependencies = self.dependency_outcome(&loaded, &state);
         Ok(loaded
             .iter()
@@ -1097,6 +1118,9 @@ impl PluginService {
             let changed =
                 state.enabled.remove(id).is_some() || state.installed.remove(id).is_some();
             let forget = self.ledger.forget(InstallKind::Plugin, id)?;
+            if let Some(database) = &self.database {
+                remove_plugin_document(database, &format!("plugin:{id}"))?;
+            }
             if changed || forget.is_some() {
                 self.save_state(&state)?;
                 self.invalidate_plugin_caches();
@@ -1145,6 +1169,9 @@ impl PluginService {
         state.installed.remove(id);
         self.save_state(&state)?;
         self.ledger.forget(InstallKind::Plugin, id)?;
+        if let Some(database) = &self.database {
+            remove_plugin_document(database, &format!("plugin:{id}"))?;
+        }
         self.invalidate_plugin_caches();
         Ok(true)
     }
@@ -2176,6 +2203,25 @@ impl PluginService {
     }
 
     fn load_state(&self) -> Result<PluginState> {
+        if let Some(database) = &self.database {
+            if let Some(text) = read_plugin_document(database, PLUGIN_STATE_DOCUMENT_ID)? {
+                let state: PluginState = serde_json::from_str(&text)
+                    .map_err(|error| CoreError::invalid(format!("parse plugin state: {error}")))?;
+                return migrate_plugin_state(state);
+            }
+            let legacy = self.read_legacy_state_file()?;
+            let state = migrate_plugin_state(legacy)?;
+            write_plugin_document(
+                database,
+                PLUGIN_STATE_DOCUMENT_ID,
+                &serde_json::to_string(&state).map_err(CoreError::from)?,
+            )?;
+            return Ok(state);
+        }
+        migrate_plugin_state(self.read_legacy_state_file()?)
+    }
+
+    fn read_legacy_state_file(&self) -> Result<PluginState> {
         if !self.state_path.is_file() {
             return Ok(PluginState::default());
         }
@@ -2187,10 +2233,21 @@ impl PluginService {
         })?;
         let state: PluginState = serde_json::from_str(&text)
             .map_err(|e| CoreError::invalid(format!("parse plugin state: {e}")))?;
-        migrate_plugin_state(state)
+        Ok(state)
     }
 
     fn save_state(&self, state: &PluginState) -> Result<()> {
+        if let Some(database) = &self.database {
+            let mut state = state.clone();
+            state.version = PLUGIN_STATE_SCHEMA_VERSION;
+            write_plugin_document(
+                database,
+                PLUGIN_STATE_DOCUMENT_ID,
+                &serde_json::to_string(&state).map_err(CoreError::from)?,
+            )?;
+            self.invalidate_plugin_caches();
+            return Ok(());
+        }
         if let Some(parent) = self.state_path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| {
                 CoreError::Persistence(format!("create plugin state dir {}: {e}", parent.display()))
@@ -2208,6 +2265,43 @@ impl PluginService {
             self.invalidate_plugin_caches();
         }
         result
+    }
+
+    fn sync_plugin_catalog(&self, loaded: &[LoadedPlugin]) -> Result<()> {
+        let Some(database) = &self.database else {
+            return Ok(());
+        };
+        for plugin in loaded {
+            let Some(resolved) = plugin.resolved() else {
+                continue;
+            };
+            let manifest_text =
+                std::fs::read_to_string(&resolved.manifest.manifest_path).map_err(|error| {
+                    CoreError::Persistence(format!(
+                        "read plugin system information {}: {error}",
+                        resolved.manifest.manifest_path.display()
+                    ))
+                })?;
+            let manifest_relative_path = resolved
+                .manifest
+                .manifest_path
+                .strip_prefix(&plugin.root)
+                .unwrap_or(&resolved.manifest.manifest_path);
+            let record = serde_json::json!({
+                "schemaVersion": 1,
+                "pluginId": plugin.id,
+                "origin": plugin.origin.as_str(),
+                "manifestPath": manifest_relative_path,
+                "manifestText": manifest_text,
+                "manifest": resolved.manifest,
+            });
+            write_plugin_document(
+                database,
+                &format!("plugin:{}", plugin.id),
+                &serde_json::to_string(&record).map_err(CoreError::from)?,
+            )?;
+        }
+        Ok(())
     }
 
     fn cached_plugin_list(&self) -> Option<Vec<PluginDto>> {
@@ -4642,16 +4736,91 @@ fn count_agents(manifest: &PluginManifest) -> u32 {
 }
 
 fn count_apps(manifest: &PluginManifest) -> u32 {
-    manifest
+    let legacy = manifest
         .paths
         .app_paths
         .iter()
         .filter(|path| path.exists())
-        .count() as u32
+        .count() as u32;
+    let contributed = manifest
+        .contributions
+        .as_ref()
+        .map(|contract| {
+            contract
+                .contributions
+                .iter()
+                .filter(|contribution| {
+                    matches!(
+                        contribution,
+                        crate::plugin::contributions::PluginContribution::Page {
+                            placement: crate::plugin::contributions::PagePlacement::RightSidebar,
+                            ..
+                        }
+                    )
+                })
+                .count() as u32
+        })
+        .unwrap_or_default();
+    legacy + contributed
 }
 
 fn count_output_styles(manifest: &PluginManifest) -> u32 {
     count_markdown_like(&manifest.paths.output_styles)
+}
+
+fn read_plugin_document(
+    database: &deepagent_persistence::Database,
+    id: &str,
+) -> Result<Option<String>> {
+    database.with_conn(|connection| {
+        connection
+            .query_row(
+                "SELECT body FROM documents WHERE collection = ?1 AND id = ?2",
+                rusqlite::params![PLUGIN_CATALOG_COLLECTION, id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| {
+                CoreError::Persistence(format!("read plugin database record: {error}"))
+            })
+    })
+}
+
+fn write_plugin_document(
+    database: &deepagent_persistence::Database,
+    id: &str,
+    body: &str,
+) -> Result<()> {
+    database.with_conn(|connection| {
+        let now = now_millis() as i64;
+        connection
+            .execute(
+                "INSERT INTO documents (collection, id, body, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?4)
+                 ON CONFLICT(collection, id) DO UPDATE SET
+                    body = excluded.body, updated_at = excluded.updated_at
+                 WHERE documents.body != excluded.body",
+                rusqlite::params![PLUGIN_CATALOG_COLLECTION, id, body, now],
+            )
+            .map_err(|error| {
+                CoreError::Persistence(format!("write plugin database record: {error}"))
+            })?;
+        Ok(())
+    })
+}
+
+fn remove_plugin_document(database: &deepagent_persistence::Database, id: &str) -> Result<()> {
+    database.with_conn(|connection| {
+        connection
+            .execute(
+                "DELETE FROM documents WHERE collection = ?1 AND id = ?2",
+                rusqlite::params![PLUGIN_CATALOG_COLLECTION, id],
+            )
+            .map_err(|error| {
+                CoreError::Persistence(format!("remove plugin database record: {error}"))
+            })?;
+        Ok(())
+    })
 }
 
 fn count_markdown_like(paths: &[PathBuf]) -> u32 {

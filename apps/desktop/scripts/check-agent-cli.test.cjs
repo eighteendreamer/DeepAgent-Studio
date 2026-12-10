@@ -90,15 +90,17 @@ test('the settings route is present only while the manager plugin is enabled', (
   const React = require('react'), {renderToStaticMarkup} = require('react-dom/server');
   for (const enabled of [false, true]) {
     const {SettingsSidebar} = loadTypeScript('../src/components/SettingsSidebar.tsx', {
-      '../hooks/useAgentCliCatalog': {useAgentCliCatalog: () => ({status: status(enabled)})},
-      '../hooks/usePluginContributions': {usePluginContributions: () => []},
+      '../hooks/usePluginContributions': {usePluginContributions: () => enabled ? [{}] : []},
       'react-i18next': {useTranslation: () => ({t: (key, options) => options?.defaultValue ?? key})},
       './ui/SlidingPill': {useSlidingIndicator: () => ({containerRef: null, containerProps: {}, indicatorStyle: {}}), SlidingPill: () => null},
       './settings/settingsCategories': {preloadSettingsCategory: async () => {}},
-      './settings/pluginSettingsPages': {pluginSettingsPages: () => []},
+      './settings/pluginSettingsPages': {pluginSettingsPages: () => enabled ? [{
+        id: 'plugin:subagent-manager@builtin:subagents_settings',
+        title: '子代理', category: 'subagents',
+      }] : []},
     });
     const html = renderToStaticMarkup(React.createElement(SettingsSidebar, {activeCategoryId: 'general', onBack(){}, onSelectCategory(){}}));
-    assert.equal(html.includes('data-cat="subagents"'), enabled);
+    assert.equal(html.includes('data-cat="plugin:subagent-manager@builtin:subagents_settings"'), enabled);
   }
 });
 
@@ -106,16 +108,18 @@ test('disabling the plugin also removes an already visited settings panel', () =
   const React = require('react'), {renderToStaticMarkup} = require('react-dom/server');
   for (const enabled of [false, true]) {
     const {SettingsView} = loadTypeScript('../src/components/SettingsView.tsx', {
-      '../hooks/useAgentCliCatalog': {useAgentCliCatalog: () => ({status: status(enabled)})},
-      '../hooks/usePluginContributions': {usePluginContributions: () => []},
+      '../hooks/usePluginContributions': {usePluginContributions: () => enabled ? [{}] : []},
       'react-i18next': {useTranslation: () => ({t: key => key})},
       './ui/SurfaceVisibility': {SurfaceVisibility: React.createContext(true)},
       './settings/settingsCategories': {preloadSettingsCategory: async () => {}, settingsCategory: id => id,
         settingsCategories: {general: () => 'General', subagents: () => 'Subagents'}},
-      './settings/pluginSettingsPages': {pluginSettingsPages: () => []},
+      './settings/pluginSettingsPages': {pluginSettingsPages: () => enabled ? [{
+        id: 'plugin:subagent-manager@builtin:subagents_settings',
+        title: '子代理', category: 'subagents',
+      }] : []},
     });
-    const html = renderToStaticMarkup(React.createElement(SettingsView, {activeCategoryId:'subagents'}));
-    assert.equal(html.includes('data-settings-category="subagents"'), enabled);
-    assert.equal(html.includes('data-settings-category="general"'), !enabled);
+    const html = renderToStaticMarkup(React.createElement(SettingsView, {activeCategoryId:'plugin:subagent-manager@builtin:subagents_settings'}));
+    assert.equal(html.includes('data-settings-category="plugin:subagent-manager@builtin:subagents_settings"'), enabled);
+    assert.equal(html.includes('data-settings-category="subagents"'), false);
   }
 });

@@ -210,6 +210,124 @@ fn bundled_computer_control_manifest_drives_its_host_resource_catalog() {
 }
 
 #[test]
+fn plugin_manifest_and_enablement_are_imported_into_the_host_database() {
+    let root = bundled_plugins_root();
+    let temp = tempfile::tempdir().unwrap();
+    let legacy_state = temp.path().join("plugins/state.json");
+    std::fs::create_dir_all(legacy_state.parent().unwrap()).unwrap();
+    std::fs::write(
+        &legacy_state,
+        serde_json::json!({
+            "version": 1,
+            "enabled": {"rea@builtin": false},
+            "installed": {},
+            "health_checks": {}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let roots = PluginRoots {
+        session: Vec::new(),
+        builtin: root,
+        workspace: None,
+        personal: temp.path().join("personal"),
+    };
+    let database = std::sync::Arc::new(deepagent_persistence::Database::open_in_memory().unwrap());
+    let service = PluginService::new(roots.clone(), temp.path())
+        .with_database(database.clone())
+        .unwrap();
+
+    let enabled = database
+        .with_conn(|connection| {
+            connection
+                .query_row(
+                    "SELECT body FROM documents WHERE collection = 'plugin_catalog' AND id = 'state_v1'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .map_err(|error| deepagent_core::CoreError::Persistence(error.to_string()))
+        })
+        .unwrap();
+    let enabled: serde_json::Value = serde_json::from_str(&enabled).unwrap();
+    assert_eq!(enabled["enabled"]["rea@builtin"], false);
+    assert!(
+        legacy_state.is_file(),
+        "migration preserves the source copy"
+    );
+    assert!(!service.read("rea@builtin").unwrap().unwrap().enabled);
+
+    let catalog = database
+        .with_conn(|connection| {
+            connection
+                .query_row(
+                    "SELECT body FROM documents WHERE collection = 'plugin_catalog' AND id = 'plugin:computer-control@builtin'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .map_err(|error| deepagent_core::CoreError::Persistence(error.to_string()))
+        })
+        .unwrap();
+    let catalog: serde_json::Value = serde_json::from_str(&catalog).unwrap();
+    assert_eq!(catalog["manifest"]["name"], "computer-control");
+    assert_eq!(catalog["manifest"]["contributions"]["version"], 1);
+    assert_eq!(
+        catalog["manifest"]["contributions"]["contributions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert!(catalog["manifestText"]
+        .as_str()
+        .unwrap()
+        .contains("computer-control.tools"));
+
+    service.set_enabled("rea@builtin", true).unwrap();
+    let restarted = PluginService::new(roots, temp.path())
+        .with_database(database.clone())
+        .unwrap();
+    assert!(restarted.read("rea@builtin").unwrap().unwrap().enabled);
+}
+
+#[test]
+fn bundled_right_sidebar_pages_are_declared_in_the_primary_manifests() {
+    let root = bundled_plugins_root();
+    let temporary = tempfile::tempdir().unwrap();
+    let service = PluginService::new(
+        PluginRoots {
+            session: Vec::new(),
+            builtin: root,
+            workspace: None,
+            personal: temporary.path().join("personal"),
+        },
+        temporary.path(),
+    );
+    let apps = service.list_apps().unwrap();
+    assert_eq!(apps.len(), 8);
+    for app in apps {
+        let plugin = service.read(&app.plugin_id).unwrap().unwrap();
+        let declaration = plugin.contributions.iter().find(|entry| {
+            matches!(
+                &entry.declaration,
+                deepagent_app_core::plugin::contributions::PluginContribution::Page { id, .. }
+                    if id == &app.id
+            )
+        });
+        assert!(
+            declaration.is_some(),
+            "{}:{} must come from a page declaration",
+            app.plugin_id,
+            app.id
+        );
+        assert!(app
+            .source_path
+            .as_deref()
+            .unwrap_or_default()
+            .ends_with("plugin.json"));
+    }
+}
+
+#[test]
 fn invalid_bundle_contributions_cannot_enter_the_configured_snapshot() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("builtin/r1-fixture");
@@ -339,6 +457,10 @@ fn bundled_plugins_keep_their_component_counts() {
         );
 
         let manifest = &plugin.resolved().expect("checked above").manifest;
+        assert!(
+            manifest.paths.app_paths.is_empty(),
+            "{name} keeps page declarations in the primary plugin manifest"
+        );
         assert_eq!(count_skills(manifest), *skills, "{name} skills");
         assert_eq!(count_mcp(manifest), *mcp, "{name} MCP");
         assert_eq!(
@@ -351,11 +473,7 @@ fn bundled_plugins_keep_their_component_counts() {
             *commands,
             "{name} commands"
         );
-        assert_eq!(
-            count_existing(&manifest.paths.app_paths),
-            *apps,
-            "{name} apps"
-        );
+        assert_eq!(count_page_apps(manifest), *apps, "{name} apps");
         assert_eq!(
             count_markdown_like(&manifest.paths.output_styles),
             *output_styles,
@@ -459,7 +577,11 @@ fn bundled_and_installed_packages_share_enablement_and_restart_semantics() {
         .unwrap();
 
         let id = format!("r0-example@{origin}");
-        let service = PluginService::new(roots.clone(), tmp.path());
+        let database =
+            std::sync::Arc::new(deepagent_persistence::Database::open_in_memory().unwrap());
+        let service = PluginService::new(roots.clone(), tmp.path())
+            .with_database(database.clone())
+            .unwrap();
         if origin == "personal" {
             assert_eq!(service.install_from_dir(&source).unwrap().id, id);
         }
@@ -486,11 +608,41 @@ fn bundled_and_installed_packages_share_enablement_and_restart_semantics() {
         check(&service, false);
         drop(service);
 
-        let restarted = PluginService::new(roots, tmp.path());
+        let restarted = PluginService::new(roots.clone(), tmp.path())
+            .with_database(database.clone())
+            .unwrap();
         check(&restarted, false);
         assert!(expected_skill_root.join("example/SKILL.md").is_file());
         restarted.set_enabled(&id, true).unwrap();
         check(&restarted, true);
+        if origin == "personal" {
+            assert!(database
+                .with_conn(|connection| {
+                    connection
+                        .query_row(
+                            "SELECT COUNT(*) FROM documents WHERE collection = 'plugin_catalog' AND id = ?1",
+                            [format!("plugin:{id}")],
+                            |row| row.get::<_, i64>(0),
+                        )
+                        .map_err(|error| deepagent_core::CoreError::Persistence(error.to_string()))
+                })
+                .unwrap()
+                > 0);
+            assert!(restarted.uninstall(&id, false).unwrap());
+            assert!(!roots.personal.join("r0-example").exists());
+            assert!(database
+                .with_conn(|connection| {
+                    connection
+                        .query_row(
+                            "SELECT COUNT(*) FROM documents WHERE collection = 'plugin_catalog' AND id = ?1",
+                            [format!("plugin:{id}")],
+                            |row| row.get::<_, i64>(0),
+                        )
+                        .map_err(|error| deepagent_core::CoreError::Persistence(error.to_string()))
+                })
+                .unwrap()
+                == 0);
+        }
     }
 }
 
@@ -735,6 +887,30 @@ fn count_markdown_like(paths: &[PathBuf]) -> u32 {
         .iter()
         .map(|path| count_markdown_path(path.as_path()))
         .sum()
+}
+
+fn count_page_apps(manifest: &deepagent_app_core::plugin_manifest::PluginManifest) -> u32 {
+    let legacy = count_existing(&manifest.paths.app_paths);
+    let contributed = manifest
+        .contributions
+        .as_ref()
+        .map(|contract| {
+            contract
+                .contributions
+                .iter()
+                .filter(|contribution| {
+                    matches!(
+                        contribution,
+                        deepagent_app_core::plugin::contributions::PluginContribution::Page {
+                            placement: deepagent_app_core::plugin::contributions::PagePlacement::RightSidebar,
+                            ..
+                        }
+                    )
+                })
+                .count() as u32
+        })
+        .unwrap_or_default();
+    legacy + contributed
 }
 
 fn count_markdown_path(path: &Path) -> u32 {

@@ -987,24 +987,6 @@ impl ChatService {
         })
     }
 
-    /// Supply run-scoped computer tools for eligible local sessions.
-    pub fn with_computer_control(
-        self,
-        service: Arc<crate::computer_control::ComputerControlService>,
-    ) -> Self {
-        let owner = PluginToolOwner {
-            plugin_id: crate::computer_control::PLUGIN_ID.into(),
-            origin: crate::plugin_loader::PluginOrigin::BuiltIn.as_str().into(),
-        };
-        self.with_host_plugin_tool_binding(
-            "computer-control.tools",
-            owner,
-            move |session, run, policy, local, images| {
-                service.tools_for_run(session, run, policy, local, images)
-            },
-        )
-    }
-
     /// Connect a trusted, host-implemented tool factory to a manifest binding.
     /// A declaration alone never installs executable plugin code or authority.
     pub fn with_host_plugin_tool_binding(

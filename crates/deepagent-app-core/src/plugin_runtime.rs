@@ -222,6 +222,15 @@ fn project_plugin(
             Err(error) => push_error(projection, plugin.id, "apps", Some(path), error),
         }
     }
+    for app in plugin_page_app_entries(plugin.id, plugin.name, manifest) {
+        if !projection
+            .app_entries
+            .iter()
+            .any(|existing| existing.plugin_id == app.plugin_id && existing.id == app.id)
+        {
+            projection.app_entries.push(app);
+        }
+    }
 
     project_mcp(&plugin, projection, seen_mcp_declared_names);
     project_hooks(
@@ -280,7 +289,59 @@ pub(crate) fn load_plugin_app_entries(
             ),
         }
     }
+    for app in plugin_page_app_entries(plugin_id, plugin_name, manifest) {
+        if !apps
+            .iter()
+            .any(|existing| existing.plugin_id == app.plugin_id && existing.id == app.id)
+        {
+            apps.push(app);
+        }
+    }
     apps
+}
+
+fn plugin_page_app_entries(
+    plugin_id: &str,
+    plugin_name: &str,
+    manifest: &PluginManifest,
+) -> Vec<PluginAppEntry> {
+    let Some(contract) = manifest.contributions.as_ref() else {
+        return Vec::new();
+    };
+    contract
+        .contributions
+        .iter()
+        .filter_map(|contribution| {
+            let PluginContribution::Page {
+                id,
+                title,
+                description,
+                placement: crate::plugin::contributions::PagePlacement::RightSidebar,
+                entry: crate::plugin::contributions::PageEntry::HostComponent { binding },
+                icon,
+                category,
+            } = contribution
+            else {
+                return None;
+            };
+            let component = binding
+                .strip_prefix("builtin.")
+                .map(|name| format!("builtin:{name}"))
+                .unwrap_or_else(|| binding.clone());
+            Some(PluginAppEntry {
+                plugin_id: plugin_id.to_string(),
+                plugin_name: plugin_name.to_string(),
+                id: id.clone(),
+                title: title.clone(),
+                description: description.clone(),
+                placement: "right-sidebar".into(),
+                component,
+                icon: icon.clone(),
+                category: category.clone(),
+                source_path: Some(manifest.manifest_path.display().to_string()),
+            })
+        })
+        .collect()
 }
 
 fn project_mcp(

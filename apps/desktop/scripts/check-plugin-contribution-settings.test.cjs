@@ -2,11 +2,20 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadTypeScript } = require('./audit-workflow-contract.cjs');
 
-const { pluginSettingsPages } = loadTypeScript('../src/components/settings/pluginSettingsPages.ts');
+const { pluginSettingsPages } = loadTypeScript('../src/components/settings/pluginSettingsPages.ts', {
+  '../../../src-tauri/host-plugin-registry.json': {
+    default: { settingsComponents: {
+      'computer-control.settings': {
+        pluginId: 'computer-control@builtin', category: 'computer',
+      },
+    } },
+  },
+});
 const contribution = {
   kind: 'page',
   id: 'computer_settings',
   title: '电脑操控',
+  icon: 'monitor',
   placement: 'settings',
   entry: { kind: 'host_component', binding: 'computer-control.settings' },
 };
@@ -24,6 +33,8 @@ test('settings pages require an enabled plugin and its trusted host binding owne
     title: '电脑操控',
     category: 'computer',
     pluginId: 'computer-control@builtin',
+    contributionId: 'computer_settings',
+    icon: 'monitor',
   }]);
   assert.deepEqual(pluginSettingsPages([{ ...plugin, enabled: false }]), []);
   assert.deepEqual(pluginSettingsPages([{ ...plugin, origin: 'personal', id: 'attacker@personal' }]), []);

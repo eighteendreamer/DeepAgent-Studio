@@ -2,12 +2,22 @@
   "name": "files",
   "version": "0.1.0",
   "description": "Browse, inspect, and preview workspace files.",
+  "extensions": {
+    "com.deepagent.studio": {
+      "version": 1,
+      "contributions": [{
+        "kind": "page", "id": "files", "title": "Files",
+        "description": "Open the workspace file browser", "placement": "right_sidebar",
+        "entry": {"kind": "host_component", "binding": "builtin.files"},
+        "icon": "folder", "category": "Productivity"
+      }]
+    }
+  },
   "author": {
     "name": "程序员Eighteen"
   },
   "keywords": ["files", "workspace", "preview"],
   "commands": "commands",
-  "apps": ".app.json",
   "interface": {
     "displayName": "Files",
     "shortDescription": "Browse workspace files",

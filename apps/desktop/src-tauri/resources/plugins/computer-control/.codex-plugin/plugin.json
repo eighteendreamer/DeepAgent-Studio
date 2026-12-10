@@ -11,8 +11,10 @@
           "kind": "page",
           "id": "computer_settings",
           "title": "电脑操控",
+          "description": "授权和配置电脑控制能力",
           "placement": "settings",
-          "entry": {"kind": "host_component", "binding": "computer-control.settings"}
+          "entry": {"kind": "host_component", "binding": "computer-control.settings"},
+          "icon": "monitor"
         },
         {
           "kind": "download_resource",

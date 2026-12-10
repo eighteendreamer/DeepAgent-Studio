@@ -370,15 +370,19 @@ fn build_asset_services(
     let builtin =
         deepagent_app_core::plugin_storage::prepare_builtin_plugins(paths, bundle.as_deref())
             .map_err(|error| format!("prepare managed built-in plugins: {error}"))?;
-    let plugins = Arc::new(PluginService::new(
-        PluginRoots {
-            session: builtin_resources::session_plugin_roots_from_env(),
-            builtin,
-            workspace: Some(workspace.join(".deepagent").join("plugins")),
-            personal: paths.plugins.clone(),
-        },
-        &paths.root,
-    ));
+    let plugins = Arc::new(
+        PluginService::new(
+            PluginRoots {
+                session: builtin_resources::session_plugin_roots_from_env(),
+                builtin,
+                workspace: Some(workspace.join(".deepagent").join("plugins")),
+                personal: paths.plugins.clone(),
+            },
+            &paths.root,
+        )
+        .with_database(db.clone())
+        .map_err(|error| format!("initialize plugin database catalog: {error}"))?,
+    );
     Ok((skills, plugins, Arc::new(McpService::new(db))))
 }
 

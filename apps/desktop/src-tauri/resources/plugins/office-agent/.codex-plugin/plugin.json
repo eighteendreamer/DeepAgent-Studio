@@ -2,11 +2,21 @@
   "name": "office-agent",
   "version": "0.1.0",
   "description": "Create, read, preview, and transform Office files.",
+  "extensions": {
+    "com.deepagent.studio": {
+      "version": 1,
+      "contributions": [{
+        "kind": "page", "id": "office-preview", "title": "Office Preview",
+        "description": "Preview office files from the built-in plugin", "placement": "right_sidebar",
+        "entry": {"kind": "host_component", "binding": "builtin.file-preview"},
+        "icon": "file-preview", "category": "Productivity"
+      }]
+    }
+  },
   "author": {
     "name": "程序员Eighteen"
   },
   "keywords": ["office", "docx", "xlsx", "pdf", "pptx"],
-  "apps": ".app.json",
   "commands": "commands",
   "outputStyles": "./output-styles",
   "interface": {

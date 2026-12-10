@@ -2,12 +2,22 @@
   "name": "side-chat",
   "version": "0.1.0",
   "description": "Keep a secondary chat surface beside the active workspace.",
+  "extensions": {
+    "com.deepagent.studio": {
+      "version": 1,
+      "contributions": [{
+        "kind": "page", "id": "side-chat", "title": "Side Chat",
+        "description": "Open the side chat panel", "placement": "right_sidebar",
+        "entry": {"kind": "host_component", "binding": "builtin.side-chat"},
+        "icon": "chat", "category": "Productivity"
+      }]
+    }
+  },
   "author": {
     "name": "程序员Eighteen"
   },
   "keywords": ["chat", "sidebar", "assistant"],
   "commands": "commands",
-  "apps": ".app.json",
   "interface": {
     "displayName": "Side Chat",
     "shortDescription": "Open a side chat panel",

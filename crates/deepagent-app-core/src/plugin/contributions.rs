@@ -27,8 +27,14 @@ pub enum PluginContribution {
     Page {
         id: String,
         title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
         placement: PagePlacement,
         entry: PageEntry,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        category: Option<String>,
     },
     DownloadResource {
         id: String,
@@ -118,11 +124,23 @@ impl PluginContribution {
             Self::HostTool { binding, .. } => validate_binding(binding),
             Self::Page {
                 title,
+                description,
+                icon,
+                category,
                 placement,
                 entry,
                 ..
             } => {
                 nonempty(title, "page title")?;
+                if let Some(description) = description {
+                    nonempty(description, "page description")?;
+                }
+                if let Some(icon) = icon {
+                    nonempty(icon, "page icon")?;
+                }
+                if let Some(category) = category {
+                    nonempty(category, "page category")?;
+                }
                 match entry {
                     PageEntry::HostComponent { binding } => validate_binding(binding),
                     PageEntry::SettingsSchema { path } => {

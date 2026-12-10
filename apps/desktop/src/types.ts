@@ -836,7 +836,10 @@ export type PluginContribution =
       kind: "page";
       id: string;
       title: string;
+      description?: string;
       placement: "settings" | "right_sidebar";
+      icon?: string;
+      category?: string;
       entry:
         | { kind: "host_component"; binding: string }
         | { kind: "settings_schema"; path: string };

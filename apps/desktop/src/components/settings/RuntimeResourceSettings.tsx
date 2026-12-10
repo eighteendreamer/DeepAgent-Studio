@@ -116,6 +116,7 @@ export function RuntimeResourceSettings() {
 
   useEffect(() => {
     refresh();
+    if (typeof window === "undefined") return;
     window.addEventListener(PLUGINS_CHANGED_EVENT, refresh);
     return () => window.removeEventListener(PLUGINS_CHANGED_EVENT, refresh);
   }, []);

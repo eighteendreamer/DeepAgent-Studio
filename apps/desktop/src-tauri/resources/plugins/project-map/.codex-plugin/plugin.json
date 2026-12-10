@@ -2,12 +2,22 @@
   "name": "project-map",
   "version": "0.1.0",
   "description": "Inspect project structure, impact, and code relationships.",
+  "extensions": {
+    "com.deepagent.studio": {
+      "version": 1,
+      "contributions": [{
+        "kind": "page", "id": "project-map", "title": "Project Map",
+        "description": "Open project structure and impact analysis", "placement": "right_sidebar",
+        "entry": {"kind": "host_component", "binding": "builtin.project-map"},
+        "icon": "project-map", "category": "Developer Tools"
+      }]
+    }
+  },
   "author": {
     "name": "程序员Eighteen"
   },
   "keywords": ["project-map", "code-map", "impact", "graph"],
   "commands": "commands",
-  "apps": ".app.json",
   "interface": {
     "displayName": "Project Map",
     "shortDescription": "Explore project structure and impact",
