@@ -8,6 +8,23 @@ use std::path::{Path, PathBuf};
 use deepagent_app_core::plugin_loader::{load_plugins, PluginLoadError, PluginRoots};
 use deepagent_app_core::{PluginExecutionKind, PluginHealthStatus, PluginService};
 
+struct NoDownload;
+
+#[async_trait::async_trait]
+impl deepagent_app_core::runtime_service::Downloader for NoDownload {
+    async fn download(
+        &self,
+        _url: &str,
+        _dest: &Path,
+        _cancel: &tokio_util::sync::CancellationToken,
+        _progress: &deepagent_app_core::runtime_service::ProgressFn,
+    ) -> deepagent_core::Result<()> {
+        Err(deepagent_core::CoreError::other(
+            "download is not part of this fixture",
+        ))
+    }
+}
+
 const EXPECTED: &[(&str, u32, u32, u32, u32, u32, u32)] = &[
     // name, skills, mcp, hooks, commands, apps, output styles
     ("browser", 0, 0, 0, 1, 1, 0),
@@ -134,6 +151,58 @@ async fn versioned_contributions_use_the_same_contract_for_bundled_and_installed
             .get("contributions")
             .is_none_or(|entries| entries.as_array().is_some_and(Vec::is_empty)));
     }
+}
+
+#[test]
+fn bundled_computer_control_manifest_drives_its_host_resource_catalog() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/desktop/src-tauri/resources/plugins/computer-control");
+    let manifest = deepagent_app_core::plugin_manifest::load_plugin_manifest(&root)
+        .unwrap()
+        .unwrap();
+    let contributions = manifest.contributions.unwrap();
+    assert_eq!(contributions.contributions.len(), 3);
+    let projection = deepagent_app_core::plugin_runtime::PluginRuntimeProjection {
+        contributions: contributions
+            .contributions
+            .into_iter()
+            .map(
+                |declaration| deepagent_app_core::plugin_runtime::PluginContributionEntry {
+                    plugin_id: "computer-control@builtin".into(),
+                    origin: "builtin".into(),
+                    contract_version: 1,
+                    declaration,
+                },
+            )
+            .collect(),
+        ..Default::default()
+    };
+    let resources = deepagent_app_core::RuntimeService::plugin_resource_entries(&projection);
+    let driver = resources
+        .iter()
+        .find(|entry| entry.id == "computer-control_builtin-135864abe389__cua-driver-0-69-0")
+        .expect("Cua Driver is projected from the enabled plugin manifest");
+    assert_eq!(driver.version, "0.69.0+deepagent.p2.1");
+    let artifact = &driver.artifacts[&deepagent_app_core::runtime_service::Platform::WindowsX64];
+    assert_eq!(
+        artifact.sha256.as_deref(),
+        Some("59b2f7c6014788815d5b0a47365461ddd2e822992a06d62337c4112768ad7b98")
+    );
+
+    let temp = tempfile::tempdir().unwrap();
+    let runtime = deepagent_app_core::RuntimeService::with_registry(
+        &[temp.path().to_path_buf()],
+        std::sync::Arc::new(NoDownload),
+        vec![],
+    );
+    runtime.set_plugin_resources(resources).unwrap();
+    assert!(runtime
+        .status("computer-control_builtin-135864abe389__cua-driver-0-69-0")
+        .is_some());
+    runtime.set_plugin_resources(Vec::new()).unwrap();
+    assert!(runtime
+        .status("computer-control_builtin-135864abe389__cua-driver-0-69-0")
+        .is_none());
 }
 
 #[test]

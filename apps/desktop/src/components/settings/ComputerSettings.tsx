@@ -11,7 +11,7 @@ import { Label } from "../shadcn/label";
 import { Textarea } from "../shadcn/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
 
-const DRIVER = "cua-driver-0.69.0";
+const DRIVER = "computer-control_builtin-135864abe389__cua-driver-0-69-0";
 const PLUGIN = "computer-control@builtin";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {

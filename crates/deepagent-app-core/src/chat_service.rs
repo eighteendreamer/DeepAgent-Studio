@@ -9,6 +9,7 @@
 //! The model client is built from the persisted [`SQLite harness registry`] + the API key
 //! from the secret store, so the UI only needs to call [`ChatService::run`].
 
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -36,7 +37,7 @@ use deepagent_runtime::{ChannelSink, RuntimeEventSink};
 use deepagent_runtime::{InputLeaseRegistry, RuntimeEvent};
 #[cfg(test)]
 use deepagent_tools::RiskLevel;
-use deepagent_tools::{PermissionSet, ToolRegistry};
+use deepagent_tools::{PermissionSet, PluginToolOwner, Tool, ToolRegistry};
 
 use crate::approval_bridge::PendingApprovals;
 use crate::context_runtime::RemoteContextFactory;
@@ -67,6 +68,8 @@ use crate::subagent_runner::{
 };
 pub use crate::system_context::SYSTEM_PROMPT_DYNAMIC_BOUNDARY;
 
+use crate::plugin::contributions::PluginContribution;
+use crate::plugin_runtime::PluginContributionEntry;
 #[cfg(test)]
 use crate::system_context::{build_system_manifest, build_system_prompt, current_date_string};
 #[cfg(test)]
@@ -74,6 +77,16 @@ use crate::tool_manifest::deferred_tools_announcement;
 #[cfg(test)]
 use crate::tool_manifest::should_activate_tool_search;
 use crate::tool_manifest::DiscoveredToolSet;
+
+type PluginToolFactory = dyn Fn(&str, &str, crate::settings::ApprovalPolicy, bool, bool) -> Vec<Arc<dyn Tool>>
+    + Send
+    + Sync;
+
+#[derive(Clone)]
+struct PluginToolBinding {
+    owner: PluginToolOwner,
+    factory: Arc<PluginToolFactory>,
+}
 
 #[cfg(all(test, windows))]
 #[path = "chat_service/hook_base_tests.rs"]
@@ -100,7 +113,7 @@ use crate::tool_runtime::{
 /// Orchestrates streamed chat runs over the kernel.
 #[derive(Clone)]
 pub struct ChatService {
-    computer_control: Option<Arc<crate::computer_control::ComputerControlService>>,
+    plugin_tool_bindings: BTreeMap<String, PluginToolBinding>,
     agent_cli: Option<Arc<crate::agent_cli::AgentCliService>>,
     browser_tool: Option<Arc<DesktopBrowserToolFactory>>,
     pet_tool: Option<Arc<DesktopPetToolFactory>>,
@@ -342,7 +355,7 @@ impl ChatService {
             .attach(settings.clone() as Arc<dyn crate::approval_bridge::CommandPrefixSource>);
         Self {
             db: db.clone(),
-            computer_control: None,
+            plugin_tool_bindings: BTreeMap::new(),
             agent_cli: None,
             settings,
             transport,
@@ -976,25 +989,75 @@ impl ChatService {
 
     /// Supply run-scoped computer tools for eligible local sessions.
     pub fn with_computer_control(
-        mut self,
+        self,
         service: Arc<crate::computer_control::ComputerControlService>,
     ) -> Self {
-        self.computer_control = Some(service);
+        let owner = PluginToolOwner {
+            plugin_id: crate::computer_control::PLUGIN_ID.into(),
+            origin: crate::plugin_loader::PluginOrigin::BuiltIn.as_str().into(),
+        };
+        self.with_host_plugin_tool_binding(
+            "computer-control.tools",
+            owner,
+            move |session, run, policy, local, images| {
+                service.tools_for_run(session, run, policy, local, images)
+            },
+        )
+    }
+
+    /// Connect a trusted, host-implemented tool factory to a manifest binding.
+    /// A declaration alone never installs executable plugin code or authority.
+    pub fn with_host_plugin_tool_binding(
+        mut self,
+        binding: impl Into<String>,
+        owner: PluginToolOwner,
+        factory: impl Fn(&str, &str, crate::settings::ApprovalPolicy, bool, bool) -> Vec<Arc<dyn Tool>>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self {
+        let binding = binding.into();
+        let previous = self.plugin_tool_bindings.insert(
+            binding.clone(),
+            PluginToolBinding {
+                owner,
+                factory: Arc::new(factory),
+            },
+        );
+        debug_assert!(
+            previous.is_none(),
+            "duplicate host plugin tool binding: {binding}"
+        );
         self
     }
 
-    pub(crate) fn computer_tools_for_run(
+    pub(crate) fn plugin_tools_for_run(
         &self,
+        contributions: &[PluginContributionEntry],
         session: &str,
         run: &str,
         policy: crate::settings::ApprovalPolicy,
         local: bool,
         images: bool,
     ) -> Vec<Arc<dyn deepagent_tools::Tool>> {
-        self.computer_control
-            .as_ref()
-            .map(|service| service.tools_for_run(session, run, policy, local, images))
-            .unwrap_or_default()
+        contributions
+            .iter()
+            .filter_map(|entry| {
+                let PluginContribution::HostTool { binding, .. } = &entry.declaration else {
+                    return None;
+                };
+                let registration = self.plugin_tool_bindings.get(binding)?;
+                if registration.owner.plugin_id != entry.plugin_id
+                    || registration.owner.origin != entry.origin
+                {
+                    tracing::warn!(binding, plugin_id = %entry.plugin_id, origin = %entry.origin,
+                        "plugin tool declaration has no matching trusted host binding");
+                    return None;
+                }
+                Some((registration.factory)(session, run, policy, local, images))
+            })
+            .flatten()
+            .collect()
     }
 
     /// Supply the host browser tool for an eligible local session.

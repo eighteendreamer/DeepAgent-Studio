@@ -10,6 +10,7 @@ import {
   runtimeProgressSubscribe,
   runtimeRoots,
   runtimeUninstall,
+  PLUGINS_CHANGED_EVENT,
 } from "../../api";
 import type { RuntimeProgress, RuntimeRoots, RuntimeStatus } from "../../types";
 import { message } from "../message";
@@ -24,7 +25,6 @@ const groups = ["运行环境", "语言服务", "电脑控制", "语音输入", 
 type ResourceGroup = typeof groups[number];
 
 const resourceVisuals: Partial<Record<string, readonly [ResourceGroup, string]>> = {
-  "computer-control": ["电脑控制", new URL("../../runtime-logos/cua.svg", import.meta.url).href],
   "node": ["运行环境", new URL("../../runtime-logos/node.svg", import.meta.url).href],
   "python": ["运行环境", new URL("../../runtime-logos/python.svg", import.meta.url).href],
   "java": ["运行环境", new URL("../../runtime-logos/temurin.png", import.meta.url).href],
@@ -116,6 +116,8 @@ export function RuntimeResourceSettings() {
 
   useEffect(() => {
     refresh();
+    window.addEventListener(PLUGINS_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(PLUGINS_CHANGED_EVENT, refresh);
   }, []);
 
   const interruptDownload = async (runtime: RuntimeStatus, transfer: ActiveDownload) => {

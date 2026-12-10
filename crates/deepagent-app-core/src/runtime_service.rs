@@ -447,6 +447,7 @@ impl Downloader for UnavailableDownloader {
 /// Manages download + verified install of optional runtimes.
 pub struct RuntimeService {
     registry: Vec<RuntimeEntry>,
+    plugin_registry: std::sync::RwLock<Vec<RuntimeEntry>>,
     /// The writable target for downloads, installs, and uninstalls.
     active_root: PathBuf,
     /// Read-only lookup roots used for compatibility with older installs.
@@ -524,6 +525,35 @@ fn download_cancelled() -> CoreError {
     CoreError::Other("download cancelled".to_string())
 }
 
+fn safe_plugin_path_component(value: &str) -> String {
+    value
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.') {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// Stable, collision-resistant-enough runtime identifier scoped to the plugin
+/// installation identity and its manifest-local resource ID.
+pub fn plugin_resource_runtime_id(plugin_id: &str, resource_id: &str) -> String {
+    let digest = Sha256::digest(plugin_id.as_bytes());
+    let suffix = digest[..6]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    format!(
+        "{}-{}__{}",
+        safe_plugin_path_component(plugin_id),
+        suffix,
+        safe_plugin_path_component(resource_id)
+    )
+}
+
 #[cfg(feature = "runtimes")]
 async fn interruptible<T>(
     cancel: &CancellationToken,
@@ -599,6 +629,7 @@ impl RuntimeService {
         let probes = RuntimeProbeCache::new(active_root.join(".probe-cache"));
         Self {
             registry,
+            plugin_registry: std::sync::RwLock::new(Vec::new()),
             active_root,
             lookup_roots,
             downloader,
@@ -618,6 +649,106 @@ impl RuntimeService {
             state_root.join(crate::install_ledger::LEDGER_FILE),
         ));
         self
+    }
+
+    /// Replace resources projected from the currently enabled plugin snapshot.
+    pub fn set_plugin_resources(&self, entries: Vec<RuntimeEntry>) -> Result<()> {
+        let mut ids = std::collections::HashSet::new();
+        for entry in &entries {
+            if self.registry.iter().any(|current| current.id == entry.id)
+                || !ids.insert(entry.id.as_str())
+            {
+                return Err(CoreError::invalid(format!(
+                    "duplicate plugin runtime resource id '{}'",
+                    entry.id
+                )));
+            }
+        }
+        *self
+            .plugin_registry
+            .write()
+            .map_err(|_| CoreError::Other("plugin runtime registry poisoned".into()))? = entries;
+        Ok(())
+    }
+
+    /// Convert validated declarations from an enabled plugin projection into
+    /// the host runtime download registry.
+    pub fn plugin_resource_entries(
+        projection: &crate::plugin_runtime::PluginRuntimeProjection,
+    ) -> Vec<RuntimeEntry> {
+        use crate::plugin::contributions::{DownloadArchive, PluginContribution};
+
+        projection
+            .contributions
+            .iter()
+            .filter_map(|entry| {
+                let PluginContribution::DownloadResource {
+                    id,
+                    title,
+                    version,
+                    artifacts,
+                } = &entry.declaration
+                else {
+                    return None;
+                };
+                let size_bytes = artifacts
+                    .iter()
+                    .find(|artifact| artifact.platform == Platform::current())
+                    .map(|artifact| artifact.size_bytes)
+                    .unwrap_or_default();
+                let artifacts = artifacts
+                    .iter()
+                    .map(|artifact| {
+                        (
+                            artifact.platform,
+                            RuntimeArtifact {
+                                url: artifact.url.clone(),
+                                mirror_urls: Vec::new(),
+                                sha256: Some(artifact.sha256.to_ascii_lowercase()),
+                                dest_subdir: format!(
+                                    "plugins/{}/{}/{}",
+                                    safe_plugin_path_component(&entry.plugin_id),
+                                    safe_plugin_path_component(id),
+                                    safe_plugin_path_component(version),
+                                ),
+                                file_name: format!(
+                                    "{id}.{}",
+                                    match artifact.archive {
+                                        DownloadArchive::Zip => "zip",
+                                        DownloadArchive::Raw => "bin",
+                                    }
+                                ),
+                                archive: match artifact.archive {
+                                    DownloadArchive::Zip => ArchiveKind::Zip,
+                                    DownloadArchive::Raw => ArchiveKind::Raw,
+                                },
+                                probe: Some(artifact.probe.clone()),
+                                files: Vec::new(),
+                                allow_unpinned_files: false,
+                            },
+                        )
+                    })
+                    .collect();
+                Some(RuntimeEntry {
+                    id: plugin_resource_runtime_id(&entry.plugin_id, id),
+                    name: title.clone(),
+                    version: version.clone(),
+                    capability: format!("plugin:{}:{}", entry.plugin_id, id),
+                    size_bytes,
+                    artifacts,
+                    probe: "resource.probe".into(),
+                    system_probe_paths: Vec::new(),
+                })
+            })
+            .collect()
+    }
+
+    fn find_entry(&self, id: &str) -> Option<RuntimeEntry> {
+        self.registry
+            .iter()
+            .chain(self.plugin_registry.read().ok()?.iter())
+            .find(|entry| entry.id == id)
+            .cloned()
     }
 
     /// Prefer an upstream pin, otherwise reuse the observation for this exact
@@ -704,7 +835,7 @@ impl RuntimeService {
 
     /// Resolve the probe for the installation actually selected by the registry.
     pub fn installed_executable(&self, id: &str) -> Option<PathBuf> {
-        let entry = self.registry.iter().find(|entry| entry.id == id)?;
+        let entry = self.find_entry(id)?;
         let (root, source) = self.installed_location(id)?;
         let probe = if source == "system" {
             &entry.probe
@@ -716,8 +847,8 @@ impl RuntimeService {
 
     /// Existing user installations, without adopting a managed directory as local.
     pub fn system_resource_dir(&self, id: &str) -> Option<PathBuf> {
-        let entry = self.registry.iter().find(|e| e.id == id)?;
-        if entry.capability == "computer-control" {
+        let entry = self.find_entry(id)?;
+        if entry.capability.starts_with("plugin:") {
             return None;
         }
         let usable = |probe: &Path| entry.probe_is_compatible(probe, &self.probes);
@@ -726,7 +857,7 @@ impl RuntimeService {
     }
 
     fn installed_location(&self, id: &str) -> Option<(PathBuf, &'static str)> {
-        let entry = self.registry.iter().find(|e| e.id == id)?;
+        let entry = self.find_entry(id)?;
 
         // 1. Check managed runtime directories first. On-demand resources
         // should prefer the app-controlled runtime directory over any manual
@@ -1019,15 +1150,16 @@ impl RuntimeService {
 
     /// List all known runtimes with their status (for the UI catalog).
     pub fn list(&self) -> Vec<RuntimeStatusDto> {
-        self.registry.iter().map(|e| self.status_of(e)).collect()
+        let mut entries = self.registry.clone();
+        if let Ok(plugin_entries) = self.plugin_registry.read() {
+            entries.extend(plugin_entries.iter().cloned());
+        }
+        entries.iter().map(|entry| self.status_of(entry)).collect()
     }
 
     /// Status of one runtime by id.
     pub fn status(&self, id: &str) -> Option<RuntimeStatusDto> {
-        self.registry
-            .iter()
-            .find(|e| e.id == id)
-            .map(|e| self.status_of(e))
+        self.find_entry(id).map(|entry| self.status_of(&entry))
     }
 
     fn status_of(&self, entry: &RuntimeEntry) -> RuntimeStatusDto {
@@ -1114,7 +1246,7 @@ impl RuntimeService {
     /// or delete the wrong directory. A failed delete is reported instead of
     /// swallowed, so a half-removed runtime does not read as success.
     pub fn uninstall(&self, id: &str) -> Result<bool> {
-        let Some(entry) = self.registry.iter().find(|e| e.id == id) else {
+        let Some(entry) = self.find_entry(id) else {
             return Ok(false);
         };
 
@@ -1159,11 +1291,8 @@ impl RuntimeService {
     /// resources). Installers follow the same checksum and recording policy.
     pub async fn install(&self, id: &str, progress: Arc<ProgressFn>) -> Result<RuntimeStatusDto> {
         let entry = self
-            .registry
-            .iter()
-            .find(|e| e.id == id)
-            .ok_or_else(|| CoreError::Other(format!("unknown runtime '{id}'")))?
-            .clone();
+            .find_entry(id)
+            .ok_or_else(|| CoreError::Other(format!("unknown runtime '{id}'")))?;
 
         let artifact = entry
             .artifact()
@@ -2507,7 +2636,6 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
     ]);
 
     let mut entries=vec![
-        crate::computer_control::resource::entry(),
         RuntimeEntry {
             id: "node-24".to_string(),
             name: "Node.js".to_string(),
@@ -3576,6 +3704,7 @@ fn main() {{
         assert!(ids.contains(&"pandoc".to_string()));
         assert!(ids.contains(&"pdfium".to_string()));
         assert!(ids.contains(&"ffmpeg".to_string()));
+        assert!(!ids.contains(&crate::computer_control::resource::ID.to_string()));
         let ffmpeg_entry = default_registry()
             .into_iter()
             .find(|entry| entry.id == "ffmpeg")
@@ -3640,6 +3769,50 @@ fn main() {{
         // until a checksum is pinned (no winget_id fallback on this platform).
         let pandoc = svc.status("pandoc").unwrap();
         assert!(!pandoc.checksum_pinned);
+    }
+
+    #[test]
+    fn enabled_plugin_resource_snapshot_controls_runtime_visibility() {
+        use crate::plugin::contributions::{DownloadArchive, DownloadArtifact, PluginContribution};
+        use crate::plugin_runtime::{PluginContributionEntry, PluginRuntimeProjection};
+
+        let dir = tempfile::tempdir().unwrap();
+        let service =
+            RuntimeService::new(&[dir.path().to_path_buf()], Arc::new(UnavailableDownloader));
+        let declaration = PluginContribution::DownloadResource {
+            id: "fixture-resource".into(),
+            title: "Fixture resource".into(),
+            version: "1.2.3".into(),
+            artifacts: vec![DownloadArtifact {
+                platform: Platform::WindowsX64,
+                url: "https://example.invalid/fixture.zip".into(),
+                sha256: "a".repeat(64),
+                archive: DownloadArchive::Zip,
+                size_bytes: 12,
+                probe: "bin/probe.exe".into(),
+            }],
+        };
+        let projection = PluginRuntimeProjection {
+            contributions: vec![PluginContributionEntry {
+                plugin_id: "fixture@personal".into(),
+                origin: "personal".into(),
+                contract_version: 1,
+                declaration,
+            }],
+            ..Default::default()
+        };
+        let entries = RuntimeService::plugin_resource_entries(&projection);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(
+            entries[0].artifacts[&Platform::WindowsX64]
+                .sha256
+                .as_deref(),
+            Some("a".repeat(64).as_str())
+        );
+        service.set_plugin_resources(entries).unwrap();
+        assert!(service.status("fixture-resource").is_some());
+        service.set_plugin_resources(Vec::new()).unwrap();
+        assert!(service.status("fixture-resource").is_none());
     }
 
     #[test]

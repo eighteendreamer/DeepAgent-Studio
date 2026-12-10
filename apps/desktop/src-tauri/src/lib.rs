@@ -1303,6 +1303,10 @@ fn sync_plugin_skill_roots_from_services(
 
 async fn sync_plugin_runtime_after_change(state: &AppState) -> Result<(), String> {
     subagent_manager::sync_active(state.agent_cli.clone(), state.plugins.clone()).await?;
+    let projection = state.plugins.runtime_projection().map_err(|error| error.to_string())?;
+    state.runtime
+        .set_plugin_resources(RuntimeService::plugin_resource_entries(&projection))
+        .map_err(|error| error.to_string())?;
     sync_plugin_skill_roots(state)?;
     state.chat.reset_all_sent_skills();
     state.mcp.start_preparation();
@@ -8289,6 +8293,14 @@ pub fn run() {
                 )
                 .with_state_root(&paths.root),
             );
+            let initial_plugin_projection = plugins
+                .runtime_projection()
+                .map_err(|error| format!("plugin runtime projection: {error}"))?;
+            runtime
+                .set_plugin_resources(RuntimeService::plugin_resource_entries(
+                    &initial_plugin_projection,
+                ))
+                .map_err(|error| format!("plugin runtime resources: {error}"))?;
             let runtime_broker = Arc::new(RuntimeBroker::new(runtime.clone()));
             let agent_cli = Arc::new(
                 deepagent_app_core::agent_cli::AgentCliService::new(

@@ -15,7 +15,7 @@
     "test:plugin-logos": "node --test scripts/check-bundled-plugin-logos.test.cjs scripts/check-plugin-license-hash.test.cjs",
     "test:skills": "node --test scripts/check-skill-activation.test.cjs",
     "test:plugin-detail": "node --test scripts/check-plugin-detail-metrics.test.cjs",
-    "test:plugin-page": "node --test scripts/check-plugin-page-lifecycle.test.cjs",
+    "test:plugin-page": "node --test scripts/check-plugin-page-lifecycle.test.cjs scripts/check-plugin-contribution-settings.test.cjs",
     "test:plugin-toggle": "node --test scripts/check-plugin-toggle-refresh.test.cjs scripts/check-browser-plugin-access.test.cjs",
     "test:sidebar": "node --test scripts/check-sidebar-session-scope.test.cjs scripts/check-new-chat-project.test.cjs scripts/check-new-project-menu.test.cjs scripts/check-sidebar-session-menu.test.cjs scripts/check-sidebar-motion.test.cjs scripts/check-resizable-panels.test.cjs scripts/check-workbench-menu.test.cjs scripts/check-question-isolation.test.cjs",
     "test:approval": "node --test scripts/check-approval-card.test.cjs",

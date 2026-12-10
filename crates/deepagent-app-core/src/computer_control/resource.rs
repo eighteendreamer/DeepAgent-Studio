@@ -1,10 +1,10 @@
 //! Fixed reviewed DeepAgent build; no PATH fallback or first-use trust for executable code.
 use super::*;
-use crate::runtime_service::{ArchiveKind, Platform, RuntimeArtifact, RuntimeEntry};
+use crate::runtime_service::RuntimeEntry;
 // Published archive was re-downloaded and matched the reviewed release hash.
-pub const ID: &str = "cua-driver-0.69.0";
+pub const DECLARATION_ID: &str = "cua-driver-0-69-0";
+pub const ID: &str = "computer-control_builtin-135864abe389__cua-driver-0-69-0";
 pub const VERSION: &str = "0.69.0+deepagent.p2.1";
-pub const ARCHIVE_SHA256: &str = "59b2f7c6014788815d5b0a47365461ddd2e822992a06d62337c4112768ad7b98";
 const FILES: &[(&str, &str)] = &[
     (
         "cua-driver.exe",
@@ -20,20 +20,38 @@ const FILES: &[(&str, &str)] = &[
     ),
 ];
 
+/// Compatibility fixture for computer-control tests. Production runtime
+/// registration is derived from the enabled plugin contribution snapshot.
 pub fn entry() -> RuntimeEntry {
-    RuntimeEntry {
-        id: ID.into(), name: "Cua Driver (DeepAgent)".into(), version: VERSION.into(),
-        capability: "computer-control".into(), size_bytes: 25897656,
-        probe: "cua-driver.exe".into(), system_probe_paths: Vec::new(),
-        artifacts: [(Platform::WindowsX64, RuntimeArtifact {
-            url: "https://github.com/eighteendreamer/DeepAgent-Studio/releases/download/cua-driver-deepagent-v0.69.0-p2.1/deepagent-cua-driver-0.69.0-p2.1-windows-x64.zip".into(),
-            mirror_urls: Vec::new(), sha256: Some(ARCHIVE_SHA256.into()),
-            dest_subdir: "computer-control/cua-0.69.0-deepagent-p2.1".into(),
-            file_name: "cua-driver.zip".into(), archive: ArchiveKind::Zip,
-            probe: Some("runtime/cua-driver.exe".into()), files: Vec::new(),
-            allow_unpinned_files: false,
-        })].into_iter().collect(),
-    }
+    let manifest: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../apps/desktop/src-tauri/resources/plugins/computer-control/.codex-plugin/plugin.json"
+    ))
+    .expect("bundled computer-control manifest is valid JSON");
+    let declaration = manifest["extensions"]["com.deepagent.studio"]["contributions"]
+        .as_array()
+        .and_then(|contributions| {
+            contributions.iter().find(|contribution| {
+                contribution["kind"] == "download_resource" && contribution["id"] == DECLARATION_ID
+            })
+        })
+        .cloned()
+        .expect("bundled computer-control resource declaration exists");
+    let declaration: crate::plugin::contributions::PluginContribution =
+        serde_json::from_value(declaration)
+            .expect("bundled computer-control resource declaration is valid");
+    let projection = crate::plugin_runtime::PluginRuntimeProjection {
+        contributions: vec![crate::plugin_runtime::PluginContributionEntry {
+            plugin_id: crate::computer_control::PLUGIN_ID.into(),
+            origin: crate::plugin_loader::PluginOrigin::BuiltIn.as_str().into(),
+            contract_version: 1,
+            declaration,
+        }],
+        ..Default::default()
+    };
+    crate::runtime_service::RuntimeService::plugin_resource_entries(&projection)
+        .into_iter()
+        .next()
+        .expect("bundled computer-control resource declaration exists")
 }
 
 pub fn verify(binary: &Path) -> Result<()> {

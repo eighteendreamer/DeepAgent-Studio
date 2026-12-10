@@ -410,7 +410,12 @@ impl RunAssembler<'_> {
             lsp_tool,
             terminal_tools,
             policy: environment.policy,
-            computer_tools: self.service.computer_tools_for_run(
+            computer_tools: self.service.plugin_tools_for_run(
+                prepared
+                    .plugin_projection
+                    .as_ref()
+                    .map(|projection| projection.contributions.as_slice())
+                    .unwrap_or_default(),
                 session_id,
                 run_id,
                 environment.policy,

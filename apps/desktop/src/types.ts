@@ -816,11 +816,44 @@ export interface PluginSummary {
   mcp_server_count: number;
   hook_count: number;
   output_style_count: number;
+  contributions: PluginContributionEntry[];
   icon_path?: string | null;
   logo_path?: string | null;
   brand_color?: string | null;
   required_by: PluginDependent[];
 }
+
+export type PluginContributionEntry = {
+  pluginId: string;
+  origin: string;
+  contractVersion: number;
+} & PluginContribution;
+
+export type PluginContribution =
+  | { kind: "host_tool"; id: string; binding: string }
+  | {
+      kind: "page";
+      id: string;
+      title: string;
+      placement: "settings" | "right_sidebar";
+      entry:
+        | { kind: "host_component"; binding: string }
+        | { kind: "settings_schema"; path: string };
+    }
+  | {
+      kind: "download_resource";
+      id: string;
+      title: string;
+      version: string;
+      artifacts: Array<{
+        platform: string;
+        url: string;
+        sha256: string;
+        archive: "zip" | "raw";
+        sizeBytes: number;
+        probe: string;
+      }>;
+    };
 
 export interface PluginApp {
   plugin_id: string;

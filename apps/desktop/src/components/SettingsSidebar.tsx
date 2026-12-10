@@ -25,8 +25,10 @@ import {
 import { useTranslation } from "react-i18next";
 import { useEffect } from "react";
 import { useAgentCliCatalog } from "../hooks/useAgentCliCatalog";
+import { usePluginContributions } from "../hooks/usePluginContributions";
 import { useSlidingIndicator, SlidingPill } from "./ui/SlidingPill";
 import { preloadSettingsCategory } from "./settings/settingsCategories";
+import { pluginSettingsPages } from "./settings/pluginSettingsPages";
 
 interface Category {
   id: string;
@@ -68,10 +70,16 @@ interface Props {
 export function SettingsSidebar({ onBack, activeCategoryId, onSelectCategory }: Props) {
   const { t } = useTranslation();
   const { status } = useAgentCliCatalog();
-  const categories = CATEGORIES.filter(cat => cat.id !== "subagents" || status?.plugin_enabled);
+  const plugins = usePluginContributions();
+  const pluginPages = pluginSettingsPages(plugins);
+  const categories = [
+    ...CATEGORIES.filter(cat => cat.id !== "computer" && (cat.id !== "subagents" || status?.plugin_enabled)),
+    ...pluginPages.map(page => ({ id: page.id, label: page.title, icon: Monitor })),
+  ];
   useEffect(() => {
     if (activeCategoryId === "subagents" && status && !status.plugin_enabled) onSelectCategory("general");
-  }, [activeCategoryId, status?.plugin_enabled, onSelectCategory]);
+    if (activeCategoryId.startsWith("plugin:") && !pluginPages.some(page => page.id === activeCategoryId)) onSelectCategory("general");
+  }, [activeCategoryId, status?.plugin_enabled, onSelectCategory, pluginPages]);
 
   /* 滑动药丸指示器（静默着色）：悬停跟随，离开滑回激活项 */
   const { containerRef: listRef, containerProps, indicatorStyle } = useSlidingIndicator({
@@ -104,8 +112,8 @@ export function SettingsSidebar({ onBack, activeCategoryId, onSelectCategory }: 
                 key={cat.id}
                 data-cat={cat.id}
                 aria-current={activeCategoryId === cat.id ? "page" : undefined}
-                onPointerEnter={() => { void preloadSettingsCategory(cat.id).catch(() => {}); }}
-                onFocus={() => { void preloadSettingsCategory(cat.id).catch(() => {}); }}
+                onPointerEnter={() => { void preloadSettingsCategory(pluginPages.find(page => page.id === cat.id)?.category ?? cat.id).catch(() => {}); }}
+                onFocus={() => { void preloadSettingsCategory(pluginPages.find(page => page.id === cat.id)?.category ?? cat.id).catch(() => {}); }}
                 onClick={() => onSelectCategory(cat.id)}
                 className={`relative z-[1] w-full flex items-center px-2.5 py-1.5 rounded-md text-[13px] text-text-base ${
                   activeCategoryId === cat.id ? "font-medium" : ""

@@ -195,6 +195,8 @@ pub struct PluginSummaryDto {
     pub mcp_server_count: u32,
     pub hook_count: u32,
     pub output_style_count: u32,
+    #[serde(default)]
+    pub contributions: Vec<crate::plugin_runtime::PluginContributionEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2067,6 +2069,24 @@ impl PluginService {
             mcp_server_count: counts.mcp_servers,
             hook_count: counts.hooks,
             output_style_count: counts.output_styles,
+            contributions: manifest
+                .and_then(|manifest| manifest.contributions.as_ref())
+                .map(|contract| {
+                    contract
+                        .contributions
+                        .iter()
+                        .cloned()
+                        .map(
+                            |declaration| crate::plugin_runtime::PluginContributionEntry {
+                                plugin_id: plugin.id.clone(),
+                                origin: plugin.origin.as_str().to_string(),
+                                contract_version: contract.version,
+                                declaration,
+                            },
+                        )
+                        .collect()
+                })
+                .unwrap_or_default(),
             icon_path: manifest
                 .and_then(|m| m.interface.composer_icon.as_ref())
                 .map(|path| path_string(path)),

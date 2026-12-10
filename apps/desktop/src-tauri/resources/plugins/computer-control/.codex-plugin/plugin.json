@@ -2,6 +2,35 @@
   "name": "computer-control",
   "version": "0.1.0",
   "description": "Observe authorized Windows applications and isolated browser main pages with Cua Driver.",
+  "extensions": {
+    "com.deepagent.studio": {
+      "version": 1,
+      "contributions": [
+        {"kind": "host_tool", "id": "computer_control", "binding": "computer-control.tools"},
+        {
+          "kind": "page",
+          "id": "computer_settings",
+          "title": "电脑操控",
+          "placement": "settings",
+          "entry": {"kind": "host_component", "binding": "computer-control.settings"}
+        },
+        {
+          "kind": "download_resource",
+          "id": "cua-driver-0-69-0",
+          "title": "Cua Driver (DeepAgent)",
+          "version": "0.69.0+deepagent.p2.1",
+          "artifacts": [{
+            "platform": "windows-x64",
+            "url": "https://github.com/eighteendreamer/DeepAgent-Studio/releases/download/cua-driver-deepagent-v0.69.0-p2.1/deepagent-cua-driver-0.69.0-p2.1-windows-x64.zip",
+            "sha256": "59b2f7c6014788815d5b0a47365461ddd2e822992a06d62337c4112768ad7b98",
+            "archive": "zip",
+            "sizeBytes": 25897656,
+            "probe": "runtime/cua-driver.exe"
+          }]
+        }
+      ]
+    }
+  },
   "author": {"name": "Cua 团队"},
   "license": "Apache-2.0",
   "skills": "skills",

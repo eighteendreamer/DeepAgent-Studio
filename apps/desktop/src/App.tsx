@@ -2950,7 +2950,7 @@ export function App() {
       setActiveSettingsCategory(categoryId);
     });
   }, []);
-  const configureComputerSettings = useCallback(() => setActiveSettingsCategory("computer"), []);
+  const configureComputerSettings = useCallback(() => setActiveSettingsCategory("plugin:computer-control@builtin:computer_settings"), []);
 
   const selectChatAt = (index: number) => { if (sessions[index]) onSelect(sessions[index].id); };
   const selectAdjacentChat = (delta: number) => {
@@ -3236,7 +3236,7 @@ export function App() {
             {(view === "plugins" || visitedViews.includes("plugins")) && (
               <div key="plugins" data-surface="plugins" hidden={view !== "plugins"} className={view === "plugins" ? "view-frame" : "hidden"}>
                 <SurfaceVisibility.Provider value={view === "plugins"}>
-                <PluginsView onConfigureComputer={() => { setActiveSettingsCategory("computer"); navigateTo(activeId, "settings"); }} onConfigureSubagents={() => { setActiveSettingsCategory("subagents"); navigateTo(activeId, "settings"); }} />
+                <PluginsView onConfigureComputer={() => { setActiveSettingsCategory("plugin:computer-control@builtin:computer_settings"); navigateTo(activeId, "settings"); }} onConfigureSubagents={() => { setActiveSettingsCategory("subagents"); navigateTo(activeId, "settings"); }} />
                 </SurfaceVisibility.Provider>
               </div>
             )}
