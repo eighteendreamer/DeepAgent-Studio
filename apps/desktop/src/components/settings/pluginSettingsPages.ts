@@ -18,7 +18,7 @@ export interface PluginSettingsPage {
 export function pluginSettingsPages(plugins: PluginSummary[]): PluginSettingsPage[] {
   return plugins.flatMap((plugin) => {
     if (!plugin.enabled || !plugin.available) return [];
-    return plugin.contributions.flatMap((contribution) => {
+    return (plugin.contributions ?? []).flatMap((contribution) => {
       if (contribution.kind !== "page" || contribution.placement !== "settings" || contribution.entry.kind !== "host_component") return [];
       const binding = HOST_PAGE_BINDINGS[contribution.entry.binding];
       if (!binding || binding.pluginId !== plugin.id || binding.origin !== plugin.origin) return [];

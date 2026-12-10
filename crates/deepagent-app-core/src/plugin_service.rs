@@ -138,6 +138,8 @@ pub struct PluginDto {
     #[serde(default)]
     pub capabilities: Vec<String>,
     #[serde(default)]
+    pub contributions: Vec<crate::plugin_runtime::PluginContributionEntry>,
+    #[serde(default)]
     pub permissions: Vec<String>,
     pub skill_count: u32,
     pub mcp_server_count: u32,
@@ -1991,6 +1993,24 @@ impl PluginService {
                 .and_then(|presentation| presentation.category.clone()),
             keywords: manifest.map(|m| m.keywords.clone()).unwrap_or_default(),
             capabilities,
+            contributions: manifest
+                .and_then(|manifest| manifest.contributions.as_ref())
+                .map(|contract| {
+                    contract
+                        .contributions
+                        .iter()
+                        .cloned()
+                        .map(
+                            |declaration| crate::plugin_runtime::PluginContributionEntry {
+                                plugin_id: plugin.id.clone(),
+                                origin: plugin.origin.as_str().to_string(),
+                                contract_version: contract.version,
+                                declaration,
+                            },
+                        )
+                        .collect()
+                })
+                .unwrap_or_default(),
             permissions: manifest
                 .map(|m| m.interface.permissions.clone())
                 .unwrap_or_default(),

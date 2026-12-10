@@ -44,6 +44,7 @@ import {
 import type {
   CreatePluginDraft,
   Plugin,
+  PluginContributionEntry,
   PluginDiagnosticSeverity,
   PluginOutputStyle,
   PluginScanReport,
@@ -746,6 +747,7 @@ function PluginDetail({
           <Metric label="样式" value={plugin.output_style_count ?? 0} />
         </div>
 
+        {(plugin.contributions?.length ?? 0) > 0 && <ContributionsSection contributions={plugin.contributions ?? []} />}
         <InfoSection plugin={plugin} />
         {outputStyles.length > 0 && (
           <OutputStylesSection styles={outputStyles} />
@@ -755,6 +757,64 @@ function PluginDetail({
       </div>
     </div>
   );
+}
+
+function ContributionsSection({ contributions }: { contributions: PluginContributionEntry[] }) {
+  return (
+    <section className="mb-8">
+      <h2 className="mb-4 text-[16px] font-semibold text-text-base">提供的能力</h2>
+      <div className="space-y-2">
+        {contributions.map((contribution) => {
+          const details = contributionDetails(contribution);
+          return (
+            <div key={`${contribution.kind}:${contribution.id}`} className="rounded-lg border border-border-theme px-3 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[13px] font-medium text-text-base">{contributionTitle(contribution)}</span>
+                <MiniBadge>{contributionKindLabel(contribution.kind)}</MiniBadge>
+              </div>
+              <div className="mt-1 text-[12px] text-text-secondary">{details.join(" · ")}</div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function contributionTitle(contribution: PluginContributionEntry): string {
+  if (contribution.kind === "page" || contribution.kind === "download_resource") {
+    return contribution.title;
+  }
+  return contribution.id;
+}
+
+function contributionKindLabel(kind: PluginContributionEntry["kind"]): string {
+  switch (kind) {
+    case "host_tool": return "工具";
+    case "page": return "页面";
+    case "download_resource": return "下载资源";
+  }
+}
+
+function contributionDetails(contribution: PluginContributionEntry): string[] {
+  switch (contribution.kind) {
+    case "host_tool":
+      return [contribution.binding];
+    case "page":
+      return [
+        contribution.placement === "settings" ? "设置页" : "侧边栏页面",
+        contribution.entry.kind === "host_component"
+          ? contribution.entry.binding
+          : contribution.entry.path,
+      ];
+    case "download_resource":
+      return [
+        `版本 ${contribution.version}`,
+        ...contribution.artifacts.map(
+          (artifact) => `${artifact.platform} · ${Math.round(artifact.sizeBytes / 1024 / 1024)} MB`,
+        ),
+      ];
+  }
 }
 
 function InfoSection({ plugin }: { plugin: Plugin }) {

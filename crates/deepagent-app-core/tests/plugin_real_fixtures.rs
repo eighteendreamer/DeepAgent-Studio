@@ -103,8 +103,12 @@ async fn versioned_contributions_use_the_same_contract_for_bundled_and_installed
         if portable {
             assert_eq!(svc.install_from_dir(&source).unwrap().id, id);
         }
+        let detail = svc.read(&id).unwrap().unwrap();
+        assert_eq!(detail.contributions.len(), 3);
+        let summary = svc.list_summaries().unwrap().remove(0);
+        assert_eq!(summary.contributions.len(), 3);
         let before = serde_json::to_value(svc.ready_snapshot().0).unwrap();
-        assert!(svc.list_summaries().unwrap()[0].enabled);
+        assert!(summary.enabled);
         let projection = serde_json::to_value(svc.configured_projection().unwrap()).unwrap();
         let entries = projection["contributions"]
             .as_array()

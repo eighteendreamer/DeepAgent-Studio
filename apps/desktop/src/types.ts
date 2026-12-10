@@ -774,6 +774,7 @@ export interface Plugin {
   category?: string | null;
   keywords: string[];
   capabilities: string[];
+  contributions?: PluginContributionEntry[];
   permissions: string[];
   skill_count: number;
   mcp_server_count: number;
@@ -816,7 +817,7 @@ export interface PluginSummary {
   mcp_server_count: number;
   hook_count: number;
   output_style_count: number;
-  contributions: PluginContributionEntry[];
+  contributions?: PluginContributionEntry[];
   icon_path?: string | null;
   logo_path?: string | null;
   brand_color?: string | null;
