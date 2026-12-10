@@ -15,11 +15,15 @@ async fn all_application_authorization_is_explicit_persisted_and_revocable() {
         .unwrap();
     let approved = f
         .service
-        .authorize_all_applications(true, &gate)
+        .authorize_all_applications(false, &gate)
         .await
         .unwrap();
     let grant = approved.grant.unwrap();
     assert!(grant.all_applications);
+    assert!(
+        grant.control,
+        "native desktop authorization always grants input control"
+    );
     assert!(grant.executable.is_empty());
     assert_eq!(grant.expires_at, None);
     assert_eq!(f.settings.computer_grant().unwrap(), Some(grant.clone()));
@@ -62,7 +66,10 @@ async fn existing_application_grants_never_silently_become_global() {
         serde_json::from_value(legacy.clone()).unwrap();
     assert!(!restored.all_applications);
     assert_eq!(restored.executable, grant.executable);
-    assert!(!restored.control);
+    assert!(
+        restored.control,
+        "native desktop grants default to input control"
+    );
     assert_eq!(restored.expires_at, Some(expires_at));
     legacy.as_object_mut().unwrap().remove("expires_at");
     assert!(

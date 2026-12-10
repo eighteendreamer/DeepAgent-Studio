@@ -506,10 +506,10 @@ impl Tool for ComputerTool {
         let observation = if self.0.images {
             "Screenshot coordinate actions require a fresh capture_id from that window; minimized or unavailable captures cannot authorize coordinates."
         } else {
-            "Use text observation and accessibility element references. This model cannot receive screenshots."
+            "Use text observation and accessibility element references. The selected protocol cannot return tool screenshots."
         };
         ToolDescriptor { name: "computer".into(), description: format!("Control {target} under the active permission policy. First list windows, then observe the exact window; use fresh references and verify after every action. {observation} Background input only; software/OS restrictions or background_unavailable require stopping, never a foreground retry. The user must open the application. Use end when finished."),
-            parameters: ComputerCall::schema(self.0.grant.identity().control), risk: RiskLevel::Medium, required_permissions: permissions }
+            parameters: ComputerCall::schema(self.0.grant.identity().control, self.0.images), risk: RiskLevel::Medium, required_permissions: permissions }
     }
     fn validate_input(&self, arguments: serde_json::Value) -> Result<serde_json::Value> {
         self.0.current()?;

@@ -128,12 +128,17 @@ async fn explicit_direct_chat_publishes_only_authorized_computer_tools() {
 #[tokio::test]
 async fn unsupported_screenshot_is_rejected_without_stopping_text_observation() {
     let (root, _host, tool) = fixture();
+    assert!(tool.descriptor().parameters["properties"]
+        .get("screenshot")
+        .is_none());
     let screenshot = json!({"action":"observe","pid":1,"window_id":2,"screenshot":true});
     for error in [
         tool.validate_input(screenshot.clone()).unwrap_err(),
         tool.invoke(screenshot).await.unwrap_err(),
     ] {
-        assert!(error.to_string().contains("use text observation"));
+        assert!(error
+            .to_string()
+            .contains("selected protocol cannot return tool screenshots"));
     }
     assert!(!tool.0.cancel.is_cancelled());
     assert!(tool

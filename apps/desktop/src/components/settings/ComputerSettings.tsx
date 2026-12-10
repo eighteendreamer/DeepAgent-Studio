@@ -29,7 +29,6 @@ export function ComputerSettings() {
   const [refreshing, setRefreshing] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState<RuntimeProgress | null>(null);
-  const [access, setAccess] = useState("control");
   const [browserPath, setBrowserPath] = useState("");
   const [origins, setOrigins] = useState("");
   const [browserAccess, setBrowserAccess] = useState("observe");
@@ -115,16 +114,10 @@ export function ComputerSettings() {
     <Section title={text("application")}>
       <div className="flex flex-wrap items-end gap-3">
         <p className="min-w-0 flex-1 self-center text-sm font-medium">{text("allApplications")}</p>
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="w-44 space-y-1.5">
-            <Label htmlFor="computer-access">{text("access")}</Label>
-            <Select value={access} onValueChange={value => { if (value) setAccess(value); }}>
-              <SelectTrigger id="computer-access" aria-label={text("access")} className="h-10 w-full" disabled={busy}><SelectValue placeholder={access === "control" ? text("observeAndControl") : text("observe")} /></SelectTrigger>
-              <SelectContent><SelectItem value="observe">{text("observe")}</SelectItem><SelectItem value="control">{text("observeAndControl")}</SelectItem></SelectContent>
-            </Select>
-          </div>
-          <Button className="h-10" disabled={busy || !status?.plugin_enabled || !status.driver_verified || !status.policy_allowed} onClick={() => void act(() => computerAuthorize("", access === "control", undefined, "all_applications"))}><ShieldCheck className="h-4 w-4" />{text("authorize")}</Button>
-        </div>
+        <Button className="h-10" disabled={busy || !status?.plugin_enabled || !status.driver_verified || !status.policy_allowed}
+          onClick={() => void act(() => computerAuthorize("", true, undefined, "all_applications"))}>
+          <ShieldCheck className="h-4 w-4" />{text("authorize")}
+        </Button>
       </div>
       {desktopGrant && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border-theme pt-3 text-sm">
         <div className="min-w-0 space-y-1">

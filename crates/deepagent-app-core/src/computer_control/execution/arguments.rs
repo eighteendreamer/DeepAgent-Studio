@@ -29,7 +29,7 @@ impl ComputerCall {
         self.remote_name()?;
         if self.action == "observe" && self.screenshot == Some(true) && !images {
             return Err(CoreError::invalid(
-                "the selected model does not accept tool images; use text observation",
+                "the selected protocol cannot return tool screenshots; use text observation or select the Responses protocol",
             ));
         }
         if self.action != "windows"
@@ -184,7 +184,7 @@ impl ComputerCall {
         Ok(args)
     }
 
-    pub(super) fn schema(control: bool) -> serde_json::Value {
+    pub(super) fn schema(control: bool, images: bool) -> serde_json::Value {
         let actions = if control {
             vec![
                 "windows", "observe", "click", "type", "key", "scroll", "end",
@@ -192,10 +192,14 @@ impl ComputerCall {
         } else {
             vec!["windows", "observe", "end"]
         };
-        json!({"type":"object","required":["action"],"additionalProperties":false,"properties":{
+        let mut schema = json!({"type":"object","required":["action"],"additionalProperties":false,"properties":{
             "action":{"type":"string","enum":actions},"pid":{"type":"integer","minimum":1},"window_id":{"type":"integer","minimum":1},
             "element_token":{"type":"string"},"capture_id":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},
             "text":{"type":"string","maxLength":16000},"key":{"type":"string"},"direction":{"type":"string","enum":["up","down","left","right"]},
-            "amount":{"type":"integer","minimum":1,"maximum":MAX_SCROLL_AMOUNT},"screenshot":{"type":"boolean","default":false}}})
+            "amount":{"type":"integer","minimum":1,"maximum":MAX_SCROLL_AMOUNT}}});
+        if images {
+            schema["properties"]["screenshot"] = json!({"type":"boolean","default":false});
+        }
+        schema
     }
 }

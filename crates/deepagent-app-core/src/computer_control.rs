@@ -313,6 +313,7 @@ impl ComputerControlService {
         gate: &dyn ApprovalGate,
     ) -> Result<ResourceGrant> {
         let _authorization = self.authorization.lock().await;
+        let control = if origins.is_none() { true } else { control };
         let generation = self
             .state
             .lock()

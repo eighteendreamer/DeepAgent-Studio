@@ -113,6 +113,7 @@ test("manual refresh failure stays visible and permits retry without losing cach
 test("authorization uses the unified approval card and stop remains available", async () => {
   const ui = await mount();
   assert.equal(ui.nodes().some(n => n.props.id === "computer-executable"),false,"all-app authorization must not require a path");
+  assert.equal(ui.nodes().some(n => n.props.id === "computer-access"), false, "desktop grant has no lower-permission option");
   assert.equal(ui.button("settings.computer.authorize").disabled,false);
   ui.button("settings.computer.authorize").onClick(); await new Promise(setImmediate); ui.render();
   assert.deepEqual(ui.calls.find(call => call[0] === "authorize").slice(1),["",true,undefined,"all_applications"]);
