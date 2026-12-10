@@ -79,7 +79,7 @@ impl RunLease {
             Ok(ControlCall::Browser(call))
         } else {
             let call: ComputerCall = serde_json::from_value(arguments)?;
-            call.validate()?;
+            call.validate(self.images)?;
             Ok(ControlCall::Desktop(call))
         }
     }
@@ -149,11 +149,23 @@ impl RunLease {
         let weak = Arc::downgrade(&lease);
         let mut settings = lease.settings.clone();
         let mut plugins = lease.plugins.clone();
-        let ttl =
-            Duration::from_millis((lease.grant.identity().expires_at - now_ms()).max(0) as u64);
+        let ttl = lease.grant.identity().expires_at.map(|expires_at| {
+            Duration::from_millis(expires_at.saturating_sub(now_ms()).max(0) as u64)
+        });
         let cancel = lease.cancel.clone();
         tokio::spawn(async move {
-            tokio::select! { _ = cancel.cancelled() => return, _ = settings.changed() => {}, _ = plugins.changed() => {}, _ = tokio::time::sleep(ttl) => {} }
+            let expiration = async {
+                match ttl {
+                    Some(ttl) => tokio::time::sleep(ttl).await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                _ = cancel.cancelled() => return,
+                _ = settings.changed() => {},
+                _ = plugins.changed() => {},
+                _ = expiration => {},
+            }
             if let Some(lease) = weak.upgrade() {
                 lease.cancel.cancel();
                 if let Err(error) = lease.close().await {
@@ -172,14 +184,24 @@ impl RunLease {
     }
 
     fn current(&self) -> Result<Arc<ComputerControlService>> {
-        if self.cancel.is_cancelled()
-            || self.settings.has_changed().unwrap_or(true)
-            || self.plugins.has_changed().unwrap_or(true)
-            || now_ms() >= self.grant.identity().expires_at
+        if self.settings.has_changed().unwrap_or(true) || self.plugins.has_changed().unwrap_or(true)
         {
             return Err(CoreError::invalid(
-                "computer authorization expired, stopped or changed; authorize again",
+                "computer access settings changed during this run",
             ));
+        }
+        if self
+            .grant
+            .identity()
+            .expires_at
+            .is_some_and(|expires_at| now_ms() >= expires_at)
+        {
+            return Err(CoreError::invalid(
+                "computer authorization expired; authorize again",
+            ));
+        }
+        if self.cancel.is_cancelled() {
+            return Err(CoreError::invalid("computer control stopped for this run"));
         }
         let host = self
             .host
@@ -403,7 +425,7 @@ impl RunLease {
             // Return only authorized structured records, never a frontmost-app warning.
             return Ok(ToolOutput::success(json!({"windows":windows})));
         }
-        let args = call.arguments(&remote.input_schema, &self.session, self.images)?;
+        let args = call.arguments(&remote.input_schema, &self.session)?;
         let store = Arc::new(crate::mcp_image_store::McpAttachmentStore(
             crate::AttachmentService::new(
                 crate::data_root::UserPaths::under(host.settings.computer_data_root()).attachments,
@@ -481,7 +503,12 @@ impl Tool for ComputerTool {
         } else {
             &self.0.grant.identity().executable
         };
-        ToolDescriptor { name: "computer".into(), description: format!("Control {target} under the active permission policy. First list windows, then observe the exact window; use fresh element/capture references and verify after every action. Screenshot coordinate actions require a fresh capture_id from that window; minimized or unavailable captures cannot authorize coordinates. Background input only; software/OS restrictions or background_unavailable require stopping, never a foreground retry. The user must open the application. Use end when finished."),
+        let observation = if self.0.images {
+            "Screenshot coordinate actions require a fresh capture_id from that window; minimized or unavailable captures cannot authorize coordinates."
+        } else {
+            "Use text observation and accessibility element references. This model cannot receive screenshots."
+        };
+        ToolDescriptor { name: "computer".into(), description: format!("Control {target} under the active permission policy. First list windows, then observe the exact window; use fresh references and verify after every action. {observation} Background input only; software/OS restrictions or background_unavailable require stopping, never a foreground retry. The user must open the application. Use end when finished."),
             parameters: ComputerCall::schema(self.0.grant.identity().control), risk: RiskLevel::Medium, required_permissions: permissions }
     }
     fn validate_input(&self, arguments: serde_json::Value) -> Result<serde_json::Value> {

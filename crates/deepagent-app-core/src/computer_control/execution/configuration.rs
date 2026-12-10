@@ -15,7 +15,13 @@ pub(super) fn prepare(
         .tempdir_in(state_root)
         .map_err(|e| CoreError::other(format!("computer instance directory: {e}")))?;
     let identity = grant.identity();
-    let ttl = ((identity.expires_at - now_ms()) / 1000).clamp(1, 8 * 60 * 60);
+    // Keep the existing driver session bound even for permanent desktop grants.
+    let session_limit = 8 * 60 * 60;
+    let ttl = identity
+        .expires_at
+        .map(|expires_at| (expires_at.saturating_sub(now_ms()) / 1000).clamp(1, session_limit))
+        .unwrap_or(session_limit);
+    let idle_timeout = ttl.min(5 * 60);
     let mut tools = OBSERVE.to_vec();
     let mut resources = json!({
         "apps": [{"executable":identity.executable,"windows":"all","launch":false}],
@@ -44,7 +50,7 @@ pub(super) fn prepare(
             INPUT.iter().map(|name| background_rule(name)).collect::<Vec<_>>()
         } else { Vec::new() }}})
     };
-    let manifest = json!({"version":3,"expires_after":format!("{ttl}s"),"idle_timeout":"5m",
+    let manifest = json!({"version":3,"expires_after":format!("{ttl}s"),"idle_timeout":format!("{idle_timeout}s"),
         "allow":{"tools":tools},"resources":resources});
     let manifest_path = files.path().join("manifest.json");
     let policy_path = files.path().join("policy.yaml");

@@ -663,7 +663,7 @@ export interface ComputerGrant {
   executable: string;
   sha256: string;
   control: boolean;
-  expires_at: number;
+  expires_at: number | null;
   revision: string;
 }
 
@@ -681,6 +681,7 @@ export interface ComputerControlStatus {
 }
 
 export interface BrowserGrant extends ComputerGrant {
+  expires_at: number;
   profile: "isolated_new";
   origins: string[];
 }

@@ -11,11 +11,31 @@ impl SettingsService {
         self.db.data_root().to_path_buf()
     }
     pub fn computer_grant(&self) -> Result<Option<ComputerGrant>> {
-        self.read_control_grant(COMPUTER_SETTINGS_ID)
+        let mut grant: Option<ComputerGrant> = self.read_control_grant(COMPUTER_SETTINGS_ID)?;
+        if let Some(active) = grant.as_mut().filter(|grant| {
+            grant
+                .expires_at
+                .is_some_and(|expires_at| expires_at > crate::computer_control::now_ms())
+        }) {
+            // Preserve active approvals when migrating them to the new permanent
+            // desktop grant. An expired grant is never revived.
+            active.expires_at = None;
+            self.save_control_grant(COMPUTER_SETTINGS_ID, grant.as_ref())?;
+        }
+        Ok(grant)
     }
 
     pub fn browser_grant(&self) -> Result<Option<BrowserGrant>> {
-        self.read_control_grant(BROWSER_SETTINGS_ID)
+        let grant: Option<BrowserGrant> = self.read_control_grant(BROWSER_SETTINGS_ID)?;
+        if grant
+            .as_ref()
+            .is_some_and(|grant| grant.application.expires_at.is_none())
+        {
+            return Err(CoreError::invalid(
+                "browser authorization requires an expiration",
+            ));
+        }
+        Ok(grant)
     }
 
     fn read_control_grant<T: serde::de::DeserializeOwned>(&self, id: &str) -> Result<Option<T>> {

@@ -37,7 +37,10 @@ pub struct ComputerGrant {
     pub all_applications: bool,
     pub sha256: String,
     pub control: bool,
-    pub expires_at: i64,
+    // Require an explicit null for a permanent grant. A missing field in an
+    // older or incomplete record does not grant additional authority.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub expires_at: Option<i64>,
     pub revision: String,
 }
 
@@ -257,7 +260,7 @@ impl ComputerControlService {
     }
 
     /// Caller uses the existing ChannelApprovalGate and PendingApprovals.
-    /// The exact target identity, scope and TTL are fixed before approval.
+    /// The exact target identity, scope and lifetime are fixed before approval.
     pub async fn authorize(
         self: &Arc<Self>,
         executable: String,
@@ -365,7 +368,11 @@ impl ComputerControlService {
                     .unwrap_or_default(),
                 all_applications,
                 control,
-                expires_at: now_ms() + 8 * 60 * 60 * 1000,
+                expires_at: if origins.is_some() {
+                    Some(now_ms() + 8 * 60 * 60 * 1000)
+                } else {
+                    None
+                },
                 revision: deepagent_core::id::EventId::new().to_string(),
             };
             Ok::<_, CoreError>(match origins {
@@ -386,7 +393,7 @@ impl ComputerControlService {
             _ = plugin_changes.changed() => false,
             result = tokio::time::timeout(Duration::from_secs(180), gate.request(ApprovalRequest {
                 call_id: deepagent_core::id::EventId::new().to_string(), tool: AUTHORIZE_TOOL.into(), risk: "high".into(),
-                reason: if grant.browser().is_some() { "Authorize a new disposable isolated browser and these exact origins for 8 hours. Page content may be sent to the configured model. Existing profiles, foreground input and desktop fallback are excluded." } else if grant.identity().all_applications { "Authorize all local application windows for 8 hours, subject to the active permission policy. Background input only; software/OS restrictions may refuse an action. Window content may be sent to the configured model." } else { "Authorize this application for 8 hours. Background input only; window contents may be sent to the configured model." }.into(),
+                reason: if grant.browser().is_some() { "Authorize a new disposable isolated browser and these exact origins for 8 hours. Page content may be sent to the configured model. Existing profiles, foreground input and desktop fallback are excluded." } else if grant.identity().all_applications { "Authorize all local application windows until revoked, subject to the active permission policy. Background input only; software/OS restrictions may refuse an action. Window content may be sent to the configured model." } else { "Authorize this application until revoked. Background input only; window contents may be sent to the configured model." }.into(),
                 arguments: grant.arguments()?,
             })) => result.is_ok_and(|decision| decision.is_allowed())
         };
@@ -588,7 +595,9 @@ impl ComputerControlService {
             || identity.provider != "cua-driver"
             || identity.provider_version != resource::VERSION
             || identity.host != self.host_identity()
-            || identity.expires_at <= now_ms()
+            || identity
+                .expires_at
+                .is_some_and(|expires_at| expires_at <= now_ms())
         {
             return None;
         }

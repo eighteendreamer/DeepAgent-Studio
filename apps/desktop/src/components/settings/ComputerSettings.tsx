@@ -85,9 +85,13 @@ export function ComputerSettings() {
     try { await resolveApproval(approval.call_id, approved, "single_call"); setApproval(null); }
     catch (cause) { setError(String(cause)); }
   }
+  const desktopGrant = status?.grant;
+  const now = Date.now();
+  const desktopAuthorized = desktopGrant && (desktopGrant.expires_at === null || desktopGrant.expires_at > now);
+  const browserAuthorized = status?.browser_grant && status.browser_grant.expires_at > now;
   const stateLabel = !status ? text("loading") : !status.supported ? text("unsupported")
     : !status.plugin_enabled ? text("pluginDisabled") : !status.driver_verified ? text("notInstalled")
-    : !status.policy_allowed ? text("policyBlocked") : ![status.grant, status.browser_grant].some(grant => grant && grant.expires_at > Date.now()) ? text("notAuthorized")
+    : !status.policy_allowed ? text("policyBlocked") : !desktopAuthorized && !browserAuthorized ? text("notAuthorized")
     : status.stopped ? text("stopped") : status.active_runs.length ? text("controlling") : text("ready");
   const diagnostic = error || status?.error;
 
@@ -122,10 +126,11 @@ export function ComputerSettings() {
           <Button className="h-10" disabled={busy || !status?.plugin_enabled || !status.driver_verified || !status.policy_allowed} onClick={() => void act(() => computerAuthorize("", access === "control", undefined, "all_applications"))}><ShieldCheck className="h-4 w-4" />{text("authorize")}</Button>
         </div>
       </div>
-      {status?.grant && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border-theme pt-3 text-sm">
+      {desktopGrant && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border-theme pt-3 text-sm">
         <div className="min-w-0 space-y-1">
-          <p className={status.grant.all_applications ? "font-medium" : "break-all font-mono"}>{status.grant.all_applications ? text("allApplications") : status.grant.executable}</p>
-          <p className="text-text-secondary">{status.grant.control ? text("observeAndControl") : text("observe")} · {text("expires")} {new Date(status.grant.expires_at).toLocaleString()}</p>
+          <p className={desktopGrant.all_applications ? "font-medium" : "break-all font-mono"}>{desktopGrant.all_applications ? text("allApplications") : desktopGrant.executable}</p>
+          <p className="text-text-secondary">{desktopGrant.control ? text("observeAndControl") : text("observe")} · {desktopGrant.expires_at === null
+            ? text("untilRevoked") : desktopGrant.expires_at > now ? text("legacyAuthorization") : text("legacyAuthorizationExpired")}</p>
         </div>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => computerRevoke("desktop"))}>{text("revoke")}</Button>
       </div>}

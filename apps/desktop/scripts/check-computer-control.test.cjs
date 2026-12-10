@@ -161,3 +161,15 @@ test("browser scope and expiry are cached and revocation does not clear the nati
   assert.ok(ui.nodes().some(n => n.props.children === "native.exe"));
   assert.ok(ui.calls.filter(c => c[0] === "status").every(c => c[1] === false));
 });
+
+test("permanent desktop authorization is ready, has no expiry date and can be revoked", async () => {
+  const ui = await mount();
+  ui.setStatus({ grant: { all_applications: true, control: true, expires_at: null }, stopped: false });
+  await new Promise(setImmediate); ui.render();
+  assert.ok(ui.nodes().some(n => n.props.role === "status" && n.props.children === "settings.computer.ready"));
+  assert.ok(ui.nodes().some(n => Array.isArray(n.props.children) && n.props.children.includes("settings.computer.untilRevoked")));
+  assert.ok(!ui.nodes().some(n => Array.isArray(n.props.children) && n.props.children.includes("settings.computer.expires")));
+  ui.button("settings.computer.revoke").onClick();
+  await new Promise(setImmediate); ui.render();
+  assert.deepEqual(ui.calls.find(c => c[0] === "revoke"), ["revoke", "desktop"]);
+});

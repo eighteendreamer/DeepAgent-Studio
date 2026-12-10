@@ -49,7 +49,7 @@ fn fixture_with_permissions(
         executable: root.path().join("never-open.exe").display().to_string(),
         sha256: "0".repeat(64),
         control: true,
-        expires_at: now_ms() + 60_000,
+        expires_at: Some(now_ms() + 60_000),
         revision: "test-revision".into(),
     };
     host.state.lock().unwrap().grant = Some(grant.clone());
@@ -122,6 +122,68 @@ async fn explicit_direct_chat_publishes_only_authorized_computer_tools() {
 
     host.state.lock().unwrap().grant = None;
     assert!(model_tools(prepare().capability_snapshot()).is_empty());
+    assert!(!root.path().join("control").exists());
+}
+
+#[tokio::test]
+async fn unsupported_screenshot_is_rejected_without_stopping_text_observation() {
+    let (root, _host, tool) = fixture();
+    let screenshot = json!({"action":"observe","pid":1,"window_id":2,"screenshot":true});
+    for error in [
+        tool.validate_input(screenshot.clone()).unwrap_err(),
+        tool.invoke(screenshot).await.unwrap_err(),
+    ] {
+        assert!(error.to_string().contains("use text observation"));
+    }
+    assert!(!tool.0.cancel.is_cancelled());
+    assert!(tool
+        .validate_input(json!({"action":"observe","pid":1,"window_id":2}))
+        .is_ok());
+    assert!(!root.path().join("control").exists());
+}
+
+#[tokio::test]
+async fn permanent_desktop_grant_keeps_a_bounded_driver_manifest() {
+    let (root, _host, tool) = fixture();
+    let mut grant = tool.0.grant.identity().clone();
+    grant.expires_at = None;
+    let (files, _) = configuration::prepare(
+        root.path(),
+        &ResourceGrant::Desktop(grant),
+        &tool.0.binary,
+        "session",
+        "run",
+    )
+    .unwrap();
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(files.path().join("manifest.json")).unwrap())
+            .unwrap();
+    assert_eq!(manifest["expires_after"], "28800s");
+    assert_eq!(manifest["idle_timeout"], "300s");
+}
+
+#[tokio::test]
+async fn browser_run_rejects_expired_authorization() {
+    let (root, host, tool) = fixture();
+    let mut application = tool.0.grant.identity().clone();
+    application.expires_at = Some(now_ms() - 1);
+    let grant = BrowserGrant {
+        application,
+        profile: BrowserProfile::IsolatedNew,
+        origins: vec!["https://example.com".into()],
+    };
+    host.state.lock().unwrap().browser_grant = Some(grant.clone());
+    let browser = ComputerTool(RunLease::new_browser(
+        &host,
+        "session",
+        "browser",
+        grant,
+        tool.0.binary.clone(),
+    ));
+    let error = browser
+        .validate_input(json!({"action":"tabs"}))
+        .unwrap_err();
+    assert!(error.to_string().contains("authorization expired"));
     assert!(!root.path().join("control").exists());
 }
 

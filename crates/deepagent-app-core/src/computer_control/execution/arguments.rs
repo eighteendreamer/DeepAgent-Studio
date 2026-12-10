@@ -22,11 +22,16 @@ pub(super) struct ComputerCall {
 }
 
 impl ComputerCall {
-    pub(super) fn validate(&self) -> Result<()> {
+    pub(super) fn validate(&self, images: bool) -> Result<()> {
         if self.action == "end" {
             return Ok(());
         }
         self.remote_name()?;
+        if self.action == "observe" && self.screenshot == Some(true) && !images {
+            return Err(CoreError::invalid(
+                "the selected model does not accept tool images; use text observation",
+            ));
+        }
         if self.action != "windows"
             && (self.pid.is_none_or(|pid| pid == 0) || self.window_id.is_none_or(|id| id == 0))
         {
@@ -63,7 +68,6 @@ impl ComputerCall {
         &self,
         schema: &serde_json::Value,
         session: &str,
-        images: bool,
     ) -> Result<serde_json::Value> {
         let pid = self
             .pid
@@ -91,11 +95,6 @@ impl ComputerCall {
         }
         match self.action.as_str() {
             "observe" => {
-                if self.screenshot == Some(true) && !images {
-                    return Err(CoreError::invalid(
-                        "the selected model does not accept tool images; use text observation",
-                    ));
-                }
                 args["include_screenshot"] = self.screenshot.unwrap_or(false).into();
                 args["include_accessibility_tree"] = true.into();
             }
