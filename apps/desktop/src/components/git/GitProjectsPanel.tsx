@@ -1,4 +1,5 @@
 import { Check, Download, FolderTree, GitBranch, ListChecks, RefreshCw, Upload, X } from "lucide-react";
+import type { ReactNode } from "react";
 import { useGitConfirmation } from "./useGitConfirmation";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -323,52 +324,22 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
             /></HoverInfo>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => openBatchDialog("commit", selectedRows)}
-            disabled={loading || busyGroup !== null || selectedRows.length === 0}
-            className="inline-flex h-8 items-center rounded-md px-2.5 text-[12px] font-medium text-text-secondary hover:bg-black/5 hover:text-text-base disabled:opacity-50"
-          >
-            <Check aria-hidden size={14} className="mr-1.5" />
-            {t("git.projectsPanel.commitSelected")}
-          </button>
-          <button
-            type="button"
-            onClick={() => openBatchDialog("commit-push", selectedRows)}
-            disabled={loading || busyGroup !== null || selectedRows.length === 0}
-            className="inline-flex h-8 items-center rounded-md px-2.5 text-[12px] font-medium text-text-secondary hover:bg-black/5 hover:text-text-base disabled:opacity-50"
-          >
-            <Upload aria-hidden size={14} className="mr-1.5" />
-            {t("git.projectsPanel.commitAndPushSelected")}
-          </button>
-          <button
-            type="button"
-            onClick={() => openBatchDialog("step", selectedRows)}
-            disabled={loading || busyGroup !== null || selectedRows.length === 0}
-            className="inline-flex h-8 items-center rounded-md px-2.5 text-[12px] font-medium text-text-secondary hover:bg-black/5 hover:text-text-base disabled:opacity-50"
-          >
-            <ListChecks aria-hidden size={14} className="mr-1.5" />
-            {t("git.projectsPanel.handleIndividually")}
-          </button>
-          <button
-            type="button"
-            onClick={() => void fetchAll()}
-            disabled={loading || busyGroup !== null}
-            className="inline-flex h-8 items-center rounded-md px-2.5 text-[12px] font-medium text-text-secondary hover:bg-black/5 hover:text-text-base disabled:opacity-50"
-          >
-            <Download aria-hidden size={14} className="mr-1.5" />
-            {busyGroup === "fetch-all" ? t("git.projectsPanel.fetchingAll") : t("git.projectsPanel.fetchAll")}
-          </button>
-          <button
-            type="button"
-            onClick={() => void refreshAll()}
-            disabled={loading || refreshing || busyGroup !== null}
-            className="inline-flex h-8 items-center rounded-md px-2.5 text-[12px] font-medium text-text-secondary hover:bg-black/5 hover:text-text-base disabled:opacity-50"
-          >
-            <RefreshCw aria-hidden size={14} className="mr-1.5" />
-            {t("git.projectsPanel.refresh")}
-          </button>
+        <div className="flex items-center gap-1">
+          <GitIconAction label={t("git.projectsPanel.commitSelected")} disabled={loading || busyGroup !== null || selectedRows.length === 0} onClick={() => openBatchDialog("commit", selectedRows)}>
+            <Check aria-hidden size={15} />
+          </GitIconAction>
+          <GitIconAction label={t("git.projectsPanel.commitAndPushSelected")} disabled={loading || busyGroup !== null || selectedRows.length === 0} onClick={() => openBatchDialog("commit-push", selectedRows)}>
+            <Upload aria-hidden size={15} />
+          </GitIconAction>
+          <GitIconAction label={t("git.projectsPanel.handleIndividually")} disabled={loading || busyGroup !== null || selectedRows.length === 0} onClick={() => openBatchDialog("step", selectedRows)}>
+            <ListChecks aria-hidden size={15} />
+          </GitIconAction>
+          <GitIconAction label={busyGroup === "fetch-all" ? t("git.projectsPanel.fetchingAll") : t("git.projectsPanel.fetchAll")} disabled={loading || busyGroup !== null} onClick={() => void fetchAll()}>
+            <Download aria-hidden size={15} />
+          </GitIconAction>
+          <GitIconAction label={t("git.projectsPanel.refresh")} disabled={loading || refreshing || busyGroup !== null} onClick={() => void refreshAll()}>
+            <RefreshCw aria-hidden size={15} className={refreshing ? "animate-spin" : undefined} />
+          </GitIconAction>
         </div>
       </div>
 
@@ -430,52 +401,22 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
                             {t("git.projectsPanel.projectCount", { count: branch.rows.length })}
                           </span>
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={busyGroup !== null}
-                            onClick={() => openBatchDialog("commit", branch.rows)}
-                            className="inline-flex h-8 items-center rounded-md bg-black/5px-2.5 text-[12px] font-medium text-text-base hover:bg-black/5 disabled:opacity-50"
-                          >
-                            <Check aria-hidden size={14} className="mr-1.5" />
-                            {t("git.projectsPanel.commit")}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyGroup !== null}
-                            onClick={() => openBatchDialog("commit-push", branch.rows)}
-                            className="inline-flex h-8 items-center rounded-md bg-black/5px-2.5 text-[12px] font-medium text-text-base hover:bg-black/5 disabled:opacity-50"
-                          >
-                            <Upload aria-hidden size={14} className="mr-1.5" />
-                            {t("git.projectsPanel.commitAndPush")}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyGroup !== null}
-                            onClick={() => openBatchDialog("step", branch.rows)}
-                            className="inline-flex h-8 items-center rounded-md bg-black/5px-2.5 text-[12px] font-medium text-text-base hover:bg-black/5 disabled:opacity-50"
-                          >
-                            <ListChecks aria-hidden size={14} className="mr-1.5" />
-                            {t("git.projectsPanel.handleIndividually")}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyGroup !== null}
-                            onClick={() => void updateBranchGroup(branch)}
-                            className="inline-flex h-8 items-center rounded-md bg-black/5px-2.5 text-[12px] font-medium text-text-base hover:bg-black/5 disabled:opacity-50"
-                          >
-                            <Download aria-hidden size={14} className="mr-1.5" />
-                            {busyGroup === `update:${branch.key}` ? t("git.projectsPanel.updating") : t("git.projectsPanel.update")}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyGroup !== null}
-                            onClick={() => void pushBranchGroup(branch)}
-                            className="inline-flex h-8 items-center rounded-md bg-black/5px-2.5 text-[12px] font-medium text-text-base hover:bg-black/5 disabled:opacity-50"
-                          >
-                            <Upload aria-hidden size={14} className="mr-1.5" />
-                            {busyGroup === branch.key ? t("git.projectsPanel.pushing") : t("git.projectsPanel.push")}
-                          </button>
+                        <div className="flex items-center gap-1">
+                          <GitIconAction label={t("git.projectsPanel.commit")} disabled={busyGroup !== null} onClick={() => openBatchDialog("commit", branch.rows)}>
+                            <Check aria-hidden size={15} />
+                          </GitIconAction>
+                          <GitIconAction label={t("git.projectsPanel.commitAndPush")} disabled={busyGroup !== null} onClick={() => openBatchDialog("commit-push", branch.rows)}>
+                            <Upload aria-hidden size={15} />
+                          </GitIconAction>
+                          <GitIconAction label={t("git.projectsPanel.handleIndividually")} disabled={busyGroup !== null} onClick={() => openBatchDialog("step", branch.rows)}>
+                            <ListChecks aria-hidden size={15} />
+                          </GitIconAction>
+                          <GitIconAction label={busyGroup === `update:${branch.key}` ? t("git.projectsPanel.updating") : t("git.projectsPanel.update")} disabled={busyGroup !== null} onClick={() => void updateBranchGroup(branch)}>
+                            <Download aria-hidden size={15} />
+                          </GitIconAction>
+                          <GitIconAction label={busyGroup === branch.key ? t("git.projectsPanel.pushing") : t("git.projectsPanel.push")} disabled={busyGroup !== null} onClick={() => void pushBranchGroup(branch)}>
+                            <Upload aria-hidden size={15} />
+                          </GitIconAction>
                         </div>
                       </div>
                       <div className="divide-y divide-border-theme">
@@ -1326,6 +1267,34 @@ function localizeRiskSeverity(t: TFunction, severity: string): string {
 
 function displayBranchLabel(t: TFunction, branch: string): string {
   return branch === "detached" ? t("git.detachedHead") : branch;
+}
+
+function GitIconAction({
+  label,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string;
+  disabled: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <HoverInfo content={label}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="h-8 w-8 shrink-0 text-text-secondary hover:bg-black/10 hover:text-text-base"
+        aria-label={label}
+        disabled={disabled}
+        onClick={onClick}
+      >
+        {children}
+      </Button>
+    </HoverInfo>
+  );
 }
 
 function Metric({ label, value, tone }: { label: string; value: string; tone: "good" | "warn" | "muted" }) {

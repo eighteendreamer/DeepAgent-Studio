@@ -23,3 +23,12 @@ test('Git preference cache is backed by desktop persistence', () => {
   assert.match(settings, /gitPreferencesSave/);
   assert.match(settings, /gitPreferences/);
 });
+
+test('Git project actions use compact icon buttons with accessible hover hints', () => {
+  const panel = read('components/git/GitProjectsPanel.tsx');
+  assert.match(panel, /function GitIconAction\(/);
+  assert.match(panel, /<HoverInfo content=\{label\}>\s*<Button/);
+  assert.match(panel, /aria-label=\{label\}/);
+  assert.equal((panel.match(/<GitIconAction label=/g) ?? []).length, 10);
+  assert.doesNotMatch(panel, /git\.projectsPanel\.(commitSelected|commitAndPushSelected|handleIndividually|fetchAll|refresh|commitAndPush|updating|update|pushing|push)\}\s*<\/button>/);
+});
