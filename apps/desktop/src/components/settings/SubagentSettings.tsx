@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Bot, RefreshCw, Search } from "lucide-react";
 import type { AgentCliEntry, AgentCliManagementRequest } from "../../agentCliTypes";
 import {agentCliManagement} from "../../agentCliManagement";
@@ -43,7 +43,8 @@ export function SubagentSettings() {
   const [filter, setFilter] = useState<Filter>("all");
   const [category, setCategory] = useState("all");
   const [refreshing, setRefreshing] = useState(false);
-  const [saving, setSaving] = useState<string | null>(null);
+  const saving = useRef(false);
+  const [optimisticEnabled, setOptimisticEnabled] = useState<Record<string, boolean>>({});
   const [management,setManagement]=useState<{entry:AgentCliEntry;operation:AgentCliManagementRequest["operation"]}|null>(null);
   const entries = useMemo(() => filterAgentClis(status?.entries ?? [], query, filter, category), [status, query, filter, category]);
   const refresh = async () => {
@@ -53,10 +54,19 @@ export function SubagentSettings() {
     finally { setRefreshing(false); }
   };
   const toggle = async (entry: AgentCliEntry, enabled: boolean) => {
-    setSaving(entry.id);
+    if (saving.current) return;
+    saving.current = true;
+    setOptimisticEnabled(current => ({ ...current, [entry.id]: enabled }));
     try { await agentCliController.setEnabled(entry.id, enabled); }
     catch (error) { message.error(String(error instanceof Error ? error.message : error)); }
-    finally { setSaving(null); }
+    finally {
+      setOptimisticEnabled(current => {
+        const next = { ...current };
+        delete next[entry.id];
+        return next;
+      });
+      saving.current = false;
+    }
   };
   if (!status?.plugin_enabled) return <h1 className="text-2xl font-semibold">子代理管理未启用</h1>;
   return <div className="space-y-5" data-agent-cli-settings>
@@ -78,6 +88,7 @@ export function SubagentSettings() {
         const installed = entry.installations.length > 0;
         const managed = entry.installations.some(row => row.source === "managed");
         const busy = !!status.operations?.some(op => op.cli_id === entry.id);
+        const enabled = optimisticEnabled[entry.id] ?? entry.enabled;
         const versions = [...new Set(entry.installations.flatMap(row => row.version ? [`v${row.version}`] : []))];
         const logo = entry.logo && /^[a-z0-9-]+\.(png|svg|ico)$/.test(entry.logo) ? entry.logo : logos[entry.id];
         return <article key={entry.id} data-agent-cli={entry.id} className="flex min-w-0 flex-col rounded-xl border border-border-theme p-5">
@@ -89,7 +100,7 @@ export function SubagentSettings() {
         </div>
         <p className="mt-3 text-sm leading-6 text-text-base">{entry.description}</p>
         <div className="mt-3 flex flex-wrap gap-2 text-xs font-medium text-text-secondary">
-          <span className="rounded-md bg-hover-bg px-2 py-1">{entry.enabled ? "已启用" : "未启用"}</span>
+          <span className="rounded-md bg-hover-bg px-2 py-1">{enabled ? "已启用" : "未启用"}</span>
           <span className="rounded-md bg-hover-bg px-2 py-1">{entry.installations.some(row => row.probe_status === "detected") ? "已发现" : entry.installations.length ? "版本探测失败" : status.checked_at ? "未发现 CLI" : "尚未探测"}</span>
           <span className="rounded-md bg-hover-bg px-2 py-1">{entry.protocol === "command" ? "命令行" : entry.protocol === "acp" ? "ACP" : entry.protocol === "claude-sdk" ? "Agent SDK" : "App Server"}</span>
         </div>
@@ -107,7 +118,7 @@ export function SubagentSettings() {
                 {managed && <HoverInfo content="检查更新"><Button variant="ghost" size="icon" aria-label={`检查更新 ${entry.name}`} disabled={busy} onClick={() => setManagement({entry, operation: "update"})}><RefreshCw className="h-4 w-4" /></Button></HoverInfo>}
                 <Button variant="outline" size="sm" disabled={busy} onClick={() => setManagement({entry, operation: "uninstall"})}>卸载</Button>
               </>}
-              <Switch aria-label={`启用 ${entry.name}`} checked={entry.enabled} disabled={saving !== null || busy} onCheckedChange={value => void toggle(entry, value)} />
+              <Switch aria-label={`启用 ${entry.name}`} checked={enabled} disabled={busy} onCheckedChange={value => void toggle(entry, value)} />
             </>}
           </div>
         </div>

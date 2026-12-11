@@ -53,6 +53,16 @@ test('CLI cards hide paths and group actions by installation state without auto-
   assert.equal(mutations,0);
 });
 
+test('subagent enable switches update immediately without toggling disabled opacity while saving',()=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const source=fs.readFileSync(path.resolve(__dirname,'../src/components/settings/SubagentSettings.tsx'),'utf8');
+  assert.match(source,/const saving = useRef\(false\)/);
+  assert.match(source,/setOptimisticEnabled\(current => \(\{ \.\.\.current, \[entry\.id\]: enabled \}\)\)/);
+  assert.match(source,/const enabled = optimisticEnabled\[entry\.id\] \?\? entry\.enabled/);
+  assert.match(source,/<Switch[^>]*checked=\{enabled\} disabled=\{busy\}/);
+  assert.doesNotMatch(source,/saving !== null \|\| busy/);
+});
+
 test('navigation reads the same snapshot without probing or reloading', async () => {
   let reads = 0;
   const controller = createAgentCliController({read: async () => { reads++; return status(); }});
