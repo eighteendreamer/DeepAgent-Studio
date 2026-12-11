@@ -10,6 +10,7 @@ type Props<T extends string> = {
   stops: SliderStop<T>[];
   value: T;
   onChange: (value: T) => void;
+  onPreview?: (value: T) => void;
   ariaLabel: string;
   disabled?: boolean;
 };
@@ -25,7 +26,7 @@ function nearestEnabledIndex<T extends string>(stops: SliderStop<T>[], index: nu
   return index;
 }
 
-export function EffortSlider<T extends string>({ stops, value, onChange, ariaLabel, disabled }: Props<T>) {
+export function EffortSlider<T extends string>({ stops, value, onChange, onPreview, ariaLabel, disabled }: Props<T>) {
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const active = Math.max(0, stops.findIndex(stop => stop.value === value));
   const max = Math.max(0, stops.length - 1);
@@ -44,6 +45,8 @@ export function EffortSlider<T extends string>({ stops, value, onChange, ariaLab
   const updatePreview = (next: number) => {
     previewRef.current = Math.max(0, Math.min(max, next));
     setPreview(previewRef.current);
+    const index = nearestEnabledIndex(stops, Math.round(previewRef.current));
+    if (stops[index]) onPreview?.(stops[index].value);
   };
   const commit = (next: number) => {
     if (unavailable) return;

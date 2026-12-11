@@ -1415,6 +1415,7 @@
     },
     "placeholder": "Ask anything...",
     "selectModel": "Select Model",
+    "backToThinking": "Back to reasoning effort",
     "noModels": "Add and enable a model in Settings → Models first.",
     "chooseModelBeforeSend": "Select a model before sending a message.",
     "modelSwitched": "Switched model: {{model}}",

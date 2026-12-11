@@ -423,7 +423,16 @@ function thinkingSlider(props = {}) {
   vm.runInNewContext(code, {
     module, exports: module.exports,
     require(name) {
-      if (name === "react") return { useId: () => "thinking-selector" };
+      if (name === "react") return {
+        useId: () => "thinking-selector",
+        useState: initial => [typeof initial === "function" ? initial() : initial, () => {}],
+        useEffect() {},
+      };
+      if (name === "framer-motion") return {
+        AnimatePresence: "AnimatePresence",
+        motion: { span: "motion.span" },
+        useReducedMotion: () => false,
+      };
       if (name === "react-i18next") return { useTranslation: () => ({ t: (key, options) =>
         key === "composer.thinkingEquivalent" ? `${options.level}·等价` : key }) };
       if (name === "react/jsx-runtime") return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
@@ -471,6 +480,18 @@ test("selector can read the selected model's close-thinking capability", () => {
     id: "chosen", label: "chosen", providerLabel: "provider", thinkingLevels: ["off", "high"], thinkingDisable: true,
   }] });
   assert.equal(slider.stops.some(stop => stop.value === "off"), true);
+});
+
+test("model selector starts on reasoning controls and provides a model-only list view", () => {
+  const source = fs.readFileSync(path.join(root, "src/components/ModelThinkingSelector.tsx"), "utf8");
+  assert.match(source, /useState<"thinking" \| "models">\(modelOnly \? "models" : "thinking"\)/);
+  assert.match(source, /<span className="truncate">\{pillModel\}<\/span>/);
+  assert.match(source, /<RollingEffort label=\{selectedThinkingOption\.label\}/);
+  assert.match(source, /aria-label=\{t\("composer\.selectModel"\)\}[\s\S]*onClick=\{\(\) => setPanelView\("models"\)\}/);
+  assert.match(source, /modelOnly \|\| panelView === "models"/);
+  assert.match(source, /onClick=\{\(\) => setPanelView\("thinking"\)\}/);
+  assert.match(source, /value=\{selectedThinking \?\? ""\}[\s\S]*onPreview=\{\(value\) => setPreviewThinking\(value as ThinkingLevel\)\}/);
+  assert.match(source, /function RollingEffort\(/);
 });
 
 test("h029 equivalent levels are merged without exposing a provider default choice", () => {

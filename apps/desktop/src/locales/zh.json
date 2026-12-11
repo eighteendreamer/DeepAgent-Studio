@@ -1414,6 +1414,7 @@
     },
     "placeholder": "尽管问...",
     "selectModel": "选择模型",
+    "backToThinking": "返回推理强度",
     "noModels": "请先在设置 → 模型中添加并启用模型。",
     "chooseModelBeforeSend": "请先选择对话模型。",
     "modelSwitched": "已切换模型：{{model}}",
