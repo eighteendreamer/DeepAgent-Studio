@@ -129,7 +129,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
   const pushBranchGroup = async (group: BranchGroup) => {
     const candidates = uniquePushCandidates(group.rows);
     if (candidates.length === 0) {
-      setOperationError(t("git.projectsPanel.errors.noUniqueProjectTargets"));
+      message.error(t("git.projectsPanel.errors.noUniqueProjectTargets"));
       return;
     }
     setBusyGroup(group.key);
@@ -143,7 +143,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
       const pushable = previews.filter(({ preview }) => !preview.blocked_reason && preview.ahead > 0);
       const blocked = previews.filter(({ preview }) => preview.blocked_reason);
       if (pushable.length === 0) {
-        setOperationError(
+        message.error(
           blocked[0]?.preview.blocked_reason
             ? localizeProjectsBlockedReason(t, blocked[0].preview.blocked_reason)
             : t("git.projectsPanel.errors.noOutgoingCommitsToPush"),
@@ -158,7 +158,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
       );
       const scanBlocked = riskScans.find(({ scan }) => scan.blocked_reason);
       if (scanBlocked) {
-        setOperationError(
+        message.error(
           scanBlocked.scan.blocked_reason
             ? localizeProjectsBlockedReason(t, scanBlocked.scan.blocked_reason)
             : t("git.projectsPanel.errors.pushRiskScanUnavailable"),
@@ -200,13 +200,13 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
       }
       const failed = results.find((result) => !result.ok);
       if (failed) {
-        setOperationError(failed.stderr || failed.stdout || t("git.projectsPanel.errors.onePushFailed"));
+        message.error(failed.stderr || failed.stdout || t("git.projectsPanel.errors.onePushFailed"));
       } else {
         setOperationResult(t("git.projectsPanel.results.pushedTargets", { count: pushable.length }));
       }
       await refreshAll();
     } catch (err) {
-      setOperationError(err instanceof Error ? err.message : String(err));
+      message.error(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyGroup(null);
     }
@@ -245,17 +245,17 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
   const updateBranchGroup = async (group: BranchGroup) => {
     const allCandidates = uniqueUpdateCandidates(group.rows);
     if (allCandidates.length === 0) {
-      setOperationError(t("git.projectsPanel.errors.noProjectTargetsUpdatable"));
+      message.error(t("git.projectsPanel.errors.noProjectTargetsUpdatable"));
       return;
     }
     const blocked = allCandidates.find((row) => updateRiskBlockedReason(row.status));
     if (blocked) {
-      setOperationError(localizeProjectsBlockedReason(t, updateRiskBlockedReason(blocked.status)));
+      message.error(localizeProjectsBlockedReason(t, updateRiskBlockedReason(blocked.status)));
       return;
     }
     const candidates = allCandidates.filter((row) => row.status.behind > 0);
     if (candidates.length === 0) {
-      setOperationError(t("git.projectsPanel.errors.noBehindCommits"));
+      message.info(t("git.projectsPanel.errors.noBehindCommits"));
       return;
     }
     const ok = await confirmation.confirm(t("git.projectsPanel.confirm.updateBranchGroup", { count: candidates.length, branch: group.branch }));
@@ -270,13 +270,13 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
       }
       const failed = results.find((result) => !result.ok);
       if (failed) {
-        setOperationError(failed.stderr || failed.stdout || t("git.projectsPanel.errors.oneUpdateFailed"));
+        message.error(failed.stderr || failed.stdout || t("git.projectsPanel.errors.oneUpdateFailed"));
       } else {
         setOperationResult(t("git.projectsPanel.results.updatedTargets", { count: candidates.length }));
       }
       await refreshAll();
     } catch (err) {
-      setOperationError(err instanceof Error ? err.message : String(err));
+      message.error(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyGroup(null);
     }

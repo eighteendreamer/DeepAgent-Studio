@@ -43,6 +43,27 @@ test('Git branch compare errors use toast hints, stable scrolling, and native-ar
   assert.match(panel, /xl:grid-cols-\[minmax\(0,1fr\)_minmax\(0,1fr\)_minmax\(280px,1\.5fr\)\]/);
 });
 
+test('branch push and update failures use message toasts without inserting list banners', () => {
+  const panel = read('components/git/GitProjectsPanel.tsx');
+  const pushStart = panel.indexOf("const pushBranchGroup = async");
+  const pushEnd = panel.indexOf("const fetchAll = async", pushStart);
+  const updateStart = panel.indexOf("const updateBranchGroup = async", pushEnd);
+  const updateEnd = panel.indexOf("const compareRepoRefs = async", updateStart);
+  const push = panel.slice(pushStart, pushEnd);
+  const update = panel.slice(updateStart, updateEnd);
+
+  assert.notEqual(pushStart, -1);
+  assert.notEqual(pushEnd, -1);
+  assert.notEqual(updateStart, -1);
+  assert.notEqual(updateEnd, -1);
+  assert.match(push, /message\.error\(/);
+  assert.match(update, /message\.(error|info)\(/);
+  assert.equal((push.match(/setOperationError\(/g) ?? []).length, 1);
+  assert.equal((update.match(/setOperationError\(/g) ?? []).length, 1);
+  assert.match(push, /setOperationError\(null\)/);
+  assert.match(update, /setOperationError\(null\)/);
+});
+
 test('Git batch commit and push flows open in a centered responsive dialog', () => {
   const panel = read('components/git/GitProjectsPanel.tsx');
   assert.match(panel, /<Dialog open onOpenChange=\{open => \{ if \(!open\) setBatchDialog\(null\); \}\}>/);
