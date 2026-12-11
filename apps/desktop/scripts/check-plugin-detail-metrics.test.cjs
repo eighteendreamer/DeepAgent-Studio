@@ -18,7 +18,8 @@ test("plugin detail metrics use fixed compact cards", () => {
 
 test("plugin detail uses one state switch and compact contribution tags", () => {
   assert.match(source, /checked=\{plugin\.enabled\}[\s\S]*?aria-label=\{`\$\{plugin\.display_name\} 插件`\}/);
-  assert.match(source, /plugin\.origin === "personal" && \([\s\S]*?<span>卸载<\/span>/);
   assert.match(source, /<div className="flex flex-wrap gap-2">[\s\S]*?inline-flex items-center gap-2 rounded-full border/);
   assert.doesNotMatch(source, /contributionDetails\(/);
+  assert.doesNotMatch(source, /<Button\s+onClick=\{onRemove\}/);
+  assert.match(source, /plugin\.origin === "personal" && \([\s\S]*?<DropdownMenuItem className="text-red-600" onSelect=\{onRemove\}>\s*卸载插件/);
 });

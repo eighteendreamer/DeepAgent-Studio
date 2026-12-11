@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   CircleAlert,
   CircleCheck,
+  Ellipsis,
   FileArchive,
   FileText,
   FolderOpen,
@@ -20,7 +21,6 @@ import {
   Puzzle,
   RefreshCw,
   Search,
-  Trash2,
   TriangleAlert,
   WandSparkles,
   X,
@@ -49,6 +49,12 @@ import type {
   PluginSummary,
 } from "../types";
 import { Button } from "./shadcn/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./shadcn/dropdown-menu";
 import {
   Dialog,
   DialogContent,
@@ -440,7 +446,6 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
             busy={busyId === selected.id}
             onBack={() => setSelectedId(null)}
             onToggle={(enabled) => togglePlugin(selected, enabled)}
-            onRemove={() => removePlugin(selected)}
             onOpenSettingsPage={onOpenSettingsPage}
           />
         ) : (
@@ -528,6 +533,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
                       busy={busyId === plugin.id}
                       onOpen={() => setSelectedId(plugin.id)}
                       onToggle={(enabled) => togglePlugin(plugin, enabled)}
+                      onRemove={() => removePlugin(plugin)}
                     />
                   ))}
                 </div>
@@ -554,6 +560,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
                         busy={busyId === plugin.id}
                         onOpen={() => setSelectedId(plugin.id)}
                         onToggle={(enabled) => togglePlugin(plugin, enabled)}
+                        onRemove={() => removePlugin(plugin)}
                       />
                     ))}
                   </div>
@@ -600,11 +607,13 @@ function PluginRow({
   busy,
   onOpen,
   onToggle,
+  onRemove,
 }: {
   plugin: PluginSummary;
   busy: boolean;
   onOpen: () => void;
   onToggle: (enabled: boolean) => void;
+  onRemove: () => void;
 }) {
   return (
     <div className="flex min-w-0 items-center gap-3 rounded-lg border border-border-theme px-3 py-3">
@@ -640,6 +649,25 @@ function PluginRow({
         aria-label={`${plugin.enabled ? "禁用" : "启用"} ${plugin.display_name}`}
         title={busy ? "处理中" : plugin.enabled ? "禁用插件" : "启用插件"}
       />
+      {plugin.origin === "personal" && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`${plugin.display_name} 插件选项`}
+              title="插件选项"
+            >
+              <Ellipsis className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem className="text-red-600" onSelect={onRemove}>
+              卸载插件
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </div>
   );
 }
@@ -651,7 +679,6 @@ function PluginDetail({
   busy,
   onBack,
   onToggle,
-  onRemove,
   onOpenSettingsPage,
 }: {
   plugin: Plugin;
@@ -660,7 +687,6 @@ function PluginDetail({
   busy: boolean;
   onBack: () => void;
   onToggle: (enabled: boolean) => void;
-  onRemove: () => void;
   onOpenSettingsPage?: (pluginId: string, pageId: string) => void;
 }) {
   const settingsPages = (plugin.contributions ?? []).filter(
@@ -722,16 +748,6 @@ function PluginDetail({
               aria-label={`${plugin.display_name} 插件`}
               title={busy ? "处理中" : plugin.enabled ? "禁用插件" : "启用插件"}
             />
-            {plugin.origin === "personal" && (
-              <Button
-                onClick={onRemove}
-                variant="outline"
-                className="text-red-600 hover:border-red-200 hover:bg-red-50"
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>卸载</span>
-              </Button>
-            )}
           </div>
         </div>
 
