@@ -671,6 +671,17 @@ impl RuntimeService {
         Ok(())
     }
 
+    /// Refresh managed downloads from enabled plugin declarations. Resource
+    /// availability follows configured plugin enablement and does not wait for
+    /// MCP or skill preparation to finish.
+    pub fn sync_plugin_resources(
+        &self,
+        plugins: &crate::plugin_service::PluginService,
+    ) -> Result<()> {
+        let projection = plugins.configured_projection()?;
+        self.set_plugin_resources(Self::plugin_resource_entries(&projection))
+    }
+
     /// Convert validated declarations from an enabled plugin projection into
     /// the host runtime download registry.
     pub fn plugin_resource_entries(
@@ -3813,6 +3824,68 @@ fn main() {{
         assert!(service.status("fixture-resource").is_some());
         service.set_plugin_resources(Vec::new()).unwrap();
         assert!(service.status("fixture-resource").is_none());
+    }
+
+    #[test]
+    fn configured_plugin_resources_are_available_before_runtime_preparation() {
+        use crate::plugin_loader::PluginRoots;
+
+        let dir = tempfile::tempdir().unwrap();
+        let plugin_root = dir.path().join("builtin");
+        let plugin = plugin_root.join("resource-plugin");
+        std::fs::create_dir_all(plugin.join(".codex-plugin")).unwrap();
+        let platform = serde_json::to_value(Platform::current()).unwrap();
+        std::fs::write(
+            plugin.join(".codex-plugin/plugin.json"),
+            serde_json::json!({
+                "name": "resource-plugin",
+                "version": "1.0.0",
+                "extensions": {
+                    "com.deepagent.studio": {
+                        "version": 1,
+                        "contributions": [{
+                            "kind": "download_resource",
+                            "id": "driver",
+                            "title": "Plugin Driver",
+                            "version": "1.0.0",
+                            "artifacts": [{
+                                "platform": platform,
+                                "url": "https://example.invalid/driver.zip",
+                                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                                "archive": "zip",
+                                "sizeBytes": 12,
+                                "probe": "bin/driver.exe"
+                            }]
+                        }]
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let plugins = crate::plugin_service::PluginService::new(
+            PluginRoots {
+                session: Vec::new(),
+                builtin: plugin_root,
+                workspace: None,
+                personal: dir.path().join("personal"),
+            },
+            dir.path(),
+        );
+        let runtime = RuntimeService::new(
+            &[dir.path().join("runtime")],
+            Arc::new(UnavailableDownloader),
+        );
+        let runtime_id = plugin_resource_runtime_id("resource-plugin@builtin", "driver");
+
+        runtime.sync_plugin_resources(&plugins).unwrap();
+        assert!(runtime.status(&runtime_id).is_some());
+
+        plugins
+            .set_enabled("resource-plugin@builtin", false)
+            .unwrap();
+        runtime.sync_plugin_resources(&plugins).unwrap();
+        assert!(runtime.status(&runtime_id).is_none());
     }
 
     #[test]
