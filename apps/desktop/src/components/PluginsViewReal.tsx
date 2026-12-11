@@ -65,8 +65,8 @@ import {
 } from "./shadcn/dialog";
 import { Input } from "./shadcn/input";
 import { Label } from "./shadcn/label";
+import { Switch } from "./shadcn/arc/switch";
 import { Textarea } from "./shadcn/textarea";
-import { ToggleSwitch } from "./ui/ToggleSwitch";
 
 type OriginFilter = "all" | "builtin" | "workspace" | "personal";
 
@@ -640,14 +640,11 @@ function PluginRow({
           </div>
         </div>
       </Button>
-      <ToggleSwitch
+      <Switch
         checked={plugin.enabled}
-        onChange={() => onToggle(!plugin.enabled)}
-        size="sm"
-        tone="success"
+        onCheckedChange={onToggle}
         disabled={busy || !plugin.available}
         aria-label={`${plugin.enabled ? "禁用" : "启用"} ${plugin.display_name}`}
-        title={busy ? "处理中" : plugin.enabled ? "禁用插件" : "启用插件"}
       />
       {plugin.origin === "personal" && (
         <DropdownMenu>
@@ -739,14 +736,11 @@ function PluginDetail({
                 {contribution.title}
               </Button>
             ))}
-            <ToggleSwitch
+            <Switch
               checked={plugin.enabled}
-              onChange={() => onToggle(!plugin.enabled)}
-              size="md"
-              tone="success"
+              onCheckedChange={onToggle}
               disabled={busy || !plugin.available}
               aria-label={`${plugin.display_name} 插件`}
-              title={busy ? "处理中" : plugin.enabled ? "禁用插件" : "启用插件"}
             />
           </div>
         </div>

@@ -44,6 +44,14 @@ test("plugin catalog loads details only after selection", () => {
   assert.doesNotMatch(source.slice(rowStart, rowEnd), /PluginStateBadges/);
 });
 
+test("plugin list and detail use the UIArc switch without hover tooltips", () => {
+  assert.match(source, /from "\.\/shadcn\/arc\/switch"/);
+  assert.doesNotMatch(source, /ToggleSwitch/);
+  assert.equal((source.match(/<Switch\s/g) ?? []).length, 2);
+  assert.equal((source.match(/onCheckedChange=\{onToggle\}/g) ?? []).length, 2);
+  assert.doesNotMatch(source, /title=\{busy \? "处理中" : plugin\.enabled/);
+});
+
 test("tool launchers use enabled plugin apps instead of static plugin cards", () => {
   const hook = readFileSync(
     join(__dirname, "..", "src", "components", "plugins", "usePluginAppCards.ts"),
