@@ -436,7 +436,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
   };
 
   return (
-    <div className="h-full w-full overflow-hidden bg-white">
+    <div data-app-surface="workspace" className="h-full w-full overflow-hidden bg-transparent">
       {selectedId ? (
         selected ? (
           <PluginDetail

@@ -23,3 +23,8 @@ test("plugin detail uses one state switch and compact contribution tags", () => 
   assert.doesNotMatch(source, /<Button\s+onClick=\{onRemove\}/);
   assert.match(source, /plugin\.origin === "personal" && \([\s\S]*?<DropdownMenuItem className="text-red-600" onSelect=\{onRemove\}>\s*卸载插件/);
 });
+
+test("plugin list and detail preserve the configured workspace background", () => {
+  assert.match(source, /<div data-app-surface="workspace" className="h-full w-full overflow-hidden bg-transparent">/);
+  assert.doesNotMatch(source, /<div className="h-full w-full overflow-hidden bg-white">/);
+});
