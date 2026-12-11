@@ -1,4 +1,4 @@
-import { Check, Download, FolderTree, GitBranch, ListChecks, RefreshCw, Upload, X } from "lucide-react";
+import { Check, Download, Ellipsis, FolderTree, GitBranch, ListChecks, RefreshCw, Upload, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useGitConfirmation } from "./useGitConfirmation";
 import { HoverInfo } from "../ui/HoverInfo";
@@ -34,6 +34,7 @@ import { DiffText } from "./GitDiffViewer";
 import { Checkbox } from "../shadcn/checkbox";
 import { Button } from "../shadcn/button";
 import { Dialog, DialogContent } from "../shadcn/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../shadcn/dropdown-menu";
 import { message } from "../message";
 
 interface Props {
@@ -86,7 +87,6 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
   } | null>(null);
   const [selectedTargets, setSelectedTargets] = useState<Record<string, boolean>>({});
   const [batchDialog, setBatchDialog] = useState<{
-    mode: "commit" | "commit-push" | "step";
     targets: ProjectRow[];
   } | null>(null);
 
@@ -108,7 +108,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
     }));
   };
 
-  const openBatchDialog = (mode: "commit" | "commit-push" | "step", rows: ProjectRow[]) => {
+  const openBatchDialog = (rows: ProjectRow[]) => {
     const unique = uniqueProjectRows(rows);
     if (unique.length === 0) {
       setOperationError(t("git.projectsPanel.errors.noProjectTargetsSelected"));
@@ -116,7 +116,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
     }
     setOperationError(null);
     setOperationResult(null);
-    setBatchDialog({ mode, targets: unique });
+    setBatchDialog({ targets: unique });
   };
 
   const refreshAll = async () => {
@@ -324,13 +324,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
           )}
         </div>
         <div className="flex items-center gap-1">
-          <GitIconAction label={t("git.projectsPanel.commitSelected")} disabled={loading || busyGroup !== null || selectedRows.length === 0} onClick={() => openBatchDialog("commit", selectedRows)}>
-            <Check aria-hidden size={15} />
-          </GitIconAction>
-          <GitIconAction label={t("git.projectsPanel.commitAndPushSelected")} disabled={loading || busyGroup !== null || selectedRows.length === 0} onClick={() => openBatchDialog("commit-push", selectedRows)}>
-            <Upload aria-hidden size={15} />
-          </GitIconAction>
-          <GitIconAction label={t("git.projectsPanel.handleIndividually")} disabled={loading || busyGroup !== null || selectedRows.length === 0} onClick={() => openBatchDialog("step", selectedRows)}>
+          <GitIconAction label={t("git.projectsPanel.manageCommits")} disabled={loading || busyGroup !== null || selectedRows.length === 0} onClick={() => openBatchDialog(selectedRows)}>
             <ListChecks aria-hidden size={15} />
           </GitIconAction>
           <GitIconAction label={busyGroup === "fetch-all" ? t("git.projectsPanel.fetchingAll") : t("git.projectsPanel.fetchAll")} disabled={loading || busyGroup !== null} onClick={() => void fetchAll()}>
@@ -358,7 +352,6 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
                 className="max-h-[90vh] max-w-5xl overflow-hidden p-0"
               >
                 <BatchCommitPanel
-                  mode={batchDialog.mode}
                   targets={batchDialog.targets}
                   onClose={() => setBatchDialog(null)}
                   onDone={async () => {
@@ -412,21 +405,31 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
                           </span>
                         </div>
                         <div className="flex items-center gap-1">
-                          <GitIconAction label={t("git.projectsPanel.commit")} disabled={busyGroup !== null} onClick={() => openBatchDialog("commit", branch.rows)}>
-                            <Check aria-hidden size={15} />
-                          </GitIconAction>
-                          <GitIconAction label={t("git.projectsPanel.commitAndPush")} disabled={busyGroup !== null} onClick={() => openBatchDialog("commit-push", branch.rows)}>
-                            <Upload aria-hidden size={15} />
-                          </GitIconAction>
-                          <GitIconAction label={t("git.projectsPanel.handleIndividually")} disabled={busyGroup !== null} onClick={() => openBatchDialog("step", branch.rows)}>
-                            <ListChecks aria-hidden size={15} />
-                          </GitIconAction>
-                          <GitIconAction label={busyGroup === `update:${branch.key}` ? t("git.projectsPanel.updating") : t("git.projectsPanel.update")} disabled={busyGroup !== null} onClick={() => void updateBranchGroup(branch)}>
-                            <Download aria-hidden size={15} />
-                          </GitIconAction>
-                          <GitIconAction label={busyGroup === branch.key ? t("git.projectsPanel.pushing") : t("git.projectsPanel.push")} disabled={busyGroup !== null} onClick={() => void pushBranchGroup(branch)}>
-                            <Upload aria-hidden size={15} />
-                          </GitIconAction>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 shrink-0 text-text-secondary hover:bg-black/10 hover:text-text-base"
+                                aria-label={t("git.projectsPanel.branchActions")}
+                                disabled={busyGroup !== null}
+                              >
+                                <Ellipsis aria-hidden size={16} />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem onSelect={() => openBatchDialog(branch.rows)}>
+                                {t("git.projectsPanel.manageCommits")}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => void updateBranchGroup(branch)}>
+                                {busyGroup === `update:${branch.key}` ? t("git.projectsPanel.updating") : t("git.projectsPanel.update")}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => void pushBranchGroup(branch)}>
+                                {busyGroup === branch.key ? t("git.projectsPanel.pushing") : t("git.projectsPanel.push")}
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </div>
                       </div>
                       <div className="divide-y divide-border-theme">
@@ -697,12 +700,10 @@ function CompareCommitColumn({
 }
 
 function BatchCommitPanel({
-  mode,
   targets,
   onClose,
   onDone,
 }: {
-  mode: "commit" | "commit-push" | "step";
   targets: ProjectRow[];
   onClose: () => void;
   onDone: () => Promise<void> | void;
@@ -821,13 +822,12 @@ function BatchCommitPanel({
     return pushAfterCommit ? pushCommittedResults(committed) : committed;
   };
 
-  const run = async () => {
+  const run = async (pushAfterCommit: boolean) => {
     const trimmed = message.trim();
     if (!trimmed) {
       setError(t("git.commitMessageRequired"));
       return;
     }
-    const pushAfterCommit = mode === "commit-push";
     if (pushAfterCommit) {
       const ok = await confirmation.confirm(t("git.projectsPanel.confirm.commitThenPushRiskScan", { count: targets.length }));
       if (!ok) return;
@@ -895,11 +895,7 @@ function BatchCommitPanel({
       <div className="flex items-center justify-between border-b border-border-theme px-3 py-2">
         <div>
           <div className="text-[13px] font-medium text-text-base">
-            {mode === "step"
-              ? t("git.projectsPanel.handleIndividually")
-              : mode === "commit-push"
-                ? t("git.projectsPanel.batchCommitAndPush")
-                : t("git.projectsPanel.batchCommit")}
+            {t("git.projectsPanel.manageCommits")}
           </div>
           <div className="text-[11px] text-text-secondary">
             {t("git.projectsPanel.batchSummary", { projects: targets.length, files: changedCount })}
@@ -941,21 +937,24 @@ function BatchCommitPanel({
             <Message tone="warn">{t("git.projectsPanel.blockedProjectsCount", { count: blockedCount })}</Message>
           )}
           <div className="mt-3 flex items-center gap-2">
-            {mode !== "step" && (
-              <button
-                type="button"
-                disabled={busy || loading || !message.trim()}
-                onClick={run}
-                className="inline-flex h-9 items-center rounded-md bg-text-base px-3 text-[12px] font-medium text-white hover:bg-primary disabled:cursor-not-allowed disabled:bg-gray-300"
-              >
-                {mode === "commit-push" ? <Upload aria-hidden size={14} className="mr-1.5" /> : <Check aria-hidden size={14} className="mr-1.5" />}
-                {busy
-                  ? t("git.projectsPanel.running")
-                  : mode === "commit-push"
-                    ? t("git.projectsPanel.commitAndPush")
-                    : t("git.projectsPanel.commit")}
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={busy || loading || !message.trim()}
+              onClick={() => void run(false)}
+              className="inline-flex h-9 items-center rounded-md bg-text-base px-3 text-[12px] font-medium text-white hover:bg-primary disabled:cursor-not-allowed disabled:bg-gray-300"
+            >
+              <Check aria-hidden size={14} className="mr-1.5" />
+              {busy ? t("git.projectsPanel.running") : t("git.projectsPanel.commit")}
+            </button>
+            <button
+              type="button"
+              disabled={busy || loading || !message.trim()}
+              onClick={() => void run(true)}
+              className="inline-flex h-9 items-center rounded-md border border-border-theme px-3 text-[12px] font-medium text-text-base hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Upload aria-hidden size={14} className="mr-1.5" />
+              {busy ? t("git.projectsPanel.running") : t("git.projectsPanel.commitAndPush")}
+            </button>
             <button
               type="button"
               disabled={busy || loading}
@@ -1004,8 +1003,7 @@ function BatchCommitPanel({
                     className="mt-2 h-8 w-full rounded-md border border-border-theme px-2 text-[12px] outline-none focus:border-text-secondary"
                     placeholder={t("git.projectsPanel.singleProjectCommitNote")}
                   />
-                  {mode === "step" && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
+                  <div className="mt-2 flex flex-wrap gap-1.5">
                       <button
                         type="button"
                         disabled={busy || loading || !message.trim()}
@@ -1022,8 +1020,7 @@ function BatchCommitPanel({
                       >
                         {t("git.projectsPanel.commitAndPush")}
                       </button>
-                    </div>
-                  )}
+                  </div>
                 </div>
               ))
             )}

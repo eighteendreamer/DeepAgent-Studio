@@ -29,7 +29,7 @@ test('Git project actions use compact icon buttons with accessible hover hints',
   assert.match(panel, /function GitIconAction\(/);
   assert.match(panel, /<HoverInfo content=\{label\}>\s*<Button/);
   assert.match(panel, /aria-label=\{label\}/);
-  assert.equal((panel.match(/<GitIconAction label=/g) ?? []).length, 10);
+  assert.equal((panel.match(/<GitIconAction label=/g) ?? []).length, 3);
   assert.doesNotMatch(panel, /git\.projectsPanel\.(commitSelected|commitAndPushSelected|handleIndividually|fetchAll|refresh|commitAndPush|updating|update|pushing|push)\}\s*<\/button>/);
 });
 
@@ -66,8 +66,21 @@ test('branch push and update failures use message toasts without inserting list 
 
 test('Git batch commit and push flows open in a centered responsive dialog', () => {
   const panel = read('components/git/GitProjectsPanel.tsx');
+  const zh = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/locales/zh.json'), 'utf8'));
+  const en = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/locales/en.json'), 'utf8'));
   assert.match(panel, /<Dialog open onOpenChange=\{open => \{ if \(!open\) setBatchDialog\(null\); \}\}>/);
   assert.match(panel, /<DialogContent[\s\S]*?className="max-h-\[90vh\] max-w-5xl overflow-hidden p-0"/);
-  assert.match(panel, /mode: "commit" \| "commit-push" \| "step"/);
+  assert.match(panel, /onClick=\{\(\) => void run\(false\)\}/);
+  assert.match(panel, /onClick=\{\(\) => void run\(true\)\}/);
+  assert.match(panel, /runSingle\(item\.project_path, false\)/);
+  assert.match(panel, /runSingle\(item\.project_path, true\)/);
+  assert.match(panel, /<DropdownMenuTrigger asChild>[\s\S]*aria-label=\{t\("git\.projectsPanel\.branchActions"\)\}/);
+  assert.match(panel, /<DropdownMenuItem onSelect=\{\(\) => openBatchDialog\(branch\.rows\)\}>/);
+  assert.match(panel, /<DropdownMenuItem onSelect=\{\(\) => void updateBranchGroup\(branch\)\}>/);
+  assert.match(panel, /<DropdownMenuItem onSelect=\{\(\) => void pushBranchGroup\(branch\)\}>/);
+  assert.equal(zh.git.projectsPanel.manageCommits, '提交变更');
+  assert.equal(en.git.projectsPanel.manageCommits, 'Commit changes');
+  assert.equal(zh.git.projectsPanel.branchActions, '分支操作');
+  assert.equal(en.git.projectsPanel.branchActions, 'Branch actions');
   assert.match(panel, /max-h-\[50vh\] overflow-y-auto lg:max-h-\[calc\(90vh-120px\)\]/);
 });
