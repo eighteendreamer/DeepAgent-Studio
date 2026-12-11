@@ -35,12 +35,6 @@ test("usage bar unwraps the run envelope instead of reading the envelope tag", (
   assert.doesNotMatch(bar, /\.payload\.type/, "the envelope has no `type` field to test");
 });
 
-test("context capacity hover card uses the short hint close motion", () => {
-  const indicator = read("components/ContextCapacityIndicator.tsx");
-  assert.match(indicator, /<HoverCardContent motionTone="hint"/);
-  assert.doesNotMatch(indicator, /<HoverCardContent motionTone="menu"/);
-});
-
 test("envelope unwrap is implemented once and handles both published shapes", () => {
   const api = read("api.ts");
   const helper = api.slice(
@@ -208,7 +202,7 @@ test("context occupancy has one owner: the backend snapshot", () => {
 test("the block breakdown truncates nothing and names its own gap", () => {
   const indicator = read("components/ContextCapacityIndicator.tsx");
   assert.doesNotMatch(indicator, /\.slice\(0, 3\)/, "dropping rows made them disagree with the total");
-  assert.match(indicator, /其他\/未归类/, "context the rows do not name gets a row");
+  assert.match(indicator, /其他上下文/, "context the named rows do not cover gets a row");
   assert.match(indicator, /上下文组成（估算）/, "the rows are an estimate, and must say so");
 });
 

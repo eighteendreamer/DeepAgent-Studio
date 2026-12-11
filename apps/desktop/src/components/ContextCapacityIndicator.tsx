@@ -2,7 +2,7 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from "./shadcn/hover-ca
 import { useMemo, useState, useEffect, useRef } from "react";
 import { CircularProgressbar, buildStyles } from "react-circular-progressbar";
 import { Button } from "./shadcn/button";
-import type { ContextUsageSnapshot } from "../types";
+import type { ContextBlockKind, ContextUsageSnapshot } from "../types";
 import { formatTokens } from "./chat-timeline/format";
 import { MOTION } from "./ui/motion";
 
@@ -29,6 +29,15 @@ function capacityTone(ratio: number, isEmptySession: boolean): string {
   if (ratio >= 0.8) return "#d99015";
   return "var(--theme-text-secondary, #6b7280)";
 }
+
+const CONTEXT_PARTS: Array<{ kind: ContextBlockKind | "other"; name: string; color: string }> = [
+  { kind: "tool_result_refs", name: "工具结果", color: "#d99b35" },
+  { kind: "tool_schemas", name: "工具定义", color: "#587ee8" },
+  { kind: "stable_prefix", name: "稳定系统提示", color: "#20a783" },
+  { kind: "recent_conversation", name: "最近对话", color: "#d66a88" },
+  { kind: "dynamic_runtime", name: "动态环境", color: "#9676cb" },
+  { kind: "other", name: "其他上下文", color: "#9da3ad" },
+];
 
 /** Projected next request; legacy snapshots retain their original fallback. */
 export function contextOccupancyTokens(snapshot: ContextUsageSnapshot): number {
@@ -61,18 +70,20 @@ export function ContextCapacityIndicator({
     : Math.max(0, Math.min(1, usedTokens / contextWindow));
   const percent = Math.round(ratio * 100);
   const stroke = capacityTone(ratio, isEmptySession);
-  const blocks = useMemo(
-    () => [...(snapshot?.blocks ?? [])].sort((a, b) => b.tokens - a.tokens),
-    [snapshot?.blocks],
-  );
-  // Legacy snapshots may lack a complete block partition.
-  const unattributed = snapshot
-    ? Math.max(
-        0,
-        contextOccupancyTokens(snapshot) -
-          blocks.reduce((sum, block) => sum + block.tokens, 0),
-      )
-    : 0;
+  const blocks = snapshot?.blocks ?? [];
+  const contextParts = useMemo(() => {
+    const totals = new Map(CONTEXT_PARTS.map((part) => [part.kind, 0]));
+    for (const block of blocks) {
+      const kind = CONTEXT_PARTS.some((part) => part.kind === block.kind)
+        ? block.kind
+        : "other";
+      totals.set(kind, (totals.get(kind) ?? 0) + block.tokens);
+    }
+    const namedTokens = Array.from(totals.values()).reduce((sum, value) => sum + value, 0);
+    const remainder = Math.max(0, usedTokens - namedTokens);
+    totals.set("other", (totals.get("other") ?? 0) + remainder);
+    return CONTEXT_PARTS.map((part) => ({ ...part, tokens: totals.get(part.kind) ?? 0 }));
+  }, [blocks, usedTokens]);
   const cacheTotal = (snapshot?.cache_hit_tokens ?? 0) + (snapshot?.cache_miss_tokens ?? 0);
   const cacheRatio =
     snapshot?.cache_hit_ratio ?? (cacheTotal > 0 ? (snapshot?.cache_hit_tokens ?? 0) / cacheTotal : undefined);
@@ -126,48 +137,64 @@ export function ContextCapacityIndicator({
         </span>
       </Button>} />
 
-      <HoverCardContent motionTone="menu" side="top" align="end" className="w-[240px] px-3.5 py-3">
+      <HoverCardContent motionTone="menu" side="top" align="end" className="w-[211px] px-3 py-2.5">
           <div className="flex items-baseline justify-between gap-2">
-            <span className="font-semibold">预计下一次请求</span>
+            <span className="text-[12px] font-semibold">预计下一次请求</span>
             <span className="text-[18px] font-semibold leading-none">{percent}%</span>
           </div>
-          <div className="mt-1.5 text-[13px] text-text-secondary">
+          <div className="mt-1 text-[12px] text-text-secondary">
             {hasWindow
               ? `${formatTokens(usedTokens)} / ${formatTokens(contextWindow)}`
               : formatTokens(usedTokens)}
           </div>
 
           {snapshot?.last_request_prompt_tokens != null && (
-            <div className="mt-1.5 flex justify-between gap-2 text-[12px] text-text-secondary">
+            <div className="mt-1 flex justify-between gap-2 text-[11px] text-text-secondary">
               <span>上一次请求</span><span>{formatTokens(snapshot.last_request_prompt_tokens)}</span>
             </div>
           )}
           {!!snapshot?.compaction_threshold && (
-            <div className="mt-1.5 flex justify-between gap-2 text-[12px] text-text-secondary">
+            <div className="mt-1 flex justify-between gap-2 text-[11px] text-text-secondary">
               <span>自动压缩阈值</span><span>{formatTokens(snapshot.compaction_threshold)}</span>
             </div>
           )}
 
-          {blocks.length > 0 && (
-            <div className="mt-2 space-y-1.5 border-t border-border-theme pt-2">
-              <div className="text-[11px] text-text-tertiary">上下文组成（估算）</div>
-              {blocks.map((block) => (
-                <div key={`${block.kind}-${block.source}`} className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate text-text-secondary">{block.name}</span>
-                  <span className="shrink-0 font-medium">{formatTokens(block.tokens)}</span>
-                </div>
-              ))}
-              {unattributed > 0 && (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate text-text-secondary">其他/未归类</span>
-                  <span className="shrink-0 font-medium">{formatTokens(unattributed)}</span>
-                </div>
-              )}
+          {(blocks.length > 0 || usedTokens > 0) && (
+            <div className="mt-2 border-t border-border-theme pt-2">
+              <div className="text-[10px] text-text-tertiary">上下文组成（估算）</div>
+              <div
+                className="mt-2 flex h-2 gap-0.5 overflow-hidden rounded-full bg-ui-tint"
+                role="img"
+                aria-label="上下文组成比例"
+              >
+                {contextParts.map((part) => part.tokens > 0 && (
+                  <span
+                    key={part.kind}
+                    className="min-w-[2px] rounded-full transition-[flex-basis] duration-300 motion-reduce:transition-none"
+                    style={{
+                      backgroundColor: part.color,
+                      flexBasis: `${Math.max(0.5, (part.tokens / Math.max(contextWindow, usedTokens, 1)) * 100)}%`,
+                    }}
+                    aria-hidden="true"
+                  />
+                ))}
+              </div>
+              <div className="mt-2 space-y-1">
+                {contextParts.map((part) => (
+                  <div key={part.kind} className="flex min-w-0 items-center justify-between gap-2 text-[10px] leading-[1.45]">
+                    <span className="flex min-w-0 items-center gap-1.5 text-text-secondary">
+                      <span className="size-1.5 shrink-0 rounded-[2px]" style={{ backgroundColor: part.color }} aria-hidden="true" />
+                      <span className="truncate">{part.name}</span>
+                    </span>
+                    <span className="shrink-0 font-medium tabular-nums">{formatTokens(part.tokens)}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
           {(cacheRatio != null || snapshot?.cache_hit_tokens) && (
-            <div className="mt-2 flex items-center justify-between border-t border-border-theme pt-2 text-text-secondary">
+            <div className="mt-2 flex items-center justify-between border-t border-border-theme pt-2 text-[11px] text-text-secondary">
               <span>上次缓存命中</span>
               <span className="font-medium text-text-base">
                 {cacheRatio == null ? formatTokens(snapshot?.cache_hit_tokens ?? 0) : `${Math.round(cacheRatio * 100)}%`}

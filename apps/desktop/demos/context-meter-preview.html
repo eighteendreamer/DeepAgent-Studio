@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>上下文用量提示预览</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: Inter, "Microsoft YaHei UI", "Segoe UI", sans-serif;
+        color: #25262a;
+        background: #e9edf3;
+        font-synthesis: none;
+        text-rendering: optimizeLegibility;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        min-width: 360px;
+        min-height: 100vh;
+        margin: 0;
+        overflow: hidden;
+        background:
+          radial-gradient(ellipse at 50% 5%, rgba(255,255,255,.86), transparent 46%),
+          linear-gradient(145deg, #e8edf4 0%, #d9e0ea 50%, #eef0f3 100%);
+      }
+
+      .workspace {
+        position: relative;
+        display: grid;
+        min-height: 100vh;
+        place-items: center;
+        padding: 32px;
+      }
+
+      .preview-toggle {
+        position: absolute;
+        top: 20px;
+        right: 22px;
+        z-index: 5;
+        min-height: 34px;
+        padding: 0 12px;
+        border: 1px solid rgba(36,40,48,.1);
+        border-radius: 999px;
+        color: #454851;
+        background: rgba(255,255,255,.74);
+        box-shadow: 0 4px 12px rgba(44,53,70,.06);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+        backdrop-filter: blur(14px);
+      }
+
+      .preview-toggle:hover { background: #fff; }
+      .preview-toggle:focus-visible { outline: 2px solid #7d88a0; outline-offset: 2px; }
+
+      .conversation {
+        display: flex;
+        width: min(920px, 100%);
+        min-height: min(560px, calc(100vh - 64px));
+        flex-direction: column;
+        justify-content: flex-end;
+      }
+
+      .prompt-title {
+        margin: 0 0 38px;
+        color: #26272b;
+        font-size: clamp(22px, 3vw, 30px);
+        font-weight: 600;
+        letter-spacing: -.04em;
+        text-align: center;
+      }
+
+      .composer {
+        position: relative;
+        min-height: 148px;
+        padding: 20px 20px 14px;
+        border: 1px solid rgba(255,255,255,.72);
+        border-radius: 24px;
+        background: rgba(255,255,255,.64);
+        box-shadow: 0 16px 42px rgba(44,53,70,.08), inset 0 1px rgba(255,255,255,.8);
+        backdrop-filter: blur(24px);
+      }
+
+      .composer-placeholder {
+        color: #858890;
+        font-size: 15px;
+      }
+
+      .composer-actions {
+        position: absolute;
+        right: 14px;
+        bottom: 12px;
+        left: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .composer-left, .composer-right { display: flex; align-items: center; gap: 10px; }
+
+      .add-button, .send-button {
+        display: grid;
+        width: 38px;
+        height: 38px;
+        place-items: center;
+        border: 0;
+        border-radius: 50%;
+        color: #53555d;
+        background: rgba(41,43,49,.055);
+        font-size: 22px;
+      }
+
+      .permission {
+        display: inline-flex;
+        height: 36px;
+        align-items: center;
+        gap: 7px;
+        padding: 0 13px;
+        border: 0;
+        border-radius: 999px;
+        color: #d9570b;
+        background: rgba(239,112,38,.12);
+        font-size: 12px;
+        font-weight: 550;
+      }
+
+      .capacity-anchor { position: relative; display: grid; width: 38px; height: 38px; place-items: center; }
+
+      .capacity-trigger {
+        display: grid;
+        width: 34px;
+        height: 34px;
+        place-items: center;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        cursor: pointer;
+      }
+
+      .capacity-ring { width: 24px; height: 24px; overflow: visible; transform: rotate(-90deg); }
+      .ring-track { fill: none; stroke: rgba(95,102,114,.17); stroke-width: 2.2; }
+      .ring-value { fill: none; stroke: #687489; stroke-width: 2.2; stroke-linecap: round; transition: stroke-dashoffset .32s ease, stroke .2s ease; }
+      .capacity-anchor[data-tone="warn"] .ring-value { stroke: #d08a1d; }
+      .capacity-anchor[data-tone="danger"] .ring-value { stroke: #d64b45; }
+      .capacity-trigger:hover { background: rgba(41,43,49,.055); }
+      .capacity-trigger:focus-visible { outline: 2px solid #7d88a0; outline-offset: 2px; }
+
+      .usage-card {
+        position: absolute;
+        z-index: 4;
+        right: 50%;
+        bottom: calc(100% + 11px);
+        width: min(211px, calc(100vw - 32px));
+        padding: 13px 12px 11px;
+        border: 1px solid rgba(28,31,38,.07);
+        border-radius: 18px;
+        background: rgba(255,255,255,.96);
+        box-shadow: 0 10px 34px rgba(30,36,48,.15), 0 1px 2px rgba(30,36,48,.06);
+        opacity: 0;
+        pointer-events: none;
+        transform: translate(50%, 7px) scale(.985);
+        transform-origin: 84% 100%;
+        transition: opacity 130ms ease, transform 170ms cubic-bezier(.2,.8,.2,1), visibility 130ms;
+        visibility: hidden;
+      }
+
+      .capacity-anchor[data-open="true"] .usage-card,
+      .capacity-anchor:focus-within .usage-card {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translate(50%, 0) scale(1);
+        visibility: visible;
+      }
+
+      .card-heading, .summary-line, .detail-line, .cache-line {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 14px;
+      }
+
+      .card-heading { margin-bottom: 3px; font-size: 11px; font-weight: 650; }
+      .percent { font-size: 18px; font-weight: 650; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+      .token-total { margin-bottom: 9px; color: #757981; font-size: 11px; font-variant-numeric: tabular-nums; }
+      .summary-line, .detail-line, .cache-line { color: #777b83; font-size: 10px; line-height: 1.6; }
+      .summary-line strong, .detail-line strong, .cache-line strong { color: #34363b; font-weight: 550; font-variant-numeric: tabular-nums; }
+
+      .live-status {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: #858991;
+        font-size: 10px;
+        font-weight: 450;
+      }
+
+      .live-dot { width: 6px; height: 6px; border-radius: 50%; background: #29a77b; box-shadow: 0 0 0 3px rgba(41,167,123,.1); }
+
+      .usage-meter {
+        --bar-radius: 999px;
+        --bar-track: #eceef1;
+        --bar-system: #547ee8;
+        --bar-history: #22a887;
+        --bar-tools: #e4a12a;
+        --bar-other: #d66a88;
+        display: grid;
+        gap: 8px;
+        margin-top: 10px;
+      }
+
+      .meter-track {
+        display: flex;
+        height: 8px;
+        gap: 2px;
+        overflow: hidden;
+        border-radius: var(--bar-radius);
+        background: var(--bar-track);
+      }
+
+      .meter-segment { min-width: 2px; height: 100%; border-radius: inherit; }
+      .meter-segment.system { background: var(--bar-system); }
+      .meter-segment.history { background: var(--bar-history); }
+      .meter-segment.tools { background: var(--bar-tools); }
+      .meter-segment.other { background: var(--bar-other); }
+
+      .meter-legend { display: grid; grid-template-columns: 1fr; gap: 5px; }
+      .legend-item { display: flex; min-width: 0; align-items: center; gap: 6px; color: #727780; font-size: 10px; }
+      .legend-dot { width: 7px; height: 7px; flex: none; border-radius: 3px; }
+      .legend-dot.system { background: var(--bar-system); }
+      .legend-dot.history { background: var(--bar-history); }
+      .legend-dot.tools { background: var(--bar-tools); }
+      .legend-dot.other { background: var(--bar-other); }
+      .legend-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .legend-value { color: #34363b; font-weight: 550; font-variant-numeric: tabular-nums; }
+
+      .cache-line { margin-top: 8px; padding-top: 7px; border-top: 1px solid rgba(31,35,43,.08); }
+      .cache-line strong { color: #16986d; }
+      .composer-footer {
+        display: flex;
+        width: calc(100% - 12px);
+        min-height: 54px;
+        align-items: center;
+        gap: 20px;
+        margin: 10px auto 0;
+        padding: 0 18px;
+        border: 1px solid rgba(255,255,255,.72);
+        border-radius: 18px;
+        background: rgba(255,255,255,.48);
+        color: #52555d;
+        font-size: 13px;
+        backdrop-filter: blur(20px);
+      }
+
+      .footer-item { display: inline-flex; align-items: center; gap: 7px; }
+      .footer-spacer { flex: 1; }
+      .send-button { color: #fff; background: #969ba5; font-size: 18px; }
+
+      @media (max-width: 600px) {
+        .workspace { padding: 16px; }
+        .conversation { min-height: calc(100vh - 32px); }
+        .composer { min-height: 136px; }
+        .usage-card { right: -102px; transform: translate(0, 7px) scale(.985); transform-origin: 84% 100%; }
+        .capacity-anchor[data-open="true"] .usage-card, .capacity-anchor:focus-within .usage-card { transform: translate(0, 0) scale(1); }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="workspace">
+      <button class="preview-toggle" id="preview-toggle" type="button" aria-pressed="false">开始实时刷新</button>
+      <section class="conversation" aria-label="Composer 上下文用量预览">
+        <h1 class="prompt-title">我们应该在 cs 中做些什么？</h1>
+        <div class="composer">
+          <div class="composer-placeholder">尽管问...</div>
+          <div class="composer-actions">
+            <div class="composer-left">
+              <button class="add-button" aria-label="添加内容" type="button">＋</button>
+              <button class="permission" type="button"><span aria-hidden="true">ⓘ</span> 完全访问权限⌄</button>
+            </div>
+            <div class="composer-right">
+              <div class="capacity-anchor" id="capacity" data-open="false" data-pinned="false" data-tone="neutral">
+                <button class="capacity-trigger" id="capacity-trigger" type="button" aria-label="上下文用量 5%" aria-expanded="false">
+                  <svg class="capacity-ring" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle class="ring-track" cx="12" cy="12" r="9.5"></circle>
+                    <circle class="ring-value" id="ring-value" cx="12" cy="12" r="9.5" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="95"></circle>
+                  </svg>
+                </button>
+                <section class="usage-card" id="usage-card" aria-label="上下文用量明细">
+                  <div class="card-heading"><span>预计下一次请求</span><span class="percent" id="percent">5%</span></div>
+                  <div class="token-total" id="token-total">54.6k / 1M</div>
+                  <div class="summary-line"><span>上一次请求</span><strong id="last-request">54.5k</strong></div>
+                  <div class="summary-line"><span>自动压缩阈值</span><strong>818.9k</strong></div>
+                  <div class="usage-meter" aria-label="上下文组成分布">
+                    <div class="meter-track" role="img" aria-label="系统提示、最近对话、工具结果和其他内容的用量">
+                      <span class="meter-segment tools" id="segment-tools"></span>
+                      <span class="meter-segment system" id="segment-system"></span>
+                      <span class="meter-segment history" id="segment-history"></span>
+                      <span class="meter-segment other" id="segment-other"></span>
+                    </div>
+                    <div class="meter-legend">
+                      <div class="legend-item"><span class="legend-dot tools"></span><span class="legend-name">工具结果</span><span class="legend-value" id="value-tools">37.5k</span></div>
+                      <div class="legend-item"><span class="legend-dot system"></span><span class="legend-name">工具定义</span><span class="legend-value" id="value-system">9.3k</span></div>
+                      <div class="legend-item"><span class="legend-dot history"></span><span class="legend-name">稳定系统提示</span><span class="legend-value" id="value-history">3.6k</span></div>
+                      <div class="legend-item"><span class="legend-dot other"></span><span class="legend-name">最近对话</span><span class="legend-value" id="value-other">2.3k</span></div>
+                      <div class="legend-item"><span class="legend-dot" style="background:#9a7bd1"></span><span class="legend-name">动态环境</span><span class="legend-value" id="value-environment">1.8k</span></div>
+                    </div>
+                  </div>
+                  <div class="cache-line"><span>上次缓存命中</span><strong id="cache-hit">97%</strong></div>
+                  <div class="live-status"><span class="live-dot" id="live-dot" aria-hidden="true"></span><span id="refresh-status">演示数据</span><span id="updated-at">等待刷新</span></div>
+                </section>
+              </div>
+              <button class="permission" type="button" style="color:#40434a;background:rgba(41,43,49,.06)">✧ gpt-6.1-sol&nbsp; 最高⌄</button>
+              <button class="send-button" aria-label="发送" type="button">↑</button>
+            </div>
+          </div>
+        </div>
+        <div class="composer-footer">
+          <span class="footer-item">▱&nbsp; cs⌄</span>
+          <span class="footer-item">▣&nbsp; 本地模式⌄</span>
+          <span class="footer-item">⑂&nbsp; master&nbsp; 🟠⌄</span>
+          <span class="footer-spacer"></span>
+          <span class="footer-item">▣&nbsp; 余额 ∞</span>
+        </div>
+      </section>
+    </main>
+    <script>
+      const anchor = document.getElementById("capacity");
+      const trigger = document.getElementById("capacity-trigger");
+      const previewToggle = document.getElementById("preview-toggle");
+      const ring = document.getElementById("ring-value");
+      const percent = document.getElementById("percent");
+      const tokenTotal = document.getElementById("token-total");
+      const context = {
+        limit: 1000000,
+        lastRequest: 54500,
+        cacheHit: 97,
+        parts: {
+          tools: 37500,
+          definitions: 9300,
+          system: 3600,
+          history: 2300,
+          environment: 1800,
+        },
+      };
+      let refreshTimer = null;
+
+      const values = {
+        tools: document.getElementById("value-tools"),
+        definitions: document.getElementById("value-system"),
+        system: document.getElementById("value-history"),
+        history: document.getElementById("value-other"),
+        environment: document.getElementById("value-environment"),
+      };
+
+      const segments = {
+        tools: document.getElementById("segment-tools"),
+        definitions: document.getElementById("segment-system"),
+        system: document.getElementById("segment-history"),
+        history: document.getElementById("segment-other"),
+        environment: document.createElement("span"),
+      };
+      segments.environment.className = "meter-segment";
+      segments.environment.style.background = "#9a7bd1";
+      document.querySelector(".meter-track").append(segments.environment);
+
+      function formatTokens(tokens) {
+        return `${(tokens / 1000).toFixed(1)}k`;
+      }
+
+      function render() {
+        const used = Object.values(context.parts).reduce((sum, value) => sum + value, 0);
+        const ratio = Math.min(1, used / context.limit);
+        const pct = Math.round(ratio * 100);
+        percent.textContent = `${pct}%`;
+        tokenTotal.textContent = `${formatTokens(used)} / 1M`;
+        document.getElementById("last-request").textContent = formatTokens(context.lastRequest);
+        document.getElementById("cache-hit").textContent = `${context.cacheHit}%`;
+        for (const [key, value] of Object.entries(context.parts)) {
+          values[key].textContent = formatTokens(value);
+          segments[key].style.width = `${(value / context.limit) * 100}%`;
+        }
+        document.getElementById("updated-at").textContent = `更新于 ${new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+        ring.style.strokeDashoffset = String(100 - Math.max(ratio * 100, 0.01));
+        trigger.setAttribute("aria-label", `上下文用量 ${pct}%`);
+        anchor.dataset.tone = ratio >= .95 ? "danger" : ratio >= .8 ? "warn" : "neutral";
+      }
+
+      function refreshSampleData() {
+        context.parts.environment += 150;
+        context.parts.history += 250;
+        context.parts.tools += 350;
+        context.lastRequest = Object.values(context.parts).reduce((sum, value) => sum + value, 0);
+        context.cacheHit = Math.max(90, context.cacheHit - 1);
+        render();
+      }
+
+      function setOpen(open) {
+        const visible = open || anchor.dataset.pinned === "true";
+        anchor.dataset.open = String(visible);
+        trigger.setAttribute("aria-expanded", String(visible));
+      }
+
+      previewToggle.addEventListener("click", () => {
+        const running = refreshTimer !== null;
+        anchor.dataset.pinned = "true";
+        setOpen(true);
+        previewToggle.setAttribute("aria-pressed", String(!running));
+        if (running) {
+          window.clearInterval(refreshTimer);
+          refreshTimer = null;
+          previewToggle.textContent = "继续实时刷新";
+          document.getElementById("refresh-status").textContent = "刷新已暂停";
+          document.getElementById("live-dot").style.background = "#a2a5ab";
+          return;
+        }
+
+        previewToggle.textContent = "暂停实时刷新";
+        document.getElementById("refresh-status").textContent = "实时更新中";
+        document.getElementById("live-dot").style.background = "#29a77b";
+        refreshSampleData();
+        refreshTimer = window.setInterval(refreshSampleData, 500);
+      });
+
+      anchor.addEventListener("pointerenter", () => setOpen(true));
+      anchor.addEventListener("pointerleave", () => setOpen(false));
+      trigger.addEventListener("focus", () => setOpen(true));
+      anchor.addEventListener("focusout", event => {
+        if (!anchor.contains(event.relatedTarget)) setOpen(false);
+      });
+      trigger.addEventListener("click", () => setOpen(anchor.dataset.open !== "true"));
+      window.addEventListener("keydown", event => {
+        if (event.key === "Escape") setOpen(false);
+      });
+      render();
+
+      // 按钮启动演示刷新，接入应用后由运行时上下文快照替换这组演示数据。
+    </script>
+  </body>
+</html>

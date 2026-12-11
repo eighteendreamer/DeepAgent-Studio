@@ -1732,6 +1732,15 @@ impl ModelAgent {
         self.publish_measured_context_usage(key, surface);
     }
 
+    async fn publish_current_context_usage(&mut self) {
+        if self.context_snapshot.is_none() {
+            return;
+        }
+        let request = self.context_request();
+        let (key, surface) = self.measure_request_async(&request).await;
+        self.publish_measured_context_usage(key, surface);
+    }
+
     fn publish_measured_context_usage(
         &mut self,
         key: u64,
@@ -2909,6 +2918,12 @@ impl ModelAgent {
         if let Err(error) = self.retire_stale_tool_results(60, "tool_result_retention", true) {
             tracing::warn!(%error, "result retirement was not persisted; retaining original context");
         }
+        if !last.is_empty() {
+            // Tool observations change the model-visible surface as soon as
+            // they are committed. Publish that snapshot before background
+            // preparation so the UI never waits for the next provider call.
+            self.publish_current_context_usage().await;
+        }
 
         // Gather the completed Surface mutations and pending reminders before
         // request projection. Every attempt below runs the shared pressure
@@ -3493,8 +3508,7 @@ impl ModelAgent {
         // No tool dispatch is pending. Keep the session's final occupancy
         // current, including the answer, without blocking the executor.
         if self.context_snapshot.is_some() {
-            let (key, surface) = self.measure_request_async(&self.context_request()).await;
-            self.publish_measured_context_usage(key, surface);
+            self.publish_current_context_usage().await;
         }
 
         match response.finish_reason {
