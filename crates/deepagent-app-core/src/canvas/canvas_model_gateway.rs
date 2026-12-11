@@ -685,7 +685,8 @@ pub struct CanvasModelGateway {
     http: reqwest::Client,
     /// Where generated media is stored. Without it, image calls have nowhere to
     /// put their bytes, so they fail instead of emitting inline base64.
-    artifacts: Option<std::sync::Arc<crate::canvas::canvas_artifact_service::CanvasArtifactService>>,
+    artifacts:
+        Option<std::sync::Arc<crate::canvas::canvas_artifact_service::CanvasArtifactService>>,
     document_inputs: Arc<crate::canvas::canvas_documents::DocumentInputs>,
     /// Immutable namespace captured at workflow admission, never active-project state.
     workspace_id: Option<String>,
@@ -1275,48 +1276,49 @@ impl CanvasModelGateway {
                 "speech_transcribe requires one audio artifact".to_string(),
             ));
         }
-        let (bytes, mime) =
-            if let Some(id) = crate::canvas::canvas_artifact_service::artifact_id_from_uri(&reference) {
-                let store = self
-                    .artifact_store("read an audio input")
-                    .map_err(|e| CanvasError::new(CanvasErrorCode::InvalidInput, e.to_string()))?;
-                let record = store
-                    .record(id, workspace_id)
-                    .map_err(|e| CanvasError::new(CanvasErrorCode::InvalidInput, e.to_string()))?
-                    .ok_or_else(|| {
-                        CanvasError::new(
-                            CanvasErrorCode::InvalidInput,
-                            format!("audio artifact `{id}` is missing from the store"),
-                        )
-                    })?;
-                let bytes = store
-                    .read_bytes(id, workspace_id)
-                    .map_err(|e| CanvasError::new(CanvasErrorCode::InvalidInput, e.to_string()))?
-                    .ok_or_else(|| {
-                        CanvasError::new(
-                            CanvasErrorCode::InvalidInput,
-                            format!("audio artifact `{id}` has no stored bytes"),
-                        )
-                    })?;
-                let mime = record.media_type.unwrap_or_else(|| "audio/wav".to_string());
-                (bytes, mime)
-            } else if let Some((head, payload)) = reference.split_once(";base64,") {
-                use base64::Engine as _;
-                let bytes = base64::engine::general_purpose::STANDARD
-                    .decode(payload.trim())
-                    .map_err(|e| {
-                        CanvasError::new(
-                            CanvasErrorCode::InvalidInput,
-                            format!("decode inline audio: {e}"),
-                        )
-                    })?;
-                let mime = head.strip_prefix("data:").unwrap_or(head).to_string();
-                (bytes, mime)
-            } else {
-                return Err(CanvasError::invalid(
+        let (bytes, mime) = if let Some(id) =
+            crate::canvas::canvas_artifact_service::artifact_id_from_uri(&reference)
+        {
+            let store = self
+                .artifact_store("read an audio input")
+                .map_err(|e| CanvasError::new(CanvasErrorCode::InvalidInput, e.to_string()))?;
+            let record = store
+                .record(id, workspace_id)
+                .map_err(|e| CanvasError::new(CanvasErrorCode::InvalidInput, e.to_string()))?
+                .ok_or_else(|| {
+                    CanvasError::new(
+                        CanvasErrorCode::InvalidInput,
+                        format!("audio artifact `{id}` is missing from the store"),
+                    )
+                })?;
+            let bytes = store
+                .read_bytes(id, workspace_id)
+                .map_err(|e| CanvasError::new(CanvasErrorCode::InvalidInput, e.to_string()))?
+                .ok_or_else(|| {
+                    CanvasError::new(
+                        CanvasErrorCode::InvalidInput,
+                        format!("audio artifact `{id}` has no stored bytes"),
+                    )
+                })?;
+            let mime = record.media_type.unwrap_or_else(|| "audio/wav".to_string());
+            (bytes, mime)
+        } else if let Some((head, payload)) = reference.split_once(";base64,") {
+            use base64::Engine as _;
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(payload.trim())
+                .map_err(|e| {
+                    CanvasError::new(
+                        CanvasErrorCode::InvalidInput,
+                        format!("decode inline audio: {e}"),
+                    )
+                })?;
+            let mime = head.strip_prefix("data:").unwrap_or(head).to_string();
+            (bytes, mime)
+        } else {
+            return Err(CanvasError::invalid(
                 "NetworkDenied: remote audio requires the approved workflow artifact tool pipeline",
             ));
-            };
+        };
         if bytes.is_empty() {
             return Err(CanvasError::new(
                 CanvasErrorCode::MissingReferenceInput,
@@ -3952,7 +3954,9 @@ impl CanvasModelBridge for CanvasModelGateway {
             .iter()
             .map(|reference| {
                 let trimmed = reference.trim();
-                if let Some(id) = crate::canvas::canvas_artifact_service::artifact_id_from_uri(trimmed) {
+                if let Some(id) =
+                    crate::canvas::canvas_artifact_service::artifact_id_from_uri(trimmed)
+                {
                     let kind = self
                         .artifact_store("inspect an input reference")?
                         .record(id, self.workspace_id.as_deref())?
@@ -4178,8 +4182,11 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let db = Arc::new(Database::open_in_memory().unwrap());
         let artifacts = Arc::new(
-            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(root.path(), db.clone())
-                .unwrap(),
+            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(
+                root.path(),
+                db.clone(),
+            )
+            .unwrap(),
         );
         let providers = Arc::new(CanvasProviderService::new(
             db,
@@ -4265,8 +4272,11 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let db = Arc::new(Database::open_in_memory().unwrap());
         let artifacts = Arc::new(
-            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(root.path(), db.clone())
-                .unwrap(),
+            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(
+                root.path(),
+                db.clone(),
+            )
+            .unwrap(),
         );
         let providers = Arc::new(CanvasProviderService::new(
             db,
@@ -6030,8 +6040,11 @@ mod tests {
             std::process::id()
         ));
         let artifacts = Arc::new(
-            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(&artifact_root, db.clone())
-                .expect("artifact service"),
+            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(
+                &artifact_root,
+                db.clone(),
+            )
+            .expect("artifact service"),
         );
         let providers = Arc::new(CanvasProviderService::new(
             db,
@@ -6385,8 +6398,11 @@ mod tests {
         let artifact_root =
             std::env::temp_dir().join(format!("deepagent-gateway-audio-{}", std::process::id()));
         let artifacts = Arc::new(
-            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(&artifact_root, db.clone())
-                .expect("artifact service"),
+            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(
+                &artifact_root,
+                db.clone(),
+            )
+            .expect("artifact service"),
         );
         let providers = Arc::new(CanvasProviderService::new(
             db,
@@ -6568,8 +6584,11 @@ mod tests {
         let artifact_root =
             std::env::temp_dir().join(format!("deepagent-gateway-video-{}", std::process::id()));
         let artifacts = Arc::new(
-            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(&artifact_root, db.clone())
-                .expect("artifact service"),
+            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(
+                &artifact_root,
+                db.clone(),
+            )
+            .expect("artifact service"),
         );
         let providers = Arc::new(CanvasProviderService::new(
             db,
@@ -6734,8 +6753,9 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&root);
         let db = Arc::new(Database::open_in_memory().expect("db"));
-        let artifacts = crate::canvas::canvas_artifact_service::CanvasArtifactService::new(&root, db)
-            .expect("artifact service");
+        let artifacts =
+            crate::canvas::canvas_artifact_service::CanvasArtifactService::new(&root, db)
+                .expect("artifact service");
         let runtime = tokio::runtime::Runtime::new().expect("runtime");
         let stored = runtime
             .block_on(fetch_video_artifact(
