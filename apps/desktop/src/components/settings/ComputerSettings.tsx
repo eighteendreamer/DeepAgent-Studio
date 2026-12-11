@@ -168,6 +168,6 @@ export function ComputerSettings() {
       <p role="status" className="text-sm text-text-secondary">{status?.active_runs.length ? `${text("activeRuns")} ${status.active_runs.length}` : text("noControl")}</p>
       <Button variant="destructive" size="sm" onClick={() => void act(() => computerRevoke())}><Square className="h-3 w-3" />{text("stopAll")}</Button>
     </div>
-    {approval && <ApprovalDialog request={approval} onApprove={() => void answer(true)} onReject={() => void answer(false)} />}
+    {approval && <ApprovalDialog presentation="modal" request={approval} onApprove={() => void answer(true)} onReject={() => void answer(false)} />}
   </div>;
 }

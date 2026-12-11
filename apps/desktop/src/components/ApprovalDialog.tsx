@@ -3,6 +3,14 @@ import { useTranslation } from "react-i18next";
 import type { ApprovalRequest } from "../types";
 import { Button } from "./shadcn/button";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./shadcn/dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -12,6 +20,7 @@ import { Panel } from "./ui/Panel";
 
 interface Props {
   request: ApprovalRequest | null;
+  presentation?: "inline" | "modal";
   /** How many approvals are queued in total (including the current one). */
   queueCount?: number;
   disabled?: boolean;
@@ -73,12 +82,41 @@ function approvalContent(argumentsText: string): string[] {
   }
 }
 
+function computerAuthorizationSummary(request: ApprovalRequest): string[] {
+  try {
+    const args = JSON.parse(request.arguments) as Record<string, unknown>;
+    const summary: string[] = [];
+    if (args.all_applications === true) {
+      summary.push("授权范围：所有本地应用", "有效期：长期有效，直到撤销");
+    } else if (Array.isArray(args.origins)) {
+      summary.push("授权范围：隔离浏览器");
+      summary.push(`有效期：${typeof args.expires_at === "number" ? "8 小时" : "按授权说明"}`);
+      summary.push(...args.origins.filter((origin): origin is string => typeof origin === "string"));
+    } else if (typeof args.executable === "string") {
+      summary.push("授权范围：指定应用", args.executable);
+      summary.push("有效期：长期有效，直到撤销");
+    }
+    if (typeof args.control === "boolean") {
+      summary.push(`权限：${args.control ? "观察与后台输入" : "仅观察"}`);
+    }
+    return summary;
+  } catch {
+    return [];
+  }
+}
+
 /**
- * A compact approval card that overlays the composer like the question card,
- * not a fullscreen modal. It shows the tool, risk, reason, and a human-readable
- * summary of the requested action without exposing raw JSON.
+ * Tool approvals can appear beside the composer or as a blocking modal for
+ * settings actions that need an explicit decision.
  */
-export function ApprovalDialog({ request, queueCount = 0, disabled = false, onApprove, onReject }: Props) {
+export function ApprovalDialog({
+  request,
+  presentation = "inline",
+  queueCount = 0,
+  disabled = false,
+  onApprove,
+  onReject,
+}: Props) {
   const { t } = useTranslation();
   const remaining = Math.max(0, queueCount - 1);
   const content = request ? approvalContent(request.arguments) : [];
@@ -89,7 +127,54 @@ export function ApprovalDialog({ request, queueCount = 0, disabled = false, onAp
   const allowSession = request.scopes?.includes("tool_session");
   const hasScopes = allowPrefix || allowSession;
   const isTerminal = request.tool === "bash";
+  const isComputerAuthorization = request.tool === "computer_control_authorize";
   const ToolIcon = isTerminal ? SquareTerminal : ShieldCheck;
+
+  if (presentation === "modal") {
+    const summary = isComputerAuthorization ? computerAuthorizationSummary(request) : content;
+    return (
+      <Dialog open onOpenChange={() => {}}>
+        <DialogContent
+          className="max-w-xl"
+          closeOnBackdrop={false}
+          closeOnEscape={false}
+          aria-labelledby="approval-modal-title"
+          aria-describedby="approval-modal-description"
+        >
+          <DialogHeader>
+            <div className="mb-2 flex items-center gap-2 text-text-secondary">
+              <ToolIcon size={16} aria-hidden="true" />
+              <span className="font-mono text-[12px]">{request.tool}</span>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${riskClasses(request.risk)}`}>
+                {t("approvalDialog.risk", { risk: request.risk })}
+              </span>
+            </div>
+            <DialogTitle id="approval-modal-title">
+              {isComputerAuthorization ? "确认电脑控制授权" : `${t("approvalDialog.requestTool")}${request.tool}`}
+            </DialogTitle>
+            <DialogDescription id="approval-modal-description">
+              {isComputerAuthorization
+                ? "请确认电脑控制权限。窗口内容可能发送到当前配置的模型服务商，操作受当前权限策略和系统能力限制。"
+                : request.reason || `${t("approvalDialog.requestTool")}${request.tool}`}
+            </DialogDescription>
+          </DialogHeader>
+          {summary.length > 0 && (
+            <div className="mx-6 mb-5 max-h-56 space-y-2 overflow-y-auto rounded-lg border border-border-theme bg-hover-bg px-4 py-3 text-[13px] text-text-base">
+              {summary.map((line, index) => <p key={`${index}:${line}`} className="break-all">{line}</p>)}
+            </div>
+          )}
+          <DialogFooter>
+            <Button disabled={disabled} variant="outline" onClick={() => onReject(request)}>
+              {t("approvalDialog.reject")}
+            </Button>
+            <Button disabled={disabled} onClick={() => onApprove(request)}>
+              {isComputerAuthorization ? "确认授权" : t("approvalDialog.approve")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <Panel

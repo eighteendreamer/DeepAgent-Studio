@@ -16,6 +16,16 @@ test("computer resource installation uses the backend's stable registry identity
   assert.equal(frontend[1], backend[1]);
 });
 
+test("computer authorization requests use a non-dismissible confirmation modal", () => {
+  const approval = fs.readFileSync(path.resolve(__dirname, "../src/components/ApprovalDialog.tsx"), "utf8");
+  const component = fs.readFileSync(filename, "utf8");
+  assert.match(component, /<ApprovalDialog presentation="modal"/);
+  assert.match(approval, /presentation === "modal"/);
+  assert.match(approval, /closeOnBackdrop=\{false\}[\s\S]*?closeOnEscape=\{false\}/);
+  assert.match(approval, /授权范围：所有本地应用/);
+  assert.match(approval, /isComputerAuthorization \? "确认授权"/);
+});
+
 async function mount({ refreshStatus } = {}) {
   const cells = [], effects = [], calls = [];
   let cursor = 0, first = true, tree, changed, approve, finish;
@@ -118,6 +128,7 @@ test("authorization uses the unified approval card and stop remains available", 
   ui.button("settings.computer.authorize").onClick(); await new Promise(setImmediate); ui.render();
   assert.deepEqual(ui.calls.find(call => call[0] === "authorize").slice(1),["",true,undefined,"all_applications"]);
   const approval = ui.nodes().find(n => n.type === "ApprovalDialog"); assert.ok(approval);
+  assert.equal(approval.props.presentation, "modal");
   approval.props.onApprove(); await new Promise(setImmediate); ui.render();
   assert.deepEqual(ui.calls.find(call => call[0] === "answer"), ["answer", "resource", true, "single_call"]);
   ui.button("settings.computer.stopAll").onClick(); await new Promise(setImmediate); ui.render();
@@ -145,6 +156,7 @@ test("isolated browser authorization uses exact origins and the same approval su
   ui.button("settings.computer.authorizeBrowser").onClick(); await new Promise(setImmediate); ui.render();
   assert.deepEqual(ui.calls.find(c => c[0] === "authorize").slice(1), ["C:\\synthetic\\msedge.exe", false, ["https://example.com", "http://localhost:8023"]]);
   const approval = ui.nodes().filter(n => n.type === "ApprovalDialog"); assert.equal(approval.length, 1);
+  assert.equal(approval[0].props.presentation, "modal");
   approval[0].props.onApprove(); await new Promise(setImmediate); ui.render();
   assert.deepEqual(ui.calls.find(c => c[0] === "answer"), ["answer", "resource", true, "single_call"]);
   ui.setStatus({policy_allowed:false}); await new Promise(setImmediate); ui.render();
