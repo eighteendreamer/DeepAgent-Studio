@@ -11,6 +11,7 @@ type Props<T extends string> = {
   value: T;
   onChange: (value: T) => void;
   onPreview?: (value: T) => void;
+  showStops?: boolean;
   ariaLabel: string;
   disabled?: boolean;
 };
@@ -26,7 +27,7 @@ function nearestEnabledIndex<T extends string>(stops: SliderStop<T>[], index: nu
   return index;
 }
 
-export function EffortSlider<T extends string>({ stops, value, onChange, onPreview, ariaLabel, disabled }: Props<T>) {
+export function EffortSlider<T extends string>({ stops, value, onChange, onPreview, showStops = true, ariaLabel, disabled }: Props<T>) {
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const active = Math.max(0, stops.findIndex(stop => stop.value === value));
   const max = Math.max(0, stops.length - 1);
@@ -145,13 +146,15 @@ export function EffortSlider<T extends string>({ stops, value, onChange, onPrevi
         </div>
         <span className="reasoning-effort-thumb" aria-hidden="true" />
       </SliderPrimitive>
-      <div className="reasoning-effort-stops" style={{ gridTemplateColumns: `repeat(${stops.length}, minmax(0, 1fr))` }}>
-        {stops.map((stop, index) => (
-          <Button key={stop.value} variant="ghost" size="sm" disabled={unavailable || stop.disabled} aria-pressed={index === selected}
-            className={`h-auto rounded px-0.5 py-[3px] text-[11px] font-normal hover:bg-transparent ${stop.disabled ? "text-text-tertiary opacity-45" : ""}`}
-            onClick={() => commit(index)}>{stop.label}</Button>
-        ))}
-      </div>
+      {showStops && (
+        <div className="reasoning-effort-stops" style={{ gridTemplateColumns: `repeat(${stops.length}, minmax(0, 1fr))` }}>
+          {stops.map((stop, index) => (
+            <Button key={stop.value} variant="ghost" size="sm" disabled={unavailable || stop.disabled} aria-pressed={index === selected}
+              className={`h-auto rounded px-0.5 py-[3px] text-[11px] font-normal hover:bg-transparent ${stop.disabled ? "text-text-tertiary opacity-45" : ""}`}
+              onClick={() => commit(index)}>{stop.label}</Button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

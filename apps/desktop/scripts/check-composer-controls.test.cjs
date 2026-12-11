@@ -486,12 +486,23 @@ test("model selector starts on reasoning controls and provides a model-only list
   const source = fs.readFileSync(path.join(root, "src/components/ModelThinkingSelector.tsx"), "utf8");
   assert.match(source, /useState<"thinking" \| "models">\(modelOnly \? "models" : "thinking"\)/);
   assert.match(source, /<span className="truncate">\{pillModel\}<\/span>/);
+  assert.doesNotMatch(source, /<ChevronDown size=\{11\}/);
   assert.match(source, /<RollingEffort label=\{selectedThinkingOption\.label\}/);
   assert.match(source, /aria-label=\{t\("composer\.selectModel"\)\}[\s\S]*onClick=\{\(\) => setPanelView\("models"\)\}/);
   assert.match(source, /modelOnly \|\| panelView === "models"/);
   assert.match(source, /onClick=\{\(\) => setPanelView\("thinking"\)\}/);
   assert.match(source, /value=\{selectedThinking \?\? ""\}[\s\S]*onPreview=\{\(value\) => setPreviewThinking\(value as ThinkingLevel\)\}/);
   assert.match(source, /function RollingEffort\(/);
+  assert.doesNotMatch(source, /MODEL_MENU\.divider/);
+  assert.match(source, /showStops=\{false\}/);
+});
+
+test("effort slider can omit the redundant stop labels while retaining its draggable track", () => {
+  const slider = fs.readFileSync(path.join(root, "src/components/ui/EffortSlider.tsx"), "utf8");
+  assert.match(slider, /showStops\?: boolean/);
+  assert.match(slider, /showStops = true/);
+  assert.match(slider, /showStops && \(/);
+  assert.match(slider, /<SliderPrimitive[\s\S]*onValueCommit=\{\(\[next\]\) => commit\(next\)\}/);
 });
 
 test("h029 equivalent levels are merged without exposing a provider default choice", () => {

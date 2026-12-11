@@ -86,7 +86,6 @@ type Props = {
 /** 标题、选项容器与滑轨统一外沿，选项文字保留独立内边距。 */
 const MODEL_MENU = {
   padX: "px-3",
-  divider: "mx-3 my-2 h-px shrink-0 bg-border-theme opacity-[0.55]",
   section: "flex items-center py-1 text-[12px]",
   pill: "left-0 right-0 rounded-lg",
 } as const;
@@ -276,11 +275,9 @@ export function ModelThinkingSelector({
                 onClick={() => setPanelView("models")}
               >
                 <span className="truncate">{pillModel}</span>
-                <ChevronDown size={11} className="ml-1 shrink-0 text-text-secondary" aria-hidden="true" />
               </Button>
               <RollingEffort label={selectedThinkingOption.label} index={selectedThinkingIndex} />
             </div>
-            <div className={MODEL_MENU.divider} />
             <div className="pt-2">
               {effortOptions.length <= 1 ? (
                 <div className="py-1 text-sm text-text-secondary">{effortOptions[0]?.label ?? unavailableOption.label}</div>
@@ -294,6 +291,7 @@ export function ModelThinkingSelector({
                   value={selectedThinking ?? ""}
                   onPreview={(value) => setPreviewThinking(value as ThinkingLevel)}
                   onChange={(value) => onChooseThinking(value as ThinkingLevel)}
+                  showStops={false}
                   ariaLabel={t("composer.selectThinking")}
                   disabled={disabled}
                 />
