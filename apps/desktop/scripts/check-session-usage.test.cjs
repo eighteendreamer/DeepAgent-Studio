@@ -35,6 +35,12 @@ test("usage bar unwraps the run envelope instead of reading the envelope tag", (
   assert.doesNotMatch(bar, /\.payload\.type/, "the envelope has no `type` field to test");
 });
 
+test("context capacity hover card uses the short hint close motion", () => {
+  const indicator = read("components/ContextCapacityIndicator.tsx");
+  assert.match(indicator, /<HoverCardContent motionTone="hint"/);
+  assert.doesNotMatch(indicator, /<HoverCardContent motionTone="menu"/);
+});
+
 test("envelope unwrap is implemented once and handles both published shapes", () => {
   const api = read("api.ts");
   const helper = api.slice(
