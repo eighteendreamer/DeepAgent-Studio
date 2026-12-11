@@ -22,6 +22,7 @@ test("computer authorization requests use a non-dismissible confirmation modal",
   assert.match(component, /<ApprovalDialog presentation="modal"/);
   assert.match(approval, /presentation === "modal"/);
   assert.match(approval, /closeOnBackdrop=\{false\}[\s\S]*?closeOnEscape=\{false\}/);
+  assert.match(approval, /<DialogHeader className="flex-col items-stretch justify-start gap-2">/);
   assert.match(approval, /授权范围：所有本地应用/);
   assert.match(approval, /isComputerAuthorization \? "确认授权"/);
 });
@@ -49,8 +50,8 @@ async function mount({ refreshStatus } = {}) {
       computerStatus: async active => { calls.push(["status", active]); return active && refreshStatus ? refreshStatus() : status; },
       computerSubscribe: async (callback, approval) => { changed = callback; approve = approval; return () => {}; },
       setPluginEnabled: async (...args) => calls.push(["plugin", ...args]),
-      computerAuthorize: (executable, control, origins, scope) => { calls.push(["authorize", executable, control, origins, ...(scope ? [scope] : [])]); approve({ call_id: "resource", scopes: ["single_call"] }); return new Promise(resolve => { finish = resolve; }); },
-      resolveApproval: async (...args) => { calls.push(["answer", ...args]); finish(); return true; },
+      computerAuthorize: (executable, control, origins, scope) => { calls.push(["authorize", executable, control, origins, ...(scope ? [scope] : [])]); approve({ call_id: "resource", tool: "computer_control_authorize", scopes: ["single_call"] }); return new Promise((resolve, reject) => { finish = approved => approved ? resolve() : reject(new Error("invalid input: computer resource authorization declined, expired or invalidated")); }); },
+      resolveApproval: async (...args) => { calls.push(["answer", ...args]); finish(args[1]); return true; },
       computerRevoke: async scope => { calls.push(["revoke", scope]); status = { ...status, grant: scope === "browser" ? status.grant : null, browser_grant: scope === "desktop" ? status.browser_grant : null, stopped: true }; },
       runtimeProgressSubscribe: async () => () => {}, runtimeInstall: async () => {}, runtimeCancel: async () => {},
     };
@@ -135,6 +136,18 @@ test("authorization uses the unified approval card and stop remains available", 
   assert.ok(ui.calls.some(call => call[0] === "revoke"));
   ui.setStatus({policy_allowed:false}); await new Promise(setImmediate); ui.render();
   assert.equal(ui.button("settings.computer.authorize").disabled,true);
+});
+
+test("rejecting computer authorization closes the modal without showing an error", async () => {
+  const ui = await mount();
+  ui.button("settings.computer.authorize").onClick();
+  await new Promise(setImmediate); ui.render();
+  const approval = ui.nodes().find(n => n.type === "ApprovalDialog");
+  assert.ok(approval);
+  approval.props.onReject();
+  await new Promise(setImmediate); ui.render();
+  assert.equal(ui.nodes().some(n => n.props.role === "alert"), false);
+  assert.deepEqual(ui.calls.find(call => call[0] === "answer"), ["answer", "resource", false, "single_call"]);
 });
 
 test("published startup or refresh failures remain visible after cached status reads", async () => {

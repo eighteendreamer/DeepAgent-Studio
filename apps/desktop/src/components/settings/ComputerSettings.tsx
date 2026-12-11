@@ -36,6 +36,7 @@ export function ComputerSettings() {
   const mounted = useRef(true);
   const request = useRef(0);
   const refreshPending = useRef(false);
+  const declinedApproval = useRef(false);
 
   async function read(active = false) {
     const ticket = ++request.current;
@@ -55,9 +56,14 @@ export function ComputerSettings() {
   }, []);
 
   async function act(action: () => Promise<unknown>) {
+    declinedApproval.current = false;
     setBusy(true); setError("");
     try { await action(); await read(); }
-    catch (cause) { if (mounted.current) setError(String(cause)); }
+    catch (cause) {
+      const expectedDecline = declinedApproval.current;
+      declinedApproval.current = false;
+      if (mounted.current && !expectedDecline) setError(String(cause));
+    }
     finally { if (mounted.current) { setBusy(false); setApproval(null); } }
   }
   async function refresh() {
@@ -81,8 +87,9 @@ export function ComputerSettings() {
   }
   async function answer(approved: boolean) {
     if (!approval) return;
+    if (!approved) declinedApproval.current = true;
     try { await resolveApproval(approval.call_id, approved, "single_call"); setApproval(null); }
-    catch (cause) { setError(String(cause)); }
+    catch (cause) { declinedApproval.current = false; setError(String(cause)); }
   }
   const desktopGrant = status?.grant;
   const now = Date.now();

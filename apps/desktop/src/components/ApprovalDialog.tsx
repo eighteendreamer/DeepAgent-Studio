@@ -141,7 +141,7 @@ export function ApprovalDialog({
           aria-labelledby="approval-modal-title"
           aria-describedby="approval-modal-description"
         >
-          <DialogHeader>
+          <DialogHeader className="flex-col items-stretch justify-start gap-2">
             <div className="mb-2 flex items-center gap-2 text-text-secondary">
               <ToolIcon size={16} aria-hidden="true" />
               <span className="font-mono text-[12px]">{request.tool}</span>
