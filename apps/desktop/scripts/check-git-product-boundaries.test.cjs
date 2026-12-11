@@ -32,3 +32,21 @@ test('Git project actions use compact icon buttons with accessible hover hints',
   assert.equal((panel.match(/<GitIconAction label=/g) ?? []).length, 10);
   assert.doesNotMatch(panel, /git\.projectsPanel\.(commitSelected|commitAndPushSelected|handleIndividually|fetchAll|refresh|commitAndPush|updating|update|pushing|push)\}\s*<\/button>/);
 });
+
+test('Git branch compare errors use toast hints, stable scrolling, and native-arrow-free ref inputs', () => {
+  const panel = read('components/git/GitProjectsPanel.tsx');
+  assert.match(panel, /message\.error\(localizeProjectsBlockedReason\(t, result\.blocked_reason\)\)/);
+  assert.match(panel, /overflow-y-scroll bg-gray-50\/60/);
+  assert.match(panel, /name="baseRef"\s+value=\{baseRef\}/);
+  assert.match(panel, /name="targetRef"\s+value=\{targetRef\}/);
+  assert.doesNotMatch(panel, /<datalist|list=\{listId\}/);
+  assert.match(panel, /xl:grid-cols-\[minmax\(0,1fr\)_minmax\(0,1fr\)_minmax\(280px,1\.5fr\)\]/);
+});
+
+test('Git batch commit and push flows open in a centered responsive dialog', () => {
+  const panel = read('components/git/GitProjectsPanel.tsx');
+  assert.match(panel, /<Dialog open onOpenChange=\{open => \{ if \(!open\) setBatchDialog\(null\); \}\}>/);
+  assert.match(panel, /<DialogContent[\s\S]*?className="max-h-\[90vh\] max-w-5xl overflow-hidden p-0"/);
+  assert.match(panel, /mode: "commit" \| "commit-push" \| "step"/);
+  assert.match(panel, /max-h-\[50vh\] overflow-y-auto lg:max-h-\[calc\(90vh-120px\)\]/);
+});

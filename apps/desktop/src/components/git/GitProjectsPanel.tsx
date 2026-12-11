@@ -33,6 +33,8 @@ import { getGitUiSettings, subscribeGitUiSettings } from "./gitSettings";
 import { DiffText } from "./GitDiffViewer";
 import { Checkbox } from "../shadcn/checkbox";
 import { Button } from "../shadcn/button";
+import { Dialog, DialogContent } from "../shadcn/dialog";
+import { message } from "../message";
 
 interface Props {
   activeProjectPath: string;
@@ -287,13 +289,10 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
       return;
     }
     setBusyGroup(`compare:${repo.key}`);
-    setOperationError(null);
-    setOperationResult(null);
     try {
       const result = await gitCompareRefs(candidate.project_path, baseRef, targetRef);
       if (result.blocked_reason) {
-        setCompareResult(null);
-        setOperationError(localizeProjectsBlockedReason(t, result.blocked_reason));
+        message.error(localizeProjectsBlockedReason(t, result.blocked_reason));
         return;
       }
       setCompareResult({
@@ -302,7 +301,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
         result,
       });
     } catch (err) {
-      setOperationError(err instanceof Error ? err.message : String(err));
+      message.error(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyGroup(null);
     }
@@ -343,21 +342,31 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/60 p-4">
+      <div className="min-h-0 flex-1 overflow-y-scroll bg-gray-50/60 p-4">
         <div className="mx-auto flex max-w-5xl flex-col gap-3">
           {error && <Message tone="error">{error}</Message>}
           {operationError && <Message tone="error">{operationError}</Message>}
           {operationResult && <Message tone="success">{operationResult}</Message>}
           {pushRiskSummary && <BatchPushRiskCard summary={pushRiskSummary} />}
           {batchDialog && (
-            <BatchCommitPanel
-              mode={batchDialog.mode}
-              targets={batchDialog.targets}
-              onClose={() => setBatchDialog(null)}
-              onDone={async () => {
-                await refreshAll();
-              }}
-            />
+            <Dialog open onOpenChange={open => { if (!open) setBatchDialog(null); }}>
+              <DialogContent
+                aria-label={t("git.projectsPanel.batchSummary", {
+                  projects: batchDialog.targets.length,
+                  files: batchDialog.targets.reduce((sum, row) => sum + row.status.files_changed, 0),
+                })}
+                className="max-h-[90vh] max-w-5xl overflow-hidden p-0"
+              >
+                <BatchCommitPanel
+                  mode={batchDialog.mode}
+                  targets={batchDialog.targets}
+                  onClose={() => setBatchDialog(null)}
+                  onDone={async () => {
+                    await refreshAll();
+                  }}
+                />
+              </DialogContent>
+            </Dialog>
           )}
 
           {loading ? (
@@ -378,6 +387,7 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
                       </div>
                     </div>
                     <RepoCompareForm
+                      key={repo.key}
                       repo={repo}
                       busy={busyGroup !== null}
                       active={busyGroup === `compare:${repo.key}`}
@@ -501,44 +511,37 @@ function RepoCompareForm({
 }) {
   const { t } = useTranslation();
   const refs = repoRefOptions(repo);
-  if (refs.length === 0) return null;
-  const defaultBase = refs.find((ref) => ref === "origin/main") ?? refs.find((ref) => ref === "main") ?? refs[0];
+  const defaultBase = refs.find((ref) => ref === "origin/main") ?? refs.find((ref) => ref === "main") ?? refs[0] ?? "HEAD";
   const defaultTarget =
     refs.find((ref) => ref !== defaultBase && !ref.startsWith("origin/")) ??
     refs.find((ref) => ref !== defaultBase) ??
     "HEAD";
-  const listId = `git-compare-refs-${repo.key.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+  const [baseRef, setBaseRef] = useState(defaultBase);
+  const [targetRef, setTargetRef] = useState(defaultTarget);
+  if (refs.length === 0) return null;
 
   return (
     <form
       className="flex flex-wrap items-center gap-1.5"
       onSubmit={(event) => {
         event.preventDefault();
-        const data = new FormData(event.currentTarget);
-        const baseRef = String(data.get("baseRef") ?? "").trim();
-        const targetRef = String(data.get("targetRef") ?? "").trim();
         if (!baseRef || !targetRef) return;
         onCompare(baseRef, targetRef);
       }}
     >
-      <datalist id={listId}>
-        {refs.map((ref) => (
-          <option key={ref} value={ref} />
-        ))}
-      </datalist>
       <input
         name="baseRef"
-        list={listId}
-        defaultValue={defaultBase}
-        className="h-8 w-28 rounded-md bg-black/5px-2 text-[12px] text-text-base outline-none focus:border-text-secondary"
+        value={baseRef}
+        onChange={event => setBaseRef(event.target.value)}
+        className="h-8 w-32 min-w-0 rounded-md border border-border-theme bg-white px-2 text-[12px] text-text-base outline-none focus-visible:ring-2 focus-visible:ring-text-secondary"
         aria-label={t("git.projectsPanel.baseRef")}
       />
       <span className="text-[11px] text-text-secondary">...</span>
       <input
         name="targetRef"
-        list={listId}
-        defaultValue={defaultTarget}
-        className="h-8 w-28 rounded-md bg-black/5px-2 text-[12px] text-text-base outline-none focus:border-text-secondary"
+        value={targetRef}
+        onChange={event => setTargetRef(event.target.value)}
+        className="h-8 w-32 min-w-0 rounded-md border border-border-theme bg-white px-2 text-[12px] text-text-base outline-none focus-visible:ring-2 focus-visible:ring-text-secondary"
         aria-label={t("git.projectsPanel.targetRef")}
       />
       <button
@@ -612,7 +615,7 @@ function CompareResultView({ title, result }: { title: string; result: GitRefCom
           <span className="text-[11px] text-text-secondary">{t("git.projectsPanel.mergeBase", { hash: shortHash(result.merge_base) })}</span>
         )}
       </div>
-      <div className="mt-2 grid gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(320px,1.5fr)]">
+      <div className="mt-2 grid gap-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(280px,1.5fr)]">
         <CompareCommitColumn title={t("git.projectsPanel.targetOnly")} commits={targetCommits} empty={t("git.projectsPanel.noTargetOnlyCommits")} />
         <CompareCommitColumn title={t("git.projectsPanel.baseOnly")} commits={baseCommits} empty={t("git.projectsPanel.noBaseOnlyCommits")} />
         <div className="grid min-h-[260px] min-w-0 grid-rows-[auto_120px_minmax(0,1fr)] overflow-hidden rounded-md border border-border-theme bg-white">
@@ -887,7 +890,7 @@ function BatchCommitPanel({
   };
 
   return (
-    <div className="overflow-hidden rounded-lg border border-border-theme bg-white">
+    <div className="flex max-h-[90vh] min-h-0 flex-col overflow-hidden bg-white">
       {confirmation.dialog}
       <div className="flex items-center justify-between border-b border-border-theme px-3 py-2">
         <div>
@@ -911,13 +914,13 @@ function BatchCommitPanel({
           <X aria-hidden size={14} />
         </button>
       </div>
-      <div className="grid gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="min-w-0">
+      <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto p-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="flex min-h-[320px] min-w-0 flex-col">
           <div className="mb-2 flex justify-end"><Button size="sm" variant="secondary" disabled={busy || loading || paths.length === 0} onClick={() => void generateDrafts()}>{busy ? t("git.draftingMessage") : t("git.draftMessage")}</Button></div>
           <textarea
             value={message}
             onChange={(event) => setMessage(event.target.value)}
-            className="h-24 w-full resize-none rounded-md bg-black/5px-3 py-2 text-[13px] text-text-base outline-none focus:border-text-secondary"
+            className="min-h-40 w-full flex-1 resize-y rounded-md border border-border-theme bg-white px-3 py-2 text-[13px] text-text-base outline-none focus-visible:ring-2 focus-visible:ring-text-secondary"
             placeholder={t("git.commitMessage")}
           />
           <label className="mt-2 flex items-center gap-2 text-[12px] text-text-secondary">
@@ -963,11 +966,11 @@ function BatchCommitPanel({
             </button>
           </div>
         </div>
-        <div className="min-w-0 rounded-md border border-border-theme">
-          <div className="border-b border-border-theme px-3 py-2 text-[12px] font-medium text-text-base">
+        <div className="min-h-0 min-w-0 rounded-lg border border-border-theme bg-white">
+          <div className="border-b border-border-theme px-3 py-3 text-[12px] font-medium text-text-base">
             {t("git.projectsPanel.projectPreview")}
           </div>
-          <div className="max-h-[280px] overflow-y-auto">
+          <div className="max-h-[50vh] overflow-y-auto lg:max-h-[calc(90vh-120px)]">
             {loading ? (
               <div className="px-3 py-3 text-[12px] text-text-secondary">{t("git.projectsPanel.loading")}</div>
             ) : preview.length === 0 ? (
