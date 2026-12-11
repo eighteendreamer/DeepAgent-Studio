@@ -62,6 +62,7 @@ import type {
   PluginOutputStyle,
   PluginScanReport,
   PluginSummary,
+  PluginSettingsPage,
   Project,
   ProjectMapHit,
   ProjectMapGraph,
@@ -802,6 +803,36 @@ export async function readPlugin(id: string): Promise<Plugin | null> {
   const invoke = getInvoke();
   if (invoke) return invoke<Plugin | null>("read_plugin", { id });
   return null;
+}
+
+export async function readPluginSettingsPage(
+  pluginId: string,
+  contributionId: string,
+): Promise<PluginSettingsPage> {
+  const invoke = getInvoke();
+  if (invoke) {
+    return invoke<PluginSettingsPage>("read_plugin_settings_page", {
+      pluginId,
+      contributionId,
+    });
+  }
+  throw new Error("plugin settings require the desktop app");
+}
+
+export async function savePluginSettingsPage(
+  pluginId: string,
+  contributionId: string,
+  values: Record<string, unknown>,
+): Promise<PluginSettingsPage> {
+  const invoke = getInvoke();
+  if (invoke) {
+    return invoke<PluginSettingsPage>("save_plugin_settings_page", {
+      pluginId,
+      contributionId,
+      values,
+    });
+  }
+  throw new Error("plugin settings require the desktop app");
 }
 
 export async function listPluginApps(): Promise<PluginApp[]> {

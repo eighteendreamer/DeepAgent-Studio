@@ -4,6 +4,7 @@ import { preloadSettingsCategory, settingsCategories, settingsCategory } from ".
 import { SurfaceVisibility } from "./ui/SurfaceVisibility";
 import { usePluginContributions } from "../hooks/usePluginContributions";
 import { pluginSettingsPages } from "./settings/pluginSettingsPages";
+import { PluginSettingsSchemaView } from "./settings/PluginSettingsSchemaView";
 
 interface Props {
   activeCategoryId: string;
@@ -56,10 +57,14 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
           return <section key={id} hidden={id !== active} className={`settings-section w-full ${category === "models" ? "h-full min-h-0" : ""}`} data-settings-category={id}>
             <SurfaceVisibility.Provider value={visible && id === active}>
               <Suspense fallback={<h1 data-category-pending className="text-2xl font-semibold">{page?.title ?? t(`settings.tabs.${id}`)}</h1>}>
-                <Category
-                  onCreatePet={category === "pet" ? onCreatePet : undefined}
-                  openSshCreateRequest={category === "connections" ? openSshCreateRequest : undefined}
-                />
+                {page?.category === "plugin-settings-schema" ? (
+                  <PluginSettingsSchemaView page={page} />
+                ) : Category ? (
+                  <Category
+                    onCreatePet={category === "pet" ? onCreatePet : undefined}
+                    openSshCreateRequest={category === "connections" ? openSshCreateRequest : undefined}
+                  />
+                ) : null}
               </Suspense>
             </SurfaceVisibility.Provider>
           </section>;

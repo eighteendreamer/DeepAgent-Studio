@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "contract-demo": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/mcp/server.cjs"],
+      "cwd": "${PLUGIN_ROOT}"
+    }
+  }
+}

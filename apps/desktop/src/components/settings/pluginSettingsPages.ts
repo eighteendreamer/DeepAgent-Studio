@@ -19,13 +19,19 @@ export function pluginSettingsPages(plugins: PluginSummary[]): PluginSettingsPag
   return plugins.flatMap((plugin) => {
     if (!plugin.enabled || !plugin.available) return [];
     return (plugin.contributions ?? []).flatMap((contribution) => {
-      if (contribution.kind !== "page" || contribution.placement !== "settings" || contribution.entry.kind !== "host_component") return [];
-      const binding = settingsComponents[contribution.entry.binding];
-      if (!binding || binding.pluginId !== plugin.id) return [];
+      if (contribution.kind !== "page" || contribution.placement !== "settings") return [];
+      let category: string;
+      if (contribution.entry.kind === "settings_schema") {
+        category = "plugin-settings-schema";
+      } else {
+        const binding = settingsComponents[contribution.entry.binding];
+        if (!binding || binding.pluginId !== plugin.id) return [];
+        category = binding.category;
+      }
       return [{
         id: `plugin:${plugin.id}:${contribution.id}`,
         title: contribution.title,
-        category: binding.category,
+        category,
         pluginId: plugin.id,
         contributionId: contribution.id,
         icon: contribution.icon ?? "puzzle",

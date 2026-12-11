@@ -1,0 +1,50 @@
+{
+  "name": "contract-demo",
+  "version": "1.0.0",
+  "description": "External plugin contract example for Skills, MCP, settings, and managed resources.",
+  "author": { "name": "DeepAgent Studio" },
+  "license": "Apache-2.0",
+  "skills": "skills",
+  "mcpServers": ".mcp.json",
+  "extensions": {
+    "com.deepagent.studio": {
+      "version": 1,
+      "contributions": [
+        {
+          "kind": "page",
+          "id": "preferences",
+          "title": "Contract Demo",
+          "description": "Example settings rendered from this plugin package.",
+          "placement": "settings",
+          "entry": { "kind": "settings_schema", "path": "./settings.json" },
+          "icon": "puzzle"
+        },
+        {
+          "kind": "download_resource",
+          "id": "sample-license",
+          "title": "Sample license resource",
+          "version": "1.0.0",
+          "artifacts": [
+            {
+              "platform": "windows-x64",
+              "url": "https://raw.githubusercontent.com/eighteendreamer/DeepAgent-Studio/77161c12c8ee1012b6d17e51dc7ff379916d2f3f/apps/desktop/src-tauri/resources/plugins/computer-control/LICENSE-CUA",
+              "sha256": "c0779290c1d4783169aa3dbfb55feb505e563ef8a004bbf55298ceffcfbda8d9",
+              "archive": "raw",
+              "sizeBytes": 1069,
+              "probe": "sample-license.bin"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "interface": {
+    "displayName": "Contract Demo",
+    "shortDescription": "Demonstrates external plugin contributions",
+    "longDescription": "A minimal package that declares a Skill, an MCP server, a settings schema, and a managed downloadable resource.",
+    "developerName": "DeepAgent Studio",
+    "category": "Developer Tools",
+    "capabilities": ["Skill", "MCP", "Settings", "Download Resource"],
+    "brandColor": "#6366f1"
+  }
+}

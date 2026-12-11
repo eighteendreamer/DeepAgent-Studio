@@ -212,6 +212,15 @@ pub struct PluginSummaryDto {
     pub required_by: Vec<PluginDependentDto>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginSettingsDto {
+    pub plugin_id: String,
+    pub contribution_id: String,
+    pub schema: serde_json::Value,
+    pub values: serde_json::Value,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginRuntimeInspectionDto {
     pub plugin_id: String,
@@ -927,6 +936,111 @@ impl PluginService {
         Ok(None)
     }
 
+    pub fn read_settings_page(
+        &self,
+        plugin_id: &str,
+        contribution_id: &str,
+    ) -> Result<PluginSettingsDto> {
+        let (schema, document_id) = self.settings_page_schema(plugin_id, contribution_id)?;
+        let values = if let Some(database) = &self.database {
+            read_plugin_document(database, &document_id)?
+                .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok())
+                .and_then(|record| record.get("values").cloned())
+                .filter(|values| {
+                    crate::plugin::contributions::validate_settings_values(&schema, values).is_ok()
+                })
+                .map(Ok)
+                .unwrap_or_else(|| crate::plugin::contributions::default_settings_values(&schema))?
+        } else {
+            crate::plugin::contributions::default_settings_values(&schema)?
+        };
+        Ok(PluginSettingsDto {
+            plugin_id: plugin_id.to_string(),
+            contribution_id: contribution_id.to_string(),
+            schema,
+            values,
+        })
+    }
+
+    pub fn save_settings_page(
+        &self,
+        plugin_id: &str,
+        contribution_id: &str,
+        values: serde_json::Value,
+    ) -> Result<PluginSettingsDto> {
+        let (schema, document_id) = self.settings_page_schema(plugin_id, contribution_id)?;
+        crate::plugin::contributions::validate_settings_values(&schema, &values)?;
+        let database = self
+            .database
+            .as_ref()
+            .ok_or_else(|| CoreError::other("plugin settings require the host plugin database"))?;
+        let record = serde_json::json!({
+            "pluginId": plugin_id,
+            "contributionId": contribution_id,
+            "values": values,
+        });
+        write_plugin_document(
+            database,
+            &document_id,
+            &serde_json::to_string(&record).map_err(CoreError::from)?,
+        )?;
+        self.read_settings_page(plugin_id, contribution_id)
+    }
+
+    fn settings_page_schema(
+        &self,
+        plugin_id: &str,
+        contribution_id: &str,
+    ) -> Result<(serde_json::Value, String)> {
+        let state = self.load_state()?;
+        let loaded = self.load_plugins_in_scope();
+        let dependencies = self.dependency_outcome(&loaded, &state);
+        let plugin = loaded
+            .iter()
+            .find(|plugin| plugin.id == plugin_id)
+            .ok_or_else(|| CoreError::not_found(format!("plugin {plugin_id}")))?;
+        if !self.is_effectively_enabled(plugin, &state) || dependencies.demoted.contains(plugin_id)
+        {
+            return Err(CoreError::invalid(format!(
+                "plugin '{plugin_id}' is disabled or unavailable"
+            )));
+        }
+        let manifest = plugin
+            .resolved()
+            .map(|resolved| &resolved.manifest)
+            .ok_or_else(|| CoreError::not_found(format!("plugin {plugin_id}")))?;
+        let declaration = manifest
+            .contributions
+            .as_ref()
+            .into_iter()
+            .flat_map(|contract| &contract.contributions)
+            .find(|contribution| {
+                matches!(
+                    contribution,
+                    crate::plugin::contributions::PluginContribution::Page {
+                        id,
+                        placement: crate::plugin::contributions::PagePlacement::Settings,
+                        entry: crate::plugin::contributions::PageEntry::SettingsSchema { .. },
+                        ..
+                    } if id == contribution_id
+                )
+            })
+            .ok_or_else(|| {
+                CoreError::not_found(format!(
+                    "settings page '{contribution_id}' for plugin '{plugin_id}'"
+                ))
+            })?;
+        let crate::plugin::contributions::PluginContribution::Page {
+            entry: crate::plugin::contributions::PageEntry::SettingsSchema { path },
+            ..
+        } = declaration
+        else {
+            unreachable!("the lookup only returns settings schema pages")
+        };
+        let schema = crate::plugin::contributions::read_settings_schema(&plugin.root, path)?;
+        Ok((schema, format!("settings:{plugin_id}:{contribution_id}")))
+    }
+
     /// Hosts use this revision to revoke cached access without polling plugin files.
     pub fn subscribe_access_changes(&self) -> tokio::sync::watch::Receiver<u64> {
         self.access_changes.subscribe()
@@ -1154,6 +1268,7 @@ impl PluginService {
             let forget = self.ledger.forget(InstallKind::Plugin, id)?;
             if let Some(database) = &self.database {
                 remove_plugin_document(database, &format!("plugin:{id}"))?;
+                remove_plugin_settings_documents(database, id)?;
             }
             if changed || forget.is_some() {
                 self.save_state(&state)?;
@@ -1205,6 +1320,7 @@ impl PluginService {
         self.ledger.forget(InstallKind::Plugin, id)?;
         if let Some(database) = &self.database {
             remove_plugin_document(database, &format!("plugin:{id}"))?;
+            remove_plugin_settings_documents(database, id)?;
         }
         self.invalidate_plugin_caches();
         Ok(true)
@@ -4853,6 +4969,21 @@ fn remove_plugin_document(database: &deepagent_persistence::Database, id: &str) 
             .map_err(|error| {
                 CoreError::Persistence(format!("remove plugin database record: {error}"))
             })?;
+        Ok(())
+    })
+}
+
+fn remove_plugin_settings_documents(
+    database: &deepagent_persistence::Database,
+    plugin_id: &str,
+) -> Result<()> {
+    database.with_conn(|connection| {
+        connection
+            .execute(
+                "DELETE FROM documents WHERE collection = ?1 AND id LIKE ?2",
+                rusqlite::params![PLUGIN_CATALOG_COLLECTION, format!("settings:{plugin_id}:%")],
+            )
+            .map_err(|error| CoreError::Persistence(format!("remove plugin settings: {error}")))?;
         Ok(())
     })
 }

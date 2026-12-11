@@ -830,6 +830,13 @@ export type PluginContributionEntry = {
   contractVersion: number;
 } & PluginContribution;
 
+export interface PluginSettingsPage {
+  pluginId: string;
+  contributionId: string;
+  schema: Record<string, unknown>;
+  values: Record<string, unknown>;
+}
+
 export type PluginContribution =
   | { kind: "host_tool"; id: string; binding: string }
   | {

@@ -39,3 +39,27 @@ test('settings pages require an enabled plugin and its trusted host binding owne
   assert.deepEqual(pluginSettingsPages([{ ...plugin, enabled: false }]), []);
   assert.deepEqual(pluginSettingsPages([{ ...plugin, origin: 'personal', id: 'attacker@personal' }]), []);
 });
+
+test('settings schema pages are provided by the package without a host component binding', () => {
+  const plugin = {
+    id: 'contract-demo@personal',
+    enabled: true,
+    available: true,
+    contributions: [{
+      kind: 'page',
+      id: 'preferences',
+      title: 'Contract Demo',
+      placement: 'settings',
+      entry: { kind: 'settings_schema', path: './settings.json' },
+    }],
+  };
+  assert.deepEqual(pluginSettingsPages([plugin]), [{
+    id: 'plugin:contract-demo@personal:preferences',
+    title: 'Contract Demo',
+    category: 'plugin-settings-schema',
+    pluginId: 'contract-demo@personal',
+    contributionId: 'preferences',
+    icon: 'puzzle',
+  }]);
+  assert.deepEqual(pluginSettingsPages([{ ...plugin, enabled: false }]), []);
+});

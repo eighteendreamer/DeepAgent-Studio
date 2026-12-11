@@ -1,0 +1,29 @@
+{
+  "type": "object",
+  "title": "Contract Demo Settings",
+  "description": "Values are stored by the host in its plugin database.",
+  "additionalProperties": false,
+  "properties": {
+    "workspace_label": {
+      "type": "string",
+      "title": "Workspace label",
+      "description": "A label stored as an example plugin setting.",
+      "default": "Demo workspace",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "include_timestamp": {
+      "type": "boolean",
+      "title": "Include timestamp",
+      "description": "Include a UTC timestamp in the tool result.",
+      "default": false
+    },
+    "response_style": {
+      "type": "string",
+      "title": "Response style",
+      "enum": ["concise", "detailed"],
+      "default": "concise"
+    }
+  },
+  "required": ["workspace_label", "include_timestamp", "response_style"]
+}

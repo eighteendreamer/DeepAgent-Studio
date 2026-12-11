@@ -1422,6 +1422,31 @@ fn read_plugin(state: State<'_, AppState>, id: String) -> Result<Option<PluginDt
 }
 
 #[tauri::command]
+fn read_plugin_settings_page(
+    state: State<'_, AppState>,
+    plugin_id: String,
+    contribution_id: String,
+) -> Result<deepagent_app_core::PluginSettingsDto, String> {
+    state
+        .plugins
+        .read_settings_page(&plugin_id, &contribution_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn save_plugin_settings_page(
+    state: State<'_, AppState>,
+    plugin_id: String,
+    contribution_id: String,
+    values: serde_json::Value,
+) -> Result<deepagent_app_core::PluginSettingsDto, String> {
+    state
+        .plugins
+        .save_settings_page(&plugin_id, &contribution_id, values)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn inspect_plugin_runtime(
     state: State<'_, AppState>,
     id: String,
@@ -8904,6 +8929,8 @@ pub fn run() {
             list_plugins,
             reload_plugins,
             read_plugin,
+            read_plugin_settings_page,
+            save_plugin_settings_page,
             inspect_plugin_runtime,
             check_plugin_health,
             list_plugin_apps,

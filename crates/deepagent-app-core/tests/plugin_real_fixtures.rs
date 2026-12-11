@@ -97,7 +97,11 @@ async fn versioned_contributions_use_the_same_contract_for_bundled_and_installed
             source.join(".codex-plugin/plugin.json")
         };
         std::fs::write(manifest_path, manifest.to_string()).unwrap();
-        std::fs::write(source.join("settings.json"), r#"{"type":"object"}"#).unwrap();
+        std::fs::write(
+            source.join("settings.json"),
+            r#"{"type":"object","properties":{},"additionalProperties":false}"#,
+        )
+        .unwrap();
         let svc = std::sync::Arc::new(PluginService::new(roots, &dir));
         let id = format!("r1-fixture@{origin}");
         if portable {
@@ -327,12 +331,181 @@ fn bundled_right_sidebar_pages_are_declared_in_the_primary_manifests() {
     }
 }
 
+#[tokio::test]
+async fn external_contract_demo_installs_projects_runs_and_uninstalls_as_one_plugin() {
+    use deepagent_app_core::mcp_service::McpService;
+    use deepagent_app_core::plugin::contributions::PluginContribution;
+    use deepagent_app_core::runtime_service::RuntimeService;
+    use deepagent_persistence::Database;
+    use deepagent_tools::{ToolProvenance, ToolRegistry};
+
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/plugins/contract-demo")
+        .canonicalize()
+        .unwrap();
+    assert!(
+        deepagent_app_core::plugin::spec::path::resolve_plugin_relative(&source, "./settings.json")
+            .is_ok(),
+        "{}",
+        source.display()
+    );
+    let temp = tempfile::tempdir().unwrap();
+    let roots = PluginRoots {
+        session: Vec::new(),
+        builtin: temp.path().join("builtin"),
+        workspace: None,
+        personal: temp.path().join("app-data/personal"),
+    };
+    let database = std::sync::Arc::new(Database::open_in_memory().unwrap());
+    let service = PluginService::new(roots.clone(), temp.path().join("app-data"))
+        .with_database(database.clone())
+        .unwrap();
+    let installed = service.install_from_dir(&source).unwrap();
+    assert_eq!(installed.id, "contract-demo@personal");
+    assert!(installed.enabled && installed.available);
+
+    let page = service
+        .read_settings_page(&installed.id, "preferences")
+        .unwrap();
+    assert_eq!(
+        page.schema["properties"]["workspace_label"]["type"],
+        "string"
+    );
+    assert_eq!(page.values["workspace_label"], "Demo workspace");
+    let saved = service
+        .save_settings_page(
+            &installed.id,
+            "preferences",
+            serde_json::json!({
+                "workspace_label": "Acceptance workspace",
+                "include_timestamp": true,
+                "response_style": "detailed"
+            }),
+        )
+        .unwrap();
+    assert_eq!(saved.values["workspace_label"], "Acceptance workspace");
+    assert!(service
+        .save_settings_page(
+            &installed.id,
+            "preferences",
+            serde_json::json!({"workspace_label": "x", "include_timestamp": true, "unexpected": 1}),
+        )
+        .is_err());
+
+    let projection = service.configured_projection().unwrap();
+    assert!(projection
+        .skill_roots
+        .iter()
+        .any(|root| root.join("contract-demo/SKILL.md").is_file()));
+    assert_eq!(projection.mcp_config.servers.len(), 1);
+    let resource_entries = RuntimeService::plugin_resource_entries(&projection);
+    assert_eq!(resource_entries.len(), 1);
+    assert!(projection.contributions.iter().any(|entry| {
+        matches!(
+            &entry.declaration,
+            PluginContribution::Page { id, entry: deepagent_app_core::plugin::contributions::PageEntry::SettingsSchema { .. }, .. }
+                if id == "preferences"
+        )
+    }));
+
+    let mcp = McpService::new(database.clone());
+    let (mcp_registry, failures) = mcp
+        .connect_enabled_with_plugin_overlay(
+            projection.mcp_config.clone(),
+            &projection.mcp_server_sources,
+        )
+        .await
+        .unwrap();
+    assert!(
+        failures.is_empty(),
+        "example MCP startup failed: {failures:?}"
+    );
+    let mcp_registry = std::sync::Arc::new(mcp_registry);
+    let remote_tool = mcp_registry
+        .all_tools()
+        .into_iter()
+        .find(|tool| tool.local_name == "get_workspace_info")
+        .expect("the plugin MCP server advertises get_workspace_info");
+    let owner = projection
+        .mcp_server_sources
+        .get(&remote_tool.server)
+        .expect("the MCP route is attributed to the installed plugin");
+    let mut tools = ToolRegistry::new();
+    let adapter = deepagent_mcp::McpToolAdapter::new(remote_tool.clone(), mcp_registry.clone())
+        .with_plugin_owner(deepagent_tools::PluginToolOwner {
+            plugin_id: owner.plugin_id.clone(),
+            origin: owner.origin.clone(),
+        });
+    tools.register(std::sync::Arc::new(adapter)).unwrap();
+    let example_tool = tools
+        .get(&remote_tool.namespaced_name)
+        .expect("the plugin MCP tool is registered in the host tool registry");
+    assert!(matches!(
+        example_tool.tool.provenance(),
+        ToolProvenance::Mcp {
+            plugin: Some(owner),
+            ..
+        } if owner.plugin_id == installed.id && owner.origin == "personal"
+    ));
+    let result = example_tool
+        .tool
+        .invoke(serde_json::json!({}))
+        .await
+        .unwrap();
+    assert!(result.ok);
+    assert!(result.value["text"]
+        .as_str()
+        .unwrap()
+        .contains("contract-demo plugin"));
+    mcp_registry.close_all().await.unwrap();
+
+    service.set_enabled(&installed.id, false).unwrap();
+    assert!(service
+        .read_settings_page(&installed.id, "preferences")
+        .is_err());
+    let disabled_projection = service.configured_projection().unwrap();
+    assert!(disabled_projection.skill_roots.is_empty());
+    assert!(disabled_projection.mcp_config.servers.is_empty());
+    assert!(RuntimeService::plugin_resource_entries(&disabled_projection).is_empty());
+
+    let restarted = PluginService::new(roots.clone(), temp.path().join("app-data"))
+        .with_database(database.clone())
+        .unwrap();
+    assert!(!restarted.read(&installed.id).unwrap().unwrap().enabled);
+    restarted.set_enabled(&installed.id, true).unwrap();
+    assert_eq!(
+        restarted
+            .read_settings_page(&installed.id, "preferences")
+            .unwrap()
+            .values["workspace_label"],
+        "Acceptance workspace"
+    );
+    assert!(restarted.uninstall(&installed.id, true).unwrap());
+    assert!(!roots.personal.join("contract-demo").exists());
+    assert!(database
+        .with_conn(|connection| {
+            connection
+                .query_row(
+                    "SELECT COUNT(*) FROM documents WHERE collection = 'plugin_catalog' AND id LIKE ?1",
+                    [format!("settings:{}:%", installed.id)],
+                    |row| row.get::<_, i64>(0),
+                )
+                .map_err(|error| deepagent_core::CoreError::Persistence(error.to_string()))
+        })
+        .unwrap()
+        == 0);
+}
+
 #[test]
 fn invalid_bundle_contributions_cannot_enter_the_configured_snapshot() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("builtin/r1-fixture");
     std::fs::create_dir_all(root.join(".codex-plugin")).unwrap();
-    std::fs::write(root.join("settings.json"), r#"{"type":"object"}"#).unwrap();
+    std::fs::write(
+        root.join("settings.json"),
+        r#"{"type":"object","properties":{},"additionalProperties":false}"#,
+    )
+    .unwrap();
     let svc = PluginService::new(
         PluginRoots {
             session: vec![],
@@ -414,7 +587,11 @@ fn invalid_bundle_contributions_cannot_enter_the_configured_snapshot() {
         .iter()
         .any(|error| error.message.contains("valid JSON")));
 
-    std::fs::write(root.join("settings.json"), r#"{"type":"object"}"#).unwrap();
+    std::fs::write(
+        root.join("settings.json"),
+        r#"{"type":"object","properties":{},"additionalProperties":false}"#,
+    )
+    .unwrap();
     let mut manifest = contribution_fixture();
     manifest["extensions"]["com.deepagent.studio"]["contributions"][2]["artifacts"][0]["sha256"] =
         "invalid".into();

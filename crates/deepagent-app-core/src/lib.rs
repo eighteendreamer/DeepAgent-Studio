@@ -221,8 +221,8 @@ pub use plugin_security::{PluginComponentSummaryDto, PluginRiskItemDto, PluginSc
 pub use plugin_service::{
     prepare_runtime_payload, prepare_runtime_payloads, CreatePluginDraftDto, PluginDto,
     PluginExecutionKind, PluginHealthStatus, PluginLicenseStatus, PluginLifecycleState,
-    PluginRuntimeInspectionDto, PluginService, PluginSourceDto, PluginSummaryDto,
-    PreparedPluginInstallDto,
+    PluginRuntimeInspectionDto, PluginService, PluginSettingsDto, PluginSourceDto,
+    PluginSummaryDto, PreparedPluginInstallDto,
 };
 pub use project_map_service::{
     ProjectMapEdgeDto, ProjectMapGraphDto, ProjectMapHitDto, ProjectMapImpactDto,
