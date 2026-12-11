@@ -578,7 +578,7 @@ fn invalid_bundle_contributions_cannot_enter_the_configured_snapshot() {
         .contains("extensions.com.deepagent.studio must be an object")));
 
     std::fs::write(root.join("settings.json"), "not JSON").unwrap();
-    let mut manifest = contribution_fixture();
+    let manifest = contribution_fixture();
     std::fs::write(root.join(".codex-plugin/plugin.json"), manifest.to_string()).unwrap();
     assert!(svc
         .configured_projection()
