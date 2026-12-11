@@ -893,6 +893,40 @@ impl PluginService {
             .ok_or_else(|| CoreError::not_found(format!("plugin {id}")))
     }
 
+    /// Check a plugin against the current persisted enablement and dependency
+    /// state. Invocation gates use this instead of trusting a run's snapshot.
+    pub fn is_plugin_enabled(&self, id: &str) -> Result<bool> {
+        let state = self.load_state()?;
+        let loaded = self.load_plugins_in_scope();
+        let dependencies = self.dependency_outcome(&loaded, &state);
+        Ok(loaded.iter().any(|plugin| {
+            plugin.id == id
+                && self.is_effectively_enabled(plugin, &state)
+                && !dependencies.demoted.contains(&plugin.id)
+        }))
+    }
+
+    /// Resolve a discovered plugin skill to its owning package while the
+    /// package is still installed. Callers retain this owner for the lifetime
+    /// of an immutable skill snapshot, including across uninstall.
+    pub fn plugin_id_for_skill_path(&self, skill_path: &Path) -> Result<Option<String>> {
+        let skill_path = std::fs::canonicalize(skill_path).unwrap_or_else(|_| skill_path.into());
+        let loaded = self.load_plugins_in_scope();
+        for plugin in &loaded {
+            let Some(manifest) = plugin.resolved().map(|resolved| &resolved.manifest) else {
+                continue;
+            };
+            let owns_skill = manifest.paths.skills.iter().any(|root| {
+                let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.clone());
+                skill_path.starts_with(root)
+            });
+            if owns_skill {
+                return Ok(Some(plugin.id.clone()));
+            }
+        }
+        Ok(None)
+    }
+
     /// Hosts use this revision to revoke cached access without polling plugin files.
     pub fn subscribe_access_changes(&self) -> tokio::sync::watch::Receiver<u64> {
         self.access_changes.subscribe()

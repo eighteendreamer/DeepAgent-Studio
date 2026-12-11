@@ -19,6 +19,8 @@ fn host(registry: ToolRegistry, transport: Arc<dyn HttpTransport>) -> AppHookAct
         model: "deepseek-flash".into(),
         reasoning_effort: ReasoningEffort::None,
         mcp: None,
+        plugin_mcp_owners: Default::default(),
+        plugins: None,
         agent_registry: Arc::new(registry),
         agent_policy: Arc::new(HookRegistry::new()),
         agent_permissions: PermissionSet::developer(),

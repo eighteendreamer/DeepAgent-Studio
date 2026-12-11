@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -7,7 +8,8 @@ use deepagent_core::error::{CoreError, Result};
 use deepagent_persistence::event_store::{EventStore, SessionSearchControl, SessionSearchScope};
 use deepagent_persistence::Database;
 use deepagent_tools::{
-    PermissionSet, RiskLevel, Tool, ToolDescriptor, ToolExecutionContext, ToolOutput, ToolRegistry,
+    PermissionSet, PluginToolOwner, RiskLevel, Tool, ToolDescriptor, ToolExecutionContext,
+    ToolOutput, ToolProvenance, ToolRegistry,
 };
 
 use crate::knowledge_service::KnowledgeService;
@@ -512,6 +514,7 @@ fn truncate_tool_context(content: &str, max_chars: usize) -> String {
 pub(crate) fn register_skill_tool(
     registry: &mut ToolRegistry,
     skills: Option<&Arc<Mutex<crate::skills_service::SkillsService>>>,
+    plugins: Option<Arc<crate::plugin_service::PluginService>>,
 ) -> Result<Option<crate::skills_service::SkillCatalogSnapshot>> {
     let Some(skills) = skills else {
         return Ok(None);
@@ -522,10 +525,192 @@ pub(crate) fn register_skill_tool(
             .map_err(|_| CoreError::invalid("skills service mutex poisoned"))?;
         svc.catalog_snapshot()?
     };
-    registry.register(Arc::new(deepagent_builtins::SkillTool::new(
-        registry_snapshot.registry.clone(),
-    )))?;
+    let mut tool = deepagent_builtins::SkillTool::new(registry_snapshot.registry.clone());
+    if let Some(plugins) = plugins {
+        let mut plugin_skill_owners = BTreeMap::new();
+        for meta in registry_snapshot.registry.catalog() {
+            if meta.origin != deepagent_skills::SkillOrigin::Plugin {
+                continue;
+            }
+            let Some(path) = registry_snapshot
+                .registry
+                .get(&meta.id)
+                .and_then(|skill| skill.base_dir.as_deref())
+            else {
+                continue;
+            };
+            if let Some(owner) = plugins.plugin_id_for_skill_path(path)? {
+                plugin_skill_owners.insert(meta.id.clone(), owner);
+            }
+        }
+        tool = tool.with_access_check(move |skill| {
+            if skill.meta.origin != deepagent_skills::SkillOrigin::Plugin {
+                return true;
+            }
+            let Some(plugin_id) = plugin_skill_owners.get(&skill.meta.id) else {
+                return false;
+            };
+            plugins
+                .is_plugin_enabled(plugin_id)
+                .unwrap_or_else(|error| {
+                    tracing::warn!(
+                        plugin_id,
+                        error = %error,
+                        "plugin skill access check failed closed"
+                    );
+                    false
+                })
+        });
+    }
+    registry.register(Arc::new(tool))?;
     Ok(Some(registry_snapshot))
+}
+
+struct PluginAccess {
+    service: Arc<crate::plugin_service::PluginService>,
+    owner: PluginToolOwner,
+    snapshot: Mutex<Option<(u64, bool)>>,
+}
+
+impl PluginAccess {
+    fn allowed(&self) -> bool {
+        let revision = *self.service.subscribe_access_changes().borrow();
+        if let Ok(snapshot) = self.snapshot.lock() {
+            if let Some((cached_revision, allowed)) = *snapshot {
+                if cached_revision == revision {
+                    return allowed;
+                }
+            }
+        }
+
+        let allowed = self
+            .service
+            .is_plugin_enabled(&self.owner.plugin_id)
+            .unwrap_or_else(|error| {
+                tracing::warn!(
+                    plugin_id = %self.owner.plugin_id,
+                    error = %error,
+                    "plugin tool access check failed closed"
+                );
+                false
+            });
+        if *self.service.subscribe_access_changes().borrow() != revision {
+            return false;
+        }
+        if let Ok(mut snapshot) = self.snapshot.lock() {
+            *snapshot = Some((revision, allowed));
+        }
+        allowed
+    }
+}
+
+struct PluginToolAccessGuard {
+    inner: Arc<dyn Tool>,
+    access: Arc<PluginAccess>,
+}
+
+impl PluginToolAccessGuard {
+    fn ensure_enabled(&self) -> Result<()> {
+        if self.access.allowed() {
+            return Ok(());
+        }
+        Err(CoreError::invalid(format!(
+            "plugin '{}' is disabled or unavailable",
+            self.access.owner.plugin_id
+        )))
+    }
+}
+
+#[async_trait]
+impl Tool for PluginToolAccessGuard {
+    fn descriptor(&self) -> ToolDescriptor {
+        self.inner.descriptor()
+    }
+
+    async fn invoke(&self, arguments: serde_json::Value) -> Result<ToolOutput> {
+        self.ensure_enabled()?;
+        self.inner.invoke(arguments).await
+    }
+
+    async fn invoke_with_context(
+        &self,
+        arguments: serde_json::Value,
+        context: ToolExecutionContext,
+    ) -> Result<ToolOutput> {
+        self.ensure_enabled()?;
+        self.inner.invoke_with_context(arguments, context).await
+    }
+
+    fn bounded_by_run_timeout(&self) -> bool {
+        self.inner.bounded_by_run_timeout()
+    }
+
+    fn validate_input(&self, arguments: serde_json::Value) -> Result<serde_json::Value> {
+        self.ensure_enabled()?;
+        self.inner.validate_input(arguments)
+    }
+
+    fn is_concurrency_safe(&self, arguments: &serde_json::Value) -> bool {
+        self.inner.is_concurrency_safe(arguments)
+    }
+
+    fn read_only_projection(self: Arc<Self>) -> Option<Arc<dyn Tool>> {
+        let projected = self.inner.clone().read_only_projection()?;
+        Some(Arc::new(Self {
+            inner: projected,
+            access: self.access.clone(),
+        }))
+    }
+
+    fn should_defer(&self) -> bool {
+        self.inner.should_defer()
+    }
+
+    fn discovery_source(&self) -> Option<&str> {
+        self.inner.discovery_source()
+    }
+
+    fn provenance(&self) -> ToolProvenance {
+        self.inner.provenance()
+    }
+
+    fn always_load(&self) -> bool {
+        self.inner.always_load()
+    }
+}
+
+pub(crate) fn gate_plugin_tools(
+    registry: &mut ToolRegistry,
+    plugins: Option<&Arc<crate::plugin_service::PluginService>>,
+) -> Result<()> {
+    let Some(plugins) = plugins else {
+        return Ok(());
+    };
+    let plugin_tools = registry
+        .iter_specs()
+        .filter_map(|spec| {
+            let owner = match spec.tool.provenance() {
+                ToolProvenance::PluginTool { plugin } => Some(plugin),
+                ToolProvenance::Mcp {
+                    plugin: Some(plugin),
+                    ..
+                } => Some(plugin),
+                _ => None,
+            }?;
+            Some((spec.tool.clone(), owner))
+        })
+        .collect::<Vec<_>>();
+    for (tool, owner) in plugin_tools {
+        registry.try_replace(Arc::new(PluginToolAccessGuard {
+            inner: tool,
+            access: Arc::new(PluginAccess {
+                service: plugins.clone(),
+                owner,
+                snapshot: Mutex::new(None),
+            }),
+        }))?;
+    }
+    Ok(())
 }
 
 /// Register the `task` sub-agent tool into the MAIN run's registry only.
@@ -684,6 +869,7 @@ where
         .screen_capture
         .then(|| crate::data_root::UserPaths::under(request.base.db.data_root()).attachments);
     let cron = request.base.cron.clone();
+    let plugins = request.base.plugins.clone();
     #[cfg(feature = "wasm")]
     let wasm_tools_root = request.base.root.to_path_buf();
     let (mut registry, todo_store) = build_base_tool_registry(request.base)?;
@@ -733,7 +919,8 @@ where
     }
     register_knowledge_write_tool(&mut registry, knowledge.as_ref())?;
     register_cron_tools(&mut registry, cron.as_ref().cloned());
-    let skills = register_skill_tool(&mut registry, request.skills)?;
+    let skills = register_skill_tool(&mut registry, request.skills, plugins.clone())?;
+    gate_plugin_tools(&mut registry, plugins.as_ref())?;
     // History-snip tool (Claude Code HISTORY_SNIP): lets the model free
     // context by dropping clearly-finished earlier segments. Registered
     // unconditionally; the ModelAgent applies the removal to the live window.

@@ -98,6 +98,8 @@ pub async fn test_hook_action(
             model,
             reasoning_effort,
             mcp,
+            plugin_mcp_owners: BTreeMap::new(),
+            plugins: None,
             agent_registry: Arc::new(ToolRegistry::new()),
             agent_policy: Arc::new(HookRegistry::new()),
             agent_permissions: PermissionSet::empty(),
@@ -304,6 +306,8 @@ pub(crate) struct AppHookActionExecutor {
     pub(crate) model: String,
     pub(crate) reasoning_effort: ReasoningEffort,
     pub(crate) mcp: Option<Arc<deepagent_mcp::McpRegistry>>,
+    pub(crate) plugin_mcp_owners: BTreeMap<String, String>,
+    pub(crate) plugins: Option<Arc<crate::plugin_service::PluginService>>,
     /// Source capabilities only. Materialize a fresh read-only projection for
     /// every hook agent, so sibling agents never share actor-local caches.
     pub(crate) agent_registry: Arc<ToolRegistry>,
@@ -341,6 +345,24 @@ impl AppHookActionExecutor {
         let registry = self.mcp.as_ref().ok_or_else(|| {
             CoreError::other("MCP hook requested but no MCP registry is connected")
         })?;
+        if let Some(tool) = registry.find_tool(action.command.trim()) {
+            if let Some(plugin_id) = self.plugin_mcp_owners.get(&tool.server) {
+                let enabled = self
+                    .plugins
+                    .as_ref()
+                    .ok_or_else(|| {
+                        CoreError::invalid(format!(
+                            "plugin '{plugin_id}' is unavailable for this MCP hook"
+                        ))
+                    })?
+                    .is_plugin_enabled(plugin_id)?;
+                if !enabled {
+                    return Err(CoreError::invalid(format!(
+                        "plugin '{plugin_id}' is disabled or unavailable"
+                    )));
+                }
+            }
+        }
         let arguments = if let Some(static_arguments) = action.arguments.as_object() {
             let mut arguments = static_arguments.clone();
             arguments.insert("hook_input".to_string(), payload);

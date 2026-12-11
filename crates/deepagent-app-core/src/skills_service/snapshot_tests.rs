@@ -163,11 +163,11 @@ async fn catalog_snapshot_registration_reuses_content_but_keeps_permission_check
         SkillsService::open(Some(workspace.clone()), root.path().join("installed")).unwrap(),
     ));
     let mut first_tools = deepagent_tools::ToolRegistry::new();
-    let first = crate::tool_runtime::register_skill_tool(&mut first_tools, Some(&service))
+    let first = crate::tool_runtime::register_skill_tool(&mut first_tools, Some(&service), None)
         .unwrap()
         .unwrap();
     let mut second_tools = deepagent_tools::ToolRegistry::new();
-    let second = crate::tool_runtime::register_skill_tool(&mut second_tools, Some(&service))
+    let second = crate::tool_runtime::register_skill_tool(&mut second_tools, Some(&service), None)
         .unwrap()
         .unwrap();
     assert!(Arc::ptr_eq(&first.registry, &second.registry));
@@ -175,7 +175,7 @@ async fn catalog_snapshot_registration_reuses_content_but_keeps_permission_check
     write_skill(&workspace, "fixture", "replacement body", false);
     service.lock().unwrap().reload().unwrap();
     let mut next_tools = deepagent_tools::ToolRegistry::new();
-    let next = crate::tool_runtime::register_skill_tool(&mut next_tools, Some(&service))
+    let next = crate::tool_runtime::register_skill_tool(&mut next_tools, Some(&service), None)
         .unwrap()
         .unwrap();
     assert_ne!(next.hash, first.hash);

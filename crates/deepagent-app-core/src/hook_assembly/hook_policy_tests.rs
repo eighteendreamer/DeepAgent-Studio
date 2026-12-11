@@ -126,6 +126,7 @@ async fn assembled_read(
             .unwrap(),
         project_hooks: None,
         plugin_projection: None,
+        plugins: None,
         root: &root,
         sink,
         usage_owner: None,

@@ -29,7 +29,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use deepagent_core::error::Result;
-use deepagent_skills::{BodyForInvokeError, SkillRegistry};
+use deepagent_skills::{BodyForInvokeError, Skill, SkillRegistry};
 use deepagent_tools::permission::{PermissionSet, RiskLevel};
 use deepagent_tools::{Tool, ToolDescriptor, ToolOutput};
 
@@ -46,12 +46,27 @@ pub const SKILL_TOOL_NAME: &str = "skill";
 /// [`crate::ToolSearchTool`] holds an immutable deferred-tool snapshot.
 pub struct SkillTool {
     registry: Arc<SkillRegistry>,
+    access_check: Option<Arc<dyn Fn(&Skill) -> bool + Send + Sync>>,
 }
 
 impl SkillTool {
     /// Build the tool over a shared registry snapshot.
     pub fn new(registry: Arc<SkillRegistry>) -> Self {
-        Self { registry }
+        Self {
+            registry,
+            access_check: None,
+        }
+    }
+
+    /// Apply a live host-owned access check before disclosing a skill body.
+    /// The callback is evaluated for the exact skill selected from this
+    /// immutable registry snapshot.
+    pub fn with_access_check(
+        mut self,
+        access_check: impl Fn(&Skill) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.access_check = Some(Arc::new(access_check));
+        self
     }
 
     /// Number of skills the registry exposes (for diagnostics / wiring code).
@@ -98,6 +113,17 @@ impl Tool for SkillTool {
         let id = id_raw.trim();
         if id.is_empty() {
             return Ok(ToolOutput::failure("'id' must not be empty"));
+        }
+        if let Some(access_check) = &self.access_check {
+            if self
+                .registry
+                .get(id)
+                .is_some_and(|skill| !access_check(skill))
+            {
+                return Ok(ToolOutput::failure(format!(
+                    "skill '{id}' belongs to a disabled or unavailable plugin"
+                )));
+            }
         }
         let args = arguments.get("args").and_then(|v| v.as_str());
 

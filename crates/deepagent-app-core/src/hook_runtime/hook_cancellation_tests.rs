@@ -167,6 +167,8 @@ async fn exercise(point: StopPoint) {
         model: "deepseek-flash".into(),
         reasoning_effort: ReasoningEffort::None,
         mcp: None,
+        plugin_mcp_owners: Default::default(),
+        plugins: None,
         agent_registry: Arc::new(tools),
         agent_policy: Arc::new(policy),
         agent_permissions: PermissionSet::empty(),

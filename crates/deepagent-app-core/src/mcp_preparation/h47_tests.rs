@@ -462,11 +462,48 @@ async fn h47_real_plugin_claims_pending_identity_before_waiting_and_retires_it_o
     assert_attached_echo(
         &service,
         Some(&projection),
-        Some(plugin_registry),
+        Some(plugin_registry.clone()),
         name,
         "plugin1",
     )
     .await;
+    let mut old_run_tools = deepagent_tools::ToolRegistry::new();
+    crate::mcp_runtime::attach_mcp_tools(
+        &mut old_run_tools,
+        Some(&service),
+        Some(&projection),
+        Some(plugin_registry),
+        None,
+    )
+    .unwrap();
+    crate::tool_runtime::gate_plugin_tools(&mut old_run_tools, Some(&plugins)).unwrap();
+    let old_run_tool = old_run_tools
+        .get(&tool)
+        .expect("the old run captured the plugin MCP tool")
+        .tool
+        .clone();
+    let hook_sink: Arc<dyn deepagent_runtime::RuntimeEventSink> =
+        Arc::new(deepagent_runtime::NullEventSink);
+    let hook_executor = crate::hook_runtime::AppHookActionExecutor {
+        client: Arc::new(deepagent_models::ModelClient::new(
+            Arc::new(deepagent_models::transport::MockTransport::default()),
+            deepagent_models::ModelConfig::deepseek("offline"),
+        )),
+        model: "offline".into(),
+        reasoning_effort: deepagent_models::ReasoningEffort::None,
+        mcp: Some(borrowed.clone()),
+        plugin_mcp_owners: projection
+            .mcp_server_sources
+            .iter()
+            .map(|(server, source)| (server.clone(), source.plugin_id.clone()))
+            .collect(),
+        plugins: Some(plugins.clone()),
+        agent_registry: Arc::new(deepagent_tools::ToolRegistry::new()),
+        agent_policy: Arc::new(deepagent_hooks::HookRegistry::new()),
+        agent_permissions: deepagent_tools::PermissionSet::empty(),
+        events: Arc::downgrade(&hook_sink),
+        usage_owner: None,
+    };
     plugins.set_enabled(&id, false).unwrap();
     wait_for(|| !service.preparation.slots.lock().unwrap().contains_key(name)).await;
     assert!(plugins.ready_snapshot().1.find_tool(&tool).is_none());
@@ -481,7 +518,24 @@ async fn h47_real_plugin_claims_pending_identity_before_waiting_and_retires_it_o
     )
     .unwrap();
     assert!(fresh.lifecycle.iter().all(|entry| entry.server_id != *name));
-    assert_echo(&borrowed, name, "plugin1").await;
+    let revoked = old_run_tool
+        .invoke(serde_json::json!({}))
+        .await
+        .expect_err("an old run must not call a disabled plugin MCP tool");
+    assert!(revoked.to_string().contains("disabled or unavailable"));
+    let hook_revoked = hook_executor
+        .execute_mcp(
+            &deepagent_hooks::HookAction {
+                action_type: deepagent_hooks::HookActionType::McpTool,
+                command: tool,
+                ..Default::default()
+            },
+            serde_json::json!({}),
+            Default::default(),
+        )
+        .await
+        .expect_err("an old run hook must not call a disabled plugin MCP tool");
+    assert!(hook_revoked.to_string().contains("disabled or unavailable"));
     borrowed.close_all().await.unwrap();
 }
 

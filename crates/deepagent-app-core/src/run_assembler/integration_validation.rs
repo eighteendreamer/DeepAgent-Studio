@@ -111,6 +111,8 @@ impl HookActionExecutor for ValidationHookHost {
             model,
             reasoning_effort,
             mcp: None,
+            plugin_mcp_owners: Default::default(),
+            plugins: None,
             agent_registry: self.registry.clone(),
             agent_policy: self.policy.clone(),
             agent_permissions: PermissionSet::developer(),

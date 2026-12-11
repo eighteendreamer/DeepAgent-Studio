@@ -29,6 +29,7 @@ pub(crate) struct HookAssemblyRequest<'a> {
     pub(crate) permission_rules: PermissionRules,
     pub(crate) project_hooks: Option<HookDefinitions>,
     pub(crate) plugin_projection: Option<&'a PluginRuntimeProjection>,
+    pub(crate) plugins: Option<Arc<crate::plugin_service::PluginService>>,
     pub(crate) root: &'a Path,
     pub(crate) sink: Arc<dyn RuntimeEventSink>,
     pub(crate) usage_owner: Option<crate::call_usage::RunCallUsageOwner>,
@@ -187,11 +188,23 @@ pub(crate) fn assemble_hook_executor(
     // One policy assembly, shared hook objects. Capture it BEFORE adding any
     // lifecycle extensions: installing those in an agent-hook would recurse.
     let policy_hooks = Arc::new(assemble_run_policy_hooks(request, rules));
+    let plugin_mcp_owners = request
+        .plugin_projection
+        .map(|projection| {
+            projection
+                .mcp_server_sources
+                .iter()
+                .map(|(server, source)| (server.clone(), source.plugin_id.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
     let hook_action_executor: Arc<dyn HookActionExecutor> = Arc::new(AppHookActionExecutor {
         client: request.client.clone(),
         model: request.model.clone(),
         reasoning_effort: request.reasoning_effort,
         mcp: request.mcp.clone(),
+        plugin_mcp_owners,
+        plugins: request.plugins.clone(),
         agent_registry: Arc::new(request.registry.clone()),
         agent_policy: policy_hooks.clone(),
         agent_permissions: request.permissions.clone(),

@@ -917,6 +917,7 @@ impl<'a> RunAssembler<'a> {
             permission_rules: effective_permission_rules.clone(),
             project_hooks,
             plugin_projection: plugin_projection.as_ref(),
+            plugins: self.plugins.clone(),
             root: &root,
             sink: sink.clone(),
             usage_owner: Some(call_owner.clone()),

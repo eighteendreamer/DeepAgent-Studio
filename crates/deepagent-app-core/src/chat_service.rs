@@ -1791,7 +1791,7 @@ impl ChatService {
     /// _Validates: Requirements R6.1, R6.2, R6.3, R6.4, R6.5, R6.6._
     #[cfg(test)]
     fn maybe_register_skill_tool(&self, registry: &mut ToolRegistry) -> Result<()> {
-        register_skill_tool(registry, self.skills.as_ref()).map(|_| ())
+        register_skill_tool(registry, self.skills.as_ref(), self.plugins.clone()).map(|_| ())
     }
 
     /// Build the selected active registry model with its provider credential.
@@ -2873,6 +2873,8 @@ mod tests {
             model: "deepseek-v4-flash".to_string(),
             reasoning_effort: ReasoningEffort::None,
             mcp,
+            plugin_mcp_owners: Default::default(),
+            plugins: None,
             agent_registry: Arc::new(ToolRegistry::new()),
             agent_policy: Arc::new(deepagent_hooks::HookRegistry::new()),
             agent_permissions: PermissionSet::empty(),
@@ -5396,7 +5398,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "audit reproducer: a new run must not advertise disabled plugin skills from a stale registry"]
     async fn audit_disabled_plugin_skills_do_not_enter_new_model_request() {
         let (db, settings, dir) = seeded().await;
         let workspace = dir.path().join("workspace");
@@ -5453,9 +5454,25 @@ mod tests {
         .await
         .expect("host must publish the initial ready skill");
         assert_eq!(plugins.ready_snapshot().0.skill_roots.len(), 1);
+        let mut old_run_tools = ToolRegistry::new();
+        register_skill_tool(&mut old_run_tools, Some(&skills), Some(plugins.clone())).unwrap();
+        let old_skill_tool = old_run_tools
+            .get("skill")
+            .expect("old run captured the skill disclosure tool")
+            .tool
+            .clone();
         let disabled = plugins.set_enabled("audit-ready@builtin", false).unwrap();
         assert!(!disabled.enabled);
         assert!(plugins.ready_snapshot().0.skill_roots.is_empty());
+        let revoked = old_skill_tool
+            .invoke(serde_json::json!({"id":"audit-plugin-skill"}))
+            .await
+            .unwrap();
+        assert!(!revoked.ok);
+        assert!(revoked.value["error"]
+            .as_str()
+            .unwrap()
+            .contains("disabled or unavailable"));
 
         // Use the public AppCore lifecycle. The desktop command separately
         // synchronizes skills; that host-specific repair is outside this path.
