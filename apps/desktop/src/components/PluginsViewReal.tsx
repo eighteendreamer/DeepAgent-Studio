@@ -14,9 +14,7 @@ import {
   Mic,
   Monitor,
   MousePointer2,
-  Pause,
   Pen,
-  Play,
   Plug,
   Plus,
   Puzzle,
@@ -705,7 +703,7 @@ function PluginDetail({
               <PluginStateBadges plugin={plugin} />
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {plugin.enabled && onOpenSettingsPage && settingsPages.map(contribution => (
               <Button
                 key={contribution.id}
@@ -715,33 +713,25 @@ function PluginDetail({
                 {contribution.title}
               </Button>
             ))}
-            <Button
+            <ToggleSwitch
+              checked={plugin.enabled}
+              onChange={() => onToggle(!plugin.enabled)}
+              size="md"
+              tone="success"
               disabled={busy || !plugin.available}
-              onClick={() => onToggle(!plugin.enabled)}
-              variant="outline"
-              className="!bg-elevated-bg !text-text-base hover:!bg-hover-bg"
-            >
-              {plugin.enabled ? (
-                <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <Play className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <span>{plugin.enabled ? "禁用" : "启用"}</span>
-            </Button>
-            <Button
-              onClick={onRemove}
-              variant="outline"
-              className="text-red-600 hover:border-red-200 hover:bg-red-50"
-            >
-              {plugin.origin === "builtin" ? (
-                <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
+              aria-label={`${plugin.display_name} 插件`}
+              title={busy ? "处理中" : plugin.enabled ? "禁用插件" : "启用插件"}
+            />
+            {plugin.origin === "personal" && (
+              <Button
+                onClick={onRemove}
+                variant="outline"
+                className="text-red-600 hover:border-red-200 hover:bg-red-50"
+              >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <span>
-                {plugin.origin === "builtin" || plugin.origin === "workspace" ? "禁用" : "卸载"}
-              </span>
-            </Button>
+                <span>卸载</span>
+              </Button>
+            )}
           </div>
         </div>
 
@@ -774,17 +764,16 @@ function ContributionsSection({ contributions }: { contributions: PluginContribu
   return (
     <section className="mb-8">
       <h2 className="mb-4 text-[16px] font-semibold text-text-base">提供的能力</h2>
-      <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
         {contributions.map((contribution) => {
-          const details = contributionDetails(contribution);
           return (
-            <div key={`${contribution.kind}:${contribution.id}`} className="rounded-lg border border-border-theme px-3 py-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[13px] font-medium text-text-base">{contributionTitle(contribution)}</span>
-                <MiniBadge>{contributionKindLabel(contribution.kind)}</MiniBadge>
-              </div>
-              <div className="mt-1 text-[12px] text-text-secondary">{details.join(" · ")}</div>
-            </div>
+            <span
+              key={`${contribution.kind}:${contribution.id}`}
+              className="inline-flex items-center gap-2 rounded-full border border-border-theme px-3 py-1.5 text-[12px] text-text-base"
+            >
+              <span className="font-medium">{contributionTitle(contribution)}</span>
+              <MiniBadge>{contributionKindLabel(contribution.kind)}</MiniBadge>
+            </span>
           );
         })}
       </div>
@@ -804,27 +793,6 @@ function contributionKindLabel(kind: PluginContributionEntry["kind"]): string {
     case "host_tool": return "工具";
     case "page": return "页面";
     case "download_resource": return "下载资源";
-  }
-}
-
-function contributionDetails(contribution: PluginContributionEntry): string[] {
-  switch (contribution.kind) {
-    case "host_tool":
-      return [contribution.binding];
-    case "page":
-      return [
-        contribution.placement === "settings" ? "设置页" : "侧边栏页面",
-        contribution.entry.kind === "host_component"
-          ? contribution.entry.binding
-          : contribution.entry.path,
-      ];
-    case "download_resource":
-      return [
-        `版本 ${contribution.version}`,
-        ...contribution.artifacts.map(
-          (artifact) => `${artifact.platform} · ${Math.round(artifact.sizeBytes / 1024 / 1024)} MB`,
-        ),
-      ];
   }
 }
 
