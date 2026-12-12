@@ -48,7 +48,7 @@ export function EnvironmentInfoMenu({ onOpenChange, children, ...content }: Envi
         alignOffset={-128}
         sideOffset={8}
         collisionPadding={8}
-        className="w-[270px] p-0"
+        className="w-[240px] p-0"
       >
         <EnvironmentInfoMenuContent {...content} />
       </DropdownMenuContent>
@@ -118,8 +118,8 @@ function EnvironmentInfoMenuContent({
   );
 
   return (
-    <div className="flex max-h-[min(440px,calc(100vh-88px))] flex-col overflow-visible px-4 py-5">
-      <div className="mb-3 flex h-6 items-center">
+    <div className="flex max-h-[min(400px,calc(100vh-72px))] flex-col overflow-visible px-3.5 py-3.5">
+      <div className="mb-2 flex h-6 items-center">
         <div className="text-[13px] font-normal text-text-secondary">{t("chatView.environmentInfo")}</div>
       </div>
 
@@ -141,14 +141,14 @@ function EnvironmentInfoMenuContent({
         />
       </div>
 
-      <div className="my-4 h-px w-full bg-border-theme/80" />
+      <div className="my-3 h-px w-full bg-border-theme/80" />
 
       <div>
-        <div className="mb-2 flex h-6 items-center">
+        <div className="mb-1.5 flex h-6 items-center">
           <div className="text-[13px] text-text-secondary">{t("chatView.sources")}</div>
         </div>
         {outputItems.length > 0 ? (
-          <div className="custom-scrollbar max-h-32 space-y-1 overflow-y-auto pr-1">
+          <div className="custom-scrollbar max-h-28 space-y-0.5 overflow-y-auto pr-1">
             {outputItems.map((item) => (
               <OutputRow key={outputItemKey(item)} item={item} onOpenUrl={onOpenUrl} />
             ))}
