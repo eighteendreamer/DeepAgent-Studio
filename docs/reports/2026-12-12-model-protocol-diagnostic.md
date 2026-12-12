@@ -1,0 +1,66 @@
+# 大模型协议接入诊断报告
+
+日期为 2026-12-12。本文记录使用系统本机模型配置进行的低负载连通性测试、Rust SDK 与 Rust 原始 HTTP 对照，以及思考强度显示链路核对。本轮只诊断，没有修改生产代码。
+
+## 测试方式
+
+- 测试通过 `deepagent-app-core` 中已有的 `model_sdk_p1` Rust SDK 检查器读取配置副本和系统密钥库。检查器把数据库复制到临时目录，不把密钥写入参数、输出或文件。
+- 原始 HTTP 对照使用临时 Rust 示例，通过同一配置副本和密钥库向相同 provider/model 发送短文本、最多 256 token 的请求。只输出状态码、模型 ID、SSE 结构摘要和耗时，不输出密钥、请求正文或模型回复。
+- 模型发现列表只代表 provider 返回了模型元数据，不代表该模型能完成生成请求。
+- 测试期间各请求独立发送。SDK 与原始 HTTP 使用相同模型和等价的短文本任务，但不是同一条物理请求，也没有做到请求正文逐字节相同，因此响应差异能定位方向，不能证明上游对两条请求返回了完全相同的字节流。
+
+## 实测结果
+
+| 协议 | Provider 配置 | 模型 | Rust SDK | Rust 原始 HTTP | 判断 |
+|---|---|---|---|---|---|
+| Messages | Messages 配置，`api.layso.ai/v1` | `deepseek-v4.1-flash-1017` | HTTP 200，23 个 SDK 事件，收到 `message_stop`，测试标记通过，首事件约 4.0 秒 | HTTP 200，17 个 SSE JSON 帧，收到 `message_stop` | Messages SDK、认证和该网关路由可用 |
+| Messages | 同一 Messages 配置 | `claude-fable-5` | HTTP 503，`model_not_found` | HTTP 503，`model_not_found` | Claude 别名由上游拒绝，现有证据指向模型路由或别名配置 |
+| Messages | 同一 Messages 配置 | `claude-sonnet-4-5` | HTTP 503，`model_not_found` | 未单独发送 | SDK 返回的是 provider 状态，尚无原始 HTTP 对照 |
+| Chat Completions | Chat 配置，`api.layso.ai/v1` | `gpt-6.1-sol` | HTTP 200 后报 `response_stream_incomplete`，SDK 认为流在 `[DONE]` 前结束，两次复现 | HTTP 200，7 个 JSON 帧、包含完成原因的帧、并检测到 `[DONE]` | Chat SDK/流读取路径和网关实际返回存在差异，是 SDK 接入问题的强信号，尚未逐字节捕获 SDK 响应体以排除上游响应差异 |
+| Chat Completions | 同一 Chat 配置 | `claude-fable-5` | HTTP 503，`model_not_found` | HTTP 503，`model_not_found` | Claude 别名同样未被该 Chat 路由接受 |
+| Responses | Responses 配置，`api.deepseek.com` | `gpt-6.1-sol` | HTTP 401，`authentication_error` | HTTP 401，`authentication_error` | 两种 Rust 请求都被拒绝认证，尚不能判定是密钥错误、账号不匹配或 provider/model URL 配错 |
+| Responses | DeepSeek 官方 provider | `deepseek-flash` | 未发送，系统密钥库中没有该 provider 对应的已保存 API key | 未发送 | 当前无法用该官方配置验证 Responses 正常路径 |
+
+测试时的模型选择指向 Messages 配置下的 `claude-fable-5`。测试开始时 Chat、Messages 和 Responses provider 均已启用且密钥记录存在。诊断结束时再次读取配置库，发现这三个 provider 已显示为禁用，DeepSeek 和 Layso 显示为启用。检查器只读打开实时库并使用临时副本，未修改 provider 状态。禁用状态变化的来源无法从本轮诊断确认，因此之后没有继续向这些已禁用路由发送请求。
+
+## 错误分类
+
+### Claude Messages 与 Chat 请求返回 `503 model_not_found`
+
+同一 Messages endpoint 上 DeepSeek 别名通过 SDK 和原始 Rust HTTP 均成功，Claude 别名却由两条路径得到 `503 model_not_found`。这排除了“Messages 协议整体不可用”，也没有证据显示 Messages SDK 把请求统一编码错了。provider 模型清单包含某个 ID 并不保证该 ID 已开通生成路由，现象更符合模型别名未部署、上游渠道未映射或清单陈旧。
+
+### Responses 返回 `401 authentication_error`
+
+SDK 和原始 Rust HTTP 返回相同的 401。当前 Responses 供应商地址是 `api.deepseek.com`，但选择的模型 ID 是 `gpt-6.1-sol`。这组配置没有通过认证，不能据此判断 Responses SDK 的请求体或流解码有问题。另一个 DeepSeek provider 没有存储密钥，所以没有可用的官方 DeepSeek Responses 对照。
+
+### Chat SDK 认为响应流缺少 `[DONE]`
+
+`async-openai` 的 Chat SSE 解码器在正常结束时要求读取 `[DONE]`。SDK 测试收到 HTTP 200 后报 `response_stream_incomplete`，而同配置、同模型及等价短文本任务的 Rust 原始 HTTP 请求收到完整 `[DONE]`。这把故障收窄到 SDK 请求/流读取路径或上游对两次请求的不同响应。现有 SDK 遥测只记录状态、字节数等摘要，没有记录正文，因而无法对比两次调用的原始响应字节。
+
+用户截图中的 `malformed_chat_stream` 是另一个本地校验错误。它由 [accumulator.rs](/D:/code/DeepAgent-Studio/crates/deepagent-models/src/chat_completions/accumulator.rs:102) 在检查 chunk 的 `id`、`model`、`object`、choice index、finish reason 等结构时生成。截图中的实际失败响应没有被本次测试捕获，所以目前不能指出究竟哪一个字段不符合契约，也不能把它直接归因于缺少 `[DONE]`。`response_stream_incomplete` 的 SDK 错误映射在 [errors.rs](/D:/code/DeepAgent-Studio/crates/deepagent-models/src/sdk/errors.rs:130)。
+
+截图中的 HTTP 550、HTTP 400 `upstream_error` 和 HTTP 404 `not_found_error` 没有在本次测试中复现。这些是网关或 provider 返回的状态，不能仅凭状态码认定为 Rust SDK 错误。尤其截图里的 404 错误文本说 provider overloaded，状态和文字不一致，需要取得对应请求 ID 或网关原始错误分类后才能继续追查。
+
+## 思考强度显示
+
+当前显示问题有两个来源。
+
+第一，部分 Claude Messages 别名没有可调档位。Messages 的能力解析只对 `adaptive_claude` 名单中的型号启用内置能力。[thinking.rs](/D:/code/DeepAgent-Studio/crates/deepagent-models/src/thinking.rs:194) 的名单见同文件第 497 行，其中没有配置里的 `claude-sonnet-4-5` 和 `claude-fable-5`。它们的数据库 `capabilities` 是空对象，模型发现也没有提供思考强度声明，因此后端返回空 `thinkingLevels` 和空 `thinkingDistinct`。本轮读取的 `claude-sonnet-4-5` DTO 为 `thinkingLevels=[]`、`effectiveDefault=null`。这类模型的“不可调节”符合当前后端能力判断，但名单与实际模型能力可能过时。
+
+第二，有些模型有档位但没有默认选中档位。配置副本中 `claude-sonnet-4-6` 的 Chat DTO 提供 `low/medium/high/max` 档位，`effectiveDefault=null`。Composer 读取的 `reasoningEffort` 和 `defaultReasoningEffort` 都为空时，选择器会以“不可调节”作为当前档位的兜底标签，见 [ModelThinkingSelector.tsx](/D:/code/DeepAgent-Studio/apps/desktop/src/components/ModelThinkingSelector.tsx:161)。因此“没有当前默认值”会被显示成“没有能力调节”。这也解释了为什么能力可用的 Claude 型号仍可能显示“不可调节”。
+
+配置拉取只会将 provider 返回的 `effort` 元数据写入模型能力。对于没有该字段的模型，代码没有恢复到一个明确的模型默认档位；现有内置能力多数也只有可选档位映射，没有 `default_effort`。所以用户记得的默认思考强度，当前不一定进入了配置库或 Composer 的选择状态。
+
+## 结论与下一步定位方向
+
+1. Messages 不是整体失效。DeepSeek Messages 实测通过，Claude 失败集中在 provider 返回 `model_not_found`，应核对该账号和网关实际支持的 Claude model ID 与模型路由。
+2. Responses 当前首先卡在认证配置。要验证 Responses SDK，需使用确实存在有效密钥的 Responses provider 和该 endpoint 支持的模型。当前 DeepSeek 官方 provider 没有密钥，GPT 模型在当前 DeepSeek endpoint 上返回 401。
+3. Chat GPT-6.1-sol 出现 SDK 流结束判定与原始 HTTP 不一致。下一步应在 SDK HTTP guard 的测试/诊断接口中仅捕获脱敏的 SSE 结构摘要，比较 SDK 收到的帧数、终止帧和原始 HTTP 帧摘要，并对 `malformed_chat_stream` 记录具体失败条件。不要记录正文、工具结果或密钥。
+4. 思考强度要区分“模型支持的档位”和“当前默认档位”。修复应核对 Messages Claude 能力映射，并让 UI 对空默认值显示明确的默认状态。默认值应由模型能力元数据或明确的应用策略提供，不能凭 Claude 名称臆造。
+
+## 本轮未完成的验证
+
+- 没有对所有 144–150 个模型逐个发送请求。矩阵覆盖截图相关的 Claude、DeepSeek 与 GPT-6.1-sol 代表路由。
+- 没有使用 Python 或 curl 发请求。Rust SDK 与 Rust 原始 HTTP 已完成对照，避免 API key 进入命令参数或 shell 历史。
+- 没有复现 Chat `malformed_chat_stream`、HTTP 550、HTTP 400 或 HTTP 404 的原始请求。本轮没有保留或抓取用户会话的请求正文。
+- Chat SDK 与原始 HTTP 是两次请求，未做同一 response body 的 SDK 解码重放，因此 Chat 根因仍需在 SDK 接收边界补充安全的结构摘要后最终确认。
