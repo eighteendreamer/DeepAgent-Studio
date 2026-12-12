@@ -249,14 +249,6 @@ impl ThinkingCapabilities {
         } else {
             thinking.default_effort
         };
-        if thinking.default_effort.is_none()
-            && mode == crate::WireMode::Messages
-            && !official_deepseek
-            && adaptive_claude(&id)
-            && thinking.allows(ThinkingLevel::Low)
-        {
-            thinking.default_effort = Some(thinking.normalize(ThinkingLevel::Low)?);
-        }
         Ok(thinking)
     }
 
@@ -627,29 +619,6 @@ mod tests {
     }
 
     #[test]
-    fn messages_adaptive_claude_uses_low_when_no_default_is_declared() {
-        let capabilities = ThinkingCapabilities::for_route(
-            "https://api.layso.ai/v1",
-            "claude-opus-5-5",
-            crate::WireMode::Messages,
-            &json!({}),
-        )
-        .unwrap();
-
-        assert_eq!(capabilities.thinking_format, ThinkingFormat::Adaptive);
-        assert_eq!(capabilities.default_effort, Some(ThinkingLevel::Low));
-        assert_eq!(
-            capabilities.distinct_levels(),
-            [
-                ThinkingLevel::Low,
-                ThinkingLevel::Medium,
-                ThinkingLevel::High,
-                ThinkingLevel::Max
-            ]
-        );
-    }
-
-    #[test]
     fn h029_budget_choices_merge_the_actual_clamped_token_budgets() {
         let caps = ThinkingCapabilities::for_route(
             "https://gateway.test/v1", "claude-sonnet-4-5", crate::WireMode::Messages,
@@ -685,12 +654,10 @@ mod tests {
         assert!(known.wire_effort(ThinkingLevel::Minimal).is_err());
         assert!(known.wire_effort(ThinkingLevel::Xhigh).is_err());
         let value = json!({"reasoning_efforts":false});
-        assert!(
-            ThinkingCapabilities::for_model("deepseek-flash", &value)
-                .unwrap()
-                .levels()
-                .is_empty()
-        );
+        assert!(ThinkingCapabilities::for_model("deepseek-flash", &value)
+            .unwrap()
+            .levels()
+            .is_empty());
     }
 
     #[test]
