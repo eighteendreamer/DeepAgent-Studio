@@ -225,10 +225,12 @@ export function ModelsSettings() {
               <Button variant="outline" size="sm" aria-label="编辑供应商" onClick={() => editProvider(selected)} disabled={busy}>配置</Button>
               <Button variant="ghost" size="icon" className="size-8 hover:text-red-600" aria-label="删除供应商" onClick={() => setDeleting(true)} disabled={busy}><Trash2 className="size-3.5" /></Button>
             </div>
-            <div data-app-surface="card" className="mt-3 flex min-w-0 shrink-0 items-center gap-2 rounded-lg text-xs text-text-secondary">
+            <div data-app-surface="card" className="mt-3 flex h-9 min-w-0 shrink-0 items-center gap-2 rounded-lg text-xs text-text-secondary">
               <span className="rounded-md bg-hover-bg px-2 py-1">{PROTOCOL_LABEL[selected.protocol]}</span>
               <span className="min-w-0 flex-1 truncate">{selected.modelUrl}</span>
-              {selected.websiteUrl ? <Button variant="outline" size="sm" className="shrink-0 gap-1.5 text-text-base" onClick={() => void openExternalUrl(selected.websiteUrl).catch(failure => setError(errorText(failure)))}>访问官网<ExternalLink className="size-3.5" aria-hidden /></Button> : <span />}
+              <span className="flex h-8 w-[104px] shrink-0 justify-end">
+                {selected.websiteUrl ? <Button variant="outline" size="sm" className="h-8 gap-1.5 text-text-base" onClick={() => void openExternalUrl(selected.websiteUrl).catch(failure => setError(errorText(failure)))}>访问官网<ExternalLink className="size-3.5" aria-hidden /></Button> : <span aria-hidden="true" />}
+              </span>
             </div>
             <div data-app-surface="card" className="mt-5 flex shrink-0 items-center justify-between border-t border-border-theme pt-4">
               <h4 className="text-sm font-semibold">模型 <span className="ml-1 font-normal tabular-nums text-text-secondary">{models.filter(model => model.active).length} / {models.length}</span></h4>
@@ -236,17 +238,24 @@ export function ModelsSettings() {
                 <RefreshCw className={`size-3.5 ${fetchingId === selectedId ? "animate-spin" : ""}`} aria-hidden />拉取模型
               </Button>
             </div>
-            {models.length > 0 && <div className="relative mt-4 shrink-0"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-text-secondary" /><Input aria-label="搜索模型" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索模型" className="pl-9 shadow-none" /></div>}
+            <div className="relative mt-4 h-10 shrink-0"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-text-secondary" /><Input aria-label="搜索模型" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索模型" disabled={models.length === 0} className="h-10 pl-9 shadow-none" /></div>
             <div data-app-surface="card" className="mt-4 grid shrink-0 grid-cols-[minmax(0,1fr)_96px_80px_64px] gap-3 border-b border-border-theme pb-2 text-xs text-text-secondary max-[780px]:grid-cols-[minmax(0,1fr)_72px_64px]"><span>模型</span><span>上下文</span><span className="max-[780px]:hidden">输出上限</span><span className="text-right">启用</span></div>
-            <div aria-busy={modelsLoading} className="min-h-0 flex-1">
+            <div aria-busy={modelsLoading} className="relative min-h-0 flex-1">
               <VirtualList key={selectedId} items={visibleModels} itemKey={modelKey} renderItem={renderModel}
                 estimatedHeight={53} itemHeight={53} position={listPosition} label="模型列表" empty={null}
                 className="h-full overflow-y-auto overscroll-contain" />
+              {modelErrors[selected.id] && <p role="alert" className="absolute inset-x-0 top-0 z-10 rounded-lg bg-elevated-bg px-3 py-2 text-sm text-red-700">{modelErrors[selected.id]}</p>}
+              {!modelErrors[selected.id] && modelsLoading && <div className="pointer-events-none absolute inset-0 flex justify-center pt-6 text-sm text-text-secondary">正在读取已保存的模型…</div>}
+              {!modelErrors[selected.id] && !modelsLoading && models.length === 0 && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-text-secondary">
+                  <p className="text-sm">{selected.hasApiKey ? "暂无模型" : "添加 API Key 后拉取模型"}</p>
+                  {!selected.hasApiKey && <Button variant="outline" size="sm" onClick={() => editProvider(selected)}>配置供应商</Button>}
+                </div>
+              )}
+              {!modelErrors[selected.id] && !modelsLoading && models.length > 0 && visibleModels.length === 0 && (
+                <p className="pointer-events-none absolute inset-x-0 top-0 py-10 text-center text-sm text-text-secondary">没有匹配的模型</p>
+              )}
             </div>
-            {modelErrors[selected.id] ? <p role="alert" className="py-6 text-sm text-red-700">{modelErrors[selected.id]}</p>
-              : modelsLoading ? <div className="py-6 text-sm text-text-secondary">正在读取已保存的模型…</div>
-              : models.length === 0 ? <div className="flex min-h-32 flex-col items-center justify-center gap-3 text-text-secondary"><p className="text-sm">{selected.hasApiKey ? "暂无模型" : "添加 API Key 后拉取模型"}</p>{!selected.hasApiKey && <Button variant="outline" size="sm" onClick={() => editProvider(selected)}>配置供应商</Button>}</div>
-              : visibleModels.length === 0 && <p className="py-10 text-center text-sm text-text-secondary">没有匹配的模型</p>}
           </> : <div className="flex min-h-80 items-center justify-center text-sm text-text-secondary"><p data-settings-copy>{loading ? "加载供应商…" : "添加供应商以配置模型"}</p></div>}
         </section>
       </div>
