@@ -23,6 +23,33 @@
 
 测试时的模型选择指向 Messages 配置下的 `claude-fable-5`。测试开始时 Chat、Messages 和 Responses provider 均已启用且密钥记录存在。诊断结束时再次读取配置库，发现这三个 provider 已显示为禁用，DeepSeek 和 Layso 显示为启用。检查器只读打开实时库并使用临时副本，未修改 provider 状态。禁用状态变化的来源无法从本轮诊断确认，因此之后没有继续向这些已禁用路由发送请求。
 
+## 后续补测：目录拉取与生成不是同一项检查
+
+按用户补充重新读取配置后，三个 DeepSeek 协议路由均已配置。随后对当前启用的 Layso Responses 配置执行只读目录拉取，接口返回 155 个模型，Claude、GPT、MiniMax、Qwen、GLM、Gemini、Kimi、Grok 与 DeepSeek 均有条目。该目录请求成功说明 `GET /models` 认证、传输和目录结构解析成功，不能证明每个列出的模型路由都能生成。
+
+用 `model_sdk_p1 --responses-production` 走运行时同一套 Responses 协议路径，向 Layso 下当前已启用的 14 个模型发送简短的合成文本请求，结果如下：
+
+| 家族 / 模型 | 结果 | 响应耗时 | 分类 |
+|---|---|---:|---|
+| Claude Fable 5.2 | 完成，测试标记通过 | 5.5 秒 | 成功 |
+| Claude Haiku 5.5 | 完成，测试标记通过 | 5.5 秒 | 成功 |
+| Claude Opus 5 | 完成，测试标记通过 | 5.7 秒 | 成功 |
+| Claude Opus 5.5 | 完成，测试标记通过 | 4.5 秒 | 成功 |
+| DeepSeek V4.1 Flash | 完成，测试标记通过 | 4.9 秒 | 成功 |
+| Gemini 3 Flash Preview | 完成，测试标记通过 | 3.6 秒 | 成功 |
+| GPT 6 Luna | 完成，测试标记通过 | 5.0 秒 | 成功 |
+| GPT 6.2 Sol | 完成，测试标记通过 | 2.4 秒 | 成功 |
+| Kimi K3.1 Pro | 完成，测试标记通过 | 5.3 秒 | 成功 |
+| Qwen 4 Max | 完成，测试标记通过 | 3.9 秒 | 成功 |
+| Doubao Seedream 5 Pro | HTTP 404 `upstream_error`，正文分类为 overloaded | 2.1 秒 | 上游渠道错误，状态与文字不一致 |
+| Grok 4.7 | HTTP 502 `upstream_error` | 4.0 秒 | 上游错误 |
+| MiniMax M3.1 Flash | HTTP 503 `routing_model_recovering` | 2.3 秒 | 上游路由恢复中 |
+| GLM 5.3 Flash | HTTP 200 后出现 `response_item_identity_conflict` | 5.4 秒 | 本地 Responses 事件身份检查拒绝流 |
+
+本矩阵只覆盖启用模型，不代表相同家族的所有目录条目都可用。请求发送期间 provider 启用状态又发生变化，矩阵结束后 Layso 显示为禁用；状态变化并非这些只读检查器写入，具体来源无法确认。没有为绕开该状态继续发请求。
+
+此外，早先 Chat GPT-6.1-sol 的结果针对 Layso Chat 配置。原始 HTTP 得到完整 Chat SSE，SDK 则报告缺少 `[DONE]`。本次补测用的是 Layso Responses 配置和实际 Responses 请求路径，不能将其结果混作 Chat 协议结论。
+
 ## 错误分类
 
 ### Claude Messages 与 Chat 请求返回 `503 model_not_found`
@@ -53,14 +80,15 @@ SDK 和原始 Rust HTTP 返回相同的 401。当前 Responses 供应商地址�
 
 ## 结论与下一步定位方向
 
-1. Messages 不是整体失效。DeepSeek Messages 实测通过，Claude 失败集中在 provider 返回 `model_not_found`，应核对该账号和网关实际支持的 Claude model ID 与模型路由。
-2. Responses 当前首先卡在认证配置。要验证 Responses SDK，需使用确实存在有效密钥的 Responses provider 和该 endpoint 支持的模型。当前 DeepSeek 官方 provider 没有密钥，GPT 模型在当前 DeepSeek endpoint 上返回 401。
-3. Chat GPT-6.1-sol 出现 SDK 流结束判定与原始 HTTP 不一致。下一步应在 SDK HTTP guard 的测试/诊断接口中仅捕获脱敏的 SSE 结构摘要，比较 SDK 收到的帧数、终止帧和原始 HTTP 帧摘要，并对 `malformed_chat_stream` 记录具体失败条件。不要记录正文、工具结果或密钥。
-4. 思考强度要区分“模型支持的档位”和“当前默认档位”。修复应核对 Messages Claude 能力映射，并让 UI 对空默认值显示明确的默认状态。默认值应由模型能力元数据或明确的应用策略提供，不能凭 Claude 名称臆造。
+1. DeepSeek 的 Messages、Chat 与 Responses 均已由用户确认可以成功，且本轮也实测了 DeepSeek Messages 与 Responses 路径。跨协议可用性没有问题。
+2. 模型目录拉取只验证目录接口。Layso Responses 目录有 155 项，但已启用的 14 个代表模型只有 10 个在本次短请求中完成。Doubao、Grok、MiniMax 返回上游错误，GLM 被本地 Responses 项身份校验拒绝。
+3. 早先 Responses 401 测试用的是 `api.deepseek.com` 上配置的 GPT 模型和对应 key。此结果不能代表 DeepSeek 三协议配置；Layso Responses 的 GPT 与其他多个模型本轮成功。
+4. Chat GPT-6.1-sol 出现 SDK 流结束判定与原始 HTTP 不一致。下一步应在 SDK HTTP guard 的测试/诊断接口中仅捕获脱敏的 SSE 结构摘要，比较 SDK 收到的帧数、终止帧和原始 HTTP 帧摘要，并对 `malformed_chat_stream` 记录具体失败条件。不要记录正文、工具结果或密钥。
+5. 思考强度要区分“模型支持的档位”和“当前默认档位”。修复应核对 Messages Claude 能力映射，并让 UI 对空默认值显示明确的默认状态。默认值应由模型能力元数据或明确的应用策略提供，不能凭 Claude 名称臆造。
 
 ## 本轮未完成的验证
 
-- 没有对所有 144–150 个模型逐个发送请求。矩阵覆盖截图相关的 Claude、DeepSeek 与 GPT-6.1-sol 代表路由。
+- 没有对目录中的全部 155 个模型逐个发送请求。生成矩阵只覆盖配置中当前启用的 14 个 Responses 模型。
 - 没有使用 Python 或 curl 发请求。Rust SDK 与 Rust 原始 HTTP 已完成对照，避免 API key 进入命令参数或 shell 历史。
 - 没有复现 Chat `malformed_chat_stream`、HTTP 550、HTTP 400 或 HTTP 404 的原始请求。本轮没有保留或抓取用户会话的请求正文。
 - Chat SDK 与原始 HTTP 是两次请求，未做同一 response body 的 SDK 解码重放，因此 Chat 根因仍需在 SDK 接收边界补充安全的结构摘要后最终确认。
