@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hooks 布局方案预览</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: Inter, "Microsoft YaHei UI", "Segoe UI", sans-serif;
+        color: #292b30;
+        background: #f3f4f6;
+        font-synthesis: none;
+        text-rendering: optimizeLegibility;
+        -webkit-font-smoothing: antialiased;
+      }
+      * { box-sizing: border-box; }
+      body { min-width: 800px; min-height: 100vh; margin: 0; }
+      button, textarea { font: inherit; }
+      .window { min-height: 100vh; display: grid; grid-template-columns: 76px 230px minmax(0,1fr); background:#fff; }
+      .rail { display:flex; flex-direction:column; align-items:center; gap:18px; padding:20px 0; border-right:1px solid #eceef0; color:#737780; background:#fafafa; }
+      .rail-mark { display:grid; width:38px; height:38px; place-items:center; border-radius:12px; color:#33363d; font-size:20px; }
+      .rail-mark.active { background:#ededee; }
+      .settings-nav { padding:25px 12px; border-right:1px solid #eceef0; background:#fafafa; }
+      .back { margin:0 0 23px 9px; color:#4c5058; font-size:13px; }
+      .nav-title { margin:0 0 8px 9px; color:#858991; font-size:11px; }
+      .nav-item { height:36px; display:flex; align-items:center; gap:11px; padding:0 10px; border-radius:9px; color:#4a4e55; font-size:13px; }
+      .nav-item.selected { color:#26292f; background:#e9eaec; font-weight:550; }
+      .nav-icon { width:16px; color:#7a7e86; text-align:center; }
+      .main { min-width:0; padding:34px clamp(24px,5vw,76px) 44px; }
+      .content { width:min(1080px,100%); margin:0 auto; }
+      h1 { margin:0; color:#202227; font-size:25px; font-weight:650; letter-spacing:-.035em; }
+      .toolbar { display:flex; align-items:center; justify-content:space-between; gap:14px; margin:0 0 18px; }
+      .add { display:flex; height:34px; align-items:center; gap:7px; padding:0 12px; border:1px solid #e0e2e6; border-radius:9px; color:#34373e; background:#fff; font-size:12px; cursor:pointer; white-space:nowrap; }
+      .add:hover,.action:hover { background:#f6f6f7; }
+      .description { margin:6px 0 21px; color:#81858d; font-size:12px; }
+      .editor-head { display:flex; min-height:39px; align-items:center; justify-content:space-between; gap:12px; }
+      .editor-title { color:#30333a; font-family:"Cascadia Code",Consolas,monospace; font-size:12px; font-weight:600; }
+      .actions { display:flex; gap:7px; }
+      .action { height:29px; padding:0 10px; border:1px solid #e1e3e7; border-radius:8px; color:#62666f; background:#fff; font-size:11px; cursor:pointer; }
+      .action.primary { border-color:#292c32; color:#fff; background:#292c32; }
+      .action:disabled { cursor:default; opacity:.42; }
+      .editor-desc { margin:4px 0 11px; color:#7d8189; font-size:11px; }
+      textarea { display:block; width:100%; min-height:256px; resize:vertical; padding:15px 17px; border:1px solid #e3e5e8; border-radius:11px; outline:none; color:#535761; background:#fcfcfd; font-family:"Cascadia Code",Consolas,monospace; font-size:12px; line-height:1.7; }
+      textarea:focus { border-color:#aeb2ba; }
+      .editor-foot { display:flex; align-items:center; justify-content:space-between; min-height:32px; color:#838790; font-size:11px; }
+      .valid { display:flex; align-items:center; gap:6px; color:#328565; }
+      .valid-dot { width:7px; height:7px; border-radius:50%; background:#35a579; }
+      .saved-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:21px 0 9px; }
+      h2 { margin:0; font-size:14px; font-weight:600; }
+      .counts { color:#898d95; font-size:11px; }
+      .list { border-top:1px solid #e9eaed; }
+      .hook { display:grid; min-width:0; grid-template-columns:minmax(150px,.8fr) minmax(120px,1.4fr) auto; align-items:center; gap:14px; padding:11px 2px; border-bottom:1px solid #eceef0; }
+      .hook-ident { display:flex; min-width:0; align-items:center; gap:9px; }
+      .event { color:#30333a; font-family:"Cascadia Code",Consolas,monospace; font-size:11px; font-weight:600; }
+      .matcher { min-width:0; overflow:hidden; color:#888c94; font-family:"Cascadia Code",Consolas,monospace; font-size:10px; text-overflow:ellipsis; white-space:nowrap; }
+      .command { min-width:0; overflow:hidden; color:#737780; font-family:"Cascadia Code",Consolas,monospace; font-size:11px; text-overflow:ellipsis; white-space:nowrap; }
+      .badge { flex:none; padding:3px 7px; border:1px solid #e8e9ec; border-radius:999px; color:#666a73; background:#fafafa; font-size:10px; }
+      .badge.builtin { border-color:#d9e9e2; color:#397860; background:#f2f8f5; }
+      .badge.plugin { border-color:#e3def3; color:#6b5a97; background:#f7f5fb; }
+      .row-end { display:flex; flex:none; align-items:center; gap:9px; color:#8a8e96; font-size:10px; }
+      .delete { padding:4px 7px; border:0; border-radius:6px; color:#838790; background:transparent; font-size:10px; cursor:pointer; }
+      .delete:hover { color:#c44343; background:#fff4f4; }
+      @media(max-width:1000px) { .window { grid-template-columns:58px 190px minmax(0,1fr); } .hook { grid-template-columns:minmax(125px,.8fr) minmax(90px,1fr) auto; gap:9px; } }
+      @media(max-width:720px) { body { min-width:360px; } .window { grid-template-columns:48px minmax(0,1fr); } .settings-nav { display:none; } .main { padding:23px 16px; } .hook { grid-template-columns:minmax(110px,.8fr) minmax(80px,1fr) auto; gap:7px; } .badge { padding:3px 5px; } .row-end { gap:5px; } }
+    </style>
+  </head>
+  <body>
+    <div class="window">
+      <nav class="rail" aria-label="主导航">
+        <div class="rail-mark">⌂</div><div class="rail-mark">✎</div><div class="rail-mark">⌕</div><div class="rail-mark">▱</div><div class="rail-mark">⚙</div>
+      </nav>
+      <aside class="settings-nav">
+        <div class="back">←　返回应用</div><div class="nav-title">设置</div>
+        <div class="nav-item"><span class="nav-icon">◷</span>使用统计</div><div class="nav-item"><span class="nav-icon">⚙</span>常规</div><div class="nav-item"><span class="nav-icon">☼</span>外观</div><div class="nav-item"><span class="nav-icon">▧</span>模型</div><div class="nav-item"><span class="nav-icon">☷</span>MCP 服务器</div><div class="nav-item selected"><span class="nav-icon">⚓</span>钩子</div><div class="nav-item"><span class="nav-icon">⌘</span>连接</div><div class="nav-item"><span class="nav-icon">⑂</span>Git</div>
+      </aside>
+      <main class="main">
+        <div class="content">
+          <div class="toolbar"><h1>钩子</h1></div>
+          <p class="description">配置并查看由用户、插件和系统提供的生命周期钩子</p>
+
+          <section>
+            <div class="editor">
+              <div class="editor-head"><div class="editor-title">hooks.json</div><div class="actions"><button class="action" disabled>测试第一条</button><button class="action">格式化</button><button class="action primary" disabled>保存</button></div></div>
+              <textarea spellcheck="false" aria-label="hooks.json 编辑器" placeholder="粘贴 hooks JSON 以新增钩子"></textarea>
+              <div class="editor-foot"><span class="valid"><i class="valid-dot"></i>已声明 0 个钩子动作</span><span>输入仅用于新增</span></div>
+            </div>
+            <div class="saved-head"><h2>已配置钩子</h2><span class="counts">用户 1 · 插件 1 · 内置 2</span></div>
+            <div class="list hook-list" data-view="rows"></div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script>
+      const hooks = [
+        { source: "user", sourceLabel: "用户", event: "PreToolUse", matcher: "Bash", actions: 1, command: "python3 validate.py", detail: "命令运行前校验参数" },
+        { source: "plugin", sourceLabel: "插件 · Computer Control", event: "PostToolUse", matcher: "computer", actions: 1, command: "截图与操作完成后同步状态", detail: "由已启用插件贡献" },
+        { source: "builtin", sourceLabel: "内置", event: "PreToolUse", matcher: "Bash", actions: 2, command: "命令安全与工作区边界检查", detail: "系统安全钩子" },
+        { source: "builtin", sourceLabel: "内置", event: "Stop", matcher: "全部", actions: 2, command: "运行结束检查与状态整理", detail: "系统收尾钩子" },
+      ];
+
+      function hookRow(hook) {
+        const item = document.createElement("div");
+        item.className = "hook";
+        item.dataset.source = hook.source;
+        item.innerHTML = `<div class="hook-ident"><span class="event">${hook.event}</span><span class="matcher">${hook.matcher}</span></div><span class="command" title="${hook.command}">${hook.command}</span><div class="row-end"><span class="badge ${hook.source}">${hook.sourceLabel}</span><span class="action-count">${hook.actions} 个动作</span>${hook.source === "user" ? '<button class="delete" type="button">删除</button>' : ""}</div>`;
+        return item;
+      }
+
+      function renderRows(container) {
+        container.replaceChildren(...hooks.map(hook => hookRow(hook)));
+      }
+
+      document.querySelectorAll(".hook-list").forEach(renderRows);
+    </script>
+  </body>
+</html>
