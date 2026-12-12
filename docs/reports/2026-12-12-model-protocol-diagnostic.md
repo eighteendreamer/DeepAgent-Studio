@@ -92,6 +92,48 @@ Claude Messages 请求的 run 记录显示，系统实际把 36 个工具 schema
 
 现有证据支持以下判断：DSH 的 Anthropic Messages 工厂本身没有绕过协议，而是直接选择成熟的 pi-ai `anthropicMessagesApi` 实现；它对这个没有能力声明的自定义 Claude route 不附加 thinking 参数；DSH 的 Claude 成功和失败同时受 LAYSO 模型路由/负载影响。要判断 DeepAgent Studio Claude 400 是否由 reasoning 参数或工具 schema 触发，必须用同一完整 Harness 请求分别关闭 thinking 字段、缩减工具列表并保留其他输入，记录状态码和脱敏错误结构，再与 DSH 中 pi-ai 的实际序列化结果比较。不能只凭 DSH 的成功推断请求一定没有工具，也不能把 DSH 的全部成功归因于 provider 工厂。
 
+## Layso Messages 思考参数 Python 对照
+
+按用户要求新增了 `scripts/diagnostics/messages_thinking_probe.py`，由 `messages_thinking_credential_bridge` 从只读数据库快照和 Windows 凭据库解析 Messages provider/key，再把 key 仅放在 Python 子进程环境变量中。Python 使用 Messages SSE 请求；输出不含回复正文、API key 或请求头，只含状态、事件类型、用量、请求字节数与耗时。先前一组测试走的是 `https://x1.ninijoker-api.com`，它不是目标前端会话中的 Layso route，不能用来解释该会话。
+
+| 同模型参数差异 | 结果 | 请求字节数 | 解释 |
+|---|---|---:|---|
+| 不带 thinking/output_config，流式短文本基线 | HTTP 200，`message_stop`，标记通过 | 165 | 当前 Messages route 的基础调用可用 |
+| `thinking: {type: adaptive}` | 3 次均在 18–35 秒 deadline 内未收齐响应 | 196 | adaptive 请求在这个 route 上没有响应，未得到 HTTP error body |
+| adaptive + `output_config.effort: low/high` | 2 次均超时 | 229/230 | 与 adaptive-only 一致 |
+| 仅 `output_config.effort: low` | 两次 200/一次超时 | 198 | 存在中转站/上游波动，不能据一次超时断言 low 不支持 |
+| 仅 `output_config.effort: medium` | 两次超时 | 201 | 本次未证实可用，服务端没有在 deadline 内返回状态或 body |
+| 仅 `output_config.effort: high` | 多次 HTTP 200，`message_stop`，标记通过 | 199 | 中转站明确返回成功，证明独立 effort 字段可用 |
+| 仅 `output_config.effort: max` | HTTP 200，`message_stop`，标记通过 | 198 | 中转站明确返回成功 |
+| `thinking: {type: enabled, budget_tokens: 1024}` | HTTP 200，`message_stop`，标记通过 | 216 | 旧式明确预算 thinking 参数在该 route 上可用 |
+| `thinking: {type: disabled}` | 一次 200，一次超时 | 196 | 结果有波动，不能作确定兼容结论 |
+| 1 个简单工具，无 thinking | 两次超时 | 396 | 单工具请求也可能无响应，需结合下行请求情况继续隔离 |
+| 1 个简单工具 + `output_config.effort: high` | HTTP 200，`message_stop`，标记通过 | 430 | 证明工具 schema 与 high effort 至少能在此 route 上组合通过 |
+
+另有一次 1 工具 adaptive+high 请求超时。因此对当前这个 Messages route，测试证实 `output_config.effort: high/max` 和 `thinking: enabled` budget 可以用；多次 adaptive 组合则没有在限时内收到响应。工具影响不是单调的：同一个简化工具定义有时超时、有时与 high effort 组合成功。中转站负载或转发行为可能同时影响这些对照，测试不能据超时响应码把字段判成“格式拒绝”。
+
+前一版 Python 诊断曾用 `stream: false`，且发现该非流请求超时；该结果不纳入上述结论。正式对照已改为与本系统 Messages path 一致的 SSE streaming。上游错误正文和 HTTP response headers未持久化，Python 超时只能证明 deadline 内没收到完整响应，不能区分上游未返回、代理等候或长时间处理。
+
+本地 Anthropic Rust SDK 定义明确含 `ThinkingConfig::Adaptive`、`ThinkingConfig::Enabled { budget_tokens }`、`OutputConfig.effort` 与 `Effort::{Low,Medium,High,Max}`，参见 `vendor/model-sdks/anthropic-sdk/src/resources/messages/types.rs`。本次尝试读取 Anthropic 官方文档，但当前外部文档入口返回通用 JS shell，网页搜索也返回了 provider `model_not_found`，无法核实文档正文。因此本结论以本地 SDK 类型和实际 endpoint 请求结果为依据，不把本地 schema 当成中转站兼容保证。
+
+在目标 route 上用 `claude-opus-5` 做了第二组定向复测。Python 仍发送原生 Messages SSE 请求，URL 为 `https://api.layso.ai/v1/messages`，包含 `anthropic-version: 2023-06-01`，短合成提示，最长等待 30 秒，不经过本系统 SDK 或会话组装器。凭据来自本机配置的只读副本，测试没有切换 provider 状态。
+
+| 参数对照 | 结果 | 请求字节数 | 耗时 |
+|---|---|---:|---:|
+| 不带 thinking/output_config | HTTP 200，收到 `message_stop`，标记匹配 | 165 | 约 4–7 秒 |
+| `thinking: {type: adaptive}` | HTTP 200，收到 `message_stop`，标记匹配 | 196 | 约 6 秒 |
+| adaptive + `output_config.effort: high` | HTTP 200，收到 `message_stop`，标记匹配 | 230 | 6.4 秒 |
+| 仅 `output_config.effort: high` | HTTP 200，收到 `message_stop`，标记匹配 | 199 | 6.5 秒 |
+| 1 个简单工具，无 thinking | HTTP 200，收到 `message_stop`，标记匹配 | 396 | 3.8 秒 |
+
+这次目标 Layso route 的五组请求全部成功。因此，思考强度字段不是该 route 上一概不接受的格式；`adaptive`、`effort: high` 以及两者组合都能完成一次 Messages 请求。单工具 schema 也能通过。这个短提示测试没有复现原会话的约 59 KB 请求、约 9.4K 工具 schema tokens 和 36 个真实工具，故不能据此排除参数与大工具列表组合时的限制，也不能证明原会话失败只由工具大小造成。此前 Nini route 的 adaptive 超时是另一路由的波动，不应套用到 Layso。
+
+## 失败 attempt 是否进入重试上下文
+
+检查 `ModelAgent::think_inner` 的物理 attempt 循环和 `stream_model_attempt` 后确认：传给每个 attempt 的是当前 `request.clone()`。普通可恢复错误进入重试时，代码不把 provider 错误正文、错误文本或本次未完成的 assistant 输出追加到 `messages`/`response_history`，因此下一次请求不会把“失败错误上下文”带给模型。错误摘要会写入 `ModelAttemptReset` 事件以供界面显示重连状态和诊断；流式过程中已发到 UI 的半截文本会随 reset 事件作废。准备中的工具调用也会在失败时 abort，不会提交副作用。
+
+不同错误的行为有区别。HTTP 400/404 通常归为 `InvalidRequest`，不自动重试。可恢复的网络、流空闲、总超时、普通服务端错误和速率限制会按有限策略重试，attempt 默认上限为 3；第一字节超时明确不自动重试。若识别为上下文溢出，系统会先按专门路径裁剪或压缩，随后以更新后的上下文重新请求，这属于有意改变上下文，不是把错误正文注入上下文。模型请求错误响应的原始正文不会作为下一次请求的消息。
+
 ## Responses 配置更新后的复测
 
 用户要求再次检查 Responses 后，重新读取到当前启用的 Responses provider 已指向 `https://api.layso.ai/v1`，之前指向 `https://api.deepseek.com` 的配置当前处于禁用状态。因此本次复测使用当前启用配置，并通过同一 Harness 模型接入层、同样的并发度 5、相同短提示重跑当前已启用模型。该轮测试共 47 个目标，13 个成功，34 个失败。
@@ -141,12 +183,13 @@ SDK 和原始 Rust HTTP 返回相同的 401。当前 Responses 供应商地址�
 2. 模型目录拉取只验证目录接口。Layso Responses 目录有 155 项，但已启用的 14 个代表模型只有 10 个在本次短请求中完成。Doubao、Grok、MiniMax 返回上游错误，GLM 被本地 Responses 项身份校验拒绝。
 3. Responses 需要按实际启用 endpoint 解释。旧 DeepSeek URL 下 GPT 模型返回 401；更新为 Layso 后 DeepSeek 和 9 个 GPT-5.6/GPT-6.x 型号成功，31 个旧 GPT 别名返回上游 `model_not_found`。
 4. Chat 批量结果直接确认多种 HTTP 200 SSE 响应会被本地 decoder 拒绝。下一步应在 SDK HTTP guard 的测试/诊断接口中仅捕获脱敏的 SSE 结构摘要，补出 `malformed_chat_stream` 和 `sdk_decode_error` 各自违反的字段，并比较 SDK 收到的帧数和终止帧。不要记录正文、工具结果或密钥。
-5. Messages Claude 400 优先对比 `thinking`/`output_config.effort` 是否存在及实际工具 schema 序列化。DSH 对没有声明 reasoning 的自定义模型保持 reasoning 关闭；本系统存在按模型名推断能力的路径。DSH 同一会话也有 LAYSO 503/404 失败，因此将中转站容量和 alias 路由作为独立因素记录。
+5. 目标 Layso Messages route 的直接 SSE 对照已证明 `adaptive`、`output_config.effort: high` 及两者组合都能成功，单工具也成功一次。它们没有复现完整前端请求的 400，因此 thinking 单字段尚不能定为根因。DSH 对未声明 reasoning 能力的自定义模型不附加 thinking 字段，参数策略确有差异，但还需用完整的真实请求形状做同 route 对照。
 6. 思考强度要区分“模型支持的档位”和“当前默认档位”。修复应核对 Messages Claude 能力映射，并让 UI 对空默认值显示明确的默认状态。默认值应由模型能力元数据或明确的应用策略提供，不能凭 Claude 名称臆造。
 
 ## 本轮未完成的验证
 
 - 没有对所有已拉取但未启用的模型发送请求。按协议并发矩阵只包含已启用 provider 下已启用的模型。
-- 没有使用 Python 或 curl 发请求。Rust SDK 与 Rust 原始 HTTP 已完成对照，避免 API key 进入命令参数或 shell 历史。
+- 已用 Python 对目标 Layso Messages endpoint 执行五组原生 SSE 请求对照。它不是本系统 SDK 或 Harness 组装测试，也没有复刻完整 36 工具请求。
+- 没有对同一完整请求逐项移除/恢复 `thinking` 与真实工具 schema，因此两者是否单独或组合触发原会话 400 尚未确认。
 - 没有复现 Chat `malformed_chat_stream`、HTTP 550、HTTP 400 或 HTTP 404 的原始请求。本轮没有保留或抓取用户会话的请求正文。
 - Chat SDK 与原始 HTTP 是两次请求，未做同一 response body 的 SDK 解码重放，因此 Chat 根因仍需在 SDK 接收边界补充安全的结构摘要后最终确认。
