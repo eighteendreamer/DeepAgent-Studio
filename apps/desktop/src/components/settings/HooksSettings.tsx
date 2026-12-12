@@ -195,7 +195,9 @@ function testResultText(result: TestHookCommandResult): string {
 
 function sourceLabel(source?: string): string {
   if (source === "user") return "用户";
+  if (source === "project") return "项目";
   if (source === "plugin") return "插件";
+  if (source === "builtin") return "内置";
   return source ?? "";
 }
 
@@ -234,41 +236,44 @@ function HookList({
       {items.map((item, index) => (
         <li
           key={`${item.event}-${item.matcher ?? "all"}-${index}`}
-          className="flex items-center justify-between gap-4 py-2.5"
+          className="grid min-w-0 grid-cols-[minmax(150px,220px)_minmax(0,1fr)_auto] items-center gap-3 py-2.5 max-[900px]:grid-cols-[minmax(125px,180px)_minmax(0,1fr)_auto] max-[720px]:grid-cols-[minmax(110px,145px)_minmax(0,1fr)_auto] max-[560px]:gap-2"
         >
-          <div className="min-w-0">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate font-mono text-[12px] font-medium text-text-base">
-                {item.event}
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="truncate font-mono text-[12px] font-medium text-text-base">
+              {item.event}
+            </span>
+            {item.matcher && (
+              <span className="min-w-0 truncate font-mono text-[11px] text-text-secondary">
+                {item.matcher}
               </span>
-              {item.source && (
-                <span className="shrink-0 text-[11px] text-text-secondary">
-                  {sourceLabel(item.source)}
-                </span>
-              )}
-              {item.matcher && (
-                <span className="shrink-0 font-mono text-[11px] text-text-secondary">
-                  {item.matcher}
-                </span>
-              )}
-              {item.actions[0]?.shell && item.actions[0]?.shell !== "auto" && (
-                <span className="shrink-0 font-mono text-[11px] text-text-secondary">
-                  {item.actions[0].shell}
-                </span>
-              )}
-            </div>
-            <div className="mt-0.5 truncate font-mono text-[12px] text-text-secondary">
-              {primaryCommand(item.actions)}
-            </div>
+            )}
           </div>
-          <div className="flex shrink-0 items-center gap-3">
-            <span className="text-[11px] text-text-secondary">
-              {item.actions.length} actions
+          <span
+            className="min-w-0 truncate font-mono text-[12px] text-text-secondary"
+            title={primaryCommand(item.actions)}
+          >
+            {primaryCommand(item.actions)}
+          </span>
+          <div className="flex min-w-0 shrink-0 items-center gap-2 max-[560px]:gap-1.5">
+            {item.source && (
+              <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] ${
+                item.source === "builtin"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                  : item.source === "plugin"
+                    ? "border-violet-200 bg-violet-50 text-violet-700"
+                    : "border-border-theme text-text-secondary"
+              }`}>
+                {sourceLabel(item.source)}
+              </span>
+            )}
+            <span className="shrink-0 text-[10px] text-text-secondary">
+              {item.actions.length} 个动作
             </span>
             {onDelete && item.source === "user" && (
               <HoverInfo content="删除这条钩子"><button
+                type="button"
                 onClick={() => onDelete(item)}
-                className="rounded-md border border-border-theme px-2 py-0.5 text-[11px] text-text-secondary transition-colors hover:border-red-400 hover:text-red-500"
+                className="rounded-md border border-border-theme px-2 py-0.5 text-[10px] text-text-secondary transition-colors hover:border-red-400 hover:text-red-500"
 
               >
                 删除
@@ -293,8 +298,7 @@ export function HooksSettings() {
   const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState<"idle" | "saved" | "error">("idle");
   const [errorMsg, setErrorMsg] = useState("");
-  const [pluginItems, setPluginItems] = useState<HookListItem[]>([]);
-  const [builtinHookCount, setBuiltinHookCount] = useState(0);
+  const [managedItems, setManagedItems] = useState<HookListItem[]>([]);
   const [effectiveErrors, setEffectiveErrors] = useState<string[]>([]);
   const [testStatus, setTestStatus] = useState<"idle" | "running" | "done" | "error">("idle");
   const [testResult, setTestResult] = useState<TestHookCommandResult | null>(null);
@@ -303,8 +307,11 @@ export function HooksSettings() {
   const refreshEffectiveHooks = async () => {
     try {
       const effective = await listEffectiveHooks();
-      setPluginItems(effective.plugin_hooks.map(effectiveToListItem));
-      setBuiltinHookCount(effective.builtin_hooks.length);
+      setManagedItems([
+        ...effective.project_hooks,
+        ...effective.plugin_hooks,
+        ...effective.builtin_hooks,
+      ].map(effectiveToListItem));
       setEffectiveErrors(effective.errors);
     } catch (error) {
       setEffectiveErrors([String(error)]);
@@ -316,8 +323,11 @@ export function HooksSettings() {
       .then(([j, effective]) => {
         // Persisted hooks drive the saved list; the add box stays empty.
         setSavedJson(j);
-        setPluginItems(effective.plugin_hooks.map(effectiveToListItem));
-        setBuiltinHookCount(effective.builtin_hooks.length);
+        setManagedItems([
+          ...effective.project_hooks,
+          ...effective.plugin_hooks,
+          ...effective.builtin_hooks,
+        ].map(effectiveToListItem));
         setEffectiveErrors(effective.errors);
         setLoaded(true);
       })
@@ -328,6 +338,12 @@ export function HooksSettings() {
   const valid = parsedHooks.valid;
   const hasInput = value.trim() !== "";
   const userItems = useMemo(() => userItemsFromJson(savedJson), [savedJson]);
+  const displayedItems = useMemo(() => [...userItems, ...managedItems], [userItems, managedItems]);
+  const sourceCounts = useMemo(() => displayedItems.reduce<Record<string, number>>((counts, item) => {
+    const source = item.source ?? "user";
+    counts[source] = (counts[source] ?? 0) + 1;
+    return counts;
+  }, {}), [displayedItems]);
   const testTarget = useMemo(
     () => (parsedHooks.valid ? findFirstCommandHook(parsedHooks.items) : null),
     [parsedHooks],
@@ -413,7 +429,7 @@ export function HooksSettings() {
 
   return (
     <>
-      <div className="mb-8 max-w-[700px]">
+      <div className="mb-8 max-w-[1000px]">
         <h1 className="mb-1 text-2xl font-semibold text-text-base">
           {t("settings.hooks.title")}
         </h1>
@@ -427,7 +443,7 @@ export function HooksSettings() {
         </div>
       </div>
 
-      <div className="max-w-[700px] border-t border-border-theme pt-4">
+      <div className="max-w-[1000px] border-t border-border-theme pt-4">
         <div className="mb-2 flex items-center justify-between">
           <div className="font-mono text-[13px] font-medium text-text-base">
             {t("settings.hooks.editorTitle")}
@@ -456,10 +472,6 @@ export function HooksSettings() {
               {t("settings.hooks.save")}
             </button></HoverInfo>
           </div>
-        </div>
-
-        <div className="mb-3 text-[12px] leading-relaxed text-text-secondary">
-          {t("settings.hooks.editorDesc")}
         </div>
 
         <textarea
@@ -526,15 +538,16 @@ export function HooksSettings() {
         )}
       </div>
 
-      <div className="mt-5 max-w-[700px]">
+      <div className="mt-5 max-w-[1000px]">
         <div className="mb-2 flex items-center justify-between">
-          <div className="text-[13px] font-medium text-text-base">已保存的钩子</div>
-          <div className="text-[11px] text-text-secondary">
-            {userItems.length + pluginItems.length} groups
-            {builtinHookCount > 0 ? ` · 内置 ${builtinHookCount}` : ""}
+          <div className="text-[13px] font-medium text-text-base">已配置钩子</div>
+          <div className="flex items-center gap-2 text-[11px] text-text-secondary">
+            {(["user", "project", "plugin", "builtin"] as const).map((source) => sourceCounts[source] ? (
+              <span key={source}>{sourceLabel(source)} {sourceCounts[source]}</span>
+            ) : null)}
           </div>
         </div>
-        <HookList items={[...userItems, ...pluginItems]} onDelete={deleteHook} />
+        <HookList items={displayedItems} onDelete={deleteHook} />
         {effectiveErrors.length > 0 && (
           <div className="mt-2 space-y-1 text-[12px] text-red-500">
             {effectiveErrors.map((error, index) => (

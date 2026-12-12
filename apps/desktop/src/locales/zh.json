@@ -635,7 +635,6 @@
       "noHooks": "未找到钩子",
       "noHooksDesc": "已配置钩子的项目将显示在此处",
       "editorTitle": "hooks.json",
-      "editorDesc": "声明在生命周期节点（PreToolUse / PostToolUse / UserPromptSubmit / Stop）运行的外部命令钩子。PreToolUse 命令以退出码 2 结束时，会阻断该工具调用并把 stderr 回喂给模型。",
       "save": "保存",
       "saved": "已保存",
       "invalidJson": "JSON 无效",

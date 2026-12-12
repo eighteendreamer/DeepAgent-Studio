@@ -636,7 +636,6 @@
       "noHooks": "No hooks found",
       "noHooksDesc": "Projects with configured hooks will be displayed here",
       "editorTitle": "hooks.json",
-      "editorDesc": "Declare external command hooks that run at lifecycle points (PreToolUse / PostToolUse / UserPromptSubmit / Stop). A PreToolUse command that exits with code 2 blocks the tool call and feeds its stderr back to the model.",
       "save": "Save",
       "saved": "Saved",
       "invalidJson": "Invalid JSON",
