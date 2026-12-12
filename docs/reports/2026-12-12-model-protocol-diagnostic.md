@@ -80,6 +80,18 @@ Claude Messages 请求的 run 记录显示，系统实际把 36 个工具 schema
 
 这个会话证据也揭示了前次测试方法的覆盖缺口。后续若验证 Claude Messages，需要走完整 Harness/Composer 上下文组装，保留真实工具 schema 和 reasoning 选择，然后逐步对照零工具、单工具和完整 36 工具请求，直到定位上游 400 的具体约束。诊断日志继续只保存错误类型和字节数，不落请求正文、工具结果或密钥。
 
+## 与 DSH Claude Messages 会话及工厂分发实现对照
+
+用户提供的 DSH 会话 `session-ac9bf851-56aa-4089-8948-e2fe4733348c` 已从本机只读会话记录中核对。模型选择包括 `claude-fable-5-1`、`claude-opus-4-8`、`claude-opus-5` 和 `claude-sonnet-4-6`。其中 Opus 5 和 Sonnet 4.6 成功；Fable 5.1 收到 503，错误正文称模型暂时不可用并在 DSH retry policy 下最多重试 5 次；Opus 4.8 收到 HTTP 404，但响应正文称 LAYSO 高负载，错误 type 为 `model_not_found`。所以 DSH 也有 Claude 路由/容量失败，但同一会话里另两个 Claude 型号成功，和用户观察一致。
+
+更新后的 DSH 代码在 `借鉴/deepseek-harness/packages/llm/llm-pi-ai`。它的 `provider.ts` 用 `PROTOCOLS` 表将 `anthropic-messages` 映射到 pi-ai 的 `anthropicMessagesApi` 工厂。自定义 route 再通过 `createProvider` 构造 provider，`stream` 和 `streamSimple` 直接委托给工厂返回的 API implementation。协议选择和 provider 注册由同一条适配路径完成。DeepAgent Studio 也有协议分发层：`codec_for(WireMode::Messages)` 选择 `MessagesCodec`，再由 `SdkRuntime` 调用 Anthropic SDK。两边都采用工厂/分发边界，因此“有工厂策略”本身不足以解释成功率差别。
+
+目前能从 DSH 用户配置确认的 route 是 `layso`、`https://api.layso.ai`、`anthropic-messages`，配置了模型 ID；没有配置 `reasoningEfforts` 或 Anthropic compat switches。DSH `resolveModelReasoning` 在模型没有 catalog entry 且没有声明 reasoning 能力时返回 `reasoning: false`。适配层据此不会把 thinking level 转成 Messages thinking 参数。相较之下，DeepAgent Studio 的 `thinking.rs` 对 `claude-sonnet-4-6`、`claude-fable-5-2`、`claude-opus-4-6/4-7/4-8` 等名字套用 `adaptive_claude` 能力，Messages projector 会在请求存在 reasoning effort 时添加 `thinking: {type: adaptive}`，并可添加 `output_config.effort`。其他 Claude 型号因为能力解析不同，也可能形成不同的 body。这个差异是目前最值得先验证的请求级差别，但上游 400 的正文被本系统脱敏层折叠成通用错误，不能据此直接断言它就是根因。
+
+会话指标也显示两边实际 prompt 有差异：DSH Sonnet 4.6 成功记录总量为 11,619 tokens，Opus 5 为 15,779；DeepAgent Studio Claude Messages 400 请求的本地 prompt estimate 约 15,830–15,994 tokens，工具 schema estimate 约 9,413 tokens，实际带 36 个工具。两套框架的 usage 统计口径并不保证相同，而且 DSH 会话记录没有原始请求 body 或工具 schema 清单，因此该数字只能提示请求规模不同，不能单独用于证明工具数量或工具 schema 导致失败。
+
+现有证据支持以下判断：DSH 的 Anthropic Messages 工厂本身没有绕过协议，而是直接选择成熟的 pi-ai `anthropicMessagesApi` 实现；它对这个没有能力声明的自定义 Claude route 不附加 thinking 参数；DSH 的 Claude 成功和失败同时受 LAYSO 模型路由/负载影响。要判断 DeepAgent Studio Claude 400 是否由 reasoning 参数或工具 schema 触发，必须用同一完整 Harness 请求分别关闭 thinking 字段、缩减工具列表并保留其他输入，记录状态码和脱敏错误结构，再与 DSH 中 pi-ai 的实际序列化结果比较。不能只凭 DSH 的成功推断请求一定没有工具，也不能把 DSH 的全部成功归因于 provider 工厂。
+
 ## Responses 配置更新后的复测
 
 用户要求再次检查 Responses 后，重新读取到当前启用的 Responses provider 已指向 `https://api.layso.ai/v1`，之前指向 `https://api.deepseek.com` 的配置当前处于禁用状态。因此本次复测使用当前启用配置，并通过同一 Harness 模型接入层、同样的并发度 5、相同短提示重跑当前已启用模型。该轮测试共 47 个目标，13 个成功，34 个失败。
@@ -129,7 +141,8 @@ SDK 和原始 Rust HTTP 返回相同的 401。当前 Responses 供应商地址�
 2. 模型目录拉取只验证目录接口。Layso Responses 目录有 155 项，但已启用的 14 个代表模型只有 10 个在本次短请求中完成。Doubao、Grok、MiniMax 返回上游错误，GLM 被本地 Responses 项身份校验拒绝。
 3. Responses 需要按实际启用 endpoint 解释。旧 DeepSeek URL 下 GPT 模型返回 401；更新为 Layso 后 DeepSeek 和 9 个 GPT-5.6/GPT-6.x 型号成功，31 个旧 GPT 别名返回上游 `model_not_found`。
 4. Chat 批量结果直接确认多种 HTTP 200 SSE 响应会被本地 decoder 拒绝。下一步应在 SDK HTTP guard 的测试/诊断接口中仅捕获脱敏的 SSE 结构摘要，补出 `malformed_chat_stream` 和 `sdk_decode_error` 各自违反的字段，并比较 SDK 收到的帧数和终止帧。不要记录正文、工具结果或密钥。
-5. 思考强度要区分“模型支持的档位”和“当前默认档位”。修复应核对 Messages Claude 能力映射，并让 UI 对空默认值显示明确的默认状态。默认值应由模型能力元数据或明确的应用策略提供，不能凭 Claude 名称臆造。
+5. Messages Claude 400 优先对比 `thinking`/`output_config.effort` 是否存在及实际工具 schema 序列化。DSH 对没有声明 reasoning 的自定义模型保持 reasoning 关闭；本系统存在按模型名推断能力的路径。DSH 同一会话也有 LAYSO 503/404 失败，因此将中转站容量和 alias 路由作为独立因素记录。
+6. 思考强度要区分“模型支持的档位”和“当前默认档位”。修复应核对 Messages Claude 能力映射，并让 UI 对空默认值显示明确的默认状态。默认值应由模型能力元数据或明确的应用策略提供，不能凭 Claude 名称臆造。
 
 ## 本轮未完成的验证
 
