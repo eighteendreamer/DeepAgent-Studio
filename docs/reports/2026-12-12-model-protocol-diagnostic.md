@@ -70,6 +70,16 @@ Responses 当前启用的配置将 46 个 GPT 模型 ID 挂在 `https://api.deep
 
 本批次通过应用模型接入服务构造请求，但没有运行完整会话 `RunAssembler`、工具清单和上下文组装。所有模型统一使用短文本 user message，未调用工具。
 
+## 用户前端测试会话核对
+
+进一步检查会话 `ses_01a26913f07f73af989d559051d31231` 的持久化 run 与 `model_attempt_receipt` 后，确认用户指出的前端表现正确。该会话里有 21 次 Messages 模型对话，14 个 Claude 型号全部失败；成功的 4 次都是 DeepSeek：`deepseek-v4-flash`、`deepseek-v4-pro`、`deepseek-v4.1-flash`、`deepseek-v4.1-flash-economy`。另外 3 个 DeepSeek 别名返回 404。会话开头还有两次 Claude 使用 Chat Completions 路由的尝试，分别收到 503 `model_not_found` 和 400 `upstream_error`。另有一次 GPT Responses 成功。
+
+Claude Messages 请求的 run 记录显示，系统实际把 36 个工具 schema 一起发送，工具名包括 `bash`、`computer`、`edit_file`、`web_search` 等。Claude 400 失败的请求体约 59.3–59.8 KB，估算 prompt 约 15.8–16.0K tokens，其中工具 schema 约 9.4K tokens；`tool_result_tokens` 为 0，说明这些失败发生在工具执行之前。大部分 Claude 400 请求在首响应约 3.3–5.9 秒后被上游拒绝，响应体 279 bytes；本地错误映射只保留通用 `upstream_error`，原始错误正文未持久化。`claude-opus-4-5` 和 `claude-sonnet-4-5` 的 503 `model_not_found` 被重试 3 次后仍失败，`claude-opus-4-8` 返回 404 且错误码为 `model_not_found`，展示文本却是 overloaded。
+
+因此，前文 15 个 Claude Messages 成功记录来自短提示、零工具的 SDK 接入探针。该探针走了 `ModelClient` 和 Messages codec，但没有 Composer/RunAssembler 的真实上下文和 36 个工具 schema，不能作为 Claude 在产品对话里可用的证据。用户会话中的失败可以分成两类。一类是具体 Claude alias 未被中转站路由，返回 `model_not_found`。另一类是在 Claude 模型有路由时，上游仍以相同的 HTTP 400 `upstream_error` 拒绝真实请求。第二类更像真实请求形状与 Claude 上游的兼容问题，候选差异包括工具 schema、thinking 参数或其组合；由于上游原始 279-byte 错误正文没有保存，现有记录不能断言具体是哪一个字段。
+
+这个会话证据也揭示了前次测试方法的覆盖缺口。后续若验证 Claude Messages，需要走完整 Harness/Composer 上下文组装，保留真实工具 schema 和 reasoning 选择，然后逐步对照零工具、单工具和完整 36 工具请求，直到定位上游 400 的具体约束。诊断日志继续只保存错误类型和字节数，不落请求正文、工具结果或密钥。
+
 ## Responses 配置更新后的复测
 
 用户要求再次检查 Responses 后，重新读取到当前启用的 Responses provider 已指向 `https://api.layso.ai/v1`，之前指向 `https://api.deepseek.com` 的配置当前处于禁用状态。因此本次复测使用当前启用配置，并通过同一 Harness 模型接入层、同样的并发度 5、相同短提示重跑当前已启用模型。该轮测试共 47 个目标，13 个成功，34 个失败。
@@ -115,7 +125,7 @@ SDK 和原始 Rust HTTP 返回相同的 401。当前 Responses 供应商地址�
 
 ## 结论与下一步定位方向
 
-1. DeepSeek 的三个协议均有成功证据。Messages 和 Chat 的具体代理别名仍有个别 `not_found_error`，说明协议可用不代表每个模型 alias 都可路由。
+1. DeepSeek 的三个协议均有成功证据。目标前端会话中的四个 DeepSeek Messages 型号成功，14 个 Claude 型号均失败；此前的 Claude 最小探针不代表完整 Composer 请求。
 2. 模型目录拉取只验证目录接口。Layso Responses 目录有 155 项，但已启用的 14 个代表模型只有 10 个在本次短请求中完成。Doubao、Grok、MiniMax 返回上游错误，GLM 被本地 Responses 项身份校验拒绝。
 3. Responses 需要按实际启用 endpoint 解释。旧 DeepSeek URL 下 GPT 模型返回 401；更新为 Layso 后 DeepSeek 和 9 个 GPT-5.6/GPT-6.x 型号成功，31 个旧 GPT 别名返回上游 `model_not_found`。
 4. Chat 批量结果直接确认多种 HTTP 200 SSE 响应会被本地 decoder 拒绝。下一步应在 SDK HTTP guard 的测试/诊断接口中仅捕获脱敏的 SSE 结构摘要，补出 `malformed_chat_stream` 和 `sdk_decode_error` 各自违反的字段，并比较 SDK 收到的帧数和终止帧。不要记录正文、工具结果或密钥。
