@@ -70,6 +70,21 @@ Responses 当前启用的配置将 46 个 GPT 模型 ID 挂在 `https://api.deep
 
 本批次通过应用模型接入服务构造请求，但没有运行完整会话 `RunAssembler`、工具清单和上下文组装。所有模型统一使用短文本 user message，未调用工具。
 
+## Responses 配置更新后的复测
+
+用户要求再次检查 Responses 后，重新读取到当前启用的 Responses provider 已指向 `https://api.layso.ai/v1`，之前指向 `https://api.deepseek.com` 的配置当前处于禁用状态。因此本次复测使用当前启用配置，并通过同一 Harness 模型接入层、同样的并发度 5、相同短提示重跑当前已启用模型。该轮测试共 47 个目标，13 个成功，34 个失败。
+
+| 结果 | 数量 | 细节 |
+|---|---:|---|
+| 正常完成 | 13 | 4 个 DeepSeek 型号、9 个 GPT-5.6/GPT-6.x 型号，全部 `Stop` 且测试标记通过 |
+| `503 model_not_found` | 31 | GPT-3.5、GPT-4、GPT-5/5.1/5.2/5.4/5.5 及 GPT-4.1 等旧型号或快照别名 |
+| `502 upstream_error` | 2 | DeepSeek V4 Flash 0731、DeepSeek V4 Pro 0813 |
+| `response_item_identity_conflict` | 1 | DeepSeek V4.1 Flash Economy，HTTP 200 后本地 Responses 事件身份校验拒绝 |
+
+成功模型为 `deepseek-flash`、`deepseek-v4-pro`、`deepseek-v4.1-flash`、`deepseek-v4.1-flash-1017`、`gpt-5.6-luna`、`gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-6-astra`、`gpt-6-luna`、`gpt-6.1-sol`、`gpt-6.1-terra`、`gpt-6.2-astra`、`gpt-6.2-sol`。
+
+该复测证明当前 Layso Responses 路由可以调用 DeepSeek 和部分 GPT 模型，Responses SDK 的基本请求、流式解码和完成检查对这些型号正常。失败主要由上游不承认旧 GPT 别名导致，另有两个上游 502 和一个本地流身份冲突。此前在 DeepSeek 官方 URL 上观测到的 45 个 GPT `401` 是旧配置结果，不代表当前已启用的 Responses 路由。
+
 ## 错误分类
 
 ### Claude Messages 与 Chat 请求返回 `503 model_not_found`
@@ -102,7 +117,7 @@ SDK 和原始 Rust HTTP 返回相同的 401。当前 Responses 供应商地址�
 
 1. DeepSeek 的三个协议均有成功证据。Messages 和 Chat 的具体代理别名仍有个别 `not_found_error`，说明协议可用不代表每个模型 alias 都可路由。
 2. 模型目录拉取只验证目录接口。Layso Responses 目录有 155 项，但已启用的 14 个代表模型只有 10 个在本次短请求中完成。Doubao、Grok、MiniMax 返回上游错误，GLM 被本地 Responses 项身份校验拒绝。
-3. 早先 Responses 401 测试用的是 `api.deepseek.com` 上配置的 GPT 模型和对应 key。此结果不能代表 DeepSeek 三协议配置；Layso Responses 的 GPT 与其他多个模型本轮成功。
+3. Responses 需要按实际启用 endpoint 解释。旧 DeepSeek URL 下 GPT 模型返回 401；更新为 Layso 后 DeepSeek 和 9 个 GPT-5.6/GPT-6.x 型号成功，31 个旧 GPT 别名返回上游 `model_not_found`。
 4. Chat 批量结果直接确认多种 HTTP 200 SSE 响应会被本地 decoder 拒绝。下一步应在 SDK HTTP guard 的测试/诊断接口中仅捕获脱敏的 SSE 结构摘要，补出 `malformed_chat_stream` 和 `sdk_decode_error` 各自违反的字段，并比较 SDK 收到的帧数和终止帧。不要记录正文、工具结果或密钥。
 5. 思考强度要区分“模型支持的档位”和“当前默认档位”。修复应核对 Messages Claude 能力映射，并让 UI 对空默认值显示明确的默认状态。默认值应由模型能力元数据或明确的应用策略提供，不能凭 Claude 名称臆造。
 
