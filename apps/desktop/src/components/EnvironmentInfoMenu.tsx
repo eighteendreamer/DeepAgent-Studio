@@ -23,10 +23,6 @@ interface EnvironmentInfoMenuProps {
   children: ReactElement;
   activeProjectPath?: string | null;
   gitStatus: GitProjectStatus | null;
-  gitLoading: boolean;
-  gitWorkspaceAdditions: number;
-  gitWorkspaceDeletions: number;
-  gitWorkspaceFilesChanged: number;
   messages: ChatMessage[];
   onOpenGitWorkbench: () => void;
   onOpenUrl: (url: string) => void;
@@ -63,10 +59,6 @@ export function EnvironmentInfoMenu({ onOpenChange, children, ...content }: Envi
 function EnvironmentInfoMenuContent({
   activeProjectPath,
   gitStatus,
-  gitLoading,
-  gitWorkspaceAdditions,
-  gitWorkspaceDeletions,
-  gitWorkspaceFilesChanged,
   messages,
   onOpenGitWorkbench,
   onOpenUrl,
@@ -75,7 +67,7 @@ function EnvironmentInfoMenuContent({
   const { t } = useTranslation();
   const hasProject = !!activeProjectPath;
   // DropdownMenuContent mounts this body on demand and keeps it through exit.
-  const { chatChanges, outputItems } = useMemo(() => collectConversationMenuData(messages, hasProject), [messages, hasProject]);
+  const { outputItems } = useMemo(() => collectConversationMenuData(messages, hasProject), [messages, hasProject]);
   const isRepo = !!gitStatus?.is_repo;
   const [envMode, setEnvMode] = useState<EnvironmentMode>(() =>
     localStorage.getItem("envMode") === "remote" ? "remote" : "local",
@@ -140,44 +132,12 @@ function EnvironmentInfoMenuContent({
       </div>
 
       <div className="space-y-1 text-[13px]">
-        <button
-          type="button"
-          className="flex min-h-[30px] w-full items-center justify-between gap-3 rounded-lg px-0 py-0.5 text-left transition-colors hover:text-text-base disabled:hover:text-text-base"
-          onClick={() => {
-            if (hasProject && isRepo) onOpenGitWorkbench();
-          }}
-          disabled={!hasProject || !isRepo}
-        >
-          <div className="flex min-w-0 items-center text-text-base">
-            <FontAwesomeIcon icon={["fas", "list-check"]} className="mr-3.5 w-4 text-[13px] text-text-base" />
-            <span>{t("chatView.changes")}</span>
-            {hasProject && isRepo && (
-              <FontAwesomeIcon icon={["fas", "chevron-right"]} className="ml-2 text-[11px] text-text-secondary" />
-            )}
-          </div>
-          {hasProject ? (
-            <HoverInfo content={`Git workspace changes; chat changes +${chatChanges.additions} -${chatChanges.deletions}`}><div
-              className="flex items-center gap-1.5 text-[13px] font-normal tabular-nums"
-
-            >
-              {gitLoading ? (
-                <span className="text-[13px] text-text-secondary">{t("chatView.loading")}</span>
-              ) : isRepo ? (
-                <>
-                  <span className="text-green-600">+{gitWorkspaceAdditions}</span>
-                  <span className="text-red-500">-{gitWorkspaceDeletions}</span>
-                  {gitWorkspaceFilesChanged > 0 && (
-                    <span className="ml-1 text-[13px] text-text-secondary">{gitWorkspaceFilesChanged}</span>
-                  )}
-                </>
-              ) : (
-                <span className="text-[13px] text-text-secondary">{t("chatView.noGitRepository")}</span>
-              )}
-            </div></HoverInfo>
-          ) : (
-            <span className="text-[13px] text-text-secondary">{t("chatView.noProject")}</span>
-          )}
-        </button>
+        {hasProject && isRepo && activeProjectPath && (
+          <section>
+            <div className="mb-1 text-[13px] text-text-secondary">{t("chatView.changes")}</div>
+            <GitBranchSubMenu projectPath={activeProjectPath} onOpenWorkbench={onOpenGitWorkbench} />
+          </section>
+        )}
 
         <EnvironmentModeMenu
           envMode={envMode}
@@ -187,11 +147,6 @@ function EnvironmentInfoMenuContent({
           onSelectRemoteConnection={handleSelectRemoteConnection}
           onRefreshConnections={loadSshConnections}
         />
-        {hasProject && isRepo && activeProjectPath && (
-          <GitBranchSubMenu projectPath={activeProjectPath} onOpenWorkbench={onOpenGitWorkbench} />
-        )}
-
-        <EnvironmentInfoRow icon={["fas", "share-nodes"]} label={t("chatView.commitOrPush")} />
       </div>
 
       <div className="my-4 h-px w-full bg-border-theme/80" />
@@ -378,36 +333,6 @@ function ConnectionStatusPill({ status }: { status: SshConnection["status"] }) {
       />
       {label}
     </span>
-  );
-}
-
-function EnvironmentInfoRow({
-  icon,
-  label,
-  value,
-  muted = false,
-  chevron = false,
-  external = false,
-}: {
-  icon: IconProp;
-  label: string;
-  value?: string;
-  muted?: boolean;
-  chevron?: boolean;
-  external?: boolean;
-}) {
-  return (
-    <div className={`flex min-h-[30px] min-w-0 items-center justify-between rounded-lg py-0.5 ${muted ? "text-text-secondary" : "text-text-base"}`}>
-      <div className="flex min-w-0 items-center">
-        <FontAwesomeIcon icon={icon} className={`mr-3.5 w-4 text-[13px] ${muted ? "text-text-secondary" : "text-text-base"}`} />
-        <span className="truncate">{label}</span>
-      </div>
-      <div className="ml-3 flex shrink-0 items-center">
-        {value && <span className="truncate text-[13px] text-text-secondary">{value}</span>}
-        {chevron && <FontAwesomeIcon icon={["fas", "chevron-down"]} className="text-[11px] text-text-secondary" />}
-        {external && <FontAwesomeIcon icon={["fas", "arrow-up-right-from-square"]} className="text-[11px] text-text-secondary" />}
-      </div>
-    </div>
   );
 }
 

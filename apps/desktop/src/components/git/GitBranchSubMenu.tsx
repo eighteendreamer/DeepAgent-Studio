@@ -30,6 +30,10 @@ export function GitBranchSubMenu({ projectPath, onOpenWorkbench }: GitBranchSubM
 
   const dirty = !!status?.has_changes;
   const currentLabel = status?.current_branch ?? (loading ? "..." : t("git.title"));
+  const repositoryPath = status?.repo_root ?? projectPath;
+  const repositoryName = repositoryPath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? repositoryPath;
+  const additions = status?.additions ?? changes?.additions ?? 0;
+  const deletions = status?.deletions ?? changes?.deletions ?? 0;
 
   const runOperation = async (
     action: "checkout" | "createBranch" | "fetch",
@@ -97,14 +101,18 @@ export function GitBranchSubMenu({ projectPath, onOpenWorkbench }: GitBranchSubM
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className="flex min-h-[30px] w-full min-w-0 items-center justify-between rounded-lg py-0.5 text-left text-[13px] text-text-base outline-none transition-colors hover:text-text-base data-[state=open]:text-text-base"
+            className="flex min-h-[34px] w-full min-w-0 items-center justify-between gap-2 rounded-lg py-1 text-left text-[13px] text-text-base outline-none transition-colors hover:text-text-base data-[state=open]:text-text-base"
           >
-            <div className="flex min-w-0 items-center">
-              <GitBranchIcon aria-hidden size={14} className="mr-3.5 w-4 text-text-base" />
-              <span className="truncate">{currentLabel}</span>
-              {dirty && <span className="ml-2 h-2 w-2 rounded-full bg-amber-500" />}
+            <div className="flex min-w-0 flex-1 items-center">
+              <GitBranchIcon aria-hidden size={15} className="mr-3.5 w-4 shrink-0 text-text-base" />
+              <span className="truncate">{repositoryName} · {currentLabel}</span>
             </div>
-            <ChevronDown aria-hidden size={14} className="ml-3 text-text-secondary" />
+            <span className="flex shrink-0 items-center gap-1.5 font-normal tabular-nums">
+              <span className="text-green-600">+{additions}</span>
+              <span className="text-red-500">-{deletions}</span>
+            </span>
+            {dirty && <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />}
+            <ChevronDown aria-hidden size={14} className="ml-1 shrink-0 text-text-secondary" />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="left" align="start" sideOffset={8} className="p-0">
@@ -117,8 +125,8 @@ export function GitBranchSubMenu({ projectPath, onOpenWorkbench }: GitBranchSubM
               query={query}
               onQueryChange={setQuery}
               currentBranch={status?.current_branch ?? null}
-              additions={status?.additions ?? changes?.additions ?? 0}
-              deletions={status?.deletions ?? changes?.deletions ?? 0}
+              additions={additions}
+              deletions={deletions}
               filesChanged={status?.files_changed ?? changes?.files.length ?? 0}
               rebaseState={status?.rebase_state ?? null}
               mergeState={!!status?.merge_state}

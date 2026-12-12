@@ -869,11 +869,6 @@ export function ChatView({
     const timer = window.setTimeout(() => { void refreshGitChanges(); }, 400);
     return () => window.clearTimeout(timer);
   }, [activity.completionKey, busy, gitProjectPath, sessionId, refreshGitChanges]);
-  const gitWorkspaceAdditions = gitChangesState?.additions ?? gitStatus?.additions ?? 0;
-  const gitWorkspaceDeletions = gitChangesState?.deletions ?? gitStatus?.deletions ?? 0;
-  const gitWorkspaceFilesChanged =
-    gitChangesState?.files.length ?? gitStatus?.files_changed ?? 0;
-
   useEffect(() => {
     setIsGitWorkbenchOpen(false);
   }, [gitProjectPath]);
@@ -1253,10 +1248,6 @@ export function ChatView({
                   onOpenChange={(open) => { if (open) void refreshGitStatus(); }}
                   activeProjectPath={gitProjectPath}
                   gitStatus={gitStatus}
-                  gitLoading={gitLoading}
-                  gitWorkspaceAdditions={gitWorkspaceAdditions}
-                  gitWorkspaceDeletions={gitWorkspaceDeletions}
-                  gitWorkspaceFilesChanged={gitWorkspaceFilesChanged}
                   messages={messages}
                   onOpenGitWorkbench={() => setIsGitWorkbenchOpen(true)}
                   onOpenUrl={openMessageTarget}
