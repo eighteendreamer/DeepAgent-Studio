@@ -4,12 +4,12 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use deepagent_core::{error::Result, message::Message};
 use deepagent_models::{
-    thinking::ThinkingCapabilities,
-    transport::{EventSink, HttpTransport, TransportRequest},
     ModelCapabilityResolver, ModelClient, ModelConfig, ReasoningEffort, ResponseDefaults,
     ResponseRequest, WireMode,
+    thinking::ThinkingCapabilities,
+    transport::{EventSink, HttpTransport, TransportRequest},
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 #[allow(dead_code)]
 #[path = "../../../tests/sdk-protocol-p0/tests/support/http_fixture.rs"]
@@ -211,9 +211,11 @@ async fn thinking_declaration_rejects_unoffered_levels_before_transport() {
                 .await
                 .unwrap_err();
             assert!(transport.requests().is_empty(), "{mode:?}: {error}");
-            assert!(error
-                .to_string()
-                .contains("does not support reasoning effort"));
+            assert!(
+                error
+                    .to_string()
+                    .contains("does not support reasoning effort")
+            );
         }
     }
 }
@@ -253,10 +255,12 @@ async fn declared_default_uses_the_same_wire_mapping_as_an_explicit_choice() {
         }
     }
     for default in [json!("high"), json!("high"), Value::Null] {
-        assert!(ThinkingCapabilities::from_registry_json(&json!({
-            "reasoning_efforts":{"max":"high"},"reasoning_default":default
-        }))
-        .is_err());
+        assert!(
+            ThinkingCapabilities::from_registry_json(&json!({
+                "reasoning_efforts":{"max":"high"},"reasoning_default":default
+            }))
+            .is_err()
+        );
     }
 }
 
@@ -371,7 +375,7 @@ fn thinking_declaration_rejects_empty_null_and_invalid_maps() {
 }
 
 #[tokio::test]
-async fn discovered_efforts_retain_compatible_aliases_without_overriding_explicit_choices() {
+async fn discovered_efforts_are_exact_and_do_not_gain_model_name_aliases() {
     use deepagent_models::thinking::ThinkingLevel;
 
     let base_url = "https://api.deepseek.com";
@@ -405,6 +409,10 @@ async fn discovered_efforts_retain_compatible_aliases_without_overriding_explici
     );
     let request = ResponseRequest::new(model, vec![Message::user("fixture")])
         .with_reasoning_effort(ReasoningEffort::Medium);
+    assert!(client.stream_response(request).await.is_err());
+    assert!(transport.requests().is_empty());
+    let request = ResponseRequest::new(model, vec![Message::user("fixture")])
+        .with_reasoning_effort(ReasoningEffort::High);
     let result = client.stream_response(request).await;
     let bodies = transport.requests();
     assert_eq!(bodies.len(), 1, "{result:?}");
@@ -525,23 +533,31 @@ async fn h029_direct_chat_uses_the_same_control_projection() {
 }
 
 #[tokio::test]
-async fn restored_claude_profile_sends_low_for_old_off_and_omits_an_unselected_effort() {
+async fn declared_claude_efforts_send_only_configured_values() {
     for mode in [
         WireMode::Responses,
         WireMode::ChatCompletions,
         WireMode::Messages,
     ] {
-        for requested in [
-            None,
-            Some(ReasoningEffort::None),
-            Some(ReasoningEffort::Low),
-        ] {
+        for requested in [None, Some(ReasoningEffort::Low)] {
             let transport = Arc::new(Capture::new(mode).await);
             let model = "claude-opus-5-5";
             let mut capability = ModelCapabilityResolver::new().resolve_model_id(model);
+            let mut declaration = json!({
+                "reasoning_efforts":{"low":"low","medium":"medium","high":"high","max":"max"},
+                "thinking_format":"effort_only"
+            });
+            if mode == WireMode::Messages {
+                declaration["thinking_format"] = json!("adaptive");
+            }
             capability.thinking = Some(
-                ThinkingCapabilities::for_route("https://gateway.test/v1", model, mode, &json!({}))
-                    .unwrap(),
+                ThinkingCapabilities::for_route(
+                    "https://gateway.test/v1",
+                    model,
+                    mode,
+                    &declaration,
+                )
+                .unwrap(),
             );
             let client = ModelClient::new(
                 transport.clone(),
@@ -570,15 +586,16 @@ async fn restored_claude_profile_sends_low_for_old_off_and_omits_an_unselected_e
             };
             assert_eq!(
                 effort,
-                &if requested.is_some() {
+                &if requested == Some(ReasoningEffort::Low) {
                     json!("low")
                 } else {
                     Value::Null
                 }
             );
-            assert_ne!(body["thinking"]["type"], "disabled");
-            if mode == WireMode::Messages && requested.is_some() {
+            if mode == WireMode::Messages && requested == Some(ReasoningEffort::Low) {
                 assert_eq!(body["thinking"]["type"], "adaptive");
+            } else {
+                assert!(body.get("thinking").is_none());
             }
         }
     }

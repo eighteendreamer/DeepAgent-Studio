@@ -160,18 +160,15 @@ async fn reasoning_selection_is_route_owned_and_user_choices_survive_admission()
     unknown.model_name = "unknown-model".into();
     f.db.save_harness_models("alpha", &[unknown]).unwrap();
     let selected = service.select_model("alpha", "unknown-model").unwrap();
-    assert_eq!(selected.thinking_levels, ["low", "medium", "high", "max"]);
-    assert_eq!(selected.reasoning_effort.as_deref(), Some("high"));
-    f.run("unknown-default", HarnessRunOverrides::default())
+    assert!(selected.thinking_levels.is_empty());
+    assert_eq!(selected.reasoning_effort, None);
+    f.run("unknown-capabilities", HarnessRunOverrides::default())
         .await
         .unwrap();
     let wire: serde_json::Value =
         serde_json::from_str(&f.wire.requests.lock().unwrap().last().unwrap().body).unwrap();
     assert_eq!(wire["model"], "unknown-model");
-    assert_eq!(
-        wire["reasoning"]["effort"], "high",
-        "the application chooses explicitly"
-    );
+    assert!(wire.get("reasoning").is_none());
     f.chat
         .run_oneshot_streaming("fixture", "fixture", |_| {})
         .await

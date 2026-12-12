@@ -734,7 +734,7 @@ fn active_model_thinking_uses_the_registry_contract_before_legacy_effort() {
 }
 
 #[test]
-fn models_without_reasoning_declarations_retain_standard_controls_without_forcing_a_default() {
+fn models_without_reasoning_declarations_do_not_gain_guessed_controls() {
     let (service, _) = service_with_models_response("{\"data\":[{\"id\":\"unknown-model\"}]}");
     service
         .save_provider(input("alpha", Some("test-key")))
@@ -744,17 +744,14 @@ fn models_without_reasoning_declarations_retain_standard_controls_without_forcin
         .set_model_active("alpha", "unknown-model", true)
         .unwrap();
     let view = service.active_models().unwrap().remove(0);
-    assert_eq!(view.thinking_levels, ["low", "medium", "high", "max"]);
-    assert!(
-        !view.thinking_disable,
-        "missing metadata must not promise thinking can be disabled"
-    );
+    assert!(view.thinking_levels.is_empty());
+    assert!(!view.thinking_disable);
     assert_eq!(view.reasoning_effort, None);
     assert_eq!(view.default_reasoning_effort, None);
 }
 
 #[test]
-fn claude_minimum_and_legacy_off_are_consistent_in_settings_and_runtime() {
+fn claude_model_names_do_not_infer_efforts_or_transport_format() {
     let (service, _, db) = legacy_provider_service();
     db.save_harness_models(
         "deepseek",
@@ -776,18 +773,13 @@ fn claude_minimum_and_legacy_off_are_consistent_in_settings_and_runtime() {
     service.save_provider(provider).unwrap();
     let view = service.list_models("deepseek").unwrap().remove(0);
     assert_eq!(view.context_window, 1_000_000);
-    assert_eq!(
-        view.thinking_distinct.first().map(String::as_str),
-        Some("low")
-    );
+    assert!(view.thinking_distinct.is_empty());
     assert!(!view.thinking_disable);
     assert_eq!(view.default_reasoning_effort, None);
     assert_eq!(view.effective_default_reasoning_effort, None);
-    let selected = service
-        .select_model_with_reasoning("deepseek", "claude-opus-5-5", Some("none"))
-        .unwrap();
-    assert_eq!(selected.reasoning_effort.as_deref(), Some("low"));
-    assert!(!selected.thinking_disable);
+    assert!(service
+        .select_model_with_reasoning("deepseek", "claude-opus-5-5", Some("low"))
+        .is_err());
     let route = deepagent_app_core::harness_model_resolver::resolve_active_model(
         &db,
         "deepseek",
@@ -795,12 +787,13 @@ fn claude_minimum_and_legacy_off_are_consistent_in_settings_and_runtime() {
     )
     .unwrap();
     assert_eq!(route.capability.context_window, 1_000_000);
+    assert!(route
+        .capability
+        .resolve_reasoning_effort(Some(deepagent_models::ReasoningEffort::Low))
+        .is_err());
     assert_eq!(
-        route
-            .capability
-            .resolve_reasoning_effort(Some(deepagent_models::ReasoningEffort::None))
-            .unwrap(),
-        Some(deepagent_models::ReasoningEffort::Low)
+        route.capability.thinking.unwrap().thinking_format,
+        deepagent_models::thinking::ThinkingFormat::EffortOnly
     );
 }
 
@@ -819,7 +812,7 @@ fn explicit_model_policy_survives_database_reopen_and_catalog_refresh() {
             .save_provider(input("alpha", Some("synthetic")))
             .unwrap();
         let fetched = futures_block_on(service.fetch_models("alpha")).unwrap();
-        assert_eq!(fetched[0].thinking_levels, ["low", "medium", "high"]);
+        assert_eq!(fetched[0].thinking_levels, ["low", "high"]);
         assert_eq!(
             fetched[0].effective_default_reasoning_effort,
             Some(deepagent_models::thinking::ThinkingLevel::Low)

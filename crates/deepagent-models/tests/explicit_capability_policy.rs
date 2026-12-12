@@ -1,7 +1,7 @@
-//! Restored route mappings remain separate from application defaults and capacities.
+//! Model reasoning capabilities come from declarations, independent of model ids.
 use deepagent_models::{
-    thinking::{ThinkingCapabilities, ThinkingFormat, ThinkingLevel},
     CapabilitySource, ModelCapabilityResolver, ModelInfo, WireMode,
+    thinking::{ThinkingCapabilities, ThinkingFormat, ThinkingLevel},
 };
 use serde_json::json;
 
@@ -67,28 +67,34 @@ fn explicit_maps_and_catalog_defaults_survive_route_presets() {
 }
 
 #[test]
-fn compatibility_mappings_are_not_removed_with_the_high_default() {
-    let deepseek = ThinkingCapabilities::for_model("deepseek-flash", &json!({})).unwrap();
+fn model_names_do_not_infer_reasoning_capabilities_or_wire_mappings() {
+    for model in MODELS {
+        let inferred = ThinkingCapabilities::for_model(model, &json!({})).unwrap();
+        assert!(inferred.levels().is_empty(), "{model}");
+        assert_eq!(inferred.thinking_format, ThinkingFormat::EffortOnly);
+    }
+
+    let declared = ThinkingCapabilities::for_model(
+        "deepseek-flash",
+        &json!({"reasoning_efforts":{"low":"minimal","medium":"high","max":"xhigh"}}),
+    )
+    .unwrap();
     assert_eq!(
-        deepseek.wire_effort(ThinkingLevel::Medium).unwrap(),
+        declared.wire_effort(ThinkingLevel::Low).unwrap(),
+        Some("minimal")
+    );
+    assert_eq!(
+        declared.wire_effort(ThinkingLevel::Medium).unwrap(),
         Some("high")
     );
     assert_eq!(
-        deepseek.wire_effort(ThinkingLevel::Max).unwrap(),
-        Some("max")
+        declared.wire_effort(ThinkingLevel::Max).unwrap(),
+        Some("xhigh")
     );
-    let grok = ThinkingCapabilities::for_model("grok-4", &json!({})).unwrap();
-    assert_eq!(grok.wire_effort(ThinkingLevel::Max).unwrap(), Some("xhigh"));
-    assert_eq!(
-        grok.normalize(ThinkingLevel::Off).unwrap(),
-        ThinkingLevel::Low
-    );
-    assert_eq!(deepseek.default_effort, None);
-    assert_eq!(grok.default_effort, None);
 }
 
 #[test]
-fn claude_minimum_is_low_and_old_off_selections_normalize_to_it() {
+fn messages_transport_format_must_be_declared_for_each_model() {
     for mode in [
         WireMode::Responses,
         WireMode::ChatCompletions,
@@ -101,17 +107,27 @@ fn claude_minimum_is_low_and_old_off_selections_normalize_to_it() {
             &json!({}),
         )
         .unwrap();
-        assert_eq!(policy.distinct_levels().first(), Some(&ThinkingLevel::Low));
-        assert!(!policy.distinct_levels().contains(&ThinkingLevel::Off));
-        assert_eq!(
-            policy.normalize(ThinkingLevel::Off).unwrap(),
-            ThinkingLevel::Low
-        );
+        assert!(policy.levels().is_empty());
         assert_eq!(policy.default_effort, None);
-        if mode == WireMode::Messages {
-            assert_eq!(policy.thinking_format, ThinkingFormat::Adaptive);
-        }
+        assert_eq!(policy.thinking_format, ThinkingFormat::EffortOnly);
     }
+
+    let configured = ThinkingCapabilities::for_route(
+        "https://gateway.test/v1",
+        "claude-opus-5-5",
+        WireMode::Messages,
+        &json!({
+            "reasoning_efforts":{"low":"low","medium":"medium","high":"high","max":"max"},
+            "thinking_format":"adaptive"
+        }),
+    )
+    .unwrap();
+    assert_eq!(configured.distinct_levels().len(), 4);
+    assert_eq!(configured.thinking_format, ThinkingFormat::Adaptive);
+    assert_eq!(
+        configured.wire_effort(ThinkingLevel::Max).unwrap(),
+        Some("max")
+    );
 }
 
 #[test]
