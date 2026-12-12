@@ -119,16 +119,8 @@ function EnvironmentInfoMenuContent({
 
   return (
     <div className="flex max-h-[min(440px,calc(100vh-88px))] flex-col overflow-visible px-4 py-5">
-      <div className="mb-3 flex h-6 items-center justify-between">
+      <div className="mb-3 flex h-6 items-center">
         <div className="text-[13px] font-normal text-text-secondary">{t("chatView.environmentInfo")}</div>
-        <button
-          type="button"
-          className="flex h-6 w-6 items-center justify-center rounded-md text-[16px] text-text-secondary transition-colors hover:bg-black/5 hover:text-text-base"
-          aria-label={t("chatView.environmentSettings")}
-          onClick={(event) => event.preventDefault()}
-        >
-          <FontAwesomeIcon icon={["fas", "plus"]} />
-        </button>
       </div>
 
       <div className="space-y-1 text-[13px]">
@@ -152,16 +144,8 @@ function EnvironmentInfoMenuContent({
       <div className="my-4 h-px w-full bg-border-theme/80" />
 
       <div>
-        <div className="mb-2 flex h-6 items-center justify-between">
+        <div className="mb-2 flex h-6 items-center">
           <div className="text-[13px] text-text-secondary">{t("chatView.sources")}</div>
-          <button
-            type="button"
-            className="flex h-6 w-6 items-center justify-center rounded-md text-[16px] text-text-secondary transition-colors hover:bg-black/5 hover:text-text-base"
-            aria-label={t("chatView.sources")}
-            onClick={(event) => event.preventDefault()}
-          >
-            <FontAwesomeIcon icon={["fas", "plus"]} />
-          </button>
         </div>
         {outputItems.length > 0 ? (
           <div className="custom-scrollbar max-h-32 space-y-1 overflow-y-auto pr-1">
