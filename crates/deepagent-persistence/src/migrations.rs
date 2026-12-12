@@ -569,6 +569,32 @@ const MIGRATIONS: &[&str] = &[
     "CREATE INDEX IF NOT EXISTS idx_run_events_usage_receipts ON run_events(run_id) WHERE event_type='model_call_usage';",
     // V32: discovered CLI instances and explicit user preferences are independent.
     include_str!("migrations/032_agent_cli_catalog.sql"),
+    // V33: shared provider/model capability directory, independent of routing.
+    r#"
+    CREATE TABLE IF NOT EXISTS model_catalog_models (
+        vendor_id       TEXT NOT NULL,
+        vendor_name     TEXT NOT NULL,
+        model_id        TEXT NOT NULL,
+        model_name      TEXT NOT NULL,
+        context_window  INTEGER,
+        output_limit    INTEGER,
+        input_modalities TEXT NOT NULL,
+        reasoning       INTEGER NOT NULL,
+        reasoning_options TEXT NOT NULL,
+        PRIMARY KEY (vendor_id, model_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_model_catalog_model_id ON model_catalog_models(model_id, vendor_id);
+    CREATE INDEX IF NOT EXISTS idx_model_catalog_vendor_name ON model_catalog_models(vendor_id, model_name);
+
+    CREATE TABLE IF NOT EXISTS model_catalog_meta (
+        singleton       INTEGER PRIMARY KEY CHECK (singleton = 1),
+        source          TEXT NOT NULL,
+        source_version  TEXT NOT NULL,
+        source_fetched_at TEXT NOT NULL,
+        source_sha256   TEXT NOT NULL,
+        model_count     INTEGER NOT NULL
+    );
+    "#,
 ];
 
 #[path = "migrations/timestamps.rs"]
@@ -626,6 +652,9 @@ pub fn run(conn: &Connection) -> Result<()> {
             }
             if next == 32 {
                 timestamps::install_agent_clis(conn)?;
+            }
+            if next == 33 {
+                timestamps::install_model_catalog(conn)?;
             }
             if next == 28 {
                 timestamps::install_usd_prices(conn)?;

@@ -23,7 +23,7 @@ function editor(overrides = {}) {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText;
   vm.runInNewContext(code, { module, exports: module.exports, require(name) {
-    if (name === "react") return { useState(value) {
+    if (name === "react") return { useEffect() {}, useState(value) {
       const slot = cursor++;
       if (!(slot in state)) state[slot] = typeof value === "function" ? value() : value;
       return [state[slot], next => { state[slot] = typeof next === "function" ? next(state[slot]) : next; }];
@@ -34,6 +34,7 @@ function editor(overrides = {}) {
     if (name.endsWith("harnessModelsApi")) return {
       HARNESS_PROTOCOLS: ["responses", "chat_completions", "messages"],
       HARNESS_THINKING_LEVELS: ["off", "low", "medium", "high", "max"],
+      searchHarnessModelCatalog: async () => [],
     };
     return new Proxy({}, { get: (_, component) => String(component) });
   } });
@@ -67,6 +68,14 @@ test("model editing saves capacity and exact neutral-to-wire declarations", asyn
   for (const field of ["thinkingLevels", "thinkingDistinct", "thinkingDisable", "effectiveReasoningEfforts"]) {
     assert.equal(Object.hasOwn(host.saved[0], field), false, `derived field ${field} must not be saved`);
   }
+});
+
+test("model editing saves the per-model full-context choice", async () => {
+  const host = editor({ model: { ...model, protocolContextWindow: 1_000_000, useFullContext: false } });
+  host.find(node => node.props?.id === "model-use-full-context")
+    .props.onCheckedChange(true);
+  await host.submit();
+  assert.equal(host.saved[0].useFullContext, true);
 });
 
 test("model editor persists explicit inline thinking-tag capability", async () => {

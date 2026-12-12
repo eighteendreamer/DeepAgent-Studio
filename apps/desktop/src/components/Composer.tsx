@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { ContextCapacityIndicator } from "./ContextCapacityIndicator";
 import { ComposerSuggestPanel } from "./ComposerSuggestPanel";
 import { ModelThinkingSelector } from "./ModelThinkingSelector";
-import { useComposerModelSettings, type ThinkingLevel } from "../hooks/useComposerModelSettings";
+import { useComposerModelSettings, type ThinkingSelection } from "../hooks/useComposerModelSettings";
 import { InputSurface } from "./ui/InputSurface";
 import { useMessageSendMotion } from "./ui/MessageSendMotionContext";
 import { ComposerAttachButton } from "./ComposerAttachButton";
@@ -352,12 +352,13 @@ export function Composer({
   }, [draftValue, value]);
 
   const THINKING_OPTIONS = [
+    { id: "auto", label: "composer.thinkingAuto", icon: Sparkles },
     { id: "off", label: "composer.thinkingNone", icon: Feather },
     { id: "low", label: "composer.thinkingLow", icon: Lightbulb },
     { id: "medium", label: "composer.thinkingMedium", icon: Brain },
     { id: "high", label: "composer.thinkingHigh", icon: BrainCircuit },
     { id: "max", label: "composer.thinkingMax", icon: Sparkles },
-  ] as const satisfies readonly { id: ThinkingLevel; label: string; icon: typeof Feather }[];
+  ] as const satisfies readonly { id: ThinkingSelection; label: string; icon: typeof Feather }[];
 
   const ALL_APPROVAL_OPTIONS = [
     { id: "default", label: "composer.defaultPermission", desc: "composer.defaultPermissionDesc", icon: Hand },

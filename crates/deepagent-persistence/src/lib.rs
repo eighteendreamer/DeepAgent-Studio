@@ -33,6 +33,7 @@ mod harness_registry_tests;
 pub mod history_cursor;
 pub mod managed_file_store;
 pub mod migrations;
+pub mod model_catalog;
 pub mod model_pricing;
 pub mod run_control;
 pub mod run_store;

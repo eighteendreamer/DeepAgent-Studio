@@ -340,10 +340,12 @@ fn h171_native_compaction_adoption_and_snip_preserve_image_roles() {
                 .unwrap();
             assert_eq!(item["content"].as_array().unwrap().len(), 3);
         } else {
-            assert!(prepared
-                .unwrap_err()
-                .to_string()
-                .contains("image_input_role_unsupported"));
+            assert!(
+                prepared
+                    .unwrap_err()
+                    .to_string()
+                    .contains("image_input_role_unsupported")
+            );
         }
     }
 }
@@ -436,10 +438,12 @@ fn full_adoptions_and_explicit_history_replacements_reset_once() {
                 strategy,
             );
             assert_eq!(resets.load(Ordering::Acquire), 1);
-            assert!(agent
-                .conversation()
-                .iter()
-                .any(|message| message.content == "summary"));
+            assert!(
+                agent
+                    .conversation()
+                    .iter()
+                    .any(|message| message.content == "summary")
+            );
             agent = agent.with_history(vec![]).with_response_history(vec![]);
             assert_eq!(resets.load(Ordering::Acquire), 1);
             agent = agent.with_history(vec![Message::user("restored")]);
@@ -462,9 +466,11 @@ fn tool_prune_keeps_authority_on_persistence_failure_and_on_empty_replacements()
         resets.store(0, Ordering::Release);
         let original = agent.response_history.items.clone();
         store.reject.store(true, Ordering::Release);
-        assert!(agent
-            .retire_stale_tool_results(60, "tool_result_prune", false)
-            .is_err());
+        assert!(
+            agent
+                .retire_stale_tool_results(60, "tool_result_prune", false)
+                .is_err()
+        );
         assert_eq!(agent.response_history.items, original);
         assert_eq!(resets.load(Ordering::Acquire), 0);
         store.reject.store(false, Ordering::Release);

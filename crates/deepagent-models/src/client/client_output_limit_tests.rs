@@ -41,6 +41,7 @@ fn config(mode: WireMode, window: usize, limit: usize, configured: Option<u32>) 
         effort: None,
         thinking: None,
         context_window: window,
+        effective_context_window: None,
         max_output_tokens: limit,
         input_modalities: None,
         supports_tools: true,

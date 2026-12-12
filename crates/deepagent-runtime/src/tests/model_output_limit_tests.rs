@@ -8,6 +8,7 @@ mod h49_tests {
             effort: None,
             thinking: None,
             context_window: window,
+            effective_context_window: None,
             max_output_tokens: limit,
             supports_tools: true,
             supports_thinking: true,

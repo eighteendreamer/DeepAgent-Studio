@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, Check, ChevronDown, CircleHelp, type LucideIcon } from "lucide-react";
-import type { ThinkingLevel, ThinkingSelection } from "../hooks/useComposerModelSettings";
+import type { ThinkingSelection } from "../hooks/useComposerModelSettings";
 
 import { EffortSlider } from "./ui/EffortSlider";
 
@@ -20,7 +20,7 @@ import { Button } from "./shadcn/button";
 
 
 
-type ReasoningEffort = ThinkingLevel;
+type ReasoningEffort = ThinkingSelection;
 
 
 
@@ -75,7 +75,7 @@ type Props = {
 
   onChooseModel: (id: string) => void;
 
-  onChooseThinking: (id: ThinkingLevel) => void;
+  onChooseThinking: (id: ThinkingSelection) => void;
 
   triggerClassName?: string;
 
@@ -154,7 +154,7 @@ export function ModelThinkingSelector({
 
   const morphLayoutId = useId().replace(/:/g, "");
   const [panelView, setPanelView] = useState<"thinking" | "models">(modelOnly ? "models" : "thinking");
-  const [previewThinking, setPreviewThinking] = useState<ThinkingLevel>();
+  const [previewThinking, setPreviewThinking] = useState<ThinkingSelection>();
 
   const unavailableOption = { label: t("composer.thinkingUnavailable"), icon: CircleHelp };
   const shownThinking = previewThinking ?? selectedThinking;
@@ -165,8 +165,11 @@ export function ModelThinkingSelector({
   const declaredLevels = selectedOption?.thinkingDistinct?.length ? selectedOption.thinkingDistinct : thinkingLevels ?? selectedOption?.thinkingLevels ?? [];
   const supportedLevels = new Set(declaredLevels.map((level) => level === "none" ? "off" : level));
   const canDisableThinking = thinkingDisable ?? selectedOption?.thinkingDisable ?? true;
-  const effortOptions = thinkingOptions.filter(option => supportedLevels.has(option.id)
-    && (option.id !== "off" || canDisableThinking));
+  const hasReasoning = declaredLevels.some(level => level !== "off" && level !== "none");
+  const effortOptions = thinkingOptions.filter(option => option.id === "auto"
+    ? hasReasoning
+    : supportedLevels.has(option.id)
+      && (option.id !== "off" || canDisableThinking));
   const pillModel = selectedOption?.label || (selectedModel ? selectedModel : selectModelLabel);
 
   useEffect(() => {
@@ -289,8 +292,8 @@ export function ModelThinkingSelector({
                     icon: option.icon,
                   }))}
                   value={selectedThinking ?? ""}
-                  onPreview={(value) => setPreviewThinking(value as ThinkingLevel)}
-                  onChange={(value) => onChooseThinking(value as ThinkingLevel)}
+                  onPreview={(value) => setPreviewThinking(value as ThinkingSelection)}
+                  onChange={(value) => onChooseThinking(value as ThinkingSelection)}
                   showStops={false}
                   ariaLabel={t("composer.selectThinking")}
                   disabled={disabled}

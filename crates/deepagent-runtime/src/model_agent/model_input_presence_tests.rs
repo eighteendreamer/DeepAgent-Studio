@@ -3,13 +3,13 @@ use super::*;
 use crate::{AgentKernel, RunRequest, RuntimeConfig, TerminalKind};
 use deepagent_core::clock::FixedClock;
 use deepagent_models::{HttpTransport, ModelConfig, WireMode};
-use deepagent_persistence::{run_store::RunStore, Database};
+use deepagent_persistence::{Database, run_store::RunStore};
 use deepagent_session::Session;
 use deepagent_tools::ToolRegistry;
 use deepagent_tracing::metrics::Metrics;
 use std::sync::{
-    atomic::{AtomicUsize, Ordering},
     Mutex,
+    atomic::{AtomicUsize, Ordering},
 };
 
 #[derive(Default)]

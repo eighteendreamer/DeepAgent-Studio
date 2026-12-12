@@ -22,14 +22,32 @@ function errorText(error: unknown): string {
 }
 
 const modelKey = (model: HarnessModelView) => model.modelName;
+
+function formatContextWindow(value: number): string {
+  if (value >= 1_000_000) {
+    return `${Number((value / 1_000_000).toFixed(1))}M`;
+  }
+  if (value >= 1_000) {
+    return `${Math.round(value / 1_000)}K`;
+  }
+  return value.toLocaleString();
+}
+
+function modelCapabilitySummary(model: HarnessModelView): string {
+  const summary = [formatContextWindow(model.protocolContextWindow ?? model.contextWindow)];
+  if (model.inputModalities?.includes("image")) summary.push("图片");
+  if (model.supportsThinking) summary.push("思考");
+  return summary.join(" · ");
+}
+
 const ModelRow = memo(function ModelRow({ model, onEdit, onToggle }: {
   model: HarnessModelView;
   onEdit: (model: HarnessModelView) => void;
   onToggle: (model: HarnessModelView, active: boolean) => void;
 }) {
-  return <div data-app-surface="card" data-model-name={model.modelName} className="grid grid-cols-[minmax(0,1fr)_96px_80px_64px] items-center gap-3 border-b border-border-theme py-3 max-[780px]:grid-cols-[minmax(0,1fr)_72px_64px]">
+  return <div data-app-surface="card" data-model-name={model.modelName} className="grid grid-cols-[minmax(0,1fr)_144px_80px_64px] items-center gap-3 border-b border-border-theme py-3 max-[780px]:grid-cols-[minmax(0,1fr)_112px_64px]">
     <div className="min-w-0 flex-1"><div className="truncate text-[13px] font-medium">{model.displayName}</div></div>
-    <span className="text-xs tabular-nums text-text-secondary">{model.contextWindow.toLocaleString()}</span>
+    <span className="truncate text-xs text-text-secondary" title={modelCapabilitySummary(model)}>{modelCapabilitySummary(model)}</span>
     <span className="text-xs tabular-nums text-text-secondary max-[780px]:hidden">{model.outputLimit.toLocaleString()}</span>
     <div className="flex items-center justify-end gap-2">
       <Checkbox aria-label={`激活 ${model.modelName}`} checked={model.active} onCheckedChange={checked => onToggle(model, checked === true)} />
@@ -239,7 +257,7 @@ export function ModelsSettings() {
               </Button>
             </div>
             <div className="relative mt-4 h-10 shrink-0"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-text-secondary" /><Input aria-label="搜索模型" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索模型" disabled={models.length === 0} className="h-10 pl-9 shadow-none" /></div>
-            <div data-app-surface="card" className="mt-4 grid shrink-0 grid-cols-[minmax(0,1fr)_96px_80px_64px] gap-3 border-b border-border-theme pb-2 text-xs text-text-secondary max-[780px]:grid-cols-[minmax(0,1fr)_72px_64px]"><span>模型</span><span>上下文</span><span className="max-[780px]:hidden">输出上限</span><span className="text-right">启用</span></div>
+            <div data-app-surface="card" className="mt-4 grid shrink-0 grid-cols-[minmax(0,1fr)_144px_80px_64px] gap-3 border-b border-border-theme pb-2 text-xs text-text-secondary max-[780px]:grid-cols-[minmax(0,1fr)_112px_64px]"><span>模型</span><span>能力</span><span className="max-[780px]:hidden">输出上限</span><span className="text-right">启用</span></div>
             <div aria-busy={modelsLoading} className="relative min-h-0 flex-1">
               <VirtualList key={selectedId} items={visibleModels} itemKey={modelKey} renderItem={renderModel}
                 estimatedHeight={53} itemHeight={53} position={listPosition} label="模型列表" empty={null}

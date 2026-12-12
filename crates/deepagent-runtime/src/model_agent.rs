@@ -1243,7 +1243,10 @@ impl ModelAgent {
             .client
             .effective_output_tokens(model, output)
             .map_or(capability.max_output_tokens, |value| value as usize);
-        Some(RequestContextBudget::new(capability.context_window, output))
+        let working_window = capability
+            .effective_context_window
+            .unwrap_or(capability.context_window);
+        Some(RequestContextBudget::new(working_window, output))
     }
 
     fn current_context_policy(&self) -> Option<deepagent_context::ContextPolicy> {
@@ -1257,13 +1260,15 @@ impl ModelAgent {
         // The request estimate already includes the tool definitions.
         policy.prompt_budget = budget.input_tokens;
         policy.reserved_tool_tokens = 0;
-        policy.auto_compact_at = budget.input_tokens;
+        policy.auto_compact_at = policy
+            .autocompact_threshold_tokens(None, None)
+            .min(budget.input_tokens);
         Some(policy)
     }
 
     fn pressure_threshold(&self) -> Option<u64> {
-        self.request_budget(&self.model, self.request_max_output_override)
-            .map(|budget| budget.input_tokens as u64)
+        self.current_context_policy()
+            .map(|policy| policy.auto_compact_at as u64)
             .or(self.proactive_compaction_threshold)
     }
 
@@ -5186,6 +5191,7 @@ mod tests {
             thinking: None,
             model_id: "test".into(),
             context_window: window,
+            effective_context_window: None,
             max_output_tokens: 8_192,
             supports_tools: true,
             supports_thinking: true,

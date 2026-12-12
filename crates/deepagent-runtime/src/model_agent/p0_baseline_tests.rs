@@ -78,7 +78,7 @@ fn p0_request_measurement_is_repeatable_for_the_same_surface() {
 
 #[tokio::test]
 async fn p0_large_tool_preview_preserves_head_and_tail_after_p2() {
-    use crate::tool_budget::{apply_tool_result_budget, ToolResultBudgetConfig};
+    use crate::tool_budget::{ToolResultBudgetConfig, apply_tool_result_budget};
     use deepagent_tools::ToolOutput;
 
     let dir = tempfile::tempdir().unwrap();

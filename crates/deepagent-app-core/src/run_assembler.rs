@@ -1617,7 +1617,11 @@ impl<'a> RunAssembler<'a> {
                     session.id(),
                 ),
             )),
-            context_window: Some(model_capability.context_window),
+            context_window: Some(
+                model_capability
+                    .effective_context_window
+                    .unwrap_or(model_capability.context_window),
+            ),
         })?;
         append_run_preparation_phase(
             self.runtime_logs,
@@ -2132,7 +2136,12 @@ impl<'a> RunAssembler<'a> {
             nested_instructions: None,
             context_window: run_model
                 .as_ref()
-                .map(|rm| rm.client.capability(&rm.model).context_window),
+                .map(|rm| {
+                    let capability = rm.client.capability(&rm.model);
+                    capability
+                        .effective_context_window
+                        .unwrap_or(capability.context_window)
+                }),
         })?;
         let mut config = kernel_runtime.config;
         // Nodes need the original bounded HTTP value, not the model preview or

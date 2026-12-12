@@ -2425,6 +2425,22 @@ async fn harness_models_list(
     run_blocking(move || models.list_models(&provider_id).map_err(|e| e.to_string())).await
 }
 
+/// Search the bundled upstream model metadata directory for a model alias.
+#[tauri::command]
+async fn harness_model_catalog_search(
+    state: State<'_, AppState>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<deepagent_app_core::harness_model_service::HarnessCatalogModelView>, String> {
+    let models = Arc::clone(&state.harness_models);
+    run_blocking(move || {
+        models
+            .search_model_catalog(&query, limit.unwrap_or(40))
+            .map_err(|error| error.to_string())
+    })
+    .await
+}
+
 /// Update a stored model's protocol, capacity and neutral thinking declaration.
 #[tauri::command]
 async fn harness_model_save(
@@ -8989,6 +9005,7 @@ pub fn run() {
             harness_provider_save,
             harness_provider_remove,
             harness_models_list,
+            harness_model_catalog_search,
             harness_model_save,
             harness_models_fetch,
             harness_model_set_active,

@@ -11,6 +11,8 @@ pub enum ModelFailureKind {
     Permission,
     RateLimited,
     Overloaded,
+    /// The configured provider does not expose the requested model route.
+    ModelNotFound,
     Server,
     ContextOverflow,
     RequestTooLarge,
@@ -67,6 +69,10 @@ fn classify_provider(status: Option<u16>, code: Option<&str>, message: &str) -> 
         Some("transport_error") => return ModelFailureKind::Transport,
         Some("server_error") => return ModelFailureKind::Server,
         Some("rate_limit_exceeded") => return ModelFailureKind::RateLimited,
+        // Some gateways report unavailable model routes as 503. The provider
+        // code is more specific than the HTTP class, and retrying the same
+        // request cannot make that route available.
+        Some("model_not_found") => return ModelFailureKind::ModelNotFound,
         Some("vector_store_timeout") => return ModelFailureKind::Timeout,
         _ => {}
     }
@@ -214,6 +220,23 @@ mod tests {
             classify_model_error(&CoreError::provider(Some(401), None, "invalid key")),
             ModelFailureKind::Authentication
         );
+    }
+
+    #[test]
+    fn model_not_found_is_terminal_even_when_provider_returns_503() {
+        for status in [None, Some(404), Some(503)] {
+            let error = CoreError::provider(
+                status,
+                Some("model_not_found".into()),
+                "model provider rejected the request",
+            );
+            let kind = classify_model_error(&error);
+            assert_eq!(kind, ModelFailureKind::ModelNotFound, "{error}");
+            assert!(
+                !kind.retryable(),
+                "model route failures are terminal: {error}"
+            );
+        }
     }
 
     #[test]

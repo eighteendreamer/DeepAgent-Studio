@@ -10,8 +10,8 @@ use crate::budget::PromptBudget;
 /// `autocompact_reserve_tokens` setting / `DEEPAGENT_AUTOCOMPACT_RESERVE_TOKENS`.
 pub const AUTOCOMPACT_BUFFER_TOKENS: usize = 65_536;
 
-/// The outbound output ceiling and its input allowance use the same reserve.
-/// Formula from Tianshu Harness `src/context/request-budget.ts`.
+/// The input allowance reserves the requested output from the selected working
+/// window. Automatic compaction uses the separate NextCoWork threshold below.
 #[derive(Debug, Clone, Copy)]
 pub struct RequestContextBudget {
     pub output_tokens: usize,
@@ -21,10 +21,9 @@ pub struct RequestContextBudget {
 impl RequestContextBudget {
     pub fn new(window: usize, output: usize) -> Self {
         let output_tokens = output.min(256_000).min(window / 2);
-        let margin = window.div_ceil(10).min(16_384).max(window.div_ceil(20));
         Self {
             output_tokens,
-            input_tokens: window.saturating_sub(output_tokens).saturating_sub(margin),
+            input_tokens: window.saturating_sub(output_tokens),
         }
     }
 }
@@ -109,7 +108,9 @@ impl ContextPolicy {
         reasoning_effort: ReasoningEffort,
         requested_output_tokens: Option<usize>,
     ) -> Self {
-        let management_window = capability.context_window;
+        let management_window = capability
+            .effective_context_window
+            .unwrap_or(capability.context_window);
         let _ = reasoning_effort; // Reasoning effort does not change the provider capacity.
         let reserved_output_tokens = capability
             .bound_output_tokens(requested_output_tokens.unwrap_or(capability.max_output_tokens));
@@ -121,17 +122,23 @@ impl ContextPolicy {
             AUTOCOMPACT_BUFFER_TOKENS,
         );
         let prompt_budget = budget.prompt_budget;
+        let input_window = management_window.saturating_sub(reserved_output_tokens);
+        let auto_compact_at = management_window
+            .saturating_sub(reserved_output_tokens.min(20_000))
+            .saturating_sub(13_000)
+            .max(management_window / 2)
+            .min(input_window);
 
         Self {
             model_id: capability.model_id.clone(),
-            context_window: capability.context_window,
+            context_window: management_window,
             max_output_tokens: capability.max_output_tokens,
             reserved_output_tokens,
             reserved_tool_tokens,
             prompt_budget,
-            auto_compact_at: budget.compaction_threshold,
-            warning_at: ratio(prompt_budget, 80),
-            danger_at: ratio(prompt_budget, 92),
+            auto_compact_at,
+            warning_at: auto_compact_at.saturating_sub(20_000),
+            danger_at: auto_compact_at,
         }
     }
 
@@ -177,14 +184,14 @@ impl ContextPolicy {
         pct_override: Option<f32>,
     ) -> usize {
         let effective = self.effective_context_window();
-        let buffer = reserve_tokens.unwrap_or(AUTOCOMPACT_BUFFER_TOKENS);
-        let threshold = ContextBudget::new(
-            self.context_window,
-            self.reserved_output_tokens,
-            self.reserved_tool_tokens,
-            buffer,
-        )
-        .compaction_threshold;
+        let buffer = reserve_tokens.unwrap_or(13_000);
+        let output_reserve = self.reserved_output_tokens.min(20_000);
+        let threshold = self
+            .context_window
+            .saturating_sub(output_reserve)
+            .saturating_sub(buffer)
+            .max(self.context_window / 2)
+            .min(effective);
         if let Some(pct) = pct_override {
             if pct > 0.0 && pct <= 100.0 {
                 let percentage = (effective as f64 * (pct as f64 / 100.0)).floor() as usize;
@@ -211,6 +218,7 @@ mod tests {
             thinking: None,
             model_id: "deepseek-v4-flash".into(),
             context_window: 1_000_000,
+            effective_context_window: None,
             max_output_tokens: 384_000,
             supports_tools: true,
             supports_thinking: true,
@@ -228,7 +236,7 @@ mod tests {
         assert_eq!(policy.reserved_output_tokens, 384_000);
         assert_eq!(policy.reserved_tool_tokens, 62_500);
         assert_eq!(policy.prompt_budget, 553_500);
-        assert_eq!(policy.auto_compact_at, 550_464);
+        assert_eq!(policy.auto_compact_at, 616_000);
     }
 
     #[test]
@@ -245,12 +253,12 @@ mod tests {
     fn autocompact_threshold_reserves_actual_request_output() {
         let policy = ContextPolicy::for_capability(&cap(), ReasoningEffort::High);
         assert_eq!(policy.effective_context_window(), 616_000);
-        // threshold = effective − 65,536 Harness-style headroom.
-        assert_eq!(policy.autocompact_threshold_tokens(None, None), 550_464);
-        // Custom reserve wins over the default buffer.
+        // NextCoWork threshold = window − min(output, 20K) − 13K.
+        assert_eq!(policy.autocompact_threshold_tokens(None, None), 616_000);
+        // A custom reserve replaces the 13K compaction buffer.
         assert_eq!(
             policy.autocompact_threshold_tokens(Some(50_000), None),
-            566_000
+            616_000
         );
     }
 
@@ -265,16 +273,16 @@ mod tests {
         // An override cannot raise the normal trigger.
         assert_eq!(
             policy.autocompact_threshold_tokens(None, Some(99.0)),
-            550_464
+            609_840
         );
         // Invalid override values are ignored.
         assert_eq!(
             policy.autocompact_threshold_tokens(None, Some(0.0)),
-            550_464
+            616_000
         );
         assert_eq!(
             policy.autocompact_threshold_tokens(None, Some(150.0)),
-            550_464
+            616_000
         );
     }
 
@@ -282,18 +290,19 @@ mod tests {
     fn small_window_threshold_never_underflows() {
         let mut small = cap();
         small.context_window = 16_000;
+        small.effective_context_window = None;
         small.max_output_tokens = 8_000;
         let policy = ContextPolicy::for_capability(&small, ReasoningEffort::None);
-        // effective = 16_000 − 8_000 = 8_000; threshold saturates at 0.
+        // effective = 16_000 − 8_000 = 8_000; the half-window floor applies.
         assert_eq!(policy.effective_context_window(), 8_000);
-        assert_eq!(policy.autocompact_threshold_tokens(None, None), 0);
+        assert_eq!(policy.autocompact_threshold_tokens(None, None), 8_000);
     }
 
     #[test]
     fn one_million_window_with_256k_output_matches_harness_pressure_budget() {
         let policy =
             ContextPolicy::for_capability_with_output(&cap(), ReasoningEffort::High, Some(256_000));
-        assert_eq!(policy.autocompact_threshold_tokens(None, None), 678_464);
+        assert_eq!(policy.autocompact_threshold_tokens(None, None), 744_000);
         assert_eq!(
             policy.prompt_budget,
             policy.prompt_budget().prompt_allowance()
@@ -303,5 +312,19 @@ mod tests {
         let alias_policy =
             ContextPolicy::for_capability_with_output(&alias, ReasoningEffort::High, Some(256_000));
         assert_eq!(alias_policy.auto_compact_at, policy.auto_compact_at);
+    }
+
+    #[test]
+    fn nextcowork_default_working_window_compacts_at_239k() {
+        let mut capability = cap();
+        capability.effective_context_window = Some(272_000);
+        let policy = ContextPolicy::for_capability_with_output(
+            &capability,
+            ReasoningEffort::Medium,
+            Some(32_000),
+        );
+        assert_eq!(policy.context_window, 272_000);
+        assert_eq!(policy.reserved_output_tokens, 32_000);
+        assert_eq!(policy.autocompact_threshold_tokens(None, None), 239_000);
     }
 }

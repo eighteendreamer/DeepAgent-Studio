@@ -6,6 +6,8 @@ use deepagent_models::{ModelClient, ModelConfig, ReasoningEffort, ResponseDefaul
 
 use crate::settings::SettingsService;
 
+const DEFAULT_MODEL_OUTPUT_TOKENS: u32 = 32_000;
+
 pub(crate) struct RunModelSelection {
     pub(crate) client: Arc<ModelClient>,
     pub(crate) model: String,
@@ -136,7 +138,9 @@ pub(crate) fn resolve_run_model(
     let route = crate::harness_model_resolver::resolve_active_model(db, provider, model)?;
     // A route selection owns its optional effort. A different route never
     // inherits the previous model's effort or the legacy global fallback.
-    let requested = if let Some(value) = reasoning_effort_override {
+    let requested = if reasoning_effort_override == Some("auto") {
+        None
+    } else if let Some(value) = reasoning_effort_override {
         Some(
             ReasoningEffort::parse(value)
                 .ok_or_else(|| CoreError::invalid("invalid reasoning effort override"))?,
@@ -146,6 +150,7 @@ pub(crate) fn resolve_run_model(
             selected
                 .reasoning_effort
                 .as_deref()
+                .filter(|effort| *effort != "auto")
                 .map(|effort| {
                     ReasoningEffort::parse(effort)
                         .ok_or_else(|| CoreError::invalid("invalid selected reasoning effort"))
@@ -158,11 +163,14 @@ pub(crate) fn resolve_run_model(
         None
     };
     let mut defaults = response_defaults(loaded, requested);
-    defaults.max_output_tokens = defaults
-        .max_output_tokens
-        .or(Some(u32::try_from(route.output_limit).map_err(|_| {
-            CoreError::invalid("registry output limit exceeds request capacity")
-        })?));
+    let model_output_limit = u32::try_from(route.output_limit)
+        .map_err(|_| CoreError::invalid("registry output limit exceeds request capacity"))?;
+    defaults.max_output_tokens = Some(
+        defaults
+            .max_output_tokens
+            .unwrap_or(DEFAULT_MODEL_OUTPUT_TOKENS)
+            .min(model_output_limit),
+    );
     let config_hash = crate::run_capabilities::capability_hash(&serde_json::json!({
         "provider":route.provider_id, "revision":route.provider_revision,
         "baseUrl":route.base_url, "protocol":route.protocol, "keyRef":route.api_key_ref,
@@ -255,14 +263,16 @@ mod tests {
         assert_eq!(first.model, "deepseek-flash");
         assert_eq!(next.model, "deepseek-v4-pro");
         assert_eq!(next.provider_id, "deepseek");
-        assert!(resolve_run_model(
-            &db,
-            &settings.load().unwrap().unwrap(),
-            Some("missing"),
-            None,
-            None
-        )
-        .is_err());
+        assert!(
+            resolve_run_model(
+                &db,
+                &settings.load().unwrap().unwrap(),
+                Some("missing"),
+                None,
+                None
+            )
+            .is_err()
+        );
         db.set_harness_model_active("deepseek", "deepseek-v4-pro", false)
             .unwrap();
         assert!(

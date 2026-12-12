@@ -98,6 +98,7 @@ impl MessagesCodec {
         request: ResponseRequest,
     ) -> Result<anthropic_sdk::MessageCreateParams> {
         let mut request = client.prepare_response_request(request);
+        let auto_thinking = request.reasoning_effort.is_none();
         request.reasoning_effort =
             client.effective_reasoning_effort(&request.model, request.reasoning_effort)?;
         let max_tokens = request.max_output_tokens.ok_or_else(|| {
@@ -111,6 +112,12 @@ impl MessagesCodec {
             .thinking
             .map(|thinking| thinking.thinking_format)
             .unwrap_or_default();
-        crate::messages::project_request(&request, max_tokens, effort.as_deref(), format)
+        crate::messages::project_request_with_auto(
+            &request,
+            max_tokens,
+            effort.as_deref(),
+            format,
+            auto_thinking,
+        )
     }
 }

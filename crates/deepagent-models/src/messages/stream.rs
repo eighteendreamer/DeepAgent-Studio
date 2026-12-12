@@ -179,7 +179,7 @@ impl MessagesAccumulator {
             _ => {
                 return Err(invalid(
                     "content block has no supported neutral representation",
-                ))
+                ));
             }
         }
         self.blocks.push(Block {

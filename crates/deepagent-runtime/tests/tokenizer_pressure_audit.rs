@@ -91,6 +91,7 @@ async fn observe(sample: &Value, model: &str) -> (usize, usize) {
         thinking: None,
         model_id: model.into(),
         context_window: 70_000,
+        effective_context_window: None,
         max_output_tokens: 8192,
         supports_tools: true,
         supports_thinking: true,

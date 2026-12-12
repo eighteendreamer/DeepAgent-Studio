@@ -62,6 +62,14 @@ pub(super) fn install_agent_clis(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// V33 model catalog tables use the shared application audit timestamps.
+pub(super) fn install_model_catalog(conn: &Connection) -> Result<()> {
+    for table in ["model_catalog_models", "model_catalog_meta"] {
+        install_table(conn, table, None, None)?;
+    }
+    Ok(())
+}
+
 fn install_table(
     conn: &Connection,
     table: &str,

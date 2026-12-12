@@ -215,6 +215,7 @@ mod tests {
             thinking: None,
             model_id: "deepseek-v4-flash".into(),
             context_window: 1_000_000,
+            effective_context_window: None,
             max_output_tokens: 384_000,
             supports_tools: true,
             supports_thinking: true,

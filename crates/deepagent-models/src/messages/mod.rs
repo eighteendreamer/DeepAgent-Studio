@@ -7,7 +7,7 @@ mod request;
 mod stream;
 mod usage;
 
-pub(crate) use request::{project_request, project_tools};
+pub(crate) use request::{project_request_with_auto, project_tools};
 pub use stream::MessagesAccumulator;
 
 /// Messages API roots may include a provider prefix and an explicit `/v1`.

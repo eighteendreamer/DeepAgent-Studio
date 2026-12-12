@@ -10,16 +10,27 @@ use deepagent_core::error::{CoreError, Result};
 use deepagent_core::message::MessageAttachment;
 use deepagent_core::response_item::ResponseItem;
 use deepagent_core::tool_content::{ToolResultBody, ToolResultPart};
+use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
-use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
+#[cfg(test)]
 pub(crate) fn project_request(
     request: &ResponseRequest,
     max_tokens: u32,
     wire_effort: Option<&str>,
     format: crate::thinking::ThinkingFormat,
+) -> Result<MessageCreateParams> {
+    project_request_with_auto(request, max_tokens, wire_effort, format, false)
+}
+
+pub(crate) fn project_request_with_auto(
+    request: &ResponseRequest,
+    max_tokens: u32,
+    wire_effort: Option<&str>,
+    format: crate::thinking::ThinkingFormat,
+    auto_thinking: bool,
 ) -> Result<MessageCreateParams> {
     if request.top_logprobs.is_some() {
         return Err(invalid("top_logprobs is unsupported by Messages"));
@@ -64,6 +75,7 @@ pub(crate) fn project_request(
     let effort = wire_effort
         .filter(|_| request.reasoning_effort != Some(crate::ReasoningEffort::None))
         .filter(|_| format != crate::thinking::ThinkingFormat::Budget)
+        .filter(|_| !(format == crate::thinking::ThinkingFormat::Adaptive && auto_thinking))
         .map(|value| match value {
             "low" => Ok(Effort::Low),
             "medium" => Ok(Effort::Medium),
@@ -106,11 +118,22 @@ pub(crate) fn project_request(
         } else {
             match format {
                 crate::thinking::ThinkingFormat::Adaptive => Some(ThinkingConfig::Adaptive),
-                crate::thinking::ThinkingFormat::Budget => Some(ThinkingConfig::Enabled { budget_tokens: i64::from(crate::thinking::thinking_budget(effort.into(), max_tokens)?) }),
+                crate::thinking::ThinkingFormat::Budget => Some(ThinkingConfig::Enabled {
+                    budget_tokens: i64::from(crate::thinking::thinking_budget(
+                        effort.into(),
+                        max_tokens,
+                    )?),
+                }),
                 crate::thinking::ThinkingFormat::EffortOnly => None,
-                crate::thinking::ThinkingFormat::Enabled => return Err(invalid("enabled thinking requires an explicit budget configuration supported by the SDK")),
+                crate::thinking::ThinkingFormat::Enabled => {
+                    return Err(invalid(
+                        "enabled thinking requires an explicit budget configuration supported by the SDK",
+                    ));
+                }
             }
         };
+    } else if format == crate::thinking::ThinkingFormat::Adaptive && auto_thinking {
+        body.thinking = Some(ThinkingConfig::Adaptive);
     }
     Ok(body)
 }
@@ -476,20 +499,43 @@ mod tests {
         let config = body.output_config.unwrap();
         assert!(matches!(config.effort, Some(Effort::High)));
         assert_eq!(config.format.unwrap().schema, json!({"type":"object"}));
-        assert!(project_request(
+        assert!(
+            project_request(
+                &request,
+                4096,
+                Some("ultra"),
+                crate::thinking::ThinkingFormat::Adaptive
+            )
+            .is_err()
+        );
+        assert!(
+            project_request(
+                &request,
+                4096,
+                Some("high"),
+                crate::thinking::ThinkingFormat::Enabled
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn adaptive_auto_omits_output_effort_and_uses_adaptive_thinking() {
+        let request = ResponseRequest::new(
+            "claude-opus-5-5",
+            vec![deepagent_core::message::Message::user("hello")],
+        );
+        let body = project_request_with_auto(
             &request,
             4096,
-            Some("ultra"),
-            crate::thinking::ThinkingFormat::Adaptive
+            Some("medium"),
+            crate::thinking::ThinkingFormat::Adaptive,
+            true,
         )
-        .is_err());
-        assert!(project_request(
-            &request,
-            4096,
-            Some("high"),
-            crate::thinking::ThinkingFormat::Enabled
-        )
-        .is_err());
+        .unwrap();
+
+        assert!(matches!(body.thinking, Some(ThinkingConfig::Adaptive)));
+        assert!(body.output_config.is_none());
     }
 
     #[test]
@@ -509,15 +555,17 @@ mod tests {
                 },
             ],
         );
-        assert!(project_request(
-            &request,
-            4096,
-            None,
-            crate::thinking::ThinkingFormat::EffortOnly
-        )
-        .unwrap_err()
-        .to_string()
-        .contains("no Messages representation"));
+        assert!(
+            project_request(
+                &request,
+                4096,
+                None,
+                crate::thinking::ThinkingFormat::EffortOnly
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("no Messages representation")
+        );
         let mut schema = ToolSchema::function("apply_patch", "Apply", json!({"type":"object"}));
         schema.kind = "custom".into();
         assert!(project_tools(&[schema]).is_err());
@@ -531,10 +579,12 @@ mod tests {
         };
         let request =
             ResponseRequest::from_response_items("claude-fixture", None, vec![system.clone()]);
-        assert!(project_messages(&request)
-            .unwrap_err()
-            .to_string()
-            .contains("requires at least one user or assistant message"));
+        assert!(
+            project_messages(&request)
+                .unwrap_err()
+                .to_string()
+                .contains("requires at least one user or assistant message")
+        );
 
         let mut request = ResponseRequest::from_response_items("claude-fixture", None, vec![]);
         // Check the codec boundary directly; the constructor repairs tool order.
@@ -550,10 +600,12 @@ mod tests {
                 output: deepagent_core::tool_content::ToolResultBody::Text("ok".into()),
             },
         ];
-        assert!(project_messages(&request)
-            .unwrap_err()
-            .to_string()
-            .contains("must immediately follow"));
+        assert!(
+            project_messages(&request)
+                .unwrap_err()
+                .to_string()
+                .contains("must immediately follow")
+        );
     }
 
     #[test]
@@ -665,14 +717,16 @@ mod tests {
                 output: deepagent_core::tool_content::ToolResultBody::Text("x".into()),
             },
         ];
-        assert!(encode_request(
-            &request,
-            128,
-            request.reasoning_effort.map(crate::ReasoningEffort::label)
-        )
-        .unwrap_err()
-        .to_string()
-        .contains("must match"));
+        assert!(
+            encode_request(
+                &request,
+                128,
+                request.reasoning_effort.map(crate::ReasoningEffort::label)
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("must match")
+        );
     }
 
     #[test]
@@ -701,14 +755,16 @@ mod tests {
                 },
             ],
         );
-        assert!(encode_request(
-            &request,
-            128,
-            request.reasoning_effort.map(crate::ReasoningEffort::label)
-        )
-        .unwrap_err()
-        .to_string()
-        .contains("must match"));
+        assert!(
+            encode_request(
+                &request,
+                128,
+                request.reasoning_effort.map(crate::ReasoningEffort::label)
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("must match")
+        );
     }
 
     #[test]

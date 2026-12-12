@@ -1,9 +1,11 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "../shadcn/button";
 import { Checkbox } from "../shadcn/checkbox";
 import { Input } from "../shadcn/input";
 import { Label } from "../shadcn/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
+import { searchHarnessModelCatalog, type HarnessCatalogModel } from "../../harnessModelsApi";
+import { Switch } from "../shadcn/switch";
 import { HARNESS_PROTOCOLS, HARNESS_THINKING_LEVELS, type HarnessModelInput, type HarnessModelView,
   type HarnessProtocol, type HarnessThinkingLevel, type HarnessReasoningEfforts, type HarnessThinkingFormat } from "../../harnessModelsApi";
 
@@ -24,6 +26,10 @@ export function HarnessModelEditor({ model, onSave, onCancel }: Props) {
   const [protocol, setProtocol] = useState<HarnessProtocol | null>(model.protocol);
   const [context, setContext] = useState(String(model.contextWindow));
   const [output, setOutput] = useState(String(model.outputLimit));
+  const [useFullContext, setUseFullContext] = useState(model.useFullContext ?? false);
+  const [catalogModelId, setCatalogModelId] = useState(model.catalogModelId ?? "");
+  const [catalogQuery, setCatalogQuery] = useState(model.modelName);
+  const [catalogChoices, setCatalogChoices] = useState<HarnessCatalogModel[]>([]);
   const [mode, setMode] = useState<ReasoningMode>(model.reasoningEfforts === undefined
     ? "inherit" : model.reasoningEfforts === false ? "disabled" : "custom");
   const [efforts, setEfforts] = useState<Exclude<HarnessReasoningEfforts, false>>(
@@ -35,6 +41,24 @@ export function HarnessModelEditor({ model, onSave, onCancel }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const offeredEfforts = mode === "custom" ? efforts : mode === "inherit" ? model.effectiveReasoningEfforts : false;
+  const protocolContextWindow = model.protocolContextWindow ?? model.contextWindow;
+  const effectiveContextWindow = useFullContext
+    ? protocolContextWindow
+    : Math.min(protocolContextWindow, 272_000);
+
+  useEffect(() => {
+    const query = catalogQuery.trim();
+    if (!query) {
+      setCatalogChoices([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void searchHarnessModelCatalog(query, 40)
+        .then(setCatalogChoices)
+        .catch(() => setCatalogChoices([]));
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [catalogQuery]);
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -62,7 +86,8 @@ export function HarnessModelEditor({ model, onSave, onCancel }: Props) {
     try {
       await onSave({
         providerId: model.providerId, modelName: model.modelName, displayName: name.trim(),
-        protocol, contextWindow, outputLimit,
+        protocol, contextWindow, outputLimit, useFullContext,
+        catalogModelId: catalogModelId || null,
         inlineThinkingTags,
         ...(mode === "inherit" ? {} : { reasoningEfforts: mode === "disabled" ? false : efforts }),
         defaultReasoningEffort: mode === "disabled" || defaultEffort === "model_default" ? null : defaultEffort,
@@ -93,6 +118,23 @@ export function HarnessModelEditor({ model, onSave, onCancel }: Props) {
             </SelectContent>
           </Select>
         </div>
+        <div className="col-span-2 flex flex-col gap-1.5">
+          <Label>能力目录匹配</Label>
+          <Input value={catalogQuery} disabled={saving} onChange={event => setCatalogQuery(event.target.value)} placeholder="搜索模型目录" />
+          <Select value={catalogModelId || "auto"} onValueChange={value => setCatalogModelId(value === "auto" ? "" : value)}>
+            <SelectTrigger disabled={saving}><SelectValue placeholder="自动匹配" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="auto">自动匹配模型 ID 与厂商</SelectItem>
+              {catalogModelId && !catalogChoices.some(choice => `${choice.vendorId}/${choice.modelId}` === catalogModelId) && (
+                <SelectItem value={catalogModelId}>{catalogModelId}</SelectItem>
+              )}
+              {catalogChoices.map(choice => {
+                const id = `${choice.vendorId}/${choice.modelId}`;
+                return <SelectItem key={id} value={id}>{choice.modelName} · {choice.vendorName}</SelectItem>;
+              })}
+            </SelectContent>
+          </Select>
+        </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="model-context">上下文窗口</Label>
           <Input id="model-context" inputMode="numeric" value={context} disabled={saving} onChange={event => setContext(event.target.value)} />
@@ -101,6 +143,17 @@ export function HarnessModelEditor({ model, onSave, onCancel }: Props) {
           <Label htmlFor="model-output">输出上限</Label>
           <Input id="model-output" inputMode="numeric" value={output} disabled={saving} onChange={event => setOutput(event.target.value)} />
         </div>
+      </div>
+      <div className="flex items-center justify-between gap-4 rounded-lg border border-border-theme px-3 py-3">
+        <div className="grid gap-1">
+          <Label htmlFor="model-use-full-context">使用完整上下文</Label>
+          <p className="text-xs text-text-secondary">
+            当前有效窗口 {effectiveContextWindow.toLocaleString()}。启用后使用模型窗口 {protocolContextWindow.toLocaleString()}。
+          </p>
+        </div>
+        <Switch id="model-use-full-context" checked={useFullContext} disabled={saving}
+          aria-label="使用完整上下文窗口"
+          onCheckedChange={setUseFullContext} />
       </div>
       <div className="flex flex-col gap-2">
         <Label htmlFor="model-reasoning-mode">思考强度</Label>

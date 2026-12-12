@@ -2,7 +2,7 @@
 use crate::Usage;
 use anthropic_sdk::{MessageDeltaUsage, Usage as SdkUsage};
 use deepagent_core::error::{CoreError, Result};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 #[derive(Debug, Default, Clone)]
 pub(super) struct UsageState {

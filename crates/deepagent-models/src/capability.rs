@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use deepagent_core::error::{CoreError, Result};
 
-use crate::discovery::{ModelEffortMetadata, ModelInfo};
 use crate::ReasoningEffort;
+use crate::discovery::{ModelEffortMetadata, ModelInfo};
 
 /// Where a model capability came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,7 +31,12 @@ pub enum CapabilitySource {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelCapability {
     pub model_id: String,
+    /// Upstream protocol capacity. Used for provider limits and output bounds.
     pub context_window: usize,
+    /// Local working window used for context accounting and automatic compaction.
+    /// `None` means the full upstream window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_context_window: Option<usize>,
     pub max_output_tokens: usize,
     pub supports_tools: bool,
     pub supports_thinking: bool,
@@ -219,6 +224,7 @@ impl ModelCapabilityResolver {
             thinking: None,
             model_id: model_id.to_string(),
             context_window: self.fallback_context_window,
+            effective_context_window: None,
             max_output_tokens: self.fallback_max_output_tokens,
             supports_tools: true,
             supports_thinking: false,
@@ -373,12 +379,16 @@ mod tests {
                 .unwrap(),
             Some(ReasoningEffort::Xhigh)
         );
-        assert!(capability
-            .resolve_reasoning_effort(Some(ReasoningEffort::High))
-            .is_err());
-        assert!(capability
-            .resolve_reasoning_effort(Some(ReasoningEffort::Max))
-            .is_err());
+        assert!(
+            capability
+                .resolve_reasoning_effort(Some(ReasoningEffort::High))
+                .is_err()
+        );
+        assert!(
+            capability
+                .resolve_reasoning_effort(Some(ReasoningEffort::Max))
+                .is_err()
+        );
     }
 
     #[test]
@@ -440,9 +450,11 @@ mod tests {
             default_level: None,
         });
         assert_eq!(capability.resolve_reasoning_effort(None).unwrap(), None);
-        assert!(capability
-            .resolve_reasoning_effort(Some(ReasoningEffort::High))
-            .is_err());
+        assert!(
+            capability
+                .resolve_reasoning_effort(Some(ReasoningEffort::High))
+                .is_err()
+        );
     }
 
     #[test]

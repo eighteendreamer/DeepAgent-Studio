@@ -8,8 +8,8 @@ use deepagent_app_core::harness_model_service::{
 };
 use deepagent_app_core::{MemorySecretStore, SecretStore};
 use deepagent_models::transport::{HttpTransport, MockTransport};
-use deepagent_persistence::harness_registry::HarnessProvider;
 use deepagent_persistence::Database;
+use deepagent_persistence::harness_registry::HarnessProvider;
 
 #[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
 mod sdk_fixture;
@@ -116,10 +116,12 @@ async fn onboarding_authenticates_both_builtin_routes_without_configuring_chat()
             .await
             .unwrap();
         assert_eq!(secrets.get(&reference).unwrap().as_deref(), Some(key));
-        assert!(service
-            .connect_provider(id, "fixture-rejected-key")
-            .await
-            .is_err());
+        assert!(
+            service
+                .connect_provider(id, "fixture-rejected-key")
+                .await
+                .is_err()
+        );
         assert_eq!(secrets.get(&reference).unwrap().as_deref(), Some(key));
         assert!(service.list_models(id).unwrap().is_empty());
     }
@@ -131,15 +133,19 @@ async fn onboarding_authenticates_both_builtin_routes_without_configuring_chat()
 async fn onboarding_rejects_a_success_body_without_a_model_listing() {
     let (service, secrets) =
         service_with_models_response(r#"{"error":{"message":"gateway error"}}"#);
-    assert!(service
-        .connect_provider("layso", "fixture-key")
-        .await
-        .is_err());
-    assert!(!service
-        .list_providers()
-        .unwrap()
-        .iter()
-        .any(|provider| provider.has_api_key));
+    assert!(
+        service
+            .connect_provider("layso", "fixture-key")
+            .await
+            .is_err()
+    );
+    assert!(
+        !service
+            .list_providers()
+            .unwrap()
+            .iter()
+            .any(|provider| provider.has_api_key)
+    );
     assert!(secrets.get("harness_provider:layso").unwrap().is_none());
 }
 
@@ -210,9 +216,11 @@ fn website_and_uploaded_logo_round_trip_without_exposing_credentials() {
     assert_eq!(saved.website_url, "https://provider.test/");
     assert!(saved.logo.starts_with("data:image/png;base64,"));
     assert!(saved.has_api_key);
-    assert!(!serde_json::to_string(&saved)
-        .unwrap()
-        .contains("synthetic-provider-key"));
+    assert!(
+        !serde_json::to_string(&saved)
+            .unwrap()
+            .contains("synthetic-provider-key")
+    );
     let saved = service.save_provider(input("custom", None)).unwrap();
     assert_eq!(
         saved.website_url, "https://provider.test/",
@@ -265,10 +273,12 @@ async fn balance_none_is_a_real_noop_and_does_not_require_a_secret() {
     assert_eq!(result.balance_kind, "none");
     assert_eq!(result.amount.amount, None);
     assert!(!result.amount.unlimited);
-    assert!(secrets
-        .get("harness_provider:no-balance")
-        .unwrap()
-        .is_none());
+    assert!(
+        secrets
+            .get("harness_provider:no-balance")
+            .unwrap()
+            .is_none()
+    );
 }
 
 // V24 imports the existing key by reference rather than copying its plaintext.
@@ -372,11 +382,13 @@ fn legacy_provider_removal_deletes_its_referenced_secret() {
         secrets.get("another-provider-key").unwrap().as_deref(),
         Some("test-unrelated-key")
     );
-    assert!(service
-        .list_providers()
-        .unwrap()
-        .iter()
-        .all(|provider| provider.id != "deepseek"));
+    assert!(
+        service
+            .list_providers()
+            .unwrap()
+            .iter()
+            .all(|provider| provider.id != "deepseek")
+    );
 }
 
 #[test]
@@ -484,7 +496,15 @@ fn fetching_models_preserves_saved_model_configuration() {
     db.save_harness_models("deepseek", std::slice::from_ref(&saved))
         .unwrap();
     futures_block_on(service.fetch_models("deepseek")).unwrap();
-    assert_eq!(db.list_harness_models("deepseek").unwrap(), [saved]);
+    let refreshed = db.list_harness_models("deepseek").unwrap().remove(0);
+    assert_eq!(refreshed.context_window, saved.context_window);
+    assert_eq!(refreshed.output_limit, saved.output_limit);
+    assert!(
+        serde_json::from_str::<serde_json::Value>(&refreshed.capabilities)
+            .unwrap()
+            .get("input_modalities")
+            .is_some()
+    );
     assert_eq!(
         service.active_models().unwrap()[0].thinking_levels,
         ["off", "medium"]
@@ -549,9 +569,11 @@ fn model_editor_updates_registry_capabilities_and_preserves_activation_and_other
         protocol: Some("messages".into()),
         context_window: 64_000,
         output_limit: 4_096,
+        use_full_context: false,
+        catalog_model_id: None,
         inline_thinking_tags: false,
         reasoning_efforts: Some(
-            serde_json::from_value(serde_json::json!({"off":null,"medium":"deep"})).unwrap(),
+            serde_json::from_value(serde_json::json!({"off":null,"medium":"medium"})).unwrap(),
         ),
         default_reasoning_effort: None,
         thinking_format: None,
@@ -574,10 +596,12 @@ fn model_editor_updates_registry_capabilities_and_preserves_activation_and_other
         "deepseek-flash",
     )
     .unwrap();
-    assert!(route
-        .capability
-        .resolve_reasoning_effort(Some(deepagent_models::ReasoningEffort::High))
-        .is_err());
+    assert!(
+        route
+            .capability
+            .resolve_reasoning_effort(Some(deepagent_models::ReasoningEffort::High))
+            .is_err()
+    );
     futures_block_on(service.fetch_models("deepseek")).unwrap();
     assert_eq!(service.list_models("deepseek").unwrap()[0], saved);
 
@@ -602,12 +626,14 @@ fn model_editor_updates_registry_capabilities_and_preserves_activation_and_other
         assert!(service.save_model(invalid).is_err());
         assert_eq!(service.list_models("deepseek").unwrap()[0], saved);
     }
-    assert!(service
-        .save_model(HarnessModelInput {
-            model_name: "missing".into(),
-            ..input
-        })
-        .is_err());
+    assert!(
+        service
+            .save_model(HarnessModelInput {
+                model_name: "missing".into(),
+                ..input
+            })
+            .is_err()
+    );
     assert_eq!(service.list_models("deepseek").unwrap().len(), 1);
 }
 
@@ -626,6 +652,8 @@ fn inline_thinking_tag_capability_persists_into_the_runtime_route() {
             protocol: Some("chat_completions".into()),
             context_window: 1_000_000,
             output_limit: 32_000,
+            use_full_context: false,
+            catalog_model_id: None,
             inline_thinking_tags: true,
             reasoning_efforts: None,
             default_reasoning_effort: None,
@@ -734,7 +762,7 @@ fn active_model_thinking_uses_the_registry_contract_before_legacy_effort() {
 }
 
 #[test]
-fn models_without_reasoning_declarations_do_not_gain_guessed_controls() {
+fn unknown_models_receive_the_configured_capability_defaults() {
     let (service, _) = service_with_models_response("{\"data\":[{\"id\":\"unknown-model\"}]}");
     service
         .save_provider(input("alpha", Some("test-key")))
@@ -744,14 +772,19 @@ fn models_without_reasoning_declarations_do_not_gain_guessed_controls() {
         .set_model_active("alpha", "unknown-model", true)
         .unwrap();
     let view = service.active_models().unwrap().remove(0);
-    assert!(view.thinking_levels.is_empty());
+    assert_eq!(view.thinking_levels, ["low", "medium", "high"]);
+    assert_eq!(view.context_window, 1_000_000);
+    assert_eq!(view.effective_context_window, 272_000);
     assert!(!view.thinking_disable);
     assert_eq!(view.reasoning_effort, None);
-    assert_eq!(view.default_reasoning_effort, None);
+    assert_eq!(view.default_reasoning_effort.as_deref(), Some("medium"));
+    let listed = service.list_models("alpha").unwrap().remove(0);
+    assert_eq!(listed.input_modalities, ["text", "image"]);
+    assert_eq!(listed.effective_context_window, 272_000);
 }
 
 #[test]
-fn claude_model_names_do_not_infer_efforts_or_transport_format() {
+fn claude_catalog_metadata_selects_adaptive_thinking_for_messages() {
     let (service, _, db) = legacy_provider_service();
     db.save_harness_models(
         "deepseek",
@@ -773,13 +806,16 @@ fn claude_model_names_do_not_infer_efforts_or_transport_format() {
     service.save_provider(provider).unwrap();
     let view = service.list_models("deepseek").unwrap().remove(0);
     assert_eq!(view.context_window, 1_000_000);
-    assert!(view.thinking_distinct.is_empty());
+    assert_eq!(view.thinking_distinct, ["low", "medium", "high", "max"]);
     assert!(!view.thinking_disable);
-    assert_eq!(view.default_reasoning_effort, None);
-    assert_eq!(view.effective_default_reasoning_effort, None);
-    assert!(service
+    assert_eq!(
+        view.effective_thinking_format,
+        deepagent_models::thinking::ThinkingFormat::Adaptive
+    );
+    let selected = service
         .select_model_with_reasoning("deepseek", "claude-opus-5-5", Some("low"))
-        .is_err());
+        .unwrap();
+    assert_eq!(selected.reasoning_effort.as_deref(), Some("low"));
     let route = deepagent_app_core::harness_model_resolver::resolve_active_model(
         &db,
         "deepseek",
@@ -787,13 +823,13 @@ fn claude_model_names_do_not_infer_efforts_or_transport_format() {
     )
     .unwrap();
     assert_eq!(route.capability.context_window, 1_000_000);
-    assert!(route
-        .capability
-        .resolve_reasoning_effort(Some(deepagent_models::ReasoningEffort::Low))
-        .is_err());
+    assert_eq!(
+        route.capability.resolve_reasoning_effort(None).unwrap(),
+        None
+    );
     assert_eq!(
         route.capability.thinking.unwrap().thinking_format,
-        deepagent_models::thinking::ThinkingFormat::EffortOnly
+        deepagent_models::thinking::ThinkingFormat::Adaptive
     );
 }
 
@@ -829,6 +865,8 @@ fn explicit_model_policy_survives_database_reopen_and_catalog_refresh() {
                 protocol: None,
                 context_window: 8192,
                 output_limit: 2048,
+                use_full_context: false,
+                catalog_model_id: None,
                 inline_thinking_tags: false,
                 reasoning_efforts: Some(
                     serde_json::from_value(
@@ -908,7 +946,7 @@ fn declared_default_roundtrips_and_drives_the_runtime_without_an_explicit_select
         let reloaded = service.list_models("deepseek").unwrap().remove(0);
         assert_eq!(reloaded, saved);
         let active = service.select_model("deepseek", "deepseek-flash").unwrap();
-        assert_eq!(active.reasoning_effort.as_deref(), Some(expected));
+        assert_eq!(active.reasoning_effort.as_deref(), Some("auto"));
         assert_eq!(active.default_reasoning_effort.as_deref(), Some(expected));
         let route = deepagent_app_core::harness_model_resolver::resolve_active_model(
             &db,
@@ -947,9 +985,11 @@ fn explicit_empty_thinking_levels_override_legacy_and_invalid_metadata_is_report
     };
     db.save_harness_models("deepseek", &[model.clone()])
         .unwrap();
-    assert!(service.active_models().unwrap()[0]
-        .thinking_levels
-        .is_empty());
+    assert!(
+        service.active_models().unwrap()[0]
+            .thinking_levels
+            .is_empty()
+    );
     for invalid in [
         "[]",
         "{\"thinking_levels\":true}",
@@ -985,11 +1025,13 @@ fn removing_a_provider_deletes_its_key_and_models() {
     assert!(service.remove_provider("alpha").unwrap());
 
     assert!(secrets.get("harness_provider:alpha").unwrap().is_none());
-    assert!(service
-        .list_providers()
-        .unwrap()
-        .iter()
-        .all(|provider| provider.id != "alpha"));
+    assert!(
+        service
+            .list_providers()
+            .unwrap()
+            .iter()
+            .all(|provider| provider.id != "alpha")
+    );
     assert!(service.list_models("alpha").unwrap().is_empty());
 }
 

@@ -53,8 +53,18 @@ export interface HarnessModelView {
   displayName: string;
   /** `null` inherits the provider protocol. */
   protocol: HarnessProtocol | null;
+  /** Effective model capacity resolved from the provider route and catalog. */
   contextWindow: number;
+  /** The upstream model's declared context window before the local working cap. */
+  protocolContextWindow?: number;
+  /** The context window used by this model after its per-model full-context setting. */
+  effectiveContextWindow?: number;
   outputLimit: number;
+  /** Model input modalities, such as `text` and `image`. */
+  inputModalities?: string[];
+  supportsThinking?: boolean;
+  useFullContext?: boolean;
+  catalogModelId?: string | null;
   active: boolean;
   inlineThinkingTags: boolean;
   thinkingLevels: string[];
@@ -69,7 +79,21 @@ export interface HarnessModelView {
 }
 
 export type HarnessModelInput = Omit<HarnessModelView,
-  "active" | "thinkingLevels" | "thinkingDistinct" | "thinkingDisable" | "effectiveReasoningEfforts" | "effectiveDefaultReasoningEffort" | "effectiveThinkingFormat">;
+  "protocolContextWindow" | "effectiveContextWindow" | "inputModalities" | "supportsThinking"
+  | "active" | "thinkingLevels" | "thinkingDistinct" | "thinkingDisable"
+  | "effectiveReasoningEfforts" | "effectiveDefaultReasoningEffort" | "effectiveThinkingFormat">;
+
+export interface HarnessCatalogModel {
+  vendorId: string;
+  vendorName: string;
+  modelId: string;
+  modelName: string;
+  contextWindow: number | null;
+  outputLimit: number | null;
+  inputModalities: string[];
+  reasoning: boolean;
+  reasoningOptions: unknown[];
+}
 
 export interface HarnessActiveModelView {
   providerId: string;
@@ -80,6 +104,7 @@ export interface HarnessActiveModelView {
   displayName: string;
   protocol: HarnessProtocol;
   contextWindow: number;
+  effectiveContextWindow: number;
   outputLimit: number;
   thinkingLevels: string[];
   thinkingDistinct: string[];
@@ -118,6 +143,10 @@ export function removeHarnessProvider(providerId: string): Promise<boolean> {
 
 export function listHarnessModels(providerId: string): Promise<HarnessModelView[]> {
   return invoke("harness_models_list", { providerId });
+}
+
+export function searchHarnessModelCatalog(query: string, limit = 40): Promise<HarnessCatalogModel[]> {
+  return invoke("harness_model_catalog_search", { query, limit });
 }
 
 export async function saveHarnessModel(model: HarnessModelInput): Promise<HarnessModelView> {
