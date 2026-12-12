@@ -50,6 +50,26 @@
 
 此外，早先 Chat GPT-6.1-sol 的结果针对 Layso Chat 配置。原始 HTTP 得到完整 Chat SSE，SDK 则报告缺少 `[DONE]`。本次补测用的是 Layso Responses 配置和实际 Responses 请求路径，不能将其结果混作 Chat 协议结论。
 
+## 按协议并发测试已启用模型
+
+2026-12-12 后续按用户要求，对三个协议分批执行并发测试。测试程序从实时数据库只读复制配置快照，在每个隔离副本中选择对应模型，通过 `SettingsService`、`build_chat_model_client` 和 `ModelClient::stream_response` 发出短的 user message。该路径包含 Harness 路由解析、协议 codec、Rust SDK、流解析和完成状态检查。每个协议批次并发度为 5，批次之间顺序执行。提示要求只输出固定短标记，请求最大输出 128 tokens。测试报告只记录模型 ID、结构化错误码、状态、时间和安全 receipt，不记录 API key 或回复正文。
+
+测试目标为测试开始时已启用 provider 下已启用模型；同一模型在不同 provider 路由下分别计数。
+
+| 协议 | 请求数 | 成功 | 失败 | 主要失败 |
+|---|---:|---:|---:|---|
+| Messages | 22 | 15 | 7 | 4 个 `503 model_not_found`，1 个 `404 model_not_found`，2 个 `404 not_found_error` |
+| Chat Completions | 58 | 26 | 32 | 7 个 `malformed_chat_stream`，4 个 `sdk_decode_error`，1 个响应长度结束，14 个模型/路由未找到，4 个上游错误，2 个 `routing_model_recovering` |
+| Responses | 47 | 1 | 46 | 45 个 `401 authentication_error`，1 个 `550` 无错误码 |
+
+Messages 成功项覆盖 11 个 Claude 模型 ID 和 4 个 DeepSeek 模型 ID。失败集中在 Claude Fable 5、Fable 5.1、Opus 4.5、Opus 4.8、Sonnet 4.5，以及 DeepSeek Flash 0731 和 Pro 0813 这些别名。相同 Messages provider 下其他多个 Claude、DeepSeek 别名成功，说明是具体模型别名/路由可用性差异。
+
+Chat 成功项包括 DeepSeek、Claude、GLM、GPT 和 Qwen 模型。失败由多类原因构成：7 个 HTTP 200 流触发 `malformed_chat_stream`，其中 6 个 Gemini 别名、1 个 Claude Haiku 4.5；4 个 HTTP 200 响应触发 SDK 解码错误，包含 GLM 5.3 Flash、Kimi K3 和 K3.1 Pro、Qwen3.8 Max；另 20 个是 provider `model_not_found`、`not_found_error`、`upstream_error` 或 `routing_model_recovering`；1 个 GLM 5.3 达到输出长度上限，没有包含测试标记。Chat 同时有成功模型和 HTTP 200 后的解析失败，证明接入层有模型族间的流形状兼容问题，不能归结为 Chat endpoint 全面不可用。
+
+Responses 当前启用的配置将 46 个 GPT 模型 ID 挂在 `https://api.deepseek.com` 下，另有 1 个 DeepSeek 原生模型。DeepSeek Flash 通过，45 个 GPT 请求都返回 `401 authentication_error`，GPT-4.1 返回 HTTP 550。由于相同 provider/key 下 DeepSeek Flash 成功，这组结果不支持“Responses SDK 整体认证错误”；更符合该 DeepSeek endpoint 不接受这些 GPT 模型别名或对应路由没有可用凭据。HTTP 550 的网关原因仍未明确。
+
+本批次通过应用模型接入服务构造请求，但没有运行完整会话 `RunAssembler`、工具清单和上下文组装。所有模型统一使用短文本 user message，未调用工具。
+
 ## 错误分类
 
 ### Claude Messages 与 Chat 请求返回 `503 model_not_found`
@@ -80,15 +100,15 @@ SDK 和原始 Rust HTTP 返回相同的 401。当前 Responses 供应商地址�
 
 ## 结论与下一步定位方向
 
-1. DeepSeek 的 Messages、Chat 与 Responses 均已由用户确认可以成功，且本轮也实测了 DeepSeek Messages 与 Responses 路径。跨协议可用性没有问题。
+1. DeepSeek 的三个协议均有成功证据。Messages 和 Chat 的具体代理别名仍有个别 `not_found_error`，说明协议可用不代表每个模型 alias 都可路由。
 2. 模型目录拉取只验证目录接口。Layso Responses 目录有 155 项，但已启用的 14 个代表模型只有 10 个在本次短请求中完成。Doubao、Grok、MiniMax 返回上游错误，GLM 被本地 Responses 项身份校验拒绝。
 3. 早先 Responses 401 测试用的是 `api.deepseek.com` 上配置的 GPT 模型和对应 key。此结果不能代表 DeepSeek 三协议配置；Layso Responses 的 GPT 与其他多个模型本轮成功。
-4. Chat GPT-6.1-sol 出现 SDK 流结束判定与原始 HTTP 不一致。下一步应在 SDK HTTP guard 的测试/诊断接口中仅捕获脱敏的 SSE 结构摘要，比较 SDK 收到的帧数、终止帧和原始 HTTP 帧摘要，并对 `malformed_chat_stream` 记录具体失败条件。不要记录正文、工具结果或密钥。
+4. Chat 批量结果直接确认多种 HTTP 200 SSE 响应会被本地 decoder 拒绝。下一步应在 SDK HTTP guard 的测试/诊断接口中仅捕获脱敏的 SSE 结构摘要，补出 `malformed_chat_stream` 和 `sdk_decode_error` 各自违反的字段，并比较 SDK 收到的帧数和终止帧。不要记录正文、工具结果或密钥。
 5. 思考强度要区分“模型支持的档位”和“当前默认档位”。修复应核对 Messages Claude 能力映射，并让 UI 对空默认值显示明确的默认状态。默认值应由模型能力元数据或明确的应用策略提供，不能凭 Claude 名称臆造。
 
 ## 本轮未完成的验证
 
-- 没有对目录中的全部 155 个模型逐个发送请求。生成矩阵只覆盖配置中当前启用的 14 个 Responses 模型。
+- 没有对所有已拉取但未启用的模型发送请求。按协议并发矩阵只包含已启用 provider 下已启用的模型。
 - 没有使用 Python 或 curl 发请求。Rust SDK 与 Rust 原始 HTTP 已完成对照，避免 API key 进入命令参数或 shell 历史。
 - 没有复现 Chat `malformed_chat_stream`、HTTP 550、HTTP 400 或 HTTP 404 的原始请求。本轮没有保留或抓取用户会话的请求正文。
 - Chat SDK 与原始 HTTP 是两次请求，未做同一 response body 的 SDK 解码重放，因此 Chat 根因仍需在 SDK 接收边界补充安全的结构摘要后最终确认。
