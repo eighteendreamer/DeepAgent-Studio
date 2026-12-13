@@ -847,6 +847,35 @@ async fn semantic_failure_keeps_safe_http_request_identity() {
 }
 
 #[tokio::test]
+async fn terminal_responses_cannot_replace_an_output_item_id() {
+    let added = json!({"type":"response.output_item.added","sequence_number":1,
+        "output_index":0,"item":{"type":"message","id":"msg-first","role":"assistant",
+        "status":"in_progress","content":[]}});
+    let f = fixture(vec![
+        added,
+        terminal("completed", json!([message("synthetic")])),
+    ])
+    .await;
+    let mut seen = Seen::default();
+    let error = client(&f)
+        .stream_response_observed(
+            ResponseRequest::new("p2-fixture", vec![Message::user("synthetic")]),
+            &mut seen,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, deepagent_core::CoreError::Provider { code: Some(code), .. }
+        if code == "response_item_identity_conflict")
+    );
+    assert_eq!(f.requests().len(), 1);
+    assert!(!seen
+        .0
+        .iter()
+        .any(|e| matches!(e, ModelStreamEvent::Finished { .. })));
+}
+
+#[tokio::test]
 async fn custom_legacy_http_policy_is_never_silently_ignored_by_sdk() {
     let fixture = fixture(vec![terminal("completed", json!([]))]).await;
     let mut config = ModelConfig::deepseek("p2-synthetic");

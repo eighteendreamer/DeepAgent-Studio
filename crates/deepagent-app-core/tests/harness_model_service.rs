@@ -572,6 +572,7 @@ fn model_editor_updates_registry_capabilities_and_preserves_activation_and_other
         use_full_context: false,
         catalog_model_id: None,
         inline_thinking_tags: false,
+        messages_cache_system: None,
         reasoning_efforts: Some(
             serde_json::from_value(serde_json::json!({"off":null,"medium":"medium"})).unwrap(),
         ),
@@ -655,6 +656,7 @@ fn inline_thinking_tag_capability_persists_into_the_runtime_route() {
             use_full_context: false,
             catalog_model_id: None,
             inline_thinking_tags: true,
+            messages_cache_system: None,
             reasoning_efforts: None,
             default_reasoning_effort: None,
             thinking_format: None,
@@ -669,6 +671,37 @@ fn inline_thinking_tag_capability_persists_into_the_runtime_route() {
     )
     .unwrap();
     assert!(route.capability.inline_thinking_tags);
+}
+
+#[test]
+fn messages_cache_policy_survives_legacy_edits_and_can_be_disabled() {
+    let (service, _, db) = legacy_provider_service();
+    futures_block_on(service.fetch_models("deepseek")).unwrap();
+    service
+        .set_model_active("deepseek", "deepseek-flash", true)
+        .unwrap();
+    let mut input: HarnessModelInput = serde_json::from_value(serde_json::json!({
+        "providerId":"deepseek", "modelName":"deepseek-flash", "displayName":"DeepSeek Flash",
+        "protocol":"messages", "contextWindow":1_000_000, "outputLimit":32_000
+    }))
+    .unwrap();
+    for (edit, expected) in [
+        (None, false),
+        (Some(true), true),
+        (None, true),
+        (Some(false), false),
+    ] {
+        input.messages_cache_system = edit;
+        let saved = service.save_model(input.clone()).unwrap();
+        assert_eq!(saved.messages_cache_system, expected);
+        let route = deepagent_app_core::harness_model_resolver::resolve_active_model(
+            &db,
+            "deepseek",
+            "deepseek-flash",
+        )
+        .unwrap();
+        assert_eq!(route.capability.messages_cache_system, expected);
+    }
 }
 
 #[test]
@@ -868,6 +901,7 @@ fn explicit_model_policy_survives_database_reopen_and_catalog_refresh() {
                 use_full_context: false,
                 catalog_model_id: None,
                 inline_thinking_tags: false,
+                messages_cache_system: None,
                 reasoning_efforts: Some(
                     serde_json::from_value(
                         serde_json::json!({"off":null,"low":"low","high":"high"}),

@@ -104,6 +104,8 @@ pub struct HarnessModelView {
     pub catalog_model_id: Option<String>,
     pub active: bool,
     pub inline_thinking_tags: bool,
+    #[serde(default)]
+    pub messages_cache_system: bool,
     pub thinking_levels: Vec<String>,
     pub thinking_distinct: Vec<String>,
     pub thinking_disable: bool,
@@ -132,6 +134,8 @@ pub struct HarnessModelInput {
     pub catalog_model_id: Option<String>,
     #[serde(default)]
     pub inline_thinking_tags: bool,
+    #[serde(default)]
+    pub messages_cache_system: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_reasoning_declaration")]
     pub reasoning_efforts: Option<ReasoningEfforts>,
     #[serde(default)]
@@ -245,6 +249,10 @@ impl HarnessModelView {
         Ok(Self {
             inline_thinking_tags: resolved
                 .get("inline_thinking_tags")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
+            messages_cache_system: resolved
+                .get("messages_cache_system")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false),
             reasoning_efforts,
@@ -817,6 +825,13 @@ impl HarnessModelService {
         } else {
             fields.remove("inline_thinking_tags");
             overrides.remove("inline_thinking_tags");
+        }
+        if let Some(enabled) = input.messages_cache_system {
+            if enabled {
+                fields.insert("messages_cache_system".into(), true.into());
+            } else {
+                fields.remove("messages_cache_system");
+            }
         }
         if input.context_window != model.context_window {
             overrides.insert("context_window".into());

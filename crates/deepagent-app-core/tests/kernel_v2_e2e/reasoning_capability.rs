@@ -37,6 +37,7 @@ fn configure_thinking(settings: &SettingsService, default: &str, allow_high: boo
             use_full_context: model.use_full_context,
             catalog_model_id: model.catalog_model_id,
             inline_thinking_tags: false,
+            messages_cache_system: None,
             reasoning_efforts: Some(
                 serde_json::from_value(if allow_high {
                     serde_json::json!({"low":"low","high":"high"})

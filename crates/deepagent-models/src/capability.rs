@@ -46,6 +46,9 @@ pub struct ModelCapability {
     /// This is a user-declared response capability, never inferred from model ids.
     #[serde(default, skip_serializing_if = "is_false")]
     pub inline_thinking_tags: bool,
+    /// Opt in to an ephemeral cache breakpoint after the stable Messages instructions.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub messages_cache_system: bool,
     /// Provider-declared input types, retained for display and diagnostics.
     /// The declaration is advisory; the selected protocol codec validates the
     /// actual request shape and the upstream model decides whether it accepts
@@ -230,6 +233,7 @@ impl ModelCapabilityResolver {
             supports_thinking: false,
             supports_json_output: true,
             inline_thinking_tags: false,
+            messages_cache_system: false,
             capability_source: CapabilitySource::ConservativeFallback,
             fallback_reason: Some(
                 "model capability is not published by /models; using conservative local budget limits"

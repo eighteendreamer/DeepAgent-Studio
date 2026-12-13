@@ -98,6 +98,32 @@ async fn malformed_envelope_is_rejected_without_permissive_fallback() {
 }
 
 #[tokio::test]
+async fn missing_chat_id_after_a_valid_chunk_is_a_decode_failure() {
+    let mut finish = chunk(json!({}), json!("stop"));
+    finish.as_object_mut().unwrap().remove("id");
+    let f = serve(
+        vec![
+            chunk(json!({"content":"partial"}), Value::Null),
+            finish,
+            usage(),
+        ],
+        true,
+    )
+    .await;
+    let mut seen = Seen::default();
+    let error = client(&f)
+        .stream_response_observed(request(), &mut seen)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("missing required field id"));
+    assert_eq!(f.requests().len(), 1);
+    assert!(!seen
+        .0
+        .iter()
+        .any(|e| matches!(e, ModelStreamEvent::Finished { .. })));
+}
+
+#[tokio::test]
 async fn typed_request_replays_reasoning_and_uses_standard_identity_and_token_fields() {
     let f = serve(
         vec![chunk(json!({"content":"ok"}), json!("stop")), usage()],

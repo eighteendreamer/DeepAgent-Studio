@@ -112,12 +112,14 @@ impl MessagesCodec {
             .thinking
             .map(|thinking| thinking.thinking_format)
             .unwrap_or_default();
+        let cacheable_prefix = client.messages_cacheable_system_prefix(&request);
         crate::messages::project_request_with_auto(
             &request,
             max_tokens,
             effort.as_deref(),
             format,
             auto_thinking,
+            cacheable_prefix,
         )
     }
 }

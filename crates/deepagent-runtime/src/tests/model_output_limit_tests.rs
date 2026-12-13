@@ -14,6 +14,7 @@ mod h49_tests {
             supports_thinking: true,
             supports_json_output: true,
             inline_thinking_tags: false,
+            messages_cache_system: false,
             input_modalities: None,
             capability_source: CapabilitySource::ProviderMetadata,
             fallback_reason: None,
