@@ -2,13 +2,14 @@ import { lazy, Suspense, type ReactNode } from "react";
 import type {
   CreatePluginTabOptions,
   PluginDefinition,
+  PluginMenuPage,
   PluginRenderContext,
   PluginTab,
   PluginTitleContext,
   PluginToolCard,
   PluginType,
 } from "./pluginTypes";
-import type { PluginApp } from "../../types";
+import type { PluginApp, PluginSummary } from "../../types";
 import { WorkspacePlaceholder } from "../WorkspacePlaceholder";
 
 const FilesPlugin = lazy(() => import("./FilesPlugin").then((m) => ({ default: m.FilesPlugin })));
@@ -20,6 +21,7 @@ const TerminalWorkspace = lazy(() => import("../terminal/TerminalWorkspace").the
 const ProjectMapPlugin = lazy(() => import("./ProjectMapPlugin").then((m) => ({ default: m.ProjectMapPlugin })));
 const RecordingPlugin = lazy(() => import("./RecordingPlugin").then((m) => ({ default: m.RecordingPlugin })));
 const FilePreviewPlugin = lazy(() => import("./FilePreviewPlugin").then((m) => ({ default: m.FilePreviewPlugin })));
+const PluginSettingsSchemaView = lazy(() => import("../settings/PluginSettingsSchemaView").then(m => ({ default: m.PluginSettingsSchemaView })));
 
 function PluginLoading() {
   return (
@@ -205,33 +207,70 @@ export function getPluginDefinition(type: PluginType): PluginDefinition | null {
   return PLUGIN_DEFINITION_MAP.get(type) ?? null;
 }
 
+function pluginAppPresentation(component: string, icon?: string | null) {
+  const name = component.trim().toLowerCase().replace(/^builtin[:.]/, "");
+  const definition = getPluginDefinition(BUILTIN_COMPONENT_TYPES[name]);
+  if (!definition) return null;
+  return {
+    type: definition.type,
+    icon: pluginAppIcon(icon || name) ?? definition.icon,
+  };
+}
+
+function pluginAppIcon(icon?: string | null) {
+  const key = icon?.trim().toLowerCase() ?? "";
+  return Object.prototype.hasOwnProperty.call(PLUGIN_APP_ICON_MAP, key) ? PLUGIN_APP_ICON_MAP[key] : undefined;
+}
+
 export function pluginAppToToolCard(app: PluginApp): PluginToolCard | null {
   const placement = (app.placement || "right-sidebar").trim().toLowerCase();
   if (placement !== "right-sidebar" && placement !== "sidebar") {
     return null;
   }
 
-  const component = app.component.trim().toLowerCase();
-  const builtinName = component.startsWith("builtin:")
-    ? component.slice("builtin:".length)
-    : component;
-  const type = BUILTIN_COMPONENT_TYPES[builtinName];
-  if (!type) {
-    return null;
-  }
-
-  const definition = getPluginDefinition(type);
-  const iconKey = (app.icon || builtinName).trim().toLowerCase();
+  const presentation = pluginAppPresentation(app.component, app.icon);
+  if (!presentation) return null;
   return {
     id: `plugin-app:${app.plugin_id}:${app.id}`,
     pluginId: app.plugin_id,
     pluginAppId: app.id,
     component: app.component,
-    type,
-    icon: PLUGIN_APP_ICON_MAP[iconKey] ?? definition?.icon ?? ["fas", "puzzle-piece"],
+    ...presentation,
     title: app.title,
     desc: app.description || `${app.plugin_name} plugin app`,
   };
+}
+
+export function pluginMoreMenuPages(plugins: PluginSummary[]): PluginMenuPage[] {
+  return plugins.flatMap((plugin) => {
+    if (!plugin.enabled || !plugin.available) return [];
+    return (plugin.contributions ?? []).flatMap<PluginMenuPage>((page) => {
+      if (page.kind !== "page" || page.placement !== "more_menu") return [];
+      const base = { id: `plugin:${plugin.id}:${page.id}` as const, title: page.title };
+      if (page.entry.kind === "settings_schema") {
+        return [{
+          ...base,
+          icon: pluginAppIcon(page.icon) ?? ["fas", "puzzle-piece"],
+          kind: "settings_schema",
+          pluginId: plugin.id,
+          contributionId: page.id,
+        }];
+      }
+      const presentation = pluginAppPresentation(page.entry.binding, page.icon);
+      if (!presentation) return [];
+      return [{ ...base, kind: "host_component", ...presentation }];
+    });
+  });
+}
+
+export function renderPluginMenuPage(page: PluginMenuPage, activeProjectPath: string | null) {
+  if (page.kind === "settings_schema") {
+    return <div className="h-full w-full overflow-y-auto bg-bg-base px-6 py-10">
+      {renderLazyPlugin(<PluginSettingsSchemaView page={page} />)}
+    </div>;
+  }
+  const tab = createPluginTab(page.type, {}, { id: page.id, title: page.title });
+  return renderPluginTab(tab, { active: true, activeProjectPath });
 }
 
 export function createPluginTab(

@@ -844,7 +844,7 @@ export type PluginContribution =
       id: string;
       title: string;
       description?: string;
-      placement: "settings" | "right_sidebar";
+      placement: "settings" | "right_sidebar" | "more_menu";
       icon?: string;
       category?: string;
       entry:

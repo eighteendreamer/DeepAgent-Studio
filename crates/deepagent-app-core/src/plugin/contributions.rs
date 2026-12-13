@@ -49,6 +49,13 @@ pub enum PluginContribution {
 pub enum PagePlacement {
     Settings,
     RightSidebar,
+    MoreMenu,
+}
+
+impl PagePlacement {
+    pub(crate) fn supports_settings_schema(&self) -> bool {
+        matches!(self, Self::Settings | Self::MoreMenu)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,8 +151,10 @@ impl PluginContribution {
                 match entry {
                     PageEntry::HostComponent { binding } => validate_binding(binding),
                     PageEntry::SettingsSchema { path } => {
-                        if *placement != PagePlacement::Settings {
-                            return Err(invalid("settings_schema needs settings placement"));
+                        if !placement.supports_settings_schema() {
+                            return Err(invalid(
+                                "settings_schema needs settings or more_menu placement",
+                            ));
                         }
                         read_settings_schema(root, path)?;
                         Ok(())

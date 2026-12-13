@@ -115,6 +115,10 @@ Example:
 
 The host owns the settings UI and storage contract. Plugin MCP processes do not automatically receive these values as environment variables. A plugin that needs settings during execution must use a host-supported integration. The current MCP manifest protocol does not yet provide a settings-value injection field.
 
+## Pages in the More menu
+
+Set `"placement": "more_menu"` on a page to open it in the main workspace from the left navigation’s **More** menu. It accepts `settings_schema` and registered `host_component` bindings. The [example manifest](../examples/plugins/contract-demo/.codex-plugin/plugin.json) declares one page per placement. Each page has its own ID and saved schema values.
+
 ## Enablement and lifecycle
 
 Installed personal plugins are enabled by default. Enabling a plugin makes its declared Skill roots, MCP configuration, hooks, commands, agents, pages, and resource entries available through the existing host registries. Disabling it withdraws those entries, hides its pages and resources, stops its owned MCP connections, and prevents old MCP tool or Skill snapshots from being invoked. Settings values remain in the catalog while disabled and are removed on uninstall with the plugin's catalog record. Runtime files are removed by the existing install ledger when uninstall is requested.

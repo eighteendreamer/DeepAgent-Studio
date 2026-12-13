@@ -121,6 +121,7 @@ test('disabling the plugin also removes an already visited settings panel', () =
       '../hooks/usePluginContributions': {usePluginContributions: () => enabled ? [{}] : []},
       'react-i18next': {useTranslation: () => ({t: key => key})},
       './ui/SurfaceVisibility': {SurfaceVisibility: React.createContext(true)},
+      './settings/PluginSettingsSchemaView': {PluginSettingsSchemaView: () => null},
       './settings/settingsCategories': {preloadSettingsCategory: async () => {}, settingsCategory: id => id,
         settingsCategories: {general: () => 'General', subagents: () => 'Subagents'}},
       './settings/pluginSettingsPages': {pluginSettingsPages: () => enabled ? [{

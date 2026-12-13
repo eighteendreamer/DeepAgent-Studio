@@ -5,15 +5,16 @@ import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { Button } from "./shadcn/button";
 import { cn } from "./shadcn/utils";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./shadcn/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./shadcn/dropdown-menu";
 import { HoverInfo, HoverInfoGroup } from "./ui/HoverInfo";
 import { MenuTriggerOpenContext } from "./ui/MorphPanelLayoutContext";
 import { SlidingPill, useSlidingIndicator } from "./ui/SlidingPill";
 import { NAVIGATION_MOTION } from "./ui/motion";
 import { SidebarSettingsMenu } from "./SidebarSettingsMenu";
+import type { PluginMenuPage, PluginPageId } from "./plugins/pluginTypes";
 
 type OverflowSurface = "plugins" | "automation" | "canvas" | "remote" | "database" | "operations";
-type NavigationSurface = "start" | "chat" | "skills" | "knowledge" | "settings" | OverflowSurface;
+type NavigationSurface = "start" | "chat" | "skills" | "knowledge" | "settings" | OverflowSurface | PluginPageId;
 const OVERFLOW_NAV: { id: OverflowSurface; icon: LucideIcon }[] = [
   { id: "plugins", icon: Puzzle },
   { id: "automation", icon: Clock },
@@ -39,13 +40,15 @@ interface Props {
   onOpenSettings: () => void;
   onLogout: () => void;
   onPrepareSurface?: (id: string) => void;
+  pluginPages?: readonly PluginMenuPage[];
+  onOpenPluginPage?: (id: PluginPageId) => void;
 }
 
 /** Persistent feature navigation; the adjacent sidebar owns projects and chats. */
 export function AppNavigationRail(props: Props) {
   const { t } = useTranslation();
   const [otherMenuOpen, setOtherMenuOpen] = useState(false);
-  const overflowActive = OVERFLOW_NAV.some(item => item.id === props.activeSurface);
+  const overflowActive = props.activeSurface.startsWith("plugin:") || OVERFLOW_NAV.some(item => item.id === props.activeSurface);
   const activeNavId = otherMenuOpen || overflowActive ? "other" : props.activeSurface;
   const { containerRef, containerProps, indicatorStyle } = useSlidingIndicator({
     hoverSelector: "[data-nav]", activeSelector: `[data-nav="${activeNavId}"]`,
@@ -91,13 +94,23 @@ export function AppNavigationRail(props: Props) {
         </DropdownMenuTrigger>
         </HoverInfo>
         </MenuTriggerOpenContext.Provider>
-        <DropdownMenuContent side="right" align="start" sideOffset={10} className="min-w-[10.5rem]">
+        <DropdownMenuContent side="right" align="start" sideOffset={10}
+          className="max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[10.5rem] max-w-[18rem] overflow-y-auto">
           {OVERFLOW_NAV.map(item => <DropdownMenuItem key={item.id}
             data-nav-surface={item.id}
             onPointerEnter={() => props.onPrepareSurface?.(item.id)} onFocus={() => props.onPrepareSurface?.(item.id)}
             className={cn("gap-2 text-sm", props.activeSurface === item.id && "font-medium bg-sidebar-highlight")}
             onSelect={() => overflowActions[item.id]()}>
             <item.icon className="h-4 w-4 shrink-0 text-text-secondary" />{t(`sidebar.${item.id}`)}
+          </DropdownMenuItem>)}
+          {Boolean(props.pluginPages?.length) && <DropdownMenuSeparator />}
+          {props.pluginPages?.map(page => <DropdownMenuItem key={page.id}
+            data-nav-surface={page.id}
+            aria-current={props.activeSurface === page.id ? "page" : undefined}
+            className={cn("gap-2 text-sm", props.activeSurface === page.id && "font-medium bg-sidebar-highlight")}
+            onSelect={() => props.onOpenPluginPage?.(page.id)}>
+            <FontAwesomeIcon icon={page.icon} className="h-4 w-4 shrink-0 text-text-secondary" />
+            <span className="truncate">{page.title}</span>
           </DropdownMenuItem>)}
         </DropdownMenuContent>
       </DropdownMenu>

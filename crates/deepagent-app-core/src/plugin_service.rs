@@ -1009,34 +1009,30 @@ impl PluginService {
             .resolved()
             .map(|resolved| &resolved.manifest)
             .ok_or_else(|| CoreError::not_found(format!("plugin {plugin_id}")))?;
-        let declaration = manifest
+        let path = manifest
             .contributions
             .as_ref()
             .into_iter()
             .flat_map(|contract| &contract.contributions)
-            .find(|contribution| {
-                matches!(
-                    contribution,
-                    crate::plugin::contributions::PluginContribution::Page {
+            .find_map(|contribution| {
+                use crate::plugin::contributions::{PageEntry, PluginContribution};
+                match contribution {
+                    PluginContribution::Page {
                         id,
-                        placement: crate::plugin::contributions::PagePlacement::Settings,
-                        entry: crate::plugin::contributions::PageEntry::SettingsSchema { .. },
+                        placement,
+                        entry: PageEntry::SettingsSchema { path },
                         ..
-                    } if id == contribution_id
-                )
+                    } if id == contribution_id && placement.supports_settings_schema() => {
+                        Some(path)
+                    }
+                    _ => None,
+                }
             })
             .ok_or_else(|| {
                 CoreError::not_found(format!(
                     "settings page '{contribution_id}' for plugin '{plugin_id}'"
                 ))
             })?;
-        let crate::plugin::contributions::PluginContribution::Page {
-            entry: crate::plugin::contributions::PageEntry::SettingsSchema { path },
-            ..
-        } = declaration
-        else {
-            unreachable!("the lookup only returns settings schema pages")
-        };
         let schema = crate::plugin::contributions::read_settings_schema(&plugin.root, path)?;
         Ok((schema, format!("settings:{plugin_id}:{contribution_id}")))
     }
