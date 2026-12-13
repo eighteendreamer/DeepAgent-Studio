@@ -1620,7 +1620,7 @@ export function App() {
       followUpId?: string,
     ) => {
       const trimmedText = text.trim();
-      const sendAnimation = messageSendMotion.take(displayText ?? text);
+      const sendAnimation = followUpBehavior === undefined ? messageSendMotion.take(displayText ?? text) : null;
       const petDescription = parsePetCommand(trimmedText);
       if (petDescription !== null && followUpBehavior === undefined) {
         const reference = attachments.find(attachment => attachment.kind === "image" && attachment.status === "ready")?.originalPath;
@@ -1662,6 +1662,7 @@ export function App() {
       }
       if (continueId && planModeChangeKeys.current.has(continueId)) return false;
       if (continueId && (followUpBehavior !== undefined || activeRunIdsRef.current.has(continueId))) {
+        sendAnimation?.cancel();
         try {
           const goal = mentions.find(mention => mention.kind === "goal");
           const queuedPrompt = buildPromptWithAttachments(promptText, attachments.filter(item => item.kind !== "image"));

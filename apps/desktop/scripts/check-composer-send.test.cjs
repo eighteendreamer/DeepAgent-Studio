@@ -9,7 +9,8 @@ test('a rejected queue write keeps the draft and attachments; retry retains its 
   let initializer;
   function visit(node) { if (ts.isVariableDeclaration(node) && node.name.getText(ast) === 'submitWithAttachments') initializer = node.initializer.getText(ast); ts.forEachChild(node, visit); }
   visit(ast); assert(initializer);
-  const ids = [], clears = [], attachment = { id: 'image-one', status: 'ready' };
+  const ids = [], clears = [], sends = [], attachment = { id: 'image-one', status: 'ready' };
+  const surface = {}, editor = {}, mirror = {};
   let complete, rejected = true, sequence = 0;
   const context = {
     queueEdit: undefined,
@@ -17,7 +18,9 @@ test('a rejected queue write keeps the draft and attachments; retry retains its 
     followUpLock: { current: false }, pendingFollowUp: { current: null },
     submissionScope: 'session-one', hasComposerContent: true, attachmentsBlocked: false, fullControls: false, draftText: 'hello', draftValue: 'hello', mode: null,
     attachments: [attachment], selectedSkills: [], selectedMentions: [], selectedModel: 'fixture', activeModelOptions: [], slashTitles: new Set(), busy: true,
-    composerRef: { current: null }, textareaRef: { current: null }, mirrorRef: { current: null }, messageSendMotion: null,
+    composerRef: { current: { querySelector: () => surface } }, textareaRef: { current: editor }, mirrorRef: { current: mirror },
+    messageSendMotion: { prepare: (...args) => sends.push(['flight', ...args]) },
+    onSubmit: (...args) => sends.push(['submit', args.at(-1)]),
     message: { error() {}, warning() {} }, t: value => value, pendingDraftValueRef: { current: 'hello' },
     setSubmittingFollowUp() {}, setDraftMode() {}, setCursorPos() {}, setSelectionRange() {},
     setAttachments: update => clears.push(update([attachment])), setSelectedSkills() {}, setSelectedMentions() {},
@@ -27,12 +30,19 @@ test('a rejected queue write keeps the draft and attachments; retry retains its 
   };
   const fn = vm.runInNewContext(ts.transpileModule(initializer, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context);
   const first = fn(); await fn(); assert.equal(ids.length, 1);
+  assert.deepEqual(sends, [], 'a pending queue write does not clone the editor');
   complete(); await first; assert.equal(clears.length, 0);
   rejected = false; context.busy = false; await fn();
   assert.deepEqual(ids, ['request-1', 'request-1']);
   assert.equal(context.pendingFollowUp.current, null);
   assert(clears.some(value => value === ''));
   assert(clears.some(value => Array.isArray(value) && value.length === 0));
+  context.busy = true;
+  await fn('guide');
+  assert.deepEqual(sends, [], 'queue retries and explicit guidance do not start a flight');
+  context.busy = false;
+  await fn();
+  assert.deepEqual(sends, [['flight', editor, mirror, surface, 'hello'], ['submit', 'hello']]);
 });
 
 test('long prompts protect Enter without breaking IME, short messages or explicit submission', () => {

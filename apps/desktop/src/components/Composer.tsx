@@ -1007,10 +1007,6 @@ export function Composer({
       message.warning(t(activeModelOptions.length ? "composer.chooseModelBeforeSend" : "composer.noModels"));
       return;
     }
-    const surface = composerRef.current?.querySelector<HTMLElement>("[data-message-composer-surface]");
-    if (textareaRef.current && mirrorRef.current && surface) {
-      messageSendMotion?.prepare(textareaRef.current, mirrorRef.current, surface, draftValue);
-    }
     const mentions: ComposerMention[] = [...selectedMentions];
     if (!isStandaloneSlash) {
       if (mode === "goal") mentions.push({ kind: "goal", text: draftText });
@@ -1032,7 +1028,13 @@ export function Composer({
         message.error(`提交跟进消息失败：${String(error)}`);
         return;
       } finally { followUpLock.current = false; setSubmittingFollowUp(false); }
-    } else onSubmit(readyAttachments, selectedSkills, mentions, draftValue);
+    } else {
+      const surface = composerRef.current?.querySelector<HTMLElement>("[data-message-composer-surface]");
+      if (textareaRef.current && mirrorRef.current && surface) {
+        messageSendMotion?.prepare(textareaRef.current, mirrorRef.current, surface, draftValue);
+      }
+      onSubmit(readyAttachments, selectedSkills, mentions, draftValue);
+    }
     setDraftMode(null);
     if (readyAttachments.length > 0) setAttachments(previous => previous.filter(item => !readyAttachments.some(sent => sent.id === item.id)));
     if (selectedSkills.length > 0) setSelectedSkills(previous => previous.filter(item => !selectedSkills.includes(item)));

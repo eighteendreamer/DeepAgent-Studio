@@ -64,7 +64,9 @@ export class MessageSendMotion {
     const record = this.current;
     if (!record || record.taken || record.text !== text.trim()) return null;
     record.taken = true;
-    return { bind: (id: string, nextFrame = this.frame) => {
+    return { cancel: () => {
+      if (this.current === record) this.finish();
+    }, bind: (id: string, nextFrame = this.frame) => {
       if (this.current !== record) return;
       record.id = id;
       record.nextFrame = nextFrame;

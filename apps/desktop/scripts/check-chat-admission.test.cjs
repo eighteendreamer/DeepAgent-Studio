@@ -83,6 +83,26 @@ test("/pet without a description or reference prompts before admission", async (
   assert.equal(parsePetCommand("use /pet"), null);
 });
 
+test("a direct send rerouted to the queue cancels its prepared flight before the queue write", async () => {
+  const steps = [];
+  const context = {
+    parsePetCommand,
+    view: "chat",
+    activeId: "audit-session",
+    activeRunIdsRef: { current: new Map([["audit-session", "running"]]) },
+    planModeChangeKeys: { current: new Set() },
+    projectSelectionRef: { current: null },
+    localStorage: { getItem: () => null },
+    messageSendMotion: { take: () => ({ cancel: () => steps.push("cancel") }) },
+    crypto: { randomUUID: () => "queued-request" },
+    useComposerPreferences: { getState: () => ({ preferences: { follow_up_behavior: "queue" } }) },
+    submitFollowUp: async () => { steps.push("queue write"); },
+  };
+  vm.runInNewContext(callbacksCode, context);
+  assert.equal(await context.auditCallbacks.onSubmit("queued after a run started"), true);
+  assert.deepEqual(steps, ["cancel", "queue write"]);
+});
+
 async function exerciseRun({ images = false, fresh = false, beforeAck = false, planning = false, pet = false }) {
   const admissionRelease = deferred();
   let startEntered = deferred();
