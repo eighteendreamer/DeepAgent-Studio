@@ -334,7 +334,7 @@ fn bundled_right_sidebar_pages_are_declared_in_the_primary_manifests() {
 #[tokio::test]
 async fn external_contract_demo_installs_projects_runs_and_uninstalls_as_one_plugin() {
     use deepagent_app_core::mcp_service::McpService;
-    use deepagent_app_core::plugin::contributions::{PageEntry, PagePlacement, PluginContribution};
+    use deepagent_app_core::plugin::contributions::PluginContribution;
     use deepagent_app_core::runtime_service::RuntimeService;
     use deepagent_persistence::Database;
     use deepagent_tools::{ToolProvenance, ToolRegistry};
@@ -384,17 +384,6 @@ async fn external_contract_demo_installs_projects_runs_and_uninstalls_as_one_plu
         )
         .unwrap();
     assert_eq!(saved.values["workspace_label"], "Acceptance workspace");
-    let menu_page = service
-        .read_settings_page(&installed.id, "workspace_preferences")
-        .unwrap();
-    assert_eq!(menu_page.schema, page.schema);
-    assert_eq!(menu_page.values["workspace_label"], "Demo workspace");
-    let mut menu_values = menu_page.values;
-    menu_values["workspace_label"] = "More menu workspace".into();
-    let saved_menu = service
-        .save_settings_page(&installed.id, "workspace_preferences", menu_values)
-        .unwrap();
-    assert_eq!(saved_menu.values["workspace_label"], "More menu workspace");
     assert!(service
         .save_settings_page(
             &installed.id,
@@ -411,18 +400,13 @@ async fn external_contract_demo_installs_projects_runs_and_uninstalls_as_one_plu
     assert_eq!(projection.mcp_config.servers.len(), 1);
     let resource_entries = RuntimeService::plugin_resource_entries(&projection);
     assert_eq!(resource_entries.len(), 1);
-    for (page_id, expected_placement) in [
-        ("preferences", PagePlacement::Settings),
-        ("workspace_preferences", PagePlacement::MoreMenu),
-    ] {
-        assert!(projection.contributions.iter().any(|entry| {
-            matches!(
-                &entry.declaration,
-                PluginContribution::Page { id, placement, entry: PageEntry::SettingsSchema { .. }, .. }
-                    if id == page_id && *placement == expected_placement
-            )
-        }));
-    }
+    assert!(projection.contributions.iter().any(|entry| {
+        matches!(
+            &entry.declaration,
+            PluginContribution::Page { id, entry: deepagent_app_core::plugin::contributions::PageEntry::SettingsSchema { .. }, .. }
+                if id == "preferences"
+        )
+    }));
 
     let mcp = McpService::new(database.clone());
     let (mcp_registry, failures) = mcp
@@ -479,9 +463,6 @@ async fn external_contract_demo_installs_projects_runs_and_uninstalls_as_one_plu
     assert!(service
         .read_settings_page(&installed.id, "preferences")
         .is_err());
-    assert!(service
-        .save_settings_page(&installed.id, "workspace_preferences", saved_menu.values)
-        .is_err());
     let disabled_projection = service.configured_projection().unwrap();
     assert!(disabled_projection.skill_roots.is_empty());
     assert!(disabled_projection.mcp_config.servers.is_empty());
@@ -498,13 +479,6 @@ async fn external_contract_demo_installs_projects_runs_and_uninstalls_as_one_plu
             .unwrap()
             .values["workspace_label"],
         "Acceptance workspace"
-    );
-    assert_eq!(
-        restarted
-            .read_settings_page(&installed.id, "workspace_preferences")
-            .unwrap()
-            .values["workspace_label"],
-        "More menu workspace"
     );
     assert!(restarted.uninstall(&installed.id, true).unwrap());
     assert!(!roots.personal.join("contract-demo").exists());
@@ -558,12 +532,6 @@ fn invalid_bundle_contributions_cannot_enter_the_configured_snapshot() {
 
     for (index, field, value, expected) in [
         (0, "binding", serde_json::json!("../tool"), "host binding"),
-        (
-            1,
-            "placement",
-            serde_json::json!("right_sidebar"),
-            "settings or more_menu placement",
-        ),
         (
             1,
             "entry",

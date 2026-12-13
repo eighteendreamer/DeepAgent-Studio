@@ -125,9 +125,6 @@ import { ChatView } from "./components/ChatView";
 import { RemoteEmptyState, RemoteSidebarFallback } from "./components/remote/RemoteEmptyState";
 import { WorkspacePlaceholder } from "./components/WorkspacePlaceholder";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
-import { pluginMoreMenuPages, renderPluginMenuPage } from "./components/plugins/pluginRegistry";
-import type { PluginPageId } from "./components/plugins/pluginTypes";
-import { usePluginContributions } from "./hooks/usePluginContributions";
 
 const StartView = lazy(() =>
   import("./components/StartView").then((module) => ({ default: module.StartView })),
@@ -163,7 +160,7 @@ const OnboardingWizard = lazy(() =>
 const RemoteSidebar = lazy(remoteSidebarLoader);
 const RemoteView = lazy(remoteViewLoader);
 
-type View = "start" | "chat" | "skills" | "knowledge" | "plugins" | "automation" | "remote" | "settings" | "database" | "operations" | PluginPageId;
+type View = "start" | "chat" | "skills" | "knowledge" | "plugins" | "automation" | "remote" | "settings" | "database" | "operations";
 
 const LEFT_SIDEBAR_OPEN_KEY = "deepagent:left-sidebar-open";
 const STREAM_RENDER_INTERVAL_MS = 33;
@@ -641,10 +638,6 @@ export function App() {
   }));
   const [view, setView] = useState<View>("start");
   const [visitedViews, setVisitedViews] = useState<View[]>([]);
-  const plugins = usePluginContributions();
-  const pluginMenuPages = useMemo(() => pluginMoreMenuPages(plugins), [plugins]);
-  const activePluginPage = pluginMenuPages.find(page => page.id === view);
-  const isPluginMenuView = view.startsWith("plugin:");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   // FIFO queue of tool-approval requests awaiting the user's decision.
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
@@ -991,7 +984,7 @@ export function App() {
       activePendingRunKeyRef.current = null;
       setActivePendingRunKey(null);
       setNavState((prev) => {
-        const newHistory = prev.index < 0 ? [{ activeId, view }] : prev.history.slice(0, prev.index + 1);
+        const newHistory = prev.history.slice(0, prev.index + 1);
         newHistory.push({ activeId: newActiveId, view: newView });
         return { history: newHistory, index: newHistory.length - 1 };
       });
@@ -3074,8 +3067,7 @@ export function App() {
           onOpenDatabase={() => navigateFromRail("database")}
           onOpenOperations={() => navigateFromRail("operations")}
           onOpenCanvas={() => { void openStudioCanvasWindow().catch(error => message.error(`打开无限画板失败：${String(error)}`)); closeCompactSidebar(); }}
-          onOpenSettings={() => navigateFromRail("settings")} onPrepareSurface={preloadSurface} onLogout={onLogout}
-          pluginPages={pluginMenuPages} onOpenPluginPage={navigateFromRail} />
+          onOpenSettings={() => navigateFromRail("settings")} onPrepareSurface={preloadSurface} onLogout={onLogout} />
         <DirectoryFrame control={directoryControl}
           overlaySize={view === "settings" || view === "remote" ? 240 : 256}
           mainRef={mainSurfaceRef} sidebarRef={sidebarRegionRef}
@@ -3263,17 +3255,6 @@ export function App() {
             )}
             {view === "database" && <div key={viewFrameKey} data-surface="database" className="view-frame"><WorkspacePlaceholder title="数据库管理" showTitle={false} /></div>}
             {view === "operations" && <div key={viewFrameKey} data-surface="operations" className="view-frame"><WorkspacePlaceholder title="运维面板" showTitle={false} /></div>}
-            {isPluginMenuView && (
-              <div key={viewFrameKey} data-surface={view} className="view-frame">
-                {activePluginPage ? (
-                  renderPluginMenuPage(activePluginPage, activeProjectPath)
-                ) : (
-                  <p role="status" className="m-auto px-6 text-sm text-text-secondary">
-                    {t("sidebar.pluginPageUnavailable", "插件页面已不可用")}
-                  </p>
-                )}
-              </div>
-            )}
             {(view === "settings" || visitedViews.includes("settings")) && (
               <div key="settings" data-surface="settings" hidden={view !== "settings"} className={view === "settings" ? "view-frame" : "hidden"}>
                 <SettingsView

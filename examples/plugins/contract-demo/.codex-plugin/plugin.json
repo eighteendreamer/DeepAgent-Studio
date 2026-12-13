@@ -20,14 +20,6 @@
           "icon": "puzzle"
         },
         {
-          "kind": "page",
-          "id": "workspace_preferences",
-          "title": "Contract Demo Workspace",
-          "placement": "more_menu",
-          "entry": { "kind": "settings_schema", "path": "./settings.json" },
-          "icon": "puzzle"
-        },
-        {
           "kind": "download_resource",
           "id": "sample-license",
           "title": "Sample license resource",

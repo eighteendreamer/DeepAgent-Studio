@@ -11,9 +11,6 @@ const { pluginSettingsPages } = loadTypeScript('../src/components/settings/plugi
     } },
   },
 });
-const { pluginMoreMenuPages, pluginAppToToolCard } = loadTypeScript('../src/components/plugins/pluginRegistry.tsx', {
-  '../WorkspacePlaceholder': { WorkspacePlaceholder: () => null },
-});
 const contribution = {
   kind: 'page',
   id: 'computer_settings',
@@ -65,27 +62,4 @@ test('settings schema pages are provided by the package without a host component
     icon: 'puzzle',
   }]);
   assert.deepEqual(pluginSettingsPages([{ ...plugin, enabled: false }]), []);
-});
-
-test('More lists only available, enabled pages declared for that menu', () => {
-  const plugin = {
-    id: 'contract-demo@personal',
-    enabled: true,
-    available: true,
-    contributions: [
-      contribution,
-      { ...contribution, id: 'files_right', placement: 'right_sidebar', entry: { kind: 'host_component', binding: 'builtin.files' } },
-      { ...contribution, id: 'files_more', title: 'Workspace files', placement: 'more_menu', entry: { kind: 'host_component', binding: 'builtin.files' } },
-      { ...contribution, id: 'options_more', title: 'Workspace options', placement: 'more_menu', entry: { kind: 'settings_schema', path: './settings.json' } },
-      { ...contribution, id: 'invalid_more', placement: 'more_menu', entry: { kind: 'host_component', binding: 'constructor' } },
-    ],
-  };
-  assert.deepEqual(pluginMoreMenuPages([plugin]).map(({ id, title, kind }) => ({ id, title, kind })), [
-    { id: 'plugin:contract-demo@personal:files_more', title: 'Workspace files', kind: 'host_component' },
-    { id: 'plugin:contract-demo@personal:options_more', title: 'Workspace options', kind: 'settings_schema' },
-  ]);
-  assert.deepEqual(pluginMoreMenuPages([{ ...plugin, enabled: false }, { ...plugin, available: false }]), []);
-  assert.equal(pluginSettingsPages([plugin]).length, 0, 'More and right sidebar pages do not appear in settings');
-  assert.equal(pluginAppToToolCard({ placement: 'more-menu', component: 'builtin:files' }), null);
-  assert.equal(pluginAppToToolCard({ placement: 'right-sidebar', component: 'builtin:files' }).type, 'files');
 });

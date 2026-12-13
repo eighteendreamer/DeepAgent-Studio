@@ -36,17 +36,6 @@ export type PluginToolCard = {
   component?: string;
 };
 
-export type PluginPageId = `plugin:${string}`;
-
-export type PluginMenuPage = {
-  id: PluginPageId;
-  title: string;
-  icon: IconProp;
-} & (
-  | { kind: "host_component"; type: PluginType }
-  | { kind: "settings_schema"; pluginId: string; contributionId: string }
-);
-
 export type PluginConnectionSummary = {
   id?: string;
   name?: string | null;
