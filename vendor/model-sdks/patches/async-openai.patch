@@ -451,17 +451,23 @@
      pub caller: Option<ToolCallCaller>,
 --- a/async-openai/src/types/responses/stream.rs
 +++ b/async-openai/src/types/responses/stream.rs
-@@ -29,6 +29,9 @@
+@@ -29,6 +29,15 @@
      /// Emitted when the response is in progress.
      #[serde(rename = "response.in_progress")]
      ResponseInProgress(ResponseInProgressEvent),
 +    /// Advisory response metadata, also emitted by Codex Responses streams.
 +    #[serde(rename = "response.metadata")]
 +    ResponseMetadata(ResponseMetadataEvent),
++    /// Unsequenced Codex stream notification. Its payload is not part of the response.
++    #[serde(rename = "codex.response.metadata")]
++    CodexResponseMetadata,
++    /// Unsequenced upstream timing notification forwarded by compatible gateways.
++    #[serde(rename = "responsesapi.websocket_timing")]
++    ResponsesWebsocketTiming,
      /// Emitted when the model response is complete.
      #[serde(rename = "response.completed")]
      ResponseCompleted(ResponseCompletedEvent),
-@@ -226,6 +229,16 @@
+@@ -226,6 +235,16 @@
      pub response: Response,
  }
  
@@ -478,7 +484,7 @@
  #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
  pub struct ResponseInProgressEvent {
      pub sequence_number: u64,
-@@ -746,6 +759,7 @@
+@@ -746,6 +765,7 @@
      ResponseShellCallOutputContentDoneStreamingEvent => "response.shell_call_output_content.done",
      ResponseCreatedEvent => "response.created",
      ResponseInProgressEvent => "response.in_progress",
@@ -486,11 +492,13 @@
      ResponseCompletedEvent => "response.completed",
      ResponseFailedEvent => "response.failed",
      ResponseIncompleteEvent => "response.incomplete",
-@@ -811,6 +825,7 @@
+@@ -811,6 +831,9 @@
              Self::ResponseShellCallOutputContentDone(event) => event.event_type(),
              Self::ResponseCreated(event) => event.event_type(),
              Self::ResponseInProgress(event) => event.event_type(),
 +            Self::ResponseMetadata(event) => event.event_type(),
++            Self::CodexResponseMetadata => "codex.response.metadata",
++            Self::ResponsesWebsocketTiming => "responsesapi.websocket_timing",
              Self::ResponseCompleted(event) => event.event_type(),
              Self::ResponseFailed(event) => event.event_type(),
              Self::ResponseIncomplete(event) => event.event_type(),

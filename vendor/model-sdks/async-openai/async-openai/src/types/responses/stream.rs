@@ -32,6 +32,12 @@ pub enum ResponseStreamEvent {
     /// Advisory response metadata, also emitted by Codex Responses streams.
     #[serde(rename = "response.metadata")]
     ResponseMetadata(ResponseMetadataEvent),
+    /// Unsequenced Codex stream notification. Its payload is not part of the response.
+    #[serde(rename = "codex.response.metadata")]
+    CodexResponseMetadata,
+    /// Unsequenced upstream timing notification forwarded by compatible gateways.
+    #[serde(rename = "responsesapi.websocket_timing")]
+    ResponsesWebsocketTiming,
     /// Emitted when the model response is complete.
     #[serde(rename = "response.completed")]
     ResponseCompleted(ResponseCompletedEvent),
@@ -826,6 +832,8 @@ impl crate::traits::EventType for ResponseStreamEvent {
             Self::ResponseCreated(event) => event.event_type(),
             Self::ResponseInProgress(event) => event.event_type(),
             Self::ResponseMetadata(event) => event.event_type(),
+            Self::CodexResponseMetadata => "codex.response.metadata",
+            Self::ResponsesWebsocketTiming => "responsesapi.websocket_timing",
             Self::ResponseCompleted(event) => event.event_type(),
             Self::ResponseFailed(event) => event.event_type(),
             Self::ResponseIncomplete(event) => event.event_type(),

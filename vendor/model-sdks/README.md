@@ -34,6 +34,7 @@
 | O CreateResponse 新增可选 legacy `user`；不转成 safety_identifier/cache key | P2 E5，已有 ResponseDefaults/ResponseRequest 提供显式 user，SDK 未提供同义字段 | responses_sdk_http 显式 user/cache/sampling 测试；上游提供后删除，或经授权移除旧配置后删除。仅显式配置时发送 |
 | O ToolSearchOutputItemParam 使用独立 ToolSearchOutputStatus，补 `failed`，同步 From 转换 | P2 E5，现有 tool_search_output(call_id, ok=false) 持久化失败状态，而 SDK 仅提供三种输入状态 | responses_sdk_http 客户端发现失败历史回放；上游补齐该输入状态后删除。没有扩大普通 message/function 状态枚举 |
 | O 新增有限 `ResponseMetadataEvent` variant 及 EventType 实现 | P2 E7，LaySoAi 实测在文本增量后发送 `response.metadata`，当前 SDK 未提供；本地 Codex `codex-api/src/sse/responses.rs` 与端到端测试也明确支持该事件。这是已查证的协议扩展，不宣称公共 Responses 文档已定义完整元数据 schema | HTTP 红测复现中途 sdk_decode_error，补类型后转绿；要求 sequence_number、response_id 和 object metadata，沿用身份/顺序校验，只投影脱敏事件摘要。SDK 中 metadata 为不推断结构的 opaque map，不解析其策略字段、不影响权限、不记录正文；未知其他事件仍拒绝。上游提供该 variant 并通过相同测试后删除本地扩展 |
+| O Responses 识别 `codex.response.metadata` 和 `responsesapi.websocket_timing` | 两个 GPT 路由的真实 SSE 都携带这两种无序号的辅助通知。仓库参考的 Codex HTTP SSE 也将两者作为非业务事件处理。 | `responses_sdk_http` 复现并验证正文、终态、用量和顺序。两种 SDK variant 丢弃负载，宿主跳过这两种通知，其他未知事件仍按原校验处理。上游提供等价支持后删除本地扩展 |
 | 两个根 workspace 仅列实际携带的 runtime packages；移除未携带的显式test/example target声明 | 打包边界 | 不涉及协议；升级时重新生成 |
 
 应用推理只通过原生 `Responses::create_stream`、`Chat::create_stream`、

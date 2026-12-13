@@ -375,6 +375,54 @@ async fn sdk_metadata_is_observed_without_completing_or_exposing_payload() {
 }
 
 #[tokio::test]
+async fn codex_gateway_notifications_preserve_responses_text_usage_and_sequence() {
+    let mut stream = b"data: {\"type\":\"codex.response.metadata\",\"metadata\":{\"private\":\"fixture-canary\"}}\n\n".to_vec();
+    stream.extend(sse("response.created", created()));
+    stream.extend(sse(
+        "response.output_text.delta",
+        json!({"type":"response.output_text.delta",
+        "sequence_number":1,"item_id":"msg-p2","output_index":0,"content_index":0,"delta":"你好"}),
+    ));
+    stream.extend(sse("response.metadata", metadata_event("resp-p2")));
+    stream.extend_from_slice(b"data: {\"type\":\"responsesapi.websocket_timing\",\"timing\":{\"private\":\"fixture-canary\"}}\n\n");
+    let mut completed = terminal("completed", json!([message("你好")]));
+    completed["sequence_number"] = json!(3);
+    stream.extend(sse("response.completed", completed));
+
+    let fixture = Fixture::start(Reply::sse(stream)).await;
+    let mut seen = Seen::default();
+    let response = client(&fixture)
+        .stream_response_observed(
+            ResponseRequest::new("p2-fixture", vec![Message::user("synthetic")]),
+            &mut seen,
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.output_text_projection(), "你好");
+    assert_eq!(response.usage.unwrap().prompt_cache_hit_tokens, 4);
+    let sequence: Vec<_> = seen
+        .0
+        .iter()
+        .filter_map(|event| match event {
+            ModelStreamEvent::ResponseStreamEvent {
+                sequence_number,
+                sequence_gap,
+                ..
+            } => {
+                assert!(sequence_gap.is_none());
+                *sequence_number
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sequence, [0, 1, 2, 3]);
+    assert!(!serde_json::to_string(&seen.0)
+        .unwrap()
+        .contains("fixture-canary"));
+    assert_eq!(fixture.requests().len(), 1);
+}
+
+#[tokio::test]
 async fn sdk_metadata_requires_identity_sequence_and_object_payload() {
     let base = metadata_event("resp-p2");
     let mut no_sequence = base.clone();
