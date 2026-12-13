@@ -8,7 +8,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { flushSync } from "react-dom";
 import { BUILTIN_PRESETS, getPresetById } from "./themePresets";
 import { loadThemeState, migrateThemeState, saveThemeState } from "./themeStorage";
 import { applyThemeBackground } from "./themeBackground";
@@ -49,20 +48,76 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
+const THEME_REVEAL_DURATION_MS = 480;
 const THEME_COLOR_FADE_DURATION_MS = 180;
+let activeThemeRevealRaf: number | null = null;
+let activeThemeRevealOverlay: HTMLDivElement | null = null;
 let activeThemeColorFadeTimer: number | null = null;
 
-// Liquid Glass theme demo: https://liquidglass.onemorethink.dev/docs/sweep
-const THEME_SWEEP = {
-  look: "band" as const,
-  gather: 620, hold: 1, strike: 1, snap: 440, release: 220, run: 2700,
-  tight: 28, curve: 0.12, alpha: 1.1, brightness: 1.15, dim: 1.15,
-  swell: 0.15, tones: 0, soft: 1.2, dusk: 0.09,
-};
-const THEME_SWEEP_PALETTES = {
-  dark: { a: [0.6845, 0.4668, 0.5485], b: [0.3523, 0.3275, 0.4449], c: [0.5, 0.5, 0.5], d: [0.8777, 0.2144, 0.525] },
-  light: { a: [0.2145, 0.5587, 0.8347], b: [0.258, 0.2285, 0.173], c: [0.5, 0.5, 0.5], d: [0.3511, 0.9302, 0.6401] },
-};
+function prefersReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function cancelActiveThemeReveal() {
+  if (activeThemeRevealRaf !== null) {
+    cancelAnimationFrame(activeThemeRevealRaf);
+    activeThemeRevealRaf = null;
+  }
+  activeThemeRevealOverlay?.remove();
+  activeThemeRevealOverlay = null;
+}
+
+/** 从点击处向外「挖洞」露出已切换的新主题，而非实心色块盖屏后再切换 */
+function playThemeReveal(
+  origin: ThemeSwitchOrigin,
+  previousBackground: string,
+  onCommit: () => void,
+) {
+  cancelActiveThemeReveal();
+
+  if (prefersReducedMotion()) {
+    onCommit();
+    return;
+  }
+
+  onCommit();
+
+  const viewportWidth = window.visualViewport?.width ?? window.innerWidth;
+  const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
+  const x = Number.isFinite(origin.x) ? origin.x : viewportWidth / 2;
+  const y = Number.isFinite(origin.y) ? origin.y : viewportHeight / 2;
+  const maxRadius =
+    Math.hypot(Math.max(x, viewportWidth - x), Math.max(y, viewportHeight - y)) + 2;
+
+  const overlay = document.createElement("div");
+  overlay.className = "theme-switch-reveal-overlay";
+  overlay.style.backgroundColor = previousBackground;
+  document.body.appendChild(overlay);
+  activeThemeRevealOverlay = overlay;
+
+  const applyMask = (radius: number) => {
+    const mask = `radial-gradient(circle ${radius}px at ${x}px ${y}px, transparent ${radius}px, #000 ${radius}px)`;
+    overlay.style.maskImage = mask;
+    overlay.style.webkitMaskImage = mask;
+  };
+
+  applyMask(0);
+  const start = performance.now();
+
+  const frame = (now: number) => {
+    if (!activeThemeRevealOverlay) return;
+    const t = Math.min(1, (now - start) / THEME_REVEAL_DURATION_MS);
+    const eased = 1 - (1 - t) ** 3;
+    applyMask(eased * maxRadius);
+    if (t < 1) {
+      activeThemeRevealRaf = requestAnimationFrame(frame);
+    } else {
+      cancelActiveThemeReveal();
+    }
+  };
+
+  activeThemeRevealRaf = requestAnimationFrame(frame);
+}
 
 function beginColorFade() {
   const root = document.documentElement;
@@ -83,7 +138,6 @@ function isCustomPresetId(id: string): boolean {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<PersistedThemeStateV2>(() => loadThemeState());
   const stateRef = useRef(state);
-  const modeRequest = useRef(0);
   const [systemIsDark, setSystemIsDark] = useState<boolean>(
     () => window.matchMedia("(prefers-color-scheme: dark)").matches,
   );
@@ -171,30 +225,30 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setMode = useCallback(
     (mode: ThemeMode, origin?: ThemeSwitchOrigin) => {
-      const request = ++modeRequest.current;
       const current = stateRef.current;
       if (current.mode === mode) return;
-      const system = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-      const previous = current.mode === "system" ? system : current.mode;
-      const next = mode === "system" ? system : mode;
-      const apply = () => {
-        if (request === modeRequest.current) commit({ ...stateRef.current, mode });
-      };
-      if (!origin || previous === next || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        apply();
-        return;
+      const prevVariant: ThemeVariant =
+        current.mode === "system"
+          ? window.matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light"
+          : current.mode;
+      const nextVariant: ThemeVariant =
+        mode === "system"
+          ? window.matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light"
+          : mode;
+      const next = { ...current, mode };
+      if (origin && prevVariant !== nextVariant) {
+        const previousBackground = current.workingPalettes[prevVariant].background;
+        playThemeReveal(origin, previousBackground, () => {
+          beginColorFade();
+          commit(next);
+        });
+      } else {
+        commit(next);
       }
-      void import("../components/liquid-glass/glass-sweep").then(({ sweepPage }) => {
-        if (request !== modeRequest.current) return;
-        if (!sweepPage({
-          at: origin,
-          from: "top",
-          colors: null,
-          tune: { ...THEME_SWEEP, palette: THEME_SWEEP_PALETTES[next] },
-          work: Promise.resolve(),
-          change: () => flushSync(apply),
-        })) apply();
-      }).catch(apply);
     },
     [commit],
   );

@@ -298,6 +298,15 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
   height: 0;
 }
 
+.theme-switch-reveal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  pointer-events: none;
+  contain: strict;
+  will-change: mask-image, -webkit-mask-image;
+}
+
 html.theme-color-transition body,
 html.theme-color-transition #root,
 html.theme-color-transition .app-main-surface,

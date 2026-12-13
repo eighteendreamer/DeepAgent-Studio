@@ -64,6 +64,10 @@ export function useTheme() {
     dark: paletteToLegacy(ctx.state.workingPalettes.dark, ctx.state.preferences),
   };
 
+  const switchTheme = (mode: ThemeMode, origin: ThemeSwitchOrigin) => {
+    ctx.setMode(mode, origin);
+  };
+
   const updateThemeDetails = (
     isDarkTheme: boolean,
     updates: Partial<Omit<ThemeConfigDetails, "cssVariables">>,
@@ -97,10 +101,20 @@ export function useTheme() {
     }
   };
 
+  const updateConfig = (
+    next: Partial<ThemeConfig> | ((prev: ThemeConfig) => ThemeConfig),
+  ) => {
+    const merged = typeof next === "function" ? next(config) : { ...config, ...next };
+    if (merged.mode !== config.mode) {
+      ctx.setMode(merged.mode);
+    }
+  };
+
   return {
     config,
     activeIsDark: ctx.activeIsDark,
+    updateConfig,
     updateThemeDetails,
-    switchTheme: ctx.setMode,
+    switchTheme,
   };
 }
