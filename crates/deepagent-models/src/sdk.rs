@@ -34,6 +34,7 @@ impl SdkRequest {
 pub enum SdkEvent {
     Responses(Box<async_openai::types::responses::ResponseStreamEvent>),
     Chat(async_openai::types::chat::CreateChatCompletionStreamResponse),
+    ChatUsageTail(async_openai::types::chat::CompletionUsage),
     Messages(anthropic_sdk::MessageStreamEvent),
 }
 

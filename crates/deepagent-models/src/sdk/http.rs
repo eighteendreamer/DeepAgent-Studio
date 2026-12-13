@@ -207,14 +207,18 @@ impl SdkRuntime {
             }
             SdkRequest::Chat(request) => {
                 let client = self.openai(config, context.clone());
+                use async_openai::types::chat::ChatStreamEvent;
                 let stream = client
                     .chat()
-                    .create_stream(request)
+                    .create_stream_byot::<_, ChatStreamEvent>(request)
                     .await
                     .map_err(|e| errors::openai(e, &context))?;
                 Ok(Box::pin(stream.map(move |event| {
                     event
-                        .map(SdkEvent::Chat)
+                        .map(|event| match event {
+                            ChatStreamEvent::Chunk(chunk) => SdkEvent::Chat(chunk),
+                            ChatStreamEvent::UsageTail(usage) => SdkEvent::ChatUsageTail(usage),
+                        })
                         .map_err(|e| errors::openai(e, &context))
                 })))
             }

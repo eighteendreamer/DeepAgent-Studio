@@ -90,14 +90,16 @@ impl ChatCompletionsCodec {
         let mut accumulator =
             crate::ChatCompletionAccumulator::new().with_inline_thinking_tags(inline_thinking_tags);
         while let Some(event) = stream.next().await? {
-            let crate::sdk::SdkEvent::Chat(chunk) = event else {
-                return Err(deepagent_core::error::CoreError::invalid(
+            match event {
+                crate::sdk::SdkEvent::Chat(chunk) => accumulator.push_chunk(chunk, observer),
+                crate::sdk::SdkEvent::ChatUsageTail(usage) => {
+                    accumulator.push_usage_tail(usage, observer)
+                }
+                _ => Err(deepagent_core::error::CoreError::invalid(
                     "SDK event protocol mismatch",
-                ));
-            };
-            accumulator
-                .push_chunk(chunk, observer)
-                .map_err(|error| stream.contextualize(error))?;
+                )),
+            }
+            .map_err(|error| stream.contextualize(error))?;
         }
         accumulator
             .complete(observer)

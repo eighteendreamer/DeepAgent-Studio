@@ -14,6 +14,7 @@ pub struct ChatCompletionAccumulator {
     finish_reason: Option<FinishReason>,
     usage: Option<Usage>,
     raw_usage: Option<serde_json::Value>,
+    received_usage_tail: bool,
     closed: bool,
     failed: bool,
 }
@@ -59,17 +60,18 @@ impl ChatCompletionAccumulator {
             self.complete(observer)?;
             return Ok(true);
         }
-        let chunk = serde_json::from_str::<sdk::CreateChatCompletionStreamResponse>(data).map_err(
-            |_| {
-                self.failed = true;
-                CoreError::provider(
-                    None,
-                    Some("sdk_decode_error".into()),
-                    "SDK Chat event decoding failed",
-                )
-            },
-        )?;
-        self.push_chunk(chunk, observer)?;
+        let event = serde_json::from_str::<sdk::ChatStreamEvent>(data).map_err(|_| {
+            self.failed = true;
+            CoreError::provider(
+                None,
+                Some("sdk_decode_error".into()),
+                "SDK Chat event decoding failed",
+            )
+        })?;
+        match event {
+            sdk::ChatStreamEvent::Chunk(chunk) => self.push_chunk(chunk, observer)?,
+            sdk::ChatStreamEvent::UsageTail(usage) => self.push_usage_tail(usage, observer)?,
+        }
         Ok(false)
     }
     pub fn push_chunk(
@@ -80,11 +82,49 @@ impl ChatCompletionAccumulator {
         if self.failed || self.closed {
             return Err(invalid());
         }
-        let result = self.apply(chunk, observer);
+        let result = if self.received_usage_tail {
+            Err(invalid())
+        } else {
+            self.apply(chunk, observer)
+        };
         if result.is_err() {
             self.failed = true;
         }
         result
+    }
+    pub(crate) fn push_usage_tail(
+        &mut self,
+        value: sdk::CompletionUsage,
+        observer: &mut dyn DeltaObserver,
+    ) -> Result<()> {
+        if self.failed || self.closed || self.received_usage_tail || self.finish_reason.is_none() {
+            self.failed = true;
+            return Err(invalid());
+        }
+        self.received_usage_tail = true;
+        // The trailer lacks request identity. Prefer usage from an identified chunk
+        // when present, as some gateways send different totals in their trailer.
+        let result = if self.usage.is_some() {
+            project_usage(&value).map(|_| ())
+        } else {
+            self.observe_usage(value, observer)
+        };
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+    fn observe_usage(
+        &mut self,
+        value: sdk::CompletionUsage,
+        observer: &mut dyn DeltaObserver,
+    ) -> Result<()> {
+        let usage = project_usage(&value)?;
+        let raw = crate::usage::sanitized_provider_usage(&serde_json::to_value(value)?);
+        observer.on_usage(usage, &raw);
+        self.usage = Some(usage);
+        self.raw_usage = Some(raw);
+        Ok(())
     }
     fn apply(
         &mut self,
@@ -93,11 +133,7 @@ impl ChatCompletionAccumulator {
     ) -> Result<()> {
         // Account a reported usage snapshot even if subsequent semantic validation fails.
         if let Some(value) = chunk.usage {
-            let usage = project_usage(&value)?;
-            let raw = crate::usage::sanitized_provider_usage(&serde_json::to_value(value)?);
-            observer.on_usage(usage, &raw);
-            self.usage = Some(usage);
-            self.raw_usage = Some(raw);
+            self.observe_usage(value, observer)?;
         }
         if chunk.id.trim().is_empty()
             || chunk.model.trim().is_empty()

@@ -116,7 +116,9 @@ async fn all_protocols_use_sdk_http_and_configured_auth_and_prefix() {
         let mut stream = client.stream_sdk(request(mode), cancel()).await.unwrap();
         match stream.next().await.unwrap().unwrap() {
             SdkEvent::Responses(_) => assert_eq!(mode, WireMode::Responses),
-            SdkEvent::Chat(_) => assert_eq!(mode, WireMode::ChatCompletions),
+            SdkEvent::Chat(_) | SdkEvent::ChatUsageTail(_) => {
+                assert_eq!(mode, WireMode::ChatCompletions)
+            }
             SdkEvent::Messages(_) => assert_eq!(mode, WireMode::Messages),
         }
         assert!(stream.next().await.unwrap().is_none());
