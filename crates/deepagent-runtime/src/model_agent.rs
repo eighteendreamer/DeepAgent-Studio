@@ -381,6 +381,7 @@ pub trait ContextSurfacePersistence: Send + Sync {
     /// Restore content-free cache evidence from the existing run ledger.
     fn load_cache_diagnostics(
         &self,
+        _cache_scope_fingerprint: &str,
     ) -> Result<Option<deepagent_models::cache_diagnostics::CachePrefixDiagnostics>> {
         Ok(None)
     }
@@ -2903,11 +2904,6 @@ impl ModelAgent {
         // can supply arbitrary Vec order. Canonicalize at this one Harness seam.
         self.tools
             .sort_by(|a, b| (&a.function.name, &a.kind).cmp(&(&b.function.name, &b.kind)));
-        if self.cache_diagnostics.is_none() {
-            if let Some(persistence) = &self.surface_persistence {
-                self.cache_diagnostics = persistence.load_cache_diagnostics()?;
-            }
-        }
         self.report_preparation("model_agent_state_refreshed", state_refresh_started);
 
         // Feed back every tool result from the previous step (more than one when
@@ -3045,6 +3041,12 @@ impl ModelAgent {
                 "model_agent_tool_schema_observed",
                 tool_schema_observer_started,
             );
+            if self.cache_diagnostics.is_none() {
+                if let Some(persistence) = &self.surface_persistence {
+                    let scope = self.client.cache_scope_fingerprint(&request)?;
+                    self.cache_diagnostics = persistence.load_cache_diagnostics(&scope)?;
+                }
+            }
             let mut cache_diagnostics = self
                 .client
                 .cache_prefix_diagnostics(&request, self.cache_diagnostics.as_ref())?;

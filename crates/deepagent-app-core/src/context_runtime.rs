@@ -48,9 +48,10 @@ pub(crate) struct SessionSurfaceStore {
 impl deepagent_runtime::ContextSurfacePersistence for SessionSurfaceStore {
     fn load_cache_diagnostics(
         &self,
+        cache_scope_fingerprint: &str,
     ) -> Result<Option<deepagent_models::cache_diagnostics::CachePrefixDiagnostics>> {
         deepagent_persistence::run_store::RunStore::new(&self.db)
-            .latest_model_cache_diagnostics(&self.session_id.to_string())?
+            .latest_model_cache_diagnostics(&self.session_id.to_string(), cache_scope_fingerprint)?
             .map(|value| serde_json::from_value(value).map_err(Into::into))
             .transpose()
     }

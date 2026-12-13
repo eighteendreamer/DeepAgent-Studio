@@ -19,6 +19,17 @@ use tokio::sync::Notify;
 #[path = "../../deepagent-models/tests/support/sequence.rs"]
 pub mod sequence;
 
+#[cfg(feature = "web")]
+#[allow(dead_code)]
+#[path = "../../../tests/sdk-protocol-p0/tests/support/http_fixture.rs"]
+mod http_fixture;
+
+#[cfg(feature = "web")]
+use deepagent_models::WireMode;
+#[cfg(feature = "web")]
+#[path = "../../deepagent-models/tests/support/sse_protocol_fixture.rs"]
+mod sse_protocol_fixture;
+
 fn emit_responses_events(sink: &mut dyn EventSink, events: &[String]) -> Result<()> {
     for event in sequence::numbered(events.iter().cloned()) {
         if sink.on_event(&event)? {
@@ -754,6 +765,167 @@ async fn registry_changes_during_tool_round_trip_apply_only_to_next_user_turn() 
         "model_name":"registry-next-model","protocol":"chat_completions"})
     );
     assert!(f.root.path().join("fixture.txt").exists());
+}
+
+#[cfg(feature = "web")]
+#[tokio::test]
+async fn switches_keep_the_original_wire_prefix_when_returning_to_a_route() {
+    let start = |mode| {
+        let mut events = sse_protocol_fixture::start(mode);
+        events.push(sse_protocol_fixture::delta(mode, "Acknowledged.", 1));
+        events.extend(sse_protocol_fixture::finish(mode, "Acknowledged.", 2));
+        http_fixture::Fixture::start(http_fixture::Reply::sse(sse_protocol_fixture::encode(
+            events,
+        )))
+    };
+    let responses = start(WireMode::Responses).await;
+    let completions = start(WireMode::ChatCompletions).await;
+    let messages = start(WireMode::Messages).await;
+    let f = Fixture::new("responses", None).await;
+    let mut second = model(None);
+    second.model_name = "registry-next-model".into();
+    f.db.save_harness_models("alpha", &[second]).unwrap();
+    let mut other = provider("responses");
+    other.id = "beta".into();
+    other.api_key_ref = "registry-beta-key".into();
+    other.model_url = format!("{}/v1", responses.url);
+    f.secrets
+        .set(&other.api_key_ref, "synthetic-beta-key")
+        .unwrap();
+    f.db.save_harness_provider(&other).unwrap();
+    let mut duplicate = model(None);
+    duplicate.provider_id = other.id;
+    f.db.save_harness_models("beta", &[duplicate]).unwrap();
+
+    let chat = ChatService::new(
+        f.db.clone(),
+        f.settings.clone(),
+        Arc::new(deepagent_models::ReqwestTransport::new()),
+        f.root.path(),
+    );
+    let session = chat.create_session(None).unwrap();
+    let stages = [
+        ("alpha", MODEL, "responses", &responses, "responses"),
+        ("alpha", MODEL, "responses", &responses, "responses"),
+        (
+            "alpha",
+            "registry-next-model",
+            "responses",
+            &responses,
+            "responses",
+        ),
+        ("alpha", MODEL, "responses", &responses, "responses"),
+        (
+            "alpha",
+            MODEL,
+            "chat_completions",
+            &completions,
+            "chat/completions",
+        ),
+        ("alpha", MODEL, "messages", &messages, "messages"),
+        ("alpha", MODEL, "responses", &responses, "responses"),
+        ("beta", MODEL, "responses", &responses, "responses"),
+        ("alpha", MODEL, "responses", &responses, "responses"),
+    ];
+    let mut requests = Vec::new();
+    let mut diagnostics = Vec::new();
+    for (index, (provider_id, model_name, protocol, server, endpoint)) in
+        stages.into_iter().enumerate()
+    {
+        if provider_id == "alpha" {
+            let mut route = provider(protocol);
+            route.model_url = format!("{}/v1", server.url);
+            f.db.save_harness_provider(&route).unwrap();
+        }
+        let run_id = format!("switch-{index}");
+        let prompt = format!("Cache route fixture turn {index}.");
+        let prepared = chat
+            .admit_prepared_input(
+                &run_id,
+                &session,
+                &prompt,
+                selection(provider_id, model_name),
+            )
+            .unwrap();
+        let first_request = server.requests().len();
+        let receipt = Arc::new(Mutex::new(None));
+        let recorded = receipt.clone();
+        chat.run_prepared(
+            prepared,
+            &prompt,
+            move |event| {
+                if let deepagent_runtime::RuntimeEvent::ModelAttemptReceipt { receipt: r, .. } =
+                    event
+                {
+                    *recorded.lock().unwrap() = r.cache_diagnostics;
+                }
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        diagnostics.push(receipt.lock().unwrap().take().unwrap());
+        let captured = server.requests();
+        let request = &captured[first_request];
+        assert_eq!(request.line, format!("POST /v1/{endpoint} HTTP/1.1"));
+        let key = format!("synthetic-{provider_id}-key");
+        if protocol == "messages" {
+            assert_eq!(request.headers["x-api-key"], key);
+        } else {
+            assert_eq!(request.headers["authorization"], format!("Bearer {key}"));
+        }
+        let body = std::str::from_utf8(&request.body).unwrap();
+        let mut last = None;
+        for earlier in 0..=index {
+            let position = body
+                .find(&format!("Cache route fixture turn {earlier}."))
+                .expect("every route must preserve the user history");
+            assert!(last.is_none_or(|last| last < position));
+            last = Some(position);
+        }
+        let body: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(body["model"], model_name);
+        requests.push(body);
+    }
+
+    let original = &requests[0];
+    assert!(original["prompt_cache_key"].is_string());
+    assert!(original["tools"]
+        .as_array()
+        .is_some_and(|tools| !tools.is_empty()));
+    let mut previous = original;
+    for index in [1, 3, 6, 8] {
+        let returned = &requests[index];
+        assert_eq!(returned["prompt_cache_key"], original["prompt_cache_key"]);
+        assert_eq!(returned["instructions"], original["instructions"]);
+        assert_eq!(returned["tools"], original["tools"]);
+        assert!(returned["input"]
+            .as_array()
+            .unwrap()
+            .starts_with(previous["input"].as_array().unwrap()));
+        previous = returned;
+    }
+    assert!(requests[4].get("prompt_cache_key").is_none());
+    assert!(requests[5].get("prompt_cache_key").is_none());
+    assert_ne!(requests[4]["tools"], original["tools"]);
+    assert_ne!(requests[5]["tools"], original["tools"]);
+    assert_eq!(
+        diagnostics
+            .iter()
+            .map(|evidence| evidence.local_change_reason.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "no_previous_request",
+            "history_appended",
+            "cache_scope_changed",
+            "history_appended",
+            "cache_scope_changed",
+            "cache_scope_changed",
+            "history_appended",
+            "cache_scope_changed",
+            "history_appended",
+        ],
+    );
 }
 
 #[tokio::test]

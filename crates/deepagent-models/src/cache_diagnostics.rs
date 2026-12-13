@@ -36,6 +36,20 @@ fn digest(value: &impl Serialize) -> Result<String> {
 }
 
 impl ModelClient {
+    /// Stable, content-free identity for comparing attempts from the same route.
+    pub fn cache_scope_fingerprint(&self, request: &ResponseRequest) -> Result<String> {
+        let route = (
+            &self.config().base_url,
+            crate::protocol::codec_for(self.config().wire_mode).name(),
+            &request.model,
+            request.cache_session,
+        );
+        match self.model_origin(&request.model) {
+            Some(origin) => digest(&(route, origin.provider_id)),
+            None => digest(&route),
+        }
+    }
+
     /// Measure the effective configuration and protocol-projected tool schemas
     /// through existing SDK adapters. No raw body, key, endpoint or text leaves
     /// this boundary. History ordering is preserved, including equal user text.
@@ -55,12 +69,7 @@ impl ModelClient {
         let dynamic_suffix_fingerprint = digest(&(dynamic, &request.input))?;
         let tools = self.project_tool_schemas(&request.model, &request.tools)?;
         let tool_schema_hash = digest(&tools.tools)?;
-        let cache_scope_fingerprint = digest(&(
-            &self.config().base_url,
-            crate::protocol::codec_for(self.config().wire_mode).name(),
-            &request.model,
-            request.cache_session,
-        ))?;
+        let cache_scope_fingerprint = self.cache_scope_fingerprint(&request)?;
         let effort = self.effective_reasoning_effort(&request.model, request.reasoning_effort)?;
         let request_config_fingerprint = digest(&(
             self.response_sampling(&request),
@@ -321,6 +330,27 @@ mod tests {
         assert_eq!(
             evidence.first_cache_miss_reason,
             "no_previous_local_baseline"
+        );
+    }
+
+    #[test]
+    fn cache_scope_is_stable_per_provider_and_distinct_across_providers() {
+        let origin = |provider_id: &str| deepagent_core::event::ModelOrigin {
+            provider_id: provider_id.into(),
+            model_name: "synthetic".into(),
+            protocol: "responses".into(),
+        };
+        let first = client().with_model_origin(origin("provider-a"));
+        let same = client().with_model_origin(origin("provider-a"));
+        let other = client().with_model_origin(origin("provider-b"));
+        let request = ResponseRequest::new("synthetic", vec![Message::user("test")]);
+        assert_eq!(
+            first.cache_scope_fingerprint(&request).unwrap(),
+            same.cache_scope_fingerprint(&request).unwrap()
+        );
+        assert_ne!(
+            first.cache_scope_fingerprint(&request).unwrap(),
+            other.cache_scope_fingerprint(&request).unwrap()
         );
     }
 }
