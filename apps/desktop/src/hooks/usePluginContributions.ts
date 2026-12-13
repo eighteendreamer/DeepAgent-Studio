@@ -6,16 +6,17 @@ export function usePluginContributions() {
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
 
   useEffect(() => {
-    let active = true;
+    let generation = 0;
     const refresh = () => {
+      const request = ++generation;
       void listPlugins().then((next) => {
-        if (active) setPlugins(next);
+        if (request === generation) setPlugins(next);
       }).catch((error) => console.warn("plugin contribution list failed:", error));
     };
     refresh();
     window.addEventListener(PLUGINS_CHANGED_EVENT, refresh);
     return () => {
-      active = false;
+      ++generation;
       window.removeEventListener(PLUGINS_CHANGED_EVENT, refresh);
     };
   }, []);

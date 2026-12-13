@@ -69,6 +69,18 @@ test('settings and model-list bridge handlers offload synchronous database and c
   }
 });
 
+test('reloading plugins refreshes the catalog read used by contributed pages', async () => {
+  const { createQueryDispatcher } = loadTypeScript('../src/queryDispatcher.ts');
+  let available = false;
+  const invoke = createQueryDispatcher(async (command) => {
+    if (command === 'reload_plugins') available = true;
+    return available ? ['new-plugin'] : [];
+  });
+  assert.deepEqual(await invoke('list_plugins'), []);
+  await invoke('reload_plugins');
+  assert.deepEqual(await invoke('list_plugins'), ['new-plugin']);
+});
+
 test('the main API and registry use the same in-flight query dispatcher',()=>{
   for(const file of ['api.ts','harnessModelsApi.ts']) {
     const ast=ts.createSourceFile(file,fs.readFileSync(path.resolve(__dirname,'../src',file),'utf8'),ts.ScriptTarget.Latest,true);

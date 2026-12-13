@@ -20,7 +20,7 @@ const VOLATILE_READS = new Set(["get_plan_review", "get_session_goal", "list_ses
 // Local design: bounded, short-lived snapshots of explicitly safe local reads.
 // Mutations fence before AND after execution; late reads cannot revive old data.
 // Terminal/event I/O does not invalidate unrelated settings on every keystroke.
-const MUTATION = /^(?:set_(?!window_)|save_|clear_|update_|remove_|delete_|create_|rename_|archive_|unarchive_|rewind_|fork_|add_project|install_|uninstall_|enable_|disable_|apply_|reset_|plugin_|runtime_(?:install|uninstall)|harness_(?:model|provider|models)_(?:save|delete|remove|set|connect|fetch|select)|ssh_(?:create|update|remove|connect|disconnect|import)|desktop_notification_save)/;
+const MUTATION = /^(?:set_(?!window_)|save_|clear_|update_|remove_|delete_|create_|rename_|archive_|unarchive_|rewind_|fork_|add_project|install_|uninstall_|enable_|disable_|apply_|reset_|plugin_|reload_plugins$|runtime_(?:install|uninstall)|harness_(?:model|provider|models)_(?:save|delete|remove|set|connect|fetch|select)|ssh_(?:create|update|remove|connect|disconnect|import)|desktop_notification_save)/;
 export function createQueryDispatcher(transport: Invoke, options: { cacheTtlMs?: number; now?: () => number } = {}): Invoke & { invalidate: () => void } {
   const pending = new Map<string, Promise<unknown>>();
   const snapshots = new Map<string, { value: unknown; expires: number }>();
