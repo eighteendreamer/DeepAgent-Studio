@@ -36,6 +36,9 @@ export default defineConfig(({ command }) => ({
   // Standalone preview servers otherwise share node_modules/.vite and can
   // replace dependencies still referenced by the live multi-window desktop.
   cacheDir: fileURLToPath(new URL("./node_modules/.vite-desktop", import.meta.url)),
+  // The pet can be opened after the main WebView has already started. Prepare
+  // its exclusive dependency with the first optimization pass.
+  optimizeDeps: { include: ["@base-ui/react/context-menu"] },
   clearScreen: false,
   server: {
     port: 1420,

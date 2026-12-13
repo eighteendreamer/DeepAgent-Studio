@@ -4,6 +4,12 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+test("the desktop prebundles the pet context menu before its WebView opens", async () => {
+  const { resolveConfig } = await import("vite");
+  const desktop = await resolveConfig({ configFile: path.resolve(__dirname, "../vite.config.ts") }, "serve");
+  assert.ok(desktop.optimizeDeps.include.includes("@base-ui/react/context-menu"));
+});
+
 test("a standalone preview cannot overwrite the desktop dependency optimizer cache", async () => {
   const { resolveConfig, optimizeDeps } = await import("vite");
   const project = await resolveConfig({ configFile: path.resolve(__dirname, "../vite.config.ts") }, "serve");

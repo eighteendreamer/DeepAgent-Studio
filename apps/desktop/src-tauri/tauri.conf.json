@@ -39,6 +39,7 @@
         "minHeight": 600,
         "decorations": false,
         "transparent": true,
+        "shadow": false,
         "visible": false
       }
     ],
