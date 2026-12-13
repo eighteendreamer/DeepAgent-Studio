@@ -29,9 +29,6 @@ export default defineConfig(({ command }) => ({
     fileViewerRenderers({ copyAssets: command === "build" }),
     stripFileViewerFromUtilityWindows(),
   ],
-  resolve: {
-    alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
-  },
   base: "./",
   // Standalone preview servers otherwise share node_modules/.vite and can
   // replace dependencies still referenced by the live multi-window desktop.

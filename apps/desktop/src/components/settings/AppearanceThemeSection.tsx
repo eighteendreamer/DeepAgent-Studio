@@ -1,13 +1,12 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "../../hooks/useTheme";
+import { useTheme, type ThemeMode, type ThemeSwitchOrigin } from "../../hooks/useTheme";
 import { useThemeContext } from "../../theme/ThemeProvider";
 import { contrastRatio } from "../../theme/colorUtils";
 import { FONT_OPTIONS, resolveFont, type FontId, type FontKind } from "../../theme/themeFonts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
 import { ColorPicker } from "../shadcn/arc/color-picker";
-import { GlassThemeToggle } from "../liquid-glass/glass-theme-toggle";
 import { ThemePresetMenu } from "./ThemePresetMenu";
 
 function ToggleSwitch({ checked, onChange }: { checked: boolean; onChange: () => void }) {
@@ -25,10 +24,12 @@ function SegmentedControl({
   options,
   value,
   onChange,
+  indicatorLayoutId,
 }: {
   options: { label: React.ReactNode, value: string }[];
   value: string;
-  onChange: (val: string) => void;
+  onChange: (val: string, origin: ThemeSwitchOrigin) => void;
+  indicatorLayoutId?: string;
 }) {
   return (
     <div className="relative flex items-center bg-black/5 p-0.5 rounded-lg">
@@ -38,10 +39,21 @@ function SegmentedControl({
           <button
             type="button"
             key={opt.value}
-            onClick={() => onChange(opt.value)}
-            className={`relative flex items-center justify-center px-3 py-1 text-[12px] font-medium transition-colors rounded-md ${selected ? 'text-text-base bg-white shadow-[0_1px_2px_rgb(0,0,0,0.1)]' : 'text-text-secondary hover:text-text-base'}`}
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              onChange(opt.value, {
+                x: rect.left + rect.width / 2,
+                y: rect.top + rect.height / 2,
+              });
+            }}
+            className={`relative flex items-center justify-center px-3 py-1 text-[12px] font-medium transition-colors rounded-md ${selected ? `text-text-base ${indicatorLayoutId ? '' : 'bg-white shadow-[0_1px_2px_rgb(0,0,0,0.1)]'}` : 'text-text-secondary hover:text-text-base'}`}
           >
-            {opt.label}
+            {selected && indicatorLayoutId && (
+              <span
+                className="absolute inset-0 z-0 rounded-md bg-white shadow-[0_1px_2px_rgb(0,0,0,0.1)]"
+              />
+            )}
+            <span className="relative z-10 flex items-center">{opt.label}</span>
           </button>
         );
       })}
@@ -73,8 +85,8 @@ function FontSelect<K extends FontKind>({ kind, value, label, onChange }: {
 
 export function AppearanceThemeSection() {
   const { t } = useTranslation();
-  const { config, activeIsDark, updateThemeDetails } = useTheme();
-  const { isCustom, saveWorkingPalette, activeVariant, exportTheme, importTheme, activePalette, setMode } =
+  const { config, activeIsDark, updateThemeDetails, switchTheme } = useTheme();
+  const { isCustom, saveWorkingPalette, activeVariant, exportTheme, importTheme, activePalette } =
     useThemeContext();
 
   const [reduceMotion, setReduceMotion] = useState("system");
@@ -132,12 +144,21 @@ export function AppearanceThemeSection() {
 
           {/* Header & Preview */}
           <div className="p-4 border-b border-border-theme">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start justify-between mb-4">
               <div>
                 <div className="text-[15px] font-medium text-text-base mb-1">{t("settings.appearance.theme")}</div>
                 <div className="text-[12px] text-text-secondary">{t("settings.appearance.themeDesc")}</div>
               </div>
-              <GlassThemeToggle theme={config.mode} onThemeChange={setMode} />
+              <SegmentedControl
+                options={[
+                  {label: <><FontAwesomeIcon icon={["far", "sun"]} className="mr-1.5"/>{t("settings.appearance.light")}</>, value: 'light'},
+                  {label: <><FontAwesomeIcon icon={["fas", "circle-user"]} className="mr-1.5"/>{t("settings.appearance.dark")}</>, value: 'dark'},
+                  {label: <><FontAwesomeIcon icon={["fas", "desktop"]} className="mr-1.5"/>{t("settings.appearance.system")}</>, value: 'system'}
+                ]}
+                value={config.mode}
+                onChange={(val, origin) => switchTheme(val as ThemeMode, origin)}
+                indicatorLayoutId="appearance-theme-mode"
+              />
             </div>
 
             {/* Theme Preview Box */}
