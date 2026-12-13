@@ -75,8 +75,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const finishButtonRef = useRef<HTMLButtonElement>(null);
   const { t, i18n } = useTranslation();
-  const { activeIsDark, switchTheme, updateConfig, config } = useTheme();
-  const [theme, setTheme] = useState<ThemeMode>(config.mode);
+  const { activeIsDark, switchTheme, config } = useTheme();
   const [language, setLanguage] = useState(() => SUPPORTED_LANGUAGES.some(item => item.id === i18n.language) ? i18n.language : "zh");
   const [workMode, setWorkMode] = useState<"code" | "daily">("code");
   const [sandboxMode, setSandboxModeState] = useState<SandboxMode>("workspace_write");
@@ -340,7 +339,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
                   <p className="onboarding-key-note"><Lock size={12} aria-hidden="true" />密钥由本机凭据存储保护</p>
                 </div>
               )}
-              {step === 1 && <OnboardingChoices<ThemeMode> label="系统主题" value={theme} layout="theme" onChange={(mode, origin) => { setTheme(mode); if (origin) switchTheme(mode, origin); else updateConfig({ mode }); }} options={[{ id: "light", title: "浅色", icon: Sun }, { id: "dark", title: "深色", icon: Moon }, { id: "system", title: "系统", icon: Monitor }]} />}
+              {step === 1 && <OnboardingChoices<ThemeMode> label="系统主题" value={config.mode} layout="theme" onChange={switchTheme} options={[{ id: "light", title: "浅色", icon: Sun }, { id: "dark", title: "深色", icon: Moon }, { id: "system", title: "系统", icon: Monitor }]} />}
               {step === 2 && (
                 <DropdownMenu ariaLabel="系统语言" className="onboarding-field-trigger" popupClassName="onboarding-arc onboarding-field-menu"
                   label={SUPPORTED_LANGUAGES.find(item => item.id === language)?.label ?? "选择语言"}
