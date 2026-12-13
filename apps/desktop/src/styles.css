@@ -781,7 +781,6 @@ html.theme-translucent-sidebar.dark .bg-sidebar-bg {
 .dark .onboarding-inline-error { color: #f18c8c; }
 .dark .onboarding-key-field.onboarding-key-invalid { border-color: #f18c8c; }
 .onboarding-choices { display: grid; gap: 10px; }
-.onboarding-choices-theme { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .onboarding-choices-work { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .onboarding-choice {
   position: relative;
@@ -807,8 +806,6 @@ html.theme-translucent-sidebar.dark .bg-sidebar-bg {
 .onboarding-choice-title { display: block; font-size: 14px; font-weight: 500; line-height: 20px; }
 .onboarding-choice-description { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; line-height: 20px; }
 .onboarding-choice-icon { width: 16px; height: 16px; margin-top: 1px; flex-shrink: 0; order: 2; }
-.onboarding-choices-theme .onboarding-choice { flex-direction: column; align-items: center; gap: 8px; padding: 24px 8px; text-align: center; }
-.onboarding-choices-theme .onboarding-choice-icon { width: 18px; height: 18px; margin: 0; order: 0; }
 .onboarding-choices-work .onboarding-choice { display: grid; grid-template-columns: 1fr auto; gap: 11px; padding: 16px; }
 .onboarding-choices-work .onboarding-choice-copy { grid-column: 1 / -1; order: 2; }
 .onboarding-choices-work .onboarding-choice-icon { order: 1; }

@@ -1,0 +1,57 @@
+.glass-theme-toggle {
+  flex: 0 0 auto;
+  max-width: 100%;
+  border-radius: 999px;
+}
+
+.glass-theme-toggle .glass-theme-toggle-track {
+  max-width: 100%;
+  background: color-mix(in srgb, var(--theme-fg) 7%, var(--theme-bg));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--theme-fg) 9%, transparent),
+    inset 0 1px 2px color-mix(in srgb, var(--theme-fg) 6%, transparent);
+}
+
+.glass-theme-toggle .glass-theme-toggle-highlight {
+  background: color-mix(in srgb, var(--theme-bg) 98%, var(--theme-fg));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--theme-fg) 12%, transparent),
+    0 1px 4px rgb(0 0 0 / 14%);
+}
+
+.dark .glass-theme-toggle .glass-theme-toggle-highlight {
+  background: color-mix(in srgb, var(--theme-bg) 84%, var(--theme-fg));
+}
+
+.glass-theme-toggle [role="radio"] {
+  min-width: 0;
+  color: var(--theme-text-secondary);
+}
+
+.glass-theme-toggle [role="radio"]:hover,
+.glass-theme-toggle [role="radio"][aria-checked="true"] {
+  color: var(--theme-fg);
+}
+
+.glass-theme-toggle[data-size="wide"] .glass-theme-toggle-track {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+}
+
+.glass-theme-toggle[data-size="wide"] [role="radio"] {
+  min-height: 48px;
+  height: auto;
+  padding-inline: 8px;
+}
+
+.glass-theme-toggle [role="radio"] > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-theme-toggle [role="radio"] {
+    transition: none;
+  }
+}

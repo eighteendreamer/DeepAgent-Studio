@@ -57,19 +57,13 @@ export const OnboardingPanel = forwardRef<HTMLDivElement, {
 });
 
 type Choice<T extends string> = { id: T; title: string; description?: string; icon: LucideIcon; recommended?: boolean };
-export type ChoiceOrigin = { x: number; y: number };
-
-function elementCenter(element: HTMLElement): ChoiceOrigin {
-  const rect = element.getBoundingClientRect();
-  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-}
 
 export function OnboardingChoices<T extends string>({ label, value, options, onChange, layout }: {
   label: string;
   value: T;
   options: Choice<T>[];
-  onChange: (value: T, origin?: ChoiceOrigin) => void;
-  layout: "theme" | "sandbox" | "work";
+  onChange: (value: T) => void;
+  layout: "sandbox" | "work";
 }) {
   const id = useId();
   const reduced = useReducedMotion();
@@ -88,7 +82,7 @@ export function OnboardingChoices<T extends string>({ label, value, options, onC
         // A disabled fieldset also disables its descendants during transitions.
         if (button.matches(":disabled")) return;
         button.focus();
-        onChange(options[next].id, elementCenter(button));
+        onChange(options[next].id);
       }}
     >
       {options.map(option => (
@@ -99,7 +93,7 @@ export function OnboardingChoices<T extends string>({ label, value, options, onC
           role="radio"
           aria-checked={value === option.id}
           tabIndex={value === option.id ? 0 : -1}
-          onClick={event => onChange(option.id, elementCenter(event.currentTarget))}
+          onClick={() => onChange(option.id)}
           className="onboarding-choice"
         >
           {value === option.id && (
@@ -110,7 +104,7 @@ export function OnboardingChoices<T extends string>({ label, value, options, onC
               aria-hidden="true"
             />
           )}
-          {layout !== "theme" && <span className="onboarding-radio" aria-hidden="true" />}
+          <span className="onboarding-radio" aria-hidden="true" />
           <option.icon className="onboarding-choice-icon" aria-hidden="true" />
           <span className="onboarding-choice-copy">
             <span className="onboarding-choice-title">
