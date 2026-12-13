@@ -272,11 +272,12 @@ test("onboarding left pane renders the Arc CardStack banner with valid local pla
   }
 });
 
-test("onboarding and appearance share the provider-controlled theme toggle", () => {
+test("the original theme buttons use the shared sweep", () => {
   const appearance = fs.readFileSync(path.join(__dirname, "../src/components/settings/AppearanceThemeSection.tsx"), "utf8");
-  assert.match(source, /<GlassThemeToggle theme={mode} onThemeChange={setMode} size="wide"/);
-  assert.match(appearance, /<GlassThemeToggle theme={config\.mode} onThemeChange={setMode}/);
-  assert.doesNotMatch(source, /layout="theme"/);
+  assert.match(source, /useThemeSweep\(mode, setMode\)/);
+  assert.match(source, /<OnboardingChoices label="系统主题" value={mode} layout="theme" onChange={selectTheme}/);
+  assert.match(appearance, /useThemeSweep\(config\.mode, setMode\)/);
+  assert.match(appearance, /onChange={selectTheme}\s+indicatorLayoutId="appearance-theme-mode"/);
 });
 
 test("onboarding inserts sandbox installation before sandbox permissions using Arc Progress and Stepper", () => {

@@ -62,8 +62,8 @@ export function OnboardingChoices<T extends string>({ label, value, options, onC
   label: string;
   value: T;
   options: Choice<T>[];
-  onChange: (value: T) => void;
-  layout: "sandbox" | "work";
+  onChange: (value: T, control: HTMLButtonElement) => void;
+  layout: "theme" | "sandbox" | "work";
 }) {
   const id = useId();
   const reduced = useReducedMotion();
@@ -72,6 +72,7 @@ export function OnboardingChoices<T extends string>({ label, value, options, onC
       role="radiogroup"
       aria-label={label}
       className={`onboarding-choices onboarding-choices-${layout}`}
+      data-sweep-keep={layout === "theme" ? "" : undefined}
       onKeyDown={(event) => {
         if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
         event.preventDefault();
@@ -82,7 +83,7 @@ export function OnboardingChoices<T extends string>({ label, value, options, onC
         // A disabled fieldset also disables its descendants during transitions.
         if (button.matches(":disabled")) return;
         button.focus();
-        onChange(options[next].id);
+        onChange(options[next].id, button);
       }}
     >
       {options.map(option => (
@@ -93,7 +94,7 @@ export function OnboardingChoices<T extends string>({ label, value, options, onC
           role="radio"
           aria-checked={value === option.id}
           tabIndex={value === option.id ? 0 : -1}
-          onClick={() => onChange(option.id)}
+          onClick={event => onChange(option.id, event.currentTarget)}
           className="onboarding-choice"
         >
           {value === option.id && (
@@ -104,7 +105,7 @@ export function OnboardingChoices<T extends string>({ label, value, options, onC
               aria-hidden="true"
             />
           )}
-          <span className="onboarding-radio" aria-hidden="true" />
+          {layout !== "theme" && <span className="onboarding-radio" aria-hidden="true" />}
           <option.icon className="onboarding-choice-icon" aria-hidden="true" />
           <span className="onboarding-choice-copy">
             <span className="onboarding-choice-title">

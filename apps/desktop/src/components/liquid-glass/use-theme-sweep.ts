@@ -1,17 +1,7 @@
 import { useRef } from "react";
 import { flushSync } from "react-dom";
-import { useTranslation } from "react-i18next";
-import { Monitor, Moon, Sun } from "lucide-react";
 import type { ThemeMode } from "@/theme/themeTypes";
-import { GlassTabs } from "./glass-tabs";
 import type { SWEEP } from "./glass-sweep";
-import "./glass-theme-toggle.css";
-
-const modes = [
-  { value: "light", icon: Sun },
-  { value: "dark", icon: Moon },
-  { value: "system", icon: Monitor },
-] as const;
 
 // Same band and palettes as the Liquid Glass site's theme demo.
 const themeTurn = {
@@ -40,26 +30,14 @@ const palettes = {
 
 const loadSweep = () => import("./glass-sweep");
 
-export function GlassThemeToggle({
-  theme,
-  onThemeChange,
-  size = "compact",
-}: {
-  theme: ThemeMode;
-  onThemeChange: (theme: ThemeMode) => void;
-  size?: "compact" | "wide";
-}) {
-  const { t } = useTranslation();
-  const host = useRef<HTMLDivElement>(null);
+export function useThemeSweep(theme: ThemeMode, onThemeChange: (theme: ThemeMode) => void) {
   const changing = useRef(false);
 
-  const selectTheme = async (next: ThemeMode) => {
+  return async (next: ThemeMode, control: HTMLElement) => {
     if (theme === next || changing.current) return;
     const system = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     const effective = next === "system" ? system : next;
-    const control = host.current?.querySelectorAll<HTMLElement>('[role="radio"]')[modes.findIndex(({ value }) => value === next)];
     if (
-      !control ||
       effective === (theme === "system" ? system : theme) ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
       !document.startViewTransition
@@ -84,22 +62,4 @@ export function GlassThemeToggle({
     });
     if (!played) change();
   };
-
-  return (
-    <div ref={host} className="glass-theme-toggle" data-size={size} data-sweep-keep="">
-      <GlassTabs
-        aria-label={t("settings.appearance.theme")}
-        className="glass-theme-toggle-track"
-        highlightClassName="glass-theme-toggle-highlight"
-        value={theme}
-        size={size === "wide" ? "lg" : "md"}
-        onValueChange={selectTheme}
-        options={modes.map(({ value, icon: Icon }) => ({
-          value,
-          label: t(`settings.appearance.${value}`),
-          icon: <Icon aria-hidden="true" strokeWidth={1.8} />,
-        }))}
-      />
-    </div>
-  );
 }
