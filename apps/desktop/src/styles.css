@@ -259,14 +259,24 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
   .app-navigation-rail { padding-top: 10px; }
 }
 .composer-suggest-scroll { scrollbar-gutter: stable; }
-@media (max-width: 640px) {
+.composer-frame { container: composer / inline-size; }
+@container composer (max-width: 640px) {
   .composer-slash-row { grid-template-columns: 88px minmax(0, 1fr); }
   .composer-slash-category { display: none; }
 }
-@media (max-width: 950px) {
-  .app-workspace .composer-toolbar { height: auto; min-height: 32px; flex-wrap: wrap; gap: 6px; }
-  .app-workspace .composer-primary-tools { flex: 1 0 auto; }
-  .app-workspace .composer-model-tools { margin-left: auto; }
+@container composer (max-width: 560px) {
+  .composer-toolbar { height: auto; min-height: 32px; flex-wrap: wrap; gap: 6px; }
+  .composer-primary-tools { flex: 1 1 max-content; max-width: 100%; flex-wrap: wrap; }
+  .composer-primary-tools:empty { display: none; }
+  .composer-model-tools { margin-inline-start: auto; }
+}
+
+.markdown-body { min-width: 0; overflow-wrap: anywhere; }
+.markdown-body :where(pre, table) { overflow-wrap: normal; }
+
+.plugins-view { container: plugins / inline-size; }
+@container plugins (min-width: 720px) {
+  .plugin-list-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* Hide scrollbar on creative library sidebar */

@@ -48,7 +48,7 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
   }, [visible]);
 
   return (
-    <div data-settings-viewport data-app-surface="workspace" className={`h-full min-h-0 w-full bg-bg-base text-text-base max-[900px]:px-6 ${activeCategory === "models" ? "overflow-hidden px-10 py-6" : "stable-scrollbar-gutter overflow-y-auto px-10 pb-16 pt-10"}`}>
+    <div data-settings-viewport data-app-surface="workspace" className={`h-full min-h-0 w-full bg-bg-base px-[clamp(1.5rem,5%,2.5rem)] text-text-base ${activeCategory === "models" ? "overflow-hidden py-6" : "stable-scrollbar-gutter overflow-y-auto pb-16 pt-10"}`}>
       <div className={`mx-auto w-full ${activeCategory === "models" ? "h-full min-h-0 max-w-[1040px]" : activeCategory === "usage" ? "max-w-[1120px]" : activeCategory === "resources" || activeCategory === "subagents" ? "max-w-[900px]" : "max-w-[700px]"}`}>
         {categories.filter(id => (!id.startsWith("plugin:") || pluginPages.some(page => page.id === id))).map(id => {
           const page = pluginPages.find(candidate => candidate.id === id);

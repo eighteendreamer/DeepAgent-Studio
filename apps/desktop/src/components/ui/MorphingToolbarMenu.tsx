@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { ToolbarMenuTrigger } from "./ToolbarMenuTrigger";
 import { MorphingMenuShell } from "./MorphingMenuShell";
 
@@ -13,6 +13,7 @@ type Props = {
   panelClassName?: string;
   panelPlacement?: "above" | "below";
   panelAlign?: "left" | "right";
+  horizontalBoundaryRef?: RefObject<HTMLElement | null>;
   zIndex?: number;
   staggerContent?: boolean;
   unstyled?: boolean;
@@ -31,6 +32,7 @@ export function MorphingToolbarMenu({
   panelClassName,
   panelPlacement,
   panelAlign = "left",
+  horizontalBoundaryRef,
   zIndex = 60,
   children,
   staggerContent = true,
@@ -57,6 +59,7 @@ export function MorphingToolbarMenu({
       panelClassName={panelClassName}
       panelPlacement={panelPlacement}
       panelAlign={panelAlign}
+      horizontalBoundaryRef={horizontalBoundaryRef}
       zIndex={zIndex}
       staggerContent={staggerContent}
       unstyled={unstyled}

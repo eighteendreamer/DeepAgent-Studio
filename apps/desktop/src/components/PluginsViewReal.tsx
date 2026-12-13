@@ -436,7 +436,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
   };
 
   return (
-    <div data-app-surface="workspace" className="h-full w-full overflow-hidden bg-transparent">
+    <div data-app-surface="workspace" className="plugins-view h-full w-full min-w-0 overflow-hidden bg-transparent">
       {selectedId ? (
         selected ? (
           <PluginDetail
@@ -491,7 +491,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
             )}
 
             <div className="mb-6 flex flex-wrap items-center gap-2">
-              <div className="relative min-w-[260px] flex-1">
+              <div className="relative min-w-[min(260px,100%)] flex-1">
                 <div className="flex h-8 items-center rounded-lg bg-ui-tint transition-colors duration-150 ease-out focus-within:bg-ui-tint-strong">
                   <Search className="ml-3 h-3.5 w-3.5 shrink-0 text-text-secondary" aria-hidden="true" />
                   <input
@@ -525,7 +525,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
               {installed.length === 0 ? (
                 <EmptyState text="暂无已启用或已安装插件" />
               ) : (
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className="plugin-list-grid grid grid-cols-1 gap-3">
                   {installed.map((plugin) => (
                     <PluginRow
                       key={plugin.id}
@@ -552,7 +552,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
                       {categoryLabel(group.category)}
                     </h2>
                   </div>
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <div className="plugin-list-grid grid grid-cols-1 gap-3">
                     {group.plugins.map((plugin) => (
                       <PluginRow
                         key={plugin.id}

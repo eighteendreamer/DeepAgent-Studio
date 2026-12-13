@@ -1602,7 +1602,7 @@ export function Composer({
   };
 
   return (
-    <div ref={composerRef} className="group/composer relative w-full">
+    <div ref={composerRef} className="composer-frame group/composer relative w-full min-w-0">
       <InputSurface
         data-message-composer-surface
         className="flex flex-col overflow-visible rounded-[24px] shadow-[0_8px_24px_rgba(31,38,48,0.09)] focus-within:shadow-[0_10px_30px_rgba(31,38,48,0.13)]"
@@ -1682,7 +1682,7 @@ export function Composer({
       />}
       {!queueEdit && <ComposerAttachmentList attachments={attachments} onRemove={removeAttachment} />}
       {queueEdit && queueEdit.attachmentNames.length > 0 && <div className="mb-2 flex flex-wrap gap-1.5 text-xs text-text-secondary">
-        {queueEdit.attachmentNames.map((name, index) => <span key={index} className="rounded-md bg-hover-bg px-2 py-1">{name}</span>)}
+        {queueEdit.attachmentNames.map((name, index) => <span key={index} className="max-w-full rounded-md bg-hover-bg px-2 py-1 [overflow-wrap:anywhere]">{name}</span>)}
       </div>}
 
       <div className="relative w-full">
@@ -1908,7 +1908,7 @@ export function Composer({
           </>}
         </div>
 
-        <div className="composer-model-tools flex h-8 shrink-0 items-center gap-2">
+        <div className="composer-model-tools flex h-8 min-w-0 max-w-full items-center gap-2">
           {fullControls && <ContextCapacityIndicator
             snapshot={contextUsage}
             contextWindow={
@@ -1925,7 +1925,7 @@ export function Composer({
               setIsContextPopoverOpen(next);
             }}
           />}
-          <div className="relative flex h-8 items-center" ref={dropdownRef}>
+          <div className="relative flex h-8 min-w-0 items-center" ref={dropdownRef}>
             <ModelThinkingSelector
               modelOnly={!fullControls}
               open={!queueEdit && isModelDropdownOpen}

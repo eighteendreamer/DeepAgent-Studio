@@ -45,10 +45,10 @@ const ModelRow = memo(function ModelRow({ model, onEdit, onToggle }: {
   onEdit: (model: HarnessModelView) => void;
   onToggle: (model: HarnessModelView, active: boolean) => void;
 }) {
-  return <div data-app-surface="card" data-model-name={model.modelName} className="grid grid-cols-[minmax(0,1fr)_144px_80px_64px] items-center gap-3 border-b border-border-theme py-3 max-[780px]:grid-cols-[minmax(0,1fr)_112px_64px]">
-    <div className="min-w-0 flex-1"><div className="truncate text-[13px] font-medium">{model.displayName}</div></div>
-    <span className="truncate text-xs text-text-secondary" title={modelCapabilitySummary(model)}>{modelCapabilitySummary(model)}</span>
-    <span className="text-xs tabular-nums text-text-secondary max-[780px]:hidden">{model.outputLimit.toLocaleString()}</span>
+  return <div data-app-surface="card" data-model-name={model.modelName} className="models-table-line items-center border-b border-border-theme py-3">
+    <div className="min-w-0"><div className="truncate text-[13px] font-medium" title={model.displayName}>{model.displayName}</div></div>
+    <span className="models-table-capability truncate text-xs text-text-secondary" title={modelCapabilitySummary(model)}>{modelCapabilitySummary(model)}</span>
+    <span className="models-table-output truncate text-xs tabular-nums text-text-secondary">{model.outputLimit.toLocaleString()}</span>
     <div className="flex items-center justify-end gap-2">
       <Checkbox aria-label={`激活 ${model.modelName}`} checked={model.active} onCheckedChange={checked => onToggle(model, checked === true)} />
       <Button variant="ghost" size="icon" className="size-7" aria-label={`编辑 ${model.modelName}`} onClick={() => onEdit(model)}><Pencil className="size-3.5" /></Button>
@@ -209,14 +209,14 @@ export function ModelsSettings() {
   const renderModel = useCallback((model: HarnessModelView) => <ModelRow model={model} onEdit={editModel} onToggle={toggleActive} />, [editModel, toggleActive]);
 
   return (
-    <div className="models-settings-surface flex h-full min-h-0 min-w-0 flex-col gap-5 overflow-hidden">
+    <div className="models-settings-page models-settings-surface flex h-full min-h-0 min-w-0 flex-col gap-5 overflow-hidden">
       <div className="flex shrink-0 items-center justify-between gap-3">
         <div data-settings-copy className="flex items-center gap-2.5"><Boxes className="size-5 text-text-secondary" aria-hidden /><h2 className="text-lg font-semibold">模型</h2></div>
         <Button variant="outline" size="sm" onClick={() => editProvider(null)} disabled={busy}><Plus className="size-4" aria-hidden />添加供应商</Button>
       </div>
       {error && <div role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
-      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[184px_minmax(0,1fr)] gap-7 overflow-hidden max-[900px]:grid-cols-[152px_minmax(0,1fr)] max-[900px]:gap-4">
-        <aside aria-label="供应商" className="flex min-h-0 min-w-0 flex-col border-r border-border-theme pr-4">
+      <div className="models-settings-layout grid min-h-0 min-w-0 flex-1 overflow-hidden">
+        <aside aria-label="供应商" className="models-settings-providers flex min-h-0 min-w-0 flex-col border-r border-border-theme">
           <div data-settings-copy className="shrink-0 px-2 py-2 text-xs font-medium text-text-secondary">供应商 <span className="ml-1 tabular-nums">{providers.length}</span></div>
           <div data-provider-scroll className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain">
           {providers.map(provider => (
@@ -232,7 +232,7 @@ export function ModelsSettings() {
           ))}
           </div>
         </aside>
-        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+        <section className="models-table flex min-h-0 min-w-0 flex-col overflow-hidden">
           {selected ? <>
             <div data-app-surface="card" className="flex shrink-0 items-start gap-3 rounded-lg">
               <ProviderLogo logo={selected.logo} name={selected.channel} className="size-10 rounded-lg" />
@@ -257,7 +257,12 @@ export function ModelsSettings() {
               </Button>
             </div>
             <div className="relative mt-4 h-10 shrink-0"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-text-secondary" /><Input aria-label="搜索模型" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索模型" disabled={models.length === 0} className="h-10 pl-9 shadow-none" /></div>
-            <div data-app-surface="card" className="mt-4 grid shrink-0 grid-cols-[minmax(0,1fr)_144px_80px_64px] gap-3 border-b border-border-theme pb-2 text-xs text-text-secondary max-[780px]:grid-cols-[minmax(0,1fr)_112px_64px]"><span>模型</span><span>能力</span><span className="max-[780px]:hidden">输出上限</span><span className="text-right">启用</span></div>
+            <div data-app-surface="card" className="models-table-header models-table-line mt-4 shrink-0 border-b border-border-theme pb-2 text-xs text-text-secondary">
+              <span>模型</span>
+              <span className="models-table-capability">能力</span>
+              <span className="models-table-output">输出上限</span>
+              <span className="text-right">启用</span>
+            </div>
             <div aria-busy={modelsLoading} className="relative min-h-0 flex-1">
               <VirtualList key={selectedId} items={visibleModels} itemKey={modelKey} renderItem={renderModel}
                 estimatedHeight={53} itemHeight={53} position={listPosition} label="模型列表" empty={null}

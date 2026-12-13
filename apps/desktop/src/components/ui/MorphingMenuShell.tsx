@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import gsap from "gsap";
 import { continuousRadius, computedCornerCurvature, CORNER_CURVATURE } from "../../theme/continuousCorners";
 import { cn } from "../shadcn/utils";
@@ -16,6 +16,7 @@ type Props = {
   panelShadow?: string;
   panelAlign?: "left" | "right";
   panelPlacement?: "above" | "below";
+  horizontalBoundaryRef?: RefObject<HTMLElement | null>;
   zIndex?: number;
   staggerContent?: boolean;
   unstyled?: boolean;
@@ -29,7 +30,7 @@ const CLOSED_SHADOW = "0 0 0 rgba(0,0,0,0)";
 /** The approved share demo's single shell, compact face and expanded face. */
 export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, className,
   panelClassName, panelShadow = OPEN_SHADOW, panelAlign = "left", panelPlacement = "above", zIndex = 50,
-  staggerContent = false, unstyled = false, triggerLayout = "inline", children,
+  staggerContent = false, unstyled = false, triggerLayout = "inline", horizontalBoundaryRef, children,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<HTMLDivElement>(null);
@@ -70,6 +71,7 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
     // A resting control uses normal CSS layout. Measure and initialize GSAP
     // only while its panel is present; finish() restores that resting layout.
     if (!showPanel || !panel || !content) return;
+    const boundary = horizontalBoundaryRef?.current;
     panel.inert = !open;
     let disposed = false;
     let timeline: gsap.core.Timeline | undefined;
@@ -110,7 +112,12 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
       const scrollTop = content.scrollTop;
       content.style.maxHeight = "";
       content.style.overflowY = "";
-      const width = Math.min(content.offsetWidth, window.innerWidth - 32);
+      const bounds = boundary?.getBoundingClientRect();
+      const leftEdge = Math.max(0, bounds?.left ?? 0) + 16;
+      const rightEdge = Math.min(window.innerWidth, bounds?.right ?? window.innerWidth) - 16;
+      const availableWidth = Math.max(0, rightEdge - leftEdge);
+      if (boundary) content.style.maxWidth = `${availableWidth}px`;
+      const width = Math.min(content.offsetWidth, availableWidth);
       panel.style.width = `${width}px`;
       const rect = anchor.getBoundingClientRect();
       const availableHeight = panelPlacement === "above" ? rect.bottom - 16 : window.innerHeight - rect.top - 16;
@@ -121,7 +128,7 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
       }
       const left = panelAlign === "right" ? rect.right - width : rect.left;
       return { width, height: panel.offsetHeight,
-        x: Math.max(16, Math.min(left, window.innerWidth - width - 16)) - left };
+        x: Math.max(leftEdge, Math.min(left, rightEdge - width)) - left };
     };
     let expanded = expandedSize();
     const finish = () => {
@@ -196,6 +203,7 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
     };
     const observer = new ResizeObserver(retarget);
     observer.observe(content); observer.observe(compact);
+    if (boundary) observer.observe(boundary);
     const outsideFocus = (event: FocusEvent) => { if (!shell.contains(event.target as Node)) restoreFocus = false; };
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     document.addEventListener("focusin", outsideFocus);
@@ -203,11 +211,12 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
     media.addEventListener("change", play);
     return () => {
       disposed = true; timeline?.kill(); resize?.kill(); observer.disconnect();
+      if (boundary) content.style.maxWidth = "";
       document.removeEventListener("focusin", outsideFocus);
       window.removeEventListener("resize", retarget);
       media.removeEventListener("change", play);
     };
-  }, [open, showPanel, panelAlign, panelPlacement, panelShadow, triggerLayout]);
+  }, [open, showPanel, panelAlign, panelPlacement, panelShadow, triggerLayout, horizontalBoundaryRef]);
 
   return <div ref={containerRef} className={cn("relative", className)}>
     <div ref={anchorRef} className={cn("relative max-w-full align-top", triggerLayout === "block" ? "flex w-full" : "inline-flex")}>

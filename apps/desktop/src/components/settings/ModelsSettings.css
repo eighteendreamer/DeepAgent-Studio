@@ -6,3 +6,36 @@
   border-color: var(--theme-text-secondary, #6b7280);
   box-shadow: none;
 }
+
+.models-settings-page { container: models-page / inline-size; }
+.models-settings-layout { grid-template-columns: 184px minmax(0, 1fr); gap: 28px; }
+.models-settings-providers { padding-inline-end: 16px; }
+.models-table { container: model-list / inline-size; }
+
+.models-table-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 144px 80px 64px;
+  gap: 12px;
+}
+
+/* Match the virtual list's stable scrollbar gutter so its columns align with the header. */
+.models-table-header { overflow: hidden; scrollbar-gutter: stable; }
+
+@container models-page (max-width: 650px) {
+  .models-settings-layout { grid-template-columns: 152px minmax(0, 1fr); gap: 16px; }
+  .models-settings-providers { padding-inline-end: 8px; }
+}
+
+@container models-page (max-width: 440px) {
+  .models-settings-layout { grid-template-columns: 112px minmax(0, 1fr); gap: 12px; }
+}
+
+@container model-list (max-width: 500px) {
+  .models-table-line { grid-template-columns: minmax(0, 1fr) min(25%, 112px) 64px; }
+  .models-table-output { display: none; }
+}
+
+@container model-list (max-width: 240px) {
+  .models-table-line { grid-template-columns: minmax(0, 1fr) 64px; }
+  .models-table-capability { display: none; }
+}

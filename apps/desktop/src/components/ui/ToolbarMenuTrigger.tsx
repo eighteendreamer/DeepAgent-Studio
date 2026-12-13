@@ -26,6 +26,7 @@ export function ToolbarMenuTrigger({
   return (
     <HoverInfo content={title}><Button variant="ghost"
       type="button"
+      aria-expanded={open}
       className={cn(
         "inline-flex h-8 max-w-[200px] shrink-0 items-center gap-1.5 p-0 text-[12px] font-medium text-text-secondary shadow-none",
         MOTION.fast,

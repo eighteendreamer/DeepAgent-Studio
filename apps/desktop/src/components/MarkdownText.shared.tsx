@@ -75,8 +75,8 @@ function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
 
       if (isInlineCode && onOpenUrl && isFileReference(content)) {
         return <Button variant="ghost" onClick={() => onOpenUrl(content)}
-          title={`打开 ${content}`} className="h-auto max-w-full rounded-md border border-border-theme px-1.5 py-0 align-baseline font-mono text-[0.92em] text-blue-600 hover:underline">
-          {children}
+          title={`打开 ${content}`} className="h-auto max-w-full rounded-md border border-border-theme px-1.5 py-0 text-left align-baseline font-mono text-[0.92em] text-blue-600 hover:underline">
+          <span className="min-w-0">{children}</span>
         </Button>;
       }
       return !isInlineCode ? (

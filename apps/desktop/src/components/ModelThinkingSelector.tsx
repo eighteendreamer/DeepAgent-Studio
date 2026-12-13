@@ -224,13 +224,13 @@ export function ModelThinkingSelector({
       disabled={disabled}
       aria-expanded={open}
       onClick={() => onOpenChange(!open)}
-      className={cn("flex h-8 max-w-[210px] flex-shrink-0 items-center rounded-full px-3 text-xs", triggerClassName)}
+      className={cn("flex h-8 min-w-0 max-w-[min(210px,100%)] items-center rounded-full px-3 text-xs", triggerClassName)}
 
     >
-      {!modelOnly && <selectedThinkingOption.icon size={12} className="mr-1.5 text-text-secondary" />}
-      <span className="font-medium">{pillModel}</span>
+      {!modelOnly && <selectedThinkingOption.icon size={12} className="mr-1.5 shrink-0 text-text-secondary" />}
+      <span className="truncate font-medium" title={pillModel}>{pillModel}</span>
       {!modelOnly && <span className="ml-1.5 shrink-0 text-text-secondary">{selectedThinkingOption.label}</span>}
-      <ChevronDown size={10} className="ml-2 text-text-secondary" />
+      <ChevronDown size={10} className="ml-2 shrink-0 text-text-secondary" />
     </TintButton></HoverInfo>
   );
 

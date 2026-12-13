@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, useId, useLayoutEffect } from "react";
+import { useState, useRef, useEffect, useCallback, useId } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Cloud, Monitor } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -22,7 +22,6 @@ import { message } from "./message";
 import { RightSidebarWorkbench } from "./RightSidebarWorkbench";
 import { MENU_LIST } from "./ui/motion";
 import { MENU_ITEM_ATTR, SlidingMenuList } from "./ui/SlidingMenuList";
-import { Panel } from "./ui/Panel";
 import { cn } from "./shadcn/utils";
 import { Button } from "./shadcn/button";
 import { MorphingToolbarMenu } from "./ui/MorphingToolbarMenu";
@@ -41,12 +40,18 @@ const PROJECT_MENU = {
   pill: "left-0 right-0 rounded-lg",
 } as const;
 
-/** 环境模式下拉 —— 同行宽 + 远程子菜单 */
+/** 环境模式和 SSH 连接共用一个下拉面板。 */
 const ENV_MENU = {
   pad: "px-2 py-1.5",
-  row: "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] text-text-base",
-  rowMulti: "flex w-full cursor-pointer items-start justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-[13px] text-text-base",
+  row: "relative z-[1] h-auto w-full justify-between rounded-lg px-2.5 py-2 text-left font-normal hover:bg-transparent",
   pill: "left-0 right-0 rounded-lg",
+} as const;
+
+const SSH_STATUS = {
+  connected: { label: "settings.connections.online", color: "bg-green-100 text-green-700" },
+  connecting: { label: "settings.connections.checking", color: "bg-yellow-100 text-yellow-700" },
+  error: { label: "settings.connections.offline", color: "bg-red-100 text-red-700" },
+  disconnected: { label: "settings.connections.unknown", color: "bg-sidebar-bg text-text-secondary" },
 } as const;
 
 interface Props {
@@ -85,6 +90,7 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
   };
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const conversationRef = useRef<HTMLDivElement>(null);
   const [isGitMenuOpen, setIsGitMenuOpen] = useState(false);
   const [gitWorkbenchOpen, setGitWorkbenchOpen] = useState(false);
   const git = useGitStatus(activeProjectPath, undefined, { automatic: gitWorkbenchOpen });
@@ -97,34 +103,9 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
   );
   const [sshConnections, setSshConnections] = useState<SshConnection[]>([]);
   const [isRemoteSubmenuOpen, setIsRemoteSubmenuOpen] = useState(false);
-  const envPadRef = useRef<HTMLDivElement>(null);
-  const remoteRowRef = useRef<HTMLDivElement>(null);
-  const [remoteFlyoutAnchor, setRemoteFlyoutAnchor] = useState({ top: 0, height: 36 });
   const projectMorphLayoutId = useId().replace(/:/g, "");
   const envMorphLayoutId = useId().replace(/:/g, "");
-
-  const syncRemoteFlyoutAnchor = useCallback(() => {
-    const pad = envPadRef.current;
-    const row = remoteRowRef.current;
-    if (!pad || !row) return;
-    const padRect = pad.getBoundingClientRect();
-    const rowRect = row.getBoundingClientRect();
-    setRemoteFlyoutAnchor({ top: rowRect.top - padRect.top, height: rowRect.height });
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!isEnvDropdownOpen) return;
-    syncRemoteFlyoutAnchor();
-  }, [isEnvDropdownOpen, isRemoteSubmenuOpen, envMode, syncRemoteFlyoutAnchor]);
-
-  useEffect(() => {
-    if (!isEnvDropdownOpen) return;
-    const pad = envPadRef.current;
-    if (!pad) return;
-    const ro = new ResizeObserver(() => syncRemoteFlyoutAnchor());
-    ro.observe(pad);
-    return () => ro.disconnect();
-  }, [isEnvDropdownOpen, syncRemoteFlyoutAnchor]);
+  const sshConnectionsId = useId();
 
   const closeFooterMenus = useCallback(() => {
     setIsDropdownOpen(false);
@@ -358,9 +339,9 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
             onSelectPlugin={handleOpenSidebarPlugin}
             renderContext={{ activeProjectPath, envMode, selectedConnectionId }}
           >
-            <div className="flex flex-1 flex-col items-center justify-center min-w-0 px-8">
+            <div ref={conversationRef} className="flex flex-1 flex-col items-center justify-center min-w-0 px-8">
               <div className="flex-1 flex flex-col items-center justify-center max-w-3xl mx-auto w-full">
-        <h1 data-app-surface="caption" className="text-[28px] font-medium text-text-base mb-8 flex-shrink-0 line-clamp-2">
+        <h1 data-app-surface="caption" className="mb-8 line-clamp-2 max-w-full shrink-0 text-center text-[28px] font-medium text-text-base [overflow-wrap:anywhere]">
           {projectName ? t("startView.greeting", { projectName }) : t("startView.greetingNoProject")}
         </h1>
 
@@ -380,8 +361,8 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
             if (open) closeFooterMenus();
           }}
           footer={
-            <div className="flex w-full items-center overflow-visible" ref={dropdownRef}>
-              <div className="flex min-w-0 flex-1 items-center gap-6 overflow-visible">
+            <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 overflow-visible" ref={dropdownRef}>
+              <div className="flex min-w-0 max-w-full flex-[1_1_auto] flex-wrap items-center gap-x-6 gap-y-1 overflow-visible">
               <MorphingToolbarMenu
                 open={isDropdownOpen}
                 onOpenChange={(next) => {
@@ -397,6 +378,7 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                 icon={<FontAwesomeIcon icon={["far", "folder"]} className="text-[13px]" />}
                 label={activeProjectPath ? projectName : t("startView.noProject")}
                 panelClassName="flex w-[300px] flex-col"
+                horizontalBoundaryRef={conversationRef}
                 zIndex={50}
                 staggerContent={false}
               >
@@ -489,155 +471,101 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                 layoutId={envMorphLayoutId}
                 icon={envMode === "local" ? <Monitor className="h-3.5 w-3.5" /> : <Cloud className="h-3.5 w-3.5" />}
                 label={envLabel}
-                panelClassName="w-[200px] overflow-visible"
+                panelClassName="w-[220px]"
+                horizontalBoundaryRef={conversationRef}
                 staggerContent={false}
               >
-                    <div
-                      ref={envPadRef}
-                      className={cn(ENV_MENU.pad, "relative")}
-                      onMouseLeave={() => setIsRemoteSubmenuOpen(false)}
+                <div className={ENV_MENU.pad}>
+                  <SlidingMenuList activeId={envMode} pillClassName={ENV_MENU.pill} className="flex flex-col">
+                    <Button
+                      {...{ [MENU_ITEM_ATTR]: "local" }}
+                      variant="ghost"
+                      className={ENV_MENU.row}
+                      onClick={() => {
+                        handleEnvModeChange("local");
+                        setIsEnvDropdownOpen(false);
+                        setIsRemoteSubmenuOpen(false);
+                      }}
                     >
-                    <SlidingMenuList activeId={envMode} pillClassName={ENV_MENU.pill} className="flex w-full flex-col">
-                      <div 
-                        {...{ [MENU_ITEM_ATTR]: "local" }}
-                        className={cn(ENV_MENU.row, "relative z-[1] hover:bg-transparent")}
-                        onClick={() => {
-                          handleEnvModeChange("local");
-                          setIsEnvDropdownOpen(false);
-                          setIsRemoteSubmenuOpen(false);
-                        }}
-                      >
-                        <div className="flex min-w-0 items-center">
-                          <Monitor className="mr-2 h-3.5 w-3.5 shrink-0 text-text-secondary" />
-                          <span className="truncate">{t("chatView.localMode")}</span>
-                        </div>
-                        {envMode === "local" && (
-                          <FontAwesomeIcon icon={["fas", "check"]} className="ml-2 shrink-0 text-[11px] text-text-secondary" />
+                      <span className="flex min-w-0 items-center">
+                        <Monitor className="mr-2 size-3.5 shrink-0 text-text-secondary" />
+                        <span className="truncate">{t("chatView.localMode")}</span>
+                      </span>
+                      {envMode === "local" && (
+                        <FontAwesomeIcon icon={["fas", "check"]} className="text-[11px] text-text-secondary" />
+                      )}
+                    </Button>
+
+                    <Button
+                      {...{ [MENU_ITEM_ATTR]: "remote" }}
+                      variant="ghost"
+                      className={ENV_MENU.row}
+                      aria-expanded={isRemoteSubmenuOpen}
+                      aria-controls={isRemoteSubmenuOpen ? sshConnectionsId : undefined}
+                      onClick={() => {
+                        if (!isRemoteSubmenuOpen) handleEnvModeChange("remote");
+                        setIsRemoteSubmenuOpen(!isRemoteSubmenuOpen);
+                      }}
+                    >
+                      <span className="flex min-w-0 items-center">
+                        <Cloud className="mr-2 size-3.5 shrink-0 text-text-secondary" />
+                        <span className="truncate">{t("chatView.remoteMode")}</span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        {envMode === "remote" && (
+                          <FontAwesomeIcon icon={["fas", "check"]} className="text-[11px] text-text-secondary" />
                         )}
+                        <FontAwesomeIcon icon={["fas", isRemoteSubmenuOpen ? "chevron-up" : "chevron-down"]} className="text-[10px] text-text-secondary" />
+                      </span>
+                    </Button>
+                  </SlidingMenuList>
+
+                  {isRemoteSubmenuOpen && (
+                    <div id={sshConnectionsId} className="mt-1 border-t border-border-theme pt-1">
+                      <div className="px-2 py-1 text-[11px] font-medium text-text-secondary">
+                        {t("chatView.existingSshConnections")}
                       </div>
-
-                      <div
-                        ref={remoteRowRef}
-                        {...{ [MENU_ITEM_ATTR]: "remote" }}
-                        className={cn(ENV_MENU.row, "relative z-[1] hover:bg-transparent")}
-                        onMouseEnter={() => setIsRemoteSubmenuOpen(true)}
-                        onClick={() => {
-                          handleEnvModeChange("remote");
-                          setIsRemoteSubmenuOpen(true);
-                        }}
-                      >
-                        <div className="flex min-w-0 items-center">
-                          <Cloud className="mr-2 h-3.5 w-3.5 shrink-0 text-text-secondary" />
-                          <span className="truncate">{t("chatView.remoteMode")}</span>
+                      {sshConnections.length === 0 ? (
+                        <div className="rounded-lg bg-hover-bg px-2.5 py-2 text-xs text-text-secondary">
+                          {t("chatView.noSshConnections")}
                         </div>
-                        <div className="ml-2 flex shrink-0 items-center gap-2">
-                          {envMode === "remote" && (
-                            <FontAwesomeIcon icon={["fas", "check"]} className="text-[11px] text-text-secondary" />
-                          )}
-                          <FontAwesomeIcon icon={["fas", "chevron-right"]} className="text-[10px] text-text-secondary" />
-                        </div>
-                      </div>
-                    </SlidingMenuList>
-
-                        {isRemoteSubmenuOpen && (
-                          <>
-                            <div
-                              className="absolute left-full z-[65] w-2"
-                              style={{ top: remoteFlyoutAnchor.top, height: remoteFlyoutAnchor.height }}
-                              onMouseEnter={() => setIsRemoteSubmenuOpen(true)}
-                              aria-hidden
-                            />
-                          <Panel
-                            menu
-                            className="absolute left-full top-0 z-[70] ml-1.5 w-[220px] min-w-[200px] max-w-[260px] origin-top-left"
-                            style={{ top: remoteFlyoutAnchor.top }}
-                            onMouseEnter={() => setIsRemoteSubmenuOpen(true)}
-                          >
-                            <div className="px-2 py-2">
-                              <div className="px-0.5 pb-1.5 text-[11px] font-medium text-text-secondary">
-                                {t("chatView.existingSshConnections")}
-                              </div>
-
-                              {sshConnections.length === 0 ? (
-                                <div className="rounded-lg bg-black/5 px-2.5 py-2.5 text-[12px] leading-relaxed text-text-secondary">
-                                  {t("chatView.noSshConnections")}
-                                </div>
-                              ) : (
-                                <SlidingMenuList
-                                  activeId={
-                                    envMode === "remote" && selectedConnectionId ? selectedConnectionId : ""
-                                  }
-                                  pillClassName={ENV_MENU.pill}
-                                  className="w-full"
-                                >
-                                  {sshConnections.map((conn) => {
-                                    const checked =
-                                      envMode === "remote" &&
-                                      selectedConnectionId === conn.id;
-
-                                    return (
-                                      <div
-                                        key={conn.id}
-                                        {...{ [MENU_ITEM_ATTR]: conn.id }}
-                                        className={cn(ENV_MENU.rowMulti, "relative z-[1] hover:bg-transparent")}
-                                        onClick={() => handleRemoteConnectionSelect(conn.id)}
-                                      >
-                                        <div className="min-w-0">
-                                          <div className="truncate text-text-base">
-                                            {conn.name}
-                                          </div>
-                                          <div className="break-all text-[11px] text-text-secondary">
-                                            {conn.username}@{conn.host}:{conn.port}
-                                          </div>
-                                        </div>
-                                        <div className="flex shrink-0 items-center gap-2 pt-0.5">
-                                          <span
-                                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] ${
-                                              conn.status === "connected"
-                                                ? "bg-green-100 text-green-700"
-                                                : conn.status === "connecting"
-                                                ? "bg-yellow-100 text-yellow-700"
-                                                : conn.status === "error"
-                                                ? "bg-red-100 text-red-700"
-                                                : "bg-sidebar-bg text-text-secondary"
-                                            }`}
-                                          >
-                                            <span
-                                              className={`mr-1 h-1.5 w-1.5 rounded-full ${
-                                                conn.status === "connected"
-                                                  ? "bg-green-500"
-                                                  : conn.status === "connecting"
-                                                  ? "bg-yellow-500"
-                                                  : conn.status === "error"
-                                                  ? "bg-red-500"
-                                                  : "bg-gray-400"
-                                              }`}
-                                            />
-                                            {conn.status === "connected"
-                                              ? t("settings.connections.online")
-                                              : conn.status === "connecting"
-                                              ? t("settings.connections.checking")
-                                              : conn.status === "error"
-                                              ? t("settings.connections.offline")
-                                              : t("settings.connections.unknown")}
-                                          </span>
-                                          {checked && (
-                                            <FontAwesomeIcon
-                                              icon={["fas", "check"]}
-                                              className="text-[11px] text-text-secondary"
-                                            />
-                                          )}
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-                                </SlidingMenuList>
-                              )}
-                            </div>
-                          </Panel>
-                          </>
-                        )}
+                      ) : (
+                        <SlidingMenuList
+                          activeId={envMode === "remote" ? selectedConnectionId ?? "" : ""}
+                          pillClassName={ENV_MENU.pill}
+                        >
+                          {sshConnections.map((conn) => {
+                            const status = SSH_STATUS[conn.status];
+                            return (
+                              <Button
+                                key={conn.id}
+                                {...{ [MENU_ITEM_ATTR]: conn.id }}
+                                variant="ghost"
+                                className={cn(ENV_MENU.row, "items-start")}
+                                onClick={() => handleRemoteConnectionSelect(conn.id)}
+                              >
+                                <span className="min-w-0">
+                                  <span className="block truncate" title={conn.name}>{conn.name}</span>
+                                  <span className="block break-all text-[11px] text-text-secondary">
+                                    {conn.username}@{conn.host}:{conn.port}
+                                  </span>
+                                </span>
+                                <span className="flex shrink-0 items-center gap-1.5 self-center">
+                                  <span className={cn("rounded-full px-2 py-0.5 text-[10px]", status.color)}>
+                                    {t(status.label)}
+                                  </span>
+                                  {envMode === "remote" && selectedConnectionId === conn.id && (
+                                    <FontAwesomeIcon icon={["fas", "check"]} className="text-[11px] text-text-secondary" />
+                                  )}
+                                </span>
+                              </Button>
+                            );
+                          })}
+                        </SlidingMenuList>
+                      )}
                     </div>
+                  )}
+                </div>
               </MorphingToolbarMenu>
 
               <GitBranchChip
