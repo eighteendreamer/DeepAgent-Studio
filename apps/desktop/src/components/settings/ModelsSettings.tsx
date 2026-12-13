@@ -298,9 +298,7 @@ export function ModelsSettings() {
       <Dialog open={modelEditorOpen} onOpenChange={setModelEditorOpen}>
         <DialogContent className="models-settings-surface max-w-[520px]" aria-labelledby="model-editor-title" closeOnBackdrop={false}>
           <DialogHeader><DialogTitle id="model-editor-title" className="min-w-0 truncate text-base">{editing?.modelName}</DialogTitle><DialogCloseIcon aria-label="关闭模型编辑"><X className="size-4" /></DialogCloseIcon></DialogHeader>
-          {editing && <HarnessModelEditor key={`${editing.providerId}:${editing.modelName}`} model={editing}
-            providerProtocol={providers.find(provider => provider.id === editing.providerId)?.protocol}
-            onCancel={() => setModelEditorOpen(false)} onSave={async input => {
+          {editing && <HarnessModelEditor key={`${editing.providerId}:${editing.modelName}`} model={editing} onCancel={() => setModelEditorOpen(false)} onSave={async input => {
             modelRequests.current.set(input.providerId, (modelRequests.current.get(input.providerId) ?? 0) + 1);
             const saved = await saveHarnessModel(input);
             setModelCache(current => ({ ...current, [saved.providerId]: (current[saved.providerId] ?? []).map(model => model.modelName === saved.modelName ? saved : model) }));

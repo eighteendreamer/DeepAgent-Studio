@@ -772,12 +772,6 @@ async fn registry_changes_during_tool_round_trip_apply_only_to_next_user_turn() 
 async fn switches_keep_the_original_wire_prefix_when_returning_to_a_route() {
     let start = |mode| {
         let mut events = sse_protocol_fixture::start(mode);
-        if mode == WireMode::Messages {
-            let mut opened: serde_json::Value = serde_json::from_str(&events[0]).unwrap();
-            opened["message"]["usage"]["cache_read_input_tokens"] = 7.into();
-            opened["message"]["usage"]["cache_creation_input_tokens"] = 3.into();
-            events[0] = opened.to_string();
-        }
         events.push(sse_protocol_fixture::delta(mode, "Acknowledged.", 1));
         events.extend(sse_protocol_fixture::finish(mode, "Acknowledged.", 2));
         http_fixture::Fixture::start(http_fixture::Reply::sse(sse_protocol_fixture::encode(
@@ -802,20 +796,6 @@ async fn switches_keep_the_original_wire_prefix_when_returning_to_a_route() {
     let mut duplicate = model(None);
     duplicate.provider_id = other.id;
     f.db.save_harness_models("beta", &[duplicate]).unwrap();
-
-    let mut messages_provider = provider("messages");
-    messages_provider.id = "gamma".into();
-    messages_provider.api_key_ref = "registry-gamma-key".into();
-    messages_provider.model_url = format!("{}/v1", messages.url);
-    f.secrets
-        .set(&messages_provider.api_key_ref, "synthetic-gamma-key")
-        .unwrap();
-    f.db.save_harness_provider(&messages_provider).unwrap();
-    let mut opted_in = model(None);
-    opted_in.provider_id = messages_provider.id;
-    opted_in.model_name = "registry-next-model".into();
-    opted_in.capabilities = r#"{"messages_cache_system":true}"#.into();
-    f.db.save_harness_models("gamma", &[opted_in]).unwrap();
 
     let chat = ChatService::new(
         f.db.clone(),
@@ -843,20 +823,6 @@ async fn switches_keep_the_original_wire_prefix_when_returning_to_a_route() {
             "chat/completions",
         ),
         ("alpha", MODEL, "messages", &messages, "messages"),
-        (
-            "gamma",
-            "registry-next-model",
-            "messages",
-            &messages,
-            "messages",
-        ),
-        (
-            "gamma",
-            "registry-next-model",
-            "messages",
-            &messages,
-            "messages",
-        ),
         ("alpha", MODEL, "responses", &responses, "responses"),
         ("beta", MODEL, "responses", &responses, "responses"),
         ("alpha", MODEL, "responses", &responses, "responses"),
@@ -891,23 +857,14 @@ async fn switches_keep_the_original_wire_prefix_when_returning_to_a_route() {
                 if let deepagent_runtime::RuntimeEvent::ModelAttemptReceipt { receipt: r, .. } =
                     event
                 {
-                    *recorded.lock().unwrap() = Some(r);
+                    *recorded.lock().unwrap() = r.cache_diagnostics;
                 }
             },
             |_| {},
         )
         .await
         .unwrap();
-        let receipt = receipt.lock().unwrap().take().unwrap();
-        let evidence = receipt.cache_diagnostics.unwrap();
-        if protocol == "messages" {
-            assert_eq!(receipt.prompt_tokens, Some(19));
-            assert_eq!(receipt.cache_hit_tokens, 7);
-            assert_eq!(receipt.cache_miss_tokens, 12);
-            assert_eq!(evidence.cache_write_input_tokens, Some(3));
-            assert!(evidence.cache_usage_reported);
-        }
-        diagnostics.push(evidence);
+        diagnostics.push(receipt.lock().unwrap().take().unwrap());
         let captured = server.requests();
         let request = &captured[first_request];
         assert_eq!(request.line, format!("POST /v1/{endpoint} HTTP/1.1"));
@@ -937,7 +894,7 @@ async fn switches_keep_the_original_wire_prefix_when_returning_to_a_route() {
         .as_array()
         .is_some_and(|tools| !tools.is_empty()));
     let mut previous = original;
-    for index in [1, 3, 8, 10] {
+    for index in [1, 3, 6, 8] {
         let returned = &requests[index];
         assert_eq!(returned["prompt_cache_key"], original["prompt_cache_key"]);
         assert_eq!(returned["instructions"], original["instructions"]);
@@ -952,13 +909,6 @@ async fn switches_keep_the_original_wire_prefix_when_returning_to_a_route() {
     assert!(requests[5].get("prompt_cache_key").is_none());
     assert_ne!(requests[4]["tools"], original["tools"]);
     assert_ne!(requests[5]["tools"], original["tools"]);
-    assert!(requests[5]["system"][0].get("cache_control").is_none());
-    assert_eq!(
-        requests[6]["system"][0]["cache_control"],
-        serde_json::json!({"type":"ephemeral"})
-    );
-    assert_eq!(requests[6]["system"], requests[7]["system"]);
-    assert_eq!(requests[6]["tools"], requests[7]["tools"]);
     assert_eq!(
         diagnostics
             .iter()
@@ -971,8 +921,6 @@ async fn switches_keep_the_original_wire_prefix_when_returning_to_a_route() {
             "history_appended",
             "cache_scope_changed",
             "cache_scope_changed",
-            "cache_scope_changed",
-            "history_appended",
             "history_appended",
             "cache_scope_changed",
             "history_appended",

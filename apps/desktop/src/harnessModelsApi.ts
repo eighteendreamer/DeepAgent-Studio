@@ -67,7 +67,6 @@ export interface HarnessModelView {
   catalogModelId?: string | null;
   active: boolean;
   inlineThinkingTags: boolean;
-  messagesCacheSystem?: boolean;
   thinkingLevels: string[];
   thinkingDistinct: string[];
   thinkingDisable: boolean;

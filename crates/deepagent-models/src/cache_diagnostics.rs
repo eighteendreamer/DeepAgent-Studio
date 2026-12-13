@@ -29,8 +29,6 @@ pub struct CachePrefixDiagnostics {
     pub first_cache_miss_reason: String,
     /// Distinguishes omitted cache counters from a measured zero-hit request.
     pub cache_usage_reported: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cache_write_input_tokens: Option<u64>,
 }
 
 fn digest(value: &impl Serialize) -> Result<String> {
@@ -73,7 +71,7 @@ impl ModelClient {
         let tool_schema_hash = digest(&tools.tools)?;
         let cache_scope_fingerprint = self.cache_scope_fingerprint(&request)?;
         let effort = self.effective_reasoning_effort(&request.model, request.reasoning_effort)?;
-        let request_config = (
+        let request_config_fingerprint = digest(&(
             self.response_sampling(&request),
             request.temperature,
             request.top_p,
@@ -85,13 +83,7 @@ impl ModelClient {
             &request.text,
             request.top_logprobs,
             &request.user,
-        );
-        let request_config_fingerprint =
-            if self.messages_cacheable_system_prefix(&request).is_some() {
-                digest(&(&request_config, "messages_ephemeral_system"))?
-            } else {
-                digest(&request_config)?
-            };
+        ))?;
         let context_fingerprint = digest(&(
             &cache_scope_fingerprint,
             &request_config_fingerprint,
@@ -122,7 +114,6 @@ impl ModelClient {
             local_change_reason: "no_previous_request".into(),
             first_cache_miss_reason: "usage_unavailable".into(),
             cache_usage_reported: false,
-            cache_write_input_tokens: None,
         };
         if let Some(old) = previous.filter(|old| old.version == 1) {
             evidence.first_changed_item = old
@@ -167,9 +158,6 @@ impl ModelClient {
 
 impl CachePrefixDiagnostics {
     pub fn record_usage(&mut self, usage: Option<Usage>, raw: Option<&serde_json::Value>) {
-        self.cache_write_input_tokens = raw
-            .and_then(|raw| raw.get("cache_creation_input_tokens"))
-            .and_then(serde_json::Value::as_u64);
         self.cache_usage_reported = raw.is_some_and(|raw| {
             [
                 "/prompt_cache_hit_tokens",

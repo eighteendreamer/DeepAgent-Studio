@@ -1,9 +1,7 @@
 //! Metadata from typed SDK variants; no wire fields are parsed here.
 use async_openai::types::responses::ResponseStreamEvent as E;
-pub(super) fn header(event: &E) -> Option<(u64, &'static str)> {
-    Some(match event {
-        // These two SDK variants carry no response identity or sequence position.
-        E::CodexResponseMetadata | E::ResponsesWebsocketTiming => return None,
+pub(super) fn header(event: &E) -> (u64, &'static str) {
+    match event {
         E::CompactionCompacting(v) => (v.sequence_number, "response.compaction.compacting"),
         E::ResponseAudioDelta(v) => (v.sequence_number, "response.audio.delta"),
         E::ResponseAudioDone(v) => (v.sequence_number, "response.audio.done"),
@@ -142,7 +140,7 @@ pub(super) fn header(event: &E) -> Option<(u64, &'static str)> {
         E::ResponseShellCallOutputContentDone(v) => {
             (v.sequence_number, "response.shell_call_output_content.done")
         }
-    })
+    }
 }
 pub(super) fn diagnostic_identifier(value: &str) -> Option<String> {
     (!value.is_empty()

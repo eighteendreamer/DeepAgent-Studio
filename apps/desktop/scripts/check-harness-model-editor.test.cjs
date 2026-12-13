@@ -87,20 +87,6 @@ test("model editor persists explicit inline thinking-tag capability", async () =
   assert.equal(host.saved[0].inlineThinkingTags, true);
 });
 
-test("Messages cache breakpoint is editable for an inherited or explicit Messages route", async () => {
-  const host = editor({ providerProtocol: "messages" });
-  const cacheOption = node => node.props?.id === "model-messages-cache-system";
-  assert.equal(host.find(cacheOption).props.checked, false);
-  host.find(cacheOption).props.onCheckedChange(true);
-  await host.submit();
-  assert.equal(host.saved[0].messagesCacheSystem, true);
-
-  const other = editor({ providerProtocol: "chat_completions" });
-  assert.equal(other.find(cacheOption), undefined);
-  other.find(node => node.type === "Select" && node.props.value === "inherit").props.onValueChange("messages");
-  assert.equal(other.find(cacheOption).props.checked, false);
-});
-
 test("invalid capacity never reaches the settings bridge", async () => {
   for (const value of ["", "0", "-1", "1.2", "NaN", "9007199254740992"]) {
     const host = editor();

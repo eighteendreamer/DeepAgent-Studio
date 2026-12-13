@@ -127,7 +127,6 @@ pub(crate) fn registry_capability(
         supports_thinking: true,
         supports_json_output: true,
         inline_thinking_tags: false,
-        messages_cache_system: false,
         input_modalities: None,
         effort: None,
         thinking: None,

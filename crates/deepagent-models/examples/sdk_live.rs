@@ -108,7 +108,6 @@ async fn run(client: &ModelClient, mode: WireMode, model: &str) -> Result<serde_
                     }
                 }
             }
-            SdkEvent::ChatUsageTail(_) => usage = true,
             SdkEvent::Messages(anthropic_sdk::MessageStreamEvent::ContentBlockDelta {
                 delta: anthropic_sdk::ContentBlockDelta::TextDelta { text: part },
                 ..

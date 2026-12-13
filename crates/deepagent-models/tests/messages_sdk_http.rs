@@ -105,47 +105,6 @@ async fn messages_uses_sdk_http_and_types_without_implicit_cache() {
 }
 
 #[tokio::test]
-async fn explicit_breakpoint_excludes_dynamic_instructions_and_changes_diagnostics() {
-    use deepagent_core::runtime_snapshot::DYNAMIC_INSTRUCTIONS_BOUNDARY;
-    let f = Fixture::start(Reply::sse(sse(text()))).await;
-    let original = client(&f);
-    let mut config = ModelConfig::deepseek("p4-synthetic").with_wire_mode(WireMode::Messages);
-    config.base_url = f.url.clone();
-    let mut capability = config.capability("fixture");
-    capability.messages_cache_system = true;
-    config.capabilities = vec![capability];
-    let opted_in = ModelClient::new(Arc::new(deepagent_models::ReqwestTransport::new()), config);
-    let mut request = request();
-    let dynamic = format!("{DYNAMIC_INSTRUCTIONS_BOUNDARY}current state");
-    request.instructions = Some(format!("常驻规则{dynamic}"));
-
-    let before = original.cache_prefix_diagnostics(&request, None).unwrap();
-    let after = opted_in
-        .cache_prefix_diagnostics(&request, Some(&before))
-        .unwrap();
-    assert_eq!(
-        after.cache_scope_fingerprint,
-        before.cache_scope_fingerprint
-    );
-    assert_eq!(after.local_change_reason, "request_configuration_changed");
-    assert_eq!(
-        after.stable_prefix_fingerprint,
-        before.stable_prefix_fingerprint
-    );
-
-    opted_in.stream_response(request).await.unwrap();
-    let body: Value = serde_json::from_slice(&f.requests()[0].body).unwrap();
-    assert_eq!(
-        body["system"],
-        json!([
-            {"text":"常驻规则","type":"text","cache_control":{"type":"ephemeral"}},
-            {"text":dynamic,"type":"text"}
-        ])
-    );
-    assert!(body["messages"].to_string().contains("hello"));
-}
-
-#[tokio::test]
 async fn eof_never_commits_a_closed_tool() {
     let f = Fixture::start(Reply::sse(sse(vec![start(),
         json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call-a","name":"read_file","input":{}}}),

@@ -1438,45 +1438,6 @@ pub struct CreateChatCompletionStreamResponse {
     pub moderation: Option<ChatCompletionModeration>,
 }
 
-/// A Chat chunk or the identity-less usage trailer sent by some gateways.
-/// Use with the streaming BYOT entry point to retain the strict ordinary chunk schema.
-#[derive(Debug)]
-pub enum ChatStreamEvent {
-    Chunk(CreateChatCompletionStreamResponse),
-    UsageTail(CompletionUsage),
-}
-
-impl<'de> Deserialize<'de> for ChatStreamEvent {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        enum ChunkObject {
-            #[serde(rename = "chat.completion.chunk")]
-            Chunk,
-        }
-
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct UsageTail {
-            #[serde(rename = "object")]
-            _object: ChunkObject,
-            #[serde(rename = "choices")]
-            _choices: [serde::de::IgnoredAny; 0],
-            usage: CompletionUsage,
-        }
-
-        let raw = Box::<serde_json::value::RawValue>::deserialize(deserializer)?;
-        match serde_json::from_str::<CreateChatCompletionStreamResponse>(raw.get()) {
-            Ok(chunk) => Ok(Self::Chunk(chunk)),
-            Err(error) if raw.get().starts_with('{') => {
-                serde_json::from_str::<UsageTail>(raw.get())
-                    .map(|tail| Self::UsageTail(tail.usage))
-                    .map_err(|_| serde::de::Error::custom(error))
-            }
-            Err(error) => Err(serde::de::Error::custom(error)),
-        }
-    }
-}
-
 /// An object representing a list of Chat Completions.
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Default)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

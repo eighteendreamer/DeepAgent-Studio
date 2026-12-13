@@ -98,131 +98,6 @@ async fn malformed_envelope_is_rejected_without_permissive_fallback() {
 }
 
 #[tokio::test]
-async fn missing_chat_id_after_a_valid_chunk_is_a_decode_failure() {
-    let mut finish = chunk(json!({}), json!("stop"));
-    finish.as_object_mut().unwrap().remove("id");
-    let f = serve(
-        vec![
-            chunk(json!({"content":"partial"}), Value::Null),
-            finish,
-            usage(),
-        ],
-        true,
-    )
-    .await;
-    let mut seen = Seen::default();
-    let error = client(&f)
-        .stream_response_observed(request(), &mut seen)
-        .await
-        .unwrap_err();
-    assert!(error.to_string().contains("missing required field id"));
-    assert_eq!(f.requests().len(), 1);
-    assert!(!seen
-        .0
-        .iter()
-        .any(|e| matches!(e, ModelStreamEvent::Finished { .. })));
-}
-
-fn usage_tail() -> Value {
-    json!({"object":"chat.completion.chunk","choices":[],"usage":usage()["usage"]})
-}
-
-#[tokio::test]
-async fn identityless_usage_tail_keeps_text_and_cache_usage() {
-    let f = serve(
-        vec![
-            chunk(json!({"content":"answer"}), json!("stop")),
-            usage_tail(),
-        ],
-        true,
-    )
-    .await;
-    let mut seen = Seen::default();
-    let result = client(&f)
-        .stream_response_observed(request(), &mut seen)
-        .await
-        .unwrap();
-    assert_eq!(result.output_text_projection(), "answer");
-    assert_eq!(result.usage.unwrap().prompt_cache_hit_tokens, 4);
-    assert_eq!(result.raw_usage.unwrap()["prompt_cache_hit_tokens"], 4);
-    assert_eq!(
-        seen.0
-            .iter()
-            .filter(|event| matches!(event, ModelStreamEvent::Usage { .. }))
-            .count(),
-        1
-    );
-    assert!(matches!(
-        seen.0.last(),
-        Some(ModelStreamEvent::Finished { .. })
-    ));
-    assert_eq!(f.requests().len(), 1);
-}
-
-#[tokio::test]
-async fn identityless_usage_tail_does_not_replace_identified_counters() {
-    let mut tail = usage_tail();
-    tail["usage"] = json!({"prompt_tokens":8,"completion_tokens":3,"total_tokens":11});
-    let f = serve(
-        vec![
-            chunk(json!({"content":"answer"}), json!("stop")),
-            usage(),
-            tail,
-        ],
-        true,
-    )
-    .await;
-    let mut seen = Seen::default();
-    let result = client(&f)
-        .stream_response_observed(request(), &mut seen)
-        .await
-        .unwrap();
-    let usage = result.usage.unwrap();
-    assert_eq!((usage.prompt_tokens, usage.prompt_cache_hit_tokens), (9, 4));
-    assert_eq!(
-        seen.0
-            .iter()
-            .filter(|event| matches!(event, ModelStreamEvent::Usage { .. }))
-            .count(),
-        1
-    );
-}
-
-#[tokio::test]
-async fn identityless_usage_tail_requires_a_finished_choice_and_is_the_last_chunk() {
-    let finish = || chunk(json!({"content":"answer"}), json!("stop"));
-    let mut wrong_object = usage_tail();
-    wrong_object["object"] = json!("chat.completion");
-    let mut partial_identity = usage_tail();
-    partial_identity["id"] = json!("different-chat");
-    let mut tail_with_choices = usage_tail();
-    tail_with_choices["choices"] = json!([{"index":0,"delta":{"content":"late"}}]);
-    let array_tail = json!(["chat.completion.chunk", [], usage()["usage"]]);
-    for (events, done) in [
-        (vec![usage_tail(), finish()], true),
-        (vec![finish(), usage_tail(), usage_tail()], true),
-        (vec![finish(), usage_tail(), usage()], true),
-        (vec![finish(), wrong_object], true),
-        (vec![finish(), partial_identity], true),
-        (vec![finish(), tail_with_choices], true),
-        (vec![finish(), array_tail], true),
-        (vec![finish(), usage_tail()], false),
-    ] {
-        let f = serve(events, done).await;
-        let mut seen = Seen::default();
-        assert!(client(&f)
-            .stream_response_observed(request(), &mut seen)
-            .await
-            .is_err());
-        assert!(!seen
-            .0
-            .iter()
-            .any(|event| matches!(event, ModelStreamEvent::Finished { .. })));
-        assert_eq!(f.requests().len(), 1);
-    }
-}
-
-#[tokio::test]
 async fn typed_request_replays_reasoning_and_uses_standard_identity_and_token_fields() {
     let f = serve(
         vec![chunk(json!({"content":"ok"}), json!("stop")), usage()],
@@ -306,14 +181,11 @@ async fn usage_and_reasoning_are_observed_once_and_unknown_fields_are_not_retain
 async fn missing_done_or_finish_reason_never_commits_tools_or_success() {
     for (finish, done) in [(json!("tool_calls"), false), (Value::Null, true)] {
         let f = serve(
-            vec![
-                chunk(
-                    json!({"tool_calls":[{"index":0,"id":"call-a","type":"function",
+            vec![chunk(
+                json!({"tool_calls":[{"index":0,"id":"call-a","type":"function",
             "function":{"name":"read_file","arguments":"{}"}}]}),
-                    finish,
-                ),
-                usage_tail(),
-            ],
+                finish,
+            )],
             done,
         )
         .await;
@@ -334,7 +206,7 @@ async fn parallel_tool_drafts_commit_in_index_order_only_after_valid_completion(
     let f=serve(vec![chunk(json!({"tool_calls":[
         {"index":1,"id":"call-b","type":"function","function":{"name":"read_file","arguments":"{\"path\":"}},
         {"index":0,"id":"call-a","type":"function","function":{"name":"read_file","arguments":"{}"}}]}),Value::Null),
-        chunk(json!({"tool_calls":[{"index":1,"function":{"arguments":"\"b\"}"}}]}),json!("tool_calls")),usage_tail()],true).await;
+        chunk(json!({"tool_calls":[{"index":1,"function":{"arguments":"\"b\"}"}}]}),json!("tool_calls")),usage()],true).await;
     let mut seen = Seen::default();
     let result = client(&f)
         .stream_response_observed(
@@ -348,7 +220,6 @@ async fn parallel_tool_drafts_commit_in_index_order_only_after_valid_completion(
         .await
         .unwrap();
     assert_eq!(result.finish_reason, Some(FinishReason::ToolCalls));
-    assert_eq!(result.usage.unwrap().prompt_cache_hit_tokens, 4);
     let calls = result.tool_invocations_from_items();
     assert_eq!(
         (&calls[0].0, &calls[1].0),

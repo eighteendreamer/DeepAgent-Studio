@@ -97,7 +97,6 @@ async fn observe(sample: &Value, model: &str) -> (usize, usize) {
         supports_thinking: true,
         supports_json_output: true,
         inline_thinking_tags: false,
-        messages_cache_system: false,
         capability_source: CapabilitySource::ProviderMetadata,
         fallback_reason: None,
     };

@@ -17,12 +17,11 @@ const PROTOCOL_LABEL = { responses: "Responses", chat_completions: "Chat Complet
 
 type Props = {
   model: HarnessModelView;
-  providerProtocol?: HarnessProtocol;
   onSave: (input: HarnessModelInput) => Promise<void>;
   onCancel: () => void;
 };
 
-export function HarnessModelEditor({ model, providerProtocol, onSave, onCancel }: Props) {
+export function HarnessModelEditor({ model, onSave, onCancel }: Props) {
   const [name, setName] = useState(model.displayName);
   const [protocol, setProtocol] = useState<HarnessProtocol | null>(model.protocol);
   const [context, setContext] = useState(String(model.contextWindow));
@@ -39,7 +38,6 @@ export function HarnessModelEditor({ model, providerProtocol, onSave, onCancel }
     model.defaultReasoningEffort ?? "model_default");
   const [format, setFormat] = useState<HarnessThinkingFormat | "auto">(model.thinkingFormat ?? "auto");
   const [inlineThinkingTags, setInlineThinkingTags] = useState(model.inlineThinkingTags ?? false);
-  const [messagesCacheSystem, setMessagesCacheSystem] = useState(model.messagesCacheSystem ?? false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const offeredEfforts = mode === "custom" ? efforts : mode === "inherit" ? model.effectiveReasoningEfforts : false;
@@ -91,7 +89,6 @@ export function HarnessModelEditor({ model, providerProtocol, onSave, onCancel }
         protocol, contextWindow, outputLimit, useFullContext,
         catalogModelId: catalogModelId || null,
         inlineThinkingTags,
-        messagesCacheSystem,
         ...(mode === "inherit" ? {} : { reasoningEfforts: mode === "disabled" ? false : efforts }),
         defaultReasoningEffort: mode === "disabled" || defaultEffort === "model_default" ? null : defaultEffort,
         thinkingFormat: format === "auto" ? null : format,
@@ -121,14 +118,6 @@ export function HarnessModelEditor({ model, providerProtocol, onSave, onCancel }
             </SelectContent>
           </Select>
         </div>
-        {(protocol ?? providerProtocol) === "messages" && <div className="col-span-2 flex items-start gap-2">
-          <Checkbox id="model-messages-cache-system" checked={messagesCacheSystem} disabled={saving}
-            onCheckedChange={checked => setMessagesCacheSystem(checked === true)} />
-          <div className="grid gap-1">
-            <Label htmlFor="model-messages-cache-system">显式缓存稳定系统提示</Label>
-            <p className="text-xs text-text-secondary">适用于支持缓存断点的 Messages 模型。供应商可能对缓存写入单独计费。</p>
-          </div>
-        </div>}
         <div className="col-span-2 flex flex-col gap-1.5">
           <Label>能力目录匹配</Label>
           <Input value={catalogQuery} disabled={saving} onChange={event => setCatalogQuery(event.target.value)} placeholder="搜索模型目录" />

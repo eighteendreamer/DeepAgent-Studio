@@ -1,10 +1,10 @@
 //! Typed domain-to-SDK projection. SDK owns the complete Messages wire schema.
 use crate::chat::{ResponseRequest, ToolSchema};
 use anthropic_sdk::{
-    CacheControlEphemeral, ContentBlockParam, Effort, ImageBlockParam, ImageSource,
-    JsonOutputFormat, MessageContent, MessageCreateParams, MessageParam, Metadata, OutputConfig,
-    SystemPrompt, TextBlockParam, ThinkingBlockParam, ThinkingConfig, Tool, ToolChoice,
-    ToolResultBlockParam, ToolResultContent, ToolUnion, ToolUseBlockParam,
+    ContentBlockParam, Effort, ImageBlockParam, ImageSource, JsonOutputFormat, MessageContent,
+    MessageCreateParams, MessageParam, Metadata, OutputConfig, SystemPrompt, TextBlockParam,
+    ThinkingBlockParam, ThinkingConfig, Tool, ToolChoice, ToolResultBlockParam, ToolResultContent,
+    ToolUnion, ToolUseBlockParam,
 };
 use deepagent_core::error::{CoreError, Result};
 use deepagent_core::message::MessageAttachment;
@@ -22,7 +22,7 @@ pub(crate) fn project_request(
     wire_effort: Option<&str>,
     format: crate::thinking::ThinkingFormat,
 ) -> Result<MessageCreateParams> {
-    project_request_with_auto(request, max_tokens, wire_effort, format, false, None)
+    project_request_with_auto(request, max_tokens, wire_effort, format, false)
 }
 
 pub(crate) fn project_request_with_auto(
@@ -31,7 +31,6 @@ pub(crate) fn project_request_with_auto(
     wire_effort: Option<&str>,
     format: crate::thinking::ThinkingFormat,
     auto_thinking: bool,
-    cacheable_prefix: Option<usize>,
 ) -> Result<MessageCreateParams> {
     if request.top_logprobs.is_some() {
         return Err(invalid("top_logprobs is unsupported by Messages"));
@@ -39,13 +38,7 @@ pub(crate) fn project_request_with_auto(
     if !request.image_file_ids.is_empty() {
         return Err(invalid("Responses file IDs are unsupported by Messages"));
     }
-    let (mut systems, messages) = project_messages(request)?;
-    if let Some(end) = cacheable_prefix {
-        let suffix = systems[0].split_off(end);
-        if !suffix.is_empty() {
-            systems.insert(1, suffix);
-        }
-    }
+    let (systems, messages) = project_messages(request)?;
     let mut body = MessageCreateParams {
         model: request.model.clone(),
         max_tokens: i64::from(max_tokens),
@@ -55,11 +48,9 @@ pub(crate) fn project_request_with_auto(
             SystemPrompt::Blocks(
                 systems
                     .into_iter()
-                    .enumerate()
-                    .map(|(index, text)| TextBlockParam {
+                    .map(|text| TextBlockParam {
                         text,
-                        cache_control: (index == 0 && cacheable_prefix.is_some())
-                            .then(CacheControlEphemeral::default),
+                        cache_control: None,
                         citations: None,
                         type_name: Some("text".into()),
                     })
@@ -540,7 +531,6 @@ mod tests {
             Some("medium"),
             crate::thinking::ThinkingFormat::Adaptive,
             true,
-            None,
         )
         .unwrap();
 

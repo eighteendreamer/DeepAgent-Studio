@@ -169,7 +169,7 @@ _api = [
 utoipa = { version = "5.5.0", optional = true }
 # Core dependencies - always needed for types
 serde = { version = "1", features = ["derive", "rc"] }
-serde_json = { version = "1", features = ["raw_value"] }
+serde_json = "1"
 derive_builder = { version = "0.20", optional = true }
 bytes = { version = "1.11", optional = true }
 

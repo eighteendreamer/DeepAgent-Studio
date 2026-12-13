@@ -76,9 +76,7 @@ impl ResponseAccumulator {
         if self.terminal.is_some() {
             return Err(items::invalid("event after terminal"));
         }
-        let Some((number, kind)) = metadata::header(&event) else {
-            return Ok(false);
-        };
+        let (number, kind) = metadata::header(&event);
         let (_, gap) = self.sequence.accept(number)?;
         let lifecycle = match &event {
             E::ResponseCreated(v) => Some(&v.response),
