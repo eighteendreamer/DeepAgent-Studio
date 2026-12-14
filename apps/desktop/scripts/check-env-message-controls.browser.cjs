@@ -111,6 +111,13 @@ async function main() {
     results.push('separate repository navigation and Star refresh');
 
     const button = name => page.getByRole('button', { name, exact: true });
+    async function checkVariableRow(variable) {
+      const code = page.getByText(variable, { exact: true });
+      await code.hover();
+      const row = page.getByRole('menuitem').filter({ has: code });
+      await row.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+      assert.equal(await row.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+    }
     await page.evaluate(() => { window.__holdPicker = true; });
     await button('添加项目').click();
     assert.equal(await page.evaluate(() => window.__pickerTitle), '选择项目文件夹');
@@ -146,6 +153,10 @@ async function main() {
     await page.getByRole('heading', { name: '本地开发' }).waitFor();
     assert.equal(await page.getByText('未配置脚本').count(), 2);
     await page.screenshot({ path: path.join(output, 'detail.png') });
+    await button('变量').click();
+    await checkVariableRow('CODEX_SOURCE_TREE_PATH');
+    await page.getByRole('menu').screenshot({ path: path.join(output, 'variables.png') });
+    await page.keyboard.press('Escape');
     await button('环境').click();
     const project = page.getByRole('listitem').first();
     await project.getByText('example', { exact: true }).waitFor();
@@ -189,6 +200,7 @@ async function main() {
       const trigger = document.querySelector('[data-env-script] button[aria-expanded="true"]');
       return menu && trigger && menu.getBoundingClientRect().top >= trigger.getBoundingClientRect().bottom;
     });
+    await checkVariableRow('CODEX_WORKTREE_PATH');
     await page.evaluate(() => {
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.__copied = text; } } });
     });

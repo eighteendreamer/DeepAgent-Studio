@@ -35,9 +35,10 @@ function VariablesMenu() {
     <DropdownMenuContent motionTone="compact" align="end" sideOffset={4} className="w-80 max-w-[calc(100vw-2rem)] p-1">
       <DropdownMenuLabel className="px-2 py-1 text-[13px] text-text-base">{t("settings.env.variablesTitle")}</DropdownMenuLabel>
       {Object.entries(variables).map(([key, variable]) => (
-        <DropdownMenuItem key={key} className="flex-col items-stretch gap-1 p-2" onSelect={() => void copy(variable)}>
+        <DropdownMenuItem key={key} onSelect={() => void copy(variable)}
+          className="group flex-col items-stretch gap-1 p-2 focus:bg-transparent data-[highlighted]:bg-transparent">
           <span className="text-xs text-text-secondary">{t(`settings.env.${key}`)}</span>
-          <code className="rounded-lg bg-hover-bg px-2 py-1.5 text-xs">{variable}</code>
+          <code className="rounded-lg bg-hover-bg px-2 py-1.5 text-xs group-focus-visible:underline">{variable}</code>
         </DropdownMenuItem>
       ))}
     </DropdownMenuContent>
