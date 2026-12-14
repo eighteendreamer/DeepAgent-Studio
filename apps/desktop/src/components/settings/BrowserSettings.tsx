@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { Plus, SquareMousePointer, Trash2 } from "lucide-react";
+import { Plus, SquareMousePointer, Trash2, X } from "lucide-react";
 import { BROWSER_SETTINGS_CHANGED_EVENT, getBrowserSettings, setBrowserSettings, type BrowserAccessRule, type WorkspaceBrowserSettings } from "../../api";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../shadcn/dialog";
+import { Dialog, DialogCloseIcon, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../shadcn/dialog";
 import { Button } from "../shadcn/button";
 import { Input } from "../shadcn/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
@@ -69,6 +69,45 @@ function RuleSelect({ label, value, busy, change, reset }: {
   </Select>;
 }
 
+const extraPermissions = ["downloads", "webmcp_sites", "cameras", "microphones"] as const;
+const sitePermissions = ["origins", ...extraPermissions] as const;
+type SitePermission = typeof sitePermissions[number];
+type SiteRules = Partial<Record<SitePermission, BrowserAccessRule>>;
+const ruleDots = {
+  inherit: "before:bg-zinc-400",
+  ask: "before:bg-zinc-400",
+  allow: "before:bg-emerald-500",
+  block: "before:bg-red-600",
+};
+
+function PermissionField({ label, value, disabled, onChange }: {
+  label: string;
+  value?: BrowserAccessRule;
+  disabled: boolean;
+  onChange: (value?: BrowserAccessRule) => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const text = (key: keyof typeof ruleDots) => t(`settings.browser.${key === "inherit" ? "defaultSetting" : key}`);
+  return <div className="grid gap-1.5">
+    <label htmlFor={id} className="text-[13px] font-medium leading-5">{label}</label>
+    <Select value={value ?? "inherit"} onValueChange={v => onChange(v === "inherit" ? undefined : v as BrowserAccessRule)}>
+      <SelectTrigger id={id} aria-label={label} disabled={disabled}
+        className="h-9 rounded-lg border border-border-theme px-2.5 text-[13px]">
+        <span className={value ? "text-text-base" : "text-text-secondary"}>{text(value ?? "inherit")}</span>
+      </SelectTrigger>
+      <SelectContent align="end" collisionPadding={12}
+        className="max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[180px] overflow-y-auto rounded-2xl p-1.5">
+        {(["inherit", "ask", "allow", "block"] as const).map(key =>
+          <SelectItem key={key} value={key}
+            className={`gap-2 py-1.5 pl-2 pr-8 before:size-2 before:shrink-0 before:rounded-full before:content-[''] ${ruleDots[key]} [&>span]:left-auto [&>span]:right-2`}>
+            {text(key)}
+          </SelectItem>)}
+      </SelectContent>
+    </Select>
+  </div>;
+}
+
 function WebsiteRules({ settings, busy, save, error }: {
   settings: WorkspaceBrowserSettings; busy: boolean; error: string;
   save: (patch: Partial<WorkspaceBrowserSettings["policy"]>) => Promise<boolean>;
@@ -76,7 +115,10 @@ function WebsiteRules({ settings, busy, save, error }: {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
-  const [rule, setRule] = useState<BrowserAccessRule>("ask");
+  const [rules, setRules] = useState<SiteRules>({});
+  const [more, setMore] = useState(false);
+  const dialogId = useId();
+  const hasCustomRule = sitePermissions.some(key => rules[key] !== undefined);
   const [invalid, setInvalid] = useState("");
   const { origins, default_access, webmcp_enabled } = settings.policy;
   const [permitted, setPermitted] = useState<boolean | null>(null);
@@ -96,9 +138,18 @@ function WebsiteRules({ settings, busy, save, error }: {
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, []);
-  const sites = Array.from(new Set([origins, settings.policy.downloads, settings.policy.cameras, settings.policy.microphones, settings.policy.webmcp_sites]
-    .flatMap(rules => Object.keys(rules ?? {}))));
+  const sites = Array.from(new Set(sitePermissions.flatMap(key => Object.keys(settings.policy[key] ?? {}))));
   const browse = t("settings.browser.browse");
+  const permissionLabel = (key: SitePermission) => key === "origins" ? browse :
+    t(`settings.browser.${key === "downloads" ? "downloadPermission" : key}`);
+  const deviceHint = (key: SitePermission) => {
+    if (key !== "cameras" && key !== "microphones") return null;
+    const status = devices?.[key];
+    if (!status || status === "allowed") return null;
+    return <p className="mt-1 text-xs text-text-secondary">
+      {t(status === "denied" ? "settings.browser.noDevice" : "settings.browser.deviceUnknown")}
+    </p>;
+  };
   const restricted = (site: string) => {
     const host = new URL(site).hostname;
     const matches = (domain: string) => host === domain || host.endsWith("." + domain);
@@ -111,7 +162,13 @@ function WebsiteRules({ settings, busy, save, error }: {
       origin = new URL(draft.trim()).origin;
     } catch { setInvalid(t("settings.browser.invalid")); return; }
     if (sites.includes(origin)) { setInvalid(t("settings.browser.duplicate")); return; }
-    if (await save({ origins: { ...origins, [origin]: rule } })) setOpen(false);
+    if (!hasCustomRule || busy) return;
+    const patch: Partial<Pick<WorkspaceBrowserSettings["policy"], SitePermission>> = {};
+    for (const key of sitePermissions) {
+      const rule = rules[key];
+      if (rule) patch[key] = { ...settings.policy[key], [origin]: rule };
+    }
+    if (await save(patch)) setOpen(false);
   }
   const columns = "grid grid-cols-[minmax(0,1fr)_minmax(7rem,9rem)_2rem] items-center gap-2 px-3 py-3";
   return <section className="my-12">
@@ -119,7 +176,7 @@ function WebsiteRules({ settings, busy, save, error }: {
       <div><h2 className="text-sm font-semibold">{t("settings.browser.sites")}</h2>
         <p className="mt-1 text-sm text-text-secondary">{t("settings.browser.sitesDesc")}</p></div>
       <Button variant="secondary" size="sm" disabled={busy} onClick={() => {
-        setDraft(""); setRule("ask"); setInvalid(""); setOpen(true);
+        setDraft(""); setRules({}); setMore(false); setInvalid(""); setOpen(true);
       }}><Plus size={15} />{t("settings.browser.add")}</Button>
     </div>
     <div className="mb-4 flex items-center gap-4 border-t border-border-theme pt-4 text-sm">
@@ -150,21 +207,20 @@ function WebsiteRules({ settings, busy, save, error }: {
           title={t("settings.browser.remove")}
           aria-label={t("settings.browser.remove") + " " + site}
           onClick={() => {
-            const patch = Object.fromEntries((["origins","downloads","cameras","microphones","webmcp_sites"] as const).map(key => {
+            const patch = Object.fromEntries(sitePermissions.map(key => {
               const updated = { ...settings.policy[key] }; delete updated[site]; return [key, updated];
             }));
             void save(patch);
           }}><Trash2 size={15} /></Button>
         <details className="col-span-3">
           <summary className="cursor-pointer text-xs text-text-secondary">{t("settings.browser.morePermissions")}</summary>
-          {(["webmcp_sites","downloads","cameras","microphones"] as const).map(key => {
+          {extraPermissions.map(key => {
             const device = key === "cameras" || key === "microphones";
             if (device && !devices) return null;
             const rules = settings.policy[key] ?? {};
             const fallback = key === "downloads" ? settings.policy.default_download :
               key === "webmcp_sites" && !webmcp_enabled ? "block" : "ask";
-            const title = t(`settings.browser.${key === "downloads" ? "downloadPermission" : key}`);
-            const status = device ? devices?.[key] : null;
+            const title = permissionLabel(key);
             return <div key={key}>
               <SettingsRow label={title}>
                 <RuleSelect label={title + " " + site} value={rules[site] ?? fallback ?? "ask"}
@@ -175,26 +231,52 @@ function WebsiteRules({ settings, busy, save, error }: {
                   } : undefined}
                   busy={busy || (key === "webmcp_sites" && !permitted)} change={v => void save({[key]:{...rules,[site]:v}})} />
               </SettingsRow>
-              {status && status !== "allowed" && <p className="pb-2 text-xs text-text-secondary">
-                {t(status === "denied" ? "settings.browser.noDevice" : "settings.browser.deviceUnknown")}
-              </p>}
+              {deviceHint(key)}
             </div>;
           })}
         </details>
       </div>)}
     </div>
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-w-md">
-        <DialogHeader><DialogTitle>{t("settings.browser.newSite")}</DialogTitle>
-          <DialogDescription>{t("settings.browser.sitesDesc")}</DialogDescription></DialogHeader>
-        <form onSubmit={e => { e.preventDefault(); void add(); }}>
-          <Input autoFocus aria-label={t("settings.browser.site")} placeholder="https://example.org" disabled={busy}
-            value={draft} onChange={e => { setDraft(e.target.value); setInvalid(""); }} />
-          <SettingsRow label={browse}><RuleSelect label={t("settings.browser.newSite")} value={rule} busy={busy} change={setRule} /></SettingsRow>
-          {(invalid || error) && <p role="alert" className="mb-3 text-sm text-destructive">{invalid || error}</p>}
-          <DialogFooter>
-            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>{t("settings.browser.cancel")}</Button>
-            <Button type="submit" disabled={busy || !draft.trim()}>{t("settings.browser.add")}</Button>
+    <Dialog open={open} onOpenChange={next => { if (!busy) setOpen(next); }}>
+      <DialogContent aria-labelledby={dialogId} aria-describedby={dialogId + "-desc"}
+        backdropClassName="bg-black/15" className="max-w-[420px] rounded-[20px] text-text-base">
+        <DialogHeader className="shrink-0 px-5 pb-3 pt-5">
+          <div>
+            <DialogTitle id={dialogId} className="text-lg leading-6">{t("settings.browser.newSite")}</DialogTitle>
+            <DialogDescription id={dialogId + "-desc"} className="mt-1.5">{t("settings.browser.newSiteDesc")}</DialogDescription>
+          </div>
+          <DialogCloseIcon disabled={busy} aria-label={t("settings.browser.closeDialog")} className="-mr-2 -mt-2">
+            <X size={14} />
+          </DialogCloseIcon>
+        </DialogHeader>
+        <form className="flex min-h-0 flex-col" onSubmit={e => { e.preventDefault(); void add(); }}>
+          <div className="grid min-h-0 gap-3 overflow-y-auto px-5">
+            <div className="grid gap-1.5">
+              <label htmlFor={dialogId + "-site"} className="text-[13px] font-medium leading-5">{t("settings.browser.site")}</label>
+              <Input id={dialogId + "-site"} autoFocus placeholder="https://example.com" disabled={busy}
+                className="h-9 px-2.5 shadow-none focus:border-text-tertiary" autoComplete="off" spellCheck={false}
+                aria-invalid={!!invalid} value={draft} onChange={e => { setDraft(e.target.value); setInvalid(""); }} />
+            </div>
+            {sitePermissions.map(key => {
+              if (key !== "origins" && !more) return null;
+              const device = key === "cameras" || key === "microphones";
+              if (device && !devices) return null;
+              const managed = key === "webmcp_sites" && !permitted;
+              return <div key={key}>
+                <PermissionField label={permissionLabel(key)} value={rules[key]} disabled={busy || managed}
+                  onChange={value => setRules(old => ({ ...old, [key]: value }))} />
+                {managed && <p className="mt-1 text-xs text-text-secondary">{t("settings.browser.managed")}</p>}
+                {deviceHint(key)}
+              </div>;
+            })}
+            {(invalid || error) ? <p role="alert" className="break-words text-xs text-destructive">{invalid || error}</p>
+              : draft.trim() && !hasCustomRule && <p className="text-xs text-text-secondary">{t("settings.browser.choosePermission")}</p>}
+          </div>
+          <DialogFooter className="shrink-0 flex-wrap items-center px-5 pb-4 pt-3">
+            <Button variant="ghost" className="mr-auto text-text-secondary" aria-expanded={more}
+              onClick={() => setMore(!more)}>{t(more ? "settings.browser.lessOptions" : "settings.browser.moreOptions")}</Button>
+            <Button variant="secondary" disabled={busy} onClick={() => setOpen(false)}>{t("settings.browser.cancel")}</Button>
+            <Button type="submit" disabled={busy || !draft.trim() || !hasCustomRule}>{t("settings.browser.add")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
