@@ -460,6 +460,13 @@ export type WorkspaceBrowserSettings = {
     manual_enabled: boolean;
     ai_enabled: boolean;
     history_access: BrowserAccessRule;
+    downloads: Record<string, BrowserAccessRule>;
+    microphones: Record<string, BrowserAccessRule>;
+    cameras: Record<string, BrowserAccessRule>;
+    default_download: BrowserAccessRule;
+    ask_destination: boolean;
+    selection_only: boolean;
+    download_dir: string | null;
     default_access: BrowserAccessRule;
     origins: Record<string, BrowserAccessRule>;
   };
@@ -474,6 +481,7 @@ export const BROWSER_SETTINGS_CHANGED_EVENT = "workspace-browser://settings-chan
 export const BROWSER_ACCESS_CHANGED_EVENT = "workspace-browser://access-changed";
 let previewBrowserSettings: WorkspaceBrowserSettings = {
   policy: { revision: 0, manual_enabled: true, ai_enabled: true, history_access: "ask", default_access: "allow", origins: {},
+    downloads: {}, cameras: {}, microphones: {}, default_download: "ask", ask_destination: true, selection_only: false, download_dir: null,
     web_links: "builtin", local_links: "builtin", show_full_url: true },
   enabled: true,
   screenshots_enabled: true,

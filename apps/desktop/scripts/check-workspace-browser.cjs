@@ -16,6 +16,7 @@ const port=Number(process.env.DEEPAGENT_TEST_CDP_PORT || 16472);
 const toolName='workspace_browser';
 const model='desktop-screenshot-fixture';
 let image, count=0, providerError, phase='seed', phaseCall, hiddenTurns=0, invokeHost, fixtureLoads=0;
+const storageChecks=[];
 const call=(action,args={})=>({type:'function_call',id:`fc_fixture${count}`,call_id:`call_fixture${count}`,name:toolName,arguments:JSON.stringify({action,...args}),status:'completed'});
 const reply=(text)=>({type:'message',role:'assistant',id:'msg_fixture',status:'completed',content:[{type:'output_text',text,annotations:[]}]});
 const evidence=[];
@@ -32,6 +33,22 @@ function completion(id,item){
 const server=createServer(async(req,res)=>{
  try {
   if(req.url==='/favicon.ico'){res.statusCode=204; return res.end();}
+  if(req.url==='/storage-set'||req.url==='/storage-check'){
+    res.setHeader('Content-Type','text/html');
+    res.setHeader('Cache-Control','no-store');
+    return res.end(`<script>
+      ${req.url==='/storage-set'?"localStorage.setItem('testMarker','fixture')":""}
+      fetch('/marker-'+(localStorage.getItem('testMarker')==='fixture'?'present':'absent'));
+    </script>`);
+  }
+  if(['/marker-present','/marker-absent'].includes(req.url)){
+    storageChecks.push(req.url);
+    return res.end('ok');
+  }
+  if(req.url==='/download-test'){
+    res.setHeader('Content-Disposition','attachment; filename="fixture.txt"');
+    return res.end('Browser download fixture');
+  }
   if(req.url==='/v1/models'){
    res.setHeader('Content-Type','application/json'); return res.end(JSON.stringify({object:'list',data:[{id:model,object:'model',input_modalities:['text','image']}]}));
   }
@@ -65,6 +82,10 @@ const server=createServer(async(req,res)=>{
     return res.end(completion('resp_plugin_stale_call',phaseCall));
   }
   if (phase!=='exercise') {
+    if (phase==='history_hidden') {
+      assert(!browserTool.parameters.properties.action.enum.includes('history'));
+      return res.end(completion('resp_history_hidden',reply('Fixture history_hidden.')));
+    }
     if (phase==='screenshot_off') {
       assert(!browserTool.parameters.properties.action.enum.includes('screenshot'));
       return res.end(completion('resp_screenshot_off',reply('Fixture screenshot disabled.')));
@@ -72,6 +93,7 @@ const server=createServer(async(req,res)=>{
     const previous=body.input.find(item=>item.type==='function_call_output'&&item.call_id===phaseCall?.call_id);
     if (previous) {
       const expected=({
+        history_search:/fixture-next/i,
         blocked:/blocked by workspace browser settings/i,
         site_block:/blocked by AI browser permissions/i,
         site_ask:/"loaded"/i,
@@ -85,7 +107,7 @@ const server=createServer(async(req,res)=>{
       return res.end(completion(`resp_${phase}`,reply(`Fixture ${phase}.`)));
     }
     count++;
-    phaseCall=phase==='blocked' || phase.startsWith('site_') ? call('navigate',{url:`http://${phase==='blocked'?'localhost':'127.0.0.1'}:${server.address().port}/fixture-next`}) : call('snapshot');
+    phaseCall=phase==='history_search'?call('history',{query:'fixture-next'}):phase==='blocked' || phase.startsWith('site_') ? call('navigate',{url:`http://${phase==='blocked'?'localhost':'127.0.0.1'}:${server.address().port}/fixture-next`}) : call('snapshot');
     return res.end(completion(`resp_policy${count}`,phaseCall));
   }
   const prior=body.input.find(item=>item.type==='function_call_output'&&item.call_id===`call_fixture${count}`);
@@ -141,7 +163,12 @@ async function until(fn, ms=30000){const until=Date.now()+ms;while(Date.now()<un
 server.listen(0,'127.0.0.1',async()=>{
  let app,browser,page;
  try {
-  app=spawn(exec,[],{cwd:path.dirname(exec),env:{...process.env,DEEPAGENT_DATA_ROOT:data,WEBVIEW2_USER_DATA_FOLDER:path.join(data,'webview'),WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-port=${port}`},stdio:['ignore','ignore','ignore']});
+  const env={...process.env,DEEPAGENT_DATA_ROOT:data,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-port=${port}`};
+  // A process-wide WebView2 folder would override the child WebView's profile.
+  delete env.WEBVIEW2_USER_DATA_FOLDER;
+  env.LOCALAPPDATA=path.join(data,'local');
+  env.APPDATA=path.join(data,'roaming');
+  app=spawn(exec,[],{cwd:path.dirname(exec),env,stdio:['ignore','ignore','ignore']});
   await Promise.race([
     until(()=>fetch(`http://127.0.0.1:${port}/json/version`).then(res=>res.ok),60000),
     new Promise((_,reject)=>app.once('exit',code=>reject(Error(`Desktop exited during startup: ${code}`)))),
@@ -149,6 +176,13 @@ server.listen(0,'127.0.0.1',async()=>{
   browser=await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   page=await until(()=>browser.contexts().flatMap(c=>c.pages()).find(p=>(p.url().includes('tauri.localhost/')||p.url().startsWith('http://localhost:1420/'))&&!p.url().includes('splash')&&!p.url().includes('pet')),60000);
   await page.waitForFunction(()=>typeof window.__TAURI_INTERNALS__?.invoke==='function');
+  // A restored minimized window gives WebView2 a title-bar-sized viewport.
+  await page.evaluate(async()=>{
+    if(innerWidth>700 && innerHeight>500)return;
+    await window.__TAURI_INTERNALS__.invoke('plugin:window|unminimize',{label:'main'});
+    await window.__TAURI_INTERNALS__.invoke('plugin:window|maximize',{label:'main'});
+  });
+  await page.waitForFunction(()=>innerWidth>700 && innerHeight>500);
   const endpoint=`http://127.0.0.1:${server.address().port}/v1`;
   await page.evaluate(async({endpoint,model})=>{
    const call=(cmd,args)=>window.__TAURI_INTERNALS__.invoke(cmd,args);
@@ -160,6 +194,7 @@ server.listen(0,'127.0.0.1',async()=>{
    await call('set_tool_search_mode',{mode:'disabled'});
    await call('set_active_permission_preset',{preset:'full_access'});
    localStorage.setItem('onboarding_complete','1');
+   localStorage.setItem('deepagent:left-sidebar-open','true');
   },{endpoint,model});
   await page.reload();
   const editor=page.locator('.composer-textarea'); await editor.waitFor({timeout:60000});
@@ -174,7 +209,12 @@ server.listen(0,'127.0.0.1',async()=>{
   async function openSettings() {
     await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
     await page.locator('[data-menu-item="settings"]:visible').click();
-    await page.locator('[data-cat="browser"]').click();
+    const category=page.locator('[data-cat="browser"]');
+    await category.waitFor({state:'attached'});
+    if(await category.evaluate(el=>!!el.closest('[inert]'))){
+      await page.locator('[data-sidebar-toggle="titlebar"]').click();
+    }
+    await category.click();
     await settings.getByRole('switch',{name:/启用内置浏览器|Enable workspace browser/}).waitFor();
   }
   async function returnToChat() {
@@ -188,6 +228,8 @@ server.listen(0,'127.0.0.1',async()=>{
   const local=settings.getByRole('button',{name:/本地 URL 打开位置|Open local URLs in/});
   const full=settings.getByRole('switch',{name:/显示完整 URL|Show full URL/});
   const readPolicy=async()=>(await invoke('get_browser_settings')).policy;
+  const devices = await invoke("browser_device_status");
+  for (const key of ["cameras","microphones"]) assert(["allowed","denied","unknown"].includes(devices[key]));
   await web.click();
   await page.keyboard.press('Escape');
   assert.equal((await readPolicy()).web_links,'builtin');
@@ -266,13 +308,13 @@ server.listen(0,'127.0.0.1',async()=>{
   async function checkDetails() {
     const turn=page.locator('[data-process-turn]').filter({hasText:'Fixture model received right WebView screenshot.'});
     const toggle=turn.locator('[data-process-toggle]');
-    if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+    if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.press('Enter');
     const step=turn.getByRole('button',{name:/已查看 1 张图像|Viewed 1 image/});
     if (!(await step.isVisible())) {
       const group=turn.getByRole('button',{name:/\d+ 项操作|\d+ operations/});
-      if(await group.isVisible()) await group.click();
+      if(await group.isVisible()) await group.press('Enter');
     }
-    await step.click();
+    await step.press('Enter');
     const detail=turn.locator('[data-browser-tool-details]').filter({hasText:'screenshot'});
     assert.match(await detail.getByLabel('浏览器请求参数').innerText(),/"action": "screenshot"/);
     assert.match(await detail.getByLabel('浏览器返回结果').innerText(),/"scope": "viewport"/);
@@ -304,6 +346,12 @@ server.listen(0,'127.0.0.1',async()=>{
   }
   const origin=`http://127.0.0.1:${server.address().port}`;
   const read=()=>invoke('get_browser_settings');
+  await runPolicyCase('history_search','Fixture history_search.',1);
+  const initial=await read();
+  await invoke('set_browser_settings',{settings:{...initial,policy:{...initial.policy,history_access:'block'}}});
+  await runPolicyCase('history_hidden','Fixture history_hidden.');
+  const hidden=await read();
+  await invoke('set_browser_settings',{settings:{...hidden,policy:{...hidden.policy,history_access:'ask'}}});
   const stale=await read();
   assert.equal(stale.policy.history_access,'ask');
   await openSettings();
@@ -316,7 +364,7 @@ server.listen(0,'127.0.0.1',async()=>{
   await returnToChat();
   await waitForBrowserTab();
   await addr.fill(origin+'/fixture-start'); await addr.press('Enter');
-  await until(()=>browser.contexts().flatMap(c=>c.pages()).some(p=>p.url()===origin+'/fixture-start'));
+  await until(async()=>(await invoke("browser_records")).rows.some(r=>r.url===origin+'/fixture-start'));
   const host=new URL(origin).host;
   await until(async()=>await addr.inputValue()===host);
   await addr.focus();
@@ -339,6 +387,83 @@ server.listen(0,'127.0.0.1',async()=>{
   await addr.press('Escape');
   assert.equal(await addr.inputValue(),host);
   assert.equal((await state()).url,origin+'/fixture-next');
+  const records=()=>invoke("browser_records");
+  const update=async patch=>{
+    const settings=await read();
+    await invoke('set_browser_settings',{settings:{...settings,policy:{...settings.policy,...patch}}});
+  };
+  const directory=path.join(data,'test-downloads');
+  fs.mkdirSync(directory);
+  await update({selection_only:true,download_dir:directory,ask_destination:false,downloads:{[origin]:'block'}});
+  const annotate=toolbar.getByRole('button',{name:/批注网页|Annotate page/});
+  await annotate.click();
+  const img=page.getByRole('img',{name:/批注网页|Annotate page/});
+  await img.waitFor();
+  await until(()=>img.evaluate(el=>el.naturalWidth>0));
+  const attach=page.getByRole('button',{name:/添加到对话|Attach to conversation/});
+  assert(await attach.isDisabled());
+  const box=await img.boundingBox();
+  await page.mouse.move(box.x+box.width*0.1,box.y+box.height*0.1);
+  await page.mouse.down();
+  await page.mouse.move(box.x+box.width*0.6,box.y+box.height*0.6,{steps:5});
+  await page.mouse.up();
+  await until(()=>attach.isEnabled());
+  await page.screenshot({path:path.join(root,'annotation.png')});
+  await page.getByPlaceholder(/批注内容|^Annotation$/).fill('Fixture annotation');
+  const original=await img.evaluate(el=>[el.naturalWidth,el.naturalHeight]);
+  await attach.click();
+  const preview=page.locator('img[alt="annotation.png"]');
+  await preview.waitFor();
+  const crop=await until(()=>preview.evaluate(el=>el.naturalWidth && [el.naturalWidth,el.naturalHeight]));
+  assert(crop.every((size,i)=>Math.abs(size-original[i]/2)<5));
+  assert.equal(await editor.inputValue(),'Fixture annotation');
+  await img.waitFor({state:'hidden'});
+  await page.screenshot({path:path.join(root,'composer.png')});
+  await page.getByRole('button',{name:/移除图片.*annotation.png|Remove image.*annotation.png/}).click();
+  await preview.waitFor({state:'hidden'});
+  await editor.fill('');
+  const stamp=(await invoke('browser_annotation',{id,validate:null})).stamp;
+  const latestVisit=async()=>(await records()).rows.find(row=>row.status==='visit' && row.url===origin+'/fixture-next')?.id;
+  const beforeReload=await latestVisit();
+  assert(beforeReload);
+  await toolbar.getByRole('button',{name:/^(重新加载|Reload)$/}).click();
+  // The fixture server receives a request before WebView2 commits the document.
+  await until(async()=>(await latestVisit())!==beforeReload);
+  await assert.rejects(invoke('browser_annotation',{id,validate:stamp}),/Page changed/);
+  await invoke('browser_tab_navigate',{id,url:origin+'/download-test'});
+  await until(async()=>(await records()).rows.some(r=>r.status==='blocked'));
+  assert.equal(fs.readdirSync(directory).length,0);
+  await update({downloads:{[origin]:'allow'},download_dir:path.join(directory,'missing-folder')});
+  assert.equal((await records()).directoryAvailable,false);
+  await invoke('browser_tab_navigate',{id,url:origin+'/download-test'});
+  await until(async()=>(await records()).rows.some(r=>r.status==='failed'));
+  assert.equal(fs.readdirSync(directory).length,0);
+  await update({download_dir:directory});
+  assert.equal((await records()).directoryAvailable,true);
+  await invoke('browser_tab_navigate',{id,url:origin+'/download-test'});
+  const download=await until(async()=>(await records()).rows.find(r=>r.status==='completed'));
+  assert.equal(fs.readFileSync(download.path,'utf8'),'Browser download fixture');
+  await invoke('browser_clear',{kind:'downloads',since:0,id:null});
+  assert(fs.existsSync(download.path));
+  assert((await records()).rows.every(r=>r.status==='visit'));
+  await update({downloads:{},download_dir:null,ask_destination:true});
+  const visit=(await records()).rows.find(row=>row.status==='visit');
+  await invoke("browser_clear",{kind:"history",id:visit.id,since:0});
+  assert(!(await records()).rows.some(row=>row.id===visit.id));
+  await page.evaluate(()=>localStorage.setItem('app-isolation-fixture','keep'));
+  await invoke('browser_tab_navigate',{id,url:origin+'/storage-set'});
+  await until(()=>storageChecks.length===1);
+  assert.equal(storageChecks[0],'/marker-present');
+  await invoke("browser_clear",{kind:"cache",id:null,since:0});
+  await invoke('browser_tab_navigate',{id,url:origin+'/storage-check'});
+  await until(()=>storageChecks.length===2);
+  assert.equal(storageChecks[1],'/marker-present');
+  await invoke("browser_clear",{kind:"sites",id:null,since:0});
+  await invoke('browser_tab_navigate',{id,url:origin+'/storage-check'});
+  await until(()=>storageChecks.length===3);
+  assert.equal(storageChecks[2],'/marker-absent');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('app-isolation-fixture')),'keep');
+  assert.equal((await readPolicy()).selection_only,true);
   await runPolicyCase('ai_off','Fixture ai_off.');
   await openSettings();
   await aiToggle.click();
@@ -349,6 +474,8 @@ server.listen(0,'127.0.0.1',async()=>{
   await dialog.getByRole('button',{name:/^(添加|Add)$/}).click();
   await until(async()=>(await read()).policy.origins[origin]==='ask');
   await dialog.waitFor({state:'hidden'});
+  await settings.locator("summary").first().click();
+  await settings.getByRole('button',{name:/麦克风|Microphone/}).first().evaluate(el=>el.scrollIntoView({block:'center'}));
   assert.equal(await page.getByText('current webview is not a WebviewWindow',{exact:true}).count(),0);
   await page.screenshot({path:path.join(root,'site-settings.png'),animations:'disabled'});
   await returnToChat();
@@ -413,6 +540,19 @@ server.listen(0,'127.0.0.1',async()=>{
   await returnToChat();
   await runPolicyCase('screenshot_off','Fixture screenshot disabled.');
   await openSettings();
+  await settings.getByRole('button',{name:/^浏览历史记录$|^Browsing history$/}).click();
+  await dialog.getByRole('textbox').fill('fixture-start');
+  await dialog.getByRole('button',{name:origin+'/fixture-start',exact:true}).first().click();
+  await editor.waitFor();
+  await until(async()=>{
+    const views=(await invoke('plugin:webview|get_all_webviews')).filter(view=>view.label.startsWith('workspace-browser-'));
+    for(const view of views){
+      const current=await invoke('browser_tab_history',{id:view.label,action:'state'});
+      if(current.url===origin+'/fixture-start')return true;
+    }
+  });
+  assert.equal(await page.getByRole('button',{name:/批注网页|Annotate page/}).count(),0);
+  await openSettings();
   await settings.getByRole('switch',{name:/启用内置浏览器|Enable workspace browser/}).click();
   await until(async()=>!(await invoke('get_browser_settings')).enabled);
   await returnToChat();
@@ -440,6 +580,10 @@ server.listen(0,'127.0.0.1',async()=>{
     manualNavigationWithAiOff:true,pendingApprovalRevoked:true,removedRuleInheritsDefault:true,
     desktopSettingsWithBrowserOpen:true,
     independentLinkTargets:true,compactAddress:true,fullAddressOnFocus:true,nativeBackForward:true,nativeReload:true,
+    annotationCrop:crop,originalViewport:original,blockedDownload:true,completedDownload:true,retainedFile:true,
+    removedVisit:true,profileClearPreservesApp:true,historyApproval:true,historyToolHidden:true,
+    storageChecks,invalidDirectoryRejected:true,deviceStatusQueried:true,
+    annotationInComposer:true,staleAnnotationRejected:true,reopenedHistory:true,
   },null,2));
   fs.writeFileSync(path.join(root,'native-viewport.png'),image);
   console.log('PASS: Harness navigated, filled, clicked, scrolled and captured the right WebView. Parameters, return values and identical PNG verified live and from replay.');

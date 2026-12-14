@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
 import { BROWSER_ACCESS_CHANGED_EVENT, BROWSER_SETTINGS_CHANGED_EVENT, getBrowserSettings, listPluginApps } from "../../api";
-import { ArrowLeft, ArrowRight, Globe, RotateCw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Globe, RotateCw, SquarePen, X } from "lucide-react";
 import type { PluginDefinition } from "./pluginTypes";
 
 interface BrowserPluginProps {
@@ -40,6 +40,12 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
   const [editing, setEditing] = useState(false);
   const editingRef = useRef(false);
   const [full, setFull] = useState(true);
+  const [capture, setCapture] = useState<{image:string;stamp:string}|null>(null);
+  const [selection, setSelection] = useState<number[]|null>(null);
+  const [canCapture, setCanCapture] = useState(false);
+  const [selectionOnly,setSelectionOnly] = useState(false);
+  const picture = useRef<HTMLImageElement>(null);
+  const [note,setNote] = useState("");
   const [history, setHistory] = useState({ back: false, forward: false });
   const [nativeError, setNativeError] = useState<string | null>(null);
   const [tabId, setTabId] = useState<string | null>(null);
@@ -67,6 +73,9 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
           const available = apps.some(app => app.plugin_id === "browser@builtin" && app.component === "builtin:browser");
           setPluginDisabled(!available);
           setFull(settings.policy?.show_full_url ?? true);
+          setCanCapture(settings.screenshots_enabled);
+          setSelectionOnly(settings.policy?.selection_only ?? false);
+          setCapture(null);
           setEnabled(settings.enabled && available);
         }
       } catch (error) {
@@ -89,6 +98,7 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
     setUrl(next);
     setDraftUrl(next);
     setTabId(null);
+    setCapture(null);
     setHistory({ back: false, forward: false });
     if (!canUseNativeWebview || enabled !== true || !contentRef.current) return;
     const container = contentRef.current;
@@ -130,6 +140,7 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
       setNativeError(null);
       unlisten = await listen<{ id: string; url: string }>("workspace-browser://location", ({ payload }) => {
         if (payload.id !== label) return;
+        setCapture(null);
         locationChanged(payload.url);
         setNativeError(null);
         void refreshHistory().catch(report);
@@ -158,6 +169,40 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
     };
   }, [canUseNativeWebview, enabled, initialUrl, sessionId]);
 
+  const box = selection && [Math.min(selection[0],selection[2]), Math.min(selection[1],selection[3]),
+    Math.abs(selection[0]-selection[2]), Math.abs(selection[1]-selection[3])];
+  const region = box && box[2]>0.005 && box[3]>0.005 ? box : null;
+  async function annotate() {
+    try {
+      setNote(""); setSelection(null);
+      setCapture(await invoke("browser_annotation",{id:tabId,validate:null}));
+    } catch(e){setNativeError(String(e))}
+  }
+  async function attach(){
+    const img=picture.current;
+    if(!img||!capture||!sessionId||!img.naturalWidth||((selectionOnly||selection)&&!region))return;
+    try{
+      const [x,y,w,h]=region??[0,0,1,1];
+      const canvas=document.createElement("canvas");
+      // Round both edges inward to keep adjacent pixels out of the attachment.
+      const left = Math.ceil(img.naturalWidth * x);
+      const top = Math.ceil(img.naturalHeight * y);
+      canvas.width = Math.max(0, Math.floor(img.naturalWidth * (x + w)) - left);
+      canvas.height = Math.max(0, Math.floor(img.naturalHeight * (y + h)) - top);
+      if (!canvas.width || !canvas.height) return;
+      const ctx=canvas.getContext("2d")!;
+      ctx.drawImage(img,left,top,canvas.width,canvas.height,0,0,canvas.width,canvas.height);
+      const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/png"));
+      if(!blob)return;
+      await invoke("browser_annotation",{id:tabId,validate:capture.stamp});
+      if (picture.current !== img) return;
+      const file=new File([blob],"annotation.png",{type:"image/png"});
+      if(window.dispatchEvent(new CustomEvent("deepagent:annotation",{cancelable:true,detail:{sessionId,file,note}}))) {
+        throw new Error(t("settings.browser.noSession"));
+      }
+      setCapture(null);
+    }catch(e){setNativeError(String(e));setCapture(null)}
+  }
   const navigate = (reload = false) => {
     const next = reload ? url : normalizeUrl(draftUrl);
     if (!next) return;
@@ -228,10 +273,37 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
             aria-label={t("settings.browser.address")}
           />
         </form>
+        {tabId&&sessionId&&url&&canCapture&&<HoverInfo content={t("settings.browser.annotate")}>
+          <button aria-label={t("settings.browser.annotate")} className="p-1.5 text-text-secondary" onClick={()=>void annotate()}><SquarePen size={16}/></button>
+        </HoverInfo>}
       </div>
       {nativeError && <div role="alert" className="break-all px-3 py-2 text-xs text-destructive">{nativeError}</div>}
 
-      <div ref={contentRef} className="relative flex-1 overflow-hidden bg-elevated-bg">
+      {capture&&<div className="flex min-h-0 flex-1 flex-col items-center gap-2 overflow-auto p-3">
+        <div className="flex w-full items-center justify-between text-sm">{t("settings.browser.selection")}
+          <button aria-label={t("settings.browser.cancel")} onClick={()=>setCapture(null)}><X size={18}/></button>
+        </div>
+        <div className="relative max-w-full">
+          <img ref={picture} alt={t("settings.browser.annotate")} draggable={false} className="block max-h-[55vh] max-w-full touch-none select-none cursor-crosshair"
+            src={"data:image/png;base64,"+capture.image}
+            onPointerDown={e=>{
+              const r=e.currentTarget.getBoundingClientRect();
+              const x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
+              setSelection([x,y,x,y]); e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={e=>{
+              if(!e.currentTarget.hasPointerCapture(e.pointerId))return;
+              const r=e.currentTarget.getBoundingClientRect();
+              const clamp=(v:number)=>Math.max(0,Math.min(1,v));
+              setSelection(prev=>prev&&[prev[0],prev[1],clamp((e.clientX-r.left)/r.width),clamp((e.clientY-r.top)/r.height)]);
+            }}/>
+          {region&&<div className="pointer-events-none absolute border-2 border-blue-500 bg-blue-500/10"
+            style={{left:region[0]*100+"%",top:region[1]*100+"%",width:region[2]*100+"%",height:region[3]*100+"%"}}/>}
+        </div>
+        <textarea className="w-full rounded-lg border border-border-theme bg-ui-tint p-2 text-sm" placeholder={t("settings.browser.note")} value={note} onChange={e=>setNote(e.target.value)}/>
+        <button className="rounded-lg bg-blue-600 px-3 py-2 text-sm text-white disabled:opacity-40" disabled={!!(selectionOnly||selection)&&!region} onClick={()=>void attach()}>{t("settings.browser.attach")}</button>
+      </div>}
+      <div ref={contentRef} className={capture?"hidden":"relative flex-1 overflow-hidden bg-elevated-bg"}>
         {!url ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
             <Globe className="mb-3 h-8 w-8 text-text-secondary" aria-hidden="true" />

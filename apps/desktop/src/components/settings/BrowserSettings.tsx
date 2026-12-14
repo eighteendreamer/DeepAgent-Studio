@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core";
 import { Plus, SquareMousePointer, Trash2 } from "lucide-react";
 import { BROWSER_SETTINGS_CHANGED_EVENT, getBrowserSettings, setBrowserSettings, type BrowserAccessRule, type WorkspaceBrowserSettings } from "../../api";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../shadcn/dialog";
@@ -8,6 +9,7 @@ import { Button } from "../shadcn/button";
 import { Input } from "../shadcn/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
 import { ToggleSwitch } from "../ui/ToggleSwitch";
+import { BrowserData } from "./BrowserData";
 
 function SettingsRow({ label, children }: { label: string; children: ReactNode }) {
   return <div className="flex min-h-[56px] flex-wrap items-center justify-between gap-3 py-2.5">
@@ -48,15 +50,17 @@ function DomainList({ title, description, domains, busy, save }: {
   </section>;
 }
 
-function RuleSelect({ label, value, busy, change }: {
+function RuleSelect({ label, value, busy, change, reset }: {
   label: string; value: BrowserAccessRule; busy: boolean; change: (rule: BrowserAccessRule) => void;
+  reset?: () => void;
 }) {
   const { t } = useTranslation();
-  return <Select value={value} onValueChange={v => change(v as BrowserAccessRule)}>
+  return <Select value={value} onValueChange={v => v === "reset" ? reset?.() : change(v as BrowserAccessRule)}>
     <SelectTrigger disabled={busy} aria-label={label} className="w-36">
       <SelectValue placeholder={t(`settings.browser.${value}`)} />
     </SelectTrigger>
     <SelectContent>
+      {reset && <SelectItem value="reset">{t("settings.browser.followDefault")}</SelectItem>}
       {(["ask", "allow", "block"] as const).map(rule =>
         <SelectItem key={rule} value={rule}>{t(`settings.browser.${rule}`)}</SelectItem>)}
     </SelectContent>
@@ -73,6 +77,17 @@ function WebsiteRules({ settings, busy, save, error }: {
   const [rule, setRule] = useState<BrowserAccessRule>("ask");
   const [invalid, setInvalid] = useState("");
   const { origins, default_access } = settings.policy;
+  type Devices = Record<"cameras" | "microphones", "allowed" | "denied" | "unknown">;
+  const [devices, setDevices] = useState<Devices | null>(null);
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    const refresh = () => void invoke<Devices | null>("browser_device_status").then(setDevices).catch(() => setDevices(null));
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
+  const sites = Array.from(new Set([origins, settings.policy.downloads, settings.policy.cameras, settings.policy.microphones]
+    .flatMap(rules => Object.keys(rules ?? {}))));
   const browse = t("settings.browser.browse");
   const restricted = (site: string) => {
     const host = new URL(site).hostname;
@@ -85,7 +100,7 @@ function WebsiteRules({ settings, busy, save, error }: {
       if (!/^https?:\/\/[^/?#@*\\\s%]+\/?$/i.test(draft.trim())) throw Error();
       origin = new URL(draft.trim()).origin;
     } catch { setInvalid(t("settings.browser.invalid")); return; }
-    if (origins[origin]) { setInvalid(t("settings.browser.duplicate")); return; }
+    if (sites.includes(origin)) { setInvalid(t("settings.browser.duplicate")); return; }
     if (await save({ origins: { ...origins, [origin]: rule } })) setOpen(false);
   }
   const columns = "grid grid-cols-[minmax(0,1fr)_minmax(7rem,9rem)_2rem] items-center gap-2 px-3 py-3";
@@ -102,12 +117,49 @@ function WebsiteRules({ settings, busy, save, error }: {
       <div className={columns}><span>{t("settings.browser.default")}</span>
         <RuleSelect label={browse} busy={busy} value={default_access} change={v => void save({ default_access: v })} />
       </div>
-      {Object.entries(origins).map(([site, access]) => <div key={site} className={columns}>
+      <div className={columns}><span>{t("settings.browser.defaultDownload")}</span>
+        <RuleSelect label={t("settings.browser.defaultDownload")} busy={busy} value={settings.policy.default_download ?? "ask"} change={v => void save({ default_download: v })} />
+      </div>
+      {sites.map(site => <div key={site} className={columns}>
         <div className="break-all">{site}{restricted(site) && <p className="text-xs text-text-secondary">{t("settings.browser.restricted")}</p>}</div>
-        <RuleSelect label={site} value={access} busy={busy} change={v => void save({ origins: { ...origins, [site]: v } })} />
+        <RuleSelect label={site} value={origins[site] ?? default_access} busy={busy} change={v => void save({ origins: { ...origins, [site]: v } })}
+          reset={origins[site] ? () => {
+            const updated = { ...origins };
+            delete updated[site];
+            void save({ origins: updated });
+          } : undefined} />
         <Button variant="ghost" size="sm" disabled={busy} title={t("settings.browser.remove")}
           aria-label={t("settings.browser.remove") + " " + site}
-          onClick={() => { const updated = { ...origins }; delete updated[site]; void save({ origins: updated }); }}><Trash2 size={15} /></Button>
+          onClick={() => {
+            const patch = Object.fromEntries((["origins","downloads","cameras","microphones"] as const).map(key => {
+              const updated = { ...settings.policy[key] }; delete updated[site]; return [key, updated];
+            }));
+            void save(patch);
+          }}><Trash2 size={15} /></Button>
+        <details className="col-span-3">
+          <summary className="cursor-pointer text-xs text-text-secondary">{t("settings.browser.morePermissions")}</summary>
+          {(["downloads","cameras","microphones"] as const).map(key => {
+            if (key !== "downloads" && !devices) return null;
+            const rules = settings.policy[key] ?? {};
+            const fallback = key === "downloads" ? settings.policy.default_download : "ask";
+            const title = t(`settings.browser.${key === "downloads" ? "downloadPermission" : key}`);
+            const status = key === "downloads" ? null : devices?.[key];
+            return <div key={key}>
+              <SettingsRow label={title}>
+                <RuleSelect label={title + " " + site} value={rules[site] ?? fallback ?? "ask"}
+                  reset={rules[site] ? () => {
+                    const updated = { ...rules };
+                    delete updated[site];
+                    void save({ [key]: updated });
+                  } : undefined}
+                  busy={busy} change={v => void save({[key]:{...rules,[site]:v}})} />
+              </SettingsRow>
+              {status && status !== "allowed" && <p className="pb-2 text-xs text-text-secondary">
+                {t(status === "denied" ? "settings.browser.noDevice" : "settings.browser.deviceUnknown")}
+              </p>}
+            </div>;
+          })}
+        </details>
       </div>)}
     </div>
     <Dialog open={open} onOpenChange={setOpen}>
@@ -209,6 +261,9 @@ export function BrowserSettings() {
           </SettingsRow>
         </div>
       </section>
+      {policy.downloads && <BrowserData policy={policy} busy={busy} save={savePolicy}
+        historyAccess={<RuleSelect label={t("settings.browser.historyAccess")} value={policy.history_access}
+          busy={busy} change={history_access => void savePolicy({ history_access })} />} />}
       <WebsiteRules settings={settings} busy={busy} error={error} save={savePolicy} />
       <h2 className="mb-3 text-sm font-semibold">{t("settings.browser.limits")}</h2>
       <div className="divide-y divide-border-theme border-t border-border-theme">

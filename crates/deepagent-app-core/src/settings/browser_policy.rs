@@ -19,7 +19,7 @@ pub enum LinkTarget {
     System,
 }
 
-fn show_full_url() -> bool {
+fn enabled_by_default() -> bool {
     true
 }
 
@@ -27,14 +27,27 @@ fn show_full_url() -> bool {
 #[serde(deny_unknown_fields)]
 pub struct BrowserPolicy {
     #[serde(default)]
+    pub downloads: BTreeMap<String, BrowserAccessRule>,
+    #[serde(default)]
+    pub cameras: BTreeMap<String, BrowserAccessRule>,
+    #[serde(default)]
+    pub microphones: BTreeMap<String, BrowserAccessRule>,
+    #[serde(default)]
+    pub default_download: BrowserAccessRule,
+    #[serde(default)]
+    pub download_dir: Option<std::path::PathBuf>,
+    #[serde(default = "enabled_by_default")]
+    pub ask_destination: bool,
+    #[serde(default)]
+    pub selection_only: bool,
+    #[serde(default)]
     pub web_links: LinkTarget,
     #[serde(default)]
     pub local_links: LinkTarget,
-    #[serde(default = "show_full_url")]
+    #[serde(default = "enabled_by_default")]
     pub show_full_url: bool,
     pub revision: u64,
     pub ai_enabled: bool,
-    // Reserved for history reads. No history tool is exposed by this version.
     #[serde(default)]
     pub history_access: BrowserAccessRule,
     pub default_access: BrowserAccessRule,
@@ -58,6 +71,13 @@ impl From<&AppSettings> for BrowserPreferences {
             .clone()
             .unwrap_or_else(|| BrowserPolicy {
                 revision: 0,
+                downloads: BTreeMap::new(),
+                cameras: BTreeMap::new(),
+                microphones: BTreeMap::new(),
+                default_download: BrowserAccessRule::Ask,
+                download_dir: None,
+                ask_destination: true,
+                selection_only: false,
                 web_links: LinkTarget::Builtin,
                 local_links: LinkTarget::Builtin,
                 show_full_url: true,
@@ -91,14 +111,27 @@ impl BrowserPreferences {
             .checked_add(1)
             .ok_or_else(|| CoreError::invalid("browser_settings_conflict"))?;
         self.policy.manual_enabled = self.browser.enabled;
-        let mut normalized = BTreeMap::new();
-        for (origin, rule) in self.policy.origins {
-            let key = normalize_origin(&origin)?;
-            if normalized.insert(key, rule).is_some() {
-                return Err(CoreError::invalid("browser_duplicate_origin"));
+        for rules in [
+            &mut self.policy.origins,
+            &mut self.policy.downloads,
+            &mut self.policy.cameras,
+            &mut self.policy.microphones,
+        ] {
+            for (origin, rule) in std::mem::take(rules) {
+                let key = normalize_origin(&origin)?;
+                if rules.insert(key, rule).is_some() {
+                    return Err(CoreError::invalid("browser_duplicate_origin"));
+                }
             }
         }
-        self.policy.origins = normalized;
+        if self
+            .policy
+            .download_dir
+            .as_ref()
+            .is_some_and(|dir| !dir.is_absolute())
+        {
+            return Err(CoreError::invalid("browser_invalid_directory"));
+        }
         if !self.policy.ai_enabled
             || self.policy.default_access != BrowserAccessRule::Allow
             || self
@@ -189,6 +222,11 @@ mod tests {
         assert_eq!(p.policy.web_links, LinkTarget::Builtin);
         assert_eq!(p.policy.local_links, LinkTarget::Builtin);
         assert!(p.policy.show_full_url);
+        assert!(p.policy.ask_destination && !p.policy.selection_only);
+        assert_eq!(p.policy.default_download, Ask);
+        assert_eq!(p.policy.download_dir, None);
+        assert!(p.policy.downloads.is_empty());
+        assert!(p.policy.cameras.is_empty() && p.policy.microphones.is_empty());
         p.policy.local_links = LinkTarget::System;
         p.policy.show_full_url = false;
         p.store(&mut s).unwrap();
@@ -198,6 +236,29 @@ mod tests {
         assert_eq!(policy.web_links, LinkTarget::Builtin);
         assert!(!policy.show_full_url && !policy.ai_enabled);
         assert_eq!(policy.default_access, Block);
+    }
+
+    #[test]
+    fn browser_policy_keeps_device_and_download_rules_independent() {
+        let mut settings = AppSettings::default();
+        let mut p = BrowserPreferences::from(&settings);
+        let origin = "https://example.org";
+        p.policy
+            .downloads
+            .insert("https://Example.org:443/".into(), Block);
+        p.policy.cameras.insert(origin.into(), Ask);
+        p.policy.microphones.insert(origin.into(), Allow);
+        p.policy.download_dir = Some("relative/path".into());
+        assert!(p.clone().store(&mut settings).is_err());
+        p.policy.download_dir = Some(std::env::temp_dir());
+        p.policy.selection_only = true;
+        p.store(&mut settings).unwrap();
+        let saved = BrowserPreferences::from(&settings).policy;
+        assert_eq!(saved.downloads[origin], Block);
+        assert_eq!(saved.cameras[origin], Ask);
+        assert_eq!(saved.microphones[origin], Allow);
+        assert!(saved.origins.is_empty() && saved.selection_only);
+        assert_eq!(saved.download_dir, Some(std::env::temp_dir()));
     }
 
     #[test]

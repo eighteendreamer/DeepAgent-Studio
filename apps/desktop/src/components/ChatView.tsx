@@ -1075,7 +1075,7 @@ export function ChatView({
   }, [activeProjectPath]);
 
   const [externalLink, setExternalLink] = useState<string | null>(null);
-  const openMessageTarget = useCallback(async (value: string) => {
+  const openMessageTarget = useCallback(async (value: string, fromHistory = false) => {
     const target = resolveMessageTarget(value, activeProjectPath);
     if (!target) {
       toast.error("无法解析链接，请确认文件路径及当前项目目录");
@@ -1090,7 +1090,7 @@ export function ChatView({
       try {
         const route = browserLinkTarget(target.url, window.location.origin, await getBrowserSettings());
         if (route === "invalid") return toast.error(t("settings.browser.invalidLink"));
-        if (route === "system") return await openExternalUrl(target.url);
+        if (route === "system" && !fromHistory) return await openExternalUrl(target.url);
         if (route === "confirm" || !await ensureBrowserPlugin(false)) {
           setExternalLink(target.url);
           return;
@@ -1109,6 +1109,14 @@ export function ChatView({
     setActiveSidebarTabId(id);
     setIsRightSidebarOpen(true);
   }, [activeProjectPath, envMode, selectedConnection, sessionId, t, ensureBrowserPlugin]);
+
+  useEffect(() => {
+    const saved = sessionStorage.getItem("workspace-browser-reopen");
+    if (!saved) return;
+    sessionStorage.removeItem("workspace-browser-reopen");
+    const request = JSON.parse(saved);
+    if (sessionId && request.sessionId === sessionId) void openMessageTarget(request.url, true);
+  }, [sessionId, openMessageTarget]);
 
   const handleResend = useCallback(
     (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => {

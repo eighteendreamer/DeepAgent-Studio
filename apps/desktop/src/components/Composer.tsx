@@ -1237,6 +1237,18 @@ export function Composer({
     }
   };
 
+  useEffect(() => {
+    const attach = (event: Event) => {
+      const { sessionId, file, note } = (event as CustomEvent<{sessionId:string;file:File;note:string}>).detail;
+      if (!submissionScope || sessionId !== submissionScope || queueEdit || !(file instanceof File)) return;
+      event.preventDefault();
+      void addFiles([file], "paste");
+      if(note?.trim()) onChange([value,note.trim()].filter(Boolean).join("\n"));
+    };
+    window.addEventListener("deepagent:annotation", attach);
+    return () => window.removeEventListener("deepagent:annotation", attach);
+  });
+
   const onPaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const text = event.clipboardData.getData("text/plain");
     const clipboardFiles = Array.from(event.clipboardData.files);

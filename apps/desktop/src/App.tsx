@@ -998,6 +998,18 @@ export function App() {
     });
   }, [activeId, view]);
 
+  useEffect(() => {
+    const reopen = (event: Event) => {
+      const url = (event as CustomEvent<string>).detail;
+      if (view !== "settings" || !/^https?:\/\//i.test(url)) return;
+      if (!activeId) { message.error(t("settings.browser.noSession")); return; }
+      sessionStorage.setItem("workspace-browser-reopen", JSON.stringify({sessionId:activeId, url}));
+      navigateTo(activeId, "chat");
+    };
+    window.addEventListener("deepagent:reopen-browser", reopen);
+    return () => window.removeEventListener("deepagent:reopen-browser", reopen);
+  }, [activeId,navigateTo,view,t]);
+
   const goBack = useCallback(() => {
     navigationIntentRef.current++;
     pendingNewChatSectionRef.current = null;

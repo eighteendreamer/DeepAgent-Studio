@@ -157,7 +157,7 @@ test('file preview controls can render in the existing header instead of taking 
 });
 
 test('message clicks select an internal tab, reuse it, and never resolve SSH paths on the host', async () => {
-  const { resolveMessageTarget } = load('src/components/messageTargets.ts');
+  const { resolveMessageTarget, browserLinkTarget } = load('src/components/messageTargets.ts');
   const source = fs.readFileSync(path.join(root, 'src/components/ChatView.tsx'), 'utf8');
   const ast = ts.createSourceFile('ChatView.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   let initializer;
@@ -167,7 +167,12 @@ test('message clicks select an internal tab, reuse it, and never resolve SSH pat
   }
   visit(ast); assert.ok(initializer);
   let tabs = [], active, visible = false; const errors = [];
+  const policy = { web_links: 'builtin' };
+  const external = [], confirmations = [];
   const context = {
+    browserLinkTarget, window: { location: { origin: 'http://localhost:1420' } },
+    getBrowserSettings: async () => ({ enabled: true, policy }),
+    openExternalUrl: async url => external.push(url), setExternalLink: url => confirmations.push(url),
     resolveMessageTarget, useCallback: fn => fn, activeProjectPath: 'D:/code/cs-test', envMode: 'local', selectedConnection: null, sessionId: 's', t: text => text,
     toast: { error: text => errors.push(text) },
     ensureBrowserPlugin: async () => true,
@@ -179,8 +184,15 @@ test('message clicks select an internal tab, reuse it, and never resolve SSH pat
   assert.equal(tabs.length, 1); assert.equal(tabs[0].filePath, 'D:/code/cs-test/pelican-cycling.html');
   assert.equal(visible, true); assert.equal(active, tabs[0].id);
   await open('https://example.com'); assert.equal(tabs[1].type, 'browser'); assert.equal(tabs[1].url, 'https://example.com/');
+  policy.web_links = 'system';
+  await open('https://example.org');
+  await open('https://example.com', true);
+  assert.deepEqual(external, ['https://example.org/'], 'history stays in the built-in browser');
+  assert.equal(active, tabs[1].id);
+  policy.web_links = 'builtin';
   context.ensureBrowserPlugin = async () => false;
   await open('https://disabled.example.com'); assert.equal(tabs.length, 2, 'disabled Browser cannot be bypassed through a message link');
+  assert.deepEqual(confirmations, ['https://disabled.example.com/']);
   context.envMode = 'remote'; await open('/home/user/private.txt'); assert.equal(tabs.length, 2); assert.equal(errors.length, 1);
 });
 

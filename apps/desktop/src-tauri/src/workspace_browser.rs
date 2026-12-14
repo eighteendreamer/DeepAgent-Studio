@@ -20,6 +20,8 @@ use tokio_util::sync::CancellationToken;
 
 #[path = "workspace_browser_capture.rs"]
 mod capture;
+#[path = "workspace_browser_data.rs"]
+pub(crate) mod data;
 
 #[path = "workspace_browser_access.rs"]
 mod access;
@@ -46,6 +48,7 @@ impl Drop for NavigationGuard {
 }
 
 struct Tab {
+    document: u64,
     generation: u64,
     approvals: CancellationToken,
     ai_navigation: AiNavigation,
@@ -264,6 +267,7 @@ pub(crate) async fn set_browser_settings(
     settings: BrowserPreferences,
 ) -> Result<BrowserPreferences, String> {
     crate::desktop_preferences::require_desktop(&caller)?;
+    let previous = browser_preferences(&app)?.policy;
     let saved = app
         .state::<crate::AppState>()
         .settings
@@ -280,16 +284,37 @@ pub(crate) async fn set_browser_settings(
         })
         .collect();
     for view in ids.iter().filter_map(|id| app.get_webview(id)) {
+        if !saved.browser.enabled {
+            // Hiding a WebView alone leaves live media streams running.
+            browser
+                .tabs
+                .lock()
+                .map_err(|e| e.to_string())?
+                .remove(view.label());
+            view.close().map_err(|e| e.to_string())?;
+            continue;
+        }
+        if let Ok(url) = view.url() {
+            let origin = url.origin().ascii_serialization();
+            let revoked = [&previous.cameras, &previous.microphones]
+                .into_iter()
+                .zip([&saved.policy.cameras, &saved.policy.microphones])
+                .any(|(before, after)| {
+                    before.get(&origin) != after.get(&origin)
+                        && after.get(&origin) != Some(&BrowserAccessRule::Allow)
+                });
+            if revoked && check_navigation(&app, &saved.browser, &url).is_ok() {
+                view.reload().map_err(|e| e.to_string())?;
+            }
+        }
         // A just-blocked page must stop being available even if already loaded.
         if view
             .url()
             .is_ok_and(|url| check_navigation(&app, &saved.browser, &url).is_err())
         {
             view.hide().map_err(|e| e.to_string())?;
-            if saved.browser.enabled {
-                view.navigate(Url::parse("about:blank").expect("valid blank URL"))
-                    .map_err(|e| e.to_string())?;
-            }
+            view.navigate(Url::parse("about:blank").expect("valid blank URL"))
+                .map_err(|e| e.to_string())?;
         }
     }
     app.emit(SETTINGS_EVENT, ()).map_err(|e| e.to_string())?;
@@ -386,7 +411,10 @@ pub(crate) async fn browser_tab_open(
     let panel = Arc::downgrade(&browser.tabs);
     let ai_navigation = Arc::new(Mutex::new(None::<(String, u64)>));
     let navigation = ai_navigation.clone();
-    let builder = tauri::webview::WebviewBuilder::new(&id, WebviewUrl::External(target))
+    let blank = Url::parse("about:blank").unwrap();
+    let builder = tauri::webview::WebviewBuilder::new(&id, WebviewUrl::External(blank))
+        .data_directory(data::profile()?)
+        .on_download(data::download)
         .on_navigation(move |url| {
             match browser_preferences(&browser_app).and_then(|prefs| {
                 check_navigation(&browser_app, &prefs.browser, url)?;
@@ -412,12 +440,16 @@ pub(crate) async fn browser_tab_open(
         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
         .on_page_load(move |view, event| {
             if event.event() == tauri::webview::PageLoadEvent::Finished {
+                if is_page(event.url()) {
+                    data::visit(event.url());
+                }
                 report_page.send_replace(Some(Ok(event.url().clone())));
             }
             let visible = panel.upgrade().is_some_and(|tabs| {
                 tabs.lock().is_ok_and(|mut tabs| {
                     tabs.get_mut(view.label()).is_some_and(|tab| {
                         if event.event() == tauri::webview::PageLoadEvent::Started {
+                            tab.document += 1;
                             tab.invalidate_approvals();
                         }
                         tab.visible
@@ -439,13 +471,19 @@ pub(crate) async fn browser_tab_open(
             );
         });
     let window = caller.window();
-    tauri::async_runtime::spawn_blocking(move || window.add_child(builder, position, size))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?;
+    let child =
+        tauri::async_runtime::spawn_blocking(move || window.add_child(builder, position, size))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+    if let Err(error) = data::initialize(&child).await {
+        let _ = child.close();
+        return Err(error);
+    }
     browser.tabs.lock().map_err(|e| e.to_string())?.insert(
         id.clone(),
         Tab {
+            document: 0,
             generation: 0,
             approvals: CancellationToken::new(),
             ai_navigation,
@@ -457,6 +495,10 @@ pub(crate) async fn browser_tab_open(
     );
     let admission = (|| {
         let settings = browser_settings(caller.app_handle())?;
+        check_navigation(caller.app_handle(), &settings, &target)?;
+        if is_page(&target) {
+            child.navigate(target).map_err(|e| e.to_string())?;
+        }
         let view = caller
             .app_handle()
             .get_webview(&id)
@@ -647,6 +689,7 @@ pub(crate) fn browser_tab_close(
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 enum Action {
+    History { query: String },
     Navigate { url: String },
     Snapshot {},
     Click { target: String },
@@ -722,6 +765,31 @@ impl Tool for BrowserTool {
     ) -> deepagent_core::Result<Option<deepagent_tools::ToolApprovalConstraint>> {
         let view = self.view()?;
         let action: Action = serde_json::from_value(arguments.clone()).map_err(core_error)?;
+        if matches!(action, Action::History { .. }) {
+            let prefs = browser_preferences(&self.app).map_err(CoreError::invalid)?;
+            if prefs.policy.history_access == BrowserAccessRule::Block {
+                return Err(CoreError::invalid("Browser history access disabled"));
+            }
+            let tabs = self.browser.tabs.lock().map_err(core_error)?;
+            let tab = tabs
+                .get(&self.tab_id)
+                .ok_or_else(|| CoreError::invalid("Browser tab closed"))?;
+            return Ok(Some(deepagent_tools::ToolApprovalConstraint {
+                binding: json!([
+                    self.tab_id,
+                    self.session,
+                    self.revision,
+                    tab.generation,
+                    "history",
+                    arguments["query"]
+                ])
+                .to_string(),
+                prompt: (prefs.policy.history_access == BrowserAccessRule::Ask
+                    || prefs.browser.require_approval)
+                    .then(|| "Search browser history on permitted sites".into()),
+                revoked: tab.approvals.clone(),
+            }));
+        }
         let current = view.url().map_err(core_error)?;
         let target = match action {
             Action::Navigate { url } => page_url(&url).map_err(CoreError::invalid)?,
@@ -768,6 +836,11 @@ impl Tool for BrowserTool {
 
     fn descriptor(&self) -> ToolDescriptor {
         let mut actions = vec!["navigate", "snapshot", "click", "fill", "scroll"];
+        if browser_preferences(&self.app)
+            .is_ok_and(|p| p.policy.history_access != BrowserAccessRule::Block)
+        {
+            actions.push("history");
+        }
         if self.images {
             actions.push("screenshot");
         }
@@ -775,7 +848,7 @@ impl Tool for BrowserTool {
             name:WORKSPACE_BROWSER_TOOL.into(),
             description:"Control the active right sidebar browser tab, subject to system and browser permissions. Use navigate (url), snapshot (returns text and target references), click (target), fill (target and text), scroll (delta_y), or screenshot if available. Take a new snapshot after navigation or a stale reference. Do not use fill for passwords, OTPs or secrets; let the user enter them directly.".into(),
             parameters:json!({"type":"object","properties":{
-                "action":{"type":"string","enum":actions},"url":{"type":"string","maxLength":4096},"target":{"type":"string","maxLength":128},
+                "action":{"type":"string","enum":actions},"query":{"type":"string","minLength":1,"maxLength":128,"description":"For history only, search permitted page paths."},"url":{"type":"string","maxLength":4096},"target":{"type":"string","maxLength":128},
                 "text":{"type":"string","maxLength":2048},"delta_y":{"type":"integer","minimum":-4000,"maximum":4000}},
                 "required":["action"],"additionalProperties":false}),
             risk:RiskLevel::High,
@@ -817,6 +890,11 @@ impl BrowserTool {
             serde_json::from_value(arguments.clone()).map_err(CoreError::invalid)?;
         let view = self.view()?;
         let settings = browser_settings(&self.app).map_err(CoreError::invalid)?;
+        if let Action::History { query } = &action {
+            let result = data::history(&self.app, query).map_err(CoreError::invalid)?;
+            self.view()?;
+            return Ok(ToolOutput::success(result));
+        }
         if let Action::Navigate { url } = &action {
             let target = page_url(url).map_err(CoreError::invalid)?;
             check_navigation(&self.app, &settings, &target).map_err(CoreError::invalid)?;
@@ -860,7 +938,7 @@ impl BrowserTool {
             ));
         }
         let code = match action {
-            Action::Navigate { .. } => unreachable!(),
+            Action::Navigate { .. } | Action::History { .. } => unreachable!(),
             Action::Screenshot {} => {
                 let output = self.screenshot(&view, &url).await?;
                 if expected.revoked.is_cancelled() {
