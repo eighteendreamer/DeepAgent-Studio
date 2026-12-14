@@ -255,14 +255,11 @@ fn restore_position(
     Ok((offset_position(clamped, scale, -1.0), scale))
 }
 
-fn authorize(window: &tauri::WebviewWindow) -> Result<(), String> {
-    if window.label() == WINDOW_LABEL
-        || window.label() == "main"
-        || window.label().starts_with("session-")
-    {
+fn authorize(window: &tauri::Webview) -> Result<(), String> {
+    if window.label() == WINDOW_LABEL && window.window().label() == WINDOW_LABEL {
         Ok(())
     } else {
-        Err("此窗口不能管理桌宠".into())
+        crate::desktop_preferences::require_desktop(window)
     }
 }
 
@@ -274,7 +271,7 @@ fn pet_window(window: &tauri::WebviewWindow) -> Result<(), String> {
     }
 }
 
-fn authorize_creation(window: &tauri::WebviewWindow) -> Result<(), String> {
+fn authorize_creation(window: &tauri::Webview) -> Result<(), String> {
     if window.label() == WINDOW_LABEL {
         return Err("桌宠窗口不能制作角色".into());
     }
@@ -284,7 +281,7 @@ fn authorize_creation(window: &tauri::WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 pub async fn pet_install_custom(
     app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
+    window: tauri::Webview,
     id: String,
 ) -> Result<String, String> {
     authorize_creation(&window)?;
@@ -304,7 +301,7 @@ pub async fn pet_install_custom(
 #[tauri::command]
 pub async fn pet_discard_preview(
     app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
+    window: tauri::Webview,
     id: String,
 ) -> Result<(), String> {
     authorize_creation(&window)?;
@@ -321,7 +318,7 @@ pub async fn pet_discard_preview(
 #[tauri::command]
 pub async fn pet_get_state(
     app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
+    window: tauri::Webview,
 ) -> Result<PetSnapshot, String> {
     authorize(&window)?;
     tauri::async_runtime::spawn_blocking(move || app.state::<PetManager>().snapshot(&app))
@@ -332,7 +329,7 @@ pub async fn pet_get_state(
 #[tauri::command]
 pub async fn pet_get_preferences(
     app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
+    window: tauri::Webview,
 ) -> Result<Preferences, String> {
     authorize(&window)?;
     crate::run_blocking(move || app.state::<PetManager>().preferences()).await
@@ -341,7 +338,7 @@ pub async fn pet_get_preferences(
 #[tauri::command]
 pub async fn pet_update_preferences(
     app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
+    window: tauri::Webview,
     patch: PreferencesPatch,
 ) -> Result<Preferences, String> {
     authorize(&window)?;
@@ -540,7 +537,7 @@ fn roam_tick(window: &tauri::WebviewWindow, started: Instant) -> bool {
 #[tauri::command]
 pub async fn pet_reset_position(
     app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
+    window: tauri::Webview,
 ) -> Result<(), String> {
     authorize(&window)?;
     crate::run_blocking(move || {

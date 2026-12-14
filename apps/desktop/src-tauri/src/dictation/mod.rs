@@ -130,7 +130,7 @@ fn register_new(app: &tauri::AppHandle, old: &[Shortcut], next: &[Shortcut]) -> 
 
 #[tauri::command]
 pub fn dictation_snapshot(
-    window: tauri::WebviewWindow,
+    window: tauri::Webview,
     state: State<'_, Arc<Dictation>>,
 ) -> Result<DictationSnapshot, String> {
     crate::desktop_preferences::require_desktop(&window)?;
@@ -139,7 +139,7 @@ pub fn dictation_snapshot(
 
 #[tauri::command]
 pub fn dictation_save(
-    window: tauri::WebviewWindow,
+    window: tauri::Webview,
     app: tauri::AppHandle,
     state: State<'_, Arc<Dictation>>,
     settings: DictationSettings,
@@ -181,7 +181,7 @@ pub fn dictation_save(
 
 #[tauri::command]
 pub fn dictation_shortcut_capture(
-    window: tauri::WebviewWindow,
+    window: tauri::Webview,
     state: State<'_, Arc<Dictation>>,
     capturing: bool,
 ) -> Result<(), String> {
@@ -196,7 +196,7 @@ pub fn dictation_shortcut_capture(
 
 #[tauri::command]
 pub fn dictation_clear_history(
-    window: tauri::WebviewWindow,
+    window: tauri::Webview,
     state: State<'_, Arc<Dictation>>,
 ) -> Result<(), String> {
     crate::desktop_preferences::require_desktop(&window)?;

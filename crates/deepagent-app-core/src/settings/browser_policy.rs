@@ -1,0 +1,223 @@
+use super::{AppSettings, BrowserSettings, CoreError, Result, SettingsService};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserAccessRule {
+    #[default]
+    Ask,
+    Allow,
+    Block,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserPolicy {
+    pub revision: u64,
+    pub ai_enabled: bool,
+    // Reserved for history reads. No history tool is exposed by this version.
+    #[serde(default)]
+    pub history_access: BrowserAccessRule,
+    pub default_access: BrowserAccessRule,
+    pub origins: BTreeMap<String, BrowserAccessRule>,
+    // Older hosts cannot enforce origin rules. Keep their master switch off.
+    pub manual_enabled: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct BrowserPreferences {
+    #[serde(flatten)]
+    pub browser: BrowserSettings,
+    pub policy: BrowserPolicy,
+}
+
+impl From<&AppSettings> for BrowserPreferences {
+    fn from(s: &AppSettings) -> Self {
+        let mut browser = s.browser.clone();
+        let policy = s
+            .browser_policy_v1
+            .clone()
+            .unwrap_or_else(|| BrowserPolicy {
+                revision: 0,
+                ai_enabled: browser.enabled,
+                history_access: BrowserAccessRule::Ask,
+                // No extra site prompt on migration. Existing approval rules still apply.
+                default_access: BrowserAccessRule::Allow,
+                origins: BTreeMap::new(),
+                manual_enabled: browser.enabled,
+            });
+        browser.enabled = policy.manual_enabled;
+        Self { browser, policy }
+    }
+}
+
+impl BrowserPreferences {
+    pub(super) fn store(mut self, settings: &mut AppSettings) -> Result<()> {
+        if self.policy.revision
+            != settings
+                .browser_policy_v1
+                .as_ref()
+                .map_or(0, |p| p.revision)
+        {
+            return Err(CoreError::invalid("browser_settings_conflict"));
+        }
+        BrowserSettings::normalize_domains(&mut self.browser.allowed_domains)?;
+        BrowserSettings::normalize_domains(&mut self.browser.blocked_domains)?;
+        self.policy.revision = self
+            .policy
+            .revision
+            .checked_add(1)
+            .ok_or_else(|| CoreError::invalid("browser_settings_conflict"))?;
+        self.policy.manual_enabled = self.browser.enabled;
+        let mut normalized = BTreeMap::new();
+        for (origin, rule) in self.policy.origins {
+            let key = normalize_origin(&origin)?;
+            if normalized.insert(key, rule).is_some() {
+                return Err(CoreError::invalid("browser_duplicate_origin"));
+            }
+        }
+        self.policy.origins = normalized;
+        if !self.policy.ai_enabled
+            || self.policy.default_access != BrowserAccessRule::Allow
+            || self
+                .policy
+                .origins
+                .values()
+                .any(|r| *r != BrowserAccessRule::Allow)
+        {
+            self.browser.enabled = false;
+        }
+        settings.browser = self.browser;
+        settings.browser_policy_v1 = Some(self.policy);
+        Ok(())
+    }
+}
+
+fn normalize_origin(raw: &str) -> Result<String> {
+    let invalid = || CoreError::invalid("browser_invalid_origin");
+    let raw = raw.trim();
+    let (_, authority) = raw.split_once("://").ok_or_else(invalid)?;
+    let authority = authority.strip_suffix('/').unwrap_or(authority);
+    if authority.is_empty()
+        || authority.contains(['/', '\\', '@', '*', '?', '#', '%'])
+        || authority.chars().any(char::is_whitespace)
+        || authority.ends_with(':')
+    {
+        return Err(invalid());
+    }
+    let url = reqwest::Url::parse(raw).map_err(|_| invalid())?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none_or(|host| {
+            host.ends_with('.')
+                || host.starts_with('.')
+                || host.contains("..")
+                || matches!(
+                    host,
+                    "tauri.localhost" | "asset.localhost" | "ipc.localhost"
+                )
+        })
+    {
+        return Err(invalid());
+    }
+    Ok(url.origin().ascii_serialization())
+}
+
+impl BrowserPolicy {
+    pub fn access(&self, origin: &str) -> BrowserAccessRule {
+        // Reject ambiguous host spellings instead of falling back to a looser default.
+        if !normalize_origin(origin).is_ok_and(|key| key == origin) {
+            return BrowserAccessRule::Block;
+        }
+        self.origins
+            .get(origin)
+            .copied()
+            .unwrap_or(self.default_access)
+    }
+}
+
+impl SettingsService {
+    pub fn browser_preferences(&self) -> Result<BrowserPreferences> {
+        Ok(BrowserPreferences::from(
+            &self.load_current_settings()?.unwrap_or_default(),
+        ))
+    }
+
+    pub fn set_browser_preferences(&self, value: BrowserPreferences) -> Result<BrowserPreferences> {
+        let saved = self.update_settings(|settings| value.clone().store(settings))?;
+        Ok(BrowserPreferences::from(&saved))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use BrowserAccessRule::*;
+
+    #[test]
+    fn browser_policy_migrates_without_granting_and_rejects_stale_writes() {
+        let mut s: AppSettings = serde_json::from_value(serde_json::json!({
+            "browser":{"enabled":false,"screenshots_enabled":false,"require_approval":true,
+                "allowed_domains":["example.org"],"blocked_domains":["private.example.org"]}
+        }))
+        .unwrap();
+        let mut p = BrowserPreferences::from(&s);
+        assert!(!p.browser.enabled && !p.policy.ai_enabled && p.policy.origins.is_empty());
+        let old = p.clone();
+        assert_eq!(p.policy.history_access, Ask);
+        assert_eq!(p, BrowserPreferences::from(&s));
+        p.policy.history_access = Block;
+        p.browser.enabled = true;
+        p.store(&mut s).unwrap();
+        assert!(old.store(&mut s).is_err());
+        assert!(!s.browser.enabled);
+        let saved = BrowserPreferences::from(&s);
+        assert_eq!(saved.policy.history_access, Block);
+        assert!(saved.browser.enabled && !saved.policy.ai_enabled);
+        assert!(saved.browser.require_approval && !saved.browser.screenshots_enabled);
+        assert_eq!(saved.browser.allowed_domains, ["example.org"]);
+        assert_eq!(saved.browser.blocked_domains, ["private.example.org"]);
+    }
+
+    #[test]
+    fn browser_policy_exact_origins_and_removal() {
+        let mut s = AppSettings::default();
+        let mut p = BrowserPreferences::from(&s);
+        assert_eq!(p.policy.access("https://example.org."), Block);
+        p.policy.default_access = Block;
+        p.policy
+            .origins
+            .insert("https://Example.org:443/".into(), Ask);
+        p.store(&mut s).unwrap();
+        let mut p = BrowserPreferences::from(&s);
+        assert_eq!(p.policy.access("https://example.org"), Ask);
+        for site in [
+            "https://example.org:444",
+            "http://example.org",
+            "https://www.example.org",
+        ] {
+            assert_eq!(p.policy.access(site), Block);
+        }
+        p.policy.origins.insert("https://EXAMPLE.org".into(), Allow);
+        assert!(p.clone().store(&mut s).is_err());
+        p.policy.origins.clear();
+        p.store(&mut s).unwrap();
+        assert_eq!(
+            BrowserPreferences::from(&s)
+                .policy
+                .access("https://example.org"),
+            Block
+        );
+        for site in [
+            "https://*.org",
+            "https://x/?q",
+            "file:///",
+            "https://a@b",
+            "https://example.org/a/..",
+            "https://tauri.localhost",
+            "https://x#f",
+        ] {
+            assert!(normalize_origin(site).is_err(), "{site}");
+        }
+    }
+}

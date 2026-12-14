@@ -23,6 +23,7 @@ vm.runInNewContext(code, {
     }) };
     if (name === "./ui/Panel") return { Panel: "section" };
     if (name === "./shadcn/button") return { Button: "button" };
+    if (name === "./shadcn/dialog") return new Proxy({}, { get: (_, key) => String(key) });
     if (name === "./shadcn/dropdown-menu") return {
       DropdownMenu: "menu-root", DropdownMenuTrigger: "menu-trigger",
       DropdownMenuContent: "menu", DropdownMenuItem: "menuitem",

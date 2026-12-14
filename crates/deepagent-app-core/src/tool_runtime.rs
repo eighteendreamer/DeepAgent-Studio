@@ -623,6 +623,14 @@ impl PluginToolAccessGuard {
 
 #[async_trait]
 impl Tool for PluginToolAccessGuard {
+    fn approval_constraint(
+        &self,
+        arguments: &serde_json::Value,
+    ) -> Result<Option<deepagent_tools::ToolApprovalConstraint>> {
+        self.ensure_enabled()?;
+        self.inner.approval_constraint(arguments)
+    }
+
     fn descriptor(&self) -> ToolDescriptor {
         self.inner.descriptor()
     }

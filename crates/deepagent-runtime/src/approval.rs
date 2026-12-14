@@ -63,6 +63,11 @@ pub trait ApprovalGate: Send + Sync {
     /// Await a decision for `request`. Must eventually resolve (a gate that
     /// never resolves would hang the run).
     async fn request(&self, request: ApprovalRequest) -> ApprovalDecision;
+
+    /// Automatic gates cannot fulfill a requirement for explicit human consent.
+    async fn request_explicit(&self, _request: ApprovalRequest) -> ApprovalDecision {
+        ApprovalDecision::Deny
+    }
 }
 
 /// A gate that approves everything (used for the "auto review" / "full access"

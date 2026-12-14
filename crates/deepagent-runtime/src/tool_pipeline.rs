@@ -42,6 +42,7 @@ pub enum ToolPipelineStage {
 
 #[derive(Debug, Clone)]
 pub struct PreparedToolInvocation {
+    approval_binding: Option<String>,
     pub call_id: String,
     pub name: String,
     pub arguments: serde_json::Value,
@@ -663,7 +664,7 @@ impl<'a> ToolExecutionPipeline<'a> {
                 false,
             )?));
         }
-        let mut approval_granted = false;
+        let mut hook_prompt = None;
         match before {
             HookOutcome::Continue | HookOutcome::AsyncPending { .. } => {}
             HookOutcome::Modify { updated_input, .. } => {
@@ -694,13 +695,7 @@ impl<'a> ToolExecutionPipeline<'a> {
                 )?));
             }
             HookOutcome::Ask { reason, .. } => {
-                if let Some(blocked) = self
-                    .request_approval(&call_id, &name, &invocation.arguments, reason, "hook")
-                    .await?
-                {
-                    return Ok(ToolPreparation::blocked(blocked));
-                }
-                approval_granted = true;
+                hook_prompt = Some(reason);
             }
         }
 
@@ -719,10 +714,42 @@ impl<'a> ToolExecutionPipeline<'a> {
                 )?));
             }
         };
-        if spec.descriptor.risk.requires_approval() && !approval_granted {
-            let reason = format!("high-risk tool '{name}' requires approval");
+        let constraint = match spec.tool.approval_constraint(&invocation.arguments) {
+            Ok(value) => value,
+            Err(error) => {
+                return Ok(ToolPreparation::blocked(self.blocked(
+                    call_id,
+                    name,
+                    invocation.arguments,
+                    error.to_string(),
+                    "permission_denied",
+                    ToolPipelineStage::Permission,
+                    false,
+                )?))
+            }
+        };
+        let explicit = constraint.as_ref().and_then(|c| c.prompt.as_ref());
+        if spec.descriptor.risk.requires_approval() || hook_prompt.is_some() || explicit.is_some() {
+            let risk = if hook_prompt.is_some() {
+                "hook"
+            } else {
+                "high"
+            };
+            let reason = match (hook_prompt, explicit) {
+                (Some(hook), Some(prompt)) => format!("{hook} · {prompt}"),
+                (Some(hook), None) => hook,
+                (None, Some(prompt)) => prompt.clone(),
+                (None, None) => format!("high-risk tool '{name}' requires approval"),
+            };
             if let Some(blocked) = self
-                .request_approval(&call_id, &name, &invocation.arguments, reason, "high")
+                .request_approval(
+                    &call_id,
+                    &name,
+                    &invocation.arguments,
+                    reason,
+                    risk,
+                    constraint.as_ref(),
+                )
                 .await?
             {
                 return Ok(ToolPreparation::blocked(blocked));
@@ -742,6 +769,7 @@ impl<'a> ToolExecutionPipeline<'a> {
         }
 
         Ok(ToolPreparation::Ready(Box::new(PreparedToolInvocation {
+            approval_binding: constraint.map(|c| c.binding),
             call_id,
             name,
             arguments: invocation.arguments,
@@ -755,7 +783,9 @@ impl<'a> ToolExecutionPipeline<'a> {
         arguments: &serde_json::Value,
         reason: String,
         risk: &str,
+        constraint: Option<&deepagent_tools::ToolApprovalConstraint>,
     ) -> Result<Option<ToolPipelineResult>> {
+        let explicit = constraint.is_some_and(|c| c.prompt.is_some());
         let permission_hook = self
             .fire(
                 HookPoint::PermissionRequest,
@@ -781,7 +811,7 @@ impl<'a> ToolExecutionPipeline<'a> {
                 false,
             )?));
         }
-        if self.auto_approve {
+        if self.auto_approve && !explicit {
             return Ok(None);
         }
         self.events.emit(RuntimeEvent::ToolBlocked {
@@ -796,14 +826,41 @@ impl<'a> ToolExecutionPipeline<'a> {
             .transpose()?
             .unwrap_or_else(|| call_id.to_string());
         let cancellation_wait = self.execution_context();
+        let request = ApprovalRequest {
+            call_id: approval_id.clone(),
+            tool: name.to_string(),
+            reason: reason.clone(),
+            risk: risk.to_string(),
+            arguments: arguments.clone(),
+        };
+        let response = if explicit {
+            self.approvals.request_explicit(request)
+        } else {
+            self.approvals.request(request)
+        };
+        let revoked = async {
+            match constraint {
+                Some(c) => c.revoked.cancelled().await,
+                None => std::future::pending::<()>().await,
+            }
+        };
         let decision = tokio::select! {
-            decision = self.approvals.request(ApprovalRequest {
-                call_id: approval_id.clone(),
-                tool: name.to_string(),
-                reason: reason.clone(),
-                risk: risk.to_string(),
-                arguments: arguments.clone(),
-            }) => decision,
+            biased;
+            _ = revoked => {
+                if let Some(persistence) = self.action_persistence.as_ref() {
+                    persistence.deny(&approval_id)?;
+                }
+                return Ok(Some(self.blocked(
+                    call_id.to_string(),
+                    name.to_string(),
+                    arguments.clone(),
+                    "Tool approval revoked because permissions or target changed".to_string(),
+                    "approval_revoked",
+                    ToolPipelineStage::Permission,
+                    false,
+                )?));
+            }
+            decision = response => decision,
             _ = cancellation_wait.cancelled() => {
                 return Ok(Some(self.blocked(
                     call_id.to_string(),
@@ -932,7 +989,9 @@ impl<'a> ToolExecutionPipeline<'a> {
             prepared.arguments.clone(),
             &self.permissions,
             true,
-            self.execution_context().with_timeout(self.timeout),
+            self.execution_context()
+                .with_timeout(self.timeout)
+                .with_approval_binding(prepared.approval_binding.clone()),
         );
         let result = if enforce_budget {
             match tokio::time::timeout(self.timeout, invocation).await {
@@ -2506,6 +2565,7 @@ mod tests {
         let error = pipeline
             .complete_prepared(
                 PreparedToolInvocation {
+                    approval_binding: None,
                     call_id: "call-high".into(),
                     name: "counting".into(),
                     arguments: serde_json::json!({"value": "not-allowed"}),

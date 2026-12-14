@@ -49,6 +49,21 @@ test('pin actions update immediately, serialize per session, and roll back faile
   assert.equal(sessions[0].pinned,true);assert.equal(sessions[1].pinned,false);
 });
 
+test('browser policy changes in another window supersede both pending and cached reads',async()=>{
+  const {createQueryDispatcher}=loadTypeScript('../src/queryDispatcher.ts');
+  const replies=[];
+  const invoke=createQueryDispatcher(()=>new Promise(resolve=>replies.push(resolve)));
+  const previous=invoke('get_browser_settings');
+  const current=invoke('get_browser_settings');
+  assert.equal(replies.length,2);
+  replies[1]({revision:8}); replies[0]({revision:7});
+  await Promise.all([previous,current]);
+  const latest=invoke('get_browser_settings');
+  assert.equal(replies.length,3);
+  replies[2]({revision:9});
+  assert.equal((await latest).revision,9);
+});
+
 test('plan decisions and current session state always read authoritative data',async()=>{
   const {createQueryDispatcher}=loadTypeScript('../src/queryDispatcher.ts');let calls=0;
   const invoke=createQueryDispatcher(async()=>++calls);

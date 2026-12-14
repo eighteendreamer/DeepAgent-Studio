@@ -449,7 +449,16 @@ export async function getSettings(): Promise<SettingsView | null> {
   return null;
 }
 
+export type BrowserAccessRule = "ask" | "allow" | "block";
 export type WorkspaceBrowserSettings = {
+  policy: {
+    revision: number;
+    manual_enabled: boolean;
+    ai_enabled: boolean;
+    history_access: BrowserAccessRule;
+    default_access: BrowserAccessRule;
+    origins: Record<string, BrowserAccessRule>;
+  };
   enabled: boolean;
   screenshots_enabled: boolean;
   require_approval: boolean;
@@ -460,6 +469,7 @@ export type WorkspaceBrowserSettings = {
 export const BROWSER_SETTINGS_CHANGED_EVENT = "workspace-browser://settings-changed";
 export const BROWSER_ACCESS_CHANGED_EVENT = "workspace-browser://access-changed";
 let previewBrowserSettings: WorkspaceBrowserSettings = {
+  policy: { revision: 0, manual_enabled: true, ai_enabled: true, history_access: "ask", default_access: "allow", origins: {} },
   enabled: true,
   screenshots_enabled: true,
   require_approval: false,
@@ -475,8 +485,9 @@ export async function getBrowserSettings(): Promise<WorkspaceBrowserSettings> {
 export async function setBrowserSettings(settings: WorkspaceBrowserSettings): Promise<WorkspaceBrowserSettings> {
   const invoke = getInvoke();
   if (invoke) return invoke("set_browser_settings", { settings });
-  previewBrowserSettings = settings;
-  return settings;
+  if (settings.policy.revision !== previewBrowserSettings.policy.revision) throw new Error("browser_settings_conflict");
+  previewBrowserSettings = { ...settings, policy: { ...settings.policy, manual_enabled: settings.enabled, revision: settings.policy.revision + 1 } };
+  return previewBrowserSettings;
 }
 
 /** Call the model for a one-shot remote assistant response. */

@@ -25,8 +25,11 @@ pub fn write<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     Ok(())
 }
 
-pub fn require_desktop(window: &tauri::WebviewWindow) -> Result<(), String> {
-    if window.label() == "main" || window.label().starts_with("session-") {
+// A window with a browser child is no longer a single WebviewWindow.
+// Only the desktop's own view may edit preferences, never its web content.
+pub fn require_desktop(caller: &tauri::Webview) -> Result<(), String> {
+    let label = caller.label();
+    if label == caller.window().label() && (label == "main" || label.starts_with("session-")) {
         Ok(())
     } else {
         Err("desktop settings are only available in application windows".into())

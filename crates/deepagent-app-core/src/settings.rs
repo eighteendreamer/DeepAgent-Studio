@@ -445,6 +445,8 @@ pub struct AppSettings {
     /// Settings for the desktop workspace browser.
     #[serde(default)]
     pub browser: BrowserSettings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser_policy_v1: Option<BrowserPolicy>,
     /// Declarative external hooks (`hooks.json` source). Stored verbatim so the
     /// UI round-trips exactly what the user typed; parsed lazily when assembling
     /// the runtime hook registry.
@@ -620,6 +622,9 @@ impl BrowserSettings {
 }
 
 pub const WORKSPACE_BROWSER_TOOL: &str = "workspace_browser";
+
+mod browser_policy;
+pub use browser_policy::{BrowserAccessRule, BrowserPolicy, BrowserPreferences};
 
 impl Default for AppSettings {
     fn default() -> Self {
@@ -943,19 +948,19 @@ impl SettingsService {
     pub fn browser_settings(&self) -> Result<BrowserSettings> {
         Ok(self
             .load_current_settings()?
-            .map(|s| s.browser)
+            .map(|s| BrowserPreferences::from(&s).browser)
             .unwrap_or_default())
     }
 
     pub fn set_browser_settings(&self, mut browser: BrowserSettings) -> Result<BrowserSettings> {
         BrowserSettings::normalize_domains(&mut browser.allowed_domains)?;
         BrowserSettings::normalize_domains(&mut browser.blocked_domains)?;
-        Ok(self
-            .update_settings(|settings| {
-                settings.browser = browser.clone();
-                Ok(())
-            })?
-            .browser)
+        let saved = self.update_settings(|settings| {
+            let mut preferences = BrowserPreferences::from(&*settings);
+            preferences.browser = browser.clone();
+            preferences.store(settings)
+        })?;
+        Ok(BrowserPreferences::from(&saved).browser)
     }
 
     /// The current approval policy (defaults to [`ApprovalPolicy::AlwaysAsk`]

@@ -120,7 +120,7 @@ pub fn completion(app: &tauri::AppHandle, status: &str) {
 
 #[tauri::command]
 pub fn desktop_notification_settings(
-    window: tauri::WebviewWindow,
+    window: tauri::Webview,
     state: State<'_, DesktopNotifications>,
 ) -> Result<NotificationSettings, String> {
     super::desktop_preferences::require_desktop(&window)?;
@@ -133,7 +133,7 @@ pub fn desktop_notification_settings(
 
 #[tauri::command]
 pub fn desktop_notification_save(
-    window: tauri::WebviewWindow,
+    window: tauri::Webview,
     app: tauri::AppHandle,
     state: State<'_, DesktopNotifications>,
     settings: NotificationSettings,

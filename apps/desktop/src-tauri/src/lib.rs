@@ -5130,7 +5130,7 @@ async fn project_map_refresh_deep(
 
 #[tauri::command]
 async fn list_project_environments(
-    window: tauri::WebviewWindow,
+    window: tauri::Webview,
     state: State<'_, AppState>,
 ) -> Result<Vec<EnvironmentSummary>, String> {
     desktop_preferences::require_desktop(&window)?;
@@ -5140,7 +5140,7 @@ async fn list_project_environments(
 
 #[tauri::command]
 async fn get_project_environment(
-    window: tauri::WebviewWindow,
+    window: tauri::Webview,
     state: State<'_, AppState>,
     path: String,
 ) -> Result<EnvironmentSnapshot, String> {
@@ -5151,7 +5151,7 @@ async fn get_project_environment(
 
 #[tauri::command]
 async fn save_project_environment(
-    window: tauri::WebviewWindow,
+    window: tauri::Webview,
     state: State<'_, AppState>,
     path: String,
     expected_revision: u64,

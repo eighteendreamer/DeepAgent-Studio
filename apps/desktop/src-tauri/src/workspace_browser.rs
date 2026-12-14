@@ -1,6 +1,6 @@
 use deepagent_app_core::{
     dto::AttachmentIngestDto,
-    settings::{BrowserSettings, WORKSPACE_BROWSER_TOOL},
+    settings::{BrowserAccessRule, BrowserPreferences, BrowserSettings, WORKSPACE_BROWSER_TOOL},
     AttachmentService, PluginService,
 };
 use deepagent_core::{id::EventId, tool_content::ToolResultPart, CoreError};
@@ -16,6 +16,7 @@ use std::{
     time::Duration,
 };
 use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, State, Url, Webview, WebviewUrl};
+use tokio_util::sync::CancellationToken;
 
 #[path = "workspace_browser_capture.rs"]
 mod capture;
@@ -33,11 +34,38 @@ pub(crate) struct WorkspaceBrowser {
     access: Arc<OnceLock<BrowserAccess>>,
 }
 
+type AiNavigation = Arc<Mutex<Option<(String, u64)>>>;
+
+struct NavigationGuard(AiNavigation);
+impl Drop for NavigationGuard {
+    fn drop(&mut self) {
+        if let Ok(mut active) = self.0.lock() {
+            *active = None;
+        }
+    }
+}
+
 struct Tab {
+    generation: u64,
+    approvals: CancellationToken,
+    ai_navigation: AiNavigation,
     parent: String,
     session: Option<String>,
     visible: bool,
     page_loaded: tokio::sync::watch::Sender<Option<Result<Url, String>>>,
+}
+
+impl Tab {
+    fn invalidate_approvals(&mut self) {
+        self.generation += 1;
+        std::mem::take(&mut self.approvals).cancel();
+    }
+}
+
+impl Drop for Tab {
+    fn drop(&mut self) {
+        self.approvals.cancel();
+    }
 }
 
 impl WorkspaceBrowser {
@@ -117,8 +145,9 @@ impl WorkspaceBrowser {
         images: bool,
     ) -> Option<Arc<dyn Tool>> {
         self.require_access().ok()?;
-        let settings = browser_settings(app).ok()?;
-        if !settings.enabled {
+        let preferences = browser_preferences(app).ok()?;
+        let settings = &preferences.browser;
+        if !settings.enabled || !preferences.policy.ai_enabled {
             return None;
         }
         let tabs = self.tabs.lock().ok()?;
@@ -135,6 +164,7 @@ impl WorkspaceBrowser {
             app: app.clone(),
             session: session.into(),
             tab_id: tab_id.clone(),
+            revision: preferences.policy.revision,
             attachments: attachments.clone(),
             images: images
                 && settings.screenshots_enabled
@@ -211,36 +241,52 @@ fn browser_settings(app: &tauri::AppHandle) -> Result<BrowserSettings, String> {
 }
 
 #[tauri::command]
-pub(crate) fn get_browser_settings(app: tauri::AppHandle) -> Result<BrowserSettings, String> {
-    browser_settings(&app)
+pub(crate) fn get_browser_settings(
+    caller: Webview,
+    app: tauri::AppHandle,
+) -> Result<BrowserPreferences, String> {
+    crate::desktop_preferences::require_desktop(&caller)?;
+    browser_preferences(&app)
+}
+
+fn browser_preferences(app: &tauri::AppHandle) -> Result<BrowserPreferences, String> {
+    app.state::<crate::AppState>()
+        .settings
+        .browser_preferences()
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub(crate) async fn set_browser_settings(
+    caller: Webview,
     app: tauri::AppHandle,
     browser: State<'_, WorkspaceBrowser>,
-    settings: BrowserSettings,
-) -> Result<BrowserSettings, String> {
+    settings: BrowserPreferences,
+) -> Result<BrowserPreferences, String> {
+    crate::desktop_preferences::require_desktop(&caller)?;
     let saved = app
         .state::<crate::AppState>()
         .settings
-        .set_browser_settings(settings)
+        .set_browser_preferences(settings)
         .map_err(|e| e.to_string())?;
     let ids: Vec<_> = browser
         .tabs
         .lock()
         .map_err(|e| e.to_string())?
-        .keys()
-        .cloned()
+        .iter_mut()
+        .map(|(id, tab)| {
+            tab.invalidate_approvals();
+            id.clone()
+        })
         .collect();
     for view in ids.iter().filter_map(|id| app.get_webview(id)) {
         // A just-blocked page must stop being available even if already loaded.
         if view
             .url()
-            .is_ok_and(|url| check_navigation(&app, &saved, &url).is_err())
+            .is_ok_and(|url| check_navigation(&app, &saved.browser, &url).is_err())
         {
             view.hide().map_err(|e| e.to_string())?;
-            if saved.enabled {
+            if saved.browser.enabled {
                 view.navigate(Url::parse("about:blank").expect("valid blank URL"))
                     .map_err(|e| e.to_string())?;
             }
@@ -317,11 +363,7 @@ pub(crate) async fn browser_tab_open(
     url: String,
     bounds: Bounds,
 ) -> Result<String, String> {
-    if caller.label() != caller.window().label()
-        || !(caller.label() == "main" || caller.label().starts_with("session-"))
-    {
-        return Err("Only a DeepAgent workspace can open a browser tab".into());
-    }
+    crate::desktop_preferences::require_desktop(&caller)?;
     if let Some(session) = session_id.as_deref() {
         session
             .parse::<deepagent_core::id::SessionId>()
@@ -342,11 +384,24 @@ pub(crate) async fn browser_tab_open(
     let report_page = page_loaded.clone();
     let report_denied = page_loaded.clone();
     let panel = Arc::downgrade(&browser.tabs);
+    let ai_navigation = Arc::new(Mutex::new(None::<(String, u64)>));
+    let navigation = ai_navigation.clone();
     let builder = tauri::webview::WebviewBuilder::new(&id, WebviewUrl::External(target))
         .on_navigation(move |url| {
-            match browser_settings(&browser_app)
-                .and_then(|settings| check_navigation(&browser_app, &settings, url))
-            {
+            match browser_preferences(&browser_app).and_then(|prefs| {
+                check_navigation(&browser_app, &prefs.browser, url)?;
+                if let Some((origin, revision)) =
+                    navigation.lock().map_err(|e| e.to_string())?.as_ref()
+                {
+                    if *revision != prefs.policy.revision
+                        || !prefs.policy.ai_enabled
+                        || *origin != url.origin().ascii_serialization()
+                    {
+                        return Err("Browser navigation needs a new website approval".into());
+                    }
+                }
+                Ok(())
+            }) {
                 Ok(()) => true,
                 Err(reason) => {
                     report_denied.send_replace(Some(Err(reason)));
@@ -360,8 +415,14 @@ pub(crate) async fn browser_tab_open(
                 report_page.send_replace(Some(Ok(event.url().clone())));
             }
             let visible = panel.upgrade().is_some_and(|tabs| {
-                tabs.lock()
-                    .is_ok_and(|tabs| tabs.get(view.label()).is_some_and(|tab| tab.visible))
+                tabs.lock().is_ok_and(|mut tabs| {
+                    tabs.get_mut(view.label()).is_some_and(|tab| {
+                        if event.event() == tauri::webview::PageLoadEvent::Started {
+                            tab.invalidate_approvals();
+                        }
+                        tab.visible
+                    })
+                })
             });
             if visible
                 && is_page(event.url())
@@ -385,6 +446,9 @@ pub(crate) async fn browser_tab_open(
     browser.tabs.lock().map_err(|e| e.to_string())?.insert(
         id.clone(),
         Tab {
+            generation: 0,
+            approvals: CancellationToken::new(),
+            ai_navigation,
             parent,
             session: session_id,
             visible: bounds.visible(),
@@ -424,7 +488,11 @@ pub(crate) fn browser_tab_bounds(
     let (position, size) = bounds.geometry()?;
     {
         let mut tabs = browser.tabs.lock().map_err(|e| e.to_string())?;
-        tabs.get_mut(&id).ok_or("Browser tab was closed")?.visible = bounds.visible();
+        let tab = tabs.get_mut(&id).ok_or("Browser tab was closed")?;
+        if tab.visible != bounds.visible() {
+            tab.invalidate_approvals();
+        }
+        tab.visible = bounds.visible();
     }
     if !bounds.visible()
         || !view.url().is_ok_and(|url| {
@@ -505,6 +573,7 @@ enum Action {
 }
 
 struct BrowserTool {
+    revision: u64,
     browser: WorkspaceBrowser,
     app: tauri::AppHandle,
     session: String,
@@ -514,14 +583,37 @@ struct BrowserTool {
 }
 
 impl BrowserTool {
+    fn guard_navigation(&self, target: &Url) -> deepagent_core::Result<NavigationGuard> {
+        let navigation = self
+            .browser
+            .tabs
+            .lock()
+            .map_err(core_error)?
+            .get(&self.tab_id)
+            .ok_or_else(|| CoreError::invalid("Browser tab was closed"))?
+            .ai_navigation
+            .clone();
+        {
+            let mut active = navigation.lock().map_err(core_error)?;
+            if active.is_some() {
+                return Err(CoreError::invalid("Browser tab is busy"));
+            }
+            *active = Some((target.origin().ascii_serialization(), self.revision));
+        }
+        Ok(NavigationGuard(navigation))
+    }
+
     fn view(&self) -> deepagent_core::Result<Webview> {
         self.browser.require_access().map_err(CoreError::invalid)?;
-        if !browser_settings(&self.app)
-            .map_err(CoreError::invalid)?
-            .enabled
-        {
+        let prefs = browser_preferences(&self.app).map_err(CoreError::invalid)?;
+        if !prefs.browser.enabled || !prefs.policy.ai_enabled {
             return Err(CoreError::invalid(
-                "Workspace browser is disabled in Settings",
+                "Workspace browser AI control is disabled in Settings",
+            ));
+        }
+        if prefs.policy.revision != self.revision {
+            return Err(CoreError::invalid(
+                "Browser settings changed. Start a new turn.",
             ));
         }
         let tabs = self.browser.tabs.lock().map_err(core_error)?;
@@ -541,6 +633,56 @@ impl BrowserTool {
 
 #[async_trait::async_trait]
 impl Tool for BrowserTool {
+    fn approval_constraint(
+        &self,
+        arguments: &Value,
+    ) -> deepagent_core::Result<Option<deepagent_tools::ToolApprovalConstraint>> {
+        let view = self.view()?;
+        let action: Action = serde_json::from_value(arguments.clone()).map_err(core_error)?;
+        let current = view.url().map_err(core_error)?;
+        let target = match action {
+            Action::Navigate { url } => page_url(&url).map_err(CoreError::invalid)?,
+            _ => current.clone(),
+        };
+        let prefs = browser_preferences(&self.app).map_err(CoreError::invalid)?;
+        check_navigation(&self.app, &prefs.browser, &target).map_err(CoreError::invalid)?;
+        if !is_page(&target) || prefs.policy.revision != self.revision || !prefs.policy.ai_enabled {
+            return Err(CoreError::invalid("Browser page or permissions changed"));
+        }
+        let origin = target.origin().ascii_serialization();
+        let rule = prefs.policy.access(&origin);
+        if rule == BrowserAccessRule::Block {
+            return Err(CoreError::invalid(
+                "Website is blocked by AI browser permissions",
+            ));
+        }
+        let (generation, revoked) = self
+            .browser
+            .tabs
+            .lock()
+            .map_err(core_error)?
+            .get(&self.tab_id)
+            .map(|tab| (tab.generation, tab.approvals.clone()))
+            .ok_or_else(|| CoreError::invalid("Browser tab was closed"))?;
+        let binding = json!([
+            self.session,
+            self.tab_id,
+            generation,
+            self.revision,
+            current.origin().ascii_serialization(),
+            origin,
+            arguments["action"]
+        ])
+        .to_string();
+        let prompt = (rule == BrowserAccessRule::Ask || prefs.browser.require_approval)
+            .then(|| format!("Browser approval required for {origin}"));
+        Ok(Some(deepagent_tools::ToolApprovalConstraint {
+            binding,
+            prompt,
+            revoked,
+        }))
+    }
+
     fn descriptor(&self) -> ToolDescriptor {
         let mut actions = vec!["navigate", "snapshot", "click", "fill", "scroll"];
         if self.images {
@@ -571,13 +713,23 @@ impl Tool for BrowserTool {
         let token = context.cancellation_token();
         tokio::select! { biased;
             _=token.cancelled()=>Err(CoreError::other("Browser action cancelled")),
-            result=tokio::time::timeout(TIMEOUT,self.execute(arguments))=>result.map_err(|_| CoreError::other("Browser action timed out"))?,
+            result=tokio::time::timeout(TIMEOUT,self.execute(arguments, context.approval_binding()))=>result.map_err(|_| CoreError::other("Browser action timed out"))?,
         }
     }
 }
 
 impl BrowserTool {
-    async fn execute(&self, arguments: Value) -> deepagent_core::Result<ToolOutput> {
+    async fn execute(
+        &self,
+        arguments: Value,
+        binding: Option<&str>,
+    ) -> deepagent_core::Result<ToolOutput> {
+        let expected = self
+            .approval_constraint(&arguments)?
+            .ok_or_else(|| CoreError::invalid("Missing browser approval"))?;
+        if Some(expected.binding.as_str()) != binding {
+            return Err(CoreError::invalid("Browser approval is no longer valid"));
+        }
         let action: Action =
             serde_json::from_value(arguments.clone()).map_err(CoreError::invalid)?;
         let view = self.view()?;
@@ -594,10 +746,16 @@ impl BrowserTool {
                 .ok_or_else(|| CoreError::invalid("Browser tab was closed"))?
                 .page_loaded
                 .subscribe();
+            let _guard = self.guard_navigation(&target)?;
             view.navigate(target.clone()).map_err(core_error)?;
             let confirmed = tokio::time::timeout(Duration::from_secs(5), loaded.changed()).await;
             self.view()?;
             let current_url = view.url().map_err(core_error)?;
+            if current_url.origin() != target.origin() {
+                return Err(CoreError::invalid(
+                    "Browser changed website during navigation",
+                ));
+            }
             let current_settings = browser_settings(&self.app).map_err(CoreError::invalid)?;
             check_navigation(&self.app, &current_settings, &current_url)
                 .map_err(CoreError::invalid)?;
@@ -620,7 +778,15 @@ impl BrowserTool {
         }
         let code = match action {
             Action::Navigate { .. } => unreachable!(),
-            Action::Screenshot {} => return self.screenshot(&view, &url).await,
+            Action::Screenshot {} => {
+                let output = self.screenshot(&view, &url).await?;
+                if expected.revoked.is_cancelled() {
+                    return Err(CoreError::invalid(
+                        "Browser approval changed during screenshot",
+                    ));
+                }
+                return Ok(output);
+            }
             Action::Click { target } => json!({"action":"click","target":target}),
             Action::Fill { target, text } => json!({"action":"fill","target":target,"text":text}),
             Action::Scroll { delta_y } => {
@@ -628,8 +794,15 @@ impl BrowserTool {
             }
             Action::Snapshot {} => json!({"action":"snapshot"}),
         };
-        let value = eval(&view, format!("({PAGE})({code})")).await?;
+        let _guard = self.guard_navigation(&url)?;
+        let origin = json!(url.origin().ascii_serialization());
+        let value = eval(&view, format!("location.origin === {origin} ? ({PAGE})({code}) : ({{error:'Browser page changed'}})")).await?;
         self.view()?;
+        if expected.revoked.is_cancelled()
+            || view.url().map_err(core_error)?.origin() != url.origin()
+        {
+            return Err(CoreError::invalid("Browser changed website during action"));
+        }
         if let Some(error) = value.get("error").and_then(Value::as_str) {
             return Ok(ToolOutput::failure(error));
         }

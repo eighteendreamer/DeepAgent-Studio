@@ -3,7 +3,9 @@ type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>
 // Explicit, side-effect-free local reads only. No probes, downloads, permission
 // decisions, terminal I/O, model calls or writes can share an execution.
 const READS = new Set([
-  "get_settings", "get_personalization", "get_browser_settings", "get_web_search_settings",
+  // Browser policy events can arrive while an older IPC read is still pending.
+  // get_browser_settings must never share an earlier revision across events.
+  "get_settings", "get_personalization", "get_web_search_settings",
   "harness_providers_list", "harness_models_list", "harness_active_models", "harness_model_selection",
   "list_sessions", "list_projects", "get_active_project", "list_plugins", "list_mcp_servers",
   "get_sidebar_preferences",

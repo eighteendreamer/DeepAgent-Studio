@@ -189,6 +189,7 @@ pub struct ToolDescriptor {
 /// creating a dependency cycle back to the runtime crate.
 #[derive(Clone, Debug)]
 pub struct ToolExecutionContext {
+    approval_binding: Option<String>,
     cancel: Arc<AtomicBool>,
     token: CancellationToken,
     timeout: Duration,
@@ -198,6 +199,7 @@ pub struct ToolExecutionContext {
 impl Default for ToolExecutionContext {
     fn default() -> Self {
         Self {
+            approval_binding: None,
             cancel: Arc::new(AtomicBool::new(false)),
             token: CancellationToken::new(),
             timeout: Self::DEFAULT_TIMEOUT,
@@ -248,11 +250,21 @@ impl ToolExecutionContext {
     /// cancels its parent, while parent cancellation propagates automatically.
     pub fn child(&self) -> Self {
         Self {
+            approval_binding: None,
             cancel: Arc::new(AtomicBool::new(false)),
             token: self.token.child_token(),
             timeout: self.timeout,
             observation: self.observation.clone(),
         }
+    }
+
+    pub fn with_approval_binding(mut self, binding: Option<String>) -> Self {
+        self.approval_binding = binding;
+        self
+    }
+
+    pub fn approval_binding(&self) -> Option<&str> {
+        self.approval_binding.as_deref()
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
@@ -315,9 +327,27 @@ async fn wait_for_legacy_cancel(cancel: Arc<AtomicBool>) {
 /// not a permission grant, cancellation signal, or a second tool dispatcher.
 pub type ToolContextReset = Arc<dyn Fn() + Send + Sync>;
 
+/// Call-specific checks made after input hooks and before prompting the user.
+#[derive(Debug, Clone)]
+pub struct ToolApprovalConstraint {
+    /// Private execution state. Never added to model arguments or event payloads.
+    pub binding: String,
+    /// A non-empty reason requires a human response even under automatic approval.
+    pub prompt: Option<String>,
+    /// A change of page, settings or ownership invalidates a pending request.
+    pub revoked: CancellationToken,
+}
+
 /// The trait every tool implements.
 #[async_trait]
 pub trait Tool: Send + Sync {
+    fn approval_constraint(
+        &self,
+        _arguments: &serde_json::Value,
+    ) -> Result<Option<ToolApprovalConstraint>> {
+        Ok(None)
+    }
+
     /// Static descriptor (name, schema, risk, permissions).
     fn descriptor(&self) -> ToolDescriptor;
 

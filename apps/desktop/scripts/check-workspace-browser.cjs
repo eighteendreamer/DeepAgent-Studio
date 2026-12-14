@@ -19,6 +19,7 @@ let image, count=0, providerError, phase='seed', phaseCall, hiddenTurns=0, invok
 const call=(action,args={})=>({type:'function_call',id:`fc_fixture${count}`,call_id:`call_fixture${count}`,name:toolName,arguments:JSON.stringify({action,...args}),status:'completed'});
 const reply=(text)=>({type:'message',role:'assistant',id:'msg_fixture',status:'completed',content:[{type:'output_text',text,annotations:[]}]});
 const evidence=[];
+const policyCases=[];
 
 function completion(id,item){
  const added={...item,status:'in_progress',...(item.type==='function_call'?{arguments:''}:{content:[]})};
@@ -44,7 +45,7 @@ const server=createServer(async(req,res)=>{
   res.setHeader('Content-Type','text/event-stream');
   const browserTool=body.tools?.find(tool=>tool.name===toolName);
   if (!body.tools?.length) return res.end(completion('resp_title',reply('Browser fixture')));
-  if (phase==='seed' || phase==='disabled' || phase==='plugin_disabled') {
+  if (phase==='seed' || phase==='disabled' || phase==='plugin_disabled' || phase==='ai_off') {
     assert(!browserTool, 'The browser tool must be absent without an open tab or when disabled');
     hiddenTurns++;
     return res.end(completion(`resp_${phase}`,reply(`Fixture ${phase}.`)));
@@ -69,12 +70,21 @@ const server=createServer(async(req,res)=>{
     }
     const previous=body.input.find(item=>item.type==='function_call_output'&&item.call_id===phaseCall?.call_id);
     if (previous) {
-      const expected=phase==='blocked' ? /blocked by workspace browser settings/i : /denied by permission rule/i;
-      assert.match(JSON.stringify(previous.output),expected);
+      const expected=({
+        blocked:/blocked by workspace browser settings/i,
+        site_block:/blocked by AI browser permissions/i,
+        site_ask:/"loaded"/i,
+        site_allow:/"loaded"/i,
+        site_default:/blocked by AI browser permissions/i,
+        site_stale:/approval revoked/i,
+        denied:/denied by permission rule/i,
+      })[phase];
+      const output=typeof previous.output==='string'?previous.output:previous.output.map(part=>part.text).join('');
+      assert.match(output,expected);
       return res.end(completion(`resp_${phase}`,reply(`Fixture ${phase}.`)));
     }
     count++;
-    phaseCall=phase==='blocked' ? call('navigate',{url:`http://localhost:${server.address().port}/fixture-next`}) : call('snapshot');
+    phaseCall=phase==='blocked' || phase.startsWith('site_') ? call('navigate',{url:`http://${phase==='blocked'?'localhost':'127.0.0.1'}:${server.address().port}/fixture-next`}) : call('snapshot');
     return res.end(completion(`resp_policy${count}`,phaseCall));
   }
   const prior=body.input.find(item=>item.type==='function_call_output'&&item.call_id===`call_fixture${count}`);
@@ -133,7 +143,7 @@ server.listen(0,'127.0.0.1',async()=>{
   app=spawn(exec,[],{cwd:path.dirname(exec),env:{...process.env,DEEPAGENT_DATA_ROOT:data,WEBVIEW2_USER_DATA_FOLDER:path.join(data,'webview'),WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-port=${port}`},stdio:['ignore','ignore','ignore']});
   await until(()=>fetch(`http://127.0.0.1:${port}/json/version`).then(res=>res.ok),60000);
   browser=await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-  page=await until(()=>browser.contexts().flatMap(c=>c.pages()).find(p=>p.url().includes('tauri.localhost/')&&!p.url().includes('splash')&&!p.url().includes('pet')),60000);
+  page=await until(()=>browser.contexts().flatMap(c=>c.pages()).find(p=>(p.url().includes('tauri.localhost/')||p.url().startsWith('http://localhost:1420/'))&&!p.url().includes('splash')&&!p.url().includes('pet')),60000);
   await page.waitForFunction(()=>typeof window.__TAURI_INTERNALS__?.invoke==='function');
   const endpoint=`http://127.0.0.1:${server.address().port}/v1`;
   await page.evaluate(async({endpoint,model})=>{
@@ -149,7 +159,12 @@ server.listen(0,'127.0.0.1',async()=>{
   },{endpoint,model});
   await page.reload();
   const editor=page.locator('.composer-textarea'); await editor.waitFor({timeout:60000});
-  await editor.fill('Open a conversation for the right browser fixture.'); await editor.press('Enter');
+  await page.getByText(model,{exact:true}).first().waitFor();
+  async function send(text) {
+    await editor.fill(text);
+    await page.locator('.composer-send-btn--ready').click();
+  }
+  await send('Open a conversation for the right browser fixture.');
   await page.locator('span.whitespace-pre-wrap').getByText('Fixture seed.',{exact:true}).waitFor({timeout:60000});
   const settings=page.locator('[data-settings-category="browser"]');
   async function openSettings() {
@@ -185,14 +200,30 @@ server.listen(0,'127.0.0.1',async()=>{
       .some(view=>view.label.startsWith('workspace-browser-')),15000);
   }
   await waitForBrowserTab();
+  // A native browser tab makes the workspace a multi-WebView window.
+  // The desktop's own view must still be able to load the settings sections.
+  for (const command of ['list_project_environments','desktop_notification_settings','dictation_snapshot','pet_get_preferences']) {
+    await invoke(command);
+  }
   assert.equal(await page.getByRole('button',{name:/允许 AI 控制|停止 AI 控制/}).count(),0);
   await page.evaluate(async()=>{
     window.__auditEvents=[];
     window.__auditApprovals=[];
-    await window.__TAURI__.event.listen('chat://approval', e=>{
+    await window.__TAURI__.event.listen('chat://approval', async e=>{
       const p=e.payload?.payload || e.payload;
       if(p.tool==='workspace_browser') {
         window.__auditApprovals.push(p);
+        if (window.__revokeBrowser) {
+          window.__revokeBrowser=false;
+          const invoke=window.__TAURI_INTERNALS__.invoke;
+          const settings=await invoke('get_browser_settings');
+          settings.policy.ai_enabled=false;
+          await invoke('set_browser_settings',{settings});
+          const current=await invoke('get_browser_settings');
+          await invoke('set_browser_settings',{settings:{...current,policy:{...current.policy,ai_enabled:true}}});
+          window.__revokedCall=p.call_id;
+          return;
+        }
         void window.__TAURI_INTERNALS__.invoke('resolve_approval',{callId:p.call_id,approved:true,scope:'single_call'});
       }
     });
@@ -202,7 +233,7 @@ server.listen(0,'127.0.0.1',async()=>{
     });
   });
   phase='exercise';
-  await editor.fill('Use the existing right sidebar browser tab. Navigate, click, and take a screenshot.'); await editor.press('Enter');
+  await send('Use the existing right sidebar browser tab. Navigate, click, and take a screenshot.');
   await page.getByText('Fixture model received right WebView screenshot.',{exact:true}).waitFor({timeout:45000});
   assert(image); assert.equal(count,10); assert.equal(providerError,undefined);
   assert.equal(await page.evaluate(()=>window.__auditApprovals.length),evidence.length,'Browser-specific approval must still prompt under FullAccess');
@@ -241,16 +272,76 @@ server.listen(0,'127.0.0.1',async()=>{
   await blockedInput.press('Enter');
   await until(async()=>(await invoke('get_browser_settings')).blocked_domains.includes('localhost'));
   await returnToChat();
-  const askCount=await page.evaluate(()=>window.__auditApprovals.length);
-  async function runPolicyCase(nextPhase, completion) {
+  let askCount=await page.evaluate(()=>window.__auditApprovals.length);
+  async function runPolicyCase(nextPhase, completion, prompts=0) {
     phase=nextPhase;
     phaseCall=undefined;
     if (phase!=='disabled') await waitForBrowserTab();
-    await editor.fill(`Verify browser policy: ${phase}.`); await editor.press('Enter');
+    await send(`Verify browser policy: ${phase}.`);
     await page.getByText(completion,{exact:true}).waitFor({timeout:30000});
     assert.equal(providerError,undefined);
+    askCount+=prompts;
     assert.equal(await page.evaluate(()=>window.__auditApprovals.length),askCount);
+    policyCases.push({phase,prompts,callId:phaseCall?.call_id,completedAt:new Date().toISOString()});
   }
+  const origin=`http://127.0.0.1:${server.address().port}`;
+  const read=()=>invoke('get_browser_settings');
+  const stale=await read();
+  assert.equal(stale.policy.history_access,'ask');
+  await openSettings();
+  const aiToggle=settings.getByRole('switch',{name:/允许 DeepAgent 控制|Allow DeepAgent to control/});
+  await aiToggle.click();
+  await until(async()=>!(await read()).policy.ai_enabled);
+  await assert.rejects(invoke('set_browser_settings',{settings:stale}),/browser_settings_conflict/);
+  await returnToChat();
+  await waitForBrowserTab();
+  await addr.fill(origin+'/fixture-start'); await addr.press('Enter');
+  await until(()=>browser.contexts().flatMap(c=>c.pages()).some(p=>p.url()===origin+'/fixture-start'));
+  await runPolicyCase('ai_off','Fixture ai_off.');
+  await openSettings();
+  await aiToggle.click();
+  await until(async()=>(await read()).policy.ai_enabled);
+  await settings.getByRole('button',{name:/^(添加|Add)$/}).first().click();
+  const dialog=page.getByRole('dialog');
+  await dialog.getByRole('textbox').fill(origin);
+  await dialog.getByRole('button',{name:/^(添加|Add)$/}).click();
+  await until(async()=>(await read()).policy.origins[origin]==='ask');
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(await page.getByText('current webview is not a WebviewWindow',{exact:true}).count(),0);
+  await page.screenshot({path:path.join(root,'site-settings.png'),animations:'disabled'});
+  await returnToChat();
+  await runPolicyCase('site_ask','Fixture site_ask.',1);
+  await page.evaluate(()=>{window.__revokeBrowser=true;});
+  await runPolicyCase('site_stale','Fixture site_stale.',1);
+  const lateCall=await until(()=>page.evaluate(()=>window.__revokedCall));
+  assert.equal(await invoke('resolve_approval',{callId:lateCall,approved:true,scope:'single_call'}).catch(()=>false),false);
+  assert.equal((await read()).policy.ai_enabled,true);
+  await openSettings();
+  await settings.getByRole('button',{name:origin,exact:true}).click();
+  await page.getByText(/^(阻止|Block)$/).last().click();
+  await until(async()=>(await read()).policy.origins[origin]==='block');
+  await returnToChat();
+  await runPolicyCase('site_block','Fixture site_block.');
+  await openSettings();
+  const defaultRule=settings.getByRole('button',{name:/^(浏览|Browse)$/});
+  await defaultRule.click();
+  await page.getByRole('menuitem',{name:/^(阻止|Block)$/}).click();
+  await until(async()=>(await read()).policy.default_access==='block');
+  await settings.getByRole('button',{name:origin,exact:true}).click();
+  await page.getByRole('menuitem',{name:/^(始终允许|Always allow)$/i}).click();
+  await until(async()=>(await read()).policy.origins[origin]==='allow');
+  await returnToChat();
+  await runPolicyCase('site_allow','Fixture site_allow.');
+  await openSettings();
+  await settings.getByRole('button',{name:new RegExp('^(移除|Remove) '+origin)}).click();
+  await until(async()=>!(await read()).policy.origins[origin]);
+  await returnToChat();
+  await runPolicyCase('site_default','Fixture site_default.');
+  await openSettings();
+  await defaultRule.click();
+  await page.getByRole('menuitem',{name:/^(始终允许|Always allow)$/i}).click();
+  await until(async()=>(await read()).policy.default_access==='allow');
+  await returnToChat();
   const beforePluginToggle=await invoke('get_browser_settings');
   await waitForBrowserTab();
   const oldViews=(await invoke('plugin:webview|get_all_webviews')).filter(view=>view.label.startsWith('workspace-browser-'));
@@ -261,7 +352,7 @@ server.listen(0,'127.0.0.1',async()=>{
   await assert.rejects(invoke('browser_tab_open',{sessionId:null,url:'',bounds:{x:0,y:0,width:400,height:300}}),/Browser plugin is disabled/i);
   await assert.rejects(invoke('browser_tab_navigate',{id:oldViews[0].label,url:'https://example.com'}),/not owned|closed/i);
   phase='plugin_disabled';
-  await editor.fill('Verify disabled Browser plugin.'); await editor.press('Enter');
+  await send('Verify disabled Browser plugin.');
   await page.getByText('Fixture plugin_disabled.',{exact:true}).waitFor({timeout:30000});
   await page.keyboard.press('Control+t');
   await page.getByText('请先在插件页启用 Browser',{exact:true}).waitFor();
@@ -296,7 +387,14 @@ server.listen(0,'127.0.0.1',async()=>{
   await page.locator(`.sidebar-session-row[data-session-id="${sessionId}"]`).click();
   await page.locator('span.whitespace-pre-wrap').getByText('Fixture model received right WebView screenshot.',{exact:true}).waitFor({timeout:20000});
   await checkDetails();
-  fs.writeFileSync(path.join(root,'native-evidence.json'),JSON.stringify({calls:evidence,browserApprovalPrompts:askCount,pluginRevocation:true,staleGrantRejected:true,disabledIpcRejected:true,disabledShortcutRejected:true,reEnabledWithNewTab:true,preferencesPreserved:true,blockedDomain:true,globalDeny:true,screenshotDisabled:true,browserDisabled:true,replayed:true},null,2));
+  fs.writeFileSync(path.join(root,'native-evidence.json'),JSON.stringify({
+    calls:evidence,policyCases,browserApprovalPrompts:askCount,pluginRevocation:true,
+    staleGrantRejected:true,disabledIpcRejected:true,disabledShortcutRejected:true,
+    reEnabledWithNewTab:true,preferencesPreserved:true,blockedDomain:true,globalDeny:true,
+    screenshotDisabled:true,browserDisabled:true,replayed:true,staleWriteRejected:true,
+    manualNavigationWithAiOff:true,pendingApprovalRevoked:true,removedRuleInheritsDefault:true,
+    desktopSettingsWithBrowserOpen:true,
+  },null,2));
   fs.writeFileSync(path.join(root,'native-viewport.png'),image);
   console.log('PASS: Harness navigated, filled, clicked, scrolled and captured the right WebView. Parameters, return values and identical PNG verified live and from replay.');
  } catch(error){console.error(providerError??error); console.error(JSON.stringify(evidence).slice(0,5000));if(page){await page.screenshot({path:path.join(root,'failed.png')}).catch(()=>{});fs.writeFileSync(path.join(root,'failed-ui.txt'),await page.locator('body').innerText().catch(()=>''));}process.exitCode=1;}

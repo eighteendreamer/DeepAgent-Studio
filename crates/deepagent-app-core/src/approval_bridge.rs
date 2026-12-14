@@ -590,6 +590,10 @@ impl ChannelApprovalGate {
 
 #[async_trait]
 impl ApprovalGate for ChannelApprovalGate {
+    async fn request_explicit(&self, request: ApprovalRequest) -> ApprovalDecision {
+        self.request(request).await
+    }
+
     async fn request(&self, request: ApprovalRequest) -> ApprovalDecision {
         // A decision the human already made answers the call without waking the
         // UI: a grant for this tool this process (`a`), or a standing allowance
@@ -598,6 +602,7 @@ impl ApprovalGate for ChannelApprovalGate {
         if request.tool != "computer_control_authorize"
             && request.tool != "computer"
             && request.tool != "computer_browser"
+            && request.tool != crate::settings::WORKSPACE_BROWSER_TOOL
             && self.pending.grants().contains(&request.tool, &request.risk)
         {
             tracing::debug!(
@@ -661,6 +666,20 @@ impl PolicyGate {
 
 #[async_trait]
 impl ApprovalGate for PolicyGate {
+    async fn request_explicit(&self, request: ApprovalRequest) -> ApprovalDecision {
+        if matches!(self.policy, ApprovalPolicy::AutoReview)
+            && self.classifier.as_ref().is_some_and(|c| {
+                matches!(
+                    c.classify(&request.tool, &request.arguments),
+                    deepagent_builtins::SafetyVerdict::Deny(_)
+                )
+            })
+        {
+            return ApprovalDecision::Deny;
+        }
+        self.inner.request_explicit(request).await
+    }
+
     async fn request(&self, request: ApprovalRequest) -> ApprovalDecision {
         if self.browser_requires_approval && request.tool == crate::settings::WORKSPACE_BROWSER_TOOL
         {

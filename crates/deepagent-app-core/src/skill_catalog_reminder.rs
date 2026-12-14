@@ -152,6 +152,7 @@ mod tests {
             git: Default::default(),
             permission_rules: deepagent_hooks::PermissionRules::default(),
             browser: Default::default(),
+            browser_policy_v1: None,
             hooks_json: String::new(),
             responses: crate::settings::ResponsesApiSettings::default(),
             verification_policy: crate::settings::VerificationPolicy::default(),

@@ -160,6 +160,7 @@ fn settings_default() -> AppSettings {
         git: Default::default(),
         permission_rules: Default::default(),
         browser: Default::default(),
+        browser_policy_v1: None,
         hooks_json: String::new(),
         responses: Default::default(),
         verification_policy: Default::default(),
