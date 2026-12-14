@@ -113,23 +113,38 @@ async function main() {
     const footer = page.locator('[data-app-surface="composer-footer"]');
     await footer.getByRole("button", { name: "本地模式", exact: true }).click();
     const remote = footer.getByRole("button", { name: "远程模式", exact: true });
+    const selectedMode = footer.getByRole("button", { name: /Fixture SSH/ });
+    const connectionRow = page.locator('[data-menu-item="layout-ssh"]');
+    await remote.hover();
+    await connectionRow.waitFor();
+    assert.notEqual(await page.evaluate(() => localStorage.getItem("envMode")), "remote", "hover only previews connections");
+    await connectionRow.hover();
+    await footer.getByRole("button", { name: "本地模式", exact: true }).hover();
+    await connectionRow.waitFor({ state: "hidden" });
+    await page.mouse.move(0, 0);
     await remote.focus();
     await remote.press("Enter");
-    const ssh = footer.getByRole("button", { name: /Fixture SSH/ });
-    await ssh.waitFor();
+    await connectionRow.waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches('[data-menu-item="layout-ssh"]'));
+    await page.keyboard.press("Enter");
+    assert.equal(await page.evaluate(() => localStorage.getItem("ssh_connection_id")), "layout-ssh");
+    await selectedMode.click();
+    await remote.click();
+    await connectionRow.hover();
     await page.waitForFunction(selector => {
       const pane = document.querySelector(selector)?.getBoundingClientRect();
       const popup = document.querySelector('[data-app-surface="composer-footer"] [data-morph-panel]')?.getBoundingClientRect();
       const item = document.querySelector('[data-menu-item="layout-ssh"]');
       const rect = item?.getBoundingClientRect();
-      const firstRow = document.querySelector('[data-morph-panel] [data-menu-item="local"]')?.getBoundingClientRect();
-      return pane && popup && rect && firstRow && popup.left >= pane.left && popup.right <= pane.right
-        && firstRow.top >= popup.top - 1 && rect.bottom <= popup.bottom + 1
+      const remoteRow = document.querySelector('[data-menu-item="remote"]')?.getBoundingClientRect();
+      return pane && popup && rect && remoteRow && popup.left >= pane.left && popup.right <= pane.right
+        && rect.left > popup.right && rect.right <= window.innerWidth && rect.bottom <= window.innerHeight
+        && rect.top >= remoteRow.top && rect.top <= remoteRow.bottom + 8
         && item.contains(document.elementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2));
     }, paneSelector);
     await page.screenshot({ path: path.join(output, "start.png") });
-    await ssh.press("Enter");
-    assert.equal(await page.evaluate(() => localStorage.getItem("ssh_connection_id")), "layout-ssh");
+    await connectionRow.click();
+    await connectionRow.waitFor({ state: "hidden" });
 
     await page.locator('[data-session-id="layout-session"] .sidebar-session-trigger').first().click();
     const chat = page.locator("[data-chat-scroll]");
@@ -185,7 +200,7 @@ async function main() {
     assert.equal(await columns(), 2);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1280);
     assert.deepEqual(errors, []);
-    console.log("PASS: pane bounds, composer wrapping, SSH keyboard selection, Markdown scrolling, model columns and plugin grid");
+    console.log("PASS: pane bounds, composer wrapping, SSH flyout placement and selection, Markdown scrolling, model columns and plugin grid");
   } catch (error) {
     await page?.screenshot({ path: path.join(output, "failure.png") });
     throw error;

@@ -24,6 +24,7 @@ import { MENU_LIST } from "./ui/motion";
 import { MENU_ITEM_ATTR, SlidingMenuList } from "./ui/SlidingMenuList";
 import { cn } from "./shadcn/utils";
 import { Button } from "./shadcn/button";
+import { Popover, PopoverContent, PopoverTrigger } from "./shadcn/popover";
 import { MorphingToolbarMenu } from "./ui/MorphingToolbarMenu";
 
 const PROJECT_MAP_OPEN_EVENT = "deepagent:open-project-map";
@@ -40,9 +41,7 @@ const PROJECT_MENU = {
   pill: "left-0 right-0 rounded-lg",
 } as const;
 
-/** 环境模式和 SSH 连接共用一个下拉面板。 */
 const ENV_MENU = {
-  pad: "px-2 py-1.5",
   row: "relative z-[1] h-auto w-full justify-between rounded-lg px-2.5 py-2 text-left font-normal hover:bg-transparent",
   pill: "left-0 right-0 rounded-lg",
 } as const;
@@ -105,7 +104,6 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
   const [isRemoteSubmenuOpen, setIsRemoteSubmenuOpen] = useState(false);
   const projectMorphLayoutId = useId().replace(/:/g, "");
   const envMorphLayoutId = useId().replace(/:/g, "");
-  const sshConnectionsId = useId();
 
   const closeFooterMenus = useCallback(() => {
     setIsDropdownOpen(false);
@@ -471,12 +469,12 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                 layoutId={envMorphLayoutId}
                 icon={envMode === "local" ? <Monitor className="h-3.5 w-3.5" /> : <Cloud className="h-3.5 w-3.5" />}
                 label={envLabel}
-                panelClassName="w-[220px]"
+                panelClassName="w-[220px] px-2 py-1.5"
                 horizontalBoundaryRef={conversationRef}
                 staggerContent={false}
               >
-                <div className={ENV_MENU.pad}>
-                  <SlidingMenuList activeId={envMode} pillClassName={ENV_MENU.pill} className="flex flex-col">
+                <Popover morph={false} open={isRemoteSubmenuOpen} onOpenChange={setIsRemoteSubmenuOpen}>
+                  <SlidingMenuList activeId={isRemoteSubmenuOpen ? "remote" : envMode} pillClassName={ENV_MENU.pill} className="flex flex-col">
                     <Button
                       {...{ [MENU_ITEM_ATTR]: "local" }}
                       variant="ghost"
@@ -496,16 +494,13 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                       )}
                     </Button>
 
-                    <Button
+                    <PopoverTrigger
                       {...{ [MENU_ITEM_ATTR]: "remote" }}
-                      variant="ghost"
-                      className={ENV_MENU.row}
-                      aria-expanded={isRemoteSubmenuOpen}
-                      aria-controls={isRemoteSubmenuOpen ? sshConnectionsId : undefined}
-                      onClick={() => {
-                        if (!isRemoteSubmenuOpen) handleEnvModeChange("remote");
-                        setIsRemoteSubmenuOpen(!isRemoteSubmenuOpen);
-                      }}
+                      render={<Button variant="ghost" className={ENV_MENU.row} />}
+                      openOnHover
+                      delay={100}
+                      closeDelay={150}
+                      onClick={() => handleEnvModeChange("remote")}
                     >
                       <span className="flex min-w-0 items-center">
                         <Cloud className="mr-2 size-3.5 shrink-0 text-text-secondary" />
@@ -515,13 +510,18 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                         {envMode === "remote" && (
                           <FontAwesomeIcon icon={["fas", "check"]} className="text-[11px] text-text-secondary" />
                         )}
-                        <FontAwesomeIcon icon={["fas", isRemoteSubmenuOpen ? "chevron-up" : "chevron-down"]} className="text-[10px] text-text-secondary" />
+                        <FontAwesomeIcon icon={["fas", "chevron-right"]} className="text-[10px] text-text-secondary" />
                       </span>
-                    </Button>
+                    </PopoverTrigger>
                   </SlidingMenuList>
 
-                  {isRemoteSubmenuOpen && (
-                    <div id={sshConnectionsId} className="mt-1 border-t border-border-theme pt-1">
+                  <PopoverContent
+                    side="right" align="start" sideOffset={14}
+                    aria-label={t("chatView.existingSshConnections")}
+                    className="ui-menu-surface w-[240px] max-w-[var(--available-width)] max-h-[var(--available-height)] overflow-y-auto p-2"
+                    // The portalled list is inside both footer menus for outside-click handling.
+                    onMouseDown={(event) => event.stopPropagation()}
+                  >
                       <div className="px-2 py-1 text-[11px] font-medium text-text-secondary">
                         {t("chatView.existingSshConnections")}
                       </div>
@@ -563,9 +563,8 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                           })}
                         </SlidingMenuList>
                       )}
-                    </div>
-                  )}
-                </div>
+                  </PopoverContent>
+                </Popover>
               </MorphingToolbarMenu>
 
               <GitBranchChip
