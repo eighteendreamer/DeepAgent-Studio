@@ -366,42 +366,60 @@ export function Composer({
     { id: "full", label: "composer.fullAccess", desc: "composer.fullAccessDesc", icon: CircleAlert },
   ];
 
-  const [visibleOptions, setVisibleOptions] = useState(ALL_APPROVAL_OPTIONS);
-  const [selectedApproval, setSelectedApproval] = useState(ALL_APPROVAL_OPTIONS[0]);
+  type ApprovalOption = (typeof ALL_APPROVAL_OPTIONS)[number];
+  const [visibleOptions, setVisibleOptions] = useState<ApprovalOption[]>([]);
+  const [selectedApproval, setSelectedApproval] = useState<ApprovalOption | null>(null);
 
-  // Approval mode comes from the backend's single policy source. Sandbox
-  // constraints are resolved by the run, not expanded into extra UI modes.
+  // Never paint a guessed permission while the native settings are loading.
   useEffect(() => {
-    if (!fullControls) return;
+    if (!fullControls) {
+      setVisibleOptions([]);
+      setSelectedApproval(null);
+      return;
+    }
     let cancelled = false;
     let request = 0;
-    const refresh = () => {
+
+    const refresh = async () => {
       const revision = ++request;
-      getActivePermissionPreset().then((preset) => {
-        if (cancelled || revision !== request) return;
-        const optId = PRESET_TO_OPTION[preset];
-        const opt = ALL_APPROVAL_OPTIONS.find((o) => o.id === optId);
-        if (opt) setSelectedApproval(opt);
-      })
-      .catch(() => {
-        /* browser preview / uninitialized */
-      });
+      const [preset, visibility] = await Promise.all([
+        getActivePermissionPreset().catch(() => null),
+        getPermissionPresetVisibility().catch(() => null),
+      ]);
+      if (cancelled || revision !== request) return;
+
+      if (visibility) {
+        const options: ApprovalOption[] = [];
+        if (visibility.default_enabled) options.push(ALL_APPROVAL_OPTIONS[0]);
+        if (visibility.auto_review_enabled) options.push(ALL_APPROVAL_OPTIONS[1]);
+        if (visibility.full_access_enabled) options.push(ALL_APPROVAL_OPTIONS[2]);
+
+        setVisibleOptions(options);
+      } else {
+        setVisibleOptions((previous) => previous.length ? previous : ALL_APPROVAL_OPTIONS);
+      }
+      if (preset) {
+        setSelectedApproval(ALL_APPROVAL_OPTIONS.find((option) => option.id === PRESET_TO_OPTION[preset]) ?? null);
+      }
     };
+
     const changed = (event: Event) => {
       const reason = (event as CustomEvent<SettingsChangedDetail>).detail?.reason;
-      if (!reason || ["sandbox", "slash_settings", "other"].includes(reason)) refresh();
+      if (!reason || ["sandbox", "slash_settings", "other"].includes(reason)) void refresh();
     };
-    refresh();
+    void refresh();
+    window.addEventListener("approvalMenuChanged", refresh);
     window.addEventListener(SETTINGS_CHANGED_EVENT, changed);
     return () => {
       cancelled = true;
+      window.removeEventListener("approvalMenuChanged", refresh);
       window.removeEventListener(SETTINGS_CHANGED_EVENT, changed);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fullControls]);
 
   // Apply the chosen permission preset to the backend, then reflect it locally.
-  const chooseApproval = async (opt: (typeof ALL_APPROVAL_OPTIONS)[number]) => {
+  const chooseApproval = async (opt: ApprovalOption) => {
     setIsApprovalDropdownOpen(false);
     const prev = selectedApproval;
     setSelectedApproval(opt); // optimistic
@@ -413,32 +431,6 @@ export function Composer({
       console.error("set_active_permission_preset failed:", e);
     }
   };
-
-  useEffect(() => {
-    if (!fullControls) return;
-    const updateVisibleOptions = async () => {
-      try {
-        const vis = await getPermissionPresetVisibility();
-        const newOptions: typeof ALL_APPROVAL_OPTIONS[number][] = [];
-        if (vis.default_enabled) newOptions.push(ALL_APPROVAL_OPTIONS[0]);
-        if (vis.auto_review_enabled) newOptions.push(ALL_APPROVAL_OPTIONS[1]);
-        if (vis.full_access_enabled) newOptions.push(ALL_APPROVAL_OPTIONS[2]);
-
-        setVisibleOptions(newOptions);
-
-        setSelectedApproval((prev) => {
-          if (newOptions.find((o) => o.id === prev.id)) return prev;
-          return newOptions.length > 0 ? newOptions[0] : prev;
-        });
-      } catch {
-        /* fallback: show all */
-      }
-    };
-
-    updateVisibleOptions();
-    window.addEventListener("approvalMenuChanged", updateVisibleOptions);
-    return () => window.removeEventListener("approvalMenuChanged", updateVisibleOptions);
-  }, [fullControls]);
 
   const slashSections = useMemo<SlashSection[]>(() => {
     const systemCommands = slashResults.filter((cmd) => cmd.skillName === undefined);
@@ -1795,14 +1787,16 @@ export function Composer({
                 layoutId={approvalMorphLayoutId}
                 trigger={
                   <button
+                    // Keep hover transitions within a mode, never between permission colors.
+                    key={selectedApproval?.id}
                     type="button"
                     className={cn(
                       "flex h-8 max-w-full min-w-0 flex-shrink items-center whitespace-nowrap rounded-full px-3 text-[11px] font-medium",
                       MOTION.fast,
                       selectedApproval?.id === "full"
                         ? cn(
-                            "text-[#e25507] bg-[#e25507]/10 hover:bg-[#e25507]/18 active:bg-[#e25507]/22",
-                            isApprovalDropdownOpen && "bg-[#e25507]/18",
+                            "text-[#e25507] bg-[#e25507]/10 hover:bg-[#e25507]/[0.18] active:bg-[#e25507]/[0.22]",
+                            isApprovalDropdownOpen && "bg-[#e25507]/[0.18]",
                           )
                         : cn(
                             "text-text-secondary bg-black/5 hover:bg-black/10 hover:text-text-base active:bg-black/[0.12]",
@@ -1818,18 +1812,8 @@ export function Composer({
                       setIsApprovalDropdownOpen(next);
                     }}
                   >
-                    {selectedApproval && (
-                      <>
-                        <selectedApproval.icon
-                          size={12}
-                          className={cn(
-                            "mr-1.5 shrink-0",
-                            selectedApproval.id === "full" ? "text-[#e25507]" : "text-text-secondary",
-                          )}
-                        />
-                        <span className="truncate">{t(selectedApproval.label)}</span>
-                      </>
-                    )}
+                    {selectedApproval && <selectedApproval.icon size={12} className="mr-1.5 shrink-0" />}
+                    <span className="truncate">{t(selectedApproval?.label ?? "settings.general.permissions.title")}</span>
                     <ChevronDown size={10} className="ml-1 shrink-0" />
                   </button>
                 }

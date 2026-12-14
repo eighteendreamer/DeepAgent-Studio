@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { chromium } = require("playwright");
+const { chromium } = require(process.env.DEEPAGENT_TEST_PLAYWRIGHT || "playwright");
 
 (async () => {
   const base = process.env.COMPOSER_UI_TEST_URL || "http://localhost:1420";
@@ -26,7 +26,7 @@ const { chromium } = require("playwright");
       export const useComposerPreferences=()=>({ready:true,preferences:{long_text_protection:false,follow_up_behavior:'queue'}});
     ` }));
     await page.route("**/__composer-primary", route => route.fulfill({ contentType: "text/html", body: `
-      <html><body style="padding:300px 50px 50px"><div id="root"></div><script type="module">
+      <html><body><div id="root" style="padding:300px 50px 50px"></div><script type="module">
       import RefreshRuntime from '/@react-refresh';
       RefreshRuntime.injectIntoGlobalHook(window);
       window.$RefreshReg$=()=>{}; window.$RefreshSig$=()=>type=>type;
@@ -69,30 +69,101 @@ const { chromium } = require("playwright");
     // Exercise the real permission selector with synthetic IPC only. No user
     // database, model, sandbox setting or production privilege is changed.
     await page.evaluate(() => {
-      window.check.preset = 'default';
+      window.check.preset = 'full_access';
+      const ready = new Promise(resolve => { window.check.resolvePreset = resolve; });
       window.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
-        if (command === 'get_active_permission_preset') return window.check.preset;
-        if (command === 'set_active_permission_preset') { window.check.preset = args.preset; return; }
+        if (command === 'get_active_permission_preset') {
+          window.check.readStarted = true;
+          await ready;
+          return window.check.preset;
+        }
+        if (command === 'set_active_permission_preset') {
+          if (window.check.failSave) {
+            return new Promise((_, reject) => {
+              window.check.rejectSave = () => reject(new Error('fixture: save failed'));
+            });
+          }
+          window.check.preset = args.preset;
+          return;
+        }
         if (command === 'get_permission_preset_visibility') return { default_enabled:true, auto_review_enabled:true, full_access_enabled:true };
         return [];
       }};
       window.check.setControls('full');
     });
     const choices = [['default','请求批准'], ['auto_review','替我审批'], ['full_access','完全访问权限']];
+    await page.waitForFunction(() => window.check.readStarted);
+    for (const [, label] of choices) assert.equal(await page.getByRole('button', { name:label, exact:true }).count(), 0);
+    const full = page.getByRole('button', { name:'完全访问权限', exact:true });
+    await page.evaluate(() => window.check.resolvePreset());
+    await full.waitFor();
+    const fullColor = await full.evaluate(button => getComputedStyle(button).color);
+    assert.equal(fullColor, 'rgb(226, 85, 7)');
+    const fullBackground = await full.evaluate(button => getComputedStyle(button).backgroundColor);
     for (const [preset, label] of choices) {
+      await page.mouse.move(0, 0);
       await page.evaluate(preset => {
         window.check.preset = preset;
         window.dispatchEvent(new CustomEvent('deepagent:settings-changed', { detail:{reason:'sandbox'} }));
+        if (preset === 'full_access') {
+          requestAnimationFrame(function sample() {
+            const button = [...document.querySelectorAll('.morph-menu-compact button')]
+              .find(el => el.textContent === '完全访问权限');
+            if (!button) return requestAnimationFrame(sample);
+            const css = getComputedStyle(button);
+            window.check.firstFrame = [css.color, getComputedStyle(button.querySelector('svg')).color, css.backgroundColor];
+          });
+        }
       }, preset);
       const trigger = page.getByRole('button', { name:label, exact:true });
       await trigger.waitFor();
+      if (preset === 'full_access') {
+        await page.waitForFunction(() => window.check.firstFrame);
+        assert.deepEqual(await page.evaluate(() => window.check.firstFrame), [fullColor, fullColor, fullBackground]);
+      }
       await trigger.click();
       for (const [, option] of choices) await page.getByText(option, { exact:true }).last().waitFor();
       assert.equal(await page.getByText('自定义权限', { exact:true }).count(), 0);
       await page.keyboard.press('Escape');
       await trigger.waitFor();
     }
+    await page.locator('[data-morph-panel]').waitFor({state:'detached'});
+    await page.mouse.move(0, 0);
+    await full.evaluate(button => Promise.all(button.getAnimations().map(animation => animation.finished)));
     await page.screenshot({ path:path.join(output,'three-permission-modes.png') });
+    await full.hover();
+    const waitForBackground = bg => page.waitForFunction(expected => {
+      const button = document.querySelector('.morph-menu-compact button:hover');
+      return button && getComputedStyle(button).backgroundColor === expected;
+    }, bg, {timeout:3000});
+    await waitForBackground('rgba(226, 85, 7, 0.18)');
+    await page.mouse.down();
+    await waitForBackground('rgba(226, 85, 7, 0.22)');
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+    await full.focus();
+    await page.keyboard.press('Enter');
+    await page.locator('[data-morph-panel]:focus').waitFor({timeout:3000});
+    await page.keyboard.press('Escape');
+    await page.locator('.morph-menu-compact button:focus').waitFor({timeout:3000});
+    await page.evaluate(() => { window.check.failSave = true; });
+    await full.click();
+    await page.getByText('请求批准', { exact:true }).click();
+    const ask = page.getByRole('button', { name:'请求批准', exact:true });
+    await ask.waitFor();
+    await page.evaluate(() => window.check.rejectSave());
+    await full.waitFor();
+    assert.equal(await page.evaluate(() => window.check.preset), 'full_access');
+    await page.evaluate(() => { window.check.failSave = false; });
+    await full.click();
+    await page.getByText('请求批准', { exact:true }).click();
+    await ask.waitFor();
+    assert.equal(await page.evaluate(() => window.check.preset), 'default');
+    await ask.click();
+    await page.getByText('完全访问权限', { exact:true }).click();
+    await full.waitFor();
+    await page.locator('[data-morph-panel]').waitFor({state:'detached'});
+    assert.equal(await page.evaluate(() => window.check.preset), 'full_access');
     assert.deepEqual(errors, []);
     console.log("PASS single button and exactly three permission modes with backend refresh");
   } catch (error) {
