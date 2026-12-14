@@ -522,9 +522,6 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                     // The portalled list is inside both footer menus for outside-click handling.
                     onMouseDown={(event) => event.stopPropagation()}
                   >
-                      <div className="px-2 py-1 text-[11px] font-medium text-text-secondary">
-                        {t("chatView.existingSshConnections")}
-                      </div>
                       {sshConnections.length === 0 ? (
                         <div className="rounded-lg bg-hover-bg px-2.5 py-2 text-xs text-text-secondary">
                           {t("chatView.noSshConnections")}
