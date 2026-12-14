@@ -1,8 +1,8 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import type { SshJump, SshJumpRequest, SshHostKeyPolicy } from "../../api";
-import { Button } from "../shadcn/button";
-import { Input } from "../shadcn/input";
+import { Switch } from "../shadcn/arc/switch";
+import { Input } from "../shadcn/arc/input";
 import { Label } from "../shadcn/label";
 import { SshHostTrustField } from "./SshHostTrustField";
 import {
@@ -113,19 +113,18 @@ export function SshJumpFields({ value, onChange }: { value: SshJumpForm; onChang
       })), ...change,
     } : { ...value, ...change });
   };
-  if (!value.enabled) {
-    return <Button type="button" variant="outline" onClick={() => onChange({ ...value, enabled: true })}>{label("add")}</Button>;
-  }
-  return <div className="space-y-3" data-ssh-jump="enabled">
+  return <div className="space-y-2.5 border-t border-border-theme pt-2.5" data-ssh-jump={value.enabled ? "enabled" : undefined}>
     <div className="flex items-center justify-between gap-2">
-      <Label>{label("title")}</Label>
-      <Button type="button" variant="ghost" size="sm" onClick={() => onChange({ ...value, enabled: false })}>{label("remove")}</Button>
+      <Label htmlFor={`${id}-toggle`}>{label("title")}</Label>
+      <Switch id={`${id}-toggle`} checked={value.enabled}
+        onCheckedChange={enabled => onChange({ ...value, enabled })} />
     </div>
-    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_110px]">
-      <div className="space-y-1.5"><Label htmlFor={`${id}-host`}>{label("host")}</Label><Input id={`${id}-host`} value={value.host} onChange={(event) => update({ host: event.target.value })} autoComplete="off" /></div>
-      <div className="space-y-1.5"><Label htmlFor={`${id}-port`}>{label("port")}</Label><Input id={`${id}-port`} value={value.port} onChange={(event) => update({ port: event.target.value })} inputMode="numeric" /></div>
+    {value.enabled && <>
+    <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-2.5">
+      <Input label={label("host")} value={value.host} onChange={(event) => update({ host: event.target.value })} autoComplete="off" />
+      <Input label={label("port")} value={value.port} onChange={(event) => update({ port: event.target.value })} inputMode="numeric" />
     </div>
-    <div className="space-y-1.5"><Label htmlFor={`${id}-username`}>{label("username")}</Label><Input id={`${id}-username`} value={value.username} onChange={(event) => update({ username: event.target.value })} autoComplete="off" /></div>
+    <Input label={label("username")} value={value.username} onChange={(event) => update({ username: event.target.value })} autoComplete="off" />
     <SshHostTrustField
       id={`${id}-known-hosts`}
       host={value.host}
@@ -140,5 +139,6 @@ export function SshJumpFields({ value, onChange }: { value: SshJumpForm; onChang
       factorMode={false}
       onChange={(change) => update(change as Partial<SshJumpForm>)}
     />
+    </>}
   </div>;
 }

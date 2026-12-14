@@ -135,6 +135,7 @@ test('SOCKS credentials use byte bounds and editing an endpoint discards saved c
   const changes = [];
   const fields = production('components/remote/SshProxyFields.tsx', 'SshProxyFields', {
     useId: () => 'proxy', useTranslation: () => ({ t: key => key }), Button: 'button', Input: 'input', Label: 'label',
+    Tabs: 'tabs', TabsList: 'list', TabsTrigger: 'trigger', TabsContent: 'panel', PasswordField: 'password-field',
     Select: 'select', SelectContent: 'option-list', SelectItem: 'option', SelectTrigger: 'trigger', SelectValue: 'selected',
   });
   const nodes = [];
@@ -264,7 +265,7 @@ test('jump request mapping preserves only omitted credentials and sends direct e
 function jumpNodes(value, changes) {
   const fields = production(jumpFields, 'SshJumpFields', {
     useId:()=> 'jump', useTranslation:()=>({t:key=>key}), pickSshIdentityFile:async()=>null,
-    SshAuthenticationFields:'auth', SshHostTrustField:'trust', Button:'button', Input:'input', Label:'label',
+    SshAuthenticationFields:'auth', SshHostTrustField:'trust', Switch:'switch', Input:'input', Label:'label',
     Select:'select', SelectContent:'options', SelectItem:'option', SelectTrigger:'trigger', SelectValue:'selected',
   });
   const nodes=[];
@@ -278,7 +279,7 @@ test('jump fields reuse authentication and discard saved credentials when endpoi
   const value={...jumpForm(), password:'', hasPassword:true, hasPassphrase:true, hasKeyContent:true,
     authenticationFactors:[{id:'old', password:'', hasPassword:true}]};
   const nodes=jumpNodes(value, changes);
-  nodes.find(node=>node.props?.id==='jump-host').props.onChange({target:{value:'other.invalid'}});
+  nodes.find(node=>node.props?.label==='settings.connections.jump.host').props.onChange({target:{value:'other.invalid'}});
   assert.equal(changes.at(-1).hasPassword, false);
   assert.equal(changes.at(-1).hasKeyContent, false);
   assert.equal(changes.at(-1).authenticationFactors[0].id, undefined);

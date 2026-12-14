@@ -1,0 +1,194 @@
+.backdrop {
+  background: rgb(6 14 23 / .58);
+  backdrop-filter: blur(3px);
+}
+.editor {
+  --ssh-accent: #82ded0;
+  --ssh-ink: #142822;
+  --ssh-card: #1d2732;
+  --ssh-rail: #151d27;
+  --ssh-surface: #19212c;
+  --ssh-control: #141c25;
+  --ssh-border: #374655;
+  --ssh-selection: #213c43;
+  --ssh-text: #edf4f9;
+  --ssh-muted: #a6b7c6;
+  --theme-bg: var(--ssh-control);
+  --theme-fg: var(--ssh-text);
+  --theme-text-secondary: var(--ssh-muted);
+  --theme-text-tertiary: var(--ssh-muted);
+  --theme-border: var(--ssh-border);
+  --theme-elevated: var(--ssh-control);
+  --theme-hover: var(--ssh-selection);
+  --theme-accent: var(--ssh-accent);
+  color-scheme: dark;
+  width: 100%;
+  max-width: 744px;
+  height: min(490px, calc(100dvh - 32px));
+  max-height: none;
+  background: var(--ssh-surface);
+  color: var(--ssh-text);
+}
+:global(html:not(.dark):not([data-theme="dark"])) .editor {
+  --ssh-accent: #0d6759;
+  --ssh-ink: #fff;
+  --ssh-card: #fff;
+  --ssh-rail: #eaf0f4;
+  --ssh-surface: #f5f8fa;
+  --ssh-control: #fff;
+  --ssh-border: #c6d4dc;
+  --ssh-selection: #d6eee9;
+  --ssh-text: #172f3a;
+  --ssh-muted: #4d6571;
+  color-scheme: light;
+}
+.header {
+  align-items: center;
+  flex: none;
+  height: 60px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--ssh-border);
+  background: linear-gradient(105deg, color-mix(in srgb, var(--ssh-accent) 13%, var(--ssh-rail)), var(--ssh-rail) 60%);
+}
+.emblem {
+  display: grid;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--ssh-accent) 36%, var(--ssh-border));
+  border-radius: 8px;
+  background: var(--ssh-selection);
+  color: var(--ssh-accent);
+}
+.shell {
+  display: grid;
+  grid-template-columns: 154px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: auto;
+  padding: 10px 8px;
+  border-inline-end: 1px solid var(--ssh-border);
+  background: var(--ssh-rail);
+  scrollbar-width: thin;
+}
+.navigation .navButton {
+  justify-content: flex-start;
+  flex: none;
+  padding-inline: 9px;
+}
+.navigation .navButton.active {
+  color: var(--ssh-accent);
+  background: var(--ssh-selection);
+  border-color: color-mix(in srgb, var(--ssh-accent) 30%, var(--ssh-border));
+  box-shadow: inset 2px 0 var(--ssh-accent);
+}
+.navigation .identities { margin-top: auto; }
+.scroll {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px 14px;
+  scrollbar-width: thin;
+}
+.card {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  border: 1px solid var(--ssh-border);
+  border-radius: 10px;
+  background: var(--ssh-card);
+  padding: 9px 11px 11px;
+}
+.cardHeader {
+  display: flex;
+  min-height: 22px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.cardHeader h3 {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.cardHeader h3 svg { color: var(--ssh-accent); flex: none; }
+.cardHeader .inlineAction {
+  color: var(--ssh-accent);
+  min-height: 24px;
+  padding-inline: 4px;
+  font-size: 12px;
+}
+.endpoint {
+  min-width: 0;
+  max-width: 62%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--ssh-control);
+  color: var(--ssh-accent);
+  font: 11px/1.5 Consolas, monospace;
+}
+.optional { font-size: 11px; color: var(--ssh-muted); white-space: nowrap; }
+.editor :global(.ssh-tab-label) { display: flex; align-items: center; gap: 6px; }
+.editor :global(.ssh-tabs) {
+  --accent-strong: var(--ssh-accent);
+  --surface: var(--ssh-selection);
+  --surface-muted: var(--ssh-control);
+}
+.editor :global(.ssh-tabs) > [role="tabpanel"] { margin-top: 8px; color: var(--ssh-text); }
+.editor :global(.ssh-tabs) [role="tab"] { min-width: 0; padding-inline: 9px; }
+.editor :global(.ssh-tabs) [role="tablist"] { gap: 2px; padding: 2px; }
+.editor :global(.ssh-tabs) > div:has(> div > [role="tablist"]) {
+  display: flex;
+  width: 100%;
+}
+.editor :global(.ssh-tabs) > div:has(> div > [role="tablist"]) > div { flex: 1; }
+.editor :global(.ssh-tabs) [role="tablist"] { min-width: 100%; }
+.editor :global(.ssh-tabs) [role="tab"] { flex: 1; }
+.footer {
+  display: flex;
+  min-height: 53px;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--ssh-border);
+  background: var(--ssh-rail);
+}
+.footer .connect {
+  color: var(--ssh-ink);
+  background: var(--ssh-accent);
+  border-color: var(--ssh-accent);
+}
+@media (max-width: 670px) {
+  .editor { height: min(540px, calc(100dvh - 22px)); }
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .navigation {
+    flex-direction: row;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--ssh-border);
+    padding: 6px 8px;
+  }
+  .navigation .identities { margin-top: 0; }
+  .navigation .navButton.active { box-shadow: inset 0 -2px var(--ssh-accent); }
+  .scroll { padding: 9px; }
+}
+@media (max-width: 450px) {
+  .header, .footer { padding-inline: 10px; }
+  .card { padding-inline: 8px; }
+  .editor :global(.ssh-tab-label) svg { display: none; }
+  .editor :global(.ssh-tabs) [role="tab"] { padding-inline: 6px; }
+}

@@ -60,11 +60,11 @@ test('automatic public-key mode is separate from Agent inspection and provider c
   assert.equal(automatic.length,1);
   assert.equal(automatic[0].props.value,'auto_public_key');
   const agent=selects(Fields({...props,value:{authType:'agent',agentFingerprint:fingerprint}}));
-  assert.equal(agent.length,3);
-  assert.equal(agent[2].props.value,fingerprint);
-  agent[1].props.onValueChange('pageant');
+  assert.equal(agent.length,2);
+  assert.equal(agent[1].props.value,fingerprint);
+  agent[0].props.onValueChange('pageant');
   assert.equal(changes[0].agentFingerprint,'');
-  agent[2].props.onValueChange('automatic');
+  agent[1].props.onValueChange('automatic');
   assert.equal(changes[1].agentFingerprint,'');
 });
 
@@ -104,6 +104,8 @@ function production(file, name, context = {}) {
     mockJump: value => production('api.ts', 'mockJump')(value),
     SshDefaultIdentityPicker: () => null,
     SshFileInput: () => null,
+    Tabs: 'ssh-tabs', TabsList: 'div', TabsTrigger: 'button', TabsContent: 'div',
+    PasswordField: 'password-field', LockKeyhole: 'svg', Fingerprint: 'svg', KeyRound: 'svg', Ellipsis: 'svg',
     ...context,
   });
 }
@@ -339,7 +341,7 @@ test('private-key content uses the shared multiline control and switching source
   assert.equal(content.props.spellCheck, false);
   content.props.onChange({ target: { value: 'fixture-private-content' } });
   assert.equal(changes[0].keyContent, 'fixture-private-content');
-  assert.ok(elements.some(element => element.type === Input && element.props.type === 'password'));
+  assert.ok(elements.some(element => element.type === 'password-field'));
   elements.find(element => element.type === Select).props.onValueChange('file');
   assert.equal(changes[1].keyContent, '');
   assert.equal(changes[1].hasKeyContent, false);
@@ -385,12 +387,12 @@ test('private key fields provide a masked passphrase control and clear it on met
     React.Children.forEach(element.props.children, visit);
   };
   visit(tree);
-  const passphrase = elements.find(element => element.type === Input && element.props.type === 'password');
+  const passphrase = elements.find(element => element.type === 'password-field');
   assert.ok(passphrase, 'encrypted key must have an unlock control');
   assert.equal(passphrase.props.autoComplete, 'new-password');
   passphrase.props.onChange({ target: { value: 'temporary-fixture-unlock' } });
   assert.equal(changes[0].password, 'temporary-fixture-unlock');
-  elements.find(element => element.type === Select).props.onValueChange('agent');
+  elements.find(element => element.type === 'ssh-tabs').props.onValueChange('agent');
   assert.equal(changes[1].password, '');
 });
 
@@ -404,7 +406,7 @@ test('shared Agent fields have readable initial labels, no private credential co
       React, useId: () => 'fixture', useState: () => [states[index++], () => {}], useEffect() {}, useTranslation: () => ({ t: translate }),
       Select: passthrough, SelectTrigger: passthrough, SelectContent: passthrough, SelectItem: passthrough,
       SelectValue: ({ placeholder }) => React.createElement('span', null, placeholder ?? 'MISSING INITIAL LABEL'),
-      Label: passthrough, Button: passthrough, Input: () => { throw Error('Agent must not render password/private key fields'); },
+      Label: passthrough, Button: passthrough, PasswordField: () => { throw Error('Agent must not render password/private key fields'); },
     });
     const html = renderToStaticMarkup(React.createElement(Fields, { value: { authType: 'pageant', keyPath: '', password: '' }, onChange() {}, onPickKeyFile() {} }));
     assert.ok(!html.includes('MISSING INITIAL LABEL'));

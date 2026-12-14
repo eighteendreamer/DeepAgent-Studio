@@ -3520,7 +3520,7 @@ export async function pickPreviewFile(): Promise<string | null> {
  * Open the OS-native "open file" dialog for a local SSH file.
  * Returns the chosen absolute path or null if the user cancelled.
  */
-export async function pickSshIdentityFile(kind: "identity" | "certificate" | "config" | "known_hosts" = "identity"): Promise<string | null> {
+export async function pickSshIdentityFile(kind: "identity" | "certificate" | "config" | "known_hosts" | "xauthority" = "identity"): Promise<string | null> {
   if (!isTauri()) return null;
   const mod = await import("@tauri-apps/plugin-dialog");
   const selected = await mod.open({
@@ -3531,6 +3531,7 @@ export async function pickSshIdentityFile(kind: "identity" | "certificate" | "co
       certificate: "Select SSH User Certificate",
       identity: "Select SSH Identity File",
       known_hosts: "Select SSH known_hosts",
+      xauthority: "Select Xauthority File",
     }[kind],
   });
   if (typeof selected === "string") return selected;

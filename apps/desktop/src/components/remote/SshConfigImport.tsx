@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 import { pickSshIdentityFile, sshPreviewConfigImport, type SshConfigImportPreview, type SshConfigImportedConnection, type SshConfigImportedEndpoint, type SshConfigOverrides } from "../../api";
 import type { SshAuthenticationFactorForm, SshFormAuthType } from "./SshAuthenticationFields";
 import type { SshJumpForm } from "./SshJumpFields";
-import { Button } from "../shadcn/button";
-import { Input } from "../shadcn/input";
+import { Button } from "../shadcn/arc/button";
+import { Input } from "../shadcn/arc/input";
 import { Label } from "../shadcn/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
 
@@ -138,7 +138,7 @@ export function SshConfigImporter<T extends SshConfigImportForm>({ value, onAppl
     <Label htmlFor={`${id}-path`}>{label("title")}</Label>
     <div className="flex gap-2">
       <Input id={`${id}-path`} value={path} placeholder="~/.ssh/config" onChange={(event) => setPath(event.target.value)} />
-      <Button type="button" variant="outline" disabled={busy} onClick={() => void pick()}>{label("browse")}</Button>
+      <Button type="button" variant="secondary" disabled={busy} onClick={() => void pick()}>{label("browse")}</Button>
     </div>
     <Label htmlFor={`${id}-alias`}>{label("alias")}</Label>
     <Input id={`${id}-alias`} value={alias} onChange={(event) => setAlias(event.target.value)} />
@@ -146,7 +146,7 @@ export function SshConfigImporter<T extends SshConfigImportForm>({ value, onAppl
       <SelectTrigger aria-label={label("chooseAlias")}><SelectValue placeholder={aliases.includes(alias) ? alias : label("chooseAlias")} /></SelectTrigger>
       <SelectContent>{aliases.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}</SelectContent>
     </Select>}
-    <Button type="button" variant="outline" disabled={busy} onClick={() => void preview()}>{label(busy ? "loading" : "preview")}</Button>
+    <Button type="button" variant="secondary" disabled={busy} onClick={() => void preview()}>{label(busy ? "loading" : "preview")}</Button>
     <div role="status" aria-live="polite">
       {error?.key === key && <p className="break-words text-red-600">{error.message}</p>}
       {report?.key === key && !current && aliases.length === 0 && <p>{label("noAliases")}</p>}

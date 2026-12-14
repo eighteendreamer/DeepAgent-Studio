@@ -1,10 +1,10 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import type { SshJumpEndpoint, SshProxy, SshProxyRequest } from "../../api";
-import { Button } from "../shadcn/button";
-import { Input } from "../shadcn/input";
-import { Label } from "../shadcn/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
+import { Button } from "../shadcn/arc/button";
+import { Input } from "../shadcn/arc/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../shadcn/arc/tabs";
+import { PasswordField } from "./SshPasswordField";
 
 export interface SshProxyForm {
   mode: "direct" | "http_connect" | "socks5";
@@ -73,26 +73,37 @@ export function SshProxyFields({ value, onChange }: { value: SshProxyForm; onCha
   const { t } = useTranslation();
   const label = (key: string) => t(`settings.connections.proxy.${key}`);
   const identity = (change: Partial<SshProxyForm>) => onChange({ ...value, ...change, password: "", hasPassword: false, clearPassword: false });
-  return <div className="space-y-3">
-    <div className="space-y-1.5">
-      <Label htmlFor={`${id}-mode`}>{label("route")}</Label>
-      <Select value={value.mode} onValueChange={mode => identity({ mode: mode as SshProxyForm["mode"], port: mode === "socks5" ? "1080" : "8080" })}>
-        <SelectTrigger id={`${id}-mode`}><SelectValue placeholder={value.mode === "direct" ? label("direct") : value.mode === "socks5" ? "SOCKS5" : "HTTP CONNECT"} /></SelectTrigger>
-        <SelectContent><SelectItem value="direct">{label("direct")}</SelectItem><SelectItem value="http_connect">HTTP CONNECT</SelectItem><SelectItem value="socks5">SOCKS5</SelectItem></SelectContent>
-      </Select>
-    </div>
-    {value.mode !== "direct" && <>
-      <div className="space-y-1.5"><Label htmlFor={`${id}-host`}>{label("host")}</Label>
-        <Input id={`${id}-host`} value={value.host} onChange={event => identity({ host: event.target.value })} placeholder="proxy.example.com" autoComplete="off" /></div>
-      <div className="space-y-1.5"><Label htmlFor={`${id}-port`}>{label("port")}</Label>
-        <Input id={`${id}-port`} value={value.port} onChange={event => identity({ port: event.target.value })} inputMode="numeric" /></div>
-      <div className="space-y-1.5"><Label htmlFor={`${id}-username`}>{label("username")}</Label>
-        <Input id={`${id}-username`} value={value.username} onChange={event => identity({ username: event.target.value })} autoComplete="off" /></div>
-      <div className="space-y-1.5"><Label htmlFor={`${id}-password`}>{label("password")}</Label>
-        <Input id={`${id}-password`} value={value.password} onChange={event => onChange({ ...value, password: event.target.value, clearPassword: false })}
-          placeholder={value.hasPassword ? t("settings.connections.savedCredential") : undefined} type="password" autoComplete="new-password" />
-        {value.hasPassword && <Button type="button" variant="ghost" size="sm" onClick={() => onChange({ ...value, password: "", hasPassword: false, clearPassword: true })}>{label("clearPassword")}</Button>}
-      </div>
-    </>}
-  </div>;
+  const modes = [
+    { value: "direct", label: label("direct") },
+    { value: "http_connect", label: "HTTP CONNECT" },
+    { value: "socks5", label: "SOCKS5" },
+  ] as const;
+
+  return <Tabs className="ssh-tabs" value={value.mode} activationMode="manual"
+    onValueChange={mode => identity({ mode: mode as SshProxyForm["mode"], port: mode === "socks5" ? "1080" : "8080" })}>
+    <TabsList aria-label={label("route")}>
+      {modes.map(mode => <TabsTrigger key={mode.value} value={mode.value}>{mode.label}</TabsTrigger>)}
+    </TabsList>
+    {modes.map(mode => <TabsContent key={mode.value} value={mode.value} forceMount hidden={value.mode !== mode.value}>
+      {value.mode === mode.value && mode.value !== "direct" && <div className="space-y-2.5">
+        <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-2.5">
+          <Input id={`${id}-host`} label={label("host")} value={value.host}
+            onChange={event => identity({ host: event.target.value })} placeholder="proxy.example.com" autoComplete="off" />
+          <Input id={`${id}-port`} label={label("port")} value={value.port}
+            onChange={event => identity({ port: event.target.value })} inputMode="numeric" />
+        </div>
+        <div className="grid gap-2.5 min-[520px]:grid-cols-2">
+          <Input id={`${id}-username`} label={label("username")} value={value.username}
+            onChange={event => identity({ username: event.target.value })} autoComplete="off" />
+          <PasswordField id={`${id}-password`} label={label("password")} value={value.password}
+            onChange={event => onChange({ ...value, password: event.target.value, clearPassword: false })}
+            placeholder={value.hasPassword ? t("settings.connections.savedCredential") : undefined} autoComplete="new-password" />
+        </div>
+        {value.hasPassword && <Button variant="ghost" size="sm"
+          onClick={() => onChange({ ...value, password: "", hasPassword: false, clearPassword: true })}>
+          {label("clearPassword")}
+        </Button>}
+      </div>}
+    </TabsContent>)}
+  </Tabs>;
 }

@@ -2,12 +2,13 @@ import { FolderOpen } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isTauri, pickSshIdentityFile } from "../../api";
-import { Button } from "../shadcn/button";
-import { Input } from "../shadcn/input";
+import { Button } from "../shadcn/arc/button";
+import { Input } from "../shadcn/arc/input";
 
-export function SshFileInput({ id, kind, value, placeholder, onChange }: {
+export function SshFileInput({ id, kind, value, placeholder, disabled, onChange }: {
   id: string;
-  kind: "identity" | "certificate" | "known_hosts";
+  kind: "identity" | "certificate" | "known_hosts" | "xauthority";
+  disabled?: boolean;
   value: string;
   placeholder: string;
   onChange: (path: string) => void;
@@ -38,10 +39,10 @@ export function SshFileInput({ id, kind, value, placeholder, onChange }: {
   };
 
   return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-    <Input ref={input} id={id} value={value} placeholder={placeholder} title={value || placeholder}
+    <Input ref={input} id={id} disabled={disabled} value={value} placeholder={placeholder} title={value || placeholder}
       spellCheck={false} autoComplete="off" className="min-w-0"
       onChange={(event) => { setError(false); onChange(event.target.value); }} />
-    <Button type="button" variant="outline" className="h-10 gap-1.5 px-3" onClick={select}
+    <Button type="button" variant="secondary" disabled={disabled} onClick={select}
       aria-label={`${t("settings.connections.browse")} · ${placeholder}`}>
       <FolderOpen size={15} aria-hidden="true" />
       {t("settings.connections.browse")}

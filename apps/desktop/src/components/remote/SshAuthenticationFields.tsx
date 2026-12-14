@@ -1,11 +1,13 @@
 import { canSaveSshTiming, type SshTimingForm } from "./SshTimingFields";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { Ellipsis, Fingerprint, KeyRound, LockKeyhole } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import { canSaveSshProxy, type SshProxyForm } from "./SshProxyFields";
 import { useTranslation } from "react-i18next";
 import { sshProbeAgent, type SshAgentProbe, type SshAgentProvider, type SshAuthenticationFactor, type SshAuthenticationFactorRequest } from "../../api";
 import { SshFileInput } from "./SshFileInput";
-import { Button } from "../shadcn/button";
-import { Input } from "../shadcn/input";
+import { Button } from "../shadcn/arc/button";
+import { PasswordField } from "./SshPasswordField";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../shadcn/arc/tabs";
 import { Label } from "../shadcn/label";
 import { Textarea } from "../shadcn/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
@@ -69,7 +71,6 @@ interface AuthenticationValue {
 }
 
 interface Props {
-  methodLeadingField?: ReactNode;
   showCertificate?: boolean;
   value: AuthenticationValue;
   onChange: (change: Partial<AuthenticationValue>) => void;
@@ -80,7 +81,7 @@ export function canSaveSshConnection(value: AuthenticationValue & { name: string
   if (!canSaveSshTiming(value.timing)) return false;
   if (!canSaveSshProxy(value.proxy)) return false;
   if (!canSaveSshJump(value.jump)) return false;
-  if (!value.name.trim() || !value.host.trim() || !value.username.trim()) return false;
+  if (!value.host.trim() || !value.username.trim()) return false;
   if (value.authType === "chain") {
     const factors = value.authenticationFactors ?? [];
     return factors.length > 0 && factors.length <= 6 && factors.every((factor) =>
@@ -107,7 +108,7 @@ export function SshCertificateField({ value, onChange }: {
 }
 
 /** Both connection editors use the same credential and local Agent inspection UI. */
-export function SshAuthenticationFields({ value, onChange, factorMode = false, methodLeadingField, showCertificate = true }: Props) {
+export function SshAuthenticationFields({ value, onChange, factorMode = false, showCertificate = true }: Props) {
   const { t } = useTranslation();
   const id = useId();
   const isPrivateKey = value.authType === "file" || value.authType === "content";
@@ -143,24 +144,41 @@ export function SshAuthenticationFields({ value, onChange, factorMode = false, m
     onChange({ authenticationFactors: next });
   };
 
-  return <div className="space-y-3">
-    <div className={methodLeadingField ? "grid gap-3 min-[440px]:grid-cols-2" : undefined}>
-      {methodLeadingField}
-      <div className="space-y-1.5">
-        <Label htmlFor={`${id}-method`}>{t("settings.connections.agent.authentication")}</Label>
-        <Select value={isAgent ? "agent" : value.authType} onValueChange={(authType) => onChange({ authType: authType as SshFormAuthType, agentFingerprint: "", password: "", keyPath: "", keyContent: "", hasKeyContent: false, certificatePath: "", hasPassword: false, hasPassphrase: false, clearPassphrase: false, authenticationFactors: authType === "chain" ? [emptyAuthenticationFactor()] : [] })}>
-          <SelectTrigger id={`${id}-method`} type="button" className={methodLeadingField ? "rounded-lg border border-border-theme bg-white shadow-sm focus-visible:border-text-secondary focus-visible:bg-white focus-visible:ring-0" : undefined}><SelectValue placeholder={isAgent ? "SSH Agent" : t(value.authType === "auto_public_key" ? "settings.connections.agent.autoPublicKey" : value.authType === "chain" ? "settings.connections.authenticationChain" : value.authType === "content" ? "settings.connections.privateKeyContent" : value.authType === "file" ? "settings.connections.identityFile" : "settings.connections.password")} /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="password">{t("settings.connections.password")}</SelectItem>
-            <SelectItem value="file">{t("settings.connections.identityFile")}</SelectItem>
-            <SelectItem value="content">{t("settings.connections.privateKeyContent")}</SelectItem>
-            {!factorMode && <SelectItem value="agent">SSH Agent</SelectItem>}
-            {!factorMode && <SelectItem value="auto_public_key">{t("settings.connections.agent.autoPublicKey")}</SelectItem>}
-            {!factorMode && <SelectItem value="chain">{t("settings.connections.authenticationChain")}</SelectItem>}
-          </SelectContent>
-        </Select>
-      </div>
-    </div>
+  const label = (key: string) => t(`settings.connections.${key}`);
+  const method = isPrivateKey ? "file" : isAgent ? "agent"
+    : value.authType === "password" ? "password" : "more";
+  const methods = [
+    { value: "password", label: label("password"), icon: LockKeyhole },
+    { value: "file", label: label("editor.privateKey"), icon: KeyRound },
+    ...(!factorMode ? [
+      { value: "agent", label: "Agent", icon: Fingerprint },
+      { value: "more", label: label("editor.more"), icon: Ellipsis },
+    ] : []),
+  ];
+  const changeMethod = (authType: SshFormAuthType) => {
+    if (authType === value.authType) return;
+    onChange({
+      authType, agentFingerprint: "", password: "", keyPath: "", keyContent: "", hasKeyContent: false,
+      certificatePath: "", hasPassword: false, hasPassphrase: false, clearPassphrase: false,
+      authenticationFactors: authType === "chain" ? [emptyAuthenticationFactor()] : [],
+    });
+  };
+
+  const fields = <div className="space-y-2.5">
+    {isPrivateKey && <Select value={value.authType} onValueChange={(next) => changeMethod(next as SshFormAuthType)}>
+      <SelectTrigger aria-label={label("editor.keySource")}><SelectValue /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value="file">{label("identityFile")}</SelectItem>
+        <SelectItem value="content">{label("privateKeyContent")}</SelectItem>
+      </SelectContent>
+    </Select>}
+    {method === "more" && <Select value={value.authType} onValueChange={(next) => changeMethod(next as SshFormAuthType)}>
+      <SelectTrigger aria-label={label("agent.authentication")}><SelectValue /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value="auto_public_key">{label("agent.autoPublicKey")}</SelectItem>
+        <SelectItem value="chain">{label("authenticationChain")}</SelectItem>
+      </SelectContent>
+    </Select>}
     {value.authType === "chain" && <div className="space-y-3">
       {factors.map((factor, index) => <div key={factor.id ?? index} className="space-y-3 rounded-xl border border-border-theme p-3">
         <div className="flex items-center justify-between gap-2">
@@ -173,12 +191,11 @@ export function SshAuthenticationFields({ value, onChange, factorMode = false, m
         </div>
         <SshAuthenticationFields factorMode value={factor} onChange={(change) => updateFactor(index, change)} />
       </div>)}
-      <Button type="button" variant="outline" disabled={factors.length >= 6} onClick={() => onChange({ authenticationFactors: [...factors, emptyAuthenticationFactor()] })}>{t("settings.connections.addFactor")}</Button>
+      <Button type="button" variant="secondary" disabled={factors.length >= 6} onClick={() => onChange({ authenticationFactors: [...factors, emptyAuthenticationFactor()] })}>{t("settings.connections.addFactor")}</Button>
     </div>}
-    {value.authType === "password" && <div className="space-y-1.5">
-      <Label htmlFor={`${id}-password`}>{t("settings.connections.password")}</Label>
-      <Input id={`${id}-password`} type="password" autoComplete="new-password" value={value.password} placeholder={value.hasPassword ? t("settings.connections.savedCredential") : undefined} onChange={(event) => onChange({ password: event.target.value })} />
-    </div>}
+    {value.authType === "password" && <PasswordField label={label("password")} autoComplete="new-password"
+      value={value.password} placeholder={value.hasPassword ? label("savedCredential") : undefined}
+      onChange={(event) => onChange({ password: event.target.value })} />}
     {value.authType === "content" && <div className="space-y-1.5">
       <Label htmlFor={`${id}-content`}>{t("settings.connections.privateKeyContent")}</Label>
       <Textarea id={`${id}-content`} autoComplete="off" spellCheck={false} value={value.keyContent}
@@ -194,8 +211,7 @@ export function SshAuthenticationFields({ value, onChange, factorMode = false, m
         onChange={(keyPath) => onChange({ keyPath })} placeholder={t("settings.connections.selectIdentityFile")} />
     </SshDefaultIdentityPicker>}
     {isPrivateKey && <div className="space-y-1.5">
-      <Label htmlFor={`${id}-passphrase`}>{t("settings.connections.privateKeyPassphrase")}</Label>
-      <Input id={`${id}-passphrase`} type="password" autoComplete="new-password" value={value.password} placeholder={value.hasPassphrase ? t("settings.connections.savedCredential") : undefined} onChange={(event) => onChange({ password: event.target.value, clearPassphrase: false })} />
+      <PasswordField label={label("privateKeyPassphrase")} autoComplete="new-password" value={value.password} placeholder={value.hasPassphrase ? t("settings.connections.savedCredential") : undefined} onChange={(event) => onChange({ password: event.target.value, clearPassphrase: false })} />
       {factorMode && value.hasPassphrase && <Button type="button" variant="ghost" size="sm" onClick={() => onChange({ password: "", hasPassphrase: false, clearPassphrase: true })}>{t("settings.connections.clearSavedPassphrase")}</Button>}
     </div>}
     {isPrivateKey && showCertificate && <SshCertificateField
@@ -232,7 +248,21 @@ export function SshAuthenticationFields({ value, onChange, factorMode = false, m
           {probe.identities.map((identity) => <p key={identity.fingerprint} className="break-all font-mono text-[11px]">{identity.algorithm} {identity.fingerprint}</p>)}
         </div>)}
       </div>
-      <Button type="button" variant="outline" size="sm" disabled={!current} onClick={() => setRefresh((previous) => previous + 1)}>{t("settings.connections.agent.refresh")}</Button>
+      <Button type="button" variant="secondary" size="sm" disabled={!current} onClick={() => setRefresh((previous) => previous + 1)}>{t("settings.connections.agent.refresh")}</Button>
     </div>}
   </div>;
+
+  return <Tabs className="ssh-tabs" value={method} activationMode="manual"
+    onValueChange={(next) => changeMethod(next === "more" ? "auto_public_key" : next as SshFormAuthType)}>
+    <TabsList aria-label={label("agent.authentication")}>
+      {methods.map(({ value: key, label: text, icon: Icon }) => (
+        <TabsTrigger key={key} value={key}><span className="ssh-tab-label"><Icon size={14} aria-hidden="true" />{text}</span></TabsTrigger>
+      ))}
+    </TabsList>
+    {methods.map(({ value: key }) => (
+      <TabsContent key={key} value={key} forceMount hidden={method !== key}>
+        {method === key && fields}
+      </TabsContent>
+    ))}
+  </Tabs>;
 }

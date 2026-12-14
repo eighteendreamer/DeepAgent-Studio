@@ -138,7 +138,7 @@ export function RemoteSidebar({
     return () => { cancelled = true; };
   }, [connectRequestId]);
 
-  const handleSave = async () => {
+  const handleSave = async (connect = false) => {
     if (!canSaveSshConnection(form)) return;
     const isEditing = managerMode === "edit";
     const authType = form.authType === "content" ? "key_content" : form.authType === "file" ? "key_file" : form.authType;
@@ -148,7 +148,7 @@ export function RemoteSidebar({
       if (isEditing && editingConn) {
         await sshUpdateConnection(
           editingConn.id,
-          form.name,
+          form.name.trim() || form.host.trim(),
           form.host,
           parseInt(form.port, 10) || 22,
           form.username,
@@ -168,7 +168,7 @@ export function RemoteSidebar({
         );
       } else {
         const created = await sshCreateConnection(
-          form.name,
+          form.name.trim() || form.host.trim(),
           form.host,
           parseInt(form.port, 10) || 22,
           form.username,
@@ -186,7 +186,7 @@ export function RemoteSidebar({
           ["agent", "openssh_agent", "pageant"].includes(form.authType) ? form.agentFingerprint ?? "" : undefined,
         form.advanced,
         );
-        void handleSelect(created);
+        if (connect) void handleSelect(created);
       }
       setForm(emptyForm);
       setEditingConn(null);

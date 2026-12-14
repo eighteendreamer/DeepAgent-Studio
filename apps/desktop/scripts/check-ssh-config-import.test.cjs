@@ -126,7 +126,7 @@ function importer(invoke) {
   const Importer=load('components/remote/SshConfigImport.tsx',{
     react:hooks,'react/jsx-runtime':require('react/jsx-runtime'),'react-i18next':{useTranslation:()=>({t:key=>key})},
     '../../api':{sshPreviewConfigImport:invoke,pickSshIdentityFile:async()=>null},
-    '../shadcn/button':{Button:'button'},'../shadcn/input':{Input:'input'},'../shadcn/label':{Label:'label'},
+    '../shadcn/arc/button':{Button:'button'},'../shadcn/arc/input':{Input:'input'},'../shadcn/label':{Label:'label'},
     '../shadcn/select':{Select:'select',SelectContent:'content',SelectItem:'option',SelectTrigger:'trigger',SelectValue:'value'},
   }).SshConfigImporter;
   return {

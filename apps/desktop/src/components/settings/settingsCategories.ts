@@ -49,6 +49,7 @@ export type SettingsCategoryProps = {
   onAddProject?: (path: string) => Promise<void>;
   onCreatePet?: () => void;
   openSshCreateRequest?: number;
+  onConnectSsh?: (id: string) => void;
 };
 export const settingsCategories: Record<string, ComponentType<SettingsCategoryProps>> = Object.fromEntries(Object.keys(loaders).map(id => [
   id, memo(lazy<ComponentType<SettingsCategoryProps>>(() => preloadSettingsCategory(id))),

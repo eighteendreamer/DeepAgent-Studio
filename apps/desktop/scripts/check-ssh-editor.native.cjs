@@ -1,0 +1,178 @@
+// Windows: start the desktop Vite server, build the Tauri debug host, then run
+// node scripts/check-ssh-editor.native.cjs from apps/desktop.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const { setTimeout: delay } = require('node:timers/promises');
+const { chromium } = require(process.env.FILES_WORKSPACE_PLAYWRIGHT || 'playwright');
+
+const exe = path.resolve(__dirname, '../src-tauri/target/debug/deepagent-desktop.exe');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'deepagent-ssh-editor-'));
+const data = path.join(root, 'data');
+const profile = path.join(root, 'webview');
+const project = path.join(root, 'SshDemo');
+const file = path.join(project, 'environment.toml');
+const events = [];
+const record = (kind, values) => events.push({ ts_ms: Date.now(), kind, ...values });
+const report = { status: 'failed', simulated: ['onboarding provider list'], events };
+let host, browser, page, isolated = false;
+const invoke = (command, args = {}) =>
+  page.evaluate(([cmd, input]) => window.__TAURI__.core.invoke(cmd, input), [command, args]);
+const button = name => page.getByRole('button', { name, exact: true });
+async function capture(name) {
+  const image = name + '.png';
+  await page.screenshot({ path: path.join(root, image), animations: 'disabled' });
+  record('ui', { image });
+}
+
+async function launch() {
+  assert.ok(fs.existsSync(exe), 'Build the debug desktop first');
+  assert.ok((await fetch('http://localhost:1420/src/components/settings/EnvSettings.tsx')).ok);
+  host = spawn(exe, [], {
+    cwd: path.dirname(exe), stdio: 'ignore', windowsHide: true,
+    env: { ...process.env, DEEPAGENT_DATA_ROOT: data, WEBVIEW2_USER_DATA_FOLDER: profile,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-address=127.0.0.1 --remote-debugging-port=0' },
+  });
+  await once(host, 'spawn');
+  const portFile = path.join(profile, 'EBWebView', 'DevToolsActivePort');
+  for (let i = 0; !fs.existsSync(portFile) && i < 300 && host.exitCode === null; i++) await delay(100);
+  const port = Number(fs.readFileSync(portFile, 'utf8').split('\n')[0]);
+  assert.ok(port > 0);
+  browser = await chromium.connectOverCDP('http://127.0.0.1:' + port);
+  for (let i = 0; !page && i < 300; i++) {
+    page = browser.contexts().flatMap(c => c.pages()).find(p => p.url() === 'http://localhost:1420/');
+    if (!page) await delay(100);
+  }
+  assert.ok(page, 'Missing desktop WebView');
+  page.setDefaultTimeout(15000);
+  await page.waitForFunction(() => !!window.__TAURI__?.core?.invoke);
+  const logs = await invoke('runtime_logs_recent');
+  assert.equal(logs.find(row => row.event === 'data_root')?.data?.root, data);
+  assert.equal((await invoke('list_projects')).length, 0);
+  isolated = true;
+  record('isolation', { verified: true });
+  const session = await page.context().newCDPSession(page);
+  await session.send('Network.enable');
+  const requests = new Map();
+  session.on('Network.requestWillBeSent', ({ requestId, request }) => {
+    const match = request.url.match(/^https?:\/\/ipc\.localhost\/(\w+)/);
+    if (request.method !== 'POST' || !match || !/^ssh_/.test(match[1])) return;
+    const entry = { ts_ms: Date.now(), kind: 'ipc', command: match[1], requestId };
+    requests.set(requestId, entry);
+    events.push(entry);
+  });
+  session.on('Network.responseReceived', ({ requestId, response }) => {
+    const entry = requests.get(requestId);
+    if (entry) Object.assign(entry, { transportStatus: response.status, response_ms: Date.now() });
+  });
+  // Keep setup independent of accounts. Never issue a model request.
+  await page.route('**/src/harnessModelsApi.ts*', async route => {
+    const resp = await route.fetch();
+    const body = await resp.text();
+    const original = 'return invoke("harness_providers_list");';
+    assert.ok(body.includes(original), 'Onboarding API changed');
+    await route.fulfill({ response: resp, body: body.replace(original,
+      'return Promise.resolve([{ id:"fixture", enabled:true, hasApiKey:true }]);') });
+  });
+  fs.mkdirSync(project);
+  await invoke('add_project', { path: project });
+  await page.evaluate(() => localStorage.setItem('onboarding_complete', 'true'));
+}
+
+async function test() {
+  await launch();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await button('设置').click();
+  await page.locator('[data-menu-item="settings"]').click();
+  await page.locator('[data-cat="connections"]').click();
+  await button('新建 SSH 连接').click();
+  const dialog=page.getByRole('dialog', {name:'新建 SSH 连接'});
+  const action=name=>dialog.getByRole('button',{name,exact:true});
+  const tab=name=>dialog.getByRole('tab',{name,exact:true});
+  const field=name=>dialog.getByLabel(name,{exact:true}).and(dialog.locator('input'));
+  await field('主机地址').fill('studio.example.invalid');
+  await field('用户名').fill('deploy');
+  await field('端口').fill('99999');
+  assert.ok(await action('保存').isDisabled());
+  await field('端口').fill('2222');
+  await field('密码').fill('demo-only');
+  await action('显示密码').click();
+  assert.equal(await field('密码').getAttribute('type'),'text');
+  await action('隐藏密码').click();
+  assert.equal(await field('密码').getAttribute('type'),'password');
+  await capture('general');
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setDeviceMetricsOverride', {
+    width: 390, height: 650, deviceScaleFactor: 1, mobile: false,
+  });
+  await page.waitForFunction(() => innerWidth === 390);
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  const footerButton = await action('保存并连接').boundingBox();
+  assert.ok(footerButton && footerButton.x >= 0 && footerButton.x + footerButton.width <= 390);
+  await capture('narrow');
+  await session.send('Emulation.clearDeviceMetricsOverride');
+  await session.detach();
+  await action('认证选项').click();
+  await tab('私钥').click();
+  await dialog.getByText('OpenSSH 用户证书（可选）',{exact:true}).waitFor();
+  await capture('key');
+  await action('网络').click();
+  await tab('SOCKS5').click();
+  assert.equal(await field('代理端口').inputValue(),'1080');
+  await dialog.getByRole('switch').click();
+  assert.equal(await dialog.getByRole('tablist').count(),2);
+  await capture('network');
+  await dialog.getByRole('switch').click();
+  await tab('直连').click();
+  await action('转发').click();
+  await dialog.getByRole('switch',{name:/X11/}).click();
+  await dialog.getByRole('button',{name:/Xauthority/}).waitFor();
+  await capture('forward');
+  await dialog.getByRole('switch',{name:/X11/}).click();
+  await action('身份管理').click();
+  await dialog.getByRole('button',{name:/选择文件/}).waitFor();
+  await action('常规').click();
+  await tab('密码').click();
+  assert.equal(await field('密码').inputValue(),'');
+  await tab('更多').click();
+  await action('保存').click();
+  await dialog.waitFor({state:'hidden'});
+  const rows=await invoke('ssh_list_connections');
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].name,'studio.example.invalid');
+  assert.equal(rows[0].port,2222);
+  assert.equal(rows[0].auth_type,'auto_public_key');
+  record('readback',{command:'ssh_list_connections',count:rows.length});
+  await page.locator('[data-settings-category="connections"]').getByRole('button',{name:'编辑',exact:true}).click();
+  const edit=page.getByRole('dialog',{name:'编辑 SSH 连接'});
+  await edit.getByLabel(/连接名称/).fill('演示连接');
+  await edit.getByRole('button',{name:'保存更改'}).click();
+  await edit.waitFor({state:'hidden'});
+  assert.equal((await invoke('ssh_list_connections'))[0].name,'演示连接');
+  report.status='passed';
+}
+
+async function main() {
+  console.log(root);
+  try {
+    await test();
+  } finally {
+    if (isolated) {
+      if (report.status !== 'passed') await capture('failed').catch(() => {});
+      try {
+        const rows = await invoke('runtime_logs_recent');
+        report.runtime = rows.map(({ id, ts_ms, category, event, level }) => ({ id, ts_ms, category, event, level }));
+      } catch {
+        report.runtimeUnavailable = true;
+      }
+    }
+    await browser?.close().catch(() => {});
+    if (host?.pid && host.exitCode === null) host.kill();
+    fs.writeFileSync(path.join(root, 'trace.json'), JSON.stringify(report, null, 2));
+  }
+  console.log('PASS SSH editor and native readback');
+}
+main().catch(error => { console.error(error.stack); process.exitCode = 1; });

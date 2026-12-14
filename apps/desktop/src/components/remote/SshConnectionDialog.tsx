@@ -1,14 +1,14 @@
-import { ChevronDown, X } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { ArrowRightLeft, ArrowUpRight, BookKey, KeyRound, Network, Server, ShieldCheck, SlidersHorizontal, SquareTerminal, Timer, X } from "lucide-react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { SshAdvancedOptions, SshHostKeyPolicy } from "../../api";
-import { Button } from "../shadcn/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../shadcn/collapsible";
+import { Button } from "../shadcn/arc/button";
 import { Dialog, DialogCloseIcon, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../shadcn/dialog";
-import { Input } from "../shadcn/input";
-import { Label } from "../shadcn/label";
-import { SshAdvancedFields } from "./SshAdvancedFields";
-import { canSaveSshConnection, SshAuthenticationFields, SshCertificateField } from "./SshAuthenticationFields";
+import { Input } from "../shadcn/arc/input";
+import { cn } from "../shadcn/utils";
+import styles from "./SshConnectionDialog.module.css";
+import { AgentIdentityManager, defaultSshAdvanced, SshAdvancedFields } from "./SshAdvancedFields";
+import { canSaveSshConnection, SshAuthenticationFields } from "./SshAuthenticationFields";
 import { SshConfigImporter, type SshConfigImportForm } from "./SshConfigImport";
 import { SshHostTrustField } from "./SshHostTrustField";
 import { SshJumpFields, sshJumpFromDto } from "./SshJumpFields";
@@ -27,7 +27,7 @@ export const emptySshConnectionForm: SshConnectionForm = {
   proxy: sshProxyFromDto(),
   jump: sshJumpFromDto(),
   timing: sshTimingFromDto(),
-  advanced: { forward_agent: false, agent_provider: "auto", allow_legacy_algorithms: false, x11: null },
+  advanced: defaultSshAdvanced,
   authenticationFactors: [],
   name: "",
   host: "",
@@ -43,10 +43,11 @@ export const emptySshConnectionForm: SshConnectionForm = {
   password: "",
 };
 
-export function SshDialog({ title, onClose, busy = false, children }: {
+export function SshDialog({ title, onClose, busy = false, editor = false, children }: {
   title: string;
   onClose: () => void;
   busy?: boolean;
+  editor?: boolean;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -55,15 +56,20 @@ export function SshDialog({ title, onClose, busy = false, children }: {
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <DialogContent
         aria-labelledby={titleId}
-        backdropClassName="bg-transparent"
+        backdropClassName={editor ? styles.backdrop : "bg-transparent"}
         closeOnBackdrop={false}
-        className="max-w-[540px] [&_input:focus]:border-text-secondary [&_input:focus]:ring-0 [&_textarea:focus]:border-text-secondary [&_textarea:focus]:ring-0"
+        className={editor ? styles.editor : "max-w-[540px]"}
       >
-        <DialogHeader className="items-center px-6 pb-3 pt-4">
-          <DialogTitle id={titleId} className="text-[17px]">{title}</DialogTitle>
-          <DialogCloseIcon aria-label={t("settings.connections.cancel")} disabled={busy}>
-            <X size={15} aria-hidden="true" />
-          </DialogCloseIcon>
+        <DialogHeader className={editor ? styles.header : "items-center px-6 pb-3 pt-4"}>
+          <div className="flex min-w-0 items-center gap-2.5">
+            {editor && <span className={styles.emblem}><SquareTerminal size={18} aria-hidden="true" /></span>}
+            <DialogTitle id={titleId} className="text-[17px]">{title}</DialogTitle>
+          </div>
+          {editor ? <Button variant="ghost" size="sm" aria-label={t("settings.connections.cancel")}
+            disabled={busy} onClick={onClose}><X size={15} aria-hidden="true" /></Button>
+            : <DialogCloseIcon aria-label={t("settings.connections.cancel")} disabled={busy}>
+              <X size={15} aria-hidden="true" />
+            </DialogCloseIcon>}
         </DialogHeader>
         {children}
       </DialogContent>
@@ -71,69 +77,123 @@ export function SshDialog({ title, onClose, busy = false, children }: {
   );
 }
 
+const sections = [
+  { id: "general", icon: Server },
+  { id: "authentication", icon: KeyRound },
+  { id: "network", icon: Network },
+  { id: "security", icon: ShieldCheck },
+  { id: "timing", icon: Timer },
+  { id: "forwarding", icon: ArrowRightLeft },
+  { id: "advanced", icon: SlidersHorizontal },
+  { id: "identities", icon: BookKey },
+] as const;
+type Section = typeof sections[number]["id"];
+
 interface EditorProps {
   value: SshConnectionForm;
   editing: boolean;
   onChange: (change: Partial<SshConnectionForm>) => void;
-  onSave: () => Promise<void>;
+  onSave: (connect: boolean) => Promise<void>;
   onClose: () => void;
 }
 
 export function SshConnectionDialog({ value, editing, onChange, onSave, onClose }: EditorProps) {
   const { t } = useTranslation();
   const id = useId();
+  const [section, setSection] = useState<Section>("general");
   const [saving, setSaving] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const initial = useRef(value);
+  const scroll = useRef<HTMLDivElement>(null);
   const label = (key: string) => t(`settings.connections.${key}`);
-  const privateKey = value.authType === "file" || value.authType === "content";
+  const port = value.port.trim();
+  const validPort = port === "" || (/^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65535);
+  const displayHost = value.host.trim();
+  const displayPort = port && Number(port) !== 22 ? `:${port}` : "";
+  const preview = displayHost && `${value.username.trim() ? `${value.username.trim()}@` : ""}${displayPort && displayHost.includes(":") && !displayHost.startsWith("[") ? `[${displayHost}]` : displayHost}${displayPort}`;
+  const canSave = validPort && canSaveSshConnection(value);
+
+  const goTo = (next: Section) => {
+    setSection(next);
+    if (scroll.current) scroll.current.scrollTop = 0;
+  };
+  const close = () => {
+    if (saving) return;
+    if (discarding) setDiscarding(false);
+    else if (JSON.stringify(initial.current) !== JSON.stringify(value)) setDiscarding(true);
+    else onClose();
+  };
+  const submit = async (connect: boolean) => {
+    if (saving || discarding || !canSave) return;
+    setSaving(true);
+    try {
+      await onSave(connect);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const authentication = <SshAuthenticationFields value={value} showCertificate={section === "authentication"}
+    onChange={(change) => onChange({ ...change, importAuthExplicit: true })} />;
 
   return (
-    <SshDialog title={label(editing ? "editSsh" : "newSsh")} onClose={onClose} busy={saving}>
-      <form className="flex min-h-0 flex-col" onSubmit={async (event) => {
+    <SshDialog title={label(editing ? "editSsh" : "newSsh")} onClose={close} busy={saving} editor>
+      <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={(event) => {
         event.preventDefault();
-        if (saving || !canSaveSshConnection(value)) return;
-        setSaving(true);
-        try {
-          await onSave();
-        } finally {
-          setSaving(false);
-        }
+        void submit(false);
       }}>
-        <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-3 pt-1 sm:px-6">
-          <fieldset disabled={saving} className="min-w-0 space-y-3">
-            <div className="space-y-1.5">
-              <Label htmlFor={`${id}-name`}>{label("hostDisplayName")}</Label>
-              <Input id={`${id}-name`} autoFocus required value={value.name} placeholder={label("hostDisplayNamePlaceholder")} onChange={(event) => onChange({ name: event.target.value })} />
-            </div>
-            <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor={`${id}-host`}>{label("hostAddress")}</Label>
-                <Input id={`${id}-host`} required spellCheck={false} value={value.host} placeholder="server.example.com" onChange={(event) => onChange({ host: event.target.value })} />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor={`${id}-port`}>{label("port")}</Label>
-                <Input id={`${id}-port`} inputMode="numeric" placeholder="22" value={value.port} onChange={(event) => onChange({ port: event.target.value, importPortExplicit: true })} />
-              </div>
-            </div>
-            <SshAuthenticationFields
-              value={value}
-              methodLeadingField={<div className="space-y-1.5">
-                <Label htmlFor={`${id}-user`}>{label("username")}</Label>
-                <Input id={`${id}-user`} required spellCheck={false} value={value.username} onChange={(event) => onChange({ username: event.target.value })} />
-              </div>}
-              showCertificate={false}
-              onChange={(change) => onChange({ ...change, importAuthExplicit: true })}
-            />
-            <Collapsible className="border-t border-border-theme pt-2">
-              <CollapsibleTrigger render={<Button variant="ghost" className="group -ml-2 px-2" />}>
-                <ChevronDown size={15} className="transition-transform group-data-[panel-open]:rotate-180" aria-hidden="true" />
-                {label("advancedSettings")}
-              </CollapsibleTrigger>
-              <CollapsibleContent className="space-y-3 pb-2 pt-1">
-                {privateKey && <SshCertificateField
-                  value={value.certificatePath}
-                  onChange={(certificatePath) => onChange({ certificatePath })}
-                />}
-                <SshHostTrustField
+        <div className={styles.shell}>
+          <nav aria-label={label("editor.navigation")} className={styles.navigation}>
+            {sections.map(({ id: key, icon: Icon }) => (
+              <Button key={key} size="sm" variant="ghost" aria-current={section === key ? "page" : undefined}
+                aria-controls={`${id}-section`} disabled={saving || discarding}
+                className={cn(styles.navButton, key === "identities" && styles.identities, section === key && styles.active)}
+                onClick={() => goTo(key)}>
+                <Icon size={15} aria-hidden="true" />{label(`editor.sections.${key}`)}
+              </Button>
+            ))}
+          </nav>
+          <div className={styles.scroll} ref={scroll} id={`${id}-section`}>
+            <fieldset disabled={saving || discarding} className="min-w-0 space-y-2.5">
+              {section === "general" && <>
+                <section className={styles.card} aria-labelledby={`${id}-target`}>
+                  <div className={styles.cardHeader}>
+                    <h3 id={`${id}-target`}><Server size={15} aria-hidden="true" />{label("editor.target")}</h3>
+                    {preview && <span className={styles.endpoint} title={preview}>{preview}</span>}
+                  </div>
+                  <div className="grid grid-cols-[minmax(0,1fr)_4.25rem] gap-2.5 min-[500px]:grid-cols-[minmax(0,1fr)_5.5rem]">
+                    <Input id={`${id}-host`} label={label("hostAddress")} autoFocus required spellCheck={false} autoComplete="off"
+                      value={value.host} placeholder="server.example.com" onChange={(event) => onChange({ host: event.target.value })} />
+                    <Input label={label("port")} inputMode="numeric" placeholder="22" value={value.port}
+                      error={!validPort ? label("editor.invalidPort") : undefined}
+                      onChange={(event) => onChange({ port: event.target.value, importPortExplicit: true })} />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Input label={label("username")} required spellCheck={false} autoComplete="off" placeholder="deploy"
+                      value={value.username} onChange={(event) => onChange({ username: event.target.value })} />
+                    <Input label={<>{label("editor.name")} <span className={styles.optional}>{label("optional")}</span></>}
+                      value={value.name} placeholder={displayHost || label("editor.namePlaceholder")}
+                      onChange={(event) => onChange({ name: event.target.value })} />
+                  </div>
+                </section>
+                <section className={styles.card} aria-labelledby={`${id}-auth`}>
+                  <div className={styles.cardHeader}>
+                    <h3 id={`${id}-auth`}><ShieldCheck size={15} aria-hidden="true" />{label("agent.authentication")}</h3>
+                    <Button variant="ghost" size="sm" className={styles.inlineAction}
+                      onClick={() => goTo("authentication")}><SlidersHorizontal size={13} aria-hidden="true" />{label("editor.authOptions")}</Button>
+                  </div>
+                  {authentication}
+                </section>
+              </>}
+              {section !== "general" && <section className={styles.card} aria-labelledby={`${id}-details`}>
+                <div className={styles.cardHeader}>
+                  <h3 id={`${id}-details`}>{label(`editor.sections.${section}`)}</h3>
+                </div>
+                {section === "authentication" && authentication}
+                {section === "network" && <>
+                  <SshProxyFields value={value.proxy} onChange={(proxy) => onChange({ proxy })} />
+                  <SshJumpFields value={value.jump} onChange={(jump) => onChange({ jump, importJumpExplicit: true })} />
+                </>}
+                {section === "security" && <SshHostTrustField
                   id={`${id}-trust`}
                   host={value.host}
                   port={Number(value.port)}
@@ -141,18 +201,28 @@ export function SshConnectionDialog({ value, editing, onChange, onSave, onClose 
                   policy={value.hostKeyPolicy}
                   onPolicyChange={(hostKeyPolicy) => onChange({ hostKeyPolicy })}
                   onChange={(knownHostsPath) => onChange({ knownHostsPath })}
-                />
-                <SshProxyFields value={value.proxy} onChange={(proxy) => onChange({ proxy })} />
-                <SshJumpFields value={value.jump} onChange={(jump) => onChange({ jump, importJumpExplicit: true })} />
-                <SshTimingFields value={value.timing} onChange={(timing) => onChange({ timing })} />
-                <SshAdvancedFields value={value.advanced} onChange={(advanced) => onChange({ advanced })} />
-              </CollapsibleContent>
-            </Collapsible>
-          </fieldset>
+                />}
+                {section === "timing" && <SshTimingFields value={value.timing} onChange={(timing) => onChange({ timing })} />}
+                {(section === "forwarding" || section === "advanced") && <SshAdvancedFields section={section}
+                  value={value.advanced} onChange={(advanced) => onChange({ advanced })} />}
+                {section === "identities" && <AgentIdentityManager />}
+              </section>}
+            </fieldset>
+          </div>
         </div>
-        <DialogFooter className="border-t border-border-theme px-6 py-3">
-          <Button type="button" variant="outline" onClick={onClose} disabled={saving}>{label("cancel")}</Button>
-          <Button type="submit" disabled={saving || !canSaveSshConnection(value)}>{label("save")}</Button>
+        <DialogFooter className={styles.footer}>
+          {discarding ? <>
+            <span className="mr-auto text-xs" role="alert">{label("editor.discardPrompt")}</span>
+            <Button variant="ghost" size="sm" autoFocus onClick={() => setDiscarding(false)}>{label("editor.keepEditing")}</Button>
+            <Button variant="danger" size="sm" onClick={onClose}>{label("editor.discard")}</Button>
+          </> : <>
+            <Button variant="ghost" size="sm" disabled={saving} onClick={close}>{label("cancel")}</Button>
+            <Button variant={editing ? "primary" : "secondary"} size="sm" type="submit"
+              disabled={saving || !canSave}>{label(editing ? "editor.saveChanges" : "save")}</Button>
+            {!editing && <Button className={styles.connect} size="sm" onClick={() => void submit(true)} disabled={saving || !canSave}>
+              <ArrowUpRight size={14} aria-hidden="true" />{label("editor.saveConnect")}
+            </Button>}
+          </>}
         </DialogFooter>
       </form>
     </SshDialog>

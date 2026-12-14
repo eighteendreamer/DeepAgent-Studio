@@ -80,7 +80,10 @@ export function normalizeSshError(
   return cleaned || t("settings.connections.errors.generic");
 }
 
-export function ConnectionsSettings({ openSshCreateRequest = 0 }: { openSshCreateRequest?: number }) {
+export function ConnectionsSettings({ openSshCreateRequest = 0, onConnectSsh }: {
+  openSshCreateRequest?: number;
+  onConnectSsh?: (id: string) => void;
+}) {
   const { t } = useTranslation();
   const [connections, setConnections] = useState<SshConnection[]>([]);
   const confirmation = useSshConnectionConfirmation();
@@ -144,7 +147,7 @@ export function ConnectionsSettings({ openSshCreateRequest = 0 }: { openSshCreat
     setForm(emptyForm);
   };
 
-  const handleSave = async () => {
+  const handleSave = async (connect = false) => {
     if (!canSaveSshConnection(form)) return;
 
     const port = parseInt(form.port, 10) || 22;
@@ -152,10 +155,11 @@ export function ConnectionsSettings({ openSshCreateRequest = 0 }: { openSshCreat
     const keyPath = form.authType === "file" ? form.keyPath : undefined;
     const password = form.authType === "password" || form.authType === "file" || form.authType === "content" ? form.password : undefined;
 
+    let createdId: string | undefined;
     if (editingId) {
       await sshUpdateConnection(
         editingId,
-        form.name,
+        form.name.trim() || form.host.trim(),
         form.host,
         port,
         form.username,
@@ -174,8 +178,8 @@ export function ConnectionsSettings({ openSshCreateRequest = 0 }: { openSshCreat
         form.advanced,
       );
     } else {
-      await sshCreateConnection(
-        form.name,
+      const created = await sshCreateConnection(
+        form.name.trim() || form.host.trim(),
         form.host,
         port,
         form.username,
@@ -193,10 +197,12 @@ export function ConnectionsSettings({ openSshCreateRequest = 0 }: { openSshCreat
         ["agent", "openssh_agent", "pageant"].includes(form.authType) ? form.agentFingerprint ?? "" : undefined,
         form.advanced,
       );
+      createdId = created.id;
     }
 
     closeModal();
     load();
+    if (connect && createdId) onConnectSsh?.(createdId);
   };
 
   const handleRemove = async (id: string) => {
@@ -397,9 +403,9 @@ export function ConnectionsSettings({ openSshCreateRequest = 0 }: { openSshCreat
         value={form}
         editing={Boolean(editingId)}
         onChange={(change) => setForm((previous) => ({ ...previous, ...change }))}
-        onSave={async () => {
+        onSave={async (connect) => {
           try {
-            await handleSave();
+            await handleSave(connect);
           } catch (error) {
             message.error(normalizeSshError(error instanceof Error ? error.message : String(error), t));
           }

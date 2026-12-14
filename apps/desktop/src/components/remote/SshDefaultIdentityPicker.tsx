@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { sshDiscoverDefaultIdentities, type SshDefaultIdentity } from "../../api";
-import { Button } from "../shadcn/button";
+import { Button } from "../shadcn/arc/button";
 import { Label } from "../shadcn/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
 

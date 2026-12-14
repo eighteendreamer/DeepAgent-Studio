@@ -1,15 +1,20 @@
+import { CircleHelp } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sshAddAgentIdentity, sshPreviewAgentIdentity, sshProbeX11, type SshAdvancedOptions, type SshAgentIdentity, type SshAgentProvider } from "../../api";
-import { Button } from "../shadcn/button";
+import { Button } from "../shadcn/arc/button";
+import { Switch } from "../shadcn/arc/switch";
 import { Checkbox } from "../shadcn/checkbox";
-import { Input } from "../shadcn/input";
+import { PasswordField } from "./SshPasswordField";
+import { SshFileInput } from "./SshFileInput";
+import { HoverInfo } from "../ui/HoverInfo";
+import { Input } from "../shadcn/arc/input";
 import { Label } from "../shadcn/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
 
 export const defaultSshAdvanced: SshAdvancedOptions = { forward_agent: false, agent_provider: "auto", allow_legacy_algorithms: false, x11: null };
 
-export function SshAdvancedFields({ value, onChange }: { value?: SshAdvancedOptions; onChange: (value: SshAdvancedOptions) => void }) {
+export function SshAdvancedFields({ section, value, onChange }: { section: "advanced" | "forwarding"; value?: SshAdvancedOptions; onChange: (value: SshAdvancedOptions) => void }) {
   const { t } = useTranslation();
   const id = useId();
   const current = value ?? defaultSshAdvanced;
@@ -20,41 +25,77 @@ export function SshAdvancedFields({ value, onChange }: { value?: SshAdvancedOpti
   const label = (key: string) => t(`settings.connections.advanced.${key}`);
   useEffect(() => { ++probeRevision.current; setProbe(""); }, [current.x11?.display, current.x11?.xauthority_path]);
   useEffect(() => () => { ++probeRevision.current; }, []);
-  return <div className="space-y-3" data-ssh-advanced="true">
-    <Label>{label("title")}</Label>
-    <div className="flex items-center gap-2"><Checkbox id={`${id}-legacy`} checked={current.allow_legacy_algorithms}
-      onCheckedChange={checked => update({ allow_legacy_algorithms: checked === true })} />
-      <Label htmlFor={`${id}-legacy`}>{label("legacy")}</Label></div>
-    {current.allow_legacy_algorithms && <p className="text-xs text-text-secondary">{label("legacyHint")}</p>}
-    <div className="flex items-center gap-2"><Checkbox id={`${id}-agent`} checked={current.forward_agent}
-      onCheckedChange={checked => update({ forward_agent: checked === true })} />
-      <Label htmlFor={`${id}-agent`}>{label("forwardAgent")}</Label></div>
-    {current.forward_agent && <p className="text-xs text-text-secondary">{label("forwardAgentHint")}</p>}
-    <Label htmlFor={`${id}-provider`}>{label("provider")}</Label>
-    <Select value={current.agent_provider} onValueChange={provider => update({ agent_provider: provider as SshAgentProvider })}>
-      <SelectTrigger id={`${id}-provider`}><SelectValue /></SelectTrigger><SelectContent>
-        <SelectItem value="auto">Auto</SelectItem><SelectItem value="open_ssh">OpenSSH</SelectItem><SelectItem value="pageant">Pageant</SelectItem>
-      </SelectContent></Select>
-    <div className="flex items-center gap-2"><Checkbox id={`${id}-x11`} checked={current.x11 != null}
-      onCheckedChange={checked => update({ x11: checked ? { display: "127.0.0.1:0", xauthority_path: null } : null })} />
-      <Label htmlFor={`${id}-x11`}>{label("x11")}</Label></div>
-    {current.x11 && <div className="grid grid-cols-2 gap-3">
-      <div className="space-y-1.5"><Label htmlFor={`${id}-display`}>{label("display")}</Label><Input id={`${id}-display`} value={current.x11.display}
-        onChange={event => update({ x11: { ...current.x11!, display: event.target.value } })} /></div>
-      <div className="space-y-1.5"><Label htmlFor={`${id}-authority`}>{label("authority")}</Label><Input id={`${id}-authority`} value={current.x11.xauthority_path ?? ""}
-        onChange={event => update({ x11: { ...current.x11!, xauthority_path: event.target.value || null } })} /></div>
-      <Button type="button" variant="outline" disabled={probing} onClick={async () => {
+  const help = (key: string) => <HoverInfo content={label(key)}>
+    <Button variant="ghost" size="sm" aria-label={label(key)} className="!min-h-6 !px-1">
+      <CircleHelp size={14} aria-hidden="true" />
+    </Button>
+  </HoverInfo>;
+  if (section === "advanced") return <div className="flex items-center justify-between gap-2" data-ssh-advanced="true">
+    <div className="flex items-center gap-1"><Label htmlFor={`${id}-legacy`}>{label("legacy")}</Label>{help("legacyHint")}</div>
+    <Switch id={`${id}-legacy`} checked={current.allow_legacy_algorithms}
+      onCheckedChange={allow_legacy_algorithms => update({ allow_legacy_algorithms })} />
+  </div>;
+
+  return <div className="space-y-2.5">
+    <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center gap-1"><Label htmlFor={`${id}-agent`}>{label("forwardAgent")}</Label>{help("forwardAgentHint")}</div>
+      <Switch id={`${id}-agent`} checked={current.forward_agent}
+        onCheckedChange={forward_agent => update({ forward_agent })} />
+    </div>
+    {current.forward_agent && <AgentProviderSelect id={`${id}-provider`} provider={current.agent_provider}
+      onChange={agent_provider => update({ agent_provider })} />}
+    <div className="flex items-center justify-between gap-2 border-t border-border-theme pt-2">
+      <Label htmlFor={`${id}-x11`}>{label("x11")}</Label>
+      <Switch id={`${id}-x11`} checked={current.x11 != null}
+        onCheckedChange={checked => update({ x11: checked ? { display: "127.0.0.1:0", xauthority_path: null } : null })} />
+    </div>
+    {current.x11 && <div className="space-y-2.5">
+      <Input label={label("display")} value={current.x11.display}
+        onChange={event => update({ x11: { ...current.x11!, display: event.target.value } })} />
+      <div className="space-y-1">
+        <Label htmlFor={`${id}-authority`}>{label("authority")}</Label>
+        <SshFileInput id={`${id}-authority`} kind="xauthority" value={current.x11.xauthority_path ?? ""} placeholder={label("authority")}
+          onChange={path => update({ x11: { ...current.x11!, xauthority_path: path || null } })} />
+      </div>
+      <Button type="button" variant="secondary" disabled={probing} onClick={async () => {
         setProbing(true); setProbe(""); const options = current.x11!; const round = ++probeRevision.current;
         try { const result = await sshProbeX11(options); if (round === probeRevision.current) setProbe(result.available ? label("available") : result.reason ?? label("unavailable")); }
         catch (error) { if (round === probeRevision.current) setProbe(String(error)); } finally { setProbing(false); }
       }}>{label("probe")}</Button>
       <div className="text-xs break-all" role="status">{probe}</div>
     </div>}
-    <AgentIdentityManager key={current.agent_provider} provider={current.agent_provider} />
   </div>;
 }
 
-function AgentIdentityManager({ provider }: { provider: SshAgentProvider }) {
+function AgentProviderSelect({ id, provider, onChange }: {
+  id: string; provider: SshAgentProvider; onChange: (value: SshAgentProvider) => void;
+}) {
+  const { t } = useTranslation();
+  return <div className="space-y-1">
+    <Label htmlFor={id}>{t("settings.connections.agent.provider")}</Label>
+    <Select value={provider} onValueChange={next => {
+      if (next === "auto" || next === "open_ssh" || next === "pageant") onChange(next);
+    }}>
+      <SelectTrigger id={id}><SelectValue /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value="auto">{t("settings.connections.agent.auto")}</SelectItem>
+        <SelectItem value="open_ssh">OpenSSH</SelectItem>
+        <SelectItem value="pageant">Pageant</SelectItem>
+      </SelectContent>
+    </Select>
+  </div>;
+}
+
+export function AgentIdentityManager() {
+  const [provider, setProvider] = useState<SshAgentProvider>("auto");
+  const id = useId();
+  return <div className="space-y-2.5">
+    <AgentProviderSelect id={id} provider={provider} onChange={setProvider} />
+    <AgentIdentityForm key={provider} provider={provider} />
+  </div>;
+}
+
+function AgentIdentityForm({ provider }: { provider: SshAgentProvider }) {
   const { t } = useTranslation(); const id = useId();
   const label = (key: string) => t(`settings.connections.advanced.${key}`);
   const [path, setPath] = useState(""); const [passphrase, setPassphrase] = useState("");
@@ -67,12 +108,18 @@ function AgentIdentityManager({ provider }: { provider: SshAgentProvider }) {
   const validLifetime = /^\d+$/.test(lifetime) && Number(lifetime) >= 1 && Number(lifetime) <= 86400;
   return <div className="space-y-2 border-t border-border-theme pt-3">
     <div className="text-sm font-medium">{label("addTitle")}</div>
-    <Label className="block" htmlFor={`${id}-key`}>{label("key")}</Label><Input id={`${id}-key`} disabled={busy} value={path} onChange={event => { reset(); setPath(event.target.value); setPassphrase(""); }} />
-    <div className="grid grid-cols-2 gap-3"><div className="space-y-1.5"><Label htmlFor={`${id}-passphrase`}>{label("passphrase")}</Label>
-      <Input id={`${id}-passphrase`} disabled={busy} type="password" autoComplete="new-password" value={passphrase} onChange={event => { reset(); setPassphrase(event.target.value); }} /></div>
-      <div className="space-y-1.5"><Label htmlFor={`${id}-lifetime`}>{label("lifetime")}</Label><Input id={`${id}-lifetime`} disabled={busy} type="number" min={1} max={86400} value={lifetime}
-        onChange={event => { setAuthorized(false); setLifetime(event.target.value); }} /></div></div>
-    <Button type="button" variant="outline" disabled={busy || !path.trim() || !validLifetime} onClick={async () => {
+    <div className="space-y-1">
+      <Label htmlFor={`${id}-key`}>{label("key")}</Label>
+      <SshFileInput id={`${id}-key`} kind="identity" disabled={busy} value={path} placeholder={label("key")}
+        onChange={next => { reset(); setPath(next); setPassphrase(""); }} />
+    </div>
+    <div className="grid grid-cols-2 gap-2.5">
+      <PasswordField label={label("passphrase")} disabled={busy} autoComplete="new-password" value={passphrase}
+        onChange={event => { reset(); setPassphrase(event.target.value); }} />
+      <Input label={label("lifetime")} disabled={busy} type="number" min={1} max={86400} value={lifetime}
+        onChange={event => { setAuthorized(false); setLifetime(event.target.value); }} />
+    </div>
+    <Button type="button" variant="secondary" disabled={busy || !path.trim() || !validLifetime} onClick={async () => {
       setBusy(true); setStatus(""); setAuthorized(false);
       try { setIdentity(await sshPreviewAgentIdentity(request())); } catch (error) { setIdentity(null); setStatus(String(error)); } finally { setBusy(false); }
     }}>{label("preview")}</Button>

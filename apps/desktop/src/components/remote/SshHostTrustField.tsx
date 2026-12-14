@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sshInspectHostTrust, type SshHostTrustInspection, type SshHostKeyPolicy } from "../../api";
-import { Button } from "../shadcn/button";
+import { Button } from "../shadcn/arc/button";
 import { SshFileInput } from "./SshFileInput";
 import { Label } from "../shadcn/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
