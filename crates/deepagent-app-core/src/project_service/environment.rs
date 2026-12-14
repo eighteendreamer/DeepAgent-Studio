@@ -21,12 +21,36 @@ pub struct EnvironmentScripts {
     pub windows: String,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ActionIcon {
+    #[default]
+    Tool,
+    Run,
+    Debug,
+    Test,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ActionPlatform {
+    #[default]
+    All,
+    Macos,
+    Linux,
+    Windows,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EnvironmentAction {
     pub id: String,
     pub name: String,
     pub script: String,
+    #[serde(default)]
+    pub icon: ActionIcon,
+    #[serde(default)]
+    pub platform: ActionPlatform,
 }
 impl EnvironmentAction {
     pub fn new(name: String, script: String) -> Self {
@@ -34,6 +58,8 @@ impl EnvironmentAction {
             id: uuid::Uuid::new_v4().to_string(),
             name,
             script,
+            icon: ActionIcon::default(),
+            platform: ActionPlatform::default(),
         }
     }
 }

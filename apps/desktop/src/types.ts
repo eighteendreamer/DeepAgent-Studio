@@ -1169,6 +1169,28 @@ export interface Project {
   updated_at: number;
 }
 
+export type EnvironmentScripts = Record<"default" | "macos" | "linux" | "windows", string>;
+
+export interface EnvironmentAction {
+  id: string;
+  name: string;
+  script: string;
+  icon: "tool" | "run" | "debug" | "test";
+  platform: "all" | Exclude<keyof EnvironmentScripts, "default">;
+}
+
+export interface ProjectEnvironment {
+  name: string;
+  setup: EnvironmentScripts;
+  cleanup: EnvironmentScripts;
+  actions: EnvironmentAction[];
+}
+
+export interface EnvironmentSnapshot {
+  revision: number;
+  value: ProjectEnvironment | null;
+}
+
 export interface GitProjectStatus {
   project_path: string;
   repo_root: string | null;

@@ -884,6 +884,12 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 
 保留项：启动/清理/自定义脚本的执行、工作树变量注入、textarea拖拽改高、多DPI/IME及退出稳定性未在本轮接入或专项验收。配置按原项目路径绑定，项目重绑定目录后的定义迁移尚未实现；原Tauri环境页仍为旧演示实现。正式切换仍为0，桌宠继续暂缓。
 
+### 2026-12-14 环境配置兼容性复核
+
+Tauri 环境页接入了同一套 ProjectService。GPUI 编辑和保存时保留操作图标与平台，旧记录默认使用工具图标和所有平台。GPUI 尚无这两个字段的编辑控件，也未接入脚本执行。桌面入口仍为 Tauri，GPUI 迁移与回退方式不变。
+
+AppCore 环境集成测试 4 项通过，Tauri 的编译检查和隔离窗口读写验证通过。GPUI 环境测试在编译模型编辑器时受阻，`model_editor.rs:179` 初始化 `HarnessModelInput` 缺少三个字段，未完成 GPUI 窗口验收。
+
 ## R036：按旧版复现 Git 设置与手动保存交互（2026-11-29）
 
 用户文字沿用“环境变量”，本轮图片和四项标注实际为Git设置；按图片目标执行。先读取旧 `GitSettings.tsx`、`gitSettings.ts`、SettingsView外层宽度及GitBranchChip/GitPushPanel/GitProjectsPanel等消费方，核对原生GitPreferences和已有native_ui_preferences_v1存储。旧版页面使用localStorage，没有Tauri设置command；原生继续沿用现有Services偏好接口，不新建后端接口或存储。

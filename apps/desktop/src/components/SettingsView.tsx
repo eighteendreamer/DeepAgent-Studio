@@ -1,19 +1,17 @@
 import { memo, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { preloadSettingsCategory, settingsCategories, settingsCategory } from "./settings/settingsCategories";
+import { preloadSettingsCategory, settingsCategories, settingsCategory, type SettingsCategoryProps } from "./settings/settingsCategories";
 import { SurfaceVisibility } from "./ui/SurfaceVisibility";
 import { usePluginContributions } from "../hooks/usePluginContributions";
 import { pluginSettingsPages } from "./settings/pluginSettingsPages";
 import { PluginSettingsSchemaView } from "./settings/PluginSettingsSchemaView";
 
-interface Props {
+interface Props extends SettingsCategoryProps {
   activeCategoryId: string;
   visible?: boolean;
-  onCreatePet?: () => void;
-  openSshCreateRequest?: number;
 }
 
-export const SettingsView = memo(function SettingsView({ activeCategoryId, visible = true, onCreatePet, openSshCreateRequest }: Props) {
+export const SettingsView = memo(function SettingsView({ activeCategoryId, visible = true, onCreatePet, openSshCreateRequest, projects, onAddProject }: Props) {
   const { t } = useTranslation();
   const plugins = usePluginContributions();
   const pluginPages = pluginSettingsPages(plugins);
@@ -47,20 +45,29 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
     return () => { cancelled = true; clearTimeout(timer); };
   }, [visible]);
 
+  const viewport = activeCategory === "env" ? "overflow-hidden"
+    : activeCategory === "models" ? "overflow-hidden px-[clamp(1.5rem,5%,2.5rem)] py-6"
+    : "stable-scrollbar-gutter overflow-y-auto px-[clamp(1.5rem,5%,2.5rem)] pb-16 pt-10";
+  const widths: Record<string, string> = {
+    env: "h-full", models: "h-full min-h-0 max-w-[1040px]", usage: "max-w-[1120px]",
+    resources: "max-w-[900px]", subagents: "max-w-[900px]",
+  };
   return (
-    <div data-settings-viewport data-app-surface="workspace" className={`h-full min-h-0 w-full bg-bg-base px-[clamp(1.5rem,5%,2.5rem)] text-text-base ${activeCategory === "models" ? "overflow-hidden py-6" : "stable-scrollbar-gutter overflow-y-auto pb-16 pt-10"}`}>
-      <div className={`mx-auto w-full ${activeCategory === "models" ? "h-full min-h-0 max-w-[1040px]" : activeCategory === "usage" ? "max-w-[1120px]" : activeCategory === "resources" || activeCategory === "subagents" ? "max-w-[900px]" : "max-w-[700px]"}`}>
+    <div data-settings-viewport data-app-surface="workspace" className={`h-full min-h-0 w-full bg-bg-base text-text-base ${viewport}`}>
+      <div className={`mx-auto w-full ${widths[activeCategory] ?? "max-w-[700px]"}`}>
         {categories.filter(id => (!id.startsWith("plugin:") || pluginPages.some(page => page.id === id))).map(id => {
           const page = pluginPages.find(candidate => candidate.id === id);
           const category = page?.category ?? id;
           const Category = settingsCategories[category];
-          return <section key={id} hidden={id !== active} className={`settings-section w-full ${category === "models" ? "h-full min-h-0" : ""}`} data-settings-category={id}>
+          return <section key={id} hidden={id !== active} className={`settings-section w-full ${category === "models" || category === "env" ? "h-full min-h-0" : ""}`} data-settings-category={id}>
             <SurfaceVisibility.Provider value={visible && id === active}>
               <Suspense fallback={<h1 data-category-pending className="text-2xl font-semibold">{page?.title ?? t(`settings.tabs.${id}`)}</h1>}>
                 {page?.category === "plugin-settings-schema" ? (
                   <PluginSettingsSchemaView page={page} />
                 ) : Category ? (
                   <Category
+                    projects={category === "env" ? projects : undefined}
+                    onAddProject={category === "env" ? onAddProject : undefined}
                     onCreatePet={category === "pet" ? onCreatePet : undefined}
                     openSshCreateRequest={category === "connections" ? openSshCreateRequest : undefined}
                   />

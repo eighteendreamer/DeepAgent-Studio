@@ -36,6 +36,7 @@ mod ssh_lifecycle;
 use deepagent_app_core::{
     builtin_resources, data_root, migrate,
     mobile_service::{AppMobileService, ArtifactRefDto, BackendStatusDto, DeviceDto},
+    project_service::{EnvironmentSnapshot, ProjectEnvironment},
     ActiveRunDto, AppService, ArchiveProjectResultDto, ArchiveService, ArchivedConversationDto,
     AttachmentDto, AttachmentIngestDto, AttachmentService, BudgetConfig, ChatService, CommandDto,
     ConversationMessageDto, CostService, CostSummary, CreatePluginDraftDto, DiagnosticResult,
@@ -5128,6 +5129,35 @@ async fn project_map_refresh_deep(
 // ---- projects (sidebar: folders → sessions) -------------------------------
 
 #[tauri::command]
+async fn get_project_environment(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<EnvironmentSnapshot, String> {
+    desktop_preferences::require_desktop(&window)?;
+    let projects = state.projects.clone();
+    run_blocking(move || projects.environment(&path).map_err(|e| e.to_string())).await
+}
+
+#[tauri::command]
+async fn save_project_environment(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    path: String,
+    expected_revision: u64,
+    value: ProjectEnvironment,
+) -> Result<EnvironmentSnapshot, String> {
+    desktop_preferences::require_desktop(&window)?;
+    let projects = state.projects.clone();
+    run_blocking(move || {
+        projects
+            .save_environment(&path, expected_revision, value)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn list_projects(state: State<'_, AppState>) -> Result<Vec<ProjectDto>, String> {
     let projects = Arc::clone(&state.projects);
     run_blocking(move || projects.list().map_err(|e| e.to_string())).await
@@ -9104,6 +9134,8 @@ pub fn run() {
             project_map_impact,
             project_map_refresh_deep,
             list_projects,
+            get_project_environment,
+            save_project_environment,
             active_project,
             add_project,
             create_project,

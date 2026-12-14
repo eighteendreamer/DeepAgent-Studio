@@ -3278,6 +3278,8 @@ export function App() {
               <div key="settings" data-surface="settings" hidden={view !== "settings"} className={view === "settings" ? "view-frame" : "hidden"}>
                 <SettingsView
                   activeCategoryId={activeSettingsCategory}
+                  projects={projects}
+                  onAddProject={onAddProject}
                   visible={view === "settings"}
                   onCreatePet={openPetDraft}
                   openSshCreateRequest={openSshCreateRequest}

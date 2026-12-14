@@ -115,8 +115,8 @@ DropdownMenuSubContent.displayName = DropdownMenuPrimitive.SubContent.displayNam
 
 const DropdownMenuContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>
->(({ className, sideOffset = 8, children, onCloseAutoFocus, ...props }, ref) => {
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content> & { motionTone?: "menu" | "compact" }
+>(({ className, sideOffset = 8, children, onCloseAutoFocus, motionTone, ...props }, ref) => {
   const motion = React.useContext(MenuMotionContext);
   const [present, setPresent] = React.useState(motion?.open ?? false);
   React.useLayoutEffect(() => { if (motion?.open) setPresent(true); }, [motion?.open]);
@@ -137,7 +137,7 @@ const DropdownMenuContent = React.forwardRef<
           && !active.closest('.spring-surface[data-state="closed"]')) event.preventDefault();
       }}
       {...props}
-    ><SpringSurface anchor={motion?.trigger} openingPointer={motion?.pointerHeld} onMotionExit={() => setPresent(false)}>{children}</SpringSurface></DropdownMenuPrimitive.Content>
+    ><SpringSurface motionTone={motionTone} anchor={motion?.trigger} openingPointer={motion?.pointerHeld} onMotionExit={() => setPresent(false)}>{children}</SpringSurface></DropdownMenuPrimitive.Content>
   </DropdownMenuPrimitive.Portal>
   );
 });

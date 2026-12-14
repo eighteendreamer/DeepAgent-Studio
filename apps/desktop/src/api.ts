@@ -64,6 +64,8 @@ import type {
   PluginSummary,
   PluginSettingsPage,
   Project,
+  ProjectEnvironment,
+  EnvironmentSnapshot,
   ProjectMapHit,
   ProjectMapGraph,
   ProjectMapImpact,
@@ -2321,6 +2323,14 @@ export async function listProjects(): Promise<Project[]> {
   const invoke = getInvoke();
   if (invoke) return invoke<Project[]>("list_projects");
   return [];
+}
+
+export async function getProjectEnvironment(path: string): Promise<EnvironmentSnapshot> {
+  return desktopInvoke()<EnvironmentSnapshot>("get_project_environment", { path });
+}
+
+export async function saveProjectEnvironment(path: string, expectedRevision: number, value: ProjectEnvironment) {
+  return desktopInvoke()<EnvironmentSnapshot>("save_project_environment", { path, expectedRevision, value });
 }
 
 /** The active project path, or null. */

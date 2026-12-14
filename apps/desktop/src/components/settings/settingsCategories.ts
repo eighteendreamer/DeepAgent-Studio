@@ -1,4 +1,5 @@
 import { lazy, memo, type ComponentType } from "react";
+import type { Project } from "../../types";
 
 const loaders = {
   usage: () => import("./UsageSettings").then(module => ({ default: module.UsageSettings })),
@@ -43,7 +44,9 @@ export function preloadSettingsCategory(id: string) {
   return request;
 }
 
-type SettingsCategoryProps = {
+export type SettingsCategoryProps = {
+  projects?: Project[];
+  onAddProject?: () => void;
   onCreatePet?: () => void;
   openSshCreateRequest?: number;
 };

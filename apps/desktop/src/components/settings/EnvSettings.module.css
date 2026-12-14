@@ -1,0 +1,48 @@
+.scroll {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 36px clamp(20px, 5%, 40px) 0;
+}
+
+/* UI Arc button, textarea and dropdown-menu styles adapted for the existing
+   shadcn primitives and motion. See ../shadcn/arc/LICENSE. */
+.button, .icon, .script, .menu {
+  composes: tokens from "../shadcn/arc/control-tokens.module.css";
+}
+
+.button, .icon {
+  height: 28px;
+  border-radius: var(--radius-control);
+  font-size: var(--text-sm);
+  padding: 0 var(--space-3);
+  touch-action: manipulation;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.icon { width: 28px; padding: 0; }
+:is(.button, .icon)[aria-haspopup] { transform: none !important; }
+:is(.button, .icon)[data-state="open"] { background: color-mix(in srgb, var(--foreground) 10%, transparent); }
+
+.script {
+  height: 130px;
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  font-family: ui-monospace, Consolas, monospace;
+  line-height: 1.5;
+  box-shadow: 0 0 0 6px transparent;
+  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-standard) var(--ease-standard);
+}
+
+.script[rows] { margin-top: var(--space-2); height: 96px; }
+.script:focus-visible { border-color: var(--foreground); box-shadow: 0 0 0 3px var(--surface-muted); }
+.menu { min-width: 122px; padding: var(--space-1); }
+.menu [role="menuitemradio"] { min-height: 30px; gap: var(--space-3); font-size: var(--text-sm); }
+@media (hover: hover) and (pointer: fine) {
+  .script:hover:not(:disabled) { border-color: var(--foreground); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .script, .button, .icon { transition: none; }
+}

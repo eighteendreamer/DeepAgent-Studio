@@ -1,6 +1,7 @@
 use deepagent_app_core::{
     project_service::{
-        EnvironmentAction, EnvironmentScripts, EnvironmentSnapshot, ProjectEnvironment,
+        ActionIcon, ActionPlatform, EnvironmentAction, EnvironmentScripts, EnvironmentSnapshot,
+        ProjectEnvironment,
     },
     ProjectService,
 };
@@ -40,6 +41,8 @@ fn real_file_reopen_isolates_projects_and_preserves_scripts_without_execution() 
             EnvironmentSnapshot::default()
         );
         let mut first = config("A");
+        first.actions[0].icon = ActionIcon::Test;
+        first.actions[0].platform = ActionPlatform::Windows;
         first.setup.default = format!("touch {}", root.path().join("never-created").display());
         let saved = service.save_environment("/a", 0, first.clone()).unwrap();
         assert_eq!(saved.value.unwrap(), first);
@@ -50,6 +53,8 @@ fn real_file_reopen_isolates_projects_and_preserves_scripts_without_execution() 
     let saved = service.environment("/a").unwrap();
     assert_eq!(saved.revision, 1);
     let mut value = saved.value.unwrap();
+    assert_eq!(value.actions[0].icon, ActionIcon::Test);
+    assert_eq!(value.actions[0].platform, ActionPlatform::Windows);
     assert_eq!(value.setup.windows, "Write-Output 'Windows'");
     value.actions.clear();
     let updated = service.save_environment("/a", 1, value).unwrap();
@@ -61,6 +66,14 @@ fn real_file_reopen_isolates_projects_and_preserves_scripts_without_execution() 
         .unwrap()
         .actions
         .is_empty());
+}
+
+#[test]
+fn old_actions_default_to_tools_on_every_platform() {
+    let action: EnvironmentAction =
+        serde_json::from_str(r#"{"id":"old","name":"Check","script":"echo check"}"#).unwrap();
+    assert_eq!(action.icon, ActionIcon::Tool);
+    assert_eq!(action.platform, ActionPlatform::All);
 }
 
 #[test]

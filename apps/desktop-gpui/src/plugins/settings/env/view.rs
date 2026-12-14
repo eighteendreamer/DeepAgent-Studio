@@ -2,7 +2,8 @@ use crate::backend;
 use deepagent_app_core::{
     dto::ProjectDto,
     project_service::{
-        EnvironmentAction, EnvironmentScripts, EnvironmentSnapshot, ProjectEnvironment,
+        ActionIcon, ActionPlatform, EnvironmentAction, EnvironmentScripts, EnvironmentSnapshot,
+        ProjectEnvironment,
     },
 };
 use gpui_kit::{
@@ -18,6 +19,8 @@ pub(super) enum Route {
 }
 pub(super) struct ActionEditor {
     pub id: String,
+    icon: ActionIcon,
+    platform: ActionPlatform,
     pub name: Entity<InputState>,
     pub script: Entity<TextareaState>,
 }
@@ -195,6 +198,8 @@ impl EnvironmentPage {
                 .iter()
                 .map(|a| EnvironmentAction {
                     id: a.id.clone(),
+                    icon: a.icon,
+                    platform: a.platform,
                     name: a.name.read(cx).value().to_string(),
                     script: a.script.read(cx).value().to_string(),
                 })
@@ -303,6 +308,8 @@ impl EnvironmentPage {
         .detach();
         ActionEditor {
             id: action.id,
+            icon: action.icon,
+            platform: action.platform,
             name,
             script,
         }

@@ -41,7 +41,9 @@ async function main() {
       return <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', color: 'var(--theme-fg)' }}>
         <header className="app-titlebar" style={{ height: 40, flexShrink: 0, paddingLeft: 24 }}><GitHubStarBadge /></header>
         <main data-fixture-scroll style={{ overflow: 'auto', flex: 1, padding: 24 }}>
-          {pane === 'env' ? <div className="settings-section" style={{ maxWidth: 720 }}><EnvSettings /></div>
+          {pane === 'env' ? <div className="settings-section" style={{ height: '100%', maxWidth: 810 }}>
+            <EnvSettings projects={[{ name: 'Alpha', path: '/work/Alpha' }, { name: 'Beta', path: '/work/Beta' }]} />
+          </div>
             : <div data-fixture-messages style={{ maxWidth: 840, margin: '0 auto', display: 'grid', gap: 24 }}>
               <div data-fixture-message="long"><UserMessageBubble block={long} busy={false} onResend={(...args) => window.__resends.push(args)} /></div>
               <div data-fixture-message="short"><UserMessageBubble block={short} busy={false} onResend={() => {}} /></div>
@@ -58,7 +60,19 @@ async function main() {
   const server = await createServer({ root, configFile: false, cacheDir: path.join(root, 'node_modules/.vite-env-message'),
     optimizeDeps: { entries: [path.join(output, 'index.html')], include: ['react-markdown', 'remark-gfm', 'radix-ui'] },
     plugins: [react(), { name: 'env-message-transport', enforce: 'pre', load(id) {
-      if (id.replaceAll('\\', '/') === path.join(root, 'src/api.ts').replaceAll('\\', '/')) return 'export async function setWindowTranslucent() {} export async function openExternalUrl(url) { window.__opened.push(url); }';
+      if (id.replaceAll('\\', '/') === path.join(root, 'src/api.ts').replaceAll('\\', '/')) return `
+        export async function setWindowTranslucent() {}
+        export async function openExternalUrl(url) { window.__opened.push(url); }
+        const environments = new Map();
+        export async function getProjectEnvironment(path) {
+          return environments.get(path) ?? { revision: 0, value: null };
+        }
+        export async function saveProjectEnvironment(path, revision, value) {
+          const snapshot = { revision: revision + 1, value };
+          environments.set(path, snapshot);
+          return snapshot;
+        }
+      `;
     } }], server: { host: '127.0.0.1', port: 0, watch: null } });
   let browser, page, requests = 0;
   const errors = [], results = [];
@@ -82,22 +96,23 @@ async function main() {
     assert.equal(await page.evaluate(() => window.__opened.length), 1, 'refresh does not open a URL');
     results.push('separate repository navigation and Star refresh');
 
-    await page.getByText('CodeSprout_Ai', { exact: true }).click();
+    await page.getByText('Alpha', { exact: true }).click();
     await page.getByRole('button', { name: '创建本地环境' }).click();
     const setup = page.locator('[data-env-script="setup"]'), cleanup = page.locator('[data-env-script="cleanup"]');
     await setup.getByRole('tab', { name: '默认', exact: true }).waitFor();
-    assert.ok((await setup.getByRole('textbox').inputValue()).includes('requirements.txt'));
+    assert.equal(await setup.getByRole('textbox').inputValue(), '');
+    await setup.getByRole('textbox').fill('echo setup');
     await setup.getByRole('tab', { name: 'Windows', exact: true }).click();
-    const windows = setup.getByRole('textbox', { name: '启动脚本 · Windows', exact: true });
+    const windows = setup.getByRole('textbox', { name: '设置脚本 · Windows', exact: true });
     await windows.fill('Write-Output "Windows setup"');
     await setup.getByRole('tab', { name: '默认', exact: true }).click();
-    assert.ok((await setup.getByRole('textbox', { name: '启动脚本 · 默认', exact: true }).inputValue()).includes('requirements.txt'));
+    assert.equal(await setup.getByRole('textbox', { name: '设置脚本 · 默认', exact: true }).inputValue(), 'echo setup');
     await setup.getByRole('tab', { name: 'Windows', exact: true }).click();
     assert.equal(await windows.inputValue(), 'Write-Output "Windows setup"');
-    assert.ok((await cleanup.getByRole('textbox').inputValue()).includes('docker compose'));
+    assert.equal(await cleanup.getByRole('textbox').inputValue(), '');
     await cleanup.getByRole('tab', { name: '默认', exact: true }).focus();
     await page.keyboard.press('ArrowRight');
-    await page.waitForFunction(() => document.querySelector('[data-env-script="cleanup"] [role="tab"][data-value="macOS"]').getAttribute('aria-selected') === 'true');
+    await page.waitForFunction(() => document.querySelector('[data-env-script="cleanup"] [role="tab"][data-value="macos"]').getAttribute('aria-selected') === 'true');
     await cleanup.getByRole('textbox', { name: '清理脚本 · macOS', exact: true }).fill('echo cleanup');
     assert.equal(await setup.getByRole('tab', { name: 'Windows', exact: true }).getAttribute('aria-selected'), 'true');
     await page.waitForTimeout(400);
@@ -106,6 +121,53 @@ async function main() {
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(output, 'environment-wallpaper-dark.png') });
     results.push('independent Arc tab editors retain per-platform drafts and support keyboard navigation');
+
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('变量').click();
+    await page.getByText('CODEX_SOURCE_TREE_PATH', { exact: true }).waitFor();
+    await page.waitForFunction(() => {
+      const menu = document.querySelector('[role="menu"]');
+      const trigger = document.querySelector('[data-env-script] button[aria-expanded="true"]');
+      return menu && trigger && menu.getBoundingClientRect().top >= trigger.getBoundingClientRect().bottom;
+    });
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.__copied = text; } } });
+    });
+    await page.getByText('CODEX_WORKTREE_PATH', { exact: true }).click();
+    assert.equal(await page.evaluate(() => window.__copied), 'CODEX_WORKTREE_PATH');
+    await button('添加操作').click();
+    await page.locator('input[id^="env-action-"]').fill('Preview');
+    await page.getByRole('textbox', { name: '操作脚本' }).fill('npm run dev');
+    await button('操作图标').click();
+    await page.getByRole('menuitemradio', { name: '运行' }).click();
+    const linux = page.getByRole('tablist', { name: '平台' }).getByRole('tab', { name: 'Linux' });
+    await linux.click();
+    await page.setViewportSize({ width: 420, height: 780 });
+    await button('保存').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    assert.ok(await page.locator('.settings-section').evaluate(section =>
+      [section, section.querySelector('form').parentElement.parentElement].every(el => el.scrollWidth <= el.clientWidth + 1)));
+    await page.screenshot({ path: path.join(output, 'environment-action-narrow.png') });
+    await page.setViewportSize({ width: 1000, height: 960 });
+    await button('保存').click();
+    await page.getByText('环境配置已保存').waitFor();
+    await button('编辑').click();
+    assert.equal(await linux.getAttribute('aria-selected'), 'true');
+    await button('操作图标').click();
+    assert.equal(await page.getByRole('menuitemradio', { name: '运行' }).getAttribute('aria-checked'), 'true');
+    await page.keyboard.press('Escape');
+    await button('删除操作').click();
+    assert.equal(await button('操作图标').count(), 0);
+    await button('保存').click();
+    await page.getByText('环境配置已保存').waitFor();
+    await button('环境').click();
+    await button('将环境添加到“Beta”').click();
+    await setup.getByRole('textbox').waitFor();
+    assert.equal(await setup.getByRole('textbox').inputValue(), '');
+    assert.equal(await button('操作图标').count(), 0);
+    await button('保存').click();
+    await page.getByText('环境配置已保存').waitFor();
+    results.push('variables, action icon and platform selection, save/reopen and project isolation');
 
     await page.evaluate(() => { window.__setPane('messages'); window.__setTheme('light'); window.__setWallpaper(false); });
     const long = page.locator('[data-fixture-message="long"]');
