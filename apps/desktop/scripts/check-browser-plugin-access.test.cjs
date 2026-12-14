@@ -4,6 +4,22 @@ const { loadTypeScript } = require('./audit-workflow-contract.cjs');
 
 const tick = () => new Promise(setImmediate);
 
+test('web and loopback links use independent destinations, keeping query, port and fragment', () => {
+  const { browserLinkTarget, resolveMessageTarget } = loadTypeScript('../src/components/messageTargets.ts');
+  const prefs = { enabled:true, policy:{ web_links:'system',local_links:'builtin' } };
+  const route = value => browserLinkTarget(value, 'http://localhost:1420', prefs);
+  for(const host of ['localhost','example.localhost','127.2.3.4','[::1]','[::ffff:127.0.0.1]']){
+    const target = resolveMessageTarget(`http://${host}:3100/app?q=abc#test`);
+    assert.equal(route(target.url),'builtin');
+    assert.ok(target.url.endsWith(':3100/app?q=abc#test'));
+  }
+  for(const url of ['https://example.com','https://localhost.example.org','https://127.0.0.1.example.org']) assert.equal(route(url),'system');
+  for(const url of ['https://tauri.localhost','http://localhost:1420/home','file:///test','https://user@example.com']) assert.equal(route(url),'invalid');
+  prefs.enabled=false;
+  assert.equal(route('http://localhost:3010'),'confirm');
+  assert.equal(route('https://example.org'),'system');
+});
+
 test('the sidebar waits for plugin data, then removes revoked Browser tabs without closing other tools', () => {
   const closed = [], rendered = [], effects = [];
   let loaded = false;

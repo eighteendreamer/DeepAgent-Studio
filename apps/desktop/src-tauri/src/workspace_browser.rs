@@ -515,6 +515,89 @@ pub(crate) fn browser_tab_bounds(
     }
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum HistoryAction {
+    Back,
+    Forward,
+    State,
+}
+
+#[tauri::command]
+pub(crate) async fn browser_tab_history(
+    caller: Webview,
+    browser: State<'_, WorkspaceBrowser>,
+    id: String,
+    action: HistoryAction,
+) -> Result<Value, String> {
+    let view = browser.view(&caller, &id)?;
+    let app = caller.app_handle();
+    let url = view.url().map_err(|e| e.to_string())?;
+    check_navigation(app, &browser_settings(app)?, &url)?;
+    // The engine owns redirects, same-document entries and the forward stack.
+    // Every navigation still passes through the tab's on_navigation handler.
+    let (tx, rx) = tokio::sync::oneshot::channel::<Result<(bool, bool), String>>();
+    view.with_webview(move |handle| {
+        #[cfg(windows)]
+        // Tauri dispatches to the controller's UI thread. Both BOOLs are local.
+        let result = unsafe {
+            handle
+                .controller()
+                .CoreWebView2()
+                .and_then(|core| {
+                    let mut back = Default::default();
+                    let mut forward = Default::default();
+                    core.CanGoBack(&mut back)?;
+                    core.CanGoForward(&mut forward)?;
+                    match action {
+                        HistoryAction::Back if back.as_bool() => core.GoBack()?,
+                        HistoryAction::Forward if forward.as_bool() => core.GoForward()?,
+                        _ => {}
+                    }
+                    Ok((back.as_bool(), forward.as_bool()))
+                })
+                .map_err(|e| e.to_string())
+        };
+        #[cfg(target_os = "linux")]
+        let result = {
+            use webkit2gtk::WebViewExt;
+            let web = handle.inner();
+            let state = (web.can_go_back(), web.can_go_forward());
+            match action {
+                HistoryAction::Back if state.0 => web.go_back(),
+                HistoryAction::Forward if state.1 => web.go_forward(),
+                _ => {}
+            }
+            Ok(state)
+        };
+        #[cfg(target_os = "macos")]
+        // The WKWebView is borrowed only for this main-thread callback.
+        let result = unsafe {
+            let web = &*handle.inner().cast::<objc2_web_kit::WKWebView>();
+            let state = (web.canGoBack(), web.canGoForward());
+            match action {
+                HistoryAction::Back if state.0 => {
+                    let _ = web.goBack();
+                }
+                HistoryAction::Forward if state.1 => {
+                    let _ = web.goForward();
+                }
+                _ => {}
+            }
+            Ok(state)
+        };
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+        let result = Ok((false, false));
+        let _ = tx.send(result);
+    })
+    .map_err(|e| e.to_string())?;
+    let (back, forward) = tokio::time::timeout(TIMEOUT, rx)
+        .await
+        .map_err(|_| "Browser history timed out")?
+        .map_err(|_| "Browser tab was closed")??;
+    Ok(json!({"back":back, "forward":forward, "url":url.as_str()}))
+}
+
 #[tauri::command]
 pub(crate) fn browser_tab_navigate(
     caller: Webview,

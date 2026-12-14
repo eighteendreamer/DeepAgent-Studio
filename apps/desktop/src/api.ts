@@ -450,8 +450,12 @@ export async function getSettings(): Promise<SettingsView | null> {
 }
 
 export type BrowserAccessRule = "ask" | "allow" | "block";
+export type BrowserLinkTarget = "builtin" | "system";
 export type WorkspaceBrowserSettings = {
   policy: {
+    web_links: BrowserLinkTarget;
+    local_links: BrowserLinkTarget;
+    show_full_url: boolean;
     revision: number;
     manual_enabled: boolean;
     ai_enabled: boolean;
@@ -469,7 +473,8 @@ export type WorkspaceBrowserSettings = {
 export const BROWSER_SETTINGS_CHANGED_EVENT = "workspace-browser://settings-changed";
 export const BROWSER_ACCESS_CHANGED_EVENT = "workspace-browser://access-changed";
 let previewBrowserSettings: WorkspaceBrowserSettings = {
-  policy: { revision: 0, manual_enabled: true, ai_enabled: true, history_access: "ask", default_access: "allow", origins: {} },
+  policy: { revision: 0, manual_enabled: true, ai_enabled: true, history_access: "ask", default_access: "allow", origins: {},
+    web_links: "builtin", local_links: "builtin", show_full_url: true },
   enabled: true,
   screenshots_enabled: true,
   require_approval: false,

@@ -18,7 +18,7 @@ function normalizeUrl(input: string): string {
   const trimmed = input.trim();
   if (!trimmed) return "";
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (/^(localhost|127\.0\.0\.1)(:\d+)?(\/.*)?$/i.test(trimmed)) {
+  if (/^(?:localhost|127(?:\.\d+){3}|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(trimmed)) {
     return `http://${trimmed}`;
   }
   return `https://${trimmed}`;
@@ -37,6 +37,10 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
   const [url, setUrl] = useState(() => normalizeUrl(initialUrl));
   const [draftUrl, setDraftUrl] = useState(() => normalizeUrl(initialUrl));
   const [reloadKey, setReloadKey] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const editingRef = useRef(false);
+  const [full, setFull] = useState(true);
+  const [history, setHistory] = useState({ back: false, forward: false });
   const [nativeError, setNativeError] = useState<string | null>(null);
   const [tabId, setTabId] = useState<string | null>(null);
   const { t } = useTranslation();
@@ -62,6 +66,7 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
         if (!disposed && request === generation) {
           const available = apps.some(app => app.plugin_id === "browser@builtin" && app.component === "builtin:browser");
           setPluginDisabled(!available);
+          setFull(settings.policy?.show_full_url ?? true);
           setEnabled(settings.enabled && available);
         }
       } catch (error) {
@@ -84,12 +89,27 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
     setUrl(next);
     setDraftUrl(next);
     setTabId(null);
+    setHistory({ back: false, forward: false });
     if (!canUseNativeWebview || enabled !== true || !contentRef.current) return;
     const container = contentRef.current;
     let disposed = false;
     let label: string | null = null;
     let unlisten: (() => void) | undefined;
     let frame = 0;
+    let request = 0;
+    function locationChanged(value: string) {
+      const nextUrl = value === "about:blank" ? "" : value;
+      setUrl(nextUrl);
+      if (!editingRef.current) setDraftUrl(nextUrl);
+    }
+    async function refreshHistory() {
+      if (!label || disposed) return;
+      const version = ++request;
+      const state = await invoke<{back: boolean; forward: boolean; url: string}>("browser_tab_history", { id: label, action: "state" });
+      if (disposed || request !== version || typeof state.url !== "string") return;
+      setHistory({ back: state.back, forward: state.forward });
+      locationChanged(state.url);
+    }
     const bounds = () => {
       const { x, y, width, height } = container.getBoundingClientRect();
       return { x, y, width, height };
@@ -110,17 +130,23 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
       setNativeError(null);
       unlisten = await listen<{ id: string; url: string }>("workspace-browser://location", ({ payload }) => {
         if (payload.id !== label) return;
-        const nextUrl = payload.url === "about:blank" ? "" : payload.url;
-        setUrl(nextUrl);
-        setDraftUrl(nextUrl);
+        locationChanged(payload.url);
+        setNativeError(null);
+        void refreshHistory().catch(report);
       });
       if (disposed) { unlisten(); return; }
       label = await invoke<string>("browser_tab_open", { sessionId: sessionId ?? null, url: next, bounds: bounds() });
       if (disposed) { await invoke("browser_tab_close", { id: label }); return; }
       setTabId(label);
       sync();
+      await refreshHistory();
     })().catch(report);
+    // Same-document history updates do not always fire a WebView load event.
+    const timer = typeof window.setInterval === "function" ? window.setInterval(() => {
+      if (container.getBoundingClientRect().width && document.visibilityState === "visible") void refreshHistory().catch(report);
+    }, 1200) : undefined;
     return () => {
+      if (timer !== undefined) window.clearInterval(timer);
       disposed = true;
       observer.disconnect();
       window.removeEventListener("resize", sync);
@@ -153,14 +179,22 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
   }
 
   return (
-    <div className="w-full h-full flex flex-col bg-white">
-      <div className="flex items-center gap-3 px-4 py-2 border-b border-border-theme flex-shrink-0">
-        <div className="flex items-center gap-3 text-text-secondary">
-          <ArrowLeft className="h-4 w-4 cursor-not-allowed opacity-40" aria-hidden="true" />
-          <ArrowRight className="h-4 w-4 cursor-not-allowed opacity-40" aria-hidden="true" />
-          <HoverInfo content="重新加载"><button
+    <div className="w-full h-full flex flex-col bg-elevated-bg">
+      <div className="flex items-center gap-2 px-2 py-2 border-b border-border-theme flex-shrink-0">
+        <div className="flex items-center text-text-secondary">
+          {(["back", "forward"] as const).map(action => {
+            const Icon = action === "back" ? ArrowLeft : ArrowRight;
+            const label = t(`settings.browser.${action}`);
+            return <HoverInfo key={action} content={label}><button type="button" aria-label={label}
+              disabled={!tabId || !history[action]} className="rounded-md p-1.5 hover:bg-ui-tint disabled:opacity-35"
+              onClick={() => void invoke("browser_tab_history", { id: tabId, action }).catch(error => setNativeError(String(error)))}>
+              <Icon className="h-4 w-4" aria-hidden="true" />
+            </button></HoverInfo>;
+          })}
+          <HoverInfo content={t("settings.browser.reload")}><button
             type="button"
-            className="text-text-secondary hover:text-text-base"
+            disabled={!url} aria-label={t("settings.browser.reload")}
+            className="rounded-md p-1.5 hover:bg-ui-tint disabled:opacity-35"
 
             onClick={() => navigate(true)}
           >
@@ -168,45 +202,43 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
           </button></HoverInfo>
         </div>
         <form
-          className="flex-1"
+          className="min-w-0 flex-1"
           onSubmit={(event) => {
             event.preventDefault();
             navigate();
+            event.currentTarget.querySelector("input")?.blur();
           }}
         >
           <input
-            value={draftUrl}
+            data-browser-address
+            value={editing ? draftUrl : full ? url : host}
+            onFocus={event => {
+              editingRef.current = true;
+              setEditing(true);
+              setDraftUrl(url);
+              const input = event.currentTarget;
+              requestAnimationFrame(() => { if (document.activeElement === input) input.select(); });
+            }}
+            onKeyDown={event => { if (event.key === "Escape") event.currentTarget.blur(); }}
             onChange={(event) => setDraftUrl(event.target.value)}
-            onBlur={() => setDraftUrl(draftUrl.trim() ? normalizeUrl(draftUrl) : "")}
-            className="w-full rounded-lg border border-border-theme bg-gray-50 px-3 py-1.5 text-[13px] text-text-base outline-none focus:border-text-secondary focus:bg-white"
-            placeholder="输入 URL"
+            onBlur={() => { editingRef.current = false; setEditing(false); }}
+            className="w-full min-w-0 rounded-lg border border-border-theme bg-ui-tint px-3 py-1.5 text-[13px] text-text-base outline-none focus:border-text-secondary"
+            placeholder={t("settings.browser.url")}
             spellCheck={false}
-            aria-label="浏览器地址"
+            aria-label={t("settings.browser.address")}
           />
         </form>
-        {host && (
-          <HoverInfo content={host}><div className="hidden max-w-[160px] truncate text-[12px] text-text-secondary md:block" >
-            {host}
-          </div></HoverInfo>
-        )}
       </div>
+      {nativeError && <div role="alert" className="break-all px-3 py-2 text-xs text-destructive">{nativeError}</div>}
 
-      <div ref={contentRef} className="relative flex-1 overflow-hidden bg-white">
+      <div ref={contentRef} className="relative flex-1 overflow-hidden bg-elevated-bg">
         {!url ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-white px-6 text-center">
+          <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
             <Globe className="mb-3 h-8 w-8 text-text-secondary" aria-hidden="true" />
-            <div className="mb-1 text-[14px] font-medium text-text-base">浏览器</div>
-            <div className="text-[12px] text-text-secondary">输入 URL 后打开页面</div>
+            <div className="mb-1 text-[14px] font-medium text-text-base">{t("settings.browser.title")}</div>
           </div>
         ) : !canUseNativeWebview && (
           <iframe key={reloadKey} title="browser" src={url} className="h-full w-full border-0 bg-white" />
-        )}
-        {nativeError && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-white px-6 text-center">
-            <Globe className="mb-3 h-8 w-8 text-text-secondary" aria-hidden="true" />
-            <div className="mb-2 text-[14px] font-medium text-text-base">内置浏览器打开失败</div>
-            <div className="max-w-sm text-[12px] leading-relaxed text-text-secondary">{nativeError}</div>
-          </div>
         )}
       </div>
     </div>

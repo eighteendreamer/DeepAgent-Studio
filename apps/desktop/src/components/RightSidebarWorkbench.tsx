@@ -133,7 +133,13 @@ export function RightSidebarWorkbench({
   const tabContent = (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className={showingSubagent ? "hidden" : "flex min-h-0 flex-1 flex-col overflow-hidden motion-safe:animate-[view-frame-in_120ms_ease-out]"} inert={showingSubagent}>
-        {ordinaryTab ? renderPluginTab(ordinaryTab, { ...renderContext, active: open && !showingSubagent })
+        {visibleTabs.filter(tab => tab.type === "browser").map(tab => {
+          const selected = ordinaryTab?.id === tab.id;
+          return <div key={tab.id} className={selected ? "min-h-0 min-w-0 flex-1" : "hidden"} inert={!selected}>
+            {renderPluginTab(tab, { ...renderContext, active: open && selected && !showingSubagent })}
+          </div>;
+        })}
+        {ordinaryTab ? ordinaryTab.type !== "browser" && renderPluginTab(ordinaryTab, { ...renderContext, active: open && !showingSubagent })
           : <ToolLauncherPanel cards={launcherCards} onSelect={handleLauncherSelect} variant="codex" />}
       </div>
       {subagentTab && <div className={showingSubagent ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "hidden"} inert={!showingSubagent}>

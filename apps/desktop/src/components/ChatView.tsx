@@ -62,7 +62,9 @@ import { SubagentWorkbenchContext } from "./chat-timeline/SubagentGroup";
 import { useSettledBackgroundSubagents } from "./chat-timeline/useSettledBackgroundSubagents";
 import { useTimelineScroll } from "./chat-timeline/useTimelineScroll";
 import { SessionUsageBar } from "./SessionUsageBar";
-import { resolveMessageTarget } from "./messageTargets";
+import { browserLinkTarget, resolveMessageTarget } from "./messageTargets";
+import { getBrowserSettings, openExternalUrl } from "../api";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./shadcn/dialog";
 
 const PROJECT_MAP_OPEN_EVENT = "deepagent:open-project-map";
 const PROJECT_MAP_TAB_ID = "project-map";
@@ -919,12 +921,12 @@ export function ChatView({
   };
 
   const [pluginAppCards, refreshPluginAppCards] = usePluginAppCards(isBottomPanelOpen);
-  const ensureBrowserPlugin = useCallback(async () => {
+  const ensureBrowserPlugin = useCallback(async (notify = true) => {
     const available = (await refreshPluginAppCards()).some(card =>
       card.type === "browser" && card.pluginId === "browser@builtin");
-    if (!available) toast.error("请先在插件页启用 Browser");
+    if (!available && notify) toast.error(t("settings.browser.pluginDisabled"));
     return available;
-  }, [refreshPluginAppCards]);
+  }, [refreshPluginAppCards, t]);
 
   const handleToggleBottomTerminalPanel = async () => {
     if (isBottomPanelOpen) {
@@ -1072,6 +1074,7 @@ export function ChatView({
     };
   }, [activeProjectPath]);
 
+  const [externalLink, setExternalLink] = useState<string | null>(null);
   const openMessageTarget = useCallback(async (value: string) => {
     const target = resolveMessageTarget(value, activeProjectPath);
     if (!target) {
@@ -1083,7 +1086,20 @@ export function ChatView({
       return;
     }
     const type = target.kind === "web" ? "browser" : "file_preview";
-    if (target.kind === "web" && !await ensureBrowserPlugin()) return;
+    if (target.kind === "web") {
+      try {
+        const route = browserLinkTarget(target.url, window.location.origin, await getBrowserSettings());
+        if (route === "invalid") return toast.error(t("settings.browser.invalidLink"));
+        if (route === "system") return await openExternalUrl(target.url);
+        if (route === "confirm" || !await ensureBrowserPlugin(false)) {
+          setExternalLink(target.url);
+          return;
+        }
+      } catch (error) {
+        toast.error(String(error));
+        return;
+      }
+    }
     const id = `message-target:${sessionId ?? "new"}:${type}:${target.kind === "web" ? target.url : target.path}`;
     const tab = createPluginTab(type, { activeProjectPath, envMode, selectedConnection, t }, {
       id,
@@ -1143,7 +1159,7 @@ export function ChatView({
     openBrowserTab: openBrowser,
     focusBrowserAddress: async () => {
       if (!await ensureBrowserPlugin()) return;
-      const address = document.querySelector<HTMLInputElement>('[aria-label="浏览器地址"]');
+      const address = Array.from(document.querySelectorAll<HTMLInputElement>("[data-browser-address]")).find(input => input.getClientRects().length);
       if (address && address.getClientRects().length) { address.focus(); address.select(); } else openBrowser();
     },
     toggleBrowserPanel: async () => {
@@ -1169,6 +1185,21 @@ export function ChatView({
 
   return (
     <div className="w-full h-full min-w-0 overflow-hidden flex flex-col relative">
+      <Dialog open={!!externalLink} onOpenChange={open => { if (!open) setExternalLink(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("settings.browser.openOutside")}</DialogTitle>
+            <DialogDescription className="break-all">{t("settings.browser.unavailable")} {externalLink && new URL(externalLink).origin}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setExternalLink(null)}>{t("settings.browser.cancel")}</Button>
+            <Button onClick={() => {
+              if (externalLink) void openExternalUrl(externalLink).catch(error => toast.error(String(error)));
+              setExternalLink(null);
+            }}>{t("settings.browser.openOnce")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <RenameSessionDialog
         open={isRenameDialogOpen}
         error={renameError}

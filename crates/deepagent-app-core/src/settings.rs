@@ -624,7 +624,7 @@ impl BrowserSettings {
 pub const WORKSPACE_BROWSER_TOOL: &str = "workspace_browser";
 
 mod browser_policy;
-pub use browser_policy::{BrowserAccessRule, BrowserPolicy, BrowserPreferences};
+pub use browser_policy::{BrowserAccessRule, BrowserPolicy, BrowserPreferences, LinkTarget};
 
 impl Default for AppSettings {
     fn default() -> Self {

@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { ToggleSwitch } from "../ui/ToggleSwitch";
 
 function SettingsRow({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+  return <div className="flex min-h-[56px] flex-wrap items-center justify-between gap-3 py-2.5">
     <span className="text-sm font-medium text-text-base">{label}</span>
     {children}
   </div>;
@@ -88,8 +88,8 @@ function WebsiteRules({ settings, busy, save, error }: {
     if (origins[origin]) { setInvalid(t("settings.browser.duplicate")); return; }
     if (await save({ origins: { ...origins, [origin]: rule } })) setOpen(false);
   }
-  const columns = "grid grid-cols-[minmax(0,1fr)_9rem_2rem] items-center gap-2 px-3 py-3";
-  return <section className="my-10">
+  const columns = "grid grid-cols-[minmax(0,1fr)_minmax(7rem,9rem)_2rem] items-center gap-2 px-3 py-3";
+  return <section className="my-12">
     <div className="mb-3 flex items-start justify-between gap-3">
       <div><h2 className="text-sm font-semibold">{t("settings.browser.sites")}</h2>
         <p className="mt-1 text-sm text-text-secondary">{t("settings.browser.sitesDesc")}</p></div>
@@ -170,13 +170,15 @@ export function BrowserSettings() {
     }
   }
 
-  return <div className="mx-auto max-w-[728px] pb-20 text-text-base">
-    <h1 className="text-2xl font-semibold text-text-base">{t("settings.browser.title")}</h1>
-    <p className="mt-1 text-sm text-text-secondary">{t("settings.browser.description")}</p>
+  const policy = settings?.policy;
+  const savePolicy = (patch: Partial<WorkspaceBrowserSettings["policy"]>) =>
+    policy ? save({ policy: { ...policy, ...patch } }) : Promise.resolve(false);
+  return <div className="mx-auto max-w-[728px] pb-20 text-text-base [&_[role=switch][aria-checked=true]]:bg-[#1683fa]">
+    <h1 className="text-[27px] font-semibold text-text-base">{t("settings.browser.title")}</h1>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {settings && !settings.policy && <p role="alert">{t("settings.browser.restart")}</p>}
-    {settings?.policy && <>
-      <div className="mt-10 flex items-center gap-4">
+    {settings && policy && <>
+      <div className="mt-8 flex items-center gap-4">
         <SquareMousePointer size={34} strokeWidth={1.7} />
         <div className="flex-1 text-sm"><h2 className="font-semibold">{t("settings.browser.title")}</h2>
           <p className="mt-1 text-text-secondary">{t(!settings.enabled ? "settings.browser.disabled" :
@@ -184,7 +186,30 @@ export function BrowserSettings() {
         <ToggleSwitch aria-label={t("settings.browser.ai")} checked={settings.enabled && settings.policy.ai_enabled}
           disabled={busy || !settings.enabled} onChange={() => void save({ policy: { ...settings.policy, ai_enabled: !settings.policy.ai_enabled } })} />
       </div>
-      <WebsiteRules settings={settings} busy={busy} error={error} save={patch => save({ policy: { ...settings.policy, ...patch } })} />
+      <section className="mt-12">
+        <h2 className="mb-2 text-sm font-semibold">{t("settings.browser.general")}</h2>
+        <div className="divide-y divide-border-theme border-t border-border-theme">
+          {(["web_links", "local_links"] as const).map(key => {
+            const label = t(`settings.browser.${key}`);
+            return <SettingsRow label={label} key={key}>
+              <Select value={policy[key] ?? "builtin"} onValueChange={v => void savePolicy({ [key]: v })}>
+                <SelectTrigger className="w-44" aria-label={label} disabled={busy || !policy[key]}>
+                  <SelectValue placeholder={t(`settings.browser.${policy[key] ?? "builtin"}`)} />
+                </SelectTrigger>
+                <SelectContent>
+                  {(["builtin", "system"] as const).map(target =>
+                    <SelectItem key={target} value={target}>{t(`settings.browser.${target}`)}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </SettingsRow>;
+          })}
+          <SettingsRow label={t("settings.browser.full")}>
+            <ToggleSwitch aria-label={t("settings.browser.full")} checked={policy.show_full_url ?? true}
+              disabled={busy || policy.show_full_url == null} onChange={() => void savePolicy({ show_full_url: !policy.show_full_url })} />
+          </SettingsRow>
+        </div>
+      </section>
+      <WebsiteRules settings={settings} busy={busy} error={error} save={savePolicy} />
       <h2 className="mb-3 text-sm font-semibold">{t("settings.browser.limits")}</h2>
       <div className="divide-y divide-border-theme border-t border-border-theme">
         <SettingsRow label={t("settings.browser.enabled")}>

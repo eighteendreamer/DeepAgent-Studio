@@ -1,5 +1,22 @@
 export type MessageTarget = { kind: "web"; url: string } | { kind: "file"; path: string };
 
+export function isLocalHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return host === "localhost" || host.endsWith(".localhost") || host === "[::1]"
+    || /^127(?:\.\d{1,3}){3}$/.test(host) || /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host);
+}
+
+/** Only for user-initiated links. Native tool navigation stays in the workspace. */
+export function browserLinkTarget(input: string, appOrigin: string, settings: import("../api").WorkspaceBrowserSettings) {
+  const url = new URL(input);
+  const host = url.hostname.replace(/\.$/, "");
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password ||
+    url.origin === appOrigin || ["asset.localhost", "ipc.localhost", "tauri.localhost"].includes(host)) return "invalid";
+  const target = isLocalHost(host) ? settings.policy?.local_links : settings.policy?.web_links;
+  if (target === "system") return "system";
+  return settings.enabled ? "builtin" : "confirm";
+}
+
 const FILE_EXTENSION = /\.(?:html?|svg|md|markdown|txt|json|ya?ml|toml|xml|csv|tsv|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|webp|rs|[cm]?js|jsx|tsx?|css|scss|vue|svelte|py|java|kt|go|sql|sh|ps1|c|cpp|h)$/i;
 const ABSOLUTE_PATH = /^(?:[a-z]:[\\/]|\/|\\\\)/i;
 

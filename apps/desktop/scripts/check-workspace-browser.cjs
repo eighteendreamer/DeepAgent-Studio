@@ -15,7 +15,7 @@ const data=fs.mkdtempSync(path.join(root,'native-data-'));
 const port=Number(process.env.DEEPAGENT_TEST_CDP_PORT || 16472);
 const toolName='workspace_browser';
 const model='desktop-screenshot-fixture';
-let image, count=0, providerError, phase='seed', phaseCall, hiddenTurns=0, invokeHost;
+let image, count=0, providerError, phase='seed', phaseCall, hiddenTurns=0, invokeHost, fixtureLoads=0;
 const call=(action,args={})=>({type:'function_call',id:`fc_fixture${count}`,call_id:`call_fixture${count}`,name:toolName,arguments:JSON.stringify({action,...args}),status:'completed'});
 const reply=(text)=>({type:'message',role:'assistant',id:'msg_fixture',status:'completed',content:[{type:'output_text',text,annotations:[]}]});
 const evidence=[];
@@ -36,6 +36,7 @@ const server=createServer(async(req,res)=>{
    res.setHeader('Content-Type','application/json'); return res.end(JSON.stringify({object:'list',data:[{id:model,object:'model',input_modalities:['text','image']}]}));
   }
   if(['/fixture-start','/fixture-next'].includes(req.url)) {
+    fixtureLoads++;
     res.setHeader('Content-Type','text/html');
     return res.end(`<title>Right Browser Fixture</title><main style="background:#1f8bc5;color:white;font:28px Segoe UI;min-height:1200px"><h1>${req.url==='/fixture-start'?'AUDIT ENTRY':'AUDIT TARGET'}</h1><input aria-label="Test input" oninput="document.querySelector('output').textContent=event.target.value"><output></output><button onclick="document.querySelector('h1').textContent='AUDIT ACTION VERIFIED'">Apply test change</button></main>`);
   }
@@ -141,7 +142,10 @@ server.listen(0,'127.0.0.1',async()=>{
  let app,browser,page;
  try {
   app=spawn(exec,[],{cwd:path.dirname(exec),env:{...process.env,DEEPAGENT_DATA_ROOT:data,WEBVIEW2_USER_DATA_FOLDER:path.join(data,'webview'),WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-port=${port}`},stdio:['ignore','ignore','ignore']});
-  await until(()=>fetch(`http://127.0.0.1:${port}/json/version`).then(res=>res.ok),60000);
+  await Promise.race([
+    until(()=>fetch(`http://127.0.0.1:${port}/json/version`).then(res=>res.ok),60000),
+    new Promise((_,reject)=>app.once('exit',code=>reject(Error(`Desktop exited during startup: ${code}`)))),
+  ]);
   browser=await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   page=await until(()=>browser.contexts().flatMap(c=>c.pages()).find(p=>(p.url().includes('tauri.localhost/')||p.url().startsWith('http://localhost:1420/'))&&!p.url().includes('splash')&&!p.url().includes('pet')),60000);
   await page.waitForFunction(()=>typeof window.__TAURI_INTERNALS__?.invoke==='function');
@@ -180,6 +184,20 @@ server.listen(0,'127.0.0.1',async()=>{
   const invoke=(command,args)=>page.evaluate(({command,args}) => window.__TAURI_INTERNALS__.invoke(command,args), {command,args});
   invokeHost=invoke;
   await openSettings();
+  const web=settings.getByRole('button',{name:/网页 URL 和链接打开位置|Open web URLs and links in/});
+  const local=settings.getByRole('button',{name:/本地 URL 打开位置|Open local URLs in/});
+  const full=settings.getByRole('switch',{name:/显示完整 URL|Show full URL/});
+  const readPolicy=async()=>(await invoke('get_browser_settings')).policy;
+  await web.click();
+  await page.keyboard.press('Escape');
+  assert.equal((await readPolicy()).web_links,'builtin');
+  await web.click();
+  await page.getByRole('menuitem',{name:/系统浏览器|System browser/}).click();
+  await until(async()=>(await readPolicy()).web_links==='system');
+  assert.equal((await readPolicy()).local_links,'builtin');
+  await local.click();
+  await page.getByRole('menuitem',{name:/系统浏览器|System browser/}).click();
+  await until(async()=>(await readPolicy()).local_links==='system');
   await settings.getByRole('button',{name:/浏览器工具审批|Browser tool approval/}).click();
   await page.getByText(/^(每次人工审批|Require approval each time)$/).last().click();
   await until(async()=>(await invoke('get_browser_settings')).require_approval);
@@ -290,6 +308,8 @@ server.listen(0,'127.0.0.1',async()=>{
   assert.equal(stale.policy.history_access,'ask');
   await openSettings();
   const aiToggle=settings.getByRole('switch',{name:/允许 DeepAgent 控制|Allow DeepAgent to control/});
+  await full.click();
+  await until(async()=>!(await readPolicy()).show_full_url);
   await aiToggle.click();
   await until(async()=>!(await read()).policy.ai_enabled);
   await assert.rejects(invoke('set_browser_settings',{settings:stale}),/browser_settings_conflict/);
@@ -297,6 +317,28 @@ server.listen(0,'127.0.0.1',async()=>{
   await waitForBrowserTab();
   await addr.fill(origin+'/fixture-start'); await addr.press('Enter');
   await until(()=>browser.contexts().flatMap(c=>c.pages()).some(p=>p.url()===origin+'/fixture-start'));
+  const host=new URL(origin).host;
+  await until(async()=>await addr.inputValue()===host);
+  await addr.focus();
+  await until(async()=>await addr.inputValue()===origin+'/fixture-start');
+  await addr.fill(origin+'/fixture-next'); await addr.press('Enter');
+  const id=(await invoke('plugin:webview|get_all_webviews')).find(view=>view.label.startsWith('workspace-browser-')).label;
+  const state=()=>invoke('browser_tab_history',{id,action:'state'});
+  await until(async()=>(await state()).url===origin+'/fixture-next' && (await state()).back);
+  const toolbar=addr.locator('../..');
+  await toolbar.getByRole('button',{name:/^(后退|Back)$/}).click();
+  await until(async()=>(await state()).url===origin+'/fixture-start' && (await state()).forward);
+  await toolbar.getByRole('button',{name:/^(前进|Forward)$/}).click();
+  await until(async()=>(await state()).url===origin+'/fixture-next');
+  const requests=fixtureLoads;
+  await toolbar.getByRole('button',{name:/^(重新加载|Reload)$/}).click();
+  await until(()=>fixtureLoads>requests);
+  await addr.focus();
+  await until(async()=>await addr.inputValue()===origin+'/fixture-next');
+  await addr.fill('edited but cancelled');
+  await addr.press('Escape');
+  assert.equal(await addr.inputValue(),host);
+  assert.equal((await state()).url,origin+'/fixture-next');
   await runPolicyCase('ai_off','Fixture ai_off.');
   await openSettings();
   await aiToggle.click();
@@ -382,6 +424,9 @@ server.listen(0,'127.0.0.1',async()=>{
   const sessionId=await page.locator('.sidebar-session-row[data-session-id]').first().getAttribute('data-session-id');
   await page.reload();
   const saved=await invoke('get_browser_settings');
+  assert.equal(saved.policy.web_links,'system');
+  assert.equal(saved.policy.local_links,'system');
+  assert.equal(saved.policy.show_full_url,false);
   assert(!saved.enabled&&!saved.screenshots_enabled&&!saved.require_approval);
   assert.deepEqual(saved.blocked_domains,['localhost']);
   await page.locator(`.sidebar-session-row[data-session-id="${sessionId}"]`).click();
@@ -394,6 +439,7 @@ server.listen(0,'127.0.0.1',async()=>{
     screenshotDisabled:true,browserDisabled:true,replayed:true,staleWriteRejected:true,
     manualNavigationWithAiOff:true,pendingApprovalRevoked:true,removedRuleInheritsDefault:true,
     desktopSettingsWithBrowserOpen:true,
+    independentLinkTargets:true,compactAddress:true,fullAddressOnFocus:true,nativeBackForward:true,nativeReload:true,
   },null,2));
   fs.writeFileSync(path.join(root,'native-viewport.png'),image);
   console.log('PASS: Harness navigated, filled, clicked, scrolled and captured the right WebView. Parameters, return values and identical PNG verified live and from replay.');

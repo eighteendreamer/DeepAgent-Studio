@@ -9024,6 +9024,7 @@ pub fn run() {
             start_chat_v2,
             workspace_browser::browser_tab_open,
             workspace_browser::browser_tab_navigate,
+            workspace_browser::browser_tab_history,
             workspace_browser::browser_tab_bounds,
             workspace_browser::get_browser_settings,
             workspace_browser::set_browser_settings,

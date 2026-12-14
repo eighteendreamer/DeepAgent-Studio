@@ -11,9 +11,27 @@ pub enum BrowserAccessRule {
     Block,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkTarget {
+    #[default]
+    Builtin,
+    System,
+}
+
+fn show_full_url() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BrowserPolicy {
+    #[serde(default)]
+    pub web_links: LinkTarget,
+    #[serde(default)]
+    pub local_links: LinkTarget,
+    #[serde(default = "show_full_url")]
+    pub show_full_url: bool,
     pub revision: u64,
     pub ai_enabled: bool,
     // Reserved for history reads. No history tool is exposed by this version.
@@ -40,6 +58,9 @@ impl From<&AppSettings> for BrowserPreferences {
             .clone()
             .unwrap_or_else(|| BrowserPolicy {
                 revision: 0,
+                web_links: LinkTarget::Builtin,
+                local_links: LinkTarget::Builtin,
+                show_full_url: true,
                 ai_enabled: browser.enabled,
                 history_access: BrowserAccessRule::Ask,
                 // No extra site prompt on migration. Existing approval rules still apply.
@@ -153,6 +174,31 @@ impl SettingsService {
 mod tests {
     use super::*;
     use BrowserAccessRule::*;
+
+    #[test]
+    fn browser_policy_keeps_legacy_link_behavior_and_roundtrips_preferences() {
+        let mut s = AppSettings::default();
+        s.browser_policy_v1 = Some(
+            serde_json::from_value(serde_json::json!({
+                "revision":3, "manual_enabled":true, "ai_enabled":false,
+                "origins":{}, "default_access":"block"
+            }))
+            .unwrap(),
+        );
+        let mut p = BrowserPreferences::from(&s);
+        assert_eq!(p.policy.web_links, LinkTarget::Builtin);
+        assert_eq!(p.policy.local_links, LinkTarget::Builtin);
+        assert!(p.policy.show_full_url);
+        p.policy.local_links = LinkTarget::System;
+        p.policy.show_full_url = false;
+        p.store(&mut s).unwrap();
+        let saved: AppSettings = serde_json::from_value(serde_json::to_value(s).unwrap()).unwrap();
+        let policy = BrowserPreferences::from(&saved).policy;
+        assert_eq!(policy.local_links, LinkTarget::System);
+        assert_eq!(policy.web_links, LinkTarget::Builtin);
+        assert!(!policy.show_full_url && !policy.ai_enabled);
+        assert_eq!(policy.default_access, Block);
+    }
 
     #[test]
     fn browser_policy_migrates_without_granting_and_rejects_stale_writes() {
