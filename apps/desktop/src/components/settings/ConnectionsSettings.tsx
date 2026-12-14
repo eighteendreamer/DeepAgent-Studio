@@ -12,7 +12,6 @@ import { useTranslation } from "react-i18next";
 import { message } from "../message";
 
 import {
-  pickSshIdentityFile,
   sshCreateConnection,
   sshListConnections,
   sshRemoveConnection,
@@ -198,18 +197,6 @@ export function ConnectionsSettings({ openSshCreateRequest = 0 }: { openSshCreat
 
     closeModal();
     load();
-  };
-
-  const handlePickKeyFile = async () => {
-    const selected = await pickSshIdentityFile();
-    if (!selected) return;
-    setForm((prev) => ({ ...prev, keyPath: selected }));
-  };
-
-  const handlePickCertificateFile = async () => {
-    const selected = await pickSshIdentityFile("certificate");
-    if (!selected) return;
-    setForm((prev) => ({ ...prev, certificatePath: selected }));
   };
 
   const handleRemove = async (id: string) => {
@@ -410,8 +397,6 @@ export function ConnectionsSettings({ openSshCreateRequest = 0 }: { openSshCreat
         value={form}
         editing={Boolean(editingId)}
         onChange={(change) => setForm((previous) => ({ ...previous, ...change }))}
-        onPickKeyFile={() => void handlePickKeyFile()}
-        onPickCertificateFile={() => void handlePickCertificateFile()}
         onSave={async () => {
           try {
             await handleSave();

@@ -30,7 +30,6 @@ import {
 } from "../shadcn/context-menu";
 import { normalizeSshError } from "../settings/ConnectionsSettings";
 import {
-  pickSshIdentityFile,
   sshCreateConnection,
   sshListConnections,
   sshRemoveConnection,
@@ -138,18 +137,6 @@ export function RemoteSidebar({
     });
     return () => { cancelled = true; };
   }, [connectRequestId]);
-
-  const handlePickKeyFile = async () => {
-    const selectedPath = await pickSshIdentityFile();
-    if (!selectedPath) return;
-    setForm((prev) => ({ ...prev, keyPath: selectedPath }));
-  };
-
-  const handlePickCertificateFile = async () => {
-    const selectedPath = await pickSshIdentityFile("certificate");
-    if (!selectedPath) return;
-    setForm((prev) => ({ ...prev, certificatePath: selectedPath }));
-  };
 
   const handleSave = async () => {
     if (!canSaveSshConnection(form)) return;
@@ -415,8 +402,6 @@ export function RemoteSidebar({
           value={form}
           editing={managerMode === "edit"}
           onChange={(change) => setForm((previous) => ({ ...previous, ...change }))}
-          onPickKeyFile={() => void handlePickKeyFile()}
-          onPickCertificateFile={() => void handlePickCertificateFile()}
           onSave={handleSave}
           onClose={() => { setForm(emptyForm); setEditingConn(null); setManagerMode("list"); }}
         />

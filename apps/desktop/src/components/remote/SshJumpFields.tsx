@@ -1,7 +1,6 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import type { SshJump, SshJumpRequest, SshHostKeyPolicy } from "../../api";
-import { pickSshIdentityFile } from "../../api";
 import { Button } from "../shadcn/button";
 import { Input } from "../shadcn/input";
 import { Label } from "../shadcn/label";
@@ -140,8 +139,6 @@ export function SshJumpFields({ value, onChange }: { value: SshJumpForm; onChang
       value={value}
       factorMode={false}
       onChange={(change) => update(change as Partial<SshJumpForm>)}
-      onPickKeyFile={() => { void pickSshIdentityFile().then((path) => { if (path) update({ keyPath: path }); }); }}
-      onPickCertificateFile={() => { void pickSshIdentityFile("certificate").then((path) => { if (path) update({ certificatePath: path }); }); }}
     />
   </div>;
 }

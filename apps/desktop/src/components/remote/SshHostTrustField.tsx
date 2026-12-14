@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sshInspectHostTrust, type SshHostTrustInspection, type SshHostKeyPolicy } from "../../api";
 import { Button } from "../shadcn/button";
-import { Input } from "../shadcn/input";
+import { SshFileInput } from "./SshFileInput";
 import { Label } from "../shadcn/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
 
@@ -59,25 +59,16 @@ export function SshHostTrustField({ id, host, port, value, onChange, policy = "s
 
   return (
     <div className="space-y-1.5" data-ssh-host-trust={policy}>
-      <Label htmlFor={id}>{t("settings.connections.knownHostsPath")}</Label>
-      <Input
-        id={id}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={t("settings.connections.knownHostsPlaceholder")}
-        className="h-[34px] rounded-[14px] text-[13px]"
-      />
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={inspect}
-        disabled={!validEndpoint || inspection.pending}
-        aria-controls={`${id}-inspection`}
-      >
-        {t(inspection.pending ? "settings.connections.checking" : "settings.connections.inspectTrust")}
-      </Button>
-      <div id={`${id}-inspection`} aria-live="polite" aria-busy={inspection.pending}>
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <Label htmlFor={id}>{t("settings.connections.knownHostsPath")}</Label>
+        <Button type="button" variant="ghost" size="sm" className="-mr-1 h-6 px-1 py-0"
+          onClick={inspect} disabled={!validEndpoint || inspection.pending} aria-controls={`${id}-inspection`}>
+          {t(inspection.pending ? "settings.connections.checking" : "settings.connections.inspectTrust")}
+        </Button>
+      </div>
+      <SshFileInput id={id} kind="known_hosts" value={value} onChange={onChange}
+        placeholder={t("settings.connections.knownHostsPlaceholder")} />
+      <div id={`${id}-inspection`} aria-live="polite" aria-busy={inspection.pending} className="empty:hidden">
         {inspection.error && <p role="alert" className="break-words text-[11px] text-red-500">{inspection.error}</p>}
         {inspection.result && (
           <div role="status" className="space-y-1.5 rounded-lg border border-border-theme p-2 text-[11px]">

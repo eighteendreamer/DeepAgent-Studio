@@ -33,6 +33,7 @@ function production(file, name, context = {}) {
     authenticationFactorsFromDto: value => production('components/remote/SshAuthenticationFields.tsx', 'authenticationFactorsFromDto')(value),
     mockAuthenticationFactors: value => production('api.ts', 'mockAuthenticationFactors')(value),
     TextEncoder,
+    SshFileInput: ({ id, value, onChange }) => React.createElement('input', { id, value, onChange }),
     canSaveSshProxy: value => production('components/remote/SshProxyFields.tsx', 'canSaveSshProxy')(value),
     sshProxyRequest: value => production('components/remote/SshProxyFields.tsx', 'sshProxyRequest')(value),
     sshProxyFromDto: value => production('components/remote/SshProxyFields.tsx', 'sshProxyFromDto')(value),
@@ -101,7 +102,7 @@ for (const file of ['components/settings/ConnectionsSettings.tsx', 'components/r
       setForm: value => { form = value; }, setEditingId() {}, setIsModalOpen() {}, setTestResult() {}, setEditingConn() {}, setManagerMode() {},
     })({ id: 'id', name: 'fixture', host: '127.0.0.1', port: 22, username: 'fixture', auth_type: 'key_file', key_path: 'identity', certificate_path: 'identity-cert.pub' });
     assert.equal(form.certificatePath, 'identity-cert.pub');
-    assert.match(readFileSync(path.join(root, file), 'utf8'), /onPickCertificateFile=/);
+    assert.match(readFileSync(path.join(root, file), 'utf8'), /<SshConnectionDialog[\s\S]*?onChange=\{/);
   });
 }
 
@@ -198,19 +199,48 @@ test('host-key error formatting is idempotent across test results and status ren
   }
 });
 
-test('shared production field keeps its accessible label and editing without explanatory copy', () => {
+test('certificate selection updates the certificate path', () => {
+  const FileInput = () => null;
+  const Field = production('components/remote/SshAuthenticationFields.tsx', 'SshCertificateField', {
+    React, useTranslation: () => ({ t: translate }), useId: () => 'cert', Label: 'label', SshFileInput: FileInput,
+  });
+  let selected;
+  const field = Field({ value: '', onChange: path => { selected = path; } });
+  const input = React.Children.toArray(field.props.children).find(node => node.type === FileInput);
+  assert.equal(input.props.kind, 'certificate');
+  input.props.onChange('D:/fixture/identity-cert.pub');
+  assert.equal(selected, 'D:/fixture/identity-cert.pub');
+});
+
+test('host trust accepts a local file, keeps manual editing and ignores picker cancellation', async () => {
+  const picks = [];
+  const changes = [];
+  const FileInput = production('components/remote/SshFileInput.tsx', 'SshFileInput', {
+    React, useTranslation: () => ({ t: translate }), Input: 'input', Button: 'button', FolderOpen: 'svg',
+    useState: initial => [initial, () => {}], useRef: () => ({ current: null }), useLayoutEffect() {}, isTauri: () => true,
+    pickSshIdentityFile: async kind => { picks.push(kind); return picks.length === 1 ? 'D:/fixture/known_hosts' : null; },
+  });
   const fn = production('components/remote/SshHostTrustField.tsx', 'SshHostTrustField', {
     React, useTranslation: () => ({ t: translate }), Input: 'input', Label: 'label', Button: 'button',
+    SshFileInput: FileInput,
     useRef: initial => ({ current: initial }), useState: initial => [initial, () => {}], useEffect() {},
   });
-  let changed;
-  const element = fn({ id: 'fixture-trust', host: 'fixture.invalid', port: 22, value: 'C:\\fixture\\known_hosts', onChange: value => { changed = value; } });
+  const element = fn({ id: 'fixture-trust', host: 'fixture.invalid', port: 22, value: 'C:\\fixture\\known_hosts', onChange: value => changes.push(value) });
   const html = renderToStaticMarkup(element);
   assert.match(html, /for="fixture-trust"/);
   assert.doesNotMatch(html, /aria-describedby/);
   assert.ok(!html.includes(translate('settings.connections.knownHostsHelp')));
-  element.props.children[1].props.onChange({ target: { value: 'C:\\fixture\\new' } });
-  assert.equal(changed, 'C:\\fixture\\new');
+  const field = React.Children.toArray(element.props.children).find(node => node.type === FileInput);
+  const row = FileInput(field.props);
+  const controls = React.Children.toArray(row.props.children);
+  const button = controls.find(node => node.type === 'button');
+  assert.equal(button.props.type, 'button');
+  await button.props.onClick();
+  await button.props.onClick();
+  assert.deepEqual(picks, ['known_hosts', 'known_hosts']);
+  assert.deepEqual(changes, ['D:/fixture/known_hosts']);
+  controls.find(node => node.type === 'input').props.onChange({ target: { value: 'C:\\fixture\\new' } });
+  assert.equal(changes.at(-1), 'C:\\fixture\\new');
 });
 
 test('shared policy selector omits explanatory copy, refuses invalid values, and switches back to Strict', () => {

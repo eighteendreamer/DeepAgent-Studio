@@ -57,7 +57,7 @@ export function SshDialog({ title, onClose, busy = false, children }: {
         aria-labelledby={titleId}
         backdropClassName="bg-transparent"
         closeOnBackdrop={false}
-        className="max-w-[460px] [&_input:focus]:border-text-secondary [&_input:focus]:ring-0 [&_textarea:focus]:border-text-secondary [&_textarea:focus]:ring-0"
+        className="max-w-[540px] [&_input:focus]:border-text-secondary [&_input:focus]:ring-0 [&_textarea:focus]:border-text-secondary [&_textarea:focus]:ring-0"
       >
         <DialogHeader className="items-center px-6 pb-3 pt-4">
           <DialogTitle id={titleId} className="text-[17px]">{title}</DialogTitle>
@@ -75,13 +75,11 @@ interface EditorProps {
   value: SshConnectionForm;
   editing: boolean;
   onChange: (change: Partial<SshConnectionForm>) => void;
-  onPickKeyFile: () => void;
-  onPickCertificateFile: () => void;
   onSave: () => Promise<void>;
   onClose: () => void;
 }
 
-export function SshConnectionDialog({ value, editing, onChange, onPickKeyFile, onPickCertificateFile, onSave, onClose }: EditorProps) {
+export function SshConnectionDialog({ value, editing, onChange, onSave, onClose }: EditorProps) {
   const { t } = useTranslation();
   const id = useId();
   const [saving, setSaving] = useState(false);
@@ -100,7 +98,7 @@ export function SshConnectionDialog({ value, editing, onChange, onPickKeyFile, o
           setSaving(false);
         }
       }}>
-        <div className="min-h-0 overflow-y-auto overscroll-contain px-6 pb-2 pt-1">
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-3 pt-1 sm:px-6">
           <fieldset disabled={saving} className="min-w-0 space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor={`${id}-name`}>{label("hostDisplayName")}</Label>
@@ -124,19 +122,16 @@ export function SshConnectionDialog({ value, editing, onChange, onPickKeyFile, o
               </div>}
               showCertificate={false}
               onChange={(change) => onChange({ ...change, importAuthExplicit: true })}
-              onPickKeyFile={onPickKeyFile}
-              onPickCertificateFile={onPickCertificateFile}
             />
-            <Collapsible>
+            <Collapsible className="border-t border-border-theme pt-2">
               <CollapsibleTrigger render={<Button variant="ghost" className="group -ml-2 px-2" />}>
                 <ChevronDown size={15} className="transition-transform group-data-[panel-open]:rotate-180" aria-hidden="true" />
                 {label("advancedSettings")}
               </CollapsibleTrigger>
-              <CollapsibleContent className="space-y-4 py-3">
+              <CollapsibleContent className="space-y-3 pb-2 pt-1">
                 {privateKey && <SshCertificateField
                   value={value.certificatePath}
                   onChange={(certificatePath) => onChange({ certificatePath })}
-                  onPick={onPickCertificateFile}
                 />}
                 <SshHostTrustField
                   id={`${id}-trust`}

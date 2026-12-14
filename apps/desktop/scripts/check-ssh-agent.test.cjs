@@ -103,6 +103,7 @@ function production(file, name, context = {}) {
     mockProxy: value => production('api.ts', 'mockProxy')(value),
     mockJump: value => production('api.ts', 'mockJump')(value),
     SshDefaultIdentityPicker: () => null,
+    SshFileInput: () => null,
     ...context,
   });
 }

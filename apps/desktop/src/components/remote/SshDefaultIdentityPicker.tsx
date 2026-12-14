@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { sshDiscoverDefaultIdentities, type SshDefaultIdentity } from "../../api";
 import { Button } from "../shadcn/button";
@@ -6,6 +6,8 @@ import { Label } from "../shadcn/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
 
 interface Props {
+  inputId: string;
+  children: ReactNode;
   value: string;
   onSelect: (path: string) => void;
 }
@@ -16,7 +18,7 @@ type DiscoveryResult = {
   error?: string;
 };
 
-export function SshDefaultIdentityPicker({ value, onSelect }: Props) {
+export function SshDefaultIdentityPicker({ inputId, children, value, onSelect }: Props) {
   const { t } = useTranslation();
   const id = useId();
   const request = useRef(0);
@@ -36,10 +38,14 @@ export function SshDefaultIdentityPicker({ value, onSelect }: Props) {
   const available = result.identities.filter((identity) => identity.state === "available");
   const selected = available.some((identity) => identity.path === value) ? value : "";
 
-  return <div className="space-y-2">
-    <Button type="button" variant="outline" size="sm" disabled={result.status === "loading"} onClick={discover}>
-      {t(result.status === "loading" ? "settings.connections.discoveringIdentities" : "settings.connections.discoverIdentities")}
-    </Button>
+  return <div className="space-y-1.5">
+    <div className="flex flex-wrap items-center justify-between gap-x-2">
+      <Label htmlFor={inputId}>{t("settings.connections.identityFilePath")}</Label>
+      <Button type="button" variant="ghost" size="sm" className="-mr-1 h-6 px-1 py-0" disabled={result.status === "loading"} onClick={discover}>
+        {t(result.status === "loading" ? "settings.connections.discoveringIdentities" : "settings.connections.discoverIdentities")}
+      </Button>
+    </div>
+    {children}
     {available.length > 0 && <div className="space-y-1.5">
       <Label htmlFor={id}>{t("settings.connections.defaultIdentity")}</Label>
       <Select value={selected} onValueChange={(path) => {
@@ -51,7 +57,7 @@ export function SshDefaultIdentityPicker({ value, onSelect }: Props) {
         )}</SelectContent>
       </Select>
     </div>}
-    <div role="status" aria-live="polite" className="space-y-1 break-words">
+    <div role="status" aria-live="polite" className="space-y-1 break-words empty:hidden">
       {result.status === "complete" && available.length === 0 && <p>{t("settings.connections.noDefaultIdentities")}</p>}
       {result.error && <p className="text-red-600">{result.error}</p>}
       {result.identities.filter((identity) => identity.state === "unavailable").map((identity) =>

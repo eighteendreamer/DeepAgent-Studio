@@ -2,7 +2,8 @@ import { canSaveSshTiming, type SshTimingForm } from "./SshTimingFields";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { canSaveSshProxy, type SshProxyForm } from "./SshProxyFields";
 import { useTranslation } from "react-i18next";
-import { pickSshIdentityFile, sshProbeAgent, type SshAgentProbe, type SshAgentProvider, type SshAuthenticationFactor, type SshAuthenticationFactorRequest } from "../../api";
+import { sshProbeAgent, type SshAgentProbe, type SshAgentProvider, type SshAuthenticationFactor, type SshAuthenticationFactorRequest } from "../../api";
+import { SshFileInput } from "./SshFileInput";
 import { Button } from "../shadcn/button";
 import { Input } from "../shadcn/input";
 import { Label } from "../shadcn/label";
@@ -72,8 +73,6 @@ interface Props {
   showCertificate?: boolean;
   value: AuthenticationValue;
   onChange: (change: Partial<AuthenticationValue>) => void;
-  onPickKeyFile: () => void;
-  onPickCertificateFile: () => void;
   factorMode?: boolean;
 }
 
@@ -94,24 +93,21 @@ export function canSaveSshConnection(value: AuthenticationValue & { name: string
   return true;
 }
 
-export function SshCertificateField({ value, onChange, onPick }: {
+export function SshCertificateField({ value, onChange }: {
   value: string;
   onChange: (value: string) => void;
-  onPick: () => void;
 }) {
   const { t } = useTranslation();
   const id = useId();
   return <div className="space-y-1.5">
     <Label htmlFor={id}>{t("settings.connections.userCertificate")}</Label>
-    <div className="flex items-center gap-2">
-      <Input id={id} value={value} onChange={(event) => onChange(event.target.value)} placeholder={t("settings.connections.selectUserCertificate")} />
-      <Button type="button" variant="outline" onClick={onPick}>{t("settings.connections.browse")}</Button>
-    </div>
+    <SshFileInput id={id} kind="certificate" value={value} onChange={onChange}
+      placeholder={t("settings.connections.selectUserCertificate")} />
   </div>;
 }
 
 /** Both connection editors use the same credential and local Agent inspection UI. */
-export function SshAuthenticationFields({ value, onChange, onPickKeyFile, onPickCertificateFile, factorMode = false, methodLeadingField, showCertificate = true }: Props) {
+export function SshAuthenticationFields({ value, onChange, factorMode = false, methodLeadingField, showCertificate = true }: Props) {
   const { t } = useTranslation();
   const id = useId();
   const isPrivateKey = value.authType === "file" || value.authType === "content";
@@ -141,10 +137,6 @@ export function SshAuthenticationFields({ value, onChange, onPickKeyFile, onPick
       return { ...factor, ...(changedIdentity ? { password: "", hasPassphrase: false, clearPassphrase: false, certificatePath: "" } : {}), ...change } as SshAuthenticationFactorForm;
     }) });
   };
-  const pickFactorFile = async (index: number, certificate: boolean) => {
-    const path = await pickSshIdentityFile(certificate ? "certificate" : undefined);
-    if (path) updateFactor(index, certificate ? { certificatePath: path } : { keyPath: path });
-  };
   const moveFactor = (index: number, offset: number) => {
     const next = [...factors];
     [next[index], next[index + offset]] = [next[index + offset], next[index]];
@@ -152,7 +144,7 @@ export function SshAuthenticationFields({ value, onChange, onPickKeyFile, onPick
   };
 
   return <div className="space-y-3">
-    <div className={methodLeadingField ? "grid grid-cols-2 gap-3" : undefined}>
+    <div className={methodLeadingField ? "grid gap-3 min-[440px]:grid-cols-2" : undefined}>
       {methodLeadingField}
       <div className="space-y-1.5">
         <Label htmlFor={`${id}-method`}>{t("settings.connections.agent.authentication")}</Label>
@@ -179,8 +171,7 @@ export function SshAuthenticationFields({ value, onChange, onPickKeyFile, onPick
             <Button type="button" variant="ghost" size="sm" onClick={() => onChange({ authenticationFactors: factors.filter((_, position) => position !== index) })}>{t("settings.connections.removeFactor")}</Button>
           </div>
         </div>
-        <SshAuthenticationFields factorMode value={factor} onChange={(change) => updateFactor(index, change)}
-          onPickKeyFile={() => void pickFactorFile(index, false)} onPickCertificateFile={() => void pickFactorFile(index, true)} />
+        <SshAuthenticationFields factorMode value={factor} onChange={(change) => updateFactor(index, change)} />
       </div>)}
       <Button type="button" variant="outline" disabled={factors.length >= 6} onClick={() => onChange({ authenticationFactors: [...factors, emptyAuthenticationFactor()] })}>{t("settings.connections.addFactor")}</Button>
     </div>}
@@ -194,18 +185,14 @@ export function SshAuthenticationFields({ value, onChange, onPickKeyFile, onPick
         placeholder={value.hasKeyContent ? t("settings.connections.savedPrivateKeyContent") : "-----BEGIN OPENSSH PRIVATE KEY-----"}
         onChange={(event) => onChange({ keyContent: event.target.value })} className="font-mono" />
     </div>}
-    {value.authType === "file" && <div className="space-y-1.5">
-      <Label htmlFor={`${id}-key`}>{t("settings.connections.identityFilePath")}</Label>
-      <div className="flex items-center gap-2">
-        <Input id={`${id}-key`} value={value.keyPath} onChange={(event) => onChange({ keyPath: event.target.value })} placeholder={t("settings.connections.selectIdentityFile")} />
-        <Button type="button" variant="outline" className="shrink-0" onClick={onPickKeyFile}>{t("settings.connections.browse")}</Button>
-      </div>
-      <SshDefaultIdentityPicker value={value.keyPath} onSelect={(keyPath) => onChange(
-        keyPath === value.keyPath ? { keyPath } : {
-          keyPath, password: "", hasPassphrase: false, clearPassphrase: true, certificatePath: "",
-        },
-      )} />
-    </div>}
+    {value.authType === "file" && <SshDefaultIdentityPicker inputId={`${id}-key`} value={value.keyPath} onSelect={(keyPath) => onChange(
+      keyPath === value.keyPath ? { keyPath } : {
+        keyPath, password: "", hasPassphrase: false, clearPassphrase: true, certificatePath: "",
+      },
+    )}>
+      <SshFileInput id={`${id}-key`} kind="identity" value={value.keyPath}
+        onChange={(keyPath) => onChange({ keyPath })} placeholder={t("settings.connections.selectIdentityFile")} />
+    </SshDefaultIdentityPicker>}
     {isPrivateKey && <div className="space-y-1.5">
       <Label htmlFor={`${id}-passphrase`}>{t("settings.connections.privateKeyPassphrase")}</Label>
       <Input id={`${id}-passphrase`} type="password" autoComplete="new-password" value={value.password} placeholder={value.hasPassphrase ? t("settings.connections.savedCredential") : undefined} onChange={(event) => onChange({ password: event.target.value, clearPassphrase: false })} />
@@ -214,7 +201,6 @@ export function SshAuthenticationFields({ value, onChange, onPickKeyFile, onPick
     {isPrivateKey && showCertificate && <SshCertificateField
       value={value.certificatePath}
       onChange={(certificatePath) => onChange({ certificatePath })}
-      onPick={onPickCertificateFile}
     />}
     {isAgent && <div className="space-y-2 rounded-xl border border-border-theme p-3">
       <Label htmlFor={`${id}-provider`}>{t("settings.connections.agent.provider")}</Label>
