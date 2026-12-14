@@ -1188,7 +1188,16 @@ export interface ProjectEnvironment {
 
 export interface EnvironmentSnapshot {
   revision: number;
+  legacy: boolean;
   value: ProjectEnvironment | null;
+}
+
+export interface EnvironmentSummary {
+  path: string;
+  owner: string | null;
+  name: string | null;
+  legacy: boolean;
+  error: string | null;
 }
 
 export interface GitProjectStatus {

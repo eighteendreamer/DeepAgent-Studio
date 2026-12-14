@@ -66,6 +66,7 @@ import type {
   Project,
   ProjectEnvironment,
   EnvironmentSnapshot,
+  EnvironmentSummary,
   ProjectMapHit,
   ProjectMapGraph,
   ProjectMapImpact,
@@ -2325,6 +2326,10 @@ export async function listProjects(): Promise<Project[]> {
   return [];
 }
 
+export async function listProjectEnvironments(): Promise<EnvironmentSummary[]> {
+  return desktopInvoke()<EnvironmentSummary[]>("list_project_environments");
+}
+
 export async function getProjectEnvironment(path: string): Promise<EnvironmentSnapshot> {
   return desktopInvoke()<EnvironmentSnapshot>("get_project_environment", { path });
 }
@@ -3406,13 +3411,13 @@ export async function localPtyClose(ptyId: string): Promise<void> {
  * Open the OS-native "select folder" dialog and return the chosen absolute
  * path, or null if the user cancelled. Only available inside the desktop app.
  */
-export async function pickProjectFolder(): Promise<string | null> {
+export async function pickProjectFolder(title = "Select Project Root"): Promise<string | null> {
   if (!isTauri()) return null;
   const mod = await import("@tauri-apps/plugin-dialog");
   const selected = await mod.open({
     directory: true,
     multiple: false,
-    title: "Select Project Root",
+    title,
   });
   if (typeof selected === "string") return selected;
   return null;

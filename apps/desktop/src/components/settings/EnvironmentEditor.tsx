@@ -47,12 +47,13 @@ function VariablesMenu() {
 function ScriptFields({ kind, scripts, onChange }: {
   kind: "setup" | "cleanup";
   scripts: EnvironmentScripts;
-  onChange: (scripts: EnvironmentScripts) => void;
+  onChange?: (scripts: EnvironmentScripts) => void;
 }) {
   const { t } = useTranslation();
   const title = t(`settings.env.${kind}Script`);
   const labels = { default: t("settings.env.default"), ...platforms };
   const keys = Object.keys(labels) as (keyof EnvironmentScripts)[];
+  const configured = keys.filter(key => scripts[key].trim());
   return <section data-env-script={kind}>
     <div className="flex items-start justify-between gap-3 border-b border-border-theme pb-3">
       <div>
@@ -61,7 +62,7 @@ function ScriptFields({ kind, scripts, onChange }: {
       </div>
       {kind === "setup" && <VariablesMenu />}
     </div>
-    <Tabs defaultValue="default" data-variant="plain">
+    {onChange ? <Tabs defaultValue="default" data-variant="plain">
       <TabsList aria-label={title}>
         {keys.map(key => <TabsTrigger key={key} value={key}>{labels[key]}</TabsTrigger>)}
       </TabsList>
@@ -70,8 +71,43 @@ function ScriptFields({ kind, scripts, onChange }: {
           spellCheck={false} placeholder={examples[kind]} value={scripts[key]}
           onChange={event => onChange({ ...scripts, [key]: event.target.value })} />
       </TabsContent>)}
-    </Tabs>
+    </Tabs> : <div className="mt-2 space-y-2">
+      {configured.length ? configured.map(key => (
+        <div key={key}>
+          <span className="text-xs text-text-secondary">{labels[key]}</span>
+          <pre className="mt-1 overflow-auto rounded-lg bg-hover-bg px-4 py-2 text-[13px]">{scripts[key]}</pre>
+        </div>
+      )) : <p className="rounded-2xl bg-hover-bg px-4 py-2 text-[13px]">{t("settings.env.noScript")}</p>}
+    </div>}
   </section>;
+}
+
+export function EnvironmentDetails({ value }: { value: ProjectEnvironment }) {
+  const { t } = useTranslation();
+  return <div className="mt-8 space-y-10">
+    <ScriptFields kind="setup" scripts={value.setup} />
+    <ScriptFields kind="cleanup" scripts={value.cleanup} />
+    <section>
+      <div className="border-b border-border-theme pb-3">
+        <h2 className="text-[15px] font-medium">{t("settings.env.actions")}</h2>
+        <p className="mt-1 text-[13px] text-text-secondary">{t("settings.env.actionsDesc")}</p>
+      </div>
+      {!value.actions.length && <p className="py-7 text-center text-[13px] text-text-secondary">{t("settings.env.addActionDesc")}</p>}
+      {value.actions.map(action => {
+        const Icon = icons[action.icon];
+        return <div key={action.id} className="mt-4 text-[13px]">
+          <div className="flex items-center gap-2">
+            <Icon size={16} className="shrink-0" />
+            <span className="break-all font-medium">{action.name}</span>
+            <span className="ml-auto shrink-0 text-text-secondary">
+              {action.platform === "all" ? t("settings.env.all") : platforms[action.platform]}
+            </span>
+          </div>
+          <pre className="mt-2 overflow-auto rounded-lg bg-hover-bg px-4 py-2">{action.script}</pre>
+        </div>;
+      })}
+    </section>
+  </div>;
 }
 
 function ActionFields({ action, onChange, onDelete }: {
@@ -164,7 +200,8 @@ export function EnvironmentEditor({ value, saving, dirty, onChange, onSave }: {
           onChange={updated => onChange({ ...value, actions: value.actions.map(item => item.id === action.id ? updated : item) })}
           onDelete={() => onChange({ ...value, actions: value.actions.filter(item => item.id !== action.id) })} />)}
       </section>
-      <div className="flex justify-end">
+      <div className="flex items-center justify-between gap-4">
+        <span className="text-xs text-text-secondary">{t("settings.env.fileNotice")}</span>
         <Button type="submit" className={styles.button} disabled={!dirty || saving}>
           {t(saving ? "settings.env.saving" : "settings.env.save")}
         </Button>

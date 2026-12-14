@@ -1,13 +1,16 @@
-import { useEffect, useState } from "react";
-import { NotebookText, Plus } from "lucide-react";
+import { useContext, useEffect, useState } from "react";
+import { ChevronRight, NotebookText, Pencil, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { getProjectEnvironment, saveProjectEnvironment } from "../../api";
-import type { EnvironmentSnapshot, Project, ProjectEnvironment } from "../../types";
+import { getProjectEnvironment, listProjectEnvironments, pickProjectFolder, saveProjectEnvironment } from "../../api";
+import type { EnvironmentSnapshot, EnvironmentSummary, Project, ProjectEnvironment } from "../../types";
 import { Breadcrumb } from "../shadcn/arc/breadcrumb";
 import { Button } from "../shadcn/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../shadcn/dialog";
+import { message } from "../message";
+import { FolderTrustDialog } from "../TrustDialog";
+import { SurfaceVisibility } from "../ui/SurfaceVisibility";
 import { HoverInfo } from "../ui/HoverInfo";
-import { EnvironmentEditor } from "./EnvironmentEditor";
+import { EnvironmentDetails, EnvironmentEditor } from "./EnvironmentEditor";
 import type { SettingsCategoryProps } from "./settingsCategories";
 import styles from "./EnvSettings.module.css";
 
@@ -17,15 +20,50 @@ const emptyScripts = { default: "", macos: "", linux: "", windows: "" };
 
 export function EnvSettings({ projects = [], onAddProject }: SettingsCategoryProps) {
   const { t } = useTranslation();
-  const [selection, setSelection] = useState<{ project: Project; edit: boolean }>();
+  const [selection, setSelection] = useState<{ path: string; edit: boolean }>();
+  const selected = projects.find(p => p.path === selection?.path);
+  const [picking, setPicking] = useState(false);
+  const [pending, setPending] = useState<string>();
   const [help, setHelp] = useState(false);
+  const [recent, setRecent] = useState<string[]>([]);
+  const [summaries, setSummaries] = useState(new Map<string, EnvironmentSummary>());
+  const visible = useContext(SurfaceVisibility);
+  const listing = visible && !selected;
+  useEffect(() => {
+    if (!listing || !projects.length) return;
+    let active = true;
+    listProjectEnvironments().then(rows => {
+      if (active) setSummaries(new Map(rows.map(row => [row.path, row])));
+    }).catch(error => { if (active) message.error(String(error)); });
+    return () => { active = false; };
+  }, [listing, projects]);
 
-  if (selection) {
-    return <ProjectPage key={selection.project.path} project={selection.project}
+  async function chooseFolder() {
+    if (picking || pending || !onAddProject) return;
+    setPicking(true);
+    try {
+      const path = await pickProjectFolder(t("settings.env.pickFolder"));
+      if (path) setPending(path);
+    } catch (error) {
+      message.error(String(error));
+    } finally {
+      setPicking(false);
+    }
+  }
+
+  if (selected && selection) {
+    return <ProjectPage key={selected.path} project={selected}
       initiallyEditing={selection.edit} onBack={() => setSelection(undefined)} />;
   }
 
+  const order = new Map(recent.map((path, index) => [path, index]));
+  const ordered = [...projects].sort((a, b) => (order.get(a.path) ?? recent.length) - (order.get(b.path) ?? recent.length));
   return <div className={styles.scroll}>
+    {pending && onAddProject && <FolderTrustDialog path={pending} onClose={() => setPending(undefined)}
+      onTrusted={async path => {
+        await onAddProject(path);
+        setRecent(prev => [path, ...prev.filter(p => p !== path)]);
+      }} />}
     <div className={content}>
       <h1 className={heading}>{t("settings.env.title")}</h1>
       <p className="mt-1 text-sm text-text-secondary">
@@ -44,25 +82,40 @@ export function EnvSettings({ projects = [], onAddProject }: SettingsCategoryPro
       </Dialog>
       <div className="mt-10 flex items-center justify-between gap-3 border-b border-border-theme pb-3">
         <h2 className="text-sm font-medium">{t("settings.env.selectProject")}</h2>
-        <Button className={styles.button} variant="secondary" onClick={onAddProject}>{t("settings.env.addProject")}</Button>
+        <Button className={styles.button} variant="secondary" disabled={!onAddProject || picking || !!pending}
+          aria-busy={picking} onClick={chooseFolder}>{t("settings.env.addProject")}</Button>
       </div>
       {!projects.length && <p className="py-8 text-center text-[13px] text-text-secondary">{t("settings.env.empty")}</p>}
       <ul className="space-y-2">
-        {projects.map(project => {
-          const label = t("settings.env.addTo", { project: project.name });
-          return <li key={project.path} className="flex items-center gap-3 py-2">
-            <Button variant="ghost" className="h-auto min-w-0 flex-1 shrink justify-start gap-3 px-0 py-2 text-left hover:bg-transparent"
-              onClick={() => setSelection({ project, edit: false })}>
-              <NotebookText size={16} className="shrink-0 text-text-secondary" />
-              <span className="min-w-0">
-                <span className="block truncate text-sm font-medium">{project.name}</span>
-                <span className="mt-1 block truncate font-normal text-text-secondary">{project.path}</span>
-              </span>
-            </Button>
-            <HoverInfo content={label} side="top">
-              <Button variant="secondary" size="icon" className={styles.icon} aria-label={label}
-                onClick={() => setSelection({ project, edit: true })}><Plus size={16} /></Button>
-            </HoverInfo>
+        {ordered.map(({ path, name }) => {
+          const row = summaries.get(path);
+          const label = t("settings.env.addTo", { project: name });
+          return <li key={path}>
+            <div className="flex min-h-14 items-center gap-3 py-2">
+              <Button variant="ghost" className="h-auto min-w-0 flex-1 shrink justify-start gap-3 px-0 py-2 text-left hover:bg-transparent"
+                title={path} onClick={() => setSelection({ path, edit: false })}>
+                <NotebookText size={16} className="shrink-0 text-text-secondary" />
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium">{name}</span>
+                  {row?.owner && <span className="mt-1 block truncate font-normal text-text-secondary">{row.owner}</span>}
+                </span>
+              </Button>
+              <HoverInfo content={label} side="top">
+                <Button variant="secondary" size="icon" className={styles.icon} aria-label={label}
+                  onClick={() => setSelection({ path, edit: true })}><Plus size={16} /></Button>
+              </HoverInfo>
+            </div>
+            {row?.error && <p role="alert" className="break-words text-xs text-red-500">{row.error}</p>}
+            {row?.name && <div className="border-t border-border-theme">
+              <Button variant="ghost" className="h-auto w-full justify-between py-3 pl-0 text-left"
+                onClick={() => setSelection({ path, edit: false })}>
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium">{row.name}</span>
+                  <span className="mt-1 block font-normal text-text-secondary">{row.legacy ? t("settings.env.legacy") : "environment.toml"}</span>
+                </span>
+                <ChevronRight size={16} className="shrink-0 text-text-secondary" />
+              </Button>
+            </div>}
           </li>;
         })}
       </ul>
@@ -82,7 +135,6 @@ function ProjectPage({ project, initiallyEditing, onBack }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [discardTo, setDiscardTo] = useState<"list" | "detail">();
-  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -109,14 +161,14 @@ function ProjectPage({ project, initiallyEditing, onBack }: {
   const value = snapshot?.value;
   const current = draft ?? value ?? { name: project.name, setup: emptyScripts, cleanup: emptyScripts, actions: [] };
   async function save() {
-    if (!snapshot || (!draft && value) || saving) return;
+    if (!snapshot || (!draft && value && !snapshot.legacy) || saving) return;
     setSaving(true);
     setError("");
     try {
       setSnapshot(await saveProjectEnvironment(project.path, snapshot.revision, current));
       setDraft(undefined);
       setEditing(false);
-      setSaved(true);
+      message.success(t("settings.env.saved"));
     } catch (cause) {
       setError(String(cause));
     } finally {
@@ -134,25 +186,18 @@ function ProjectPage({ project, initiallyEditing, onBack }: {
     </div>
     <div className={styles.scroll} key={editing ? "editor" : "detail"}>
       <div className={content}>
-        <h1 className={heading}>{editing ? t("settings.env.editLocal") : project.name}</h1>
+        <div className="flex items-center justify-between gap-3">
+          <h1 className={`${heading} min-w-0 break-words`}>{editing ? t("settings.env.editLocal") : value?.name ?? project.name}</h1>
+          {snapshot && !editing && <Button className={styles.button} variant="secondary" onClick={() => setEditing(true)}>
+            {value && <Pencil size={14} />}{t(value ? "settings.env.edit" : "settings.env.createLocalEnv")}
+          </Button>}
+        </div>
         {!snapshot && !error && <p role="status" className="mt-8 text-sm">{t("settings.env.loading")}</p>}
+        {snapshot?.legacy && <p className="mt-3 text-sm text-text-secondary">{t("settings.env.migrate")}</p>}
         {snapshot && (editing ? (
-          <EnvironmentEditor value={current} onChange={setDraft} saving={saving} dirty={!!draft || !value} onSave={save} />
-        ) : (
-          <div className="mt-8 space-y-6 text-sm">
-            <p className="break-all text-text-secondary">{project.path}</p>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-theme pt-4">
-              <div className="min-w-0">
-                <h2 className="font-medium">{t("settings.env.localEnv")}</h2>
-                <p className="mt-1 break-all text-text-secondary">{value?.name ?? t("settings.env.noLocalEnv")}</p>
-              </div>
-              <Button className={styles.button} onClick={() => { setEditing(true); setSaved(false); }}>
-                {t(value ? "settings.env.edit" : "settings.env.createLocalEnv")}
-              </Button>
-            </div>
-            {saved && <p role="status" className="text-text-secondary">{t("settings.env.saved")}</p>}
-          </div>
-        ))}
+          <EnvironmentEditor value={current} onChange={setDraft} saving={saving} dirty={!!draft || !value || snapshot.legacy} onSave={save} />
+        ) : value ? <EnvironmentDetails value={value} />
+          : <p className="mt-8 text-sm text-text-secondary">{t("settings.env.noLocalEnv")}</p>)}
         {error && <p role="alert" className="mt-3 break-words text-sm text-red-500">{error}</p>}
       </div>
     </div>

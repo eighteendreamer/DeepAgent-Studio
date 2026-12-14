@@ -36,7 +36,7 @@ mod ssh_lifecycle;
 use deepagent_app_core::{
     builtin_resources, data_root, migrate,
     mobile_service::{AppMobileService, ArtifactRefDto, BackendStatusDto, DeviceDto},
-    project_service::{EnvironmentSnapshot, ProjectEnvironment},
+    project_service::{EnvironmentSnapshot, EnvironmentSummary, ProjectEnvironment},
     ActiveRunDto, AppService, ArchiveProjectResultDto, ArchiveService, ArchivedConversationDto,
     AttachmentDto, AttachmentIngestDto, AttachmentService, BudgetConfig, ChatService, CommandDto,
     ConversationMessageDto, CostService, CostSummary, CreatePluginDraftDto, DiagnosticResult,
@@ -5129,6 +5129,16 @@ async fn project_map_refresh_deep(
 // ---- projects (sidebar: folders → sessions) -------------------------------
 
 #[tauri::command]
+async fn list_project_environments(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<Vec<EnvironmentSummary>, String> {
+    desktop_preferences::require_desktop(&window)?;
+    let projects = state.projects.clone();
+    run_blocking(move || projects.environment_summaries().map_err(|e| e.to_string())).await
+}
+
+#[tauri::command]
 async fn get_project_environment(
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
@@ -9135,6 +9145,7 @@ pub fn run() {
             project_map_refresh_deep,
             list_projects,
             get_project_environment,
+            list_project_environments,
             save_project_environment,
             active_project,
             add_project,

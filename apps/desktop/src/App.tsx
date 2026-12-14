@@ -1405,17 +1405,15 @@ export function App() {
 
   // Open the native folder picker, then open the chosen folder as a project,
   // make it active, and refresh the project list.
-  const onAddProject = useCallback(() => {
-    pickProjectFolder()
-      .then((path) => {
-        if (!path) return;
-        return addProject(path).then((p) => {
-          setActiveProjectPath(p.path);
-          return listProjects().then(setProjects);
-        });
-      })
-      .catch(error => message.error(`打开项目失败：${String(error)}`));
+  const openProjectFolder = useCallback(async (path: string) => {
+    const project = await addProject(path);
+    setActiveProjectPath(project.path);
+    setProjects(await listProjects());
   }, []);
+  const onAddProject = useCallback(() => {
+    pickProjectFolder().then(path => path ? openProjectFolder(path) : undefined)
+      .catch(error => message.error(`打开项目失败：${String(error)}`));
+  }, [openProjectFolder]);
   const onCreateProject = useCallback(async (parent: string | null, name: string) => {
     const project = await createProject(parent, name);
     setActiveProjectPath(project.path);
@@ -3279,7 +3277,7 @@ export function App() {
                 <SettingsView
                   activeCategoryId={activeSettingsCategory}
                   projects={projects}
-                  onAddProject={onAddProject}
+                  onAddProject={openProjectFolder}
                   visible={view === "settings"}
                   onCreatePet={openPetDraft}
                   openSshCreateRequest={openSshCreateRequest}

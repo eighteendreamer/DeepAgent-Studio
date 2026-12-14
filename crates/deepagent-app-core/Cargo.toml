@@ -54,6 +54,7 @@ async-trait.workspace = true
 agent-client-protocol = { version = "=5.6.1", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
+toml = "1.1"
 # Configuration dialect only (comments + trailing commas); ordinary JSON stays strict.
 serde_json_lenient = "0.2.4"
 uuid.workspace = true

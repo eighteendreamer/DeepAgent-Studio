@@ -26,7 +26,7 @@ use crate::ArchiveService;
 mod environment;
 pub use environment::{
     ActionIcon, ActionPlatform, EnvironmentAction, EnvironmentScripts, EnvironmentSnapshot,
-    ProjectEnvironment,
+    EnvironmentSummary, ProjectEnvironment,
 };
 
 /// Document-store location for the project registry.

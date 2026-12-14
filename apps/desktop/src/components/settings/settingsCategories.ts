@@ -46,7 +46,7 @@ export function preloadSettingsCategory(id: string) {
 
 export type SettingsCategoryProps = {
   projects?: Project[];
-  onAddProject?: () => void;
+  onAddProject?: (path: string) => Promise<void>;
   onCreatePet?: () => void;
   openSshCreateRequest?: number;
 };

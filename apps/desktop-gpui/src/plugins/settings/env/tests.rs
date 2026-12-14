@@ -9,14 +9,21 @@ use gpui_kit::{
 };
 use std::time::Duration;
 
-async fn open(cx: &mut TestAppContext, width: f32) -> (AnyWindowHandle, Entity<EnvironmentPage>) {
+async fn open(
+    cx: &mut TestAppContext,
+    width: f32,
+) -> (AnyWindowHandle, Entity<EnvironmentPage>, tempfile::TempDir) {
+    let root = tempfile::tempdir().unwrap();
     let pair = cx.update(|cx| {
         gpui_kit::init(cx);
         theme::init(cx);
         cx.set_reduce_motion(true);
         let s = backend::test_services(cx);
-        s.ext.projects.add_project("/work/Alpha").unwrap();
-        s.ext.projects.add_project("/work/Beta").unwrap();
+        for name in ["Alpha", "Beta"] {
+            let path = root.path().join(name);
+            std::fs::create_dir(&path).unwrap();
+            s.ext.projects.add_project(path.to_str().unwrap()).unwrap();
+        }
         gpui_kit::open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -35,7 +42,7 @@ async fn open(cx: &mut TestAppContext, width: f32) -> (AnyWindowHandle, Entity<E
         .unwrap()
     });
     ready(cx, pair.0, &pair.1).await;
-    pair
+    (pair.0, pair.1, root)
 }
 async fn ready(cx: &mut TestAppContext, h: AnyWindowHandle, p: &Entity<EnvironmentPage>) {
     let p = p.clone();
@@ -48,7 +55,7 @@ async fn ready(cx: &mut TestAppContext, h: AnyWindowHandle, p: &Entity<Environme
 async fn project_row_padding_plus_and_keyboard_share_one_accessible_target(
     cx: &mut TestAppContext,
 ) {
-    let (h, p) = open(cx, 1100.).await;
+    let (h, p, _root) = open(cx, 1100.).await;
     cx.update_window(h, |_, w, cx| {
         let row = w.find(("env-project", 0usize));
         assert_eq!(row.bounds().size.width, px(700.));
@@ -62,7 +69,10 @@ async fn project_row_padding_plus_and_keyboard_share_one_accessible_target(
     ready(cx, h, &p).await;
     cx.update_window(h, |_, w, cx| {
         assert_eq!(p.read(cx).route, Route::Detail);
-        assert_eq!(p.read(cx).selected.as_ref().unwrap().path, "/work/Alpha");
+        assert_eq!(
+            p.read(cx).selected.as_ref().unwrap().path,
+            _root.path().join("Alpha").to_str().unwrap()
+        );
         p.update(cx, |p, cx| p.navigate(Route::List, cx));
         w.render_frame(cx);
         assert_ne!(
@@ -75,7 +85,10 @@ async fn project_row_padding_plus_and_keyboard_share_one_accessible_target(
     ready(cx, h, &p).await;
     for key in ["enter", "space"] {
         cx.update_window(h, |_, w, cx| {
-            assert_eq!(p.read(cx).selected.as_ref().unwrap().path, "/work/Beta");
+            assert_eq!(
+                p.read(cx).selected.as_ref().unwrap().path,
+                _root.path().join("Beta").to_str().unwrap()
+            );
             p.update(cx, |p, cx| p.navigate(Route::List, cx));
             w.render_frame(cx);
             for _ in 0..5 {
@@ -132,7 +145,7 @@ fn reveal(w: &mut gpui_kit::Window, id: impl Into<ElementId>, cx: &mut gpui_kit:
 async fn real_projects_breadcrumb_create_save_and_reopen_are_bound_to_selected_path(
     cx: &mut TestAppContext,
 ) {
-    let (h, p) = open(cx, 1100.).await;
+    let (h, p, _root) = open(cx, 1100.).await;
     cx.update_window(h, |_, w, cx| {
         assert_eq!(w.find("env-content").bounds().size.width, px(700.));
         w.click("env-learn-more", cx);
@@ -157,7 +170,10 @@ async fn real_projects_breadcrumb_create_save_and_reopen_are_bound_to_selected_p
     .unwrap();
     edit(cx, h, &p, 1).await;
     cx.update_window(h, |_, w, cx| {
-        assert_eq!(p.read(cx).selected.as_ref().unwrap().path, "/work/Beta");
+        assert_eq!(
+            p.read(cx).selected.as_ref().unwrap().path,
+            _root.path().join("Beta").to_str().unwrap()
+        );
         assert_eq!(p.read(cx).name.read(cx).value(), "Beta");
         assert!(p.read(cx).scripts[0][0].read(cx).value().is_empty());
         w.click("env-name", cx);
@@ -171,12 +187,12 @@ async fn real_projects_breadcrumb_create_save_and_reopen_are_bound_to_selected_p
     ready(cx, h, &p).await;
     cx.update_window(h, |_, w, cx| {
         assert_eq!(p.read(cx).route, Route::Detail);
-        assert_eq!(p.read(cx).snapshot.revision, 1);
+        assert_ne!(p.read(cx).snapshot.revision, 0);
         assert_eq!(
             backend::test_services(cx)
                 .ext
                 .projects
-                .environment("/work/Beta")
+                .environment(_root.path().join("Beta").to_str().unwrap())
                 .unwrap()
                 .value
                 .unwrap()
@@ -186,7 +202,7 @@ async fn real_projects_breadcrumb_create_save_and_reopen_are_bound_to_selected_p
         assert!(backend::test_services(cx)
             .ext
             .projects
-            .environment("/work/Alpha")
+            .environment(_root.path().join("Alpha").to_str().unwrap())
             .unwrap()
             .value
             .is_none());
@@ -208,7 +224,7 @@ async fn real_projects_breadcrumb_create_save_and_reopen_are_bound_to_selected_p
 }
 #[gpui_kit::test]
 async fn platform_script_tabs_and_custom_action_crud_roundtrip(cx: &mut TestAppContext) {
-    let (h, p) = open(cx, 1100.).await;
+    let (h, p, _root) = open(cx, 1100.).await;
     edit(cx, h, &p, 0).await;
     cx.update_window(h, |_, w, cx| {
         for kind in 0usize..2 {
@@ -240,7 +256,7 @@ async fn platform_script_tabs_and_custom_action_crud_roundtrip(cx: &mut TestAppC
         let saved = backend::test_services(cx)
             .ext
             .projects
-            .environment("/work/Alpha")
+            .environment(_root.path().join("Alpha").to_str().unwrap())
             .unwrap()
             .value
             .unwrap();
@@ -286,7 +302,7 @@ async fn platform_script_tabs_and_custom_action_crud_roundtrip(cx: &mut TestAppC
         assert!(backend::test_services(cx)
             .ext
             .projects
-            .environment("/work/Alpha")
+            .environment(_root.path().join("Alpha").to_str().unwrap())
             .unwrap()
             .value
             .unwrap()
@@ -297,7 +313,7 @@ async fn platform_script_tabs_and_custom_action_crud_roundtrip(cx: &mut TestAppC
 }
 #[gpui_kit::test]
 async fn failed_save_retains_draft_and_rejects_concurrent_overwrite(cx: &mut TestAppContext) {
-    let (h, p) = open(cx, 1100.).await;
+    let (h, p, _root) = open(cx, 1100.).await;
     edit(cx, h, &p, 0).await;
     cx.update_window(h, |_, w, cx| {
         w.click("env-name", cx);
@@ -307,7 +323,7 @@ async fn failed_save_retains_draft_and_rejects_concurrent_overwrite(cx: &mut Tes
             .ext
             .projects
             .save_environment(
-                "/work/Alpha",
+                _root.path().join("Alpha").to_str().unwrap(),
                 0,
                 ProjectEnvironment {
                     name: "其他窗口".into(),
@@ -330,7 +346,7 @@ async fn failed_save_retains_draft_and_rejects_concurrent_overwrite(cx: &mut Tes
             backend::test_services(cx)
                 .ext
                 .projects
-                .environment("/work/Alpha")
+                .environment(_root.path().join("Alpha").to_str().unwrap())
                 .unwrap()
                 .value
                 .unwrap()
@@ -342,7 +358,7 @@ async fn failed_save_retains_draft_and_rejects_concurrent_overwrite(cx: &mut Tes
 }
 #[gpui_kit::test]
 async fn narrow_page_keeps_forms_tabs_and_scripts_within_content(cx: &mut TestAppContext) {
-    let (h, p) = open(cx, 440.).await;
+    let (h, p, _root) = open(cx, 440.).await;
     edit(cx, h, &p, 0).await;
     cx.update_window(h, |_, w, _| {
         for id in ["env-content", "env-name", "env-save"] {
@@ -364,7 +380,7 @@ async fn narrow_page_keeps_forms_tabs_and_scripts_within_content(cx: &mut TestAp
 async fn project_picker_registers_real_folder_and_cancel_releases_busy_state(
     cx: &mut TestAppContext,
 ) {
-    let (h, p) = open(cx, 1100.).await;
+    let (h, p, _root) = open(cx, 1100.).await;
     cx.update_window(h, |_, w, cx| w.click("env-add-project", cx))
         .unwrap();
     assert!(cx.did_prompt_for_paths());

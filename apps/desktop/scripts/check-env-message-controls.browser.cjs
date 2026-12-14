@@ -27,6 +27,7 @@ async function main() {
     const token = block('token', 'x'.repeat(1600));
     function Fixture() {
       const [pane, setPane] = useState('env');
+      const [projects, setProjects] = useState([{ name: 'Alpha', path: '/work/Alpha' }, { name: 'Beta', path: '/work/Beta' }]);
       const theme = useThemeContext();
       window.__setPane = setPane;
       window.__setTheme = mode => theme.setMode(mode);
@@ -42,7 +43,7 @@ async function main() {
         <header className="app-titlebar" style={{ height: 40, flexShrink: 0, paddingLeft: 24 }}><GitHubStarBadge /></header>
         <main data-fixture-scroll style={{ overflow: 'auto', flex: 1, padding: 24 }}>
           {pane === 'env' ? <div className="settings-section" style={{ height: '100%', maxWidth: 810 }}>
-            <EnvSettings projects={[{ name: 'Alpha', path: '/work/Alpha' }, { name: 'Beta', path: '/work/Beta' }]} />
+            <EnvSettings projects={projects} onAddProject={async path => setProjects(prev => [...prev, { name: 'dist', path }])} />
           </div>
             : <div data-fixture-messages style={{ maxWidth: 840, margin: '0 auto', display: 'grid', gap: 24 }}>
               <div data-fixture-message="long"><UserMessageBubble block={long} busy={false} onResend={(...args) => window.__resends.push(args)} /></div>
@@ -64,11 +65,24 @@ async function main() {
         export async function setWindowTranslucent() {}
         export async function openExternalUrl(url) { window.__opened.push(url); }
         const environments = new Map();
+        export async function pickProjectFolder(title) {
+          window.__pickerTitle = title;
+          if (window.__holdPicker) return new Promise(resolve => { window.__finishPicker = resolve; });
+          return '/work/dist';
+        }
+        export async function projectTrustStatus() { return { trusted: false }; }
+        export async function setProjectTrust(path, trusted) {
+          window.__trust = { path, trusted: trusted && !window.__denyTrust };
+          return window.__trust;
+        }
+        export async function listProjectEnvironments() {
+          return [...environments].map(([path, env]) => ({path, name: env.value.name, owner:'example'}));
+        }
         export async function getProjectEnvironment(path) {
-          return environments.get(path) ?? { revision: 0, value: null };
+          return environments.get(path) ?? { revision: 0, value: null, legacy: false };
         }
         export async function saveProjectEnvironment(path, revision, value) {
-          const snapshot = { revision: revision + 1, value };
+          const snapshot = { revision: revision + 1, value, legacy: false };
           environments.set(path, snapshot);
           return snapshot;
         }
@@ -96,6 +110,52 @@ async function main() {
     assert.equal(await page.evaluate(() => window.__opened.length), 1, 'refresh does not open a URL');
     results.push('separate repository navigation and Star refresh');
 
+    const button = name => page.getByRole('button', { name, exact: true });
+    await page.evaluate(() => { window.__holdPicker = true; });
+    await button('添加项目').click();
+    assert.equal(await page.evaluate(() => window.__pickerTitle), '选择项目文件夹');
+    assert.ok(await button('添加项目').isDisabled());
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    await page.evaluate(() => { window.__holdPicker = false; window.__finishPicker(null); });
+    await page.waitForFunction(() => !document.querySelector('button[aria-busy="true"]'));
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    assert.equal(await page.getByRole('listitem').count(), 2);
+    assert.equal(await page.evaluate(() => window.__trust), undefined);
+    await button('添加项目').click();
+    await page.getByRole('dialog').getByText('/work/dist').waitFor();
+    assert.equal(await page.getByRole('listitem').count(), 2);
+    assert.equal(await page.evaluate(() => window.__trust), undefined);
+    await page.screenshot({ path: path.join(output, 'trust.png') });
+    await button('取消').click();
+    assert.equal(await page.evaluate(() => window.__trust), undefined);
+    assert.equal(await page.getByRole('listitem').count(), 2);
+    await button('添加项目').click();
+    await page.evaluate(() => { window.__denyTrust = true; });
+    await button('信任文件夹').click();
+    await page.getByRole('dialog').getByRole('alert').waitFor({ timeout: 3000 });
+    assert.equal(await page.getByRole('listitem').count(), 2);
+    await page.evaluate(() => { window.__denyTrust = false; });
+    await button('信任文件夹').click();
+    await page.getByRole('listitem').first().getByText('dist', {exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.__trust), {path:'/work/dist',trusted:true});
+    await button('将环境添加到“dist”').click();
+    assert.equal(await page.locator('#environment-name').inputValue(), 'dist');
+    await page.locator('#environment-name').fill('本地开发');
+    await button('保存').click();
+    await page.getByText('已保存本地环境').waitFor();
+    await page.getByRole('heading', { name: '本地开发' }).waitFor();
+    assert.equal(await page.getByText('未配置脚本').count(), 2);
+    await page.screenshot({ path: path.join(output, 'detail.png') });
+    await button('环境').click();
+    const project = page.getByRole('listitem').first();
+    await project.getByText('example', { exact: true }).waitFor();
+    await project.getByText('dist', { exact: true }).waitFor();
+    await project.getByText('本地开发', { exact: true }).waitFor();
+    await project.getByText('environment.toml').click();
+    await page.getByRole('heading', { name: '本地开发' }).waitFor();
+    await button('编辑').waitFor();
+    await button('环境').click();
+    results.push('trust cancellation, failed grant and retry, newest project first, independent project and environment names, saved child navigation');
     await page.getByText('Alpha', { exact: true }).click();
     await page.getByRole('button', { name: '创建本地环境' }).click();
     const setup = page.locator('[data-env-script="setup"]'), cleanup = page.locator('[data-env-script="cleanup"]');
@@ -122,7 +182,6 @@ async function main() {
     await page.screenshot({ path: path.join(output, 'environment-wallpaper-dark.png') });
     results.push('independent Arc tab editors retain per-platform drafts and support keyboard navigation');
 
-    const button = name => page.getByRole('button', { name, exact: true });
     await button('变量').click();
     await page.getByText('CODEX_SOURCE_TREE_PATH', { exact: true }).waitFor();
     await page.waitForFunction(() => {
@@ -150,7 +209,8 @@ async function main() {
     await page.screenshot({ path: path.join(output, 'environment-action-narrow.png') });
     await page.setViewportSize({ width: 1000, height: 960 });
     await button('保存').click();
-    await page.getByText('环境配置已保存').waitFor();
+    await page.getByText('npm run dev', {exact:true}).waitFor();
+    await page.getByText('echo cleanup', {exact:true}).waitFor();
     await button('编辑').click();
     assert.equal(await linux.getAttribute('aria-selected'), 'true');
     await button('操作图标').click();
@@ -159,14 +219,14 @@ async function main() {
     await button('删除操作').click();
     assert.equal(await button('操作图标').count(), 0);
     await button('保存').click();
-    await page.getByText('环境配置已保存').waitFor();
+    await button('编辑').waitFor();
     await button('环境').click();
     await button('将环境添加到“Beta”').click();
     await setup.getByRole('textbox').waitFor();
     assert.equal(await setup.getByRole('textbox').inputValue(), '');
     assert.equal(await button('操作图标').count(), 0);
     await button('保存').click();
-    await page.getByText('环境配置已保存').waitFor();
+    await button('编辑').waitFor();
     results.push('variables, action icon and platform selection, save/reopen and project isolation');
 
     await page.evaluate(() => { window.__setPane('messages'); window.__setTheme('light'); window.__setWallpaper(false); });

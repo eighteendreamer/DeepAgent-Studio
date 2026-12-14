@@ -888,7 +888,9 @@ scoped fmt 与 Clippy `-D warnings` 通过。独立验证 GPUI workspace 应用 
 
 Tauri 环境页接入了同一套 ProjectService。GPUI 编辑和保存时保留操作图标与平台，旧记录默认使用工具图标和所有平台。GPUI 尚无这两个字段的编辑控件，也未接入脚本执行。桌面入口仍为 Tauri，GPUI 迁移与回退方式不变。
 
-AppCore 环境集成测试 4 项通过，Tauri 的编译检查和隔离窗口读写验证通过。GPUI 环境测试在编译模型编辑器时受阻，`model_editor.rs:179` 初始化 `HarnessModelInput` 缺少三个字段，未完成 GPUI 窗口验收。
+两个桌面端通过 ProjectService 读取项目根目录的 `environment.toml`。没有文件时可以读取未迁移的旧数据库配置，用户主动保存后才写入文件。GPUI 测试已改用真实临时项目目录。Tauri 的「设置 → 环境 → 添加项目」复用新建项目表单的原生文件夹选择器，选定现有目录后先确认信任，再加入侧栏。「+」负责编辑环境，已保存的子项打开只读详情。GPUI 尚未同步这套交互。
+
+AppCore 环境集成测试 6 项通过。Tauri 编译检查、Windows 目录选择及信任弹窗、隔离窗口读写与冲突检测均已验证。GPUI 环境测试在编译模型编辑器时受阻，`model_editor.rs:179` 初始化 `HarnessModelInput` 缺少三个字段，未完成 GPUI 窗口验收。
 
 ## R036：按旧版复现 Git 设置与手动保存交互（2026-11-29）
 
