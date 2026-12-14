@@ -82,6 +82,7 @@ test('Browser observes plugin revocation independently of browser settings and r
   global.requestAnimationFrame = fn => { fn(); return 1; };
   global.cancelAnimationFrame = () => {};
   const { BrowserPlugin } = loadTypeScript('../src/components/plugins/BrowserPlugin.tsx', {
+    './BrowserAnnotation': { BrowserAnnotation: 'BrowserAnnotation' },
     react: hooks,
     'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-i18next': { useTranslation: () => ({ t: value => value }) },

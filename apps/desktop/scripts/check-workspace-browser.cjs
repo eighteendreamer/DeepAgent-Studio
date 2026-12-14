@@ -177,12 +177,15 @@ server.listen(0,'127.0.0.1',async()=>{
   page=await until(()=>browser.contexts().flatMap(c=>c.pages()).find(p=>(p.url().includes('tauri.localhost/')||p.url().startsWith('http://localhost:1420/'))&&!p.url().includes('splash')&&!p.url().includes('pet')),60000);
   await page.waitForFunction(()=>typeof window.__TAURI_INTERNALS__?.invoke==='function');
   // A restored minimized window gives WebView2 a title-bar-sized viewport.
-  await page.evaluate(async()=>{
-    if(innerWidth>700 && innerHeight>500)return;
-    await window.__TAURI_INTERNALS__.invoke('plugin:window|unminimize',{label:'main'});
-    await window.__TAURI_INTERNALS__.invoke('plugin:window|maximize',{label:'main'});
-  });
-  await page.waitForFunction(()=>innerWidth>700 && innerHeight>500);
+  async function ensureViewport() {
+    await page.evaluate(async()=>{
+      if(innerWidth>700 && innerHeight>500)return;
+      await window.__TAURI_INTERNALS__.invoke('plugin:window|unminimize',{label:'main'});
+      await window.__TAURI_INTERNALS__.invoke('plugin:window|maximize',{label:'main'});
+    });
+    await page.waitForFunction(()=>innerWidth>700 && innerHeight>500);
+  }
+  await ensureViewport();
   const endpoint=`http://127.0.0.1:${server.address().port}/v1`;
   await page.evaluate(async({endpoint,model})=>{
    const call=(cmd,args)=>window.__TAURI_INTERNALS__.invoke(cmd,args);
@@ -246,6 +249,7 @@ server.listen(0,'127.0.0.1',async()=>{
   await returnToChat();
   const addr=page.getByRole('textbox',{name:'浏览器地址'});
   async function openBrowserPanel() {
+    await ensureViewport();
     const openSidebar=page.getByRole('button',{name:'打开右侧栏'});
     if (await openSidebar.isVisible()) await openSidebar.click();
     if (!(await addr.isVisible())) {
@@ -401,17 +405,46 @@ server.listen(0,'127.0.0.1',async()=>{
   await img.waitFor();
   await until(()=>img.evaluate(el=>el.naturalWidth>0));
   const attach=page.getByRole('button',{name:/添加到对话|Attach to conversation/});
-  assert(await attach.isDisabled());
+  const stage=page.locator('[data-annotation-stage]');
+  const note=stage.getByRole('textbox');
+  const bubble=stage.getByRole('group');
+  assert.equal(await attach.count(),0);
+  assert.equal(await page.getByRole('button',{name:/整个可见区域|Entire viewport/}).count(),0);
   const box=await img.boundingBox();
-  await page.mouse.move(box.x+box.width*0.1,box.y+box.height*0.1);
-  await page.mouse.down();
-  await page.mouse.move(box.x+box.width*0.6,box.y+box.height*0.6,{steps:5});
-  await page.mouse.up();
-  await until(()=>attach.isEnabled());
+  async function dragSelection(x,y,endX,endY) {
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await page.mouse.move(endX,endY,{steps:5});
+    assert(!await note.isVisible());
+    await page.mouse.up();
+    await note.waitFor();
+    assert(await note.evaluate(el=>document.activeElement===el));
+  }
+  const selection=stage.locator('[data-annotation-region]');
+  await dragSelection(box.x+box.width*.94,box.y+box.height*.95,box.x+box.width*.55,box.y+box.height*.72);
+  const above=await bubble.boundingBox();
+  assert(above.y+above.height < (await selection.boundingBox()).y);
+  assert(above.x+above.width <= box.x+box.width+2);
+  await stage.screenshot({path:path.join(root,'annotation-above.png')});
+  await note.fill('Fixture annotation');
+  await page.keyboard.press('Escape');
+  await note.waitFor({state:'hidden'});
+  assert(await img.isVisible());
+  await dragSelection(box.x+box.width*.1,box.y+box.height*.1,box.x+box.width*.6,box.y+box.height*.6);
+  const below=await bubble.boundingBox(), initialRegion=await selection.boundingBox();
+  assert(below.y > initialRegion.y+initialRegion.height);
+  assert.equal(await note.inputValue(),'Fixture annotation');
+  const corner=await stage.locator('[data-corner="se"]').boundingBox();
+  await dragSelection(corner.x+corner.width/2,corner.y+corner.height/2,box.x+box.width*.7,box.y+box.height*.6);
+  assert((await selection.boundingBox()).width > initialRegion.width+10);
+  await dragSelection(box.x+box.width*.7,box.y+box.height*.6,box.x+box.width*.6,box.y+box.height*.6);
+  await dragSelection(box.x+box.width*.3,box.y+box.height*.3,box.x+box.width*.4,box.y+box.height*.3);
+  assert((await selection.boundingBox()).x > initialRegion.x+10);
+  assert.equal(await note.inputValue(),'Fixture annotation');
   await page.screenshot({path:path.join(root,'annotation.png')});
-  await page.getByPlaceholder(/批注内容|^Annotation$/).fill('Fixture annotation');
+  await stage.screenshot({path:path.join(root,'annotation-panel.png')});
   const original=await img.evaluate(el=>[el.naturalWidth,el.naturalHeight]);
-  await attach.click();
+  await note.press('Control+Enter');
   const preview=page.locator('img[alt="annotation.png"]');
   await preview.waitFor();
   const crop=await until(()=>preview.evaluate(el=>el.naturalWidth && [el.naturalWidth,el.naturalHeight]));
@@ -422,6 +455,15 @@ server.listen(0,'127.0.0.1',async()=>{
   await page.getByRole('button',{name:/移除图片.*annotation.png|Remove image.*annotation.png/}).click();
   await preview.waitFor({state:'hidden'});
   await editor.fill('');
+  await update({selection_only:false});
+  await annotate.click();
+  await page.getByRole('button',{name:/整个可见区域|Entire viewport/}).click();
+  await attach.click();
+  await preview.waitFor();
+  assert.deepEqual(await until(()=>preview.evaluate(el=>el.naturalWidth && [el.naturalWidth,el.naturalHeight])),original);
+  await page.getByRole('button',{name:/移除图片.*annotation.png|Remove image.*annotation.png/}).click();
+  await preview.waitFor({state:'hidden'});
+  await update({selection_only:true});
   const stamp=(await invoke('browser_annotation',{id,validate:null})).stamp;
   const latestVisit=async()=>(await records()).rows.find(row=>row.status==='visit' && row.url===origin+'/fixture-next')?.id;
   const beforeReload=await latestVisit();
@@ -584,6 +626,7 @@ server.listen(0,'127.0.0.1',async()=>{
     removedVisit:true,profileClearPreservesApp:true,historyApproval:true,historyToolHidden:true,
     storageChecks,invalidDirectoryRejected:true,deviceStatusQueried:true,
     annotationInComposer:true,staleAnnotationRejected:true,reopenedHistory:true,
+    annotationAutoFocus:true,annotationFlips:true,annotationMoveResize:true,annotationFullViewport:true,
   },null,2));
   fs.writeFileSync(path.join(root,'native-viewport.png'),image);
   console.log('PASS: Harness navigated, filled, clicked, scrolled and captured the right WebView. Parameters, return values and identical PNG verified live and from replay.');
