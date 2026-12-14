@@ -326,14 +326,17 @@ impl RunAssembler<'_> {
         base.project = session_project;
         base.worktree_session_id = Some(session_id.parse()?);
         observe_phase("execution_requests");
-        let accepts_tool_images = prepared
+        let model_plan = prepared
             .configuration
             .model_plan
             .as_ref()
             .ok()
-            .and_then(Option::as_ref)
-            .is_some_and(crate::model_runtime::RunModelPlan::accepts_tool_images);
-        let browser_tool = (effective_env_mode != Some("remote")
+            .and_then(Option::as_ref);
+        let accepts_tool_images =
+            model_plan.is_some_and(crate::model_runtime::RunModelPlan::accepts_tool_images);
+        let browser_tool = (model_plan
+            .is_some_and(crate::model_runtime::RunModelPlan::supports_tools)
+            && effective_env_mode != Some("remote")
             && environment.sandbox_backend != Some(SandboxBackendKind::WindowsSandbox))
         .then(|| {
             self.service

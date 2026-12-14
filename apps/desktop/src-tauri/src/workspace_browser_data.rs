@@ -14,6 +14,18 @@ fn root() -> Result<PathBuf, String> {
         .map_err(|e| e.to_string())?
         .join("workspace-browser"))
 }
+// Wry writes this shared profile flag on every WebView creation.
+pub(super) static PROFILE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+#[derive(Default, Deserialize, Serialize)]
+pub(super) struct FillPreferences {
+    pub(super) autofill: bool,
+    password_autosave: bool,
+}
+
+pub(super) fn fill_preferences() -> Result<FillPreferences, String> {
+    read(&root()?.join("fill-preferences.json"))
+}
+
 pub(super) fn profile() -> Result<PathBuf, String> {
     let dir = root()?.join("profile-v1");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -327,6 +339,38 @@ pub(crate) async fn browser_clear(
         _ => Err("Unknown browser data category".into()),
     }
 }
+#[tauri::command]
+pub(crate) fn browser_webmcp_permitted(caller: Webview) -> Result<bool, String> {
+    require_desktop(&caller)?;
+    Ok(BrowserPolicy::webmcp_permitted())
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum ProfileAction {
+    Read {},
+    PasswordAutosave { enabled: bool },
+    Autofill { enabled: bool },
+    Install { english: bool },
+    Toggle { id: String, enabled: bool },
+    Remove { id: String },
+}
+
+#[tauri::command]
+pub(crate) async fn browser_profile(
+    caller: Webview,
+    request: ProfileAction,
+) -> Result<Value, String> {
+    require_desktop(&caller)?;
+    #[cfg(windows)]
+    return platform::manage(&caller, request).await;
+    #[cfg(not(windows))]
+    {
+        let _ = request;
+        Ok(Value::Null)
+    }
+}
+
 #[cfg(not(windows))]
 async fn clear_profile(_: &Webview, _: bool) -> Result<(), String> {
     Err("Profile clearing unavailable".into())

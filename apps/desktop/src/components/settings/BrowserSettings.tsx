@@ -10,6 +10,8 @@ import { Input } from "../shadcn/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
 import { ToggleSwitch } from "../ui/ToggleSwitch";
 import { BrowserData } from "./BrowserData";
+import { BrowserProfile } from "./BrowserProfile";
+import { BrowserTransfer } from "./BrowserTransfer";
 
 function SettingsRow({ label, children }: { label: string; children: ReactNode }) {
   return <div className="flex min-h-[56px] flex-wrap items-center justify-between gap-3 py-2.5">
@@ -76,7 +78,15 @@ function WebsiteRules({ settings, busy, save, error }: {
   const [draft, setDraft] = useState("");
   const [rule, setRule] = useState<BrowserAccessRule>("ask");
   const [invalid, setInvalid] = useState("");
-  const { origins, default_access } = settings.policy;
+  const { origins, default_access, webmcp_enabled } = settings.policy;
+  const [permitted, setPermitted] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) { setPermitted(true); return; }
+    const refresh = () => void invoke<boolean>("browser_webmcp_permitted").then(setPermitted).catch(() => setPermitted(false));
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
   type Devices = Record<"cameras" | "microphones", "allowed" | "denied" | "unknown">;
   const [devices, setDevices] = useState<Devices | null>(null);
   useEffect(() => {
@@ -86,7 +96,7 @@ function WebsiteRules({ settings, busy, save, error }: {
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, []);
-  const sites = Array.from(new Set([origins, settings.policy.downloads, settings.policy.cameras, settings.policy.microphones]
+  const sites = Array.from(new Set([origins, settings.policy.downloads, settings.policy.cameras, settings.policy.microphones, settings.policy.webmcp_sites]
     .flatMap(rules => Object.keys(rules ?? {}))));
   const browse = t("settings.browser.browse");
   const restricted = (site: string) => {
@@ -112,6 +122,14 @@ function WebsiteRules({ settings, busy, save, error }: {
         setDraft(""); setRule("ask"); setInvalid(""); setOpen(true);
       }}><Plus size={15} />{t("settings.browser.add")}</Button>
     </div>
+    <div className="mb-4 flex items-center gap-4 border-t border-border-theme pt-4 text-sm">
+      <div className="flex-1">
+        <h3 className="font-medium">{t("settings.browser.webmcp")}</h3>
+        <p className="mt-1 text-xs text-text-secondary">{t(permitted === false ? "settings.browser.managed" : "settings.browser.toolsHint")}</p>
+      </div>
+      <ToggleSwitch aria-label={t("settings.browser.webmcp")} checked={!!permitted && !!webmcp_enabled}
+        disabled={busy || !permitted || webmcp_enabled == null} onChange={() => void save({ webmcp_enabled: !webmcp_enabled })} />
+    </div>
     <div className="divide-y divide-border-theme rounded-xl border border-border-theme text-sm">
       <div className={columns + " text-text-secondary"}><span>{t("settings.browser.site")}</span><span>{browse}</span></div>
       <div className={columns}><span>{t("settings.browser.default")}</span>
@@ -128,22 +146,25 @@ function WebsiteRules({ settings, busy, save, error }: {
             delete updated[site];
             void save({ origins: updated });
           } : undefined} />
-        <Button variant="ghost" size="sm" disabled={busy} title={t("settings.browser.remove")}
+        <Button variant="ghost" size="sm" disabled={busy || (!permitted && !!settings.policy.webmcp_sites?.[site])}
+          title={t("settings.browser.remove")}
           aria-label={t("settings.browser.remove") + " " + site}
           onClick={() => {
-            const patch = Object.fromEntries((["origins","downloads","cameras","microphones"] as const).map(key => {
+            const patch = Object.fromEntries((["origins","downloads","cameras","microphones","webmcp_sites"] as const).map(key => {
               const updated = { ...settings.policy[key] }; delete updated[site]; return [key, updated];
             }));
             void save(patch);
           }}><Trash2 size={15} /></Button>
         <details className="col-span-3">
           <summary className="cursor-pointer text-xs text-text-secondary">{t("settings.browser.morePermissions")}</summary>
-          {(["downloads","cameras","microphones"] as const).map(key => {
-            if (key !== "downloads" && !devices) return null;
+          {(["webmcp_sites","downloads","cameras","microphones"] as const).map(key => {
+            const device = key === "cameras" || key === "microphones";
+            if (device && !devices) return null;
             const rules = settings.policy[key] ?? {};
-            const fallback = key === "downloads" ? settings.policy.default_download : "ask";
+            const fallback = key === "downloads" ? settings.policy.default_download :
+              key === "webmcp_sites" && !webmcp_enabled ? "block" : "ask";
             const title = t(`settings.browser.${key === "downloads" ? "downloadPermission" : key}`);
-            const status = key === "downloads" ? null : devices?.[key];
+            const status = device ? devices?.[key] : null;
             return <div key={key}>
               <SettingsRow label={title}>
                 <RuleSelect label={title + " " + site} value={rules[site] ?? fallback ?? "ask"}
@@ -152,7 +173,7 @@ function WebsiteRules({ settings, busy, save, error }: {
                     delete updated[site];
                     void save({ [key]: updated });
                   } : undefined}
-                  busy={busy} change={v => void save({[key]:{...rules,[site]:v}})} />
+                  busy={busy || (key === "webmcp_sites" && !permitted)} change={v => void save({[key]:{...rules,[site]:v}})} />
               </SettingsRow>
               {status && status !== "allowed" && <p className="pb-2 text-xs text-text-secondary">
                 {t(status === "denied" ? "settings.browser.noDevice" : "settings.browser.deviceUnknown")}
@@ -264,7 +285,14 @@ export function BrowserSettings() {
       {policy.downloads && <BrowserData policy={policy} busy={busy} save={savePolicy}
         historyAccess={<RuleSelect label={t("settings.browser.historyAccess")} value={policy.history_access}
           busy={busy} change={history_access => void savePolicy({ history_access })} />} />}
+      <BrowserTransfer policy={policy} busy={busy} save={savePolicy} />
+      <BrowserProfile />
       <WebsiteRules settings={settings} busy={busy} error={error} save={savePolicy} />
+      <div className="mb-10 flex items-center gap-4 border-t border-border-theme pt-4 text-sm">
+        <div className="flex-1"><h2 className="font-medium">{t("settings.browser.developer")}</h2>
+          <p className="mt-1 text-xs text-text-secondary">{t("settings.browser.devHint")}</p></div>
+        <ToggleSwitch aria-label={t("settings.browser.developer")} checked={false} disabled onChange={() => {}} />
+      </div>
       <h2 className="mb-3 text-sm font-semibold">{t("settings.browser.limits")}</h2>
       <div className="divide-y divide-border-theme border-t border-border-theme">
         <SettingsRow label={t("settings.browser.enabled")}>

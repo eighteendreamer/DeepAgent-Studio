@@ -28,6 +28,13 @@ pub(crate) struct RunModelPlan {
 }
 
 impl RunModelPlan {
+    pub(crate) fn supports_tools(&self) -> bool {
+        self.config
+            .capabilities
+            .iter()
+            .any(|c| c.model_id == self.model && c.supports_tools)
+    }
+
     pub(crate) fn accepts_tool_images(&self) -> bool {
         matches!(
             self.config.wire_mode,
@@ -252,8 +259,11 @@ mod tests {
         crate::registry_fixture::configure(&settings, "synthetic-registry-key")
             .await
             .unwrap();
-        let first =
+        let mut first =
             resolve_run_model(&db, &settings.load().unwrap().unwrap(), None, None, None).unwrap();
+        assert!(first.supports_tools());
+        first.config.capabilities[0].supports_tools = false;
+        assert!(!first.supports_tools());
         settings
             .harness_models()
             .select_model("deepseek", "deepseek-v4-pro")

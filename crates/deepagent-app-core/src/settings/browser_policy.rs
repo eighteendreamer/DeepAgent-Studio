@@ -27,6 +27,10 @@ fn enabled_by_default() -> bool {
 #[serde(deny_unknown_fields)]
 pub struct BrowserPolicy {
     #[serde(default)]
+    pub webmcp_enabled: bool,
+    #[serde(default)]
+    pub webmcp_sites: BTreeMap<String, BrowserAccessRule>,
+    #[serde(default)]
     pub downloads: BTreeMap<String, BrowserAccessRule>,
     #[serde(default)]
     pub cameras: BTreeMap<String, BrowserAccessRule>,
@@ -71,6 +75,8 @@ impl From<&AppSettings> for BrowserPreferences {
             .clone()
             .unwrap_or_else(|| BrowserPolicy {
                 revision: 0,
+                webmcp_enabled: false,
+                webmcp_sites: BTreeMap::new(),
                 downloads: BTreeMap::new(),
                 cameras: BTreeMap::new(),
                 microphones: BTreeMap::new(),
@@ -113,6 +119,7 @@ impl BrowserPreferences {
         self.policy.manual_enabled = self.browser.enabled;
         for rules in [
             &mut self.policy.origins,
+            &mut self.policy.webmcp_sites,
             &mut self.policy.downloads,
             &mut self.policy.cameras,
             &mut self.policy.microphones,
@@ -178,6 +185,39 @@ fn normalize_origin(raw: &str) -> Result<String> {
 }
 
 impl BrowserPolicy {
+    /// Only managed layers may set the deployment-wide ceiling.
+    pub fn webmcp_permitted() -> bool {
+        let Some(dir) = deepagent_context::default_managed_dir() else {
+            return true;
+        };
+        let overlay = deepagent_context::ConfigLoader::new(&dir)
+            .with_user_home(None)
+            .with_managed_dir(Some(dir))
+            .load();
+        overlay.errors.is_empty()
+            && overlay
+                .layers
+                .iter()
+                .filter(|layer| layer.scope() == deepagent_context::ConfigScope::Managed)
+                .filter_map(|layer| layer.value.pointer("/browser_use/allow_webmcp"))
+                .all(|value| value.as_bool() == Some(true))
+    }
+
+    pub fn webmcp_access(&self, origin: &str) -> BrowserAccessRule {
+        use BrowserAccessRule::*;
+        let browse = self.access(origin);
+        let tools = self
+            .webmcp_sites
+            .get(origin)
+            .copied()
+            .unwrap_or(if self.webmcp_enabled { Ask } else { Block });
+        match (browse, tools) {
+            (Block, _) | (_, Block) => Block,
+            (Ask, _) | (_, Ask) => Ask,
+            (Allow, Allow) => Allow,
+        }
+    }
+
     pub fn access(&self, origin: &str) -> BrowserAccessRule {
         // Reject ambiguous host spellings instead of falling back to a looser default.
         if !normalize_origin(origin).is_ok_and(|key| key == origin) {
@@ -223,6 +263,7 @@ mod tests {
         assert_eq!(p.policy.local_links, LinkTarget::Builtin);
         assert!(p.policy.show_full_url);
         assert!(p.policy.ask_destination && !p.policy.selection_only);
+        assert!(!p.policy.webmcp_enabled && p.policy.webmcp_sites.is_empty());
         assert_eq!(p.policy.default_download, Ask);
         assert_eq!(p.policy.download_dir, None);
         assert!(p.policy.downloads.is_empty());
@@ -236,6 +277,29 @@ mod tests {
         assert_eq!(policy.web_links, LinkTarget::Builtin);
         assert!(!policy.show_full_url && !policy.ai_enabled);
         assert_eq!(policy.default_access, Block);
+    }
+
+    #[test]
+    fn webmcp_never_relaxes_browsing_rules() {
+        let mut s = AppSettings::default();
+        let mut p = BrowserPreferences::from(&s);
+        let site = "https://example.org";
+        assert_eq!(p.policy.webmcp_access(site), Block);
+        p.policy.webmcp_enabled = true;
+        assert_eq!(p.policy.webmcp_access(site), Ask);
+        p.policy
+            .webmcp_sites
+            .insert("https://EXAMPLE.org:443".into(), Allow);
+        p.store(&mut s).unwrap();
+        let mut policy = BrowserPreferences::from(&s).policy;
+        assert_eq!(policy.webmcp_access(site), Allow);
+        policy.origins.insert(site.into(), Ask);
+        assert_eq!(policy.webmcp_access(site), Ask);
+        policy.origins.insert(site.into(), Block);
+        assert_eq!(policy.webmcp_access(site), Block);
+        policy.origins.clear();
+        policy.webmcp_sites.insert(site.into(), Block);
+        assert_eq!(policy.webmcp_access(site), Block);
     }
 
     #[test]

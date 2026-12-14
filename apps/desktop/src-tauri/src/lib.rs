@@ -9027,6 +9027,8 @@ pub fn run() {
             workspace_browser::browser_tab_history,
             workspace_browser::data::browser_records,
             workspace_browser::data::browser_device_status,
+            workspace_browser::data::browser_webmcp_permitted,
+            workspace_browser::data::browser_profile,
             workspace_browser::data::browser_clear,
             workspace_browser::data::browser_annotation,
             workspace_browser::browser_tab_bounds,

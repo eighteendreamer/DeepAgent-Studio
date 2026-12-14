@@ -80,9 +80,11 @@ export function presentTool(tool: ToolCall): ToolPresentation {
     const browserLabels: Record<string, string> = {
       navigate: "打开网页", snapshot: "读取网页", click: "点击网页", fill: "填写网页",
       scroll: "滚动网页", screenshot: "截取网页",
+      webmcp_list_tools: "发现网站工具", webmcp_call_tool: "调用网站工具",
     };
     result.label = browserLabels[string(args.action)] ?? "操作浏览器";
-    result.target = compact(string(args.url) || string(args.target));
+    result.target = compact(string(args.url) || string(args.target) ||
+      (string(args.action).startsWith("webmcp_") ? [string(data.origin), string(data.name)].filter(Boolean).join(" · ") : ""));
   } else if (kind === "skill") {
     result.target = compact(string(data.name) || string(data.id) || string(args.name) || string(args.skill));
     result.skillBody = string(data.body) || undefined;

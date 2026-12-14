@@ -27,10 +27,18 @@ pub(crate) async fn initialize(view: &Webview) -> Result<(), String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let app = view.app_handle().clone();
     let id = view.label().to_string();
+    let password_autosave = fill_preferences()?.password_autosave;
     view.with_webview(move |handle| {
         // COM interfaces stay on the WebView UI thread. Never persist device grants in Chromium.
         let result = unsafe {
             handle.controller().CoreWebView2().and_then(|core| {
+                if let Ok(profile) = core
+                    .cast::<ICoreWebView2_13>()
+                    .and_then(|v| v.Profile())
+                    .and_then(|p| p.cast::<ICoreWebView2Profile6>())
+                {
+                    profile.SetIsPasswordAutosaveEnabled(password_autosave)?;
+                }
                 let handler = PermissionRequestedEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
                     let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
@@ -103,7 +111,18 @@ async fn identity(view: &Webview) -> Result<PathBuf, String> {
         .map_err(|e| e.to_string())
 }
 
-pub(crate) async fn clear_profile(caller: &Webview, sites: bool) -> Result<(), String> {
+#[path = "workspace_browser_profile.rs"]
+mod preferences;
+pub(super) use preferences::manage;
+
+struct ProfileView(Webview);
+impl Drop for ProfileView {
+    fn drop(&mut self) {
+        let _ = self.0.close();
+    }
+}
+
+async fn isolated_profile(caller: &Webview) -> Result<ProfileView, String> {
     let dir = profile()?;
     let parent = identity(caller).await?;
     let root = dir.canonicalize().map_err(|e| e.to_string())?;
@@ -115,6 +134,9 @@ pub(crate) async fn clear_profile(caller: &Webview, sites: bool) -> Result<(), S
         format!("browser-clean-{}", EventId::new()),
         WebviewUrl::External(Url::parse("about:blank").unwrap()),
     )
+    .devtools(false)
+    .browser_extensions_enabled(true)
+    .general_autofill_enabled(fill_preferences()?.autofill)
     .data_directory(dir);
     let temp = tauri::async_runtime::spawn_blocking(move || {
         window.add_child(
@@ -126,13 +148,20 @@ pub(crate) async fn clear_profile(caller: &Webview, sites: bool) -> Result<(), S
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
-    let result = async {
-        let child = identity(&temp).await?;
-        if child == parent || !child.starts_with(&root) {
-            return Err("Browser profile isolation could not be verified".into());
-        }
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        temp.with_webview(move |handle| {
+    let temp = ProfileView(temp);
+    let child = identity(&temp.0).await?;
+    if child == parent || !child.starts_with(&root) {
+        return Err("Browser profile isolation could not be verified".into());
+    }
+    Ok(temp)
+}
+
+pub(crate) async fn clear_profile(caller: &Webview, sites: bool) -> Result<(), String> {
+    let _lock = PROFILE_LOCK.lock().await;
+    let temp = isolated_profile(caller).await?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    temp.0
+        .with_webview(move |handle| {
             let sender = Arc::new(Mutex::new(Some(tx)));
             let reply = sender.clone();
             let callback = ClearBrowsingDataCompletedHandler::create(Box::new(move |status| {
@@ -162,12 +191,8 @@ pub(crate) async fn clear_profile(caller: &Webview, sites: bool) -> Result<(), S
             }
         })
         .map_err(|e| e.to_string())?;
-        tokio::time::timeout(Duration::from_secs(45), rx)
-            .await
-            .map_err(|_| "Browser cleanup timed out")?
-            .map_err(|e| e.to_string())?
-    }
-    .await;
-    let _ = temp.close();
-    result
+    tokio::time::timeout(Duration::from_secs(45), rx)
+        .await
+        .map_err(|_| "Browser cleanup timed out")?
+        .map_err(|e| e.to_string())?
 }

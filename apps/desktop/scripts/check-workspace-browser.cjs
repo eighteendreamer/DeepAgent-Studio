@@ -17,6 +17,7 @@ const toolName='workspace_browser';
 const model='desktop-screenshot-fixture';
 let image, count=0, providerError, phase='seed', phaseCall, hiddenTurns=0, invokeHost, fixtureLoads=0;
 const storageChecks=[];
+let siteCalls=0;
 const call=(action,args={})=>({type:'function_call',id:`fc_fixture${count}`,call_id:`call_fixture${count}`,name:toolName,arguments:JSON.stringify({action,...args}),status:'completed'});
 const reply=(text)=>({type:'message',role:'assistant',id:'msg_fixture',status:'completed',content:[{type:'output_text',text,annotations:[]}]});
 const evidence=[];
@@ -45,6 +46,7 @@ const server=createServer(async(req,res)=>{
     storageChecks.push(req.url);
     return res.end('ok');
   }
+  if(req.url==='/site-call'){siteCalls++;return res.end('ok');}
   if(req.url==='/download-test'){
     res.setHeader('Content-Disposition','attachment; filename="fixture.txt"');
     return res.end('Browser download fixture');
@@ -55,7 +57,19 @@ const server=createServer(async(req,res)=>{
   if(['/fixture-start','/fixture-next'].includes(req.url)) {
     fixtureLoads++;
     res.setHeader('Content-Type','text/html');
-    return res.end(`<title>Right Browser Fixture</title><main style="background:#1f8bc5;color:white;font:28px Segoe UI;min-height:1200px"><h1>${req.url==='/fixture-start'?'AUDIT ENTRY':'AUDIT TARGET'}</h1><input aria-label="Test input" oninput="document.querySelector('output').textContent=event.target.value"><output></output><button onclick="document.querySelector('h1').textContent='AUDIT ACTION VERIFIED'">Apply test change</button></main>`);
+    return res.end(`<title>Right Browser Fixture</title><script>
+      // ModelContext is a fixture. The WebView, approval and tool transport are real.
+      const context = new EventTarget();
+      const tool = {name:"fixture_echo",description:"Echo",source:window,origin:location.origin,
+        inputSchema:{type:"object",properties:{value:{type:"number"}},required:["value"],additionalProperties:false}};
+      context.getTools = async () => [tool];
+      context.executeTool = async (entry,input,{signal}) => {
+        if(entry !== tool || signal.aborted) throw Error();
+        await fetch('/site-call');
+        return JSON.stringify({echo:input.value});
+      };
+      Object.defineProperty(document,"modelContext",{value:context});
+    </script><main style="background:#1f8bc5;color:white;font:28px Segoe UI;min-height:1200px"><h1>${req.url==='/fixture-start'?'AUDIT ENTRY':'AUDIT TARGET'}</h1><input aria-label="Test input" oninput="document.querySelector('output').textContent=event.target.value"><output></output><button onclick="document.querySelector('h1').textContent='AUDIT ACTION VERIFIED'">Apply test change</button></main>`);
   }
   if(req.url==='/files'||req.url==='/v1/files'){ req.resume(); res.statusCode=404; return res.end('{}'); }
   assert.equal(req.url,'/v1/responses');
@@ -69,6 +83,32 @@ const server=createServer(async(req,res)=>{
     return res.end(completion(`resp_${phase}`,reply(`Fixture ${phase}.`)));
   }
   assert(browserTool, `Native WorkspaceBrowser tool is missing for ${phase}`);
+  if (phase==='webmcp'||phase==='webmcp_deny') {
+    assert(browserTool.parameters.properties.action.enum.includes('webmcp_list_tools'));
+    const previous=body.input.find(item=>item.type==='function_call_output'&&item.call_id===phaseCall?.call_id);
+    if (!previous) {
+      count++;
+      phaseCall=call('webmcp_list_tools');
+    } else {
+      const raw=previous.output;
+      const parsed=JSON.parse(typeof raw==='string'?raw:raw.find(p=>p.type==='input_text').text);
+      if (phase==='webmcp_deny'&&JSON.parse(phaseCall.arguments).action==='webmcp_call_tool') {
+        assert.match(JSON.stringify(parsed),/approval denied/i);
+        return res.end(completion('resp_webmcp_denied',reply('Fixture webmcp_deny.')));
+      }
+      const value=parsed.action?parsed:parsed.result;
+      assert(value?.action,JSON.stringify(parsed).slice(0,300));
+      if(value.action==='webmcp_call_tool'){
+        assert.equal(value.result.echo,42);
+        return res.end(completion('resp_webmcp_done',reply('Fixture webmcp.')));
+      }
+      assert.equal(value.tools[0].name,'fixture_echo');
+      count++;
+      phaseCall=call('webmcp_call_tool',{ref:value.tools[0].ref,input:{value:42}});
+    }
+    return res.end(completion(`resp_webmcp${count}`,phaseCall));
+  }
+  if (phase==='exercise') assert(!browserTool.parameters.properties.action.enum.includes('webmcp_list_tools'));
   if (phase==='plugin_stale') {
     const previous=body.input.find(item=>item.type==='function_call_output'&&item.call_id===phaseCall?.call_id);
     if (previous) {
@@ -163,7 +203,7 @@ async function until(fn, ms=30000){const until=Date.now()+ms;while(Date.now()<un
 server.listen(0,'127.0.0.1',async()=>{
  let app,browser,page;
  try {
-  const env={...process.env,DEEPAGENT_DATA_ROOT:data,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-port=${port}`};
+  const env={...process.env,DEEPAGENT_DATA_ROOT:data,DEEPAGENT_MANAGED_SETTINGS_DIR:data,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-port=${port}`};
   // A process-wide WebView2 folder would override the child WebView's profile.
   delete env.WEBVIEW2_USER_DATA_FOLDER;
   env.LOCALAPPDATA=path.join(data,'local');
@@ -231,6 +271,33 @@ server.listen(0,'127.0.0.1',async()=>{
   const local=settings.getByRole('button',{name:/本地 URL 打开位置|Open local URLs in/});
   const full=settings.getByRole('switch',{name:/显示完整 URL|Show full URL/});
   const readPolicy=async()=>(await invoke('get_browser_settings')).policy;
+  const profile=()=>invoke('browser_profile',{request:{action:'read'}});
+  const initialProfile=await profile();
+  assert(Array.isArray(initialProfile.extensions));
+  for (const [key,name] of [['autofill',/自动填充联系方式|Autofill contact/],['password_autosave',/提示保存密码|Offer to save passwords/]]) {
+    const toggle=settings.getByRole('switch',{name});
+    assert.equal(typeof initialProfile[key],'boolean');
+    await toggle.click();
+    await until(async()=>await toggle.isEnabled() && (await profile())[key]!==initialProfile[key]);
+    await toggle.click();
+    await until(async()=>await toggle.isEnabled() && (await profile())[key]===initialProfile[key]);
+  }
+  assert(await settings.getByRole('switch',{name:/开发者模式|developer mode/}).isDisabled());
+  await assert.rejects(invoke('browser_profile',{request:{action:'install',english:true,path:'not-a-picker'}}));
+  await assert.rejects(invoke('browser_profile',{request:{action:'remove',id:'absent'}}),/no longer installed/);
+  await settings.getByRole('button',{name:/加载解压扩展|Load unpacked/}).evaluate(el=>el.scrollIntoView({block:'center'}));
+  await page.screenshot({path:path.join(root,'profile-settings.png'),animations:'disabled'});
+  const transfer=settings.locator('input[type=file]');
+  await transfer.setInputFiles({name:'prefs.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
+    version:1,preferences:{local_links:'system',show_full_url:false}}))});
+  const preferencesDialog=page.getByRole('dialog');
+  await preferencesDialog.getByRole('checkbox').last().uncheck();
+  await preferencesDialog.getByRole('button',{name:/覆盖所选项|Overwrite selected/}).click();
+  await until(async()=>(await readPolicy()).local_links==='system');
+  assert((await readPolicy()).show_full_url);
+  await local.click();
+  await page.getByRole('menuitem',{name:/内置浏览器|Built-in browser/}).click();
+  await until(async()=>(await readPolicy()).local_links==='builtin');
   const devices = await invoke("browser_device_status");
   for (const key of ["cameras","microphones"]) assert(["allowed","denied","unknown"].includes(devices[key]));
   await web.click();
@@ -288,7 +355,8 @@ server.listen(0,'127.0.0.1',async()=>{
           window.__revokedCall=p.call_id;
           return;
         }
-        void window.__TAURI_INTERNALS__.invoke('resolve_approval',{callId:p.call_id,approved:true,scope:'single_call'});
+        const approved=window.__denyAt!==window.__auditApprovals.length;
+        void window.__TAURI_INTERNALS__.invoke('resolve_approval',{callId:p.call_id,approved,scope:'single_call'});
       }
     });
     await window.__TAURI__.event.listen('chat://event', e=>{
@@ -350,6 +418,37 @@ server.listen(0,'127.0.0.1',async()=>{
   }
   const origin=`http://127.0.0.1:${server.address().port}`;
   const read=()=>invoke('get_browser_settings');
+  const managed=path.join(data,'managed-settings.json');
+  fs.writeFileSync(managed,JSON.stringify({browser_use:{allow_webmcp:false}}));
+  assert.equal(await invoke('browser_webmcp_permitted'),false);
+  const denied=await read();
+  denied.policy.webmcp_enabled=true;
+  await assert.rejects(invoke('set_browser_settings',{settings:denied}),/administrator/);
+  fs.writeFileSync(managed,JSON.stringify({browser_use:{allow_webmcp:true}}));
+  await openSettings();
+  const discovery=settings.getByRole('switch',{name:/WebMCP/});
+  await discovery.click();
+  await until(async()=>(await readPolicy()).webmcp_enabled);
+  await returnToChat();
+  await waitForBrowserTab();
+  const loadedBefore=fixtureLoads;
+  await addr.fill(origin+'/fixture-next');
+  await addr.press('Enter');
+  await until(async()=>fixtureLoads>loadedBefore && (await addr.inputValue()).endsWith('/fixture-next'));
+  await runPolicyCase('webmcp','Fixture webmcp.',2);
+  assert.equal(siteCalls,1);
+  const toolEvents=await page.evaluate(()=>window.__auditEvents);
+  for (const action of ['webmcp_list_tools','webmcp_call_tool']) {
+    const start=toolEvents.find(event=>event.type==='tool_started'&&event.arguments?.action===action);
+    assert(start && toolEvents.some(event=>event.type==='tool_completed'&&event.call_id===start.call_id&&event.ok));
+  }
+  await page.evaluate(()=>{window.__denyAt=window.__auditApprovals.length+2});
+  await runPolicyCase('webmcp_deny','Fixture webmcp_deny.',2);
+  assert.equal(siteCalls,1,'Denied call must never reach the site');
+  await openSettings();
+  await discovery.click();
+  await until(async()=>!(await readPolicy()).webmcp_enabled);
+  await returnToChat();
   await runPolicyCase('history_search','Fixture history_search.',1);
   const initial=await read();
   await invoke('set_browser_settings',{settings:{...initial,policy:{...initial.policy,history_access:'block'}}});
@@ -517,6 +616,13 @@ server.listen(0,'127.0.0.1',async()=>{
   await until(async()=>(await read()).policy.origins[origin]==='ask');
   await dialog.waitFor({state:'hidden'});
   await settings.locator("summary").first().click();
+  const siteDiscovery=settings.getByRole('button',{name:/发现网站工具 http|Discover website tools http/});
+  await siteDiscovery.click();
+  await page.getByRole('menuitem',{name:/^(始终允许|Always allow)$/i}).click();
+  await until(async()=>(await readPolicy()).webmcp_sites[origin]==='allow');
+  await siteDiscovery.click();
+  await page.getByRole('menuitem',{name:/使用默认权限|Use default permission/}).click();
+  await until(async()=>!(await readPolicy()).webmcp_sites[origin] && (await readPolicy()).origins[origin]==='ask');
   await settings.getByRole('button',{name:/麦克风|Microphone/}).first().evaluate(el=>el.scrollIntoView({block:'center'}));
   assert.equal(await page.getByText('current webview is not a WebviewWindow',{exact:true}).count(),0);
   await page.screenshot({path:path.join(root,'site-settings.png'),animations:'disabled'});
@@ -614,8 +720,39 @@ server.listen(0,'127.0.0.1',async()=>{
   await page.locator(`.sidebar-session-row[data-session-id="${sessionId}"]`).click();
   await page.locator('span.whitespace-pre-wrap').getByText('Fixture model received right WebView screenshot.',{exact:true}).waitFor({timeout:20000});
   await checkDetails();
+  const replay=page.locator('[data-process-turn]').filter({hasText:'Fixture webmcp.'});
+  const expand=replay.locator('[data-process-toggle]');
+  if(await expand.getAttribute('aria-expanded')!=='true') await expand.press('Enter');
+  const webCall=replay.getByRole('button',{name:/调用网站工具/}).last();
+  if(!(await webCall.isVisible())) {
+    const group=replay.getByRole('button',{name:/\d+ 项操作|\d+ operations/});
+    if(await group.isVisible()) await group.press('Enter');
+  }
+  await webCall.press('Enter');
+  const replayOutput=replay.locator('[data-browser-tool-details]').filter({hasText:'webmcp_call_tool'});
+  assert.match(await replayOutput.getByLabel('浏览器返回结果').innerText(),/fixture_echo/);
+  // Leave the timeline's follow-latest mode before positioning the expanded row.
+  await page.mouse.move(...await page.evaluate(()=>[innerWidth*0.63,innerHeight*0.5]));
+  await until(async()=>{
+    const offset=await replayOutput.evaluate(el=>{
+      const rect=el.getBoundingClientRect();
+      return rect.top+rect.height/2-innerHeight*0.45;
+    });
+    if(Math.abs(offset)>45) {
+      await page.mouse.wheel(0,Math.max(-950,Math.min(950,offset)));
+      return false;
+    }
+    return replayOutput.evaluate(el=>{
+      const rect=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
+    });
+  });
+  await page.screenshot({path:path.join(root,'webmcp-replay.png'),animations:'disabled'});
   fs.writeFileSync(path.join(root,'native-evidence.json'),JSON.stringify({
+    siteCalls,webmcpDenied:true,webmcpReplayed:true,websiteToolReset:true,
     calls:evidence,policyCases,browserApprovalPrompts:askCount,pluginRevocation:true,
+    webview2:initialProfile.version,autofillReadback:true,passwordAutosaveReadback:true,extensionList:true,
+    importSelected:true,webmcpModelContextFixture:true,managedDeny:true,developerModeDisabled:true,
     staleGrantRejected:true,disabledIpcRejected:true,disabledShortcutRejected:true,
     reEnabledWithNewTab:true,preferencesPreserved:true,blockedDomain:true,globalDeny:true,
     screenshotDisabled:true,browserDisabled:true,replayed:true,staleWriteRejected:true,
@@ -629,7 +766,7 @@ server.listen(0,'127.0.0.1',async()=>{
     annotationAutoFocus:true,annotationFlips:true,annotationMoveResize:true,annotationFullViewport:true,
   },null,2));
   fs.writeFileSync(path.join(root,'native-viewport.png'),image);
-  console.log('PASS: Harness navigated, filled, clicked, scrolled and captured the right WebView. Parameters, return values and identical PNG verified live and from replay.');
+  console.log('PASS: Browser actions and replay, WebMCP discovery, approval, denial and replay, profile preferences and selective import.');
  } catch(error){console.error(providerError??error); console.error(JSON.stringify(evidence).slice(0,5000));if(page){await page.screenshot({path:path.join(root,'failed.png')}).catch(()=>{});fs.writeFileSync(path.join(root,'failed-ui.txt'),await page.locator('body').innerText().catch(()=>''));}process.exitCode=1;}
  finally{if(browser)await browser.close().catch(()=>{});app?.kill();server.close();}
 });
