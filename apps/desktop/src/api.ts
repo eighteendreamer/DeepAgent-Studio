@@ -41,6 +41,7 @@ import type {
   ExecutionFeatures,
   KnowledgeDraft,
   KnowledgeEntry,
+  KnowledgePage,
   KnowledgeHit,
   MarketSearchData,
   MarketSearchInput,
@@ -1242,6 +1243,17 @@ export async function kbList(): Promise<KnowledgeEntry[]> {
   const invoke = getInvoke();
   if (invoke) return invoke<KnowledgeEntry[]>("kb_list");
   return mockKnowledge();
+}
+
+export async function kbSummaries(query: string, offset: number, graph: boolean, rescan = false): Promise<KnowledgePage> {
+  const invoke = getInvoke();
+  if (invoke) return invoke<KnowledgePage>("kb_summaries", { query, offset, graph, rescan });
+  const needle = query.trim().toLowerCase();
+  const matches = mockKnowledge().filter(entry =>
+    [entry.title, ...entry.tags, entry.body].some(value => value.toLowerCase().includes(needle)));
+  const entries = matches.slice(offset, graph ? undefined : offset + 30)
+    .map(({ id, title, kind, tags, updated_at }) => ({ id, title, kind, tags, updated_at }));
+  return { entries, total: matches.length, draft_count: 0 };
 }
 
 /** Search the knowledge base; returns scored hits (best first). */

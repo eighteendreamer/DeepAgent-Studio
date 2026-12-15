@@ -1,4 +1,4 @@
-import type { KnowledgeEntry } from "../../types";
+import type { KnowledgeSummary } from "../../types";
 
 export type GraphScope = { type: "all" } | { type: "kind" | "tag"; value: string };
 export interface KnowledgeNode {
@@ -16,10 +16,10 @@ export interface GraphPage extends KnowledgeTopology { pageCount: number; page: 
 export const ALL_KNOWLEDGE: GraphScope = { type: "all" };
 export const GRAPH_LIMITS = { entries: 96, nodes: 180, links: 360, pageSize: 64 } as const;
 
-export function indexKnowledge(entries: KnowledgeEntry[]) {
-  const byId = new Map<string, KnowledgeEntry>();
-  const kinds = new Map<string, KnowledgeEntry[]>();
-  const tags = new Map<string, KnowledgeEntry[]>();
+export function indexKnowledge(entries: KnowledgeSummary[]) {
+  const byId = new Map<string, KnowledgeSummary>();
+  const kinds = new Map<string, KnowledgeSummary[]>();
+  const tags = new Map<string, KnowledgeSummary[]>();
   let links = 0;
   for (const entry of entries) {
     byId.set(entry.id, entry);
@@ -32,7 +32,7 @@ export function indexKnowledge(entries: KnowledgeEntry[]) {
   return { entries, byId, kinds, tags, links };
 }
 
-function add(map: Map<string, KnowledgeEntry[]>, key: string, entry: KnowledgeEntry) {
+function add(map: Map<string, KnowledgeSummary[]>, key: string, entry: KnowledgeSummary) {
   const bucket = map.get(key);
   if (bucket) bucket.push(entry);
   else map.set(key, [entry]);
@@ -54,7 +54,7 @@ export function projectKnowledge(index: KnowledgeIndex, scope: GraphScope, reque
   const page = Math.max(0, Math.min(pageCount - 1, requestedPage));
   const slice = scopedEntries.slice(page * pageSize, (page + 1) * pageSize);
   const nodes: KnowledgeNode[] = slice.map(entry => ({ id: `entry:${entry.id}`, type: "entry", value: entry.id, label: entry.title, kind: entry.kind }));
-  const tagEntries = new Map<string, KnowledgeEntry[]>();
+  const tagEntries = new Map<string, KnowledgeSummary[]>();
   for (const entry of slice) {
     for (const tag of new Set(entry.tags)) add(tagEntries, tag, entry);
   }

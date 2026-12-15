@@ -694,6 +694,11 @@ impl<E: Embedder + Clone> KnowledgeBase<E> {
         self.entries.values().cloned().collect()
     }
 
+    /// Borrow active entries in the same stable order as `list`, without copying bodies.
+    pub fn active_entries(&self) -> impl ExactSizeIterator<Item = &KnowledgeEntry> {
+        self.entries.values()
+    }
+
     /// Look up an entry by its composite uid (`scope:slug`).
     pub fn get(&self, uid_key: &str) -> Option<&KnowledgeEntry> {
         self.entries.get(uid_key)

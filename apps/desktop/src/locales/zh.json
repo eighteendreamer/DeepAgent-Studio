@@ -2251,7 +2251,9 @@
     "usingBuiltinKey": "使用内置 Key(500/天)",
     "usingUserKey": "使用自定义 Key"
   },
+  "listMore": "加载更多",
   "knowledgeView": {
+    "missingEntry": "条目已不存在，请刷新列表",
     "title": "知识库",
     "subtitle1": "把沉淀的经验以 Markdown 笔记保存在 ",
     "subtitle2": "，相关时自动注入到对话上下文。",

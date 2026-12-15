@@ -5,10 +5,10 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Inbox, List, Network, Pencil, Plus, RotateCw, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { IconProp } from "@fortawesome/fontawesome-svg-core";
-import type { KnowledgeEntry, KnowledgeDraft } from "../types";
+import type { KnowledgeEntry, KnowledgeDraft, KnowledgeSummary } from "../types";
 import {
-  kbList,
-  kbReload,
+  kbSummaries,
+  kbGet,
   kbSave,
   kbDelete,
   kbSetPassive,
@@ -20,7 +20,8 @@ import {
   kbAutoCaptureEnabled,
 } from "../api";
 import { message } from "./message";
-import { KnowledgeGraph } from "./KnowledgeGraph";
+import { deferredPage } from "./DeferredPage";
+import { LoadMore } from "./ui/ListBatch";
 import { Button } from "./shadcn/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./shadcn/dialog";
 import { Input } from "./shadcn/input";
@@ -32,6 +33,10 @@ import "./KnowledgeView.css";
 import { ToggleSwitchRow } from "./ui/ToggleSwitch";
 import { SurfaceVisibility } from "./ui/SurfaceVisibility";
 import { Drawer, DrawerContent, useDrawerItem } from "./arc/drawer/drawer";
+
+const KnowledgeGraph = deferredPage<React.ComponentProps<typeof import("./KnowledgeGraph").KnowledgeGraph>>(
+  () => import("./KnowledgeGraph").then(module => ({ default: module.KnowledgeGraph })), "knowledgeView.graphView",
+);
 
 const KINDS = ["pitfall", "solution", "command", "config", "note", "memory"] as const;
 
@@ -73,13 +78,20 @@ export function KnowledgeView() {
   const visible = useContext(SurfaceVisibility);
   const [drawerContainer, setDrawerContainer] = useState<HTMLDivElement | null>(null);
   const [search, setSearch] = useState("");
-  const [entries, setEntries] = useState<KnowledgeEntry[]>([]);
+  const [entries, setEntries] = useState<KnowledgeSummary[]>([]);
+  const [total, setTotal] = useState(0);
+  const [draftCount, setDraftCount] = useState(0);
+  const [draftLoading, setDraftLoading] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [rescan, setRescan] = useState(false);
+  const listRequest = useRef(0);
+  const detailRequest = useRef(0);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<KnowledgeEntry | null>(null);
   const [passive, setPassive] = useState(true);
   const [drafts, setDrafts] = useState<KnowledgeEntry[]>([]);
   const [autoCapture, setAutoCapture] = useState(true);
-  const [mode, setMode] = useState<ViewMode>("graph");
+  const [mode, setMode] = useState<ViewMode>("list");
   const [showDrafts, setShowDrafts] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<KnowledgeEntry | null>(null);
@@ -97,42 +109,61 @@ export function KnowledgeView() {
   const [draft, setDraft] = useState<KnowledgeDraft>(EMPTY_DRAFT);
   const [tagsInput, setTagsInput] = useState("");
 
-  async function refresh(rescan = false) {
+  function refresh(reload = false) {
+    setRescan(reload);
+    setRevision(value => value + 1);
+  }
+
+  async function loadPage(offset: number, reload = false) {
+    const request = ++listRequest.current;
     setLoading(true);
     try {
-      const list = rescan ? await kbReload() : await kbList();
-      setEntries(list);
-      setDrafts(await kbListDrafts());
-    } catch (e: any) {
-      message.error(t("knowledgeView.loadFailed", { error: e?.message ?? e }));
+      const result = await kbSummaries(search.trim(), offset, mode === "graph", reload);
+      if (request !== listRequest.current) return;
+      setEntries(previous => offset ? [...previous, ...result.entries] : result.entries);
+      setTotal(result.total);
+      setDraftCount(result.draft_count);
+    } catch (error) {
+      if (request === listRequest.current) message.error(t("knowledgeView.loadFailed", { error: String(error) }));
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
   }
 
   useEffect(() => {
-    refresh(false);
+    setEntries([]);
+    setLoading(true);
+    const timer = window.setTimeout(() => {
+      void loadPage(0, rescan);
+      setRescan(false);
+    }, search.trim() ? 180 : 0);
+    return () => { window.clearTimeout(timer); listRequest.current++; detailRequest.current++; };
+  }, [mode, search, revision]);
+
+  useEffect(() => {
+    if (!showDrafts || !visible) return;
+    let active = true;
+    setDraftLoading(true);
+    kbListDrafts().then(rows => {
+      if (active) { setDrafts(rows); setDraftCount(rows.length); }
+    }).catch(error => {
+      if (active) message.error(t("knowledgeView.loadFailed", { error: String(error) }));
+    }).finally(() => { if (active) setDraftLoading(false); });
+    return () => { active = false; };
+  }, [showDrafts, visible, revision, t]);
+
+  useEffect(() => {
+    if (!showSettings) return;
     kbPassiveEnabled().then(setPassive).catch(() => {});
     kbAutoCaptureEnabled().then(setAutoCapture).catch(() => {});
-  }, []);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return entries;
-    return entries.filter(
-      (e) =>
-        e.title.toLowerCase().includes(q) ||
-        e.body.toLowerCase().includes(q) ||
-        e.tags.some((tag) => tag.toLowerCase().includes(q))
-    );
-  }, [entries, search]);
+  }, [showSettings]);
 
   // Distinct kinds present, for the graph legend.
   const presentKinds = useMemo(() => {
     const set = new Set<string>();
-    filtered.forEach((e) => set.add(e.kind));
+    entries.forEach((e) => set.add(e.kind));
     return KINDS.filter((k) => set.has(k));
-  }, [filtered]);
+  }, [entries]);
 
   const panelOpen = !!selected || editing;
   const selectedId = selected?.id;
@@ -147,9 +178,17 @@ export function KnowledgeView() {
     if (deleteTarget) deleteCancelRef.current?.focus();
   }, [deleteTarget]);
 
-  function selectEntry(entry: KnowledgeEntry) {
+  async function selectEntry(summary: KnowledgeSummary) {
+    const request = ++detailRequest.current;
     returnFocus.current = document.activeElement;
-    setSelected(entry);
+    try {
+      const entry = await kbGet(summary.id);
+      if (request !== detailRequest.current) return;
+      if (entry) setSelected(entry);
+      else message.error(t("knowledgeView.missingEntry"));
+    } catch (error) {
+      if (request === detailRequest.current) message.error(t("knowledgeView.loadFailed", { error: String(error) }));
+    }
   }
 
   function closePanel() {
@@ -162,6 +201,7 @@ export function KnowledgeView() {
   }
 
   function dismissPanel() {
+    detailRequest.current++;
     if (saving) return;
     setSelected(null);
     setEditing(false);
@@ -177,6 +217,7 @@ export function KnowledgeView() {
   }
 
   function openNew() {
+    detailRequest.current++;
     returnFocus.current = document.activeElement;
     setDraft(EMPTY_DRAFT);
     setTagsInput("");
@@ -223,7 +264,7 @@ export function KnowledgeView() {
     try {
       await kbAcceptDraft(draftEntry.id);
       message.success(t("knowledgeView.draftAccepted"));
-      await refresh(false);
+      refresh();
     } catch (e: any) {
       message.error(t("knowledgeView.saveFailed", { error: e?.message ?? e }));
     }
@@ -233,7 +274,7 @@ export function KnowledgeView() {
     try {
       await kbDiscardDraft(draftEntry.id);
       message.success(t("knowledgeView.draftDiscarded"));
-      await refresh(false);
+      refresh();
     } catch (e: any) {
       message.error(t("knowledgeView.deleteFailed", { error: e?.message ?? e }));
     }
@@ -259,7 +300,7 @@ export function KnowledgeView() {
       message.success(t("knowledgeView.saved"));
       setEditing(false);
       setSelected(saved);
-      await refresh(false);
+      refresh();
     } catch (e: any) {
       message.error(t("knowledgeView.saveFailed", { error: e?.message ?? e }));
     } finally {
@@ -286,7 +327,7 @@ export function KnowledgeView() {
       if (removed) message.success(t("knowledgeView.deleted"));
       setDeleteTarget(null);
       closePanel();
-      await refresh(false);
+      refresh();
     } catch (e: any) {
       message.error(t("knowledgeView.deleteFailed", { error: e?.message ?? e }));
     } finally {
@@ -300,7 +341,7 @@ export function KnowledgeView() {
       <header data-app-surface="caption" className="knowledge-toolbar border-b border-border-theme">
         <div className="knowledge-heading flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <h1 className="whitespace-nowrap text-lg font-semibold leading-tight text-text-base">{t("knowledgeView.title")}</h1>
-          <span className="whitespace-nowrap text-xs text-text-secondary" aria-live="polite">{t("knowledgeView.count", { count: filtered.length })}</span>
+          <span className="whitespace-nowrap text-xs text-text-secondary" aria-live="polite">{t("knowledgeView.count", { count: total })}</span>
         </div>
         <div className="knowledge-search flex h-8 items-center rounded-lg border border-border-theme bg-ui-tint px-2 focus-within:border-text-secondary">
           <Search className="ml-0.5 size-4 shrink-0 text-text-secondary" aria-hidden="true" />
@@ -313,7 +354,7 @@ export function KnowledgeView() {
         </div>
         <div className="knowledge-controls flex flex-wrap items-center justify-between gap-2">
           <div className="knowledge-modes flex h-8 shrink-0 items-center rounded-lg bg-ui-tint p-0.5">
-            {(["graph", "list"] as const).map(view => {
+            {(["list", "graph"] as const).map(view => {
               const Icon = view === "graph" ? Network : List;
               const label = t(`knowledgeView.${view}View`);
               return <Button key={view} variant="ghost" size="sm" aria-label={label} aria-pressed={mode === view}
@@ -329,11 +370,11 @@ export function KnowledgeView() {
             })}
           </div>
           <div className="knowledge-actions flex shrink-0 items-center gap-1.5">
-            <HoverInfo content={t("knowledgeView.draftsTitle", { count: drafts.length })} side="bottom">
+            <HoverInfo content={t("knowledgeView.draftsTitle", { count: draftCount })} side="bottom">
               <Button ref={draftsButtonRef} variant="ghost" size="icon" className="relative size-8"
-                aria-label={t("knowledgeView.draftsTitle", { count: drafts.length })} aria-haspopup="dialog" onClick={() => setShowDrafts(true)}>
+                aria-label={t("knowledgeView.draftsTitle", { count: draftCount })} aria-haspopup="dialog" onClick={() => setShowDrafts(true)}>
                 <Inbox size={16} aria-hidden="true" />
-                {drafts.length > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-amber-500 px-1 text-[10px] leading-4 text-white" aria-hidden="true">{drafts.length}</span>}
+                {draftCount > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-amber-500 px-1 text-[10px] leading-4 text-white" aria-hidden="true">{draftCount}</span>}
               </Button>
             </HoverInfo>
             <HoverInfo content={t("knowledgeView.refresh")} side="bottom">
@@ -373,7 +414,7 @@ export function KnowledgeView() {
         <div className="knowledge-results h-full min-h-0 min-w-0 overflow-hidden">
           {loading && entries.length === 0 ? (
             <p className="py-10 text-center text-sm text-text-secondary" role="status">{t("knowledgeView.loading")}</p>
-          ) : filtered.length === 0 ? (
+          ) : entries.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto px-6 py-4 text-center">
               {search.trim() ? <Search size={25} className="text-text-tertiary" aria-hidden="true" /> : <Network size={25} className="text-text-tertiary" aria-hidden="true" />}
               <p data-app-surface="caption" className="max-w-md text-sm text-text-secondary">{t(search.trim() ? "knowledgeView.noResults" : "knowledgeView.empty")}</p>
@@ -385,13 +426,13 @@ export function KnowledgeView() {
           ) : mode === "graph" ? (
             <div className="flex h-full min-h-0 flex-col">
               <div className="min-h-0 flex-1">
-                <KnowledgeGraph entries={filtered} selectedId={selectedId ?? null} onSelect={editing ? undefined : selectEntry} onShowList={() => setMode("list")} />
+                <KnowledgeGraph entries={entries} selectedId={selectedId ?? null} onSelect={editing ? undefined : selectEntry} onShowList={() => setMode("list")} />
               </div>
               <ul data-app-surface="caption" aria-label={t("knowledgeView.graphLegend")} className="flex shrink-0 flex-wrap gap-x-3 gap-y-1.5 px-4 py-2 text-xs text-text-secondary">
                 {presentKinds.map(kind => <li key={kind} className="flex items-center gap-1.5 whitespace-nowrap">
                   <span className={`size-2 rounded-full ${KIND_DOT[kind]}`} aria-hidden="true" />{t(`knowledgeView.kind.${kind}`)}
                 </li>)}
-                {filtered.some(entry => entry.tags.length > 0) && <li className="flex items-center gap-1.5 whitespace-nowrap">
+                {entries.some(entry => entry.tags.length > 0) && <li className="flex items-center gap-1.5 whitespace-nowrap">
                   <span className="size-2 rounded-full border border-slate-400" aria-hidden="true" />{t("knowledgeView.tagNode")}
                 </li>}
               </ul>
@@ -399,7 +440,7 @@ export function KnowledgeView() {
           ) : (
             <div className="h-full overflow-y-auto p-3">
               <div data-app-surface="copy" className="knowledge-list mx-auto max-w-5xl">
-                {filtered.map(entry => {
+                {entries.map(entry => {
                   const visual = visualFor(entry.kind);
                   const active = selectedId === entry.id;
                   return <Button key={entry.id} variant="ghost" disabled={editing} aria-current={active || undefined}
@@ -410,10 +451,11 @@ export function KnowledgeView() {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-text-base">{entry.title}</span>
-                      <span className="mt-0.5 block truncate text-xs font-normal text-text-secondary">{t(`knowledgeView.kind.${entry.kind}`, entry.kind)} · {entry.body}</span>
+                      <span className="mt-0.5 block truncate text-xs font-normal text-text-secondary">{t(`knowledgeView.kind.${entry.kind}`, entry.kind)} · {new Date(entry.updated_at).toLocaleDateString()}</span>
                     </span>
                   </Button>;
                 })}
+                {entries.length < total && <LoadMore disabled={loading} onClick={() => void loadPage(entries.length)} />}
               </div>
             </div>
           )}
@@ -487,11 +529,11 @@ export function KnowledgeView() {
       <Dialog open={showDrafts} onOpenChange={open => { if (!open) closeDrafts(); }}>
         <DialogContent aria-labelledby="knowledge-drafts-title">
           <DialogHeader className="shrink-0 items-center border-b border-border-theme">
-            <DialogTitle id="knowledge-drafts-title">{t("knowledgeView.draftsTitle", { count: drafts.length })}</DialogTitle>
+            <DialogTitle id="knowledge-drafts-title">{t("knowledgeView.draftsTitle", { count: draftCount })}</DialogTitle>
             <Button ref={draftsCloseRef} variant="ghost" size="icon" aria-label={t("knowledgeView.close")} onClick={closeDrafts}><X size={16} aria-hidden="true" /></Button>
           </DialogHeader>
           <div className="min-h-0 space-y-2 overflow-y-auto p-4">
-            {drafts.length === 0 ? <p className="py-6 text-center text-sm text-text-secondary">{t("knowledgeView.noDrafts")}</p> : drafts.map(entry => (
+            {draftLoading ? <p role="status">{t("knowledgeView.loading")}</p> : draftCount === 0 ? <p className="py-6 text-center text-sm text-text-secondary">{t("knowledgeView.noDrafts")}</p> : drafts.map(entry => (
               <article key={entry.id} className="rounded-lg border border-border-theme p-3">
                 <h3 className="break-words text-sm font-medium text-text-base [overflow-wrap:anywhere]">{entry.title}</h3>
                 <p className="my-2 whitespace-pre-wrap text-xs text-text-secondary [overflow-wrap:anywhere]">{entry.body}</p>

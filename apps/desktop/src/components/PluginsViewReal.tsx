@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useListBatch } from "./ui/ListBatch";
 import type { ReactNode } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -226,18 +227,27 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
     });
   }, [origin, plugins, query]);
 
+  const installedBatch = useListBatch(installed);
+  const ordered = useMemo(() => {
+    const rank = (category: string) => {
+      const index = categoryOrder.indexOf(category || "Developer Tools");
+      return index < 0 ? categoryOrder.length : index;
+    };
+    return [...filtered].sort((a, b) => rank(a.category ?? "") - rank(b.category ?? ""));
+  }, [filtered]);
+  const catalog = useListBatch(ordered, JSON.stringify([origin, query]));
   const grouped = useMemo(() => {
     const known = new Set(categoryOrder);
     const groups = categoryOrder.map((category) => ({
       category,
-      plugins: filtered.filter(
+      plugins: catalog.rows.filter(
         (plugin) => (plugin.category || "Developer Tools") === category,
       ),
     }));
-    const other = filtered.filter((plugin) => !known.has(plugin.category || ""));
+    const other = catalog.rows.filter((plugin) => !known.has(plugin.category || "Developer Tools"));
     if (other.length > 0) groups.push({ category: "Other", plugins: other });
     return groups.filter((group) => group.plugins.length > 0);
-  }, [filtered]);
+  }, [catalog.rows]);
 
   const applyPluginToggle = async (plugin: PluginSummary | Plugin, enabled: boolean) => {
     setBusyId(plugin.id);
@@ -526,7 +536,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
                 <EmptyState text="暂无已启用或已安装插件" />
               ) : (
                 <div className="plugin-list-grid grid grid-cols-1 gap-3">
-                  {installed.map((plugin) => (
+                  {installedBatch.rows.map((plugin) => (
                     <PluginRow
                       key={plugin.id}
                       plugin={plugin}
@@ -538,6 +548,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
                   ))}
                 </div>
               )}
+              {installedBatch.more}
             </section>
 
             {loading ? (
@@ -567,6 +578,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
                 </section>
               ))
             )}
+            {catalog.more}
 
           </div>
         </div>

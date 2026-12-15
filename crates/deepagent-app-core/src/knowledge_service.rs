@@ -25,6 +25,24 @@ use deepagent_models::chat::ResponseRequest;
 use deepagent_models::ModelClient;
 use serde::{Deserialize, Serialize};
 
+/// Metadata used by list and graph views. Bodies are retrieved separately by id.
+#[derive(Debug, Serialize)]
+pub struct KnowledgeSummary {
+    pub id: String,
+    pub title: String,
+    pub kind: String,
+    pub tags: Vec<String>,
+    pub updated_at: i64,
+}
+
+/// An ordered window of matching entries and counts for the toolbar.
+#[derive(Debug, Serialize)]
+pub struct KnowledgePage {
+    pub entries: Vec<KnowledgeSummary>,
+    pub total: usize,
+    pub draft_count: usize,
+}
+
 /// A serializable view of a knowledge entry for the UI.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KnowledgeDto {
@@ -572,6 +590,41 @@ impl KnowledgeService {
     /// List all entries as DTOs.
     pub fn list(&self) -> Vec<KnowledgeDto> {
         self.read(|base| base.list().iter().map(KnowledgeDto::from_entry).collect())
+    }
+
+    /// Filter before paging so matches in off-screen bodies remain searchable.
+    pub fn summaries(&self, query: &str, offset: usize, graph: bool) -> KnowledgePage {
+        let query = query.trim().to_lowercase();
+        self.read(|base| {
+            let mut total = 0;
+            let mut entries = Vec::new();
+            let limit = if graph { usize::MAX } else { 30 };
+            let matches = |value: &str| value.to_lowercase().contains(&query);
+            for entry in base.active_entries() {
+                if !query.is_empty()
+                    && !matches(&entry.title)
+                    && !entry.tags.iter().any(|tag| matches(tag))
+                    && !matches(&entry.body)
+                {
+                    continue;
+                }
+                total += 1;
+                if total > offset && entries.len() < limit {
+                    entries.push(KnowledgeSummary {
+                        id: format!("{}:{}", entry.scope.label(), entry.id),
+                        title: entry.title.clone(),
+                        kind: entry.kind.label().to_string(),
+                        tags: entry.tags.clone(),
+                        updated_at: entry.updated_at,
+                    });
+                }
+            }
+            KnowledgePage {
+                entries,
+                total,
+                draft_count: base.draft_count(),
+            }
+        })
     }
 
     /// Get one entry by composite id (`scope:slug`).
@@ -1366,6 +1419,30 @@ mod tests {
             tier: None,
             importance: None,
         }
+    }
+
+    #[test]
+    fn summaries_page_without_bodies_and_search_across_pages() {
+        let tmp = tempfile::tempdir().unwrap();
+        let svc = service(tmp.path());
+        for i in 0..31 {
+            let body = if i == 30 { "Needle" } else { "Example" };
+            svc.save(draft(&format!("Title {i:02}"), body, "note", "project"))
+                .unwrap();
+        }
+        let page = svc.summaries("", 0, false);
+        assert_eq!(page.total, 31);
+        assert_eq!(page.entries.len(), 30);
+        assert!(!serde_json::to_value(&page.entries[0])
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .contains_key("body"));
+        let last = svc.summaries("", 30, false);
+        assert_eq!(last.entries.len(), 1);
+        assert_eq!(svc.summaries("needle", 0, false).total, 1);
+        assert_eq!(svc.summaries("", 0, true).entries.len(), 31);
+        assert_eq!(svc.get(&last.entries[0].id).unwrap().body.trim(), "Needle");
     }
 
     #[test]

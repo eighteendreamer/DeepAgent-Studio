@@ -25,6 +25,9 @@ test("plugin detail uses one state switch and compact contribution tags", () => 
 });
 
 test("plugin list and detail preserve the configured workspace background", () => {
-  assert.match(source, /<div data-app-surface="workspace" className="h-full w-full overflow-hidden bg-transparent">/);
+  const classes = source.match(/<div data-app-surface="workspace" className="([^"]+)">/)?.[1].split(/\s+/);
+  for (const token of ["h-full", "w-full", "overflow-hidden", "bg-transparent"]) {
+    assert.ok(classes?.includes(token), token);
+  }
   assert.doesNotMatch(source, /<div className="h-full w-full overflow-hidden bg-white">/);
 });

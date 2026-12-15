@@ -2254,7 +2254,9 @@
     "usingBuiltinKey": "Using built-in key (500/day)",
     "usingUserKey": "Using custom key"
   },
+  "listMore": "Load more",
   "knowledgeView": {
+    "missingEntry": "This entry is no longer available. Refresh the list.",
     "title": "Knowledge Base",
     "subtitle1": "Accumulated experience saved as Markdown notes in ",
     "subtitle2": ", auto-injected into chat when relevant.",

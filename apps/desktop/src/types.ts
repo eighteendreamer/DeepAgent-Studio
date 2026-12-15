@@ -1564,6 +1564,14 @@ export interface KnowledgeEntry {
 }
 
 /** A knowledge search hit (mirrors deepagent-app-core::KnowledgeHitDto). */
+export type KnowledgeSummary = Pick<KnowledgeEntry, "id" | "title" | "kind" | "tags" | "updated_at">;
+
+export interface KnowledgePage {
+  entries: KnowledgeSummary[];
+  total: number;
+  draft_count: number;
+}
+
 export interface KnowledgeHit {
   id: string;
   title: string;

@@ -1937,6 +1937,24 @@ fn kb_list(state: State<'_, AppState>) -> Result<Vec<KnowledgeDto>, String> {
 }
 
 #[tauri::command]
+async fn kb_summaries(
+    state: State<'_, AppState>,
+    query: String,
+    offset: usize,
+    graph: bool,
+    rescan: bool,
+) -> Result<deepagent_app_core::knowledge_service::KnowledgePage, String> {
+    let knowledge = state.knowledge.clone();
+    run_blocking(move || {
+        if rescan {
+            knowledge.reload().map_err(|error| error.to_string())?;
+        }
+        Ok(knowledge.summaries(&query, offset, graph))
+    })
+    .await
+}
+
+#[tauri::command]
 fn kb_search(
     state: State<'_, AppState>,
     query: String,
@@ -9004,6 +9022,7 @@ pub fn run() {
             skill_market_install,
             skill_market_cancel,
             kb_list,
+            kb_summaries,
             kb_search,
             kb_get,
             kb_save,

@@ -19,7 +19,8 @@ import {
   getSkillInstallAiReviewEnabled,
 } from "../api";
 import { MarketSkillCard } from "./skills/MarketSkillCard";
-import { SkillInstallDialog } from "./skills/SkillInstallDialog";
+import { useListBatch } from "./ui/ListBatch";
+import { lazy, Suspense } from "react";
 import { SkillsMarketProviderConfig } from "./skills/SkillsMarketProviderConfig";
 import { Button } from "./shadcn/button";
 import { Input } from "./shadcn/input";
@@ -100,8 +101,8 @@ export function SkillsView() {
   const [providerConfigOpen, setProviderConfigOpen] = useState(false);
 
   useEffect(() => {
-    void getSkillInstallAiReviewEnabled().then(setAiReviewEnabled);
-  }, []);
+    if (marketTab === "market") void getSkillInstallAiReviewEnabled().then(setAiReviewEnabled);
+  }, [marketTab]);
 
   async function refresh(rescan = false) {
     setLoading(true);
@@ -372,6 +373,7 @@ export function SkillsView() {
           {/* Body */}
           {marketTab === "installed" ? (
             <InstalledBody
+              key={search}
               loading={loading}
               skills={skills}
               filtered={filteredInstalled}
@@ -399,11 +401,11 @@ export function SkillsView() {
 
         {/* Install dialog (controlled by `installSource`) — visible across tabs
             so a transient tab switch doesn't drop a pending scan / review. */}
-        <SkillInstallDialog
+        {installSource && <Suspense fallback={<span role="status">{t("skillsView.loading")}</span>}><SkillInstallDialog
           source={installSource}
           aiReviewEnabled={aiReviewEnabled}
           onClose={handleInstallDialogClose}
-        />
+        /></Suspense>}
       </div>
     </Sheet>
   );
@@ -412,6 +414,8 @@ export function SkillsView() {
 // =============================================================================
 // Installed tab body
 // =============================================================================
+
+const SkillInstallDialog = lazy(() => import("./skills/SkillInstallDialog").then(module => ({ default: module.SkillInstallDialog })));
 
 interface InstalledBodyProps {
   loading: boolean;
@@ -433,6 +437,7 @@ function InstalledBody({
   onUninstall,
 }: InstalledBodyProps) {
   const { t } = useTranslation();
+  const { rows, more } = useListBatch(filtered);
   return (
     <div className="w-full max-w-5xl mx-auto">
       <h2 className="text-base font-medium text-text-base mb-1">
@@ -450,7 +455,7 @@ function InstalledBody({
         </div>
       ) : (
         <div className={styles.installedGrid}>
-          {filtered.map((skill) => {
+          {rows.map((skill) => {
             const v = visualFor(skill);
             const Icon = v.icon;
             const active = selected?.id === skill.id;
@@ -505,6 +510,7 @@ function InstalledBody({
               </div>
             );
           })}
+          {more}
         </div>
       )}
     </div>

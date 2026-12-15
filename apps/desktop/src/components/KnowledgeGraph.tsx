@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useContext, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { KnowledgeEntry } from "../types";
+import type { KnowledgeSummary } from "../types";
 import { Button } from "./shadcn/button";
 import { SurfaceVisibility } from "./ui/SurfaceVisibility";
 import { ALL_KNOWLEDGE, indexKnowledge, projectKnowledge, type GraphScope, type KnowledgeNode } from "./knowledge-graph/knowledgeGraphData";
@@ -34,9 +34,9 @@ class GraphBoundary extends Component<{ onShowList: () => void; children: ReactN
 }
 
 interface Props {
-  entries: KnowledgeEntry[];
+  entries: KnowledgeSummary[];
   selectedId: string | null;
-  onSelect?: (entry: KnowledgeEntry) => void;
+  onSelect?: (entry: KnowledgeSummary) => void;
   onShowList: () => void;
 }
 

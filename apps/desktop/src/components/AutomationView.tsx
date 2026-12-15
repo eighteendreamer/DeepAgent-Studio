@@ -10,6 +10,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { useListBatch } from "./ui/ListBatch";
 import { useTranslation } from "react-i18next";
 import {
   createAutomationViaChat,
@@ -60,6 +61,7 @@ export function AutomationView() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
 
+  const { rows, more } = useListBatch(tasks ?? []);
   const refresh = useCallback(async () => {
     try {
       setTasks(await listScheduledTasks());
@@ -161,7 +163,7 @@ export function AutomationView() {
 
         {tasks && tasks.length > 0 ? (
           <ul className="flex w-full max-w-2xl flex-col gap-3">
-            {tasks.map((task) => (
+            {rows.map((task) => (
               <li key={task.id} data-app-surface="card" className="rounded-2xl px-4 py-3">
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0">
@@ -195,24 +197,25 @@ export function AutomationView() {
                 </div>
               </li>
             ))}
+            {more && <li>{more}</li>}
           </ul>
         ) : tasks && !loadError ? (
           <EmptyState busyId={busyId} onCreate={createTemplate} />
         ) : null}
       </div>
 
-      <TemplateDialog
+      {templatesOpen && <TemplateDialog
         open={templatesOpen}
         busyId={busyId}
         onClose={() => setTemplatesOpen(false)}
         onCreate={createTemplate}
-      />
-      <CustomDialog
+      />}
+      {customOpen && <CustomDialog
         open={customOpen}
         saving={busyId === "custom"}
         onClose={() => { if (busyId !== "custom") setCustomOpen(false); }}
         onCreate={(cron, prompt, recurring) => void create(cron, prompt, recurring, "custom")}
-      />
+      />}
       <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
