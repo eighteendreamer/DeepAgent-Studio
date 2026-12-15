@@ -21,6 +21,41 @@ function load(name, dependencies = {}) {
 const { layoutTimeline, timelineIndexAt, timelineReadingPosition, timelineWindow } = load("timelineLayout");
 const turns = count => Array.from({ length: count }, (_, index) => ({ key: `turn-${index}`, turn: { blocks: [] } }));
 
+test("streaming reprojects just the tail and invalidates it across history edits", () => {
+  const mapper = load("chatMessageMapper");
+  const group = load("groupTurns", { "./editedFiles": load("editedFiles") });
+  const sizes = [];
+  const project = load("timelineProjection", {
+    "./groupTurns": group,
+    "./chatMessageMapper": { chatMessagesToBlocks(messages, offset) {
+      sizes.push(messages.length);
+      return mapper.chatMessagesToBlocks(messages, offset);
+    } },
+  }).createTimelineProjection();
+  function check(messages) {
+    const actual = project(messages);
+    const expected = group.groupTurns(mapper.chatMessagesToBlocks(messages))
+      .map((turn, index) => ({ turn, key: group.stableTurnKey(turn, index) }));
+    assert.equal(JSON.stringify(actual), JSON.stringify(expected));
+    return actual;
+  }
+  const user = content => ({ role: "user", content });
+  const answer = content => ({ role: "assistant", content });
+  const history = Array.from({ length: 100 }, (_, i) => [user(String(i)), answer("done")]).flat();
+  const before = check(history);
+  const live = [...history, user("next"), answer("a")];
+  check(live);
+  live.forEach((_, index) => {
+    const frame = check([...live.slice(0, -1), answer("a".repeat(index + 1))]);
+    assert.equal(frame[0], before[0]);
+    assert.equal(sizes.at(-1), 2);
+  });
+  check([user("older"), answer("first"), ...live]);
+  check(history.slice(0, 20));
+  check([answer("no user")]);
+  check([]);
+});
+
 test("one prefix layout covers measured, estimated and resized turns without gaps or duplicate offsets", () => {
   const rows = turns(4);
   const sizes = new Map([["turn-0", 100], ["turn-2", 400]]);

@@ -1,4 +1,5 @@
-import { lazy, memo, type ComponentType } from "react";
+import type { ComponentType } from "react";
+import { deferredPage } from "../DeferredPage";
 import type { Project } from "../../types";
 
 const loaders = {
@@ -25,8 +26,6 @@ const loaders = {
 };
 
 export type SettingsCategory = keyof typeof loaders;
-type CategoryModule = Awaited<ReturnType<(typeof loaders)[SettingsCategory]>>;
-const pending = new Map<SettingsCategory, Promise<CategoryModule>>();
 
 export function settingsCategory(id: string): SettingsCategory {
   if (id === "worktree") return "git";
@@ -34,14 +33,8 @@ export function settingsCategory(id: string): SettingsCategory {
 }
 
 export function preloadSettingsCategory(id: string) {
-  const category = settingsCategory(id);
-  let request = pending.get(category);
-  if (!request) {
-    request = loaders[category]();
-    pending.set(category, request);
-    request.catch(() => pending.delete(category));
-  }
-  return request;
+  if (id === "plugin-settings-schema") return Promise.resolve();
+  return settingsCategories[settingsCategory(id)].preload();
 }
 
 export type SettingsCategoryProps = {
@@ -51,6 +44,7 @@ export type SettingsCategoryProps = {
   openSshCreateRequest?: number;
   onConnectSsh?: (id: string) => void;
 };
-export const settingsCategories: Record<string, ComponentType<SettingsCategoryProps>> = Object.fromEntries(Object.keys(loaders).map(id => [
-  id, memo(lazy<ComponentType<SettingsCategoryProps>>(() => preloadSettingsCategory(id))),
-]));
+type CategoryPage = ComponentType<SettingsCategoryProps & { categoryTitle?: string }> & { preload: () => Promise<unknown> };
+export const settingsCategories: Record<string, CategoryPage> = Object.fromEntries(
+  Object.entries(loaders).map(([id, load]) => [id, deferredPage<SettingsCategoryProps>(load, `settings.tabs.${id}`)]),
+);

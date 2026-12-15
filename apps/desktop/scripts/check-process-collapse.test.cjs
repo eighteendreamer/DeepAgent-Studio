@@ -31,6 +31,7 @@ function drawTurn(turn, processing = true, expanded = true, options = {}) {
     react: { memo: fn => fn, useMemo: fn => fn() },
     "../../pet/PetPreviewCard": { readPetPreview: () => undefined },
     "./deriveTurnSections": load(timeline + "deriveTurnSections.ts"),
+    "./editedFiles": load(timeline + "editedFiles.ts"),
     "./processDisclosure": { turnEpoch },
     "./ProcessDisclosureContext": {
       useTurnDisclosure: () => ({ snapshot: { open: expanded }, setOpen() {}, setDetail() {} }),

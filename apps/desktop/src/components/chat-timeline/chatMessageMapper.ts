@@ -212,9 +212,10 @@ function mapMessageToBlocks(message: ChatMessage, messageIndex: number): ChatBlo
   return blocks;
 }
 
-export function chatMessagesToBlocks(messages: ChatMessage[]): ChatBlock[] {
+export function chatMessagesToBlocks(messages: ChatMessage[], offset = 0): ChatBlock[] {
   const blocks: ChatBlock[] = [];
-  messages.forEach((message, messageIndex) => {
+  messages.forEach((message, index) => {
+    const messageIndex = offset + index;
     const cached = messageBlockCache.get(message);
     if (cached && (message.id || cached.messageIndex === messageIndex)) {
       blocks.push(...cached.blocks);

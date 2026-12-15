@@ -12,7 +12,6 @@ const hiddenSettingsOnly = process.argv.includes('--hidden-settings-only');
 const label = process.argv.find(arg => arg.startsWith('--label='))?.split('=')[1] || 'after';
 const output = path.resolve(__dirname, '../target/ui-responsiveness', label);
 fs.mkdirSync(output, { recursive: true });
-const categories = ['general', 'appearance', 'config', 'models', 'personalize', 'shortcuts', 'mcp', 'hooks', 'connections', 'git', 'env', 'worktree', 'browser', 'computer', 'project_map_debug', 'archive', 'about'];
 
 function summarize(rows) {
   const groups = {};
@@ -174,6 +173,8 @@ async function run(rate) {
     await page.locator('.app-navigation-bottom button[aria-label="设置"]').click();
     await page.locator('[data-menu-item="settings"]').click();
     await page.locator('[data-cat="models"]').waitFor();
+    const categories = await page.locator('[data-cat]').evaluateAll(items => items.map(item => item.dataset.cat));
+    assert.ok(categories.includes('general') && categories.includes('models'));
     for (const round of ['cold', 'warm']) {
       for (const category of navigationOnly ? [] : categories) {
         const selector = `[data-cat="${category}"]`;
@@ -239,7 +240,7 @@ async function run(rate) {
           await page.locator(selector).waitFor();
         }
         rows.push(await measure(page, `${round}:surface:${surface}`, selector,
-          `!!Array.from(document.querySelectorAll('[data-surface="${surface}"]')).find(el => !el.hidden && el.getClientRects().length && el.textContent.trim().length > 3)`));
+          `!!Array.from(document.querySelectorAll('[data-surface="${surface}"]')).find(el => !el.hidden && el.getClientRects().length && !el.querySelector('[data-page-pending]') && el.textContent.trim().length > 3)`));
         await page.waitForTimeout(400);
       }
       await page.locator('.app-navigation-bottom button[aria-label="设置"]').click();
@@ -271,8 +272,9 @@ async function run(rate) {
       assert.ok(providerRows.every(row => !row.requests.harness_models_list), 'warm provider switches must use cached rows');
       const warmSettings = rows.filter(row => row.name.startsWith('warm:settings:'));
       assert.ok(warmSettings.every(row => Object.keys(row.requests).every(key =>
-        row.name === 'warm:settings:archive' && key === 'listArchivedConversations')),
-        'warm settings must reuse their loaded state; archive revalidates on becoming visible');
+        (row.name === 'warm:settings:archive' && key === 'listArchivedConversations') ||
+        (row.name === 'warm:settings:usage' && key === 'getUsageStatistics'))),
+        'warm settings must reuse loaded state except archive and usage visibility refreshes');
       assert.ok(rows.filter(row => /warm:surface:(skills|knowledge|plugins|automation)/.test(row.name)).every(row => !Object.keys(row.requests).length), 'retained pages must not reload their data');
     }
   } catch (error) {

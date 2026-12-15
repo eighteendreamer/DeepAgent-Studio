@@ -29,6 +29,19 @@ test("root view failures expose a manual reload without automatically losing win
   } finally { global.window = before; }
 });
 
+test("a page can retry locally without reloading the workspace", () => {
+  const { ViewLoadBoundary } = loadTypeScript("../src/components/ViewLoadBoundary.tsx", {
+    "react-i18next": { useTranslation: () => ({ t: key => key }) },
+    "./shadcn/button": { Button: "Button" },
+  });
+  const boundary = new ViewLoadBoundary({ children: "ready", local: true });
+  boundary.state = { failed: true };
+  boundary.setState = next => { boundary.state = next; };
+  const fallback = boundary.render();
+  fallback.props.retry();
+  assert.equal(boundary.render(), "ready");
+});
+
 test("both lazy root views have the same recoverable loading boundary", () => {
   const main = fs.readFileSync(path.resolve(__dirname, "../src/main.tsx"), "utf8");
   assert.match(main, /<ViewLoadBoundary>[\s\S]*<Suspense[\s\S]*resolveRootView\(\)[\s\S]*<\/Suspense>[\s\S]*<\/ViewLoadBoundary>/);

@@ -2,7 +2,7 @@ import type { Turn } from "./timelineTypes";
 
 export const TURN_GAP_PX = 32;
 export const TIMELINE_JUMP_INSET_PX = 16;
-export const TIMELINE_OVERSCAN_PX = 900;
+export const TIMELINE_OVERSCAN_PX = 500;
 
 export type TimelineTurn = { turn: Turn; key: string };
 export type PositionedTurn = TimelineTurn & { index: number; top: number; height: number };

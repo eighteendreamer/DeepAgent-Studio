@@ -24,7 +24,7 @@ import {
   Sun,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { usePluginContributions } from "../hooks/usePluginContributions";
 import { useSlidingIndicator, SlidingPill } from "./ui/SlidingPill";
 import { preloadSettingsCategory } from "./settings/settingsCategories";
@@ -75,6 +75,9 @@ export function SettingsSidebar({ onBack, activeCategoryId, onSelectCategory }: 
   const { t } = useTranslation();
   const plugins = usePluginContributions();
   const pluginPages = pluginSettingsPages(plugins);
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const cancelPreload = () => window.clearTimeout(hoverTimer.current);
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
   const categories = [
     ...CATEGORIES,
     ...pluginPages.map(page => ({
@@ -123,7 +126,13 @@ export function SettingsSidebar({ onBack, activeCategoryId, onSelectCategory }: 
                 key={cat.id}
                 data-cat={cat.id}
                 aria-current={activeCategoryId === cat.id ? "page" : undefined}
-                onPointerEnter={() => { void preloadSettingsCategory(pluginPages.find(page => page.id === cat.id)?.category ?? cat.id).catch(() => {}); }}
+                onPointerEnter={() => {
+                  cancelPreload();
+                  hoverTimer.current = window.setTimeout(() => {
+                    void preloadSettingsCategory(pluginPages.find(page => page.id === cat.id)?.category ?? cat.id).catch(() => {});
+                  }, 150);
+                }}
+                onPointerLeave={cancelPreload}
                 onFocus={() => { void preloadSettingsCategory(pluginPages.find(page => page.id === cat.id)?.category ?? cat.id).catch(() => {}); }}
                 onClick={() => onSelectCategory(cat.id)}
                 className={`relative z-[1] w-full flex items-center px-2.5 py-1.5 rounded-md text-[13px] text-text-base ${

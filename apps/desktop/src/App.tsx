@@ -9,7 +9,7 @@ import {
   type ConversationModePreview,
 } from "./components/conversationModePreview";
 import { summarizeWebSearch } from "./components/chat-timeline/webSearchSummary";
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { SurfaceVisibility } from "./components/ui/SurfaceVisibility";
 import { useAppKeyboardShortcuts } from "./keyboardShortcuts";
 import { SettingsView } from "./components/SettingsView";
@@ -99,6 +99,7 @@ import { AppContextMenu } from "./components/AppContextMenu";
 import { TrustDialog } from "./components/TrustDialog";
 import { Sidebar } from "./components/Sidebar";
 import { AppNavigationRail } from "./components/AppNavigationRail";
+import { deferredPage, PagePlaceholder } from "./components/DeferredPage";
 import { changeSidebarPreferences, loadSidebarPreferences, useSidebarPreferences } from "./components/sidebarPreferences";
 import { SidebarSectionDialog } from "./components/SidebarSectionDialog";
 import { sessionDeepLink, sessionWorkingDirectory, openSessionTarget } from "./api";
@@ -132,23 +133,18 @@ import { usePluginContributions } from "./hooks/usePluginContributions";
 const StartView = lazy(() =>
   import("./components/StartView").then((module) => ({ default: module.StartView })),
 );
-const auxiliaryViewLoaders = {
-  skills: () => import("./components/SkillsView").then(module => ({ default: module.SkillsView })),
-  knowledge: () => import("./components/KnowledgeView").then(module => ({ default: module.KnowledgeView })),
-  plugins: () => import("./components/PluginsView").then(module => ({ default: module.PluginsView })),
-  automation: () => import("./components/AutomationView").then(module => ({ default: module.AutomationView })),
+const SkillsView = deferredPage<object>(() => import("./components/SkillsView").then(module => ({ default: module.SkillsView })), "sidebar.skills");
+const KnowledgeView = deferredPage<object>(() => import("./components/KnowledgeView").then(module => ({ default: module.KnowledgeView })), "sidebar.knowledge");
+const PluginsView = deferredPage<NonNullable<React.ComponentProps<typeof import("./components/PluginsView").PluginsView>>>(() => import("./components/PluginsView").then(module => ({ default: module.PluginsView })), "sidebar.plugins");
+const AutomationView = deferredPage<object>(() => import("./components/AutomationView").then(module => ({ default: module.AutomationView })), "sidebar.automation");
+const remoteSidebarLoader = () => import("./components/remote/RemoteSidebar").then(module => ({ default: module.RemoteSidebar }));
+const remoteViewLoader = () => import("./components/remote/RemoteView").then(module => ({ default: module.RemoteView }));
+const auxiliaryViewLoaders: Record<string, () => Promise<unknown>> = {
+  skills: SkillsView.preload, knowledge: KnowledgeView.preload,
+  plugins: PluginsView.preload, automation: AutomationView.preload,
 };
-const remoteSidebarLoader = () =>
-  import("./components/remote/RemoteSidebar").then(module => ({ default: module.RemoteSidebar }));
-const remoteViewLoader = () =>
-  import("./components/remote/RemoteView").then(module => ({ default: module.RemoteView }));
-const SkillsView = memo(lazy(auxiliaryViewLoaders.skills));
-const KnowledgeView = memo(lazy(auxiliaryViewLoaders.knowledge));
-const PluginsView = memo(lazy(auxiliaryViewLoaders.plugins));
-const AutomationView = memo(lazy(auxiliaryViewLoaders.automation));
 function preloadSurface(id: string) {
-  const loader = auxiliaryViewLoaders[id as keyof typeof auxiliaryViewLoaders];
-  if (loader) void loader().catch(() => {});
+  void auxiliaryViewLoaders[id]?.().catch(() => {});
   if (id === "remote") {
     void remoteSidebarLoader().catch(() => {});
     void remoteViewLoader().catch(() => {});
@@ -167,6 +163,12 @@ type View = "start" | "chat" | "skills" | "knowledge" | "plugins" | "automation"
 
 const LEFT_SIDEBAR_OPEN_KEY = "deepagent:left-sidebar-open";
 const STREAM_RENDER_INTERVAL_MS = 33;
+
+function HistoryFrame({ immediate, title, children }: { immediate: boolean; title: string; children: ReactNode }) {
+  // Defer only the initial mount. Later events and edits always use current props.
+  const ready = useDeferredValue(true, false);
+  return immediate || ready ? children : <PagePlaceholder title={title} />;
+}
 
 function runUiTransition(update: () => void) {
   // Navigation state must not wait for a document snapshot or transition animation.
@@ -1861,8 +1863,8 @@ export function App() {
       let renderTimer: number | null = null;
       let pendingRenderKey: string | null = null;
       const isTranscriptVisible = (key: string) =>
-        activeIdRef.current === key ||
-        activePendingRunKeyRef.current === key;
+        activePendingRunKeyRef.current === key ||
+        (visibleSessionIdRef.current === key && activeIdRef.current === key);
       const flushTranscriptRender = () => {
         if (renderTimer !== null) {
           window.clearTimeout(renderTimer);
@@ -3166,7 +3168,7 @@ export function App() {
           className="app-main-surface relative flex flex-1 overflow-hidden"
         >
           <MessageSendMotionContext.Provider value={messageSendMotion}>
-          <Suspense fallback={view === "remote" ? <RemoteEmptyState /> : null}>
+          <Suspense fallback={view === "remote" ? <RemoteEmptyState /> : <PagePlaceholder title={t(`sidebar.${view}`, { defaultValue: t("sidebar.home") })} />}>
             {view === "start" && (
               <div key={viewFrameKey} data-surface="start" className="view-frame">
                 <StartView 
@@ -3184,6 +3186,8 @@ export function App() {
             )}
             {view === "chat" && (
               <div key={viewFrameKey} data-surface="chat" className="view-frame">
+                <HistoryFrame title={headerTitle ?? t("sidebar.newChat")}
+                  immediate={!chatSessionId || activeChatBusy || !!approvals.length || !!activeQuestions.length || modePreview?.plan?.phase === "review"}>
                 <ProcessStoreContext.Provider value={processDisclosureStore}>
                 <ChatView
                   sessionId={chatSessionId}
@@ -3238,6 +3242,7 @@ export function App() {
                   contextUsage={activeContextUsage}
                 />
                 </ProcessStoreContext.Provider>
+                </HistoryFrame>
               </div>
             )}
             {(view === "skills" || visitedViews.includes("skills")) && (

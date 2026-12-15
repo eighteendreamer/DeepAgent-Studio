@@ -137,6 +137,14 @@ export const ConversationRail = memo(function ConversationRail({ turns, readingP
     schedulePaint();
   };
 
+  const ticks = useMemo(() => turns.slice(start, end).map((item, offset) => {
+    const index = start + offset;
+    return <RailTick key={item.key} itemKey={item.key} index={index}
+      prompt={snippet(item.turn.user?.text ?? t("conversationRail.automatic"), 200) || t("conversationRail.attachment")}
+      active={index === activeIndex} tabStop={index === Math.max(start, Math.min(end - 1, focusedIndex))} handle={handle}
+      lines={lines.current} onJump={onJump} />;
+  }), [turns, start, end, activeIndex, focusedIndex, handle, onJump, t]);
+
   return <HoverCard handle={handle} onOpenChange={(open, details) => {
     if (open && details.reason === "trigger-press") details.cancel();
   }}>
@@ -153,13 +161,7 @@ export const ConversationRail = memo(function ConversationRail({ turns, readingP
             onPointerLeave={() => { pointerInside.current = false; resetGradient(); }}>
             <div className="relative w-full" style={{ height: trackHeight + 2 * edgeInset }}>
               <div className="absolute inset-x-0" style={{ top: edgeInset, height: trackHeight }}>
-                {turns.slice(start, end).map((item, offset) => {
-                  const index = start + offset;
-                  return <RailTick key={item.key} itemKey={item.key} index={index}
-                    prompt={snippet(item.turn.user?.text ?? t("conversationRail.automatic"), 200) || t("conversationRail.attachment")}
-                    active={index === activeIndex} tabStop={index === Math.max(start, Math.min(end - 1, focusedIndex))} handle={handle}
-                    lines={lines.current} onJump={onJump} />;
-                })}
+                {ticks}
               </div>
             </div>
           </div>

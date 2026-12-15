@@ -9,8 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { ChatMessage, ComposerMention, ComposerSkillSelection, WorkspaceChangeTurn } from "../../types";
-import { chatMessagesToBlocks } from "./chatMessageMapper";
-import { groupTurns, stableTurnKey } from "./groupTurns";
+import { createTimelineProjection } from "./timelineProjection";
 import { MessageTurn } from "./MessageTurn";
 import { ConversationRail } from "./ConversationRail";
 import { ProcessStoreContext } from "./ProcessDisclosureContext";
@@ -20,7 +19,7 @@ import type { Turn } from "./timelineTypes";
 import { TIMELINE_JUMP_INSET_PX, layoutTimeline, timelineReadingPosition, timelineWindow, type TimelineTurn } from "./timelineLayout";
 import type { NavigateTimeline } from "./useTimelineScroll";
 
-const VIRTUALIZE_TURN_THRESHOLD = 48;
+const VIRTUALIZE_TURN_THRESHOLD = 16;
 
 export type SubagentSourceTarget = { parentRunId: string; id: string };
 
@@ -53,11 +52,8 @@ export function ChatTimeline({
   sourceTarget?: SubagentSourceTarget;
   preserveAnchor?: boolean;
 }) {
-  const turns = useMemo(() => groupTurns(chatMessagesToBlocks(messages)), [messages]);
-  const timelineTurns = useMemo<TimelineTurn[]>(
-    () => turns.map((turn, index) => ({ turn, key: stableTurnKey(turn, index) })),
-    [turns],
-  );
+  const [project] = useState(createTimelineProjection);
+  const timelineTurns = useMemo(() => project(messages), [project, messages]);
 
   return (
     <MeasuredChatTimeline
@@ -258,8 +254,11 @@ function MeasuredChatTimeline({
   }, [layout, navigateTo, updateViewport]);
 
   const visibleItems = useMemo(() => {
-    return virtualized ? timelineWindow(layout.items, viewport.top, viewport.height) : layout.items;
-  }, [layout.items, viewport.height, viewport.top, virtualized]);
+    if (!virtualized) return layout.items;
+    // A newly opened conversation follows the tail before its scroller attaches.
+    const top = viewport.scrollRange > 0 ? viewport.top : Math.max(0, layout.totalHeight - viewport.height);
+    return timelineWindow(layout.items, top, viewport.height);
+  }, [layout, viewport.height, viewport.top, viewport.scrollRange, virtualized]);
   const readingPosition = timelineReadingPosition(layout.items, viewport.top + viewport.contentTop, viewport.scrollRange, viewport.contentTop);
 
   return (
