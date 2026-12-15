@@ -792,7 +792,8 @@ impl AppService {
                 EventPayload::MessageAppended { message } => match message.role {
                     Role::User => {
                         let text = message.content.trim().to_string();
-                        if text.is_empty() {
+                        let attachments = conversation_attachments(message, session_id);
+                        if text.is_empty() && attachments.is_empty() {
                             continue;
                         }
                         // A new user turn ends the previous assistant turn's
@@ -801,7 +802,6 @@ impl AppService {
                         seen_reasoning_items.clear();
                         seen_assistant_texts.clear();
                         native_reasoning_since_tool.clear();
-                        let attachments = parse_conversation_attachments(&text, session_id);
                         turns.push((
                             messages.len(),
                             ConversationTurnDto {
@@ -1548,6 +1548,43 @@ fn hydrate_file_change_receipts(
             }
         }
     }
+}
+
+fn conversation_attachments(
+    message: &deepagent_core::message::Message,
+    session_id: &str,
+) -> Vec<AttachmentDto> {
+    // Images travel separately from the prompt. Replay references only, without
+    // reading files or putting the image bytes into the history window.
+    let mut attachments = parse_conversation_attachments(&message.content, session_id);
+    for image in message.attachments.iter().filter(|a| a.kind == "image") {
+        let Some(path) = image.path.as_deref().filter(|p| !p.trim().is_empty()) else {
+            continue;
+        };
+        if attachments.iter().any(|a| {
+            a.kind == "image" && (a.id == image.id || a.original_path.as_deref() == Some(path))
+        }) {
+            continue;
+        }
+        let (dir, name) = path.rsplit_once(['/', '\\']).unwrap_or(("", path));
+        attachments.push(AttachmentDto {
+            id: image.id.clone(),
+            session_id: Some(session_id.into()),
+            kind: image.kind.clone(),
+            name: name.into(),
+            mime: image.media_type.clone().unwrap_or_else(|| "image/*".into()),
+            size_bytes: 0,
+            source: "paste".into(),
+            storage_dir: dir.into(),
+            original_path: Some(path.into()),
+            extracted_text: None,
+            preview: None,
+            sha256: image.sha256.clone(),
+            status: "ready".into(),
+            message: None,
+        });
+    }
+    attachments
 }
 
 fn parse_conversation_attachments(content: &str, session_id: &str) -> Vec<AttachmentDto> {
@@ -2930,6 +2967,52 @@ mod tests {
             matches!(&parts[..], [ConversationPartDto::Text { text }] if text == "final only"),
             "parts: {parts:?}"
         );
+    }
+
+    #[test]
+    fn session_conversation_restores_structured_screenshots() {
+        use deepagent_core::message::{Message, MessageAttachment};
+
+        let db = Database::open_in_memory().unwrap();
+        let clock = FixedClock::new(1_000);
+        let mut session = Session::create(&db, &clock, Some("screenshots")).unwrap();
+        let sid = session.id().to_string();
+        for (id, text) in [("crop", "check this"), ("only", "")] {
+            let image = MessageAttachment {
+                id: id.into(),
+                kind: "image".into(),
+                media_type: Some("image/png".into()),
+                path: Some(format!("attachments/{id}/annotation.png")),
+                sha256: Some("ab".repeat(32)),
+            };
+            session
+                .append(deepagent_core::event::EventPayload::MessageAppended {
+                    message: Message::user(text).with_attachments(vec![image]),
+                })
+                .unwrap();
+        }
+        drop(session);
+        let svc = AppService::new(db);
+        for messages in [
+            svc.session_conversation(&sid).unwrap(),
+            svc.session_history_page(&sid, None).unwrap().conversation,
+        ] {
+            let mut users = messages.iter().filter(|m| m.role == "user");
+            for id in ["crop", "only"] {
+                let user = users.next().expect("missing screenshot message");
+                assert_eq!(user.attachments.len(), 1);
+                let image = &user.attachments[0];
+                assert_eq!(image.id, id);
+                assert_eq!(image.kind, "image");
+                assert_eq!(image.mime, "image/png");
+                assert_eq!(image.name, "annotation.png");
+                assert_eq!(
+                    image.original_path,
+                    Some(format!("attachments/{id}/annotation.png"))
+                );
+                assert_eq!(image.sha256, Some("ab".repeat(32)));
+            }
+        }
     }
 
     #[test]

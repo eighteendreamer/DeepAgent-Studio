@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>自动化 · DeepAgent Studio 交互稿</title>
+<style>
+:root {
+  color-scheme:light dark;
+  --shell:light-dark(#f7f9fa,#1b1c1e);
+  --surface:light-dark(#fff,#222326);
+  --text:light-dark(#191c20,#f3f4f5);
+  --muted:light-dark(#666c71,#bbbfc4);
+  --quiet:light-dark(#83898e,#a6aab1);
+  --line:light-dark(#e7e9eb,#3b3c40);
+  --hover:light-dark(#1018200b,#ffffff0e);
+  --active:light-dark(#10182011,#ffffff17);
+  font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;
+  color:var(--text);
+  background:var(--shell);
+}
+* {box-sizing:border-box}
+[hidden] {display:none!important}
+body {margin:0;height:100dvh;display:grid;grid-template:36px minmax(0,1fr)/52px clamp(246px,20vw,304px) minmax(0,1fr)}
+button,select,input,textarea {font:inherit;color:inherit;background:transparent;border:0}
+button,select,summary,input[type=checkbox] {cursor:pointer}
+button,.row,header,nav,summary,footer,.bar {display:flex;align-items:center;gap:8px}
+button {padding:0 8px;height:32px;border-radius:8px;justify-content:center;flex:none}
+button:hover:not(:disabled),summary:hover,select:hover {background-color:var(--hover)}
+button:disabled {cursor:default;opacity:.38}
+:focus-visible {outline:2px solid var(--quiet);outline-offset:1px}
+svg {width:17px;height:17px;flex:none;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+header {grid-column:1/-1;color:var(--muted);padding:0 12px;gap:14px}
+header svg {width:15px}
+header button {width:28px}
+.space {flex:1}
+nav {flex-direction:column;border-right:1px solid var(--line);margin:8px 0;color:var(--muted);gap:10px;overflow:auto}
+nav svg {width:19px;height:19px}
+nav span,nav button {width:36px;height:36px;display:grid;place-items:center;border-radius:10px}
+.active,[aria-pressed=true] {color:var(--text);background:var(--active)}
+aside {position:relative;min-width:0;padding:6px 10px;display:flex;flex-direction:column;gap:6px}
+.bar {gap:2px}
+.bar button {width:32px;color:var(--muted)}
+h1 {font-size:18px;margin:0 6px;flex:1}
+#add {justify-content:start;height:35px;color:var(--muted)}
+#filterMenu {position:absolute;right:40px;top:40px;padding:5px;width:148px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 24px #0001;z-index:2}
+#filterMenu button {width:100%;justify-content:space-between}
+#filterMenu button:not(.chosen) svg {visibility:hidden}
+#query {width:100%;border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:6px 10px}
+#list {overflow:auto;scrollbar-width:thin}
+#list p {margin:5px 6px;color:var(--quiet);font-size:13px}
+.task {height:auto;text-align:left;width:100%;padding:9px;display:grid;gap:3px;grid-template-columns:minmax(0,1fr) auto;justify-items:start;margin-bottom:2px}
+.task span {width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task small {color:var(--muted);grid-row:2}
+.task svg {grid-row:1/3;grid-column:2;color:var(--quiet);width:14px}
+main {grid-column:3;position:relative;background:var(--surface);border:1px solid var(--line);border-right:0;border-radius:12px 0 0 12px;overflow:auto;display:flex;padding:24px}
+#empty {margin:auto;text-align:center;padding-top:24px}
+#empty svg {width:42px;height:42px;color:var(--quiet)}
+h2 {font-size:18px;font-weight:500;margin:10px 0 3px}
+#empty p {color:var(--quiet);margin:0 0 42px}
+.pill {height:36px;border-radius:999px;padding:0 17px;background:var(--hover);font-weight:600;font-size:13px}
+.primary {background:var(--text);color:var(--surface)}
+.primary:hover:not(:disabled) {background:var(--text);opacity:.85}
+#empty button {margin:auto}
+#detail {width:min(100%,640px);margin:9vh auto auto;overflow-wrap:anywhere}
+#detail h2 {font-size:22px;font-weight:600;margin:18px 0}
+#detail p {white-space:pre-wrap;margin-bottom:32px}
+#detail .row {border-top:1px solid var(--line)}
+.row {min-height:48px;justify-content:space-between}
+.row span {color:var(--muted);text-align:right}
+dialog {margin:10dvh auto auto;width:min(680px,94vw);padding:0;max-height:86dvh;border:1px solid var(--line);background:var(--surface);color:inherit;border-radius:24px;box-shadow:0 18px 34px -8px #0002,0 4px 8px #0001}
+dialog::backdrop {background:#16191c10;backdrop-filter:blur(2px)}
+form {display:flex;flex-direction:column;max-height:85dvh}
+form .bar {padding:16px 16px 16px 20px}
+h3 {font-size:16px;margin:0;flex:1}
+.scroll {padding:2px 26px 2px 20px;overflow:auto;scrollbar-width:thin}
+textarea,.box {display:block;width:100%;border-radius:16px;border:1px solid var(--line)}
+textarea {resize:none;padding:16px;height:122px;margin-bottom:16px;outline:none!important}
+textarea:focus,.box:focus-within {border-color:color-mix(in srgb,var(--quiet) 42%,var(--line))}
+.box {padding:0 16px}
+.box .row {padding:0 4px}
+.row + .row {border-top:1px solid var(--line)}
+summary {color:var(--muted);width:max-content;padding:5px 8px;margin:10px 0;border-radius:8px;list-style:none}
+summary svg,.select svg {width:14px;height:14px}
+details[open] summary svg {transform:rotate(180deg)}
+details .box + .box {margin-top:12px}
+.select {position:relative;display:flex;align-items:center;justify-content:end;max-width:70%;min-width:0;color:var(--muted)}
+.select svg {position:absolute;right:3px;pointer-events:none}
+select {appearance:none;text-align:right;padding:5px 25px 5px 6px;border-radius:7px;max-width:100%;text-overflow:ellipsis}
+option,optgroup {background:var(--surface);color:var(--text)}
+input[type=checkbox] {appearance:none;width:32px;height:20px;border-radius:20px;background:var(--line);padding:2px;margin:0;flex:none}
+input[type=checkbox]:checked {background:var(--text)}
+input[type=checkbox]::after {content:"";display:block;width:16px;height:16px;border-radius:50%;background:var(--surface);box-shadow:0 1px 3px #0002;transition:transform .15s}
+input:checked::after {transform:translateX(12px)}
+footer {justify-content:end;padding:16px 20px 20px;gap:12px}
+#notice {font-size:13px;color:var(--muted);margin:10px 4px 0}
+body.closed {grid-template-columns:52px 0 minmax(0,1fr)}
+body.closed aside {display:none}
+@media(max-height:800px) {dialog {margin-top:4dvh;max-height:92dvh}form {max-height:91dvh}}
+@media(max-height:750px) {
+  textarea {height:92px}
+  details .box + .box {margin-top:8px}
+}
+@media(max-width:700px) {
+  body,body.closed {grid-template-columns:0 0 minmax(0,1fr)}
+  nav {display:none}
+  aside {position:fixed;inset:36px auto 0 0;background:var(--shell);z-index:1;width:min(284px,90vw);box-shadow:6px 12px 28px #0002}
+  main {border-radius:0}
+  .scroll {padding:2px 14px}
+  .box {padding:0 10px}
+  .select {max-width:75%}
+  #detail {margin-top:10px}
+}
+</style>
+</head>
+<body>
+<!-- lucide-react
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+
+
+MIT License (MIT) (Feather icons)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE. -->
+<svg style="display:none" aria-hidden="true">
+<symbol id=PanelLeft viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M9 3v18"></path></symbol>
+<symbol id=ArrowLeft viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></symbol>
+<symbol id=ArrowRight viewBox="0 0 24 24"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></symbol>
+<symbol id=Star viewBox="0 0 24 24"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"></path></symbol>
+<symbol id=Minus viewBox="0 0 24 24"><path d="M5 12h14"></path></symbol>
+<symbol id=Square viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"></rect></symbol>
+<symbol id=X viewBox="0 0 24 24"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></symbol>
+<symbol id=House viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></symbol>
+<symbol id=SquarePen viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"></path></symbol>
+<symbol id=Search viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></symbol>
+<symbol id=Layers viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"></path><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"></path><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"></path></symbol>
+<symbol id=Book viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"></path></symbol>
+<symbol id=CalendarCheck viewBox="0 0 24 24"><path d="M8 2v3"></path><path d="M16 2v3"></path><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M3 9h18"></path><path d="m9 15 2 2 4-4"></path></symbol>
+<symbol id=Ellipsis viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></symbol>
+<symbol id=Settings viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"></path><circle cx="12" cy="12" r="3"></circle></symbol>
+<symbol id=ListFilter viewBox="0 0 24 24"><path d="M2 5h20"></path><path d="M6 12h12"></path><path d="M9 19h6"></path></symbol>
+<symbol id=Plus viewBox="0 0 24 24"><path d="M5 12h14"></path><path d="M12 5v14"></path></symbol>
+<symbol id=ChevronDown viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"></path></symbol>
+<symbol id=Check viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"></path></symbol>
+<symbol id=Pause viewBox="0 0 24 24"><rect x="14" y="3" width="5" height="18" rx="1"></rect><rect x="5" y="3" width="5" height="18" rx="1"></rect></symbol>
+<symbol id=Play viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"></path></symbol>
+<symbol id=Pencil viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></symbol>
+<symbol id=Clock3 viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6h4"></path></symbol>
+<symbol id=SearchX viewBox="0 0 24 24"><path d="m13.5 8.5-5 5"></path><path d="m8.5 8.5 5 5"></path><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></symbol>
+</svg>
+<header>
+  <button id="toggle" title="切换侧栏"><svg aria-hidden="true"><use href="#PanelLeft"/></svg></button>
+  <svg aria-hidden="true"><use href="#ArrowLeft"/></svg><svg aria-hidden="true"><use href="#ArrowRight"/></svg><span>DeepAgent Studio</span><span class="space"></span>
+  <svg aria-hidden="true"><use href="#Minus"/></svg><svg aria-hidden="true"><use href="#Square"/></svg><svg aria-hidden="true"><use href="#X"/></svg>
+</header>
+<nav aria-label="功能导航">
+  <span><svg aria-hidden="true"><use href="#House"/></svg></span>
+  <span><svg aria-hidden="true"><use href="#SquarePen"/></svg></span>
+  <span><svg aria-hidden="true"><use href="#Search"/></svg></span>
+  <span><svg aria-hidden="true"><use href="#Layers"/></svg></span>
+  <span><svg aria-hidden="true"><use href="#Book"/></svg></span>
+  <button id="overview" class="active" title="自动化"><svg aria-hidden="true"><use href="#CalendarCheck"/></svg></button>
+  <span><svg aria-hidden="true"><use href="#Ellipsis"/></svg></span><div class="space"></div><span><svg aria-hidden="true"><use href="#Settings"/></svg></span>
+</nav>
+<aside>
+  <div class="bar">
+    <h1>自动化</h1>
+    <button id="filter" title="筛选任务" aria-expanded="false"><svg aria-hidden="true"><use href="#ListFilter"/></svg></button>
+    <button id="search" title="搜索任务" aria-expanded="false"><svg aria-hidden="true"><use href="#Search"/></svg></button>
+  </div>
+  <div id="filterMenu" hidden>
+    <button>全部任务<svg aria-hidden="true"><use href="#Check"/></svg></button>
+    <button>已启用<svg aria-hidden="true"><use href="#Check"/></svg></button>
+    <button>已暂停<svg aria-hidden="true"><use href="#Check"/></svg></button>
+  </div>
+  <input id="query" hidden type="search" placeholder="搜索任务" aria-label="搜索任务">
+  <button id="add"><svg aria-hidden="true"><use href="#Plus"/></svg>新建任务</button>
+  <div id="list"></div>
+</aside>
+<main>
+  <section id="empty">
+    <svg aria-hidden="true"><use href="#CalendarCheck"/></svg>
+    <h2>安排任务</h2>
+    <p>让 DeepAgent 按计划处理重复工作，并在有重要更新时通知你。</p>
+    <button class="pill primary" id="create">新建任务</button>
+  </section>
+  <section id="detail" hidden>
+    <div class="bar">
+      <svg aria-hidden="true"><use href="#CalendarCheck"/></svg><span id="state"></span><div class="space"></div>
+      <button id="pause"></button>
+      <button id="edit" class="pill primary"><svg aria-hidden="true"><use href="#Pencil"/></svg>编辑任务</button>
+    </div>
+    <h2 id="taskTitle"></h2>
+    <p id="description"></p>
+    <div id="properties"></div>
+  </section>
+</main>
+<dialog id="editor" aria-labelledby="editorTitle">
+  <form>
+    <div class="bar"><h3 id="editorTitle">设置定时任务</h3>
+      <button type="button" id="close" title="关闭"><svg aria-hidden="true"><use href="#X"/></svg></button>
+    </div>
+    <div class="scroll">
+      <textarea autofocus required placeholder="说明..." aria-label="任务说明" id="prompt"></textarea>
+      <div class="box">
+        <label class="row">重复<span class="select"><select id="repeat"><option>每天</option><option>工作日</option><option>每周一</option><option>每周二</option><option>每周三</option><option>每周四</option><option>每周五</option><option>每周六</option><option>每周日</option><option>每月 1 日</option></select><svg aria-hidden="true"><use href="#ChevronDown"/></svg></span></label>
+        <label class="row">时间<span class="select"><select id="time"></select><svg aria-hidden="true"><use href="#ChevronDown"/></svg></span></label>
+      </div>
+      <details>
+        <summary>高级<svg aria-hidden="true"><use href="#ChevronDown"/></svg></summary>
+        <div class="box"><label class="row">通知<span class="select"><select id="notify"><option>重要更新</option><option>每次运行后</option><option>不通知</option></select><svg aria-hidden="true"><use href="#ChevronDown"/></svg></span></label></div>
+        <div class="box"><label class="row">每次运行时都开启新聊天<input type="checkbox" role="switch" id="fresh"></label></div>
+        <div class="box"><label class="row">模型<span class="select"><select id="model"></select><svg aria-hidden="true"><use href="#ChevronDown"/></svg></span></label></div>
+        <div class="box"><label class="row">强度<span class="select"><select id="effort"></select><svg aria-hidden="true"><use href="#ChevronDown"/></svg></span></label></div>
+      </details>
+      <p id="notice" role="status" hidden></p>
+    </div>
+    <footer>
+      <button class="pill" type="button" id="cancel">取消</button>
+      <button class="pill primary" id="save" disabled>创建</button>
+    </footer>
+  </form>
+</dialog>
+<script>
+const $ = id => document.getElementById(id)
+const editor = $('editor')
+const tasks = []
+const narrow = matchMedia('(max-width:700px)')
+const examples = [
+  {providerId:'deepseek',providerChannel:'DeepSeek',modelName:'deepseek-reasoner',displayName:'DeepSeek Reasoner',thinkingLevels:['high','max'],defaultReasoningEffort:'high'},
+  {providerId:'deepseek',providerChannel:'DeepSeek',modelName:'deepseek-chat',displayName:'DeepSeek Chat',thinkingLevels:[]},
+  {providerId:'openai',providerChannel:'OpenAI',modelName:'gpt-5',displayName:'GPT-5',thinkingLevels:['low','medium','high'],defaultReasoningEffort:'medium'}
+]
+const labels = {off:'关闭',minimal:'最低',low:'低',medium:'中',high:'高',xhigh:'很高',max:'最高'}
+const keyOf = m => JSON.stringify([m.providerId,m.modelName])
+let active = null, editing = null, filter = 0, models = [], request = 0
+function visibleSidebar(show) {
+  document.body.classList.toggle('closed',!show)
+  $('toggle').setAttribute('aria-expanded',String(show))
+}
+visibleSidebar(!narrow.matches)
+narrow.onchange = () => visibleSidebar(!narrow.matches)
+$('toggle').onclick = () => visibleSidebar(document.body.classList.contains('closed'))
+$('overview').onclick = () => visibleSidebar(true)
+function filterMenu(show) {
+  $('filterMenu').hidden = !show
+  $('filter').setAttribute('aria-expanded',String(show))
+}
+$('filter').onclick = () => filterMenu($('filterMenu').hidden)
+document.addEventListener('click',e => {
+  if (!e.target.closest('#filter,#filterMenu')) filterMenu(false)
+  if (narrow.matches && e.target.closest('main')) visibleSidebar(false)
+})
+document.addEventListener('keydown',e => {
+  if (e.key !== 'Escape' || editor.open) return
+  if (!$('filterMenu').hidden) filterMenu(false)
+  else if (!$('query').hidden) $('search').click()
+})
+Array.from($('filterMenu').children).forEach((button,index) => {
+  button.onclick = () => {filter = index; filterMenu(false); render()}
+})
+$('search').onclick = () => {
+  const q = $('query')
+  q.hidden = !q.hidden
+  $('search').setAttribute('aria-expanded',String(!q.hidden))
+  if (q.hidden) {q.value = ''; render()} else q.focus()
+}
+$('query').oninput = render
+function node(tag,text,cls) {
+  const el = document.createElement(tag)
+  if (cls) el.className = cls
+  if (text) el.textContent = text
+  return el
+}
+function render() {
+  const q = $('query').value.trim().toLowerCase()
+  const list = $('list')
+  list.replaceChildren()
+  $('filter').setAttribute('aria-pressed',String(filter !== 0))
+  Array.from($('filterMenu').children).forEach((el,i) => el.classList.toggle('chosen',i === filter))
+  for (const t of tasks) {
+    if ((filter && filter !== (t.paused ? 2 : 1)) || !t.text.toLowerCase().includes(q)) continue
+    const button = node('button','','task')
+    button.classList.toggle('active',active === t)
+    button.title = t.title
+    button.append(node('span',t.title),node('small',t.repeat+' '+t.time))
+    button.insertAdjacentHTML('beforeend',t.paused ? '<svg aria-hidden="true"><use href="#Pause"/></svg>' : '<svg aria-hidden="true"><use href="#Clock3"/></svg>')
+    button.onclick = () => {active = t; render(); if (narrow.matches) visibleSidebar(false)}
+    list.append(button)
+  }
+  if (!list.children.length) list.append(node('p',q || filter ? '没有匹配的任务' : '暂无任何自动化任务'))
+  $('empty').hidden = !!active
+  $('detail').hidden = !active
+  if (!active) return
+  $('state').textContent = active.paused ? '已暂停' : '已启用'
+  $('pause').innerHTML = active.paused ? '<svg aria-hidden="true"><use href="#Play"/></svg>恢复' : '<svg aria-hidden="true"><use href="#Pause"/></svg>暂停'
+  $('taskTitle').textContent = active.title
+  $('description').textContent = active.text === active.title ? '' : active.text
+  $('properties').replaceChildren()
+  for (const [label,value] of [
+    ['运行时间',active.repeat + ' · 中国时间 ' + active.time],['通知',active.notify],
+    ['聊天',active.fresh ? '每次开启新聊天' : '沿用同一聊天'],
+    ['模型',active.display],['强度',labels[active.effort] || active.effort || '默认']
+  ]) {
+    const row = node('div',label,'row')
+    row.append(node('span',value))
+    $('properties').append(row)
+  }
+}
+$('pause').onclick = () => {active.paused = !active.paused; render()}
+for (let n=0; n<96; n++) {
+  const time = [Math.floor(n/4),n%4*15].map(v => String(v).padStart(2,'0')).join(':')
+  $('time').add(new Option('中国时间 '+time,time))
+}
+function validate() {
+  $('save').disabled = !$('prompt').value.trim() || !$('model').value
+}
+function efforts(preferred) {
+  const model = models.find(m => keyOf(m) === $('model').value)
+  const levels = model?.thinkingLevels || []
+  const select = $('effort')
+  select.replaceChildren()
+  for (const level of levels) select.add(new Option(labels[level] || level,level))
+  if (!levels.length) select.add(new Option('默认',''))
+  select.disabled = !levels.length
+  const choice = [preferred,model?.reasoningEffort,model?.defaultReasoningEffort].find(v => levels.includes(v))
+  if (choice) select.value = choice
+  validate()
+}
+async function openEditor(task) {
+  const version = ++request
+  editing = task
+  $('editorTitle').textContent = task ? '编辑定时任务' : '设置定时任务'
+  $('save').textContent = task ? '保存' : '创建'
+  $('prompt').value = task?.text || ''
+  $('repeat').value = task?.repeat || '每天'
+  $('time').value = task?.time || '09:00'
+  $('notify').value = task?.notify || '重要更新'
+  $('fresh').checked = task?.fresh || false
+  $('notice').hidden = true
+  editor.querySelector('details').open = false
+  const select = $('model')
+  select.replaceChildren(new Option('加载中…',''))
+  models = []
+  efforts()
+  editor.showModal()
+  editor.querySelector('.scroll').scrollTop = 0
+  try {
+    const bridge = window.__TAURI_INTERNALS__
+    const rows = bridge ? await bridge.invoke('harness_active_models') : examples
+    if (version !== request) return
+    models = rows
+    select.replaceChildren()
+    const groups = new Map()
+    for (const m of models) {
+      if (!groups.has(m.providerId)) {
+        const group = node('optgroup')
+        group.label = m.providerChannel || m.providerId
+        groups.set(m.providerId,group)
+        select.append(group)
+      }
+      groups.get(m.providerId).append(new Option(m.displayName || m.modelName,keyOf(m)))
+    }
+    if (!models.length) {
+      select.add(new Option('暂无可用模型',''))
+      $('notice').textContent = '请先在模型设置中启用供应商和模型。'
+      $('notice').hidden = false
+    } else if (task) {
+      select.value = task.model
+      if (!select.value) {
+        select.prepend(new Option('请选择模型',''))
+        select.value = ''
+        editor.querySelector('details').open = true
+        $('notice').textContent = '原模型已停用，请重新选择。'
+        $('notice').hidden = false
+      }
+    }
+    efforts(task?.effort)
+  } catch {
+    if (version !== request) return
+    select.replaceChildren(new Option('加载失败',''))
+    $('notice').textContent = '无法读取已启用模型，请重新打开任务。'
+    $('notice').hidden = false
+    validate()
+  }
+}
+$('model').onchange = () => { $('notice').hidden = true; efforts() }
+$('prompt').oninput = validate
+$('add').onclick = $('create').onclick = () => openEditor(null)
+$('edit').onclick = () => openEditor(active)
+$('close').onclick = $('cancel').onclick = () => editor.close()
+editor.querySelector('form').onsubmit = event => {
+  event.preventDefault()
+  const text = $('prompt').value.trim()
+  const model = models.find(m => keyOf(m) === $('model').value)
+  if (!model || !text) return
+  active = Object.assign(editing || {paused:false}, {
+    title:text.split('\n')[0].slice(0,36),text,repeat:$('repeat').value,time:$('time').value,
+    notify:$('notify').value,fresh:$('fresh').checked,model:keyOf(model),
+    display:(model.providerChannel || model.providerId)+' · '+(model.displayName || model.modelName),
+    effort:$('effort').value
+  })
+  if (!editing) tasks.unshift(active)
+  filter = 0
+  $('query').value = ''
+  editor.close()
+  if (narrow.matches) visibleSidebar(false)
+  render()
+}
+render()
+</script>
+</body>
+</html>

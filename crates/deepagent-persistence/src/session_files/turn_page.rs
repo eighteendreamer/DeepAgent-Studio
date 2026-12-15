@@ -194,7 +194,8 @@ fn build(file: &mut File, session: SessionId, generation: u64, through: u64) -> 
             use deepagent_core::response_item::ResponseItem;
             let user = group.iter().find_map(|event| match &event.payload {
                 EventPayload::MessageAppended { message }
-                    if message.role == Role::User && !message.content.trim().is_empty() =>
+                    if message.role == Role::User
+                        && (!message.content.trim().is_empty() || message.has_attachments()) =>
                 {
                     Some(message)
                 }
