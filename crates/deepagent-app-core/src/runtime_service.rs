@@ -1159,13 +1159,28 @@ impl RuntimeService {
             .collect()
     }
 
-    /// List all known runtimes with their status (for the UI catalog).
-    pub fn list(&self) -> Vec<RuntimeStatusDto> {
+    fn catalog_entries(&self) -> Vec<RuntimeEntry> {
         let mut entries = self.registry.clone();
         if let Ok(plugin_entries) = self.plugin_registry.read() {
             entries.extend(plugin_entries.iter().cloned());
         }
-        entries.iter().map(|entry| self.status_of(entry)).collect()
+        entries
+    }
+
+    /// Display metadata only. Installation fields are placeholders until list() completes.
+    pub fn catalog(&self) -> Vec<RuntimeStatusDto> {
+        self.catalog_entries()
+            .iter()
+            .map(|entry| Self::describe(entry, None))
+            .collect()
+    }
+
+    /// List all known runtimes with their status (for the UI catalog).
+    pub fn list(&self) -> Vec<RuntimeStatusDto> {
+        self.catalog_entries()
+            .iter()
+            .map(|entry| self.status_of(entry))
+            .collect()
     }
 
     /// Status of one runtime by id.
@@ -1174,8 +1189,11 @@ impl RuntimeService {
     }
 
     fn status_of(&self, entry: &RuntimeEntry) -> RuntimeStatusDto {
+        Self::describe(entry, self.installed_location(&entry.id))
+    }
+
+    fn describe(entry: &RuntimeEntry, installed: Option<(PathBuf, &str)>) -> RuntimeStatusDto {
         let artifact = entry.artifact();
-        let installed = self.installed_location(&entry.id);
 
         // Keep the existing integrity metadata for callers. Missing pins do not
         // determine platform availability or prevent a single-file download.
@@ -3821,9 +3839,12 @@ fn main() {{
             Some("a".repeat(64).as_str())
         );
         service.set_plugin_resources(entries).unwrap();
-        assert!(service.status("fixture-resource").is_some());
+        let id = plugin_resource_runtime_id("fixture@personal", "fixture-resource");
+        assert!(service.status(&id).is_some());
+        assert!(service.catalog().iter().any(|entry| entry.id == id));
         service.set_plugin_resources(Vec::new()).unwrap();
-        assert!(service.status("fixture-resource").is_none());
+        assert!(service.status(&id).is_none());
+        assert!(!service.catalog().iter().any(|entry| entry.id == id));
     }
 
     #[test]
@@ -4214,5 +4235,13 @@ fn main() {{
         assert!(!list[0].checksum_pinned);
         assert!(list[0].available_for_platform);
         assert!(!list[0].installed);
+        assert_eq!(svc.catalog(), list);
+        let entry = raw_entry(None);
+        let artifact = entry.artifact().unwrap();
+        let folder = dir.path().join(&artifact.dest_subdir);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(&entry.probe), b"installed").unwrap();
+        assert!(svc.list()[0].installed);
+        assert_eq!(svc.catalog(), list, "catalog must not resolve installations");
     }
 }

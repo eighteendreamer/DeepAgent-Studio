@@ -31,6 +31,7 @@ export interface Preferences {
   bubbles: boolean;
 }
 export interface PetSnapshot {
+  assetsReady?: boolean;
   catalog: { characters: Character[] };
   resourceRoot: string;
   preferences: Preferences;
@@ -46,6 +47,9 @@ export type Completion = "completed" | "failed";
 
 export const nativePet = isTauri();
 export const getPet = () => invoke<PetSnapshot>("pet_get_state");
+let preparing: Promise<void> | undefined;
+export const preparePetAssets = () => preparing ??= invoke<void>("pet_prepare_assets")
+  .finally(() => { preparing = undefined; });
 export const getPetPreferences = () => invoke<Preferences>("pet_get_preferences");
 export const isPetAwake = (preferences?: Preferences) => Boolean(preferences?.enabled && !preferences.sleeping);
 export const updatePet = (patch: Partial<Preferences>) => invoke<Preferences>("pet_update_preferences", { patch });

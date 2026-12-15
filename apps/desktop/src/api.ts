@@ -3743,7 +3743,14 @@ export async function officeExportMinutesDocx(markdown: string): Promise<string>
 // ---- managed runtimes (office-agent) --------------------------------------
 
 /** List all known managed runtimes and their install status. */
-export async function runtimeList(): Promise<RuntimeStatus[]> {
+/** Metadata only. No installation status is known until runtimeList resolves. */
+export async function runtimeCatalog(): Promise<RuntimeStatus[]> {
+  const invoke = getInvoke();
+  return invoke ? invoke<RuntimeStatus[]>("runtime_catalog") : [];
+}
+
+export async function runtimeList(force = false): Promise<RuntimeStatus[]> {
+  if (force) invokeQuery.expire("runtime_list");
   const invoke = getInvoke();
   if (invoke) return invoke<RuntimeStatus[]>("runtime_list");
   return [];

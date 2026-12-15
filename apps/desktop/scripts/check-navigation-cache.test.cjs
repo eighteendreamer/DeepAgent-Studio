@@ -2,6 +2,59 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {loadTypeScript} = require('./audit-workflow-contract.cjs');
 
+test('catalog snapshots expire by domain, isolate projects and fence late scans', async () => {
+  const {createQueryDispatcher}=loadTypeScript('../src/queryDispatcher.ts');
+  let now=0, calls=0;
+  const invoke=createQueryDispatcher(async()=>++calls,{now:()=>now});
+  for (const [cmd,ttl,write] of [
+    ['list_skills',300000,'skill_market_install'],['list_plugins',300000,'commit_plugin_install'],
+    ['runtime_list',300000,'runtime_migrate_resources'],['kb_summaries',60000,'kb_save'],
+    ['harness_models_list',300000,'harness_models_fetch'],['get_usage_statistics',30000,'set_active_project'],
+  ]) {
+    const first=invoke(cmd);
+    assert.equal(first,invoke(cmd),cmd);
+    const value=await first;
+    now+=ttl-1;
+    assert.equal(await invoke(cmd),value,cmd);
+    now++;
+    const renewed=await invoke(cmd);
+    assert.notEqual(renewed,value,cmd);
+    await invoke(write);
+    assert.notEqual(await invoke(cmd),renewed,write);
+  }
+  const scan=invoke('runtime_list');
+  await invoke('runtime_install');
+  assert.notEqual(await scan,await invoke('runtime_list'));
+  const summary=await invoke('kb_summaries',{offset:0});
+  await invoke('kb_summaries',{offset:0,rescan:true});
+  assert.notEqual(summary,await invoke('kb_summaries',{offset:0}));
+  const skills=await invoke('list_skills');
+  await invoke('set_active_project');
+  assert.notEqual(skills,await invoke('list_skills'));
+});
+
+test('manual refresh shares an active scan and writes fence late results', async () => {
+  const {createQueryDispatcher} = loadTypeScript('../src/queryDispatcher.ts');
+  const pending = [];
+  const invoke = createQueryDispatcher(cmd => cmd === 'runtime_uninstall'
+    ? Promise.resolve(true) : new Promise(resolve => pending.push(resolve)));
+  const old = invoke('runtime_list');
+  invoke.expire('runtime_list');
+  assert.equal(invoke('runtime_list'),old);
+  await invoke('runtime_uninstall');
+  const fresh = invoke('runtime_list');
+  pending[1]('new');
+  await fresh;
+  pending[0]('old');
+  await old;
+  assert.equal(await invoke('runtime_list'),'new');
+  invoke.expire('runtime_list');
+  const forced = invoke('runtime_list');
+  assert.equal(pending.length,3);
+  pending[2]('forced');
+  assert.equal(await forced,'forced');
+});
+
 test('local settings snapshots survive navigation and terminal I/O, but writes fence stale replies', async () => {
   const {createQueryDispatcher} = loadTypeScript('../src/queryDispatcher.ts');
   const calls=[];

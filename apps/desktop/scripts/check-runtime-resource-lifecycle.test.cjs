@@ -25,6 +25,7 @@ async function mount(overrides = {}) {
   let cursor = 0, first = true, tree;
   let resources = [resource(), resource("node")];
   const api = {
+    runtimeCatalog: async () => structuredClone(resources),
     runtimeList: async () => structuredClone(resources),
     runtimeRoots: async () => ({ active_root: "test/resources", fallback_roots: [] }),
     runtimeInstall: async id => {
@@ -96,6 +97,19 @@ async function mount(overrides = {}) {
     async refresh() { button("刷新").onClick(); await settle(); render(); },
   };
 }
+
+test("catalog is searchable before probes settle and failed probes leave pending rows", async () => {
+  const scan = deferred();
+  const ui = await mount({ runtimeList: () => scan.promise });
+  assert.match(ui.cardText("java"), /Eclipse Temurin JDK.*检测中/);
+  assert.doesNotMatch(ui.cardText("java"), /下载|卸载/);
+  scan.reject("synthetic scan failure");
+  await settle(); ui.render();
+  assert.match(ui.cardText("java"), /状态待确认/);
+  ui.api.runtimeList = async () => [resource()];
+  await ui.refresh();
+  assert.match(ui.cardText("java"), /下载/);
+});
 
 test("a failed install reconciled as installed must not reappear as failure after uninstall", async () => {
   const ui = await mount({ runtimeInstall: async () => { throw "synthetic failed install"; } });

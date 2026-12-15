@@ -59,6 +59,7 @@ fn visible_menu_bounds(
 #[serde(rename_all = "camelCase")]
 pub struct PetSnapshot {
     catalog: Catalog,
+    assets_ready: bool,
     resource_root: String,
     preferences: Preferences,
     visible: bool,
@@ -77,6 +78,7 @@ pub struct Interaction {
 
 pub struct PetManager {
     pub(crate) store: Mutex<PetStore>,
+    assets: crate::pet_store::PetAssets,
     interaction: Mutex<Interaction>,
     ready: AtomicBool,
     lifecycle: Mutex<()>,
@@ -96,7 +98,6 @@ impl PetManager {
     fn snapshot(&self, app: &tauri::AppHandle) -> Result<PetSnapshot, String> {
         let (preferences, catalog, resource_root) = {
             let mut store = self.store.lock().map_err(|e| e.to_string())?;
-            store.install()?;
             (
                 store.preferences()?,
                 store.snapshot_assets(),
@@ -104,6 +105,7 @@ impl PetManager {
             )
         };
         Ok(PetSnapshot {
+            assets_ready: self.assets.ready(),
             preferences,
             catalog,
             resource_root: resource_root.to_string_lossy().into_owned(),
@@ -127,7 +129,7 @@ impl PetManager {
             }
             return Ok(());
         }
-        self.store.lock().map_err(|e| e.to_string())?.install()?;
+        self.assets.install()?;
         let frame = pet_frame(preferences.size);
         let overlay = tauri::LogicalSize::new(
             frame.width + 2.0 * MENU_GUTTER_X,
@@ -183,15 +185,14 @@ impl PetManager {
         patch: PreferencesPatch,
     ) -> Result<Preferences, String> {
         let _lifecycle = self.lifecycle.lock().map_err(|e| e.to_string())?;
-        let next = {
-            let mut store = self.store.lock().map_err(|e| e.to_string())?;
-            let next = patch.apply(&store.preferences()?);
-            if next.awake() {
-                store.install()?;
-            }
-            store.save(next.clone())?;
-            next
-        };
+        let next = patch.apply(&self.preferences()?);
+        if next.awake() {
+            self.assets.install()?;
+        }
+        self.store
+            .lock()
+            .map_err(|e| e.to_string())?
+            .save(next.clone())?;
         self.sync_window(app, false)?;
         app.emit("pet://preferences", &next)
             .map_err(|e| e.to_string())?;
@@ -321,9 +322,22 @@ pub async fn pet_get_state(
     window: tauri::Webview,
 ) -> Result<PetSnapshot, String> {
     authorize(&window)?;
-    tauri::async_runtime::spawn_blocking(move || app.state::<PetManager>().snapshot(&app))
-        .await
-        .map_err(|e| e.to_string())?
+    crate::resource_read(&app, "pet_get_state", |app| {
+        app.state::<PetManager>().snapshot(app)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn pet_prepare_assets(
+    app: tauri::AppHandle,
+    window: tauri::Webview,
+) -> Result<(), String> {
+    authorize_creation(&window)?;
+    crate::resource_read(&app, "pet_prepare_assets", |app| {
+        app.state::<PetManager>().assets.install()
+    })
+    .await
 }
 
 #[tauri::command]
@@ -614,8 +628,10 @@ pub fn setup(app: &tauri::AppHandle, root: PathBuf) {
             .unwrap_or_default()
             .join("resources/pets/dsh-pet")
     };
+    let store = PetStore::new(root, source);
     app.manage(PetManager {
-        store: Mutex::new(PetStore::new(root, source)),
+        assets: store.assets(),
+        store: Mutex::new(store),
         interaction: Mutex::new(Interaction::default()),
         ready: AtomicBool::new(false),
         lifecycle: Mutex::new(()),

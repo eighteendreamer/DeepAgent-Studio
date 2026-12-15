@@ -7526,10 +7526,48 @@ fn runtime_prepare_for_update(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+async fn resource_read<T: Send + 'static>(
+    app: &tauri::AppHandle,
+    event: &'static str,
+    read: impl FnOnce(&tauri::AppHandle) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let queued = std::time::Instant::now();
+    let app = app.clone();
+    run_blocking(move || {
+        let started = std::time::Instant::now();
+        let result = read(&app);
+        let elapsed = started.elapsed();
+        let _ = app.state::<AppState>().runtime_logs.append(
+            NewRuntimeLogEntry::info("performance", event)
+                .with_source("desktop-tauri")
+                .with_data(serde_json::json!({
+                    "queue_ms": started.duration_since(queued).as_millis(),
+                    "work_ms": elapsed.as_millis(),
+                    "total_ms": queued.elapsed().as_millis(),
+                    "ok": result.is_ok(),
+                })),
+        );
+        result
+    })
+    .await
+}
+
 #[tauri::command]
-async fn runtime_list(state: State<'_, AppState>) -> Result<Vec<RuntimeStatusDto>, String> {
-    let runtime = state.runtime.clone();
-    run_blocking(move || Ok(runtime.list())).await
+async fn runtime_catalog(app: tauri::AppHandle) -> Result<Vec<RuntimeStatusDto>, String> {
+    resource_read(&app, "runtime_catalog", |app| {
+        Ok(app.state::<AppState>().runtime.catalog())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn runtime_list(app: tauri::AppHandle) -> Result<Vec<RuntimeStatusDto>, String> {
+    resource_read(&app, "runtime_list", |app| {
+        static SCAN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = SCAN.lock().map_err(|e| e.to_string())?;
+        Ok(app.state::<AppState>().runtime.list())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -8933,6 +8971,7 @@ pub fn run() {
             computer_control::computer_authorize,
             computer_control::computer_revoke,
             pet::pet_get_state,
+            pet::pet_prepare_assets,
             pet::pet_install_custom,
             pet::pet_discard_preview,
             pet::pet_get_preferences,
@@ -9341,6 +9380,7 @@ pub fn run() {
             audio_stop_recording,
             runtime_prepare_for_update,
             runtime_list,
+            runtime_catalog,
             runtime_roots,
             runtime_migrate_resources,
             runtime_status,

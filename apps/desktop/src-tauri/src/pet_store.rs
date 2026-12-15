@@ -217,7 +217,6 @@ pub struct PetStore {
     pub source: PathBuf,
     pub catalog: Catalog,
     preferences: Option<Preferences>,
-    installed: bool,
     custom_loaded: bool,
 }
 
@@ -228,7 +227,6 @@ impl PetStore {
             source,
             catalog: serde_json::from_str(CATALOG_JSON).expect("validated bundled pet catalog"),
             preferences: None,
-            installed: false,
             custom_loaded: false,
         }
     }
@@ -388,15 +386,40 @@ impl PetStore {
         Ok(())
     }
 
-    pub fn install(&mut self) -> Result<(), String> {
-        if self.installed {
+    pub fn assets(&self) -> PetAssets {
+        PetAssets {
+            root: self.root.clone(),
+            source: self.source.clone(),
+            relative: format!("{}/{}", self.catalog.pack_id, self.catalog.resource_version),
+            files: self.catalog.files.clone(),
+            installed: Default::default(),
+        }
+    }
+}
+
+// Keep bundled file I/O independent of the mutable catalog and preferences.
+pub struct PetAssets {
+    root: PathBuf,
+    source: PathBuf,
+    relative: String,
+    files: Vec<AssetFile>,
+    installed: std::sync::Mutex<bool>,
+}
+
+impl PetAssets {
+    pub fn ready(&self) -> bool {
+        self.installed.try_lock().is_ok_and(|ready| *ready)
+    }
+
+    pub fn install(&self) -> Result<(), String> {
+        let mut installed = self.installed.lock().map_err(|e| e.to_string())?;
+        if *installed {
             return Ok(());
         }
         ensure_directory(&self.root)?;
-        let relative = format!("{}/{}", self.catalog.pack_id, self.catalog.resource_version);
-        let destination = managed_path(&self.root, &relative)?;
+        let destination = managed_path(&self.root, &self.relative)?;
         ensure_directory(&destination)?;
-        for asset in &self.catalog.files {
+        for asset in &self.files {
             let source = managed_path(&self.source, &asset.path)?;
             let target = managed_path(&destination, &asset.path)?;
             let metadata = std::fs::metadata(&source)
@@ -414,7 +437,7 @@ impl PetStore {
             atomic_write(&target, &bytes)?;
         }
         atomic_write(&destination.join("catalog.json"), CATALOG_JSON.as_bytes())?;
-        self.installed = true;
+        *installed = true;
         Ok(())
     }
 }
@@ -665,8 +688,11 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join(".deepagent/files/pets");
         let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/pets/dsh-pet");
-        let mut store = PetStore::new(root.clone(), source);
-        store.install().unwrap();
+        let store = PetStore::new(root.clone(), source);
+        let assets = store.assets();
+        assert!(!assets.ready());
+        assets.install().unwrap();
+        assert!(assets.ready());
         let installed = store.resource_root();
         assert!(installed.starts_with(root));
         assert!(installed.join("catalog.json").is_file());
@@ -681,8 +707,7 @@ mod tests {
         }
         let animation = installed.join("webm/待机呼吸休闲.webm");
         std::fs::write(&animation, b"truncated").unwrap();
-        store.installed = false;
-        store.install().unwrap();
+        store.assets().install().unwrap();
         assert!(std::fs::metadata(animation).unwrap().len() > 1000);
     }
 

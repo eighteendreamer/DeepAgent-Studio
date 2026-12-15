@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "../shadcn
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../shadcn/tooltip";
 import { cn } from "../shadcn/utils";
 import { SurfaceVisibility } from "../ui/SurfaceVisibility";
-import { getPet, getPetPreferences, isPetAwake, listenPet, nativePet, petAsset, resetPet, updatePet,
+import { getPet, getPetPreferences, isPetAwake, listenPet, nativePet, petAsset, preparePetAssets, resetPet, updatePet,
   type PetSnapshot, type Preferences } from "../../pet/api";
 import { PetPreview } from "../../pet/PetPreview";
 import { createPetPreferenceQueue, type PetPreferenceEdit } from "../../pet/preferences";
@@ -42,10 +42,16 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
       if (active) preferences.receive(value);
     });
     const catalogListener = listenPet("catalog", () => { if (active) setLoad(n => n + 1); });
-    void listener.then(getPet).then(value => {
+    void listener.then(async () => {
+      if (!active) return;
+      const value = await getPet();
       if (active) {
         preferences.receive(latest ?? value.preferences);
         setSnapshot({ ...value, preferences: preferences.current()! });
+        if (value.assetsReady === false) {
+          await preparePetAssets();
+          if (active) setSnapshot(current => current && { ...current, assetsReady: true });
+        }
       }
     }).catch(reason => { if (active) setError(String(reason)); });
     return () => { active = false; void listener.then(unlisten => unlisten(), () => undefined); void catalogListener.then(unlisten => unlisten(), () => undefined); };
@@ -86,11 +92,13 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
       {nativePet && !snapshot && !error && <p role="status" className="text-sm text-text-secondary">{t("desktopPet.loading")}</p>}
       {error && !customize && <div role="alert" className="mb-4 rounded-lg border border-border-theme p-3 text-sm">
         <p className="text-red-500">{error}</p>
-        {!snapshot && <Button size="sm" variant="ghost" className="mt-2" onClick={() => { setError(""); setLoad(n => n + 1); }}>{t("desktopPet.retry")}</Button>}
+        {(!snapshot || snapshot.assetsReady === false) && <Button size="sm" variant="ghost" className="mt-2" onClick={() => { setError(""); setLoad(n => n + 1); }}>{t("desktopPet.retry")}</Button>}
       </div>}
       {snapshot && prefs && pet && <>
         <div className="rounded-xl border border-border-theme bg-elevated-bg px-4 pb-3 pt-4">
-          {visible && <PetPreview pet={pet} root={snapshot.resourceRoot} />}
+          {visible && (snapshot.assetsReady === false
+            ? <div role="status" className="grid h-40 place-items-center text-sm text-text-secondary">{t("desktopPet.loading")}</div>
+            : <PetPreview pet={pet} root={snapshot.resourceRoot} />)}
           <div className="flex justify-end">
             <Popover morph={false} open={customize && visible} onOpenChange={open => {
               if (open) { setSize(String(prefs.size)); setError(""); }
@@ -159,7 +167,8 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
               className={cn("relative h-auto min-h-36 flex-col gap-2 rounded-xl bg-elevated-bg p-3 shadow-none hover:bg-ui-tint",
                 selected && "ring-1 ring-border-theme")}>
               {selected && <Check size={14} className="absolute right-3 top-3 text-text-secondary" aria-hidden="true" />}
-              <img src={petAsset(snapshot.resourceRoot, character.thumbnail)} alt="" className="h-20 w-full object-contain" />
+              {snapshot.assetsReady === false ? <span className="h-20 w-full bg-hover-bg" /> :
+                <img src={petAsset(snapshot.resourceRoot, character.thumbnail)} alt="" className="h-20 w-full object-contain" />}
               <span className="text-center">{character.name}</span>
               <span className="text-xs font-normal text-text-secondary">{t("desktopPet.actionCount", { count: Object.keys(character.actions).length })}</span>
             </Button>;

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   runtimeCancel,
+  runtimeCatalog,
   runtimeInstall,
   runtimeList,
   runtimeMigrateResources,
@@ -82,6 +83,7 @@ export function RuntimeResourceSettings() {
   const [runtimes, setRuntimes] = useState<RuntimeStatus[]>([]);
   const [roots, setRoots] = useState<RuntimeRoots | null>(null);
   const [loading, setLoading] = useState(true);
+  const [unverified, setUnverified] = useState(true);
   const [installingIds, setInstallingIds] = useState<Set<string>>(new Set());
   const activeDownloads = useRef(new Map<string, ActiveDownload>());
   const [cancellingIds, setCancellingIds] = useState<Set<string>>(new Set());
@@ -94,31 +96,59 @@ export function RuntimeResourceSettings() {
   const [progress, setProgress] = useState<Record<string, RuntimeProgress>>({});
   const refreshSequence = useRef(0);
 
-  const refresh = () => {
+  const refresh = (force = false) => {
     const sequence = ++refreshSequence.current;
     setLoading(true);
-    Promise.all([runtimeList(), runtimeRoots()])
-      .then(([items, nextRoots]) => {
+    void runtimeRoots().then(value => {
+      if (sequence === refreshSequence.current) setRoots(value);
+    }).catch(error => console.error("runtime roots failed:", error));
+    const scan = async () => {
+      if (sequence !== refreshSequence.current) return;
+      try {
+        const items = await runtimeList(force);
         if (sequence !== refreshSequence.current) return;
+        setUnverified(false);
         setRuntimes(items);
-        setRoots(nextRoots);
         setFailedIds((ids) => new Set([...ids].filter((id) =>
           !items.some((item) => item.id === id && item.installed),
         )));
-      })
-      .catch((e) => {
+      } catch (e) {
         if (sequence !== refreshSequence.current) return;
+        setUnverified(true);
         console.error("runtime resources failed:", e);
         message.error("资源列表加载失败");
-      })
-      .finally(() => { if (sequence === refreshSequence.current) setLoading(false); });
+      } finally {
+        if (sequence === refreshSequence.current) setLoading(false);
+      }
+    };
+    if (runtimes.length) {
+      void scan();
+      return;
+    }
+    void runtimeCatalog().then(items => {
+      if (sequence !== refreshSequence.current) return;
+      setRuntimes(current => current.length ? current : items);
+      // Give the searchable catalog a paint before running executable probes.
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => setTimeout(scan, 0));
+      } else {
+        void scan();
+      }
+    }, error => {
+      console.error("runtime catalog failed:", error);
+      void scan();
+    });
   };
 
   useEffect(() => {
     refresh();
     if (typeof window === "undefined") return;
-    window.addEventListener(PLUGINS_CHANGED_EVENT, refresh);
-    return () => window.removeEventListener(PLUGINS_CHANGED_EVENT, refresh);
+    const reload = () => refresh(true);
+    window.addEventListener(PLUGINS_CHANGED_EVENT, reload);
+    return () => {
+      ++refreshSequence.current;
+      window.removeEventListener(PLUGINS_CHANGED_EVENT, reload);
+    };
   }, []);
 
   const interruptDownload = async (runtime: RuntimeStatus, transfer: ActiveDownload) => {
@@ -230,10 +260,12 @@ export function RuntimeResourceSettings() {
   };
 
   const migrateResources = async () => {
+    ++refreshSequence.current;
     setLoading(true);
     try {
       const items = await runtimeMigrateResources();
       setRuntimes(items);
+      setUnverified(false);
       setRoots(await runtimeRoots());
       message.success("资源已迁移到当前资源目录");
     } catch (e) {
@@ -246,8 +278,8 @@ export function RuntimeResourceSettings() {
 
   const byFilter: Record<ResourceFilter, RuntimeStatus[]> = {
     全部: runtimes,
-    已安装: runtimes.filter((runtime) => runtime.installed),
-    未安装: runtimes.filter((runtime) => !runtime.installed && !installingIds.has(runtime.id)),
+    已安装: unverified ? [] : runtimes.filter((runtime) => runtime.installed),
+    未安装: unverified ? [] : runtimes.filter((runtime) => !runtime.installed && !installingIds.has(runtime.id)),
     下载中: runtimes.filter((runtime) => installingIds.has(runtime.id)),
   };
   const installedSize = byFilter.已安装.reduce((bytes, runtime) => bytes + runtime.size_bytes, 0);
@@ -268,7 +300,7 @@ export function RuntimeResourceSettings() {
                 迁移资源
               </Button>
             )}
-            <Button variant="outline" size="sm" className={outlineButton} onClick={refresh} disabled={loading}>
+            <Button variant="outline" size="sm" className={outlineButton} onClick={() => refresh(true)} disabled={loading}>
               <RefreshCw aria-hidden="true" className={`size-3.5 ${loading ? "motion-safe:animate-spin" : ""}`} />
               刷新
             </Button>
@@ -278,11 +310,11 @@ export function RuntimeResourceSettings() {
         <dl className="flex flex-wrap items-center gap-x-7 gap-y-3 rounded-xl border border-border-theme bg-elevated-bg px-4 py-3.5 text-[12px] text-text-secondary" aria-label="资源概况">
           <div>
             <dt>已安装</dt>
-            <dd className="mt-0.5 tabular-nums"><strong className="text-lg font-semibold text-text-base">{byFilter.已安装.length}</strong> / {runtimes.length}</dd>
+            <dd className="mt-0.5 tabular-nums"><strong className="text-lg font-semibold text-text-base">{unverified ? "…" : byFilter.已安装.length}</strong> / {runtimes.length}</dd>
           </div>
           <div>
             <dt>已装资源大小</dt>
-            <dd className="mt-0.5 text-lg font-semibold tabular-nums text-text-base">{formatBytes(installedSize)}</dd>
+            <dd className="mt-0.5 text-lg font-semibold tabular-nums text-text-base">{unverified ? "…" : formatBytes(installedSize)}</dd>
           </div>
           <div>
             <dt>正在下载</dt>
@@ -309,7 +341,7 @@ export function RuntimeResourceSettings() {
               <Button key={entry} aria-pressed={filter === entry} size="sm" variant={filter === entry ? "default" : "ghost"}
                 className={filter === entry ? "h-7 gap-1.5 px-2.5 text-bg-base shadow-none hover:bg-text-base" : "h-7 gap-1.5 px-2.5 hover:bg-elevated-bg"}
                 onClick={() => setFilter(entry)}>
-                {entry}<span className="tabular-nums opacity-65">{byFilter[entry].length}</span>
+                {entry}<span className="tabular-nums opacity-65">{unverified && (entry === "已安装" || entry === "未安装") ? "…" : byFilter[entry].length}</span>
               </Button>
             ))}
           </div>
@@ -323,7 +355,8 @@ export function RuntimeResourceSettings() {
         <div className="space-y-5" aria-busy={loading}>
           {visibleRuntimes.length === 0 && (
             <div role="status" className="rounded-xl border border-border-theme bg-elevated-bg px-4 py-8 text-center text-[13px] text-text-secondary">
-              {loading && runtimes.length === 0 ? "正在加载资源…" : needle ? "未找到匹配的资源" : "暂无资源"}
+              {unverified && filter !== "全部" ? (loading ? "检测中…" : "状态待确认") :
+                loading && runtimes.length === 0 ? "正在加载资源…" : needle ? "未找到匹配的资源" : "暂无资源"}
             </div>
           )}
           {groups.map((group) => {
@@ -367,6 +400,8 @@ export function RuntimeResourceSettings() {
                               </TooltipTrigger>
                               <TooltipContent>取消下载</TooltipContent>
                             </Tooltip>
+                          ) : unverified ? (
+                            <span className="text-xs text-text-secondary">{loading ? "检测中…" : "状态待确认"}</span>
                           ) : runtime.installed ? (
                             <>
                               {runtime.install_path && (
