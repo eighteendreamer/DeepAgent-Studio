@@ -5,7 +5,9 @@ import { Archive, CalendarCheck, Check, CirclePause, CirclePlay, Clock, Copy, El
 import { useTranslation } from "react-i18next";
 import { automationLink, createAutomationViaChat, createScheduledTask, deleteScheduledTask, getInvoke, listScheduledTasks, openAutomationWindow } from "../api";
 import { getHarnessModelSelection, listActiveHarnessModels, type HarnessActiveModelView } from "../harnessModelsApi";
-import type { Project } from "../types";
+import type { ChatMessage, Project } from "../types";
+import { writeClipboardText } from "../clipboard";
+import { sessionCopyItems } from "./ChatSessionMenu";
 import { message } from "./message";
 import { useListBatch } from "./ui/ListBatch";
 import { Button } from "./shadcn/arc/button";
@@ -13,16 +15,26 @@ import Toast from "./shadcn/arc/toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./shadcn/dialog";
 import { Editor, Menu } from "./automation/Editor";
 import { TaskThread } from "./automation/TaskThread";
-import { fromSchedule, previewDeadline, subtitle, type Task } from "./automation/task";
+import { describe, fromSchedule, previewDeadline, subtitle, type Task } from "./automation/task";
 import "./automation/automation.css";
+
+export interface TaskChatOptions {
+  header: React.ReactNode;
+  intro: ChatMessage[];
+  draft: {value: string; onChange: (value: string) => void};
+}
 
 export interface AutomationProps {
   active: boolean;
   sidebar: HTMLElement | null;
   projects: Project[];
-  request: { id: string } | null;
+  selectedId: string;
+  copyActions?: Parameters<typeof sessionCopyItems>[0];
+  messages: ChatMessage[];
+  chatReady: boolean;
+  renderChat: (options: TaskChatOptions) => React.ReactNode;
   onRecent: (rows: {id: string; title: string}[]) => void;
-  onSelect: () => void;
+  onSelect: (id: string) => void;
 }
 
 const filters = ["全部任务","已开启","已暂停","已归档"];
@@ -30,10 +42,9 @@ const group = (task: Task) => task.archived ? 3 : task.paused ? 2 : 1;
 const desktop = !!getInvoke();
 const newId = () => "preview-" + crypto.randomUUID();
 
-export function AutomationView({ active, sidebar, projects, request, onRecent, onSelect }: AutomationProps) {
+export function AutomationView({ active, sidebar, projects, selectedId: id, onRecent, onSelect, copyActions, chatReady, renderChat, messages }: AutomationProps) {
   const { t } = useTranslation();
   const [tasks,setTasks] = useState<Task[]>([]);
-  const [id,select] = useState("");
   const [query,search] = useState("");
   const [searching,setSearching] = useState(false);
   const [filter,filterBy] = useState(0);
@@ -46,7 +57,7 @@ export function AutomationView({ active, sidebar, projects, request, onRecent, o
   const [toast,notify] = useState("");
   const seq = useRef(0);
   const selected = tasks.find(task => task.id === id);
-  const shouldLoadModels = active && !!(editor || selected);
+  const shouldLoadModels = active && !!editor;
 
   async function refresh() {
     if (!desktop) return;
@@ -84,8 +95,8 @@ export function AutomationView({ active, sidebar, projects, request, onRecent, o
     }
   }, [recent,onRecent]);
   useEffect(() => {
-    if (request) { select(request.id); filterBy(0); search(""); }
-  }, [request]);
+    if (active && id) { filterBy(0); search(""); }
+  }, [active]);
   const filtered = useMemo(()=>tasks.filter(task => (filter ? group(task)===filter : !task.archived)
     && (task.title+" "+task.prompt).toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a,b)=>group(a)-group(b)||Number(!!b.pinned)-Number(!!a.pinned)||b.createdAt-a.createdAt),[tasks,filter,query]);
@@ -95,8 +106,7 @@ export function AutomationView({ active, sidebar, projects, request, onRecent, o
     setTasks(old => old.map(row=>row.id===task.id ? {...row,...changes} : row));
   }
   function open(task:Task) {
-    select(task.id);
-    onSelect();
+    onSelect(task.id);
   }
   function add(task:Task) {
     setTasks(old=>[task,...old]);
@@ -131,26 +141,23 @@ export function AutomationView({ active, sidebar, projects, request, onRecent, o
     try {
       if (!task.preview) await deleteScheduledTask(task.id);
       setTasks(old=>old.filter(row=>row.id!==task.id));
-      if (task.id === id) select("");
+      if (task.id === id) onSelect("");
       setConfirm(null);
       notify("自动化任务已删除");
     } catch (e) { message.error(String(e)); }
     finally { setSaving(false); }
   }
   async function copy(text:string) {
-    try { await navigator.clipboard.writeText(text); notify("已复制"); }
+    try { await writeClipboardText(text); notify("已复制"); }
     catch { message.error("无法写入剪贴板"); }
-  }
-  function send(task: Task, input:string, run=false) {
-    patch(task,{draft:run ? task.draft : "",turns:[...task.turns,{
-      input, response:run ? "运行预览 · 未触发实际调度" : "消息预览 · 未调用模型",
-    }]});
   }
   function itemMenu(task:Task) {
     return [
       {label:task.paused?"恢复":"暂停",icon:task.paused?<CirclePlay/>:<CirclePause/>,disabled:!task.preview || task.archived,
         onSelect:()=>{ patch(task,{paused:!task.paused}); notify(task.paused?"自动化任务已恢复":"自动化任务已成功暂停"); }},
-      {label:"立即运行",icon:<RotateCw/>,disabled:!task.preview || task.archived,onSelect:()=>{ open(task); send(task,task.prompt,true); }},
+      {label:"填入聊天框",icon:<RotateCw/>,disabled:task.archived,onSelect:()=>{
+        open(task); patch(task,{draft:[task.draft,task.prompt].filter(Boolean).join("\n")});
+      }},
       {label:task.preview?"编辑":"编辑预览副本",icon:<Pencil/>,onSelect:()=>edit(task)},
       {label:"复制任务链接",icon:<Link/>,disabled:task.preview,onSelect:()=>copy(automationLink(task.id))},
       {label:"删除",icon:<Trash2/>,destructive:true,onSelect:()=>setConfirm({task,action:"delete"})},
@@ -160,8 +167,11 @@ export function AutomationView({ active, sidebar, projects, request, onRecent, o
     return [
       {label:"重命名",icon:<Pencil/>,onSelect:()=>setConfirm({task,action:"rename"})},
       {label:task.pinned?"取消置顶":"置顶",icon:<Pin/>,onSelect:()=>patch(task,{pinned:!task.pinned})},
-      {label:"分叉",icon:<GitFork/>,onSelect:()=>add({...task,id:newId(),title:task.title+" · 分叉",preview:true,archived:false,createdAt:Date.now()})},
-      {label:"复制",icon:<Copy/>,children:[{label:"任务说明",onSelect:()=>copy(task.prompt)},itemMenu(task)[3]]},
+      {label:"分叉",icon:<GitFork/>,onSelect:()=>add({...task,id:newId(),draft:"",title:task.title+" · 分叉",preview:true,archived:false,createdAt:Date.now()})},
+      {label:"复制",icon:<Copy/>,children:sessionCopyItems(copyActions ?? {
+        onCopyDeepLink: task.preview ? undefined : () => copy(automationLink(task.id)),
+        onCopy: () => copy(`# ${task.title}\n\n${task.prompt}\n\n执行时间：${describe(task).schedule}`),
+      })},
       {label:task.preview?"编辑定时任务…":"编辑预览副本",icon:<Clock/>,onSelect:()=>edit(task)},
       {label:task.archived?"取消归档":"归档",icon:<Archive/>,disabled:!task.preview,
         onSelect:()=>{ patch(task,{archived:!task.archived}); filterBy(task.archived?0:3); }},
@@ -214,8 +224,8 @@ export function AutomationView({ active, sidebar, projects, request, onRecent, o
         {more}
       </div>
     </aside>,sidebar)}
-    {selected ? <TaskThread key={selected.id} task={selected} models={models} titleItems={titleMenu(selected)}
-      patch={changes=>patch(selected,changes)} edit={()=>edit(selected)} copy={copy} send={input=>send(selected,input)}/> :
+    {selected ? active && chatReady && <TaskThread key={selected.id} task={selected} titleItems={titleMenu(selected)}
+      patch={changes=>patch(selected,changes)} edit={()=>edit(selected)} messages={messages} renderChat={renderChat}/> :
       <div className="au-empty">
         <CalendarCheck size={42}/>
         <h2>{id && !loading ? "任务不存在或已移除" : "安排任务"}</h2>

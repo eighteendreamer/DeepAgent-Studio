@@ -71,6 +71,8 @@ const PROJECT_MAP_TAB_ID = "project-map";
 const SUBAGENT_TAB_ID = "subagent-conversation";
 
 interface Props {
+  header?: React.ReactNode;
+  draft?: { value: string; onChange: (value: string) => void };
   onFollowUp?: (text: string, attachments: ComposerAttachment[], skills: ComposerSkillSelection[], mentions: ComposerMention[], displayText: string, delivery: "queue" | "guide", requestId: string) => Promise<boolean>;
   /** Active session id for per-session UI persistence. */
   sessionId?: string | null;
@@ -737,6 +739,8 @@ function OfficeContextBubble({ office }: { office: OfficeContextView }) {
 }
 
 export function ChatView({
+  header,
+  draft,
   sessionId = null,
   envMode,
   environmentLoading,
@@ -780,7 +784,9 @@ export function ChatView({
   contextUsage = null,
 }: Props) {
   const { t } = useTranslation();
-  const [value, setValue] = useState("");
+  const [localValue, setLocalValue] = useState("");
+  const value = draft?.value ?? localValue;
+  const setValue = draft?.onChange ?? setLocalValue;
   const queueEdit = useFollowUpEditor(sessionId);
   const inputRuntime = useComposerPreferences();
   const contextUsageFallbackTokens = useMemo(() => {
@@ -1268,6 +1274,7 @@ export function ChatView({
       >
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="app-chat-header relative flex h-14 w-full flex-shrink-0 items-center justify-between pl-5 pr-6">
+          {header ? <div className={isRightSidebarOpen ? "w-full" : "w-full pr-20"}>{header}</div> : <>
           <div className="relative min-w-0 flex-1 pr-28">
             <ChatSessionMenu
               {...sessionMenuOptions}
@@ -1318,6 +1325,7 @@ export function ChatView({
               )}
             </div>
           </div>
+          </>}
         </header>
           <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
             <div className="flex-1 flex flex-col relative min-w-0 min-h-0" data-conversation-panel>

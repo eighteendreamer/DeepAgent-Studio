@@ -642,6 +642,8 @@ export function App() {
   const [automationSlot, setAutomationSlot] = useState<HTMLDivElement | null>(null);
   const [recentTasks, setRecentTasks] = useState<{ id: string; title: string }[]>([]);
   const [taskRequest, setTaskRequest] = useState<{ id: string } | null>(null);
+  const taskChats = useRef(new Map<string, string>());
+  const taskId = view === "automation" ? taskRequest?.id : undefined;
   const plugins = usePluginContributions();
   const pluginMenuPages = useMemo(() => pluginMoreMenuPages(plugins), [plugins]);
   const activePluginPage = pluginMenuPages.find(page => page.id === view);
@@ -687,6 +689,9 @@ export function App() {
   // it (session_registered) — used for the manual stop button and to navigate
   // into the still-running session.
   const [activePendingRunKey, setActivePendingRunKey] = useState<string | null>(null);
+  const taskChatKey = taskId ? taskChats.current.get(taskId) ?? null : null;
+  const taskChatReady = !!taskId && taskChatKey === (activePendingRunKey ?? activeId);
+  const chatVisible = view === "chat" || taskChatReady;
 
   useEffect(() => {
     if (["skills", "knowledge", "plugins", "automation", "settings"].includes(view)) {
@@ -707,7 +712,7 @@ export function App() {
   const activeIdRef = useRef<string | null>(null);
   // A remembered sidebar selection is not necessarily an open conversation.
   const visibleSessionIdRef = useRef<string | null>(null);
-  visibleSessionIdRef.current = view === "chat" && !activePendingRunKey ? activeId : null;
+  visibleSessionIdRef.current = chatVisible && !activePendingRunKey ? activeId : null;
   const activePendingRunKeyRef = useRef<string | null>(null);
   const activeRunIdsRef = useRef<Map<string, string>>(new Map());
   const activeRunMissesRef = useRef<Map<string, number>>(new Map());
@@ -729,6 +734,19 @@ export function App() {
   });
   // 聊天页外层 key 只在真实导航时切换，避免 pending 会话注册为真实 id 时整页重挂载。
   const [chatFrameKey, setChatFrameKey] = useState("chat:initial");
+  // A task owns its manual conversation, never the last selected sidebar chat.
+  useLayoutEffect(() => {
+    if (view !== "automation") return;
+    const key = taskChatKey;
+    const pending = key?.startsWith("__pending__:") ? key : null;
+    const session = pending ? null : key ?? null;
+    activePendingRunKeyRef.current = pending;
+    setActivePendingRunKey(pending);
+    activeIdRef.current = session;
+    setActiveId(session);
+    setChatFrameKey(`chat:${key ?? taskId ?? "pending"}`);
+    setMessages(key ? liveTranscripts.current.get(key) ?? [] : []);
+  }, [view, taskId]);
 
   // Load projects + sessions + the active project on startup. A WebView reload
   // does not restart the Rust runtime, so discover unfinished backend runs before
@@ -801,7 +819,7 @@ export function App() {
   useEffect(() => {
     activeIdRef.current = activeId;
     historyEpoch.current += 1;
-    if (view !== "chat" || (!activeId && !activePendingRunKey)) {
+    if (!chatVisible || (!activeId && !activePendingRunKey)) {
       setDetail(null);
       setPlanMode(false);
       return;
@@ -858,13 +876,13 @@ export function App() {
         // is not false; the backend still checks it when a run is submitted.
       });
     return () => { cancelled = true; };
-  }, [activeId, view, activePendingRunKey, updateModePreview]);
+  }, [activeId, view, chatVisible, activePendingRunKey, updateModePreview]);
 
   useEffect(() => {
-    if (view === "chat" && activeId && !activePendingRunKey) {
+    if (chatVisible && activeId && !activePendingRunKey) {
       refreshSessionGoal(activeId);
     }
-  }, [activeId, view, activePendingRunKey, refreshSessionGoal]);
+  }, [activeId, view, chatVisible, activePendingRunKey, refreshSessionGoal]);
 
   // Keep a ref mirror of `messages` for stale-closure-free reads in onSubmit.
   useEffect(() => {
@@ -882,7 +900,7 @@ export function App() {
   // 2. Otherwise load the reconstructed, styled conversation from the backend
   //    (tool cards / reasoning / text), so a past session looks as it did live.
   useEffect(() => {
-    if (view !== "chat" || !activeId) return;
+    if (!chatVisible || !activeId) return;
 
     // A brand-new run is seeding/streaming under a pending key while `activeId`
     // still points at the previously-active (global-latest) session. Don't load
@@ -902,7 +920,7 @@ export function App() {
     if (!liveTranscripts.current.get(activeId)) {
       setMessages(mapped);
     }
-  }, [view, activeId, detail]);
+  }, [view, chatVisible, activeId, detail]);
 
   const loadOlderHistory = useCallback(async () => {
     const base = detailRef.current;
@@ -1655,7 +1673,7 @@ export function App() {
 
   const onSubmit = useCallback(
     async (
-      text: string,
+      input: string | { newChat: string },
       attachments: ComposerAttachment[] = [],
       envMode?: "local" | "remote",
       connectionId?: string | null,
@@ -1667,6 +1685,8 @@ export function App() {
       followUpBehavior?: "queue" | "guide",
       followUpId?: string,
     ) => {
+      const newChat = typeof input !== "string";
+      const text = newChat ? input.newChat : input;
       const trimmedText = text.trim();
       const sendAnimation = followUpBehavior === undefined ? messageSendMotion.take(displayText ?? text) : null;
       const petDescription = parsePetCommand(trimmedText);
@@ -1689,7 +1709,8 @@ export function App() {
       if (!promptText.trim() && attachments.length === 0) return;
       const projectSelection = projectSelectionRef.current;
       if (projectSelection && !(await projectSelection)) return;
-      const continueId = view === "chat" && activeId ? activeId : null;
+      const ownerTask = !newChat && view === "automation" ? taskRequest?.id : undefined;
+      const continueId = !newChat && (view === "chat" || ownerTask) ? activeId : null;
       if (continueId && !chatEnvMode) {
         message.warning(t("chatView.environmentLoading"));
         return false;
@@ -1770,6 +1791,7 @@ export function App() {
         globalThis.crypto?.randomUUID?.() ??
         `run_${Date.now()}_${Math.random().toString(16).slice(2)}`;
       const pendingKey = `__pending__:${runId}`;
+      if (ownerTask && !continueId) taskChats.current.set(ownerTask, pendingKey);
       let runKey = continueId ?? pendingKey;
       if (requestedPlanMode || approvedPlan) {
         updateModePreview(runKey, () => ({
@@ -1799,6 +1821,7 @@ export function App() {
       // never drag them into a different conversation.
       const adoptSession = (sid: string) => {
         if (!sid) return;
+        if (ownerTask && taskChats.current.get(ownerTask) === pendingKey) taskChats.current.set(ownerTask, sid);
         if (!continueId && runKey !== sid) selectEnvironment(sid, effectiveEnvMode, effectiveConnectionId);
         assignNewSessionSection(sid);
         if (runKey !== sid) {
@@ -1836,6 +1859,10 @@ export function App() {
           setActivePendingRunKey((current) => (current === pendingKey ? null : current));
           activeIdRef.current = sid;
           setActiveId(sid);
+          if (ownerTask) {
+            refreshSessions();
+            return;
+          }
           setNavState((prev) => {
             const last = prev.history[prev.index];
             if (last && last.activeId === sid && last.view === "chat") return prev;
@@ -1881,7 +1908,7 @@ export function App() {
       sendAnimation?.bind(`${runId}:user`, continueId ? chatFrameKey : `chat:${pendingKey}`);
       setMessages(seeded);
 
-      if (view !== "chat") {
+      if (view !== "chat" && !ownerTask) {
         runUiTransition(() => {
           setView("chat");
           setNavState((prev) => {
@@ -2546,6 +2573,7 @@ export function App() {
         }
         setActivePendingRunKey((current) => (current === pendingKey ? null : current));
         setApprovals((prev) => prev.filter((a) => a.run_id !== runId));
+        if (ownerTask && taskChats.current.get(ownerTask) === pendingKey) taskChats.current.delete(ownerTask);
         if (activeRunIdsRef.current.get(pendingKey) === runId) activeRunIdsRef.current.delete(pendingKey);
         // Keep the finished session's live transcript in memory so returning
         // to it preserves streamed reasoning deltas. The DB replay currently
@@ -2598,7 +2626,7 @@ export function App() {
         goalInput,
       )
         .then((newSessionId) => {
-          if (newSessionId) assignNewSessionSection(newSessionId);
+          if (newSessionId && runKey === pendingKey) adoptSession(newSessionId);
           // The run created (or continued) a session under the active project;
           // refresh the sidebar lists and focus that session.
           refreshSessions();
@@ -2616,14 +2644,6 @@ export function App() {
                 if (visibleSessionIdRef.current !== newSessionId) return;
                 setPlanMode(null);
               });
-          }
-          if (newSessionId && newSessionId !== activeIdRef.current) {
-            setActiveId(newSessionId);
-            setNavState((prev) => {
-              const newHistory = prev.history.slice(0, prev.index + 1);
-              newHistory.push({ activeId: newSessionId, view: "chat" });
-              return { history: newHistory, index: newHistory.length - 1 };
-            });
           }
         })
         .catch((err) => {
@@ -2644,13 +2664,13 @@ export function App() {
           finishRun();
         });
     },
-    [activeId, view, refreshSessions, activePendingRunKey, messageSendMotion, chatFrameKey, modePreviews, planMode, updateModePreview, refreshSessionGoal, t, chatEnvMode, chatConnectionId, selectEnvironment]
+    [activeId, view, taskRequest, refreshSessions, activePendingRunKey, messageSendMotion, chatFrameKey, modePreviews, planMode, updateModePreview, refreshSessionGoal, t, chatEnvMode, chatConnectionId, selectEnvironment]
   );
 
   useEffect(() => {
     const onCreateAutomation = (event: Event) => {
       const prompt = (event as CustomEvent<string>).detail;
-      if (typeof prompt === "string" && prompt.trim()) void onSubmit(prompt);
+      if (typeof prompt === "string" && prompt.trim()) void onSubmit({ newChat: prompt });
     };
     window.addEventListener(CREATE_AUTOMATION_CHAT_EVENT, onCreateAutomation);
     return () => window.removeEventListener(CREATE_AUTOMATION_CHAT_EVENT, onCreateAutomation);
@@ -2667,13 +2687,13 @@ export function App() {
       onSubmit(
         text,
         attachments,
-        undefined,
+        view === "automation" && !activeId ? "local" : undefined,
         undefined,
         selectedSkills,
         mentions,
         displayText,
       ),
-    [onSubmit],
+    [onSubmit, view, activeId],
   );
 
   useEffect(() => {
@@ -3056,7 +3076,7 @@ export function App() {
     activePendingRunKey || (activeId && runningSessionIds.has(activeId))
   );
   const viewFrameKey =
-    view === "chat"
+    chatVisible
       ? chatFrameKey
       : view === "settings"
         ? `settings:${activeSettingsCategory}`
@@ -3074,6 +3094,73 @@ export function App() {
 
   const closeCompactSidebar = () => directoryControl.current.closeIfCompact();
   const navigateFromRail = (next: View) => { navigateTo(activeId, next); closeCompactSidebar(); };
+  const renderChat = (task?: import("./components/AutomationView").TaskChatOptions) => (
+      <HistoryFrame title={headerTitle ?? t("sidebar.newChat")}
+        immediate={!chatSessionId || activeChatBusy || !!approvals.length || !!activeQuestions.length || modePreview?.plan?.phase === "review"}>
+      <ProcessStoreContext.Provider value={processDisclosureStore}>
+      <ChatView
+        header={task?.header}
+        draft={task?.draft}
+        sessionId={chatSessionId}
+        envMode={chatEnvMode ?? "local"}
+        environmentLoading={!!chatSessionId && !chatEnvMode}
+        selectedConnectionId={chatConnectionId}
+        onEnvironmentChange={(mode, id) => {
+          if (chatSessionId) selectEnvironment(chatSessionId, mode, id);
+        }}
+        repositoryPath={resolveChatRepositoryPath(chatSessionId, detail, activeProjectPath)}
+        messages={task && !chatMessages.length && !chatSessionId && !activePendingRunKey ? task.intro : chatMessages}
+        historyOpening={historyOpen?.id === chatSessionId && historyOpen.loading}
+        historyOpenError={historyOpen?.id === chatSessionId ? historyOpen.error : null}
+        onRetryHistory={() => reloadHistory()}
+        onLoadFullHistory={() => reloadHistory(true)}
+        hasOlderHistory={!!detail?.history_page?.older_cursor && detail.summary.id === chatSessionId && !activeChatBusy}
+        historyLoading={historyLoad?.base === detail && historyLoad.loading}
+        historyError={historyLoad?.base === detail ? historyLoad.error : null}
+        onLoadOlderHistory={loadOlderHistory}
+        onSend={onChatSend}
+        onFollowUp={async (text, attachments, skills, mentions, display, delivery, requestId) => await onSubmit(text, attachments, undefined, undefined, skills, mentions, display, undefined, undefined, delivery, requestId) === true}
+        onFork={onForkSession}
+        onRewind={onRewindSession}
+        onExport={onExportSession}
+        onCopy={onCopySession}
+        onRename={onRenameSession}
+        onOpenInNewWindow={onOpenSessionInNewWindow}
+        sessionMenuOptions={activeId ? sessionMenuOptions(activeId) : undefined}
+        onPin={() => {
+          if (activeSession) onPinSession(activeSession.id, !activeSession.pinned);
+        }}
+        onArchive={() => {
+          if (activeSession) onArchiveSession(activeSession.id);
+        }}
+        pinned={activeSession?.pinned ?? false}
+        title={headerTitle}
+        timeline={detail?.timeline ?? []}
+        approval={approvals[0] ?? null}
+        approvalQueueCount={approvals.length}
+        onApprovalDecision={onApprovalDecision}
+        question={activeQuestions[0] ?? null}
+        questionQueueCount={activeQuestions.length}
+        onQuestionAnswer={onQuestionAnswer}
+        busy={activeChatBusy}
+        onStop={onStopRun}
+        stopping={activeRunIsStopping}
+        planMode={modePreview?.plan ? true : planMode}
+        onExitPlanMode={exitPlan}
+        goalPreview={planMode === true || modePreview?.plan ? undefined : modePreview?.goal}
+        onToggleGoal={toggleActiveGoal}
+        onEditGoal={(text) => changeActiveGoal("edit", text)}
+        onRemoveGoal={() => changeActiveGoal("clear")}
+        showPlanReview={modePreview?.plan?.phase === "review"}
+        onConfirmPlan={confirmPlan}
+        onDismissPlanReview={dismissPlanReview}
+        activeProjectPath={activeProjectPath}
+        projectMapOpenSignal={projectMapOpenSignal}
+        contextUsage={activeContextUsage}
+      />
+      </ProcessStoreContext.Provider>
+      </HistoryFrame>
+  );
 
   return (
     <div className="bg-sidebar-bg text-text-base font-sans h-screen w-full overflow-hidden flex flex-col relative">
@@ -3222,69 +3309,7 @@ export function App() {
             )}
             {view === "chat" && (
               <div key={viewFrameKey} data-surface="chat" className="view-frame">
-                <HistoryFrame title={headerTitle ?? t("sidebar.newChat")}
-                  immediate={!chatSessionId || activeChatBusy || !!approvals.length || !!activeQuestions.length || modePreview?.plan?.phase === "review"}>
-                <ProcessStoreContext.Provider value={processDisclosureStore}>
-                <ChatView
-                  sessionId={chatSessionId}
-                  envMode={chatEnvMode ?? "local"}
-                  environmentLoading={!!chatSessionId && !chatEnvMode}
-                  selectedConnectionId={chatConnectionId}
-                  onEnvironmentChange={(mode, id) => {
-                    if (chatSessionId) selectEnvironment(chatSessionId, mode, id);
-                  }}
-                  repositoryPath={resolveChatRepositoryPath(chatSessionId, detail, activeProjectPath)}
-                  messages={chatMessages}
-                  historyOpening={historyOpen?.id === chatSessionId && historyOpen.loading}
-                  historyOpenError={historyOpen?.id === chatSessionId ? historyOpen.error : null}
-                  onRetryHistory={() => reloadHistory()}
-                  onLoadFullHistory={() => reloadHistory(true)}
-                  hasOlderHistory={!!detail?.history_page?.older_cursor && detail.summary.id === chatSessionId && !activeChatBusy}
-                  historyLoading={historyLoad?.base === detail && historyLoad.loading}
-                  historyError={historyLoad?.base === detail ? historyLoad.error : null}
-                  onLoadOlderHistory={loadOlderHistory}
-                  onSend={onChatSend}
-                  onFollowUp={async (text, attachments, skills, mentions, display, delivery, requestId) => await onSubmit(text, attachments, undefined, undefined, skills, mentions, display, undefined, undefined, delivery, requestId) === true}
-                  onFork={onForkSession}
-                  onRewind={onRewindSession}
-                  onExport={onExportSession}
-                  onCopy={onCopySession}
-                  onRename={onRenameSession}
-                  onOpenInNewWindow={onOpenSessionInNewWindow}
-                  sessionMenuOptions={activeId ? sessionMenuOptions(activeId) : undefined}
-                  onPin={() => {
-                    if (activeSession) onPinSession(activeSession.id, !activeSession.pinned);
-                  }}
-                  onArchive={() => {
-                    if (activeSession) onArchiveSession(activeSession.id);
-                  }}
-                  pinned={activeSession?.pinned ?? false}
-                  title={headerTitle}
-                  timeline={detail?.timeline ?? []}
-                  approval={approvals[0] ?? null}
-                  approvalQueueCount={approvals.length}
-                  onApprovalDecision={onApprovalDecision}
-                  question={activeQuestions[0] ?? null}
-                  questionQueueCount={activeQuestions.length}
-                  onQuestionAnswer={onQuestionAnswer}
-                  busy={activeChatBusy}
-                  onStop={onStopRun}
-                  stopping={activeRunIsStopping}
-                  planMode={modePreview?.plan ? true : planMode}
-                  onExitPlanMode={exitPlan}
-                  goalPreview={planMode === true || modePreview?.plan ? undefined : modePreview?.goal}
-                  onToggleGoal={toggleActiveGoal}
-                  onEditGoal={(text) => changeActiveGoal("edit", text)}
-                  onRemoveGoal={() => changeActiveGoal("clear")}
-                  showPlanReview={modePreview?.plan?.phase === "review"}
-                  onConfirmPlan={confirmPlan}
-                  onDismissPlanReview={dismissPlanReview}
-                  activeProjectPath={activeProjectPath}
-                  projectMapOpenSignal={projectMapOpenSignal}
-                  contextUsage={activeContextUsage}
-                />
-                </ProcessStoreContext.Provider>
-                </HistoryFrame>
+                {renderChat()}
               </div>
             )}
             {(view === "skills" || visitedViews.includes("skills")) && (
@@ -3311,7 +3336,13 @@ export function App() {
             {(view === "automation" || visitedViews.includes("automation")) && (
               <div key="automation" data-surface="automation" hidden={view !== "automation"} className={view === "automation" ? "view-frame" : "hidden"}>
                 <AutomationView sidebar={automationSlot} active={view === "automation"} projects={projects}
-                  request={taskRequest} onRecent={setRecentTasks} onSelect={closeCompactSidebar} />
+                  selectedId={taskRequest?.id ?? ""}
+                  onSelect={id => { setTaskRequest(id ? { id } : null); closeCompactSidebar(); }}
+                  copyActions={taskChatReady && chatSessionId ? {
+                    ...sessionMenuOptions(chatSessionId), onCopy: () => onCopySession(chatSessionId),
+                  } : undefined}
+                  renderChat={renderChat} messages={taskChatReady ? chatMessages : []} onRecent={setRecentTasks}
+                  chatReady={taskChatReady} />
               </div>
             )}
             {view === "remote" && (

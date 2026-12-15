@@ -22,6 +22,15 @@ export interface SessionMenuOptions {
   onOpenTarget?: (target: string) => void;
 }
 
+export function sessionCopyItems({ onCopyDeepLink, onCopy, onCopyDirectory }:
+  Pick<SessionMenuOptions, "onCopyDeepLink" | "onCopyDirectory"> & { onCopy?: () => void }) {
+  return [
+    { label: "复制深度链接", disabled: !onCopyDeepLink, onSelect: onCopyDeepLink },
+    { label: "复制为 Markdown", disabled: !onCopy, onSelect: onCopy },
+    { label: "复制工作目录", disabled: !onCopyDirectory, onSelect: onCopyDirectory },
+  ];
+}
+
 type Props = SessionMenuOptions & {
   title?: string | null; pinned?: boolean; open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -67,9 +76,8 @@ export function ChatSessionMenu({ title, pinned, open, onOpenChange, contextMenu
       <DropdownMenuItem className={item} disabled><Share className={icon}/>分享</DropdownMenuItem>
       <DropdownMenuSub><DropdownMenuSubTrigger className={item}><Copy className={icon}/>复制</DropdownMenuSubTrigger>
         <DropdownMenuSubContent className="min-w-48" data-custom-contextmenu="1">
-          <DropdownMenuItem disabled={!onCopyDeepLink} onSelect={onCopyDeepLink}>复制深度链接</DropdownMenuItem>
-          <DropdownMenuItem onSelect={onCopy}>复制为 Markdown</DropdownMenuItem>
-          <DropdownMenuItem disabled={!onCopyDirectory} onSelect={onCopyDirectory}>复制工作目录</DropdownMenuItem>
+          {sessionCopyItems({ onCopyDeepLink, onCopy, onCopyDirectory }).map(action =>
+            <DropdownMenuItem key={action.label} disabled={action.disabled} onSelect={action.onSelect}>{action.label}</DropdownMenuItem>)}
         </DropdownMenuSubContent>
       </DropdownMenuSub>
       <DropdownMenuSeparator/>

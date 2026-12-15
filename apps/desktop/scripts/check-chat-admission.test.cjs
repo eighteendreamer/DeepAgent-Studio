@@ -117,7 +117,7 @@ test("a direct send rerouted to the queue cancels its prepared flight before the
   assert.equal(steps.at(-1), "chatView.environmentLoading");
 });
 
-async function exerciseRun({ images = false, fresh = false, beforeAck = false, planning = false, pet = false }) {
+async function exerciseRun({ images = false, fresh = false, beforeAck = false, planning = false, pet = false, task = false, switchAway = false }) {
   const admissionRelease = deferred();
   let startEntered = deferred();
   let settled = deferred();
@@ -171,7 +171,9 @@ async function exerciseRun({ images = false, fresh = false, beforeAck = false, p
     AbortController,
     messageSendMotion: { take: () => null },
     visibleSessionIdRef: { current: fresh ? null : "audit-session" },
-    activeId: fresh ? null : "audit-session", view: fresh ? "start" : "chat",
+    activeId: fresh ? null : "audit-session", view: task ? "automation" : fresh ? "start" : "chat",
+    taskRequest: task ? {id: "task-one"} : null,
+    taskChats: { current: new Map() },
     chatEnvMode: "local", chatConnectionId: null, selectEnvironment: () => {},
     activeIdRef: { current: fresh ? null : "audit-session" },
     activePendingRunKey: null, activePendingRunKeyRef: { current: null },
@@ -293,6 +295,13 @@ async function exerciseRun({ images = false, fresh = false, beforeAck = false, p
     await tick();
     const cancelsBeforeRelease = calls.filter((call) => call.command === "cancel_run").length;
     const stoppingBeforeRelease = context.stoppingRunIds.size > 0;
+    if (switchAway) {
+      context.view = "automation";
+      context.taskRequest = { id: "task-two" };
+      context.activePendingRunKeyRef.current = context.activePendingRunKey = null;
+      context.activeIdRef.current = context.activeId = "other-session";
+      context.messages = [];
+    }
     admissionRelease.resolve();
     await submission;
     await tick();
@@ -307,6 +316,15 @@ async function exerciseRun({ images = false, fresh = false, beforeAck = false, p
     } });
     await settled.promise;
     await tick();
+    if (task) {
+      assert.equal(context.taskChats.current.get("task-one"), "audit-session");
+      assert.equal(context.view, "automation");
+      assert.equal(context.navState.history.length, 0);
+    }
+    if (switchAway) {
+      assert.equal(context.activeId, "other-session");
+      assert.deepEqual(context.messages, []);
+    }
     return {
       fresh, images, beforeAck, locallyRunning, startsBeforeStop, startsAfterStop,
       cancelsBeforeRelease, cancelAccepted, stoppingBeforeRelease,
@@ -327,6 +345,16 @@ async function exerciseRun({ images = false, fresh = false, beforeAck = false, p
 }
 
 const options = { timeout: 5000 };
+test("automation binds a new session without leaving the task", async () => {
+  await exerciseRun({ fresh: true, task: true });
+});
+
+test("late admissions and completions leave the newly selected task alone", async () => {
+  for (const task of [false, true]) {
+    await exerciseRun({ fresh: true, task, beforeAck: true, switchAway: true });
+  }
+});
+
 for (const images of [false, true]) {
   for (const fresh of [false, true]) {
     for (const beforeAck of [false, true]) {

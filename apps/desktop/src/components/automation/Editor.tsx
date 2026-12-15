@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { Check, ChevronDown, RotateCcw, X } from "lucide-react";
-import { Popover } from "radix-ui";
+import { Check, ChevronDown, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { HarnessActiveModelView as Model } from "../../harnessModelsApi";
 import { Button } from "../shadcn/arc/button";
@@ -13,8 +12,8 @@ export function Menu(props: DropdownMenuProps) {
   return <DropdownMenu align="end" {...props} className={"au-trigger " + (props.className || "")} popupClassName="au-menu" />;
 }
 
-export function ModelFields({ models, task, patch, compact = false }: {
-  models: Model[]; task: Task; patch: (changes: Partial<Task>) => void; compact?: boolean;
+function ModelFields({ models, task, patch }: {
+  models: Model[]; task: Task; patch: (changes: Partial<Task>) => void;
 }) {
   const selected = task.model ? models.find(m => modelKey(m) === task.model) : models[0];
   const providers = Array.from(new Set(models.map(m => m.providerId)));
@@ -30,19 +29,7 @@ export function ModelFields({ models, task, patch, compact = false }: {
   const current = [task.effort, selected?.reasoningEffort, selected?.defaultReasoningEffort].find(v => v && levels.includes(v)) || levels[0];
   const effort = <Menu label={effortLabel(current)} ariaLabel="推理强度" disabled={!levels.length}
     items={levels.map(value => ({label: effortLabel(value), onSelect: () => patch({effort: value})}))} />;
-  return compact ? <div className="au-model">{picker}{levels.length > 0 && <Popover.Root>
-    <Popover.Trigger asChild><Button variant="ghost" title="推理强度">{effortLabel(current)}</Button></Popover.Trigger>
-    <Popover.Portal><Popover.Content className="au-panel au-effort" side="top" align="end" sideOffset={12} collisionPadding={12}>
-      <div className="au-row"><strong>{effortLabel(current)}</strong>
-        <Button variant="ghost" title="恢复默认强度" onClick={()=>patch({effort:undefined})}><RotateCcw/></Button>
-      </div>
-      <small>{label}</small>
-      <input type="range" disabled={levels.length===1} aria-label="推理强度" aria-valuetext={effortLabel(current)}
-        min={0} max={levels.length-1} value={levels.indexOf(current)}
-        onChange={e=>patch({model:selected && modelKey(selected),effort:levels[+e.target.value]})}/>
-    </Popover.Content></Popover.Portal>
-  </Popover.Root>}</div> :
-    <><div className="au-field">模型{picker}</div><div className="au-field">强度{effort}</div></>;
+  return <><div className="au-field">模型{picker}</div><div className="au-field">强度{effort}</div></>;
 }
 
 export function Editor({initial, editing, models, desktop, saving, close, save}: {

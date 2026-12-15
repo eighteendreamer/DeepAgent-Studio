@@ -17,10 +17,8 @@ export type Task = ScheduledTask & {
   effort?: string;
   notify?: string;
   fresh?: boolean;
-  permission?: string;
   outputs: string[];
   sources: string[];
-  turns: { input: string; response: string }[];
   draft: string;
 };
 
@@ -31,7 +29,7 @@ export const effortLabel = (value?: string) => ({
 
 export function fromSchedule(schedule: ScheduledTask, preview = false): Task {
   return { ...schedule, preview, title: schedule.prompt.trim().split("\n")[0].slice(0, 48),
-    outputs: [], sources: [], turns: [], draft: "" };
+    outputs: [], sources: [], draft: "" };
 }
 
 export function describe(task: Pick<Task, "cron" | "recurring">) {
