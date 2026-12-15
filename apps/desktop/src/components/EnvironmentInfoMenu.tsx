@@ -2,6 +2,7 @@ import { HoverInfo } from "./ui/HoverInfo";
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconProp } from "@fortawesome/fontawesome-svg-core";
+import { ComponentIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ChatMessage, GitProjectStatus } from "../types";
 import { collectConversationMenuData, type OutputItem } from "./conversationMenuData";
@@ -10,8 +11,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "./shadcn/dropdown-menu";
 import { GitBranchSubMenu } from "./git/GitBranchSubMenu";
@@ -202,10 +201,11 @@ function EnvironmentModeMenu({
           onClick={onRefreshConnections}
         >
           <div className="flex min-w-0 items-center">
-            <FontAwesomeIcon
-              icon={envMode === "local" ? ["fas", "laptop"] : ["fas", "cloud"]}
-              className="mr-3.5 w-4 text-[13px] text-text-base"
-            />
+            {envMode === "local" ? (
+              <FontAwesomeIcon icon={["fas", "laptop"]} className="mr-3.5 w-4 text-[13px] text-text-base" />
+            ) : (
+              <ComponentIcon className="mr-3.5 size-4 shrink-0" />
+            )}
             <span className="truncate">{label}</span>
           </div>
           <FontAwesomeIcon icon={["fas", "chevron-down"]} className="ml-3 text-[11px] text-text-secondary" />
@@ -231,7 +231,7 @@ function EnvironmentModeMenu({
               onClick={onRefreshConnections}
             >
               <span className="flex min-w-0 items-center">
-                <FontAwesomeIcon icon={["fas", "cloud"]} className="mr-2.5 w-4 text-text-secondary" />
+                <ComponentIcon className="mr-2.5 size-4 shrink-0 text-text-secondary" />
                 <span>{t("chatView.remoteMode")}</span>
               </span>
               <span className="ml-3 flex items-center gap-2">
@@ -242,9 +242,13 @@ function EnvironmentModeMenu({
               </span>
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent side="right" align="start" sideOffset={10} className="w-[260px] p-1">
-            <DropdownMenuLabel>{t("chatView.existingSshConnections")}</DropdownMenuLabel>
-            <DropdownMenuSeparator />
+          <DropdownMenuContent
+            side="right"
+            align="start"
+            sideOffset={10}
+            aria-label={t("chatView.existingSshConnections")}
+            className="w-[260px] p-1"
+          >
             {connections.length === 0 ? (
               <div className="px-3 py-2 text-[12px] text-text-secondary">{t("chatView.noSshConnections")}</div>
             ) : (

@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useId } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { Cloud, Monitor } from "lucide-react";
+import { ComponentIcon, Monitor } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Composer } from "./Composer";
 import { BalanceChip } from "./BalanceChip";
@@ -467,7 +467,7 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                   if (!next) setIsRemoteSubmenuOpen(false);
                 }}
                 layoutId={envMorphLayoutId}
-                icon={envMode === "local" ? <Monitor className="h-3.5 w-3.5" /> : <Cloud className="h-3.5 w-3.5" />}
+                icon={envMode === "local" ? <Monitor className="h-3.5 w-3.5" /> : <ComponentIcon className="h-3.5 w-3.5" />}
                 label={envLabel}
                 panelClassName="w-[220px] px-2 py-1.5"
                 horizontalBoundaryRef={conversationRef}
@@ -503,7 +503,7 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                       onClick={() => handleEnvModeChange("remote")}
                     >
                       <span className="flex min-w-0 items-center">
-                        <Cloud className="mr-2 size-3.5 shrink-0 text-text-secondary" />
+                        <ComponentIcon className="mr-2 size-3.5 shrink-0 text-text-secondary" />
                         <span className="truncate">{t("chatView.remoteMode")}</span>
                       </span>
                       <span className="flex shrink-0 items-center gap-2">

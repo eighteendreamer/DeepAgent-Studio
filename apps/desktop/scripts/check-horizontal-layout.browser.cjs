@@ -117,6 +117,7 @@ async function main() {
     const connectionRow = page.locator('[data-menu-item="layout-ssh"]');
     await remote.hover();
     await connectionRow.waitFor();
+    assert.equal(await remote.locator(".lucide-component").count(), 1);
     assert.notEqual(await page.evaluate(() => localStorage.getItem("envMode")), "remote", "hover only previews connections");
     await connectionRow.hover();
     await footer.getByRole("button", { name: "本地模式", exact: true }).hover();
@@ -128,6 +129,7 @@ async function main() {
     await page.waitForFunction(() => document.activeElement?.matches('[data-menu-item="layout-ssh"]'));
     await page.keyboard.press("Enter");
     assert.equal(await page.evaluate(() => localStorage.getItem("ssh_connection_id")), "layout-ssh");
+    await selectedMode.locator(".lucide-component").waitFor();
     await selectedMode.click();
     await remote.click();
     await connectionRow.hover();
@@ -149,6 +151,17 @@ async function main() {
     await page.locator('[data-session-id="layout-session"] .sidebar-session-trigger').first().click();
     const chat = page.locator("[data-chat-scroll]");
     await chat.locator('a[href^="https://example.test/"]').waitFor();
+    await page.getByRole("button", { name: "环境信息", exact: true }).click();
+    const chatMode = page.getByRole("button", { name: /远程模式.*Fixture SSH/ });
+    await chatMode.click();
+    const chatRemote = page.getByRole("button", { name: "远程模式", exact: true });
+    await chatRemote.click();
+    await page.getByRole("menuitem", { name: /Fixture SSH/ }).waitFor();
+    await page.screenshot({ path: path.join(output, "chat-environment.png") });
+    assert.equal(await page.getByText("已有 SSH 连接", { exact: true }).count(), 0);
+    assert.equal(await chatMode.locator(".lucide-component").count(), 1);
+    assert.equal(await chatRemote.locator(".lucide-component").count(), 1);
+    await chat.click();
     assert.ok(await widthFits(chat), "a long Markdown URL fits the conversation scroll area");
     assert.ok(await chat.locator("[data-markdown-table] table").evaluate(table => {
       const scroll = table.parentElement;
