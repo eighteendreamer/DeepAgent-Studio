@@ -1,0 +1,99 @@
+.toast {
+  display: flex;
+  width: fit-content;
+  min-width: 0;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 5px 8px 5px 16px;
+  border: 1px solid #16a34a45;
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--theme-elevated, Canvas) 91%, #16a34a);
+  color: var(--success); --success: light-dark(#09843c, #72db98); --radius-pill: 999px; max-width: 90vw;
+  letter-spacing: var(--tracking-body);
+  box-shadow: 0 4px 18px #0001;
+}
+
+.icon {
+  display: grid;
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid color-mix(in oklab, var(--success) 90%, transparent);
+  border-radius: var(--radius-pill);
+  background: color-mix(in oklab, var(--success) 10%, var(--surface));
+  color: var(--success);
+}
+
+.frame {
+  display: block;
+  min-width: 0;
+  flex: auto;
+}
+
+.copy {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  gap: 0.125rem;
+  padding-top: 0;
+}
+
+.title {
+  position: relative;
+  display: block;
+  min-width: 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: var(--leading-body);
+}
+
+.line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.description {
+  display: block;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.close {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 auto;
+  place-items: center;
+  margin: -0.0625rem -0.125rem 0 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: transform var(--duration-spring) var(--ease-spring),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .close:hover {
+    background: var(--surface-muted);
+    color: var(--foreground);
+  }
+}
+
+/* Quick press, spring release. */
+.close:active {
+  transform: scale(0.96);
+  transition-duration: var(--duration-instant);
+  transition-timing-function: var(--ease-standard);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .close { transition: none; }
+  .close:active { transform: none; }
+}

@@ -137,7 +137,7 @@ const StartView = lazy(() =>
 const SkillsView = deferredPage<object>(() => import("./components/SkillsView").then(module => ({ default: module.SkillsView })), "sidebar.skills");
 const KnowledgeView = deferredPage<object>(() => import("./components/KnowledgeView").then(module => ({ default: module.KnowledgeView })), "sidebar.knowledge");
 const PluginsView = deferredPage<NonNullable<React.ComponentProps<typeof import("./components/PluginsView").PluginsView>>>(() => import("./components/PluginsView").then(module => ({ default: module.PluginsView })), "sidebar.plugins");
-const AutomationView = deferredPage<object>(() => import("./components/AutomationView").then(module => ({ default: module.AutomationView })), "sidebar.automation");
+const AutomationView = deferredPage<import("./components/AutomationView").AutomationProps>(() => import("./components/AutomationView").then(module => ({ default: module.AutomationView })), "sidebar.automation");
 const auxiliaryViewLoaders: Record<string, () => Promise<unknown>> = {
   skills: SkillsView.preload, knowledge: KnowledgeView.preload,
   plugins: PluginsView.preload, automation: AutomationView.preload,
@@ -639,6 +639,9 @@ export function App() {
   }));
   const [view, setView] = useState<View>("start");
   const [visitedViews, setVisitedViews] = useState<View[]>([]);
+  const [automationSlot, setAutomationSlot] = useState<HTMLDivElement | null>(null);
+  const [recentTasks, setRecentTasks] = useState<{ id: string; title: string }[]>([]);
+  const [taskRequest, setTaskRequest] = useState<{ id: string } | null>(null);
   const plugins = usePluginContributions();
   const pluginMenuPages = useMemo(() => pluginMoreMenuPages(plugins), [plugins]);
   const activePluginPage = pluginMenuPages.find(page => page.id === view);
@@ -742,6 +745,13 @@ export function App() {
       setSessions(nextSessions);
 
       const requested = requestedSessionIdRef.current;
+      const automationId = new URLSearchParams(window.location.hash.slice(1)).get("automation");
+      if (automationId) {
+        setTaskRequest({ id: automationId });
+        setView("automation");
+        setNavState({ history: [{ activeId: null, view: "automation" }], index: 0 });
+        return;
+      }
       const requestedMatch = nextSessions.find((session) => session.id === requested) ?? null;
       const activeRequested = requested && activeRunMap.has(requested) ? requested : null;
       const recoveredSessionId = activeRequested ?? activeRuns[0]?.session_id ?? null;
@@ -1409,8 +1419,16 @@ export function App() {
 
   useEffect(() => {
     const onOpenAutomation = () => navigateTo(activeIdRef.current, "automation");
+    const openLinkedTask = () => {
+      const id = new URLSearchParams(window.location.hash.slice(1)).get("automation");
+      if (id) { setTaskRequest({ id }); onOpenAutomation(); }
+    };
+    window.addEventListener("hashchange", openLinkedTask);
     window.addEventListener(OPEN_AUTOMATION_EVENT, onOpenAutomation);
-    return () => window.removeEventListener(OPEN_AUTOMATION_EVENT, onOpenAutomation);
+    return () => {
+      window.removeEventListener("hashchange", openLinkedTask);
+      window.removeEventListener(OPEN_AUTOMATION_EVENT, onOpenAutomation);
+    };
   }, [navigateTo]);
 
   // Open the native folder picker, then open the chosen folder as a project,
@@ -3113,9 +3131,12 @@ export function App() {
           {(view === "database" || view === "operations") && <WorkspaceSidebar
             title={view === "database" ? "数据库管理" : "运维面板"}
             onCollapse={() => directoryControl.current.dismiss()} />}
-          {view !== "settings" && view !== "remote" && view !== "database" && view !== "operations" && (
+          {view === "automation" && <div className="h-full w-full min-w-0" ref={setAutomationSlot} />}
+          {view !== "settings" && view !== "remote" && view !== "automation" && view !== "database" && view !== "operations" && (
             <div className="flex h-full w-full flex-shrink-0 overflow-hidden">
               <Sidebar
+                recentTasks={recentTasks}
+                onOpenTask={id => { setTaskRequest({ id }); navigateFromRail("automation"); }}
                 sessions={sessions}
                 projects={projects}
                 activeProjectPath={activeProjectPath}
@@ -3289,7 +3310,8 @@ export function App() {
             )}
             {(view === "automation" || visitedViews.includes("automation")) && (
               <div key="automation" data-surface="automation" hidden={view !== "automation"} className={view === "automation" ? "view-frame" : "hidden"}>
-                <AutomationView />
+                <AutomationView sidebar={automationSlot} active={view === "automation"} projects={projects}
+                  request={taskRequest} onRecent={setRecentTasks} onSelect={closeCompactSidebar} />
               </div>
             )}
             {view === "remote" && (

@@ -33,6 +33,8 @@ const sessionKey = (session: SessionSummary) => session.id;
 const PROJECT_CHAT_PREVIEW_LIMIT = 5;
 
 interface Props {
+  recentTasks?: { id: string; title: string }[];
+  onOpenTask?: (id: string) => void;
   sessions: SessionSummary[];
   projects: Project[];
   activeProjectPath: string | null;
@@ -127,7 +129,7 @@ function writeRecentCollapsed(collapsed: boolean) {
   window.localStorage.setItem(SIDEBAR_RECENT_COLLAPSED_KEY, collapsed ? "1" : "0");
 }
 
-export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSelect, onSelectProject, onNewChat, onNewSectionChat, onArchiveSection, onCreateProject, onPinSession, onArchiveSession, sessionActions, sessionMenuOptions, onArchiveAllSessions, onRemoveProject, onPinProject, onOpenProject, onOpenProjectMap, onEditProject, onAddProjectSection, onArchiveProject, onCollapse, runningSessionIds }: Props) {
+export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, activeProjectPath, activeId, onSelect, onSelectProject, onNewChat, onNewSectionChat, onArchiveSection, onCreateProject, onPinSession, onArchiveSession, sessionActions, sessionMenuOptions, onArchiveAllSessions, onRemoveProject, onPinProject, onOpenProject, onOpenProjectMap, onEditProject, onAddProjectSection, onArchiveProject, onCollapse, runningSessionIds }: Props) {
   const { t } = useTranslation();
 
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
@@ -710,7 +712,13 @@ export function Sidebar({ sessions, projects, activeProjectPath, activeId, onSel
           </div>
           <CollapsibleContent className="sidebar-section-content">
             <div className="space-y-0.5">
-              {regularRecentSessions.length === 0 && (
+              {recentTasks.map(task => <button key={task.id} type="button" data-recent-task={task.id}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-black/5 dark:hover:bg-white/10"
+                onClick={() => onOpenTask?.(task.id)}>
+                <span className="flex-1 truncate">{task.title}</span>
+                <Clock size={13} className="text-text-secondary" aria-label={t("sidebar.automation")} />
+              </button>)}
+              {!recentTasks.length && regularRecentSessions.length === 0 && (
                 <div className="px-2.5 py-1 text-[13px] text-text-secondary">{t("sidebar.noChats")}</div>
               )}
               {renderSessionList(regularRecentSessions, "recent", true)}

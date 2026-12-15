@@ -1,363 +1,248 @@
-import {
-  Bell,
-  CalendarCheck2,
-  ChartNoAxesCombined,
-  ChevronDown,
-  Clock3,
-  LayoutTemplate,
-  MessageSquarePlus,
-  Trash2,
-  type LucideIcon,
-} from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import { useListBatch } from "./ui/ListBatch";
+import { useEffect, useState, useRef, useMemo } from "react";
+import { createPortal } from "react-dom";
+import { Archive, CalendarCheck, Check, CirclePause, CirclePlay, Clock, Copy, Ellipsis, FolderInput,
+  GitFork, Link, ListFilter, Pencil, Pin, Plus, RefreshCw, RotateCw, Search, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import {
-  createAutomationViaChat,
-  createScheduledTask,
-  deleteScheduledTask,
-  listScheduledTasks,
-  type ScheduledTask,
-} from "../api";
+import { automationLink, createAutomationViaChat, createScheduledTask, deleteScheduledTask, getInvoke, listScheduledTasks, openAutomationWindow } from "../api";
+import { getHarnessModelSelection, listActiveHarnessModels, type HarnessActiveModelView } from "../harnessModelsApi";
+import type { Project } from "../types";
 import { message } from "./message";
-import { Button } from "./shadcn/button";
-import { Checkbox } from "./shadcn/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "./shadcn/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "./shadcn/dropdown-menu";
-import { Input } from "./shadcn/input";
-import { Textarea } from "./shadcn/textarea";
+import { useListBatch } from "./ui/ListBatch";
+import { Button } from "./shadcn/arc/button";
+import Toast from "./shadcn/arc/toast";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./shadcn/dialog";
+import { Editor, Menu } from "./automation/Editor";
+import { TaskThread } from "./automation/TaskThread";
+import { fromSchedule, previewDeadline, subtitle, type Task } from "./automation/task";
+import "./automation/automation.css";
 
-const TEMPLATES = [
-  { id: "dailyBriefing", cron: "0 9 * * *", icon: Bell },
-  { id: "weeklyReview", cron: "0 9 * * 1", icon: CalendarCheck2 },
-  { id: "projectMonitoring", cron: "0 18 * * 1-5", icon: ChartNoAxesCombined },
-] as const;
-
-type TemplateId = (typeof TEMPLATES)[number]["id"];
-
-function failureText(error: unknown, desktopRequired: string): string {
-  const text = error instanceof Error ? error.message : String(error);
-  return text.includes("desktop-required") ? desktopRequired : text;
+export interface AutomationProps {
+  active: boolean;
+  sidebar: HTMLElement | null;
+  projects: Project[];
+  request: { id: string } | null;
+  onRecent: (rows: {id: string; title: string}[]) => void;
+  onSelect: () => void;
 }
 
-export function AutomationView() {
-  const { t, i18n } = useTranslation();
-  const [tasks, setTasks] = useState<ScheduledTask[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
-  const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(false);
-  const [customOpen, setCustomOpen] = useState(false);
+const filters = ["全部任务","已开启","已暂停","已归档"];
+const group = (task: Task) => task.archived ? 3 : task.paused ? 2 : 1;
+const desktop = !!getInvoke();
+const newId = () => "preview-" + crypto.randomUUID();
 
-  const { rows, more } = useListBatch(tasks ?? []);
-  const refresh = useCallback(async () => {
+export function AutomationView({ active, sidebar, projects, request, onRecent, onSelect }: AutomationProps) {
+  const { t } = useTranslation();
+  const [tasks,setTasks] = useState<Task[]>([]);
+  const [id,select] = useState("");
+  const [query,search] = useState("");
+  const [searching,setSearching] = useState(false);
+  const [filter,filterBy] = useState(0);
+  const [editor,setEditor] = useState<Task | null>(null);
+  const [confirm,setConfirm] = useState<{task:Task; action:"delete"|"rename"} | null>(null);
+  const [models,setModels] = useState<HarnessActiveModelView[]>([]);
+  const [saving,setSaving] = useState(false);
+  const [loading,setLoading] = useState(desktop);
+  const [error,setError] = useState(false);
+  const [toast,notify] = useState("");
+  const seq = useRef(0);
+  const selected = tasks.find(task => task.id === id);
+  const shouldLoadModels = active && !!(editor || selected);
+
+  async function refresh() {
+    if (!desktop) return;
+    const current = ++seq.current;
+    setLoading(true);
     try {
-      setTasks(await listScheduledTasks());
-      setLoadError(null);
-    } catch (error) {
-      setTasks([]);
-      setLoadError(failureText(error, t("automationView.desktopRequired")));
-    }
-  }, [t]);
-
+      const schedules = await listScheduledTasks();
+      if (seq.current !== current) return;
+      setTasks(old => [...old.filter(task=>task.preview), ...schedules.map(s => {
+        const previous = old.find(task=>task.id===s.id);
+        return previous ? {...previous,...s} : fromSchedule(s);
+      })]);
+      setError(false);
+    } catch { if (seq.current === current) setError(true); }
+    finally { if (seq.current === current) setLoading(false); }
+  }
+  useEffect(() => { void refresh(); }, []);
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  async function create(cron: string, prompt: string, recurring: boolean, busy: string) {
-    setBusyId(busy);
-    try {
-      await createScheduledTask(cron, prompt, recurring);
-      message.success(t("automationView.created"));
-      setCustomOpen(false);
-      setTemplatesOpen(false);
-      await refresh();
-    } catch (error) {
-      message.error(failureText(error, t("automationView.desktopRequired")));
-    } finally {
-      setBusyId(null);
+    if (!shouldLoadModels || !desktop) return;
+    let stale = false;
+    Promise.all([listActiveHarnessModels(), getHarnessModelSelection().catch(()=>null)]).then(([rows,selection]) => {
+      const current = rows.find(m=>m.providerId===selection?.providerId && m.modelName===selection?.modelName);
+      if (!stale) setModels(current ? [current,...rows.filter(m=>m!==current)] : rows);
+    }).catch(() => { if (!stale) { setModels([]); message.error("无法加载已启用模型"); } });
+    return () => { stale = true; };
+  }, [shouldLoadModels]);
+  const recent = useMemo(() => tasks.filter(task => !task.archived).sort((a,b)=>b.createdAt-a.createdAt)
+    .slice(0,5).map(({id,title})=>({id,title})), [tasks]);
+  const lastRecent = useRef("");
+  useEffect(() => {
+    const signature = JSON.stringify(recent);
+    if (lastRecent.current !== signature) {
+      lastRecent.current = signature;
+      onRecent(recent);
     }
-  }
+  }, [recent,onRecent]);
+  useEffect(() => {
+    if (request) { select(request.id); filterBy(0); search(""); }
+  }, [request]);
+  const filtered = useMemo(()=>tasks.filter(task => (filter ? group(task)===filter : !task.archived)
+    && (task.title+" "+task.prompt).toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a,b)=>group(a)-group(b)||Number(!!b.pinned)-Number(!!a.pinned)||b.createdAt-a.createdAt),[tasks,filter,query]);
+  const {rows,more} = useListBatch(filtered);
 
-  async function remove(id: string) {
-    setBusyId(id);
+  function patch(task: Task, changes: Partial<Task>) {
+    setTasks(old => old.map(row=>row.id===task.id ? {...row,...changes} : row));
+  }
+  function open(task:Task) {
+    select(task.id);
+    onSelect();
+  }
+  function add(task:Task) {
+    setTasks(old=>[task,...old]);
+    search(""); filterBy(0); open(task);
+  }
+  function create(prompt="",cron="0 9 * * *") {
+    setEditor(fromSchedule({id:"",cron,prompt,recurring:true,createdAt:Date.now(),nextRunAt:null},true));
+  }
+  function edit(task:Task) {
+    setEditor(task.preview ? task : {...task,id:"",preview:true});
+  }
+  async function save(task:Task) {
+    if (saving) return;
+    setSaving(true);
     try {
-      await deleteScheduledTask(id);
-      setPendingDelete(null);
-      message.success(t("automationView.deleted"));
-      await refresh();
-    } catch (error) {
-      message.error(failureText(error, t("automationView.desktopRequired")));
-    } finally {
-      setBusyId(null);
-    }
+      if (!task.preview) {
+        const saved = await createScheduledTask(task.cron,task.prompt,task.recurring);
+        add(fromSchedule(saved));
+        notify("已启用实际调度");
+      } else {
+        const nextRunAt = previewDeadline(task.cron);
+        if (task.id) patch(task,{...task,nextRunAt});
+        else add({...task,id:newId(),title:task.prompt.split("\n")[0].slice(0,48),createdAt:Date.now(),nextRunAt});
+        notify(task.id ? "已保存预览" : "已创建预览，关闭应用后清除");
+      }
+      setEditor(null);
+    } catch (e) { message.error(String(e)); }
+    finally { setSaving(false); }
+  }
+  async function remove(task:Task) {
+    setSaving(true);
+    try {
+      if (!task.preview) await deleteScheduledTask(task.id);
+      setTasks(old=>old.filter(row=>row.id!==task.id));
+      if (task.id === id) select("");
+      setConfirm(null);
+      notify("自动化任务已删除");
+    } catch (e) { message.error(String(e)); }
+    finally { setSaving(false); }
+  }
+  async function copy(text:string) {
+    try { await navigator.clipboard.writeText(text); notify("已复制"); }
+    catch { message.error("无法写入剪贴板"); }
+  }
+  function send(task: Task, input:string, run=false) {
+    patch(task,{draft:run ? task.draft : "",turns:[...task.turns,{
+      input, response:run ? "运行预览 · 未触发实际调度" : "消息预览 · 未调用模型",
+    }]});
+  }
+  function itemMenu(task:Task) {
+    return [
+      {label:task.paused?"恢复":"暂停",icon:task.paused?<CirclePlay/>:<CirclePause/>,disabled:!task.preview || task.archived,
+        onSelect:()=>{ patch(task,{paused:!task.paused}); notify(task.paused?"自动化任务已恢复":"自动化任务已成功暂停"); }},
+      {label:"立即运行",icon:<RotateCw/>,disabled:!task.preview || task.archived,onSelect:()=>{ open(task); send(task,task.prompt,true); }},
+      {label:task.preview?"编辑":"编辑预览副本",icon:<Pencil/>,onSelect:()=>edit(task)},
+      {label:"复制任务链接",icon:<Link/>,disabled:task.preview,onSelect:()=>copy(automationLink(task.id))},
+      {label:"删除",icon:<Trash2/>,destructive:true,onSelect:()=>setConfirm({task,action:"delete"})},
+    ];
+  }
+  function titleMenu(task:Task) {
+    return [
+      {label:"重命名",icon:<Pencil/>,onSelect:()=>setConfirm({task,action:"rename"})},
+      {label:task.pinned?"取消置顶":"置顶",icon:<Pin/>,onSelect:()=>patch(task,{pinned:!task.pinned})},
+      {label:"分叉",icon:<GitFork/>,onSelect:()=>add({...task,id:newId(),title:task.title+" · 分叉",preview:true,archived:false,createdAt:Date.now()})},
+      {label:"复制",icon:<Copy/>,children:[{label:"任务说明",onSelect:()=>copy(task.prompt)},itemMenu(task)[3]]},
+      {label:task.preview?"编辑定时任务…":"编辑预览副本",icon:<Clock/>,onSelect:()=>edit(task)},
+      {label:task.archived?"取消归档":"归档",icon:<Archive/>,disabled:!task.preview,
+        onSelect:()=>{ patch(task,{archived:!task.archived}); filterBy(task.archived?0:3); }},
+      itemMenu(task)[4],
+      {label:"移至项目",icon:<FolderInput/>,children:[{label:"不使用项目",onSelect:()=>patch(task,{project:undefined})},
+        ...projects.map(p=>({label:p.name,onSelect:()=>patch(task,{project:p.name})}))]},
+      {label:"在新窗口中打开",disabled:task.preview,separatorBefore:true,
+        onSelect:()=>void openAutomationWindow(task.id).catch(e=>message.error(String(e)))},
+    ];
   }
 
-  function createTemplate(id: TemplateId) {
-    const template = TEMPLATES.find((item) => item.id === id);
-    if (!template) return;
-    void create(template.cron, t(`automationView.prompts.${id}`), true, id);
-  }
-
-  return (
-    <div data-app-surface="workspace" className="relative flex h-full w-full flex-col overflow-hidden bg-white">
-      <div className="absolute right-8 top-6 z-10 flex items-center gap-3">
-        <Button
-          variant="ghost"
-          className="h-auto rounded-lg bg-black/5 px-4 py-1.5 text-[13px] font-medium text-text-base hover:bg-black/10"
-          onClick={() => setTemplatesOpen(true)}
-        >
-          <LayoutTemplate className="h-3.5 w-3.5" aria-hidden="true" />
-          {t("automationView.viewTemplates")}
-        </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button className="h-auto rounded-lg bg-text-base px-4 py-1.5 text-[13px] font-medium text-white hover:bg-black">
-              <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" />
-              {t("automationView.createViaChat")}
-              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => createAutomationViaChat(t("automationView.chatPrompt"))}>
-              {t("automationView.createViaChat")}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setCustomOpen(true)}>
-              {t("automationView.custom")}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+  const tools = [
+    {label:"每日简报",onSelect:()=>create(t("automationView.prompts.dailyBriefing"))},
+    {label:"每周回顾",onSelect:()=>create(t("automationView.prompts.weeklyReview"),"0 9 * * 1")},
+    {label:"项目监控",onSelect:()=>create(t("automationView.prompts.projectMonitoring"),"0 18 * * 1-5")},
+    {label:"通过聊天创建",separatorBefore:true,onSelect:()=>createAutomationViaChat(t("automationView.chatPrompt"))},
+    {label:"刷新任务",icon:<RefreshCw/>,disabled:loading || !desktop,onSelect:()=>void refresh()},
+  ];
+  return <div className="au-workspace" data-app-surface="workspace">
+    {active && sidebar && createPortal(<aside className="au-directory">
+      <div className="au-bar">
+        <h1 className="flex-1">{t("automationView.title")}</h1>
+        <Menu label="" ariaLabel="筛选任务" icon={<ListFilter/>} items={filters.map((label,i)=>({
+          label, icon:filter===i?<Check/>:null,onSelect:()=>filterBy(i),
+        }))}/>
+        <Button variant="ghost" title="搜索任务" aria-pressed={searching} onClick={()=>{setSearching(!searching);search("");}}><Search/></Button>
       </div>
-
-      <div className="flex flex-1 flex-col items-center overflow-y-auto px-12 pb-16 pt-[10vh]">
-        <div className="mb-16 text-center">
-          <h1 data-app-surface="caption" className="mb-2 text-3xl font-semibold text-text-base">{t("automationView.title")}</h1>
-          <p data-app-surface="caption" className="text-[13px] text-text-secondary">
-            {t("automationView.subtitle")}
-            <button type="button" className="text-blue-500 hover:underline" onClick={() => setHelpOpen(true)}>
-              {t("automationView.learnMore")}
-            </button>
-          </p>
-        </div>
-
-        {loadError && (
-          <div data-app-surface="card" className="mb-8 flex items-center gap-3 rounded-xl px-4 py-3 text-[13px] text-text-base">
-            <span>{loadError}</span>
-            <Button variant="ghost" className="h-auto px-2 py-1 text-[13px]" onClick={() => void refresh()}>
-              {t("automationView.retry")}
-            </Button>
+      {searching && <input autoFocus type="search" placeholder="搜索任务" value={query} onChange={e=>search(e.target.value)}
+        onKeyDown={e=>{ if (e.key==="Escape") { setSearching(false);search(""); }}}/>}
+      <div className="au-row au-new">
+        <Button variant="ghost" onClick={()=>create()}><Plus/>新建任务</Button>
+        <Menu label="" ariaLabel="模板和更多操作" icon={<Ellipsis/>} items={tools}/>
+      </div>
+      <div className="au-scroll">
+        {error && <Button variant="ghost" onClick={refresh}>加载失败，点击重试</Button>}
+        {!rows.length && !error && <p>{loading?"加载中…":query || filter?"没有匹配的任务":"暂无自动化任务"}</p>}
+        {[1,2,3].map(i=>{
+          const groupRows = rows.filter(task=>group(task)===i);
+          return groupRows.length ? <section key={i}>
+            <h2>{filters[i]}</h2>
+            {groupRows.map(task=><div key={task.id} className="au-task" data-active={task.id===id}>
+              <button type="button" title={task.title} onClick={()=>open(task)}>
+                <span className="block truncate">{task.pinned && <Pin className="inline"/>} {task.title}</span>
+                <small>{subtitle(task)}{task.preview && " · 预览"}</small>
+              </button>
+              <Menu label="" ariaLabel={task.title+" 的操作"} icon={<Ellipsis/>} items={itemMenu(task)}/>
+            </div>)}
+          </section> : null;
+        })}
+        {more}
+      </div>
+    </aside>,sidebar)}
+    {selected ? <TaskThread key={selected.id} task={selected} models={models} titleItems={titleMenu(selected)}
+      patch={changes=>patch(selected,changes)} edit={()=>edit(selected)} copy={copy} send={input=>send(selected,input)}/> :
+      <div className="au-empty">
+        <CalendarCheck size={42}/>
+        <h2>{id && !loading ? "任务不存在或已移除" : "安排任务"}</h2>
+        <p>让 DeepAgent 按计划处理重复工作。</p>
+        <Button onClick={()=>create()}>新建任务</Button>
+      </div>}
+    {active && editor && <Editor initial={editor} editing={!!editor.id} models={models} desktop={desktop}
+      saving={saving} close={()=>setEditor(null)} save={save}/>}
+    {active && confirm && <Dialog open onOpenChange={open=>{ if (!open && !saving) setConfirm(null); }}>
+      <DialogContent className="max-w-sm">
+        <DialogHeader><DialogTitle>{confirm.action==="delete"?"删除自动化任务？":"重命名"}</DialogTitle></DialogHeader>
+        <form className="space-y-4 px-6 pb-6" onSubmit={event=>{
+          event.preventDefault();
+          if (confirm.action==="delete") return void remove(confirm.task);
+          const title = String(new FormData(event.currentTarget).get("title")).trim();
+          if (title) {patch(confirm.task,{title});setConfirm(null);}
+        }}>
+          {confirm.action==="delete"?<p className="break-words">确定删除「{confirm.task.title}」？{!confirm.task.preview && "此操作会停止实际调度。"}</p>:
+            <input autoFocus required name="title" maxLength={100} className="w-full rounded-lg border p-2" defaultValue={confirm.task.title}/>}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" disabled={saving} onClick={()=>setConfirm(null)}>取消</Button>
+            <Button loading={saving} type="submit" variant={confirm.action==="delete"?"danger":"primary"}>{confirm.action==="delete"?"删除":"保存"}</Button>
           </div>
-        )}
-
-        {tasks && tasks.length > 0 ? (
-          <ul className="flex w-full max-w-2xl flex-col gap-3">
-            {rows.map((task) => (
-              <li key={task.id} data-app-surface="card" className="rounded-2xl px-4 py-3">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <p className="line-clamp-2 text-[13px] text-text-base">{task.prompt}</p>
-                    <p className="mt-1 text-[12px] text-text-secondary">
-                      <span className="font-mono">{task.cron}</span>
-                      {" · "}
-                      {task.recurring ? t("automationView.recurring") : t("automationView.once")}
-                      {" · "}
-                      {task.nextRunAt == null
-                        ? t("automationView.noNextRun")
-                        : t("automationView.nextRun", {
-                          time: new Date(task.nextRunAt).toLocaleString(i18n.language, {
-                            month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
-                          }),
-                        })}
-                    </p>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    className="h-auto shrink-0 px-2 py-1 text-[12px] text-text-secondary"
-                    disabled={busyId === task.id}
-                    onClick={() => {
-                      if (pendingDelete === task.id) void remove(task.id);
-                      else setPendingDelete(task.id);
-                    }}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    {pendingDelete === task.id ? t("automationView.confirmDelete") : t("automationView.delete")}
-                  </Button>
-                </div>
-              </li>
-            ))}
-            {more && <li>{more}</li>}
-          </ul>
-        ) : tasks && !loadError ? (
-          <EmptyState busyId={busyId} onCreate={createTemplate} />
-        ) : null}
-      </div>
-
-      {templatesOpen && <TemplateDialog
-        open={templatesOpen}
-        busyId={busyId}
-        onClose={() => setTemplatesOpen(false)}
-        onCreate={createTemplate}
-      />}
-      {customOpen && <CustomDialog
-        open={customOpen}
-        saving={busyId === "custom"}
-        onClose={() => { if (busyId !== "custom") setCustomOpen(false); }}
-        onCreate={(cron, prompt, recurring) => void create(cron, prompt, recurring, "custom")}
-      />}
-      <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t("automationView.helpTitle")}</DialogTitle>
-          </DialogHeader>
-          <p className="px-6 pb-6 text-[13px] leading-6 text-text-secondary">{t("automationView.helpBody")}</p>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-}
-
-function EmptyState({ busyId, onCreate }: { busyId: string | null; onCreate: (id: TemplateId) => void }) {
-  const { t } = useTranslation();
-  return (
-    <div className="flex flex-col items-center">
-      <div className="mb-8 flex h-20 w-20 items-center justify-center rounded-full border-[3px] border-text-base">
-        <Clock3 className="h-10 w-10 text-text-base" aria-hidden="true" />
-      </div>
-      <h2 data-app-surface="caption" className="mb-6 text-base font-medium text-text-base">{t("automationView.createFirst")}</h2>
-      <div className="flex items-center gap-3">
-        {TEMPLATES.map((template) => (
-          <TemplateButton key={template.id} icon={template.icon} label={t(`automationView.${template.id}`)}
-            disabled={busyId != null} onClick={() => onCreate(template.id)} />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function TemplateButton({ icon: Icon, label, disabled, onClick }: {
-  icon: LucideIcon; label: string; disabled: boolean; onClick: () => void;
-}) {
-  return (
-    <Button
-      variant="ghost"
-      disabled={disabled}
-      onClick={onClick}
-      className="h-auto rounded-lg bg-black/5 px-4 py-2 text-[13px] text-text-secondary shadow-sm hover:bg-black/10 hover:text-text-base"
-    >
-      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-      {label}
-    </Button>
-  );
-}
-
-function TemplateDialog({ open, busyId, onClose, onCreate }: {
-  open: boolean; busyId: string | null; onClose: () => void; onCreate: (id: TemplateId) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{t("automationView.viewTemplates")}</DialogTitle>
-        </DialogHeader>
-        <ul className="space-y-2 px-6 pb-6">
-          {TEMPLATES.map((template) => (
-            <li key={template.id} className="flex items-center justify-between gap-4 rounded-xl border border-border-theme px-3 py-3">
-              <div>
-                <p className="text-[13px] font-medium text-text-base">{t(`automationView.${template.id}`)}</p>
-                <p className="text-[12px] text-text-secondary">{t(`automationView.schedule.${template.id}`)}</p>
-              </div>
-              <Button className="rounded-full" disabled={busyId != null} onClick={() => onCreate(template.id)}>
-                {busyId === template.id ? t("automationView.saving") : t("automationView.save")}
-              </Button>
-            </li>
-          ))}
-          <p className="pt-1 text-[12px] text-text-secondary">{t("automationView.expires")}</p>
-        </ul>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function CustomDialog({ open, saving, onClose, onCreate }: {
-  open: boolean;
-  saving: boolean;
-  onClose: () => void;
-  onCreate: (cron: string, prompt: string, recurring: boolean) => void;
-}) {
-  const { t } = useTranslation();
-  const [prompt, setPrompt] = useState("");
-  const [cron, setCron] = useState("0 9 * * 1-5");
-  const [recurring, setRecurring] = useState(true);
-
-  useEffect(() => {
-    if (!open) return;
-    setPrompt("");
-    setCron("0 9 * * 1-5");
-    setRecurring(true);
-  }, [open]);
-
-  const ready = prompt.trim().length > 0 && cron.trim().length > 0 && !saving;
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
-      <DialogContent className="max-w-lg" closeOnBackdrop={!saving} closeOnEscape={!saving}>
-        <DialogHeader>
-          <DialogTitle>{t("automationView.customTitle")}</DialogTitle>
-        </DialogHeader>
-        <form
-          className="space-y-4 px-6 pb-6"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!ready) return;
-            onCreate(cron.trim(), prompt.trim(), recurring);
-          }}
-        >
-          <label className="block text-[12px] font-medium text-text-base">
-            {t("automationView.promptLabel")}
-            <Textarea
-              value={prompt}
-              maxLength={4000}
-              onChange={(event) => setPrompt(event.target.value)}
-              placeholder={t("automationView.promptPlaceholder")}
-              className="mt-1.5"
-            />
-          </label>
-          <label className="block text-[12px] font-medium text-text-base">
-            {t("automationView.cronLabel")}
-            <Input
-              value={cron}
-              onChange={(event) => setCron(event.target.value)}
-              placeholder="0 9 * * 1-5"
-              className="mt-1.5 font-mono"
-            />
-            <span className="mt-1 block font-normal text-text-secondary">{t("automationView.cronHint")}</span>
-          </label>
-          <label className="flex items-center gap-2 text-[13px] text-text-base">
-            <Checkbox checked={recurring} onCheckedChange={(value) => setRecurring(value === true)} />
-            {t("automationView.recurringLabel")}
-          </label>
-          <p className="text-[12px] text-text-secondary">{t("automationView.expires")}</p>
-          <DialogFooter className="p-0">
-            <Button type="button" variant="ghost" disabled={saving} onClick={onClose}>{t("automationView.cancel")}</Button>
-            <Button type="submit" className="rounded-full" disabled={!ready}>
-              {saving ? t("automationView.saving") : t("automationView.save")}
-            </Button>
-          </DialogFooter>
         </form>
       </DialogContent>
-    </Dialog>
-  );
+    </Dialog>}
+    {active && createPortal(<div className="au-toast"><Toast title={toast} open={!!toast} duration={2500}
+      onOpenChange={open=>{ if (!open) notify(""); }}/></div>,document.body)}
+  </div>;
 }

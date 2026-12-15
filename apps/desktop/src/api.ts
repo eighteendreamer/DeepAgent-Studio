@@ -2502,7 +2502,18 @@ export async function gitCreateBranch(
 }
 
 export async function openSessionInNewWindow(sessionId: string): Promise<void> {
-  const url = sessionDeepLink(sessionId);
+  return openWorkspaceWindow(sessionDeepLink(sessionId));
+}
+
+export function automationLink(id: string): string {
+  return window.location.origin + window.location.pathname + "#automation=" + encodeURIComponent(id);
+}
+
+export function openAutomationWindow(id: string): Promise<void> {
+  return openWorkspaceWindow(automationLink(id));
+}
+
+async function openWorkspaceWindow(url: string): Promise<void> {
   if (typeof window !== "undefined" && (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
     const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
     const label = `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
