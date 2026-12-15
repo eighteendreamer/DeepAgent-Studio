@@ -643,6 +643,7 @@ export function App() {
   const [recentTasks, setRecentTasks] = useState<{ id: string; title: string }[]>([]);
   const [taskRequest, setTaskRequest] = useState<{ id: string } | null>(null);
   const taskChats = useRef(new Map<string, string>());
+  const [selectedRun, setSelectedRun] = useState<{task:string;session:string} | null>(null);
   const taskId = view === "automation" ? taskRequest?.id : undefined;
   const plugins = usePluginContributions();
   const pluginMenuPages = useMemo(() => pluginMoreMenuPages(plugins), [plugins]);
@@ -689,7 +690,8 @@ export function App() {
   // it (session_registered) — used for the manual stop button and to navigate
   // into the still-running session.
   const [activePendingRunKey, setActivePendingRunKey] = useState<string | null>(null);
-  const taskChatKey = taskId ? taskChats.current.get(taskId) ?? null : null;
+  const runSession = selectedRun?.task === taskId ? selectedRun?.session : undefined;
+  const taskChatKey = taskId ? runSession ?? taskChats.current.get(taskId) ?? null : null;
   const taskChatReady = !!taskId && taskChatKey === (activePendingRunKey ?? activeId);
   const chatVisible = view === "chat" || taskChatReady;
 
@@ -746,7 +748,19 @@ export function App() {
     setActiveId(session);
     setChatFrameKey(`chat:${key ?? taskId ?? "pending"}`);
     setMessages(key ? liveTranscripts.current.get(key) ?? [] : []);
-  }, [view, taskId]);
+  }, [view, taskId, runSession]);
+
+  const showScheduledRun = useCallback((task:string,run:import("./api").ScheduledRun | null) => {
+    if (task !== taskId) return;
+    setSelectedRun(old => run ? old?.session === run.sessionId && old.task===task ?
+      old : {task,session:run.sessionId} : null);
+    if (!run) return;
+    const {sessionId,runId,finished} = run;
+    if (!finished && !activeRunIdsRef.current.has(sessionId)) {
+      activeRunIdsRef.current.set(sessionId,runId);
+      setRunningSessionIds(old => new Set([...old,sessionId]));
+    }
+  }, [taskId]);
 
   // Load projects + sessions + the active project on startup. A WebView reload
   // does not restart the Rust runtime, so discover unfinished backend runs before
@@ -1301,11 +1315,11 @@ export function App() {
           } else {
             activeRunUpdatedAtRef.current.delete(sessionId);
           }
+          if (finalizedSessionIds.includes(sessionId)) liveTranscripts.current.delete(sessionId);
           if (activeIdRef.current === sessionId) {
             setDetail(result.detail);
             if (finalizedSessionIds.includes(sessionId)) {
               const settled = mapConversationToChatMessages(result.detail.conversation ?? []);
-              liveTranscripts.current.delete(sessionId);
               messagesRef.current = settled;
               setMessages(settled);
             }
@@ -3342,7 +3356,7 @@ export function App() {
                     ...sessionMenuOptions(chatSessionId), onCopy: () => onCopySession(chatSessionId),
                   } : undefined}
                   renderChat={renderChat} messages={taskChatReady ? chatMessages : []} onRecent={setRecentTasks}
-                  chatReady={taskChatReady} />
+                  chatSession={chatSessionId} showRun={showScheduledRun} chatReady={taskChatReady} />
               </div>
             )}
             {view === "remote" && (

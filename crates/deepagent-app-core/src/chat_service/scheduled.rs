@@ -41,7 +41,7 @@ impl ChatService {
             scheduled_for: occurrence.scheduled_for.clone(),
             accepted_at_ms: occurrence.polled_at_ms,
         };
-        let prepared = self
+        let mut prepared = self
             .admit_prepared_chat(
                 &occurrence.run_id,
                 &session_id,
@@ -52,6 +52,7 @@ impl ChatService {
                 None,
             )?
             .ok_or_else(|| CoreError::invalid("scheduled prepared admission was rejected"))?;
+        prepared.scheduled = true;
         Ok((
             DispatchReceipt {
                 accepted_at_ms: origin.accepted_at_ms,

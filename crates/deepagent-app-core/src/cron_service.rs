@@ -17,7 +17,7 @@ use crate::chat_service::ChatService;
 use deepagent_persistence::run_store::RunStore;
 use std::sync::{Mutex, Weak};
 mod automation;
-pub use automation::ScheduledRunView;
+pub use automation::{ScheduledRunEntry, ScheduledRunView};
 
 #[path = "cron_service/owned_runs.rs"]
 mod owned_runs;
@@ -28,6 +28,8 @@ mod shutdown_tests;
 
 /// Production backend: file-backed store + fire→run via ChatService.
 pub struct CronService {
+    wake: Arc<dyn Fn() + Send + Sync>,
+    changed: Arc<dyn Fn() + Send + Sync>,
     scheduler: CronScheduler,
     chat: Arc<ChatService>,
     owner: Mutex<Weak<owned_runs::OwnedRuns>>,
@@ -36,10 +38,23 @@ pub struct CronService {
 impl CronService {
     pub fn new(workspace: &Path, chat: Arc<ChatService>) -> Self {
         Self {
+            wake: Arc::new(|| {}),
+            changed: Arc::new(|| {}),
             scheduler: CronScheduler::for_workspace(workspace),
             chat,
             owner: Mutex::default(),
         }
+    }
+
+    /// Wake durable event readers on progress; only invalidate lists at run boundaries.
+    pub fn with_run_notifications(
+        mut self,
+        wake: impl Fn() + Send + Sync + 'static,
+        changed: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
+        self.wake = Arc::new(wake);
+        self.changed = Arc::new(changed);
+        self
     }
 
     /// Launch the tick loop. Each fired task spawns a background session (no
@@ -98,13 +113,17 @@ impl CronService {
         let run_id = occurrence.run_id.clone();
         let pending = chat.pending_approvals();
         let approval_task_id = task_id.clone();
+        let wake = self.wake.clone();
+        let changed = self.changed.clone();
         owned.spawn(run_id.clone(), async move {
+            changed();
             tracing::info!(task_id = %task_id, run_id = %run_id, "executing admitted scheduled task");
-            let result = chat.run_prepared(prepared, &prompt, |_event| {}, move |approval| {
+            let result = chat.run_prepared(prepared, &prompt, move |_| wake(), move |approval| {
                 let resolved = pending.resolve_approved(&approval.call_id, false);
                 tracing::info!(task_id = %approval_task_id, call_id = %approval.call_id, resolved,
                     "denied approval for unattended scheduled run");
             }).await;
+            changed();
             if let Err(error) = result {
                 tracing::warn!(task_id = %task_id, run_id = %run_id, %error, "scheduled task run failed");
             }

@@ -58,7 +58,7 @@ export function previewDeadline(cron: string, now = new Date()) {
   return null;
 }
 
-export function runLabel(task: Task) {
+export function runLabel(task: Pick<Task,"lastRun">) {
   const run = task.lastRun;
   if (!run) return "";
   if (!run.finished) return "执行中";

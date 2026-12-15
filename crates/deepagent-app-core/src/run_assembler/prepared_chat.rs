@@ -27,6 +27,7 @@ pub(super) struct PreparedChatTools {
 /// Opaque, non-cloneable ownership of the actual main-run registry. Constructed
 /// and admitted by ChatService; only the existing run pipeline may consume it.
 pub struct PreparedChatRun {
+    pub(crate) scheduled: bool,
     pub(super) run_id: String,
     pub(super) session_id: String,
     pub(super) root: PathBuf,
@@ -138,6 +139,7 @@ impl RunAssembler<'_> {
                 .map_err(|error| CoreError::other(format!("canonicalize control workspace: {error}")))?
         }), &registry, &[], crate::settings::ApprovalPolicy::AlwaysAsk)?.prepare(run_id, &session_id)?;
         Ok(PreparedChatRun {
+            scheduled: false,
             run_id: run_id.to_owned(),
             session_id,
             root,
@@ -217,6 +219,7 @@ impl RunAssembler<'_> {
             None,
         )?;
         Ok(PreparedChatRun {
+            scheduled: false,
             run_id: run_id.to_owned(),
             session_id,
             root,

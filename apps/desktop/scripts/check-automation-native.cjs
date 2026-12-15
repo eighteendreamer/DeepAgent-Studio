@@ -14,6 +14,7 @@ let port=Number(process.env.DEEPAGENT_TEST_CDP_PORT || 16784);
 
 const model='automation-fixture';
 let count=0,hold=false;
+let finishResponse;
 const reply=(text)=>({type:'message',role:'assistant',id:'msg_fixture',status:'completed',content:[{type:'output_text',text,annotations:[]}]});
 
 
@@ -39,7 +40,16 @@ const server=createServer(async(req,res)=>{
  count++;
  console.log('provider call',count,new Date().toISOString());
  if(hold) return res.flushHeaders();
- res.end(completion('response_'+count,reply('Scheduled fixture done.')));
+ const response = completion('response_'+count,reply('Scheduled fixture done.'));
+ const split = response.indexOf('event: response.output_item.done');
+ res.write(response.slice(0,split));
+ const delta = {type:'response.output_text.delta',item_id:'msg_fixture',output_index:0,
+   content_index:0,delta:'Scheduled fixture',sequence_number:2};
+ res.write('event: response.output_text.delta\ndata: '+JSON.stringify(delta)+'\n\n');
+ finishResponse=()=>{
+   res.write('event: response.output_text.delta\ndata: '+JSON.stringify({...delta,sequence_number:3,delta:' done.'})+'\n\n');
+   res.end(response.slice(split).replace('"sequence_number":3','"sequence_number":5').replace('"sequence_number":2','"sequence_number":4'));
+ };
 });
 const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
 async function until(fn, ms=30000){const until=Date.now()+ms;while(Date.now()<until){try{const v=await fn(); if(v)return v;}catch{}await sleep(200);}throw Error('Timed out waiting for fixture');}
@@ -117,7 +127,19 @@ server.listen(0,'127.0.0.1',async()=>{
   assert(due-Date.now()<=60000)
   await until(()=>count===1,85000)
   assert(Date.now()>=due)
+  let thread=page.locator('.au-thread [data-chat-scroll]')
+  try {
+    await thread.getByText('Scheduled fixture',{exact:true}).first().waitFor()
+  } catch(error) {
+    console.log('stored events',await page.evaluate(async runId=>
+      (await window.__TAURI_INTERNALS__.invoke('run_events',{runId})).map(row=>[row.sequence,row.event_type]),(await task()).lastRun.runId))
+    throw error
+  }
+  assert.equal((await task()).lastRun.finished,false)
+  await page.screenshot({path:path.join(root,'stream.png')})
+  finishResponse()
   await until(async()=> (await task()).lastRun?.finished)
+  await thread.getByText('Scheduled fixture done.',{exact:true}).first().waitFor()
   console.log('scheduled result',(await task()).lastRun)
   await page.locator('.au-task').filter({hasText:'已完成'}).waitFor()
   await page.screenshot({path:path.join(root,'completed.png')})
@@ -129,9 +151,12 @@ server.listen(0,'127.0.0.1',async()=>{
   await exited
   port++
   await launch()
+  thread=page.locator('.au-thread [data-chat-scroll]')
   await page.locator('[data-nav=other]').click()
   await page.locator('[data-nav-surface=automation]').click()
   await page.locator('.au-directory h2').getByText('已暂停').waitFor()
+  await page.locator('.au-task button').first().click()
+  await thread.getByText('Scheduled fixture done.',{exact:true}).first().waitFor()
   assert.equal((await task()).nextRunAt,null)
   await sleep(Math.max(0,due+67000-Date.now()))
   assert.equal(count,1,'Paused schedule must stay idle across a minute boundary')
@@ -149,6 +174,23 @@ server.listen(0,'127.0.0.1',async()=>{
   console.log('stopped result',(await task()).lastRun)
   assert.match((await task()).lastRun.state,/cancel/i)
   await page.locator('.au-task').filter({hasText:'已取消'}).waitFor()
+  await button('执行记录')
+  const rows = page.locator('.au-run')
+  await rows.nth(1).waitFor()
+  assert.match(await rows.first().innerText(),/手动运行/)
+  assert.match(await rows.nth(1).innerText(),/定时运行/)
+  await rows.nth(1).click()
+  await thread.getByText('Scheduled fixture done.',{exact:true}).first().waitFor()
+  const draft=page.locator('.au-thread .composer-textarea')
+  await draft.fill('only for the scheduled session')
+  await page.screenshot({path:path.join(root,'history.png')})
+  await rows.first().click()
+  await thread.getByText('Scheduled fixture done.',{exact:true}).first().waitFor({state:'hidden'})
+  assert.equal(await draft.inputValue(),'')
+  await rows.nth(1).click()
+  await thread.getByText('Scheduled fixture done.',{exact:true}).first().waitFor()
+  assert.equal(await draft.inputValue(),'only for the scheduled session')
+  await button('关闭侧栏')
   await page.screenshot({path:path.join(root,'stopped.png')})
   await action('恢复')
   await until(async()=> (await task()).nextRunAt>Date.now())

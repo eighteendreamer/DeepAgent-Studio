@@ -469,6 +469,7 @@ impl<'a> RunAssembler<'a> {
             return Err(CoreError::other("cancelled before preparation"));
         }
         let mut prepared_run = self.prepared_run.take();
+        let scheduled = prepared_run.as_ref().is_some_and(|run| run.scheduled);
         if let Some(prepared) = &prepared_run {
             if Some(prepared.run_id.as_str()) != diagnostic_run_id
                 || prepared.session_id != bound_session_id
@@ -1666,6 +1667,9 @@ impl<'a> RunAssembler<'a> {
             .with_approvals(gate)
             .with_hooks(&hooks)
             .with_cancellation(cancellation.cancellation());
+            if scheduled {
+                kernel.persist_first_delta();
+            }
             verification_commands.bind_events(kernel.event_sink())?;
             let _ = subagent_verification.set(Arc::downgrade(&verification_commands));
             if let Some(plan) = verification_plan.as_ref() {

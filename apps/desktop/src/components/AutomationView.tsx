@@ -5,6 +5,7 @@ import { Archive, CalendarCheck, Check, CirclePause, CirclePlay, Clock, Copy, El
 import { useTranslation } from "react-i18next";
 import { cancelRun, runScheduledTaskNow, setScheduledTaskEnabled, updateScheduledTask } from "../api";
 import { runLabel } from "./automation/task";
+import type { ScheduledRun } from "../api";
 import { automationLink, createAutomationViaChat, createScheduledTask, deleteScheduledTask, getInvoke, listScheduledTasks, openAutomationWindow } from "../api";
 import { getHarnessModelSelection, listActiveHarnessModels, type HarnessActiveModelView } from "../harnessModelsApi";
 import type { ChatMessage, Project } from "../types";
@@ -34,6 +35,8 @@ export interface AutomationProps {
   copyActions?: Parameters<typeof sessionCopyItems>[0];
   messages: ChatMessage[];
   chatReady: boolean;
+  chatSession: string | null;
+  showRun: (taskId:string,run:ScheduledRun | null) => void;
   renderChat: (options: TaskChatOptions) => React.ReactNode;
   onRecent: (rows: {id: string; title: string}[]) => void;
   onSelect: (id: string) => void;
@@ -44,7 +47,7 @@ const group = (task: Task) => task.archived ? 3 : task.exhausted ? 4 : task.paus
 const desktop = !!getInvoke();
 const newId = () => "preview-" + crypto.randomUUID();
 
-export function AutomationView({ active, sidebar, projects, selectedId: id, onRecent, onSelect, copyActions, chatReady, renderChat, messages }: AutomationProps) {
+export function AutomationView({ active, sidebar, projects, selectedId: id, onRecent, onSelect, copyActions, chatReady, chatSession, showRun, renderChat, messages }: AutomationProps) {
   const { t } = useTranslation();
   const [tasks,setTasks] = useState<Task[]>([]);
   const [query,search] = useState("");
@@ -59,6 +62,12 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
   const [toast,notify] = useState("");
   const seq = useRef(0);
   const selected = tasks.find(task => task.id === id);
+  const [pinnedRun, setPinnedRun] = useState<{id:string; run:ScheduledRun | null}>();
+  const [runDrafts, setRunDrafts] = useState<Record<string,string>>({});
+  const currentRun = pinnedRun?.id === id ? pinnedRun.run : selected?.lastRun;
+  useEffect(() => {
+    if (active && id && selected && !selected.preview) showRun(id, currentRun ?? null);
+  }, [active,id,selected?.preview,currentRun?.runId,currentRun?.finished,showRun]);
   const shouldLoadModels = active && !!editor;
 
   async function refresh() {
@@ -86,7 +95,13 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
       if (!stale) timer = window.setTimeout(poll, 3000);
     }
     void poll();
-    return () => { stale = true; window.clearTimeout(timer); };
+    const unlisten = import("@tauri-apps/api/event").then(({listen}) =>
+      listen("deepagent:scheduled-run-changed", () => { if (!stale && !document.hidden) void refresh(); }));
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+      void unlisten.then(stop => stop()).catch(()=>{});
+    };
   }, [active]);
   const observed = useRef(new Map<string,string>());
   useEffect(() => {
@@ -130,6 +145,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
     setTasks(old => old.map(row=>row.id===task.id ? {...row,...changes} : row));
   }
   function open(task:Task) {
+    setPinnedRun(undefined);
     onSelect(task.id);
   }
   function add(task:Task) {
@@ -191,6 +207,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
           task.lastRun && !task.lastRun.finished ? "已暂停后续调度，当前任务仍在运行" : "自动化任务已成功暂停");
       } else if (action==="run") {
         const lastRun = await runScheduledTaskNow(task.id);
+        open(task);
         patch(task,{lastRun});
         notify("已提交运行");
       } else if (task.lastRun) {
@@ -275,8 +292,18 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
         {more}
       </div>
     </aside>,sidebar)}
-    {selected ? active && chatReady && <TaskThread key={selected.id} task={selected} titleItems={titleMenu(selected)}
-      patch={changes=>patch(selected,changes)} edit={()=>edit(selected)} messages={messages} renderChat={renderChat}/> :
+    {selected ? active && <TaskThread key={selected.id} task={selected} titleItems={titleMenu(selected)}
+      patch={changes=>patch(selected,changes)} edit={()=>edit(selected)} messages={messages}
+      renderChat={options=>{
+        if (!chatReady) return null;
+        const session = currentRun?.sessionId;
+        if (!session) return renderChat(options);
+        return renderChat({...options, draft:{
+          value:runDrafts[session] ?? "",
+          onChange:value=>setRunDrafts(old=>({...old,[session]:value})),
+        }});
+      }}
+      chatSession={chatSession} onRun={run=>setPinnedRun(run?.runId===selected.lastRun?.runId && run ? undefined : {id,run})}/> :
       <div className="au-empty">
         <CalendarCheck size={42}/>
         <h2>{id && !loading ? "任务不存在或已移除" : "安排任务"}</h2>

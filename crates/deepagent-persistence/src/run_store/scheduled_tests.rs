@@ -39,6 +39,43 @@ fn admit(db: &Database, session: &str, origin: &ScheduledRunOrigin) -> Result<bo
 }
 
 #[test]
+fn history_cursor_is_stable_across_ties_and_new_admissions() {
+    let db = Database::open_in_memory().unwrap();
+    let store = RunStore::new(&db);
+    let add = |id: &str, task: &str| {
+        let session = session(&db);
+        let mut scheduled = origin();
+        scheduled.occurrence_id = id.to_owned();
+        scheduled.task_id = task.to_owned();
+        let snapshot = serde_json::json!({"version":1,"runId":id,"threadId":session});
+        assert!(store
+            .admit(
+                RunAdmission {
+                    run_id: id,
+                    session_id: &session,
+                    task_id: None,
+                    replaces_run_id: None,
+                    capability_snapshot: Some(&snapshot),
+                    scheduled: Some(&scheduled),
+                },
+                2
+            )
+            .unwrap());
+    };
+    add("first", "task");
+    add("other", "another");
+    add("second", "task");
+    let page = store.scheduled_history("task", None, 1).unwrap();
+    assert_eq!(page[0].0.id, "second");
+    add("third", "task");
+    let older = store
+        .scheduled_history("task", Some(&page[0].0.id), 20)
+        .unwrap();
+    assert_eq!(older.len(), 1);
+    assert_eq!(older[0].0.id, "first");
+}
+
+#[test]
 fn h96_origin_failure_rolls_back_run_snapshot_and_retries_without_losing_evidence() {
     let db = Database::open_in_memory().unwrap();
     let session = session(&db);

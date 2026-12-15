@@ -6,6 +6,10 @@
 .au-workspace {background:var(--theme-bg);container-type:inline-size}
 .au-row,.au-bar,.au-field,.au-task,.au-dialog footer {display:flex;align-items:center;gap:6px;min-width:0}
 .au-bar {gap:2px}
+.au-run {display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px;text-align:left;padding:8px;border-radius:8px}
+.au-run:hover,.au-run[aria-current=true] {background:var(--theme-hover)}
+.au-run>small {flex-shrink:0}
+.au-run[aria-current=true]>small {color:var(--theme-accent)}
 .au-directory .app-conversation-sidebar-header button {width:28px;min-width:28px;height:28px;min-height:28px;padding:0;justify-content:center}
 .au-directory .app-conversation-sidebar-header svg {width:16px;height:16px}
 .au-directory [aria-pressed=true] {background:var(--theme-hover)}

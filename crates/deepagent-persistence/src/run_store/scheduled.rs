@@ -27,6 +27,41 @@ impl ScheduledRunOrigin {
 }
 
 impl RunStore<'_> {
+    /// Keyset pagination keeps older pages stable when a new occurrence starts.
+    pub fn scheduled_history(
+        &self,
+        task_id: &str,
+        before_run_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<(RunRecord, ScheduledRunOrigin)>> {
+        self.db.with_conn(|conn| {
+            let mut query = conn
+                .prepare(
+                    "SELECT r.id,r.session_id,r.task_id,r.state,r.terminal_kind,NULL,
+                        r.created_at,r.updated_at,r.finished_at,e.data
+                   FROM runs r JOIN run_events e ON r.id=e.run_id
+                  WHERE e.event_type='schedule.accepted' AND json_extract(e.data,'$.taskId')=?1
+                    AND (?2 IS NULL OR (r.created_at,r.rowid) < (
+                        SELECT created_at,rowid FROM runs WHERE id=?2))
+                  ORDER BY r.created_at DESC,r.rowid DESC LIMIT ?3",
+                )
+                .map_err(map_sqlite)?;
+            let rows = query
+                .query_map(
+                    rusqlite::params![task_id, before_run_id, limit.min(51)],
+                    |row| Ok((run_from_row(row)?, row.get::<_, String>(9)?)),
+                )
+                .map_err(map_sqlite)?;
+            rows.map(|row| {
+                let (run, data) = row.map_err(map_sqlite)?;
+                let origin: ScheduledRunOrigin = serde_json::from_str(&data)?;
+                origin.validate(&run.id)?;
+                Ok((run, origin))
+            })
+            .collect()
+        })
+    }
+
     pub fn has_other_scheduled_run(&self, task_id: &str, run_id: &str) -> Result<bool> {
         self.db.with_conn(|conn| {
             conn.query_row(

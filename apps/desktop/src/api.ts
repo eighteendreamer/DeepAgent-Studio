@@ -247,6 +247,11 @@ export async function createScheduledTask(
 }
 
 export interface ScheduledRun {runId:string; sessionId:string; state:string; finished:boolean}
+export interface ScheduledRunEntry extends ScheduledRun {acceptedAt:number; manual:boolean}
+
+export function listScheduledTaskRuns(id:string, before?:string) {
+  return desktopInvoke()<ScheduledRunEntry[]>("list_scheduled_task_runs",{id,before});
+}
 
 export function updateScheduledTask({id, revision, title, cron, prompt, recurring}: ScheduledTask) {
   return desktopInvoke()<ScheduledTask>("update_scheduled_task", {id, revision, title, cron, prompt, recurring});

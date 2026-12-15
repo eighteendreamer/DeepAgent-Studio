@@ -727,6 +727,21 @@ async fn create_scheduled_task(
 }
 
 #[tauri::command]
+async fn list_scheduled_task_runs(
+    state: State<'_, AppState>,
+    id: String,
+    before: Option<String>,
+) -> Result<Vec<deepagent_app_core::ScheduledRunEntry>, String> {
+    let chat = state.chat.clone();
+    run_blocking(move || {
+        chat.cron_backend()
+            .and_then(|c| c.history(&id, before.as_deref()))
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn update_scheduled_task(
     state: State<'_, AppState>,
     id: String,
@@ -8831,10 +8846,20 @@ pub fn run() {
                 });
             }
             // Initialize and attach Cron service for scheduled tasks
-            let cron_service = Arc::new(deepagent_app_core::CronService::new(
-                &workspace_root,
-                chat.clone(),
-            ));
+            let run_events = RunEventNotifier::new();
+            let progress = run_events.clone();
+            let boundary = run_events.clone();
+            let emitter = app.handle().clone();
+            let cron_service = Arc::new(
+                deepagent_app_core::CronService::new(&workspace_root, chat.clone())
+                    .with_run_notifications(
+                        move || progress.bump(),
+                        move || {
+                            boundary.bump();
+                            let _ = emitter.emit("deepagent:scheduled-run-changed", ());
+                        },
+                    ),
+            );
 
             // Retain cancellation and completion ownership through app exit.
             app.manage(cron_lifecycle::CronLifecycle::start(cron_service.clone()));
@@ -8950,8 +8975,6 @@ pub fn run() {
                 });
             });
 
-            let run_events = RunEventNotifier::new();
-
             app.manage(AppState {
                 computer_control,
                 service: Arc::new(Mutex::new(service)),
@@ -9038,6 +9061,7 @@ pub fn run() {
             list_active_runs,
             list_sessions,
             list_scheduled_tasks,
+            list_scheduled_task_runs,
             create_scheduled_task,
             update_scheduled_task,
             set_scheduled_task_enabled,

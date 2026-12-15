@@ -3,6 +3,15 @@ use deepagent_core::error::CoreError;
 use deepagent_persistence::run_store::RunRecord;
 use deepagent_runtime::schedule::{store::AutomationSettings, ScheduledOccurrence, ScheduledTask};
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduledRunEntry {
+    #[serde(flatten)]
+    pub run: ScheduledRunView,
+    pub accepted_at: i64,
+    pub manual: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledRunView {
@@ -28,6 +37,21 @@ fn now_ms() -> i64 {
 }
 
 impl CronService {
+    pub fn history(&self, id: &str, before: Option<&str>) -> Result<Vec<ScheduledRunEntry>> {
+        if !self.read_tasks()?.iter().any(|task| task.id == id) {
+            return Err(CoreError::invalid("任务不存在"));
+        }
+        let rows = RunStore::new(&self.chat.database()).scheduled_history(id, before, 21)?;
+        Ok(rows
+            .into_iter()
+            .map(|(run, origin)| ScheduledRunEntry {
+                run: run.into(),
+                accepted_at: origin.accepted_at_ms,
+                manual: origin.scheduled_for == "manual",
+            })
+            .collect())
+    }
+
     pub fn list_views(&self) -> Result<Vec<ScheduledTaskView>> {
         let tasks = self.read_tasks()?;
         if tasks.is_empty() {
