@@ -93,6 +93,35 @@ async function test() {
   const action=name=>dialog.getByRole('button',{name,exact:true});
   const tab=name=>dialog.getByRole('tab',{name,exact:true});
   const field=name=>dialog.getByLabel(name,{exact:true}).and(dialog.locator('input'));
+  const nav = dialog.getByRole('navigation');
+  const indicator = nav.locator('.ui-hover-highlight');
+  const checkIndicator = async name => {
+    await page.waitForFunction(target => {
+      const item = document.querySelector(`[data-ssh-section="${target}"]`);
+      const pill = item.closest('nav').querySelector('.ui-hover-highlight');
+      const bounds = pill.getBoundingClientRect();
+      return bounds.height > 0 && Math.abs(bounds.top - item.getBoundingClientRect().top) < 1;
+    }, name);
+  };
+  await indicator.waitFor();
+  await action('网络').hover();
+  await checkIndicator('network');
+  assert.equal(await action('常规').getAttribute('aria-current'), 'page');
+  await field('主机地址').hover();
+  await checkIndicator('general');
+  await dialog.locator('svg.lucide-link').first().waitFor();
+  for (const colorScheme of ['dark', 'light']) {
+    await page.emulateMedia({ colorScheme });
+    await page.waitForFunction(dark => document.documentElement.classList.contains('dark') === dark, colorScheme === 'dark');
+    const inherited = await dialog.evaluate(el => {
+      const root = getComputedStyle(document.documentElement);
+      const panel = getComputedStyle(el);
+      return ['--theme-bg', '--theme-fg', '--theme-sidebar', '--theme-accent', '--theme-border']
+        .every(key => root.getPropertyValue(key) && root.getPropertyValue(key) === panel.getPropertyValue(key));
+    });
+    assert.ok(inherited, 'SSH editor follows the application palette');
+    await dialog.screenshot({ path: path.join(root, colorScheme + '.png'), animations: 'disabled' });
+  }
   await field('主机地址').fill('studio.example.invalid');
   await field('用户名').fill('deploy');
   await field('端口').fill('99999');
@@ -124,6 +153,13 @@ async function test() {
   assert.equal(await field('代理端口').inputValue(),'1080');
   await dialog.getByRole('switch').click();
   assert.equal(await dialog.getByRole('tablist').count(),2);
+  const pane = dialog.locator('div:has(> fieldset)');
+  assert.equal(await pane.evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
+  assert.equal(await nav.evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
+  await pane.hover();
+  await page.mouse.wheel(0, 420);
+  await page.waitForFunction(() => document.querySelector('[role="dialog"] div:has(> fieldset)').scrollTop > 0);
+  await pane.evaluate(el => el.scrollTop = 0);
   await capture('network');
   await dialog.getByRole('switch').click();
   await tab('直连').click();

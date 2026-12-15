@@ -1,11 +1,11 @@
-import { ArrowRightLeft, ArrowUpRight, BookKey, KeyRound, Network, Server, ShieldCheck, SlidersHorizontal, SquareTerminal, Timer, X } from "lucide-react";
+import { ArrowRightLeft, ArrowUpRight, BookKey, KeyRound, Link, Network, Server, ShieldCheck, SlidersHorizontal, Timer, X } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { SshAdvancedOptions, SshHostKeyPolicy } from "../../api";
 import { Button } from "../shadcn/arc/button";
 import { Dialog, DialogCloseIcon, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../shadcn/dialog";
 import { Input } from "../shadcn/arc/input";
-import { cn } from "../shadcn/utils";
+import { SlidingPill, useSlidingIndicator } from "../ui/SlidingPill";
 import styles from "./SshConnectionDialog.module.css";
 import { AgentIdentityManager, defaultSshAdvanced, SshAdvancedFields } from "./SshAdvancedFields";
 import { canSaveSshConnection, SshAuthenticationFields } from "./SshAuthenticationFields";
@@ -56,13 +56,13 @@ export function SshDialog({ title, onClose, busy = false, editor = false, childr
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <DialogContent
         aria-labelledby={titleId}
-        backdropClassName={editor ? styles.backdrop : "bg-transparent"}
+        backdropClassName={editor ? undefined : "bg-transparent"}
         closeOnBackdrop={false}
         className={editor ? styles.editor : "max-w-[540px]"}
       >
         <DialogHeader className={editor ? styles.header : "items-center px-6 pb-3 pt-4"}>
           <div className="flex min-w-0 items-center gap-2.5">
-            {editor && <span className={styles.emblem}><SquareTerminal size={18} aria-hidden="true" /></span>}
+            {editor && <Link size={18} className="text-text-secondary" aria-hidden="true" />}
             <DialogTitle id={titleId} className="text-[17px]">{title}</DialogTitle>
           </div>
           {editor ? <Button variant="ghost" size="sm" aria-label={t("settings.connections.cancel")}
@@ -101,6 +101,10 @@ export function SshConnectionDialog({ value, editing, onChange, onSave, onClose 
   const { t } = useTranslation();
   const id = useId();
   const [section, setSection] = useState<Section>("general");
+  const { containerRef, containerProps, indicatorStyle } = useSlidingIndicator({
+    hoverSelector: "[data-ssh-section]",
+    activeSelector: `[data-ssh-section="${section}"]`,
+  });
   const [saving, setSaving] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const initial = useRef(value);
@@ -143,14 +147,17 @@ export function SshConnectionDialog({ value, editing, onChange, onSave, onClose 
       }}>
         <div className={styles.shell}>
           <nav aria-label={label("editor.navigation")} className={styles.navigation}>
-            {sections.map(({ id: key, icon: Icon }) => (
-              <Button key={key} size="sm" variant="ghost" aria-current={section === key ? "page" : undefined}
-                aria-controls={`${id}-section`} disabled={saving || discarding}
-                className={cn(styles.navButton, key === "identities" && styles.identities, section === key && styles.active)}
-                onClick={() => goTo(key)}>
-                <Icon size={15} aria-hidden="true" />{label(`editor.sections.${key}`)}
-              </Button>
-            ))}
+            <div ref={containerRef} {...containerProps} className={styles.navList}>
+              {sections.map(({ id: key, icon: Icon }) => (
+                <Button key={key} data-ssh-section={key} size="sm" variant="ghost"
+                  aria-current={section === key ? "page" : undefined}
+                  aria-controls={`${id}-section`} disabled={saving || discarding}
+                  className={styles.navButton} onClick={() => goTo(key)}>
+                  <Icon size={16} className="text-text-secondary" aria-hidden="true" />{label(`editor.sections.${key}`)}
+                </Button>
+              ))}
+              <SlidingPill style={indicatorStyle} className="bg-sidebar-highlight max-[670px]:hidden" />
+            </div>
           </nav>
           <div className={styles.scroll} ref={scroll} id={`${id}-section`}>
             <fieldset disabled={saving || discarding} className="min-w-0 space-y-2.5">
@@ -219,7 +226,7 @@ export function SshConnectionDialog({ value, editing, onChange, onSave, onClose 
             <Button variant="ghost" size="sm" disabled={saving} onClick={close}>{label("cancel")}</Button>
             <Button variant={editing ? "primary" : "secondary"} size="sm" type="submit"
               disabled={saving || !canSave}>{label(editing ? "editor.saveChanges" : "save")}</Button>
-            {!editing && <Button className={styles.connect} size="sm" onClick={() => void submit(true)} disabled={saving || !canSave}>
+            {!editing && <Button size="sm" onClick={() => void submit(true)} disabled={saving || !canSave}>
               <ArrowUpRight size={14} aria-hidden="true" />{label("editor.saveConnect")}
             </Button>}
           </>}
