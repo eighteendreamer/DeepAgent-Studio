@@ -1,12 +1,14 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { pickSshIdentityFile, sshPreviewConfigImport, type SshConfigImportPreview, type SshConfigImportedConnection, type SshConfigImportedEndpoint, type SshConfigOverrides } from "../../api";
+import { pickSshIdentityFile, sshPreviewConfigImport, type SshConfigImportedConnection, type SshConfigImportedEndpoint, type SshConfigOverrides } from "../../api";
 import type { SshAuthenticationFactorForm, SshFormAuthType } from "./SshAuthenticationFields";
 import type { SshJumpForm } from "./SshJumpFields";
 import { Button } from "../shadcn/arc/button";
 import { Input } from "../shadcn/arc/input";
+import { DialogFooter } from "../shadcn/dialog";
 import { Label } from "../shadcn/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
+import { useSlidingIndicator, SlidingPill } from "../ui/SlidingPill";
+import styles from "./SshConnectionDialog.module.css";
 
 export interface SshConfigImportForm {
   name: string;
@@ -90,79 +92,136 @@ export function applySshConfigImport<T extends SshConfigImportForm>(form: T, con
   };
 }
 
-export function SshConfigImporter<T extends SshConfigImportForm>({ value, onApply }: { value: T; onApply: (value: T) => void }) {
+export function SshConfigImporter<T extends SshConfigImportForm>({ value, onApply, onClose }: {
+  value: T;
+  onApply: (value: T) => void;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const label = (key: string) => t(`settings.connections.configImport.${key}`);
   const id = useId();
   const [path, setPath] = useState("");
   const [alias, setAlias] = useState("");
+  const [aliases, setAliases] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ key: string; message: string } | null>(null);
-  const [report, setReport] = useState<{ key: string; source: string; preview: SshConfigImportPreview } | null>(null);
+  const [error, setError] = useState("");
+  const [report, setReport] = useState<{ key: string; connection: SshConfigImportedConnection } | null>(null);
   const revision = useRef(0);
-  const key = JSON.stringify([path.trim(), alias.trim(), value]);
+  const key = JSON.stringify(value);
   const latestKey = useRef(key);
   latestKey.current = key;
   useEffect(() => () => { revision.current += 1; }, []);
-  const preview = async () => {
+  const { containerRef, containerProps, indicatorStyle } = useSlidingIndicator({
+    hoverSelector: "[data-ssh-alias]",
+    activeSelector: `[data-index="${aliases.indexOf(alias)}"]`,
+    followFocus: true,
+  });
+
+  const invalidate = () => {
+    revision.current += 1;
+    setBusy(false);
+    setError("");
+    setReport(null);
+  };
+  const preview = async (name = alias.trim(), browse = false) => {
     const request = ++revision.current;
-    setBusy(true); setError(null); setReport(null);
+    const isCurrent = () => request === revision.current && key === latestKey.current;
+    setBusy(true);
+    setError("");
     try {
-      const result = await sshPreviewConfigImport(path.trim() || undefined, alias.trim() || undefined, sshConfigOverridesFromForm(value));
-      if (request === revision.current && key === latestKey.current) setReport({ key, source: path.trim(), preview: result });
+      let source = path.trim();
+      if (browse) {
+        const selected = await pickSshIdentityFile("config");
+        if (!selected || !isCurrent()) return;
+        source = selected;
+        setPath(source);
+        setAliases([]);
+      }
+      setReport(null);
+      setAlias(name);
+      const overrides = sshConfigOverridesFromForm(value);
+      let result = await sshPreviewConfigImport(source || undefined, name || undefined, overrides);
+      if (!isCurrent()) return;
+      setAliases(result.aliases);
+      // A list-only request also makes the other hosts available if the first one fails.
+      if (!name && !result.connection && result.aliases.length) {
+        const first = result.aliases[0];
+        setAlias(first);
+        result = await sshPreviewConfigImport(source || undefined, first, overrides);
+        if (!isCurrent()) return;
+        setAliases(result.aliases);
+      }
+      if (result.connection) setReport({ key, connection: result.connection });
+      else setError(label("noAliases"));
     } catch (error) {
-      if (request === revision.current && key === latestKey.current) setError({ key, message: String(error) });
+      if (isCurrent()) setError(String(error));
     } finally {
       if (request === revision.current) setBusy(false);
     }
   };
-  const pick = async () => {
-    const request = ++revision.current;
-    setBusy(true); setError(null);
-    try {
-      const selected = await pickSshIdentityFile("config");
-      if (selected && request === revision.current && key === latestKey.current) setPath(selected);
-    } catch (error) {
-      if (request === revision.current && key === latestKey.current) setError({ key, message: String(error) });
-    } finally {
-      if (request === revision.current) setBusy(false);
-    }
-  };
-  const current = report?.key === key ? report.preview.connection : undefined;
-  const candidate = current ? applySshConfigImport(value, current) : undefined;
-  const aliases = report?.source === path.trim() ? report.preview.aliases : [];
+  const candidate = report?.key === key ? applySshConfigImport(value, report.connection) : undefined;
+  const renderedRevision = revision.current;
   const authLabel = (authType: SshFormAuthType) => authType === "openssh_agent" ? "OpenSSH Agent" : authType === "pageant" ? "Pageant" :
     t(`settings.connections.${authType === "auto_public_key" ? "agent.autoPublicKey" : authType === "agent" ? "agent.auto"
       : authType === "file" ? "identityFile" : authType === "content" ? "privateKeyContent" : authType === "chain" ? "authenticationChain" : "password"}`);
-  return <section className="space-y-2.5 rounded-xl border border-border-theme p-3">
-    <Label htmlFor={`${id}-path`}>{label("title")}</Label>
-    <div className="flex gap-2">
-      <Input id={`${id}-path`} value={path} placeholder="~/.ssh/config" onChange={(event) => setPath(event.target.value)} />
-      <Button type="button" variant="secondary" disabled={busy} onClick={() => void pick()}>{label("browse")}</Button>
+  return <>
+    <div className={styles.importBody}>
+      <div className={styles.importFields} onKeyDown={event => {
+        if (event.key === "Enter" && !event.nativeEvent.isComposing && event.target instanceof HTMLInputElement) {
+          event.preventDefault();
+          if (!busy) void preview();
+        }
+      }}>
+        <Label htmlFor={`${id}-alias`}>{label("alias")}</Label>
+        <Input id={`${id}-alias`} value={alias} placeholder={label("automatic")}
+          onChange={event => { invalidate(); setAlias(event.target.value); }} />
+        <Label htmlFor={`${id}-path`}>{label("path")}</Label>
+        <Input id={`${id}-path`} value={path} title={path} placeholder="~/.ssh/config"
+          onChange={event => {
+            invalidate();
+            setPath(event.target.value);
+            if (aliases.includes(alias)) setAlias("");
+            setAliases([]);
+          }} />
+        <Button variant="secondary" disabled={busy} onClick={() => void preview(aliases.includes(alias) ? "" : alias.trim(), true)}>
+          {label("browse")}
+        </Button>
+      </div>
+      {(aliases.length > 0 || candidate || error) && <div className={styles.importResults}>
+        {aliases.length > 0 && <nav className={styles.navigation} aria-label={label("chooseAlias")}>
+          <h3>{label("chooseAlias")} <span>{aliases.length}</span></h3>
+          <div className={styles.navList} ref={containerRef} {...containerProps}>
+            {aliases.map((name, index) => <Button key={name} variant="ghost" size="sm" className={styles.navButton}
+              data-ssh-alias={name} data-index={index} title={name} aria-current={name === alias ? "true" : undefined}
+              onClick={() => void preview(name)}>
+              <span className={styles.aliasName}>{name}</span>
+            </Button>)}
+            <SlidingPill style={indicatorStyle} className="bg-sidebar-highlight" />
+          </div>
+        </nav>}
+        <div className={styles.scroll} aria-live="polite" aria-busy={busy}>
+          {error && <p role="alert" className="text-destructive">{error}</p>}
+          {candidate && <>
+            <h3>{label("effective")}</h3>
+            <dl className={styles.importDetails}>
+              <div><dt>{t("settings.connections.hostname")}</dt><dd>{candidate.host}</dd></div>
+              <div><dt>{t("settings.connections.sshPort")}</dt><dd>{candidate.port}</dd></div>
+              <div><dt>{t("settings.connections.username")}</dt><dd>{candidate.username}</dd></div>
+              <div><dt>{label("authentication")}</dt><dd>{authLabel(candidate.authType)}</dd></div>
+              <div><dt>IdentityFile</dt><dd>{candidate.authType === "file" ? candidate.keyPath : candidate.authType === "chain" ? candidate.authenticationFactors.filter(factor => factor.authType === "file").map(factor => factor.keyPath).join(" · ") : "—"}</dd></div>
+              <div><dt>ProxyJump</dt><dd>{candidate.jump.enabled ? <>{candidate.jump.username}@{candidate.jump.host}:{candidate.jump.port}
+                <br />{authLabel(candidate.jump.authType)} {candidate.jump.authType === "chain" ? candidate.jump.authenticationFactors.map(factor => factor.keyPath).join(" · ") : candidate.jump.keyPath}</> : "—"}</dd></div>
+            </dl>
+          </>}
+        </div>
+      </div>}
     </div>
-    <Label htmlFor={`${id}-alias`}>{label("alias")}</Label>
-    <Input id={`${id}-alias`} value={alias} onChange={(event) => setAlias(event.target.value)} />
-    {aliases.length > 0 && <Select value={aliases.includes(alias) ? alias : ""} onValueChange={setAlias}>
-      <SelectTrigger aria-label={label("chooseAlias")}><SelectValue placeholder={aliases.includes(alias) ? alias : label("chooseAlias")} /></SelectTrigger>
-      <SelectContent>{aliases.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}</SelectContent>
-    </Select>}
-    <Button type="button" variant="secondary" disabled={busy} onClick={() => void preview()}>{label(busy ? "loading" : "preview")}</Button>
-    <div role="status" aria-live="polite">
-      {error?.key === key && <p className="break-words text-red-600">{error.message}</p>}
-      {report?.key === key && !current && aliases.length === 0 && <p>{label("noAliases")}</p>}
-    </div>
-    {candidate && <div className="space-y-2 break-words">
-      <Label>{label("effective")}</Label>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-        <dt>{t("settings.connections.hostname")}</dt><dd>{candidate.host}</dd>
-        <dt>{t("settings.connections.sshPort")}</dt><dd>{candidate.port}</dd>
-        <dt>{t("settings.connections.username")}</dt><dd>{candidate.username}</dd>
-        <dt>{label("authentication")}</dt><dd>{authLabel(candidate.authType)}</dd>
-        <dt>IdentityFile</dt><dd>{candidate.authType === "file" ? candidate.keyPath : candidate.authType === "chain" ? candidate.authenticationFactors.filter((factor) => factor.authType === "file").map((factor) => factor.keyPath).join(" · ") : "—"}</dd>
-        <dt>ProxyJump</dt><dd>{candidate.jump.enabled ? `${candidate.jump.username}@${candidate.jump.host}:${candidate.jump.port}` : "—"}</dd>
-      </dl>
-      {candidate.jump.enabled && <div>{authLabel(candidate.jump.authType)} · {candidate.jump.authType === "chain" ? candidate.jump.authenticationFactors.map((factor) => factor.keyPath).join(" · ") : candidate.jump.keyPath}</div>}
-      <Button type="button" disabled={busy} onClick={() => { if (report?.key === latestKey.current) onApply(candidate); }}>{label("apply")}</Button>
-    </div>}
-  </section>;
+    <DialogFooter className={styles.footer}>
+      <Button variant="ghost" onClick={onClose}>{t("settings.connections.cancel")}</Button>
+      {candidate ? <Button disabled={busy} onClick={() => {
+        if (renderedRevision === revision.current && report?.key === latestKey.current) onApply(candidate);
+      }}>{label("apply")}</Button> :
+        <Button disabled={busy} onClick={() => void preview()}>{label(busy ? "loading" : "preview")}</Button>}
+    </DialogFooter>
+  </>;
 }

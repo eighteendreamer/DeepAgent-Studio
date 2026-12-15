@@ -43,11 +43,12 @@ export const emptySshConnectionForm: SshConnectionForm = {
   password: "",
 };
 
-export function SshDialog({ title, onClose, busy = false, editor = false, children }: {
+export function SshDialog({ title, onClose, busy = false, editor = false, className, children }: {
   title: string;
   onClose: () => void;
   busy?: boolean;
   editor?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -58,7 +59,7 @@ export function SshDialog({ title, onClose, busy = false, editor = false, childr
         aria-labelledby={titleId}
         backdropClassName={editor ? undefined : "bg-transparent"}
         closeOnBackdrop={false}
-        className={editor ? styles.editor : "max-w-[540px]"}
+        className={className ?? (editor ? styles.editor : "max-w-[540px]")}
       >
         <DialogHeader className={editor ? styles.header : "items-center px-6 pb-3 pt-4"}>
           <div className="flex min-w-0 items-center gap-2.5">
@@ -268,10 +269,8 @@ export function SshImportDialog({ onApply, onClose }: {
 }) {
   const { t } = useTranslation();
   return (
-    <SshDialog title={t("settings.connections.configImport.title")} onClose={onClose}>
-      <div className="min-h-0 overflow-y-auto px-6 pb-5">
-        <SshConfigImporter value={emptySshConnectionForm} onApply={onApply} />
-      </div>
+    <SshDialog title={t("settings.connections.configImport.title")} onClose={onClose} editor className={styles.importDialog}>
+      <SshConfigImporter value={emptySshConnectionForm} onApply={onApply} onClose={onClose} />
     </SshDialog>
   );
 }

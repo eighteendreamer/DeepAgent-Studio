@@ -82,12 +82,69 @@ async function launch() {
   await page.evaluate(() => localStorage.setItem('onboarding_complete', 'true'));
 }
 
+async function testImport() {
+  const config = path.join(project, 'config');
+  fs.writeFileSync(config, [
+    'Host staging', '  HostName staging.example.invalid', '  User deploy',
+    'Host analytics', '  HostName db.example.invalid', '  User analyst', '  Port 2222',
+    'Host production-europe-west-1-very-long-host-alias-for-testing',
+    'Host build', 'Host docs', 'Host sandbox', 'Host monitoring', 'Host backups',
+  ].join('\n'));
+  await button('导入 OpenSSH 配置').click();
+  const panel = page.getByRole('dialog', { name: '导入 OpenSSH 配置' });
+  const source = panel.getByLabel('配置文件', { exact: true });
+  const alias = panel.getByLabel('Host 别名');
+  await panel.screenshot({ path: path.join(root, 'import-empty.png'), animations:'disabled' });
+  const checkRows = async () => {
+    const first = await alias.boundingBox();
+    const second = await source.boundingBox();
+    const browse = await button('选择文件').boundingBox();
+    assert.ok(first.y + first.height < second.y);
+    assert.equal(first.x, second.x);
+    assert.equal(second.y, browse.y);
+    assert.ok(second.x + second.width < browse.x);
+  };
+  await checkRows();
+  await source.fill(config);
+  await source.press('Enter');
+  await panel.getByText('staging.example.invalid').waitFor();
+  assert.equal(await alias.inputValue(), 'staging');
+  await panel.getByRole('button', { name: 'analytics' }).click();
+  const endpoint = panel.getByText('db.example.invalid');
+  await endpoint.waitFor();
+  const nav = panel.getByRole('navigation');
+  assert.ok((await nav.boundingBox()).x < (await endpoint.boundingBox()).x);
+  assert.equal(await nav.evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
+  await panel.screenshot({ path: path.join(root, 'import-preview.png'), animations:'disabled' });
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setDeviceMetricsOverride', {
+    width: 390, height: 650, deviceScaleFactor: 1, mobile: false,
+  });
+  await page.waitForFunction(() => innerWidth === 390);
+  assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await checkRows();
+  await panel.screenshot({ path: path.join(root, 'import-narrow.png'), animations:'disabled' });
+  await session.send('Emulation.clearDeviceMetricsOverride');
+  await session.detach();
+  await button('应用到表单').click();
+  const editor = page.getByRole('dialog', { name:'新建 SSH 连接' });
+  assert.equal(await editor.getByLabel('主机地址').inputValue(), 'db.example.invalid');
+  assert.equal(await editor.getByLabel('端口', { exact:true }).inputValue(), '2222');
+  assert.equal(await editor.getByLabel('用户名').inputValue(), 'analyst');
+  assert.equal((await invoke('ssh_list_connections')).length, 0);
+  record('import', { applied:true, saved:false });
+  await editor.getByRole('button', { name:'取消', exact:true }).last().click();
+  await editor.waitFor({state:'hidden'});
+}
+
 async function test() {
   await launch();
   await page.reload({ waitUntil: 'domcontentloaded' });
   await button('设置').click();
   await page.locator('[data-menu-item="settings"]').click();
   await page.locator('[data-cat="connections"]').click();
+  await page.emulateMedia({ colorScheme:'dark' });
+  await testImport();
   await button('新建 SSH 连接').click();
   const dialog=page.getByRole('dialog', {name:'新建 SSH 连接'});
   const action=name=>dialog.getByRole('button',{name,exact:true});

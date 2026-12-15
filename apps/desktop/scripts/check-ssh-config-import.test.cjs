@@ -112,7 +112,7 @@ for(const [file,callback] of [['components/settings/ConnectionsSettings.tsx','op
   });
 }
 
-function importer(invoke) {
+function importer(invoke, pickSshIdentityFile=async()=>null) {
   const React=require('react');
   const slots=[];
   let cursor=0,cleanup;
@@ -125,9 +125,10 @@ function importer(invoke) {
   };
   const Importer=load('components/remote/SshConfigImport.tsx',{
     react:hooks,'react/jsx-runtime':require('react/jsx-runtime'),'react-i18next':{useTranslation:()=>({t:key=>key})},
-    '../../api':{sshPreviewConfigImport:invoke,pickSshIdentityFile:async()=>null},
-    '../shadcn/arc/button':{Button:'button'},'../shadcn/arc/input':{Input:'input'},'../shadcn/label':{Label:'label'},
-    '../shadcn/select':{Select:'select',SelectContent:'content',SelectItem:'option',SelectTrigger:'trigger',SelectValue:'value'},
+    '../../api':{sshPreviewConfigImport:invoke,pickSshIdentityFile},
+    '../shadcn/arc/button':{Button:'button'},'../shadcn/arc/input':{Input:'input'},
+    '../ui/SlidingPill':{useSlidingIndicator:()=>({}),SlidingPill:'span'},
+    './SshConnectionDialog.module.css':{default:{}},
   }).SshConfigImporter;
   return {
     render(value=form()) {
@@ -189,10 +190,57 @@ test('errors belong to the previewed input and disappear after that input change
   assert.equal(component.render().some(element=>String(element.props.children).includes('line 2: unsupported')),false);
 });
 
-test('a resolved literal alias remains visible before opening its menu',async()=>{
-  const component=importer(async()=>({path:'D:/config',aliases:['app'],connection:null}));
-  component.render().find(element=>element.type==='input'&&element.props.id.endsWith('-alias')).props.onChange({target:{value:'app'}});
+const input=(component,key)=>component.render().find(el=>el.type==='input'&&el.props.id.endsWith('-'+key)).props;
+const host=(component,name)=>component.render().find(el=>el.props['data-ssh-alias']===name).props;
+test('choosing a file previews its first Host and cancelling a second pick preserves it',async()=>{
+  const paths=['D:/config',null];
+  const calls=[];
+  const component=importer(async(path,alias)=>{
+    calls.push([path,alias]);
+    return {aliases:['app','db'],connection:alias?{alias,target:endpoint()}:null};
+  },async()=>paths.shift());
+  button(component.render(),'browse').props.onClick();
+  await flush();
+  assert.deepEqual(calls,[['D:/config',undefined],['D:/config','app']]);
+  assert.equal(input(component,'alias').value,'app');
+  assert.ok(host(component,'app')['aria-current']);
+  button(component.render(),'browse').props.onClick();
+  await flush();
+  assert.equal(calls.length,2);
+  assert.equal(component.applied.length,0);
+  button(component.render(),'apply').props.onClick();
+  assert.equal(component.applied[0].name,'app');
+});
+
+test('only the latest Host can be applied, and changing files clears its selection',async()=>{
+  let finish;
+  const component=importer(async(path,alias)=>{
+    if(alias==='slow')await new Promise(resolve=>{finish=resolve;});
+    return {aliases:['app','slow','db'],connection:alias?{alias,target:endpoint()}:null};
+  });
   button(component.render(),'preview').props.onClick();
   await flush();
-  assert.equal(component.render().find(element=>element.type==='value').props.placeholder,'app');
+  host(component,'slow').onClick();
+  assert.equal(button(component.render(),'apply'),undefined);
+  host(component,'db').onClick();
+  await flush();
+  finish();
+  await flush();
+  button(component.render(),'apply').props.onClick();
+  assert.equal(component.applied[0].name,'db');
+  input(component,'path').onChange({target:{value:'another'}});
+  assert.equal(input(component,'alias').value,'');
+  assert.equal(button(component.render(),'apply'),undefined);
+});
+
+test('wildcard-only files accept a manually entered alias',async()=>{
+  const component=importer(async(path,alias)=>({aliases:[],connection:alias?{alias,target:endpoint()}:null}));
+  button(component.render(),'preview').props.onClick();
+  await flush();
+  assert.ok(component.render().some(el=>el.props.children==='settings.connections.configImport.noAliases'));
+  input(component,'alias').onChange({target:{value:'custom'}});
+  button(component.render(),'preview').props.onClick();
+  await flush();
+  button(component.render(),'apply').props.onClick();
+  assert.equal(component.applied[0].name,'custom');
 });

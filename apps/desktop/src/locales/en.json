@@ -1172,15 +1172,17 @@
         },
       "configImport": {
         "title": "Import OpenSSH config",
+        "path": "Config file",
+        "automatic": "Use first host",
         "browse": "Choose file",
         "alias": "Host alias",
-        "chooseAlias": "Choose a configured alias",
+        "chooseAlias": "Hosts",
         "loading": "Resolving…",
         "preview": "Preview config",
-        "effective": "Effective configuration",
+        "effective": "Connection preview",
         "authentication": "Authentication",
         "apply": "Apply to form",
-        "noAliases": "No literal Host aliases in this config"
+        "noAliases": "No hosts to list. Enter a Host alias."
       },
       "agent": {
         "autoPublicKey": "Automatic public key (Agent and default keys)",
