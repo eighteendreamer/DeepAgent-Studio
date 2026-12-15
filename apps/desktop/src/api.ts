@@ -214,6 +214,11 @@ export function getInvoke(): InvokeFn | null {
 }
 
 export interface ScheduledTask {
+  title?: string | null;
+  revision?: number;
+  paused?: boolean;
+  exhausted?: boolean;
+  lastRun?: ScheduledRun | null;
   id: string;
   cron: string;
   prompt: string;
@@ -239,6 +244,18 @@ export async function createScheduledTask(
   recurring: boolean,
 ): Promise<ScheduledTask> {
   return desktopInvoke()<ScheduledTask>("create_scheduled_task", { cron, prompt, recurring });
+}
+
+export interface ScheduledRun {runId:string; sessionId:string; state:string; finished:boolean}
+
+export function updateScheduledTask({id, revision, title, cron, prompt, recurring}: ScheduledTask) {
+  return desktopInvoke()<ScheduledTask>("update_scheduled_task", {id, revision, title, cron, prompt, recurring});
+}
+export function setScheduledTaskEnabled({id, revision}: ScheduledTask, enabled: boolean) {
+  return desktopInvoke()<ScheduledTask>("set_scheduled_task_enabled", {id, revision, enabled});
+}
+export function runScheduledTaskNow(id:string) {
+  return desktopInvoke()<ScheduledRun>("run_scheduled_task_now", {id, requestId:crypto.randomUUID()});
 }
 
 export async function deleteScheduledTask(id: string): Promise<number> {

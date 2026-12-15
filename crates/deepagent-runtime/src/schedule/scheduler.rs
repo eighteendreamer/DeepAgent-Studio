@@ -27,17 +27,29 @@ use super::{DispatchReceipt, SchedulePollError, ScheduledOccurrence};
 /// What happened to a task on a poll.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FireOutcome {
+    SkippedBusy {
+        task_id: String,
+    },
     /// The task's prompt was handed to the fire callback.
-    Fired { task_id: String },
+    Fired {
+        task_id: String,
+    },
     /// The task had fired but is now past its recurring auto-expiry window and
     /// was removed without firing.
-    Expired { task_id: String, reason: String },
+    Expired {
+        task_id: String,
+        reason: String,
+    },
 }
 
 /// Whether a task's next run (anchored at `last_fired_at ?? created_at`) is at
 /// or before `now`. Shared by [`CronScheduler::poll`] and the missed-task scan.
 pub fn is_due(task: &ScheduledTask, now: PrimitiveDateTime) -> bool {
-    next_due(task).is_ok_and(|next| next <= now)
+    !task
+        .automation
+        .as_ref()
+        .is_some_and(|a| a.paused || a.exhausted)
+        && next_due(task).is_ok_and(|next| next <= now)
 }
 
 /// One evaluator for creation, polling and missed-task projection. Stable
@@ -90,6 +102,14 @@ impl CronScheduler {
         now: PrimitiveDateTime,
         mut fire: impl FnMut(&ScheduledTask, &ScheduledOccurrence) -> Result<DispatchReceipt>,
     ) -> std::result::Result<Vec<FireOutcome>, SchedulePollError> {
+        self.poll_available(now, |task, occurrence| fire(task, occurrence).map(Some))
+    }
+
+    fn poll_available(
+        &self,
+        now: PrimitiveDateTime,
+        mut fire: impl FnMut(&ScheduledTask, &ScheduledOccurrence) -> Result<Option<DispatchReceipt>>,
+    ) -> std::result::Result<Vec<FireOutcome>, SchedulePollError> {
         let Some(_lock) = self.store.try_lock().map_err(SchedulePollError::Read)? else {
             tracing::debug!(
                 path = %self.store.path().display(),
@@ -105,6 +125,13 @@ impl CronScheduler {
         let mut admission_error = None;
 
         for task in &tasks {
+            if task
+                .automation
+                .as_ref()
+                .is_some_and(|a| a.paused || a.exhausted)
+            {
+                continue;
+            }
             let scheduled_for = match next_due(task) {
                 Ok(next) if next <= now => next,
                 Ok(_) => continue,
@@ -131,7 +158,19 @@ impl CronScheduler {
                 ScheduledOccurrence::new(self.store.path(), task, scheduled_for, now_ms)
                     .map_err(SchedulePollError::Read)?;
             let receipt = match fire(task, &occurrence) {
-                Ok(receipt) if receipt.accepted_at_ms > task.schedule_anchor_ms() => receipt,
+                Ok(Some(receipt)) if receipt.accepted_at_ms > task.schedule_anchor_ms() => receipt,
+                Ok(None) => {
+                    if task.is_recurring() {
+                        to_mark_fired
+                            .entry(now_ms)
+                            .or_default()
+                            .push(task.id.clone());
+                    }
+                    outcomes.push(FireOutcome::SkippedBusy {
+                        task_id: task.id.clone(),
+                    });
+                    continue;
+                }
                 result => {
                     let error = result.err().unwrap_or_else(|| {
                         deepagent_core::error::CoreError::invalid(
@@ -142,7 +181,7 @@ impl CronScheduler {
                     continue;
                 }
             };
-            if task.is_recurring() {
+            if task.is_recurring() || task.automation.is_some() {
                 to_mark_fired
                     .entry(receipt.accepted_at_ms)
                     .or_default()
@@ -157,12 +196,12 @@ impl CronScheduler {
 
         if !to_delete.is_empty() {
             self.store
-                .remove(&to_delete)
+                .remove_locked(&to_delete)
                 .map_err(SchedulePollError::Bookkeeping)?;
         }
         for (accepted_at_ms, ids) in to_mark_fired {
             self.store
-                .mark_fired(&ids, accepted_at_ms)
+                .mark_fired_locked(&ids, accepted_at_ms)
                 .map_err(SchedulePollError::Bookkeeping)?;
         }
         if let Some(error) = admission_error {
@@ -179,8 +218,25 @@ impl CronScheduler {
 pub async fn run_tick_loop(
     scheduler: CronScheduler,
     tick: std::time::Duration,
-    mut clock: impl FnMut() -> PrimitiveDateTime + Send,
+    clock: impl FnMut() -> PrimitiveDateTime + Send,
     mut fire: impl FnMut(&ScheduledTask, &ScheduledOccurrence) -> Result<DispatchReceipt> + Send,
+    shutdown: tokio_util::sync::CancellationToken,
+) -> Result<()> {
+    run_available_loop(
+        scheduler,
+        tick,
+        clock,
+        |task, occurrence| fire(task, occurrence).map(Some),
+        shutdown,
+    )
+    .await
+}
+
+pub async fn run_available_loop(
+    scheduler: CronScheduler,
+    tick: std::time::Duration,
+    mut clock: impl FnMut() -> PrimitiveDateTime + Send,
+    mut fire: impl FnMut(&ScheduledTask, &ScheduledOccurrence) -> Result<Option<DispatchReceipt>> + Send,
     shutdown: tokio_util::sync::CancellationToken,
 ) -> Result<()> {
     if tick.is_zero() {
@@ -194,7 +250,7 @@ pub async fn run_tick_loop(
         tokio::select! {
             _ = shutdown.cancelled() => return Ok(()),
             _ = tokio::time::sleep(delay) => {
-                match scheduler.poll(clock(), &mut fire) {
+                match scheduler.poll_available(clock(), &mut fire) {
                     Ok(outcomes) => {
                         if consecutive_errors > 0 { tracing::info!(consecutive_errors, "schedule polling recovered"); }
                         consecutive_errors = 0;
@@ -217,6 +273,40 @@ pub async fn run_tick_loop(
 mod tests {
     use super::*;
     use crate::schedule::store::ScheduledTaskStore;
+
+    #[test]
+    fn desktop_one_shot_and_busy_recurring_have_independent_lifetimes() {
+        let dir = tempfile::tempdir().unwrap();
+        let scheduler = CronScheduler::for_workspace(dir.path());
+        let store = scheduler.store();
+        let now = time::macros::datetime!(2026-12-16 00:02:00);
+        let start = crate::schedule::cron::local_to_epoch_ms(now) - 120_000;
+        for recurring in [false, true] {
+            store
+                .insert(
+                    "* * * * *".into(),
+                    "test".into(),
+                    recurring,
+                    start,
+                    Some(Default::default()),
+                )
+                .unwrap();
+        }
+        let outcomes = scheduler
+            .poll_available(now, |task, occurrence| {
+                Ok((!task.is_recurring()).then_some(DispatchReceipt {
+                    accepted_at_ms: occurrence.polled_at_ms,
+                }))
+            })
+            .unwrap();
+        assert!(matches!(outcomes[1], FireOutcome::SkippedBusy { .. }));
+        let rows = store.read().unwrap();
+        assert!(rows[0].automation.as_ref().unwrap().exhausted);
+        assert!(!is_due(&rows[1], now));
+        let later = now + time::Duration::minutes(1);
+        assert!(!is_due(&rows[0], later));
+        assert!(is_due(&rows[1], later));
+    }
 
     #[test]
     fn one_shot_fires_once_then_is_removed() {

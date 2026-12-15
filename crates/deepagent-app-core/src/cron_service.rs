@@ -11,9 +11,13 @@ use tokio_util::sync::CancellationToken;
 
 use deepagent_builtins::{CronBackend, CronTaskSummary};
 use deepagent_core::error::Result;
-use deepagent_runtime::schedule::{run_tick_loop, CronScheduler};
+use deepagent_runtime::schedule::{scheduler::run_available_loop, CronScheduler};
 
 use crate::chat_service::ChatService;
+use deepagent_persistence::run_store::RunStore;
+use std::sync::{Mutex, Weak};
+mod automation;
+pub use automation::ScheduledRunView;
 
 #[path = "cron_service/owned_runs.rs"]
 mod owned_runs;
@@ -26,6 +30,7 @@ mod shutdown_tests;
 pub struct CronService {
     scheduler: CronScheduler,
     chat: Arc<ChatService>,
+    owner: Mutex<Weak<owned_runs::OwnedRuns>>,
 }
 
 impl CronService {
@@ -33,6 +38,7 @@ impl CronService {
         Self {
             scheduler: CronScheduler::for_workspace(workspace),
             chat,
+            owner: Mutex::default(),
         }
     }
 
@@ -40,7 +46,7 @@ impl CronService {
     /// continue_session, so every fire is a fresh session). The loop runs
     /// until `shutdown` fires or an unrecoverable schedule read error occurs.
     pub async fn run_tick_loop(self: Arc<Self>, shutdown: CancellationToken) -> Result<()> {
-        let tick = std::time::Duration::from_secs(60);
+        let tick = std::time::Duration::from_secs(5);
         let clock = || {
             let offset = time::OffsetDateTime::now_local()
                 .map(|local| local.offset())
@@ -49,8 +55,9 @@ impl CronService {
             time::PrimitiveDateTime::new(local.date(), local.time())
         };
 
-        let owned = owned_runs::OwnedRuns::new(self.chat.clone());
-        let result = run_tick_loop(
+        let owned = Arc::new(owned_runs::OwnedRuns::new(self.chat.clone()));
+        *self.owner.lock().unwrap_or_else(|p| p.into_inner()) = Arc::downgrade(&owned);
+        let result = run_available_loop(
             self.scheduler.clone(),
             tick,
             clock,
@@ -58,6 +65,7 @@ impl CronService {
             shutdown,
         )
         .await;
+        *self.owner.lock().unwrap_or_else(|p| p.into_inner()) = Weak::new();
         let drained = owned.drain().await;
         match (result, drained) {
             (Ok(()), drained) => drained,
@@ -73,10 +81,16 @@ impl CronService {
         task: &deepagent_runtime::schedule::ScheduledTask,
         occurrence: &deepagent_runtime::schedule::ScheduledOccurrence,
         owned: &owned_runs::OwnedRuns,
-    ) -> Result<deepagent_runtime::schedule::DispatchReceipt> {
+    ) -> Result<Option<deepagent_runtime::schedule::DispatchReceipt>> {
+        let db = self.chat.database();
+        let store = RunStore::new(&db);
+        if store.has_other_scheduled_run(&task.id, &occurrence.run_id)? {
+            tracing::info!(task_id = %task.id, "schedule already running");
+            return Ok(None);
+        }
         let (receipt, prepared) = self.chat.admit_scheduled(task, occurrence)?;
         let Some(prepared) = prepared else {
-            return Ok(receipt);
+            return Ok(Some(receipt));
         };
         let chat = self.chat.clone();
         let prompt = task.prompt.clone();
@@ -95,7 +109,7 @@ impl CronService {
                 tracing::warn!(task_id = %task_id, run_id = %run_id, %error, "scheduled task run failed");
             }
         });
-        Ok(receipt)
+        Ok(Some(receipt))
     }
 }
 
@@ -157,6 +171,11 @@ impl CronService {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskView {
+    pub title: Option<String>,
+    pub revision: u64,
+    pub paused: bool,
+    pub exhausted: bool,
+    pub last_run: Option<ScheduledRunView>,
     pub id: String,
     pub cron: String,
     pub prompt: String,
@@ -167,10 +186,17 @@ pub struct ScheduledTaskView {
 
 impl ScheduledTaskView {
     pub fn from_task(task: &deepagent_runtime::schedule::ScheduledTask) -> Self {
+        let options = task.automation.clone().unwrap_or_default();
         let next_run_at = deepagent_runtime::schedule::next_due(task)
             .ok()
+            .filter(|_| !options.paused && !options.exhausted)
             .map(deepagent_runtime::schedule::cron::local_to_epoch_ms);
         Self {
+            title: options.title,
+            revision: options.revision,
+            paused: options.paused,
+            exhausted: options.exhausted,
+            last_run: None,
             id: task.id.clone(),
             cron: task.cron.clone(),
             prompt: task.prompt.clone(),

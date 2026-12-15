@@ -56,6 +56,18 @@ pub struct ScheduledTask {
     /// escape hatch, CC parity). Not settable through the normal API.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permanent: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automation: Option<AutomationSettings>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationSettings {
+    pub revision: u64,
+    pub title: Option<String>,
+    pub paused: bool,
+    pub exhausted: bool,
+    pub resume_at: Option<i64>,
 }
 
 impl ScheduledTask {
@@ -67,7 +79,12 @@ impl ScheduledTask {
     /// fired before (so a restart reconstructs the same next-fire the prior
     /// process had in memory), otherwise `created_at`.
     pub fn schedule_anchor_ms(&self) -> i64 {
-        self.last_fired_at.unwrap_or(self.created_at)
+        self.last_fired_at.unwrap_or(self.created_at).max(
+            self.automation
+                .as_ref()
+                .and_then(|a| a.resume_at)
+                .unwrap_or(self.created_at),
+        )
     }
 }
 
@@ -182,10 +199,58 @@ impl ScheduledTaskStore {
         Ok(CronDocument::read(&self.path)?.tasks())
     }
 
+    fn lock_edit(&self) -> Result<ScheduleFileLock> {
+        self.try_lock()?
+            .ok_or_else(|| CoreError::other("调度器正在更新任务，请重试"))
+    }
+
+    pub fn with_task<T>(
+        &self,
+        id: &str,
+        action: impl FnOnce(&ScheduledTask) -> Result<T>,
+    ) -> Result<T> {
+        let _guard = self.lock_edit()?;
+        let tasks = self.read()?;
+        let mut rows = tasks.iter().filter(|t| t.id == id);
+        let task = rows
+            .next()
+            .ok_or_else(|| CoreError::invalid("任务不存在"))?;
+        if rows.next().is_some() {
+            return Err(CoreError::invalid("任务 ID 冲突"));
+        }
+        action(task)
+    }
+
+    pub fn edit(
+        &self,
+        id: &str,
+        revision: u64,
+        update: impl FnOnce(&mut ScheduledTask) -> Result<()>,
+    ) -> Result<ScheduledTask> {
+        self.with_task(id, |old| {
+            let mut next = old.clone();
+            let settings = next.automation.get_or_insert_with(Default::default);
+            if settings.revision != revision {
+                return Err(CoreError::invalid("任务已更新，请刷新后重试"));
+            }
+            settings.revision += 1;
+            update(&mut next)?;
+            if next.id != old.id || next.prompt.trim().is_empty() {
+                return Err(CoreError::invalid("任务参数无效"));
+            }
+            super::next_due(&next).map_err(CoreError::invalid)?;
+            let mut doc = CronDocument::read(&self.path)?;
+            doc.update(next.clone())?;
+            self.write_document(doc)?;
+            Ok(next)
+        })
+    }
+
     /// Replace recognized tasks, preserving opaque rows and unknown fields.
     /// This is not a recovery API for an unreadable document. An empty list
     /// removes only recognized tasks and never deletes the file.
     pub fn write(&self, tasks: &[ScheduledTask]) -> Result<()> {
+        let _guard = self.lock_edit()?;
         let mut document = CronDocument::read(&self.path)?;
         document.replace(tasks)?;
         self.write_document(document)
@@ -252,14 +317,31 @@ impl ScheduledTaskStore {
         recurring: bool,
         now_ms: i64,
     ) -> Result<ScheduledTask> {
+        self.insert(cron, prompt, recurring, now_ms, None)
+    }
+
+    pub fn insert(
+        &self,
+        cron: String,
+        prompt: String,
+        recurring: bool,
+        now_ms: i64,
+        automation: Option<AutomationSettings>,
+    ) -> Result<ScheduledTask> {
+        let _guard = self.lock_edit()?;
         let task = ScheduledTask {
-            id: Uuid::new_v4().to_string()[..8].to_string(),
+            id: if automation.is_some() {
+                Uuid::new_v4().to_string()
+            } else {
+                Uuid::new_v4().to_string()[..8].to_string()
+            },
             cron,
             prompt,
             created_at: now_ms,
             last_fired_at: None,
             recurring: recurring.then_some(true),
-            permanent: None,
+            permanent: automation.as_ref().map(|_| true),
+            automation,
         };
         super::scheduler::next_due(&task).map_err(|reason| {
             CoreError::invalid(format!(
@@ -275,6 +357,11 @@ impl ScheduledTaskStore {
     /// Remove tasks by id. No-op when none match (another session may have
     /// raced). Returns the number removed.
     pub fn remove(&self, ids: &[String]) -> Result<usize> {
+        let _guard = self.lock_edit()?;
+        self.remove_locked(ids)
+    }
+
+    pub(super) fn remove_locked(&self, ids: &[String]) -> Result<usize> {
         if ids.is_empty() {
             return Ok(0);
         }
@@ -290,6 +377,11 @@ impl ScheduledTaskStore {
     /// task's next-fire anchor survives a restart. No-op if none match (deleted
     /// between fire and write).
     pub fn mark_fired(&self, ids: &[String], fired_at_ms: i64) -> Result<usize> {
+        let _guard = self.lock_edit()?;
+        self.mark_fired_locked(ids, fired_at_ms)
+    }
+
+    pub(super) fn mark_fired_locked(&self, ids: &[String], fired_at_ms: i64) -> Result<usize> {
         if ids.is_empty() {
             return Ok(0);
         }
@@ -383,6 +475,7 @@ mod tests {
                 last_fired_at: None,
                 recurring: None,
                 permanent: None,
+                automation: None,
             },
         ])
         .unwrap();

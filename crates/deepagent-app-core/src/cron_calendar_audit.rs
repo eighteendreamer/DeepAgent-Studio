@@ -39,6 +39,7 @@ async fn candidate_task(cron: &Arc<CronService>, expression: &str, valid: bool) 
             last_fired_at: None,
             recurring: Some(true),
             permanent: None,
+            automation: None,
         }
     }
 }
@@ -84,7 +85,7 @@ async fn check_calendar_isolation(expression: &str, valid: bool) {
         let stop = shutdown.clone();
         let stop_after_fire = shutdown.clone();
         let mut worker = tokio::spawn(async move {
-            run_tick_loop(
+            deepagent_runtime::schedule::run_tick_loop(
                 scheduler,
                 Duration::from_millis(10),
                 move || now,

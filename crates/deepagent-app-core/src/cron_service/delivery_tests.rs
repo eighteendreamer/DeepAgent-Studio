@@ -272,6 +272,42 @@ async fn h96_failed_admission_remains_due_and_does_not_publish_a_run_or_call_the
 }
 
 #[tokio::test]
+async fn paused_automation_manual_retry_is_idempotent_and_does_not_resume() {
+    let fixture = Fixture::new().await;
+    let cron = Arc::new(CronService::new(&fixture.root, fixture.chat.clone()));
+    let task = cron
+        .create_automation("* * * * *".into(), "test".into(), true)
+        .unwrap();
+    let paused = cron.set_enabled(&task.id, 1, false).unwrap();
+    assert!(cron.set_enabled(&task.id, 1, true).is_err());
+    assert_eq!(paused.next_run_at, None);
+    let shutdown = CancellationToken::new();
+    let worker = tokio::spawn(cron.clone().run_tick_loop(shutdown.clone()));
+    tokio::task::yield_now().await;
+    let request = uuid::Uuid::new_v4().to_string();
+    let run = cron.run_now(&task.id, &request).unwrap();
+    assert_eq!(run.run_id, cron.run_now(&task.id, &request).unwrap().run_id);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !cron.list_views().unwrap()[0]
+            .last_run
+            .as_ref()
+            .unwrap()
+            .finished
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let latest = cron.list_views().unwrap().remove(0);
+    assert!(latest.paused);
+    assert_eq!(latest.last_run.unwrap().session_id, run.session_id);
+    assert_eq!(fixture.transport.0.load(Ordering::SeqCst), 1);
+    shutdown.cancel();
+    worker.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn h96_real_tick_dispatch_executes_the_same_accepted_run_once() {
     let fixture = Fixture::new().await;
     let cron = Arc::new(CronService::new(

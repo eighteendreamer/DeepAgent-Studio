@@ -65,6 +65,7 @@ impl TaskRow {
             "lastFiredAt",
             "recurring",
             "permanent",
+            "automation",
         ] {
             fields.0.remove(key);
         }
@@ -135,6 +136,14 @@ impl CronDocument {
         Ok(())
     }
 
+    pub(super) fn update(&mut self, task: ScheduledTask) -> Result<()> {
+        self.rows
+            .iter_mut()
+            .find(|row| row.task.as_ref().is_some_and(|t| t.id == task.id))
+            .ok_or_else(identity_error)?
+            .replace(task)
+    }
+
     pub(super) fn remove(&mut self, ids: &[String]) -> usize {
         let ids: HashSet<&str> = ids.iter().map(String::as_str).collect();
         let before = self.rows.len();
@@ -157,6 +166,12 @@ impl CronDocument {
             {
                 let mut task = task.clone();
                 task.last_fired_at = Some(at);
+                if !task.is_recurring() {
+                    if let Some(settings) = &mut task.automation {
+                        settings.exhausted = true;
+                        settings.revision += 1;
+                    }
+                }
                 row.replace(task)?;
                 changed += 1;
             }

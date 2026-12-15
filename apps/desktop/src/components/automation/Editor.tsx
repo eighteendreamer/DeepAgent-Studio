@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Check, ChevronDown, X } from "lucide-react";
-import { useTranslation } from "react-i18next";
 import type { HarnessActiveModelView as Model } from "../../harnessModelsApi";
 import { Button } from "../shadcn/arc/button";
 import { Switch } from "../shadcn/arc/switch";
@@ -36,7 +35,6 @@ export function Editor({initial, editing, models, desktop, saving, close, save}:
   initial: Task; editing: boolean; models: Model[]; desktop: boolean; saving: boolean;
   close: () => void; save: (task: Task) => void;
 }) {
-  const { t } = useTranslation();
   const [task, setTask] = useState(initial);
   const initialSchedule = describe(initial);
   const [period, setPeriod] = useState(initialSchedule.time && initial.recurring ? initialSchedule.frequency : "自定义");
@@ -73,7 +71,7 @@ export function Editor({initial, editing, models, desktop, saving, close, save}:
             <div className="au-field">每次运行时都开启新聊天<Switch aria-label="每次运行时都开启新聊天"
               checked={!!task.fresh} onCheckedChange={fresh => patch({fresh})}/></div>
             <ModelFields models={models} task={task} patch={patch}/>
-          </details> : <p className="my-3 text-xs text-text-secondary">{t("automationView.expires")} 每次运行均开启新聊天。</p>}
+          </details> : <p className="my-3 text-xs text-text-secondary">本地调度 · 每次运行开启新聊天</p>}
         </div>
         <footer>
           {desktop && !editing && <Menu align="start" ariaLabel="任务模式" label={task.preview ? "仅预览" : "实际调度"}

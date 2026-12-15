@@ -27,6 +27,43 @@ impl ScheduledRunOrigin {
 }
 
 impl RunStore<'_> {
+    pub fn has_other_scheduled_run(&self, task_id: &str, run_id: &str) -> Result<bool> {
+        self.db.with_conn(|conn| {
+            conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM runs r JOIN run_events e ON e.run_id=r.id
+              WHERE r.finished_at IS NULL AND r.id<>?1 AND e.event_type='schedule.accepted'
+              AND json_extract(e.data,'$.taskId')=?2)",
+                rusqlite::params![run_id, task_id],
+                |row| row.get(0),
+            )
+            .map_err(map_sqlite)
+        })
+    }
+
+    /// Project the latest admitted run per schedule from the existing ledger.
+    pub fn latest_scheduled(&self) -> Result<std::collections::HashMap<String, RunRecord>> {
+        self.db.with_conn(|conn| {
+            let mut query = conn
+                .prepare(
+                    "WITH ranked AS (
+                    SELECT json_extract(e.data, '$.taskId') AS owner, r.id,
+                      ROW_NUMBER() OVER (PARTITION BY json_extract(e.data, '$.taskId')
+                         ORDER BY r.finished_at IS NULL DESC, r.created_at DESC, r.rowid DESC) AS n
+                    FROM run_events e JOIN runs r ON r.id=e.run_id
+                    WHERE e.event_type='schedule.accepted'
+                )
+                SELECT r.id, r.session_id, r.task_id, r.state, r.terminal_kind, r.terminal_reason,
+                       r.created_at, r.updated_at, r.finished_at, ranked.owner
+                FROM ranked JOIN runs r ON r.id=ranked.id WHERE ranked.n=1",
+                )
+                .map_err(map_sqlite)?;
+            let rows = query
+                .query_map([], |row| Ok((row.get(9)?, run_from_row(row)?)))
+                .map_err(map_sqlite)?;
+            rows.collect::<rusqlite::Result<_>>().map_err(map_sqlite)
+        })
+    }
+
     /// Missing run means no admission. An existing run without matching,
     /// versioned evidence is an error, never permission to redispatch.
     pub fn scheduled_origin(&self, run_id: &str) -> Result<Option<ScheduledRunOrigin>> {

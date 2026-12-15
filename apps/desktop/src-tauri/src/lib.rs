@@ -727,6 +727,56 @@ async fn create_scheduled_task(
 }
 
 #[tauri::command]
+async fn update_scheduled_task(
+    state: State<'_, AppState>,
+    id: String,
+    revision: u64,
+    cron: String,
+    prompt: String,
+    recurring: bool,
+    title: Option<String>,
+) -> Result<deepagent_app_core::ScheduledTaskView, String> {
+    let chat = state.chat.clone();
+    run_blocking(move || {
+        chat.cron_backend()
+            .and_then(|c| c.update_task(&id, revision, cron, prompt, recurring, title))
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn set_scheduled_task_enabled(
+    state: State<'_, AppState>,
+    id: String,
+    revision: u64,
+    enabled: bool,
+) -> Result<deepagent_app_core::ScheduledTaskView, String> {
+    let chat = state.chat.clone();
+    run_blocking(move || {
+        chat.cron_backend()
+            .and_then(|c| c.set_enabled(&id, revision, enabled))
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn run_scheduled_task_now(
+    state: State<'_, AppState>,
+    id: String,
+    request_id: String,
+) -> Result<deepagent_app_core::ScheduledRunView, String> {
+    let chat = state.chat.clone();
+    run_blocking(move || {
+        chat.cron_backend()
+            .and_then(|c| c.run_now(&id, &request_id))
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn delete_scheduled_task(state: State<'_, AppState>, id: String) -> Result<usize, String> {
     let chat = Arc::clone(&state.chat);
     run_blocking(move || {
@@ -8989,6 +9039,9 @@ pub fn run() {
             list_sessions,
             list_scheduled_tasks,
             create_scheduled_task,
+            update_scheduled_task,
+            set_scheduled_task_enabled,
+            run_scheduled_task_now,
             delete_scheduled_task,
             search_sessions,
             session_detail,

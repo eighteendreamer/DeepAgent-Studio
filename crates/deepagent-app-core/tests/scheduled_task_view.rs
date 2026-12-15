@@ -10,6 +10,7 @@ fn task(cron: &str) -> ScheduledTask {
         last_fired_at: None,
         recurring: Some(true),
         permanent: None,
+        automation: None,
     }
 }
 

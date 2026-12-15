@@ -28,7 +28,7 @@ export const effortLabel = (value?: string) => ({
 } as Record<string,string>)[value || ""] || value || "默认";
 
 export function fromSchedule(schedule: ScheduledTask, preview = false): Task {
-  return { ...schedule, preview, title: schedule.prompt.trim().split("\n")[0].slice(0, 48),
+  return { ...schedule, preview, title: schedule.title || schedule.prompt.trim().split("\n")[0].slice(0, 48),
     outputs: [], sources: [], draft: "" };
 }
 
@@ -58,7 +58,15 @@ export function previewDeadline(cron: string, now = new Date()) {
   return null;
 }
 
+export function runLabel(task: Task) {
+  const run = task.lastRun;
+  if (!run) return "";
+  if (!run.finished) return "执行中";
+  return ({succeeded:"已完成",completed:"已完成",cancelled:"已取消",canceled:"已取消",failed:"执行失败",interrupted:"已中断"} as Record<string,string>)[run.state.toLowerCase()] || run.state;
+}
+
 export function subtitle(task: Task) {
+  if (task.exhausted) return "计划已结束";
   const { frequency } = describe(task);
   if (task.archived || task.paused) return (task.archived ? "已归档" : "已暂停") + " · " + frequency;
   if (!task.nextRunAt) return describe(task).schedule;

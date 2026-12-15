@@ -1,0 +1,171 @@
+// Run with the debug Tauri binary and Vite. The scheduler uses the process cwd.
+const { createServer }=require('node:http');
+const { chromium }=require(process.env.DEEPAGENT_TEST_PLAYWRIGHT || 'playwright');
+const { spawn }=require('node:child_process');
+const fs=require('node:fs');
+const path=require('node:path');
+const assert=require('node:assert/strict');
+const exec=path.resolve(process.argv[2]);
+assert(fs.existsSync(exec));
+const root=path.resolve(process.env.DEEPAGENT_TEST_OUTPUT || 'target/automation-native');
+fs.mkdirSync(root, {recursive:true});
+const data=fs.mkdtempSync(path.join(root,'native-data-'));
+let port=Number(process.env.DEEPAGENT_TEST_CDP_PORT || 16784);
+
+const model='automation-fixture';
+let count=0,hold=false;
+const reply=(text)=>({type:'message',role:'assistant',id:'msg_fixture',status:'completed',content:[{type:'output_text',text,annotations:[]}]});
+
+
+function completion(id,item){
+ const added={...item,status:'in_progress',...(item.type==='function_call'?{arguments:''}:{content:[]})};
+ const base={id,object:'response',created_at:1,model};
+ const events=[{type:'response.created',response:{...base,status:'in_progress',output:[]}},{type:'response.output_item.added',output_index:0,item:added}];
+ if(item.type==='function_call') events.push({type:'response.function_call_arguments.delta',output_index:0,item_id:item.id,delta:item.arguments},{type:'response.function_call_arguments.done',output_index:0,item_id:item.id,arguments:item.arguments});
+ events.push({type:'response.output_item.done',output_index:0,item}, {type:'response.completed',response:{...base,status:'completed',output:[item],usage:{input_tokens:25,output_tokens:6,total_tokens:31},error:null,incomplete_details:null}});
+ return events.map((e,sequence_number)=>`event: ${e.type}\ndata: ${JSON.stringify({...e,sequence_number})}\n\n`).join('');
+}
+
+const server=createServer(async(req,res)=>{
+ if(req.url==='/v1/models'){
+  res.setHeader('Content-Type','application/json');
+  return res.end(JSON.stringify({object:'list',data:[{id:model,object:'model'}]}));
+ }
+ if(req.url!=='/v1/responses'){res.statusCode=404;return res.end('{}');}
+ const chunks=[]; for await(const chunk of req) chunks.push(chunk);
+ const body=JSON.parse(Buffer.concat(chunks));
+ res.setHeader('Content-Type','text/event-stream');
+ if(!body.tools?.length) return res.end(completion('title',reply('Scheduled fixture')));
+ count++;
+ console.log('provider call',count,new Date().toISOString());
+ if(hold) return res.flushHeaders();
+ res.end(completion('response_'+count,reply('Scheduled fixture done.')));
+});
+const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
+async function until(fn, ms=30000){const until=Date.now()+ms;while(Date.now()<until){try{const v=await fn(); if(v)return v;}catch{}await sleep(200);}throw Error('Timed out waiting for fixture');}
+server.listen(0,'127.0.0.1',async()=>{
+ let app,browser,page;
+ try {
+  async function launch(){
+  assert(!await fetch(`http://127.0.0.1:${port}/json/version`).then(()=>true).catch(()=>false),'Choose an unused test port');
+  const env={...process.env,DEEPAGENT_DATA_ROOT:data,DEEPAGENT_MANAGED_SETTINGS_DIR:data,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-port=${port}`};
+  // A process-wide WebView2 folder would override the child WebView's profile.
+  env.WEBVIEW2_USER_DATA_FOLDER=path.join(data,'webview');
+  env.LOCALAPPDATA=path.join(data,'local');
+  env.APPDATA=path.join(data,'roaming');
+  app=spawn(exec,[],{cwd:data,env,stdio:['ignore','ignore','inherit'],windowsHide:true});
+  await Promise.race([
+    until(()=>fetch(`http://127.0.0.1:${port}/json/version`).then(res=>res.ok),60000),
+    new Promise((_,reject)=>app.once('exit',code=>reject(Error(`Desktop exited during startup: ${code}`)))),
+  ]);
+  browser=await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+  page=await until(()=>browser.contexts().flatMap(c=>c.pages()).find(p=>(p.url().includes('tauri.localhost/')||p.url().startsWith('http://localhost:1420/'))&&!p.url().includes('splash')&&!p.url().includes('pet')),60000);
+  await page.waitForFunction(()=>typeof window.__TAURI_INTERNALS__?.invoke==='function');
+  // A restored minimized window gives WebView2 a title-bar-sized viewport.
+  async function ensureViewport() {
+    await page.evaluate(async()=>{
+      if(innerWidth>700 && innerHeight>500)return;
+      await window.__TAURI_INTERNALS__.invoke('plugin:window|unminimize',{label:'main'});
+      await window.__TAURI_INTERNALS__.invoke('plugin:window|maximize',{label:'main'});
+    });
+    await page.waitForFunction(()=>innerWidth>700 && innerHeight>500);
+  }
+  await ensureViewport();
+  page.setDefaultTimeout(15000)
+  }
+  await launch()
+  const endpoint=`http://127.0.0.1:${server.address().port}/v1`;
+  await page.evaluate(async({endpoint,model})=>{
+   const call=(cmd,args)=>window.__TAURI_INTERNALS__.invoke(cmd,args);
+   const p=await call('harness_provider_save',{provider:{channel:'Capture fixture',logo:'',modelUrl:endpoint,protocol:'responses',balanceKind:'none',enabled:true,apiKey:'fixture-key'}});
+   const key={providerId:p.id,modelName:model};
+   await call('harness_models_fetch',{providerId:p.id});
+   await call('harness_model_set_active',{...key,active:true});
+   await call('harness_model_select',key);
+
+   localStorage.setItem('onboarding_complete','1');
+   localStorage.setItem('deepagent:left-sidebar-open','true');
+  },{endpoint,model});
+  await page.reload();
+  const editor=page.locator('.composer-textarea'); await editor.waitFor({timeout:60000});
+  await page.getByText(model,{exact:true}).first().waitFor();
+
+  page.setDefaultTimeout(10000)
+  const list=()=>page.evaluate(()=>window.__TAURI_INTERNALS__.invoke('list_scheduled_tasks'))
+  assert.deepEqual(await list(),[])
+  await page.locator('[data-nav=other]').click()
+  await page.locator('[data-nav-surface=automation]').click()
+  await page.locator('.au-empty button').click()
+  await page.getByLabel('任务说明').fill('整理项目进展')
+
+  const button=name=>page.getByRole('button',{name,exact:true}).click()
+  const menu=name=>page.getByRole('menuitem',{name,exact:true}).click()
+  const action=async name=>{
+    await page.locator('.au-task .au-trigger').first().click()
+    await menu(name)
+  }
+  const task=async()=> (await list())[0]
+  await button('任务模式')
+  await menu('实际调度')
+  await button('重复周期')
+  await menu('自定义')
+  await page.getByLabel('Cron').fill('* * * * *')
+  await button('创建并启用')
+  const initial=await until(task)
+  const due=initial.nextRunAt
+  console.log('next slot',new Date(due).toISOString(), 'in ms',due-Date.now())
+  assert(due-Date.now()<=60000)
+  await until(()=>count===1,85000)
+  assert(Date.now()>=due)
+  await until(async()=> (await task()).lastRun?.finished)
+  console.log('scheduled result',(await task()).lastRun)
+  await page.locator('.au-task').filter({hasText:'已完成'}).waitFor()
+  await page.screenshot({path:path.join(root,'completed.png')})
+  await action('暂停')
+  await until(async()=> (await task()).paused)
+  await browser.close()
+  const exited=new Promise(resolve=>app.once('exit',resolve))
+  app.kill()
+  await exited
+  port++
+  await launch()
+  await page.locator('[data-nav=other]').click()
+  await page.locator('[data-nav-surface=automation]').click()
+  await page.locator('.au-directory h2').getByText('已暂停').waitFor()
+  assert.equal((await task()).nextRunAt,null)
+  await sleep(Math.max(0,due+67000-Date.now()))
+  assert.equal(count,1,'Paused schedule must stay idle across a minute boundary')
+  await action('编辑')
+  await page.getByLabel('任务说明').fill('整理项目进展 2')
+  await button('保存')
+  await until(async()=> (await task()).prompt.endsWith('2'))
+  assert.equal((await task()).id,initial.id)
+  hold=true
+  await action('立即运行')
+  await until(()=>count===2)
+  assert((await task()).paused)
+  await action('停止本次运行')
+  await until(async()=> (await task()).lastRun?.finished)
+  console.log('stopped result',(await task()).lastRun)
+  assert.match((await task()).lastRun.state,/cancel/i)
+  await page.locator('.au-task').filter({hasText:'已取消'}).waitFor()
+  await page.screenshot({path:path.join(root,'stopped.png')})
+  await action('恢复')
+  await until(async()=> (await task()).nextRunAt>Date.now())
+  assert.equal(count,2)
+  await action('删除')
+  await button('删除')
+  await until(async()=>!(await task()))
+  assert.equal(count,2)
+  console.log('automation lifecycle passed')
+ } catch(e) {
+  console.error(e)
+  if(page)await page.screenshot({path:path.join(root,'failed.png')}).catch(()=>{})
+  process.exitCode=1
+ } finally {
+  if(browser)await browser.close().catch(()=>{})
+  app?.kill()
+  server.closeAllConnections()
+  server.close()
+ }
+})
