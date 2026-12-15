@@ -93,6 +93,29 @@ async function test() {
   const action=name=>dialog.getByRole('button',{name,exact:true});
   const tab=name=>dialog.getByRole('tab',{name,exact:true});
   const field=name=>dialog.getByLabel(name,{exact:true}).and(dialog.locator('input'));
+  async function expectCleanClose(scenario, close) {
+    await close();
+    await page.waitForFunction(() => !document.querySelector('[role="dialog"]') ||
+      document.querySelector('[role="dialog"] [role="alert"]'));
+    assert.equal(await action('放弃更改').isVisible(), false, scenario);
+    await dialog.waitFor({ state: 'hidden' });
+    await button('新建 SSH 连接').click();
+  }
+  await tab('私钥').click();
+  await tab('密码').click();
+  await expectCleanClose('restored authentication', () => action('取消').first().click());
+  await field('端口').fill('2222');
+  await field('端口').fill('22');
+  await expectCleanClose('restored port', () => page.keyboard.press('Escape'));
+  await field('密码').fill('demo-only');
+  await field('密码').clear();
+  await expectCleanClose('erased password', () => action('取消').last().click());
+  await action('网络').click();
+  await tab('SOCKS5').click();
+  await tab('直连').click();
+  await dialog.getByRole('switch').click();
+  await dialog.getByRole('switch').click();
+  await expectCleanClose('restored route', () => action('取消').first().click());
   const nav = dialog.getByRole('navigation');
   const indicator = nav.locator('.ui-hover-highlight');
   const checkIndicator = async name => {
@@ -123,6 +146,9 @@ async function test() {
     await dialog.screenshot({ path: path.join(root, colorScheme + '.png'), animations: 'disabled' });
   }
   await field('主机地址').fill('studio.example.invalid');
+  await action('取消').first().click();
+  await action('继续编辑').click();
+  assert.equal(await field('主机地址').inputValue(), 'studio.example.invalid');
   await field('用户名').fill('deploy');
   await field('端口').fill('99999');
   assert.ok(await action('保存').isDisabled());
@@ -182,8 +208,14 @@ async function test() {
   assert.equal(rows[0].port,2222);
   assert.equal(rows[0].auth_type,'auto_public_key');
   record('readback',{command:'ssh_list_connections',count:rows.length});
-  await page.locator('[data-settings-category="connections"]').getByRole('button',{name:'编辑',exact:true}).click();
+  const editButton = page.locator('[data-settings-category="connections"]').getByRole('button',{name:'编辑',exact:true});
+  await editButton.click();
   const edit=page.getByRole('dialog',{name:'编辑 SSH 连接'});
+  await edit.getByRole('tab', { name: '密码', exact: true }).click();
+  await edit.getByRole('tab', { name: '更多', exact: true }).click();
+  await edit.getByRole('button', { name: '取消', exact: true }).first().click();
+  await edit.waitFor({ state: 'hidden' });
+  await editButton.click();
   await edit.getByLabel(/连接名称/).fill('演示连接');
   await edit.getByRole('button',{name:'保存更改'}).click();
   await edit.waitFor({state:'hidden'});

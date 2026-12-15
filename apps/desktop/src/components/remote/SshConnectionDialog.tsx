@@ -8,11 +8,11 @@ import { Input } from "../shadcn/arc/input";
 import { SlidingPill, useSlidingIndicator } from "../ui/SlidingPill";
 import styles from "./SshConnectionDialog.module.css";
 import { AgentIdentityManager, defaultSshAdvanced, SshAdvancedFields } from "./SshAdvancedFields";
-import { canSaveSshConnection, SshAuthenticationFields } from "./SshAuthenticationFields";
+import { authenticationFactorRequests, canSaveSshConnection, SshAuthenticationFields } from "./SshAuthenticationFields";
 import { SshConfigImporter, type SshConfigImportForm } from "./SshConfigImport";
 import { SshHostTrustField } from "./SshHostTrustField";
-import { SshJumpFields, sshJumpFromDto } from "./SshJumpFields";
-import { SshProxyFields, sshProxyFromDto, type SshProxyForm } from "./SshProxyFields";
+import { SshJumpFields, sshJumpFromDto, sshJumpRequest } from "./SshJumpFields";
+import { SshProxyFields, sshProxyFromDto, sshProxyRequest, type SshProxyForm } from "./SshProxyFields";
 import { SshTimingFields, sshTimingFromDto, type SshTimingForm } from "./SshTimingFields";
 
 export interface SshConnectionForm extends SshConfigImportForm {
@@ -89,6 +89,32 @@ const sections = [
 ] as const;
 type Section = typeof sections[number]["id"];
 
+// Import overrides and credential presence flags can change even when the
+// user restores every field. Only compare settings that affect the connection.
+function editableSettings(form: SshConnectionForm) {
+  const { authType, advanced } = form;
+  const privateKey = authType === "file" || authType === "content";
+  return {
+    name: form.name.trim() || form.host.trim(),
+    host: form.host,
+    port: form.port.trim() || "22",
+    username: form.username,
+    authType,
+    password: authType === "password" || privateKey ? form.password : undefined,
+    keyPath: authType === "file" ? form.keyPath : undefined,
+    keyContent: authType === "content" ? form.keyContent : undefined,
+    certificatePath: privateKey ? form.certificatePath : undefined,
+    agentFingerprint: form.agentFingerprint ?? "",
+    authenticationFactors: authType === "chain" ? authenticationFactorRequests(form.authenticationFactors) : undefined,
+    knownHostsPath: form.knownHostsPath,
+    hostKeyPolicy: form.hostKeyPolicy,
+    proxy: sshProxyRequest(form.proxy),
+    jump: sshJumpRequest(form.jump),
+    timing: form.timing,
+    advanced,
+  };
+}
+
 interface EditorProps {
   value: SshConnectionForm;
   editing: boolean;
@@ -124,7 +150,7 @@ export function SshConnectionDialog({ value, editing, onChange, onSave, onClose 
   const close = () => {
     if (saving) return;
     if (discarding) setDiscarding(false);
-    else if (JSON.stringify(initial.current) !== JSON.stringify(value)) setDiscarding(true);
+    else if (JSON.stringify(editableSettings(initial.current)) !== JSON.stringify(editableSettings(value))) setDiscarding(true);
     else onClose();
   };
   const submit = async (connect: boolean) => {
