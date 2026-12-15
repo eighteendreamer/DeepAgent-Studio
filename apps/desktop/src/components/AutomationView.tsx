@@ -181,27 +181,27 @@ export function AutomationView({ active, sidebar, projects, request, onRecent, o
     {label:"刷新任务",icon:<RefreshCw/>,disabled:loading || !desktop,onSelect:()=>void refresh()},
   ];
   return <div className="au-workspace" data-app-surface="workspace">
-    {active && sidebar && createPortal(<aside className="au-directory">
-      <div className="au-bar">
-        <h1 className="flex-1">{t("automationView.title")}</h1>
+    {active && sidebar && createPortal(<aside className="app-conversation-sidebar au-directory">
+      <div className="app-conversation-sidebar-header gap-1">
+        <h1 className="flex-1 text-lg font-semibold leading-[26px]">{t("automationView.title")}</h1>
         <Menu label="" ariaLabel="筛选任务" icon={<ListFilter/>} items={filters.map((label,i)=>({
           label, icon:filter===i?<Check/>:null,onSelect:()=>filterBy(i),
         }))}/>
         <Button variant="ghost" title="搜索任务" aria-pressed={searching} onClick={()=>{setSearching(!searching);search("");}}><Search/></Button>
       </div>
-      {searching && <input autoFocus type="search" placeholder="搜索任务" value={query} onChange={e=>search(e.target.value)}
+      {searching && <input autoFocus className="mx-2 mb-2" type="search" placeholder="搜索任务" value={query} onChange={e=>search(e.target.value)}
         onKeyDown={e=>{ if (e.key==="Escape") { setSearching(false);search(""); }}}/>}
-      <div className="au-row au-new">
+      <div className="au-row au-new px-2 pb-4">
         <Button variant="ghost" onClick={()=>create()}><Plus/>新建任务</Button>
         <Menu label="" ariaLabel="模板和更多操作" icon={<Ellipsis/>} items={tools}/>
       </div>
-      <div className="au-scroll">
+      <div className="au-scroll flex-1 space-y-5 px-2 pb-3">
         {error && <Button variant="ghost" onClick={refresh}>加载失败，点击重试</Button>}
         {!rows.length && !error && <p>{loading?"加载中…":query || filter?"没有匹配的任务":"暂无自动化任务"}</p>}
         {[1,2,3].map(i=>{
           const groupRows = rows.filter(task=>group(task)===i);
           return groupRows.length ? <section key={i}>
-            <h2>{filters[i]}</h2>
+            <h2 className="sidebar-section-heading mb-1 flex items-center px-2">{filters[i]}</h2>
             {groupRows.map(task=><div key={task.id} className="au-task" data-active={task.id===id}>
               <button type="button" title={task.title} onClick={()=>open(task)}>
                 <span className="block truncate">{task.pinned && <Pin className="inline"/>} {task.title}</span>

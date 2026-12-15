@@ -6,15 +6,14 @@
 .au-workspace {background:var(--theme-bg);container-type:inline-size}
 .au-row,.au-bar,.au-field,.au-tools,.au-task,.au-model,.au-dialog footer {display:flex;align-items:center;gap:6px;min-width:0}
 .au-bar {gap:2px;padding:8px 12px}
-.au-directory {padding:6px 9px;background:var(--theme-sidebar)}
-.au-directory .au-bar {padding:2px 0 5px 7px}
-.au-bar h1 {font-size:18px;font-weight:600}
+.au-directory .app-conversation-sidebar-header button {width:28px;min-width:28px;height:28px;min-height:28px;padding:0;justify-content:center}
+.au-directory .app-conversation-sidebar-header svg {width:16px;height:16px}
+.au-directory [aria-pressed=true] {background:var(--theme-hover)}
 .au-directory input,.au-dialog textarea,.au-field input {background:transparent;color:inherit;border-radius:10px;padding:7px 10px}
 .au-directory input,.au-dialog textarea {border:1px solid var(--theme-border)}
 .au-directory input:focus,.au-dialog textarea:focus {outline:1px solid var(--theme-accent)}
 .au-scroll,.au-log,.au-panel {overflow-y:auto;scrollbar-width:none;min-height:0}
-.au-directory h2,.au-directory p {font-size:13px;color:var(--muted-au);margin:13px 7px 7px}
-.au-directory h2 {font-weight:500}
+.au-directory p {font-size:13px;line-height:20px;color:var(--muted-au);padding:4px 10px}
 .au-task {border-radius:9px;padding-right:4px}
 .au-task:hover,.au-task:focus-within,.au-task[data-active=true],.au-task:has([data-state=open]),.au-bar [aria-pressed=true] {background:var(--theme-hover)}
 .au-task>button:first-child {text-align:left;padding:6px 8px;flex:1;min-width:0}
@@ -57,7 +56,7 @@
 .au-menu svg,.au-bar svg,.au-row svg,.au-task svg,.au-tools svg {width:16px;height:16px;flex:none}
 .au-bar button:not(.au-trigger),.au-row button:not(.au-trigger),.au-tools button:not(.au-trigger),.au-send.au-send {min-width:30px;height:30px;padding:0 6px;box-shadow:none}
 .au-row .au-send {border-radius:50%;width:30px}
-.au-row.au-new button:first-child {width:auto}
+.au-row.au-new button:first-child {flex:1;justify-content:flex-start;height:36px;padding:0 9px;font-size:14px;font-weight:500;color:var(--theme-fg)}
 .au-model {gap:0;max-width:60%}
 .au-effort.au-panel {width:252px;padding:12px 16px;z-index:10020;text-align:center;color:var(--theme-fg);position:relative}
 .au-effort strong {margin-left:auto;padding-left:30px;color:var(--theme-accent)}
