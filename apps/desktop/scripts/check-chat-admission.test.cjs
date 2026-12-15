@@ -89,6 +89,7 @@ test("a direct send rerouted to the queue cancels its prepared flight before the
     parsePetCommand,
     view: "chat",
     activeId: "audit-session",
+    chatEnvMode: "remote", chatConnectionId: "fixture-server",
     activeRunIdsRef: { current: new Map([["audit-session", "running"]]) },
     planModeChangeKeys: { current: new Set() },
     projectSelectionRef: { current: null },
@@ -96,11 +97,24 @@ test("a direct send rerouted to the queue cancels its prepared flight before the
     messageSendMotion: { take: () => ({ cancel: () => steps.push("cancel") }) },
     crypto: { randomUUID: () => "queued-request" },
     useComposerPreferences: { getState: () => ({ preferences: { follow_up_behavior: "queue" } }) },
-    submitFollowUp: async () => { steps.push("queue write"); },
+    submitFollowUp: async (_, request) => {
+      assert.equal(request.env_mode, "remote");
+      assert.equal(request.connection_id, "fixture-server");
+      steps.push("queue write");
+    },
   };
   vm.runInNewContext(callbacksCode, context);
   assert.equal(await context.auditCallbacks.onSubmit("queued after a run started"), true);
   assert.deepEqual(steps, ["cancel", "queue write"]);
+  context.chatConnectionId = null;
+  context.message = { error: key => steps.push(key) };
+  context.t = key => key;
+  assert.equal(await context.auditCallbacks.onSubmit("missing SSH connection"), false);
+  assert.equal(steps.at(-1), "chatView.selectSshConnection");
+  context.chatEnvMode = undefined;
+  context.message.warning = key => steps.push(key);
+  assert.equal(await context.auditCallbacks.onSubmit("loading history"), false);
+  assert.equal(steps.at(-1), "chatView.environmentLoading");
 });
 
 async function exerciseRun({ images = false, fresh = false, beforeAck = false, planning = false, pet = false }) {
@@ -158,6 +172,7 @@ async function exerciseRun({ images = false, fresh = false, beforeAck = false, p
     messageSendMotion: { take: () => null },
     visibleSessionIdRef: { current: fresh ? null : "audit-session" },
     activeId: fresh ? null : "audit-session", view: fresh ? "start" : "chat",
+    chatEnvMode: "local", chatConnectionId: null, selectEnvironment: () => {},
     activeIdRef: { current: fresh ? null : "audit-session" },
     activePendingRunKey: null, activePendingRunKeyRef: { current: null },
     activeRunIdsRef: { current: new Map() }, runningSessionIds: new Set(),
@@ -169,7 +184,7 @@ async function exerciseRun({ images = false, fresh = false, beforeAck = false, p
     messages: [], stoppingRunIds: new Set(), approvals: [], contextUsageByKey: new Map(),
     navState: { history: [], index: -1 }, questionsBySession: {},
     STREAM_RENDER_INTERVAL_MS: 16,
-    localStorage: { getItem: () => null },
+    localStorage: { getItem: key => fresh ? null : key === "envMode" ? "remote" : "other-server" },
     refreshSessions: () => {},
     refreshSessionGoal: () => {},
     runUiTransition: (action) => action(),
@@ -270,6 +285,9 @@ async function exerciseRun({ images = false, fresh = false, beforeAck = false, p
     await startEntered.promise;
     if (!beforeAck) await tick();
     const startsBeforeStop = calls.filter((call) => call.command === "start_chat_v2").length;
+    const start = calls.find(call => call.command === "start_chat_v2");
+    assert.equal(start.args.envMode, "local");
+    assert.equal(start.args.connectionId, null);
     const locallyRunning = context.activeRunIdsRef.current.size === 1;
     context.auditCallbacks.onStopRun();
     await tick();

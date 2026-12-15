@@ -629,6 +629,7 @@ impl<'a> RunAssembler<'a> {
         let coordinator = self.coordinator;
         let runtime_logs_ref = self.runtime_logs.clone();
         let db_handle = self.db.clone();
+        crate::ChatService::validate_environment(env_mode, connection_id)?;
         let accepted_turn = accept_input_turn(
             &db_handle,
             &clock,
@@ -671,13 +672,9 @@ impl<'a> RunAssembler<'a> {
             return Err(CoreError::other("cancelled during preparation"));
         }
 
-        let effective_env_mode = match continue_session {
-            Some(_) => match session.state().mode {
-                deepagent_core::SessionMode::Remote => Some("remote"),
-                _ => None,
-            },
-            None => env_mode,
-        };
+        // The accepted turn has applied any explicit switch under the session lease.
+        let effective_env_mode =
+            (session.state().mode == deepagent_core::SessionMode::Remote).then_some("remote");
 
         let plan = self.plan_mode_for_session(&session_id_str)?;
         // Desktop can allocate the session before admitting its first turn.

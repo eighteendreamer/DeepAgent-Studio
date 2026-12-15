@@ -1813,6 +1813,8 @@
     "local": "Local",
     "localMode": "Local mode",
     "remoteMode": "Remote mode",
+    "selectSshConnection": "Select an SSH connection or switch to local mode first",
+    "environmentLoading": "Waiting for the conversation environment to load",
     "existingSshConnections": "Existing SSH connections",
     "noSshConnections": "No SSH connections",
     "noProject": "No project",

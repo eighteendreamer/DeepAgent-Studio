@@ -182,7 +182,7 @@ where
             "cancelled before session history recovery",
         ));
     }
-    let (session, mut history, prior_events) = match created_session {
+    let (mut session, mut history, prior_events) = match created_session {
         Some(session) => (session, Vec::new(), Vec::new()),
         None => {
             let session = Session::recover(db, clock, session_identity)?;
@@ -197,6 +197,14 @@ where
             "cancelled during session history recovery",
         ));
     }
+    match env_mode {
+        Some("local") if session.state().mode == deepagent_core::SessionMode::Remote => {
+            session.set_remote_execution(false)?;
+        }
+        Some("remote") => session.set_remote_execution(true)?,
+        None | Some("local") => {}
+        Some(_) => return Err(CoreError::invalid("unknown execution environment")),
+    }
     append_runtime_log(
         &runtime_logs,
         NewRuntimeLogEntry::info("chat", "session_bound")
@@ -206,6 +214,7 @@ where
             .with_message("run acquired session lease and recovered history")
             .with_data(serde_json::json!({
                 "continued": continue_session.is_some(),
+                "session_mode": session.state().mode.label(),
                 "project": project,
                 "history_messages": history.len(),
                 "prior_events": prior_events.len(),
@@ -2948,6 +2957,60 @@ mod tests {
         );
         drop(registration);
         assert!(leases.is_active_run(&sid, "follower"));
+    }
+
+    #[test]
+    fn explicit_remote_requires_connection_before_admission() {
+        use crate::ChatService;
+        for missing in [None, Some(""), Some("  ")] {
+            assert!(ChatService::validate_environment(Some("remote"), missing).is_err());
+        }
+        assert!(ChatService::validate_environment(Some("remote"), Some("server")).is_ok());
+        assert!(ChatService::validate_environment(Some("local"), None).is_ok());
+        assert!(ChatService::validate_environment(Some("invalid"), None).is_err());
+    }
+
+    #[tokio::test]
+    async fn continued_turn_switches_environment_and_recovers_latest_mode() {
+        use deepagent_core::SessionMode::{Normal, Remote};
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let coordinator = crate::run_coordinator::RunCoordinator::new(db.clone());
+        let clock = SystemClock;
+        let leases = Arc::new(InputLeaseRegistry::default());
+        let id = Session::create_with_mode(&db, &clock, None, Remote)
+            .unwrap()
+            .id();
+        for (run, request, expected) in [
+            ("switch_local", Some("local"), Normal),
+            ("resume_local", None, Normal),
+            ("switch_remote", Some("remote"), Remote),
+            ("resume_remote", None, Remote),
+        ] {
+            let registration = coordinator.register(run, None);
+            let input =
+                InputIngress::normalize(None, ".", "hello", InputMode::Prompt, vec![]).unwrap();
+            let accepted = accept_input_turn(
+                &db,
+                &clock,
+                leases.clone(),
+                None,
+                run,
+                Some(&id.to_string()),
+                request,
+                None,
+                input,
+                &registration,
+                |_| false,
+            )
+            .await
+            .unwrap();
+            assert_eq!(accepted.session.state().mode, expected, "{run}");
+            assert_eq!(accepted.session.record().unwrap().mode, expected);
+            assert_eq!(
+                Session::recover(&db, &clock, id).unwrap().state().mode,
+                expected
+            );
+        }
     }
 
     #[tokio::test]

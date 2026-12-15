@@ -1811,6 +1811,8 @@
     "local": "本地",
     "localMode": "本地模式",
     "remoteMode": "远程模式",
+    "selectSshConnection": "请先选择 SSH 连接，或切换到本地模式",
+    "environmentLoading": "正在加载会话环境，请稍后再发送",
     "existingSshConnections": "已有 SSH 连接",
     "noSshConnections": "暂无 SSH 连接",
     "noProject": "暂无项目",

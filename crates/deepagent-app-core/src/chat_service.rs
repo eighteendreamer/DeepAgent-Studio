@@ -1558,6 +1558,17 @@ impl ChatService {
             .session_plan_review(session_id.parse()?)
     }
 
+    /// Check explicit environment requests before allocating a desktop session.
+    pub fn validate_environment(mode: Option<&str>, connection: Option<&str>) -> Result<()> {
+        match mode {
+            Some("remote") if connection.is_none_or(|id| id.trim().is_empty()) => Err(
+                CoreError::invalid("Remote execution requires an SSH connection"),
+            ),
+            Some("remote" | "local") | None => Ok(()),
+            Some(_) => Err(CoreError::invalid("unknown execution environment")),
+        }
+    }
+
     /// Continue through the normal chat pipeline. Confirming consumes the
     /// authoritative proposal under the same session ownership as execution.
     pub async fn run_confirmed_plan<F, A>(
@@ -1573,13 +1584,41 @@ impl ChatService {
         F: Fn(RuntimeEvent) + Send + 'static,
         A: Fn(ApprovalRequestDto) + Send + Sync + 'static,
     {
+        self.run_confirmed_plan_in_environment(
+            session_id,
+            proposal_id,
+            run_id,
+            None,
+            connection_id,
+            on_event,
+            on_approval,
+        )
+        .await
+    }
+
+    /// Desktop confirmation carries the same explicit selection as ordinary turns.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn run_confirmed_plan_in_environment<F, A>(
+        &self,
+        session_id: &str,
+        proposal_id: String,
+        run_id: &str,
+        env_mode: Option<&str>,
+        connection_id: Option<&str>,
+        on_event: F,
+        on_approval: A,
+    ) -> Result<String>
+    where
+        F: Fn(RuntimeEvent) + Send + 'static,
+        A: Fn(ApprovalRequestDto) + Send + Sync + 'static,
+    {
         let mut assembler = self.run_assembler();
         assembler.confirmed_plan_id = Some(proposal_id);
         assembler
             .run(
                 "Implement the plan I confirmed and verify the result.",
                 Some(session_id),
-                None,
+                env_mode,
                 connection_id,
                 Vec::new(),
                 None,

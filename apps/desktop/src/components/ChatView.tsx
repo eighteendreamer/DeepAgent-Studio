@@ -74,6 +74,10 @@ interface Props {
   onFollowUp?: (text: string, attachments: ComposerAttachment[], skills: ComposerSkillSelection[], mentions: ComposerMention[], displayText: string, delivery: "queue" | "guide", requestId: string) => Promise<boolean>;
   /** Active session id for per-session UI persistence. */
   sessionId?: string | null;
+  envMode: "local" | "remote";
+  environmentLoading: boolean;
+  selectedConnectionId: string | null;
+  onEnvironmentChange: (mode: "local" | "remote", connectionId: string | null) => void;
   messages: ChatMessage[];
   historyOpening?: boolean;
   historyOpenError?: string | null;
@@ -734,6 +738,10 @@ function OfficeContextBubble({ office }: { office: OfficeContextView }) {
 
 export function ChatView({
   sessionId = null,
+  envMode,
+  environmentLoading,
+  selectedConnectionId,
+  onEnvironmentChange,
   messages,
   hasOlderHistory = false, historyLoading = false, historyError, onLoadOlderHistory,
   historyOpening = false, historyOpenError, onRetryHistory, onLoadFullHistory,
@@ -786,9 +794,6 @@ export function ChatView({
     return 0;
   }, [messages]);
   const [isGitWorkbenchOpen, setIsGitWorkbenchOpen] = useState(false);
-  const [envMode, setEnvMode] = useState<"local" | "remote">(() =>
-    localStorage.getItem("envMode") === "remote" ? "remote" : "local",
-  );
   const hasConversation = messages.length > 0;
   const gitProjectPath = hasConversation && envMode === "local" ? repositoryPath : null;
   const {
@@ -806,9 +811,6 @@ export function ChatView({
   const [isSessionMenuOpen, setIsSessionMenuOpen] = useState(false);
   const [isBottomPanelOpen, setIsBottomPanelOpen] = useState(false);
   const [isRightSidebarOpen, setIsRightSidebarOpen] = useState(false);
-  const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(() =>
-    localStorage.getItem("ssh_connection_id"),
-  );
   const [selectedConnection, setSelectedConnection] = useState<PluginConnectionSummary | null>(null);
   const [sidebarTabs, setSidebarTabs] = useState<PluginTab[]>([]);
   const [activeSidebarTabId, setActiveSidebarTabId] = useState<string>("new");
@@ -1132,9 +1134,17 @@ export function ChatView({
     mentions: ComposerMention[] = [],
     displayText?: string,
   ) => {
-    const t = value.trim();
-    if (!t && attachments.length === 0 && selectedSkills.length === 0 && mentions.length === 0) return;
-    onSend(t, attachments, selectedSkills, mentions, displayText);
+    const text = value.trim();
+    if (!text && attachments.length === 0 && selectedSkills.length === 0 && mentions.length === 0) return;
+    if (environmentLoading) {
+      toast.warning(t("chatView.environmentLoading"));
+      return;
+    }
+    if (envMode === "remote" && !selectedConnectionId?.trim()) {
+      toast.error(t("chatView.selectSshConnection"));
+      return;
+    }
+    onSend(text, attachments, selectedSkills, mentions, displayText);
     setValue("");
   };
 
@@ -1282,8 +1292,10 @@ export function ChatView({
               {activeProjectPath && (
                 <ProjectMapStatusBadge status={mapStatus} onClick={openProjectMapSidebar} />
               )}
-              {hasConversation && (
+              {hasConversation && !environmentLoading && (
                 <EnvironmentInfoMenu
+                  envMode={envMode}
+                  selectedConnectionId={selectedConnectionId}
                   onOpenChange={(open) => { if (open) void refreshGitStatus(); }}
                   activeProjectPath={gitProjectPath}
                   gitStatus={gitStatus}
@@ -1291,8 +1303,7 @@ export function ChatView({
                   onOpenGitWorkbench={() => setIsGitWorkbenchOpen(true)}
                   onOpenUrl={openMessageTarget}
                   onEnvironmentChange={(mode, connectionId, connection) => {
-                    setEnvMode(mode);
-                    setSelectedConnectionId(connectionId);
+                    onEnvironmentChange(mode, connectionId);
                     setSelectedConnection(connection ?? null);
                   }}
                 >

@@ -1624,6 +1624,21 @@ export function App() {
     navigateTo(null, "start");
   }, [navigateTo]);
 
+  // SSH selections belong to a conversation. A restored remote session must
+  // never silently reuse the last server chosen in a different conversation.
+  const [environments, setEnvironments] = useState(() => new Map<string, {
+    mode: "local" | "remote"; connectionId: string | null;
+  }>());
+  const selectEnvironment = useCallback((id: string, mode: "local" | "remote", connectionId: string | null) => {
+    setEnvironments(previous => new Map(previous).set(id, { mode, connectionId }));
+  }, []);
+  const selectedEnvironment = activeId ? environments.get(activeId) : undefined;
+  const sessionMode = sessions.find(session => session.id === activeId)?.mode ??
+    (detail?.summary.id === activeId ? detail?.summary.mode : undefined);
+  const chatEnvMode = selectedEnvironment?.mode ??
+    (activeId && !sessionMode ? undefined : sessionMode === "remote" ? "remote" : "local");
+  const chatConnectionId = selectedEnvironment?.connectionId ?? null;
+
   const onSubmit = useCallback(
     async (
       text: string,
@@ -1660,10 +1675,15 @@ export function App() {
       if (!promptText.trim() && attachments.length === 0) return;
       const projectSelection = projectSelectionRef.current;
       if (projectSelection && !(await projectSelection)) return;
-      const storedEnvMode = localStorage.getItem("envMode");
+      const continueId = view === "chat" && activeId ? activeId : null;
+      if (continueId && !chatEnvMode) {
+        message.warning(t("chatView.environmentLoading"));
+        return false;
+      }
+      const storedEnvMode = continueId ? chatEnvMode : localStorage.getItem("envMode");
       const effectiveEnvMode: "local" | "remote" =
         (petDescription !== null && view === "start") ? "local" : envMode ?? (storedEnvMode === "remote" ? "remote" : "local");
-      const storedConnectionId = localStorage.getItem("ssh_connection_id");
+      const storedConnectionId = continueId ? chatConnectionId : localStorage.getItem("ssh_connection_id");
       const effectiveConnectionId =
         effectiveEnvMode === "remote"
           ? connectionId === undefined
@@ -1672,9 +1692,10 @@ export function App() {
           : null;
       // Block new submissions while a run is streaming — you can't start a new
       // message until the current output finishes.
-      // Continue the current session when submitting a follow-up from within an
-      // open chat; start a fresh session when submitting from the start view.
-      const continueId = view === "chat" && activeId ? activeId : null;
+      if (effectiveEnvMode === "remote" && !effectiveConnectionId?.trim()) {
+        message.error(t("chatView.selectSshConnection"));
+        return false;
+      }
       if (followUpBehavior !== undefined && !continueId) {
         message.warning("正在创建会话，请稍后发送跟进消息");
         return false;
@@ -1764,6 +1785,7 @@ export function App() {
       // never drag them into a different conversation.
       const adoptSession = (sid: string) => {
         if (!sid) return;
+        if (!continueId && runKey !== sid) selectEnvironment(sid, effectiveEnvMode, effectiveConnectionId);
         assignNewSessionSection(sid);
         if (runKey !== sid) {
           flushTranscriptRender();
@@ -2608,7 +2630,7 @@ export function App() {
           finishRun();
         });
     },
-    [activeId, view, refreshSessions, activePendingRunKey, messageSendMotion, chatFrameKey, modePreviews, planMode, updateModePreview, refreshSessionGoal, t]
+    [activeId, view, refreshSessions, activePendingRunKey, messageSendMotion, chatFrameKey, modePreviews, planMode, updateModePreview, refreshSessionGoal, t, chatEnvMode, chatConnectionId, selectEnvironment]
   );
 
   useEffect(() => {
@@ -3191,6 +3213,12 @@ export function App() {
                 <ProcessStoreContext.Provider value={processDisclosureStore}>
                 <ChatView
                   sessionId={chatSessionId}
+                  envMode={chatEnvMode ?? "local"}
+                  environmentLoading={!!chatSessionId && !chatEnvMode}
+                  selectedConnectionId={chatConnectionId}
+                  onEnvironmentChange={(mode, id) => {
+                    if (chatSessionId) selectEnvironment(chatSessionId, mode, id);
+                  }}
                   repositoryPath={resolveChatRepositoryPath(chatSessionId, detail, activeProjectPath)}
                   messages={chatMessages}
                   historyOpening={historyOpen?.id === chatSessionId && historyOpen.loading}

@@ -299,6 +299,10 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
     mentions: ComposerMention[] = [],
     displayText?: string,
   ) => {
+    if (envMode === "remote" && !selectedConnectionId?.trim()) {
+      message.error(t("chatView.selectSshConnection"));
+      return;
+    }
     onSubmit(value.trim(), attachments, envMode, selectedConnectionId, selectedSkills, mentions, displayText);
     if (petDraft) {
       setCreationDraft(t("desktopPet.creation.draft"));
@@ -500,7 +504,6 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                       openOnHover
                       delay={100}
                       closeDelay={150}
-                      onClick={() => handleEnvModeChange("remote")}
                     >
                       <span className="flex min-w-0 items-center">
                         <ComponentIcon className="mr-2 size-3.5 shrink-0 text-text-secondary" />

@@ -98,14 +98,16 @@ impl<'db, C: Clock> Session<'db, C> {
     /// folding the durable events reconstructs the exact prior state.
     pub fn recover(db: &'db Database, clock: &'db C, id: SessionId) -> Result<Self> {
         let store = EventStore::new(db);
-        if store.get_session(id)?.is_none() {
-            return Err(CoreError::not_found(format!("session {id}")));
-        }
+        let record = store
+            .get_session(id)?
+            .ok_or_else(|| CoreError::not_found(format!("session {id}")))?;
         let events = store.load_session_for_model(id)?;
         if events.is_empty() {
             return Err(CoreError::not_found(format!("session {id}")));
         }
-        let state = SessionState::replay(id, events.iter().map(|e| &e.payload));
+        let mut state = SessionState::replay(id, events.iter().map(|e| &e.payload));
+        // SessionStarted describes creation. The current environment is session metadata.
+        state.mode = record.mode;
         tracing::info!(%id, events = events.len(), "recovered session");
         Ok(Self {
             db,
@@ -113,6 +115,21 @@ impl<'db, C: Clock> Session<'db, C> {
             id,
             state,
         })
+    }
+
+    /// Switch an interactive session while holding its input lease.
+    pub fn set_remote_execution(&mut self, remote: bool) -> Result<()> {
+        use deepagent_core::SessionMode;
+        let mode = if remote {
+            SessionMode::Remote
+        } else {
+            SessionMode::Normal
+        };
+        if self.state.mode != mode {
+            EventStore::new(self.db).set_remote_execution(self.id, remote)?;
+            self.state.mode = mode;
+        }
+        Ok(())
     }
 
     /// **Fork** this session at `at_seq`: create a new sibling session whose
@@ -154,6 +171,7 @@ impl<'db, C: Clock> Session<'db, C> {
         // Rebuild the in-memory projection from the truncated stream.
         let events = store.load_session(self.id)?;
         self.state = SessionState::replay(self.id, events.iter().map(|e| &e.payload));
+        self.state.mode = self.record()?.mode;
         tracing::info!(id = %self.id, to_seq, removed, "rewound session");
         Ok(removed)
     }

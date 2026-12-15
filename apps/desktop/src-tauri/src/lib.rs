@@ -2126,6 +2126,8 @@ async fn start_chat_v2(
     goal_input: Option<deepagent_app_core::goal_mode::GoalRunInput>,
     attachments: Option<Vec<deepagent_app_core::InputAttachment>>,
 ) -> Result<StartChatV2Ack, String> {
+    ChatService::validate_environment(env_mode.as_deref(), connection_id.as_deref())
+        .map_err(|error| error.to_string())?;
     if confirmed_plan_id.is_some() && (session_id.is_none() || initial_plan_mode == Some(true)) {
         return Err("Plan confirmation requires an existing session in review".into());
     }
@@ -2257,10 +2259,11 @@ async fn start_chat_v2(
         };
         let result = if let (Some(id), Some(proposal)) = (session_id.as_deref(), confirmed_plan_id)
         {
-            chat.run_confirmed_plan(
+            chat.run_confirmed_plan_in_environment(
                 id,
                 proposal,
                 &run_id,
+                env_mode.as_deref(),
                 connection_id.as_deref(),
                 on_event,
                 on_approval,

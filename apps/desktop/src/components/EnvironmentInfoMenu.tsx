@@ -18,6 +18,8 @@ import { GitBranchSubMenu } from "./git/GitBranchSubMenu";
 type EnvironmentMode = "local" | "remote";
 
 interface EnvironmentInfoMenuProps {
+  envMode: EnvironmentMode;
+  selectedConnectionId: string | null;
   onOpenChange?: (open: boolean) => void;
   children: ReactElement;
   activeProjectPath?: string | null;
@@ -56,6 +58,8 @@ export function EnvironmentInfoMenu({ onOpenChange, children, ...content }: Envi
 }
 
 function EnvironmentInfoMenuContent({
+  envMode,
+  selectedConnectionId,
   activeProjectPath,
   gitStatus,
   messages,
@@ -68,12 +72,6 @@ function EnvironmentInfoMenuContent({
   // DropdownMenuContent mounts this body on demand and keeps it through exit.
   const { outputItems } = useMemo(() => collectConversationMenuData(messages, hasProject), [messages, hasProject]);
   const isRepo = !!gitStatus?.is_repo;
-  const [envMode, setEnvMode] = useState<EnvironmentMode>(() =>
-    localStorage.getItem("envMode") === "remote" ? "remote" : "local",
-  );
-  const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(() =>
-    localStorage.getItem("ssh_connection_id"),
-  );
   const [sshConnections, setSshConnections] = useState<SshConnection[]>([]);
 
   const loadSshConnections = useCallback(() => {
@@ -98,8 +96,6 @@ function EnvironmentInfoMenuContent({
   );
 
   const handleSelectLocal = useCallback(() => {
-    setEnvMode("local");
-    setSelectedConnectionId(null);
     localStorage.setItem("envMode", "local");
     localStorage.removeItem("ssh_connection_id");
     onEnvironmentChange?.("local", null, null);
@@ -107,8 +103,6 @@ function EnvironmentInfoMenuContent({
 
   const handleSelectRemoteConnection = useCallback(
     (connection: SshConnection) => {
-      setEnvMode("remote");
-      setSelectedConnectionId(connection.id);
       localStorage.setItem("envMode", "remote");
       localStorage.setItem("ssh_connection_id", connection.id);
       onEnvironmentChange?.("remote", connection.id, connection);

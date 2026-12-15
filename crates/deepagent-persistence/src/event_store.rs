@@ -923,6 +923,31 @@ impl<'db> EventStore<'db> {
         )
     }
 
+    /// Keep the current interactive environment separate from the immutable
+    /// creation mode recorded by SessionStarted. Never convert special sessions.
+    pub fn set_remote_execution(&self, session_id: SessionId, remote: bool) -> Result<()> {
+        let mode = if remote {
+            SessionMode::Remote
+        } else {
+            SessionMode::Normal
+        };
+        self.db.with_conn(|c| {
+            let changed = c
+                .execute(
+                    "UPDATE sessions SET mode = ?2 WHERE id = ?1
+                 AND mode IN ('normal', 'remote') AND ended_at IS NULL",
+                    params![session_id.to_string(), mode.label()],
+                )
+                .map_err(map_sqlite)?;
+            if changed != 1 {
+                return Err(CoreError::invalid(
+                    "session cannot change execution environment",
+                ));
+            }
+            Ok(())
+        })
+    }
+
     /// Update a session's display title.
     pub fn rename_session(
         &self,
@@ -1355,7 +1380,9 @@ impl<'db> EventStore<'db> {
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
                      ON CONFLICT(id) DO UPDATE SET
                         title=excluded.title,
-                        mode=excluded.mode,
+                        mode=CASE WHEN sessions.mode IN ('normal', 'remote')
+                             AND excluded.mode IN ('normal', 'remote')
+                             THEN sessions.mode ELSE excluded.mode END,
                         project=excluded.project,
                         created_at=excluded.created_at,
                         updated_at=excluded.updated_at,
