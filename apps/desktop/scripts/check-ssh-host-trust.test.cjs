@@ -178,7 +178,7 @@ for (const file of ['components/settings/ConnectionsSettings.tsx', 'components/r
 }
 
 test('host-key diagnostic precedes generic auth/permission normalization', () => {
-  const normalize = production('components/settings/ConnectionsSettings.tsx', 'normalizeSshError');
+  const normalize = production('components/remote/sshError.ts', 'normalizeSshError');
   for (const suffix of ['unknown host', 'server key changed', 'known_hosts is unavailable (PermissionDenied)']) {
     const raw = `ssh host key verification failed: ${suffix}; C:\\fixture\\known_hosts`;
     const result = normalize(raw, translate);
@@ -190,7 +190,7 @@ test('host-key diagnostic precedes generic auth/permission normalization', () =>
 });
 
 test('host-key error formatting is idempotent across test results and status rendering', () => {
-  const normalize = production('components/settings/ConnectionsSettings.tsx', 'normalizeSshError');
+  const normalize = production('components/remote/sshError.ts', 'normalizeSshError');
   const raw = 'ssh host key verification failed: presented ssh-ed25519 SHA256:fixture-only';
   for (const t of [translate, key => key === 'settings.connections.hostKeyError' ? 'Verify the host fingerprint.' : key]) {
     const once = normalize(raw, t);

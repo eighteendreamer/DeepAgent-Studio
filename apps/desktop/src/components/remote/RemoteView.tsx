@@ -1,18 +1,15 @@
-import { FileWorkspace } from "./FileWorkspace";
-import { FileOperationDialog, type FileAction } from "./FileOperationDialog";
-import { ExternalEditorPanel } from "./ExternalEditorPanel";
+import { deferredPage } from "../DeferredPage";
+import type { FileAction } from "./FileOperationDialog";
 import type { FileEndpoint } from "./filePanelModel";
 import { Button } from "../shadcn/button";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useEffect, useState } from "react";
-import { FileText, Loader2, PanelRightOpen, Server, Terminal, X } from "lucide-react";
+import { FileText, Loader2, PanelRightOpen, Terminal, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { TerminalWorkspace, type TerminalOpenIntent } from "../terminal/TerminalWorkspace";
-import { PreviewBody } from "../plugins/FilePreviewPlugin";
 import { RemoteChatPanel } from "./RemoteChatPanel";
 import type { TerminalViewHandle } from "../terminal/terminalViewTypes";
 import { ResizablePanel, ResizablePanels } from "../arc/resizable-panels/resizable-panels";
-import { SyntaxHighlightedCode } from "../SyntaxHighlightedCode";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -20,10 +17,25 @@ import {
   ContextMenuTrigger,
 } from "../shadcn/context-menu";
 import { sshReadFile, sshReadFileBase64, type SshConnection } from "../../api";
-import { RemoteEmptyState } from "./RemoteEmptyState";
+
+const FileWorkspace = deferredPage<React.ComponentProps<typeof import("./FileWorkspace").FileWorkspace>>(
+  () => import("./FileWorkspace").then(m => ({ default: m.FileWorkspace })), "remote.files.title",
+);
+const FileOperationDialog = deferredPage<React.ComponentProps<typeof import("./FileOperationDialog").FileOperationDialog>>(
+  () => import("./FileOperationDialog").then(m => ({ default: m.FileOperationDialog })), "remote.files.title",
+);
+const ExternalEditorPanel = deferredPage<object>(
+  () => import("./ExternalEditorPanel").then(m => ({ default: m.ExternalEditorPanel })), "remote.files.title",
+);
+const PreviewBody = deferredPage<React.ComponentProps<typeof import("../plugins/FilePreviewPlugin").PreviewBody>>(
+  () => import("../plugins/FilePreviewPlugin").then(m => ({ default: m.PreviewBody })), "remote.previewLoading",
+);
+const SyntaxHighlightedCode = deferredPage<React.ComponentProps<typeof import("../SyntaxHighlightedCode").SyntaxHighlightedCode>>(
+  () => import("../SyntaxHighlightedCode").then(m => ({ default: m.SyntaxHighlightedCode })), "remote.previewLoading",
+);
 
 interface RemoteViewProps {
-  connection: SshConnection | null;
+  connection: SshConnection;
 }
 
 interface FileTab {
@@ -92,19 +104,11 @@ export function RemoteView({ connection }: RemoteViewProps) {
   const [chatOpen, setChatOpen] = useState(true);
   const [activeTerminal, setActiveTerminal] = useState<TerminalViewHandle | null>(null);
 
-  const connectionId = connection?.id ?? null;
-  const connected = connection?.status === "connected";
-
-  useEffect(() => {
-    setTerminalIntent(undefined);
-    setFileAction(null); setTerminalDirectory(undefined);
-    setFileTabs([]);
-    setFileStates({});
-    setActiveKey("terminal-1");
-  }, [connectionId]);
+  const [filesOpened, setFilesOpened] = useState(false);
+  const connectionId = connection.id;
 
   const addTerminalTab = (endpoint?: FileEndpoint, cwd?: string) => {
-    setTerminalIntent({ token: crypto.randomUUID(), endpoint: endpoint ?? { kind: "ssh", connectionId: connectionId! }, cwd });
+    setTerminalIntent({ token: crypto.randomUUID(), endpoint: endpoint ?? { kind: "ssh", connectionId }, cwd });
     setActiveKey("terminal-1");
   };
 
@@ -121,7 +125,6 @@ export function RemoteView({ connection }: RemoteViewProps) {
   };
 
   useEffect(() => {
-    if (!connectionId || !connected) return;
     const loadingPath = Object.keys(fileStates).find(
       (path) => fileStates[path].status === "loading",
     );
@@ -172,31 +175,8 @@ export function RemoteView({ connection }: RemoteViewProps) {
     return () => {
       cancelled = true;
     };
-  }, [connectionId, connected, fileStates, fileTabs]);
+  }, [connectionId, fileStates, fileTabs]);
 
-  if (!connection) {
-    return <RemoteEmptyState />;
-  }
-
-  if (!connected) {
-    const failed = connection.status === "error";
-    const connecting = connection.status === "connecting";
-    return (
-      <div className="flex h-full w-full flex-col items-center justify-center px-8">
-        {connecting ? (
-          <Loader2 className="mb-4 h-8 w-8 animate-spin text-text-secondary" />
-        ) : (
-          <Server className="mb-4 h-10 w-10 text-text-secondary" />
-        )}
-        <div className="mb-1.5 text-[15px] font-medium text-text-base">
-          {failed ? t("remote.connectFailed") : connecting ? t("remote.connecting") : t("remote.notConnected")}
-        </div>
-        <div className="text-[13px] text-text-secondary">
-          {connection.username}@{connection.host}:{connection.port}
-        </div>
-      </div>
-    );
-  }
   const activeTab = fileTabs.find((tab) => tab.id === activeKey) ?? null;
   const activeState = activeTab ? fileStates[activeTab.id] : null;
 
@@ -228,7 +208,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
             className="flex h-[34px] shrink-0 items-center gap-1 overflow-x-auto border-b border-border-theme bg-elevated-bg px-1.5"
             data-custom-contextmenu="1"
           >
-            <Button variant="ghost" size="sm" onClick={() => setActiveKey("files")}>{t("remote.files.title")}</Button>
+            <Button variant="ghost" size="sm" onClick={() => { setFilesOpened(true); setActiveKey("files"); }}>{t("remote.files.title")}</Button>
             <Button size="sm" variant={isTerminalTab(activeKey) ? "secondary" : "ghost"} onClick={() => setActiveKey("terminal-1")}><Terminal className="h-3.5 w-3.5" />{t("remote.tabTerminal")}</Button>
             {fileTabs.map((tab) => (
               <ContextMenu key={tab.id}>
@@ -270,7 +250,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
             </HoverInfo>
           </div>
           <div className="min-h-0 flex-1">
-            <div className="h-full" style={{ display: activeKey === "files" ? undefined : "none" }}><FileWorkspace key={connection.id} connection={connection} terminalDirectory={terminalDirectory} onOpenTerminal={(endpoint, cwd) => addTerminalTab(endpoint, cwd)} onOpenFile={openEndpointFile} onCopy={(source, destination) => setFileAction({ kind: "copy", source, destination })} onExternalEdit={(connectionId, path) => setFileAction({ kind: "editor", connectionId, path })} onExtract={(connectionId, path, directory) => setFileAction({ kind: "extract", connectionId, path, directory })} /></div>
+            {filesOpened && <div className="h-full" style={{ display: activeKey === "files" ? undefined : "none" }}><FileWorkspace key={connection.id} connection={connection} terminalDirectory={terminalDirectory} onOpenTerminal={(endpoint, cwd) => addTerminalTab(endpoint, cwd)} onOpenFile={openEndpointFile} onCopy={(source, destination) => setFileAction({ kind: "copy", source, destination })} onExternalEdit={(connectionId, path) => setFileAction({ kind: "editor", connectionId, path })} onExtract={(connectionId, path, directory) => setFileAction({ kind: "extract", connectionId, path, directory })} /></div>}
             <div className="h-full" style={{ display: isTerminalTab(activeKey) ? undefined : "none" }}>
               <TerminalWorkspace key={connection.id} mode="remote" highContrastText connectionId={connection.id} connectionName={connection.name} active={isTerminalTab(activeKey)} openIntent={terminalIntent} onActiveTerminal={setActiveTerminal} onDirectoryChange={(endpoint, path) => setTerminalDirectory({ endpoint, path, token: Date.now() })} />
             </div>
@@ -325,13 +305,13 @@ export function RemoteView({ connection }: RemoteViewProps) {
               </div>
             )}
           </div>
-          <ExternalEditorPanel />
+          {filesOpened && <ExternalEditorPanel />}
           {fileAction && <FileOperationDialog key={JSON.stringify(fileAction)} action={fileAction} onClose={() => setFileAction(null)} />}
         </div>
       </ResizablePanel>
       <ResizablePanel id="remote-assistant" label="AI 对话" defaultSize={32} minSize={320} overlaySize={420}
         collapsible collapsed={!chatOpen} onCollapsedChange={(collapsed) => setChatOpen(!collapsed)}>
-        <RemoteChatPanel key={connection.id} connectionId={connection.id} connected={connected} terminal={activeTerminal} onClose={() => setChatOpen(false)} />
+        <RemoteChatPanel key={connection.id} connectionId={connection.id} connected terminal={activeTerminal} onClose={() => setChatOpen(false)} />
       </ResizablePanel>
     </ResizablePanels>
   );

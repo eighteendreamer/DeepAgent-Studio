@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown, Play, Square } from "lucide-react";
 import { sshConnectionDetails, sshListForwards, sshStartForward, sshStopForward, type SshConnectionDetails, type SshForwardRequest, type SshForwardTask } from "../../api";
 import { message } from "../message";
-import { normalizeSshError } from "../settings/ConnectionsSettings";
+import { normalizeSshError } from "./sshError";
 import { Button } from "../shadcn/button";
 import { Checkbox } from "../shadcn/checkbox";
 import { Input } from "../shadcn/input";

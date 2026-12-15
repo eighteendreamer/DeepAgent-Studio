@@ -14,7 +14,11 @@ export function PagePlaceholder({ title }: { title: string }) {
 
 // Share the import with hover prefetch. Commit the page as soon as its module
 // resolves, without suspending the entire workspace or delaying a cached hit.
-export function deferredPage<P extends object>(load: () => Promise<{ default: ComponentType<P> }>, titleKey: string) {
+export function deferredPage<P extends object>(
+  load: () => Promise<{ default: ComponentType<P> }>,
+  titleKey: string,
+  pendingView?: (props: P) => React.ReactNode,
+) {
   let ready: ComponentType<P> | undefined;
   let pending: Promise<ComponentType<P>> | undefined;
   function preload() {
@@ -38,7 +42,7 @@ export function deferredPage<P extends object>(load: () => Promise<{ default: Co
       return () => { active = false; };
     }, [Loaded]);
     if (failure) throw failure;
-    const fallback = categoryTitle
+    const fallback = pendingView ? pendingView(props as P) : categoryTitle
       ? <h1 data-category-pending className="text-2xl font-semibold">{categoryTitle}</h1>
       : <PagePlaceholder title={t(titleKey)} />;
     return Loaded ? <Suspense fallback={fallback}><Loaded {...props as P} /></Suspense> : fallback;

@@ -37,7 +37,7 @@ const timing = {connectTimeout:'7', inactivityTimeout:'120', keepaliveInterval:'
 const form = {name:'fixture', host:'fixture.invalid', port:'22', username:'fixture', authType:'agent', timing};
 
 test('inactivity and keepalive failures remain distinct from network connection timeout', () => {
-  const normalize = production('components/settings/ConnectionsSettings.tsx', 'normalizeSshError');
+  const normalize = production('components/remote/sshError.ts', 'normalizeSshError');
   const t = key => key;
   assert.equal(normalize('SSH inactivity timeout', t), 'settings.connections.timing.inactivityExpired');
   assert.equal(normalize('SSH keepalive response limit exceeded', t), 'settings.connections.timing.keepaliveExpired');

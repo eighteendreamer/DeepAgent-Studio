@@ -1,82 +1,19 @@
-import { ArrowRightLeft, ArrowUpRight, BookKey, KeyRound, Link, Network, Server, ShieldCheck, SlidersHorizontal, Timer, X } from "lucide-react";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { ArrowRightLeft, ArrowUpRight, BookKey, KeyRound, Network, Server, ShieldCheck, SlidersHorizontal, Timer } from "lucide-react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { SshAdvancedOptions, SshHostKeyPolicy } from "../../api";
+import type { SshConnectionForm } from "./SshConnectionForm";
 import { Button } from "../shadcn/arc/button";
-import { Dialog, DialogCloseIcon, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../shadcn/dialog";
+import { DialogFooter } from "../shadcn/dialog";
 import { Input } from "../shadcn/arc/input";
 import { SlidingPill, useSlidingIndicator } from "../ui/SlidingPill";
 import styles from "./SshConnectionDialog.module.css";
-import { AgentIdentityManager, defaultSshAdvanced, SshAdvancedFields } from "./SshAdvancedFields";
+import { AgentIdentityManager, SshAdvancedFields } from "./SshAdvancedFields";
 import { authenticationFactorRequests, canSaveSshConnection, SshAuthenticationFields } from "./SshAuthenticationFields";
-import { SshConfigImporter, type SshConfigImportForm } from "./SshConfigImport";
+import { SshDialog } from "./SshDialog";
 import { SshHostTrustField } from "./SshHostTrustField";
-import { SshJumpFields, sshJumpFromDto, sshJumpRequest } from "./SshJumpFields";
-import { SshProxyFields, sshProxyFromDto, sshProxyRequest, type SshProxyForm } from "./SshProxyFields";
-import { SshTimingFields, sshTimingFromDto, type SshTimingForm } from "./SshTimingFields";
-
-export interface SshConnectionForm extends SshConfigImportForm {
-  proxy: SshProxyForm;
-  timing: SshTimingForm;
-  advanced: SshAdvancedOptions;
-  knownHostsPath: string;
-  hostKeyPolicy: SshHostKeyPolicy;
-}
-
-export const emptySshConnectionForm: SshConnectionForm = {
-  proxy: sshProxyFromDto(),
-  jump: sshJumpFromDto(),
-  timing: sshTimingFromDto(),
-  advanced: defaultSshAdvanced,
-  authenticationFactors: [],
-  name: "",
-  host: "",
-  port: "22",
-  username: "",
-  authType: "password",
-  keyPath: "",
-  keyContent: "",
-  hasKeyContent: false,
-  certificatePath: "",
-  knownHostsPath: "",
-  hostKeyPolicy: "strict",
-  password: "",
-};
-
-export function SshDialog({ title, onClose, busy = false, editor = false, className, children }: {
-  title: string;
-  onClose: () => void;
-  busy?: boolean;
-  editor?: boolean;
-  className?: string;
-  children: ReactNode;
-}) {
-  const { t } = useTranslation();
-  const titleId = useId();
-  return (
-    <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-      <DialogContent
-        aria-labelledby={titleId}
-        backdropClassName={editor ? undefined : "bg-transparent"}
-        closeOnBackdrop={false}
-        className={className ?? (editor ? styles.editor : "max-w-[540px]")}
-      >
-        <DialogHeader className={editor ? styles.header : "items-center px-6 pb-3 pt-4"}>
-          <div className="flex min-w-0 items-center gap-2.5">
-            {editor && <Link size={18} className="text-text-secondary" aria-hidden="true" />}
-            <DialogTitle id={titleId} className="text-[17px]">{title}</DialogTitle>
-          </div>
-          {editor ? <Button variant="ghost" size="sm" aria-label={t("settings.connections.cancel")}
-            disabled={busy} onClick={onClose}><X size={15} aria-hidden="true" /></Button>
-            : <DialogCloseIcon aria-label={t("settings.connections.cancel")} disabled={busy}>
-              <X size={15} aria-hidden="true" />
-            </DialogCloseIcon>}
-        </DialogHeader>
-        {children}
-      </DialogContent>
-    </Dialog>
-  );
-}
+import { SshJumpFields, sshJumpRequest } from "./SshJumpFields";
+import { SshProxyFields, sshProxyRequest } from "./SshProxyFields";
+import { SshTimingFields } from "./SshTimingFields";
 
 const sections = [
   { id: "general", icon: Server },
@@ -259,18 +196,6 @@ export function SshConnectionDialog({ value, editing, onChange, onSave, onClose 
           </>}
         </DialogFooter>
       </form>
-    </SshDialog>
-  );
-}
-
-export function SshImportDialog({ onApply, onClose }: {
-  onApply: (value: SshConnectionForm) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <SshDialog title={t("settings.connections.configImport.title")} onClose={onClose} editor className={styles.importDialog}>
-      <SshConfigImporter value={emptySshConnectionForm} onApply={onApply} onClose={onClose} />
     </SshDialog>
   );
 }

@@ -123,7 +123,8 @@ import { createSessionPinController } from "./sessionPinController";
 import { invoke as queryDispatcher } from "./queryDispatcher";
 import { preloadMarkdownRenderers } from "./components/MarkdownText";
 import { ChatView } from "./components/ChatView";
-import { RemoteEmptyState, RemoteSidebarFallback } from "./components/remote/RemoteEmptyState";
+import { RemoteEmptyState } from "./components/remote/RemoteEmptyState";
+import { RemoteSidebar } from "./components/remote/RemoteSidebarShell";
 import { WorkspacePlaceholder } from "./components/WorkspacePlaceholder";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
 import { pluginMoreMenuPages, renderPluginMenuPage } from "./components/plugins/pluginRegistry";
@@ -137,18 +138,12 @@ const SkillsView = deferredPage<object>(() => import("./components/SkillsView").
 const KnowledgeView = deferredPage<object>(() => import("./components/KnowledgeView").then(module => ({ default: module.KnowledgeView })), "sidebar.knowledge");
 const PluginsView = deferredPage<NonNullable<React.ComponentProps<typeof import("./components/PluginsView").PluginsView>>>(() => import("./components/PluginsView").then(module => ({ default: module.PluginsView })), "sidebar.plugins");
 const AutomationView = deferredPage<object>(() => import("./components/AutomationView").then(module => ({ default: module.AutomationView })), "sidebar.automation");
-const remoteSidebarLoader = () => import("./components/remote/RemoteSidebar").then(module => ({ default: module.RemoteSidebar }));
-const remoteViewLoader = () => import("./components/remote/RemoteView").then(module => ({ default: module.RemoteView }));
 const auxiliaryViewLoaders: Record<string, () => Promise<unknown>> = {
   skills: SkillsView.preload, knowledge: KnowledgeView.preload,
   plugins: PluginsView.preload, automation: AutomationView.preload,
 };
 function preloadSurface(id: string) {
   void auxiliaryViewLoaders[id]?.().catch(() => {});
-  if (id === "remote") {
-    void remoteSidebarLoader().catch(() => {});
-    void remoteViewLoader().catch(() => {});
-  }
 }
 const SearchModal = lazy(() =>
   import("./components/SearchModal").then((module) => ({ default: module.SearchModal })),
@@ -156,8 +151,9 @@ const SearchModal = lazy(() =>
 const OnboardingWizard = lazy(() =>
   import("./components/OnboardingWizard").then((module) => ({ default: module.OnboardingWizard })),
 );
-const RemoteSidebar = lazy(remoteSidebarLoader);
-const RemoteView = lazy(remoteViewLoader);
+const RemoteView = deferredPage<React.ComponentProps<typeof import("./components/remote/RemoteView").RemoteView>>(
+  () => import("./components/remote/RemoteView").then(module => ({ default: module.RemoteView })), "remote.tabTerminal",
+);
 
 type View = "start" | "chat" | "skills" | "knowledge" | "plugins" | "automation" | "remote" | "settings" | "database" | "operations" | PluginPageId;
 
@@ -3170,18 +3166,15 @@ export function App() {
           )}
           {view === "remote" && (
             <div className="flex h-full w-full min-w-0 overflow-hidden">
-              <Suspense fallback={<RemoteSidebarFallback />}>
-                <RemoteSidebar
-                  selected={remoteConnection}
-                  connectRequestId={remoteConnectRequestId}
-                  onConnectRequestHandled={() => setRemoteConnectRequestId(null)}
-                  onSelect={connection => {
-                    setRemoteConnection(connection);
-                    setRemoteConnectRequestId(null);
-                  }}
-                  onBack={goBack}
-                />
-              </Suspense>
+              <RemoteSidebar
+                selected={remoteConnection}
+                connectRequestId={remoteConnectRequestId}
+                onConnectRequestHandled={() => setRemoteConnectRequestId(null)}
+                onSelect={connection => {
+                  setRemoteConnection(connection);
+                  setRemoteConnectRequestId(null);
+                }}
+              />
             </div>
           )}
         </div>}
@@ -3301,7 +3294,9 @@ export function App() {
             )}
             {view === "remote" && (
               <div key={viewFrameKey} data-surface="remote" className="view-frame">
-                <RemoteView key={remoteConnection?.id ?? "unselected"} connection={remoteConnection} />
+                {remoteConnection?.status === "connected"
+                  ? <RemoteView key={remoteConnection.id} connection={remoteConnection} />
+                  : <RemoteEmptyState connection={remoteConnection} />}
               </div>
             )}
             {view === "database" && <div key={viewFrameKey} data-surface="database" className="view-frame"><WorkspacePlaceholder title="数据库管理" showTitle={false} /></div>}

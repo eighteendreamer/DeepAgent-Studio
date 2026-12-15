@@ -1,33 +1,20 @@
-import { Server } from "lucide-react";
+import { Loader2, Server } from "lucide-react";
+import type { SshConnection } from "../../api";
 import { useTranslation } from "react-i18next";
 
-export function RemoteEmptyState() {
+export function RemoteEmptyState({ connection }: { connection?: SshConnection | null }) {
   const { t } = useTranslation();
+  const connecting = connection?.status === "connecting";
   return (
     <div className="flex h-full w-full flex-col items-center justify-center px-8">
-      <Server className="mb-4 h-10 w-10 text-gray-300" />
+      {connecting ? <Loader2 className="mb-4 size-8 animate-spin text-text-secondary" />
+        : <Server className="mb-4 size-10 text-text-secondary" />}
       <div className="mb-1.5 text-[15px] font-medium text-text-base">
-        {t("remote.emptyTitle")}
+        {t(!connection ? "remote.emptyTitle" : connection.status === "error" ? "remote.connectFailed" : connecting ? "remote.connecting" : "remote.notConnected")}
       </div>
       <div className="text-center text-[13px] text-text-secondary">
-        {t("remote.emptyDesc")}
+        {connection ? `${connection.username}@${connection.host}:${connection.port}` : t("remote.emptyDesc")}
       </div>
     </div>
-  );
-}
-
-export function RemoteSidebarFallback() {
-  const { t } = useTranslation();
-  return (
-    <aside className="flex h-full w-full flex-col overflow-hidden bg-sidebar-bg">
-      <div className="flex h-12 shrink-0 items-center border-b border-border-theme px-4">
-        <span className="truncate text-[13px] font-medium text-text-base">
-          {t("remote.selectConnection")}
-        </span>
-      </div>
-      <div className="flex min-h-0 flex-1 items-center justify-center px-4 text-center text-[12px] text-text-secondary">
-        {t("remote.emptyTitle")}
-      </div>
-    </aside>
   );
 }

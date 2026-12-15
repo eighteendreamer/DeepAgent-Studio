@@ -18,8 +18,31 @@ function production(name, context) {
   return vm.runInNewContext(ts.transpileModule(`${source}\n${name};`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React } }).outputText, context);
 }
 
-test('inactive terminal tabs stay mounted when a file preview is selected', () => {
-  for (const active of ['terminal-1', 'terminal-2', '/fixture.txt']) {
+test('only the picker shows saved connections, creation and OpenSSH import', () => {
+  const remote = name => readFileSync(path.join(__dirname, '../src/components/remote', name), 'utf8');
+  const shell = remote('RemoteSidebarShell.tsx');
+  assert.match(shell, /<h2[^>]*>\{t\("sidebar.remote"\)/);
+  assert.match(shell, /aria-haspopup="dialog"/);
+  assert.doesNotMatch(shell, /remote\.back|connectionRows|newSsh|configImport\.title/);
+  const manager = remote('RemoteSidebar.tsx');
+  assert.match(manager, /sshListConnections\(\)/);
+  assert.match(manager, /<SshDialog title=\{t\("remote.selectConnection"\)\}[\s\S]*?\{connectionRows\}[\s\S]*?newSsh[\s\S]*?configImport\.title[\s\S]*?<\/SshDialog>/);
+  assert.equal(manager.match(/\{connectionRows\}/g).length, 1);
+});
+
+test('the connection list and workbench do not statically load optional editors and previews', () => {
+  for (const [source, optional] of [
+    [ast, /\/(FileWorkspace|FileOperationDialog|ExternalEditorPanel|FilePreviewPlugin|SyntaxHighlightedCode)$/],
+    [ts.createSourceFile('sidebar.tsx', readFileSync(path.join(__dirname,'../src/components/remote/RemoteSidebar.tsx'),'utf8'), ts.ScriptTarget.Latest), /\/(ConnectionsSettings|SshConnectionDialog|SshConfigImport|SshHostTrustManager|SshForwardPanel)$/],
+  ]) {
+    for (const node of source.statements) {
+      if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly) assert.doesNotMatch(node.moduleSpecifier.text,optional);
+    }
+  }
+});
+
+test('file workspace starts on demand and both tabs stay mounted after first use', () => {
+  for (const active of ['terminal-1', 'files', 'terminal-2', '/fixture.txt']) {
     let index = 0;
     const states = [null, undefined, undefined, [{ id: '/fixture.txt', connectionId: 'fixture', path: '/fixture.txt', name: 'fixture.txt' }], active, { '/fixture.txt': { status: 'loaded', kind: 'text', content: 'fixture text', truncated: false } }, true];
     const pass = ({ children }) => React.createElement('div', null, children);
@@ -27,7 +50,7 @@ test('inactive terminal tabs stay mounted when a file preview is selected', () =
       React, useState: () => [states[index++], () => {}], useRef: () => ({ current: 1 }), useEffect() {}, useTranslation: () => ({ t: key => key }),
       HoverInfo: pass, ContextMenu: pass, ContextMenuTrigger: pass, ContextMenuContent: pass, ContextMenuItem: pass,
       Button: pass, TerminalWorkspace: ({ connectionId, active }) => React.createElement('output', { 'data-connection': connectionId, 'data-active': active }, 'terminal fixture'),
-      FileWorkspace: () => null, FileOperationDialog: () => null, ExternalEditorPanel: () => null,
+      FileWorkspace: () => React.createElement('output',null,'file fixture'), FileOperationDialog: () => null, ExternalEditorPanel: () => null,
       ResizablePanels: ({ children }) => React.createElement('section', { 'data-remote-split': true }, children),
       ResizablePanel: ({ children, id }) => React.createElement('section', { 'data-pane': id }, children),
       RemoteChatPanel: () => React.createElement('aside', { 'data-remote-chat': true }),
@@ -35,9 +58,11 @@ test('inactive terminal tabs stay mounted when a file preview is selected', () =
       RemoteEmptyState: () => null,
     };
     for (const name of ['Server', 'Terminal', 'Plus', 'X', 'FileText', 'Loader2', 'PanelRightOpen']) context[name] = () => null;
+    states.push(null, active !== 'terminal-1');
     const View = production('RemoteView', context);
     const html = renderToStaticMarkup(React.createElement(View, { connection: { id: 'fixture', status: 'connected' } }));
     assert.equal((html.match(/data-connection="fixture"/g) ?? []).length, 1);
+    assert.equal((html.match(/file fixture/g) ?? []).length, active === 'terminal-1' ? 0 : 1);
     assert.equal((html.match(/data-active="true"/g) ?? []).length, active.startsWith('terminal-') ? 1 : 0);
     assert.doesNotMatch(html, /data-forwarding/);
     assert.match(html, /data-remote-split/);

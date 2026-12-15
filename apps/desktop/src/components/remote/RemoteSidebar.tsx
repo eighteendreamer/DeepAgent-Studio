@@ -2,16 +2,14 @@ import { sshTimingFromDto, sshTimingRequest } from "./SshTimingFields";
 import { authenticationFactorRequests, authenticationFactorsFromDto, canSaveSshConnection } from "./SshAuthenticationFields";
 import { sshProxyFromDto, sshProxyRequest } from "./SshProxyFields";
 import { sshJumpFromDto, sshJumpRequest } from "./SshJumpFields";
-import { emptySshConnectionForm as emptyForm, SshConnectionDialog, SshDialog, SshImportDialog, type SshConnectionForm } from "./SshConnectionDialog";
+import { emptySshConnectionForm as emptyForm, type SshConnectionForm } from "./SshConnectionForm";
+import { SshDialog } from "./SshDialog";
+import { SshConnectionDialog, SshImportDialog, SshHostTrustManager } from "./DeferredSshDialogs";
 import { Button } from "../shadcn/button";
 import { DialogFooter } from "../shadcn/dialog";
-import { SshHostTrustManager } from "./SshHostTrustManager";
 import { useSshConnectionConfirmation } from "./SshHostKeyPrompt";
-import { SshForwardPanel } from "./SshForwardPanel";
 import { HoverInfo } from "../ui/HoverInfo";
 import {
-  ArrowLeft,
-  ChevronDown,
   Loader2,
   Pencil,
   Plus,
@@ -28,7 +26,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "../shadcn/context-menu";
-import { normalizeSshError } from "../settings/ConnectionsSettings";
+import { normalizeSshError } from "./sshError";
 import {
   sshCreateConnection,
   sshListConnections,
@@ -39,12 +37,18 @@ import {
 
 type ManagerMode = "list" | "create" | "edit" | "import";
 
-interface RemoteSidebarProps {
+export interface RemoteSidebarProps {
   selected: SshConnection | null;
   connectRequestId: string | null;
   onConnectRequestHandled: () => void;
   onSelect: (conn: SshConnection) => void;
-  onBack: () => void;
+}
+
+interface ManagerProps extends RemoteSidebarProps {
+  managerOpen: boolean;
+  setManagerOpen: (open: boolean) => void;
+  connectingId: string | null;
+  setConnectingId: (id: string | null) => void;
 }
 
 const statusDotClassName = (status: SshConnection["status"]) => {
@@ -60,18 +64,21 @@ const statusDotClassName = (status: SshConnection["status"]) => {
   }
 };
 
-export function RemoteSidebar({
+export function RemoteConnectionManager({
   selected,
   connectRequestId,
   onConnectRequestHandled,
   onSelect,
-  onBack,
-}: RemoteSidebarProps) {
+  managerOpen,
+  setManagerOpen,
+  connectingId,
+  setConnectingId,
+}: ManagerProps) {
   const { t } = useTranslation();
   const [connections, setConnections] = useState<SshConnection[]>([]);
-  const [connectingId, setConnectingId] = useState<string | null>(null);
+  const [listState, setListState] = useState<"loading" | "ready" | "error">("loading");
+  const listRevision = useRef(0);
   const selectionAttempt = useRef<{ id: string } | null>(null);
-  const [managerOpen, setManagerOpen] = useState(false);
   const confirmation = useSshConnectionConfirmation();
   const [trustConnection, setTrustConnection] = useState<SshConnection | null>(null);
   const [managerMode, setManagerMode] = useState<ManagerMode>("list");
@@ -80,14 +87,23 @@ export function RemoteSidebar({
   const [editingConn, setEditingConn] = useState<SshConnection | null>(null);
 
   const loadConnections = () => {
+    const revision = ++listRevision.current;
+    setListState("loading");
     sshListConnections()
-      .then(setConnections)
-      .catch(() => setConnections([]));
+      .then(rows => {
+        if (listRevision.current !== revision) return;
+        setConnections(rows);
+        setListState("ready");
+      })
+      .catch(() => { if (listRevision.current === revision) setListState("error"); });
   };
 
   useEffect(() => {
-    loadConnections();
-    return () => { selectionAttempt.current = null; };
+    if (managerOpen) loadConnections();
+  }, [managerOpen]);
+
+  useEffect(() => {
+    return () => { selectionAttempt.current = null; ++listRevision.current; };
   }, []);
 
   const handleSelect = async (conn: SshConnection) => {
@@ -278,7 +294,12 @@ export function RemoteSidebar({
 
   const connectionRows = (
     <div className="space-y-0.5">
-      {connections.length === 0 ? (
+      {listState === "error" && <div role="alert" className="px-2 text-xs text-text-secondary">
+        {t("viewLoading.failed")}
+        <Button variant="ghost" size="sm" onClick={loadConnections}>{t("viewLoading.reload")}</Button>
+      </div>}
+      {listState === "loading" && !connections.length && <Loader2 role="status" className="mx-auto size-4 animate-spin text-text-secondary" />}
+      {listState === "ready" && connections.length === 0 ? (
         <div className="px-2.5 py-1 text-[12px] text-text-secondary">
           {t("remote.noConnections")}
         </div>
@@ -339,59 +360,23 @@ export function RemoteSidebar({
   );
 
   return (
-    <aside className="remote-sidebar flex h-full w-full min-w-0 flex-col bg-sidebar-bg no-select pb-2">
+    <>
       {confirmation.prompt}
-      <SshHostTrustManager connection={trustConnection} onClose={() => setTrustConnection(null)} onChanged={() => {
+      {trustConnection && <SshHostTrustManager connection={trustConnection} onClose={() => setTrustConnection(null)} onChanged={() => {
         void loadConnections();
         if (selected && selected.id === trustConnection?.id) onSelect({ ...selected, status: "disconnected" });
-      }} />
-      <div className="px-3 pt-4 pb-3">
-        <Button variant="ghost"
-          type="button"
-          onClick={onBack}
-          className="flex items-center px-2 text-[13px] font-medium text-text-secondary transition-colors hover:text-text-base"
-        >
-          <ArrowLeft className="mr-2 h-4 w-4" />
-          {t("remote.back")}
-        </Button>
-      </div>
-
-      <div className="px-3 pb-2">
-        <Button variant="ghost"
-          type="button"
-          onClick={() => {
-            setManagerMode("list");
-            setManagerOpen(true);
-          }}
-          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-text-base transition-colors hover:bg-hover-bg"
-        >
-          <Server className="h-4 w-4 shrink-0 text-text-secondary" />
-          <span className="min-w-0 flex-1 truncate text-left">
-            {selected ? selected.name : t("remote.selectConnection")}
-          </span>
-          {connectingId !== null ? (
-            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-text-secondary" />
-          ) : (
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-text-secondary" />
-          )}
-        </Button>
-      </div>
-
-      {selected?.status === "connected" && (
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
-          <SshForwardPanel key={selected.id} connectionId={selected.id} />
-        </div>
-      )}
-
+      }} />}
       {managerOpen && managerMode === "list" && (
         <SshDialog title={t("remote.selectConnection")} onClose={() => setManagerOpen(false)}>
-          <div className="min-h-0 overflow-y-auto px-5 py-3">{connectionRows}</div>
+          <div data-remote-list={listState} className="min-h-0 overflow-y-auto px-5 py-3 [scrollbar-width:none]">{connectionRows}</div>
           <DialogFooter className="flex-wrap justify-start border-t border-border-theme px-5 py-3">
-            <Button onClick={() => { setForm(emptyForm); setManagerMode("create"); }}>
+            <Button onPointerDown={() => void SshConnectionDialog.preload().catch(() => {})}
+              onClick={() => { setForm(emptyForm); setManagerMode("create"); }}>
               <Plus size={15} aria-hidden="true" />
               {t("settings.connections.newSsh")}
             </Button>
-            <Button variant="ghost" onClick={() => setManagerMode("import")}>
+            <Button variant="ghost" onPointerDown={() => void SshImportDialog.preload().catch(() => {})}
+              onClick={() => setManagerMode("import")}>
               {t("settings.connections.configImport.title")}
             </Button>
           </DialogFooter>
@@ -412,6 +397,6 @@ export function RemoteSidebar({
           onClose={() => setManagerMode("list")}
         />
       )}
-    </aside>
+    </>
   );
 }
