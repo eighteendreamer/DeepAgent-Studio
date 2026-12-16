@@ -102,14 +102,32 @@ impl CronScheduler {
         now: PrimitiveDateTime,
         mut fire: impl FnMut(&ScheduledTask, &ScheduledOccurrence) -> Result<DispatchReceipt>,
     ) -> std::result::Result<Vec<FireOutcome>, SchedulePollError> {
-        self.poll_available(now, |task, occurrence| fire(task, occurrence).map(Some))
+        self.poll_available(
+            now,
+            |task, occurrence| fire(task, occurrence).map(Some),
+            || true,
+        )
     }
 
     fn poll_available(
         &self,
         now: PrimitiveDateTime,
         mut fire: impl FnMut(&ScheduledTask, &ScheduledOccurrence) -> Result<Option<DispatchReceipt>>,
+        available: impl Fn() -> bool,
     ) -> std::result::Result<Vec<FireOutcome>, SchedulePollError> {
+        if !available() {
+            return Ok(Vec::new());
+        }
+        // Warm the immutable projection outside the lease. Recheck under
+        // the lease before admitting any run or advancing an anchor.
+        let snapshot = self.store.snapshot().map_err(SchedulePollError::Read)?;
+        if snapshot.iter().all(|t| {
+            t.automation
+                .as_ref()
+                .is_some_and(|s| s.paused || s.archived || s.exhausted)
+        }) {
+            return Ok(Vec::new());
+        }
         let Some(_lock) = self.store.try_lock().map_err(SchedulePollError::Read)? else {
             tracing::debug!(
                 path = %self.store.path().display(),
@@ -118,13 +136,14 @@ impl CronScheduler {
             return Ok(Vec::new());
         };
         let now_ms = super::cron::local_to_epoch_ms(now);
-        let tasks = self.store.read().map_err(SchedulePollError::Read)?;
+        let tasks = self.store.snapshot().map_err(SchedulePollError::Read)?;
         let mut outcomes = Vec::new();
         let mut to_delete: Vec<String> = Vec::new();
         let mut to_mark_fired: std::collections::BTreeMap<i64, Vec<String>> = Default::default();
         let mut admission_error = None;
 
-        for task in &tasks {
+        let mut due = Vec::new();
+        for task in tasks.iter() {
             if task
                 .automation
                 .as_ref()
@@ -141,6 +160,15 @@ impl CronScheduler {
                     continue;
                 }
             };
+            due.push((scheduled_for, task));
+        }
+        due.sort_by_key(|(scheduled_for, _)| *scheduled_for);
+        for (scheduled_for, task) in due {
+            // Capacity exhaustion leaves the occurrence due. Only a busy
+            // instance of the same task may consume its recurring slot.
+            if !available() {
+                break;
+            }
             let age_ms = now_ms.saturating_sub(task.created_at);
             if task.is_recurring()
                 && !task.permanent.unwrap_or(false)
@@ -235,8 +263,19 @@ pub async fn run_tick_loop(
 pub async fn run_available_loop(
     scheduler: CronScheduler,
     tick: std::time::Duration,
+    clock: impl FnMut() -> PrimitiveDateTime + Send,
+    fire: impl FnMut(&ScheduledTask, &ScheduledOccurrence) -> Result<Option<DispatchReceipt>> + Send,
+    shutdown: tokio_util::sync::CancellationToken,
+) -> Result<()> {
+    run_bounded_loop(scheduler, tick, clock, fire, || true, shutdown).await
+}
+
+pub async fn run_bounded_loop(
+    scheduler: CronScheduler,
+    tick: std::time::Duration,
     mut clock: impl FnMut() -> PrimitiveDateTime + Send,
     mut fire: impl FnMut(&ScheduledTask, &ScheduledOccurrence) -> Result<Option<DispatchReceipt>> + Send,
+    available: impl Fn() -> bool + Send,
     shutdown: tokio_util::sync::CancellationToken,
 ) -> Result<()> {
     if tick.is_zero() {
@@ -250,7 +289,7 @@ pub async fn run_available_loop(
         tokio::select! {
             _ = shutdown.cancelled() => return Ok(()),
             _ = tokio::time::sleep(delay) => {
-                match scheduler.poll_available(clock(), &mut fire) {
+                match scheduler.poll_available(clock(), &mut fire, &available) {
                     Ok(outcomes) => {
                         if consecutive_errors > 0 { tracing::info!(consecutive_errors, "schedule polling recovered"); }
                         consecutive_errors = 0;
@@ -275,6 +314,98 @@ mod tests {
     use crate::schedule::store::ScheduledTaskStore;
 
     #[test]
+    fn desktop_day_restarts_sleep_and_schedule_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = time::macros::datetime!(2026-12-16 00:00:00);
+        let store = ScheduledTaskStore::new(dir.path());
+        let task = store
+            .insert(
+                "* * * * *".into(),
+                "fixture".into(),
+                true,
+                crate::schedule::cron::local_to_epoch_ms(start),
+                Some(Default::default()),
+            )
+            .unwrap();
+        let mut ids = std::collections::HashSet::new();
+        let mut poll = |minute: i64, expected: usize| {
+            let scheduler = CronScheduler::for_workspace(dir.path());
+            let now = start + time::Duration::minutes(minute);
+            let outcomes = scheduler
+                .poll(now, |_, occurrence| {
+                    assert!(ids.insert(occurrence.run_id.clone()));
+                    Ok(DispatchReceipt {
+                        accepted_at_ms: occurrence.polled_at_ms,
+                    })
+                })
+                .unwrap();
+            assert_eq!(outcomes.len(), expected, "minute {minute}");
+        };
+        poll(0, 0);
+        for minute in 1..=1440 {
+            poll(minute, 1);
+            poll(minute, 0);
+        }
+        // Wake after two hours. Missed slots coalesce into a single run.
+        poll(1560, 1);
+        poll(1560, 0);
+        store
+            .edit(&task.id, 0, |row| {
+                row.cron = "5 * * * *".into();
+                Ok(())
+            })
+            .unwrap();
+        poll(1561, 0);
+        poll(1565, 1);
+        assert_eq!(ids.len(), 1442);
+    }
+
+    #[test]
+    fn capacity_defers_due_tasks_without_consuming_their_slots() {
+        let dir = tempfile::tempdir().unwrap();
+        let scheduler = CronScheduler::for_workspace(dir.path());
+        let now = time::macros::datetime!(2026-12-16 00:02:00);
+        let start = crate::schedule::cron::local_to_epoch_ms(now) - 120_000;
+        for recurring in [true, false, true] {
+            scheduler
+                .store()
+                .insert(
+                    "* * * * *".into(),
+                    "test".into(),
+                    recurring,
+                    start,
+                    Some(Default::default()),
+                )
+                .unwrap();
+        }
+        let left = std::cell::Cell::new(1);
+        scheduler
+            .poll_available(
+                now,
+                |_, occurrence| {
+                    left.set(left.get() - 1);
+                    Ok(Some(DispatchReceipt {
+                        accepted_at_ms: occurrence.polled_at_ms,
+                    }))
+                },
+                || left.get() > 0,
+            )
+            .unwrap();
+        let tasks = scheduler.store().read().unwrap();
+        assert!(!is_due(&tasks[0], now));
+        assert!(is_due(&tasks[1], now) && is_due(&tasks[2], now));
+        assert_eq!(
+            scheduler
+                .poll(now, |_, o| Ok(DispatchReceipt {
+                    accepted_at_ms: o.polled_at_ms
+                }))
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+
+    #[test]
     fn desktop_one_shot_and_busy_recurring_have_independent_lifetimes() {
         let dir = tempfile::tempdir().unwrap();
         let scheduler = CronScheduler::for_workspace(dir.path());
@@ -293,11 +424,15 @@ mod tests {
                 .unwrap();
         }
         let outcomes = scheduler
-            .poll_available(now, |task, occurrence| {
-                Ok((!task.is_recurring()).then_some(DispatchReceipt {
-                    accepted_at_ms: occurrence.polled_at_ms,
-                }))
-            })
+            .poll_available(
+                now,
+                |task, occurrence| {
+                    Ok((!task.is_recurring()).then_some(DispatchReceipt {
+                        accepted_at_ms: occurrence.polled_at_ms,
+                    }))
+                },
+                || true,
+            )
             .unwrap();
         assert!(matches!(outcomes[1], FireOutcome::SkippedBusy { .. }));
         let rows = store.read().unwrap();

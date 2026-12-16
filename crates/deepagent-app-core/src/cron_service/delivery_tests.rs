@@ -290,6 +290,40 @@ async fn automation_execution_is_strict_and_survives_store_edits() {
 }
 
 #[tokio::test]
+async fn task_pages_omit_details_and_search_unloaded_rows() {
+    let fixture = Fixture::new().await;
+    let cron = CronService::new(&fixture.root, fixture.chat.clone());
+    let base = cron
+        .create_automation("* * * * *".into(), "fixture".into(), true)
+        .unwrap();
+    let tasks: Vec<_> = (0..65)
+        .map(|i| {
+            let mut t = base.clone();
+            t.id = format!("row-{i}");
+            t.created_at -= i;
+            t.prompt = format!("fixture\nbody-{i}");
+            t.automation.as_mut().unwrap().pinned = i == 63;
+            t
+        })
+        .collect();
+    cron.scheduler.store().write(&tasks).unwrap();
+    let page = cron.page("", 0, 0).unwrap();
+    assert_eq!(page.rows.len(), 30);
+    assert!(page.more);
+    let row = serde_json::to_value(&page.rows[0]).unwrap();
+    assert_eq!(row["id"], "row-63");
+    assert!(row.get("prompt").is_none() && row.get("execution").is_none());
+    let last = cron.page("", 0, 60).unwrap();
+    assert!(!last.more);
+    assert_eq!(last.rows.len(), 5);
+    assert_eq!(cron.page("BODY-64", 0, 0).unwrap().rows.len(), 1);
+    assert_eq!(
+        cron.task_detail("row-64").unwrap().unwrap().prompt,
+        "fixture\nbody-64"
+    );
+}
+
+#[tokio::test]
 async fn management_survives_reopen_and_checks_revisions() {
     let fixture = Fixture::new().await;
     let cron = CronService::new(&fixture.root, fixture.chat.clone());

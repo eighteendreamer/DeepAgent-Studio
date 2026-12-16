@@ -253,6 +253,19 @@ export async function listScheduledTasks(): Promise<ScheduledTask[]> {
   return desktopInvoke()<ScheduledTask[]>("list_scheduled_tasks");
 }
 
+export type ScheduledSummary = Omit<ScheduledTask,"prompt"|"execution"|"title"> & {title:string};
+export interface ScheduledPage {
+  rows: ScheduledSummary[];
+  recent: {id:string;title:string;createdAt:number}[];
+  more:boolean;
+}
+export function scheduledTaskPage(query:string,filter:number,offset:number) {
+  return desktopInvoke()<ScheduledPage>("scheduled_task_page",{query,filter,offset});
+}
+export function getScheduledTask(id:string) {
+  return desktopInvoke()<ScheduledTask|null>("get_scheduled_task",{id});
+}
+
 export async function createScheduledTask(
   cron: string,
   prompt: string,

@@ -11,13 +11,13 @@ use tokio_util::sync::CancellationToken;
 
 use deepagent_builtins::{CronBackend, CronTaskSummary};
 use deepagent_core::error::Result;
-use deepagent_runtime::schedule::{scheduler::run_available_loop, CronScheduler};
+use deepagent_runtime::schedule::{scheduler::run_bounded_loop, CronScheduler};
 
 use crate::chat_service::ChatService;
 use deepagent_persistence::run_store::RunStore;
 use std::sync::{Mutex, Weak};
 mod automation;
-pub use automation::{ScheduledRunEntry, ScheduledRunView};
+pub use automation::{ScheduledPage, ScheduledRunEntry, ScheduledRunView};
 
 #[path = "cron_service/owned_runs.rs"]
 mod owned_runs;
@@ -75,11 +75,12 @@ impl CronService {
 
         let owned = Arc::new(owned_runs::OwnedRuns::new(self.chat.clone()));
         *self.owner.lock().unwrap_or_else(|p| p.into_inner()) = Arc::downgrade(&owned);
-        let result = run_available_loop(
+        let result = run_bounded_loop(
             self.scheduler.clone(),
             tick,
             clock,
             |task, occurrence| self.dispatch(task, occurrence, &owned),
+            || owned.has_capacity(),
             shutdown,
         )
         .await;
@@ -254,9 +255,9 @@ pub struct ScheduledTaskView {
 impl ScheduledTaskView {
     pub fn from_task(task: &deepagent_runtime::schedule::ScheduledTask) -> Self {
         let options = task.automation.clone().unwrap_or_default();
-        let next_run_at = deepagent_runtime::schedule::next_due(task)
-            .ok()
-            .filter(|_| !options.archived && !options.paused && !options.exhausted)
+        let next_run_at = (!options.archived && !options.paused && !options.exhausted)
+            .then(|| deepagent_runtime::schedule::next_due(task))
+            .and_then(|r| r.ok())
             .map(deepagent_runtime::schedule::cron::local_to_epoch_ms);
         Self {
             title: options.title,

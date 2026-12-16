@@ -183,7 +183,9 @@ pub use commands::{
     builtin_commands, commands_from_roots, commands_from_roots_and_plugins, filter_commands,
 };
 pub use cost_service::{BudgetConfig, CostRecord, CostService, CostSummary, ModelPricing};
-pub use cron_service::{CronService, ScheduledRunEntry, ScheduledRunView, ScheduledTaskView};
+pub use cron_service::{
+    CronService, ScheduledPage, ScheduledRunEntry, ScheduledRunView, ScheduledTaskView,
+};
 pub use deepagent_persistence::subagent_store::SubagentRunRecord;
 pub use deepagent_runtime::schedule::store::AutomationExecution;
 pub use diff::{diff_lines, DiffKind, DiffLine, DiffResult};

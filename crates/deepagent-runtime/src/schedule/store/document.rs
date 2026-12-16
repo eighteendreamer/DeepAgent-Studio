@@ -99,7 +99,11 @@ impl CronDocument {
                 )))
             }
         };
-        let mut fields: RawFields = serde_json::from_str(&raw).map_err(|error| {
+        Self::parse(path, &raw)
+    }
+
+    pub(super) fn parse(path: &Path, raw: &str) -> Result<Self> {
+        let mut fields: RawFields = serde_json::from_str(raw).map_err(|error| {
             CoreError::invalid(format!("invalid scheduled-tasks document at {} (line {}, column {}); repair before writing", path.display(), error.line(), error.column()))
         })?;
         let tasks = fields.0.remove("tasks").ok_or_else(document_error)?;

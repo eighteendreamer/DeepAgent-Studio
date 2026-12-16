@@ -6,6 +6,7 @@ export const periods = [
   ["每月 1 日", "1 * *"],
 ];
 export type Task = ScheduledTask & {
+  summary?: boolean;
   preview: boolean;
   title: string;
   paused?: boolean;

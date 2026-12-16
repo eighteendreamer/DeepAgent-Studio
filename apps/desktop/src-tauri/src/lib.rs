@@ -700,6 +700,36 @@ async fn list_sessions(state: State<'_, AppState>) -> Result<Vec<SessionSummaryD
 }
 
 #[tauri::command]
+async fn scheduled_task_page(
+    state: State<'_, AppState>,
+    query: String,
+    filter: u8,
+    offset: usize,
+) -> Result<deepagent_app_core::ScheduledPage, String> {
+    let chat = state.chat.clone();
+    run_blocking(move || {
+        chat.cron_backend()
+            .and_then(|c| c.page(&query, filter, offset))
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn get_scheduled_task(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Option<deepagent_app_core::ScheduledTaskView>, String> {
+    let chat = state.chat.clone();
+    run_blocking(move || {
+        chat.cron_backend()
+            .and_then(|c| c.task_detail(&id))
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn list_scheduled_tasks(
     state: State<'_, AppState>,
 ) -> Result<Vec<deepagent_app_core::ScheduledTaskView>, String> {
@@ -9121,6 +9151,8 @@ pub fn run() {
             list_active_runs,
             list_sessions,
             list_scheduled_tasks,
+            scheduled_task_page,
+            get_scheduled_task,
             list_scheduled_task_runs,
             scheduled_output_files,
             create_scheduled_task,

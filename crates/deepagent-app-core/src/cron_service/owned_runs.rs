@@ -9,6 +9,7 @@ use tokio_util::task::TaskTracker;
 // Same local shutdown budget as the existing stdio connection owner. This is
 // not a run deadline and never authorizes fabricating a terminal on timeout.
 const DRAIN_BUDGET: std::time::Duration = std::time::Duration::from_secs(10);
+const MAX_RUNS: usize = 3;
 
 #[derive(Default)]
 struct State {
@@ -17,6 +18,7 @@ struct State {
 }
 
 pub(super) struct OwnedRuns {
+    slots: Arc<tokio::sync::Semaphore>,
     chat: Arc<ChatService>,
     state: Arc<Mutex<State>>,
     tasks: TaskTracker,
@@ -25,10 +27,20 @@ pub(super) struct OwnedRuns {
 impl OwnedRuns {
     pub(super) fn new(chat: Arc<ChatService>) -> Self {
         Self {
+            slots: Arc::new(tokio::sync::Semaphore::new(MAX_RUNS)),
             chat,
             state: Default::default(),
             tasks: TaskTracker::new(),
         }
+    }
+
+    pub(super) fn has_capacity(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .active
+            .len()
+            < MAX_RUNS
     }
 
     pub(super) fn spawn(
@@ -46,8 +58,15 @@ impl OwnedRuns {
             state: self.state.clone(),
             run_id,
         };
+        let slots = self.slots.clone();
         self.tasks.spawn(async move {
             let _completion = guard;
+            // Manual requests are already admitted. Preserve their run IDs and
+            // let the kernel finalize cancellations, including while queued.
+            let _slot = slots
+                .acquire()
+                .await
+                .expect("scheduled execution slots are never closed");
             future.await;
         });
     }

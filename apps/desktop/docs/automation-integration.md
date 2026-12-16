@@ -20,11 +20,15 @@
 
 ## 已有能力
 
+本地设计采用每个调度服务最多同时执行 3 个任务的限制。已准入的手动请求保留运行 ID，等待名额期间可取消，内核负责写入终态。定时任务按到期时间处理，满额时保留未准入任务的时间锚点，下轮轮询再检查。多个进程不共享并发额度。编辑遇到文件锁时最多额外等待约 1.1 秒，版本冲突仍会返回错误。详见[第七阶段验收](automation-phase7.md)。
+
 [前端桥接](../src/api.ts) 与 [Tauri 注册](../src-tauri/src/lib.rs) 的调度命令如下。
 
 | 命令 | 参数 | 返回及用途 |
 | --- | --- | --- |
-| `list_scheduled_tasks` | 无 | 当前调度存储的任务数组，包含完整 prompt，现阶段仅前端分批渲染 |
+| `scheduled_task_page` | query、filter、offset | 每页最多 30 条摘要，含最近运行状态，不传正文或执行配置。首批另含最近 5 条未归档任务标题。按标题或说明搜索，筛选 0 至 4 分别表示未归档、已开启、已暂停、已归档、计划已结束 |
+| `get_scheduled_task` | id | 按需读取完整配置和最近一次运行。任务不存在时返回 null |
+| `list_scheduled_tasks` | 无 | 保留原有完整任务数组接口供兼容调用 |
 | `create_scheduled_task` | cron、prompt、recurring、execution 可选 | 校验并写入调度存储，返回 ScheduledTask |
 | `update_scheduled_task` | id、revision、cron、prompt、recurring、title、execution 可选 | 更新任务并递增配置版本。省略 execution 保留原配置 |
 | `set_scheduled_task_enabled` | id、revision、enabled | 切换调度状态 |

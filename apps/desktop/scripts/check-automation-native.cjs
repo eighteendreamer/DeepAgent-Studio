@@ -10,6 +10,20 @@ assert(fs.existsSync(exec));
 const root=path.resolve(process.env.DEEPAGENT_TEST_OUTPUT || 'target/automation-native');
 fs.mkdirSync(root, {recursive:true});
 const data=fs.mkdtempSync(path.join(root,'native-data-'));
+const stress=process.env.DEEPAGENT_AUTOMATION_STRESS==='1';
+const duration=Number(process.env.DEEPAGENT_SOAK_SECONDS ?? 60);
+let mode='normal',pending=0,peak=0;
+if(stress){
+ assert(Number.isFinite(duration) && duration>=0 && duration<=86400);
+ const createdAt=Date.now();
+ const tasks=Array.from({length:1000},(_,i)=>({
+   id:crypto.randomUUID(),prompt:'fixture-'+String(i).padStart(4,'0'),cron:'* * * * *',
+   createdAt:createdAt-i,recurring:true,permanent:true,
+   automation:{revision:1,paused:true,exhausted:false,execution:{notification:'never'}}
+ }));
+ fs.mkdirSync(path.join(data,'.deepagent'));
+ fs.writeFileSync(path.join(data,'.deepagent','scheduled-tasks.json'),JSON.stringify({tasks}),{flag:'wx'});
+}
 let port=Number(process.env.DEEPAGENT_TEST_CDP_PORT || 16784);
 
 const model='automation-fixture';
@@ -45,6 +59,19 @@ const server=createServer(async(req,res)=>{
  res.setHeader('Content-Type','text/event-stream');
  if(!body.tools?.length) return res.end(completion('title',reply('Scheduled fixture')));
  count++;
+ if(stress){
+   if(mode==='disconnect')return res.destroy();
+   if(mode==='failure'||mode==='timeout'){
+     res.writeHead(mode==='timeout'?408:400,{'Content-Type':'application/json'});
+     return res.end(JSON.stringify({error:{message:'Fixture unavailable',type:'invalid_request_error'}}));
+   }
+   pending++;
+   peak=Math.max(peak,pending);
+   res.once('close',()=>pending--);
+   if(mode==='hold')return res.flushHeaders();
+   const response=completion('stress_'+count,reply('Scheduled fixture done.'));
+   return setTimeout(()=>res.end(response),mode==='batch'?2000:50);
+ }
  calls.push({model:body.model,effort:body.reasoning?.effort});
  const input=JSON.stringify(body.input);
  if(input.includes('weekly-notes.txt')){
@@ -125,6 +152,203 @@ server.listen(0,'127.0.0.1',async()=>{
 
   page.setDefaultTimeout(10000)
   const list=()=>page.evaluate(()=>window.__TAURI_INTERNALS__.invoke('list_scheduled_tasks'))
+  if(stress){
+    const result={samples:[],busyRetries:0}
+    const report=()=>fs.writeFileSync(path.join(data,'stress.json'),JSON.stringify(result,null,2))
+    console.log('stress report',path.basename(data))
+    const retryBusy=async action=>{
+      for(let attempt=0;;attempt++){
+        try{return await action()}catch(error){
+          if(attempt>=5 || !String(error).includes('调度器正在更新任务')) throw error
+          result.busyRetries++
+          report()
+          await sleep(100*(attempt+1))
+        }
+      }
+    }
+    await page.locator('[data-nav=other]').click()
+    const opened=performance.now()
+    await page.locator('[data-nav-surface=automation]').click()
+    const rows=page.locator('.au-task')
+    await rows.nth(29).waitFor()
+    result.openMs=Math.round(performance.now()-opened)
+    result.rows=await rows.count()
+    assert.equal(result.rows,30)
+    const readPage=(query='',offset=0)=>invoke('scheduled_task_page',{query,filter:0,offset})
+    const start=performance.now()
+    const first=await readPage()
+    result.pageMs=Math.round(performance.now()-start)
+    assert.equal(first.rows.length,30)
+    assert(first.more && first.rows.every(row=>!('prompt' in row || 'execution' in row)))
+    const second=await readPage('',30)
+    assert.equal(new Set([...first.rows,...second.rows].map(r=>r.id)).size,60)
+    const match=await readPage('fixture-0999')
+    assert.equal(match.rows.length,1)
+    const detailStart=performance.now()
+    const detail=await invoke('get_scheduled_task',{id:match.rows[0].id})
+    result.detailMs=Math.round(performance.now()-detailStart)
+    assert.equal(detail.prompt,'fixture-0999')
+    const listStart=performance.now()
+    const tasks=await list()
+    result.fullListMs=Math.round(performance.now()-listStart)
+    assert.equal(tasks.length,1000)
+    await page.locator('.au-directory .au-scroll > button').last().click()
+    await rows.nth(59).waitFor()
+    assert.equal(await rows.count(),60)
+    await page.getByRole('button',{name:'搜索任务',exact:true}).click()
+    const input=page.locator('.au-directory input[type=search]')
+    const stats=await page.evaluate(async()=>{
+      const search=document.querySelector('.au-directory input[type=search]')
+      const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set
+      const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
+      const wait=async (start,check)=>{
+        do{
+          await frame()
+          if(performance.now()-start>5000)throw Error('UI transition timed out')
+        }while(!check())
+        return Math.round(performance.now()-start)
+      }
+      let blank=0
+      const long=[],searches=[],headings=[],switches=[]
+      const observer=new PerformanceObserver(list=>long.push(...list.getEntries().map(e=>Math.round(e.duration))))
+      observer.observe({type:'longtask'})
+      for(let i=0;i<40;i++){
+        const name='fixture-'+String(999-i).padStart(4,'0')
+        const searchStart=performance.now()
+        setter.call(search,name)
+        search.dispatchEvent(new Event('input',{bubbles:true}))
+        searches.push(await wait(searchStart,()=>document.querySelector('.au-task button')?.title===name))
+        const switchStart=performance.now()
+        document.querySelector('.au-task button').click()
+        headings.push(await wait(switchStart,()=>{
+          if(!document.querySelector('.au-thread,.au-empty'))blank++
+          return document.querySelector('.au-bar')?.innerText.includes(name)
+        }))
+        switches.push(await wait(switchStart,()=>{
+          const thread=document.querySelector('.au-thread:not([aria-busy=true])')
+          if(!document.querySelector('.au-thread,.au-empty'))blank++
+          const editor=thread?.querySelector('.composer-textarea')
+          return thread?.querySelector('.au-bar')?.innerText.includes(name) &&
+            editor?.getClientRects().length && !editor.disabled
+        }))
+        if(search.value!==name)throw Error('Search reset on selection')
+      }
+      observer.disconnect()
+      function summarize(a){
+        a.sort((x,y)=>x-y)
+        return {p50:a[19],p95:a[37],max:a[39]}
+      }
+      return {searchMs:summarize(searches),headingMs:summarize(headings),switchMs:summarize(switches),blank,long}
+    })
+    Object.assign(result,stats)
+    await page.screenshot({path:path.join(root,'stress.png')})
+    await input.fill('')
+    console.log('metrics',JSON.stringify(result))
+    report()
+    const run=(id,requestId=crypto.randomUUID())=>retryBusy(()=>invoke('run_scheduled_task_now',{id,requestId}))
+    const history=id=>invoke('list_scheduled_task_runs',{id})
+    const settled=id=>until(async()=>{const r=(await history(id))[0];return r?.finished && r},60000)
+    result.faults={}
+    for(const [fault,index] of [['failure',0],['timeout',998],['disconnect',999]]){
+      mode=fault
+      const prior=count,taskId=tasks[index].id
+      const accepted=await run(taskId)
+      const terminal=await settled(taskId)
+      result.faults[fault]={state:terminal.state,requests:count-prior}
+      report()
+      assert.equal(terminal.runId,accepted.runId)
+      assert.equal(terminal.state,'failed')
+      assert.equal((await history(taskId)).length,1)
+      assert(count>prior)
+    }
+    console.log('faults',result.faults)
+    const missing=path.join(data,'missing-project')
+    await assert.rejects(retryBusy(()=>invoke('update_scheduled_task',{...tasks[0],execution:{project:missing}})),/项目已移除或目录不可用/)
+    result.invalidProjectRejected=true
+    mode='batch'
+    const ids=[]
+    // Leave time to create the entire batch before a common minute boundary.
+    if(Date.now()%60000>45000)await sleep(60500-Date.now()%60000)
+    let due
+    const before=count
+    for(let i=0;i<6;i++){
+      const t=await retryBusy(()=>invoke('create_scheduled_task',{cron:'* * * * *',recurring:false,prompt:'batch-'+i,execution:{notification:'never'}}))
+      due??=t.nextRunAt
+      assert.equal(t.nextRunAt,due)
+      ids.push(t.id)
+    }
+    console.log('same-minute batch due in ms',due-Date.now())
+    await sleep(Math.max(0,due-Date.now()-500))
+    assert.equal(count,before)
+    await until(()=>count>=before+ids.length,45000)
+    for(const id of ids)assert.equal((await settled(id)).state,'succeeded')
+    assert.equal(count-before,ids.length)
+    result.batch={runs:ids.length,peak,elapsedMs:Date.now()-due}
+    assert(peak<=3,'Exceeded automated run capacity')
+    assert.equal(result.blank,0)
+    console.log('batch',result.batch)
+    report()
+    mode='hold'
+    const held=tasks.slice(1,4)
+    const initialCount=count
+    const running=[]
+    for(const task of held)running.push(await run(task.id))
+    await until(()=>count===initialCount+3)
+    const waiting=await run(tasks[4].id)
+    const cancel=async runId=>assert((await invoke('cancel_run',{runId})).accepted)
+    await cancel(waiting.runId)
+    for(const r of running)await cancel(r.runId)
+    for(const t of [...held,tasks[4]])assert.equal((await settled(t.id)).state,'cancelled')
+    assert.equal(count,initialCount+3)
+    result.queuedCancellation=true
+    report()
+    const id=tasks[7].id,request=crypto.randomUUID()
+    const prior=count
+    const interrupted=await run(id,request)
+    await until(()=>count===prior+1)
+    await browser.close()
+    const exited=new Promise(resolve=>app.once('exit',resolve))
+    app.kill()
+    await exited
+    port++
+    await launch()
+    await page.locator('[data-nav=other]').waitFor({timeout:60000})
+    result.recovered=(await settled(id)).state
+    assert.match(result.recovered,/interrupt|cancel|fail/i)
+    assert.equal((await run(id,request)).runId,interrupted.runId)
+    assert.equal((await history(id)).length,1)
+    assert.equal(count,prior+1)
+    console.log('recovered',result.recovered)
+    mode='normal'
+    await page.locator('[data-nav=other]').click()
+    await page.locator('[data-nav-surface=automation]').click()
+    await page.locator('.au-task').nth(29).waitFor()
+    const soak=performance.now()
+    const cdp=await page.context().newCDPSession(page)
+    let i=0
+    do{
+      const taskId=tasks[8+i%990].id
+      const token=crypto.randomUUID(),baseline=count
+      const accepted=await run(taskId,token)
+      assert.equal((await run(taskId,token)).runId,accepted.runId)
+      assert.equal((await settled(taskId)).state,'succeeded')
+      assert.equal(count,baseline+1)
+      const heap=await cdp.send('Runtime.getHeapUsage')
+      result.samples.push({seconds:Math.round((performance.now()-soak)/1000),heapMiB:Math.round(heap.usedSize/1048576)})
+      report()
+      i++
+      const remaining=duration*1000-(performance.now()-soak)
+      if(remaining>0)await sleep(Math.min(remaining,duration>600?60000:5000))
+    }while(performance.now()-soak<duration*1000)
+    result.soakSeconds=Math.round((performance.now()-soak)/1000)
+    assert.equal((await list()).length,1006)
+    for(const batchId of ids)assert.equal((await history(batchId)).length,1)
+    result.completed=true
+    report()
+    fs.writeFileSync(path.join(root,'stress.json'),JSON.stringify(result,null,2))
+    console.log('stress passed',result.samples.length,result.soakSeconds)
+    return
+  }
   assert.deepEqual(await list(),[])
   await page.locator('[data-nav=other]').click()
   await page.locator('[data-nav-surface=automation]').click()

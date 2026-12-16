@@ -156,9 +156,23 @@ pub const RECURRING_MAX_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// The file writes are deliberately synchronous (small, low-frequency) so the
 /// store stays dependency-light and trivially testable; the scheduler itself
 /// wraps the store in its async tick loop.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ScheduledTaskStore {
     path: PathBuf,
+    cache: std::sync::Arc<std::sync::Mutex<Option<TaskSnapshot>>>,
+}
+
+struct TaskSnapshot {
+    raw: String,
+    tasks: std::sync::Arc<[ScheduledTask]>,
+}
+
+impl std::fmt::Debug for ScheduledTaskStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScheduledTaskStore")
+            .field("path", &self.path)
+            .finish()
+    }
 }
 
 /// A non-blocking ownership lease for one scheduled-tasks file.
@@ -183,14 +197,15 @@ impl Drop for ScheduleFileLock {
 impl ScheduledTaskStore {
     /// Store rooted at `workspace/.deepagent/scheduled-tasks.json`.
     pub fn new(workspace: &Path) -> Self {
-        Self {
-            path: workspace.join(".deepagent").join("scheduled-tasks.json"),
-        }
+        Self::new_at(workspace.join(".deepagent").join("scheduled-tasks.json"))
     }
 
     /// Store at an explicit path (used by tests).
     pub fn new_at(path: PathBuf) -> Self {
-        Self { path }
+        Self {
+            path,
+            cache: Default::default(),
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -251,12 +266,45 @@ impl ScheduledTaskStore {
     /// shape, empty/truncated JSON and I/O errors are errors, never an empty
     /// writable baseline. Bad rows are diagnosed and preserved by every edit.
     pub fn read(&self) -> Result<Vec<ScheduledTask>> {
-        Ok(CronDocument::read(&self.path)?.tasks())
+        Ok(self.snapshot()?.to_vec())
+    }
+
+    /// Compare contents, not timestamps: other processes can atomically
+    /// replace an equal-length file even within one filesystem clock tick.
+    pub fn snapshot(&self) -> Result<std::sync::Arc<[ScheduledTask]>> {
+        let raw = match fs::read_to_string(&self.path) {
+            Ok(raw) => raw,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
+            Err(e) => {
+                return Err(CoreError::other(format!(
+                    "failed to read {}: {e}",
+                    self.path.display()
+                )))
+            }
+        };
+        let mut cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(hit) = cache.as_ref().filter(|s| s.raw == raw) {
+            return Ok(hit.tasks.clone());
+        }
+        let tasks: std::sync::Arc<[ScheduledTask]> =
+            CronDocument::parse(&self.path, &raw)?.tasks().into();
+        *cache = Some(TaskSnapshot {
+            raw,
+            tasks: tasks.clone(),
+        });
+        Ok(tasks)
     }
 
     fn lock_edit(&self) -> Result<ScheduleFileLock> {
-        self.try_lock()?
-            .ok_or_else(|| CoreError::other("调度器正在更新任务，请重试"))
+        for ms in [0, 10, 25, 50, 100, 200, 300, 400] {
+            if ms > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+            }
+            if let Some(lock) = self.try_lock()? {
+                return Ok(lock);
+            }
+        }
+        Err(CoreError::other("调度器正在更新任务，请重试"))
     }
 
     pub fn with_task<T>(
@@ -265,7 +313,7 @@ impl ScheduledTaskStore {
         action: impl FnOnce(&ScheduledTask) -> Result<T>,
     ) -> Result<T> {
         let _guard = self.lock_edit()?;
-        let tasks = self.read()?;
+        let tasks = self.snapshot()?;
         let mut rows = tasks.iter().filter(|t| t.id == id);
         let task = rows
             .next()
@@ -516,6 +564,34 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let s = ScheduledTaskStore::new_at(dir.path().join("sub").join("scheduled-tasks.json"));
         (s, dir)
+    }
+
+    #[test]
+    fn edit_waits_for_short_lease_and_refreshes_same_size_snapshot() {
+        let (s, _dir) = store();
+        let task = s.add("0 9 * * *".into(), "a".into(), true, 1000).unwrap();
+        let cached = s.snapshot().unwrap();
+        assert!(std::sync::Arc::ptr_eq(
+            &cached,
+            &s.clone().snapshot().unwrap()
+        ));
+        let guard = s.try_lock().unwrap().unwrap();
+        assert!(s.try_lock().unwrap().is_none());
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            drop(guard);
+        });
+        s.edit(&task.id, 0, |row| {
+            row.prompt = "b".into();
+            Ok(())
+        })
+        .unwrap();
+        release.join().unwrap();
+        assert_eq!(cached[0].prompt, "a");
+        assert_eq!(s.snapshot().unwrap()[0].prompt, "b");
+        let raw = fs::read_to_string(s.path()).unwrap();
+        fs::write(s.path(), raw.replace("\"b\"", "\"c\"")).unwrap();
+        assert_eq!(s.snapshot().unwrap()[0].prompt, "c");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useMemo } from "react";
+import { startTransition, useEffect, useEffectEvent, useState, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { Archive, CalendarCheck, Check, CirclePause, CirclePlay, Clock, Copy, Ellipsis, FolderInput,
   GitFork, Link, ListFilter, Pencil, Pin, Plus, RefreshCw, RotateCw, Search, Trash2 } from "lucide-react";
@@ -6,13 +6,13 @@ import { useTranslation } from "react-i18next";
 import { cancelRun, manageScheduledTask, runScheduledTaskNow, setScheduledTaskEnabled, updateScheduledTask } from "../api";
 import { runLabel } from "./automation/task";
 import type { ScheduledRun } from "../api";
-import { automationLink, createAutomationViaChat, createScheduledTask, deleteScheduledTask, getInvoke, listScheduledTasks, openAutomationWindow } from "../api";
+import { automationLink, createAutomationViaChat, createScheduledTask, deleteScheduledTask, getInvoke, scheduledTaskPage, getScheduledTask, openAutomationWindow, type ScheduledPage } from "../api";
 import { getHarnessModelSelection, listActiveHarnessModels, type HarnessActiveModelView } from "../harnessModelsApi";
 import type { ChatMessage, Project } from "../types";
 import { writeClipboardText } from "../clipboard";
 import { sessionCopyItems } from "./ChatSessionMenu";
 import { message } from "./message";
-import { useListBatch } from "./ui/ListBatch";
+import { LoadMore } from "./ui/ListBatch";
 import { Button } from "./shadcn/arc/button";
 import Toast from "./shadcn/arc/toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./shadcn/dialog";
@@ -50,7 +50,7 @@ const newId = () => "preview-" + crypto.randomUUID();
 export function AutomationView({ active, sidebar, projects, selectedId: id, requestedRun, onRecent, onSelect, copyActions, chatReady, showRun, renderChat, messages }: AutomationProps) {
   const { t } = useTranslation();
   const [tasks,setTasks] = useState<Task[]>([]);
-  const [query,search] = useState("");
+  const [query,setQuery] = useState("");
   const [searching,setSearching] = useState(false);
   const [filter,filterBy] = useState(0);
   const [editor,setEditor] = useState<Task | null>(null);
@@ -61,7 +61,35 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
   const [error,setError] = useState(false);
   const [toast,notify] = useState("");
   const seq = useRef(0);
-  const selected = tasks.find(task => task.id === id);
+  const [hasMore,setHasMore] = useState(false);
+  const [recentRows,setRecentRows] = useState<ScheduledPage["recent"]>([]);
+  const [detail,setDetail] = useState<Task|null>(null);
+  const [pending,setPending] = useState<Task|null>(null);
+  const [detailError,setDetailError] = useState<{id:string;missing:boolean}>();
+  const [refreshKey,reload] = useState(0);
+  const loaded = useRef(0);
+  const criteria = useRef({query,filter});
+  const drafts = useRef(new Map<string,string>());
+  const row = tasks.find(t=>t.id===id);
+  const selected = row?.preview ? row : detail?.id===id ? detail : undefined;
+  const status = row ?? selected;
+  const heading = pending ?? row;
+  useEffect(()=>{setPending(null);},[id]);
+  useEffect(()=>{
+    if(!desktop || !active || !id || row?.preview) return;
+    let stale=false;
+    getScheduledTask(id).then(task=>{
+      if(stale) return;
+      if (!task) {setDetail(null);setDetailError({id,missing:true});return;}
+      setDetailError(undefined);
+      startTransition(()=>setDetail(old=>{
+        if(old?.id===id && old.revision===task.revision && old.lastRun?.runId===task.lastRun?.runId &&
+          old.lastRun?.state===task.lastRun?.state && old.nextRunAt===task.nextRunAt) return old;
+        return {...fromSchedule(task),draft:drafts.current.get(id)??""};
+      }));
+    }).catch(()=>{if(!stale)setDetailError({id,missing:false});});
+    return ()=>{stale=true;};
+  },[active,id,status?.preview,status?.revision,status?.lastRun?.runId,status?.lastRun?.state,status?.exhausted,refreshKey]);
   const [pinnedRun, setPinnedRun] = useState<{id:string; run:ScheduledRun | null}>();
   const [runDrafts, setRunDrafts] = useState<Record<string,string>>({});
   const currentRun = pinnedRun?.id === id ? pinnedRun.run : selected?.lastRun;
@@ -74,35 +102,64 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
   }, [active,id,selected?.preview,currentRun?.runId,currentRun?.finished,showRun]);
   const shouldLoadModels = active && !!editor;
 
-  async function refresh() {
-    if (!desktop) return;
+  async function refresh(append=false) {
+    if (!desktop || !active) return;
     const current = ++seq.current;
+    const offset = append ? loaded.current : 0;
+    const {query,filter}=criteria.current;
     setLoading(true);
     try {
-      const schedules = await listScheduledTasks();
+      const page = await scheduledTaskPage(query,filter,offset);
       if (seq.current !== current) return;
-      setTasks(old => [...old.filter(task=>task.preview), ...schedules.map(s => {
-        const previous = old.find(task=>task.id===s.id);
-        return {...previous,...s,title:s.title || fromSchedule(s).title,preview:false,
-          draft:previous?.draft ?? ""};
-      })]);
+      while(!append && page.more && page.rows.length<loaded.current){
+        const next=await scheduledTaskPage(query,filter,page.rows.length);
+        if(seq.current!==current)return;
+        page.rows.push(...next.rows);
+        page.more=next.more;
+      }
+      loaded.current=offset+page.rows.length;
+      setTasks(old => {
+        const unique=new Map(old.filter(task=>append || task.preview).map(task=>[task.id,task]));
+        for(const s of page.rows) unique.set(s.id,{...s,preview:false,summary:true,prompt:"",draft:""});
+        return Array.from(unique.values());
+      });
+      if(!append)setRecentRows(page.recent);
+      setHasMore(page.more);
       setError(false);
     } catch { if (seq.current === current) setError(true); }
     finally { if (seq.current === current) setLoading(false); }
   }
+  const backgroundRefresh=useEffectEvent(async()=>{
+    if(document.hidden || !active)return;
+    if(id && !row)reload(k=>k+1);
+    if(!loading)await refresh();
+  });
+  function search(value:string) {
+    setQuery(value);
+    if(criteria.current.query===value)return;
+    criteria.current={query:value,filter};
+    loaded.current=0;
+    void refresh();
+  }
+  useEffect(()=>{
+    loaded.current=0;
+    criteria.current={query,filter};
+    void refresh();
+    return ()=>{seq.current++;};
+  },[active,filter]);
   useEffect(() => {
     if (!active || !desktop) return;
     let stale = false;
     let timer: number;
     async function poll() {
-      if (!document.hidden) await refresh();
+      await backgroundRefresh();
       if (!stale) timer = window.setTimeout(poll, 3000);
     }
-    void poll();
-    const visible = ()=>{if(!document.hidden) void refresh();};
+    timer=window.setTimeout(poll,3000);
+    const visible = ()=>{if(!stale)void backgroundRefresh();};
     document.addEventListener("visibilitychange",visible);
     const unlisten = import("@tauri-apps/api/event").then(({listen}) =>
-      listen("deepagent:scheduled-run-changed", () => { if (!stale && !document.hidden) void refresh(); }));
+      listen("deepagent:scheduled-run-changed", () => { if (!stale) visible(); }));
     return () => {
       stale = true;
       document.removeEventListener("visibilitychange",visible);
@@ -112,6 +169,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
   }, [active]);
   const titles = useRef(new Map<string,string>());
   titles.current = new Map(tasks.map(task=>[task.id, task.title]));
+  if(selected)titles.current.set(selected.id,selected.title);
   useEffect(() => {
     if (!active || !desktop) return;
     const unlisten = import("@tauri-apps/api/event").then(({listen}) =>
@@ -130,8 +188,8 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
     }).catch(() => { if (!stale) { setModels([]); message.error("无法加载已启用模型"); } });
     return () => { stale = true; };
   }, [shouldLoadModels]);
-  const recent = useMemo(() => tasks.filter(task => !task.archived).sort((a,b)=>b.createdAt-a.createdAt)
-    .slice(0,5).map(({id,title})=>({id,title})), [tasks]);
+  const recent = useMemo(() => [...tasks.filter(task => task.preview && !task.archived),...recentRows].sort((a,b)=>b.createdAt-a.createdAt)
+    .slice(0,5).map(({id,title})=>({id,title})), [tasks,recentRows]);
   const lastRecent = useRef("");
   useEffect(() => {
     const signature = JSON.stringify(recent);
@@ -141,21 +199,31 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
     }
   }, [recent,onRecent]);
   useEffect(() => {
-    if (active && id) { filterBy(selected?.archived ? 3 : 0); search(""); }
+    if(active && selected?.archived)filterBy(3);
+    else if(active && selected && filter===3)filterBy(0);
   }, [active,id,selected?.archived,requestedRun]);
   const filtered = useMemo(()=>tasks.filter(task => (filter ? group(task)===filter : !task.archived)
-    && (task.title+" "+task.prompt).toLowerCase().includes(query.trim().toLowerCase()))
+    && (!task.preview || (task.title+" "+task.prompt).toLowerCase().includes(query.trim().toLowerCase())))
     .sort((a,b)=>group(a)-group(b)||Number(!!b.pinned)-Number(!!a.pinned)||b.createdAt-a.createdAt),[tasks,filter,query]);
-  const {rows,more} = useListBatch(filtered);
+  const rows=filtered;
+  const more=hasMore && <LoadMore disabled={loading} onClick={()=>void refresh(true)}/>;
 
   function patch(task: Task, changes: Partial<Task>) {
+    if(!task.preview){
+      if(changes.draft!==undefined)drafts.current.set(task.id,changes.draft);
+      setDetail(old=>old?.id===task.id ? {...old,...changes}:old);
+      if(changes.draft!==undefined)return;
+    }
     setTasks(old => old.map(row=>row.id===task.id ? {...row,...changes} : row));
   }
   function open(task:Task) {
     setPinnedRun(undefined);
-    onSelect(task.id);
+    setPending(task.id!==id && !task.preview ? task : null);
+    if(task.preview)onSelect(task.id);
+    else startTransition(()=>onSelect(task.id));
   }
   function add(task:Task) {
+    if(!task.preview)setDetail(task);
     setTasks(old=>[task,...old.filter(row=>row.id!==task.id)]);
     search(""); filterBy(0); open(task);
   }
@@ -163,7 +231,11 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
     setEditor(fromSchedule({id:"",cron,prompt,recurring:true,createdAt:Date.now(),nextRunAt:null},true));
   }
   function edit(task:Task) {
-    setEditor(task);
+    if(!task.summary){setEditor(task);return;}
+    void getScheduledTask(task.id).then(full=>{
+      if(full)setEditor(fromSchedule(full));
+      else message.error("任务已移除");
+    }).catch(e=>message.error(String(e)));
   }
   async function save(task:Task) {
     if (saving) return;
@@ -171,9 +243,9 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
     try {
       if (!task.preview) {
         const saved = task.id ? await updateScheduledTask(task) : await createScheduledTask(task.cron,task.prompt,task.recurring,task.execution);
-        seq.current++;
         if (task.id) patch(task,{...saved,title:saved.title || task.title,lastRun:task.lastRun});
         else add(fromSchedule(saved));
+        void refresh();
         notify((task.id ? "任务已保存" : "自动化任务已开启") + (saved.nextRunAt ? " · 下次 " + new Date(saved.nextRunAt).toLocaleString() : ""));
         setConfirm(null);
       } else {
@@ -190,7 +262,8 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
     setSaving(true);
     try {
       if (!task.preview) await deleteScheduledTask(task.id,task.revision);
-      seq.current++;
+      drafts.current.delete(task.id);
+      if(!task.preview)void refresh();
       setTasks(old=>old.filter(row=>row.id!==task.id));
       if (task.id === id) onSelect("");
       setConfirm(null);
@@ -286,6 +359,25 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
     ];
   }
 
+  // Sidebar queries and pagination should not reconcile the chat composer.
+  const thread = useMemo(()=>active && selected ? <TaskThread key={selected.id} task={selected} runId={currentRun?.runId} titleItems={titleMenu(selected)}
+      patch={changes=>patch(selected,changes)} edit={()=>edit(selected)} messages={messages}
+      saving={saving} configure={changes=>{
+        if (selected.preview) patch(selected,{execution:{...selected.execution,...changes}});
+        else void save({...selected,execution:{...selected.execution,...changes}});
+      }}
+      renderChat={options=>{
+        if (!chatReady) return null;
+        const session = currentRun?.sessionId;
+        if (!session) return renderChat(options);
+        return renderChat({...options, draft:{
+          value:runDrafts[session] ?? "",
+          onChange:value=>setRunDrafts(old=>({...old,[session]:value})),
+        }});
+      }}
+      onRun={run=>setPinnedRun(run?.runId===selected.lastRun?.runId && run ? undefined : {id,run})}/> : null,
+    [active,selected,currentRun?.runId,currentRun?.sessionId,copyActions,projects,saving,messages,renderChat,chatReady,runDrafts]);
+
   const tools = [
     {label:"每日简报",onSelect:()=>create(t("automationView.prompts.dailyBriefing"))},
     {label:"每周回顾",onSelect:()=>create(t("automationView.prompts.weeklyReview"),"0 9 * * 1")},
@@ -309,7 +401,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
         <Menu label="" ariaLabel="模板和更多操作" icon={<Ellipsis/>} items={tools}/>
       </div>
       <div className="au-scroll flex-1 space-y-5 px-2 pb-3">
-        {error && <Button variant="ghost" onClick={refresh}>加载失败，点击重试</Button>}
+        {error && <Button variant="ghost" onClick={()=>void refresh()}>加载失败，点击重试</Button>}
         {!rows.length && !error && <p>{loading?"加载中…":query || filter?"没有匹配的任务":"暂无自动化任务"}</p>}
         {[1,2,4,3].map(i=>{
           const groupRows = rows.filter(task=>group(task)===i);
@@ -327,22 +419,14 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
         {more}
       </div>
     </aside>,sidebar)}
-    {selected ? active && <TaskThread key={selected.id} task={selected} runId={currentRun?.runId} titleItems={titleMenu(selected)}
-      patch={changes=>patch(selected,changes)} edit={()=>edit(selected)} messages={messages}
-      saving={saving} configure={changes=>{
-        if (selected.preview) patch(selected,{execution:{...selected.execution,...changes}});
-        else void save({...selected,execution:{...selected.execution,...changes}});
-      }}
-      renderChat={options=>{
-        if (!chatReady) return null;
-        const session = currentRun?.sessionId;
-        if (!session) return renderChat(options);
-        return renderChat({...options, draft:{
-          value:runDrafts[session] ?? "",
-          onChange:value=>setRunDrafts(old=>({...old,[session]:value})),
-        }});
-      }}
-      onRun={run=>setPinnedRun(run?.runId===selected.lastRun?.runId && run ? undefined : {id,run})}/> :
+    {pending || (id && !selected && desktop && detailError?.id!==id) ?
+      <div className="au-thread" aria-busy="true"><div className="au-bar"><span className="truncate">{heading?.title ?? "加载中…"}</span></div></div> :
+    !selected && detailError?.id===id ?
+      <div className="au-empty">
+        <h2>{detailError.missing ? "任务不存在或已移除" : "无法加载任务详情"}</h2>
+        <Button variant="secondary" onClick={()=>{setDetailError(undefined);reload(k=>k+1);}}>重试</Button>
+      </div> :
+    selected ? thread :
       <div className="au-empty">
         <CalendarCheck size={42}/>
         <h2>{id && !loading ? "任务不存在或已移除" : "安排任务"}</h2>
