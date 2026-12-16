@@ -1930,6 +1930,20 @@
     "skip": "跳过"
   },
   "automationView": {
+    "time": {
+      "label": "时间", "local": "本地时间", "picker": "执行时间", "hours": "小时", "minutes": "分钟"
+    },
+    "receipt": {
+      "schedule": "执行时间：{{schedule}}",
+      "preview": "已创建预览，计划时间为{{schedule}}。预览不会自动执行。",
+      "active": "已设置为{{schedule}}执行该任务。",
+      "custom": "已启用自定义计划，下次执行时间为 {{next}}。",
+      "once": "已设置为在 {{next}} 执行一次。",
+      "saved": "任务已保存，暂无下次执行时间。",
+      "paused": "任务已暂停，恢复后才会继续自动执行。",
+      "archived": "任务已归档，不会自动执行。",
+      "exhausted": "计划已结束，不会再自动执行。"
+    },
     "viewTemplates": "查看模板",
     "createViaChat": "通过聊天创建",
     "title": "自动化",

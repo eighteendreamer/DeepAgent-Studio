@@ -15,7 +15,8 @@
 .au-directory [aria-pressed=true] {background:var(--theme-hover)}
 .au-directory input,.au-dialog textarea,.au-field input {background:transparent;color:inherit;border-radius:10px;padding:7px 10px}
 .au-directory input,.au-dialog textarea {border:1px solid var(--theme-border)}
-.au-directory input:focus,.au-dialog textarea:focus {outline:1px solid var(--theme-accent)}
+.au-directory input:focus {outline:1px solid var(--theme-accent)}
+.au-dialog textarea:focus {outline:none;border-color:color-mix(in srgb,var(--theme-fg) 32%,var(--theme-border))}
 .au-scroll,.au-panel {overflow-y:auto;scrollbar-width:none;min-height:0}
 .au-directory p {font-size:13px;line-height:20px;color:var(--muted-au);padding:4px 10px}
 .au-task {border-radius:9px;padding-right:4px}
@@ -62,6 +63,14 @@
 .au-field .au-trigger {color:var(--muted-au);max-width:68%}
 .au-field+.au-field {border-top:1px solid var(--theme-border)}
 .au-field input {text-align:right;max-width:100%}
+.au-field .au-time {display:flex;align-items:center;color:var(--theme-fg);font-variant-numeric:tabular-nums}
+.au-time[data-popup-open] {background:var(--theme-hover)}
+.au-clock {display:flex;padding:6px;gap:6px;background:var(--theme-elevated);color:var(--theme-fg);font-size:14px;font-variant-numeric:tabular-nums;border:1px solid var(--theme-border);border-radius:14px;box-shadow:0 8px 28px #0002;outline:none}
+.au-clock [role=listbox] {width:60px;height:min(210px,calc(var(--available-height) - 16px));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;outline:none}
+.au-clock [role=option] {text-align:center;line-height:30px;cursor:pointer;border-radius:8px}
+.au-clock [role=option]:hover:not([aria-selected=true]) {background:var(--theme-hover)}
+.au-clock [aria-selected=true] {background:var(--theme-fg);color:var(--theme-bg);font-weight:600}
+.au-clock [role=listbox]:focus-visible [aria-selected=true] {outline:1px solid var(--theme-bg);outline-offset:-3px}
 .au-dialog details .au-field {margin-top:10px}
 .au-dialog summary {cursor:pointer;width:fit-content;display:flex;align-items:center;gap:6px;padding:14px 6px 5px;color:var(--muted-au)}
 .au-dialog details[open] summary svg {transform:rotate(180deg)}

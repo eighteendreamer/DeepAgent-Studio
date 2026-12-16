@@ -32,6 +32,16 @@ export function describe(task: Pick<Task, "cron" | "recurring">) {
   return { time, frequency, schedule: simple && task.recurring ? frequency + " " + time : task.cron + (task.recurring ? "" : " · 仅一次") };
 }
 
+export function receiptState(task: Task) {
+  if (task.preview) return "preview";
+  if (task.archived) return "archived";
+  if (task.exhausted) return "exhausted";
+  if (task.paused) return "paused";
+  if (!task.nextRunAt) return "saved";
+  if (!task.recurring) return "once";
+  return describe(task).time ? "active" : "custom";
+}
+
 // Only estimate the editor's fixed local-time presets. Live deadlines come from the scheduler.
 export function previewDeadline(cron: string, now = new Date()) {
   const { time, frequency } = describe({ cron, recurring: true });

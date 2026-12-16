@@ -1932,6 +1932,21 @@
     "skip": "Skip"
   },
   "automationView": {
+    "time": {
+      "label": "Time", "local": "Local time", "picker": "Run time", "hours": "Hours", "minutes": "Minutes"
+    },
+    "receipt": {
+      "periods": ["daily", "on weekdays", "every Monday", "every Tuesday", "every Wednesday", "every Thursday", "every Friday", "every Saturday", "every Sunday", "on the first of each month"],
+      "schedule": "Schedule: {{schedule}}",
+      "preview": "Preview created for {{schedule}}. Previews do not run automatically.",
+      "active": "This task is scheduled to run {{schedule}}.",
+      "custom": "Custom schedule enabled. The next run is at {{next}}.",
+      "once": "This task is scheduled to run once at {{next}}.",
+      "saved": "Task saved. No next run is scheduled.",
+      "paused": "This task is paused. Automatic runs will resume when you enable it.",
+      "archived": "This task is archived and will not run automatically.",
+      "exhausted": "The schedule has ended. There are no further automatic runs."
+    },
     "viewTemplates": "View Templates",
     "createViaChat": "Create via Chat",
     "title": "Automation",

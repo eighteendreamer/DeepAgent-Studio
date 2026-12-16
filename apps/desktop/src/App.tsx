@@ -3156,7 +3156,8 @@ export function App() {
           if (chatSessionId) selectEnvironment(chatSessionId, mode, id);
         }}
         repositoryPath={resolveChatRepositoryPath(chatSessionId, detail, activeProjectPath)}
-        messages={task && !chatMessages.length && !chatSessionId && !activePendingRunKey ? task.intro : chatMessages}
+        messages={task && !(detail?.summary.id === chatSessionId && detail?.history_page?.older_cursor)
+          ? [...task.intro, ...chatMessages] : chatMessages}
         historyOpening={historyOpen?.id === chatSessionId && historyOpen.loading}
         historyOpenError={historyOpen?.id === chatSessionId ? historyOpen.error : null}
         onRetryHistory={() => reloadHistory()}

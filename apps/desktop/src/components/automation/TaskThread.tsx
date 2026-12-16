@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Clock3, FileText, Folder, History, LayoutDashboard, List,
   Paperclip, Plus, Presentation, Puzzle, Table2, X } from "lucide-react";
 import { getInvoke, listPlugins, listScheduledTaskRuns, scheduledOutputFiles, type AutomationExecution, type AutomationOutput, type AutomationSource, type ScheduledRun, type ScheduledRunEntry } from "../../api";
@@ -9,7 +10,7 @@ import type { ChatMessage } from "../../types";
 import type { DropdownItem } from "../arc/dropdown-menu/dropdown-menu";
 import { Button } from "../shadcn/arc/button";
 import { Menu } from "./Editor";
-import { describe, effortLabel, projectLabel, runLabel, type Task } from "./task";
+import { describe, effortLabel, periods, projectLabel, receiptState, runLabel, type Task } from "./task";
 
 type RunProps = {
   task: Task;
@@ -79,7 +80,12 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
   const file = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const chat = useRef<HTMLDivElement>(null);
-  const { schedule } = describe(task);
+  const { t, i18n } = useTranslation();
+  const { schedule, frequency, time } = describe(task);
+  const preset = time && task.recurring;
+  const displaySchedule = i18n.language !== "en" ? schedule : preset
+    ? t("automationView.receipt.periods." + periods.findIndex(([name]) => name === frequency)) + " " + time
+    : task.cron + (task.recurring ? "" : " · " + t("automationView.once"));
   const {model, project, readOnly, reuseSession} = task.execution ?? {};
   const historyLabel = task.preview ? "会话记录" : "执行记录";
   useEffect(() => {
@@ -134,9 +140,15 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
     </section>;
   }
   const intro: ChatMessage[] = [{
-    id: task.id, role: "user", content: task.prompt + "\n\n执行时间：" + schedule,
+    id: task.id, role: "user", content: task.prompt + "\n\n" + t("automationView.receipt.schedule", {schedule: displaySchedule}),
+  }, {
+    id: task.id + "-receipt", role: "assistant",
+    content: t("automationView.receipt." + receiptState(task), {
+      schedule: preset ? displaySchedule : "`" + displaySchedule + "`",
+      next: task.nextRunAt ? new Date(task.nextRunAt).toLocaleString(i18n.language) : "",
+    }),
   }];
-  const questions = (messages.length ? messages : intro).filter(row => row.role === "user");
+  const questions = [intro[0], ...messages.filter(row => row.role === "user")];
   const header = (
     <div className="au-bar">
       <Menu label={task.title} ariaLabel="任务菜单" align="start" items={titleItems}/>

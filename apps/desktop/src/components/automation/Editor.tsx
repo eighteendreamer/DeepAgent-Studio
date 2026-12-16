@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { TimePicker } from "./TimePicker";
 import { Check, ChevronDown, X } from "lucide-react";
 import type { HarnessActiveModelView as Model } from "../../harnessModelsApi";
 import { Button } from "../shadcn/arc/button";
@@ -44,6 +46,7 @@ export function Editor({initial, editing, models, projects, desktop, saving, clo
   close: () => void; save: (task: Task) => void;
 }) {
   const [task, setTask] = useState(initial);
+  const { t } = useTranslation();
   const initialSchedule = describe(initial);
   const [period, setPeriod] = useState(initialSchedule.time && initial.recurring ? initialSchedule.frequency : "自定义");
   const [time, setTime] = useState(initialSchedule.time || "09:00");
@@ -72,7 +75,9 @@ export function Editor({initial, editing, models, projects, desktop, saving, clo
             {custom ? <>
               <label className="au-field">Cron<input required aria-label="Cron" value={task.cron} onChange={e => patch({cron:e.target.value})}/></label>
               <div className="au-field">重复运行<Switch aria-label="重复运行" checked={task.recurring} onCheckedChange={recurring => patch({recurring})}/></div>
-            </> : <label className="au-field">时间<span>本地时间 <input aria-label="执行时间" type="time" required value={time} onChange={e => setTime(e.target.value)}/></span></label>}
+            </> : <div className="au-field">{t("automationView.time.label")}
+              <div className="au-row">{t("automationView.time.local")}<TimePicker value={time} onChange={setTime}/></div>
+            </div>}
           </div>
           <details>
             <summary>高级 <ChevronDown size={14}/></summary>

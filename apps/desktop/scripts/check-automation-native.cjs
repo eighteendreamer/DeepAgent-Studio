@@ -441,6 +441,9 @@ server.listen(0,'127.0.0.1',async()=>{
   await page.screenshot({path:path.join(root,'execution.png')})
   await button('创建并启用')
   const initial=await until(task)
+  const receipt=page.locator('.au-thread [data-chat-scroll]').getByText(/^已启用自定义计划，下次执行时间为/)
+  await receipt.waitFor()
+  await page.screenshot({path:path.join(root,'receipt.png')})
   assert.deepEqual(initial.execution,{model:{providerId:route.providerId,modelName:fixed,reasoningEffort:'high'},
     project:route.project,readOnly:true,reuseSession:false,notification:'always',sources:[],outputs:[]})
   const due=initial.nextRunAt
@@ -457,6 +460,7 @@ server.listen(0,'127.0.0.1',async()=>{
   let thread=page.locator('.au-thread [data-chat-scroll]')
   try {
     await thread.getByText('Scheduled fixture',{exact:true}).first().waitFor()
+    assert.equal(await receipt.count(),1)
   } catch(error) {
     console.log('stored events',await page.evaluate(async runId=>
       (await window.__TAURI_INTERNALS__.invoke('run_events',{runId})).map(row=>[row.sequence,row.event_type]),(await task()).lastRun.runId))
