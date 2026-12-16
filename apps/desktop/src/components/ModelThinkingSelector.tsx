@@ -1,5 +1,5 @@
 import { HoverInfo } from "./ui/HoverInfo";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type RefObject } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, Check, ChevronDown, CircleHelp, type LucideIcon } from "lucide-react";
@@ -78,6 +78,7 @@ type Props = {
   onChooseThinking: (id: ThinkingSelection) => void;
 
   triggerClassName?: string;
+  horizontalBoundaryRef?: RefObject<HTMLElement | null>;
 
 };
 
@@ -148,6 +149,7 @@ export function ModelThinkingSelector({
   onChooseThinking,
 
   triggerClassName,
+  horizontalBoundaryRef,
 
 }: Props) {
   const { t } = useTranslation();
@@ -243,6 +245,7 @@ export function ModelThinkingSelector({
       className="flex h-8 min-w-0 max-w-full items-center"
       panelClassName="w-[280px]"
       panelAlign="right"
+      horizontalBoundaryRef={horizontalBoundaryRef}
       zIndex={50}
     >
       <div className="py-2">

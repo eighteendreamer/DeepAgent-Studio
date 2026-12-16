@@ -36,7 +36,8 @@ async function main() {
       if (id === '\0fixture-events') return `export async function listen(name, fn) { window.__media.listeners[name] = fn; return () => delete window.__media.listeners[name]; }`;
       if (id.replaceAll('\\', '/') === path.join(root, 'src/hooks/useComposerModelSettings.ts').replaceAll('\\', '/')) {
         return `const model = { id:'fixture', label:'Fixture vision', providerLabel:'Loopback', thinkingLevels:[], thinkingDistinct:[], thinkingDisable:true, contextWindow:32000 };
-          export function useComposerModelSettings() { return { modelOptions:[model], activeModelOptions:[model], selectedModel:'fixture', selectedThinking:null, switching:false, chooseModel(){}, chooseThinking(){} }; }`;
+          const models = [model, ...Array.from({length:12}, (_,i) => ({...model, id:'item-'+i, label:'Fixture model '+i}))];
+          export function useComposerModelSettings() { return { modelOptions:models, activeModelOptions:models, selectedModel:'fixture', selectedThinking:null, switching:false, chooseModel(){}, chooseThinking(){} }; }`;
       }
     },
   }], server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/target/**', '**/src-tauri/**'] } } });
@@ -78,9 +79,40 @@ async function main() {
     await page.getByText('替我审批',{exact:true}).click();
     await page.waitForFunction(() => window.__media.preset === 'auto_review');
     await panel.getByRole('button',{name:'替我审批'}).waitFor();
-    for (const width of [280, 460, 340]) {
+    await panel.locator('[data-morph-panel]').waitFor({state:'detached'});
+    const surface = panel.locator('[data-message-composer-surface]');
+    const toolbar = panel.locator('.composer-toolbar');
+    for (const width of [554, 280, 460, 340]) {
       await panel.evaluate((node, w) => node.style.width = w + 'px', width);
-      assert(await panel.locator('.composer-toolbar').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      await editor.focus();
+      if (width === 554) await surface.screenshot({path:path.join(output,'remote-toolbar.png')});
+      const layout = await toolbar.evaluate(el => {
+        const box = selector => el.querySelector(selector).getBoundingClientRect();
+        const left = box('.composer-primary-tools button');
+        const model = box('.composer-model-tools button[aria-expanded]');
+        const send = box('.composer-send-btn');
+        return { inset:left.left-el.getBoundingClientRect().left, gap:send.left-model.right,
+          overlap:left.right-model.left, overflow:el.scrollWidth-el.clientWidth };
+      });
+      for (const tools of ['model', 'primary']) {
+        await toolbar.locator('.composer-' + tools + '-tools .morph-menu-compact button').click();
+        const menu = panel.locator('[data-morph-panel][aria-hidden="false"]');
+        await menu.waitFor();
+        await page.waitForTimeout(700);
+        const bounds = await panel.boundingBox(), popup = await menu.boundingBox();
+        if (width === 554) await panel.screenshot({path:path.join(output,'remote-'+tools+'-open.png')});
+        assert(popup.width > 160 && popup.x >= bounds.x && popup.x + popup.width <= bounds.x + bounds.width,
+          tools+' menu clipped at '+width+'px');
+        await page.keyboard.press('Escape');
+        await panel.locator('[data-morph-panel]').waitFor({state:'detached'});
+      }
+      assert(layout.inset <= 1 && layout.gap >= 0 && layout.gap <= 10 && layout.overlap <= 0 && layout.overflow <= 1, JSON.stringify(layout));
+      for (const focused of [false,true]) {
+        if (focused) await editor.focus();
+        else await editor.blur();
+        await page.waitForTimeout(350);
+        assert.equal(await surface.evaluate(el=>getComputedStyle(el).borderColor),'rgb(0, 0, 0)');
+      }
     }
     await editor.evaluate(element => {
       const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ1EAAAAASUVORK5CYII='), ch => ch.charCodeAt(0));

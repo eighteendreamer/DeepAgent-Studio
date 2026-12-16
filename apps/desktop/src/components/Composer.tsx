@@ -1615,7 +1615,7 @@ export function Composer({
       <InputSurface
         data-message-composer-surface
         className={remote
-          ? "flex flex-col overflow-visible rounded-md border border-border-theme bg-transparent shadow-none focus-within:border-primary focus-within:shadow-none"
+          ? "flex flex-col overflow-visible rounded-md border border-black bg-transparent shadow-none focus-within:shadow-none"
           : "flex flex-col overflow-visible rounded-[24px] shadow-[0_8px_24px_rgba(31,38,48,0.09)] focus-within:shadow-[0_10px_30px_rgba(31,38,48,0.13)]"}
         onDragOver={(event) => event.preventDefault()}
         onDrop={queueEdit ? (event) => event.preventDefault() : fullControls ? onDrop : undefined}
@@ -1805,6 +1805,7 @@ export function Composer({
                   setIsApprovalDropdownOpen(next);
                 }}
                 layoutId={approvalMorphLayoutId}
+                horizontalBoundaryRef={remote ? composerRef : undefined}
                 trigger={
                   <button
                     // Keep hover transitions within a mode, never between permission colors.
@@ -1945,6 +1946,7 @@ export function Composer({
           />}
           <div className="relative flex h-8 min-w-0 items-center" ref={dropdownRef}>
             <ModelThinkingSelector
+              horizontalBoundaryRef={remote ? composerRef : undefined}
               triggerClassName={remote ? "rounded px-1 text-text-secondary hover:bg-hover-bg hover:text-text-base" : undefined}
               modelOnly={!fullControls}
               open={!queueEdit && isModelDropdownOpen}

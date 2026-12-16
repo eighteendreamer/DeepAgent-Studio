@@ -281,10 +281,9 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
 }
 [data-remote-composer] .composer-model-tools {
   flex: 1 1 0;
-  gap: 4px;
+  justify-content: flex-end;
 }
 [data-remote-composer] .composer-send-btn {
-  margin-inline-start: auto;
   width: 28px;
   height: 28px;
   border-radius: 5px;
