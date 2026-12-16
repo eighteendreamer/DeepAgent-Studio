@@ -39,11 +39,13 @@ async function main() {
     export const sshRemovePath = async (connectionId,path) => {state.calls.push({name:'remove',args:[connectionId,path]});state.remote=state.remote.filter(e=>e.path!==path);};
   `;
   const { createServer } = await import('vite');
-  const server = await createServer({root,configFile:false,plugins:[{name:'file-menu-fixture',enforce:'pre',load(id){
+  const server = await createServer({root,configFile:false,cacheDir:path.join(output,'.vite'),
+    optimizeDeps:{entries:[]},
+    plugins:[{name:'file-menu-fixture',enforce:'pre',load(id){
     const file=id.replaceAll('\\','/');
     if(file===path.join(root,'src/api.ts').replaceAll('\\','/')) return api;
     if(file===path.join(root,'src/remoteTransferObserver.ts').replaceAll('\\','/')) return 'export function observeRemoteTransfers() {return () => {}}';
-  }}],server:{host:'127.0.0.1',port:0,watch:{ignored:['**/target/**','**/src-tauri/**']}}});
+  }}],server:{host:'127.0.0.1',port:0,watch:null}});
   let browser;const errors=[];
   try {
     await server.listen();
@@ -61,6 +63,12 @@ async function main() {
     await page.getByRole('menuitem',{name:'复制路径',exact:true}).click();
     assert.equal(await page.evaluate(()=>window.__copied),'/home/fixture/alpha.txt');
     await right.getByRole('checkbox',{name:'选择 beta.txt',exact:true}).click();
+    await left.getByRole('checkbox',{name:'选择 local.txt',exact:true}).click();
+    for (const panel of [left,right]) {
+      const gap = await panel.evaluate(el => el.getBoundingClientRect().bottom - el.querySelector('[data-file-list]').getBoundingClientRect().bottom);
+      assert.ok(Math.abs(gap) <= 1, 'file list should reach the panel bottom after selection, gap: '+gap);
+    }
+    await page.screenshot({path:path.join(output,'selected-files.png')});
     await row('alpha.txt 42 B').click({button:'right'});
     await page.getByRole('menuitem',{name:'复制名称',exact:true}).click();
     assert.equal(await page.evaluate(()=>window.__copied),'alpha.txt\nbeta.txt');
@@ -68,6 +76,9 @@ async function main() {
     await page.getByRole('menuitem',{name:'复制到左侧',exact:true}).click();
     const transfer=await page.evaluate(()=>window.__files.calls.find(c=>c.name==='transfer'));
     assert.equal(transfer.args[0].endpoint.connectionId,'fixture');assert.equal(transfer.args[1].endpoint.kind,'local');assert.equal(transfer.args[0].selected.length,2);
+    await page.getByRole('button',{name:'复制到右侧',exact:true}).click();
+    await page.getByRole('button',{name:'复制到左侧',exact:true}).click();
+    assert.deepEqual(await page.evaluate(()=>window.__files.calls.filter(c=>c.name==='transfer').slice(1).map(c=>c.args[0].selected.length)),[1,2]);
     await row('folder').click({button:'right'});
     await page.getByRole('menuitem',{name:'在此打开终端',exact:true}).click();
     assert.deepEqual(await page.evaluate(()=>window.__files.calls.find(c=>c.name==='terminal').args),[{kind:'ssh',connectionId:'fixture'},'/home/fixture/folder']);

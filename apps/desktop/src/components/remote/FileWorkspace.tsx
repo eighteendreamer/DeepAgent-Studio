@@ -144,7 +144,6 @@ function FilePanel({ side, endpoint, destination, onSelection, onOpenTerminal, o
     }, error: error => setError(String(error)) });
   }, []);
   const entries = orderedEntries(listing?.entries ?? [], search, sort);
-  const selectedEntry = listing?.entries.find(entry => entry.path === selected[0]);
   const selection = listing?.entries.filter(entry => selected.includes(entry.path)) ?? [];
   const terminalPath = busy ? undefined : listing?.path;
   const act = (work: Promise<unknown>) => { void work.catch(error => setError(String(error))); };
@@ -220,16 +219,6 @@ function FilePanel({ side, endpoint, destination, onSelection, onOpenTerminal, o
       <ContextMenuItem onSelect={() => listing && void load(listing.path, history)}>{t("remote.treeRefresh")}</ContextMenuItem>
     </ContextMenuContent>
     </ContextMenu>
-    <div className="flex flex-wrap gap-1 border-t border-border-theme p-1 text-[11px]">
-      <Button variant="ghost" size="sm" disabled={!selectedEntry} onClick={copyNames}>{t("remote.files.copyName")}</Button>
-      <Button variant="ghost" size="sm" disabled={!selectedEntry} onClick={copyPaths}>{t("remote.files.copyPath")}</Button>
-      {endpoint.kind === "ssh" && <>
-        <Button variant="ghost" size="sm" disabled={!selectedEntry} onClick={() => selectedEntry && setProperties(selectedEntry.path)}>{t("remote.properties.title")}</Button>
-        <Button variant="ghost" size="sm" disabled={!selectedEntry || selectedEntry.isDir || selectedEntry.isSymlink} onClick={() => selectedEntry && onExternalEdit(endpoint.connectionId, selectedEntry.path)}>{t("remote.files.externalEdit")}</Button>
-        <Button variant="ghost" size="sm" disabled={!selectedEntry || selectedEntry.isDir || selectedEntry.isSymlink} onClick={() => selectedEntry && listing && onExtract(endpoint.connectionId, selectedEntry.path, listing.path)}>{t("remote.files.extract")}</Button>
-      </>}
-      <span className="p-2 text-text-secondary">{selected.length} / {listing?.entries.length ?? 0}</span>
-    </div>
     {properties && endpoint.kind === "ssh" && <RemoteFileProperties key={properties} connectionId={endpoint.connectionId} path={properties} onClose={() => setProperties(null)} />}
     {action && endpoint.kind === "ssh" && <RemoteFileActionDialog connectionId={endpoint.connectionId} action={action} onClose={() => setAction(null)} onDone={() => { setAction(null); if (listing) void load(listing.path, history); }} />}
   </section>;
