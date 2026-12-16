@@ -1,0 +1,142 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { once } from "node:events";
+import sharp from "sharp";
+import { createFeedbackServer } from "../src/server.ts";
+
+const report = JSON.stringify(
+  {
+    schema_version: 1,
+    app_version: "0.0.8",
+    os: "windows",
+    turns: [
+      {
+        status: "failed",
+        truncated: false,
+        events: [{ ms: 2, event: "responses_attempt_receipt", retry: 1, error: "first_byte_timeout" }],
+      },
+    ],
+  },
+  null,
+  2,
+);
+function form(id: string = randomUUID()) {
+  const f = new FormData();
+  for (const [k, v] of Object.entries({ id, kind: "bug", description: "模拟问题", consent: "false" }))
+    f.set(k, v);
+  return f;
+}
+async function fixture(t: import("node:test").TestContext) {
+  const db = new DatabaseSync(":memory:");
+  const calls = { auth: 0, uploads: [] as FormData[], records: [] as any[], fail: "" };
+  const server = createFeedbackServer(
+    { appId: "fixture", secret: "fixture", base: "fixture", table: "tblTest" },
+    db,
+    ["tauri://localhost"],
+    async (url, init) => {
+      const u = String(url);
+      if (u === "https://accounts.feishu.cn/oauth/v3/token") {
+        assert.equal((init?.body as URLSearchParams).get("grant_type"), "client_credentials");
+        calls.auth++;
+        return Response.json({ code: 0, access_token: "test", expires_in: 7200 });
+      }
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer test");
+      if (u.endsWith("/medias/upload_all")) {
+        const f = init?.body as FormData;
+        assert.equal(f.get("parent_node"), "fixture");
+        assert.equal(f.get("size"), String((f.get("file") as File).size));
+        calls.uploads.push(f);
+        if (calls.fail === "upload") return Response.json({ code: 1 });
+        return Response.json({ code: 0, data: { file_token: "file" + calls.uploads.length } });
+      }
+      assert.match(u, /apps\/fixture\/tables\/tblTest\/records\?client_token=/);
+      calls.records.push(JSON.parse(String(init?.body)).fields);
+      if (calls.fail === "record") return Response.json({ code: 1254045, msg: "private" });
+      return Response.json({ code: 0, data: { record: { record_id: "ok" } } });
+    },
+  );
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.close();
+    db.close();
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") throw Error();
+  const post = (body: FormData, origin = "tauri://localhost") =>
+    fetch(`http://127.0.0.1:${address.port}/api/v1/feedback`, { method: "POST", body, headers: { origin } });
+  return { post, calls };
+}
+test("duplicate submissions share one row, one receipt, no diagnostics by default", async (t) => {
+  const { post, calls } = await fixture(t);
+  const f = form();
+  const result = await Promise.all([post(f), post(f)]);
+  assert.equal(result[0].status, 200);
+  assert.deepEqual(await result[0].json(), await result[1].json());
+  assert.equal(calls.records.length, 1);
+  assert.equal(calls.uploads.length, 0);
+  assert.equal(calls.records[0].附带诊断, false);
+  assert.equal(calls.records[0].软件版本, undefined);
+  f.set("description", "changed");
+  assert.equal((await post(f)).status, 409);
+});
+test("multiple images are decoded, renamed and stripped, validated JSON bytes match preview on retry", async (t) => {
+  const { post, calls } = await fixture(t);
+  const f = form();
+  f.set("consent", "true");
+  f.set("snapshot", report);
+  const image = await sharp({ create: { width: 2, height: 2, channels: 3, background: "red" } })
+    .png()
+    .toBuffer();
+  for (let i = 0; i < 2; i++)
+    f.append("screenshot", new Blob([new Uint8Array(image)], { type: "image/png" }), "private.png");
+  calls.fail = "record";
+  assert.deepEqual(await (await post(f)).json(), { error: "record" });
+  calls.fail = "";
+  assert.equal((await post(f)).status, 200);
+  assert.equal(calls.auth, 1);
+  assert.equal(calls.uploads.length, 3);
+  assert.equal(calls.uploads[0].get("parent_type"), "bitable_image");
+  assert.equal(calls.uploads[2].get("parent_type"), "bitable_file");
+  assert.doesNotMatch(String(calls.uploads[0].get("file_name")), /private/);
+  assert.equal(await (calls.uploads[2].get("file") as File).text(), report);
+  assert.deepEqual(calls.records[1].诊断日志, [{ file_token: "file3" }]);
+  assert.equal(calls.records[1].用户截图.length, 2);
+  assert.equal(calls.records[1].错误类型, "first_byte_timeout");
+});
+test("missing consent, unrelated categories, raw fields, private error codes and invalid images cannot be submitted", async (t) => {
+  const { post, calls } = await fixture(t);
+  const f = form();
+  f.set("snapshot", report);
+  assert.equal((await post(f)).status, 400);
+  f.set("consent", "true");
+  f.set("kind", "idea");
+  assert.equal((await post(f)).status, 400);
+  f.set("kind", "bug");
+  f.set("snapshot", report.replace("first_byte_timeout", "private"));
+  assert.equal((await post(f)).status, 400);
+  f.set("snapshot", JSON.stringify({ ...JSON.parse(report), prompt: "private" }, null, 2));
+  assert.equal((await post(f)).status, 400);
+  const malformed = form();
+  malformed.append("screenshot", new Blob(["bad"], { type: "image/png" }), "x.png");
+  assert.equal((await post(malformed)).status, 400);
+  assert.equal(calls.auth, 0);
+});
+test("failed upload never delivers partial feedback", async (t) => {
+  const { post, calls } = await fixture(t);
+  const f = form();
+  f.set("consent", "true");
+  f.set("snapshot", report);
+  calls.fail = "upload";
+  assert.equal((await post(f)).status, 502);
+  assert.equal(calls.records.length, 0);
+});
+test("origin and rate controls apply before delivery", async (t) => {
+  const { post } = await fixture(t);
+  const f = form();
+  assert.equal((await post(f, "https://example.org")).status, 403);
+  for (let i = 0; i < 10; i++) assert.equal((await post(f)).status, 200);
+  assert.equal((await post(f)).status, 429);
+});

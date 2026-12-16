@@ -132,6 +132,12 @@ enum RuntimeLogCommand {
         limit: i64,
         reply: mpsc::Sender<Result<Vec<RuntimeLogEntry>>>,
     },
+    ForRun {
+        session: String,
+        run: String,
+        limit: i64,
+        reply: mpsc::Sender<Result<Vec<RuntimeLogEntry>>>,
+    },
     Get {
         id: i64,
         reply: mpsc::Sender<Result<Option<RuntimeLogEntry>>>,
@@ -199,6 +205,27 @@ impl RuntimeLogStore {
         self.query_recent(Some(session_id), limit)
     }
 
+    /// Newest lifecycle events for one specific run. Skip deltas and text messages.
+    pub fn diagnostic_events(
+        &self,
+        session: &str,
+        run: &str,
+        limit: usize,
+    ) -> Result<Vec<RuntimeLogEntry>> {
+        let (reply, result) = mpsc::channel();
+        self.commands
+            .send(RuntimeLogCommand::ForRun {
+                session: session.to_owned(),
+                run: run.to_owned(),
+                limit: limit.clamp(1, 256) as i64,
+                reply,
+            })
+            .map_err(|_| CoreError::Persistence("runtime log writer stopped".into()))?;
+        result
+            .recv()
+            .map_err(|_| CoreError::Persistence("runtime log writer stopped".into()))?
+    }
+
     /// Return one entry by id.
     pub fn get(&self, id: i64) -> Result<Option<RuntimeLogEntry>> {
         let (reply, result) = mpsc::channel();
@@ -237,6 +264,31 @@ fn runtime_log_writer(conn: Connection, receiver: mpsc::Receiver<RuntimeLogComma
                 reply,
             } => {
                 let _ = reply.send(query_recent_on_conn(&conn, session_id.as_deref(), limit));
+            }
+            RuntimeLogCommand::ForRun {
+                session,
+                run,
+                limit,
+                reply,
+            } => {
+                let result = (|| {
+                    let mut stmt = conn.prepare(
+                        "SELECT id, ts_ms, level, category, event, run_id, session_id, NULL,
+                         NULL, NULL, NULL, CASE WHEN length(CAST(data_json AS BLOB)) <= 32768
+                         THEN data_json ELSE '{}' END FROM runtime_logs
+                         WHERE session_id=?1 AND run_id=?2 AND source='deepagent-runtime'
+                         AND event IN ('run_started','responses_request_started','responses_attempt_receipt',
+                         'responses_completed','responses_failed','responses_incomplete','tool_started',
+                         'tool_completed','tool_blocked','run_completed','run_failed','run_cancelled')
+                         ORDER BY id DESC LIMIT ?3"
+                    ).map_err(map_sqlite)?;
+                    let rows = stmt
+                        .query_map(params![session, run, limit], row_to_entry)
+                        .map_err(map_sqlite)?;
+                    rows.collect::<std::result::Result<Vec<_>, _>>()
+                        .map_err(map_sqlite)
+                })();
+                let _ = reply.send(result);
             }
             RuntimeLogCommand::Get { id, reply } => {
                 let _ = reply.send(get_on_conn(&conn, id));

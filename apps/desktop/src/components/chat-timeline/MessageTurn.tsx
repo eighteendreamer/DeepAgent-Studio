@@ -109,6 +109,7 @@ function MessageTurnComponent({
       <TurnFooter
         usage={turn.usage}
         totalMs={turn.runMs}
+        feedbackRunId={!processing && onResend ? turn.activity?.id : undefined}
         readOnly={!onResend}
         answer={assistantContentBlocks.map((block) => block.text).join("\n").trim()}
         editedFiles={editedFiles}

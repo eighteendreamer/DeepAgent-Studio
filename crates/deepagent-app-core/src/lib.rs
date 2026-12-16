@@ -66,6 +66,7 @@ pub mod diff;
 pub mod doctor;
 pub mod dto;
 pub mod external_editor;
+pub mod feedback;
 pub mod file_operations;
 pub mod file_preview_service;
 pub mod file_transfer_service;

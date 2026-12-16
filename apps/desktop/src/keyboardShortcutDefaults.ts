@@ -72,7 +72,7 @@ export const SHORTCUT_DEFINITIONS = [
 export const APP_SHORTCUT_IDS = [
   "goBack", "goForward", "toggleSidebar", "newChat", "archiveChat", "togglePin",
   "openNewWindow", "openFolder", "settings", "keyboardShortcuts", "showShortcuts",
-  "searchChats", "copyDeeplink", "copySessionId", "copyWorkingDirectory",
+  "feedback", "searchChats", "copyDeeplink", "copySessionId", "copyWorkingDirectory",
   "search", "newQuickChat", "newWindow", "nextChat", "prevChat", "nextRecentChat", "prevRecentChat",
   "openBrowserTab", "focusBrowserAddress", "toggleBrowserPanel", "reloadBrowserPage", "forceReloadBrowserPage",
   "openReviewTab", "toggleSidePanel", "toggleTerminal", "toggleFileTree", "searchFiles", "close",

@@ -145,6 +145,7 @@ const auxiliaryViewLoaders: Record<string, () => Promise<unknown>> = {
 function preloadSurface(id: string) {
   void auxiliaryViewLoaders[id]?.().catch(() => {});
 }
+const FeedbackDialog = lazy(() => import("./components/feedback/FeedbackDialog"));
 const SearchModal = lazy(() =>
   import("./components/SearchModal").then((module) => ({ default: module.SearchModal })),
 );
@@ -1688,6 +1689,7 @@ export function App() {
     clearProviderCredentials()
       .then(() => {
         localStorage.removeItem("onboarding_complete");
+        setFeedback(undefined);
         setShowOnboarding(true);
         message.success("已退出登录");
       }).catch(error => message.error(`退出失败：${String(error)}`));
@@ -3096,7 +3098,18 @@ export function App() {
     selectChatAt((Math.max(0, sessions.findIndex(session => session.id === activeId)) + delta + sessions.length) % sessions.length);
   };
 
+  const [feedback, setFeedback] = useState<{ session: string | null; run?: string } | null>();
+  const openFeedback = useCallback((run?: string) => {
+    const session = visibleSessionIdRef.current;
+    setFeedback(previous => previous ?? { session, run });
+  }, []);
+  useEffect(() => {
+    const fromTurn = (event: Event) => openFeedback((event as CustomEvent<string>).detail);
+    window.addEventListener("deepagent:feedback-turn", fromTurn);
+    return () => window.removeEventListener("deepagent:feedback-turn", fromTurn);
+  }, [openFeedback]);
   useAppKeyboardShortcuts({
+    feedback: () => openFeedback(),
     goBack, goForward, toggleSidebar: () => directoryControl.current.toggle(), newChat: onNewChat,
     archiveChat: () => { if (activeId && view === "chat") onArchiveSession(activeId); },
     togglePin: () => { if (activeSession && view === "chat") onPinSession(activeSession.id, !activeSession.pinned); },
@@ -3261,7 +3274,10 @@ export function App() {
         aria-hidden={showOnboarding || undefined}
         inert={showOnboarding || undefined}
       >
-        <AppNavigationRail activeSurface={view}
+        {feedback !== undefined && !showOnboarding && <Suspense fallback={null}>
+          <FeedbackDialog request={feedback} sessions={sessions} close={() => setFeedback(null)} />
+        </Suspense>}
+        <AppNavigationRail activeSurface={view} onFeedback={() => openFeedback()}
           onHome={() => navigateFromRail("start")}
           onNewChat={() => { onNewChat(); closeCompactSidebar(); }}
           onOpenSearch={() => { setIsSearchOpen(true); closeCompactSidebar(); }}

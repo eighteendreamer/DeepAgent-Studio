@@ -13,6 +13,7 @@ interface ImagePreviewTriggerProps {
   alt: string;
   triggerClassName?: string;
   imageClassName?: string;
+  onOpenChange?: (open: boolean) => void;
 }
 
 export function ImagePreviewTrigger({
@@ -20,6 +21,7 @@ export function ImagePreviewTrigger({
   alt,
   triggerClassName,
   imageClassName,
+  onOpenChange,
 }: ImagePreviewTriggerProps) {
   const { t } = useTranslation();
   const label = alt.trim()
@@ -27,7 +29,7 @@ export function ImagePreviewTrigger({
     : t("composer.attachments.previewImage");
 
   return (
-    <Dialog>
+    <Dialog onOpenChange={onOpenChange}>
       <DialogTrigger
         aria-label={label}
         aria-haspopup="dialog"

@@ -1,6 +1,8 @@
+import { useTranslation } from "react-i18next";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../shadcn/dropdown-menu";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Check, CircleX, Clock, Coins, Copy, GitBranch, Hash, Zap } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, CircleX, Clock, Coins, Copy, Ellipsis, MessageSquarePlus, GitBranch, Hash, Zap } from "lucide-react";
 import type { EditedFile, TokenUsage } from "../../types";
 import { formatUsd, formatMs, formatTokens } from "./format";
 import { EditedFilesList } from "./EditedFilesList";
@@ -14,6 +16,7 @@ export function TurnFooter({
   onUndoChanges,
   undoing,
   undone,
+  feedbackRunId,
   readOnly = false,
 }: {
   usage?: TokenUsage;
@@ -24,8 +27,10 @@ export function TurnFooter({
   onUndoChanges?: () => void;
   undoing?: boolean;
   undone?: boolean;
+  feedbackRunId?: string;
   readOnly?: boolean;
 }) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const durationMs = totalMs ?? 0;
   const hasMetrics = Boolean(usage) || durationMs > 0;
@@ -41,7 +46,7 @@ export function TurnFooter({
     );
   };
 
-  if (!hasMetrics && !answer && !editedFiles?.length) return null;
+  if (!hasMetrics && !answer && !editedFiles?.length && !feedbackRunId) return null;
 
   return (
     <>
@@ -106,6 +111,17 @@ export function TurnFooter({
           >
             <GitBranch size={12} />
           </button></HoverInfo>}
+          {feedbackRunId && <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-hover-bg"
+                aria-label={t("feedback.more")} data-feedback-menu><Ellipsis size={15}/></button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem data-feedback-turn onSelect={() => window.dispatchEvent(new CustomEvent("deepagent:feedback-turn", {detail: feedbackRunId}))}>
+                <MessageSquarePlus size={15} className="mr-2"/>{t("feedback.turn")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>}
         </div>
       </div>
     </>

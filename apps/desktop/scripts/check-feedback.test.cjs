@@ -1,0 +1,41 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+const code = ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/components/feedback/feedback.ts'),'utf8'), {
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
+}).outputText;
+const lib = {};
+const calls = [];
+new Function('exports','require',code)(lib,()=>({getInvoke:()=>async (name,params)=>calls.push({name,params})}));
+
+test('feedback chooses the latest failure, preserves explicit target, never substitutes a missing run',()=>{
+  const a={id:'a',status:'succeeded'}, b={id:'b',status:'failed'}, c={id:'c',status:'blocked'};
+  assert.equal(lib.recommended([a,b,c]),b);
+  assert.equal(lib.recommended([a,b,c],'c'),c);
+  assert.equal(lib.recommended([a,b,c],'missing'),undefined);
+  assert.equal(lib.recommended([a]),a);
+});
+
+test('only local IPC receives identifiers, only authorized bug reports contain snapshots',async()=>{
+  const scope={session:'private',turns:[{id:'1',label:'private'},{id:'2'}]};
+  await lib.snapshot(scope);
+  assert.deepEqual(calls[0],{name:'feedback_preview',params:{sessionId:'private',runIds:['1','2']}});
+  const draft={...lib.emptyDraft,scope,text:'example',images:[new File(['image'],'private.png')]};
+  for(const [kind,approved] of [['idea','log'],['bug',undefined],['other','log']]){
+    const body=lib.feedbackBody('uuid',{...draft,kind},approved);
+    assert.deepEqual([...body.keys()],['id','description','kind','consent','screenshot']);
+    assert.equal(body.get('screenshot').name,'image-1');
+    assert.equal(body.get('consent'),'false');
+  }
+  assert.equal(lib.feedbackBody('uuid',draft,'unchanged').get('snapshot'),'unchanged');
+});
+
+test('a release build only accepts a configured HTTPS feedback endpoint',()=>{
+  for(const url of [undefined,'http://localhost/api/v1/feedback','https://example.com/','https://example.com/api/v1/feedback?a=1']){
+    assert.equal(lib.endpoint(url,false),undefined);
+  }
+  const url='https://feedback.example.com/api/v1/feedback';
+  assert.equal(lib.endpoint(url,false),url);
+});

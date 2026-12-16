@@ -945,6 +945,37 @@ async fn session_conversation(
 }
 
 #[tauri::command]
+async fn feedback_turns(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<Vec<deepagent_app_core::feedback::LocalTurn>, String> {
+    let service = Arc::clone(&state.service);
+    run_blocking(move || {
+        let svc = service.lock().map_err(|e| e.to_string())?;
+        deepagent_app_core::feedback::turns(&svc, &session_id).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn feedback_preview(
+    state: State<'_, AppState>,
+    session_id: String,
+    run_ids: Vec<String>,
+) -> Result<String, String> {
+    let service = Arc::clone(&state.service);
+    let logs = state.runtime_logs.clone();
+    run_blocking(move || {
+        let db = service.lock().map_err(|e| e.to_string())?.shared_database();
+        deepagent_app_core::feedback::preview(
+            &db, &logs, &session_id, &run_ids, env!("CARGO_PKG_VERSION"),
+        )
+        .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 fn runtime_logs_recent(
     state: State<'_, AppState>,
     limit: Option<usize>,
@@ -9167,6 +9198,8 @@ pub fn run() {
             search_sessions,
             session_detail,
             session_conversation,
+            feedback_turns,
+            feedback_preview,
             runtime_logs_recent,
             runtime_logs_for_session,
             rename_session,

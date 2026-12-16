@@ -1,4 +1,4 @@
-import { Book, Clock, Database, Ellipsis, Gauge, Layers, Puzzle, Search, Server, Shapes, SquarePen, type LucideIcon } from "lucide-react";
+import { Book, Clock, Database, Ellipsis, Gauge, Layers, MessageSquarePlus, Puzzle, Search, Server, Shapes, SquarePen, type LucideIcon } from "lucide-react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faHouse } from "@fortawesome/free-solid-svg-icons";
 import { useTranslation } from "react-i18next";
@@ -37,6 +37,7 @@ interface Props {
   onOpenDatabase: () => void;
   onOpenOperations: () => void;
   onOpenCanvas: () => void;
+  onFeedback: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
   onPrepareSurface?: (id: string) => void;
@@ -117,6 +118,10 @@ export function AppNavigationRail(props: Props) {
       <SlidingPill style={indicatorStyle} motion={NAVIGATION_MOTION} className="left-0 right-0 bg-sidebar-highlight rounded-[10px]" />
     </div>
     <div className="app-navigation-bottom">
+      <HoverInfo content={t("feedback.title")} side="right">
+        <Button variant="ghost" size="icon" className="app-navigation-button" aria-label={t("feedback.title")}
+          data-feedback-open onClick={props.onFeedback}><MessageSquarePlus /></Button>
+      </HoverInfo>
       <SidebarSettingsMenu compact onOpenSettings={props.onOpenSettings} onLogout={props.onLogout} />
     </div>
   </nav></HoverInfoGroup>;
