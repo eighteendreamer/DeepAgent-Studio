@@ -16,6 +16,8 @@
       "parent": "上級目錄",
       "path": "路径",
       "favorite": "收藏目錄",
+      "unfavorite": "取消收藏",
+      "favorites": "已收藏的目錄",
       "sort": "排序",
       "name": "名称",
       "size": "大小",

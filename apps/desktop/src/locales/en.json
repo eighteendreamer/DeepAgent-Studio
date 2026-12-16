@@ -107,6 +107,8 @@
       "parent": "Parent directory",
       "path": "Path",
       "favorite": "Favorite directory",
+      "unfavorite": "Remove from favorites",
+      "favorites": "Favorite directories",
       "sort": "Sort",
       "name": "Name",
       "size": "Size",

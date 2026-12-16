@@ -107,6 +107,8 @@
       "parent": "上级目录",
       "path": "路径",
       "favorite": "收藏目录",
+      "unfavorite": "取消收藏",
+      "favorites": "已收藏的目录",
       "sort": "排序",
       "name": "名称",
       "size": "大小",

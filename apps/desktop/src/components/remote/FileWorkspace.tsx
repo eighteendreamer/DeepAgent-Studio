@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, ArrowUp, File, Folder, RefreshCw, Star, Terminal } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUp, ChevronDown, File, Folder, RefreshCw, Star, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { sshListConnections, terminalCwd, type SshConnection } from "../../api";
 import { filePanelList } from "../../fileWorkspaceApi";
@@ -8,6 +8,7 @@ import { observeRemoteTransfers } from "../../remoteTransferObserver";
 import { Button } from "../shadcn/button";
 import { Input } from "../shadcn/input";
 import { Checkbox } from "../shadcn/checkbox";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../shadcn/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from "../shadcn/context-menu";
 import { RemoteFileProperties } from "./RemoteFileProperties";
@@ -146,6 +147,7 @@ function FilePanel({ side, endpoint, destination, onSelection, onOpenTerminal, o
   const entries = orderedEntries(listing?.entries ?? [], search, sort);
   const selection = listing?.entries.filter(entry => selected.includes(entry.path)) ?? [];
   const terminalPath = busy ? undefined : listing?.path;
+  const isFavorite = !!listing && favorites.includes(listing.path);
   const act = (work: Promise<unknown>) => { void work.catch(error => setError(String(error))); };
   const step = (delta: number) => { const next = stepDirectory(history, delta); const path = next.paths[next.index]; if (path) void load(path, next); };
   const copyNames = () => act(writeClipboardText(selection.map(entry => entry.name).join("\n")));
@@ -163,9 +165,31 @@ function FilePanel({ side, endpoint, destination, onSelection, onOpenTerminal, o
       <Button variant="ghost" size="icon" aria-label={t("remote.files.parent")} disabled={busy || !listing?.parent} onClick={() => listing?.parent && void load(listing.parent)}><ArrowUp className="h-3.5 w-3.5" /></Button>
       <form className="min-w-0 flex-1" onSubmit={event => { event.preventDefault(); void load(address); }}><Input className="h-8" aria-label={t("remote.files.path")} value={address} onChange={event => setAddress(event.target.value)} /></form>
       <Button variant="ghost" size="icon" aria-label={t("remote.treeRefresh")} disabled={busy} onClick={() => void load(listing?.path ?? address, history)}><RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} /></Button>
-      <Button variant="ghost" size="icon" aria-label={t("remote.files.favorite")} disabled={!listing} onClick={() => listing && setFavorites(previous => previous.includes(listing.path) ? previous.filter(path => path !== listing.path) : [...previous, listing.path].slice(-50))}><Star className={`h-3.5 w-3.5 ${listing && favorites.includes(listing.path) ? "fill-current" : ""}`} /></Button>
+      <div className="flex shrink-0 items-center">
+        <Button variant="ghost" size="icon" className="w-7" aria-label={t("remote.files.favorite")} aria-pressed={isFavorite}
+          title={t(isFavorite ? "remote.files.unfavorite" : "remote.files.favorite")} disabled={!listing || busy}
+          onClick={() => listing && setFavorites(previous => previous.includes(listing.path) ? previous.filter(path => path !== listing.path) : [...previous, listing.path].slice(-50))}>
+          <Star className={`h-3.5 w-3.5 ${isFavorite ? "fill-current" : ""}`} />
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="w-5" aria-label={t("remote.files.favorites")} title={t("remote.files.favorites")} disabled={!favorites.length}>
+              <ChevronDown className="h-3.5 w-3.5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" motionTone="compact" className="max-w-[min(24rem,90vw)]">
+            <div className="max-h-[min(18rem,calc(var(--radix-dropdown-menu-content-available-height)-1rem))] overflow-y-auto overscroll-contain">
+              {favorites.map(path => (
+                <DropdownMenuItem key={path} className="gap-2" title={path} onSelect={() => void load(path)}>
+                  <Folder className="h-3.5 w-3.5 shrink-0" />
+                  <span dir="rtl" className="min-w-0 truncate text-left"><bdi dir="auto">{path}</bdi></span>
+                </DropdownMenuItem>
+              ))}
+            </div>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     </div>
-    {favorites.length > 0 && <div className="flex shrink-0 gap-1 overflow-x-auto px-2 pb-1">{favorites.map(path => <Button key={path} className="h-6 shrink-0 text-[11px]" variant="ghost" size="sm" onClick={() => void load(path)}>{path}</Button>)}</div>}
     <div className="flex flex-wrap items-center gap-1 border-b border-border-theme px-2 pb-2">
       <Input className="h-7 min-w-[90px] flex-1" value={search} onChange={event => setSearch(event.target.value)} aria-label={t("remote.searchFiles")} placeholder={t("remote.searchFiles")} />
       <Select value={sort} onValueChange={value => setSort(value as typeof sort)}><SelectTrigger className="h-7 w-24" aria-label={t("remote.files.sort")}><SelectValue /></SelectTrigger><SelectContent>{["name", "size", "modified"].map(value => <SelectItem key={value} value={value}>{t(`remote.files.${value}`)}</SelectItem>)}</SelectContent></Select>
