@@ -72,10 +72,17 @@ impl InputIngress {
         attachments: Vec<InputAttachment>,
     ) -> Result<InputEnvelope> {
         let raw_text = text.into();
-        let mut effective_text = raw_text.trim().to_string();
-        if effective_text.is_empty() {
+        let trimmed = raw_text.trim();
+        if trimmed.is_empty() {
             return Err(CoreError::invalid("prompt must not be empty"));
         }
+        // Preserve indentation and boundary newlines in prose and pasted code.
+        // Commands retain their existing dispatch and argument normalization.
+        let mut effective_text = if mode == InputMode::Prompt && !trimmed.starts_with('/') {
+            raw_text.clone()
+        } else {
+            trimmed.to_string()
+        };
 
         for attachment in &attachments {
             if let InputAttachment::Text { id, content } = attachment {
@@ -281,6 +288,17 @@ fn uuid_like_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preserves_prompt_whitespace_without_changing_command_dispatch() {
+        let text = "\n    first  line\n\n\n\tlast  \n";
+        let input = InputIngress::normalize(None, ".", text, InputMode::Prompt, vec![]).unwrap();
+        assert_eq!(input.effective_text, text);
+        assert!(InputIngress::normalize(None, ".", " \t\n", InputMode::Prompt, vec![]).is_err());
+        let command =
+            InputIngress::normalize(None, ".", " /help \n", InputMode::Prompt, vec![]).unwrap();
+        assert_eq!(command.effective_text, "/help");
+    }
 
     #[test]
     fn expands_text_references_and_routes_slash_commands() {

@@ -19,7 +19,7 @@ function deferred() {
 function appCallbacks() {
   const source = readFileSync(path.join(__dirname, "../src/App.tsx"), "utf8");
   const ast = ts.createSourceFile("App.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const helperNames = ["escapeXmlAttr", "buildSkillContext",
+  const helperNames = ["draftPositions", "escapeXmlAttr", "buildSkillContext",
     "normalizeSkillSelections", "buildSkillContexts", "buildMentionContexts",
     "buildPromptWithAttachments"];
   const helpers = new Map();
@@ -47,6 +47,17 @@ function appCallbacks() {
 }
 
 const callbacksCode = appCallbacks();
+test("user text keeps indentation, blank lines and adjacent mixed references on replay", () => {
+  const { stripUserContext } = loadTypeScript("../src/components/chat-timeline/chatMessageMapper.ts");
+  const text = "\n    first\n\n\n  second\t\n";
+  assert.equal(stripUserContext(text), text);
+  const context = '<skill-context id="a" offset="2">skill</skill-context>\n\n' +
+    '<context-items>\n<context-item kind="file" offset="1">file</context-item>\n</context-items>\n\n';
+  assert.equal(stripUserContext(context + text), "\n\uE001\uE000" + text.slice(1));
+  assert.equal(stripUserContext(context.replace('offset="2"', '') + text), text);
+  assert.equal(stripUserContext(context.replace('offset="2"', 'offset="900"') + text), text);
+  assert.equal(stripUserContext(text + "\n\n<attachments>file</attachments>"), text);
+});
 const { parsePetCommand } = loadTypeScript("../src/pet/command.ts");
 
 test("stream envelopes filter other runs without logging every incoming event", () => {

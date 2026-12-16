@@ -510,8 +510,19 @@ function escapeXmlAttr(value: string): string {
     .replace(/>/g, "&gt;");
 }
 
-function buildSkillContext(skill: ComposerSkillSelection): string {
-  return `<skill-context id="${escapeXmlAttr(skill.id)}" name="${escapeXmlAttr(skill.name)}">
+// Record offsets in the displayed UTF-16 draft, including the one-unit chips.
+// This also preserves the order of adjacent file and skill references.
+function draftPositions(display: string) {
+  const skills: number[] = [], mentions: number[] = [];
+  for (const match of display.matchAll(/[\uE000\uE001]/g)) {
+    (match[0] === "\uE000" ? skills : mentions).push(match.index);
+  }
+  return {skills, mentions};
+}
+
+function buildSkillContext(skill: ComposerSkillSelection, offset?: number): string {
+  const position = offset === undefined ? "" : ` offset="${offset}"`;
+  return `<skill-context id="${escapeXmlAttr(skill.id)}" name="${escapeXmlAttr(skill.name)}"${position}>
 Please use the ${skill.name} skill.
 </skill-context>`;
 }
@@ -523,19 +534,20 @@ function normalizeSkillSelections(
   return Array.isArray(selectedSkills) ? selectedSkills : [selectedSkills];
 }
 
-function buildSkillContexts(skills: ComposerSkillSelection[]): string {
-  return skills.map(buildSkillContext).join("\n\n");
+function buildSkillContexts(skills: ComposerSkillSelection[], offsets: number[]): string {
+  return skills.map((skill,i) => buildSkillContext(skill, offsets[i])).join("\n\n");
 }
 
-function buildMentionContexts(mentions: ComposerMention[]): string {
+function buildMentionContexts(mentions: ComposerMention[], offsets: number[]): string {
   const blocks = mentions.filter((mention) => mention.kind !== "plan_mode" && mention.kind !== "goal").map((mention, index) => {
+    const position = offsets[index] === undefined ? "" : ` offset="${offsets[index]}"`;
     if (mention.kind === "plugin") {
-      return `<context-item index="${index + 1}" kind="plugin" id="${escapeXmlAttr(mention.id)}" name="${escapeXmlAttr(mention.name)}">Use this plugin's available capabilities when relevant to the request.</context-item>`;
+      return `<context-item index="${index + 1}" kind="plugin" id="${escapeXmlAttr(mention.id)}" name="${escapeXmlAttr(mention.name)}"${position}>Use this plugin's available capabilities when relevant to the request.</context-item>`;
     }
     const kind = mention.kind === "folder" ? "folder" : "file";
     const relPath = mention.relPath || mention.name;
     const lines = [
-      `<context-item index="${index + 1}" kind="${kind}" path="${escapeXmlAttr(relPath)}" absolute_path="${escapeXmlAttr(mention.path)}">`,
+      `<context-item index="${index + 1}" kind="${kind}" path="${escapeXmlAttr(relPath)}" absolute_path="${escapeXmlAttr(mention.path)}"${position}>`,
       kind === "folder"
         ? "The user selected this folder as relevant context. Inspect it with file tools as needed; do not assume every file is already inlined."
         : "The user selected this file as relevant context. Read it with file tools if details are needed.",
@@ -548,8 +560,7 @@ function buildMentionContexts(mentions: ComposerMention[]): string {
 }
 
 function buildPromptWithAttachments(text: string, attachments: ComposerAttachment[] = []): string {
-  const trimmed = text.trim();
-  if (attachments.length === 0) return trimmed;
+  if (attachments.length === 0) return text;
   const blocks = attachments.map((attachment, index) => {
     const lines = [
       `<attachment index="${index + 1}" name="${attachment.name}" type="${attachment.mime}" kind="${attachment.kind}">`,
@@ -570,7 +581,7 @@ function buildPromptWithAttachments(text: string, attachments: ComposerAttachmen
     lines.push("</attachment>");
     return lines.join("\n");
   });
-  return [trimmed || "\u8bf7\u67e5\u770b\u9644\u4ef6\u5185\u5bb9\u3002", "", "<attachments>", blocks.join("\n\n"), "</attachments>"].join("\n");
+  return [text || "\u8bf7\u67e5\u770b\u9644\u4ef6\u5185\u5bb9\u3002", "", "<attachments>", blocks.join("\n\n"), "</attachments>"].join("\n");
 }
 
 export function App() {
@@ -1749,10 +1760,12 @@ export function App() {
         }
         setPetDraft(false);
       }
-      const skillContext = buildSkillContexts(normalizeSkillSelections(selectedSkills));
-      const mentionContext = buildMentionContexts(mentions);
+      const positions = draftPositions(displayText ?? "");
+      const skillContext = buildSkillContexts(normalizeSkillSelections(selectedSkills), positions.skills);
+      const mentionContext = buildMentionContexts(mentions, positions.mentions);
       const contextBlocks = [skillContext, mentionContext].filter((block) => block.trim().length > 0);
-      const promptText = petDescription !== null ? trimmedText : [...contextBlocks, trimmedText].filter((block) => block.trim().length > 0).join("\n\n");
+      const body = petDescription !== null ? trimmedText : text;
+      const promptText = petDescription !== null ? body : [...contextBlocks, body].filter(Boolean).join("\n\n");
       if (!promptText.trim() && attachments.length === 0) return;
       const projectSelection = projectSelectionRef.current;
       if (projectSelection && !(await projectSelection)) return;
@@ -1791,14 +1804,14 @@ export function App() {
           await submitFollowUp(continueId, {
             id: followUpId ?? globalThis.crypto.randomUUID(),
             prompt: queuedPrompt,
-            editor: { prefix: promptText.slice(0, promptText.length - trimmedText.length), text: trimmedText, suffix: queuedPrompt.slice(promptText.length) },
+            editor: { prefix: promptText.slice(0, promptText.length - body.length), text: body, suffix: queuedPrompt.slice(promptText.length) },
             behavior: followUpBehavior ?? useComposerPreferences.getState().preferences.follow_up_behavior,
             target_run_id: activeRunIdsRef.current.get(continueId),
             env_mode: effectiveEnvMode, connection_id: effectiveConnectionId,
             attachments: attachments.filter(item => item.kind === "image" && item.originalPath).map(item => ({ type: "image" as const, id: item.id, path: item.originalPath!, media_type: item.mime || null, sha256: item.sha256 ?? null })),
             initial_plan_mode: mentions.some(mention => mention.kind === "plan_mode"),
             goal_input: goal ? { type: "start", objective: goal.text } : undefined,
-            overrides: {}, display: { text: displayText ?? trimmedText, attachments: attachments.map(({ id, kind, name, mime, size, originalPath, sha256, status }) => ({ id, kind, name, mime, size, originalPath, sha256, status })) },
+            overrides: {}, display: { text: displayText ?? body, attachments: attachments.map(({ id, kind, name, mime, size, originalPath, sha256, status }) => ({ id, kind, name, mime, size, originalPath, sha256, status })) },
           });
           return true;
         } catch (error) { message.error(`提交跟进消息失败：${String(error)}`); return false; }
@@ -1930,7 +1943,7 @@ export function App() {
         promptText,
         attachments.filter((a) => a.kind !== "image"),
       );
-      const visibleUserContent = displayText ?? trimmedText;
+      const visibleUserContent = displayText ?? body;
       const displaySkills = normalizeSkillSelections(selectedSkills);
       const seeded: ChatMessage[] = [
         ...prior,

@@ -306,7 +306,7 @@ impl ChatService {
                 .editor
                 .as_mut()
                 .ok_or_else(|| CoreError::invalid("missing input text context"))?;
-            editor.text = prompt.trim().to_string();
+            editor.text = prompt.to_string();
             item.request.prompt = editor.prompt();
             item.request.display["text"] = serde_json::Value::String(editor.text.clone());
             if let Some(crate::goal_mode::GoalRunInput::Start { objective }) =

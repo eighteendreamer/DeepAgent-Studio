@@ -54,7 +54,7 @@ import {
   type PluginToolCard,
 } from "./plugins/pluginRegistry";
 import { usePluginAppCards } from "./plugins/usePluginAppCards";
-import { parseMentionContexts } from "./chat-timeline/chatMessageMapper";
+import { parseMentionContexts, stripUserMarkers } from "./chat-timeline/chatMessageMapper";
 import { RightSidebarWorkbench } from "./RightSidebarWorkbench";
 import { HistoryPageControl } from "./chat-timeline/HistoryPageControl";
 import { ChatTimeline, type SubagentSourceTarget } from "./chat-timeline/ChatTimeline";
@@ -1129,7 +1129,7 @@ export function ChatView({
   const handleResend = useCallback(
     (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => {
       if (busy) return;
-      onSend(text, [], skills, mentions);
+      onSend(stripUserMarkers(text), [], skills, mentions, text);
     },
     [busy, onSend],
   );
@@ -1140,8 +1140,8 @@ export function ChatView({
     mentions: ComposerMention[] = [],
     displayText?: string,
   ) => {
-    const text = value.trim();
-    if (!text && attachments.length === 0 && selectedSkills.length === 0 && mentions.length === 0) return;
+    const text = value;
+    if (!text.trim() && attachments.length === 0 && selectedSkills.length === 0 && mentions.length === 0) return;
     if (environmentLoading) {
       toast.warning(t("chatView.environmentLoading"));
       return;
@@ -1431,7 +1431,7 @@ export function ChatView({
               value={value}
               onChange={setValue}
               onSubmit={submit}
-              onFollowUp={inputRuntime.ready && onFollowUp ? (delivery, attachments, skills, mentions, text, requestId) => onFollowUp(text, attachments, skills, mentions, text, delivery, requestId) : undefined}
+              onFollowUp={inputRuntime.ready && onFollowUp ? (delivery, attachments, skills, mentions, text, requestId) => onFollowUp(stripUserMarkers(text), attachments, skills, mentions, text, delivery, requestId) : undefined}
               placeholder={t("chatView.requestFollowUp")}
               busy={busy}
               onStop={onStop}

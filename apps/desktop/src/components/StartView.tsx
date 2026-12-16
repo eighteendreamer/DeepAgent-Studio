@@ -303,7 +303,7 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
       message.error(t("chatView.selectSshConnection"));
       return;
     }
-    onSubmit(value.trim(), attachments, envMode, selectedConnectionId, selectedSkills, mentions, displayText);
+    onSubmit(value, attachments, envMode, selectedConnectionId, selectedSkills, mentions, displayText);
     if (petDraft) {
       setCreationDraft(t("desktopPet.creation.draft"));
       sessionStorage.removeItem(PET_DRAFT_KEY);

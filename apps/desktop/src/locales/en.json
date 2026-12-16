@@ -1788,6 +1788,16 @@
     "noProject": "No project"
   },
   "composer": {
+    "copyCode": "Copy code",
+    "codeCopied": "Code copied",
+    "showSource": "Edit source",
+    "editMessage": "Edit message",
+    "showPreview": "Preview Markdown",
+    "pasteLong": "Paste long text",
+    "asText": "Keep as text",
+    "asAttachment": "Attach as file",
+    "editCancel": "Cancel",
+    "resend": "Resend",
     "longTextSendHint": "Ctrl+Enter to send · Shift+Enter for a newline",
     "attachments": {
       "captureImage": "Capture screenshot",

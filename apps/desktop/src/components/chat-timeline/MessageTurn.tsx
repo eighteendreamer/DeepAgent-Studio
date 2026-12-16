@@ -70,7 +70,7 @@ function MessageTurnComponent({
 
   return (
     <div className="flex min-w-0 flex-col gap-4" data-process-turn={turnKey}>
-      {turn.user && (onResend ? <UserMessageBubble block={turn.user} busy={busy} onResend={onResend} /> : <UserMessageReadOnlyBubble block={turn.user} />)}
+      {turn.user && (onResend ? <UserMessageBubble block={turn.user} busy={busy} onResend={onResend} onOpenUrl={onOpenUrl} /> : <UserMessageReadOnlyBubble block={turn.user} />)}
       {(hasProcess || (processing && turn.activity?.progress)) && (
         <div className="flex min-w-0 flex-col gap-1 pb-1">
           <WorkMetaRow

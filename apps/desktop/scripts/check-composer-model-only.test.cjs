@@ -29,6 +29,7 @@ function mount(controls, preferencesReady = true, overrides = {}, apiOverrides =
     if (id === "../api") return new Proxy({ SETTINGS_CHANGED_EVENT: "settings", PLUGINS_CHANGED_EVENT: "plugins", ...apiOverrides }, {
       get: (obj, key) => obj[key] ?? (async () => { calls.push(key); return []; }),
     });
+    if (id === "./UserMarkdown") return { hasUserMarkdown: () => false };
     if (id === "../hooks/useComposerModelSettings") return { useComposerModelSettings: () => ({
       modelOptions: [model], activeModelOptions: [model], selectedModel: "deepseek", selectedThinking: "high",
       switching: false, chooseModel() {}, chooseThinking() {},

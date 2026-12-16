@@ -24,6 +24,7 @@ test('a rejected queue write keeps the draft and attachments; retry retains its 
     message: { error() {}, warning() {} }, t: value => value, pendingDraftValueRef: { current: 'hello' },
     setSubmittingFollowUp() {}, setDraftMode() {}, setCursorPos() {}, setSelectionRange() {},
     setAttachments: update => clears.push(update([attachment])), setSelectedSkills() {}, setSelectedMentions() {},
+    setPreview: () => {}, inlineEdit: undefined, remote: false,
     onChange: value => clears.push(value), setDraftValue: value => clears.push(value),
     crypto: { randomUUID: () => `request-${++sequence}` },
     onFollowUp: async (...args) => { ids.push(args.at(-1)); if (rejected) return new Promise((resolve, reject) => { complete = () => reject(Error('disk full')); }); return true; },

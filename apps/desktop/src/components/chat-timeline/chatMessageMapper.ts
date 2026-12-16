@@ -36,12 +36,29 @@ function unescapeXmlText(value: string): string {
     .replace(/&amp;/g, "&");
 }
 
+function restoreDraft(text: string, positions: {offset: number; marker: string}[]) {
+  if (!positions.length) return text;
+  let cursor = 0, result = "";
+  for (const [index, {offset, marker}] of positions.sort((a,b) => a.offset - b.offset).entries()) {
+    const end = offset - index;
+    if (!Number.isSafeInteger(end) || end < cursor || end > text.length) return text;
+    result += text.slice(cursor, end) + marker;
+    cursor = end;
+  }
+  return result + text.slice(cursor);
+}
+
 export function stripUserContext(content: string): string {
-  return content
-    .replace(/\n*<skill-context\b[^>]*>[\s\S]*?<\/skill-context>\s*/g, "")
-    .replace(/\n*<attachments>[\s\S]*?<\/attachments>\s*/g, "")
-    .replace(/\n*<context-items>[\s\S]*?<\/context-items>\s*/g, "")
-    .trim();
+  const positions: {offset: number; marker: string}[] = [];
+  // Consume exactly the separators added by the composer, never user whitespace.
+  const text = content.replace(/^(?:<skill-context\b[^>]*>[\s\S]*?<\/skill-context>(?:\n\n|$))*(?:<context-items>[\s\S]*?<\/context-items>(?:\n\n|$))?/, prefix => {
+    for (const match of prefix.matchAll(/<(skill-context|context-item)\s([^>]*)>/g)) {
+      const attrs = parseAttachmentAttrs(match[2]);
+      positions.push({offset: Number(attrs.offset), marker: match[1] === "skill-context" ? USER_SKILL_MARKER : USER_MENTION_MARKER});
+    }
+    return "";
+  }).replace(/(?:^|\n\n)<attachments>[\s\S]*?<\/attachments>$/, "");
+  return restoreDraft(text, positions);
 }
 
 export function stripUserMarkers(content: string): string {

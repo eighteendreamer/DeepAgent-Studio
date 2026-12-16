@@ -1787,6 +1787,16 @@
     "noProject": "不使用项目"
   },
   "composer": {
+    "copyCode": "复制代码",
+    "codeCopied": "已复制代码",
+    "showSource": "编辑源码",
+    "editMessage": "编辑消息",
+    "showPreview": "预览 Markdown",
+    "pasteLong": "粘贴长文本",
+    "asText": "保留正文",
+    "asAttachment": "转为附件",
+    "editCancel": "取消",
+    "resend": "重新发送",
     "longTextSendHint": "Ctrl＋Enter 发送 · Shift＋Enter 换行",
     "attachments": {
       "captureImage": "截取图像",

@@ -1,4 +1,7 @@
 import { HoverInfo } from "./ui/HoverInfo";
+import { CodeXml, Eye } from "lucide-react";
+import { UserInlineContent, hasUserMarkdown } from "./UserMarkdown";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "./shadcn/dialog";
 import { GoalTarget } from "./GoalTarget";
 import { useState, useRef, useEffect, useCallback, useLayoutEffect, useMemo, useId } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -187,6 +190,13 @@ interface Props {
   submissionScope?: string | null;
   /** Remote conversations share permission presets without enabling local tools. */
   controls?: "full" | "model-only" | "remote";
+  inlineEdit?: {
+    draft: string;
+    skills: ComposerSkillSelection[];
+    mentions: ComposerMention[];
+    textarea: React.RefObject<HTMLTextAreaElement | null>;
+    cancel: () => void;
+  };
   value: string;
   onChange: (v: string) => void;
   onSubmit: (
@@ -224,6 +234,7 @@ interface Props {
 }
 
 export function Composer({
+  inlineEdit,
   queueEdit,
   submissionScope,
   controls = "full",
@@ -268,7 +279,8 @@ export function Composer({
   const lastOverlayCloseSignal = useRef(overlayCloseSignal);
   const lastReportedOverlayOpen = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const ownTextarea = useRef<HTMLTextAreaElement>(null);
+  const textareaRef = inlineEdit?.textarea ?? ownTextarea;
   const mirrorRef = useRef<HTMLDivElement>(null);
   const slashChipRef = useRef<HTMLSpanElement>(null);
   const previousSlashPrefix = useRef("");
@@ -284,14 +296,25 @@ export function Composer({
   const [suggestionNavigation, setSuggestionNavigation] = useState(0);
   const [atSections, setAtSections] = useState<AtSection[]>([]);
   const [atSelected, setAtSelected] = useState(0);
-  const [selectedSkills, setSelectedSkills] = useState<ComposerSkillSelection[]>([]);
-  const [selectedMentions, setSelectedMentions] = useState<InlineMention[]>([]);
-  const [draftMode, setDraftMode] = useState<"goal" | "plan" | null>(null);
+  const [selectedSkills, setSelectedSkills] = useState<ComposerSkillSelection[]>(inlineEdit?.skills ?? []);
+  const [selectedMentions, setSelectedMentions] = useState<InlineMention[]>(() =>
+    inlineEdit?.mentions.filter((m): m is InlineMention => m.kind !== "goal" && m.kind !== "plan_mode") ?? []);
+  const [draftMode, setDraftMode] = useState<"goal" | "plan" | null>(() =>
+    inlineEdit?.mentions.some(m => m.kind === "goal") ? "goal" :
+    inlineEdit?.mentions.some(m => m.kind === "plan_mode") ? "plan" : null);
   const mode = planMode === true ? "plan" : draftMode === "plan" && goalModeActive ? null : draftMode;
   const canChooseGoal = mode !== "plan" && planMode !== null;
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
-  const [draftValue, setDraftValue] = useState(value);
-  const [cursorPos, setCursorPos] = useState(value.length);
+  const [draftValue, setDraftValue] = useState(inlineEdit?.draft ?? value);
+  const [preview, setPreview] = useState(false);
+  const [longPaste, setLongPaste] = useState<{text:string; start:number; end:number}>();
+  const canPreview = fullControls && !queueEdit && hasUserMarkdown(draftValue);
+  const showingPreview = preview && canPreview;
+  const editSource = () => {
+    setPreview(false);
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  };
+  const [cursorPos, setCursorPos] = useState(draftValue.length);
   const [selectionRange, setSelectionRange] = useState<SelectionRange | null>(null);
   const [editorFocused, setEditorFocused] = useState(false);
   const pendingDraftValueRef = useRef(value);
@@ -341,6 +364,8 @@ export function Composer({
       return;
     }
     setDraftValue(value);
+    setPreview(false);
+    setLongPaste(undefined);
     setCursorPos(value.length);
     setSelectionRange(null);
     setSlashResults([]);
@@ -873,7 +898,7 @@ export function Composer({
   ) => {
     const prefix = draftValue.slice(0, rawStart);
     const suffix = draftValue.slice(rawEnd);
-    const spacer = suffix && !/^\s/.test(suffix) ? " " : " ";
+    const spacer = /^\s/.test(suffix) ? "" : " ";
     const nextValue = `${prefix}${MENTION_MARKER}${spacer}${suffix}`;
     const insertAt = countMentionMarkers(prefix);
     setSelectedMentions((prev) => {
@@ -1025,7 +1050,7 @@ export function Composer({
     } else {
       const surface = composerRef.current?.querySelector<HTMLElement>("[data-message-composer-surface]");
       // Only the main transcript binds a send animation to a destination row.
-      if (!remote && textareaRef.current && mirrorRef.current && surface) {
+      if (!inlineEdit && !remote && textareaRef.current && mirrorRef.current && surface) {
         messageSendMotion?.prepare(textareaRef.current, mirrorRef.current, surface, draftValue);
       }
       onSubmit(readyAttachments, selectedSkills, mentions, draftValue);
@@ -1035,6 +1060,7 @@ export function Composer({
     if (selectedSkills.length > 0) setSelectedSkills(previous => previous.filter(item => !selectedSkills.includes(item)));
     if (selectedMentions.length > 0) setSelectedMentions(previous => previous.filter(item => !selectedMentions.includes(item)));
     setDraftValue("");
+    setPreview(false);
     setCursorPos(0);
     setSelectionRange(null);
     pendingDraftValueRef.current = "";
@@ -1250,14 +1276,16 @@ export function Composer({
     const files = clipboardFiles.length ? clipboardFiles : Array.from(event.clipboardData.items)
       .filter(item => item.kind === "file").flatMap(item => { const file = item.getAsFile(); return file ? [file] : []; });
     const acceptedFiles = fullControls ? files : files.filter(file => file.type.startsWith("image/"));
-    if (acceptedFiles.length > 0) {
+    if (!inlineEdit && acceptedFiles.length > 0) {
       event.preventDefault();
       void addFiles(acceptedFiles, "paste");
       return;
     }
-    if (fullControls && text.length > LONG_TEXT_ATTACHMENT_THRESHOLD) {
+    if (fullControls && !inlineEdit && text.length > LONG_TEXT_ATTACHMENT_THRESHOLD) {
       event.preventDefault();
-      void addTextAttachment(text, "paste");
+      setLongPaste({text, start:event.currentTarget.selectionStart, end:event.currentTarget.selectionEnd});
+    } else if (fullControls) {
+      setPreview(hasUserMarkdown(text));
     }
   };
 
@@ -1299,6 +1327,7 @@ export function Composer({
   }, [syncCursorFromTextarea]);
 
   const handleEditorChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
+    if (showingPreview) setPreview(false);
     const textarea = event.currentTarget;
     const { inputType } = event.nativeEvent as InputEvent;
     const isHistoryEdit = inputType === "historyUndo" || inputType === "historyRedo";
@@ -1599,6 +1628,11 @@ export function Composer({
       setDraftMode(null);
       return;
     }
+    if (inlineEdit) {
+      if (e.key === "Escape") { e.preventDefault(); inlineEdit.cancel(); }
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void submitWithAttachments(); }
+      return;
+    }
     const action = composerEnterAction({
       key: e.key, text: draftText, protection: composerPreferences.preferences.long_text_protection,
       behavior: composerPreferences.preferences.follow_up_behavior, busy, composing: e.nativeEvent.isComposing,
@@ -1614,13 +1648,13 @@ export function Composer({
     <div ref={composerRef} className="composer-frame group/composer relative w-full min-w-0" data-remote-composer={remote || undefined}>
       <InputSurface
         data-message-composer-surface
-        className={remote
+        className={inlineEdit ? "flex flex-col rounded-none bg-transparent shadow-none focus-within:shadow-none" : remote
           ? "flex flex-col overflow-visible rounded-md border border-black bg-transparent shadow-none focus-within:shadow-none"
           : "flex flex-col overflow-visible rounded-[24px] shadow-[0_8px_24px_rgba(31,38,48,0.09)] focus-within:shadow-[0_10px_30px_rgba(31,38,48,0.13)]"}
         onDragOver={(event) => event.preventDefault()}
-        onDrop={queueEdit ? (event) => event.preventDefault() : fullControls ? onDrop : undefined}
+        onDrop={queueEdit || inlineEdit ? (event) => event.preventDefault() : fullControls ? onDrop : undefined}
       >
-        <div className={cn("relative flex w-full flex-col", remote ? "p-2" : "p-3.5 pb-2.5")}>
+        <div className={cn("relative flex w-full flex-col", inlineEdit ? "" : remote ? "p-2" : "p-3.5 pb-2.5")}>
       {remote && <>
         <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden"
           onChange={event => {
@@ -1710,12 +1744,41 @@ export function Composer({
         {queueEdit.attachmentNames.map((name, index) => <span key={index} className="max-w-full rounded-md bg-hover-bg px-2 py-1 [overflow-wrap:anywhere]">{name}</span>)}
       </div>}
 
-      <div className="relative w-full">
+      {longPaste && <Dialog open onOpenChange={open => { if (!open) setLongPaste(undefined); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader><DialogTitle>{t("composer.pasteLong")}</DialogTitle></DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={()=>setLongPaste(undefined)}>{t("composer.editCancel")}</Button>
+            <Button variant="secondary" disabled={attachments.length >= MAX_COMPOSER_ATTACHMENTS}
+              onClick={()=>{ void addTextAttachment(longPaste.text, "paste"); setLongPaste(undefined); }}>{t("composer.asAttachment")}</Button>
+            <Button onClick={()=>{
+              const field = textareaRef.current;
+              if (!field) return;
+              field.setRangeText(longPaste.text, longPaste.start, longPaste.end, "end");
+              field.dispatchEvent(new InputEvent("input", {bubbles:true, inputType:"insertFromPaste"}));
+              setLongPaste(undefined);
+              setPreview(hasUserMarkdown(longPaste.text));
+              requestAnimationFrame(()=>field.focus());
+            }}>{t("composer.asText")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>}
+      {canPreview && <button type="button" className="absolute right-3 top-2 z-20 rounded-md p-1 text-text-secondary hover:bg-hover-bg"
+        title={t(showingPreview ? "composer.showSource" : "composer.showPreview")}
+        onClick={()=>showingPreview ? editSource() : setPreview(true)}>
+        {showingPreview ? <CodeXml size={16}/> : <Eye size={16}/>}
+      </button>}
+      {showingPreview && <div data-user-preview className="custom-scrollbar min-h-12 overflow-auto whitespace-pre-wrap pr-8 text-sm"
+        style={{maxHeight:textareaMaxHeight}}
+        onClick={e => { if (!(e.target as Element).closest("a,button") && !window.getSelection()?.toString()) editSource(); }}>
+        <UserInlineContent content={draftValue} skills={selectedSkills} mentions={selectedMentions}/>
+      </div>}
+      <div className={cn("relative w-full", canPreview && "pr-8", showingPreview && "absolute! h-px overflow-hidden opacity-0 pointer-events-none")}>
         <div
           ref={mirrorRef}
           data-message-composer-content
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 overflow-hidden custom-scrollbar whitespace-pre-wrap break-words bg-transparent text-sm leading-6 text-text-base"
+          className={cn("pointer-events-none absolute inset-x-0 top-0 overflow-hidden custom-scrollbar whitespace-pre-wrap break-words bg-transparent text-sm leading-6 text-text-base",canPreview && "mr-8")}
           style={{
             minHeight: `${COMPOSER_TEXTAREA_MIN_HEIGHT}px`,
             maxHeight: `${textareaMaxHeight}px`,
@@ -1728,7 +1791,7 @@ export function Composer({
           ref={textareaRef}
           data-queue-edit={queueEdit ? "true" : undefined}
           readOnly={submittingFollowUp || queueEdit?.pending}
-          aria-label={committedSlash ? `${editorPlaceholder} (${committedSlash.prefix.trimEnd()})` : editorPlaceholder}
+          aria-label={inlineEdit ? t("composer.editMessage") : committedSlash ? `${editorPlaceholder} (${committedSlash.prefix.trimEnd()})` : editorPlaceholder}
           aria-autocomplete="list"
           aria-controls={atOpen ? `${suggestId}-at` : slashOpen ? `${suggestId}-slash` : undefined}
           aria-activedescendant={atOpen ? `${suggestId}-at-option-${atSelected}` : slashOpen ? `${suggestId}-slash-option-${slashSelected}` : undefined}
@@ -1769,7 +1832,10 @@ export function Composer({
 
       {composerPreferences.ready && isProtectedLongPrompt(queueEdit ? queueEdit.text : draftText, composerPreferences.preferences.long_text_protection) &&
         <div role="status" className="mt-1 text-xs text-text-secondary">{t("composer.longTextSendHint")}</div>}
-      <div className="composer-toolbar mt-2.5 flex h-8 items-center gap-3">
+      {inlineEdit ? <div className="mt-3 flex items-center justify-end gap-2">
+        <Button data-edit-action type="button" variant="ghost" size="sm" onClick={inlineEdit.cancel}>{t("composer.editCancel")}</Button>
+        <Button data-edit-action type="button" size="sm" disabled={!hasComposerContent || busy} onClick={() => void submitWithAttachments()}>{t("composer.resend")}</Button>
+      </div> : <div className="composer-toolbar mt-2.5 flex h-8 items-center gap-3">
         <div className="composer-primary-tools flex min-w-0 flex-1 items-center gap-1.5 overflow-visible">
           {queueEdit && <>
             <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-text-base"><Pencil className="size-3.5" />编辑第 {queueEdit.position} 条</span>
@@ -2004,7 +2070,7 @@ export function Composer({
               : <FontAwesomeIcon icon={showStop ? ["fas", "stop"] : ["fas", "arrow-up"]} className="text-[11px]" />}
           </button></HoverInfo>
         </div>
-      </div>
+      </div>}
         </div>
       </InputSurface>
 

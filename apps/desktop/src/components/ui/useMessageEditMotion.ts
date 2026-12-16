@@ -38,8 +38,10 @@ export function useMessageEditMotion(open: boolean, draft: string) {
       // editor here would force additional layouts on every new message.
       if (!open) return { closed, width, height: 0, flow: 0 };
       editor.style.width = `${width}px`;
-      textarea.style.height = "auto";
-      textarea.style.height = `${Math.min(144, Math.max(48, Math.ceil(textarea.scrollHeight)))}px`;
+      if (!textarea.classList?.contains("composer-textarea")) {
+        textarea.style.height = "auto";
+        textarea.style.height = `${Math.min(144, Math.max(48, Math.ceil(textarea.scrollHeight)))}px`;
+      }
       const height = editor.offsetHeight;
       return { closed, width, height, flow: height + 8 };
     };
@@ -121,11 +123,13 @@ export function useMessageEditMotion(open: boolean, draft: string) {
     // Text expansion changes the resting face without changing the slot width.
     const observer = new ResizeObserver(() => {
       if (slot.clientWidth !== lastWidth) { lastWidth = slot.clientWidth; resize(); }
+      else if (open && editor.offsetHeight !== size.height) resize();
       else if (!open && shell.dataset.editAnimating !== "true"
         && (compact.offsetWidth !== size.closed.width || compact.offsetHeight !== size.closed.height)) resize();
     });
     observer.observe(slot);
     observer.observe(compact);
+    if (open) observer.observe(editor);
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const onMotionChange = () => play(true);
     media.addEventListener("change", onMotionChange);

@@ -295,6 +295,14 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
 }
 
 .markdown-body { min-width: 0; overflow-wrap: anywhere; }
+.user-markdown :where(h1,h2,h3,h4,h5,h6) {font-weight:600;line-height:1.45}
+.user-markdown h1 {font-size:1.22em}
+.user-markdown h2 {font-size:1.12em}
+.user-markdown ul {list-style:disc;padding-inline-start:1.4em}
+.user-markdown ol {list-style:decimal;padding-inline-start:1.4em}
+.user-markdown blockquote {border-inline-start:3px solid var(--theme-border);padding-inline-start:.75em}
+.user-markdown :where(td,th) {border:1px solid var(--theme-border);padding:.15em .5em}
+.user-markdown :where(p,li,h1,h2,h3,h4,h5,h6) {white-space:pre-wrap}
 .markdown-body :where(pre, table) { overflow-wrap: normal; }
 
 .plugins-view { container: plugins / inline-size; }

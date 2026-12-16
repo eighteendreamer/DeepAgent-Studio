@@ -791,9 +791,9 @@ impl AppService {
             match &ev.payload {
                 EventPayload::MessageAppended { message } => match message.role {
                     Role::User => {
-                        let text = message.content.trim().to_string();
+                        let text = message.content.clone();
                         let attachments = conversation_attachments(message, session_id);
-                        if text.is_empty() && attachments.is_empty() {
+                        if text.trim().is_empty() && attachments.is_empty() {
                             continue;
                         }
                         // A new user turn ends the previous assistant turn's
