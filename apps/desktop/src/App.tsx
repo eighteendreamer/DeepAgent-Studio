@@ -641,7 +641,7 @@ export function App() {
   const [visitedViews, setVisitedViews] = useState<View[]>([]);
   const [automationSlot, setAutomationSlot] = useState<HTMLDivElement | null>(null);
   const [recentTasks, setRecentTasks] = useState<{ id: string; title: string }[]>([]);
-  const [taskRequest, setTaskRequest] = useState<{ id: string } | null>(null);
+  const [taskRequest, setTaskRequest] = useState<{ id: string; run?: import("./api").ScheduledRun } | null>(null);
   const taskChats = useRef(new Map<string, string>());
   const [selectedRun, setSelectedRun] = useState<{task:string;session:string} | null>(null);
   const taskId = view === "automation" ? taskRequest?.id : undefined;
@@ -1453,9 +1453,24 @@ export function App() {
       if (id) { setTaskRequest({ id }); onOpenAutomation(); }
     };
     window.addEventListener("hashchange", openLinkedTask);
+    let stale = false;
+    let sequence = 0;
+    const stop = "__TAURI_INTERNALS__" in window && import("@tauri-apps/api/event").then(({listen}) =>
+      listen<[string,string]>("deepagent:open-scheduled-run", async ({payload:[id,runId]})=>{
+        const request = ++sequence;
+        try {
+          const run = await (await import("./api")).getScheduledRun(id,runId);
+          if (!stale && request===sequence) {
+            setTaskRequest({id,run});
+            onOpenAutomation();
+          }
+        } catch { if (!stale && request===sequence) { setTaskRequest({id}); onOpenAutomation(); } }
+      }));
     window.addEventListener(OPEN_AUTOMATION_EVENT, onOpenAutomation);
     return () => {
       window.removeEventListener("hashchange", openLinkedTask);
+      stale = true;
+      if (stop) void stop.then(unlisten=>unlisten()).catch(()=>{});
       window.removeEventListener(OPEN_AUTOMATION_EVENT, onOpenAutomation);
     };
   }, [navigateTo]);
@@ -3348,6 +3363,7 @@ export function App() {
               <div key="automation" data-surface="automation" hidden={view !== "automation"} className={view === "automation" ? "view-frame" : "hidden"}>
                 <AutomationView sidebar={automationSlot} active={view === "automation"} projects={projects}
                   selectedId={taskRequest?.id ?? ""}
+                  requestedRun={taskRequest?.run}
                   onSelect={id => { setTaskRequest(id ? { id } : null); closeCompactSidebar(); }}
                   copyActions={taskChatReady && chatSessionId ? {
                     ...sessionMenuOptions(chatSessionId), onCopy: () => onCopySession(chatSessionId),

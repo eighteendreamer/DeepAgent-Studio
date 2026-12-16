@@ -9,8 +9,6 @@ export type Task = ScheduledTask & {
   preview: boolean;
   title: string;
   paused?: boolean;
-  archived?: boolean;
-  pinned?: boolean;
   draft: string;
 };
 
@@ -58,9 +56,10 @@ export function runLabel(task: Pick<Task,"lastRun">) {
 }
 
 export function subtitle(task: Task) {
+  if (task.archived) return "已归档";
   if (task.exhausted) return "计划已结束";
   const { frequency } = describe(task);
-  if (task.archived || task.paused) return (task.archived ? "已归档" : "已暂停") + " · " + frequency;
+  if (task.paused) return "已暂停 · " + frequency;
   if (!task.nextRunAt) return describe(task).schedule;
   const date = new Date(task.nextRunAt);
   const today = new Date(), tomorrow = new Date();

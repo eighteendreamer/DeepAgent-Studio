@@ -37,7 +37,7 @@ fn now_ms() -> i64 {
 }
 
 impl CronService {
-    pub fn output_files(&self, id: &str, run_id: &str) -> Result<Vec<String>> {
+    pub fn run_view(&self, id: &str, run_id: &str) -> Result<ScheduledRunView> {
         let db = self.chat.database();
         let store = RunStore::new(&db);
         if !store
@@ -46,9 +46,51 @@ impl CronService {
         {
             return Err(CoreError::invalid("找不到该任务的执行记录"));
         }
-        let run = store
+        store
             .get(run_id)?
-            .ok_or_else(|| CoreError::invalid("执行记录已移除"))?;
+            .map(Into::into)
+            .ok_or_else(|| CoreError::invalid("执行记录已移除"))
+    }
+
+    pub fn delete_versioned(&self, id: &str, revision: u64) -> Result<usize> {
+        let count = self.scheduler.store().remove_versioned(id, revision)?;
+        (self.changed)();
+        Ok(count)
+    }
+
+    pub fn fork_task(&self, id: &str, revision: u64) -> Result<ScheduledTaskView> {
+        let task = self.scheduler.store().fork(id, revision, now_ms())?;
+        (self.changed)();
+        Ok(ScheduledTaskView::from_task(&task))
+    }
+
+    pub fn set_archived(
+        &self,
+        id: &str,
+        revision: u64,
+        archived: bool,
+    ) -> Result<ScheduledTaskView> {
+        let task = self.scheduler.store().edit(id, revision, |task| {
+            let settings = task.automation.as_mut().unwrap();
+            settings.archived = archived;
+            settings.paused = true;
+            Ok(())
+        })?;
+        (self.changed)();
+        Ok(ScheduledTaskView::from_task(&task))
+    }
+
+    pub fn set_pinned(&self, id: &str, revision: u64, pinned: bool) -> Result<ScheduledTaskView> {
+        let task = self.scheduler.store().edit(id, revision, |task| {
+            task.automation.as_mut().unwrap().pinned = pinned;
+            Ok(())
+        })?;
+        (self.changed)();
+        Ok(ScheduledTaskView::from_task(&task))
+    }
+
+    pub fn output_files(&self, id: &str, run_id: &str) -> Result<Vec<String>> {
+        let run = self.run_view(id, run_id)?;
         self.chat.scheduled_files(&run.session_id, run_id)
     }
 
@@ -104,7 +146,7 @@ impl CronService {
         if prompt.trim().is_empty() {
             return Err(CoreError::invalid("请输入任务说明"));
         }
-        self.scheduler.store().insert(
+        let task = self.scheduler.store().insert(
             cron,
             prompt,
             recurring,
@@ -114,7 +156,9 @@ impl CronService {
                 execution,
                 ..Default::default()
             }),
-        )
+        )?;
+        (self.changed)();
+        Ok(task)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -147,12 +191,16 @@ impl CronService {
             task.recurring = recurring.then_some(true);
             Ok(())
         })?;
+        (self.changed)();
         Ok(ScheduledTaskView::from_task(&task))
     }
 
     pub fn set_enabled(&self, id: &str, revision: u64, enabled: bool) -> Result<ScheduledTaskView> {
         let task = self.scheduler.store().edit(id, revision, |task| {
             let settings = task.automation.as_mut().unwrap();
+            if settings.archived {
+                return Err(CoreError::invalid("请先取消归档"));
+            }
             if settings.exhausted {
                 return Err(CoreError::invalid("单次计划已结束"));
             }
@@ -162,6 +210,7 @@ impl CronService {
             settings.paused = !enabled;
             Ok(())
         })?;
+        (self.changed)();
         Ok(ScheduledTaskView::from_task(&task))
     }
 
@@ -177,6 +226,9 @@ impl CronService {
                     return Err(CoreError::invalid("请求 ID 冲突"));
                 }
             } else {
+                if task.automation.as_ref().is_some_and(|s| s.archived) {
+                    return Err(CoreError::invalid("请先取消归档"));
+                }
                 let owner = self.owner.lock().unwrap_or_else(|p| p.into_inner());
                 let owned = owner
                     .upgrade()

@@ -63,6 +63,10 @@ pub struct ScheduledTask {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AutomationSettings {
+    #[serde(default)]
+    pub archived: bool,
+    #[serde(default)]
+    pub pinned: bool,
     pub revision: u64,
     pub title: Option<String>,
     pub paused: bool,
@@ -108,6 +112,7 @@ pub enum AutomationOutput {
 pub enum AutomationNotification {
     #[default]
     Important,
+    Failures,
     Always,
     Never,
 }
@@ -271,18 +276,62 @@ impl ScheduledTaskStore {
         action(task)
     }
 
+    fn with_revision<T>(
+        &self,
+        id: &str,
+        revision: u64,
+        action: impl FnOnce(&ScheduledTask) -> Result<T>,
+    ) -> Result<T> {
+        self.with_task(id, |task| {
+            if task.automation.as_ref().map_or(0, |a| a.revision) != revision {
+                return Err(CoreError::invalid("任务已更新，请刷新后重试"));
+            }
+            action(task)
+        })
+    }
+
+    pub fn remove_versioned(&self, id: &str, revision: u64) -> Result<usize> {
+        self.with_revision(id, revision, |_| self.remove_locked(&[id.to_owned()]))
+    }
+
+    pub fn fork(&self, id: &str, revision: u64, now_ms: i64) -> Result<ScheduledTask> {
+        self.with_revision(id, revision, |task| {
+            let old = task.automation.clone().unwrap_or_default();
+            let title = old.title.unwrap_or_else(|| {
+                task.prompt
+                    .trim()
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(48)
+                    .collect()
+            });
+            self.insert_locked(
+                task.cron.clone(),
+                task.prompt.clone(),
+                task.is_recurring(),
+                now_ms,
+                Some(AutomationSettings {
+                    title: Some(format!("{title} · 分叉")),
+                    revision: 1,
+                    paused: true,
+                    execution: old.execution,
+                    ..Default::default()
+                }),
+            )
+        })
+    }
+
     pub fn edit(
         &self,
         id: &str,
         revision: u64,
         update: impl FnOnce(&mut ScheduledTask) -> Result<()>,
     ) -> Result<ScheduledTask> {
-        self.with_task(id, |old| {
+        self.with_revision(id, revision, |old| {
             let mut next = old.clone();
             let settings = next.automation.get_or_insert_with(Default::default);
-            if settings.revision != revision {
-                return Err(CoreError::invalid("任务已更新，请刷新后重试"));
-            }
             settings.revision += 1;
             update(&mut next)?;
             if next.id != old.id || next.prompt.trim().is_empty() {
@@ -379,6 +428,17 @@ impl ScheduledTaskStore {
         automation: Option<AutomationSettings>,
     ) -> Result<ScheduledTask> {
         let _guard = self.lock_edit()?;
+        self.insert_locked(cron, prompt, recurring, now_ms, automation)
+    }
+
+    fn insert_locked(
+        &self,
+        cron: String,
+        prompt: String,
+        recurring: bool,
+        now_ms: i64,
+        automation: Option<AutomationSettings>,
+    ) -> Result<ScheduledTask> {
         let task = ScheduledTask {
             id: if automation.is_some() {
                 Uuid::new_v4().to_string()

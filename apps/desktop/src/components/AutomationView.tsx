@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Archive, CalendarCheck, Check, CirclePause, CirclePlay, Clock, Copy, Ellipsis, FolderInput,
   GitFork, Link, ListFilter, Pencil, Pin, Plus, RefreshCw, RotateCw, Search, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { cancelRun, runScheduledTaskNow, setScheduledTaskEnabled, updateScheduledTask } from "../api";
+import { cancelRun, manageScheduledTask, runScheduledTaskNow, setScheduledTaskEnabled, updateScheduledTask } from "../api";
 import { runLabel } from "./automation/task";
 import type { ScheduledRun } from "../api";
 import { automationLink, createAutomationViaChat, createScheduledTask, deleteScheduledTask, getInvoke, listScheduledTasks, openAutomationWindow } from "../api";
@@ -32,6 +32,7 @@ export interface AutomationProps {
   sidebar: HTMLElement | null;
   projects: Project[];
   selectedId: string;
+  requestedRun?: ScheduledRun;
   copyActions?: Parameters<typeof sessionCopyItems>[0];
   messages: ChatMessage[];
   chatReady: boolean;
@@ -46,7 +47,7 @@ const group = (task: Task) => task.archived ? 3 : task.exhausted ? 4 : task.paus
 const desktop = !!getInvoke();
 const newId = () => "preview-" + crypto.randomUUID();
 
-export function AutomationView({ active, sidebar, projects, selectedId: id, onRecent, onSelect, copyActions, chatReady, showRun, renderChat, messages }: AutomationProps) {
+export function AutomationView({ active, sidebar, projects, selectedId: id, requestedRun, onRecent, onSelect, copyActions, chatReady, showRun, renderChat, messages }: AutomationProps) {
   const { t } = useTranslation();
   const [tasks,setTasks] = useState<Task[]>([]);
   const [query,search] = useState("");
@@ -64,6 +65,10 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
   const [pinnedRun, setPinnedRun] = useState<{id:string; run:ScheduledRun | null}>();
   const [runDrafts, setRunDrafts] = useState<Record<string,string>>({});
   const currentRun = pinnedRun?.id === id ? pinnedRun.run : selected?.lastRun;
+  useEffect(()=>{
+    if (requestedRun) setPinnedRun({id,run:requestedRun});
+    else setPinnedRun(undefined);
+  },[id,requestedRun]);
   useEffect(() => {
     if (active && id && selected && !selected.preview) showRun(id, currentRun ?? null);
   }, [active,id,selected?.preview,currentRun?.runId,currentRun?.finished,showRun]);
@@ -94,10 +99,13 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
       if (!stale) timer = window.setTimeout(poll, 3000);
     }
     void poll();
+    const visible = ()=>{if(!document.hidden) void refresh();};
+    document.addEventListener("visibilitychange",visible);
     const unlisten = import("@tauri-apps/api/event").then(({listen}) =>
       listen("deepagent:scheduled-run-changed", () => { if (!stale && !document.hidden) void refresh(); }));
     return () => {
       stale = true;
+      document.removeEventListener("visibilitychange",visible);
       window.clearTimeout(timer);
       void unlisten.then(stop => stop()).catch(()=>{});
     };
@@ -109,7 +117,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
     const unlisten = import("@tauri-apps/api/event").then(({listen}) =>
       listen<[string,string,string]>("deepagent:scheduled-notice", ({payload:[taskId,,status]}) => {
         const title = titles.current.get(taskId);
-        if (title && !document.hidden) notify(title + (status==="completed" ? " · 已完成" : " · 执行失败"));
+        if (title && !document.hidden && document.hasFocus()) notify(title + (status==="completed" ? " · 已完成" : status==="interrupted" ? " · 已中断" : " · 执行失败"));
       }));
     return ()=>{ void unlisten.then(stop=>stop()).catch(()=>{}); };
   },[active]);
@@ -133,8 +141,8 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
     }
   }, [recent,onRecent]);
   useEffect(() => {
-    if (active && id) { filterBy(0); search(""); }
-  }, [active]);
+    if (active && id) { filterBy(selected?.archived ? 3 : 0); search(""); }
+  }, [active,id,selected?.archived,requestedRun]);
   const filtered = useMemo(()=>tasks.filter(task => (filter ? group(task)===filter : !task.archived)
     && (task.title+" "+task.prompt).toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a,b)=>group(a)-group(b)||Number(!!b.pinned)-Number(!!a.pinned)||b.createdAt-a.createdAt),[tasks,filter,query]);
@@ -148,7 +156,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
     onSelect(task.id);
   }
   function add(task:Task) {
-    setTasks(old=>[task,...old]);
+    setTasks(old=>[task,...old.filter(row=>row.id!==task.id)]);
     search(""); filterBy(0); open(task);
   }
   function create(prompt="",cron="0 9 * * *") {
@@ -181,7 +189,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
   async function remove(task:Task) {
     setSaving(true);
     try {
-      if (!task.preview) await deleteScheduledTask(task.id);
+      if (!task.preview) await deleteScheduledTask(task.id,task.revision);
       seq.current++;
       setTasks(old=>old.filter(row=>row.id!==task.id));
       if (task.id === id) onSelect("");
@@ -216,33 +224,60 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
     } catch(e) { message.error(String(e)); }
     finally { setSaving(false); if (!task.preview) void refresh(); }
   }
+  async function manage(task:Task,action:"pin"|"archive"|"fork") {
+    if(saving) return;
+    setSaving(true);
+    try {
+      const saved=task.preview ? null : await manageScheduledTask(task,action);
+      if(action==="fork") {
+        const fork=saved ? fromSchedule(saved) : {...task,id:newId(),draft:"",lastRun:null,
+          exhausted:false,title:task.title+" · 分叉",paused:true,pinned:false,archived:false,createdAt:Date.now()};
+        add(fork);
+        notify("已创建分叉，默认暂停");
+      } else if(action==="archive") {
+        const archived=!task.archived;
+        patch(task,{archived,paused:true,revision:saved?.revision,nextRunAt:null});
+        filterBy(archived ? 3 : 0);
+        notify(archived ? (task.lastRun && !task.lastRun.finished ? "已归档，当前运行将继续" : "已归档") : "已取消归档，计划仍暂停");
+      } else {
+        patch(task,{pinned:!task.pinned,revision:saved?.revision});
+        notify(task.pinned ? "已取消置顶" : "已置顶");
+      }
+    } catch(e) { message.error(String(e)); }
+    finally { setSaving(false); if(!task.preview) void refresh(); }
+  }
+  function managementItems(task:Task) {
+    return [
+      {label:task.pinned?"取消置顶":"置顶",icon:<Pin/>,disabled:saving,onSelect:()=>void manage(task,"pin")},
+      {label:"分叉",icon:<GitFork/>,disabled:saving,onSelect:()=>void manage(task,"fork")},
+      {label:task.archived?"取消归档":"归档",icon:<Archive/>,disabled:saving,onSelect:()=>void manage(task,"archive")},
+    ];
+  }
   function itemMenu(task:Task) {
     const running = task.lastRun && !task.lastRun.finished;
     return [
       {label:task.paused?"恢复":"暂停",icon:task.paused?<CirclePlay/>:<CirclePause/>,disabled:saving || task.exhausted || task.archived,
         onSelect:()=>void operate(task,"toggle")},
-      !task.preview ? {label:running?"停止本次运行":"立即运行",icon:running?<CirclePause/>:<CirclePlay/>,disabled:saving,
+      !task.preview ? {label:running?"停止本次运行":"立即运行",icon:running?<CirclePause/>:<CirclePlay/>,disabled:saving || (!!task.archived && !running),
         onSelect:()=>void operate(task,running?"stop":"run")} : {label:"填入聊天框",icon:<RotateCw/>,disabled:task.archived,onSelect:()=>{
         open(task); patch(task,{draft:[task.draft,task.prompt].filter(Boolean).join("\n")});
       }},
       {label:"编辑",icon:<Pencil/>,onSelect:()=>edit(task)},
       {label:"复制任务链接",icon:<Link/>,disabled:task.preview,onSelect:()=>copy(automationLink(task.id))},
       {label:"删除",icon:<Trash2/>,destructive:true,onSelect:()=>setConfirm({task,action:"delete"})},
+      ...managementItems(task),
     ];
   }
   function titleMenu(task:Task) {
     const move = (project: string | null) => void save({...task, execution:{...task.execution, project}});
     return [
       {label:"重命名",icon:<Pencil/>,onSelect:()=>setConfirm({task,action:"rename"})},
-      {label:task.pinned?"取消置顶":"置顶",icon:<Pin/>,onSelect:()=>patch(task,{pinned:!task.pinned})},
-      {label:"分叉",icon:<GitFork/>,onSelect:()=>add({...task,id:newId(),draft:"",lastRun:null,exhausted:false,title:task.title+" · 分叉",preview:true,archived:false,createdAt:Date.now()})},
+      ...managementItems(task),
       {label:"复制",icon:<Copy/>,children:sessionCopyItems(copyActions ?? {
         onCopyDeepLink: task.preview ? undefined : () => copy(automationLink(task.id)),
         onCopy: () => copy(`# ${task.title}\n\n${task.prompt}\n\n执行时间：${describe(task).schedule}`),
       })},
       {label:"编辑定时任务…",icon:<Clock/>,onSelect:()=>edit(task)},
-      {label:task.archived?"取消归档":"归档",icon:<Archive/>,disabled:!task.preview,
-        onSelect:()=>{ patch(task,{archived:!task.archived}); filterBy(task.archived?0:3); }},
       itemMenu(task)[4],
       {label:"移至项目",icon:<FolderInput/>,children:[{label:"跟随当前项目",onSelect:()=>move(null)},
         ...projects.map(p=>({label:p.name,onSelect:()=>move(p.path)}))]},

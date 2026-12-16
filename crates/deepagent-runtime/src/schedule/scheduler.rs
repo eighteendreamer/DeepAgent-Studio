@@ -48,7 +48,7 @@ pub fn is_due(task: &ScheduledTask, now: PrimitiveDateTime) -> bool {
     !task
         .automation
         .as_ref()
-        .is_some_and(|a| a.paused || a.exhausted)
+        .is_some_and(|a| a.archived || a.paused || a.exhausted)
         && next_due(task).is_ok_and(|next| next <= now)
 }
 
@@ -128,7 +128,7 @@ impl CronScheduler {
             if task
                 .automation
                 .as_ref()
-                .is_some_and(|a| a.paused || a.exhausted)
+                .is_some_and(|a| a.archived || a.paused || a.exhausted)
             {
                 continue;
             }

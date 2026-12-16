@@ -809,13 +809,51 @@ async fn run_scheduled_task_now(
 }
 
 #[tauri::command]
-async fn delete_scheduled_task(state: State<'_, AppState>, id: String) -> Result<usize, String> {
+async fn delete_scheduled_task(state: State<'_, AppState>, id: String, revision: Option<u64>) -> Result<usize, String> {
     let chat = Arc::clone(&state.chat);
     run_blocking(move || {
-        chat.delete_scheduled_task(&id)
-            .map_err(|error| error.to_string())
+        match revision {
+            Some(rev) => chat.cron_backend().and_then(|c| c.delete_versioned(&id, rev)),
+            None => chat.delete_scheduled_task(&id),
+        }.map_err(|error| error.to_string())
     })
     .await
+}
+
+#[tauri::command]
+async fn archive_scheduled_task(
+    state: State<'_, AppState>, id: String, revision: u64, archived: bool,
+) -> Result<deepagent_app_core::ScheduledTaskView, String> {
+    let chat = state.chat.clone();
+    run_blocking(move || chat.cron_backend()
+        .and_then(|c| c.set_archived(&id, revision, archived)).map_err(|e| e.to_string())).await
+}
+
+#[tauri::command]
+async fn pin_scheduled_task(
+    state: State<'_, AppState>, id: String, revision: u64, pinned: bool,
+) -> Result<deepagent_app_core::ScheduledTaskView, String> {
+    let chat = state.chat.clone();
+    run_blocking(move || chat.cron_backend()
+        .and_then(|c| c.set_pinned(&id, revision, pinned)).map_err(|e| e.to_string())).await
+}
+
+#[tauri::command]
+async fn fork_scheduled_task(
+    state: State<'_, AppState>, id: String, revision: u64,
+) -> Result<deepagent_app_core::ScheduledTaskView, String> {
+    let chat = state.chat.clone();
+    run_blocking(move || chat.cron_backend()
+        .and_then(|c| c.fork_task(&id, revision)).map_err(|e| e.to_string())).await
+}
+
+#[tauri::command]
+async fn get_scheduled_run(
+    state: State<'_, AppState>, id: String, run_id: String,
+) -> Result<deepagent_app_core::ScheduledRunView, String> {
+    let chat = state.chat.clone();
+    run_blocking(move || chat.cron_backend()
+        .and_then(|c| c.run_view(&id, &run_id)).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
@@ -8877,7 +8915,7 @@ pub fn run() {
                             let _ = emitter.emit("deepagent:scheduled-run-changed", ());
                         },
                         move |id, run_id, status| {
-                            desktop_notifications::completion(&notices, status);
+                            desktop_notifications::scheduled(&notices, id, run_id, status);
                             let _ = notices.emit("deepagent:scheduled-notice", (id, run_id, status));
                         },
                     ),
@@ -9090,6 +9128,10 @@ pub fn run() {
             set_scheduled_task_enabled,
             run_scheduled_task_now,
             delete_scheduled_task,
+            archive_scheduled_task,
+            pin_scheduled_task,
+            fork_scheduled_task,
+            get_scheduled_run,
             search_sessions,
             session_detail,
             session_conversation,

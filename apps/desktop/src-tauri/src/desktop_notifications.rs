@@ -66,6 +66,15 @@ fn enabled(settings: &NotificationSettings, notice: Notice, focused: bool) -> bo
 }
 
 pub fn notify(app: &tauri::AppHandle, notice: Notice) {
+    deliver(app, notice, None);
+}
+
+pub fn scheduled(app: &tauri::AppHandle, id: &str, run: &str, status: &str) {
+    let notice = if status == "completed" { Notice::Completed } else { Notice::Failed };
+    deliver(app, notice, Some((id, run)));
+}
+
+fn deliver(app: &tauri::AppHandle, notice: Notice, _scheduled: Option<(&str, &str)>) {
     let Some(state) = app.try_state::<DesktopNotifications>() else {
         return;
     };
@@ -90,6 +99,28 @@ pub fn notify(app: &tauri::AppHandle, notice: Notice) {
         Notice::Permission => "有一项操作需要你的批准。",
         Notice::Question => "有一个问题等待你的回答。",
     };
+    #[cfg(windows)]
+    if let Some((id, run)) = _scheduled {
+        use tauri::Emitter;
+        let destination = (id.to_owned(), run.to_owned());
+        let handle = app.clone();
+        let toast = tauri_winrt_notification::Toast::new(&app.config().identifier)
+            .title("DeepAgent Studio · 自动化")
+            .text1(body)
+            .on_activated(move |_| {
+                if let Some(window) = handle.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                    let _ = window.emit("deepagent:open-scheduled-run", &destination);
+                }
+                Ok(())
+            });
+        match toast.show() {
+            Ok(()) => return,
+            Err(error) => eprintln!("[notifications] scheduled notification failed: {error}"),
+        }
+    }
     if let Err(error) = app
         .notification()
         .builder()

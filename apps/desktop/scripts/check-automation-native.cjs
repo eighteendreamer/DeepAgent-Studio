@@ -138,6 +138,65 @@ server.listen(0,'127.0.0.1',async()=>{
     await menu(name)
   }
   const task=async()=> (await list())[0]
+  async function management(initial,firstRun){
+    console.log('testing two windows')
+    await button('任务菜单')
+    await menu('在新窗口中打开')
+    const other=await until(()=>browser.contexts().flatMap(c=>c.pages()).find(p=>p!==page && p.url().includes('automation='+initial.id)))
+    other.setDefaultTimeout(12000)
+    await other.locator('.au-thread').waitFor()
+    await other.getByRole('button',{name:'任务菜单',exact:true}).click()
+    await other.getByRole('menuitem',{name:'编辑定时任务…',exact:true}).click()
+    await other.getByLabel('任务说明').fill('stale draft')
+    const old=await task()
+    await action('置顶')
+    await until(async()=> (await task()).pinned)
+    await other.locator('.au-task span svg').first().waitFor({state:'attached'})
+    await other.getByRole('button',{name:'保存',exact:true}).click()
+    await other.getByText(/任务已更新/).first().waitFor()
+    assert.equal(await other.getByLabel('任务说明').inputValue(),'stale draft')
+    await other.getByRole('button',{name:'取消',exact:true}).click()
+    assert.equal((await task()).prompt,old.prompt)
+    await assert.rejects(invoke('delete_scheduled_task',{id:old.id,revision:old.revision}),/任务已更新/)
+    await action('分叉')
+    const copy=await until(async()=> (await list()).find(t=>t.id!==initial.id))
+    assert(copy.paused && !copy.archived && !copy.pinned && !copy.lastRun && !copy.nextRunAt)
+    assert.deepEqual(copy.execution,old.execution)
+    await other.locator('.au-task').filter({hasText:'分叉'}).waitFor()
+    await page.locator('.au-task').filter({hasText:'分叉'}).locator('.au-trigger').click()
+    await menu('删除')
+    await button('删除')
+    await until(async()=> (await list()).length===1)
+    await page.locator('.au-task button').first().click()
+    await action('归档')
+    const archived=await until(async()=>{const t=await task();return t.archived && t})
+    assert(archived.paused && !archived.nextRunAt)
+    await other.locator('.au-directory h2').getByText('已归档').waitFor()
+    await assert.rejects(invoke('run_scheduled_task_now',{id:initial.id,requestId:crypto.randomUUID()}),/取消归档/)
+    if(firstRun){
+      await page.evaluate(async payload=>{
+        const {emit}=await import('/node_modules/@tauri-apps/api/event.js')
+        await emit('deepagent:open-scheduled-run',payload)
+      },[initial.id,firstRun.runId])
+      await button('执行记录')
+      await page.locator('.au-run[aria-current=true]').filter({hasText:'定时运行'}).waitFor()
+      await button('关闭侧栏')
+    }
+    await page.screenshot({path:path.join(root,'archived.png')})
+    await action('取消归档')
+    await until(async()=>!(await task()).archived)
+    assert((await task()).paused)
+    await action('取消置顶')
+    await until(async()=>!(await task()).pinned)
+    console.log('two-window management passed')
+  }
+  if(process.env.DEEPAGENT_MANAGEMENT_ONLY){
+    await button('取消')
+    const saved=await invoke('create_scheduled_task',{cron:'0 0 1 1 *',prompt:'管理测试',recurring:true})
+    await page.locator('.au-task button').first().click()
+    await management(saved)
+    return
+  }
   await button('任务模式')
   await menu('实际调度')
   await button('重复周期')
@@ -169,6 +228,7 @@ server.listen(0,'127.0.0.1',async()=>{
   assert.equal((await invoke('harness_model_selection')).modelName,model)
   assert.equal(await invoke('active_project'),route.active)
   const firstSession=(await task()).lastRun.sessionId
+  const firstRun=(await task()).lastRun
   assert.equal((await invoke('list_sessions')).find(s=>s.id===firstSession)?.project,path.basename(route.project))
   let thread=page.locator('.au-thread [data-chat-scroll]')
   try {
@@ -287,6 +347,7 @@ server.listen(0,'127.0.0.1',async()=>{
   await page.screenshot({path:path.join(root,'artifact.png')})
   await button('关闭侧栏')
   assert.deepEqual(await page.evaluate(()=>window.fixtureNotices),[[initial.id,last.runId,'completed']])
+  await management(initial,firstRun)
   const key={providerId:route.providerId,modelName:fixed}
   await invoke('harness_model_set_active',{...key,active:false})
   await assert.rejects(invoke('run_scheduled_task_now',{id:initial.id,requestId:crypto.randomUUID()}),/任务模型/)

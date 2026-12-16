@@ -218,7 +218,7 @@ export type AutomationOutput = "document" | "slides" | "spreadsheet" | "site";
 export interface AutomationExecution {
   sources?: AutomationSource[];
   outputs?: AutomationOutput[];
-  notification?: "important" | "always" | "never";
+  notification?: "important" | "always" | "failures" | "never";
   model?: {providerId: string; modelName: string; reasoningEffort?: string | null} | null;
   project?: string | null;
   readOnly?: boolean;
@@ -226,6 +226,8 @@ export interface AutomationExecution {
 }
 
 export interface ScheduledTask {
+  archived?: boolean;
+  pinned?: boolean;
   execution?: AutomationExecution;
   title?: string | null;
   revision?: number;
@@ -281,8 +283,18 @@ export function runScheduledTaskNow(id:string) {
   return desktopInvoke()<ScheduledRun>("run_scheduled_task_now", {id, requestId:crypto.randomUUID()});
 }
 
-export async function deleteScheduledTask(id: string): Promise<number> {
-  return desktopInvoke()<number>("delete_scheduled_task", { id });
+export function manageScheduledTask({id, revision, archived, pinned}: ScheduledTask, action:"pin"|"archive"|"fork") {
+  return desktopInvoke()<ScheduledTask>(action+"_scheduled_task", {
+    id, revision, ...(action==="pin" ? {pinned:!pinned} : action==="archive" ? {archived:!archived} : {}),
+  });
+}
+
+export function getScheduledRun(id:string, runId:string) {
+  return desktopInvoke()<ScheduledRun>("get_scheduled_run",{id,runId});
+}
+
+export async function deleteScheduledTask(id: string, revision?: number): Promise<number> {
+  return desktopInvoke()<number>("delete_scheduled_task", { id, revision });
 }
 
 // Harness model commands share the main API module so lightweight composer

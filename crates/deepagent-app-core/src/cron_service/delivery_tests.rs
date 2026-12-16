@@ -290,6 +290,48 @@ async fn automation_execution_is_strict_and_survives_store_edits() {
 }
 
 #[tokio::test]
+async fn management_survives_reopen_and_checks_revisions() {
+    let fixture = Fixture::new().await;
+    let cron = CronService::new(&fixture.root, fixture.chat.clone());
+    let task = cron
+        .create_configured(
+            "* * * * *".into(),
+            "original".into(),
+            true,
+            crate::AutomationExecution {
+                read_only: true,
+                reuse_session: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let id = &task.id;
+    let pinned = cron.set_pinned(id, 1, true).unwrap();
+    assert!(pinned.pinned);
+    assert!(cron.set_archived(id, 1, true).is_err());
+    let archived = cron.set_archived(id, 2, true).unwrap();
+    assert!(archived.archived && archived.paused && archived.next_run_at.is_none());
+    let reopened = CronService::new(&fixture.root, fixture.chat.clone());
+    let original = reopened.list_views().unwrap().remove(0);
+    assert_eq!(archived, original);
+    assert!(reopened.set_enabled(id, 3, true).is_err());
+    assert!(reopened
+        .run_now(id, &uuid::Uuid::new_v4().to_string())
+        .unwrap_err()
+        .to_string()
+        .contains("取消归档"));
+    assert!(reopened.fork_task(id, 2).is_err());
+    let copy = reopened.fork_task(id, 3).unwrap();
+    assert_ne!(&copy.id, id);
+    assert_eq!(copy.execution, original.execution);
+    assert!(copy.paused && !copy.archived && !copy.pinned && copy.last_run.is_none());
+    assert!(reopened.delete_versioned(id, 2).is_err());
+    let restored = reopened.set_archived(id, 3, false).unwrap();
+    assert!(!restored.archived && restored.paused);
+    assert_eq!(reopened.delete_versioned(&copy.id, 1).unwrap(), 1);
+}
+
+#[tokio::test]
 async fn paused_automation_manual_retry_is_idempotent_and_does_not_resume() {
     let fixture = Fixture::new().await;
     let cron = Arc::new(CronService::new(&fixture.root, fixture.chat.clone()));

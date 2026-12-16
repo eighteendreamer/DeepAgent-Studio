@@ -148,7 +148,9 @@ impl CronService {
                 match RunStore::new(&db).get(&run_id) {
                     Ok(Some(row)) if row.finished_at.is_some() => {
                         match row.terminal_kind.as_deref().unwrap_or(&row.state) {
-                            "failed" | "interrupted" => finished(&task_id, &run_id, "failed"),
+                            "failed" => finished(&task_id, &run_id, "failed"),
+                            "interrupted" if policy != AutomationNotification::Failures =>
+                                finished(&task_id, &run_id, "interrupted"),
                             "succeeded" | "completed" if policy == AutomationNotification::Always =>
                                 finished(&task_id, &run_id, "completed"),
                             _ => {}
@@ -210,12 +212,21 @@ impl CronService {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as i64;
-        self.scheduler.store().add(cron, prompt, recurring, now_ms)
+        let task = self
+            .scheduler
+            .store()
+            .add(cron, prompt, recurring, now_ms)?;
+        (self.changed)();
+        Ok(task)
     }
 
     /// Remove tasks by id. Unknown ids are a no-op and return how many matched.
     pub fn delete_tasks(&self, ids: &[String]) -> Result<usize> {
-        self.scheduler.store().remove(ids)
+        let count = self.scheduler.store().remove(ids)?;
+        if count > 0 {
+            (self.changed)();
+        }
+        Ok(count)
     }
 }
 
@@ -224,6 +235,8 @@ impl CronService {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskView {
+    pub archived: bool,
+    pub pinned: bool,
     pub execution: crate::AutomationExecution,
     pub title: Option<String>,
     pub revision: u64,
@@ -243,11 +256,13 @@ impl ScheduledTaskView {
         let options = task.automation.clone().unwrap_or_default();
         let next_run_at = deepagent_runtime::schedule::next_due(task)
             .ok()
-            .filter(|_| !options.paused && !options.exhausted)
+            .filter(|_| !options.archived && !options.paused && !options.exhausted)
             .map(deepagent_runtime::schedule::cron::local_to_epoch_ms);
         Self {
             title: options.title,
             execution: options.execution,
+            archived: options.archived,
+            pinned: options.pinned,
             revision: options.revision,
             paused: options.paused,
             exhausted: options.exhausted,

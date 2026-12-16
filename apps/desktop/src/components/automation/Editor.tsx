@@ -9,7 +9,7 @@ import type { AutomationExecution } from "../../api";
 import type { Project } from "../../types";
 import { describe, effortLabel, projectLabel, periods, type Task } from "./task";
 
-const notifications = {important:"重要更新",always:"每次运行后",never:"不通知"} as const;
+const notifications = {important:"重要更新",always:"每次运行后",failures:"仅失败",never:"不通知"} as const;
 
 export function Menu(props: DropdownMenuProps) {
   return <DropdownMenu align="end" {...props} className={"au-trigger " + (props.className || "")} popupClassName="au-menu" />;
