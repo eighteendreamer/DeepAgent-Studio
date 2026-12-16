@@ -1,4 +1,26 @@
 {
+  "onboarding": {
+    "language": "Veldu tungumál",
+    "languageHint": "Veldu tungumál viðmótsins",
+    "back": "Til baka",
+    "next": "Áfram",
+    "theme": "Veldu þema",
+    "light": "Ljóst",
+    "dark": "Dökkt",
+    "system": "Kerfi",
+    "install": "Setja upp sandkassa",
+    "permissions": "Heimildir sandkassa",
+    "mode": "Vinnuhamur",
+    "finish": "Byrja",
+    "connect": "Tengjast",
+    "cancel": "Hætta við",
+    "recommended": "Mælt með",
+    "readOnly": "Skrifvarið",
+    "workspace": "Lestur og ritun í verkefni",
+    "full": "Fullur aðgangur",
+    "code": "Forritun",
+    "daily": "Dagleg vinna"
+  },
   "sidebar": {
     "projects": "Verkefni",
     "pinned": "Fest",

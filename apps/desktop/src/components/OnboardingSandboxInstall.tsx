@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { isTauri, sandboxieInstall, sandboxieStatus } from "../api";
@@ -38,6 +39,7 @@ export function OnboardingSandboxInstall({
   onNext,
   onSkip,
 }: OnboardingSandboxInstallProps) {
+  const { t } = useTranslation();
   const [phase, setPhase] = useState<SandboxInstallPhase>(() =>
     status ? phaseFromSandboxStatus(status) : "detecting",
   );
@@ -88,9 +90,9 @@ export function OnboardingSandboxInstall({
       console.error("sandbox status check failed:", error);
       setPhase("error");
       setProgress(25);
-      setErrorText("无法检测本机沙箱状态，请重试或先跳过。");
+      setErrorText(t("onboarding.checkError"));
     }
-  }, [onStatusChange]);
+  }, [onStatusChange, t]);
 
   useEffect(() => {
     if (!status) {
@@ -126,7 +128,7 @@ export function OnboardingSandboxInstall({
       } else {
         setPhase("error");
         setProgress(64);
-        const detail = "安装未完成，可能取消了管理员授权或被安全软件拦截，可重试或先跳过。";
+        const detail = t("onboarding.incomplete");
         setErrorText(detail);
         message.error(detail);
       }
@@ -136,54 +138,54 @@ export function OnboardingSandboxInstall({
       console.error("sandbox installation failed:", error);
       setPhase("error");
       setProgress(64);
-      const detail = "沙箱安装失败，请确认管理员权限后重试，或先跳过稍后配置。";
+      const detail = t("onboarding.installFailed");
       setErrorText(detail);
       message.error(detail);
     } finally {
       installPendingRef.current = false;
     }
-  }, [clearNudgeTimers, onStatusChange]);
+  }, [clearNudgeTimers, onStatusChange, t]);
 
   const busy = phase === "detecting" || phase === "installing";
   const boxName = status?.box_name || "DeepAgentStudio";
 
   const progressLabel =
-    phase === "detecting" ? "正在检测本机沙箱环境…" :
-    phase === "needs_install" ? "待安装内置 Sandboxie-Plus" :
-    phase === "installing" ? "正在静默安装 Sandboxie-Plus…" :
-    phase === "ready" ? "沙箱引擎已安装，后续由系统自动调用" :
-    phase === "unsupported" ? "当前平台无需安装 Sandboxie-Plus" :
-    phase === "unavailable" ? "未检测到内置沙箱安装包" :
-    "沙箱安装未完成";
+    phase === "detecting" ? t("onboarding.detecting") :
+    phase === "needs_install" ? t("onboarding.needsInstall") :
+    phase === "installing" ? t("onboarding.installing") :
+    phase === "ready" ? t("onboarding.ready") :
+    phase === "unsupported" ? t("onboarding.unsupported") :
+    phase === "unavailable" ? t("onboarding.unavailable") :
+    t("onboarding.unfinished");
 
   const steps: StepperStep[] = phase === "unsupported"
     ? [{
         id: "detect",
-        label: "检测沙箱环境",
-        description: "Sandboxie-Plus 仅支持 Windows，当前系统将使用内置权限审批边界。",
+        label: t("onboarding.check"),
+        description: t("onboarding.platform"),
       }]
     : [
         {
           id: "detect",
-          label: "检测沙箱环境",
+          label: t("onboarding.check"),
           busy: phase === "detecting",
           error: phase === "error" && !status ? errorText : undefined,
           description:
-            phase === "detecting" ? "正在检查本机 Sandboxie-Plus 与内置安装包…" :
-            phase === "ready" ? "已检测到可用的 Sandboxie-Plus 隔离引擎" :
-            phase === "unavailable" ? "本机未安装，且当前构建未包含内置安装包" :
-            "未检测到已安装引擎，已定位应用内置安装包",
+            phase === "detecting" ? t("onboarding.checking") :
+            phase === "ready" ? t("onboarding.found") :
+            phase === "unavailable" ? t("onboarding.missing") :
+            t("onboarding.available"),
         },
         {
           id: "install",
-          label: "安装 Sandboxie-Plus 隔离引擎",
+          label: t("onboarding.installEngine"),
           busy: phase === "installing",
           error: phase === "error" && status ? errorText : undefined,
           description:
-            phase === "ready" ? "安装已就绪，后续执行命令时由系统自动调用，无需手动操作" :
-            phase === "installing" ? "正在静默部署隔离组件，若弹出系统授权（UAC）请点击允许…" :
-            phase === "unavailable" ? "可先继续下一步，后续随时在系统设置中补装" :
-            "仅首次需要安装，点击下方按钮开始静默部署",
+            phase === "ready" ? t("onboarding.automatic") :
+            phase === "installing" ? t("onboarding.deploying") :
+            phase === "unavailable" ? t("onboarding.later") :
+            t("onboarding.once"),
         },
       ];
 
@@ -206,12 +208,12 @@ export function OnboardingSandboxInstall({
   };
 
   const primaryLabel =
-    phase === "detecting" ? "检测中…" :
-    phase === "installing" ? "安装中…" :
-    phase === "needs_install" ? "一键安装沙箱" :
-    phase === "error" ? (status ? "重试安装" : "重新检测") :
-    phase === "unsupported" || phase === "unavailable" ? "继续下一步" :
-    "下一步";
+    phase === "detecting" ? t("onboarding.detectBusy") :
+    phase === "installing" ? t("onboarding.installBusy") :
+    phase === "needs_install" ? t("onboarding.installNow") :
+    phase === "error" ? (status ? t("onboarding.retryInstall") : t("onboarding.retryCheck")) :
+    phase === "unsupported" || phase === "unavailable" ? t("onboarding.continue") :
+    t("onboarding.next");
 
   return (
     <div className="onboarding-sandbox-step">
@@ -225,19 +227,19 @@ export function OnboardingSandboxInstall({
         />
         <Stepper
           orientation="vertical"
-          label="沙箱安装进度"
-          completeLabel="沙箱环境已就绪"
+          label={t("onboarding.progress")}
+          completeLabel={t("onboarding.installed")}
           steps={steps}
           current={stepperCurrent}
         />
         <div className="onboarding-sandbox-meta">
-          <span>隔离盒：<code>{boxName}</code></span>
-          <span>{phase === "unsupported" ? "使用内置审批边界" : "仅首次安装 · 后续自动调用"}</span>
+          <span>{t("onboarding.box")}<code>{boxName}</code></span>
+          <span>{phase === "unsupported" ? t("onboarding.builtin") : t("onboarding.installOnce")}</span>
         </div>
       </div>
 
       <footer className="onboarding-actions">
-        <Button variant="secondary" className="onboarding-back" disabled={busy} onClick={onBack}>上一步</Button>
+        <Button variant="secondary" className="onboarding-back" disabled={busy} onClick={onBack}>{t("onboarding.back")}</Button>
         <Button
           className="onboarding-primary flex-1"
           disabled={busy}
@@ -252,7 +254,7 @@ export function OnboardingSandboxInstall({
       {showSkip && (
         <div className="onboarding-sandbox-skip">
           <Button type="button" variant="ghost" animateLabel={false} disabled={busy} onClick={onSkip}>
-            暂不安装，稍后在设置中配置
+            {t("onboarding.skip")}
           </Button>
         </div>
       )}

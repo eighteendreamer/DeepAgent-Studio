@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { memo } from "react";
 import { CardStack } from "./arc/card-stack/card-stack";
 
@@ -15,35 +16,35 @@ export const ONBOARDING_BANNER_SLIDES: readonly OnboardingBannerSlide[] = [
     image: "/onboarding/laysoai-sponsor.png",
     tag: "OFFICIAL SPONSOR",
     title: "LaySoAI",
-    subtitle: "DeepAgent Studio 推荐模型服务商",
+    subtitle: "onboarding.sponsor",
   },
   {
     id: "workspace",
     image: "/onboarding/banner-1.svg",
     tag: "01",
-    title: "让想法，开始发生。",
-    subtitle: "多协议模型接入与统一工作台",
+    title: "onboarding.ideas",
+    subtitle: "onboarding.ideasHint",
   },
   {
     id: "codegraph",
     image: "/onboarding/banner-2.svg",
     tag: "02",
-    title: "全局代码图谱",
-    subtitle: "结构化理解项目依赖与上下文",
+    title: "onboarding.graph",
+    subtitle: "onboarding.graphHint",
   },
   {
     id: "runtime",
     image: "/onboarding/banner-3.svg",
     tag: "03",
-    title: "可回放运行内核",
-    subtitle: "每一步工具调用与思考轨迹清晰可溯",
+    title: "onboarding.history",
+    subtitle: "onboarding.historyHint",
   },
   {
     id: "sandbox",
     image: "/onboarding/banner-4.svg",
     tag: "04",
-    title: "可控沙箱与审批",
-    subtitle: "按项目边界安全执行命令与文件改动",
+    title: "onboarding.sandbox",
+    subtitle: "onboarding.sandboxHint",
   },
 ];
 
@@ -51,13 +52,17 @@ const getSlideKey = (slide: OnboardingBannerSlide) => slide.id;
 const getSlideLabel = (slide: OnboardingBannerSlide) => slide.title;
 
 export const OnboardingBanner = memo(function OnboardingBanner() {
+  const { t } = useTranslation();
+  const slides = ONBOARDING_BANNER_SLIDES.map(slide => ({
+    ...slide, title: slide.id === "laysoai" ? slide.title : t(slide.title), subtitle: t(slide.subtitle),
+  }));
   return (
     <div className="onboarding-banner">
       <CardStack
-        items={ONBOARDING_BANNER_SLIDES}
+        items={slides}
         getKey={getSlideKey}
         getLabel={getSlideLabel}
-        label="DeepAgent Studio 特性展示"
+        label={t("onboarding.features")}
         loop
         fullBleed
         autoPlayMs={4200}
@@ -76,14 +81,14 @@ export const OnboardingBanner = memo(function OnboardingBanner() {
           </figure>
         )}
         renderControls={({ activeIndex, count, goTo }) => (
-          <div className="onboarding-progress" role="tablist" aria-label={`展示图进度：第 ${activeIndex + 1} 张，共 ${count} 张`}>
-            {ONBOARDING_BANNER_SLIDES.map((slide, index) => (
+          <div className="onboarding-progress" role="tablist" aria-label={t("onboarding.slide", { index: activeIndex + 1, count })}>
+            {slides.map((slide, index) => (
               <button
                 key={slide.id}
                 type="button"
                 role="tab"
                 aria-selected={index === activeIndex}
-                aria-label={`切换到第 ${index + 1} 张：${slide.title}`}
+                aria-label={t("onboarding.slideLabel", { index: index + 1, title: slide.title })}
                 data-active={index === activeIndex}
                 onMouseDown={event => event.preventDefault()}
                 onClick={() => goTo(index)}

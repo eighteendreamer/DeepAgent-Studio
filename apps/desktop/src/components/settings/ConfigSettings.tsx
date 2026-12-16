@@ -58,12 +58,7 @@ const SKILL_REVIEW_MODEL_DEFAULT = "__default__";
 // Hard cap on the catalog reminder character budget input (R10.2 / task 21).
 const SKILL_CATALOG_BUDGET_MAX = 32000;
 const SEARCH_ENGINE_LABELS = { deepseek: "DeepSeek Search", anysearch: "AnySearch", searxng: "SearXNG", duckduckgo: "DuckDuckGo" };
-const SEARCH_ENGINE_CONFIG_HINTS = {
-  deepseek: "请在「模型」设置中启用 DeepSeek 官方供应商并配置 API Key。",
-  anysearch: "请输入 AnySearch API Key，失焦后自动保存，也可直接点击测试。",
-  searxng: "请输入支持 JSON 搜索的 SearXNG 实例地址。",
-  duckduckgo: "无需配置 API Key。",
-};
+
 function ToggleSwitch({ checked, onChange }: { checked: boolean; onChange: () => void }) {
   return (
     <div 
@@ -143,15 +138,16 @@ function SkillReviewModelMenu({ value, models, disabled, onChange }: {
   const canOpen = visible && !disabled;
   useEffect(() => { if (!canOpen) setOpen(false); }, [canOpen]);
 
-  const defaultLabel = "默认（跟随 chat 模型）";
+  const { t } = useTranslation();
+  const defaultLabel = t("advancedConfig.defaultModel");
   const options = [
-    { value: SKILL_REVIEW_MODEL_DEFAULT, label: defaultLabel, description: "复审跟随当前 chat 模型" },
-    ...models.map(model => ({ value: model, label: model, description: `固定使用 ${model}` })),
+    { value: SKILL_REVIEW_MODEL_DEFAULT, label: defaultLabel, description: t("advancedConfig.defaultHint") },
+    ...models.map(model => ({ value: model, label: model, description: t("advancedConfig.fixed", { model }) })),
   ];
 
   return (
     <DropdownMenu open={open && canOpen} onOpenChange={setOpen} modal={false}>
-      <DropdownMenuTrigger disabled={disabled} aria-label={`复审使用的模型：${value ?? defaultLabel}`}
+      <DropdownMenuTrigger disabled={disabled} aria-label={t("advancedConfig.modelName", { model: value ?? defaultLabel })}
         render={<Button variant="ghost" size="sm" className="w-[220px] justify-between bg-black/5" />}>
         <span className="truncate text-text-base">{value ?? defaultLabel}</span>
         <ChevronDown aria-hidden="true" className="size-3 shrink-0" />
@@ -175,7 +171,7 @@ function SkillReviewModelMenu({ value, models, disabled, onChange }: {
 }
 
 export function ConfigSettings() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [dependencies, setDependencies] = useState(true);
   const [approvalStrategy, setApprovalStrategy] = useState("onDemand");
   const [sandboxSetting, setSandboxSetting] = useState<SandboxMode>("workspace_write");
@@ -301,18 +297,18 @@ export function ConfigSettings() {
   const toolSearchOptions = [
     {
       title: "disabled",
-      description: "全部工具立即可调（默认；最稳定）",
-      displayTitle: "Disabled",
+      description: t("advancedConfig.allTools"),
+      displayTitle: t("advancedConfig.disabled"),
     },
     {
       title: "enabled",
-      description: "MCP 工具默认隐藏，模型按需用 tool_search 检索",
-      displayTitle: "Enabled",
+      description: t("advancedConfig.searchTools"),
+      displayTitle: t("advancedConfig.enabled"),
     },
     {
       title: "auto",
-      description: "仅当延迟工具的 schema 总字符数达到阈值时启用",
-      displayTitle: "Auto",
+      description: t("advancedConfig.autoTools"),
+      displayTitle: t("advancedConfig.auto"),
     },
   ];
 
@@ -384,7 +380,7 @@ export function ConfigSettings() {
         await searchEditor.refresh();
         return true;
       } catch {
-        message.error("AnySearch API Key 保存失败");
+        message.error(t("advancedConfig.saveKey"));
         return false;
       } finally {
         anysearchKeySave.current = null;
@@ -402,21 +398,21 @@ export function ConfigSettings() {
       if (!await searchEditor.flush()) return;
       const snapshot = searchEditor.getCommittedSettings();
       const engine = snapshot?.engines.find((item) => item.id === engineId);
-      if (!engine?.enabled) throw new Error(`请先开启 ${SEARCH_ENGINE_LABELS[engineId]} 搜索引擎。`);
+      if (!engine?.enabled) throw new Error(t("advancedConfig.enableFirst", { engine: SEARCH_ENGINE_LABELS[engineId] }));
       const savingKey = engineId === "anysearch" && !!anysearchKeyInput.trim();
       if (savingKey && !await persistAnySearchApiKey(anysearchKeyInput)) return;
       if (!savingKey && snapshot?.engine_statuses.find((item) => item.id === engineId)?.state !== "ready") {
-        throw new Error(SEARCH_ENGINE_CONFIG_HINTS[engineId]);
+        throw new Error(t(`advancedConfig.${engineId}`));
       }
       const result = await testWebSearchEngine(engineId);
       if (result.ok) {
-        message.success(`${engineId} 测试通过：${result.count ?? 0} 条结果`);
+        message.success(t("advancedConfig.passed", { engine: SEARCH_ENGINE_LABELS[engineId], total: result.count ?? 0 }));
       } else {
-        message.error(result.error || `${engineId} 测试失败`);
+        message.error(result.error || t("advancedConfig.failed", { engine: SEARCH_ENGINE_LABELS[engineId] }));
       }
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
-      message.error(text || `${engineId} 测试失败`);
+      message.error(text || t("advancedConfig.failed", { engine: SEARCH_ENGINE_LABELS[engineId] }));
     } finally {
       await searchEditor.refresh();
       webSearchTestInFlight.current = false;
@@ -432,7 +428,7 @@ export function ConfigSettings() {
       setAnysearchKeyInput("");
       await searchEditor.refresh();
     } catch (e) {
-      message.error("AnySearch API Key 清除失败");
+      message.error(t("advancedConfig.clearKey"));
       console.error("clear_anysearch_api_key failed:", e);
     }
   };
@@ -476,8 +472,8 @@ export function ConfigSettings() {
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.config.sandboxSettings")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.config.sandboxDesc")}</div>
             </div>
-            <ComplexDropdown options={sandboxOptions} selectedTitle={sandboxOptions.find(o => o.title === sandboxSetting)?.displayTitle || ""} onChange={async (t) => {
-              const opt = sandboxOptions.find(o => o.displayTitle === t);
+            <ComplexDropdown options={sandboxOptions} selectedTitle={sandboxOptions.find(o => o.title === sandboxSetting)?.displayTitle || ""} onChange={async (title) => {
+              const opt = sandboxOptions.find(o => o.displayTitle === title);
               if (!opt) return;
               const next = opt.title as SandboxMode;
               const previous = sandboxSetting;
@@ -487,7 +483,7 @@ export function ConfigSettings() {
                 setSandboxSetting(view.sandbox_mode);
               } catch (e) {
                 setSandboxSetting(previous);
-                message.error("沙箱设置保存失败");
+                message.error(t("advancedConfig.sandboxFailed"));
                 console.error("set_sandbox_mode failed:", e);
               }
             }} />
@@ -497,23 +493,23 @@ export function ConfigSettings() {
 
       {/* Section: 工具懒加载（tool-search） */}
       <div className="mb-12 max-w-[700px]">
-        <h2 className="text-[15px] font-medium text-text-base mb-1">工具懒加载</h2>
+        <h2 className="text-[15px] font-medium text-text-base mb-1">{t("advancedConfig.toolTitle")}</h2>
         <div className="text-[12px] text-text-secondary mb-6">
-          MCP 工具默认逐请求全量下发会占用提示词空间。开启后 MCP 工具仅以名字暴露，模型通过 <code className="font-mono px-1 py-0.5 bg-gray-100 rounded">tool_search</code> 按需获取 schema。
+          {t("advancedConfig.toolHint", { tool: "tool_search" })}
         </div>
         <div className="border border-border-theme rounded-xl shadow-[0_1px_2px_rgb(0,0,0,0.02)] bg-white">
           <div className="flex items-center justify-between p-4 border-b border-border-theme">
             <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">tool-search 模式</div>
+              <div className="text-[14px] font-medium text-text-base mb-1">{t("advancedConfig.toolMode")}</div>
               <div className="text-[12px] text-text-secondary">
-                Disabled：完全等价于改前；Enabled：始终延迟；Auto：超阈值才延迟。
+                {t("advancedConfig.modeHelp")}
               </div>
             </div>
             <ComplexDropdown
               options={toolSearchOptions}
               selectedTitle={
                 toolSearchOptions.find((o) => o.title === toolSearchModeState)
-                  ?.displayTitle ?? "Disabled"
+                  ?.displayTitle ?? t("advancedConfig.disabled")
               }
               onChange={async (display) => {
                 const opt = toolSearchOptions.find((o) => o.displayTitle === display);
@@ -526,7 +522,7 @@ export function ConfigSettings() {
                   setToolSearchModeState(persisted);
                 } catch (e) {
                   setToolSearchModeState(previous);
-                  message.error("tool-search 模式保存失败");
+                  message.error(t("advancedConfig.modeFailed"));
                   console.error("set_tool_search_mode failed:", e);
                 }
               }}
@@ -539,10 +535,10 @@ export function ConfigSettings() {
           >
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">
-                Auto 阈值（字符）
+                {t("advancedConfig.threshold")}
               </div>
               <div className="text-[12px] text-text-secondary">
-                延迟工具的 schema 总字符数 ≥ 此值时启用懒加载。建议 8000–24000；空着会回到默认值 8000。
+                {t("advancedConfig.thresholdHint")}
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -559,7 +555,7 @@ export function ConfigSettings() {
                   const value = trimmed === "" ? null : Number.parseInt(trimmed, 10);
                   if (value !== null && (Number.isNaN(value) || value < 1)) {
                     setThresholdInput(String(previous));
-                    message.error("阈值必须为正整数");
+                    message.error(t("advancedConfig.positive"));
                     return;
                   }
                   try {
@@ -568,13 +564,13 @@ export function ConfigSettings() {
                     setThresholdInput(String(persisted));
                   } catch (e) {
                     setThresholdInput(String(previous));
-                    message.error("阈值保存失败");
+                    message.error(t("advancedConfig.thresholdFailed"));
                     console.error("set_tool_search_threshold failed:", e);
                   }
                 }}
                 className="w-[110px] px-2 py-1 text-[13px] font-mono border border-border-theme rounded-md bg-white focus:outline-none focus:border-text-secondary disabled:bg-gray-50"
               />
-              <span className="text-[12px] text-text-secondary">chars</span>
+              <span className="text-[12px] text-text-secondary">{t("advancedConfig.chars")}</span>
             </div>
           </div>
         </div>
@@ -584,8 +580,8 @@ export function ConfigSettings() {
       {webSearchSettings ? (
       <div className="mb-12 max-w-[700px]">
         <h2 className="text-[15px] font-medium text-text-base mb-1">web_search</h2>
-        <div className="text-[12px] text-text-secondary mb-6">一个工具，按配置调用四个独立搜索引擎；聊天模型不会选择引擎。</div>
-        <p id="web-search-reorder-help" className="sr-only">拖动手柄调整搜索引擎优先级，也可以聚焦手柄后按上下方向键排序。</p>
+        <div className="text-[12px] text-text-secondary mb-6">{t("advancedConfig.searchHint")}</div>
+        <p id="web-search-reorder-help" className="sr-only">{t("advancedConfig.orderHint")}</p>
         <div data-web-search-engines className="border border-border-theme rounded-xl bg-white divide-y divide-border-theme">
           {webSearchSettings.engines.map((engine, index) => {
             const engineStatus = webSearchSettings.engine_statuses?.find((item) => item.id === engine.id);
@@ -593,9 +589,9 @@ export function ConfigSettings() {
             const label = SEARCH_ENGINE_LABELS[engine.id];
             const testResult = engineStatus?.last_test;
             const testing = testingWebSearchEngine === engine.id;
-            const statusLabel = !engine.enabled ? "已关闭" : testing ? "正在测试连接"
-              : status !== "ready" ? "待配置" : testResult ? testResult.ok ? "最近测试通过" : "最近测试失败"
-              : "配置完整，尚未联网验证";
+            const statusLabel = !engine.enabled ? t("advancedConfig.off") : testing ? t("advancedConfig.testing")
+              : status !== "ready" ? t("advancedConfig.setup") : testResult ? testResult.ok ? t("advancedConfig.ok") : t("advancedConfig.bad")
+              : t("advancedConfig.untested");
             const statusColor = !engine.enabled ? "bg-gray-400" : testing ? "bg-blue-500 animate-pulse"
               : status !== "ready" ? "bg-amber-500" : testResult ? testResult.ok ? "bg-green-500" : "bg-red-500"
               : "bg-slate-400";
@@ -611,7 +607,7 @@ export function ConfigSettings() {
                       variant="ghost"
                       size="icon"
                       draggable={false}
-                      aria-label={`拖动调整${label}优先级`}
+                      aria-label={t("advancedConfig.drag", { engine: label })}
                       aria-describedby="web-search-reorder-help"
                       onPointerDown={(event) => startSearchEngineDrag(event, engine.id)}
                       onPointerMove={moveSearchEngineDrag}
@@ -629,9 +625,9 @@ export function ConfigSettings() {
                     ><GripVertical size={16} aria-hidden="true" /></Button>
                     <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
                       <div className="text-[14px] font-medium text-text-base">{index + 1}. {label}</div>
-                      <span data-search-status={engine.id} className={`size-1.5 shrink-0 rounded-full ${statusColor}`} aria-label={`${label}状态灯`} aria-hidden="false" />
-                      <HoverInfo content={<div className="max-w-64 space-y-1 text-xs"><p className="font-medium">{statusLabel}</p>{testResult && <p>测试时间：{new Date(testResult.tested_at_ms).toLocaleString()}</p>}<p>{SEARCH_ENGINE_CONFIG_HINTS[engine.id]}</p></div>}>
-                        <Button variant="ghost" size="sm" aria-label={`${label}配置信息`} className="h-7 w-6 rounded-md p-0">
+                      <span data-search-status={engine.id} className={`size-1.5 shrink-0 rounded-full ${statusColor}`} aria-label={t("advancedConfig.status", { engine: label })} aria-hidden="false" />
+                      <HoverInfo content={<div className="max-w-64 space-y-1 text-xs"><p className="font-medium">{statusLabel}</p>{testResult && <p>{t("advancedConfig.tested", { time: new Date(testResult.tested_at_ms).toLocaleString(i18n.language) })}</p>}<p>{t(`advancedConfig.${engine.id}`)}</p></div>}>
+                        <Button variant="ghost" size="sm" aria-label={t("advancedConfig.info", { engine: label })} className="h-7 w-6 rounded-md p-0">
                           <Info className="size-3.5 text-text-secondary" aria-hidden="true" />
                         </Button>
                       </HoverInfo>
@@ -639,37 +635,37 @@ export function ConfigSettings() {
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     {engine.id === "anysearch" && engine.enabled && (
-                      <Button variant="ghost" size="sm" aria-label="访问 AnySearch 官网" className="h-7 gap-1 px-1 text-xs" onClick={() => void openExternalUrl("https://www.anysearch.com/").catch((error: unknown) => message.error(`打开 AnySearch 官网失败：${String(error)}`))}>
-                        访问官网<ExternalLink className="size-3" aria-hidden="true" />
+                      <Button variant="ghost" size="sm" aria-label={t("advancedConfig.visitAny")} className="h-7 gap-1 px-1 text-xs" onClick={() => void openExternalUrl("https://www.anysearch.com/").catch((error: unknown) => message.error(t("advancedConfig.openFailed", { error: String(error) })))}>
+                        {t("advancedConfig.visit")}<ExternalLink className="size-3" aria-hidden="true" />
                       </Button>
                     )}
                     <Button
                       variant="outline"
                       size="sm"
                       disabled={testingWebSearchEngine !== null}
-                      title="测试当前引擎连接；缺少配置时显示配置提示"
+                      title={t("advancedConfig.testHint")}
                       onClick={() => void runWebSearchEngineTest(engine.id)}
                       className="h-7 rounded-md px-3 text-[12px] disabled:cursor-not-allowed"
-                    >{testingWebSearchEngine === engine.id ? "测试中…" : "测试"}</Button>
+                    >{testingWebSearchEngine === engine.id ? t("advancedConfig.busy") : t("advancedConfig.test")}</Button>
                     <SearchEngineSwitch
                       checked={engine.enabled}
-                      aria-label={`${label}搜索开关`}
+                      aria-label={t("advancedConfig.toggle", { engine: label })}
                       onChange={() => searchEditor.update((current) => ({ ...current, engines: current.engines.map((item) => item.id === engine.id ? { ...item, enabled: !item.enabled } : item) }))}
                     />
                   </div>
                 </div>
                 {engine.id === "searxng" && engine.enabled && (
                   <div className="space-y-2 sm:ml-9">
-                    <Label htmlFor="searxng-instance-url" className="text-xs text-text-secondary">实例地址</Label>
-                    <Input id="searxng-instance-url" type="url" aria-label={`${label}实例地址`} value={engine.base_url ?? ""} placeholder="https://search.example.com" onChange={(event) => { const base_url = event.target.value.trim() || null; searchEditor.update((current) => ({ ...current, engines: current.engines.map((item) => item.id === engine.id ? { ...item, base_url } : item) })); }} className="h-9 min-w-0 rounded-lg font-mono text-xs" />
+                    <Label htmlFor="searxng-instance-url" className="text-xs text-text-secondary">{t("advancedConfig.url")}</Label>
+                    <Input id="searxng-instance-url" type="url" aria-label={t("advancedConfig.engineUrl", { engine: label })} value={engine.base_url ?? ""} placeholder="https://search.example.com" onChange={(event) => { const base_url = event.target.value.trim() || null; searchEditor.update((current) => ({ ...current, engines: current.engines.map((item) => item.id === engine.id ? { ...item, base_url } : item) })); }} className="h-9 min-w-0 rounded-lg font-mono text-xs" />
                   </div>
                 )}
                 {engine.id === "anysearch" && engine.enabled && (
                   <div className="flex items-center gap-2 sm:ml-9">
                     <Label htmlFor="anysearch-api-key" className="shrink-0 text-xs text-text-secondary">API Key</Label>
                     <div className="flex min-w-0 flex-1 items-center gap-2">
-                      <Input id="anysearch-api-key" type="password" autoComplete="off" spellCheck={false} aria-label="AnySearch API Key" value={anysearchKeyInput} placeholder={anysearchApiKeyConfigured ? "已保存 API Key，输入可替换" : "输入 API Key"} onChange={(event) => setAnysearchKeyInput(event.target.value)} onBlur={() => void persistAnySearchApiKey(anysearchKeyInput)} className="h-9 min-w-0 flex-1 rounded-lg font-mono text-xs" />
-                      <Button variant="outline" size="sm" className="h-9 rounded-lg" onClick={clearAnySearchApiKeyLocal} disabled={!anysearchApiKeyConfigured}>清除</Button>
+                      <Input id="anysearch-api-key" type="password" autoComplete="off" spellCheck={false} aria-label="AnySearch API Key" value={anysearchKeyInput} placeholder={anysearchApiKeyConfigured ? t("advancedConfig.savedKey") : t("advancedConfig.inputKey")} onChange={(event) => setAnysearchKeyInput(event.target.value)} onBlur={() => void persistAnySearchApiKey(anysearchKeyInput)} className="h-9 min-w-0 flex-1 rounded-lg font-mono text-xs" />
+                      <Button variant="outline" size="sm" className="h-9 rounded-lg" onClick={clearAnySearchApiKeyLocal} disabled={!anysearchApiKeyConfigured}>{t("advancedConfig.clear")}</Button>
                     </div>
                   </div>
                 )}
@@ -679,36 +675,36 @@ export function ConfigSettings() {
         </div>
         <div className="mt-4 flex items-center gap-4 text-[12px] text-text-secondary">
           <div className="flex items-center gap-2">
-            <Label id="web-search-strategy-label">策略</Label>
+            <Label id="web-search-strategy-label">{t("advancedConfig.strategy")}</Label>
             <Select value={webSearchSettings.strategy} onValueChange={(value) => searchEditor.update((current) => ({ ...current, strategy: value as WebSearchSettings["strategy"] }))}>
-              <SelectTrigger aria-labelledby="web-search-strategy-label" className="h-8 w-auto"><SelectValue placeholder={webSearchSettings.strategy === "verify" ? "多源核验（并行）" : "按序兜底"} /></SelectTrigger>
-              <SelectContent><SelectItem value="fallback">按序兜底</SelectItem><SelectItem value="verify">多源核验（并行）</SelectItem></SelectContent>
+              <SelectTrigger aria-labelledby="web-search-strategy-label" className="h-8 w-auto"><SelectValue placeholder={webSearchSettings.strategy === "verify" ? t("advancedConfig.verify") : t("advancedConfig.fallback")} /></SelectTrigger>
+              <SelectContent><SelectItem value="fallback">{t("advancedConfig.fallback")}</SelectItem><SelectItem value="verify">{t("advancedConfig.verify")}</SelectItem></SelectContent>
             </Select>
           </div>
           <div className="flex items-center gap-2">
-            <Label id="web-search-ranking-label">系统排序</Label>
+            <Label id="web-search-ranking-label">{t("advancedConfig.ranking")}</Label>
             <Select value={webSearchSettings.ranking.profile} onValueChange={(value) => searchEditor.update((current) => ({ ...current, ranking: { ...current.ranking, profile: value as WebSearchSettings["ranking"]["profile"] } }))}>
-              <SelectTrigger aria-labelledby="web-search-ranking-label" className="h-8 w-auto"><SelectValue placeholder={webSearchSettings.ranking.profile === "timely" ? "时效性" : "均衡"} /></SelectTrigger>
-              <SelectContent><SelectItem value="balanced">均衡</SelectItem><SelectItem value="timely">时效性</SelectItem></SelectContent>
+              <SelectTrigger aria-labelledby="web-search-ranking-label" className="h-8 w-auto"><SelectValue placeholder={webSearchSettings.ranking.profile === "timely" ? t("advancedConfig.timely") : t("advancedConfig.balanced")} /></SelectTrigger>
+              <SelectContent><SelectItem value="balanced">{t("advancedConfig.balanced")}</SelectItem><SelectItem value="timely">{t("advancedConfig.timely")}</SelectItem></SelectContent>
             </Select>
           </div>
         </div>
-        <p className="mt-2 text-[12px] text-text-secondary">多源核验会增加请求数、耗时及可能费用；多个已开启引擎并行，共享现有 120 秒总预算。</p>
+        <p className="mt-2 text-[12px] text-text-secondary">{t("advancedConfig.verifyHint")}</p>
       </div>
-      ) : <div className="mb-12" role="status">{searchEditor.loadFailed ? "搜索设置加载失败，未修改已有配置。" : "正在读取搜索设置…"}{searchEditor.loadFailed && <Button variant="outline" size="sm" onClick={() => void searchEditor.refresh()}>重试读取</Button>}</div>}
+      ) : <div className="mb-12" role="status">{searchEditor.loadFailed ? t("advancedConfig.loadError") : t("advancedConfig.loading")}{searchEditor.loadFailed && <Button variant="outline" size="sm" onClick={() => void searchEditor.refresh()}>{t("advancedConfig.retry")}</Button>}</div>}
 
       {/* Section: 技能 (skill marketplace) */}
       <div className="mb-12 max-w-[700px]">
-        <h2 className="text-[15px] font-medium text-text-base mb-1">技能</h2>
+        <h2 className="text-[15px] font-medium text-text-base mb-1">{t("advancedConfig.skills")}</h2>
         <div className="text-[12px] text-text-secondary mb-6">
-          控制 skill 目录 reminder 的注入与字符预算,以及第三方 skill 安装前的 AI 安全复审。
+          {t("advancedConfig.skillHint")}
         </div>
         <div className="border border-border-theme rounded-xl shadow-[0_1px_2px_rgb(0,0,0,0.02)] bg-white">
           <div className="flex items-center justify-between p-4 border-b border-border-theme">
             <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">技能目录 reminder</div>
+              <div className="text-[14px] font-medium text-text-base mb-1">{t("advancedConfig.catalog")}</div>
               <div className="text-[12px] text-text-secondary">
-                关闭后系统消息不再注入 <code className="font-mono px-1 py-0.5 bg-gray-100 rounded">&lt;available-skills&gt;</code> 块,SkillTool 仍可被模型主动调用。
+                {t("advancedConfig.catalogHint", { tag: "<available-skills>" })}
               </div>
             </div>
             <ToggleSwitch
@@ -722,7 +718,7 @@ export function ConfigSettings() {
                   setSkillCatalogEnabledState(persisted);
                 } catch (e) {
                   setSkillCatalogEnabledState(previous);
-                  message.error("技能目录 reminder 保存失败");
+                  message.error(t("advancedConfig.catalogFailed"));
                   console.error("set_skill_catalog_enabled failed:", e);
                 }
               }}
@@ -734,9 +730,9 @@ export function ConfigSettings() {
             }`}
           >
             <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">字符预算</div>
+              <div className="text-[14px] font-medium text-text-base mb-1">{t("advancedConfig.budget")}</div>
               <div className="text-[12px] text-text-secondary">
-                目录 reminder 总字符上限。范围 0 - {SKILL_CATALOG_BUDGET_MAX};设为 0 等价于关闭 reminder。建议 4000 - 16000。
+                {t("advancedConfig.budgetHint", { max: SKILL_CATALOG_BUDGET_MAX })}
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -758,7 +754,7 @@ export function ConfigSettings() {
                   const parsed = Number.parseInt(trimmed, 10);
                   if (Number.isNaN(parsed) || parsed < 0 || parsed > SKILL_CATALOG_BUDGET_MAX) {
                     setSkillCatalogBudgetInput(String(previous));
-                    message.error(`字符预算必须在 0 - ${SKILL_CATALOG_BUDGET_MAX} 之间`);
+                    message.error(t("advancedConfig.invalidBudget", { max: SKILL_CATALOG_BUDGET_MAX }));
                     return;
                   }
                   try {
@@ -767,20 +763,20 @@ export function ConfigSettings() {
                     setSkillCatalogBudgetInput(String(persisted));
                   } catch (e) {
                     setSkillCatalogBudgetInput(String(previous));
-                    message.error("字符预算保存失败");
+                    message.error(t("advancedConfig.budgetFailed"));
                     console.error("set_skill_catalog_char_budget failed:", e);
                   }
                 }}
                 className="w-[110px] px-2 py-1 text-[13px] font-mono border border-border-theme rounded-md bg-white focus:outline-none focus:border-text-secondary disabled:bg-gray-50"
               />
-              <span className="text-[12px] text-text-secondary">chars</span>
+              <span className="text-[12px] text-text-secondary">{t("advancedConfig.chars")}</span>
             </div>
           </div>
           <div className="flex items-center justify-between p-4 border-b border-border-theme">
             <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">安装前 AI 安全复审</div>
+              <div className="text-[14px] font-medium text-text-base mb-1">{t("advancedConfig.review")}</div>
               <div className="text-[12px] text-text-secondary">
-                从市场安装第三方 skill 时,在静态扫描之外额外调一次 LLM 评估风险。关闭后只看扫描报告。
+                {t("advancedConfig.reviewHint")}
               </div>
             </div>
             <ToggleSwitch
@@ -794,7 +790,7 @@ export function ConfigSettings() {
                   setSkillReviewEnabledState(persisted);
                 } catch (e) {
                   setSkillReviewEnabledState(previous);
-                  message.error("AI 安全复审开关保存失败");
+                  message.error(t("advancedConfig.reviewFailed"));
                   console.error("set_skill_install_ai_review_enabled failed:", e);
                 }
               }}
@@ -806,9 +802,9 @@ export function ConfigSettings() {
             }`}
           >
             <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">复审使用的模型</div>
+              <div className="text-[14px] font-medium text-text-base mb-1">{t("advancedConfig.reviewModel")}</div>
               <div className="text-[12px] text-text-secondary">
-                选择默认时,AI 复审跟随当前 chat 模型;否则固定使用所选模型。
+                {t("advancedConfig.reviewModelHint")}
               </div>
             </div>
             <SkillReviewModelMenu
@@ -823,7 +819,7 @@ export function ConfigSettings() {
                   setSkillReviewModelState(persisted);
                 } catch (e) {
                   setSkillReviewModelState(previous);
-                  message.error("复审模型保存失败");
+                  message.error(t("advancedConfig.modelFailed"));
                   console.error("set_skill_install_ai_review_model failed:", e);
                 }
               }}

@@ -27,7 +27,7 @@ module.exports = { connect: handleConnect, applyProvider };`,
 function fixture(overrides = {}) {
   const calls = [], module = { exports: {} };
   const context = {
-    module, apiKey: " synthetic-key ", providerId: "layso",
+    module, t: key => require("../src/locales/zh.json").onboarding[key.split(".")[1]], apiKey: " synthetic-key ", providerId: "layso",
     connectPendingRef: { current: false }, connectTimerRef: { current: null },
     movingRef: { current: false }, mountedRef: { current: true },
     reducedMotion: true, ONBOARDING_EASE: [], setTimeout, clearTimeout,
@@ -157,7 +157,7 @@ const provider = { id: "deepseek", channel: "DeepSeek", modelUrl: "https://api.d
 function sheetFixture(overrides = {}) {
   const calls = [], module = { exports: {} };
   const context = {
-    module, URL, HARNESS_PROTOCOLS: ["responses", "chat_completions", "messages"],
+    module, t: key => require("../src/locales/zh.json").onboarding[key.split(".")[1]], URL, HARNESS_PROTOCOLS: ["responses", "chat_completions", "messages"],
     draft: { ...provider, apiKey: null }, draftKey: " synthetic-sheet-key ", providers: [provider],
     pending: { current: false }, mounted: { current: true }, isTauri: () => true,
     setError: value => calls.push(["error", value]), setSaving() {},
@@ -275,7 +275,7 @@ test("onboarding left pane renders the Arc CardStack banner with valid local pla
 test("the original theme buttons use the shared sweep", () => {
   const appearance = fs.readFileSync(path.join(__dirname, "../src/components/settings/AppearanceThemeSection.tsx"), "utf8");
   assert.match(source, /useThemeSweep\(mode, setMode\)/);
-  assert.match(source, /<OnboardingChoices label="系统主题" value={mode} layout="theme" onChange={selectTheme}/);
+  assert.match(source, /<OnboardingChoices label=\{t\("onboarding\.themeLabel"\)\} value={mode} layout="theme" onChange={selectTheme}/);
   assert.match(appearance, /useThemeSweep\(config\.mode, setMode\)/);
   assert.match(appearance, /onChange={selectTheme}\s+indicatorLayoutId="appearance-theme-mode"/);
 });
@@ -310,6 +310,6 @@ test("onboarding inserts sandbox installation before sandbox permissions using A
   assert.match(installSource, /sandboxieStatus/);
   assert.match(installSource, /sandboxieInstall/);
   assert.doesNotMatch(installSource, /sandboxieInitialize/, "onboarding sandbox step installs only; no warmup initialization");
-  assert.ok(source.indexOf("沙箱安装") < source.indexOf("沙箱权限"), "sandbox install step must precede sandbox permissions");
+  assert.match(source, /title: t\("onboarding\.install"\)[\s\S]*title: t\("onboarding\.permissions"\)/);
   assert.match(source, /step === 5 \?/);
 });

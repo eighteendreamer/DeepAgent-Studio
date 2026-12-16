@@ -1,4 +1,26 @@
 {
+  "onboarding": {
+    "language": "Dooro luqadda",
+    "languageHint": "Dooro luqadda aad doorbidayso",
+    "back": "Dib",
+    "next": "Xiga",
+    "theme": "Dooro muuqaalka",
+    "light": "Iftiin",
+    "dark": "Mugdi",
+    "system": "Nidaamka",
+    "install": "Ku rakib deegaanka go'doonsan",
+    "permissions": "Ogolaanshaha deegaanka go'doonsan",
+    "mode": "Habka shaqada",
+    "finish": "Bilow",
+    "connect": "Ku xidh",
+    "cancel": "Jooji",
+    "recommended": "Lagu taliyey",
+    "readOnly": "Akhris keliya",
+    "workspace": "Akhris iyo qoraal mashruuca",
+    "full": "Gelitaan buuxa",
+    "code": "Barnaamij samayn",
+    "daily": "Shaqo maalmeed"
+  },
   "sidebar": {
     "projects": "Mashaariicda",
     "pinned": "Ku dhegan",

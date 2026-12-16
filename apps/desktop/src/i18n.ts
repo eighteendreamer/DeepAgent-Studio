@@ -33,6 +33,10 @@ async function loadLanguage(language: SupportedLanguage) {
   if (language === FALLBACK_LANGUAGE) return;
   if (i18n.hasResourceBundle(language, "translation")) return;
   const module = await localeLoaders[language]();
+  if (!("advancedConfig" in module.default)) {
+    const { default: en } = await localeLoaders.en();
+    i18n.addResourceBundle(language, "translation", { onboarding: en.onboarding, advancedConfig: en.advancedConfig }, true, true);
+  }
   i18n.addResourceBundle(language, "translation", module.default, true, true);
 }
 
@@ -51,9 +55,15 @@ i18n.use(initReactI18next).init({
 });
 
 const originalChangeLanguage = i18n.changeLanguage.bind(i18n);
+let languageRequest = 0;
 i18n.changeLanguage = async (lng?: string, callback?: Parameters<typeof i18n.changeLanguage>[1]) => {
+  const request = ++languageRequest;
   const normalized = normalizeLanguage(lng ?? savedLanguage);
   await loadLanguage(normalized);
+  if (request !== languageRequest) {
+    callback?.(null, i18n.t);
+    return i18n.t;
+  }
   return originalChangeLanguage(normalized, callback);
 };
 

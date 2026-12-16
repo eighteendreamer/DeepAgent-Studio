@@ -77,6 +77,9 @@
 .onboarding-field-menu [role=menuitem] { overflow-wrap: anywhere; }
 .onboarding-provider-key { position: relative; }
 .onboarding-provider-key input { padding-right: 48px; }
+/* Edge/WebView2 adds its own reveal control on the first keystroke. */
+#onboarding-api-key::-ms-reveal,
+#onboarding-provider-key::-ms-reveal { display: none; }
 .onboarding-provider-key > button { position: absolute; right: 5px; bottom: 5px; width: 32px; min-height: 32px; padding: 0; }
 .onboarding-provider-footer { position: sticky; bottom: calc(var(--space-6) * -1); display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 24px; padding-block: 16px; border-top: 1px solid var(--border); background: var(--surface); }
 .onboarding-provider-footer button[type=submit] { min-width: 130px; }

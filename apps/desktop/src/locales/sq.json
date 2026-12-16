@@ -1,4 +1,26 @@
 {
+  "onboarding": {
+    "language": "Zgjidhni gjuhën",
+    "languageHint": "Zgjidhni gjuhën e ndërfaqes",
+    "back": "Prapa",
+    "next": "Tjetër",
+    "theme": "Zgjidhni temën",
+    "light": "E çelët",
+    "dark": "E errët",
+    "system": "Sistemi",
+    "install": "Instaloni mjedisin e izoluar",
+    "permissions": "Lejet e mjedisit të izoluar",
+    "mode": "Mënyra e punës",
+    "finish": "Filloni",
+    "connect": "Lidhu",
+    "cancel": "Anulo",
+    "recommended": "Rekomandohet",
+    "readOnly": "Vetëm lexim",
+    "workspace": "Lexim dhe shkrim në projekt",
+    "full": "Qasje e plotë",
+    "code": "Programim",
+    "daily": "Punë e përditshme"
+  },
   "sidebar": {
     "projects": "Projekte",
     "pinned": "Të gozhduara",

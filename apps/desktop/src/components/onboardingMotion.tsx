@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { forwardRef, useCallback, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { motion, useIsPresent, useReducedMotion } from "framer-motion";
 import type { LucideIcon } from "lucide-react";
@@ -65,6 +66,7 @@ export function OnboardingChoices<T extends string>({ label, value, options, onC
   onChange: (value: T, control: HTMLButtonElement) => void;
   layout: "theme" | "sandbox" | "work";
 }) {
+  const { t } = useTranslation();
   const id = useId();
   const reduced = useReducedMotion();
   return (
@@ -110,7 +112,7 @@ export function OnboardingChoices<T extends string>({ label, value, options, onC
           <span className="onboarding-choice-copy">
             <span className="onboarding-choice-title">
               {option.title}
-              {option.recommended && <span className="ml-2 text-[10px] font-normal text-text-secondary">推荐</span>}
+              {option.recommended && <span className="ml-2 text-[10px] font-normal text-text-secondary">{t("onboarding.recommended")}</span>}
             </span>
             {option.description && <span className="onboarding-choice-description">{option.description}</span>}
           </span>

@@ -26,7 +26,9 @@ function fixture() {
 
 // Exercise the production component's actual handlers with controlled hooks and
 // IPC promises. This is not DOM/drag acceptance; that is verified separately.
-async function mount({ failRead = false, failKeySave = false, anysearchReady = false, missingConfig = null, keySaveGate = null, storedTests = {} } = {}) {
+async function mount({ language = "zh", failRead = false, failKeySave = false, anysearchReady = false, missingConfig = null, keySaveGate = null, storedTests = {} } = {}) {
+  const i18n = require("i18next").createInstance();
+  await i18n.init({ lng: language, resources: { [language]: { translation: require(`../src/locales/${language}.json`) } }, interpolation: { escapeValue: false } });
   const cells = [], effects = [], writes = [], engineTests = [], failures = [], successes = [], externalUrls = [], keyWrites = [];
   let cursor = 0, first = true, tree;
   const useState = initial => {
@@ -76,7 +78,7 @@ async function mount({ failRead = false, failKeySave = false, anysearchReady = f
     const nativeRequire = loaded.require.bind(loaded);
     loaded.require = specifier => {
       if (specifier === "react") return hooks;
-      if (specifier === "react-i18next") return { useTranslation: () => ({ t: key => key }) };
+      if (specifier === "react-i18next") return { useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) };
       if (specifier === "../../api") return api;
       if (specifier === "../message") return { message: { error(value) { failures.push(value); }, success(value) { successes.push(value); } } };
       if (specifier === "@tauri-apps/api/app") return { getVersion: async () => "0.0.8" };
@@ -105,6 +107,7 @@ async function mount({ failRead = false, failKeySave = false, anysearchReady = f
   render(); effects.forEach(effect => effect()); await settle(); render();
   return {
     writes, engineTests, failures, successes, externalUrls, keyWrites, render,
+    text: () => nodes().flatMap(({props}) => [props.children, props.title, props["aria-label"], props.placeholder].flat()).filter(v=>typeof v==="string").join("\n"),
     inlineStatuses() { return nodes().filter(node => node.props.role === "status"); },
     status(id) { return nodes().find(node => node.props["data-search-status"] === id)?.props; },
     row(engine) { return nodes().find(node => node.props["data-search-engine"] === engine)?.props; },
@@ -118,6 +121,17 @@ async function mount({ failRead = false, failKeySave = false, anysearchReady = f
     view() { return Object.fromEntries(nodes().filter(node => typeof node.props.checked === "boolean").map(node => [node.props["aria-label"], node.props.checked])); },
   };
 }
+
+test("English tool, search and skill settings use translated text and accessible labels", async () => {
+  const ui = await mount({language:"en"});
+  const text = ui.text();
+  assert.match(text, /Load tools on demand/);
+  assert.match(text, /Try in order/);
+  assert.match(text, /Skill catalog reminder/);
+  assert.match(text, /Review model/);
+  assert.doesNotMatch(text, /[\u4e00-\u9fff]|advancedConfig\.|settings\.config\./);
+  assert.ok(ui.labelled("Toggle AnySearch search"));
+});
 
 test("engine test lights restore persisted success and failure when the settings page remounts", async () => {
   const storedTests = { deepseek: { ok: false, tested_at_ms: 1795651200000 } };
