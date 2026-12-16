@@ -352,6 +352,17 @@ server.listen(0,'127.0.0.1',async()=>{
   assert.deepEqual(await list(),[])
   await page.locator('[data-nav=other]').click()
   await page.locator('[data-nav-surface=automation]').click()
+  const directory=page.locator('.au-directory .au-scroll')
+  await directory.getByText('暂无自动化任务',{exact:true}).waitFor()
+  const changes=await directory.evaluate(async el=>{
+    const seen=[]
+    const observer=new MutationObserver(()=>seen.push(el.textContent))
+    observer.observe(el,{subtree:true,childList:true,characterData:true})
+    await new Promise(resolve=>setTimeout(resolve,3500)) // Cover a full polling interval.
+    observer.disconnect()
+    return seen
+  })
+  assert.deepEqual(changes,[],'Background refresh should keep the empty state stable')
   await page.locator('.au-empty button').click()
   await page.getByLabel('任务说明').fill('整理项目进展')
 

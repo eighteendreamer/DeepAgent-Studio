@@ -61,6 +61,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
   const [error,setError] = useState(false);
   const [toast,notify] = useState("");
   const seq = useRef(0);
+  const refreshing = useRef(false);
   const [hasMore,setHasMore] = useState(false);
   const [recentRows,setRecentRows] = useState<ScheduledPage["recent"]>([]);
   const [detail,setDetail] = useState<Task|null>(null);
@@ -102,12 +103,16 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
   }, [active,id,selected?.preview,currentRun?.runId,currentRun?.finished,showRun]);
   const shouldLoadModels = active && !!editor;
 
-  async function refresh(append=false) {
+  async function refresh(mode: "foreground" | "background" | "append" = "foreground") {
     if (!desktop || !active) return;
+    const silent = mode === "background";
+    if (silent && refreshing.current) return;
+    refreshing.current = true;
+    const append = mode === "append";
     const current = ++seq.current;
     const offset = append ? loaded.current : 0;
     const {query,filter}=criteria.current;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const page = await scheduledTaskPage(query,filter,offset);
       if (seq.current !== current) return;
@@ -126,13 +131,19 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
       if(!append)setRecentRows(page.recent);
       setHasMore(page.more);
       setError(false);
-    } catch { if (seq.current === current) setError(true); }
-    finally { if (seq.current === current) setLoading(false); }
+    } catch {
+      if (seq.current === current && !silent) setError(true);
+    } finally {
+      if (seq.current === current) {
+        refreshing.current = false;
+        if (!silent) setLoading(false);
+      }
+    }
   }
   const backgroundRefresh=useEffectEvent(async()=>{
     if(document.hidden || !active)return;
     if(id && !row)reload(k=>k+1);
-    if(!loading)await refresh();
+    await refresh("background");
   });
   function search(value:string) {
     setQuery(value);
@@ -206,7 +217,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
     && (!task.preview || (task.title+" "+task.prompt).toLowerCase().includes(query.trim().toLowerCase())))
     .sort((a,b)=>group(a)-group(b)||Number(!!b.pinned)-Number(!!a.pinned)||b.createdAt-a.createdAt),[tasks,filter,query]);
   const rows=filtered;
-  const more=hasMore && <LoadMore disabled={loading} onClick={()=>void refresh(true)}/>;
+  const more=hasMore && <LoadMore disabled={loading} onClick={()=>void refresh("append")}/>;
 
   function patch(task: Task, changes: Partial<Task>) {
     if(!task.preview){
