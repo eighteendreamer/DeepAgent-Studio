@@ -18,7 +18,7 @@ const { chromium } = require(process.env.DEEPAGENT_TEST_PLAYWRIGHT || "playwrigh
   page.on("pageerror", error => errors.push(error.message));
   try {
     await page.route("**/src/hooks/useComposerModelSettings.ts*", route => route.fulfill({ contentType: "text/javascript", body: `
-      const model = {id:'fixture',label:'Fixture',thinkingLevels:['off','high']};
+      const model = {id:'fixture',label:'gpt-6.2-astra',thinkingLevels:['off','high']};
       export function useComposerModelSettings(){return {modelOptions:[model],activeModelOptions:[model],selectedModel:'fixture',selectedThinking:'high',switching:false,chooseModel(){},chooseThinking(){}};}
     ` }));
     await page.route("**/src/components/composerPreferences.ts*", route => route.fulfill({ contentType: "text/javascript", body: `
@@ -164,6 +164,43 @@ const { chromium } = require(process.env.DEEPAGENT_TEST_PLAYWRIGHT || "playwrigh
     await full.waitFor();
     await page.locator('[data-morph-panel]').waitFor({state:'detached'});
     assert.equal(await page.evaluate(() => window.check.preset), 'full_access');
+    const results = [];
+    for (const [controls, size] of [['full', 1100], ['remote', 540], ['remote', 280]]) {
+      await page.evaluate(([mode, size]) => {
+        document.getElementById('root').style.width = (size + 100) + 'px';
+        window.check.setControls(mode);
+      }, [controls, size]);
+      const shell = page.locator('.composer-model-tools .morph-menu-shell').last();
+      const button = shell.locator('.morph-menu-compact button');
+      await button.waitFor();
+      const width = await button.evaluate(b => b.querySelector('span[title]').clientWidth);
+      await button.click();
+      await shell.locator('[data-morph-panel]').waitFor();
+      await page.waitForTimeout(950);
+      if (controls === 'full') {
+        await shell.locator('[data-morph-panel] button[aria-label="选择模型"]').click();
+        await shell.getByText('选择模型', {exact:true}).waitFor();
+        await page.waitForTimeout(700);
+      }
+      await shell.evaluate(el => {
+        const face = el.querySelector('.morph-menu-compact');
+        const label = face.querySelector('span[title]');
+        window.check.frames = [];
+        document.addEventListener('mousedown', () => {
+          requestAnimationFrame(function sample() {
+            if (Number(getComputedStyle(face).opacity) > 0) window.check.frames.push(label.clientWidth);
+            if (el.querySelector('[data-morph-panel]')) requestAnimationFrame(sample);
+          });
+        }, {once:true});
+      });
+      await page.mouse.click(10, 10);
+      await shell.locator('[data-morph-panel]').waitFor({state:'detached'});
+      await page.locator('.composer-toolbar').screenshot({path:path.join(output,controls+'-'+size+'-model-closed.png')});
+      const frames = await page.evaluate(() => window.check.frames);
+      results.push({controls, size, width, min:Math.min(...frames), frames:frames.length});
+    }
+    console.log(results);
+    for (const row of results) assert(row.frames > 1 && row.width > 0 && row.min >= row.width, JSON.stringify(row));
     assert.deepEqual(errors, []);
     console.log("PASS single button and exactly three permission modes with backend refresh");
   } catch (error) {

@@ -82,12 +82,15 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
       if (triggerLayout === "block") compact.style.width = `${anchor.clientWidth}px`;
       const button = compact.querySelector("button");
       const css = getComputedStyle(button ?? compact);
-      const width = compact.offsetWidth, height = compact.offsetHeight;
+      // Preserve fractional pixels so the label still fits at the resting width.
+      const width = parseFloat(getComputedStyle(compact).width) || compact.offsetWidth;
+      const height = compact.offsetHeight;
       return { width, height, radius: Math.min(parseFloat(css.borderTopLeftRadius) || height / 2, height / 2),
         curvature: computedCornerCurvature(css) };
     };
     let closed = compactSize();
     const restClosed = () => {
+      shell.style.minWidth = "";
       gsap.set(compact, { opacity: 1, clearProps: "position,left,right,top,bottom,transform" });
       gsap.set(shell, { clearProps: "position,left,right,top,bottom,width,height,maxWidth,overflow,borderRadius,backgroundColor,boxShadow,transform,--morph-corner-curvature" });
       anchor.style.width = ""; anchor.style.height = "";
@@ -164,6 +167,9 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
       // crossfade. The shell only clips/morphs geometry; tinting it as well
       // would double the menu's opacity until the opening animation finishes.
       shell.style.overflow = "hidden";
+      // The closing spring overshoots. Don't let it squeeze the visible
+      // trigger below its measured width and momentarily ellipsize the text.
+      if (!open) shell.style.minWidth = `${closed.width}px`;
       const motion = open ? SHARE_MOTION.open : SHARE_MOTION.close;
       timeline = gsap.timeline({ onComplete: finish });
       timeline.to(shell, { width: open ? expanded.width : closed.width, duration: motion.width.duration,
@@ -211,6 +217,7 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
     media.addEventListener("change", play);
     return () => {
       disposed = true; timeline?.kill(); resize?.kill(); observer.disconnect();
+      shell.style.minWidth = "";
       if (boundary) content.style.maxWidth = "";
       document.removeEventListener("focusin", outsideFocus);
       window.removeEventListener("resize", retarget);
