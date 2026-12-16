@@ -691,6 +691,11 @@ html.theme-translucent-sidebar.dark .bg-sidebar-bg {
   min-width: 0;
 }
 
+.plugin-list-grid > * {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 112px;
+}
+
 .approval-card {
   animation: approval-card-in 140ms ease-out;
 }

@@ -1,5 +1,5 @@
 import { HoverInfo } from "../ui/HoverInfo";
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { ReactNode } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -165,7 +165,7 @@ export function UserMessageReadOnlyBubble({ block }: { block: Extract<ChatBlock,
   );
 }
 
-export function UserMessageBubble({
+export const UserMessageBubble = memo(function UserMessageBubble({
   block,
   busy,
   onResend,
@@ -267,7 +267,14 @@ export function UserMessageBubble({
       )}
     </div>
   );
-}
+}, (prev, next) => {
+  const a = prev.block, b = next.block;
+  return prev.busy === next.busy && prev.onResend === next.onResend &&
+    a.id === b.id && a.source.id === b.source.id && a.text === b.text &&
+    (a.attachments === b.attachments || (!a.attachments.length && !b.attachments.length)) &&
+    (a.mentions === b.mentions || (!a.mentions.length && !b.mentions.length)) &&
+    (a.selectedSkills === b.selectedSkills || (!a.selectedSkills.length && !b.selectedSkills.length));
+});
 
 export function AssistantMessageBubble({
   block,

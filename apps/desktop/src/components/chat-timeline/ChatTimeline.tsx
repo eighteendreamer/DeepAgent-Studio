@@ -19,7 +19,7 @@ import type { Turn } from "./timelineTypes";
 import { TIMELINE_JUMP_INSET_PX, layoutTimeline, timelineReadingPosition, timelineWindow, type TimelineTurn } from "./timelineLayout";
 import type { NavigateTimeline } from "./useTimelineScroll";
 
-const VIRTUALIZE_TURN_THRESHOLD = 16;
+const VIRTUALIZE_TURN_THRESHOLD = 8;
 
 export type SubagentSourceTarget = { parentRunId: string; id: string };
 
@@ -169,12 +169,23 @@ function MeasuredChatTimeline({
     }
   }, [turns]);
 
-  const updateMeasuredHeight = useCallback((key: string, height: number) => {
-    const rounded = Math.ceil(height);
-    const previous = sizeByKeyRef.current.get(key);
-    if (previous && Math.abs(previous - rounded) < 2) return;
-    sizeByKeyRef.current.set(key, rounded);
-    setMeasureVersion((version) => version + 1);
+  const observerRef = useRef<ResizeObserver | null>(null);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(entries => {
+      let changed = false;
+      for (const entry of entries) {
+        const key = (entry.target as HTMLElement).dataset.timelineTurn;
+        if (!key || elementsRef.current.get(key) !== entry.target) continue;
+        const height = Math.ceil(entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height);
+        if (!height || Math.abs((sizeByKeyRef.current.get(key) ?? 0) - height) < 2) continue;
+        sizeByKeyRef.current.set(key, height);
+        changed = true;
+      }
+      if (changed) setMeasureVersion(version => version + 1);
+    });
+    observerRef.current = observer;
+    for (const element of elementsRef.current.values()) observer.observe(element);
+    return () => { observer.disconnect(); observerRef.current = null; };
   }, []);
 
   const layout = useMemo(() => {
@@ -188,8 +199,12 @@ function MeasuredChatTimeline({
   indexByKeyRef.current = indexByKey;
 
   const registerElement = useCallback((key: string, element: HTMLDivElement | null) => {
-    if (element) elementsRef.current.set(key, element);
-    else elementsRef.current.delete(key);
+    const old = elementsRef.current.get(key);
+    if (old) observerRef.current?.unobserve(old);
+    if (element) {
+      elementsRef.current.set(key, element);
+      observerRef.current?.observe(element);
+    } else elementsRef.current.delete(key);
   }, []);
 
   const jumpTo = useCallback((key: string, subagentId?: string, offset = TIMELINE_JUMP_INSET_PX) => {
@@ -280,7 +295,6 @@ function MeasuredChatTimeline({
             onUndoChanges={onUndoChanges}
             undoing={undoingRunId === item.turn.activity?.id}
             change={changesByRun.get(item.turn.activity?.id ?? "")}
-            onHeightChange={updateMeasuredHeight}
             registerElement={registerElement}
           />
         ))}
@@ -307,7 +321,6 @@ const MeasuredTurn = memo(function MeasuredTurn({
   onUndoChanges,
   undoing,
   change,
-  onHeightChange,
   registerElement,
 }: {
   itemKey: string;
@@ -322,7 +335,6 @@ const MeasuredTurn = memo(function MeasuredTurn({
   onUndoChanges?: (runId: string) => void;
   undoing?: boolean;
   change?: WorkspaceChangeTurn;
-  onHeightChange: (key: string, height: number) => void;
   registerElement: (key: string, element: HTMLDivElement | null) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -332,15 +344,8 @@ const MeasuredTurn = memo(function MeasuredTurn({
     if (!element) return;
     registerElement(itemKey, element);
 
-    const measure = () => onHeightChange(itemKey, element.getBoundingClientRect().height);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => {
-      registerElement(itemKey, null);
-      observer.disconnect();
-    };
-  }, [itemKey, onHeightChange, registerElement]);
+    return () => registerElement(itemKey, null);
+  }, [itemKey, registerElement]);
 
   return (
     <div

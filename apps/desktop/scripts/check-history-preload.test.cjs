@@ -28,12 +28,29 @@ test("startup preload and first navigation share one read, even while in flight"
   const { cache, calls } = prefetchHost();
   cache.warm("a", 1); cache.warm("a", 1);
   const visible = cache.take("a", 1);
+  assert.equal(cache.peek("a", 1), undefined);
   assert.equal(calls.length, 1);
   const detail = { summary: { id: "a" }, conversation: [] };
   calls[0].resolve(detail);
   assert.equal(await visible, detail);
+  assert.equal(cache.peek("a", 1), detail);
+  assert.equal(cache.peek("a", 2), undefined);
+  assert.equal(cache.peek("b", 1), undefined);
   cache.take("a", 1);
   assert.equal(calls.length, 1, "recent revision-matched history remains available across navigation");
+});
+test("expired or invalidated projections cannot be displayed on a cache hit", async () => {
+  const { cache, calls, advance } = prefetchHost();
+  for (const id of ["a", "b"]) {
+    const result = cache.take(id, 1);
+    calls.at(-1).resolve({ summary: { id } });
+    await result;
+    assert.ok(cache.peek(id, 1));
+  }
+  cache.invalidate("a");
+  assert.equal(cache.peek("a", 1), undefined);
+  advance(30_001);
+  assert.equal(cache.peek("b", 1), undefined);
 });
 test("failed preload is discarded; it neither poisons retries nor clears another session", async () => {
   const { cache, calls } = prefetchHost();

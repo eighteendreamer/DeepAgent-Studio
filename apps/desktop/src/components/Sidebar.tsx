@@ -40,6 +40,7 @@ interface Props {
   activeProjectPath: string | null;
   activeId: string | null;
   onSelect: (id: string) => void;
+  onPrepareSession?: (session: SessionSummary) => void;
   onSelectProject: (path: string | null) => void;
   onNewChat: (projectPath?: string | null) => void;
   onNewSectionChat?: (sectionId: string) => void;
@@ -129,7 +130,7 @@ function writeRecentCollapsed(collapsed: boolean) {
   window.localStorage.setItem(SIDEBAR_RECENT_COLLAPSED_KEY, collapsed ? "1" : "0");
 }
 
-export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, activeProjectPath, activeId, onSelect, onSelectProject, onNewChat, onNewSectionChat, onArchiveSection, onCreateProject, onPinSession, onArchiveSession, sessionActions, sessionMenuOptions, onArchiveAllSessions, onRemoveProject, onPinProject, onOpenProject, onOpenProjectMap, onEditProject, onAddProjectSection, onArchiveProject, onCollapse, runningSessionIds }: Props) {
+export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, activeProjectPath, activeId, onSelect, onPrepareSession, onSelectProject, onNewChat, onNewSectionChat, onArchiveSection, onCreateProject, onPinSession, onArchiveSession, sessionActions, sessionMenuOptions, onArchiveAllSessions, onRemoveProject, onPinProject, onOpenProject, onOpenProjectMap, onEditProject, onAddProjectSection, onArchiveProject, onCollapse, runningSessionIds }: Props) {
   const { t } = useTranslation();
 
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
@@ -335,6 +336,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
       >
         <HoverInfo content={`${s.title?.trim() || t("sidebar.newChat")} · ${formatTimeAgo(s.updated_at)}`} side="right">
         <Button variant="ghost" onClick={() => onSelect(s.id)} aria-current={active ? "page" : undefined}
+          onPointerDown={event => { if (event.button === 0) onPrepareSession?.(s); }}
           className={cn("sidebar-session-trigger h-8 min-w-0 w-full justify-start py-1.5 text-sm font-normal text-text-base hover:!bg-transparent",
             isTopLevel ? "px-2.5" : "pl-[34px] pr-2.5")}>
         <span className="sidebar-session-content flex min-w-0 flex-1 items-center gap-1.5">

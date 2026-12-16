@@ -133,6 +133,10 @@ export function SettingsSidebar({ onBack, activeCategoryId, onSelectCategory }: 
                   }, 150);
                 }}
                 onPointerLeave={cancelPreload}
+                onPointerDown={() => {
+                  cancelPreload();
+                  void preloadSettingsCategory(pluginPages.find(page => page.id === cat.id)?.category ?? cat.id).catch(() => {});
+                }}
                 onFocus={() => { void preloadSettingsCategory(pluginPages.find(page => page.id === cat.id)?.category ?? cat.id).catch(() => {}); }}
                 onClick={() => onSelectCategory(cat.id)}
                 className={`relative z-[1] w-full flex items-center px-2.5 py-1.5 rounded-md text-[13px] text-text-base ${

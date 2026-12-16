@@ -9,7 +9,7 @@ import {
   type ConversationModePreview,
 } from "./components/conversationModePreview";
 import { summarizeWebSearch } from "./components/chat-timeline/webSearchSummary";
-import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Activity, lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { SurfaceVisibility } from "./components/ui/SurfaceVisibility";
 import { useAppKeyboardShortcuts } from "./keyboardShortcuts";
 import { SettingsView } from "./components/SettingsView";
@@ -158,7 +158,7 @@ const RemoteView = deferredPage<React.ComponentProps<typeof import("./components
 type View = "start" | "chat" | "skills" | "knowledge" | "plugins" | "automation" | "remote" | "settings" | "database" | "operations" | PluginPageId;
 
 const LEFT_SIDEBAR_OPEN_KEY = "deepagent:left-sidebar-open";
-const STREAM_RENDER_INTERVAL_MS = 33;
+const STREAM_RENDER_INTERVAL_MS = 40;
 
 function HistoryFrame({ immediate, title, children }: { immediate: boolean; title: string; children: ReactNode }) {
   // Defer only the initial mount. Later events and edits always use current props.
@@ -230,7 +230,15 @@ function DirectoryFrame({ control, sidebar, main, overlaySize, mainRef, sidebarR
       } else apply();
     };
     media.addEventListener("change", resize);
-    return () => { disposed = true; generation++; media.removeEventListener("change", resize); };
+    window.addEventListener("focus", resize);
+    document.addEventListener("visibilitychange", resize);
+    return () => {
+      disposed = true;
+      generation++;
+      media.removeEventListener("change", resize);
+      window.removeEventListener("focus", resize);
+      document.removeEventListener("visibilitychange", resize);
+    };
   }, []);
 
   useEffect(() => {
@@ -326,7 +334,10 @@ function mapUsageBuckets(usage: ConversationUsageBuckets): TokenUsageRequest {
 // Immutable source identity keeps historical rows stable across page prepends.
 // Weak keys release the mapping when the current session window is discarded.
 const conversationMessageCache = new WeakMap<ConversationMessage, ChatMessage>();
+const historyProjection = new WeakMap<ConversationMessage[], ChatMessage[]>();
 function mapConversationToChatMessages(conversation: ConversationMessage[]): ChatMessage[] {
+  const existing = historyProjection.get(conversation);
+  if (existing) return existing;
   const mapped: ChatMessage[] = [];
   conversation.forEach((m) => {
     const cached = conversationMessageCache.get(m);
@@ -372,6 +383,7 @@ function mapConversationToChatMessages(conversation: ConversationMessage[]): Cha
     conversationMessageCache.set(m, message);
     mapped.push(message);
   });
+  historyProjection.set(conversation, mapped);
   return mapped;
 }
 
@@ -626,7 +638,7 @@ export function App() {
 
   const [sessionPrefetch] = useState(() => createSessionPrefetch(async (id) => {
     const next = await getSessionDetail(id);
-    const texts = (next.conversation ?? []).flatMap(message => [
+    const texts = (next.conversation ?? []).slice(-12).flatMap(message => [
       message.content,
       message.turn?.final_answer ?? "",
       ...message.parts.flatMap(part => "text" in part ? [part.text] : []),
@@ -846,13 +858,16 @@ export function App() {
     }
     if (!activeId) return;
     let cancelled = false;
-    setHistoryOpen({ id: activeId, loading: true });
-    const epoch = historyEpoch.current;
     if (activeRunIdsRef.current.has(activeId)) sessionPrefetch.invalidate(activeId);
+    if (!sessionPrefetch.peek(activeId, activeSessionRevision)) setHistoryOpen({ id: activeId, loading: true });
+    const epoch = historyEpoch.current;
     sessionPrefetch.take(activeId, activeSessionRevision)
       .then((next) => {
         if (cancelled || historyEpoch.current !== epoch) return;
         setDetail(next);
+        if (next.summary.id === activeId && !activePendingRunKeyRef.current) {
+          setMessages(liveTranscripts.current.get(activeId) ?? mapConversationToChatMessages(next.conversation ?? []));
+        }
         setHistoryOpen(null);
         const snapshot = next.context_usage;
         if (snapshot) {
@@ -1020,6 +1035,9 @@ export function App() {
       return;
     }
 
+    const history = newView === "chat" && newActiveId && !activeRunIdsRef.current.has(newActiveId)
+      ? sessionPrefetch.peek(newActiveId, sessions.find(s => s.id === newActiveId)?.updated_at ?? 0)
+      : undefined;
     runUiTransition(() => {
       activeIdRef.current = newActiveId;
       setActiveId(newActiveId);
@@ -1027,7 +1045,10 @@ export function App() {
       if (newView === "chat") {
         setChatFrameKey(`chat:${newActiveId ?? "pending"}`);
       }
-      setMessages([]);
+      if (history) setDetail(history);
+      setMessages(newView === "chat" && newActiveId
+        ? liveTranscripts.current.get(newActiveId) ?? (history ? mapConversationToChatMessages(history.conversation ?? []) : [])
+        : []);
       activePendingRunKeyRef.current = null;
       setActivePendingRunKey(null);
       setNavState((prev) => {
@@ -1036,7 +1057,7 @@ export function App() {
         return { history: newHistory, index: newHistory.length - 1 };
       });
     });
-  }, [activeId, view]);
+  }, [activeId, view, sessionPrefetch, sessions]);
 
   useEffect(() => {
     const reopen = (event: Event) => {
@@ -3189,7 +3210,8 @@ export function App() {
   );
 
   return (
-    <div className="bg-sidebar-bg text-text-base font-sans h-screen w-full overflow-hidden flex flex-col relative">
+    <div className="bg-sidebar-bg text-text-base font-sans h-screen w-full overflow-hidden flex flex-col relative"
+      style={"__TAURI_INTERNALS__" in window ? { minWidth: 320, minHeight: 320 } : undefined}>
       <AppContextMenu />
       <CreateProjectDialog
         open={createProjectOpen}
@@ -3254,6 +3276,9 @@ export function App() {
                 projects={projects}
                 activeProjectPath={activeProjectPath}
                 activeId={activeId}
+                onPrepareSession={session => {
+                  if (!activeRunIdsRef.current.has(session.id)) sessionPrefetch.warm(session.id, session.updated_at ?? 0);
+                }}
                 onSelect={(id) => {
                   if (sidebarPreferences.unread[id]) void changeSidebarPreferences({ type: "set_unread", session_id: id, unread: false }).catch((error) => message.error(String(error)));
                   onSelect(id);
@@ -3318,8 +3343,9 @@ export function App() {
         >
           <MessageSendMotionContext.Provider value={messageSendMotion}>
           <Suspense fallback={view === "remote" ? <RemoteEmptyState /> : <PagePlaceholder title={t(`sidebar.${view}`, { defaultValue: t("sidebar.home") })} />}>
-            {view === "start" && (
-              <div key={viewFrameKey} data-surface="start" className="view-frame">
+            {view !== "chat" && view !== "automation" && (
+              <Activity mode={view === "start" ? "visible" : "hidden"}>
+              <div key="start" data-surface="start" hidden={view !== "start"} className="view-frame">
                 <StartView 
                   petDraft={petDraft}
                   onCancelPetDraft={() => setPetDraft(false)}
@@ -3332,6 +3358,7 @@ export function App() {
                   onSubmit={onSubmit} 
                 />
               </div>
+              </Activity>
             )}
             {view === "chat" && (
               <div key={viewFrameKey} data-surface="chat" className="view-frame">

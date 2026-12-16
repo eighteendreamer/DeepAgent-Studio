@@ -370,7 +370,9 @@ export function RemoteConnectionManager({
         <SshDialog title={t("remote.selectConnection")} onClose={() => setManagerOpen(false)}>
           <div data-remote-list={listState} className="min-h-0 overflow-y-auto px-5 py-3 [scrollbar-width:none]">{connectionRows}</div>
           <DialogFooter className="flex-wrap justify-start border-t border-border-theme px-5 py-3">
-            <Button onPointerDown={() => void SshConnectionDialog.preload().catch(() => {})}
+            <Button onPointerEnter={() => void SshConnectionDialog.preload().catch(() => {})}
+              onFocus={() => void SshConnectionDialog.preload().catch(() => {})}
+              onPointerDown={() => void SshConnectionDialog.preload().catch(() => {})}
               onClick={() => { setForm(emptyForm); setManagerMode("create"); }}>
               <Plus size={15} aria-hidden="true" />
               {t("settings.connections.newSsh")}

@@ -96,7 +96,9 @@ test('the production durable mapper reuses unchanged messages after older pages 
   const node=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='mapConversationToChatMessages');
   const module={exports:{}};vm.runInNewContext(ts.transpileModule(node.getText(ast)+'\nexports.map=mapConversationToChatMessages',{
     compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS},
-  }).outputText,{module,exports:module.exports,conversationMessageCache:new WeakMap(),mapConversationPart:p=>p});
+  }).outputText,{module,exports:module.exports,conversationMessageCache:new WeakMap(),historyProjection:new WeakMap(),mapConversationPart:p=>p});
   const a={id:'a',role:'user',content:'latest',parts:[]},b={id:'b',role:'user',content:'older',parts:[]};
-  const first=module.exports.map([a]),second=module.exports.map([b,a]);assert.equal(first[0],second[1]);
+  const page=[a],first=module.exports.map(page),second=module.exports.map([b,a]);
+  assert.equal(first,module.exports.map(page));
+  assert.equal(first[0],second[1]);
 });

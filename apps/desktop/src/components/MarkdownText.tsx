@@ -6,9 +6,13 @@ const loadMathMarkdown = () => import("./MathMarkdownText").then(async (module) 
   await module.loadMathMarkdownRuntime();
   return { default: module.MathMarkdownText };
 });
-const loadBasicMarkdown = () => import("./BasicMarkdownText").then((module) => ({ default: module.BasicMarkdownText }));
+let loadedBasic: typeof import("./BasicMarkdownText").BasicMarkdownText | undefined;
+const loadBasicMarkdown = () => import("./BasicMarkdownText").then(module => {
+  loadedBasic = module.BasicMarkdownText;
+  return { default: loadedBasic };
+});
 const MathMarkdownText = lazy(loadMathMarkdown);
-const BasicMarkdownText = lazy(loadBasicMarkdown);
+const LazyBasicMarkdownText = lazy(loadBasicMarkdown);
 
 const BLOCK_MATH_PATTERN = /(^|\n)\s*\$\$|\\\[|\\begin\{/;
 const INLINE_MATH_PATTERN = /(^|[\s([{])\$[^$\n]{1,240}\$($|[\s)\]},.;:!?])/;
@@ -57,6 +61,7 @@ export const MarkdownText = memo(function MarkdownText({
   }
 
   if (containsRichMarkdown(text)) {
+    const BasicMarkdownText = loadedBasic ?? LazyBasicMarkdownText;
     return (
       <Suspense fallback={<MarkdownLoading />}>
         <BasicMarkdownText text={text} tone={tone} className={className} onOpenUrl={onOpenUrl} />

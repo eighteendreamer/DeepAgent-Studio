@@ -265,7 +265,9 @@ export function ConnectionsSettings({ openSshCreateRequest = 0, onConnectSsh }: 
             {t("settings.connections.sshConnections")}
           </h2>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onPointerDown={() => void SshConnectionDialog.preload().catch(() => {})}
+            <Button size="sm" onPointerEnter={() => void SshConnectionDialog.preload().catch(() => {})}
+              onFocus={() => void SshConnectionDialog.preload().catch(() => {})}
+              onPointerDown={() => void SshConnectionDialog.preload().catch(() => {})}
               onClick={() => openCreate()}>{t("settings.connections.newSsh")}</Button>
             <Button size="sm" variant="ghost" onPointerDown={() => void SshImportDialog.preload().catch(() => {})}
               onClick={() => setImportOpen(true)}>{t("settings.connections.configImport.title")}</Button>

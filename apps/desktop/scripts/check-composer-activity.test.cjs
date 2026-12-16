@@ -194,9 +194,11 @@ test("session detail and plan mode loaders reject late responses after navigatio
     const planRequest = deferred();
     requests.set(activeId, { detailRequest, planRequest });
     return vm.runInNewContext(`(${effect})()`, {
-      activeId, activeIdRef, view: "chat", activePendingRunKey: null,
+      activeId, activeIdRef, view: "chat", chatVisible: true, activePendingRunKey: null,
       activeSessionRevision: 1, historyEpoch, setHistoryOpen: () => {},
-      sessionPrefetch: { take: () => detailRequest.promise },
+      sessionPrefetch: { peek: () => undefined, take: () => detailRequest.promise },
+      activePendingRunKeyRef: { current: null }, liveTranscripts: { current: new Map() },
+      mapConversationToChatMessages: rows => rows, setMessages: () => {},
       getPlanReview: async () => ({ active: await planRequest.promise, proposal: null }),
       activeRunIdsRef: { current: new Map() }, updateModePreview: () => {},
       setDetail: value => { detail = value; },
