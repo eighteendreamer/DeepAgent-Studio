@@ -99,37 +99,37 @@ curl -fsS http://127.0.0.1:8787/healthz
 
 ## 3. 配置 HTTPS 反向代理
 
-将自己的域名解析到服务器，配置有效 TLS 证书，在对应的 Nginx HTTPS `server` 块中加入以下位置。代理有且仅有一个受控入口时，可配合 `TRUST_PROXY=1`。不要对外暴露 8787 端口。确保服务器能出站访问 `accounts.feishu.cn` 和 `open.feishu.cn` 的 HTTPS 服务。
+正式版桌面端通过 `https://fsnode.pantoria.cn/api/v1/feedback` 提交。下述默认配置适用于宿主机运行 Nginx，反馈服务在同一台机器上运行 Node 或本包的 Docker Compose。外部用户访问 HTTPS 443，Nginx 在服务器内部转发到 `127.0.0.1:8787`。Docker 容器内已监听 `0.0.0.0:8787`，宿主机只在回环地址发布这个端口。无需向公网开放 8787。
 
-```nginx
-location = /api/v1/feedback {
-    client_max_body_size 16m;
-    proxy_pass http://127.0.0.1:8787;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_read_timeout 95s;
-    proxy_send_timeout 95s;
-}
+1. 将 `fsnode.pantoria.cn` 的 DNS 解析指向部署入口。如配置 IPv6，确认 IPv6 入口同样支持该域名。允许外部通过 TCP 443 访问。服务器需能通过 HTTPS 访问 `accounts.feishu.cn` 和 `open.feishu.cn`。
+2. 在对外终止 TLS 的入口配置覆盖 `fsnode.pantoria.cn` 的有效证书和完整证书链。若使用 CDN 或负载均衡器，也要核对该入口的域名绑定。如果证书名称不匹配，在签发或绑定正确的证书前不要上线。
+3. 包内 `nginx-fsnode.conf` 是完整的 HTTPS 虚拟主机示例。修改两行证书路径，使用服务器的实际文件。已有同名站点时只合并其中两个精确匹配的 `location`，保留现有其他路由。新站点可将配置放在 Nginx 已加载的 `conf.d/` 目录。先执行 `sudo nginx -t`，通过后执行 `sudo systemctl reload nginx`。
+4. 若代理是唯一受控入口且会覆盖 `X-Real-IP`，可设置 `TRUST_PROXY=1` 并重启服务，使限流按客户端 IP 计算。`ALLOWED_ORIGINS` 填桌面 WebView 的来源，保留模板默认值。反馈服务域名是目标地址。
+5. 从服务器外测试下方两个地址。第一个应返回 `{"ok":true}`，第二个应返回 HTTP 204，并且响应头允许所示桌面来源。两次检查都不会创建飞书工单。
+
+```sh
+curl -fsS https://fsnode.pantoria.cn/healthz
+curl -i -X OPTIONS https://fsnode.pantoria.cn/api/v1/feedback \
+  -H 'Origin: http://tauri.localhost' -H 'Access-Control-Request-Method: POST'
 ```
+
+如果 Nginx 运行在另一个容器，`127.0.0.1` 指向代理容器自身。让两个容器加入同一受控 Docker 网络，并将两个 `proxy_pass` 改为 `http://feedback:8787`，其中 `feedback` 是本包的 Compose 服务名。跨服务器则使用受限私网地址，并限制访问来源。
 
 该接口供匿名用户提交。CORS 控制浏览器来源，无法证明对方是官方客户端。建议网关另外设置频率限制、请求体限制和用量告警。服务默认每自然分钟每来源 10 次、全局 60 次，最多同时接收 6 个请求，写入队列最多 4 项。请勿在代理或 APM 中记录请求正文、响应凭证和附件。
 
 ## 4. 连接桌面端
 
-在编译 DeepAgent 的机器上，进入仓库 `apps/desktop`，在 `.env.production.local` 里加入这一项，替换示例域名，保留文件中其他设置。若使用发布流水线，也可以写入构建环境中同名变量。不要在桌面环境中配置飞书密钥。
+本次更新后的正式版默认使用 `https://fsnode.pantoria.cn/api/v1/feedback`。旧客户端需重新构建并分发。若已有 `VITE_FEEDBACK_URL`，请确认构建环境和 `apps/desktop/.env.production.local` 没有旧域名或测试地址。显式设置为空会禁用发送。
 
-```dotenv
-VITE_FEEDBACK_URL=https://feedback.example.com/api/v1/feedback
-```
-
-这是编译期配置。配置后用项目现有发布流程重新构建并分发客户端。未配置或路径不匹配时发送按钮禁用。开发模式允许使用 `http://127.0.0.1:8787/api/v1/feedback`，用 `.env.development.local` 配置后重启 Vite，接收端的 `ALLOWED_ORIGINS` 加入对应开发来源。测试应用接收地址无需经飞书后台设置。
+开发版默认不向生产服务发送。独立测试可在 `apps/desktop/.env.development.local` 设置 `VITE_FEEDBACK_URL=http://127.0.0.1:8787/api/v1/feedback`，重启 Vite，测试服务的 `ALLOWED_ORIGINS` 加入对应开发来源。飞书密钥只在反馈接收服务端配置。
 
 ## 5. 上线验收
 
-1. 先在测试表验证。以下命令会实际写入一条工单并可能触发真实私聊，请在准备好后执行。把示例域名换成你的域名。
+1. 先在测试表验证。以下命令会实际写入一条工单并可能触发真实私聊，请在准备好后执行。
 
 ```sh
 id=$(node -p 'crypto.randomUUID()')
-curl -sS https://feedback.example.com/api/v1/feedback \
+curl -sS https://fsnode.pantoria.cn/api/v1/feedback \
   -F "id=$id" -F 'kind=bug' -F 'description=DeepAgent 部署联调' -F 'consent=false'
 ```
 

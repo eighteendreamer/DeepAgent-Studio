@@ -46,6 +46,8 @@ export function feedbackBody(id: string, draft: Draft, approved?: string) {
 }
 
 export function endpoint(raw: string | undefined, dev: boolean) {
+  // Explicitly empty overrides disable feedback. Development never defaults to production.
+  if (raw === undefined && !dev) raw = "https://fsnode.pantoria.cn/api/v1/feedback";
   if (!raw) return;
   try {
     const url = new URL(raw);

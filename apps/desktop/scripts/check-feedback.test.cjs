@@ -32,8 +32,10 @@ test('only local IPC receives identifiers, only authorized bug reports contain s
   assert.equal(lib.feedbackBody('uuid',draft,'unchanged').get('snapshot'),'unchanged');
 });
 
-test('a release build only accepts a configured HTTPS feedback endpoint',()=>{
-  for(const url of [undefined,'http://localhost/api/v1/feedback','https://example.com/','https://example.com/api/v1/feedback?a=1']){
+test('release defaults to the public feedback service and rejects invalid overrides',()=>{
+  assert.equal(lib.endpoint(undefined,false),'https://fsnode.pantoria.cn/api/v1/feedback');
+  assert.equal(lib.endpoint(undefined,true),undefined);
+  for(const url of ['','http://localhost/api/v1/feedback','https://example.com/','https://example.com/api/v1/feedback?a=1']){
     assert.equal(lib.endpoint(url,false),undefined);
   }
   const url='https://feedback.example.com/api/v1/feedback';
