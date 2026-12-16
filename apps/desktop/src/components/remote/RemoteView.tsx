@@ -27,6 +27,9 @@ const FileOperationDialog = deferredPage<React.ComponentProps<typeof import("./F
 const ExternalEditorPanel = deferredPage<object>(
   () => import("./ExternalEditorPanel").then(m => ({ default: m.ExternalEditorPanel })), "remote.files.title",
 );
+const LocalFilePreview = deferredPage<{ initialPath: string }>(
+  () => import("../plugins/FilePreviewPlugin").then(m => ({ default: m.FilePreviewPlugin })), "remote.previewLoading",
+);
 const PreviewBody = deferredPage<React.ComponentProps<typeof import("../plugins/FilePreviewPlugin").PreviewBody>>(
   () => import("../plugins/FilePreviewPlugin").then(m => ({ default: m.PreviewBody })), "remote.previewLoading",
 );
@@ -40,7 +43,7 @@ interface RemoteViewProps {
 
 interface FileTab {
   id: string;
-  connectionId: string;
+  endpoint: FileEndpoint;
   path: string;
   name: string;
 }
@@ -114,10 +117,11 @@ export function RemoteView({ connection }: RemoteViewProps) {
 
   const isTerminalTab = (key: string) => key.startsWith("terminal-");
 
-  const openEndpointFile = (endpointId: string, path: string, name: string) => {
-    const id = `file:${endpointId}:${path}`;
-    setFileTabs(prev => { if (prev.some(tab => tab.id === id)) return prev; const next = [...prev, { id, connectionId: endpointId, path, name }]; return next.length > MAX_FILE_TABS ? next.slice(-MAX_FILE_TABS) : next; });
+  const openEndpointFile = (endpoint: FileEndpoint, path: string, name: string) => {
+    const id = JSON.stringify([endpoint, path]);
+    setFileTabs(prev => { if (prev.some(tab => tab.id === id)) return prev; const next = [...prev, { id, endpoint, path, name }]; return next.length > MAX_FILE_TABS ? next.slice(-MAX_FILE_TABS) : next; });
     setActiveKey(id);
+    if (endpoint.kind === "local") return;
     setFileStates(prev => {
       const entries = Object.entries(prev); const next = Object.fromEntries(entries.slice(-(MAX_FILE_TABS - 1)));
       return { ...next, [id]: prev[id] ?? { status: "loading" } };
@@ -125,18 +129,17 @@ export function RemoteView({ connection }: RemoteViewProps) {
   };
 
   useEffect(() => {
-    const loadingPath = Object.keys(fileStates).find(
-      (path) => fileStates[path].status === "loading",
-    );
-    const loadingTab = fileTabs.find(tab => tab.id === loadingPath);
-    if (!loadingPath || !loadingTab) return;
+    const loadingTab = fileTabs.find(tab => fileStates[tab.id]?.status === "loading");
+    if (!loadingTab || loadingTab.endpoint.kind !== "ssh") return;
+    const loadingPath = loadingTab.id;
+    const remoteId = loadingTab.endpoint.connectionId;
     let cancelled = false;
     const settle = (state: FileTabState) => {
       if (!cancelled) {
         setFileStates((prev) => ({ ...prev, [loadingPath]: state }));
       }
     };
-    sshReadFile(loadingTab.connectionId, loadingTab.path)
+    sshReadFile(remoteId, loadingTab.path)
       .then(async (result) => {
         if (!result.is_binary) {
           settle({
@@ -155,7 +158,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
           settle({ status: "tooLarge" });
           return;
         }
-        const binary = await sshReadFileBase64(loadingTab.connectionId, loadingTab.path);
+        const binary = await sshReadFileBase64(remoteId, loadingTab.path);
         if (binary.truncated || !binary.data_base64) {
           settle({ status: "tooLarge" });
           return;
@@ -189,7 +192,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
     });
     setActiveKey((prev) => {
       if (prev !== path) return prev;
-      return "terminal-1";
+      return "files";
     });
   };
 
@@ -250,12 +253,13 @@ export function RemoteView({ connection }: RemoteViewProps) {
             </HoverInfo>
           </div>
           <div className="min-h-0 flex-1">
-            {filesOpened && <div className="h-full" style={{ display: activeKey === "files" ? undefined : "none" }}><FileWorkspace key={connection.id} connection={connection} terminalDirectory={terminalDirectory} onOpenTerminal={(endpoint, cwd) => addTerminalTab(endpoint, cwd)} onOpenFile={openEndpointFile} onCopy={(source, destination) => setFileAction({ kind: "copy", source, destination })} onExternalEdit={(connectionId, path) => setFileAction({ kind: "editor", connectionId, path })} onExtract={(connectionId, path, directory) => setFileAction({ kind: "extract", connectionId, path, directory })} /></div>}
+            {filesOpened && <div className="h-full" style={{ display: activeKey === "files" ? undefined : "none" }}><FileWorkspace active={activeKey === "files"} key={connection.id} connection={connection} terminalDirectory={terminalDirectory} onOpenTerminal={(endpoint, cwd) => addTerminalTab(endpoint, cwd)} onOpenFile={openEndpointFile} onAdvancedCopy={(source, destination) => setFileAction({ kind: "copy", source, destination })} onExternalEdit={(connectionId, path) => setFileAction({ kind: "editor", connectionId, path })} onExtract={(connectionId, path, directory) => setFileAction({ kind: "extract", connectionId, path, directory })} /></div>}
             <div className="h-full" style={{ display: isTerminalTab(activeKey) ? undefined : "none" }}>
               <TerminalWorkspace key={connection.id} mode="remote" highContrastText connectionId={connection.id} connectionName={connection.name} active={isTerminalTab(activeKey)} openIntent={terminalIntent} onActiveTerminal={setActiveTerminal} onDirectoryChange={(endpoint, path) => setTerminalDirectory({ endpoint, path, token: Date.now() })} />
             </div>
             {activeTab && !isTerminalTab(activeKey) && (
               <div className="flex h-full flex-col overflow-hidden">
+                {activeTab.endpoint.kind === "local" && <LocalFilePreview key={activeTab.id} initialPath={activeTab.path} />}
                 {activeState?.status === "loading" && (
                   <div className="flex flex-1 items-center justify-center text-text-secondary">
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />

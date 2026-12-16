@@ -5,7 +5,7 @@ export interface ChmodRequest { version: number; connectionId: string; connectio
 export interface ChmodPreview extends ChmodRequest { totalEntries: number; totalFiles: number; totalDirectories: number; totalSymlinks: number }
 export interface CopySpec { sourceConnectionId: string; destinationConnectionId: string; sourcePath: string; destinationPath: string; conflict: "ask" | "skip" | "replace" | "keep_both"; method: "relay" | "scp" | "rsync" }
 export interface CopyRequest { version: number; spec: CopySpec; sourceGeneration: string; destinationGeneration: string; fingerprint: string }
-export interface CopyPreview extends CopyRequest { totalFiles: number; totalBytes: string; conflicts: number; entries: { relativePath: string }[] }
+export interface CopyPreview extends CopyRequest { totalFiles: number; totalBytes: string; conflicts: number; entries: { relativePath: string; destination?: unknown; source?: unknown }[] }
 export interface ArchiveSpec { connectionId: string; archivePath: string; destinationPath: string; conflict: "ask" | "skip" | "replace" }
 export interface ArchiveRequest { version: number; spec: ArchiveSpec; connectionGeneration: string; fingerprint: string }
 export interface ArchivePreview extends ArchiveRequest { details: { format: string; totalBytes: string; conflicts: number; maxEntries: number; maxBytes: string; entries: { path: string; directory: boolean; sizeBytes: string }[] } }
@@ -20,7 +20,7 @@ export const previewChmod = (connectionId: string, path: string, mode: number, r
 export const previewCopy = (spec: CopySpec) => fileCommand<CopyPreview>("file_copy_preview", { spec });
 export const probeCopy = (sourceId: string, destinationId: string) => fileCommand<DirectProbe>("file_copy_probe", { sourceId, destinationId });
 export const previewArchive = (spec: ArchiveSpec) => fileCommand<ArchivePreview>("file_archive_preview", { spec });
-export const submitOperation = (operation: WorkbenchOperation) => fileCommand("file_operation_submit", { operation });
+export const submitOperation = (operation: WorkbenchOperation) => fileCommand<import("./remoteTransfersApi").TransferTask>("file_operation_submit", { operation });
 
 export async function filePanelList(endpoint: FileEndpoint, path: string): Promise<FilePanelListing> {
   const invoke = getInvoke();

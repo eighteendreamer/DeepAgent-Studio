@@ -5,6 +5,7 @@ import { sshListConnections, terminalCwd, type SshConnection } from "../../api";
 import { filePanelList } from "../../fileWorkspaceApi";
 import { writeClipboardText } from "../../clipboard";
 import { observeRemoteTransfers } from "../../remoteTransferObserver";
+import { isTransferRequest, operationConnections, type TransferTask } from "../../remoteTransfersApi";
 import { Button } from "../shadcn/button";
 import { Input } from "../shadcn/input";
 import { Checkbox } from "../shadcn/checkbox";
@@ -16,12 +17,15 @@ import { RemoteFileActionDialog, type RemoteFileAction } from "./RemoteFileActio
 import { endpointKey, orderedEntries, panelStorageKey, stepDirectory, visitDirectory,
   type DirectoryHistory, type FileEndpoint, type FilePanelEntry, type FilePanelListing } from "./filePanelModel";
 
-export interface PanelSelection { endpoint: FileEndpoint; cwd: string; selected: FilePanelEntry[] }
+import { WorkspaceTransfers, type TransferHandle } from "./WorkspaceTransfers";
+
+export interface PanelSelection { endpoint: FileEndpoint; cwd: string; selected: FilePanelEntry[]; entries: FilePanelEntry[] }
 interface Props {
+  active?: boolean;
   connection: SshConnection;
   onOpenTerminal: (endpoint: FileEndpoint, cwd: string) => void;
-  onOpenFile: (connectionId: string, path: string, name: string) => void;
-  onCopy: (source: PanelSelection, destination: PanelSelection) => void;
+  onOpenFile: (endpoint: FileEndpoint, path: string, name: string) => void;
+  onAdvancedCopy: (source: PanelSelection, destination: PanelSelection) => void;
   onExternalEdit: (connectionId: string, path: string) => void;
   onExtract: (connectionId: string, path: string, directory: string) => void;
   terminalDirectory?: { endpoint: FileEndpoint; path: string; token: number };
@@ -29,6 +33,8 @@ interface Props {
 
 export function FileWorkspace(props: Props) {
   const { t } = useTranslation();
+  const transfers = useRef<TransferHandle>(null);
+  const onCopy = (source: PanelSelection, destination: PanelSelection) => transfers.current?.start(source, destination);
   const [connectionsError, setConnectionsError] = useState("");
   const [connections, setConnections] = useState<SshConnection[]>([props.connection]);
   const [leftEndpoint, setLeftEndpoint] = useState<FileEndpoint>({ kind: "local" });
@@ -39,19 +45,55 @@ export function FileWorkspace(props: Props) {
   const panel = (side: "left" | "right", endpoint: FileEndpoint, setEndpoint: (endpoint: FileEndpoint) => void, onSelection: (selection: PanelSelection | null) => void) =>
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <EndpointPicker endpoint={endpoint} connections={connections} onChange={next => { setEndpoint(next); if (side === "left") setLeft(null); else setRight(null); }} />
-      <FilePanel key={`${side}:${endpointKey(endpoint)}`} side={side} endpoint={endpoint} destination={side === "left" ? right : left} onSelection={onSelection} {...props} />
+      <FilePanel onCopy={onCopy} key={`${side}:${endpointKey(endpoint)}`} side={side} endpoint={endpoint} destination={side === "left" ? right : left} onSelection={onSelection} {...props} />
     </div>;
+  const transferButton = (source: PanelSelection | null, destination: PanelSelection | null, side: "left" | "right") => {
+    const label = t(transferLabel(side, leftEndpoint, rightEndpoint));
+    return <Button size="icon" variant="outline" aria-label={label} title={label}
+      disabled={!source?.selected.length || !destination || (source.endpoint.kind === "local" && destination.endpoint.kind === "local")}
+      onClick={() => source && destination && onCopy(source, destination)}>
+      {side === "left" ? <ArrowRight className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
+    </Button>;
+  };
   return <div className="flex h-full min-h-0 flex-col" data-file-workspace>
     {connectionsError && <p role="alert" className="text-red-500">{connectionsError}</p>}
     <div className="flex min-h-0 flex-1 gap-1 p-2">
       {panel("left", leftEndpoint, setLeftEndpoint, setLeft)}
       <div className="flex shrink-0 flex-col justify-center gap-3 px-1">
-        <Button size="icon" variant="outline" aria-label={t("remote.files.copyRight")} disabled={!left?.selected.length || !right} onClick={() => left && right && props.onCopy(left, right)}><ArrowRight className="h-4 w-4" /></Button>
-        <Button size="icon" variant="outline" aria-label={t("remote.files.copyLeft")} disabled={!right?.selected.length || !left} onClick={() => right && left && props.onCopy(right, left)}><ArrowLeft className="h-4 w-4" /></Button>
+        {transferButton(left, right, "left")}
+        {transferButton(right, left, "right")}
       </div>
       {panel("right", rightEndpoint, setRightEndpoint, setRight)}
     </div>
+    <WorkspaceTransfers ref={transfers} active={props.active ?? true} connectionId={props.connection.id} />
   </div>;
+}
+
+function updatesPanel(task: TransferTask, endpoint: FileEndpoint, cwd: string) {
+  const { request } = task;
+  let target: string;
+  if (isTransferRequest(request)) {
+    if (request.transfer.direction === "upload") {
+      if (endpoint.kind !== "ssh" || endpoint.connectionId !== request.connectionId) return false;
+      target = request.transfer.remotePath;
+    } else {
+      if (endpoint.kind !== "local") return false;
+      target = request.transfer.localPath;
+    }
+  } else if (request.operation === "copy") {
+    if (endpoint.kind !== "ssh" || endpoint.connectionId !== request.request.spec.destinationConnectionId) return false;
+    target = request.request.spec.destinationPath;
+  } else return endpoint.kind === "ssh" && operationConnections(request).includes(endpoint.connectionId);
+  const separator = endpoint.kind === "local" && cwd.includes("\\") ? "\\" : "/";
+  const prefix = cwd.endsWith(separator) ? cwd : cwd + separator;
+  return (target.startsWith(prefix) && !target.slice(prefix.length).includes(separator))
+    || cwd === target || cwd.startsWith(target + separator);
+}
+
+function transferLabel(side: string, left: FileEndpoint, right: FileEndpoint) {
+  if (left.kind === right.kind) return side === "left" ? "remote.files.copyRight" : "remote.files.copyLeft";
+  if (side === "left") return left.kind === "local" ? "remote.files.uploadRight" : "remote.files.downloadRight";
+  return right.kind === "local" ? "remote.files.uploadLeft" : "remote.files.downloadLeft";
 }
 
 function EndpointPicker({ endpoint, connections, onChange }: {
@@ -84,7 +126,8 @@ function restorePanel(key: string): { history: DirectoryHistory; favorites: stri
   return { history: { paths: [], index: -1 }, favorites: [], sort: "name" };
 }
 
-function FilePanel({ side, endpoint, destination, onSelection, onOpenTerminal, onOpenFile, onCopy, onExternalEdit, onExtract, terminalDirectory }: Props & {
+function FilePanel({ side, endpoint, destination, onSelection, onOpenTerminal, onOpenFile, onCopy, onAdvancedCopy, onExternalEdit, onExtract, terminalDirectory }: Props & {
+  onCopy: Props["onAdvancedCopy"];
   side: string; endpoint: FileEndpoint; destination: PanelSelection | null; onSelection: (selection: PanelSelection | null) => void;
 }) {
   const { t } = useTranslation();
@@ -133,16 +176,30 @@ function FilePanel({ side, endpoint, destination, onSelection, onOpenTerminal, o
     try { localStorage.setItem(key, JSON.stringify({ history, favorites, sort })); } catch { /* Browsing works when preferences are unavailable. */ }
   }, [key, history, favorites, sort]);
   useEffect(() => {
-    onSelection(listing && !busy ? { endpoint, cwd: listing.path, selected: listing.entries.filter(entry => selected.includes(entry.path)) } : null);
-  }, [listing, selected, busy]);
+    onSelection(listing && !busy && address === listing.path ? { endpoint, cwd: listing.path, entries: listing.entries, selected: listing.entries.filter(entry => selected.includes(entry.path)) } : null);
+  }, [listing, selected, busy, address]);
   useEffect(() => {
-    let seen = "";
-    return observeRemoteTransfers({ next: snapshot => {
-      const terminal = snapshot.tasks.filter(task => ["completed", "failed", "cancelled"].includes(task.state)).map(task => `${task.id}:${task.attempt}:${task.state}`).join(",");
-      const revision = terminal || "initial";
-      if (seen && seen !== revision && !loading.current && listingRef.current) void load(listingRef.current.path, historyRef.current);
-      seen = revision;
+    let seen: Set<string> | undefined;
+    let refresh = 0;
+    const stop = observeRemoteTransfers({ next: snapshot => {
+      const finished = snapshot.tasks.filter(task => ["completed", "failed", "cancelled"].includes(task.state));
+      const key = (task: TransferTask) => task.id + ":" + task.attempt;
+      const current = listingRef.current;
+      if (seen && current && finished.some(task => !seen?.has(key(task)) && updatesPanel(task, endpoint, current.path))) {
+        window.clearTimeout(refresh);
+        refresh = window.setTimeout(() => {
+          if (listingRef.current !== current || loading.current) return;
+          const owner = ++generation.current;
+          void filePanelList(endpoint, current.path).then(next => {
+            if (owner !== generation.current || endpointKey(next.endpoint) !== endpointKey(endpoint) || next.path !== current.path) return;
+            setListing(next);
+            setSelected(paths => paths.filter(path => next.entries.some(entry => entry.path === path)));
+          }).catch(e => { if (owner === generation.current) setError(String(e)); });
+        }, 120);
+      }
+      seen = new Set(finished.map(key));
     }, error: error => setError(String(error)) });
+    return () => { stop(); window.clearTimeout(refresh); };
   }, []);
   const entries = orderedEntries(listing?.entries ?? [], search, sort);
   const selection = listing?.entries.filter(entry => selected.includes(entry.path)) ?? [];
@@ -155,7 +212,7 @@ function FilePanel({ side, endpoint, destination, onSelection, onOpenTerminal, o
   const openEntry = (entry: FilePanelEntry) => {
     if (entry.isSymlink) return;
     if (entry.isDir) void load(entry.path);
-    else if (endpoint.kind === "ssh") onOpenFile(endpoint.connectionId, entry.path, entry.name);
+    else onOpenFile(endpoint, entry.path, entry.name);
   };
   const contextDirectory = contextEntry?.isDir && !contextEntry.isSymlink ? contextEntry.path : listing?.path;
   return <section className="flex min-h-0 flex-1 flex-col rounded-lg border border-border-theme bg-bg-base" aria-label={`${t("remote.files.panel")} ${side}`}>
@@ -219,10 +276,16 @@ function FilePanel({ side, endpoint, destination, onSelection, onOpenTerminal, o
     <ContextMenuContent className="max-h-[var(--radix-context-menu-content-available-height)] overflow-y-auto" onCloseAutoFocus={event => event.preventDefault()}>
       <ContextMenuLabel className="max-w-64 truncate">{contextEntry?.name ?? listing?.path}</ContextMenuLabel>
       {contextEntry && <>
-        <ContextMenuItem disabled={contextEntry.isSymlink || (!contextEntry.isDir && endpoint.kind === "local")} onSelect={() => openEntry(contextEntry)}>{t(contextEntry.isDir ? "remote.files.openFolder" : "remote.files.preview")}</ContextMenuItem>
+        <ContextMenuItem disabled={contextEntry.isSymlink} onSelect={() => openEntry(contextEntry)}>{t(contextEntry.isDir ? "remote.files.openFolder" : "remote.files.preview")}</ContextMenuItem>
         <ContextMenuItem onSelect={copyNames}>{t("remote.files.copyName")}</ContextMenuItem>
         <ContextMenuItem onSelect={copyPaths}>{t("remote.files.copyPath")}</ContextMenuItem>
-        <ContextMenuItem disabled={!destination || (endpoint.kind === "local" && destination.endpoint.kind === "local")} onSelect={() => listing && destination && onCopy({ endpoint, cwd: listing.path, selected: selection }, destination)}>{t(side === "left" ? "remote.files.copyRight" : "remote.files.copyLeft")}</ContextMenuItem>
+        {destination && listing && (endpoint.kind !== "local" || destination.endpoint.kind !== "local") && <>
+          <ContextMenuItem disabled={address !== listing.path} onSelect={() => onCopy({ endpoint, cwd: listing.path, selected: selection, entries: listing.entries }, destination)}>
+            {t(side === "left" ? transferLabel(side, endpoint, destination.endpoint) : transferLabel(side, destination.endpoint, endpoint))}
+          </ContextMenuItem>
+          {endpoint.kind === "ssh" && destination.endpoint.kind === "ssh" && endpoint.connectionId !== destination.endpoint.connectionId &&
+            <ContextMenuItem disabled={address !== listing.path} onSelect={() => onAdvancedCopy({ endpoint, cwd: listing.path, selected: selection, entries: [] }, { ...destination, selected: [], entries: [] })}>{t("remote.files.advancedCopy")}</ContextMenuItem>}
+        </>}
         {endpoint.kind === "ssh" && <>
           <ContextMenuItem onSelect={() => setProperties(contextEntry.path)}>{t("remote.properties.title")}</ContextMenuItem>
           <ContextMenuItem disabled={contextEntry.isDir || contextEntry.isSymlink} onSelect={() => onExternalEdit(endpoint.connectionId, contextEntry.path)}>{t("remote.files.externalEdit")}</ContextMenuItem>

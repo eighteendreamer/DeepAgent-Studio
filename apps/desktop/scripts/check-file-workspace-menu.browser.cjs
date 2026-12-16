@@ -14,7 +14,7 @@ async function main() {
     createRoot(document.getElementById('root')!).render(<><AppContextMenu /><div style={{width:1100,height:620,display:'flex'}}>
       <FileWorkspace connection={{id:'fixture',name:'测试服务器',host:'127.0.0.1',username:'fixture',port:22,status:'connected'}}
         onOpenTerminal={(...args) => record('terminal',...args)} onOpenFile={(...args) => record('open',...args)}
-        onCopy={(...args) => record('transfer',...args)} onExternalEdit={(...args) => record('editor',...args)} onExtract={(...args) => record('extract',...args)} />
+        onAdvancedCopy={(...args) => record('advanced',...args)} onExternalEdit={(...args) => record('editor',...args)} onExtract={(...args) => record('extract',...args)} />
     </div></>);
   `);
   const api = `
@@ -27,6 +27,22 @@ async function main() {
     export const terminalCwd = async () => 'D:/fixture';
     export const getInvoke = () => async (command,args) => {
       state.calls.push({name:command,args});
+      if(command==='file_copy_preview') {
+        const changed=state.change && args.spec.conflict==='replace';
+        const existing=state.collision?{size_bytes:changed?'9':'8'}:null;
+        return {version:1,spec:args.spec,sourceGeneration:'src',destinationGeneration:'dst',fingerprint:'fixture',
+          conflicts:existing?1:0,entries:[{relativePath:'',destination:existing}]};
+      }
+      if(command==='file_operation_submit') return {id:'fixture',request:args.operation};
+      if(command==='remote_transfer_submit') {
+        const task={id:String(state.calls.length),request:args.request,state:'queued',revision:1,attempt:1,bytes:'0',total:'42',error:null};
+        (state.tasks??=[]).push(task);
+        return task;
+      }
+      if(command==='remote_transfer_retry'||command==='remote_transfer_cancel'||command.startsWith('remote_transfer_resolve_')) {
+        const task=state.tasks.find(t=>t.id===args.id);
+        return Object.assign(task,{revision:task.revision+1,state:command==='remote_transfer_cancel'?'cancelled':'queued',pendingFileConflict:null,pendingDirectoryConflict:null,error:null});
+      }
       if(command==='file_panel_list') return {endpoint:args.endpoint,path:args.path==='.'?'/home/fixture':args.path,parent:'/',entries:args.endpoint.kind==='local'?state.local:state.remote};
       if(command==='ssh_file_metadata') return {connection_id:args.connectionId,path:args.path,kind:'file',followed_symlinks:false};
       throw Error('unexpected command '+command);
@@ -44,7 +60,7 @@ async function main() {
     plugins:[{name:'file-menu-fixture',enforce:'pre',load(id){
     const file=id.replaceAll('\\','/');
     if(file===path.join(root,'src/api.ts').replaceAll('\\','/')) return api;
-    if(file===path.join(root,'src/remoteTransferObserver.ts').replaceAll('\\','/')) return 'export function observeRemoteTransfers() {return () => {}}';
+    if(file===path.join(root,'src/remoteTransferObserver.ts').replaceAll('\\','/')) return 'export function observeRemoteTransfers(listener) {const listeners=window.listeners??=new Set(); listeners.add(listener); listener.next({tasks:[]}); return ()=>listeners.delete(listener)}';
   }}],server:{host:'127.0.0.1',port:0,watch:null}});
   let browser;const errors=[];
   try {
@@ -57,6 +73,14 @@ async function main() {
     const left=page.getByRole('region',{name:'文件面板 left'}),right=page.getByRole('region',{name:'文件面板 right'});
     const row=name=>right.getByRole('button',{name,exact:true});
     await row('alpha.txt 42 B').waitFor();
+    const localRow=left.getByRole('button',{name:'local.txt 42 B',exact:true});
+    await localRow.click({button:'right'});
+    const preview=page.getByRole('menuitem',{name:'预览',exact:true});
+    assert.ok(await preview.isEnabled(),'local files should support preview');
+    await preview.click();
+    await localRow.dblclick();
+    assert.deepEqual(await page.evaluate(()=>window.__files.calls.filter(c=>c.name==='open').map(c=>c.args)),[[{kind:'local'},'D:/fixture/local.txt','local.txt'],[{kind:'local'},'D:/fixture/local.txt','local.txt']]);
+    await left.getByRole('checkbox',{name:'选择 local.txt',exact:true}).click();
     const star=left.getByRole('button',{name:'收藏目录',exact:true});
     const favorites=left.getByRole('button',{name:'已收藏的目录',exact:true});
     const address=left.getByRole('textbox',{name:'路径',exact:true});
@@ -111,12 +135,66 @@ async function main() {
     await page.getByRole('menuitem',{name:'复制名称',exact:true}).click();
     assert.equal(await page.evaluate(()=>window.__copied),'alpha.txt\nbeta.txt');
     await row('alpha.txt 42 B').click({button:'right'});
-    await page.getByRole('menuitem',{name:'复制到左侧',exact:true}).click();
-    const transfer=await page.evaluate(()=>window.__files.calls.find(c=>c.name==='transfer'));
-    assert.equal(transfer.args[0].endpoint.connectionId,'fixture');assert.equal(transfer.args[1].endpoint.kind,'local');assert.equal(transfer.args[0].selected.length,2);
-    await page.getByRole('button',{name:'复制到右侧',exact:true}).click();
-    await page.getByRole('button',{name:'复制到左侧',exact:true}).click();
-    assert.deepEqual(await page.evaluate(()=>window.__files.calls.filter(c=>c.name==='transfer').slice(1).map(c=>c.args[0].selected.length)),[1,2]);
+    await page.getByRole('menuitem',{name:'下载到左侧',exact:true}).click();
+    const transfers=()=>page.evaluate(()=>window.__files.tasks.map(t=>t.request.transfer));
+    assert.deepEqual(await transfers(),['alpha.txt','beta.txt'].map(name=>({direction:'download',localPath:'D:/fixture/'+name,remotePath:'/home/fixture/'+name,conflict:'ask'})));
+    assert.equal(await page.getByRole('dialog').count(),0);
+    await page.getByRole('button',{name:'上传到右侧',exact:true}).click();
+    await page.getByRole('button',{name:'下载到左侧',exact:true}).click();
+    assert.deepEqual((await transfers())[2],{direction:'upload',localPath:'D:/fixture/local.txt',remotePath:'/home/fixture/local.txt',conflict:'ask'});
+    assert.equal((await transfers()).length,5);
+    const update=async(index,patch)=>page.evaluate(([index,patch])=>{
+      const task=window.__files.tasks[index];
+      Object.assign(task,patch,{revision:task.revision+1});
+      for(const listener of window.listeners) listener.next({tasks:structuredClone(window.__files.tasks)});
+    },[index,patch]);
+    await update(0,{state:'failed',error:{code:'conflict',message:'conflict'}});
+    const conflict=page.getByRole('dialog',{name:'目标位置已存在同名文件'});
+    await conflict.waitFor();
+    await conflict.getByRole('checkbox').click();
+    await conflict.getByRole('button',{name:'保留两份'}).hover();
+    await page.screenshot({path:path.join(output,'file-conflict.png')});
+    await conflict.getByRole('button',{name:'保留两份'}).click();
+    await conflict.waitFor({state:'hidden'});
+    await update(1,{state:'failed',error:{code:'conflict',message:'conflict'}});
+    await page.waitForFunction(()=>window.__files.calls.filter(c=>c.name==='remote_transfer_retry').length===2);
+    assert.deepEqual(await page.evaluate(()=>window.__files.calls.filter(c=>c.name==='remote_transfer_retry').map(c=>c.args.conflict)),['keep_both','keep_both']);
+    await update(2,{state:'running',bytes:'10',speedBps:'8'});
+    await page.getByText(/约剩 4 秒/).waitFor();
+    await page.getByRole('button',{name:'取消',exact:true}).nth(2).click();
+    assert.equal(await page.evaluate(()=>window.__files.tasks[2].state),'cancelled');
+    await update(3,{state:'failed',error:{code:'network',message:'test network'}});
+    await page.getByRole('button',{name:'重试',exact:true}).click();
+    assert.equal(await page.evaluate(()=>window.__files.tasks[3].state),'queued');
+    await row('folder').click();
+    await page.getByRole('button',{name:'下载到左侧'}).click();
+    await update(5,{state:'running',pendingDirectoryConflict:{id:'root',version:1,attempt:1,conflict:{destinationPath:'D:/fixture/folder'}}});
+    await page.getByRole('button',{name:'合并目录'}).click();
+    assert.equal(await page.evaluate(()=>window.__files.calls.find(c=>c.name==='remote_transfer_resolve_directory_conflict').args.response.decision),'merge');
+    await update(5,{state:'running',pendingFileConflict:{id:'child',version:1,attempt:1,conflict:{destinationPath:'D:/fixture/folder/test',sourceSize:'123'}}});
+    await conflict.getByRole('button',{name:'跳过已有目标'}).click();
+    assert.equal(await page.evaluate(()=>window.__files.calls.find(c=>c.name==='remote_transfer_resolve_file_conflict').args.response.decision.policy),'skip');
+    const listings=()=>page.evaluate(()=>window.__files.calls.filter(c=>c.name==='file_panel_list').length);
+    const before=await listings();
+    await update(0,{state:'completed'});
+    await page.waitForFunction(n=>window.__files.calls.filter(c=>c.name==='file_panel_list').length>n,before);
+    assert.equal(await page.evaluate(()=>window.__files.calls.filter(c=>c.name==='file_panel_list').at(-1).args.endpoint.kind),'local');
+    assert.equal(await right.getByRole('checkbox',{name:'选择 folder',exact:true}).isChecked(),true);
+    for(let i=1;i<6;i++) await update(i,{state:'completed'});
+    const serverCopies=await page.evaluate(async()=>{
+      const {enqueueItem}=await import('/src/components/remote/workspaceTransfer.ts');
+      const item={source:{kind:'ssh',connectionId:'a'},destination:{kind:'ssh',connectionId:'b'},
+        entry:{name:'a.txt',path:'/a.txt',isDir:false},target:'/dst/a.txt'};
+      let prompts=0;
+      const ask=async()=>{prompts++;return 'replace'};
+      await enqueueItem(item,ask,'changed');
+      window.__files.collision=true;
+      await enqueueItem(item,ask,'changed');
+      window.__files.change=true;
+      const error=await enqueueItem(item,ask,'changed').catch(e=>e.message);
+      return {prompts,error,policies:window.__files.calls.filter(c=>c.name==='file_operation_submit').map(c=>c.args.operation.request.spec.conflict)};
+    });
+    assert.deepEqual(serverCopies,{prompts:2,error:'changed',policies:['ask','replace']});
     await row('folder').click({button:'right'});
     await page.getByRole('menuitem',{name:'在此打开终端',exact:true}).click();
     assert.deepEqual(await page.evaluate(()=>window.__files.calls.find(c=>c.name==='terminal').args),[{kind:'ssh',connectionId:'fixture'},'/home/fixture/folder']);

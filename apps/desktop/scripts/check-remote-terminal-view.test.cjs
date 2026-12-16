@@ -42,9 +42,10 @@ test('the connection list and workbench do not statically load optional editors 
 });
 
 test('file workspace starts on demand and both tabs stay mounted after first use', () => {
-  for (const active of ['terminal-1', 'files', 'terminal-2', '/fixture.txt']) {
+  for (const active of ['terminal-1', 'files', 'terminal-2', '/fixture.txt', 'D:/local.txt']) {
     let index = 0;
-    const states = [null, undefined, undefined, [{ id: '/fixture.txt', connectionId: 'fixture', path: '/fixture.txt', name: 'fixture.txt' }], active, { '/fixture.txt': { status: 'loaded', kind: 'text', content: 'fixture text', truncated: false } }, true];
+    const local = active === 'D:/local.txt';
+    const states = [null, undefined, undefined, [{ id: local ? active : '/fixture.txt', endpoint: local ? { kind:'local' } : { kind:'ssh', connectionId: 'fixture' }, path: local ? active : '/fixture.txt', name: 'fixture.txt' }], active, { '/fixture.txt': { status: 'loaded', kind: 'text', content: 'fixture text', truncated: false } }, true];
     const pass = ({ children }) => React.createElement('div', null, children);
     const context = {
       React, useState: () => [states[index++], () => {}], useRef: () => ({ current: 1 }), useEffect() {}, useTranslation: () => ({ t: key => key }),
@@ -54,6 +55,7 @@ test('file workspace starts on demand and both tabs stay mounted after first use
       ResizablePanels: ({ children }) => React.createElement('section', { 'data-remote-split': true }, children),
       ResizablePanel: ({ children, id }) => React.createElement('section', { 'data-pane': id }, children),
       RemoteChatPanel: () => React.createElement('aside', { 'data-remote-chat': true }),
+      LocalFilePreview: ({initialPath}) => React.createElement('output',null,'preview '+initialPath),
       SyntaxHighlightedCode: () => null, PreviewBody: () => null, languageForFile: () => 'text',
       RemoteEmptyState: () => null,
     };
@@ -64,6 +66,7 @@ test('file workspace starts on demand and both tabs stay mounted after first use
     assert.equal((html.match(/data-connection="fixture"/g) ?? []).length, 1);
     assert.equal((html.match(/file fixture/g) ?? []).length, active === 'terminal-1' ? 0 : 1);
     assert.equal((html.match(/data-active="true"/g) ?? []).length, active.startsWith('terminal-') ? 1 : 0);
+    assert.equal(html.includes('preview D:/local.txt'), local);
     assert.doesNotMatch(html, /data-forwarding/);
     assert.match(html, /data-remote-split/);
     assert.match(html, /data-pane="remote-workspace"[\s\S]*data-pane="remote-assistant"/);
