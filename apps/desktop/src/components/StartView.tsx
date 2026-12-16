@@ -7,7 +7,8 @@ import { BalanceChip } from "./BalanceChip";
 import { WorkbenchWindowActions } from "./WorkbenchWindowActions";
 import { PET_DRAFT_KEY, START_DRAFT_KEY } from "../pet/command";
 import type { ComposerAttachment, ComposerMention, ComposerSkillSelection, Project } from "../types";
-import { sshListConnections, type SshConnection } from "../api";
+import { openExternalUrl, sshListConnections, type SshConnection } from "../api";
+import { resolveMessageTarget } from "./messageTargets";
 import { BottomPanelWorkbench } from "./BottomPanelWorkbench";
 import { GitBranchChip } from "./git/GitBranchChip";
 import { FloatingGitWorkbench } from "./git/GitWorkbench";
@@ -198,6 +199,25 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
     setActiveSidebarTabId(newTab.id);
   };
 
+  const openDraftLink = (value: string) => {
+    const target = resolveMessageTarget(value, activeProjectPath);
+    if (!target) return message.error(t("settings.browser.invalidLink"));
+    if (target.kind === "web") {
+      void openExternalUrl(target.url).catch(error => message.error(String(error)));
+      return;
+    }
+    if (envMode === "remote") return message.error(t("composer.remoteFileLink"));
+    const id = "draft-file:" + target.path;
+    const tab = createPluginTab("file_preview", { activeProjectPath, envMode, selectedConnection: null, t }, {
+      id, filePath: target.path, fileLine: target.line, title: target.path.split("/").pop(),
+    });
+    setSidebarTabs(tabs => tabs.some(item => item.id === id)
+      ? tabs.map(item => item.id === id ? tab : item)
+      : [...tabs, tab]);
+    setActiveSidebarTabId(id);
+    setIsRightSidebarOpen(true);
+  };
+
   const closeSidebarTab = (tabId: string) => {
     setSidebarTabs((tabs) => {
       const newTabs = tabs.filter((tab) => tab.id !== tabId);
@@ -352,6 +372,7 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
           <Button variant="ghost" size="sm" onClick={onCancelPetDraft}>{t("desktopPet.creation.returnToChatDraft")}</Button>
         </div>}
         <Composer key={petDraft ? "pet" : "chat"}
+          onOpenUrl={openDraftLink}
           value={value} 
           onChange={setValue} 
           onSubmit={submit} 

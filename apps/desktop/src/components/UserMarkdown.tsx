@@ -13,6 +13,7 @@ export function hasUserMarkdown(text: string) {
 }
 
 function openWeb(url: string) {
+  if (!/^https?:\/\//i.test(url)) return;
   void openExternalUrl(url).catch(error => message.error(String(error)));
 }
 

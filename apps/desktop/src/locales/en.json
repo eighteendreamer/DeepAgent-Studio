@@ -1788,6 +1788,7 @@
     "noProject": "No project"
   },
   "composer": {
+    "remoteFileLink": "Open this file in the remote file panel for this SSH session.",
     "copyCode": "Copy code",
     "codeCopied": "Code copied",
     "showSource": "Edit source",

@@ -1,4 +1,4 @@
-export type MessageTarget = { kind: "web"; url: string } | { kind: "file"; path: string };
+export type MessageTarget = { kind: "web"; url: string } | { kind: "file"; path: string; line?: number };
 
 export function isLocalHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, "");
@@ -18,15 +18,21 @@ export function browserLinkTarget(input: string, appOrigin: string, settings: im
 }
 
 const FILE_EXTENSION = /\.(?:html?|svg|md|markdown|txt|json|ya?ml|toml|xml|csv|tsv|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|webp|rs|[cm]?js|jsx|tsx?|css|scss|vue|svelte|py|java|kt|go|sql|sh|ps1|c|cpp|h)$/i;
-const ABSOLUTE_PATH = /^(?:[a-z]:[\\/]|\/|\\\\)/i;
+// Markdown encodes Windows separators as %5C before the URL transform runs.
+const ABSOLUTE_PATH = /^(?:[a-z]:(?:[\\/]|%5c)|\/|\\\\|%5c%5c)/i;
+const LOCATION = /(?::(\d+)(?::\d+)?|#L(\d+)(?:-L?\d+)?)$/i;
+
+export function fileReferencePath(value: string): string {
+  return value.replace(LOCATION, "");
+}
 
 /** Deliberately recognizes paths, not arbitrary inline code or URI schemes. */
 export function isFileReference(input: string): boolean {
-  if (!input || /[\u0000-\u001f<>]/.test(input)) return false;
+  if (!input || input.startsWith("//") || /[\u0000-\u001f<>]/.test(input)) return false;
   if (/^file:\/\//i.test(input)) return true;
-  if (/^[a-z][a-z\d+.-]*:/i.test(input) && !/^[a-z]:[\\/]/i.test(input)) return false;
-  const path = input.replace(/#L\d+(?:-L?\d+)?$/i, "");
-  return ABSOLUTE_PATH.test(path) || FILE_EXTENSION.test(path);
+  const path = fileReferencePath(input);
+  if (ABSOLUTE_PATH.test(path)) return true;
+  return !/^[a-z][a-z\d+.-]*:/i.test(path) && FILE_EXTENSION.test(path);
 }
 
 function normalizePath(input: string): string {
@@ -53,7 +59,9 @@ export function resolveMessageTarget(input: string, projectPath?: string | null)
     } catch { return null; }
   }
   if (!isFileReference(value)) return null;
-  let path = value.replace(/#L\d+(?:-L?\d+)?$/i, "");
+  const location = LOCATION.exec(value);
+  const line = Number(location?.[1] ?? location?.[2]);
+  let path = location ? value.slice(0, location.index) : value;
   if (/^file:\/\//i.test(path)) {
     try {
       const url = new URL(path);
@@ -69,5 +77,5 @@ export function resolveMessageTarget(input: string, projectPath?: string | null)
     if (!projectPath || !ABSOLUTE_PATH.test(projectPath)) return null;
     path = `${projectPath}/${path}`;
   }
-  return { kind: "file", path: normalizePath(path) };
+  return { kind: "file", path: normalizePath(path), ...(Number.isSafeInteger(line) && line > 0 ? { line } : {}) };
 }

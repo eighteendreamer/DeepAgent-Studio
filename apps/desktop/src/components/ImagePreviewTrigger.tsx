@@ -37,7 +37,7 @@ export function ImagePreviewTrigger({
           triggerClassName,
         )}
       >
-        <img src={src} alt={alt} className={imageClassName} />
+        <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" className={imageClassName} />
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-black/0 transition-colors group-hover/image-preview:bg-black/10 group-focus-visible/image-preview:bg-black/10"
@@ -51,6 +51,7 @@ export function ImagePreviewTrigger({
         <div className="relative flex items-center justify-center">
           <img
             src={src}
+            referrerPolicy="no-referrer"
             alt={alt}
             className="block max-h-[min(75dvh,760px)] max-w-[min(80vw,1120px)] rounded-lg object-contain shadow-2xl"
           />

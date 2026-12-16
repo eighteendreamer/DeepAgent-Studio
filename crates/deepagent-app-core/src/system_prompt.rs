@@ -69,11 +69,13 @@ pub const SECTION_EXECUTING_ACTIONS: &str = "# Safety and permissions
 /// against ending text with a colon before a tool call.
 pub const SECTION_TONE_AND_STYLE: &str = "# Style
 - Be direct and match the user's language. Keep simple answers short and give complex analysis enough detail to be useful.
-- Preserve code, paths, commands, logs, and API names. Use Markdown and reference code as `path:line` when available.";
+- Preserve code, paths, commands, logs, and API names.";
 
 /// `# Renderable output` -- Markdown / LaTeX / ECharts rendering conventions.
 pub const SECTION_RENDERABLE_OUTPUT: &str = "# Output
-- Use standard Markdown. Use tables for comparisons and valid JSON in `echarts` blocks when creating charts.";
+- Use standard Markdown and tables for comparisons. Use fenced language `echarts` with valid JSON for charts or `mermaid` for diagrams.
+- Link real files with a short label and absolute path using forward slashes, e.g. [Composer.tsx (line 42)](D:/project/Composer.tsx:42). Include a line only when known. For spaces use [Report](</project/My Report.md>). Avoid backticks and URI schemes for file links.
+- Show requested images as ![description](/absolute/path.png). Group related images in one paragraph, one per line. Use only existing outputs or supplied image URLs.";
 
 /// `# System reminders` -- explains the `<system-reminder>` meta-channel so the
 /// model treats injected hints (verification results, plan-mode reminders,
@@ -170,6 +172,8 @@ mod tests {
     #[test]
     fn main_prompt_stays_within_reviewed_static_budget() {
         assert!(system_prompt_base().len() <= 5_000);
+        assert!(system_prompt_base().contains("](D:/project/Composer.tsx:42)"));
+        assert!(system_prompt_base().contains("](</project/My Report.md>)"));
         assert!(system_prompt_base().contains("Read their schemas and results"));
         assert!(!system_prompt_base().contains("code_map_overview"));
     }

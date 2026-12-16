@@ -1,6 +1,6 @@
 import { memo } from "react";
-import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
-import { isFileReference } from "./messageTargets";
+import ReactMarkdown from "react-markdown";
+import { markdownUrlTransform } from "./MarkdownLink";
 import remarkGfm from "remark-gfm";
 import { MarkdownTableSource } from "./MarkdownTable";
 
@@ -21,7 +21,7 @@ export const BasicMarkdownText = memo(function BasicMarkdownText({
     <div className={markdownBodyClass(tone, className)}>
       <MarkdownTableSource.Provider value={text}>
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}
-          urlTransform={(value, key) => key === "href" && onOpenUrl && isFileReference(value) ? value : defaultUrlTransform(value)}>
+          urlTransform={markdownUrlTransform}>
           {text}
         </ReactMarkdown>
       </MarkdownTableSource.Provider>

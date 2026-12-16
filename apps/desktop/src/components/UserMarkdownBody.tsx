@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
+import { markdownUrlTransform, renderMarkdownLink } from "./MarkdownLink";
 import remarkGfm from "remark-gfm";
 import { Copy } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -50,14 +51,12 @@ export default function UserMarkdownBody({text, inline, onOpenUrl}: {text:string
   const fragment = inline && !text.includes("\n");
   return <div className={`markdown-body user-markdown max-w-full [overflow-wrap:anywhere] [&_table]:block [&_table]:overflow-auto ${fragment ? "inline whitespace-pre-wrap [&_p]:inline" : "whitespace-normal"}`}>
     {fragment && text.match(/^\s+/)?.[0]}
-    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[preserveGaps]} components={{...elements,
-      a: ({href, children}) => href && /^https?:\/\//i.test(href)
-        ? <a className="text-primary underline" href={href} title={href} onClick={event => {
-            event.preventDefault();
-            onOpenUrl(href);
-          }}>{children}</a>
-        : <>{children}</>,
-    }}>{text}</ReactMarkdown>
+    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[preserveGaps]}
+      urlTransform={markdownUrlTransform}
+      components={{
+        ...elements,
+        a: ({href, children}) => renderMarkdownLink(href, children, onOpenUrl),
+      }}>{text}</ReactMarkdown>
     {fragment && text.match(/\s+$/)?.[0]}
   </div>;
 }

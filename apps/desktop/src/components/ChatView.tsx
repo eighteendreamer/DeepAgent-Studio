@@ -1090,7 +1090,7 @@ export function ChatView({
       return;
     }
     if (target.kind === "file" && envMode === "remote") {
-      toast.error("当前为远程会话，请在远程文件面板中查看该文件");
+      toast.error(t("composer.remoteFileLink"));
       return;
     }
     const type = target.kind === "web" ? "browser" : "file_preview";
@@ -1111,9 +1111,11 @@ export function ChatView({
     const id = `message-target:${sessionId ?? "new"}:${type}:${target.kind === "web" ? target.url : target.path}`;
     const tab = createPluginTab(type, { activeProjectPath, envMode, selectedConnection, t }, {
       id,
-      ...(target.kind === "web" ? { url: target.url } : { filePath: target.path, title: target.path.split("/").pop() }),
+      ...(target.kind === "web" ? { url: target.url } : { filePath: target.path, fileLine: target.line, title: target.path.split("/").pop() }),
     });
-    setSidebarTabs(tabs => tabs.some(existing => existing.id === id) ? tabs : [...tabs, tab]);
+    setSidebarTabs(tabs => tabs.some(existing => existing.id === id)
+      ? tabs.map(existing => existing.id === id && target.kind === "file" ? tab : existing)
+      : [...tabs, tab]);
     setActiveSidebarTabId(id);
     setIsRightSidebarOpen(true);
   }, [activeProjectPath, envMode, selectedConnection, sessionId, t, ensureBrowserPlugin]);
@@ -1426,6 +1428,7 @@ export function ChatView({
             <FollowUpPanel sessionId={sessionId} />
             </div>
             <Composer
+              onOpenUrl={openMessageTarget}
               queueEdit={queueEdit}
               submissionScope={sessionId}
               value={value}

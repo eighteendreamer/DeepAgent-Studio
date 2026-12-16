@@ -110,6 +110,7 @@ export const UserMessageBubble = memo(function UserMessageBubble({
           </div>
           <div ref={editorRef} aria-hidden={!editing} className="absolute right-0 top-0 bg-gray-100 p-3.5" style={{ opacity: 0 }}>
             {editing ? <Composer
+              onOpenUrl={onOpenUrl}
               inlineEdit={{draft:initialDraft, skills:block.selectedSkills, mentions:block.mentions,
                 textarea:textareaRef, cancel:()=>setEditing(false)}}
               value={draft} onChange={setDraft} textareaMaxHeight={144} busy={busy}

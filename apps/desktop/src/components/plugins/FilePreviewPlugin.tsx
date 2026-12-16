@@ -103,7 +103,30 @@ const FILE_PREVIEW_RENDERER_CSS = `
 }
 `;
 
-export function FilePreviewPlugin({ initialPath }: { initialPath?: string } = {}) {
+function SourceLocation({ blob, line, fallback }: { blob: Blob; line: number; fallback: React.ReactNode }) {
+  const [text, setText] = useState<string | null>();
+  const mark = useRef<HTMLElement>(null);
+  useEffect(() => {
+    let active = true;
+    blob.text().then(value => {
+      if (active) setText(value.includes("\0") ? null : value);
+    }).catch(() => { if (active) setText(null); });
+    return () => { active = false; };
+  }, [blob]);
+  useEffect(() => {
+    mark.current?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [text, line]);
+  if (text === undefined) return <div role="status" className="h-full animate-pulse bg-hover-bg"/>;
+  const lines = text?.split(/\r?\n/);
+  if (!lines || line > lines.length) return fallback;
+  return <pre className="custom-scrollbar h-full overflow-auto bg-surface p-3 font-mono text-sm leading-6 text-text-base">
+    {lines.slice(0, line - 1).join("\n")}{line > 1 && "\n"}
+    <mark ref={mark} data-source-line={line} className="bg-blue-200 text-black">{lines[line - 1] || " "}</mark>
+    {"\n"}{lines.slice(line).join("\n")}
+  </pre>;
+}
+
+export function FilePreviewPlugin({ initialPath, initialLine }: { initialPath?: string; initialLine?: number } = {}) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -111,9 +134,11 @@ export function FilePreviewPlugin({ initialPath }: { initialPath?: string } = {}
   const [fileBlob, setFileBlob] = useState<Blob | null>(null);
   const [fileName, setFileName] = useState<string>("");
   const requestRef = useRef(0);
+  const openedPath = useRef<string>("");
   const [htmlControlsTarget, setHtmlControlsTarget] = useState<HTMLDivElement | null>(null);
 
   const open = useCallback(async (path: string) => {
+    openedPath.current = path;
     const request = ++requestRef.current;
     setError(null);
     setLoading(true);
@@ -217,7 +242,11 @@ export function FilePreviewPlugin({ initialPath }: { initialPath?: string } = {}
         )}
 
         {!loading && !error && preview && fileBlob && (
-          <PreviewBody fileBlob={fileBlob} fileName={fileName} htmlControlsTarget={htmlControlsTarget} />
+          initialLine && openedPath.current === initialPath && fileBlob.size <= 5 * 1024 * 1024 &&
+          ["text", "unknown", "csv"].includes(preview.metadata.kind)
+            ? <SourceLocation blob={fileBlob} line={initialLine}
+                fallback={<PreviewBody fileBlob={fileBlob} fileName={fileName} htmlControlsTarget={htmlControlsTarget} />} />
+            : <PreviewBody fileBlob={fileBlob} fileName={fileName} htmlControlsTarget={htmlControlsTarget} />
         )}
       </div>
     </div>

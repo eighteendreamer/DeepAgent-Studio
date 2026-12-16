@@ -188,6 +188,7 @@ function findActiveAtToken(value: string, cursor: number): AtToken | null {
 interface Props {
   queueEdit?: ComposerQueueEdit;
   submissionScope?: string | null;
+  onOpenUrl?: (value: string) => void;
   /** Remote conversations share permission presets without enabling local tools. */
   controls?: "full" | "model-only" | "remote";
   inlineEdit?: {
@@ -234,6 +235,7 @@ interface Props {
 }
 
 export function Composer({
+  onOpenUrl,
   inlineEdit,
   queueEdit,
   submissionScope,
@@ -1771,7 +1773,7 @@ export function Composer({
       {showingPreview && <div data-user-preview className="custom-scrollbar min-h-12 overflow-auto whitespace-pre-wrap pr-8 text-sm"
         style={{maxHeight:textareaMaxHeight}}
         onClick={e => { if (!(e.target as Element).closest("a,button") && !window.getSelection()?.toString()) editSource(); }}>
-        <UserInlineContent content={draftValue} skills={selectedSkills} mentions={selectedMentions}/>
+        <UserInlineContent content={draftValue} skills={selectedSkills} mentions={selectedMentions} onOpenUrl={onOpenUrl}/>
       </div>}
       <div className={cn("relative w-full", canPreview && "pr-8", showingPreview && "absolute! h-px overflow-hidden opacity-0 pointer-events-none")}>
         <div

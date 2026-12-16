@@ -1,8 +1,12 @@
 import { lazy, Suspense, useMemo } from "react";
+import type { ComponentProps } from "react";
+import type { ExtraProps } from "react-markdown";
 
 import { SiteCardBlock } from "./SiteCardBlock";
 import { SlashPanelBlock } from "./SlashPanelBlock";
-import { isFileReference } from "./messageTargets";
+import { isFileReference, resolveMessageTarget } from "./messageTargets";
+import { renderMarkdownLink } from "./MarkdownLink";
+import { ImagePreviewTrigger } from "./ImagePreviewTrigger";
 import { Button } from "./shadcn/button";
 import { MarkdownTable } from "./MarkdownTable";
 
@@ -147,33 +151,26 @@ function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
         </td>
       );
     },
-    img({ node, ...props }: any) {
-      return (
-        <img
-          className="my-3 max-h-[400px] w-auto rounded-xl object-contain shadow-sm border border-gray-100 dark:border-gray-700 hover:scale-[1.02] transition-transform duration-300"
-          {...props}
-        />
-      );
+    p({ node, children }: ComponentProps<"p"> & ExtraProps) {
+      const items = node?.children.filter(item => {
+        if (item.type === "text") return item.value.trim().length > 0;
+        return item.type !== "element" || item.tagName !== "br";
+      });
+      if (items && items.length > 1 && items.every(item => item.type === "element" && item.tagName === "img")) {
+        return <p data-image-group className="grid grid-cols-2 items-center gap-2 [&_br]:hidden [&_img]:my-0">{children}</p>;
+      }
+      return <p>{children}</p>;
     },
-    a({ children, href, ...props }: any) {
-      const isWebUrl = typeof href === "string" && /^https?:\/\//i.test(href);
-      const handled = onOpenUrl && typeof href === "string" && (isWebUrl || isFileReference(href));
-      return (
-        <a
-          href={href}
-          target={handled ? undefined : "_blank"}
-          rel="noreferrer"
-          className="text-blue-600 dark:text-blue-400 hover:underline"
-          {...props}
-          onClick={(event) => {
-            if (!handled || !href) return;
-            event.preventDefault();
-            onOpenUrl(href);
-          }}
-        >
-          {children}
-        </a>
-      );
+    img({ src, alt }: ComponentProps<"img">) {
+      if (!src || typeof src !== "string") return <>{alt}</>;
+      if (isFileReference(src)) return renderMarkdownLink(src, alt || src.split("/").pop(), onOpenUrl);
+      const target = resolveMessageTarget(src);
+      if (target?.kind !== "web") return <>{alt}</>;
+      return <ImagePreviewTrigger src={target.url} alt={alt ?? ""} triggerClassName="max-w-full justify-center rounded-lg"
+        imageClassName="my-2 max-h-[400px] w-auto object-contain" />;
+    },
+    a({ children, href }: ComponentProps<"a">) {
+      return renderMarkdownLink(href, children, onOpenUrl);
     },
   };
 }

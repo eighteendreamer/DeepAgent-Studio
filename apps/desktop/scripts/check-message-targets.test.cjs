@@ -24,9 +24,49 @@ test('message targets resolve local files against the actual project and keep we
   assert.equal(resolve('//example.com/a').url, 'https://example.com/a');
   assert.equal(resolve('pelican.html'), null, 'relative files require a project root');
   assert.equal(resolve('src/lib.rs#L12', 'D:/code/project').path, 'D:/code/project/src/lib.rs');
+  for (const [href, path, line] of [
+    ['D:/code/Composer.tsx:1247', 'D:/code/Composer.tsx', 1247],
+    ['D:\\code\\App.tsx:77:5', 'D:/code/App.tsx', 77],
+    ['src/lib.rs#L12-L16', 'D:/code/project/src/lib.rs', 12],
+    ['/tmp/My%20Report.md:3', '/tmp/My Report.md', 3],
+    ['file:///D:/docs/%E6%B5%8B%E8%AF%95.md:3', 'D:/docs/测试.md', 3],
+  ]) {
+    const target = resolve(href, 'D:/code/project');
+    assert.equal(target?.path, path);
+    assert.equal(target?.line, line);
+  }
+  assert.equal(resolve('https://example.org:8443/x:42').url, 'https://example.org:8443/x:42');
   assert.equal(resolve('../other/a.txt', 'D:/code/project').path, 'D:/code/other/a.txt');
   for (const input of ['javascript:alert(1)', 'data:text/html,x', 'command:run', 'https://user:pass@example.com', 'ordinary words', 'v1.0', '\u0000a.html']) {
     assert.equal(resolve(input, 'D:/code/project'), null, input);
+  }
+});
+
+test('the Markdown parser retains custom labels and Windows paths with line numbers', () => {
+  const { jsx } = require('react/jsx-runtime');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const Markdown = require('react-markdown').default;
+  const targets = load('src/components/messageTargets.ts');
+  const { markdownUrlTransform, renderMarkdownLink } = load('src/components/MarkdownLink.tsx', id =>
+    id === './messageTargets' ? targets : require(id));
+  for (const [source, path] of [
+    ['D:/code/Composer.tsx:1247', 'D:/code/Composer.tsx'],
+    ['D:\\code\\Composer.tsx:1247', 'D:/code/Composer.tsx'],
+    ['<D:/代码 示例/Composer.tsx:1247>', 'D:/代码 示例/Composer.tsx'],
+  ]) {
+    let target;
+    const html = renderToStaticMarkup(jsx(Markdown, {
+      children: `[Composer.tsx (line 1247)](${source})`,
+      urlTransform: markdownUrlTransform,
+      components: { a({href, children}) {
+        target = targets.resolveMessageTarget(href);
+        return renderMarkdownLink(href, children, () => {});
+      } },
+    }));
+    assert.equal(target?.path, path);
+    assert.equal(target?.line, 1247);
+    assert.match(html, /data-file-reference/);
+    assert.equal(html.replace(/<[^>]+>/g, ''), 'Composer.tsx (line 1247)');
   }
 });
 
@@ -68,10 +108,12 @@ test('a late file read cannot replace the newer clicked file or update a closed 
   assert.equal(JSON.stringify(cells), before);
 });
 test('markdown file links and inline filenames use the same click handler; code blocks remain code', () => {
-  const { isFileReference } = load('src/components/messageTargets.ts');
+  const targets = load('src/components/messageTargets.ts');
   const handlers = load('src/components/MarkdownText.shared.tsx', id => {
     if (id === 'react') return { lazy: () => 'Lazy', useMemo: fn => fn(), Suspense: 'Suspense' };
-    if (id === './messageTargets') return { isFileReference };
+    if (id === './messageTargets') return targets;
+    if (id === './MarkdownLink') return load('src/components/MarkdownLink.tsx', module =>
+      module === './messageTargets' ? targets : require(module));
     if (id === './shadcn/button') return { Button: 'Button' };
     if (id === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
     return {};
@@ -82,6 +124,24 @@ test('markdown file links and inline filenames use the same click handler; code 
   inline.props.onClick();
   assert.deepEqual(opened, ['pelican-cycling.html', 'D:\\code\\a.html']);
   assert.equal(prevented, 1);
+  const named = handlers.a({ href: 'D:/code/Composer.tsx:1247', children: '自定义名称' });
+  assert.equal(named.props.children.props.children[1], '自定义名称');
+  named.props.onClick({ preventDefault() {} });
+  assert.equal(opened.at(-1), 'D:/code/Composer.tsx:1247');
+  const image = { type: 'element', tagName: 'img' };
+  const paragraph = items => handlers.p({ node: { children: items }, children: [] });
+  assert.equal(paragraph([image, { type: 'text', value: '\n' }, image]).props['data-image-group'], true);
+  assert.equal(paragraph([image, { type: 'element', tagName: 'br' }, image]).props['data-image-group'], true);
+  assert.equal(paragraph([image, { type: 'element', tagName: 'br' }]).props['data-image-group'], undefined);
+  assert.equal(paragraph([image, { type: 'text', value: 'caption' }, image]).props['data-image-group'], undefined);
+  assert.equal(paragraph([image]).props['data-image-group'], undefined);
+  const localImage = handlers.img({ src: 'D:/test.png', alt: '截图' });
+  assert.equal(localImage.type, 'button');
+  assert.equal(localImage.props.src, undefined);
+  const protocolRelative = handlers.a({ href: '//example.org/docs', children: 'docs' });
+  assert.equal(protocolRelative.props.href, 'https://example.org/docs');
+  assert.equal(handlers.img({ src: '//example.org/example.png', alt: '图' }).props.src, 'https://example.org/example.png');
+  assert.equal(handlers.a({href: 'javascript:invalid', children: 'label'}).props.onClick, undefined);
   const block = handlers.code({ className: 'language-html', children: '<p>code</p>\n' });
   assert.equal(block.props.onClick, undefined);
   assert.equal(handlers.code({ inline: true, children: 'some_variable' }).type, 'code');
@@ -183,6 +243,9 @@ test('message clicks select an internal tab, reuse it, and never resolve SSH pat
   await open('pelican-cycling.html'); await open('pelican-cycling.html');
   assert.equal(tabs.length, 1); assert.equal(tabs[0].filePath, 'D:/code/cs-test/pelican-cycling.html');
   assert.equal(visible, true); assert.equal(active, tabs[0].id);
+  await open('pelican-cycling.html:34');
+  assert.equal(tabs.length, 1);
+  assert.equal(tabs[0].fileLine, 34);
   await open('https://example.com'); assert.equal(tabs[1].type, 'browser'); assert.equal(tabs[1].url, 'https://example.com/');
   policy.web_links = 'system';
   await open('https://example.org');
