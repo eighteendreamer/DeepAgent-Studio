@@ -94,6 +94,7 @@ async function testImport() {
   const panel = page.getByRole('dialog', { name: '导入 OpenSSH 配置' });
   const source = panel.getByLabel('配置文件', { exact: true });
   const alias = panel.getByLabel('Host 别名');
+  await alias.waitFor();
   await panel.screenshot({ path: path.join(root, 'import-empty.png'), animations:'disabled' });
   const checkRows = async () => {
     const first = await alias.boundingBox();
@@ -277,6 +278,28 @@ async function test() {
   await edit.getByRole('button',{name:'保存更改'}).click();
   await edit.waitFor({state:'hidden'});
   assert.equal((await invoke('ssh_list_connections'))[0].name,'演示连接');
+  // A loopback peer closes before authentication. Exercise the native
+  // connection path without contacting a server or using credentials.
+  const peer = require('node:net').createServer(socket => socket.destroy());
+  peer.listen(0, '127.0.0.1');
+  await once(peer, 'listening');
+  try {
+    await button('新建 SSH 连接').click();
+    await field('主机地址').fill('127.0.0.1');
+    await field('用户名').fill('fixture');
+    await field('端口').fill(String(peer.address().port));
+    await tab('更多').click();
+    const accepted = once(peer, 'connection', {signal: AbortSignal.timeout(15000)});
+    await action('保存并连接').click();
+    await accepted;
+    await dialog.waitFor({state:'hidden'});
+    const settings = page.locator('[data-settings-category="connections"]:visible');
+    await settings.getByText('127.0.0.1',{exact:true}).first().waitFor();
+    await settings.getByText('未在线',{exact:true}).first().waitFor();
+    assert.equal(await page.locator('[data-active-surface]').first().getAttribute('data-active-surface'), 'settings');
+    assert.equal((await invoke('ssh_list_connections')).length, 2);
+    await capture('save-connect-settings');
+  } finally { peer.close(); }
   report.status='passed';
 }
 

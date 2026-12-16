@@ -14,6 +14,8 @@ async function main() {
     import { createRoot } from 'react-dom/client';
     import '/src/styles.css'; import '/src/i18n';
     import { RemoteChatPanel } from '/src/components/remote/RemoteChatPanel';
+    import { MessageSendMotionContext } from '/src/components/ui/MessageSendMotionContext';
+    import { MessageSendMotion } from '/src/components/ui/messageSendMotion';
     import { ProcessToolRow } from '/src/components/chat-timeline/ProcessToolRow';
     const terminal = { prepareForAi: async () => ({ version: 2, context: 'fixture terminal',
       session: { sessionId: 'ssh:fixture:visible', runId: 'ui-fixture', backend: 'ssh' },
@@ -21,11 +23,13 @@ async function main() {
     const raw = '\\x1b[7msu - postgres\\x1b[27m\\x1b[A\\x1b[C\\x1b[?2004l\\r\\n\\x1b]0;hidden-title\\x07服务已停止🙂\\r\\n';
     createRoot(document.getElementById('root')!).render(<div style={{ display: 'flex', height: 700, width: 1100 }}>
       <div data-history style={{ width: 420, padding: 16 }}><ProcessToolRow tool={{ call_id: 'legacy', name: 'bash', args: '{"command":"down"}', status: 'ok', output: { stdout: raw } }} /></div>
-      <div style={{ width: 680 }}><RemoteChatPanel connected connectionId="fixture" terminal={terminal} onClose={() => {}} /></div>
+      <div data-panel style={{ width: 340 }}><MessageSendMotionContext.Provider value={new MessageSendMotion()}>
+        <RemoteChatPanel connected connectionId="fixture" terminal={terminal} onClose={() => {}} />
+      </MessageSendMotionContext.Provider></div>
     </div>);
   `);
   const { createServer } = await import('vite');
-  const server = await createServer({ root, configFile: false, plugins: [{
+  const server = await createServer({ root, configFile: false, optimizeDeps: { entries: ['target/remote-media/index.html'] }, plugins: [{
     name: 'remote-media-fixture', enforce: 'pre',
     resolveId(id) { if (id === '@tauri-apps/api/event') return '\0fixture-events'; },
     load(id) {
@@ -49,6 +53,9 @@ async function main() {
       window.__media = { calls: [], listeners: {}, pendingIngest: null };
       window.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
         window.__media.calls.push({ command, args });
+        if (command === 'get_active_permission_preset') return window.__media.preset ?? 'default';
+        if (command === 'get_permission_preset_visibility') return { default_enabled:true,auto_review_enabled:true,full_access_enabled:true };
+        if (command === 'set_active_permission_preset') { window.__media.preset=args.preset; return; }
         if (command === 'attachment_ingest') {
           await new Promise(resolve => { window.__media.pendingIngest = resolve; });
           return { ...args.input, status:'ready', original_path:'C:/fixture/paste.png', storage_dir:'C:/fixture', size_bytes:68, sha256:'fixture-sha' };
@@ -61,9 +68,20 @@ async function main() {
         throw Error('unexpected fixture command: ' + command);
       } };
     });
-    await page.goto(server.resolvedUrls.local[0] + 'target/remote-media/index.html');
+    await page.goto(server.resolvedUrls.local[0] + 'target/remote-media/index.html', {timeout:90000});
     const editor = page.getByRole('textbox', { name: '描述你想做什么…' });
     await editor.waitFor();
+    await editor.focus();
+    const panel = page.locator('[data-panel]');
+    await panel.screenshot({path:path.join(output,'remote-composer.png')});
+    await panel.getByRole('button',{name:'请求批准'}).click();
+    await page.getByText('替我审批',{exact:true}).click();
+    await page.waitForFunction(() => window.__media.preset === 'auto_review');
+    await panel.getByRole('button',{name:'替我审批'}).waitFor();
+    for (const width of [280, 460, 340]) {
+      await panel.evaluate((node, w) => node.style.width = w + 'px', width);
+      assert(await panel.locator('.composer-toolbar').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    }
     await editor.evaluate(element => {
       const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ1EAAAAASUVORK5CYII='), ch => ch.charCodeAt(0));
       const clipboardData = new DataTransfer();
@@ -85,7 +103,12 @@ async function main() {
     await page.locator('[data-history]').getByRole('button', { name:/运行命令/ }).click();
     const text = await page.locator('[data-history] [aria-label="标准输出"]').innerText();
     assert.equal(text.trim(), 'su - postgres\n服务已停止🙂');
-    assert.equal(await page.getByRole('button', { name:/授予|权限|添加附件/ }).count(), 0);
+    await editor.fill('这是测试消息');
+    await page.waitForFunction(() => document.querySelector('button[aria-label="发送"]')?.disabled === false);
+    await send.click();
+    await page.getByRole('log').getByText('这是测试消息').waitFor();
+    assert.equal(await editor.inputValue(), '');
+    assert.equal(await page.locator('.message-send-flight-root').count(), 0, 'remote send left a text clone');
     await editor.evaluate(async element => {
       const source = window.__media.calls.find(call => call.command === 'attachment_ingest').args.input.data_url;
       const file = new File([await (await fetch(source)).blob()], 'items-only.png', { type:'image/png' });

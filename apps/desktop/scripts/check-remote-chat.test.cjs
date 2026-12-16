@@ -84,7 +84,7 @@ test('the assistant is an in-flow panel with an accessible multiline composer', 
   const ui = await mount();
   const nodes = ui.nodes();
   assert.ok(nodes.some(node => node.props['aria-label'] === '远程 AI 助手'));
-  assert.ok(nodes.some(node => node.type === 'Composer' && node.props.controls === 'model-only'));
+  assert.ok(nodes.some(node => node.type === 'Composer' && node.props.controls === 'remote'));
   assert.ok(nodes.every(node => !/\bfixed\b|bg-black\/20/.test(node.props.className ?? '')));
 });
 

@@ -2,7 +2,7 @@ import { HoverInfo } from "./ui/HoverInfo";
 import { GoalTarget } from "./GoalTarget";
 import { useState, useRef, useEffect, useCallback, useLayoutEffect, useMemo, useId } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { Brain, BrainCircuit, Check, ChevronDown, CircleAlert, Feather, Hand, Lightbulb, Layers, ListChecks, Loader2, Pencil, Puzzle, ShieldHalf, Sparkles, X } from "lucide-react";
+import { ArrowUp, Brain, BrainCircuit, Check, ChevronDown, CircleAlert, Feather, Hand, Lightbulb, Layers, ListChecks, Loader2, Pencil, Plus, Puzzle, ShieldHalf, Sparkles, Square, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ContextCapacityIndicator } from "./ContextCapacityIndicator";
 import { ComposerSuggestPanel } from "./ComposerSuggestPanel";
@@ -185,8 +185,8 @@ function findActiveAtToken(value: string, cursor: number): AtToken | null {
 interface Props {
   queueEdit?: ComposerQueueEdit;
   submissionScope?: string | null;
-  /** Reuse the main editor with only model selection for remote conversations. */
-  controls?: "full" | "model-only";
+  /** Remote conversations share permission presets without enabling local tools. */
+  controls?: "full" | "model-only" | "remote";
   value: string;
   onChange: (v: string) => void;
   onSubmit: (
@@ -247,6 +247,8 @@ export function Composer({
   onOverlayOpenChange,
 }: Props) {
   const fullControls = controls === "full";
+  const remote = controls === "remote";
+  const showPermissions = fullControls || remote;
   const { t } = useTranslation();
   const composerPreferences = useComposerPreferences();
   const [submittingFollowUp, setSubmittingFollowUp] = useState(false);
@@ -372,7 +374,7 @@ export function Composer({
 
   // Never paint a guessed permission while the native settings are loading.
   useEffect(() => {
-    if (!fullControls) {
+    if (!showPermissions) {
       setVisibleOptions([]);
       setSelectedApproval(null);
       return;
@@ -416,7 +418,7 @@ export function Composer({
       window.removeEventListener(SETTINGS_CHANGED_EVENT, changed);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fullControls]);
+  }, [showPermissions]);
 
   // Apply the chosen permission preset to the backend, then reflect it locally.
   const chooseApproval = async (opt: ApprovalOption) => {
@@ -1022,7 +1024,8 @@ export function Composer({
       } finally { followUpLock.current = false; setSubmittingFollowUp(false); }
     } else {
       const surface = composerRef.current?.querySelector<HTMLElement>("[data-message-composer-surface]");
-      if (textareaRef.current && mirrorRef.current && surface) {
+      // Only the main transcript binds a send animation to a destination row.
+      if (!remote && textareaRef.current && mirrorRef.current && surface) {
         messageSendMotion?.prepare(textareaRef.current, mirrorRef.current, surface, draftValue);
       }
       onSubmit(readyAttachments, selectedSkills, mentions, draftValue);
@@ -1608,14 +1611,30 @@ export function Composer({
   };
 
   return (
-    <div ref={composerRef} className="composer-frame group/composer relative w-full min-w-0">
+    <div ref={composerRef} className="composer-frame group/composer relative w-full min-w-0" data-remote-composer={remote || undefined}>
       <InputSurface
         data-message-composer-surface
-        className="flex flex-col overflow-visible rounded-[24px] shadow-[0_8px_24px_rgba(31,38,48,0.09)] focus-within:shadow-[0_10px_30px_rgba(31,38,48,0.13)]"
+        className={remote
+          ? "flex flex-col overflow-visible rounded-md border border-border-theme bg-transparent shadow-none focus-within:border-primary focus-within:shadow-none"
+          : "flex flex-col overflow-visible rounded-[24px] shadow-[0_8px_24px_rgba(31,38,48,0.09)] focus-within:shadow-[0_10px_30px_rgba(31,38,48,0.13)]"}
         onDragOver={(event) => event.preventDefault()}
         onDrop={queueEdit ? (event) => event.preventDefault() : fullControls ? onDrop : undefined}
       >
-        <div className="relative flex w-full flex-col p-3.5 pb-2.5">
+        <div className={cn("relative flex w-full flex-col", remote ? "p-2" : "p-3.5 pb-2.5")}>
+      {remote && <>
+        <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden"
+          onChange={event => {
+            const images = Array.from(event.currentTarget.files ?? []).filter(file => file.type.startsWith("image/"));
+            event.currentTarget.value = "";
+            if (images.length) void addFiles(images, "picker");
+          }} />
+        <button type="button" className="mb-1 flex h-6 items-center gap-1 self-start rounded px-1 text-xs text-text-secondary hover:bg-hover-bg hover:text-text-base disabled:opacity-50"
+          disabled={attachments.length >= MAX_COMPOSER_ATTACHMENTS}
+          title={attachments.length >= MAX_COMPOSER_ATTACHMENTS ? attachmentLimitMessage : "添加图片"}
+          onClick={() => fileInputRef.current?.click()}>
+          <Plus size={14} aria-hidden="true" />添加图片
+        </button>
+      </>}
       {fullControls && !queueEdit && <ComposerSuggestPanel
         id={`${suggestId}-at`}
         open={atOpen}
@@ -1772,8 +1791,9 @@ export function Composer({
             disabledTitle={attachmentLimitMessage}
             onClick={() => fileInputRef.current?.click()}
           />
+          </>}
 
-          {visibleOptions.length > 0 && (
+          {showPermissions && !queueEdit && visibleOptions.length > 0 && (
             <div ref={approvalDropdownRef} className="min-w-0 max-w-full">
               <MorphingMenuShell
                 open={isApprovalDropdownOpen}
@@ -1792,6 +1812,7 @@ export function Composer({
                     type="button"
                     className={cn(
                       "flex h-8 max-w-full min-w-0 flex-shrink items-center whitespace-nowrap rounded-full px-3 text-[11px] font-medium",
+                      remote && "rounded px-1 text-xs",
                       MOTION.fast,
                       selectedApproval?.id === "full"
                         ? cn(
@@ -1799,7 +1820,7 @@ export function Composer({
                             isApprovalDropdownOpen && "bg-[#e25507]/[0.18]",
                           )
                         : cn(
-                            "text-text-secondary bg-black/5 hover:bg-black/10 hover:text-text-base active:bg-black/[0.12]",
+                            remote ? "text-text-secondary hover:bg-hover-bg hover:text-text-base" : "text-text-secondary bg-black/5 hover:bg-black/10 hover:text-text-base active:bg-black/[0.12]",
                             isApprovalDropdownOpen && "bg-black/10 text-text-base",
                           ),
                     )}
@@ -1884,7 +1905,7 @@ export function Composer({
               </MorphingMenuShell>
             </div>
           )}
-          {mode && (
+          {fullControls && !queueEdit && mode && (
             <HoverInfo content={t(`composer.${mode}.exitHint`)}>
               <Button
                 variant="ghost"
@@ -1903,7 +1924,6 @@ export function Composer({
               </Button>
             </HoverInfo>
           )}
-          </>}
         </div>
 
         <div className="composer-model-tools flex h-8 min-w-0 max-w-full items-center gap-2">
@@ -1925,6 +1945,7 @@ export function Composer({
           />}
           <div className="relative flex h-8 min-w-0 items-center" ref={dropdownRef}>
             <ModelThinkingSelector
+              triggerClassName={remote ? "rounded px-1 text-text-secondary hover:bg-hover-bg hover:text-text-base" : undefined}
               modelOnly={!fullControls}
               open={!queueEdit && isModelDropdownOpen}
               disabled={!!queueEdit || (busy && !onStop)}
@@ -1977,6 +1998,7 @@ export function Composer({
           >
             {submittingFollowUp || queueEdit?.pending || (showStop && stopping)
               ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              : remote ? showStop ? <Square size={12} fill="currentColor" /> : <ArrowUp size={16} />
               : <FontAwesomeIcon icon={showStop ? ["fas", "stop"] : ["fas", "arrow-up"]} className="text-[11px]" />}
           </button></HoverInfo>
         </div>

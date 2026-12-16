@@ -213,8 +213,8 @@ export function RemoteChatPanel({ connectionId, connected, terminal, onClose }: 
         <div ref={messagesEndRef} />
       </div>
 
-      <div className="shrink-0 p-3">
-        <Composer value={input} onChange={setInput} onSubmit={attachments => void handleSend(attachments)} controls="model-only"
+      <div className="shrink-0 p-2">
+        <Composer value={input} onChange={setInput} onSubmit={attachments => void handleSend(attachments)} controls="remote"
           busy={sending || !connected} onStop={sending ? () => void stop() : undefined} stopping={stopping}
           placeholder="描述你想做什么…" textareaMaxHeight={180} />
       </div>

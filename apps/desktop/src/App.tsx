@@ -3428,7 +3428,6 @@ export function App() {
                   visible={view === "settings"}
                   onCreatePet={openPetDraft}
                   openSshCreateRequest={openSshCreateRequest}
-                  onConnectSsh={id => { setRemoteConnectRequestId(id); navigateFromRail("remote"); }}
                 />
               </div>
             )}

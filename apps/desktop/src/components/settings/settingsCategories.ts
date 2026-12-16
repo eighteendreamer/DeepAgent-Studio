@@ -42,7 +42,6 @@ export type SettingsCategoryProps = {
   onAddProject?: (path: string) => Promise<void>;
   onCreatePet?: () => void;
   openSshCreateRequest?: number;
-  onConnectSsh?: (id: string) => void;
 };
 type CategoryPage = ComponentType<SettingsCategoryProps & { categoryTitle?: string }> & { preload: () => Promise<unknown> };
 export const settingsCategories: Record<string, CategoryPage> = Object.fromEntries(

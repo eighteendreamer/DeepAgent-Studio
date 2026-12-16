@@ -22,9 +22,8 @@ import {
   type SshTestResult,
 } from "../../api";
 
-export function ConnectionsSettings({ openSshCreateRequest = 0, onConnectSsh }: {
+export function ConnectionsSettings({ openSshCreateRequest = 0 }: {
   openSshCreateRequest?: number;
-  onConnectSsh?: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const [connections, setConnections] = useState<SshConnection[]>([]);
@@ -97,7 +96,7 @@ export function ConnectionsSettings({ openSshCreateRequest = 0, onConnectSsh }: 
     const keyPath = form.authType === "file" ? form.keyPath : undefined;
     const password = form.authType === "password" || form.authType === "file" || form.authType === "content" ? form.password : undefined;
 
-    let createdId: string | undefined;
+    let created: SshConnection | undefined;
     if (editingId) {
       await sshUpdateConnection(
         editingId,
@@ -120,7 +119,7 @@ export function ConnectionsSettings({ openSshCreateRequest = 0, onConnectSsh }: 
         form.advanced,
       );
     } else {
-      const created = await sshCreateConnection(
+      created = await sshCreateConnection(
         form.name.trim() || form.host.trim(),
         form.host,
         port,
@@ -139,12 +138,32 @@ export function ConnectionsSettings({ openSshCreateRequest = 0, onConnectSsh }: 
         ["agent", "openssh_agent", "pageant"].includes(form.authType) ? form.agentFingerprint ?? "" : undefined,
         form.advanced,
       );
-      createdId = created.id;
     }
 
     closeModal();
-    load();
-    if (connect && createdId) onConnectSsh?.(createdId);
+    if (!connect || !created) {
+      load();
+      return;
+    }
+    const saved = created;
+    const id = saved.id;
+    setConnections(rows => [{ ...saved, status: "connecting" }, ...rows.filter(row => row.id !== id)]);
+    const finish = (status: SshConnection["status"], last_error?: string) => {
+      setConnections(rows => rows.map(row => row.id === id ? { ...row, status, last_error } : row));
+    };
+    setTestingId(id);
+    try {
+      if (await confirmation.connect(id)) {
+        finish("connected");
+        message.success(t("settings.connections.connected"));
+      } else finish("disconnected");
+    } catch (error) {
+      const reason = normalizeSshError(error instanceof Error ? error.message : String(error), t);
+      finish("error", reason);
+      message.error(reason || t("remote.connectFailed"));
+    } finally {
+      setTestingId(null);
+    }
   };
 
   const handleRemove = async (id: string) => {
