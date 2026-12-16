@@ -5,33 +5,39 @@ import { Button } from "../shadcn/arc/button";
 import { Switch } from "../shadcn/arc/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../shadcn/dialog";
 import { DropdownMenu, type DropdownMenuProps } from "../arc/dropdown-menu/dropdown-menu";
-import { describe, effortLabel, modelKey, periods, type Task } from "./task";
+import type { AutomationExecution } from "../../api";
+import type { Project } from "../../types";
+import { describe, effortLabel, projectLabel, periods, type Task } from "./task";
 
 export function Menu(props: DropdownMenuProps) {
   return <DropdownMenu align="end" {...props} className={"au-trigger " + (props.className || "")} popupClassName="au-menu" />;
 }
 
-function ModelFields({ models, task, patch }: {
-  models: Model[]; task: Task; patch: (changes: Partial<Task>) => void;
+function ModelFields({ models, model, patch }: {
+  models: Model[]; model: AutomationExecution["model"]; patch: (changes: AutomationExecution) => void;
 }) {
-  const selected = task.model ? models.find(m => modelKey(m) === task.model) : models[0];
+  const selected = models.find(m => m.providerId === model?.providerId && m.modelName === model.modelName);
   const providers = Array.from(new Set(models.map(m => m.providerId)));
-  const label = selected?.displayName || selected?.modelName || (models.length ? "选择模型" : "未启用模型");
-  const picker = <Menu label={label} ariaLabel="选择模型" disabled={!models.length} items={providers.map(id => {
+  const label = selected?.displayName || selected?.modelName || (model ? model.modelName + "（不可用）" : "跟随系统");
+  const picker = <Menu label={label} ariaLabel="选择模型" items={[
+    {label:"跟随系统", icon:!model ? <Check/> : null, onSelect:()=>patch({model:null})},
+    ...providers.map(id => {
     const group = models.filter(m => m.providerId === id);
     return { label: group[0].providerChannel || id, children: group.map(m => ({
       label: m.displayName || m.modelName, icon: selected === m ? <Check/> : null,
-      onSelect: () => patch({model: modelKey(m), effort: m.reasoningEffort || m.defaultReasoningEffort || m.thinkingLevels[0]}),
+      onSelect: () => patch({model:{providerId:id, modelName:m.modelName}}),
     })) };
-  })} />;
+  })]} />;
   const levels = selected?.thinkingDistinct?.length ? selected.thinkingDistinct : selected?.thinkingLevels || [];
-  const current = [task.effort, selected?.reasoningEffort, selected?.defaultReasoningEffort].find(v => v && levels.includes(v)) || levels[0];
-  const effort = <Menu label={effortLabel(current)} ariaLabel="推理强度" disabled={!levels.length}
-    items={levels.map(value => ({label: effortLabel(value), onSelect: () => patch({effort: value})}))} />;
+  const effort = <Menu label={model ? effortLabel(model.reasoningEffort ?? undefined) : "跟随系统"} ariaLabel="推理强度"
+    disabled={!model || !levels.length} items={model ? [null,...levels].map(value => ({
+      label: effortLabel(value ?? undefined), onSelect: () => patch({model:{...model,reasoningEffort:value}}),
+    })) : []} />;
   return <><div className="au-field">模型{picker}</div><div className="au-field">强度{effort}</div></>;
 }
 
-export function Editor({initial, editing, models, desktop, saving, close, save}: {
+export function Editor({initial, editing, models, projects, desktop, saving, close, save}: {
+  projects: Project[];
   initial: Task; editing: boolean; models: Model[]; desktop: boolean; saving: boolean;
   close: () => void; save: (task: Task) => void;
 }) {
@@ -40,6 +46,8 @@ export function Editor({initial, editing, models, desktop, saving, close, save}:
   const [period, setPeriod] = useState(initialSchedule.time && initial.recurring ? initialSchedule.frequency : "自定义");
   const [time, setTime] = useState(initialSchedule.time || "09:00");
   const patch = (changes: Partial<Task>) => setTask(old => ({...old, ...changes}));
+  const execution = task.execution ?? {};
+  const configure = (changes: AutomationExecution) => setTask(old => ({...old,execution:{...old.execution,...changes}}));
   const [h,m] = time.split(":");
   const custom = period === "自定义";
   const cron = custom ? task.cron.trim() : time && [+m, +h, periods.find(([name]) => name === period)?.[1]].join(" ");
@@ -64,14 +72,19 @@ export function Editor({initial, editing, models, desktop, saving, close, save}:
               <div className="au-field">重复运行<Switch aria-label="重复运行" checked={task.recurring} onCheckedChange={recurring => patch({recurring})}/></div>
             </> : <label className="au-field">时间<span>本地时间 <input aria-label="执行时间" type="time" required value={time} onChange={e => setTime(e.target.value)}/></span></label>}
           </div>
-          {task.preview ? <details>
+          <details>
             <summary>高级 <ChevronDown size={14}/></summary>
-            <div className="au-field">通知<Menu label={task.notify || "重要更新"} ariaLabel="通知"
-              items={["重要更新","每次运行后","不通知"].map(label => ({label, onSelect: () => patch({notify: label})}))}/></div>
+            {task.preview && <div className="au-field">通知<Menu label={task.notify || "重要更新"} ariaLabel="通知"
+              items={["重要更新","每次运行后","不通知"].map(label => ({label, onSelect: () => patch({notify: label})}))}/></div>}
+            <ModelFields models={models} model={execution.model} patch={configure}/>
+            <div className="au-field">项目<Menu ariaLabel="执行项目" label={projectLabel(execution.project)}
+              items={[{label:"跟随当前项目",onSelect:()=>configure({project:null})},
+                ...projects.map(p=>({label:p.name,icon:p.path===execution.project ? <Check/> : null,onSelect:()=>configure({project:p.path})}))]}/></div>
+            <div className="au-field">权限<Menu ariaLabel="执行权限" label={execution.readOnly ? "只读" : "跟随系统"}
+              items={[{label:"跟随系统",onSelect:()=>configure({readOnly:false})},{label:"只读",onSelect:()=>configure({readOnly:true})}]}/></div>
             <div className="au-field">每次运行时都开启新聊天<Switch aria-label="每次运行时都开启新聊天"
-              checked={!!task.fresh} onCheckedChange={fresh => patch({fresh})}/></div>
-            <ModelFields models={models} task={task} patch={patch}/>
-          </details> : <p className="my-3 text-xs text-text-secondary">本地调度 · 每次运行开启新聊天</p>}
+              checked={!execution.reuseSession} onCheckedChange={fresh => configure({reuseSession:!fresh})}/></div>
+          </details>
         </div>
         <footer>
           {desktop && !editing && <Menu align="start" ariaLabel="任务模式" label={task.preview ? "仅预览" : "实际调度"}

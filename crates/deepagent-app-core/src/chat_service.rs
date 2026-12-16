@@ -580,6 +580,8 @@ impl ChatService {
         )?
         .is_some_and(|result| matches!(result.action, deepagent_intent::SlashAction::End));
         let prepare = || {
+            let require_read_only =
+                scheduled.is_some() && overrides.permission_profile.as_deref() == Some("read_only");
             let prepared = self.run_assembler().prepare_chat_input(
                 run_id,
                 &session_id,
@@ -589,6 +591,12 @@ impl ChatService {
                 None,
             )?;
             let snapshot = prepared.capability_snapshot().clone();
+            if require_read_only
+                && snapshot["context"]["executionConfig"]["permissionProfile"]["sandboxMode"]
+                    != "read_only"
+            {
+                return Err(CoreError::invalid("任务要求只读权限，当前环境无法满足"));
+            }
             if let Some(expected) = expected_config_snapshot_id {
                 if snapshot["context"]["executionConfig"]["configSnapshotId"].as_str()
                     != Some(expected)
@@ -1213,6 +1221,16 @@ impl ChatService {
         prompt: String,
         recurring: bool,
     ) -> Result<crate::ScheduledTaskView> {
+        self.create_configured_task(cron, prompt, recurring, Default::default())
+    }
+
+    pub fn create_configured_task(
+        &self,
+        cron: String,
+        prompt: String,
+        recurring: bool,
+        execution: crate::AutomationExecution,
+    ) -> Result<crate::ScheduledTaskView> {
         let cron = cron.trim();
         let prompt = prompt.trim();
         if cron.is_empty() {
@@ -1221,9 +1239,12 @@ impl ChatService {
         if prompt.is_empty() {
             return Err(CoreError::invalid("scheduled task prompt is empty"));
         }
-        let task =
-            self.cron_backend()?
-                .create_automation(cron.to_string(), prompt.to_string(), recurring)?;
+        let task = self.cron_backend()?.create_configured(
+            cron.to_string(),
+            prompt.to_string(),
+            recurring,
+            execution,
+        )?;
         Ok(crate::ScheduledTaskView::from_task(&task))
     }
 

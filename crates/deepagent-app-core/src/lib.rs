@@ -185,6 +185,7 @@ pub use commands::{
 pub use cost_service::{BudgetConfig, CostRecord, CostService, CostSummary, ModelPricing};
 pub use cron_service::{CronService, ScheduledRunEntry, ScheduledRunView, ScheduledTaskView};
 pub use deepagent_persistence::subagent_store::SubagentRunRecord;
+pub use deepagent_runtime::schedule::store::AutomationExecution;
 pub use diff::{diff_lines, DiffKind, DiffLine, DiffResult};
 pub use doctor::{format_diagnostics, run_diagnostics, DiagStatus, DiagnosticResult};
 pub use dto::{

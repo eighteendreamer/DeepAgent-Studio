@@ -1,5 +1,4 @@
 import type { ScheduledTask } from "../../api";
-import type { HarnessActiveModelView } from "../../harnessModelsApi";
 
 export const periods = [
   ["每天", "* * *"], ["工作日", "* * 1-5"],
@@ -12,17 +11,13 @@ export type Task = ScheduledTask & {
   paused?: boolean;
   archived?: boolean;
   pinned?: boolean;
-  project?: string;
-  model?: string;
-  effort?: string;
   notify?: string;
-  fresh?: boolean;
   outputs: string[];
   sources: string[];
   draft: string;
 };
 
-export const modelKey = (m: HarnessActiveModelView) => JSON.stringify([m.providerId, m.modelName]);
+export const projectLabel = (path?: string | null) => path?.split(/[\\/]/).filter(Boolean).pop() || path || "跟随当前项目";
 export const effortLabel = (value?: string) => ({
   low: "低", medium: "中", high: "高", xhigh: "很高", max: "最高", minimal: "最低", off: "关闭",
 } as Record<string,string>)[value || ""] || value || "默认";

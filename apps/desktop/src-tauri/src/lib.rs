@@ -717,10 +717,11 @@ async fn create_scheduled_task(
     cron: String,
     prompt: String,
     recurring: bool,
+    execution: Option<deepagent_app_core::AutomationExecution>,
 ) -> Result<deepagent_app_core::ScheduledTaskView, String> {
     let chat = Arc::clone(&state.chat);
     run_blocking(move || {
-        chat.create_scheduled_task(cron, prompt, recurring)
+        chat.create_configured_task(cron, prompt, recurring, execution.unwrap_or_default())
             .map_err(|error| error.to_string())
     })
     .await
@@ -750,11 +751,12 @@ async fn update_scheduled_task(
     prompt: String,
     recurring: bool,
     title: Option<String>,
+    execution: Option<deepagent_app_core::AutomationExecution>,
 ) -> Result<deepagent_app_core::ScheduledTaskView, String> {
     let chat = state.chat.clone();
     run_blocking(move || {
         chat.cron_backend()
-            .and_then(|c| c.update_task(&id, revision, cron, prompt, recurring, title))
+            .and_then(|c| c.update_task(&id, revision, cron, prompt, recurring, title, execution))
             .map_err(|e| e.to_string())
     })
     .await

@@ -213,7 +213,15 @@ export function getInvoke(): InvokeFn | null {
   return null;
 }
 
+export interface AutomationExecution {
+  model?: {providerId: string; modelName: string; reasoningEffort?: string | null} | null;
+  project?: string | null;
+  readOnly?: boolean;
+  reuseSession?: boolean;
+}
+
 export interface ScheduledTask {
+  execution?: AutomationExecution;
   title?: string | null;
   revision?: number;
   paused?: boolean;
@@ -242,8 +250,9 @@ export async function createScheduledTask(
   cron: string,
   prompt: string,
   recurring: boolean,
+  execution?: AutomationExecution,
 ): Promise<ScheduledTask> {
-  return desktopInvoke()<ScheduledTask>("create_scheduled_task", { cron, prompt, recurring });
+  return desktopInvoke()<ScheduledTask>("create_scheduled_task", { cron, prompt, recurring, execution });
 }
 
 export interface ScheduledRun {runId:string; sessionId:string; state:string; finished:boolean}
@@ -253,8 +262,8 @@ export function listScheduledTaskRuns(id:string, before?:string) {
   return desktopInvoke()<ScheduledRunEntry[]>("list_scheduled_task_runs",{id,before});
 }
 
-export function updateScheduledTask({id, revision, title, cron, prompt, recurring}: ScheduledTask) {
-  return desktopInvoke()<ScheduledTask>("update_scheduled_task", {id, revision, title, cron, prompt, recurring});
+export function updateScheduledTask({id, revision, title, cron, prompt, recurring, execution}: ScheduledTask) {
+  return desktopInvoke()<ScheduledTask>("update_scheduled_task", {id, revision, title, cron, prompt, recurring, execution});
 }
 export function setScheduledTaskEnabled({id, revision}: ScheduledTask, enabled: boolean) {
   return desktopInvoke()<ScheduledTask>("set_scheduled_task_enabled", {id, revision, enabled});

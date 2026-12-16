@@ -7,15 +7,15 @@ import type { ChatMessage } from "../../types";
 import type { DropdownItem } from "../arc/dropdown-menu/dropdown-menu";
 import { Button } from "../shadcn/arc/button";
 import { Menu } from "./Editor";
-import { describe, runLabel, type Task } from "./task";
+import { describe, effortLabel, projectLabel, runLabel, type Task } from "./task";
 
 type RunProps = {
   task: Task;
-  chatSession: string | null;
+  runId?: string;
   onRun: (run: ScheduledRun | null) => void;
 };
 
-function RunHistory({task,chatSession,onRun}: RunProps) {
+function RunHistory({task,runId,onRun}: RunProps) {
   const [runs,setRuns] = useState<ScheduledRunEntry[]>([]);
   const [more,setMore] = useState(false);
   const [status,setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -41,7 +41,7 @@ function RunHistory({task,chatSession,onRun}: RunProps) {
   return <>
     <Button variant="ghost" className="w-full justify-start" onClick={()=>onRun(null)}>任务对话</Button>
     {runs.map(run=><button type="button" className="au-run" key={run.runId}
-      aria-current={chatSession===run.sessionId} onClick={()=>onRun(run)}>
+      aria-current={runId===run.runId} onClick={()=>onRun(run)}>
       <span>{new Date(run.acceptedAt).toLocaleString()}<small>{run.manual?"手动运行":"定时运行"}</small></span>
       <small>{runLabel({lastRun:run})}</small>
     </button>)}
@@ -52,7 +52,7 @@ function RunHistory({task,chatSession,onRun}: RunProps) {
   </>;
 }
 
-export function TaskThread({task, messages, patch, titleItems, edit, renderChat, chatSession, onRun}: RunProps & Pick<AutomationProps,"messages" | "renderChat"> & {
+export function TaskThread({task, messages, patch, titleItems, edit, renderChat, runId, onRun}: RunProps & Pick<AutomationProps,"messages" | "renderChat"> & {
   patch: (changes: Partial<Task>) => void;
   titleItems: DropdownItem[]; edit: () => void;
 }) {
@@ -62,6 +62,7 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
   const folder = useRef<HTMLInputElement>(null);
   const chat = useRef<HTMLDivElement>(null);
   const { schedule } = describe(task);
+  const {model, project, readOnly, reuseSession} = task.execution ?? {};
   const historyLabel = task.preview ? "会话记录" : "执行记录";
   useEffect(() => {
     if (panel !== "info") return;
@@ -104,7 +105,7 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
   const header = (
     <div className="au-bar">
       <Menu label={task.title} ariaLabel="任务菜单" align="start" items={titleItems}/>
-      <small>{task.preview ? "预览" : "实际调度"}{task.project && " · " + task.project}</small>
+      <small className="truncate" title={project ?? undefined}>{task.preview ? "预览" : "实际调度"}{project && " · " + projectLabel(project)}</small>
       <div className="flex-1"/>
       <Button variant="ghost" title="任务信息" aria-pressed={panel==="info"} onClick={() => setPanel(panel==="info"?null:"info")}><List/></Button>
       <Button variant="ghost" title={historyLabel} aria-pressed={panel==="history"} onClick={() => setPanel(panel==="history"?null:"history")}><History/></Button>
@@ -120,9 +121,13 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
           <Button variant="ghost" title="关闭侧栏" onClick={()=>setPanel(null)}><X/></Button></div>
         {panel==="info" ? <>
           <button className="au-row w-full" onClick={edit}><Clock3/><span className="truncate">{task.title}</span><small>{schedule}</small></button>
+          <div className="au-row">模型<span className="truncate">{model ? model.modelName + " · " + effortLabel(model.reasoningEffort ?? undefined) : "跟随系统"}</span></div>
+          <div className="au-row">项目<span className="truncate" title={project ?? undefined}>{projectLabel(project)}</span></div>
+          <div className="au-row">权限<span>{readOnly ? "只读" : "跟随系统"}</span></div>
+          <div className="au-row">聊天<span>{reuseSession ? "复用上次聊天" : "每次新建"}</span></div>
           {section("outputs","输出内容","创建输出内容",outputs)}
           {section("sources","来源","附加文件或连接应用",sources)}
-        </> : !task.preview ? <RunHistory task={task} chatSession={chatSession} onRun={onRun}/> : questions.map((turn,i)=><Button key={turn.id ?? i} variant="ghost" onClick={() =>
+        </> : !task.preview ? <RunHistory task={task} runId={runId} onRun={onRun}/> : questions.map((turn,i)=><Button key={turn.id ?? i} variant="ghost" onClick={() =>
           chat.current?.querySelector(`[data-user-message-id="${CSS.escape(turn.id ?? "")}"]`)?.scrollIntoView({block:"start"})}>
           <span className="truncate">{turn.content.slice(0,24)}</span></Button>)}
       </aside>}

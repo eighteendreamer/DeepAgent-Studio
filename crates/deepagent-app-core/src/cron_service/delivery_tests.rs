@@ -272,6 +272,24 @@ async fn h96_failed_admission_remains_due_and_does_not_publish_a_run_or_call_the
 }
 
 #[tokio::test]
+async fn automation_execution_is_strict_and_survives_store_edits() {
+    let fixture = Fixture::new().await;
+    let cron = CronService::new(&fixture.root, fixture.chat.clone());
+    let execution = serde_json::json!({"readOnly":true,"reuseSession":true});
+    let mut task = cron
+        .create_automation("* * * * *".into(), "test".into(), true)
+        .unwrap();
+    let mut value = serde_json::to_value(&task).unwrap();
+    value["automation"]["execution"] = execution.clone();
+    task = serde_json::from_value(value.clone()).unwrap();
+    let view = serde_json::to_value(ScheduledTaskView::from_task(&task)).unwrap();
+    assert_eq!(view["execution"]["readOnly"], true);
+    assert_eq!(view["execution"]["reuseSession"], true);
+    value["automation"]["execution"]["permissionProfile"] = "full_access".into();
+    assert!(serde_json::from_value::<deepagent_runtime::schedule::ScheduledTask>(value).is_err());
+}
+
+#[tokio::test]
 async fn paused_automation_manual_retry_is_idempotent_and_does_not_resume() {
     let fixture = Fixture::new().await;
     let cron = Arc::new(CronService::new(&fixture.root, fixture.chat.clone()));

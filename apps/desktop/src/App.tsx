@@ -3356,7 +3356,7 @@ export function App() {
                     ...sessionMenuOptions(chatSessionId), onCopy: () => onCopySession(chatSessionId),
                   } : undefined}
                   renderChat={renderChat} messages={taskChatReady ? chatMessages : []} onRecent={setRecentTasks}
-                  chatSession={chatSessionId} showRun={showScheduledRun} chatReady={taskChatReady} />
+                  showRun={showScheduledRun} chatReady={taskChatReady} />
               </div>
             )}
             {view === "remote" && (

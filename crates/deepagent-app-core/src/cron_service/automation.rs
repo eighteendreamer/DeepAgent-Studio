@@ -74,6 +74,17 @@ impl CronService {
         prompt: String,
         recurring: bool,
     ) -> Result<ScheduledTask> {
+        self.create_configured(cron, prompt, recurring, Default::default())
+    }
+
+    pub(crate) fn create_configured(
+        &self,
+        cron: String,
+        prompt: String,
+        recurring: bool,
+        execution: crate::AutomationExecution,
+    ) -> Result<ScheduledTask> {
+        self.chat.scheduled_overrides(&execution)?;
         if prompt.trim().is_empty() {
             return Err(CoreError::invalid("请输入任务说明"));
         }
@@ -84,11 +95,13 @@ impl CronService {
             now_ms(),
             Some(AutomationSettings {
                 revision: 1,
+                execution,
                 ..Default::default()
             }),
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn update_task(
         &self,
         id: &str,
@@ -97,9 +110,16 @@ impl CronService {
         prompt: String,
         recurring: bool,
         title: Option<String>,
+        execution: Option<crate::AutomationExecution>,
     ) -> Result<ScheduledTaskView> {
+        if let Some(config) = &execution {
+            self.chat.scheduled_overrides(config)?;
+        }
         let task = self.scheduler.store().edit(id, revision, |task| {
             let settings = task.automation.as_mut().unwrap();
+            if let Some(config) = execution {
+                settings.execution = config;
+            }
             if task.cron != cron.trim() || task.recurring.unwrap_or(false) != recurring {
                 settings.resume_at = Some(now_ms());
                 settings.exhausted = false;

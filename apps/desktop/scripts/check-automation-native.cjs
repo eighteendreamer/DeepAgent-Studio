@@ -13,6 +13,10 @@ const data=fs.mkdtempSync(path.join(root,'native-data-'));
 let port=Number(process.env.DEEPAGENT_TEST_CDP_PORT || 16784);
 
 const model='automation-fixture';
+const fixed='gpt-5.4';
+const project=path.join(data,'scheduled-project');
+fs.mkdirSync(project);
+const calls=[];
 let count=0,hold=false;
 let finishResponse;
 const reply=(text)=>({type:'message',role:'assistant',id:'msg_fixture',status:'completed',content:[{type:'output_text',text,annotations:[]}]});
@@ -30,7 +34,7 @@ function completion(id,item){
 const server=createServer(async(req,res)=>{
  if(req.url==='/v1/models'){
   res.setHeader('Content-Type','application/json');
-  return res.end(JSON.stringify({object:'list',data:[{id:model,object:'model'}]}));
+  return res.end(JSON.stringify({object:'list',data:[model,fixed].map(id=>({id,object:'model'}))}));
  }
  if(req.url!=='/v1/responses'){res.statusCode=404;return res.end('{}');}
  const chunks=[]; for await(const chunk of req) chunks.push(chunk);
@@ -38,6 +42,7 @@ const server=createServer(async(req,res)=>{
  res.setHeader('Content-Type','text/event-stream');
  if(!body.tools?.length) return res.end(completion('title',reply('Scheduled fixture')));
  count++;
+ calls.push({model:body.model,effort:body.reasoning?.effort});
  console.log('provider call',count,new Date().toISOString());
  if(hold) return res.flushHeaders();
  const response = completion('response_'+count,reply('Scheduled fixture done.'));
@@ -85,17 +90,23 @@ server.listen(0,'127.0.0.1',async()=>{
   }
   await launch()
   const endpoint=`http://127.0.0.1:${server.address().port}/v1`;
-  await page.evaluate(async({endpoint,model})=>{
+  const route=await page.evaluate(async({endpoint,model,fixed,project})=>{
    const call=(cmd,args)=>window.__TAURI_INTERNALS__.invoke(cmd,args);
    const p=await call('harness_provider_save',{provider:{channel:'Capture fixture',logo:'',modelUrl:endpoint,protocol:'responses',balanceKind:'none',enabled:true,apiKey:'fixture-key'}});
    const key={providerId:p.id,modelName:model};
    await call('harness_models_fetch',{providerId:p.id});
    await call('harness_model_set_active',{...key,active:true});
+   await call('harness_model_set_active',{providerId:p.id,modelName:fixed,active:true});
    await call('harness_model_select',key);
+   const bound=await call('add_project',{path:project});
+   await call('set_active_project',{path:null});
 
    localStorage.setItem('onboarding_complete','1');
    localStorage.setItem('deepagent:left-sidebar-open','true');
-  },{endpoint,model});
+   return {providerId:p.id,project:bound.path,active:await call('active_project'),
+     selected:(await call('harness_active_models')).find(m=>m.modelName===fixed).displayName};
+  },{endpoint,model,fixed,project});
+  const invoke=(cmd,args)=>page.evaluate(([cmd,args])=>window.__TAURI_INTERNALS__.invoke(cmd,args),[cmd,args]);
   await page.reload();
   const editor=page.locator('.composer-textarea'); await editor.waitFor({timeout:60000});
   await page.getByText(model,{exact:true}).first().waitFor();
@@ -120,13 +131,31 @@ server.listen(0,'127.0.0.1',async()=>{
   await button('重复周期')
   await menu('自定义')
   await page.getByLabel('Cron').fill('* * * * *')
+  await page.locator('.au-dialog summary').click()
+  await button('选择模型')
+  await page.getByRole('menuitem',{name:/Capture fixture/}).hover()
+  await menu(route.selected || fixed)
+  await button('推理强度')
+  await menu('高')
+  await button('执行项目')
+  await menu('scheduled-project')
+  await button('执行权限')
+  await menu('只读')
+  await page.screenshot({path:path.join(root,'execution.png')})
   await button('创建并启用')
   const initial=await until(task)
+  assert.deepEqual(initial.execution,{model:{providerId:route.providerId,modelName:fixed,reasoningEffort:'high'},
+    project:route.project,readOnly:true,reuseSession:false})
   const due=initial.nextRunAt
   console.log('next slot',new Date(due).toISOString(), 'in ms',due-Date.now())
   assert(due-Date.now()<=60000)
   await until(()=>count===1,85000)
   assert(Date.now()>=due)
+  assert.deepEqual(calls[0],{model:fixed,effort:'high'})
+  assert.equal((await invoke('harness_model_selection')).modelName,model)
+  assert.equal(await invoke('active_project'),route.active)
+  const firstSession=(await task()).lastRun.sessionId
+  assert.equal((await invoke('list_sessions')).find(s=>s.id===firstSession)?.project,path.basename(route.project))
   let thread=page.locator('.au-thread [data-chat-scroll]')
   try {
     await thread.getByText('Scheduled fixture',{exact:true}).first().waitFor()
@@ -158,6 +187,7 @@ server.listen(0,'127.0.0.1',async()=>{
   await page.locator('.au-task button').first().click()
   await thread.getByText('Scheduled fixture done.',{exact:true}).first().waitFor()
   assert.equal((await task()).nextRunAt,null)
+  assert.deepEqual((await task()).execution,initial.execution)
   await sleep(Math.max(0,due+67000-Date.now()))
   assert.equal(count,1,'Paused schedule must stay idle across a minute boundary')
   await action('编辑')
@@ -168,6 +198,9 @@ server.listen(0,'127.0.0.1',async()=>{
   hold=true
   await action('立即运行')
   await until(()=>count===2)
+  assert.deepEqual(calls[1],calls[0])
+  const secondSession=(await task()).lastRun.sessionId
+  assert.notEqual(firstSession,secondSession)
   assert((await task()).paused)
   await action('停止本次运行')
   await until(async()=> (await task()).lastRun?.finished)
@@ -192,13 +225,31 @@ server.listen(0,'127.0.0.1',async()=>{
   assert.equal(await draft.inputValue(),'only for the scheduled session')
   await button('关闭侧栏')
   await page.screenshot({path:path.join(root,'stopped.png')})
+  await action('编辑')
+  await page.locator('.au-dialog summary').click()
+  await page.getByLabel('每次运行时都开启新聊天').click()
+  await button('保存')
+  await until(async()=> (await task()).execution.reuseSession)
+  hold=false
+  const previous=finishResponse
+  await action('立即运行')
+  await until(()=>finishResponse!==previous)
+  assert.equal((await task()).lastRun.sessionId,secondSession)
+  finishResponse()
+  await until(async()=> (await task()).lastRun.finished)
+  assert.deepEqual(calls[2],calls[0])
+  const key={providerId:route.providerId,modelName:fixed}
+  await invoke('harness_model_set_active',{...key,active:false})
+  await assert.rejects(invoke('run_scheduled_task_now',{id:initial.id,requestId:crypto.randomUUID()}),/任务模型/)
+  await invoke('harness_model_set_active',{...key,active:true})
+  assert.equal((await invoke('harness_model_selection')).modelName,model)
   await action('恢复')
   await until(async()=> (await task()).nextRunAt>Date.now())
-  assert.equal(count,2)
+  assert.equal(count,3)
   await action('删除')
   await button('删除')
   await until(async()=>!(await task()))
-  assert.equal(count,2)
+  assert.equal(count,3)
   console.log('automation lifecycle passed')
  } catch(e) {
   console.error(e)

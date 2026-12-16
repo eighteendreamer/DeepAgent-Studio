@@ -35,7 +35,6 @@ export interface AutomationProps {
   copyActions?: Parameters<typeof sessionCopyItems>[0];
   messages: ChatMessage[];
   chatReady: boolean;
-  chatSession: string | null;
   showRun: (taskId:string,run:ScheduledRun | null) => void;
   renderChat: (options: TaskChatOptions) => React.ReactNode;
   onRecent: (rows: {id: string; title: string}[]) => void;
@@ -47,7 +46,7 @@ const group = (task: Task) => task.archived ? 3 : task.exhausted ? 4 : task.paus
 const desktop = !!getInvoke();
 const newId = () => "preview-" + crypto.randomUUID();
 
-export function AutomationView({ active, sidebar, projects, selectedId: id, onRecent, onSelect, copyActions, chatReady, chatSession, showRun, renderChat, messages }: AutomationProps) {
+export function AutomationView({ active, sidebar, projects, selectedId: id, onRecent, onSelect, copyActions, chatReady, showRun, renderChat, messages }: AutomationProps) {
   const { t } = useTranslation();
   const [tasks,setTasks] = useState<Task[]>([]);
   const [query,search] = useState("");
@@ -163,7 +162,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
     setSaving(true);
     try {
       if (!task.preview) {
-        const saved = task.id ? await updateScheduledTask(task) : await createScheduledTask(task.cron,task.prompt,task.recurring);
+        const saved = task.id ? await updateScheduledTask(task) : await createScheduledTask(task.cron,task.prompt,task.recurring,task.execution);
         seq.current++;
         if (task.id) patch(task,{...saved,title:saved.title || task.title,lastRun:task.lastRun});
         else add(fromSchedule(saved));
@@ -232,6 +231,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
     ];
   }
   function titleMenu(task:Task) {
+    const move = (project: string | null) => void save({...task, execution:{...task.execution, project}});
     return [
       {label:"重命名",icon:<Pencil/>,onSelect:()=>setConfirm({task,action:"rename"})},
       {label:task.pinned?"取消置顶":"置顶",icon:<Pin/>,onSelect:()=>patch(task,{pinned:!task.pinned})},
@@ -244,8 +244,8 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
       {label:task.archived?"取消归档":"归档",icon:<Archive/>,disabled:!task.preview,
         onSelect:()=>{ patch(task,{archived:!task.archived}); filterBy(task.archived?0:3); }},
       itemMenu(task)[4],
-      {label:"移至项目",icon:<FolderInput/>,children:[{label:"不使用项目",onSelect:()=>patch(task,{project:undefined})},
-        ...projects.map(p=>({label:p.name,onSelect:()=>patch(task,{project:p.name})}))]},
+      {label:"移至项目",icon:<FolderInput/>,children:[{label:"跟随当前项目",onSelect:()=>move(null)},
+        ...projects.map(p=>({label:p.name,onSelect:()=>move(p.path)}))]},
       {label:"在新窗口中打开",disabled:task.preview,separatorBefore:true,
         onSelect:()=>void openAutomationWindow(task.id).catch(e=>message.error(String(e)))},
     ];
@@ -292,7 +292,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
         {more}
       </div>
     </aside>,sidebar)}
-    {selected ? active && <TaskThread key={selected.id} task={selected} titleItems={titleMenu(selected)}
+    {selected ? active && <TaskThread key={selected.id} task={selected} runId={currentRun?.runId} titleItems={titleMenu(selected)}
       patch={changes=>patch(selected,changes)} edit={()=>edit(selected)} messages={messages}
       renderChat={options=>{
         if (!chatReady) return null;
@@ -303,14 +303,14 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
           onChange:value=>setRunDrafts(old=>({...old,[session]:value})),
         }});
       }}
-      chatSession={chatSession} onRun={run=>setPinnedRun(run?.runId===selected.lastRun?.runId && run ? undefined : {id,run})}/> :
+      onRun={run=>setPinnedRun(run?.runId===selected.lastRun?.runId && run ? undefined : {id,run})}/> :
       <div className="au-empty">
         <CalendarCheck size={42}/>
         <h2>{id && !loading ? "任务不存在或已移除" : "安排任务"}</h2>
         <p>让 DeepAgent 按计划处理重复工作。</p>
         <Button onClick={()=>create()}>新建任务</Button>
       </div>}
-    {active && editor && <Editor initial={editor} editing={!!editor.id} models={models} desktop={desktop}
+    {active && editor && <Editor initial={editor} editing={!!editor.id} models={models} projects={projects} desktop={desktop}
       saving={saving} close={()=>setEditor(null)} save={save}/>}
     {active && confirm && <Dialog open onOpenChange={open=>{ if (!open && !saving) setConfirm(null); }}>
       <DialogContent className="max-w-sm">

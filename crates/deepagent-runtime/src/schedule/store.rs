@@ -68,6 +68,27 @@ pub struct AutomationSettings {
     pub paused: bool,
     pub exhausted: bool,
     pub resume_at: Option<i64>,
+    #[serde(default)]
+    pub execution: AutomationExecution,
+}
+
+/// Task files may only narrow permissions. Credentials and sandbox selection
+/// remain with the host.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct AutomationExecution {
+    pub model: Option<AutomationModel>,
+    pub project: Option<String>,
+    pub read_only: bool,
+    pub reuse_session: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AutomationModel {
+    pub provider_id: String,
+    pub model_name: String,
+    pub reasoning_effort: Option<String>,
 }
 
 impl ScheduledTask {

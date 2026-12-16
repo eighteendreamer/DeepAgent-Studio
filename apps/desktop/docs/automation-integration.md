@@ -9,13 +9,13 @@
 | 创建、列出、删除、重命名和编辑实际调度 | 真实 IPC。删除须确认，修改保留原任务 ID，旧版本编辑冲突需刷新 |
 | 暂停和恢复 | 持久化调度状态，恢复从当前时间重新计算。暂停不取消当前运行。归档暂限预览 |
 | 立即运行、停止本次运行 | 真实调度可用。手动运行不改变计划时间，可在暂停时使用。停止通过运行 ID 取消，最终状态来自运行记录 |
-| 标题、置顶、分叉、移至项目 | 当前窗口展示状态。分叉生成预览副本，移动只改变项目显示，保留原任务工作目录 |
+| 置顶、分叉、移至项目 | 置顶仅在当前窗口生效。分叉生成预览副本。实际任务移动后持久化项目路径，下次执行生效 |
 | 最近、链接、新窗口 | 访问自动化后向最近列表提供最多五条未归档任务，按创建时间排序。已保存任务可复制带任务 ID 的窗口地址并在新窗口打开，未注册对外 URI 协议 |
 | 任务会话 | 复用 [ChatView](../src/components/ChatView.tsx) 和主聊天的发送、审批、流式回复与停止。首次发送前显示计划摘要。「填入聊天框」只追加任务说明，由用户确认后发送。即使调度仅预览，手动发送仍会调用当前聊天模型，产生普通会话 |
 | 执行记录 | 默认跟随最近一次运行。侧栏按时间倒序显示手动和定时运行，点击后通过 sessionId 打开对应会话。重启后可回看已保存的记录。任务对话和各次执行的文本草稿在当前窗口分别保留 |
 | 流式输出 | 复用主聊天的增量回放。自动化运行首段立即写入，后续按批次写入，界面从已确认的事件序号续读，结束后读取最终会话 |
 | 复制 | 有会话时复用主窗口的深度链接、Markdown 导出和工作目录。创建会话前可复制任务 Markdown，已保存任务还可以复制任务链接 |
-| 高级设置与上下文 | 任务编辑器的通知、会话复用、模型覆盖、输出及来源只在当前窗口预览。来源面板的文件与目录仅展示名称。聊天输入框的模型、权限和附件使用主聊天规则 |
+| 高级设置与上下文 | 模型、推理强度、项目、只读和会话复用用于定时与立即运行。来源、输出及通知仍限预览。手动追问使用主聊天规则 |
 | 已有模板和聊天创建 | 在新建按钮旁的更多菜单中。通过聊天创建沿用已有事件，会进入真实聊天路径 |
 
 ## 已有能力
@@ -25,8 +25,8 @@
 | 命令 | 参数 | 返回及用途 |
 | --- | --- | --- |
 | `list_scheduled_tasks` | 无 | 当前调度存储的任务数组，包含完整 prompt，现阶段仅前端分批渲染 |
-| `create_scheduled_task` | cron、prompt、recurring | 校验并写入调度存储，返回 ScheduledTask |
-| `update_scheduled_task` | id、revision、cron、prompt、recurring、title | 更新任务并递增配置版本 |
+| `create_scheduled_task` | cron、prompt、recurring、execution 可选 | 校验并写入调度存储，返回 ScheduledTask |
+| `update_scheduled_task` | id、revision、cron、prompt、recurring、title、execution 可选 | 更新任务并递增配置版本。省略 execution 保留原配置 |
 | `set_scheduled_task_enabled` | id、revision、enabled | 切换调度状态 |
 | `run_scheduled_task_now` | id、requestId | 复用手动请求 ID，返回运行和会话 ID |
 | `cancel_run` | runId | 返回取消请求接收状态，等运行终态确认 |
@@ -36,7 +36,18 @@
 
 任务 DTO 在原有 id、cron、prompt、recurring、createdAt、nextRunAt 上增加 title、revision、paused、exhausted、lastRun。时间为毫秒。暂停和单次计划已触发时 nextRunAt 为空。列表从 schedule.accepted 和 runs 投影最近运行。单次计划结束与执行成功分别显示。新的桌面重复计划长期有效，旧任务与工具创建的任务沿用原有期限。
 
-[ChatService](../../../crates/deepagent-app-core/src/chat_service.rs) 与模型的 Cron 工具使用同一调度存储。[CronService](../../../crates/deepagent-app-core/src/cron_service.rs) 正常时每 5 秒检查一次，使用主机本地时间，取不到偏移时回退 UTC。每次触发走现有后台聊天准入并新建会话，无人值守时需要审批的调用会被拒绝。[调度器](../../../crates/deepagent-runtime/src/schedule/scheduler.rs) 管理单次任务、重复和到期策略。桌面进程退出后没有常驻服务保证准点执行。
+[ChatService](../../../crates/deepagent-app-core/src/chat_service.rs) 与模型的 Cron 工具使用同一调度存储。[CronService](../../../crates/deepagent-app-core/src/cron_service.rs) 正常时每 5 秒检查一次，使用主机本地时间，取不到偏移时回退 UTC。每次触发走现有后台聊天准入，无人值守时需要审批的调用会被拒绝。[调度器](../../../crates/deepagent-runtime/src/schedule/scheduler.rs) 管理单次任务、重复和到期策略。桌面进程退出后没有常驻服务保证准点执行。
+
+## 任务执行配置（本地设计）
+
+列表和保存结果均返回 `execution`。提交时用完整对象替换，旧任务缺少此字段时使用默认值。保存与执行前都校验固定模型和项目。任务不存凭据，不修改全局选择。
+
+| 字段 | 规则 |
+| --- | --- |
+| model | 默认跟随系统。固定时传 providerId、modelName 和可选 reasoningEffort，省略强度时按模型自动解析。模型失效时拒绝运行 |
+| project | 默认跟随活动项目。固定时使用注册目录的绝对路径，移除或目录不可用时拒绝运行 |
+| readOnly | 默认 false，使用系统权限。true 时要求最终运行快照为只读 |
+| reuseSession | 默认 false，每次新建。true 时仅复用同一任务上次未结束、项目一致的普通会话。运行记录仍按 runId 区分，共享会话的记录展示同一聊天与草稿 |
 
 ## 建议补齐的接口（本地设计，尚未实现）
 
@@ -44,9 +55,9 @@
 | --- | --- | --- |
 | P0 | 扩展 list、增加 get_scheduled_task | 首屏只查摘要、状态、下次运行、最后运行及 revision，支持游标、筛选和搜索。点选再取 prompt 和详情 |
 | P0 | 任务配置变更通知 | 聊天创建和跨窗口修改配置后按版本刷新，启动时加载最近任务摘要 |
-| P0 | 扩展创建及更新 DTO | 增加 title、projectId、providerId、modelName、reasoningEffort、会话模式、通知、权限和时区。旧任务默认新会话、沿用既有策略。停用模型应提示重新选，禁止隐式切换 |
+| P0 | 扩展创建及更新 DTO | 增加通知与时区。创建时支持独立标题 |
 | P1 | bind_task_source、unbind_task_source、set_task_outputs | 存受控附件或插件引用及输出类型。执行前重新检查项目、文件授权、插件可用性和输出路径，结果引用随运行记录返回 |
-| P1 | 任务归档、置顶、分叉、移动与通知 | 归档暂停调度并保留历史，取消归档默认仍暂停。分叉新建 ID 且默认暂停。移动项目先验证权限，再更新绑定。按 runId 对完成、失败、重要更新去重 |
+| P1 | 任务归档、置顶、分叉与通知 | 归档暂停调度并保留历史，取消归档默认仍暂停。分叉新建 ID 且默认暂停。按 runId 对完成、失败、重要更新去重 |
 
 ## 执行历史验收
 

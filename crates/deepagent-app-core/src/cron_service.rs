@@ -57,8 +57,7 @@ impl CronService {
         self
     }
 
-    /// Launch the tick loop. Each fired task spawns a background session (no
-    /// continue_session, so every fire is a fresh session). The loop runs
+    /// Launch the tick loop. Sessions are fresh unless opted into reuse. The loop runs
     /// until `shutdown` fires or an unrecoverable schedule read error occurs.
     pub async fn run_tick_loop(self: Arc<Self>, shutdown: CancellationToken) -> Result<()> {
         let tick = std::time::Duration::from_secs(5);
@@ -190,6 +189,7 @@ impl CronService {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskView {
+    pub execution: crate::AutomationExecution,
     pub title: Option<String>,
     pub revision: u64,
     pub paused: bool,
@@ -212,6 +212,7 @@ impl ScheduledTaskView {
             .map(deepagent_runtime::schedule::cron::local_to_epoch_ms);
         Self {
             title: options.title,
+            execution: options.execution,
             revision: options.revision,
             paused: options.paused,
             exhausted: options.exhausted,
