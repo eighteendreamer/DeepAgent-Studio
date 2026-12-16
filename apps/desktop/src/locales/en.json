@@ -22,6 +22,9 @@
     "apply": "Apply",
     "choose": "Choose turns",
     "close": "Close",
+    "local": "Local simulation only. Use test data. Nothing is sent to Feishu.",
+    "simulated": "Local test passed. Nothing was sent to Feishu.",
+    "testSend": "Test locally",
     "sent": "Sent. Keep your feedback ID.",
     "done": "Done",
     "about": "Your feedback goes privately to the DeepAgent author through Feishu Base.",
@@ -44,6 +47,7 @@
     "sending": "Sending…",
     "send": "Send feedback",
     "errors": {
+      "simulation": "Local simulator not verified. Check the Docker test environment.",
       "disabled": "Feedback is not configured in this build.",
       "image": "Use up to 3 valid PNG, JPEG or WebP files, each up to 5 MB and 24 megapixels.",
       "unavailable": "Diagnostics are unavailable. You can still send text and screenshots.",

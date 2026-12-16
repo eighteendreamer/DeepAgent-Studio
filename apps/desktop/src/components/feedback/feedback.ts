@@ -62,7 +62,23 @@ export function endpoint(raw: string | undefined, dev: boolean) {
   }
 }
 
+// The loopback port is reserved for compose.local.yaml. Check the fixture before sending any data.
+export function isSimulator(url?: string) {
+  return url === "http://127.0.0.1:18787/api/v1/feedback";
+}
+
 export async function sendFeedback(url: string, form: FormData) {
+  if (isSimulator(url)) {
+    const health = await fetch(url, {
+      method: "OPTIONS",
+      redirect: "error",
+      credentials: "omit",
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!health.ok || health.headers.get("X-Feedback-Mode") !== "local-simulation") {
+      return { error: "simulation" };
+    }
+  }
   const response = await fetch(url, {
     method: "POST",
     body: form,
@@ -71,6 +87,9 @@ export async function sendFeedback(url: string, form: FormData) {
     referrerPolicy: "no-referrer",
     signal: AbortSignal.timeout(90000),
   });
+  if (isSimulator(url) && response.headers.get("X-Feedback-Mode") !== "local-simulation") {
+    return { error: "simulation" };
+  }
   const result = await response.json().catch(() => ({}));
   if (response.ok && typeof result?.feedbackId === "string" && /^FB-[A-F0-9]{16}$/.test(result.feedbackId))
     return { id: result.feedbackId as string };

@@ -21,6 +21,7 @@ import {
   endpoint,
   failed,
   feedbackBody,
+  isSimulator,
   listTurns,
   recommended,
   sendFeedback,
@@ -31,6 +32,7 @@ import {
 } from "./feedback";
 
 const destination = endpoint(import.meta.env.VITE_FEEDBACK_URL, import.meta.env.DEV);
+const simulation = isSimulator(destination);
 const kinds = [
   ["bug", Bug],
   ["idea", Lightbulb],
@@ -349,7 +351,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
         {receipt ? (
           <div className="flex flex-col items-center gap-3 pb-2" role="status">
             <CheckCircle2 className="text-emerald-500" />
-            <b>{t("feedback.sent")}</b>
+            <b>{t(simulation ? "feedback.simulated" : "feedback.sent")}</b>
             <code className="select-text">{receipt}</code>
             <Button onClick={close}>{t("feedback.done")}</Button>
           </div>
@@ -380,7 +382,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
             }}
           >
             <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
-              <p className="text-[13px] text-text-secondary">{t("feedback.about")}</p>
+              <p className="text-[13px] text-text-secondary">{t(simulation ? "feedback.local" : "feedback.about")}</p>
               <div className="flex gap-2">
                 {kinds.map(([kind, Icon]) => (
                   <Button
@@ -549,7 +551,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
                   data-feedback-submit
                 >
                   {busy && <LoaderCircle size={14} className="animate-spin" />}
-                  {t(busy ? "feedback.sending" : "feedback.send")}
+                  {t(busy ? "feedback.sending" : simulation ? "feedback.testSend" : "feedback.send")}
                 </Button>
               </div>
             </fieldset>

@@ -1,0 +1,30 @@
+name: deepagent-feedback-local
+services:
+  feedback:
+    build: .
+    command: ["node", "tests/local.ts"]
+    networks: [isolated]
+    volumes:
+      - local-receipts:/opt/feedback/data
+      - ./tests:/opt/feedback/tests:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+  proxy:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:18787:8080"
+    networks: [isolated, edge]
+    depends_on:
+      feedback:
+        condition: service_healthy
+    volumes:
+      - ./tests/local-nginx.conf:/etc/nginx/conf.d/default.conf:ro
+networks:
+  isolated:
+    internal: true
+  edge: {}
+volumes:
+  local-receipts:

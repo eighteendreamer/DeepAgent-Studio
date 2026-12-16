@@ -41,3 +41,23 @@ test('release defaults to the public feedback service and rejects invalid overri
   const url='https://feedback.example.com/api/v1/feedback';
   assert.equal(lib.endpoint(url,false),url);
 });
+
+test('the local simulator identifies itself before receiving any content and returns a marked receipt',async t=>{
+  const url='http://127.0.0.1:18787/api/v1/feedback';
+  assert.equal(lib.isSimulator(url),true);
+  assert.equal(lib.isSimulator('https://fsnode.pantoria.cn/api/v1/feedback'),false);
+  const requests=[];
+  let verified=false;
+  t.mock.method(globalThis,'fetch',async (target,options)=>{
+    requests.push([target,options.method]);
+    const headers=verified?{'X-Feedback-Mode':'local-simulation'}:{};
+    if(options.method==='OPTIONS') return Response.json({ok:true},{headers});
+    return Response.json({feedbackId:'FB-0123456789ABCDEF'},{headers});
+  });
+  const form=lib.feedbackBody('id',{...lib.emptyDraft,text:'example'});
+  assert.equal((await lib.sendFeedback(url,form)).error,'simulation');
+  assert.deepEqual(requests,[[url,'OPTIONS']]);
+  verified=true;
+  assert.equal((await lib.sendFeedback(url,form)).id,'FB-0123456789ABCDEF');
+  assert.deepEqual(requests.at(-1),[url,'POST']);
+});

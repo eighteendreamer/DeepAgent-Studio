@@ -2,6 +2,28 @@
 
 把本目录上传到服务器，使用 Node.js 24.12+ 或 Docker Compose 启动一个实例。桌面端只连接自己的 HTTPS 地址。飞书负责表格、附件和私聊工作流。发布包不含任何实际凭证。
 
+## 本地联调（无飞书凭证）
+
+本地使用独立的 `compose.local.yaml`，在本目录运行。首次构建需能下载 Node、Nginx 镜像及 npm 依赖。测试服务使用单独的数据卷和隔离网络，飞书响应由容器内的测试模块模拟。只向本机发布 `127.0.0.1:18787`，不读取正式服务的飞书配置，不发送真实通知。
+
+```sh
+docker compose -f compose.local.yaml up -d --build --wait
+docker compose -f compose.local.yaml ps
+curl -i http://127.0.0.1:18787/healthz
+```
+
+检查响应中包含 `X-Feedback-Mode: local-simulation`。在桌面端仓库 `apps/desktop/.env.development.local` 中设置 `VITE_FEEDBACK_URL=http://127.0.0.1:18787/api/v1/feedback`。保留其他配置，重启开发模式。如果使用其他 Vite 端口，在 `tests/local.ts` 中同步测试来源。桌面端会显示「本地联调」和「模拟发送」。该选项仅用于本机开发，正式构建仍默认使用公网 HTTPS 地址。
+
+可在本机 Node.js 环境执行以下测试。脚本固定只连接上述本机地址，使用虚构内容。`--restart` 会重启测试反馈容器，验证相同提交在重启前后只生成一条记录。其他人正在测试时可去掉该参数。日志只显示模拟编号、附件数量、诊断轮数与校验值。停止本地联调时使用下方最后一条命令，保留数据卷。若要恢复原开发行为，从开发配置中移除本次添加的变量并重启 Vite。
+
+```sh
+node tests/local-smoke.mjs --restart
+docker compose -f compose.local.yaml logs --tail 20 feedback
+docker compose -f compose.local.yaml down
+```
+
+本地的 `tests/` 通过只读挂载提供，不打入生产镜像。本地和正式 Compose 文件各自独立使用。以下章节仅供正式部署时使用。
+
 ## 1. 准备配置
 
 先在飞书开发者后台重置此前分享过的 App Secret。将新值仅填入服务器受控的 `.env` 或密钥管理工具。如果其他服务依赖旧密钥，一并更新。不要把真实值写到仓库、命令行、工单或桌面包中。
