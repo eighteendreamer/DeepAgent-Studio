@@ -130,7 +130,11 @@ test('markdown file links and inline filenames use the same click handler; code 
   assert.equal(opened.at(-1), 'D:/code/Composer.tsx:1247');
   const image = { type: 'element', tagName: 'img' };
   const paragraph = items => handlers.p({ node: { children: items }, children: [] });
-  assert.equal(paragraph([image, { type: 'text', value: '\n' }, image]).props['data-image-group'], true);
+  const gallery = paragraph([image, { type: 'text', value: '\n' }, image]).props;
+  assert.equal(gallery['data-image-group'], true);
+  for (const layout of ['flex', 'flex-wrap', 'items-start']) {
+    assert.ok(gallery.className.split(' ').includes(layout), `image groups need ${layout} for intrinsic sizing`);
+  }
   assert.equal(paragraph([image, { type: 'element', tagName: 'br' }, image]).props['data-image-group'], true);
   assert.equal(paragraph([image, { type: 'element', tagName: 'br' }]).props['data-image-group'], undefined);
   assert.equal(paragraph([image, { type: 'text', value: 'caption' }, image]).props['data-image-group'], undefined);

@@ -157,7 +157,11 @@ function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
         return item.type !== "element" || item.tagName !== "br";
       });
       if (items && items.length > 1 && items.every(item => item.type === "element" && item.tagName === "img")) {
-        return <p data-image-group className="grid grid-cols-2 items-center gap-2 [&_br]:hidden [&_img]:my-0">{children}</p>;
+        return (
+          <p data-image-group className="flex flex-wrap items-start gap-x-3 gap-y-9 [&_br]:hidden [&_img]:my-0 [&_img]:max-h-40 [&_img]:max-w-full [&_button:has(img)]:ring-1 [&_button:has(img)]:ring-border-theme">
+            {children}
+          </p>
+        );
       }
       return <p>{children}</p>;
     },
