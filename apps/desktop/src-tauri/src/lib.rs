@@ -728,6 +728,21 @@ async fn create_scheduled_task(
 }
 
 #[tauri::command]
+async fn scheduled_output_files(
+    state: State<'_, AppState>,
+    id: String,
+    run_id: String,
+) -> Result<Vec<String>, String> {
+    let chat = state.chat.clone();
+    run_blocking(move || {
+        chat.cron_backend()
+            .and_then(|c| c.output_files(&id, &run_id))
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn list_scheduled_task_runs(
     state: State<'_, AppState>,
     id: String,
@@ -8851,6 +8866,7 @@ pub fn run() {
             let run_events = RunEventNotifier::new();
             let progress = run_events.clone();
             let boundary = run_events.clone();
+            let notices = app.handle().clone();
             let emitter = app.handle().clone();
             let cron_service = Arc::new(
                 deepagent_app_core::CronService::new(&workspace_root, chat.clone())
@@ -8859,6 +8875,10 @@ pub fn run() {
                         move || {
                             boundary.bump();
                             let _ = emitter.emit("deepagent:scheduled-run-changed", ());
+                        },
+                        move |id, run_id, status| {
+                            desktop_notifications::completion(&notices, status);
+                            let _ = notices.emit("deepagent:scheduled-notice", (id, run_id, status));
                         },
                     ),
             );
@@ -9064,6 +9084,7 @@ pub fn run() {
             list_sessions,
             list_scheduled_tasks,
             list_scheduled_task_runs,
+            scheduled_output_files,
             create_scheduled_task,
             update_scheduled_task,
             set_scheduled_task_enabled,

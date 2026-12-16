@@ -37,6 +37,21 @@ fn now_ms() -> i64 {
 }
 
 impl CronService {
+    pub fn output_files(&self, id: &str, run_id: &str) -> Result<Vec<String>> {
+        let db = self.chat.database();
+        let store = RunStore::new(&db);
+        if !store
+            .scheduled_origin(run_id)?
+            .is_some_and(|origin| origin.task_id == id)
+        {
+            return Err(CoreError::invalid("找不到该任务的执行记录"));
+        }
+        let run = store
+            .get(run_id)?
+            .ok_or_else(|| CoreError::invalid("执行记录已移除"))?;
+        self.chat.scheduled_files(&run.session_id, run_id)
+    }
+
     pub fn history(&self, id: &str, before: Option<&str>) -> Result<Vec<ScheduledRunEntry>> {
         if !self.read_tasks()?.iter().any(|task| task.id == id) {
             return Err(CoreError::invalid("任务不存在"));
@@ -85,6 +100,7 @@ impl CronService {
         execution: crate::AutomationExecution,
     ) -> Result<ScheduledTask> {
         self.chat.scheduled_overrides(&execution)?;
+        self.chat.scheduled_context(&execution, "")?;
         if prompt.trim().is_empty() {
             return Err(CoreError::invalid("请输入任务说明"));
         }
@@ -114,6 +130,7 @@ impl CronService {
     ) -> Result<ScheduledTaskView> {
         if let Some(config) = &execution {
             self.chat.scheduled_overrides(config)?;
+            self.chat.scheduled_context(config, "")?;
         }
         let task = self.scheduler.store().edit(id, revision, |task| {
             let settings = task.automation.as_mut().unwrap();

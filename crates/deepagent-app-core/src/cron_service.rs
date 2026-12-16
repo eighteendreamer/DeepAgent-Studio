@@ -28,6 +28,7 @@ mod shutdown_tests;
 
 /// Production backend: file-backed store + fire→run via ChatService.
 pub struct CronService {
+    finished: Arc<dyn Fn(&str, &str, &str) + Send + Sync>,
     wake: Arc<dyn Fn() + Send + Sync>,
     changed: Arc<dyn Fn() + Send + Sync>,
     scheduler: CronScheduler,
@@ -38,6 +39,7 @@ pub struct CronService {
 impl CronService {
     pub fn new(workspace: &Path, chat: Arc<ChatService>) -> Self {
         Self {
+            finished: Arc::new(|_, _, _| {}),
             wake: Arc::new(|| {}),
             changed: Arc::new(|| {}),
             scheduler: CronScheduler::for_workspace(workspace),
@@ -51,9 +53,11 @@ impl CronService {
         mut self,
         wake: impl Fn() + Send + Sync + 'static,
         changed: impl Fn() + Send + Sync + 'static,
+        finished: impl Fn(&str, &str, &str) + Send + Sync + 'static,
     ) -> Self {
         self.wake = Arc::new(wake);
         self.changed = Arc::new(changed);
+        self.finished = Arc::new(finished);
         self
     }
 
@@ -102,7 +106,23 @@ impl CronService {
             tracing::info!(task_id = %task.id, "schedule already running");
             return Ok(None);
         }
-        let (receipt, prepared) = self.chat.admit_scheduled(task, occurrence)?;
+        use deepagent_runtime::schedule::store::AutomationNotification;
+        let mut task = task.clone();
+        let mut policy = AutomationNotification::default();
+        if let Some(settings) = &task.automation {
+            policy = settings.execution.notification;
+            if (!settings.execution.sources.is_empty() || !settings.execution.outputs.is_empty())
+                && store.scheduled_origin(&occurrence.run_id)?.is_none()
+            {
+                self.chat.validate_scheduled_project(&settings.execution)?;
+                task.prompt.push_str(
+                    &self
+                        .chat
+                        .scheduled_context(&settings.execution, &occurrence.run_id)?,
+                );
+            }
+        }
+        let (receipt, prepared) = self.chat.admit_scheduled(&task, occurrence)?;
         let Some(prepared) = prepared else {
             return Ok(Some(receipt));
         };
@@ -114,6 +134,7 @@ impl CronService {
         let approval_task_id = task_id.clone();
         let wake = self.wake.clone();
         let changed = self.changed.clone();
+        let finished = self.finished.clone();
         owned.spawn(run_id.clone(), async move {
             changed();
             tracing::info!(task_id = %task_id, run_id = %run_id, "executing admitted scheduled task");
@@ -123,6 +144,20 @@ impl CronService {
                     "denied approval for unattended scheduled run");
             }).await;
             changed();
+            if policy != AutomationNotification::Never {
+                match RunStore::new(&db).get(&run_id) {
+                    Ok(Some(row)) if row.finished_at.is_some() => {
+                        match row.terminal_kind.as_deref().unwrap_or(&row.state) {
+                            "failed" | "interrupted" => finished(&task_id, &run_id, "failed"),
+                            "succeeded" | "completed" if policy == AutomationNotification::Always =>
+                                finished(&task_id, &run_id, "completed"),
+                            _ => {}
+                        }
+                    }
+                    Err(error) => tracing::warn!(%run_id, %error, "scheduled result unavailable"),
+                    _ => {}
+                }
+            }
             if let Err(error) = result {
                 tracing::warn!(task_id = %task_id, run_id = %run_id, %error, "scheduled task run failed");
             }

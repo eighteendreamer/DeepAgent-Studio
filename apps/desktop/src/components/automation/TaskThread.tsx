@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Clock3, FileText, Folder, History, LayoutDashboard, List,
   Paperclip, Plus, Presentation, Puzzle, Table2, X } from "lucide-react";
-import { listPlugins, listScheduledTaskRuns, type ScheduledRun, type ScheduledRunEntry } from "../../api";
+import { getInvoke, listPlugins, listScheduledTaskRuns, scheduledOutputFiles, type AutomationExecution, type AutomationOutput, type AutomationSource, type ScheduledRun, type ScheduledRunEntry } from "../../api";
+import { writeClipboardText } from "../../clipboard";
+import { message } from "../message";
 import type { AutomationProps } from "../AutomationView";
 import type { ChatMessage } from "../../types";
 import type { DropdownItem } from "../arc/dropdown-menu/dropdown-menu";
@@ -16,6 +18,15 @@ type RunProps = {
 };
 
 function RunHistory({task,runId,onRun}: RunProps) {
+  const [files,setFiles] = useState<string[] | null>([]);
+  useEffect(()=>{
+    let stale=false;
+    setFiles([]);
+    if (runId) scheduledOutputFiles(task.id,runId).then(paths=>{
+      if (!stale) setFiles(paths);
+    }).catch(()=>{if (!stale) setFiles(null);});
+    return ()=>{stale=true;};
+  },[task.id,runId,task.lastRun?.finished]);
   const [runs,setRuns] = useState<ScheduledRunEntry[]>([]);
   const [more,setMore] = useState(false);
   const [status,setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -40,6 +51,10 @@ function RunHistory({task,runId,onRun}: RunProps) {
   },[task.id,task.lastRun?.runId,task.lastRun?.finished]);
   return <>
     <Button variant="ghost" className="w-full justify-start" onClick={()=>onRun(null)}>任务对话</Button>
+    {files===null ? <small>无法查询输出文件</small> : files.map(path=>
+      <Button key={path} variant="ghost" className="w-full justify-start" title={"复制路径 · "+path}
+        onClick={()=>void writeClipboardText(path).then(()=>message.success("已复制路径")).catch(()=>message.error("复制失败"))}>
+        <FileText/><span className="truncate">{outputLabels[path.split(".").pop() ?? ""] ?? "输出文件"}</span></Button>)}
     {runs.map(run=><button type="button" className="au-run" key={run.runId}
       aria-current={runId===run.runId} onClick={()=>onRun(run)}>
       <span>{new Date(run.acceptedAt).toLocaleString()}<small>{run.manual?"手动运行":"定时运行"}</small></span>
@@ -52,12 +67,15 @@ function RunHistory({task,runId,onRun}: RunProps) {
   </>;
 }
 
-export function TaskThread({task, messages, patch, titleItems, edit, renderChat, runId, onRun}: RunProps & Pick<AutomationProps,"messages" | "renderChat"> & {
+const outputLabels: Record<string,string> = {docx:"文档 · DOCX",pptx:"演示文稿 · PPTX",xlsx:"电子表格 · XLSX",html:"站点 · HTML"};
+
+export function TaskThread({task, messages, patch, titleItems, edit, renderChat, runId, onRun, configure, saving}: RunProps & Pick<AutomationProps,"messages" | "renderChat"> & {
+  configure: (changes:AutomationExecution)=>void; saving:boolean;
   patch: (changes: Partial<Task>) => void;
   titleItems: DropdownItem[]; edit: () => void;
 }) {
   const [panel, setPanel] = useState<"info" | "history" | null>(null);
-  const [plugins, setPlugins] = useState<string[]>();
+  const [plugins, setPlugins] = useState<Awaited<ReturnType<typeof listPlugins>>>();
   const file = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const chat = useRef<HTMLDivElement>(null);
@@ -68,34 +86,51 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
     if (panel !== "info") return;
     let stale = false;
     listPlugins().then(rows => {
-      if (!stale) setPlugins(rows.filter(p => p.installed && p.enabled && p.available).map(p => p.display_name || p.name));
+      if (!stale) setPlugins(rows.filter(p => p.installed && p.enabled && p.available));
     }).catch(() => { if (!stale) setPlugins([]); });
     return () => { stale = true; };
   }, [panel]);
 
-  function add(field: "outputs" | "sources", names: string[]) {
-    patch({[field]: [...new Set([...task[field], ...names])]});
+  const bound = task.execution?.sources ?? [];
+  const requested = task.execution?.outputs ?? [];
+  function add(...sources:AutomationSource[]) {
+    const unique = new Map([...bound,...sources].map(s=>[s.kind==="plugin" ? "plugin:"+s.id : s.kind+":"+s.path,s]));
+    configure({sources:[...unique.values()]});
+  }
+  async function pick(directory:boolean) {
+    if (!getInvoke()) return (directory ? folder : file).current?.click();
+    if (!task.preview && !project) return message.error("请先在高级设置中选择固定项目");
+    try {
+      const dialog=await import("@tauri-apps/plugin-dialog");
+      const paths=await dialog.open({directory,multiple:true,defaultPath:project ?? undefined});
+      if (paths?.length) add(...paths.map((path):AutomationSource=>({kind:directory?"folder":"file",path})));
+    } catch(e) { message.error(String(e)); }
   }
   const local = [
-    { label: "添加文件", icon: <Paperclip/>, onSelect: () => file.current?.click() },
-    { label: "添加文件夹", icon: <Folder/>, onSelect: () => folder.current?.click() },
+    { label: "添加文件", icon: <Paperclip/>, onSelect: () => void pick(false) },
+    { label: "添加文件夹", icon: <Folder/>, onSelect: () => void pick(true) },
   ];
   const sources = [
     {label: "使用插件", icon: <Puzzle/>, children: plugins?.length ?
-      plugins.map(label => ({label, onSelect: () => add("sources", ["插件 · " + label])})) :
+      plugins.map(p => ({label:p.display_name || p.name, onSelect: () => add({kind:"plugin",id:p.id})})) :
       [{label: plugins ? "暂无可用插件" : "加载中…", disabled:true}]},
     {label: "添加文件或文件夹", icon: <Paperclip/>, children: local},
   ];
-  const outputs = ["文档","演示文稿","电子表格","站点"].map((name,i) => ({
-    label:"创建" + name, icon:[<FileText/>,<Presentation/>,<Table2/>,<LayoutDashboard/>][i],
-    onSelect: () => add("outputs",[name]),
+  const names={document:"文档",slides:"演示文稿",spreadsheet:"电子表格",site:"站点"};
+  const outputs = (Object.keys(names) as AutomationOutput[]).map((kind,i) => ({
+    label:"创建" + names[kind], icon:[<FileText/>,<Presentation/>,<Table2/>,<LayoutDashboard/>][i],
+    disabled:requested.includes(kind),
+    onSelect: () => configure({outputs:[...requested,kind]}),
   }));
   function section(field: "outputs" | "sources", title: string, empty: string, items: DropdownItem[]) {
+    const rows = field==="outputs" ? requested.map(kind=>names[kind]) : bound.map(s=>s.kind==="plugin" ?
+      "插件 · "+(plugins?.find(p=>p.id===s.id)?.display_name || s.id) : s.path);
     return <section>
-      <div className="au-row">{title}<Menu label="" ariaLabel={"添加" + title} icon={<Plus/>} items={items}/></div>
-      {!task[field].length && <Menu label={empty} align="start" className="au-hint" items={items}/>}
-      {task[field].map(name => <div className="au-row" key={name}><span className="truncate" title={name}>{name}</span>
-        <Button variant="ghost" title={"移除" + name} onClick={() => patch({[field]:task[field].filter(x => x !== name)})}><X/></Button></div>)}
+      <div className="au-row">{title}<Menu disabled={saving} label="" ariaLabel={"添加" + title} icon={<Plus/>} items={items}/></div>
+      {!rows.length && <Menu disabled={saving} label={empty} align="start" className="au-hint" items={items}/>}
+      {rows.map((name,index) => <div className="au-row" key={index}><span className="truncate" title={name}>{name.split(/[\\/]/).pop() || name}</span>
+        <Button disabled={saving} variant="ghost" title={"移除" + name} onClick={() => configure(field==="outputs" ?
+          {outputs:requested.filter((_,i)=>i!==index)} : {sources:bound.filter((_,i)=>i!==index)})}><X/></Button></div>)}
     </section>;
   }
   const intro: ChatMessage[] = [{
@@ -133,11 +168,11 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
       </aside>}
     </div>
     <input hidden multiple type="file" ref={file} onChange={e=>{
-      add("sources",Array.from(e.target.files || [], f => f.name)); e.target.value="";
+      add(...Array.from(e.target.files || [], (f):AutomationSource => ({kind:"file",path:f.name}))); e.target.value="";
     }}/>
     <input hidden multiple type="file" ref={folder} {...{webkitdirectory:""}} onChange={e=>{
       const name = e.target.files?.[0]?.webkitRelativePath.split("/")[0];
-      if (name) add("sources",[name+"/"]);
+      if (name) add({kind:"folder",path:name+"/"});
       e.target.value="";
     }}/>
   </div>;

@@ -16,6 +16,9 @@ const model='automation-fixture';
 const fixed='gpt-5.4';
 const project=path.join(data,'scheduled-project');
 fs.mkdirSync(project);
+const source=path.join(project,'weekly-notes.txt');
+fs.writeFileSync(source,'weekly fixture');
+let outputRequest;
 const calls=[];
 let count=0,hold=false;
 let finishResponse;
@@ -43,6 +46,15 @@ const server=createServer(async(req,res)=>{
  if(!body.tools?.length) return res.end(completion('title',reply('Scheduled fixture')));
  count++;
  calls.push({model:body.model,effort:body.reasoning?.effort});
+ const input=JSON.stringify(body.input);
+ if(input.includes('weekly-notes.txt')){
+   outputRequest ??= input.match(/automation-manual-[a-f0-9-]+\.html/)?.[0];
+   if(count===3 && outputRequest){
+     console.log('requesting project write, tool advertised:',body.tools.some(tool=>tool.name==='write_file'))
+     return res.end(completion('fixture_write',{type:'function_call',name:'write_file',id:'fc_write',
+       call_id:'call_write',status:'completed',arguments:JSON.stringify({path:outputRequest,content:'<html>fixture</html>'})}))
+   }
+ }
  console.log('provider call',count,new Date().toISOString());
  if(hold) return res.flushHeaders();
  const response = completion('response_'+count,reply('Scheduled fixture done.'));
@@ -141,11 +153,13 @@ server.listen(0,'127.0.0.1',async()=>{
   await menu('scheduled-project')
   await button('执行权限')
   await menu('只读')
+  await button('通知')
+  await menu('每次运行后')
   await page.screenshot({path:path.join(root,'execution.png')})
   await button('创建并启用')
   const initial=await until(task)
   assert.deepEqual(initial.execution,{model:{providerId:route.providerId,modelName:fixed,reasoningEffort:'high'},
-    project:route.project,readOnly:true,reuseSession:false})
+    project:route.project,readOnly:true,reuseSession:false,notification:'always',sources:[],outputs:[]})
   const due=initial.nextRunAt
   console.log('next slot',new Date(due).toISOString(), 'in ms',due-Date.now())
   assert(due-Date.now()<=60000)
@@ -184,6 +198,11 @@ server.listen(0,'127.0.0.1',async()=>{
   await page.locator('[data-nav=other]').click()
   await page.locator('[data-nav-surface=automation]').click()
   await page.locator('.au-directory h2').getByText('已暂停').waitFor()
+  await page.evaluate(async()=>{
+    window.fixtureNotices=[];
+    const {listen}=await import('/node_modules/@tauri-apps/api/event.js');
+    await listen('deepagent:scheduled-notice',e=>window.fixtureNotices.push(e.payload));
+  })
   await page.locator('.au-task button').first().click()
   await thread.getByText('Scheduled fixture done.',{exact:true}).first().waitFor()
   assert.equal((await task()).nextRunAt,null)
@@ -225,6 +244,22 @@ server.listen(0,'127.0.0.1',async()=>{
   assert.equal(await draft.inputValue(),'only for the scheduled session')
   await button('关闭侧栏')
   await page.screenshot({path:path.join(root,'stopped.png')})
+  const update=async changes=>{
+    const t=await task()
+    return invoke('update_scheduled_task',{...t,execution:{...t.execution,...changes}})
+  }
+  await assert.rejects(update({sources:[{kind:'folder',path:data}]}),/来源/)
+  await assert.rejects(update({sources:[{kind:'plugin',id:'missing-fixture'}]}),/插件/)
+  await assert.rejects(update({outputs:['site']}),/只读/)
+  await update({sources:[{kind:'file',path:source}],readOnly:false})
+  await page.waitForTimeout(3500)
+  await button('任务信息')
+  await page.getByText('weekly-notes.txt',{exact:true}).waitFor()
+  await button('添加输出内容')
+  await menu('创建站点')
+  await until(async()=> (await task()).execution.outputs.includes('site'))
+  await page.screenshot({path:path.join(root,'bound.png')})
+  await button('关闭侧栏')
   await action('编辑')
   await page.locator('.au-dialog summary').click()
   await page.getByLabel('每次运行时都开启新聊天').click()
@@ -238,6 +273,20 @@ server.listen(0,'127.0.0.1',async()=>{
   finishResponse()
   await until(async()=> (await task()).lastRun.finished)
   assert.deepEqual(calls[2],calls[0])
+  const last=(await task()).lastRun
+  assert.equal(outputRequest,'automation-'+last.runId+'.html')
+  const files=()=>invoke('scheduled_output_files',{id:initial.id,runId:last.runId})
+  const outputPath=path.join(project,outputRequest)
+  assert.equal(fs.readFileSync(outputPath,'utf8'),'<html>fixture</html>')
+  assert.deepEqual(await files(),[outputPath])
+  await button('执行记录')
+  const artifact=page.locator('.au-panel').getByTitle('复制路径 · '+outputPath,{exact:true})
+  await artifact.waitFor()
+  assert.equal(await artifact.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true)
+  await page.waitForTimeout(2800)
+  await page.screenshot({path:path.join(root,'artifact.png')})
+  await button('关闭侧栏')
+  assert.deepEqual(await page.evaluate(()=>window.fixtureNotices),[[initial.id,last.runId,'completed']])
   const key={providerId:route.providerId,modelName:fixed}
   await invoke('harness_model_set_active',{...key,active:false})
   await assert.rejects(invoke('run_scheduled_task_now',{id:initial.id,requestId:crypto.randomUUID()}),/任务模型/)
@@ -245,11 +294,11 @@ server.listen(0,'127.0.0.1',async()=>{
   assert.equal((await invoke('harness_model_selection')).modelName,model)
   await action('恢复')
   await until(async()=> (await task()).nextRunAt>Date.now())
-  assert.equal(count,3)
+  assert.equal(count,4)
   await action('删除')
   await button('删除')
   await until(async()=>!(await task()))
-  assert.equal(count,3)
+  assert.equal(count,4)
   console.log('automation lifecycle passed')
  } catch(e) {
   console.error(e)

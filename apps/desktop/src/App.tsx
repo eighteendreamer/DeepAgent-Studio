@@ -1217,14 +1217,11 @@ export function App() {
         for (const sessionId of observedMap.keys()) {
           activeRunMissesRef.current.delete(sessionId);
         }
-        activeRunIdsRef.current = effectiveMap;
-        setRunningSessionIds((previous) => {
-          const next = new Set(effectiveMap.keys());
-          if (next.size === previous.size && [...next].every((id) => previous.has(id))) {
-            return previous;
-          }
-          return next;
-        });
+        // Keep finalizing runs observable until their last transcript is committed.
+        // Changing runningSessionIds here disposes this effect during the detail IPC.
+        for (const [sessionId, runId] of effectiveMap) {
+          activeRunIdsRef.current.set(sessionId, runId);
+        }
 
         // Rehydrate the visible transcript from the durable run ledger. The
         // live `chat://event` listener belongs to the old WebView after a
@@ -1292,20 +1289,14 @@ export function App() {
         if (disposed) return;
         for (const result of details) {
           const sessionId = result.sessionId;
+          if (activeRunIdsRef.current.get(sessionId) !== (effectiveMap.get(sessionId) ?? previousMap.get(sessionId))) continue;
           if (!result.detail) {
             // Keep a just-finished run under observation until its final
             // persisted conversation can be read successfully.
             if (finalizedSessionIds.includes(sessionId)) {
               const runId = previousMap.get(sessionId);
               if (runId) {
-                activeRunIdsRef.current.set(sessionId, runId);
                 activeRunMissesRef.current.set(sessionId, 1);
-                setRunningSessionIds((previous) => {
-                  if (previous.has(sessionId)) return previous;
-                  const next = new Set(previous);
-                  next.add(sessionId);
-                  return next;
-                });
               }
             }
             continue;
@@ -1315,7 +1306,10 @@ export function App() {
           } else {
             activeRunUpdatedAtRef.current.delete(sessionId);
           }
-          if (finalizedSessionIds.includes(sessionId)) liveTranscripts.current.delete(sessionId);
+          if (finalizedSessionIds.includes(sessionId)) {
+            activeRunIdsRef.current.delete(sessionId);
+            liveTranscripts.current.delete(sessionId);
+          }
           if (activeIdRef.current === sessionId) {
             setDetail(result.detail);
             if (finalizedSessionIds.includes(sessionId)) {
@@ -1325,6 +1319,9 @@ export function App() {
             }
           }
         }
+        const next = new Set(activeRunIdsRef.current.keys());
+        setRunningSessionIds(previous =>
+          next.size === previous.size && [...next].every(id => previous.has(id)) ? previous : next);
         if (finalizedSessionIds.length > 0) {
           for (const sessionId of finalizedSessionIds) {
             const runId = previousMap.get(sessionId);

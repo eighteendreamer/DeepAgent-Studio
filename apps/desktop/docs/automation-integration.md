@@ -15,7 +15,7 @@
 | 执行记录 | 默认跟随最近一次运行。侧栏按时间倒序显示手动和定时运行，点击后通过 sessionId 打开对应会话。重启后可回看已保存的记录。任务对话和各次执行的文本草稿在当前窗口分别保留 |
 | 流式输出 | 复用主聊天的增量回放。自动化运行首段立即写入，后续按批次写入，界面从已确认的事件序号续读，结束后读取最终会话 |
 | 复制 | 有会话时复用主窗口的深度链接、Markdown 导出和工作目录。创建会话前可复制任务 Markdown，已保存任务还可以复制任务链接 |
-| 高级设置与上下文 | 模型、推理强度、项目、只读和会话复用用于定时与立即运行。来源、输出及通知仍限预览。手动追问使用主聊天规则 |
+| 高级设置与上下文 | 定时与立即运行使用任务配置。任务信息栏增删来源和输出时直接保存。手动追问使用主聊天规则 |
 | 已有模板和聊天创建 | 在新建按钮旁的更多菜单中。通过聊天创建沿用已有事件，会进入真实聊天路径 |
 
 ## 已有能力
@@ -29,6 +29,8 @@
 | `update_scheduled_task` | id、revision、cron、prompt、recurring、title、execution 可选 | 更新任务并递增配置版本。省略 execution 保留原配置 |
 | `set_scheduled_task_enabled` | id、revision、enabled | 切换调度状态 |
 | `run_scheduled_task_now` | id、requestId | 复用手动请求 ID，返回运行和会话 ID |
+| `scheduled_output_files` | id、runId | 核对任务归属后，返回会话项目内按约定命名的非空普通文件路径。点击文件复制路径 |
+| `deepagent:scheduled-notice` | 任务 ID、运行 ID、状态 | 本次运行结束后按策略发送。系统通知另受桌面通知偏好控制 |
 | `cancel_run` | runId | 返回取消请求接收状态，等运行终态确认 |
 | `delete_scheduled_task` | id | 匹配删除数，0 表示记录已经不存在 |
 | `harness_active_models`、`harness_model_selection` | 无 | [模型设置](../src/harnessModelsApi.ts)提供可选模型和当前选择。以 providerId 和 modelName 联合定位 |
@@ -48,6 +50,9 @@
 | project | 默认跟随活动项目。固定时使用注册目录的绝对路径，移除或目录不可用时拒绝运行 |
 | readOnly | 默认 false，使用系统权限。true 时要求最终运行快照为只读 |
 | reuseSession | 默认 false，每次新建。true 时仅复用同一任务上次未结束、项目一致的普通会话。运行记录仍按 runId 区分，共享会话的记录展示同一聊天与草稿 |
+| sources | 最多 32 项。file、folder 使用绑定项目内的绝对路径，plugin 使用已安装、已启用且可用的插件 ID。保存和执行前检查。模型收到相对路径或插件引用，实际访问走原有工具权限 |
+| outputs | document、slides、spreadsheet、site 分别对应 docx、pptx、xlsx、html。必须绑定固定项目且任务未选只读。要求模型在项目根目录创建 `automation-{runId}.{扩展名}`，实际生成取决于工具、模型和权限。按文件名查询，不校验文档格式 |
+| notification | important 默认提醒失败和中断，always 另提醒成功，never 关闭。取消静默。准入前校验失败尚无运行终态，不触发完成通知 |
 
 ## 建议补齐的接口（本地设计，尚未实现）
 
@@ -55,9 +60,8 @@
 | --- | --- | --- |
 | P0 | 扩展 list、增加 get_scheduled_task | 首屏只查摘要、状态、下次运行、最后运行及 revision，支持游标、筛选和搜索。点选再取 prompt 和详情 |
 | P0 | 任务配置变更通知 | 聊天创建和跨窗口修改配置后按版本刷新，启动时加载最近任务摘要 |
-| P0 | 扩展创建及更新 DTO | 增加通知与时区。创建时支持独立标题 |
-| P1 | bind_task_source、unbind_task_source、set_task_outputs | 存受控附件或插件引用及输出类型。执行前重新检查项目、文件授权、插件可用性和输出路径，结果引用随运行记录返回 |
-| P1 | 任务归档、置顶、分叉与通知 | 归档暂停调度并保留历史，取消归档默认仍暂停。分叉新建 ID 且默认暂停。按 runId 对完成、失败、重要更新去重 |
+| P0 | 扩展创建及更新 DTO | 增加时区。创建时支持独立标题 |
+| P1 | 任务归档、置顶、分叉 | 归档暂停调度并保留历史，取消归档默认仍暂停。分叉新建 ID 且默认暂停 |
 
 ## 执行历史验收
 
@@ -70,6 +74,6 @@
 1. 先让后端持久化状态并发布变更事件。暂停后重启应用、跨窗口刷新均保持暂停。对并发保存返回冲突，前端保留草稿；删除后保留已产生的会话和审计记录。
 2. 关联运行和会话，复用现有 RunStore、run_events、RuntimeEvent 和聊天时间线。按 runId 和序号断线续读，终态只落一次。左侧回复仅使用实际模型事件。用户追问复用现有聊天、审批、停止与排队路径，不能自动改写计划。
 3. 同一任务复用会话时通过现有输入租约串行准入。开启新会话时每次获得独立 sessionId。分别验证断线、取消、失败、离线补跑、单次与重复任务、时区变化和跨项目授权失效。
-4. 最后接入文件、插件、产物和通知。权限与模型按本次运行快照传递，不改变全局设置。用隔离目录和模拟模型核对任务 ID、IPC 返回、事件序号、会话历史、产物文件和通知次数。
+4. 在隔离项目绑定文件来源，模拟模型发出 write_file 调用，核对实际 HTML 内容、产物查询、通知次数，以及越界来源、无效插件和只读写入的拒绝结果。
 
 前端预览回归见 [check-automation.browser.cjs](../scripts/check-automation.browser.cjs)。桌面验收在 apps/desktop 运行 `node scripts/check-automation-native.cjs src-tauri/target/debug/deepagent-desktop.exe`，需要 Vite 和 Playwright。脚本隔离启动目录和数据目录，使用本地模拟模型。按最近一分钟实际触发，暂停并重启测试进程，跨过下个周期后检查请求数，再验证编辑、立即运行、取消、恢复和删除。

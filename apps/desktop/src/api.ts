@@ -213,7 +213,12 @@ export function getInvoke(): InvokeFn | null {
   return null;
 }
 
+export type AutomationSource = {kind:"file" | "folder";path:string} | {kind:"plugin";id:string};
+export type AutomationOutput = "document" | "slides" | "spreadsheet" | "site";
 export interface AutomationExecution {
+  sources?: AutomationSource[];
+  outputs?: AutomationOutput[];
+  notification?: "important" | "always" | "never";
   model?: {providerId: string; modelName: string; reasoningEffort?: string | null} | null;
   project?: string | null;
   readOnly?: boolean;
@@ -260,6 +265,10 @@ export interface ScheduledRunEntry extends ScheduledRun {acceptedAt:number; manu
 
 export function listScheduledTaskRuns(id:string, before?:string) {
   return desktopInvoke()<ScheduledRunEntry[]>("list_scheduled_task_runs",{id,before});
+}
+
+export function scheduledOutputFiles(id:string, runId:string) {
+  return desktopInvoke()<string[]>("scheduled_output_files",{id,runId});
 }
 
 export function updateScheduledTask({id, revision, title, cron, prompt, recurring, execution}: ScheduledTask) {

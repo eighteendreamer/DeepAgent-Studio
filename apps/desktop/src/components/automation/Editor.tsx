@@ -9,6 +9,8 @@ import type { AutomationExecution } from "../../api";
 import type { Project } from "../../types";
 import { describe, effortLabel, projectLabel, periods, type Task } from "./task";
 
+const notifications = {important:"重要更新",always:"每次运行后",never:"不通知"} as const;
+
 export function Menu(props: DropdownMenuProps) {
   return <DropdownMenu align="end" {...props} className={"au-trigger " + (props.className || "")} popupClassName="au-menu" />;
 }
@@ -74,8 +76,9 @@ export function Editor({initial, editing, models, projects, desktop, saving, clo
           </div>
           <details>
             <summary>高级 <ChevronDown size={14}/></summary>
-            {task.preview && <div className="au-field">通知<Menu label={task.notify || "重要更新"} ariaLabel="通知"
-              items={["重要更新","每次运行后","不通知"].map(label => ({label, onSelect: () => patch({notify: label})}))}/></div>}
+            <div className="au-field">通知<Menu label={notifications[execution.notification ?? "important"]} ariaLabel="通知"
+              items={(Object.keys(notifications) as (keyof typeof notifications)[]).map(notification =>
+                ({label:notifications[notification], onSelect:()=>configure({notification})}))}/></div>
             <ModelFields models={models} model={execution.model} patch={configure}/>
             <div className="au-field">项目<Menu ariaLabel="执行项目" label={projectLabel(execution.project)}
               items={[{label:"跟随当前项目",onSelect:()=>configure({project:null})},

@@ -77,10 +77,39 @@ pub struct AutomationSettings {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct AutomationExecution {
+    pub sources: Vec<AutomationSource>,
+    pub outputs: Vec<AutomationOutput>,
+    pub notification: AutomationNotification,
     pub model: Option<AutomationModel>,
     pub project: Option<String>,
     pub read_only: bool,
     pub reuse_session: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum AutomationSource {
+    File { path: String },
+    Folder { path: String },
+    Plugin { id: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutomationOutput {
+    Document,
+    Slides,
+    Spreadsheet,
+    Site,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutomationNotification {
+    #[default]
+    Important,
+    Always,
+    Never,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

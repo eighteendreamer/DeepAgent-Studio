@@ -4,10 +4,10 @@ use deepagent_persistence::run_store::{RunStore, ScheduledRunOrigin};
 use deepagent_runtime::schedule::{DispatchReceipt, ScheduledOccurrence, ScheduledTask};
 
 impl ChatService {
-    pub(crate) fn scheduled_overrides(
+    pub(crate) fn validate_scheduled_project(
         &self,
         execution: &crate::AutomationExecution,
-    ) -> Result<HarnessRunOverrides> {
+    ) -> Result<()> {
         if let Some(path) = &execution.project {
             let root = std::path::Path::new(path);
             let projects = self
@@ -19,6 +19,14 @@ impl ChatService {
                 return Err(CoreError::invalid("任务项目已移除或目录不可用，请重新选择"));
             }
         }
+        Ok(())
+    }
+
+    pub(crate) fn scheduled_overrides(
+        &self,
+        execution: &crate::AutomationExecution,
+    ) -> Result<HarnessRunOverrides> {
+        self.validate_scheduled_project(execution)?;
         let mut overrides = HarnessRunOverrides {
             permission_profile: execution.read_only.then(|| "read_only".into()),
             ..Default::default()

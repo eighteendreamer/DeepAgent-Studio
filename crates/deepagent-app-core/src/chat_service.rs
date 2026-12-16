@@ -95,6 +95,7 @@ mod hook_base_tests;
 mod integration_validation;
 #[path = "chat_service/scheduled.rs"]
 mod scheduled;
+mod scheduled_context;
 #[cfg(test)]
 #[path = "chat_service/session_end_tests.rs"]
 mod session_end_tests;

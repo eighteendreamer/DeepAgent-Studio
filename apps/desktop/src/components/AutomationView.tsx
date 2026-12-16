@@ -79,7 +79,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
       setTasks(old => [...old.filter(task=>task.preview), ...schedules.map(s => {
         const previous = old.find(task=>task.id===s.id);
         return {...previous,...s,title:s.title || fromSchedule(s).title,preview:false,
-          draft:previous?.draft ?? "",outputs:previous?.outputs ?? [],sources:previous?.sources ?? []};
+          draft:previous?.draft ?? ""};
       })]);
       setError(false);
     } catch { if (seq.current === current) setError(true); }
@@ -102,17 +102,17 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
       void unlisten.then(stop => stop()).catch(()=>{});
     };
   }, [active]);
-  const observed = useRef(new Map<string,string>());
+  const titles = useRef(new Map<string,string>());
+  titles.current = new Map(tasks.map(task=>[task.id, task.title]));
   useEffect(() => {
-    for (const task of tasks) {
-      const run = task.lastRun;
-      const signature = run ? run.runId + run.state : "";
-      const previous = observed.current.get(task.id);
-      if (active && run && previous !== undefined && previous !== signature && run.finished)
-        notify(task.title + " · " + runLabel(task));
-      observed.current.set(task.id,signature);
-    }
-  }, [tasks,active]);
+    if (!active || !desktop) return;
+    const unlisten = import("@tauri-apps/api/event").then(({listen}) =>
+      listen<[string,string,string]>("deepagent:scheduled-notice", ({payload:[taskId,,status]}) => {
+        const title = titles.current.get(taskId);
+        if (title && !document.hidden) notify(title + (status==="completed" ? " · 已完成" : " · 执行失败"));
+      }));
+    return ()=>{ void unlisten.then(stop=>stop()).catch(()=>{}); };
+  },[active]);
   useEffect(() => {
     if (!shouldLoadModels || !desktop) return;
     let stale = false;
@@ -294,6 +294,10 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, onRe
     </aside>,sidebar)}
     {selected ? active && <TaskThread key={selected.id} task={selected} runId={currentRun?.runId} titleItems={titleMenu(selected)}
       patch={changes=>patch(selected,changes)} edit={()=>edit(selected)} messages={messages}
+      saving={saving} configure={changes=>{
+        if (selected.preview) patch(selected,{execution:{...selected.execution,...changes}});
+        else void save({...selected,execution:{...selected.execution,...changes}});
+      }}
       renderChat={options=>{
         if (!chatReady) return null;
         const session = currentRun?.sessionId;
