@@ -226,7 +226,7 @@ export function ModelThinkingSelector({
       disabled={disabled}
       aria-expanded={open}
       onClick={() => onOpenChange(!open)}
-      className={cn("flex h-8 min-w-0 max-w-[min(210px,100%)] items-center rounded-full px-3 text-xs", triggerClassName)}
+      className={cn("flex h-8 min-w-0 max-w-[210px] items-center rounded-full px-3 text-xs", triggerClassName)}
 
     >
       {!modelOnly && <selectedThinkingOption.icon size={12} className="mr-1.5 shrink-0 text-text-secondary" />}

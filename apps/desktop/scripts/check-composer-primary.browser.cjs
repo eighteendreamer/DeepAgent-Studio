@@ -18,8 +18,13 @@ const { chromium } = require(process.env.DEEPAGENT_TEST_PLAYWRIGHT || "playwrigh
   page.on("pageerror", error => errors.push(error.message));
   try {
     await page.route("**/src/hooks/useComposerModelSettings.ts*", route => route.fulfill({ contentType: "text/javascript", body: `
-      const model = {id:'fixture',label:'gpt-6.2-astra',thinkingLevels:['off','high']};
-      export function useComposerModelSettings(){return {modelOptions:[model],activeModelOptions:[model],selectedModel:'fixture',selectedThinking:'high',switching:false,chooseModel(){},chooseThinking(){}};}
+      import React from ${JSON.stringify(react)};
+      export function useComposerModelSettings(){
+        const [label,setLabel]=React.useState('gpt-6.2-astra');
+        window.check.setModelLabel=setLabel;
+        const model={id:'fixture',label,thinkingLevels:['off','high']};
+        return {modelOptions:[model],activeModelOptions:[model],selectedModel:'fixture',selectedThinking:'high',switching:false,chooseModel(){},chooseThinking(){}};
+      }
     ` }));
     await page.route("**/src/components/composerPreferences.ts*", route => route.fulfill({ contentType: "text/javascript", body: `
       export const loadComposerPreferences=async()=>{};
@@ -173,6 +178,20 @@ const { chromium } = require(process.env.DEEPAGENT_TEST_PLAYWRIGHT || "playwrigh
       const shell = page.locator('.composer-model-tools .morph-menu-shell').last();
       const button = shell.locator('.morph-menu-compact button');
       await button.waitFor();
+      for (const name of ['claude-haiku-4-5-20251001', 'provider/' + 'very-long-model-'.repeat(5), 'gpt-6.2-astra']) {
+        await page.evaluate(label => window.check.setModelLabel(label), name);
+        await button.locator('span[title]').filter({hasText:name}).waitFor();
+        const spacing = await button.evaluate(pill => {
+          const tools = pill.closest('.composer-model-tools');
+          const send = tools.querySelector('.composer-send-btn').getBoundingClientRect();
+          const rect = pill.getBoundingClientRect();
+          return {gap:send.left-rect.right, expected:parseFloat(getComputedStyle(tools).columnGap),
+            pill:rect.width, shell:pill.closest('.morph-menu-shell').getBoundingClientRect().width};
+        });
+        console.log(controls, size, name.length, spacing);
+        if (name.startsWith('claude')) await page.locator('.composer-toolbar').screenshot({path:path.join(output,controls+'-'+size+'-long-model.png')});
+        assert.ok(Math.abs(spacing.gap-spacing.expected)<0.5 && spacing.pill>0 && spacing.pill<=210,JSON.stringify(spacing));
+      }
       const width = await button.evaluate(b => b.querySelector('span[title]').clientWidth);
       await button.click();
       await shell.locator('[data-morph-panel]').waitFor();
