@@ -2601,7 +2601,7 @@
     "graphBack": "返回上一级",
     "graphPreviousPage": "上一页",
     "graphNextPage": "下一页",
-    "graphKeyboard": "3D 知识图谱。左右方向键选择节点，按回车打开。",
+    "graphKeyboard": "3D 知识图谱。左右方向键选择节点，按回车打开条目或分类。",
     "listView": "列表",
     "tagNode": "标签",
     "noDrafts": "暂无待确认草稿。",

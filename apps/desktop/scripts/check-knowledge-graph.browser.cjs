@@ -106,6 +106,11 @@ async function test() {
     await modes.last().click();
     await page.waitForFunction(n => window.draws > n, draws);
     assert.ok(await canvas.evaluate(el => el === document.querySelector(".knowledge-view canvas")));
+    await region.press("ArrowLeft");
+    assert.match(await region.locator("[aria-live]").textContent(), /^#/);
+    await region.press("Enter");
+    assert.equal(await page.getByRole("button", {name:"返回上一级"}).count(), 0);
+    assert.equal(await page.locator('[data-slot="arc-drawer"]').count(), 0);
     assert.deepEqual(await page.evaluate(() => window.calls), [["kb_summaries", false]]);
     for (const width of [1280, 420]) {
       await page.setViewportSize({ width, height: 780 });
@@ -128,6 +133,22 @@ async function test() {
     const full = page.locator("[data-full-graph]");
     await full.getByRole("button", {name:"放大", exact:true}).click();
     await full.getByText("140%").waitFor();
+    await region.press("ArrowLeft");
+    const tag = full.locator("[aria-live]");
+    assert.match(await tag.textContent(), /^#/);
+    await region.press("Space");
+    assert.ok(await full.isVisible());
+    const position = await tag.evaluate(el => ({
+      x: parseFloat(el.style.left) - 8, y: parseFloat(el.style.top) - 8,
+    }));
+    await full.locator("canvas").hover({position});
+    await page.waitForTimeout(100);
+    assert.match(await tag.textContent(), /^#/);
+    await page.mouse.down();
+    await page.mouse.up();
+    assert.ok(await full.isVisible());
+    assert.equal(await page.locator('[data-slot="arc-drawer"]').count(), 0);
+    assert.equal(await page.evaluate(() => window.calls.some(call => call[1] === "tag")), false);
     await full.getByRole("region").press("ArrowRight");
     await full.getByText("Example 0", {exact:true}).waitFor();
     await full.getByRole("region").press("Enter");

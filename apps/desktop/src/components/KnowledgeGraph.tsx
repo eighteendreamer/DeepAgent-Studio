@@ -62,12 +62,11 @@ export function KnowledgeGraph({ entries, total, query, active, onLegend, select
   const { t } = useTranslation();
   const surfaceVisible = useContext(SurfaceVisibility);
   const visible = active && surfaceVisible;
-  const [scopes, setScopes] = useState<GraphScope[]>([]);
+  const [scope, setScope] = useState<GraphScope>(ALL_KNOWLEDGE);
   // Keep one full graph for this result set. KnowledgeView unmounts on reload.
   const [fullState, setFullState] = useState<"unused" | "hidden" | "active">("unused");
   const full = fullState === "active";
   const [page, setPage] = useState(0);
-  const scope = scopes[scopes.length - 1] ?? ALL_KNOWLEDGE;
   const local = useMemo(() => entries.length === total && total <= GRAPH_LIMITS.entries
     ? indexKnowledge(entries) : null, [entries, total]);
   const request = useMemo(() => ({ query, scope, page }), [query, scope, page]);
@@ -108,14 +107,12 @@ export function KnowledgeGraph({ entries, total, query, active, onLegend, select
     if (node.type === "entry") {
       const entry = index?.byId.get(node.value);
       if (entry) onSelect?.(entry);
-    } else if (scope.type !== node.type || scope.value !== node.value) {
-      const next: GraphScope = { type: node.type, value: node.value };
-      setScopes(current => [...(scope.type === "all" ? [] : scope.type === "tag" ? current.slice(0, -1) : current), next]);
+    } else if (node.type === "kind") {
+      setScope({ type: "kind", value: node.value });
       setPage(0);
     }
   }
 
-  const scopeLabel = scope.type === "tag" ? `#${scope.value}` : scope.type === "kind" ? t(`knowledgeView.kind.${scope.value}`, scope.value) : "";
   const canExpand = scope.type === "all" && (total > GRAPH_LIMITS.entries || topology?.nodes[0]?.type === "kind");
   return (
     <div className="relative h-full w-full overflow-hidden" aria-label={t("knowledgeView.graphView")}>
@@ -131,11 +128,7 @@ export function KnowledgeGraph({ entries, total, query, active, onLegend, select
       {fullState !== "unused" && <div className="h-full" hidden={!full || !visible}>
         <GraphBoundary onShowList={onShowList}>
           <FullGraph key={query} query={query} visible={visible && full} colors={KIND_COLOR} onSelect={onSelect}
-            onExit={() => setFullState("unused")} onTag={value => {
-              setFullState("hidden");
-              setScopes([{ type: "tag", value }]);
-              setPage(0);
-            }} />
+            onExit={() => setFullState("unused")} />
         </GraphBoundary>
       </div>}
       {!full && ((!local && remote?.request === request && !remote.result) || layout.failed || topology?.nodes.length === 0
@@ -145,12 +138,12 @@ export function KnowledgeGraph({ entries, total, query, active, onLegend, select
             <Scene data={layout.data} pending={layout.pending} visible={visible} selectedId={selectedId} onActivate={activate} fallback={<KnowledgeGraphFallback onShowList={onShowList} />} kindColors={KIND_COLOR} />
           </GraphBoundary>
         ))}
-      {scope.type !== "all" && (
+      {scope.type === "kind" && (
         <div className="absolute left-3 top-12 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-0.5 rounded-lg border border-border-theme bg-elevated-bg p-0.5 sm:top-3">
-          <Button variant="ghost" size="icon" className="size-7" aria-label={t("knowledgeView.graphBack")} onClick={() => { setScopes(items => items.slice(0, -1)); setPage(0); }}>
+          <Button variant="ghost" size="icon" className="size-7" aria-label={t("knowledgeView.graphBack")} onClick={() => { setScope(ALL_KNOWLEDGE); setPage(0); }}>
             <ChevronLeft size={14} aria-hidden="true" />
           </Button>
-          <span className="max-w-[9rem] truncate px-1 text-xs">{scopeLabel}</span>
+          <span className="max-w-[9rem] truncate px-1 text-xs">{t(`knowledgeView.kind.${scope.value}`, scope.value)}</span>
           {topology && topology.pageCount > 1 && <>
             <Button variant="ghost" size="icon" className="size-7" aria-label={t("knowledgeView.graphPreviousPage")} disabled={!topology.page} onClick={() => setPage(topology.page - 1)}><ChevronLeft size={14} aria-hidden="true" /></Button>
             <span className="text-xs tabular-nums" aria-live="polite">{topology.page + 1}/{topology.pageCount}</span>

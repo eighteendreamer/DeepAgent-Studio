@@ -2605,7 +2605,7 @@
     "graphBack": "Back to previous graph",
     "graphPreviousPage": "Previous page",
     "graphNextPage": "Next page",
-    "graphKeyboard": "3D knowledge graph. Use the left and right arrows to select a node and Enter to open it.",
+    "graphKeyboard": "3D knowledge graph. Use the left and right arrows to select a node and Enter to open an entry or category.",
     "listView": "List",
     "tagNode": "Tag",
     "noDrafts": "No pending drafts.",

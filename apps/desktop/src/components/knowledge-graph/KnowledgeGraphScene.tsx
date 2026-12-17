@@ -200,6 +200,7 @@ export default function KnowledgeGraphScene({ data, pending, visible, selectedId
         nodeRelSize={4} nodeResolution={NODE_RESOLUTION} nodeVal={nodeValue} nodeColor={nodeColor} nodeLabel={nodeLabel} nodeOpacity={1}
         linkColor={activeIsDark ? "#8796ad" : "#526179"} linkWidth={0} linkOpacity={activeIsDark ? 0.57 : 0.74} linkCurvature={0} linkDirectionalParticles={0} linkHoverPrecision={0}
         numDimensions={3} warmupTicks={0} cooldownTicks={0} enablePointerInteraction={interactive && !pending} enableNodeDrag={!pending} enableNavigationControls={interactive}
+        showPointerCursor={node => node?.type === "entry" || node?.type === "kind"}
         onNodeDrag={hideLabels} onNodeClick={node => { if (!pending) onActivate(node); }}
       />}
       {!pending && <div ref={labelOverlay} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">

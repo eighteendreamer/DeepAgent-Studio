@@ -19,13 +19,12 @@ interface Props {
   visible: boolean;
   colors: Record<string, string>;
   onSelect?: (entry: KnowledgeSummary) => void;
-  onTag: (tag: string) => void;
   onExit: () => void;
 }
 
 interface Model extends FullGraphData { entries: KnowledgeSummary[] }
 
-export default function FullGraph({ query, visible, colors, onSelect, onTag, onExit }: Props) {
+export default function FullGraph({ query, visible, colors, onSelect, onExit }: Props) {
   const { t } = useTranslation();
   const { activeIsDark } = useThemeContext();
   const host = useRef<HTMLDivElement>(null);
@@ -36,9 +35,8 @@ export default function FullGraph({ query, visible, colors, onSelect, onTag, onE
   const changeZoom = useRef<(factor: number) => void>(() => {});
   const activate = useRef<(index: number) => void>(() => {});
   activate.current = i => {
-    if (!model) return;
-    if (i < model.entries.length) onSelect?.(model.entries[i]);
-    else onTag(model.tags[i - model.entries.length]);
+    const entry = model?.entries[i];
+    if (entry) onSelect?.(entry);
   };
 
   useEffect(() => {
@@ -216,7 +214,7 @@ export default function FullGraph({ query, visible, colors, onSelect, onTag, onE
       const x = (1 + v.x) * el.clientWidth / 2, y = (1 - v.y) * el.clientHeight / 2;
       tip.style.left = `${Math.max(4, Math.min(x + 8, el.clientWidth - tip.offsetWidth - 4))}px`;
       tip.style.top = `${Math.max(4, Math.min(y + 8, el.clientHeight - tip.offsetHeight - 4))}px`;
-      canvas.style.cursor = "pointer";
+      canvas.style.cursor = i < entries.length ? "pointer" : "";
     };
     const pick = (event: PointerEvent) => {
       const { left, top, width, height } = canvas.getBoundingClientRect();
@@ -238,7 +236,8 @@ export default function FullGraph({ query, visible, colors, onSelect, onTag, onE
     canvas.onpointerup = e => {
       if (e.button !== 0 || !down || Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 4) return;
       selected = pick(e);
-      if (selected >= 0) activate.current(selected);
+      if (selected >= entries.length) show(selected);
+      else if (selected >= 0) activate.current(selected);
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
