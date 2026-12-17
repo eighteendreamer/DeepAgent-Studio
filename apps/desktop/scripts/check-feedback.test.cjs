@@ -8,6 +8,29 @@ const code = ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/comp
 }).outputText;
 const lib = {};
 const calls = [];
+test('desktop actions only record categorical context and remove global listeners',async()=>{
+  const js=ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/uiDiagnostics.ts'),'utf8'),{
+    compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
+  }).outputText;
+  const api={},logs=[],listeners=new Map();
+  const surface={
+    addEventListener:(kind,fn)=>listeners.set(kind,fn),
+    removeEventListener:(kind,fn)=>{assert.equal(listeners.get(kind),fn);listeners.delete(kind)},
+  };
+  class Target {
+    closest(selector){return selector==='[data-session-id]'?this:null}
+    get textContent(){throw Error('must not read user text')}
+  }
+  new Function('exports','require','document','window','Element',js)(
+    api,()=>({getInvoke:()=>async(name,args)=>logs.push([name,args])}),surface,surface,Target);
+  const stop=api.observeActions('private-plugin-id',()=>null);
+  listeners.get('click')({isTrusted:true,target:new Target()});
+  listeners.get('error')({message:'private error'});
+  stop();
+  assert.equal(listeners.size,0);
+  assert.deepEqual(logs[1],['record_ui_action',{interaction:{view:'plugin',action:'session'},runId:null}]);
+  assert.doesNotMatch(JSON.stringify(logs),/private/);
+});
 new Function('exports','require',code)(lib,()=>({getInvoke:()=>async (name,params)=>calls.push({name,params})}));
 
 test('feedback chooses the latest failure, preserves explicit target, never substitutes a missing run',()=>{

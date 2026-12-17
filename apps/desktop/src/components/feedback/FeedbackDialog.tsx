@@ -421,7 +421,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
           />
         ) : (
           <form
-            className="custom-scrollbar min-h-0 overflow-y-auto"
+            className={`${styles.scroll} min-h-0 overflow-y-auto`}
             onSubmit={(e) => {
               e.preventDefault();
               void submit();
@@ -524,7 +524,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
                       <ChevronRight size={14} />
                     </button>
                   </div>
-                  <div className="truncate text-xs text-text-secondary">
+                  <div className="break-words text-xs leading-5 text-text-secondary">
                     {loading
                       ? t("feedback.loading")
                       : scope.turns.length
@@ -557,7 +557,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
                           </button>
                         </div>
                         {show && (
-                          <pre className="custom-scrollbar max-h-44 select-text overflow-auto rounded-lg bg-hover-bg p-2 text-xs">
+                          <pre className={`${styles.scroll} max-h-72 select-text overflow-auto whitespace-pre-wrap break-words rounded-lg bg-hover-bg p-2 text-xs`}>
                             {report}
                           </pre>
                         )}

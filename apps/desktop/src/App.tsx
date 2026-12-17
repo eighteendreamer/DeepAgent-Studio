@@ -1,3 +1,4 @@
+import { observeActions, recordAction } from "./uiDiagnostics";
 import { mapConversationPart } from "./components/chat-timeline/conversationParts";
 import { DictationStatus } from "./components/DictationStatus";
 import { mergeSubagentEvent } from "./components/chat-timeline/subagentData";
@@ -741,6 +742,10 @@ export function App() {
   visibleSessionIdRef.current = chatVisible && !activePendingRunKey ? activeId : null;
   const activePendingRunKeyRef = useRef<string | null>(null);
   const activeRunIdsRef = useRef<Map<string, string>>(new Map());
+  useEffect(() => observeActions(view, () => {
+    const session = activePendingRunKeyRef.current ?? visibleSessionIdRef.current;
+    return session ? activeRunIdsRef.current.get(session) : null;
+  }), [view]);
   const activeRunMissesRef = useRef<Map<string, number>>(new Map());
   const activeRunUpdatedAtRef = useRef<Map<string, number>>(new Map());
   // Exclusive cursors for durable run-event replay after a WebView reload.
@@ -1803,6 +1808,7 @@ export function App() {
         try {
           const goal = mentions.find(mention => mention.kind === "goal");
           const queuedPrompt = buildPromptWithAttachments(promptText, attachments.filter(item => item.kind !== "image"));
+          recordAction("chat", "follow_up", activeRunIdsRef.current.get(continueId));
           await submitFollowUp(continueId, {
             id: followUpId ?? globalThis.crypto.randomUUID(),
             prompt: queuedPrompt,
@@ -2828,6 +2834,7 @@ export function App() {
         ? activeId
         : activePendingRunKeyRef.current;
     const runId = key ? activeRunIdsRef.current.get(key) : null;
+    recordAction("chat", "stop", runId);
     const onCancelError = (error: unknown) => {
       message.error(t("composer.cancelFailed", { error: String(error) }));
     };

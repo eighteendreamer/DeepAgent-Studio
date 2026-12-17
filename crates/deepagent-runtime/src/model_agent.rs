@@ -11,6 +11,7 @@
 
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+pub mod diagnostics;
 mod file_draft;
 mod tool_progress;
 
@@ -3097,6 +3098,13 @@ impl ModelAgent {
                 sink.emit(RuntimeEvent::ModelAttemptReceipt {
                     step,
                     receipt: crate::events::ModelAttemptReceipt {
+                        exchange: Some(Box::new(diagnostics::Exchange::capture(
+                            &request,
+                            &sdk_receipt,
+                            &result,
+                            attempt_started_at.elapsed(),
+                            stream_activity_seen,
+                        ))),
                         request_bytes: sdk_receipt.request_bytes,
                         response_bytes: sdk_receipt.response_bytes,
                         prompt_tokens,
@@ -6635,6 +6643,13 @@ mod tests {
         let diagnostics: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
             .filter_map(|event| {
                 if let RuntimeEvent::ModelAttemptReceipt { receipt, .. } = event {
+                    let exchange = receipt.exchange.as_ref().unwrap();
+                    assert_eq!(requests[0]["stream"], exchange.request.stream);
+                    assert_eq!(
+                        requests[0]["tools"].as_array().unwrap().len(),
+                        exchange.request.tool_count
+                    );
+                    assert!(exchange.response.received);
                     receipt.cache_diagnostics
                 } else {
                     None

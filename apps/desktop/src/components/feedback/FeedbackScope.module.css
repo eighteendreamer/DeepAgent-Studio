@@ -1,3 +1,8 @@
+.scroll.scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--theme-text-secondary) 45%, transparent) transparent;
+  overscroll-behavior: contain;
+}
 .trigger.trigger {
   width: 100%;
   min-height: 38px;

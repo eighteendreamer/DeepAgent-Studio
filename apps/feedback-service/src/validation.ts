@@ -10,7 +10,7 @@ export class Problem extends Error {
   }
 }
 const nonnegative = z.int().nonnegative();
-const diagnostic = z.strictObject({
+const legacy = z.strictObject({
   schema_version: z.literal(1),
   app_version: z.string().regex(/^\d{1,5}\.\d{1,5}\.\d{1,5}$/),
   os: z.enum(["windows", "macos", "linux"]),
@@ -64,6 +64,79 @@ const diagnostic = z.strictObject({
     .min(1)
     .max(5),
 });
+const item = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("message"),
+    role: z.enum(["user", "assistant", "developer", "system", "tool", "other"]),
+    bytes: nonnegative,
+    attachments: nonnegative.optional(),
+  }),
+  z.strictObject({ kind: z.literal("reasoning"), bytes: nonnegative }),
+  z.strictObject({ kind: z.enum(["function_call", "custom_tool_call"]), argument_bytes: nonnegative }),
+  z.strictObject({
+    kind: z.enum(["function_call_output", "custom_tool_call_output", "web_search_call", "tool_search_call", "tool_search_output"]),
+  }),
+]);
+const usage = z.strictObject({
+  prompt_tokens: nonnegative,
+  completion_tokens: nonnegative,
+  reasoning_tokens: nonnegative,
+  total_tokens: nonnegative,
+  prompt_cache_hit_tokens: nonnegative,
+  prompt_cache_miss_tokens: nonnegative,
+});
+const oldTurn = legacy.shape.turns.element;
+const oldEvent = oldTurn.shape.events.element;
+const count = nonnegative.optional();
+const event = oldEvent.extend({
+  event: oldEvent.shape.event.or(z.enum(["model_first_token", "model_attempt_reset", "responses_usage_received", "ui_action"])),
+  error: oldEvent.shape.error.unwrap().or(z.enum([
+    "total_timeout", "permission", "overloaded", "model_not_found", "request_too_large",
+    "invalid_request", "aborted", "content_filter", "provider_error",
+  ])).optional(),
+  view: z.enum(["start", "chat", "skills", "knowledge", "plugins", "automation", "remote", "settings", "database", "operations", "plugin"]).optional(),
+  action: z.enum([
+    "open_view", "send", "stop", "follow_up", "session", "project", "composer", "sidebar", "feedback",
+    "scope", "preview", "consent", "submit", "menu", "button", "toggle", "tab", "dialog", "select",
+    "ui_error", "unhandled_rejection",
+  ]).optional(),
+  ...usage.partial().shape,
+  step: count, message_count: count, tool_count: count, attempt: count, max_attempts: count,
+  request_bytes: count, response_bytes: count, estimated_prompt_tokens: count, first_byte_ms: count,
+  first_visible_token_ms: count, stream_gap_max_ms: count, cache_hit_tokens: count, cache_miss_tokens: count,
+  tool_schema_tokens: count, tool_result_tokens: count, pruned_chars: count, retry_after_ms: count,
+  retrying: z.boolean().optional(), retryable: z.boolean().optional(), compacted: z.boolean().optional(),
+  reasoning_effort: z.enum(["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"]).optional(),
+  tool_kind: z.enum(["command_execution", "file_read", "file_change", "search", "tool"]).optional(),
+  http_status: z.int().min(100).max(599).optional(),
+  stage: z.enum(["before_headers", "http", "before_output", "streaming", "terminal"]).optional(),
+  request: z.strictObject({
+    protocol: z.enum(["responses", "messages", "chat_completions"]).nullable(),
+    stream: z.boolean(),
+    instructions_bytes: nonnegative,
+    max_output_tokens: nonnegative.nullish(),
+    tool_count: nonnegative,
+    input_count: nonnegative,
+    input: z.array(item).max(8),
+  }).optional(),
+  response: z.strictObject({
+    received: z.boolean(),
+    finish_reason: z.enum(["stop", "length", "tool_calls", "content_filter", "aborted", "insufficient_system_resource"]).nullish(),
+    output_count: nonnegative,
+    output: z.array(item).max(8),
+    usage: usage.nullish(),
+  }).optional(),
+});
+const diagnostic = z.discriminatedUnion("schema_version", [
+  legacy,
+  legacy.extend({
+    schema_version: z.literal(2),
+    turns: z.array(oldTurn.extend({
+      status: oldTurn.shape.status.or(z.enum(["blocked", "max_turns", "budget_exceeded", "context_exhausted"])),
+      events: z.array(event).min(1).max(120),
+    })).min(1).max(5),
+  }),
+]);
 const fields = z.strictObject({
   id: z.uuidv4(),
   kind: z.enum(["bug", "idea", "other"]),

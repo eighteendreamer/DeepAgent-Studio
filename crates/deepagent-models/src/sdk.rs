@@ -45,6 +45,12 @@ type EventStream = Pin<Box<dyn Stream<Item = Result<SdkEvent>> + Send>>;
 /// runtime adds prompt/context accounting before persisting its own receipt.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SdkAttemptReceipt {
+    #[serde(default)]
+    pub protocol: Option<WireMode>,
+    #[serde(default)]
+    pub http_status: Option<u16>,
+    #[serde(default)]
+    pub retry_after_ms: Option<u64>,
     pub request_bytes: usize,
     pub response_bytes: usize,
     pub first_byte_ms: Option<u64>,
@@ -142,6 +148,7 @@ impl ModelClient {
             .as_ref()
             .map_err(CoreError::invalid)?;
         let context = Arc::new(std::sync::Mutex::new(http::Attempt {
+            protocol: Some(request.wire_mode()),
             secret: self.config().api_key.clone(),
             ..Default::default()
         }));

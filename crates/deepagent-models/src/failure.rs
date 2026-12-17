@@ -2,7 +2,8 @@
 
 use deepagent_core::error::CoreError;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ModelFailureKind {
     Cancelled,
     /// A provider-reported interruption without a local cancellation request.

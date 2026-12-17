@@ -63,6 +63,8 @@ pub struct EditedFile {
 /// credentials, and complete tool output are intentionally excluded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelAttemptReceipt {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exchange: Option<Box<crate::model_agent::diagnostics::Exchange>>,
     pub request_bytes: usize,
     pub response_bytes: usize,
     pub prompt_tokens: Option<u32>,
@@ -864,6 +866,7 @@ mod tests {
         let event = RuntimeEvent::ModelAttemptReceipt {
             step: 2,
             receipt: ModelAttemptReceipt {
+                exchange: None,
                 request_bytes: 128,
                 response_bytes: 64,
                 prompt_tokens: Some(32),

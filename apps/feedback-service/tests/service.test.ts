@@ -133,6 +133,37 @@ test("failed upload never delivers partial feedback", async (t) => {
   assert.equal((await post(f)).status, 502);
   assert.equal(calls.records.length, 0);
 });
+test("v2 preserves scoped actions and structured attempts, rejecting nested content", async (t) => {
+  const { post, calls } = await fixture(t);
+  const f = form();
+  f.set("consent", "true");
+  const request = { protocol: "responses", stream: true, input_count: 1, tool_count: 2,
+    instructions_bytes: 42, input: [{ kind: "message", role: "user", bytes: 8 }] };
+  const attempt = { event: "responses_attempt_receipt", ms: 8704, retry: 0,
+    http_status: 429, error: "rate_limit", stage: "http", request,
+    response: { received: false, output_count: 0, output: [] } };
+  const data = { ...JSON.parse(report), schema_version: 2, turns: [{
+    status: "failed", truncated: false, events: [
+      { event: "ui_action", action: "send", view: "chat", ms: 0 }, attempt,
+      { event: "run_failed", ms: 8706 },
+    ],
+  }] };
+  const snapshot = JSON.stringify(data, null, 2);
+  for (const invalid of [
+    snapshot.replace('"user"', '"private"'),
+    snapshot.replace('"send"', '"private"'),
+    snapshot.replace('"bytes": 8', '"content": "private"'),
+    snapshot.replace('"output": []', '"output": [{"kind":"message","text":"private"}]'),
+  ]) {
+    f.set("snapshot", invalid);
+    assert.equal((await post(f)).status, 400);
+  }
+  assert.equal(calls.auth, 0);
+  f.set("snapshot", snapshot);
+  assert.equal((await post(f)).status, 200);
+  assert.equal(await (calls.uploads[0].get("file") as File).text(), snapshot);
+  assert.match(calls.records[0].错误类型, /rate_limit/);
+});
 test("origin and rate controls apply before delivery", async (t) => {
   const { post } = await fixture(t);
   const f = form();

@@ -274,12 +274,17 @@ fn runtime_log_writer(conn: Connection, receiver: mpsc::Receiver<RuntimeLogComma
                 let result = (|| {
                     let mut stmt = conn.prepare(
                         "SELECT id, ts_ms, level, category, event, run_id, session_id, NULL,
-                         NULL, NULL, NULL, CASE WHEN length(CAST(data_json AS BLOB)) <= 32768
-                         THEN data_json ELSE '{}' END FROM runtime_logs
-                         WHERE session_id=?1 AND run_id=?2 AND source='deepagent-runtime'
+                         NULL, NULL, NULL, CASE
+                         WHEN event='responses_attempt_receipt' AND json_valid(data_json)
+                         THEN json_remove(data_json, '$.receipt.cache_diagnostics')
+                         WHEN length(CAST(data_json AS BLOB)) <= 32768 THEN data_json
+                         ELSE '{\"omitted\":true}' END FROM runtime_logs
+                         WHERE session_id=?1 AND run_id=?2 AND ((source='deepagent-runtime'
                          AND event IN ('run_started','responses_request_started','responses_attempt_receipt',
                          'responses_completed','responses_failed','responses_incomplete','tool_started',
-                         'tool_completed','tool_blocked','run_completed','run_failed','run_cancelled')
+                         'model_first_token','model_attempt_reset','responses_usage_received',
+                         'tool_completed','tool_blocked','run_completed','run_failed','run_cancelled'))
+                         OR (source='deepagent-desktop' AND event='ui_action'))
                          ORDER BY id DESC LIMIT ?3"
                     ).map_err(map_sqlite)?;
                     let rows = stmt

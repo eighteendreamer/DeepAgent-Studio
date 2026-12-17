@@ -29,6 +29,7 @@ pub(super) struct Attempt {
     pub total_timed_out: bool,
     pub transport_failed: bool,
     pub request_bytes: usize,
+    pub protocol: Option<crate::WireMode>,
     pub response_bytes: usize,
     pub first_byte_ms: Option<u64>,
     pub stream_gap_max_ms: Option<u64>,
@@ -53,6 +54,7 @@ impl Default for Attempt {
             total_timed_out: false,
             transport_failed: false,
             request_bytes: 0,
+            protocol: None,
             response_bytes: 0,
             first_byte_ms: None,
             stream_gap_max_ms: None,
@@ -65,6 +67,9 @@ impl Default for Attempt {
 impl Attempt {
     pub(super) fn receipt(&self) -> super::SdkAttemptReceipt {
         super::SdkAttemptReceipt {
+            protocol: self.protocol,
+            http_status: self.status,
+            retry_after_ms: self.retry_after_ms,
             request_bytes: self.request_bytes,
             response_bytes: self.response_bytes,
             first_byte_ms: self.first_byte_ms,

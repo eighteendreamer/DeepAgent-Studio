@@ -47,6 +47,8 @@
 
 .wrapper {--control-glyph:var(--theme-bg);--space-4:10px;--border-strong:color-mix(in srgb,var(--foreground) 32%,var(--border));--column-tint:color-mix(in srgb,var(--foreground) 3%,var(--surface));}
 .scroller {max-height:min(45vh,360px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+:global([data-feedback-picker]) .scroller { scrollbar-width: none; }
+:global([data-feedback-picker]) .scroller::-webkit-scrollbar { display: none; }
 .table th {position:sticky;top:0;z-index:2;}
 .table td {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .table .selectCell {padding-left:13px;}

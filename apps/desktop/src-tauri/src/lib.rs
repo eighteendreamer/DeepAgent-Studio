@@ -945,6 +945,22 @@ async fn session_conversation(
 }
 
 #[tauri::command]
+async fn record_ui_action(
+    state: State<'_, AppState>,
+    interaction: deepagent_app_core::feedback::Interaction,
+    run_id: Option<String>,
+) -> Result<(), String> {
+    let service = state.service.clone();
+    let logs = state.runtime_logs.clone();
+    run_blocking(move || {
+        let db = service.lock().map_err(|e| e.to_string())?.shared_database();
+        deepagent_app_core::feedback::record_interaction(&logs, interaction, &db, run_id.as_deref())
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn feedback_turns(
     state: State<'_, AppState>,
     session_id: String,
@@ -2377,6 +2393,15 @@ async fn start_chat_v2(
                 .admit_run_input(&admission_run_id, &id, &admission_input)
                 .map_err(|error| error.to_string())?
         };
+        if let Err(error) = admission_logs.append(
+            NewRuntimeLogEntry::info("ui", "ui_action")
+                .with_source("deepagent-desktop")
+                .with_run_id(&admission_run_id)
+                .with_session_id(&id)
+                .with_data(serde_json::json!({"action":"send","view":"chat"})),
+        ) {
+            eprintln!("failed to record chat admission: {error}");
+        }
         if let Some(data) = terminal_audit {
             if let Err(error) = admission_logs.append(
                 NewRuntimeLogEntry::info("terminal", "visible_terminal_bound")
@@ -9199,6 +9224,7 @@ pub fn run() {
             session_detail,
             session_conversation,
             feedback_turns,
+            record_ui_action,
             feedback_preview,
             runtime_logs_recent,
             runtime_logs_for_session,
