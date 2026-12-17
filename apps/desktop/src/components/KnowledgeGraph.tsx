@@ -63,7 +63,9 @@ export function KnowledgeGraph({ entries, total, query, active, onLegend, select
   const surfaceVisible = useContext(SurfaceVisibility);
   const visible = active && surfaceVisible;
   const [scopes, setScopes] = useState<GraphScope[]>([]);
-  const [full, setFull] = useState(false);
+  // Keep one full graph for this result set. KnowledgeView unmounts on reload.
+  const [fullState, setFullState] = useState<"unused" | "hidden" | "active">("unused");
+  const full = fullState === "active";
   const [page, setPage] = useState(0);
   const scope = scopes[scopes.length - 1] ?? ALL_KNOWLEDGE;
   const local = useMemo(() => entries.length === total && total <= GRAPH_LIMITS.entries
@@ -122,24 +124,27 @@ export function KnowledgeGraph({ entries, total, query, active, onLegend, select
           aria-pressed={full === value} data-graph-mode={value ? "full" : "groups"}
           className="h-7 px-2 text-xs text-text-secondary aria-pressed:bg-elevated-bg aria-pressed:text-text-base"
           onPointerEnter={() => { if (value) void FullGraph.preload().catch(() => {}); }}
-          onClick={() => setFull(value)}>
+          onClick={() => setFullState(current => value ? "active" : current === "unused" ? current : "hidden")}>
           {t(value ? "knowledgeView.fullGraph" : "knowledgeView.groupGraph")}
         </Button>)}
       </div>}
-      {full ? <GraphBoundary key="full" onShowList={onShowList}>
-        <FullGraph key={query} query={query} visible={visible} colors={KIND_COLOR} onSelect={onSelect}
-          onExit={() => setFull(false)} onTag={value => {
-            setFull(false);
-            setScopes([{ type: "tag", value }]);
-            setPage(0);
-          }} />
-      </GraphBoundary> : (!local && remote?.request === request && !remote.result) || layout.failed || topology?.nodes.length === 0
+      {fullState !== "unused" && <div className="h-full" hidden={!full || !visible}>
+        <GraphBoundary onShowList={onShowList}>
+          <FullGraph key={query} query={query} visible={visible && full} colors={KIND_COLOR} onSelect={onSelect}
+            onExit={() => setFullState("unused")} onTag={value => {
+              setFullState("hidden");
+              setScopes([{ type: "tag", value }]);
+              setPage(0);
+            }} />
+        </GraphBoundary>
+      </div>}
+      {!full && ((!local && remote?.request === request && !remote.result) || layout.failed || topology?.nodes.length === 0
         ? <KnowledgeGraphFallback onShowList={onShowList} />
         : (mounted || visible) && (
           <GraphBoundary onShowList={onShowList}>
             <Scene data={layout.data} pending={layout.pending} visible={visible} selectedId={selectedId} onActivate={activate} fallback={<KnowledgeGraphFallback onShowList={onShowList} />} kindColors={KIND_COLOR} />
           </GraphBoundary>
-        )}
+        ))}
       {scope.type !== "all" && (
         <div className="absolute left-3 top-12 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-0.5 rounded-lg border border-border-theme bg-elevated-bg p-0.5 sm:top-3">
           <Button variant="ghost" size="icon" className="size-7" aria-label={t("knowledgeView.graphBack")} onClick={() => { setScopes(items => items.slice(0, -1)); setPage(0); }}>

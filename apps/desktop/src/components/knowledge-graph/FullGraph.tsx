@@ -12,6 +12,7 @@ import type { KnowledgeSummary } from "../../types";
 import { Button } from "../shadcn/button";
 import { HoverInfo } from "../ui/HoverInfo";
 import type { FullGraphData } from "./fullGraphData";
+import { createGraphPicker } from "./graphPicking";
 
 interface Props {
   query: string;
@@ -62,7 +63,7 @@ export default function FullGraph({ query, visible, colors, onSelect, onTag, onE
     const el = host.current;
     const tip = label.current;
     if (!el || !tip || !model || failed) return;
-    const { positions, edges, entries, tags } = model;
+    const { positions, edges, entries, tags, offsets, neighbors } = model;
     let renderer: WebGLRenderer;
     try {
       renderer = new WebGLRenderer({ alpha: true, antialias: false, powerPreference: "high-performance" });
@@ -144,19 +145,17 @@ export default function FullGraph({ query, visible, colors, onSelect, onTag, onE
     scene.add(cloud, new LineSegments(lines, lineMaterial));
     let frame = 0, hover = 0, selected = -1;
     let highlighted = -1;
+    const mark = (id: number, weight: number) => {
+      if (id < 0) return;
+      emphasis.setX(id, weight * 2);
+      for (let i = offsets[id]; i < offsets[id + 1]; i++) emphasis.setX(neighbors[i], weight);
+    };
     const highlight = (id: number) => {
       if (id === highlighted) return;
+      mark(highlighted, 0);
+      mark(id, 1);
       highlighted = id;
       focusing.value = id >= 0;
-      emphasis.array.fill(0);
-      if (id >= 0) {
-        for (let i = 0; i < edges.length; i += 2) {
-          const a = edges[i], b = edges[i + 1];
-          if (a === id) emphasis.setX(b, 1);
-          if (b === id) emphasis.setX(a, 1);
-        }
-        emphasis.setX(id, 2);
-      }
       emphasis.needsUpdate = true;
       if (!frame) frame = requestAnimationFrame(draw);
     };
@@ -168,22 +167,31 @@ export default function FullGraph({ query, visible, colors, onSelect, onTag, onE
       renderer.render(scene, camera);
       setZoom(Math.round(camera.zoom * 100));
     };
+    let projectionDirty = true;
     const schedule = () => {
+      projectionDirty = true;
       window.clearTimeout(hover);
       hide();
       if (!frame) frame = requestAnimationFrame(draw);
     };
     const resize = () => {
       const w = el.clientWidth, h = el.clientHeight;
-      if (!w || !h) return;
+      if (!w || !h) {
+        window.clearTimeout(hover);
+        hide();
+        cancelAnimationFrame(frame);
+        frame = 0;
+        return;
+      }
       const unit = 1.18 / Math.min(w, h);
       camera.right = w * unit;
       camera.left = -camera.right;
       camera.top = h * unit;
       camera.bottom = -camera.top;
       camera.updateProjectionMatrix();
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-      renderer.setSize(w, h);
+      const ratio = Math.min(window.devicePixelRatio, 1.5);
+      if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+      if (canvas.style.width !== `${w}px` || canvas.style.height !== `${h}px`) renderer.setSize(w, h);
       schedule();
     };
     const observer = new ResizeObserver(resize);
@@ -198,6 +206,7 @@ export default function FullGraph({ query, visible, colors, onSelect, onTag, onE
     // Project into screen space only for picking, never during orbit or zoom.
     const matrix = new Matrix4();
     const v = new Vector3();
+    const picker = createGraphPicker(positions);
     const show = (i: number) => {
       if (i < 0) return hide();
       highlight(i);
@@ -211,16 +220,13 @@ export default function FullGraph({ query, visible, colors, onSelect, onTag, onE
     };
     const pick = (event: PointerEvent) => {
       const { left, top, width, height } = canvas.getBoundingClientRect();
-      matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      let best = 36, index = -1;
-      for (let i = 0; i < count; i++) {
-        v.fromArray(positions, i * 3).applyMatrix4(matrix);
-        const dx = (1 + v.x) * width / 2 + left - event.clientX;
-        const dy = (1 - v.y) * height / 2 + top - event.clientY;
-        const d = dx * dx + dy * dy;
-        if (d < best) { best = d; index = i; }
+      if (projectionDirty) {
+        camera.updateMatrixWorld();
+        matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        picker.project(matrix.elements, width, height);
+        projectionDirty = false;
       }
-      return index;
+      return picker.nearest(event.clientX - left, event.clientY - top);
     };
     let down: PointerEvent | undefined;
     canvas.onpointerdown = e => { down = e; window.clearTimeout(hover); hide(); };

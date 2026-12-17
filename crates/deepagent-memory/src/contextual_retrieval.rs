@@ -17,8 +17,6 @@
 //! feature of Anthropic's technique. It is what powers retrieval over larger
 //! documents (READMEs, design docs, transcripts) for the Context Pipeline's L5.
 
-use std::collections::HashMap;
-
 use crate::bm25::Bm25Index;
 use crate::chunking::{chunk_markdown, ChunkConfig};
 use crate::contextualize::{contextualize_chunks, ContextualizedChunk, Contextualizer};
@@ -107,9 +105,9 @@ pub struct ContextualRetriever<E: Embedder, C: Contextualizer, R: ChunkReranker>
     reranker: R,
     chunk_config: ChunkConfig,
     hybrid_config: HybridConfig,
-    chunks: HashMap<ChunkId, StoredChunk>,
+    // The position is the chunk ID, shared with the corresponding BM25 row.
+    chunks: Vec<StoredChunk>,
     bm25: Bm25Index<ChunkId>,
-    next_id: ChunkId,
 }
 
 impl<E: Embedder, C: Contextualizer> ContextualRetriever<E, C, ScoreReranker> {
@@ -159,16 +157,34 @@ impl<E: Embedder + Clone> ContextualRetriever<E, crate::HeadingContextualizer, S
         .into_iter();
         let mut index = parts.next().unwrap();
         for part in parts {
-            let offset = index.next_id;
-            index.next_id += part.next_id;
+            let offset = index.chunks.len();
             index.bm25.append_with_offset(part.bm25, offset);
-            index.chunks.extend(
-                part.chunks
-                    .into_iter()
-                    .map(|(id, chunk)| (id + offset, chunk)),
-            );
+            index.chunks.extend(part.chunks);
         }
         index
+    }
+
+    /// Replace or remove one document in a default index built in increasing
+    /// document ID order. Keep chunk tie-breaks identical to a fresh build.
+    pub fn replace_ordered_document(&mut self, id: &str, replacement: Option<(&str, &str)>) {
+        let start = self
+            .chunks
+            .partition_point(|chunk| chunk.doc_id.as_str() < id);
+        let end = self
+            .chunks
+            .partition_point(|chunk| chunk.doc_id.as_str() <= id);
+        let mut part = Self::with_config(
+            self.embedder.clone(),
+            crate::HeadingContextualizer,
+            ScoreReranker,
+            self.chunk_config,
+            self.hybrid_config,
+        );
+        if let Some((title, text)) = replacement {
+            part.add_document(id, title, text);
+        }
+        self.bm25.replace_range(start..end, part.bm25);
+        self.chunks.splice(start..end, part.chunks);
     }
 }
 
@@ -187,9 +203,8 @@ impl<E: Embedder, C: Contextualizer, R: ChunkReranker> ContextualRetriever<E, C,
             reranker,
             chunk_config,
             hybrid_config,
-            chunks: HashMap::new(),
+            chunks: Vec::new(),
             bm25: Bm25Index::default(),
-            next_id: 0,
         }
     }
 
@@ -218,18 +233,13 @@ impl<E: Embedder, C: Contextualizer, R: ChunkReranker> ContextualRetriever<E, C,
             // Stage: Embedding (on the contextualized text).
             let embedding = self.embedder.embed(&index_text);
             // Stage: BM25 Index (on the contextualized text).
-            let id = self.next_id;
-            self.next_id += 1;
-            self.bm25.add(id, &index_text);
-            self.chunks.insert(
-                id,
-                StoredChunk {
-                    doc_id: doc_id.to_string(),
-                    doc_title: doc_title.to_string(),
-                    contextualized: cc,
-                    embedding,
-                },
-            );
+            self.bm25.add(self.chunks.len(), &index_text);
+            self.chunks.push(StoredChunk {
+                doc_id: doc_id.to_string(),
+                doc_title: doc_title.to_string(),
+                contextualized: cc,
+                embedding,
+            });
             added += 1;
         }
         added
@@ -258,11 +268,12 @@ impl<E: Embedder, C: Contextualizer, R: ChunkReranker> ContextualRetriever<E, C,
         let mut dense: Vec<(ChunkId, f32)> = self
             .chunks
             .iter()
+            .enumerate()
             .filter(|(_, c)| eligible(&c.doc_id))
             .filter_map(|(id, c)| {
                 let sim = cosine_similarity(&query_vec, &c.embedding);
                 if sim > 1e-4 {
-                    Some((*id, sim))
+                    Some((id, sim))
                 } else {
                     None
                 }
@@ -280,7 +291,7 @@ impl<E: Embedder, C: Contextualizer, R: ChunkReranker> ContextualRetriever<E, C,
         let sparse_ids: Vec<ChunkId> = self
             .bm25
             .search_filtered(query, pool, |id| {
-                self.chunks.get(id).is_some_and(|c| eligible(&c.doc_id))
+                self.chunks.get(*id).is_some_and(|c| eligible(&c.doc_id))
             })
             .into_iter()
             .map(|h| h.id)
@@ -299,7 +310,7 @@ impl<E: Embedder, C: Contextualizer, R: ChunkReranker> ContextualRetriever<E, C,
         let candidates: Vec<(RetrievedChunk, f32)> = fused
             .into_iter()
             .filter_map(|(id, s)| {
-                self.chunks.get(&id).map(|c| {
+                self.chunks.get(id).map(|c| {
                     (
                         RetrievedChunk {
                             doc_id: c.doc_id.clone(),
@@ -341,6 +352,48 @@ mod tests {
     use super::*;
     use crate::contextualize::HeadingContextualizer;
     use crate::embedding::HashingEmbedder;
+
+    #[test]
+    fn ordered_document_edits_match_a_clean_build() {
+        let mut index = retriever();
+        let mut docs = std::collections::BTreeMap::from([
+            ("a", "shared first".to_string()),
+            ("c", "shared obsolete".to_string()),
+            ("e", "shared final".to_string()),
+        ]);
+        for (id, body) in &docs {
+            index.add_document(id, id, body);
+        }
+        for (id, body) in [
+            ("b", Some("shared middle".to_string())),
+            ("c", Some("shared replacement paragraph\n\n".repeat(250))),
+            ("a", None),
+            ("c", Some("shared".to_string())),
+            ("e", None),
+            ("z", Some("shared last".to_string())),
+        ] {
+            index.replace_ordered_document(id, body.as_deref().map(|text| (id, text)));
+            if let Some(body) = body {
+                docs.insert(id, body);
+            } else {
+                docs.remove(id);
+            }
+            let mut clean = retriever();
+            for (id, body) in &docs {
+                clean.add_document(id, id, body);
+            }
+            assert_eq!(index.chunk_count(), clean.chunk_count());
+            for query in ["shared", "obsolete", "replacement", "middle", "final"] {
+                let hits = |r: &ContextualRetriever<_, _, _>| {
+                    r.retrieve(query, 20)
+                        .into_iter()
+                        .map(|h| (h.doc_id, h.text, h.score))
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(hits(&index), hits(&clean));
+            }
+        }
+    }
 
     #[test]
     fn parallel_batches_preserve_ids_ranking_and_scope() {

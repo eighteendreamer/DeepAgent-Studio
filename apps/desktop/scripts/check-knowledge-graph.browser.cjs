@@ -93,7 +93,7 @@ async function test() {
     });
     await page.goto(origin);
     const modes = page.locator(".knowledge-modes button");
-    const region = page.locator(".knowledge-view [role=region]");
+    const region = page.locator(".knowledge-view [role=region]:visible");
     await page.locator(".knowledge-list button").first().waitFor();
     await modes.last().click();
     await page.waitForFunction(() => window.draws > 0);
@@ -135,6 +135,17 @@ async function test() {
     await page.waitForFunction(() => document.querySelector('[data-slot="arc-drawer"]')?.contains(document.activeElement));
     await page.keyboard.press("Escape");
     await page.locator('[data-slot="arc-drawer"]').waitFor({state:"detached"});
+    const fullCanvas = await full.locator("canvas").elementHandle();
+    await page.locator('[data-graph-mode=groups]').click();
+    await page.getByText(/笔记 · 10000/).first().waitFor();
+    await full.waitFor({state:"hidden"});
+    const paused = await page.evaluate(() => window.fullDraws.length);
+    await page.waitForTimeout(150);
+    assert.equal(await page.evaluate(() => window.fullDraws.length), paused);
+    await page.locator('[data-graph-mode=full]').click();
+    await page.waitForFunction(n => window.fullDraws.length > n, paused);
+    assert.ok(await fullCanvas.evaluate(el => el === document.querySelector("[data-full-graph] canvas")));
+    await full.getByText("140%").waitFor();
     await page.locator('[data-graph-mode=groups]').click();
     await page.getByText(/笔记 · 10000/).first().waitFor();
     await region.press("ArrowRight");
@@ -150,6 +161,11 @@ async function test() {
       ["kb_summaries", false], ["kb_graph_page", "all", 0], ["kb_summaries", true],
       ["kb_graph_page", "kind", 0], ["kb_graph_page", "kind", 1],
     ]);
+    await page.keyboard.press("Escape");
+    await page.locator('[data-slot="arc-drawer"]').waitFor({state:"detached"});
+    await page.locator(".knowledge-search input").fill("");
+    await full.waitFor({state:"detached"});
+    assert.equal(await fullCanvas.evaluate(el => el.isConnected), false);
     assert.deepEqual(errors, []);
     console.log("PASS WebGL draw, pause, reuse, bounded overview, drill-down, second page and drawer");
   } finally {

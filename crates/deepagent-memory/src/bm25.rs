@@ -147,6 +147,21 @@ impl<Id: Clone + Eq> Bm25Index<Id> {
 }
 
 impl Bm25Index<usize> {
+    pub(crate) fn replace_range(&mut self, range: std::ops::Range<usize>, other: Self) {
+        let start = range.start;
+        let len = other.docs.len();
+        let shifted = range.len() != len;
+        self.docs.splice(range, other.docs);
+        let end = if shifted {
+            self.docs.len()
+        } else {
+            start + len
+        };
+        for (i, doc) in self.docs[start..end].iter_mut().enumerate() {
+            doc.id = start + i;
+        }
+    }
+
     pub(crate) fn append_with_offset(&mut self, other: Self, offset: usize) {
         self.docs.extend(other.docs.into_iter().map(|mut doc| {
             doc.id += offset;

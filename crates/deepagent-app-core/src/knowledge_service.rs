@@ -73,14 +73,6 @@ impl From<&KnowledgeEntry> for KnowledgeSummary {
     }
 }
 
-fn matches_query(entry: &KnowledgeEntry, query: &str) -> bool {
-    let matches = |value: &str| value.to_lowercase().contains(query);
-    query.is_empty()
-        || matches(&entry.title)
-        || entry.tags.iter().any(|tag| matches(tag))
-        || matches(&entry.body)
-}
-
 /// A serializable view of a knowledge entry for the UI.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KnowledgeDto {
@@ -624,7 +616,7 @@ impl KnowledgeService {
         result
     }
 
-    /// Re-scan all vaults from disk and rebuild the index. Returns entry count.
+    /// Re-scan all vaults from disk and reconcile the index. Returns entry count.
     pub fn reload(&self) -> Result<usize> {
         self.mutate(KnowledgeBase::load_all)
     }
@@ -636,7 +628,7 @@ impl KnowledgeService {
 
     /// Filter before paging so matches in off-screen bodies remain searchable.
     pub fn summaries(&self, query: &str, offset: usize, graph: bool) -> KnowledgePage {
-        let query = query.trim().to_lowercase();
+        let query = query.trim();
         self.read(|base| {
             let limit = if graph { usize::MAX } else { 30 };
             let mut total = base.active_entries().len();
@@ -649,7 +641,7 @@ impl KnowledgeService {
             } else {
                 total = 0;
                 let mut entries = Vec::new();
-                for entry in base.active_entries().filter(|e| matches_query(e, &query)) {
+                for entry in base.matching_entries(query) {
                     if total >= offset && entries.len() < limit {
                         entries.push(KnowledgeSummary::from(entry));
                     }
@@ -669,7 +661,7 @@ impl KnowledgeService {
     pub fn graph_page(&self, query: &str, scope: GraphScope, page: usize) -> KnowledgeGraphPage {
         const OVERVIEW: usize = 96;
         const PAGE_SIZE: usize = 64;
-        let query = query.trim().to_lowercase();
+        let query = query.trim();
         self.read(|base| {
             let mut kinds = BTreeMap::new();
             let mut has_tags = false;
@@ -687,7 +679,7 @@ impl KnowledgeService {
                 GraphScope::Tag(value) => entry.tags.contains(value),
             };
             let mut rows = Vec::new();
-            for entry in base.active_entries().filter(|e| matches_query(e, &query)) {
+            for entry in base.matching_entries(query) {
                 let kind = entry.kind.label();
                 *kinds.entry(kind).or_insert(0) += 1;
                 has_tags |= !entry.tags.is_empty();
@@ -709,8 +701,8 @@ impl KnowledgeService {
             } else if !overview && rows.is_empty() && scoped_total > 0 {
                 // The requested page disappeared after a deletion. Fetch the new last page.
                 rows.extend(
-                    base.active_entries()
-                        .filter(|e| includes(e) && matches_query(e, &query))
+                    base.matching_entries(query)
+                        .filter(|e| includes(e))
                         .skip(page * limit)
                         .take(limit),
                 );
@@ -1542,6 +1534,36 @@ mod tests {
         assert_eq!(svc.summaries("needle", 0, false).total, 1);
         assert_eq!(svc.summaries("", 0, true).entries.len(), 31);
         assert_eq!(svc.get(&last.entries[0].id).unwrap().body.trim(), "Needle");
+    }
+
+    #[test]
+    fn literal_filter_keeps_list_and_graph_in_sync_after_edits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let svc = service(tmp.path());
+        let mut item = draft("记录", "含有 MixedCase 和中文", "note", "project");
+        item.tags = vec!["Foo".into(), "Bar".into()];
+        let saved = svc.save(item.clone()).unwrap();
+        for (query, count) in [
+            ("记录", 1),
+            (" 中文 ", 1),
+            ("mixedCASE", 1),
+            ("FOO", 1),
+            ("foo bar", 0),
+            ("foo\0bar", 0),
+            ("bar含有", 0),
+        ] {
+            assert_eq!(svc.summaries(query, 0, false).total, count);
+            assert_eq!(
+                svc.graph_page(query, GraphScope::All, 0).scoped_total,
+                count
+            );
+        }
+        item.body = "更新内容".into();
+        svc.save(item).unwrap();
+        assert_eq!(svc.summaries("mixedcase", 0, false).total, 0);
+        assert_eq!(svc.graph_page("更新", GraphScope::All, 0).scoped_total, 1);
+        svc.delete(&saved.id).unwrap();
+        assert_eq!(svc.summaries("更新", 0, true).total, 0);
     }
 
     #[test]

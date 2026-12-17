@@ -102,11 +102,32 @@ function loadProjection(name = "knowledgeGraphData") {
 const { ALL_KNOWLEDGE, GRAPH_LIMITS, indexKnowledge, projectKnowledge, projectGraphPage } = loadProjection();
 const note = (id, kind, tags) => ({ id, kind, title: id, tags });
 const { buildFullGraph } = loadProjection("fullGraphData");
+const { createGraphPicker } = loadProjection("graphPicking");
+
+test("orthographic grid matches exhaustive picking across viewport and camera changes", () => {
+  const positions = new Float32Array([0, 0, 0, 0, 0, 0, -1.02, 0, 0, 0.91, 0.5, 0.2, 0.1, -0.6, 0]);
+  const picker = createGraphPicker(positions);
+  for (const [width, height, scale] of [[120, 100, 1], [77, 131, -0.7], [120, 100, 2]]) {
+    picker.project([scale,0,0,0, 0,scale,0,0, 0.5,0,1,0, 0,0,0,1], width, height);
+    for (let x = 0; x <= width; x += 2) for (let y = 0; y <= height; y += 2) {
+      let expected = -1, best = 36;
+      for (let i = 0; i < positions.length; i += 3) {
+        const dx = (1 + (positions[i] * scale + positions[i + 2] * 0.5)) * width / 2 - x;
+        const dy = (1 - positions[i + 1] * scale) * height / 2 - y;
+        const d = dx * dx + dy * dy;
+        if (d < best) { best = d; expected = i / 3; }
+      }
+      assert.equal(picker.nearest(x, y), expected);
+    }
+  }
+});
 
 test("full graph retains isolated entries, unique memberships and finite positions", () => {
   const graph = buildFullGraph([{ tags: ["x", "x", "y"] }, { tags: [] }, { tags: ["y"] }]);
   assert.deepEqual(graph.tags, ["x", "y"]);
   assert.deepEqual([...graph.edges], [0, 3, 0, 4, 2, 4]);
+  assert.deepEqual([...graph.offsets], [0, 2, 2, 3, 4, 6]);
+  assert.deepEqual([...graph.neighbors], [3, 4, 4, 0, 0, 2]);
   assert.equal(graph.positions.length, 15);
   assert.ok(graph.positions.every(Number.isFinite));
   assert.equal(buildFullGraph([{tags:[]}]).edges.length, 0);

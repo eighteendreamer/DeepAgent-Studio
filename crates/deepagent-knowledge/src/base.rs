@@ -4,9 +4,10 @@
 //! Retrieval reuses [`deepagent_memory::ContextualRetriever`] at the **chunk**
 //! level (chunk → contextualize → embed → BM25 → RRF → rerank). The on-disk
 //! `.md` files are the only source of truth; the index is a derived artifact
-//! rebuilt when active entries change.
+//! updated when active entries change.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use deepagent_core::error::{CoreError, Result};
 use deepagent_memory::{
@@ -301,32 +302,23 @@ type Retriever<E> = ContextualRetriever<E, HeadingContextualizer, ScoreReranker>
 #[derive(Debug, Clone, PartialEq)]
 pub struct KnowledgeScopeSnapshot {
     scope: Scope,
-    entries: BTreeMap<String, KnowledgeEntry>,
-    drafts: BTreeMap<String, KnowledgeEntry>,
-    files: VaultSnapshot,
+    files: Arc<VaultSnapshot>,
 }
 
-impl KnowledgeScopeSnapshot {
-    fn from_files(scope: Scope, files: VaultSnapshot) -> Self {
-        let parse = |records: &BTreeMap<String, String>, draft: bool| {
-            records
-                .iter()
-                .map(|(id, raw)| {
-                    let mut entry = KnowledgeEntry::from_markdown(id, scope, raw);
-                    if draft {
-                        entry.status = crate::entry::EntryStatus::Draft;
-                    }
-                    (uid(scope, id), entry)
-                })
-                .collect()
-        };
-        Self {
-            scope,
-            entries: parse(&files.active, false),
-            drafts: parse(&files.drafts, true),
-            files,
-        }
+#[derive(Clone)]
+struct IndexedEntry {
+    entry: KnowledgeEntry,
+    folded: String,
+}
+
+fn folded_text(entry: &KnowledgeEntry) -> String {
+    let mut text = entry.title.to_lowercase();
+    for field in entry.tags.iter().chain([&entry.body]) {
+        text.push('\0');
+        text.push_str(&field.to_lowercase());
     }
+    text.shrink_to_fit();
+    text
 }
 
 /// The knowledge base: one or more vaults plus a derived retrieval index.
@@ -336,12 +328,12 @@ pub struct KnowledgeBase<E: Embedder + Clone> {
     config: KnowledgeConfig,
     embedder: E,
     /// uid (`scope:slug`) → entry.
-    entries: BTreeMap<String, KnowledgeEntry>,
+    entries: BTreeMap<String, IndexedEntry>,
     /// uid (`scope:slug`) → pending draft. Kept entirely OUT of the retrieval
     /// index so drafts never leak into passive injection or search.
     drafts: BTreeMap<String, KnowledgeEntry>,
     /// Read versions travel with the derived index, including same-host views.
-    files: BTreeMap<&'static str, VaultSnapshot>,
+    files: BTreeMap<&'static str, Arc<VaultSnapshot>>,
     retriever: Retriever<E>,
 }
 
@@ -361,7 +353,7 @@ impl<E: Embedder + Clone> KnowledgeBase<E> {
         }
     }
 
-    /// Scan every vault and rebuild the index. Returns the number of active
+    /// Scan every vault and reconcile the index. Returns the number of active
     /// entries. Drafts are loaded into a separate map and are NOT indexed.
     pub fn load_all(&mut self) -> Result<usize> {
         let mut scans = Vec::with_capacity(self.vaults.len());
@@ -376,50 +368,16 @@ impl<E: Embedder + Clone> KnowledgeBase<E> {
             } else {
                 None
             };
-            scans.push((vault.scope(), vault.snapshot(false)?));
+            scans.push((vault.scope(), Arc::new(vault.snapshot(false)?)));
         }
-        if scans.len() == self.files.len()
-            && scans
-                .iter()
-                .all(|(scope, raw)| self.files.get(scope.label()) == Some(raw))
-        {
-            return Ok(self.entries.len());
-        }
-        let mut files = BTreeMap::new();
-        let mut entries = BTreeMap::new();
-        let mut drafts = BTreeMap::new();
-        for (scope, raw) in scans {
-            let snapshot = KnowledgeScopeSnapshot::from_files(scope, raw);
-            entries.extend(snapshot.entries);
-            drafts.extend(snapshot.drafts);
-            files.insert(scope.label(), snapshot.files);
-        }
-        let changed = self.entries != entries;
-        self.entries = entries;
-        self.drafts = drafts;
-        self.files = files;
-        if changed {
-            self.rebuild_index();
-        }
+        self.publish(scans);
         Ok(self.entries.len())
     }
 
-    /// Copy the derived entries and drafts belonging to exactly one scope.
+    /// Share the immutable file contents belonging to exactly one scope.
     pub fn scope_snapshot(&self, scope: Scope) -> KnowledgeScopeSnapshot {
         KnowledgeScopeSnapshot {
             scope,
-            entries: self
-                .entries
-                .iter()
-                .filter(|(_, entry)| entry.scope == scope)
-                .map(|(id, entry)| (id.clone(), entry.clone()))
-                .collect(),
-            drafts: self
-                .drafts
-                .iter()
-                .filter(|(_, entry)| entry.scope == scope)
-                .map(|(id, entry)| (id.clone(), entry.clone()))
-                .collect(),
             files: self.files.get(scope.label()).cloned().unwrap_or_default(),
         }
     }
@@ -428,19 +386,78 @@ impl<E: Embedder + Clone> KnowledgeBase<E> {
     /// Other scopes, vault paths and configuration are unchanged; no disk I/O
     /// occurs. Callers must serialize mutations of the shared vault itself.
     pub fn apply_scope_snapshot(&mut self, snapshot: &KnowledgeScopeSnapshot) {
-        let current = self.scope_snapshot(snapshot.scope);
-        if current == *snapshot {
-            return;
+        self.publish([(snapshot.scope, snapshot.files.clone())]);
+    }
+
+    /// Apply only changed files after every requested vault has been read successfully.
+    fn publish(&mut self, scans: impl IntoIterator<Item = (Scope, Arc<VaultSnapshot>)>) {
+        let mut changed = Vec::new();
+        for (scope, files) in scans {
+            let old = self.files.entry(scope.label()).or_default();
+            if *old == files {
+                continue;
+            }
+            for id in old
+                .drafts
+                .keys()
+                .filter(|id| !files.drafts.contains_key(*id))
+            {
+                self.drafts.remove(&uid(scope, id));
+            }
+            for (id, raw) in &files.drafts {
+                if old.drafts.get(id) != Some(raw) {
+                    let mut entry = KnowledgeEntry::from_markdown(id, scope, raw);
+                    entry.status = crate::entry::EntryStatus::Draft;
+                    self.drafts.insert(uid(scope, id), entry);
+                }
+            }
+            for id in old
+                .active
+                .keys()
+                .filter(|id| !files.active.contains_key(*id))
+            {
+                let key = uid(scope, id);
+                self.entries.remove(&key);
+                changed.push(key);
+            }
+            for (id, raw) in &files.active {
+                if old.active.get(id) == Some(raw) {
+                    continue;
+                }
+                let key = uid(scope, id);
+                let entry = KnowledgeEntry::from_markdown(id, scope, raw);
+                if let Some(prior) = self.entries.get_mut(&key) {
+                    if prior.entry.title == entry.title
+                        && prior.entry.tags == entry.tags
+                        && prior.entry.body == entry.body
+                    {
+                        prior.entry = entry;
+                        continue;
+                    }
+                }
+                let folded = folded_text(&entry);
+                self.entries
+                    .insert(key.clone(), IndexedEntry { entry, folded });
+                changed.push(key);
+            }
+            *old = files;
         }
-        self.entries
-            .retain(|_, entry| entry.scope != snapshot.scope);
-        self.entries.extend(snapshot.entries.clone());
-        self.drafts.retain(|_, entry| entry.scope != snapshot.scope);
-        self.drafts.extend(snapshot.drafts.clone());
-        self.files
-            .insert(snapshot.scope.label(), snapshot.files.clone());
-        if current.entries != snapshot.entries {
+        // Many inserts/deletions would repeatedly shift the same chunk ranges.
+        if changed.len() > 32 {
             self.rebuild_index();
+        } else {
+            for id in changed {
+                let replacement = self
+                    .entries
+                    .get(&id)
+                    .map(|row| (row.entry.title.as_str(), row.entry.searchable_text()));
+                self.retriever.replace_ordered_document(
+                    &id,
+                    replacement
+                        .as_ref()
+                        .map(|(title, text)| (*title, text.as_str())),
+                );
+            }
         }
     }
 
@@ -457,21 +474,23 @@ impl<E: Embedder + Clone> KnowledgeBase<E> {
         })?;
         let lock = vault.lock()?;
         let before = vault.snapshot(true)?;
-        let expected = self.files.get(scope.label()).cloned().unwrap_or_default();
-        let outcome = operation(&vault, &lock, &expected, &before);
+        let empty = VaultSnapshot::default();
+        let expected = self
+            .files
+            .get(scope.label())
+            .map(Arc::as_ref)
+            .unwrap_or(&empty);
+        let outcome = operation(&vault, &lock, expected, &before);
         match vault.snapshot(true) {
             Ok(after) => {
                 if outcome.is_ok() || after != before {
-                    self.apply_scope_snapshot(&KnowledgeScopeSnapshot::from_files(scope, after));
+                    self.publish([(scope, Arc::new(after))]);
                 }
             }
             Err(refresh) => {
                 // Never retain stale overwrite credentials after an uncertain
                 // commit. Reads are invalidated and an explicit reload is needed.
-                self.apply_scope_snapshot(&KnowledgeScopeSnapshot::from_files(
-                    scope,
-                    VaultSnapshot::default(),
-                ));
+                self.publish([(scope, Arc::default())]);
                 let cause = outcome
                     .err()
                     .map(|e| e.to_string())
@@ -487,8 +506,12 @@ impl<E: Embedder + Clone> KnowledgeBase<E> {
     /// Rebuild the retrieval index from the current entry set.
     fn rebuild_index(&mut self) {
         let rows = self.entries.iter().collect::<Vec<_>>();
-        self.retriever = Retriever::from_documents(self.embedder.clone(), &rows, |(id, entry)| {
-            (id.as_str(), entry.title.as_str(), entry.searchable_text())
+        self.retriever = Retriever::from_documents(self.embedder.clone(), &rows, |(id, row)| {
+            (
+                id.as_str(),
+                row.entry.title.as_str(),
+                row.entry.searchable_text(),
+            )
         });
     }
 
@@ -519,7 +542,7 @@ impl<E: Embedder + Clone> KnowledgeBase<E> {
         // Pull extra chunks so per-entry dedup still fills `limit` entries.
         let pool = (limit.saturating_mul(3)).max(10);
         let chunks = self.retriever.retrieve_filtered(query, pool, |id| {
-            self.entries.get(id).is_some_and(|entry| {
+            self.get(id).is_some_and(|entry| {
                 scope.is_none_or(|scope| entry.scope == scope)
                     && kind.is_none_or(|kind| entry.kind == kind)
             })
@@ -533,7 +556,7 @@ impl<E: Embedder + Clone> KnowledgeBase<E> {
             if seen.contains(key) {
                 continue; // keep only the top-scoring chunk per entry
             }
-            let Some(entry) = self.entries.get(key) else {
+            let Some(entry) = self.get(key) else {
                 continue;
             };
             seen.insert(key.clone());
@@ -627,7 +650,7 @@ impl<E: Embedder + Clone> KnowledgeBase<E> {
     }
 
     /// Create a new entry or update an existing one (same scope + normalized
-    /// title). Writes the `.md` file and rebuilds the index. Returns the entry.
+    /// title). Writes the `.md` file and updates the index. Returns the entry.
     pub fn write(&mut self, draft: KnowledgeDraft, now_ms: i64) -> Result<KnowledgeEntry> {
         if draft.title.trim().is_empty() {
             return Err(CoreError::invalid("knowledge entry title is empty"));
@@ -702,22 +725,43 @@ impl<E: Embedder + Clone> KnowledgeBase<E> {
 
     /// All entries, ordered by uid.
     pub fn list(&self) -> Vec<KnowledgeEntry> {
-        self.entries.values().cloned().collect()
+        self.active_entries().cloned().collect()
     }
 
     /// Borrow active entries in the same stable order as `list`, without copying bodies.
     pub fn active_entries(&self) -> impl ExactSizeIterator<Item = &KnowledgeEntry> {
-        self.entries.values()
+        self.entries.values().map(|row| &row.entry)
+    }
+
+    /// Literal substring search within a single field, in the same order as the list.
+    pub fn matching_entries(&self, query: &str) -> impl Iterator<Item = &KnowledgeEntry> {
+        let needle = query.trim().to_lowercase();
+        let has_separator = needle.contains('\0');
+        self.entries.values().filter_map(move |row| {
+            let entry = &row.entry;
+            if needle.is_empty() {
+                return Some(entry);
+            }
+            let found = if has_separator {
+                std::iter::once(&entry.title)
+                    .chain(&entry.tags)
+                    .chain([&entry.body])
+                    .any(|field| field.to_lowercase().contains(&needle))
+            } else {
+                row.folded.contains(&needle)
+            };
+            found.then_some(entry)
+        })
     }
 
     /// Look up an entry by its composite uid (`scope:slug`).
     pub fn get(&self, uid_key: &str) -> Option<&KnowledgeEntry> {
-        self.entries.get(uid_key)
+        self.entries.get(uid_key).map(|row| &row.entry)
     }
 
     /// Delete an entry by composite uid. Removes the file and the index entry.
     pub fn delete(&mut self, uid_key: &str) -> Result<bool> {
-        let Some(entry) = self.entries.get(uid_key).cloned() else {
+        let Some(entry) = self.get(uid_key).cloned() else {
             return Ok(false);
         };
         self.mutate_scope(entry.scope, |vault, lock, expected, current| {
@@ -1287,7 +1331,12 @@ mod tests {
         std::fs::write(tmp.path().join("row0.md"), "delta").unwrap();
         kb.load_all().unwrap();
         assert_eq!(kb.get("global:row0").unwrap().body.trim(), "delta");
-        assert!(model.0.load(Ordering::Relaxed) > first);
+        assert_eq!(model.0.load(Ordering::Relaxed), first + 1);
+        assert_eq!(kb.matching_entries("DELTA").count(), 1);
+        assert_eq!(kb.matching_entries("alpha").count(), 519);
+        kb.delete("global:row0").unwrap();
+        assert_eq!(model.0.load(Ordering::Relaxed), first + 1);
+        assert_eq!(kb.matching_entries("delta").count(), 0);
     }
 
     #[test]

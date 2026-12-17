@@ -3,6 +3,8 @@ import type { KnowledgeSummary } from "../../types";
 export interface FullGraphData {
   positions: Float32Array;
   edges: Uint32Array;
+  offsets: Uint32Array;
+  neighbors: Uint32Array;
   tags: string[];
 }
 
@@ -67,5 +69,16 @@ export function buildFullGraph(entries: Pick<KnowledgeSummary, "tags">[]): FullG
       positions[dest + 1] += 0.024 * Math.sin(tag * golden);
     }
   }
-  return { positions, edges: Uint32Array.from(pairs), tags };
+  // Store both directions contiguously so hover only visits incident edges.
+  const offsets = new Uint32Array(n + tags.length + 1);
+  for (const id of pairs) offsets[id + 1]++;
+  for (let i = 1; i < offsets.length; i++) offsets[i] += offsets[i - 1];
+  const cursor = offsets.slice();
+  const neighbors = new Uint32Array(pairs.length);
+  for (let i = 0; i < pairs.length; i += 2) {
+    const a = pairs[i], b = pairs[i + 1];
+    neighbors[cursor[a]++] = b;
+    neighbors[cursor[b]++] = a;
+  }
+  return { positions, edges: Uint32Array.from(pairs), tags, offsets, neighbors };
 }
