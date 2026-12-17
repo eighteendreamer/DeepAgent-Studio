@@ -2,6 +2,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import { createFeedbackServer } from "../src/server.ts";
+import { unzipSync, strFromU8 } from "fflate";
 
 const simulate: typeof fetch = async (url, init) => {
   const request = new Request(url, init);
@@ -26,10 +27,12 @@ const simulate: typeof fetch = async (url, init) => {
       form.get("parent_node") !== "local"
     )
       throw Error();
-    const isReport = file.type === "application/json";
+    const isReport = file.type === "application/json" || file.type==="application/zip";
     if (form.get("parent_type") !== (isReport ? "bitable_file" : "bitable_image")) throw Error();
     if (isReport) {
-      const text = await file.text();
+      const text = file.type==="application/zip"
+        ? strFromU8(unzipSync(new Uint8Array(await file.arrayBuffer()))["summary.json"])
+        : await file.text();
       console.log(
         JSON.stringify({
           simulation: "report",

@@ -127,12 +127,85 @@ const event = oldEvent.extend({
     usage: usage.nullish(),
   }).optional(),
 });
+const identifier = z.string().max(96).regex(/^[a-zA-Z0-9_.:-]+$/)
+  .refine(s => !/\.\.|sk[-_]|ghp_|github_pat_|eyj|xox|akia|bearer|password|secret|api_key|authorization/i.test(s));
+const label = identifier.optional();
+const flag = z.boolean().optional();
+const valueKind = z.enum(["string","object","array","number","null","boolean"]);
+const shape = z.strictObject({
+  kind: valueKind, size: nonnegative,
+  fields: z.array(z.strictObject({field:identifier,kind:valueKind,size:nonnegative})),
+});
+const numeric = z.string().regex(/^-?\d+(\.\d+)?([Ee][+-]?\d+)?$/).max(32).nullable();
+const wire = z.strictObject({
+  endpoint:z.enum(["responses","messages","chat/completions","custom"]),
+  provider:z.enum(["deepseek","openai","anthropic","local","custom"]),
+  fields:z.array(identifier),tools:z.array(identifier),
+  items:z.array(z.strictObject({
+    role:identifier.nullable(),kind:identifier.nullable(),parts:z.array(identifier),tool_calls:nonnegative,
+  })),
+  stream:z.boolean(),max_tokens:nonnegative.nullable(),temperature:numeric,top_p:numeric,tool_choice:identifier.nullable(),
+});
+const details = event.extend({
+  event:identifier,
+  approval:count,started_at:nonnegative.nullish(),finished_at:nonnegative.nullish(),has_result:flag,
+  item_index:count,server_id:label,status:label,transport:label,provider_code:label,hook:label,
+  stdout_bytes:count,stderr_bytes:count,wire_top_p:numeric.optional(),effective_top_p:numeric.optional(),
+  configured_top_p:numeric.optional(),thinking_enabled:flag,tools_enabled:flag,
+  action:event.shape.action.unwrap().or(z.literal("select_skill")).optional(),
+  error:event.shape.error.unwrap().or(z.enum(["tool_failed","tool_blocked","approval_required"])).optional(),
+  tool_kind:label,
+  partial:flag, wire:wire.optional(),
+  request:event.shape.request.unwrap().extend({input:z.array(item)}).optional(),
+  response:event.shape.response.unwrap().extend({output:z.array(item)}).optional(),
+  target:label,frames:z.array(z.tuple([nonnegative,nonnegative])).max(32).optional(),
+  sequence_number:count,sequence_gap:count,delta_chars:count,bytes:count,chunks:count,chars:count,index:count,
+  argument_chars:count,exit_code:z.int().optional(),prompt_len:count,raw_prompt_len:count,effective_prompt_len:count,
+  history_messages:count,prior_events:count,toolCount:count,registered_tools:count,visible_tools:count,
+  deferred_tools:count,tokens_before:count,tokens_after:count,latency_ms:count,count,startup_attempt:count,
+  model_bind_us:count,preflight_tool_count:count,lines:count,
+  ok:flag,complete:flag,needs_approval:flag,modified:flag,continued:flag,preflight_abort:flag,
+  initial_plan_mode:flag,project_permissions_trusted:flag,has_hooks:flag,has_permissions:flag,
+  model:label,model_id:label,provider_model:label,event_type:label,item_type:label,environment:label,
+  sandbox_mode:label,sandbox_backend:label,approval_policy:label,fs_access:label,local_execution_mode:label,
+  effective_env_mode:label,session_mode:label,input_kind:label,env_mode:label,purpose:label,outcome:label,
+  component:label,origin:label,degradation_code:label,operation:label,call:count,response_ref:count,item_ref:count,
+  phases_us:z.array(z.strictObject({phase:identifier,us:nonnegative})).optional(),
+  sandboxMode:label,sandboxBackend:label,permissionProfile:label,toolSearchMode:label,
+  capabilities:z.array(z.strictObject({name:identifier,risk:identifier.nullable(),visible:z.boolean().nullable(),granted:z.boolean().nullable()})).optional(),
+  tool:label,arguments:shape.optional(),result:shape.optional(),timed_out:flag,truncated:flag,success:flag,skill:label,
+  causes:z.array(identifier).max(16).optional(),
+  at_ms:nonnegative,source:z.enum(["runtime","ledger","approval","action"]),category:label,level:label,correlation:count,
+  sequence:count,phase:label,state:label,scope:label,risk:label,decided_at:nonnegative.nullish(),expires_at:nonnegative.nullish(),
+});
+const part=z.discriminatedUnion("kind",[
+  z.strictObject({kind:z.enum(["text","reasoning"]),bytes:nonnegative}),
+  z.strictObject({kind:z.literal("memories"),count:nonnegative,latency_ms:nonnegative}),
+  z.strictObject({kind:z.literal("compaction"),tokens_before:nonnegative,tokens_after:nonnegative}),
+  details.omit({source:true,at_ms:true,ms:true}).extend({kind:z.literal("tool"),images:nonnegative}),
+]);
+const status=oldTurn.shape.status.or(z.enum(["blocked","max_turns","budget_exceeded","context_exhausted"]));
+const bundle=legacy.extend({
+  schema_version:z.literal(3),arch:identifier,
+  turns:z.array(z.strictObject({
+    number:nonnegative.nullable(),run:z.int().min(1).max(5),started_at:nonnegative,finished_at:nonnegative.nullable(),
+    log_count:nonnegative,ledger_count:nonnegative,status,truncated:z.boolean(),
+    missing:z.array(z.enum(["runtime_logs","run_events","conversation","wire_request","exchange_items"])).optional(),
+    messages:z.array(z.strictObject({
+      role:z.enum(["user","assistant"]),bytes:nonnegative,parts:z.array(part),
+      attachments:z.array(z.strictObject({kind:identifier,bytes:nonnegative})),
+    })),
+    events:z.array(details).max(100000),
+  })).min(1).max(5),
+});
+export type Bundle = z.infer<typeof bundle>;
 const diagnostic = z.discriminatedUnion("schema_version", [
   legacy,
+  bundle,
   legacy.extend({
     schema_version: z.literal(2),
     turns: z.array(oldTurn.extend({
-      status: oldTurn.shape.status.or(z.enum(["blocked", "max_turns", "budget_exceeded", "context_exhausted"])),
+      status,
       events: z.array(event).min(1).max(120),
     })).min(1).max(5),
   }),
@@ -173,14 +246,17 @@ export async function validate(form: FormData): Promise<Feedback> {
     throw new Problem("consent");
   let report;
   if (snapshot !== undefined) {
-    if (Buffer.byteLength(snapshot) > 256 * 1024) throw new Problem("diagnostic");
+    const size = Buffer.byteLength(snapshot);
+    if (size > 12 * 1024 * 1024) throw new Problem("size",413);
     try {
-      report = diagnostic.parse(JSON.parse(snapshot));
+      const rawReport=JSON.parse(snapshot);
+      if (rawReport?.schema_version!==3 && size > 256 * 1024) throw new Problem("diagnostic");
+      report = diagnostic.parse(rawReport);
     } catch {
       throw new Problem("diagnostic");
     }
     // Preserve the preview bytes and reject hidden duplicate keys, including nested ones.
-    const canonical = JSON.stringify(JSON.parse(snapshot), null, 2);
+    const canonical = JSON.stringify(JSON.parse(snapshot), null, report.schema_version===3 ? 0 : 2);
     if (canonical !== snapshot) throw new Problem("diagnostic");
   }
   const hash = createHash("sha256").update(JSON.stringify([meta, snapshot]));

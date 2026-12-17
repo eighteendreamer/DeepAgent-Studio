@@ -7,6 +7,8 @@ use deepagent_runtime::model_agent::diagnostics::Exchange;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+mod records;
+use records::{project, Calls};
 
 #[derive(Serialize)]
 pub struct LocalTurn {
@@ -64,6 +66,7 @@ pub enum View {
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
+    SelectSkill,
     OpenView,
     Send,
     Stop,
@@ -87,19 +90,50 @@ pub enum Action {
     UnhandledRejection,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Interaction {
     pub view: View,
     pub action: Action,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<Target>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames: Option<Vec<[u32; 2]>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<String>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Target {
+    NewChat,
+    SendMessage,
+    StopRun,
+    SelectTurn,
+    ApplyScope,
+    PreviewReport,
+    SubmitFeedback,
+    OpenSession,
+    OpenSettings,
+    OpenSkills,
+    SelectModel,
+    Approve,
+    Reject,
 }
 
 pub fn record_interaction(
     logs: &RuntimeLogStore,
-    interaction: Interaction,
+    mut interaction: Interaction,
     db: &Database,
     run_id: Option<&str>,
 ) -> Result<()> {
+    if let Some(ref mut frames) = interaction.frames {
+        frames.truncate(32);
+    }
+    interaction.skill = interaction
+        .skill
+        .as_deref()
+        .map(|s| records::name(s).to_owned());
     let mut entry = crate::NewRuntimeLogEntry::info("ui", "ui_action")
         .with_source("deepagent-desktop")
         .with_data(json!(interaction));
@@ -183,14 +217,24 @@ fn attempt(event: &mut Value, receipt: &Value) {
     // Never copy arbitrary fields out of stored JSON, including nested items.
     if let Ok(exchange) = Exchange::deserialize(&receipt["exchange"]) {
         let details = json!(exchange);
+        if let Some(code) = exchange.provider_code.as_deref() {
+            event["provider_code"] = json!(records::name(code));
+        }
         metrics(
             event,
             &details,
             &["http_status", "duration_ms", "retry_after_ms"],
         );
-        for key in ["stage", "request", "response"] {
+        for key in ["stage", "request", "response", "wire"] {
+            if details[key].is_null() {
+                continue;
+            }
             event[key] = details[key].clone();
         }
+        event["partial"] = json!(
+            exchange.request.input_count != exchange.request.input.len()
+                || exchange.response.output_count != exchange.response.output.len()
+        );
         if let Some(err) = details["failure"].as_str().filter(|s| *s != "unknown") {
             event["error"] = json!(error_code(err));
         }
@@ -202,109 +246,68 @@ fn attempt(event: &mut Value, receipt: &Value) {
     }
 }
 
-fn timeline(logs: &RuntimeLogStore, session: &str, run: &str) -> Result<Value> {
-    // Bound the export, keeping the last events of long executions. Never fall back to a session-wide log.
-    let mut rows = logs.diagnostic_events(session, run, 121)?;
-    let mut truncated = rows.len() > 120;
-    rows.truncate(120);
-    rows.reverse();
-    let start = rows
-        .first()
-        .ok_or_else(|| CoreError::not_found("diagnostic unavailable"))?
-        .ts_ms;
-    let mut events = Vec::new();
-    for row in rows {
-        let data = &row.data;
-        let kind = match row.event.as_str() {
-            "run_started"
-            | "run_completed"
-            | "run_failed"
-            | "run_cancelled"
-            | "responses_request_started"
-            | "responses_attempt_receipt"
-            | "responses_failed"
-            | "responses_incomplete"
-            | "model_first_token"
-            | "model_attempt_reset"
-            | "responses_usage_received"
-            | "ui_action"
-            | "tool_started"
-            | "tool_blocked" => row.event.as_str(),
-            "responses_completed" if data["type"] == "model_request_completed" => {
-                "responses_completed"
+fn measurements(event: &mut Value, kind: &str, data: &Value) {
+    metrics(
+        event,
+        data,
+        &[
+            "step",
+            "message_count",
+            "tool_count",
+            "attempt",
+            "max_attempts",
+            "prompt_tokens",
+            "completion_tokens",
+            "reasoning_tokens",
+            "total_tokens",
+            "prompt_cache_hit_tokens",
+            "prompt_cache_miss_tokens",
+        ],
+    );
+    if let Some(retrying) = data["retrying"].as_bool() {
+        event["retrying"] = json!(retrying);
+    }
+    if let Some(
+        effort @ ("default" | "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"),
+    ) = data["reasoning_effort"].as_str()
+    {
+        event["reasoning_effort"] = json!(effort);
+    }
+    if let Some(tool @ ("command_execution" | "file_read" | "file_change" | "search" | "tool")) =
+        data["tool_kind"].as_str()
+    {
+        event["tool_kind"] = json!(tool);
+    }
+    if let Some(ms) = data["elapsed_ms"]
+        .as_u64()
+        .or_else(|| data["duration_ms"].as_u64())
+    {
+        event["duration_ms"] = json!(ms);
+    }
+    match kind {
+        "ui_action" => {
+            if let Ok(ui) = Interaction::deserialize(data) {
+                event
+                    .as_object_mut()
+                    .unwrap()
+                    .extend(json!(ui).as_object().unwrap().clone());
             }
-            "tool_completed" if data["ok"] == false => "tool_failed",
-            "tool_completed" => "tool_completed",
-            _ => continue,
-        };
-        let mut event = json!({"event":kind,"ms":row.ts_ms.saturating_sub(start).max(0)});
-        truncated |= data["omitted"] == true;
-        metrics(
-            &mut event,
-            data,
-            &[
-                "step",
-                "message_count",
-                "tool_count",
-                "attempt",
-                "max_attempts",
-                "prompt_tokens",
-                "completion_tokens",
-                "reasoning_tokens",
-                "total_tokens",
-                "prompt_cache_hit_tokens",
-                "prompt_cache_miss_tokens",
-            ],
-        );
-        if let Some(retrying) = data["retrying"].as_bool() {
-            event["retrying"] = json!(retrying);
         }
-        if let Some(
-            effort @ ("default" | "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"),
-        ) = data["reasoning_effort"].as_str()
-        {
-            event["reasoning_effort"] = json!(effort);
-        }
-        if let Some(
-            tool @ ("command_execution" | "file_read" | "file_change" | "search" | "tool"),
-        ) = data["tool_kind"].as_str()
-        {
-            event["tool_kind"] = json!(tool);
-        }
-        if let Some(ms) = data["elapsed_ms"]
-            .as_u64()
-            .or_else(|| data["duration_ms"].as_u64())
-        {
-            event["duration_ms"] = json!(ms);
-        }
-        match kind {
-            "ui_action" => {
-                let Ok(ui) = Interaction::deserialize(data) else {
-                    continue;
-                };
-                event["action"] = json!(ui.action);
-                event["view"] = json!(ui.view);
-            }
-            "responses_attempt_receipt" => attempt(&mut event, &data["receipt"]),
-            "run_cancelled" => event["error"] = json!("cancelled"),
-            "run_failed" | "model_attempt_reset" => {
-                if let Some(reason) = data["reason"].as_str() {
-                    let failure = classify_model_error(&CoreError::other(reason));
-                    if failure != ModelFailureKind::Unknown {
-                        event["error"] =
-                            json!(error_code(json!(failure).as_str().unwrap_or_default()));
-                    }
+        "responses_attempt_receipt" | "model_attempt_receipt" => attempt(event, &data["receipt"]),
+        "run_cancelled" => event["error"] = json!("cancelled"),
+        "run_failed" | "model_attempt_reset" => {
+            if let Some(reason) = data["reason"].as_str() {
+                let failure = classify_model_error(&CoreError::other(reason));
+                if failure != ModelFailureKind::Unknown {
+                    event["error"] = json!(error_code(json!(failure).as_str().unwrap_or_default()));
                 }
             }
-            _ => {}
         }
-        events.push(event);
+        _ => {}
     }
-    if events.is_empty() {
-        return Err(CoreError::not_found("diagnostic unavailable"));
-    }
-    Ok(json!({"events":events,"truncated":truncated}))
 }
+
+const MAX_REPORT: usize = 12 * 1024 * 1024;
 
 pub fn preview(
     db: &Database,
@@ -312,6 +315,7 @@ pub fn preview(
     session: &str,
     ids: &[String],
     version: &str,
+    conversation: &[crate::dto::ConversationMessageDto],
 ) -> Result<String> {
     if session.is_empty()
         || !(1..=5).contains(&ids.len())
@@ -326,7 +330,131 @@ pub fn preview(
             .get(id)?
             .filter(|r| r.session_id == session)
             .ok_or_else(|| CoreError::not_found("run unavailable"))?;
-        let mut turn = timeline(logs, session, id)?;
+        let mut calls = Calls::default();
+        let mut events = Vec::new();
+        let mut before = None;
+        loop {
+            let rows = logs.diagnostic_events(session, id, before, 32)?;
+            if rows.is_empty() {
+                break;
+            }
+            before = rows.last().map(|r| r.id);
+            for row in rows {
+                let mut e = project(&mut calls, &row.event, &row.data);
+                e["at_ms"] = json!(row.ts_ms);
+                e["source"] = json!("runtime");
+                e["level"] = json!(records::name(&row.level));
+                e["category"] = json!(records::name(&row.category));
+                if let Some(ref key) = row.correlation_id {
+                    e["correlation"] = json!(calls.number(key));
+                }
+                events.push(e);
+            }
+            if events.len() > 100_000 {
+                return Err(CoreError::invalid("diagnostic_too_large"));
+            }
+        }
+        events.reverse();
+        let log_count = events.len();
+        let mut cursor = None;
+        loop {
+            use deepagent_persistence::bounded_read::{HistoryReadBudget, MAX_HISTORY_BYTES};
+            let page = store.events_page(
+                id,
+                None,
+                cursor.as_ref(),
+                HistoryReadBudget {
+                    max_rows: 128,
+                    max_bytes: MAX_HISTORY_BYTES,
+                    snapshot: None,
+                },
+            )?;
+            for row in page.rows {
+                cursor = Some(row.cursor);
+                let r = row.value;
+                let mut e = project(&mut calls, &r.event_type, &r.data);
+                e["source"] = json!("ledger");
+                e["sequence"] = json!(r.sequence);
+                e["at_ms"] = json!(r.timestamp);
+                e["phase"] = json!(records::name(&r.phase));
+                e["state"] = json!(records::name(&r.status));
+                events.push(e);
+            }
+            if !page.has_more {
+                break;
+            }
+            if events.len() > 100_000 {
+                return Err(CoreError::invalid("diagnostic_too_large"));
+            }
+        }
+        let ledger_count = events.len() - log_count;
+        let control = deepagent_persistence::run_control::RunControlStore::new(db);
+        for a in control.list_actions(id)? {
+            let mut e = json!({"source":"action","event":"tool_action","at_ms":a.created_at,
+                "call":calls.number(&a.call_id),"tool":records::name(&a.tool_name),"state":a.state.label(),
+                "risk":records::name(&a.risk),"attempt":a.attempt,"sequence":a.sequence,
+                "started_at":a.started_at,"finished_at":a.finished_at,"has_result":a.result_ref.is_some()});
+            if let Some(reason) = a.blocked_reason {
+                e["causes"] = json!([records::cause(&reason)]);
+            }
+            if let Some(approval) = a.approval_id {
+                e["approval"] = json!(calls.number(&approval));
+            }
+            events.push(e);
+        }
+        for a in control.list_approvals(id)? {
+            events.push(json!({"source":"approval","event":"approval","at_ms":a.created_at,
+                "approval":calls.number(&a.approval_id),"causes":a.reason.as_deref().map(records::cause).into_iter().collect::<Vec<_>>(),
+                "call":calls.number(&a.call_id),"state":a.state.label(),"scope":records::name(&a.scope),
+                "risk":records::name(&a.risk),"decided_at":a.decided_at,"expires_at":a.expires_at}));
+        }
+        if events.len() > 100_000 {
+            return Err(CoreError::invalid("diagnostic_too_large"));
+        }
+        events.sort_by_key(|e| e["at_ms"].as_i64());
+        let start = events
+            .first()
+            .and_then(|e| e["at_ms"].as_i64())
+            .unwrap_or(run.created_at);
+        for (i, e) in events.iter_mut().enumerate() {
+            e["index"] = json!(i + 1);
+            e["ms"] = json!(e["at_ms"]
+                .as_i64()
+                .unwrap_or(start)
+                .saturating_sub(start)
+                .max(0));
+        }
+        let messages = records::messages(conversation, id, &mut calls);
+        let number = conversation
+            .iter()
+            .filter(|m| m.role == "user" && m.turn.is_some())
+            .position(|m| m.turn.as_ref().is_some_and(|t| t.id == *id))
+            .map(|i| i + 1);
+        let missing = events.iter().any(|e| e["partial"] == true);
+        let mut gaps = Vec::new();
+        if log_count == 0 {
+            gaps.push("runtime_logs");
+        }
+        if ledger_count == 0 {
+            gaps.push("run_events");
+        }
+        if messages.is_empty() {
+            gaps.push("conversation");
+        }
+        if events.iter().any(|e| {
+            matches!(
+                e["event"].as_str(),
+                Some("model_request_started" | "responses_request_started")
+            )
+        }) && !events.iter().any(|e| e["wire"].is_object())
+        {
+            gaps.push("wire_request");
+        }
+        if missing {
+            gaps.push("exchange_items");
+        }
+        let mut turn = json!({"number":number,"run":selected.len()+1,"started_at":run.created_at,"finished_at":run.finished_at,
+            "log_count":log_count,"ledger_count":ledger_count,"messages":messages,"events":events,"truncated":missing,"missing":gaps});
         turn["status"] = json!(match run.terminal_kind.as_deref() {
             Some(
                 s @ ("succeeded" | "failed" | "cancelled" | "interrupted" | "budget_exceeded"
@@ -336,24 +464,12 @@ pub fn preview(
         });
         selected.push(turn);
     }
-    let mut report = json!({"schema_version":2,"app_version":version,"os":std::env::consts::OS,"turns":selected});
-    loop {
-        let pretty = serde_json::to_string_pretty(&report)
-            .map_err(|_| CoreError::invalid("invalid report"))?;
-        if pretty.len() <= 256 * 1024 {
-            return Ok(pretty);
-        }
-        // Keep a terminal tail for every selected run even on very large tool loops.
-        let turns = report["turns"].as_array_mut().unwrap();
-        let turn = turns
-            .iter_mut()
-            .filter(|turn| turn["events"].as_array().unwrap().len() > 1)
-            .max_by_key(|turn| turn.to_string().len())
-            .ok_or_else(|| CoreError::invalid("report too large"))?;
-        let events = turn["events"].as_array_mut().unwrap();
-        events.drain(..events.len().div_ceil(4));
-        turn["truncated"] = json!(true);
+    let report = json!({"schema_version":3,"app_version":version,"os":std::env::consts::OS,"arch":std::env::consts::ARCH,"turns":selected});
+    let text = serde_json::to_string(&report).map_err(|_| CoreError::invalid("invalid report"))?;
+    if text.len() > MAX_REPORT {
+        return Err(CoreError::invalid("diagnostic_too_large"));
     }
+    Ok(text)
 }
 
 #[cfg(test)]
@@ -377,8 +493,11 @@ mod tests {
         let ui = Interaction {
             view: View::Chat,
             action: Action::Stop,
+            target: None,
+            frames: None,
+            skill: None,
         };
-        record_interaction(&logs, ui, &db, None).unwrap();
+        record_interaction(&logs, ui.clone(), &db, None).unwrap();
         record_interaction(&logs, ui, &db, Some("r")).unwrap();
         assert!(
             Interaction::deserialize(&json!({"view":"chat","action":"stop","text":"private"}))
@@ -407,8 +526,14 @@ mod tests {
             }}),
         );
         append("run_cancelled", json!({"edited_files":["private"]}));
-        let turn = timeline(&logs, "s", "r").unwrap();
-        let events = turn["events"].as_array().unwrap();
+        let report = preview(&db, &logs, "s", &["r".into()], "0.0.8", &[]).unwrap();
+        let turn = serde_json::from_str::<Value>(&report).unwrap()["turns"][0].clone();
+        let events: Vec<_> = turn["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["source"] == "runtime")
+            .collect();
         assert_eq!(events.len(), 3);
         assert_eq!(events[0]["action"], "stop");
         assert_eq!(events[1]["stage"], "before_headers");
@@ -437,8 +562,8 @@ mod tests {
         for i in 0..5 {
             let id = format!("r{i}");
             RunStore::new(&db).create(&id, "s", None, 1).unwrap();
-            for n in 0..122 {
-                let kind = if n == 121 {
+            for n in 0..270 {
+                let kind = if n == 269 {
                     "run_failed"
                 } else {
                     "responses_attempt_receipt"
@@ -453,19 +578,19 @@ mod tests {
             }
             ids.push(id);
         }
-        let report = preview(&db, &logs, "s", &ids, "0.0.8").unwrap();
-        assert!(report.len() <= 256 * 1024);
+        let report = preview(&db, &logs, "s", &ids, "0.0.8", &[]).unwrap();
+        assert!(report.len() > 256 * 1024);
         let data: Value = serde_json::from_str(&report).unwrap();
         assert_eq!(data["turns"].as_array().unwrap().len(), 5);
         let mut retained = 0;
         for turn in data["turns"].as_array().unwrap() {
             assert_eq!(turn["truncated"], true);
             let events = turn["events"].as_array().unwrap();
-            assert!(events.len() <= 120);
-            retained += events.len();
+            assert_eq!(turn["log_count"], 270);
+            retained += turn["log_count"].as_u64().unwrap();
             assert_eq!(events.last().unwrap()["event"], "run_failed");
         }
-        assert!(retained < 5 * 120);
+        assert_eq!(retained, 5 * 270);
     }
     #[test]
     fn report_excludes_content_other_sessions_and_unsigned_fields() {
@@ -491,19 +616,32 @@ mod tests {
                 .with_message("private message").with_data(json!({"prompt":"private", "receipt":{"attempt":3,"error_kind":"private path","authorization":"private"}}))).unwrap();
         }
         let ids = ["run-a".to_string()];
-        let report = preview(&db, &logs, "session-a", &ids, "0.0.8").unwrap();
+        let report = preview(&db, &logs, "session-a", &ids, "0.0.8", &[]).unwrap();
         for text in ["private", "session-a", "run-a", "prompt", "authorization"] {
             assert!(!report.contains(text));
         }
         let value: Value = serde_json::from_str(&report).unwrap();
-        let events = value["turns"][0]["events"].as_array().unwrap();
+        let events: Vec<_> = value["turns"][0]["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["source"] == "runtime")
+            .collect();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0]["retry"], 2);
         assert_eq!(events[0]["error"], "other");
-        assert!(preview(&db, &logs, "session-b", &ids, "1").is_err());
+        assert!(preview(&db, &logs, "session-b", &ids, "1", &[]).is_err());
         for n in [0, 2, 6] {
-            assert!(preview(&db, &logs, "session-a", &vec!["run-a".to_owned(); n], "1").is_err());
+            assert!(preview(
+                &db,
+                &logs,
+                "session-a",
+                &vec!["run-a".to_owned(); n],
+                "1",
+                &[]
+            )
+            .is_err());
         }
-        assert!(timeline(&logs, "session-a", "missing").is_err());
+        assert!(preview(&db, &logs, "session-a", &["missing".into()], "1", &[]).is_err());
     }
 }

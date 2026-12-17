@@ -5,6 +5,10 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Exchange {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wire: Option<deepagent_models::sdk::WireRequest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_code: Option<String>,
     pub http_status: Option<u16>,
     pub retry_after_ms: Option<u64>,
     pub duration_ms: u64,
@@ -82,7 +86,6 @@ pub enum ItemRole {
 fn items(all: &[ResponseInputItem]) -> Vec<Item> {
     use deepagent_core::response_item::ResponseItem::*;
     all.iter()
-        .skip(all.len().saturating_sub(8))
         .map(|item| match item {
             Message { role, content } | InputMessage { role, content, .. } => Item::Message {
                 role: match role.as_str() {
@@ -128,6 +131,13 @@ impl Exchange {
         let response = result.as_ref().ok();
         let output = response.map_or(&[][..], |r| r.output_items.as_slice());
         Self {
+            wire: sdk.wire.clone(),
+            provider_code: match result {
+                Err(CoreError::Provider {
+                    code: Some(code), ..
+                }) => Some(deepagent_models::sdk::diagnostic_identifier(code).to_owned()),
+                _ => None,
+            },
             http_status: sdk.http_status,
             retry_after_ms: sdk.retry_after_ms,
             duration_ms: elapsed.as_millis() as u64,
@@ -179,9 +189,9 @@ mod tests {
             arguments: "private".into(),
         });
         let shape = serde_json::to_value(items(&input)).unwrap();
-        assert_eq!(shape.as_array().unwrap().len(), 8);
+        assert_eq!(shape.as_array().unwrap().len(), 13);
         assert_eq!(shape[0]["role"], "other");
-        assert_eq!(shape[7]["argument_bytes"], 7);
+        assert_eq!(shape[12]["argument_bytes"], 7);
         assert!(!shape.to_string().contains("private"));
     }
 }

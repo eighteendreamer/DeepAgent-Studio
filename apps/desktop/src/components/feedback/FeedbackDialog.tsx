@@ -21,6 +21,7 @@ import styles from "./FeedbackScope.module.css";
 import { Button } from "../shadcn/button";
 import { Dialog, DialogContent, DialogTitle } from "../shadcn/dialog";
 import { ImagePreviewTrigger } from "../ImagePreviewTrigger";
+import { DiagnosticPreview } from "./DiagnosticPreview";
 import {
   emptyDraft,
   endpoint,
@@ -262,6 +263,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
   const [picker, setPicker] = useState(false);
   const [loading, setLoading] = useState(false);
   const [report, setReport] = useState<string | null>();
+  const [tooLarge, setTooLarge] = useState(false);
   const [approved, setApproved] = useState(false);
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -279,6 +281,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
     setApproved(false);
     setShow(false);
     setReport(undefined);
+    setTooLarge(false);
   };
   useEffect(() => {
     let active = true;
@@ -324,8 +327,11 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
       .then((value) => {
         if (active) setReport(value);
       })
-      .catch(() => {
-        if (active) setReport(null);
+      .catch((failure) => {
+        if (active) {
+          setTooLarge(String(failure).includes("diagnostic_too_large"));
+          setReport(null);
+        }
       });
     return () => {
       active = false;
@@ -557,14 +563,12 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
                           </button>
                         </div>
                         {show && (
-                          <pre className={`${styles.scroll} max-h-72 select-text overflow-auto whitespace-pre-wrap break-words rounded-lg bg-hover-bg p-2 text-xs`}>
-                            {report}
-                          </pre>
+                          <DiagnosticPreview report={report} />
                         )}
                       </>
                     ) : (
                       <span className="text-xs text-text-secondary">
-                        {t(report === null ? "feedback.errors.unavailable" : "feedback.loading")}
+                        {t(tooLarge ? "feedback.errors.reportSize" : report === null ? "feedback.errors.unavailable" : "feedback.loading")}
                       </span>
                     ))}
                 </div>

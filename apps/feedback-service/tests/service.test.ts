@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { once } from "node:events";
 import sharp from "sharp";
+import { unzipSync, strFromU8 } from "fflate";
 import { createFeedbackServer } from "../src/server.ts";
 
 const report = JSON.stringify(
@@ -170,4 +171,53 @@ test("origin and rate controls apply before delivery", async (t) => {
   assert.equal((await post(f, "https://example.org")).status, 403);
   for (let i = 0; i < 10; i++) assert.equal((await post(f)).status, 200);
   assert.equal((await post(f)).status, 429);
+});
+
+test("v3 archives every selected turn, rejects private fields and keeps legacy limits separate", async t=>{
+  const {post,calls}=await fixture(t);
+  const f=form();
+  const base={source:"runtime",ms:0,at_ms:100};
+  const turns=[2,4].map((number,i)=>({
+    run:i+1,number,log_count:140,ledger_count:0,started_at:100,finished_at:200,status:"succeeded",truncated:false,
+    messages:[{role:"user",bytes:24,attachments:[],parts:[{kind:"text",bytes:24}]}],
+    events:[
+      {...base,event:"ui_action",action:"send",view:"chat"},
+      {...base,event:"effective_profile",sandbox_mode:"workspace_write"},
+      {...base,event:"tool_started",tool:"skill",skill:"planning",call:1},
+      {...base,event:"tool_completed",tool:"skill",ok:true,call:1},
+      {...base,event:"tool_blocked",error:"tool_blocked",tool:"shell",needs_approval:false},
+      {...base,source:"action",event:"tool_action",tool:"shell",state:"denied",approval:7,call:2,risk:"high"},
+      {...base,source:"approval",event:"approval",state:"denied",approval:7,call:2,risk:"high",scope:"once"},
+      {...base,event:"responses_attempt_receipt",request:{protocol:"messages",input_count:17,input:Array(17).fill({kind:"message",role:"user",bytes:24}),stream:true,instructions_bytes:100,tool_count:1}},
+      ...Array.from({length:134},(_,j)=>({...base,event:"responses_stream_event",sequence_number:j})),
+    ],
+  }));
+  const snapshot=JSON.stringify({schema_version:3,app_version:"0.0.8",os:"windows",arch:"x86_64",turns});
+  f.set("snapshot",snapshot);
+  assert.equal((await post(f)).status,400);
+  f.set("consent","true");
+  for(const invalid of [snapshot.replace('"bytes":24','"text":"private"'),snapshot.replace('"planning"','"sk-private"'),snapshot.replace('"call":1','"call":1,"call":1')]){
+    f.set("snapshot",invalid);
+    assert.equal((await post(f)).status,400);
+  }
+  assert.equal(calls.auth,0);
+  f.set("snapshot",snapshot);
+  assert.equal((await post(f)).status,200);
+  assert.equal((await post(f)).status,200);
+  assert.equal(calls.uploads.length,1);
+  const file=calls.uploads[0].get("file") as File;
+  assert.equal(file.type,"application/zip");
+  assert.match(String(calls.uploads[0].get("file_name")),/\.zip$/);
+  const zip=unzipSync(new Uint8Array(await file.arrayBuffer()));
+  assert.deepEqual(Object.keys(zip).sort(),["environment.json","errors.jsonl","model-requests.jsonl","model-responses.jsonl","operations.jsonl","permissions.jsonl","runtime.jsonl","summary.json","tools.jsonl"]);
+  const rows=(key:string)=>strFromU8(zip[key+".jsonl"]).trim().split("\n").map(s=>JSON.parse(s));
+  assert.equal(rows("runtime").length,284);
+  const decisions=rows("permissions").filter(row=>row.number===2 && row.approval===7);
+  assert.deepEqual(decisions.map(r=>[r.event,r.call]),[["tool_action",2],["approval",2]]);
+  assert.deepEqual(rows("operations").map(r=>r.number),[2,4]);
+  assert.equal(rows("model-requests")[1].request.input.length,17);
+  assert.equal(rows("tools")[0].skill,"planning");
+  assert.equal(rows("tools")[1].ok,true);
+  assert.equal(rows("errors")[0].tool,"shell");
+  assert.equal(calls.records[0].诊断轮数,2);
 });

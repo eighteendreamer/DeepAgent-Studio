@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { cleanImage, Problem, type Feedback } from "./validation.ts";
 import type { feishu } from "./feishu.ts";
+import { diagnosticZip } from "./bundle.ts";
 
 // Single-process service, one writer per table. Only receipts and in-progress upload references persist.
 export function receiver(db: DatabaseSync, client: ReturnType<typeof feishu>) {
@@ -23,7 +24,9 @@ export function receiver(db: DatabaseSync, client: ReturnType<typeof feishu>) {
     if (!row)
       db.prepare("INSERT INTO receipts (id,digest,updated) VALUES (?,?,?)").run(id, digest, Date.now());
     const files = images.map((blob, i) => ({ blob, name: `${number}-${i + 1}.webp` }));
-    if (snapshot)
+    if (report?.schema_version===3)
+      files.push({blob:diagnosticZip(report),name:`${number}.zip`});
+    else if (snapshot)
       files.push({ blob: new Blob([snapshot], { type: "application/json" }), name: `${number}.json` });
     for (const { blob, name } of files.slice(tokens.length)) {
       tokens.push(await client.upload(blob, name));

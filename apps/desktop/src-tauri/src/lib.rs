@@ -982,9 +982,12 @@ async fn feedback_preview(
     let service = Arc::clone(&state.service);
     let logs = state.runtime_logs.clone();
     run_blocking(move || {
-        let db = service.lock().map_err(|e| e.to_string())?.shared_database();
+        let svc = service.lock().map_err(|e| e.to_string())?;
+        let conversation = svc.session_conversation(&session_id).map_err(|e| e.to_string())?;
+        let db = svc.shared_database();
+        drop(svc);
         deepagent_app_core::feedback::preview(
-            &db, &logs, &session_id, &run_ids, env!("CARGO_PKG_VERSION"),
+            &db, &logs, &session_id, &run_ids, env!("CARGO_PKG_VERSION"), &conversation,
         )
         .map_err(|e| e.to_string())
     })

@@ -135,6 +135,7 @@ enum RuntimeLogCommand {
     ForRun {
         session: String,
         run: String,
+        before: Option<i64>,
         limit: i64,
         reply: mpsc::Sender<Result<Vec<RuntimeLogEntry>>>,
     },
@@ -205,11 +206,12 @@ impl RuntimeLogStore {
         self.query_recent(Some(session_id), limit)
     }
 
-    /// Newest lifecycle events for one specific run. Skip deltas and text messages.
+    /// Keyset pages for a verified run. Pre-admission rows may precede session binding.
     pub fn diagnostic_events(
         &self,
         session: &str,
         run: &str,
+        before: Option<i64>,
         limit: usize,
     ) -> Result<Vec<RuntimeLogEntry>> {
         let (reply, result) = mpsc::channel();
@@ -217,6 +219,7 @@ impl RuntimeLogStore {
             .send(RuntimeLogCommand::ForRun {
                 session: session.to_owned(),
                 run: run.to_owned(),
+                before,
                 limit: limit.clamp(1, 256) as i64,
                 reply,
             })
@@ -268,31 +271,30 @@ fn runtime_log_writer(conn: Connection, receiver: mpsc::Receiver<RuntimeLogComma
             RuntimeLogCommand::ForRun {
                 session,
                 run,
+                before,
                 limit,
                 reply,
             } => {
-                let result = (|| {
-                    let mut stmt = conn.prepare(
+                let result =
+                    (|| {
+                        let mut stmt = conn.prepare(
                         "SELECT id, ts_ms, level, category, event, run_id, session_id, NULL,
-                         NULL, NULL, NULL, CASE
+                         correlation_id, source, NULL, CASE
                          WHEN event='responses_attempt_receipt' AND json_valid(data_json)
                          THEN json_remove(data_json, '$.receipt.cache_diagnostics')
-                         WHEN length(CAST(data_json AS BLOB)) <= 32768 THEN data_json
-                         ELSE '{\"omitted\":true}' END FROM runtime_logs
-                         WHERE session_id=?1 AND run_id=?2 AND ((source='deepagent-runtime'
-                         AND event IN ('run_started','responses_request_started','responses_attempt_receipt',
-                         'responses_completed','responses_failed','responses_incomplete','tool_started',
-                         'model_first_token','model_attempt_reset','responses_usage_received',
-                         'tool_completed','tool_blocked','run_completed','run_failed','run_cancelled'))
-                         OR (source='deepagent-desktop' AND event='ui_action'))
+                         ELSE data_json END FROM runtime_logs
+                         WHERE (session_id=?1 OR session_id IS NULL) AND run_id=?2 AND id<?4
                          ORDER BY id DESC LIMIT ?3"
                     ).map_err(map_sqlite)?;
-                    let rows = stmt
-                        .query_map(params![session, run, limit], row_to_entry)
-                        .map_err(map_sqlite)?;
-                    rows.collect::<std::result::Result<Vec<_>, _>>()
-                        .map_err(map_sqlite)
-                })();
+                        let rows = stmt
+                            .query_map(
+                                params![session, run, limit, before.unwrap_or(i64::MAX)],
+                                row_to_entry,
+                            )
+                            .map_err(map_sqlite)?;
+                        rows.collect::<std::result::Result<Vec<_>, _>>()
+                            .map_err(map_sqlite)
+                    })();
                 let _ = reply.send(result);
             }
             RuntimeLogCommand::Get { id, reply } => {

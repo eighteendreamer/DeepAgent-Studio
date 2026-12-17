@@ -2,17 +2,21 @@
 
 把本目录上传到服务器，使用 Node.js 24.12+ 或 Docker Compose 启动一个实例。桌面端只连接自己的 HTTPS 地址。飞书负责表格、附件和私聊工作流。发布包不含任何实际凭证。
 
-## 诊断附件 v2（本地设计）
+## 诊断附件 v3（本地设计）
 
-先升级反馈服务，再发布桌面端。接口仍是 `/api/v1/feedback`。新服务同时校验 `schema_version` 1 和 2。旧服务会对 v2 返回 `400 diagnostic`。无需更改飞书表结构。历史轮次只能导出当时已记录的数据，缺失的字段不能按零值解释。
+先升级反馈服务，再发布桌面端。接口仍是 `/api/v1/feedback`。新服务接受 `schema_version` 1、2 和 3。旧版附件仍为 JSON，v3 通过严格校验后由服务端使用 fflate 生成 ZIP，沿用原飞书附件列。旧服务会拒收 v3。Docker 升级在原项目目录保留原 `.env`、项目名与 `receipts` 卷，执行 `docker compose up -d --build`。Node 部署需重新执行 `npm ci --omit=dev --no-audit --no-fund`。生产包不包含本地联调脚本。
+
+先看 `summary.json` 中的轮次、模型、异常、缺失项、工具、Skill 和阶段耗时，再以 `run` 和 `index` 定位 `runtime.jsonl`。`number` 是界面轮次，`run` 是本包内的编号，`call` 在同一轮内关联工具和审批。`source` 区分本地运行日志、持久化事件、工具执行和审批记录，同一操作可能有多个来源，不能直接累加。原始事件序号保存在 `sequence`。时间线内 `at_ms` 为绝对时间，`ms` 为相对时间。
+
+`environment.json` 记录系统和运行配置，`operations.jsonl` 记录已关联操作，`model-requests.jsonl` 和 `model-responses.jsonl` 保留消息结构、请求参数、流事件及响应，`tools.jsonl` 包含工具、Skill、MCP 与结果结构，`permissions.jsonl` 列出权限、审批和沙箱记录，`errors.jsonl` 列出异常、分类原因及可用的前端堆栈行列号。某类事件未发生时对应 JSONL 可以为空。用户选中的技能和模型实际调用分别以 `select_skill` 和 `tool_started` 记录。
 
 桌面主窗口将页面切换、控件类别、发送、追问、停止和前端异常写入现有 `runtime_logs`。只有能关联到所选会话和轮次的操作才进入附件。独立页面操作留在本机。`ui_action` 表示界面观察到的操作，判断执行结果还要看后端事件。默认不上传，用户在问题反馈中确认范围并授权后，服务才接收与预览内容相同的 JSON。
 
 排查时按每轮的 `ms` 阅读时间线，用 `step` 和 `attempt` 区分工具循环与重试。先看 `run_*` 终态，再检查最近的 `responses_attempt_receipt`。
 
 - `stage` 区分尚未收到响应头、HTTP 错误、等待输出、流传输中和已组装响应。核对 `http_status`、`error`、首字节和首个可见片段耗时、最大流间隔和重试记录。`retryable` 是错误分类的属性，是否实际重试看下一次尝试。
-- `request` 和 `response` 来自运行时的逻辑请求和组装结果。协议与传输字节数来自 SDK。输入和输出各保留末尾最多 8 项的类型、角色和可用长度，完整数量见 `input_count` 和 `output_count`。`received=false` 表示没有组装出完整响应，可能已经收到部分字节。
-- 只导出白名单字段。对话正文、推理内容、参数值、原始报错、密钥、路径、会话及运行 ID 均不进入诊断附件。每轮最多保留最近 120 条事件，超过总大小上限时从较大的轮次删减早期事件，`truncated=true` 提示有省略。时间以该轮初始查询窗口的首条记录为基准。
+- `request` 和 `response` 来自逻辑请求和组装结果。`wire` 从 SDK 编码后的请求读取结构，保留消息项、工具名及可用参数。`received=false` 表示未组装出完整响应，可能已收到部分字节。旧轮次未采集的结构无法追补，检查 `missing` 和 `partial`。
+- 对话正文、图片、推理正文、工具原始参数和输出、原始异常文本、密钥、本机路径与原始会话 ID 不进入附件。模型、工具及技能标识可见，授权前应检查预览。V3 不再截取末尾 8 个输入输出项或 120 条事件。超出诊断大小限制时需缩小范围。
 
 ## 本地联调（无飞书凭证）
 
@@ -177,8 +181,8 @@ curl -sS https://fsnode.pantoria.cn/api/v1/feedback \
 
 ## 6. 运行边界与排错
 
-- `POST /api/v1/feedback` 仅收 multipart，字段为 UUID v4 的 `id`、`kind`（`bug`、`idea`、`other`）、`description`、可选 `email`、`consent`（`true` 或 `false`）、重复的 `screenshot` 和可选 `snapshot`。日志必须同时满足问题反馈、明确授权、严格的结构校验。预览文本经换行还原后按原文上传。诊断最多 5 轮、每轮最近 120 条相关事件，时间相对该轮所保留的首事件，截断标记为 `truncated`。用户选择的图片和描述需自行检查隐私。
-- 截图限 3 张 PNG、JPEG、WebP，每张 5 MiB 和 2400 万像素以内。服务端解码后重新编码为静态 WebP，移除原始名称和元数据。诊断 JSON 上限 256 KiB，整体请求上限 16 MiB。
+- `POST /api/v1/feedback` 仅收 multipart，字段为 UUID v4 的 `id`、`kind`（`bug`、`idea`、`other`）、`description`、可选 `email`、`consent`（`true` 或 `false`）、重复的 `screenshot` 和可选 `snapshot`。日志必须同时满足问题反馈、明确授权、严格的结构校验。诊断最多 5 轮。用户选择的图片和描述需自行检查隐私。
+- 截图限 3 张 PNG、JPEG、WebP，每张 5 MiB 和 2400 万像素以内。服务端解码后重新编码为静态 WebP，移除原始名称和元数据。V1、V2 诊断 JSON 上限 256 KiB，V3 上限 12 MiB，整体请求上限 16 MiB。
 - `data/feedback.db` 保存提交 ID、内容摘要、处理状态、时间和失败重试所需的临时附件标识。成功后清空素材标识，超过 7 天的记录按小时清理。服务不会自动清理飞书工单或未关联素材，请自行配置保留和删除流程。收到回执表示飞书已创建记录，私聊是否送达请查看工作流运行日志。
 - `auth` 检查服务端应用凭证和新版访问凭证接口连通性。`upload` 检查素材上传权限、表格标识与附件类型。`record` 检查表格授权、列名、字段类型与飞书错误码。`origin` 检查实际 WebView 来源。`busy` 等待限流窗口后重试。写入结果不明确时先查看表格，保留原内容重试。若工单已存在、通知没到，修复工作流即可。
 - 本地开发自测执行 `npm ci`、`npm run check`、`npm test`。自动测试注入模拟飞书传输，不读取你的凭证或写入真实表格。

@@ -28,7 +28,7 @@ test('desktop actions only record categorical context and remove global listener
   listeners.get('error')({message:'private error'});
   stop();
   assert.equal(listeners.size,0);
-  assert.deepEqual(logs[1],['record_ui_action',{interaction:{view:'plugin',action:'session'},runId:null}]);
+  assert.deepEqual(logs[1],['record_ui_action',{interaction:{view:'plugin',action:'session',target:'open_session'},runId:null}]);
   assert.doesNotMatch(JSON.stringify(logs),/private/);
 });
 new Function('exports','require',code)(lib,()=>({getInvoke:()=>async (name,params)=>calls.push({name,params})}));

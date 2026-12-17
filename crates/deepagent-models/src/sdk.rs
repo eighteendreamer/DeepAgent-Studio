@@ -1,7 +1,9 @@
 //! Typed SDK entry for P1. Protocol projections migrate here in P2-P4; no wire fallback.
+mod diagnostic;
 mod errors;
 mod http;
 mod management;
+pub use diagnostic::{identifier as diagnostic_identifier, WireRequest};
 
 use std::pin::Pin;
 use std::sync::{atomic::AtomicBool, Arc};
@@ -45,6 +47,8 @@ type EventStream = Pin<Box<dyn Stream<Item = Result<SdkEvent>> + Send>>;
 /// runtime adds prompt/context accounting before persisting its own receipt.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SdkAttemptReceipt {
+    #[serde(default)]
+    pub wire: Option<WireRequest>,
     #[serde(default)]
     pub protocol: Option<WireMode>,
     #[serde(default)]

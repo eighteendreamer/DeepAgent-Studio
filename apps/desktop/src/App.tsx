@@ -1887,8 +1887,15 @@ export function App() {
       // new id while the user is still on the frame that started the run
       // (`activePendingRunKeyRef` is cleared by navigation), so a late event can
       // never drag them into a different conversation.
+      let loggedSkills = false;
       const adoptSession = (sid: string) => {
         if (!sid) return;
+        if (!loggedSkills) {
+          loggedSkills = true;
+          for (const skill of normalizeSkillSelections(selectedSkills)) {
+            recordAction("chat", "select_skill", runId, { skill: skill.id });
+          }
+        }
         if (ownerTask && taskChats.current.get(ownerTask) === pendingKey) taskChats.current.set(ownerTask, sid);
         if (!continueId && runKey !== sid) selectEnvironment(sid, effectiveEnvMode, effectiveConnectionId);
         assignNewSessionSection(sid);

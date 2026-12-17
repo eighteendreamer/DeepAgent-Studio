@@ -1,5 +1,9 @@
 {
   "feedback": {
+    "eventCount": "{{n}} events",
+    "fileCount": "{{n}} attachments",
+    "rawReport": "View full redacted JSON",
+    "missingRecords": "Missing records",
     "title": "Send feedback",
     "turn": "Report this turn",
     "more": "More actions",
@@ -52,6 +56,7 @@
       "disabled": "Feedback is not configured in this build.",
       "image": "Use up to 3 valid PNG, JPEG or WebP files, each up to 5 MB and 24 megapixels.",
       "unavailable": "Diagnostics are unavailable. You can still send text and screenshots.",
+      "reportSize": "Diagnostic report is too large. Select fewer turns.",
       "network": "Cannot reach the feedback service. Check your connection and retry.",
       "timeout": "Request timed out. Retry without editing to avoid duplicates.",
       "receipt": "The service returned no valid feedback ID. Retry without editing.",

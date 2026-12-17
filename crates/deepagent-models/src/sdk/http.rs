@@ -30,6 +30,7 @@ pub(super) struct Attempt {
     pub transport_failed: bool,
     pub request_bytes: usize,
     pub protocol: Option<crate::WireMode>,
+    pub wire: Option<super::WireRequest>,
     pub response_bytes: usize,
     pub first_byte_ms: Option<u64>,
     pub stream_gap_max_ms: Option<u64>,
@@ -55,6 +56,7 @@ impl Default for Attempt {
             transport_failed: false,
             request_bytes: 0,
             protocol: None,
+            wire: None,
             response_bytes: 0,
             first_byte_ms: None,
             stream_gap_max_ms: None,
@@ -67,6 +69,7 @@ impl Default for Attempt {
 impl Attempt {
     pub(super) fn receipt(&self) -> super::SdkAttemptReceipt {
         super::SdkAttemptReceipt {
+            wire: self.wire.clone(),
             protocol: self.protocol,
             http_status: self.status,
             retry_after_ms: self.retry_after_ms,
@@ -275,6 +278,7 @@ impl SdkRuntime {
                             "request byte budget exceeded".into(),
                         ));
                     }
+                    capture_wire(&context, &request);
                     let response = match executor {
                         Some(executor) => {
                             let protected = Arc::new(Mutex::new(Some(request)));
@@ -343,6 +347,7 @@ impl HttpMiddleware for Guard {
                 ))
             });
         }
+        capture_wire(&self.context, request);
         Box::pin(async { Ok(()) })
     }
 
@@ -358,6 +363,13 @@ impl HttpMiddleware for Guard {
                 self.idle,
             ))
         })
+    }
+}
+
+fn capture_wire(context: &Context, request: &reqwest_sdk::Request) {
+    if context.lock().unwrap().protocol.is_some() {
+        let wire = super::WireRequest::inspect(request);
+        context.lock().unwrap().wire = wire;
     }
 }
 
