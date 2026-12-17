@@ -98,6 +98,8 @@ async function main() {
       await panel.waitFor();
       const anchor = await trigger.boundingBox();
       const box = await panel.boundingBox();
+      assert.ok(box.width <= 256, `${name} should stay compact`);
+      assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth), `${name} should fit without horizontal scrolling`);
       assert.equal((await thread.locator(".au-center").boundingBox()).width, chatWidth, "Opening a menu must not resize chat");
       assert.ok(Math.abs(box.x + box.width - anchor.x - anchor.width) < 3 && box.y >= anchor.y + anchor.height);
       assert.equal(await trigger.getAttribute("aria-expanded"), "true");

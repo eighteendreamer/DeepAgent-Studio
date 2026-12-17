@@ -38,7 +38,7 @@
   border:1px solid var(--theme-border);font-size:13px;
 }
 .au-panel {
-  width:min(320px,calc(100vw - 20px));padding:6px;z-index:90;outline:none;
+  width:min(256px,calc(100vw - 20px));padding:6px;z-index:90;outline:none;
   max-height:min(70vh,var(--radix-popover-content-available-height));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
   box-shadow:0 12px 40px #0002;transform-origin:var(--radix-popover-content-transform-origin);
 }
