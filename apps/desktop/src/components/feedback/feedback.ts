@@ -45,9 +45,12 @@ export function feedbackBody(id: string, draft: Draft, approved?: string) {
   return form;
 }
 
+const officialEndpoint = "https://fsnode.pantoria.cn/api/v1/feedback";
+
 export function endpoint(raw: string | undefined, dev: boolean) {
   // Explicitly empty overrides disable feedback. Development never defaults to production.
-  if (raw === undefined && !dev) raw = "https://fsnode.pantoria.cn/api/v1/feedback";
+  if (raw === undefined && !dev) raw = officialEndpoint;
+  if (dev && raw === officialEndpoint) return "/api/v1/feedback";
   if (!raw) return;
   try {
     const url = new URL(raw);
@@ -68,42 +71,64 @@ export function isSimulator(url?: string) {
 }
 
 export async function sendFeedback(url: string, form: FormData) {
-  if (isSimulator(url)) {
+  const simulator = isSimulator(url);
+  if (simulator) {
     const health = await fetch(url, {
       method: "OPTIONS",
       redirect: "error",
       credentials: "omit",
       signal: AbortSignal.timeout(3000),
-    });
-    if (!health.ok || health.headers.get("X-Feedback-Mode") !== "local-simulation") {
+    }).catch(() => null);
+    if (!health?.ok || health.headers.get("X-Feedback-Mode") !== "local-simulation") {
       return { error: "simulation" };
     }
   }
-  const response = await fetch(url, {
-    method: "POST",
-    body: form,
-    credentials: "omit",
-    redirect: "error",
-    referrerPolicy: "no-referrer",
-    signal: AbortSignal.timeout(90000),
-  });
-  if (isSimulator(url) && response.headers.get("X-Feedback-Mode") !== "local-simulation") {
-    return { error: "simulation" };
+  const signal = AbortSignal.timeout(90000);
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      body: form,
+      credentials: "omit",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      signal,
+    });
+    if (simulator && response.headers.get("X-Feedback-Mode") !== "local-simulation") {
+      return { error: "simulation" };
+    }
+    const result = await response.json().catch(() => null);
+    if (signal.aborted) return { error: "timeout" };
+    if (response.ok) {
+      if (typeof result?.feedbackId === "string" && /^FB-[A-F0-9]{16}$/.test(result.feedbackId)) {
+        return { id: result.feedbackId as string };
+      }
+      return { error: "receipt" };
+    }
+    if (response.status === 429) return { error: "busy" };
+    if (response.status === 413) return { error: "size" };
+    if (response.status === 403) return { error: "origin" };
+    if (response.status === 504 || response.status === 408) return { error: "timeout" };
+    const code: string = result?.error;
+    if (
+      [
+        "image",
+        "invalid",
+        "diagnostic",
+        "consent",
+        "auth",
+        "upload",
+        "record",
+        "conflict",
+        "origin",
+        "network",
+      ].includes(code)
+    ) {
+      return { error: code };
+    }
+    return { error: "service" };
+  } catch (error) {
+    if (signal.aborted || (error instanceof Error && error.name === "TimeoutError"))
+      return { error: "timeout" };
+    return { error: simulator ? "simulation" : "network" };
   }
-  const result = await response.json().catch(() => ({}));
-  if (response.ok && typeof result?.feedbackId === "string" && /^FB-[A-F0-9]{16}$/.test(result.feedbackId))
-    return { id: result.feedbackId as string };
-  const code: string = result?.error;
-  return {
-    error:
-      response.status === 429
-        ? "busy"
-        : response.status === 413
-          ? "size"
-          : ["image", "invalid", "diagnostic", "auth", "upload", "record", "conflict", "origin"].includes(
-                code,
-              )
-            ? code
-            : "network",
-  };
 }

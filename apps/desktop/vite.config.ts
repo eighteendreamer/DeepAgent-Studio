@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import { feedbackRelay } from "./scripts/feedback-relay";
 import { fileViewerRenderers } from "@file-viewer/vite-plugin";
 
 // fileViewerRenderers injects its renderer-registration script into every HTML
@@ -23,6 +24,7 @@ function stripFileViewerFromUtilityWindows(): Plugin {
 export default defineConfig(({ command }) => ({
   plugins: [
     react(),
+    feedbackRelay(),
     // dev 期 file-viewer 资产已由 package.json 的 predev（file-viewer-copy-assets）
     // 预先复制到 public/file-viewer，插件再复制一遍是重复写入约 2900 个文件，
     // 实测拖慢 dev server 启动约 20 秒。build 期没有 predev，仍交给插件复制。

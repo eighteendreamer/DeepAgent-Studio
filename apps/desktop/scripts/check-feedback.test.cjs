@@ -78,3 +78,65 @@ test('feedback categories keep equal columns and the selected border inside the 
   assert.match(group,/aria-pressed:border-/);
   assert.doesNotMatch(group,/\bring-1\b/);
 });
+
+test('an explicit live dev configuration uses the local feedback relay, production stays direct',()=>{
+  const live='https://fsnode.pantoria.cn/api/v1/feedback';
+  assert.equal(lib.endpoint(live,true),'/api/v1/feedback');
+  assert.equal(lib.endpoint(live,false),live);
+  assert.equal(lib.isSimulator(lib.endpoint(live,true)),false);
+  assert.equal(lib.endpoint(undefined,true),undefined);
+});
+
+test('feedback reports simulator unavailability, timeout, missing receipts and service errors separately',async t=>{
+  const local='http://127.0.0.1:18787/api/v1/feedback';
+  const live='/api/v1/feedback';
+  const body=lib.feedbackBody('id',{...lib.emptyDraft,text:'test'});
+  const mock=t.mock.method(globalThis,'fetch',async()=>{throw new TypeError('failed to fetch')});
+  assert.equal((await lib.sendFeedback(local,body)).error,'simulation');
+  assert.equal(mock.mock.calls.length,1);
+  assert.equal((await lib.sendFeedback(live,body)).error,'network');
+  mock.mock.mockImplementation(async()=>{throw new DOMException('timeout','TimeoutError')});
+  assert.equal((await lib.sendFeedback(live,body)).error,'timeout');
+  for(const [status,payload,expected] of [[403,'{}','origin'],[200,'<html>','receipt'],[502,'bad gateway','service'],[502,'{"error":"upload"}','upload'],[400,'{"error":"consent"}','consent']]){
+    mock.mock.mockImplementation(async()=>new Response(payload,{status}));
+    assert.equal((await lib.sendFeedback(live,body)).error,expected);
+  }
+});
+
+test('dev relay requires explicit opt-in and forwards only the multipart form to the fixed feedback API',async t=>{
+  const http=require('node:http');
+  const {once}=require('node:events');
+  const js=ts.transpileModule(fs.readFileSync(path.join(__dirname,'feedback-relay.ts'),'utf8'),{
+    compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
+  }).outputText;
+  const exports={};
+  new Function('exports','require',js)(exports,require);
+  const live='https://fsnode.pantoria.cn/api/v1/feedback';
+  let handler;
+  const enable=target=>exports.feedbackRelay().configureServer({
+    config:{env:{VITE_FEEDBACK_URL:target}},middlewares:{use:fn=>{handler=fn}},
+  });
+  enable(undefined);enable('http://127.0.0.1:18787/api/v1/feedback');assert.equal(handler,undefined);
+  enable(live);
+  const server=http.createServer((req,res)=>handler(req,res,()=>{res.writeHead(404);res.end()}));
+  server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+  const origin=`http://127.0.0.1:${server.address().port}`;
+  const send=globalThis.fetch;
+  const upstream=t.mock.method(globalThis,'fetch',async (url,options)=>{
+    assert.equal(url,live);
+    assert.deepEqual(Object.keys(options.headers).sort(),['content-length','content-type']);
+    const form=await new Request(url,options).formData();
+    assert.equal(form.get('description'),'联调测试');
+    assert.equal(form.getAll('screenshot').length,2);
+    return Response.json({feedbackId:'FB-1234567812345678'});
+  });
+  const body=new FormData();body.set('description','联调测试');
+  for(let i=0;i<2;i++)body.append('screenshot',new Blob(['img']),'demo.png');
+  const url=origin+'/api/v1/feedback';
+  assert.equal((await send(url,{method:'POST',headers:{origin:'https://example.org'},body})).status,403);
+  assert.equal((await send(url+'?test',{method:'POST',headers:{origin},body})).status,404);
+  assert.equal(upstream.mock.calls.length,0);
+  const result=await send(url,{method:'POST',headers:{origin},body});
+  assert.equal(result.status,200);assert.equal((await result.json()).feedbackId,'FB-1234567812345678');
+  assert.equal(upstream.mock.calls.length,1);
+});

@@ -143,7 +143,9 @@ curl -i -X OPTIONS https://fsnode.pantoria.cn/api/v1/feedback \
 
 本次更新后的正式版默认使用 `https://fsnode.pantoria.cn/api/v1/feedback`。旧客户端需重新构建并分发。若已有 `VITE_FEEDBACK_URL`，请确认构建环境和 `apps/desktop/.env.production.local` 没有旧域名或测试地址。显式设置为空会禁用发送。
 
-开发版默认不向生产服务发送。独立测试可在 `apps/desktop/.env.development.local` 设置 `VITE_FEEDBACK_URL=http://127.0.0.1:8787/api/v1/feedback`，重启 Vite，测试服务的 `ALLOWED_ORIGINS` 加入对应开发来源。飞书密钥只在反馈接收服务端配置。
+开发版默认不向生产服务发送。需要真实提交时，在 `apps/desktop/.env.development.local` 中将模拟地址替换为 `VITE_FEEDBACK_URL=https://fsnode.pantoria.cn/api/v1/feedback`，重启 Vite。开发窗口经本机同源接口转发到固定的正式服务，按钮显示「发送反馈」。无需把 localhost 加入正式服务的允许来源。正式安装包仍直接请求 HTTPS。
+
+独立测试可在 `apps/desktop/.env.development.local` 设置 `VITE_FEEDBACK_URL=http://127.0.0.1:8787/api/v1/feedback`，重启 Vite，测试服务的 `ALLOWED_ORIGINS` 加入对应开发来源。飞书密钥只在反馈接收服务端配置。
 
 ## 5. 上线验收
 

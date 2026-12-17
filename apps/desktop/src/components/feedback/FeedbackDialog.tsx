@@ -361,7 +361,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
         resetAuthorization();
       } else setError(result.error ?? "network");
     } catch {
-      setError("network");
+      setError("prepare");
     } finally {
       locked.current = false;
       setBusy(false);
