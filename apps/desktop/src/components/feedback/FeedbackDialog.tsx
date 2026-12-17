@@ -8,11 +8,16 @@ import {
   LoaderCircle,
   MessageCircle,
   MessageSquarePlus,
-  ShieldCheck,
+  Check,
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { SessionSummary } from "../../types";
+import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
+import { SortableDataTable, type DataColumn } from "../arc/sortable-data-table/sortable-data-table";
+import { Checkbox } from "../shadcn/checkbox";
+import tokens from "../shadcn/arc/control-tokens.module.css";
+import styles from "./FeedbackScope.module.css";
 import { Button } from "../shadcn/button";
 import { Dialog, DialogContent, DialogTitle } from "../shadcn/dialog";
 import { ImagePreviewTrigger } from "../ImagePreviewTrigger";
@@ -33,6 +38,7 @@ import {
 
 const destination = endpoint(import.meta.env.VITE_FEEDBACK_URL, import.meta.env.DEV);
 const simulation = isSimulator(destination);
+const maxTurns = 5;
 const kinds = [
   ["bug", Bug],
   ["idea", Lightbulb],
@@ -111,84 +117,126 @@ function ScopePicker({
       active = false;
     };
   }, [session]);
-  const selected = rows?.filter((row) => ids.includes(row.id)).reverse() ?? [];
+  const selected = rows?.filter((row) => ids.includes(row.id)).sort((a, b) => a.number - b.number) ?? [];
+  const titles = sessions.map((item) => item.title?.trim() || t("sidebar.newChat"));
+  const repeated = new Set<string>();
+  const seen = new Set<string>();
+  for (const title of titles) {
+    if (seen.has(title)) repeated.add(title);
+    seen.add(title);
+  }
+  const options = [
+    { id: "", title: t("feedback.none") },
+    ...sessions.map(({ id, updated_at }, index) => {
+      const title = titles[index];
+      if (!updated_at || !repeated.has(title)) return { id, title };
+      const date = new Date(updated_at < 1e11 ? updated_at * 1000 : updated_at);
+      return { id, title: `${title} · ${date.toLocaleString()}` };
+    }),
+  ];
+  if (session && !sessions.some((item) => item.id === session))
+    options.splice(1, 0, { id: session, title: t("feedback.current") });
+  const current = options.find((item) => item.id === session)?.title || t("sidebar.newChat");
+  const columns: DataColumn<LocalTurn>[] = [
+    {
+      key: "number",
+      label: t("feedback.roundColumn"),
+      width: 83,
+      render: (row) => <span className="tabular-nums">{t("feedback.round", { n: row.number })}</span>,
+    },
+    {
+      key: "label",
+      label: t("feedback.messageColumn"),
+      render: (row) => <span title={row.label}>{row.label || t("feedback.noTitle")}</span>,
+    },
+    {
+      key: "timestamp",
+      label: t("feedback.timeColumn"),
+      width: 155,
+      render: (row) => {
+        const ts = row.timestamp;
+        if (!ts) return "—";
+        const date = new Date(ts < 1e11 ? ts * 1000 : ts);
+        return (
+          <time title={date.toLocaleString()} className="tabular-nums text-text-secondary text-xs">
+            {date.toLocaleDateString(undefined, { year: "numeric", month: "2-digit", day: "2-digit" })}{" "}
+            {date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })}
+          </time>
+        );
+      },
+    },
+    {
+      key: "status",
+      label: t("feedback.statusColumn"),
+      width: 108,
+      render: (row) => {
+        const state = failed(row)
+          ? "failed"
+          : row.status === "succeeded"
+            ? "completed"
+            : row.status === "cancelled"
+              ? "cancelled"
+              : "unknown";
+        return (
+          <span className={styles.status} data-outcome={state}>
+            {t(`feedback.${state}`)}
+          </span>
+        );
+      },
+    },
+  ];
   return (
-    <div className="flex min-h-0 flex-col gap-3">
-      <p className="text-xs text-text-secondary">{t("feedback.scopeNote")}</p>
-      <select
-        className={input}
-        value={session}
-        aria-label={t("feedback.conversation")}
-        onChange={(e) => {
-          setIds([]);
-          setRows(undefined);
-          setSession(e.target.value);
-        }}
-      >
-        <option value="">{t("feedback.none")}</option>
-        {session && !sessions.some((s) => s.id === session) && (
-          <option value={session}>{t("feedback.current")}</option>
-        )}
-        {sessions.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.title || t("sidebar.newChat")}
-          </option>
+    <div className={`${tokens.tokens} flex min-h-0 flex-col gap-3`} data-feedback-picker>
+      <DropdownMenu
+        label={current}
+        ariaLabel={`${t("feedback.conversation")} · ${current}`}
+        className={styles.trigger}
+        popupClassName={`${tokens.tokens} ${styles.menu} custom-scrollbar`}
+        items={options.map(({ id, title }) => ({
+          id,
+          label: title || t("sidebar.newChat"),
+          icon: id === session ? <Check size={15} /> : <span />,
+          onSelect: () => {
+            if (id === session) return;
+            setIds([]);
+            setRows(undefined);
+            setSession(id);
+          },
+        }))}
+      />
+      {session &&
+        (rows?.length ? (
+          <SortableDataTable
+            key={session}
+            rows={rows}
+            columns={columns}
+            rowKey="id"
+            caption={t("feedback.choose")}
+            defaultSort={{ key: "number", direction: "desc" }}
+            selectedKeys={ids}
+            maxSelection={maxTurns}
+            onSelectionChange={setIds}
+            rowLabel={(row) => t("feedback.round", { n: row.number })}
+            selectAllLabel={t("feedback.all")}
+            clearLabel={t("feedback.deselect")}
+          />
+        ) : (
+          <p className="py-5 text-center text-sm text-text-secondary">
+            {t(rows === undefined ? "feedback.loading" : "feedback.noTurns")}
+          </p>
         ))}
-      </select>
-      {session && (
-        <div className="custom-scrollbar max-h-[44vh] space-y-1 overflow-auto">
-          {!rows?.length && (
-            <p className="py-5 text-center text-sm text-text-secondary">
-              {t(rows === undefined ? "feedback.loading" : "feedback.noTurns")}
-            </p>
-          )}
-          {rows?.map((row) => {
-            const checked = ids.includes(row.id);
-            const ts = row.timestamp;
-            const date = ts ? new Date(ts < 1e11 ? ts * 1000 : ts).toLocaleString() : "";
-            return (
-              <label
-                key={row.id}
-                className={`flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-sm ${checked ? "border-blue-400/60 bg-blue-500/10" : "border-transparent hover:bg-hover-bg"}`}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  disabled={!checked && ids.length >= 5}
-                  onChange={() => setIds(checked ? ids.filter((x) => x !== row.id) : [...ids, row.id])}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate">{row.label || t("feedback.noTitle")}</span>
-                  <span className="text-xs text-text-secondary">
-                    {t("feedback.round", { n: row.number })}　{date}
-                  </span>
-                </span>
-                <span className={`text-xs ${failed(row) ? "text-orange-500" : "text-text-secondary"}`}>
-                  {t(
-                    failed(row)
-                      ? "feedback.failed"
-                      : row.status === "succeeded"
-                        ? "feedback.completed"
-                        : row.status === "cancelled"
-                          ? "feedback.cancelled"
-                          : "feedback.unknown",
-                  )}
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      )}
       <div className="flex items-center justify-end gap-2">
-        <span className="mr-auto text-xs text-text-secondary">
-          {t("feedback.selected", { n: selected.length })}
-        </span>
+        {session && (
+          <span role="status" className="mr-auto text-xs text-text-secondary">
+            {t("feedback.selected", { n: selected.length })}
+          </span>
+        )}
         <Button variant="ghost" onClick={cancel}>
           {t("feedback.cancel")}
         </Button>
         <Button
           data-feedback-apply
-          disabled={!!session && (!selected.length || selected.length > 5)}
+          disabled={!!session && (!selected.length || selected.length > maxTurns)}
           onClick={() => apply({ session, turns: selected })}
         >
           {t("feedback.apply")}
@@ -330,7 +378,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
       <DialogContent
         closeOnEscape={!previewing}
         data-feedback-dialog
-        className="max-w-[510px] gap-3 rounded-2xl border border-border-theme bg-elevated-bg p-5 text-text-base shadow-2xl"
+        className={`${picker ? "max-w-[660px]" : "max-w-[510px]"} gap-3 rounded-2xl border border-border-theme bg-elevated-bg p-5 text-text-base shadow-2xl`}
         aria-label={t("feedback.title")}
       >
         <header className="flex items-center justify-between">
@@ -382,7 +430,6 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
             }}
           >
             <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
-              <p className="text-[13px] text-text-secondary">{t(simulation ? "feedback.local" : "feedback.about")}</p>
               <div className="flex gap-2">
                 {kinds.map(([kind, Icon]) => (
                   <Button
@@ -485,12 +532,11 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
                       <>
                         <div className="flex items-center justify-between gap-2 border-t border-border-theme pt-2">
                           <label className="flex cursor-pointer items-center gap-2">
-                            <input
+                            <Checkbox
                               data-feedback-consent
-                              type="checkbox"
                               checked={approved}
-                              onChange={(e) => {
-                                setApproved(e.target.checked);
+                              onCheckedChange={(checked) => {
+                                setApproved(checked === true);
                                 setError("");
                               }}
                             />
@@ -506,7 +552,6 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
                             {t(show ? "feedback.hide" : "feedback.inspect")}
                           </button>
                         </div>
-                        <p className="text-xs text-text-secondary">{t("feedback.includes")}</p>
                         {show && (
                           <pre className="custom-scrollbar max-h-44 select-text overflow-auto rounded-lg bg-hover-bg p-2 text-xs">
                             {report}
@@ -520,10 +565,6 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
                     ))}
                 </div>
               )}
-              <p className="flex gap-2 text-xs leading-5 text-text-secondary">
-                <ShieldCheck size={15} className="mt-0.5 shrink-0" />
-                {t("feedback.privacy")}
-              </p>
               {(error || !destination) && (
                 <p role="alert" className="text-xs text-orange-600 dark:text-orange-400">
                   {t(`feedback.errors.${error || "disabled"}`)}

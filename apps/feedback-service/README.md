@@ -12,7 +12,7 @@ docker compose -f compose.local.yaml ps
 curl -i http://127.0.0.1:18787/healthz
 ```
 
-检查响应中包含 `X-Feedback-Mode: local-simulation`。在桌面端仓库 `apps/desktop/.env.development.local` 中设置 `VITE_FEEDBACK_URL=http://127.0.0.1:18787/api/v1/feedback`。保留其他配置，重启开发模式。如果使用其他 Vite 端口，在 `tests/local.ts` 中同步测试来源。桌面端会显示「本地联调」和「模拟发送」。该选项仅用于本机开发，正式构建仍默认使用公网 HTTPS 地址。
+检查响应中包含 `X-Feedback-Mode: local-simulation`。在桌面端仓库 `apps/desktop/.env.development.local` 中设置 `VITE_FEEDBACK_URL=http://127.0.0.1:18787/api/v1/feedback`。保留其他配置，重启开发模式。如果使用其他 Vite 端口，在 `tests/local.ts` 中同步测试来源。桌面端按钮显示「模拟发送」，成功回执会标明未发送至飞书。该选项仅用于本机开发，正式构建仍默认使用公网 HTTPS 地址。
 
 可在本机 Node.js 环境执行以下测试。脚本固定只连接上述本机地址，使用虚构内容。`--restart` 会重启测试反馈容器，验证相同提交在重启前后只生成一条记录。其他人正在测试时可去掉该参数。日志只显示模拟编号、附件数量、诊断轮数与校验值。停止本地联调时使用下方最后一条命令，保留数据卷。若要恢复原开发行为，从开发配置中移除本次添加的变量并重启 Vite。
 

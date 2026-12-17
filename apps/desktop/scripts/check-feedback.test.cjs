@@ -61,3 +61,11 @@ test('the local simulator identifies itself before receiving any content and ret
   assert.equal((await lib.sendFeedback(url,form)).id,'FB-0123456789ABCDEF');
   assert.deepEqual(requests.at(-1),[url,'POST']);
 });
+
+test('feedback uses Arc UI controls without always-visible helper paragraphs',()=>{
+  const source=fs.readFileSync(path.join(__dirname,'../src/components/feedback/FeedbackDialog.tsx'),'utf8');
+  assert.doesNotMatch(source,/<select\b|<option\b|feedback\.(scopeNote|includes|local|about|privacy)"/);
+  assert.match(source,/<DropdownMenu\b/);
+  assert.match(source,/<SortableDataTable\b/);
+  assert.match(source,/<Checkbox\s+data-feedback-consent/);
+});

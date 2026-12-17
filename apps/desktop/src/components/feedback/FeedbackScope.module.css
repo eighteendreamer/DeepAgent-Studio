@@ -1,0 +1,45 @@
+.trigger.trigger {
+  width: 100%;
+  min-height: 38px;
+  justify-content: space-between;
+  background: var(--theme-bg);
+  padding: 0 12px;
+}
+.menu.menu {
+  z-index: 250;
+  width: var(--radix-dropdown-menu-trigger-width);
+  min-width: 0;
+  max-height: min(320px, 42vh, var(--radix-dropdown-menu-content-available-height));
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-radius: 12px;
+  box-shadow: 0 10px 35px rgb(0 0 0 / 18%);
+}
+.menu [role="menuitem"] {
+  gap: 6px;
+  min-height: 34px;
+  padding-inline: 9px;
+}
+.menu [role="menuitem"] > span:first-child {
+  flex: none;
+}
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--theme-text-secondary);
+  font-size: 12px;
+}
+.status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dot, currentColor);
+}
+.status[data-outcome="completed"] {
+  --dot: #22ae77;
+}
+.status[data-outcome="failed"] {
+  --dot: #ec883d;
+}

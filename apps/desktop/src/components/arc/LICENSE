@@ -9,6 +9,8 @@ Source: https://uiarc.dev/r/resizable-panels.json
         https://uiarc.dev/r/select.json
         https://uiarc.dev/r/input.json
         https://uiarc.dev/r/button.json
+        https://uiarc.dev/r/dropdown-menu.json
+        https://uiarc.dev/r/sortable-data-table.json
 
 Copyright (c) Arc UI
 
