@@ -3481,6 +3481,7 @@ export function App() {
               <div key="settings" data-surface="settings" hidden={view !== "settings"} className={view === "settings" ? "view-frame" : "hidden"}>
                 <SettingsView
                   activeCategoryId={activeSettingsCategory}
+                  onOpenResources={() => onSelectSettingsCategory("resources")}
                   projects={projects}
                   onAddProject={openProjectFolder}
                   visible={view === "settings"}

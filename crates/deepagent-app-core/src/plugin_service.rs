@@ -338,6 +338,7 @@ impl Default for PluginState {
 }
 
 pub struct PluginService {
+    workspace_runtime: std::sync::OnceLock<std::sync::Arc<crate::RuntimeService>>,
     access_changes: tokio::sync::watch::Sender<u64>,
     roots: PluginRoots,
     active_workspace_root: Mutex<Option<PathBuf>>,
@@ -464,6 +465,7 @@ impl PluginService {
         let plugin_data = state_root.join("plugins");
         let ledger = LedgerStore::at(state_root.clone(), state_root.join(LEDGER_FILE));
         let service = Self {
+            workspace_runtime: Default::default(),
             access_changes: tokio::sync::watch::channel(0).0,
             roots,
             active_workspace_root: Mutex::new(None),
@@ -1531,7 +1533,88 @@ impl PluginService {
         needs
     }
 
+    pub fn attach_workspace_runtime(&self, runtime: std::sync::Arc<crate::RuntimeService>) {
+        let _ = self.workspace_runtime.set(runtime);
+        self.invalidate_plugin_caches();
+    }
+
+    pub fn workspace_tools_changed(&self) {
+        self.invalidate_plugin_caches();
+    }
+
+    pub fn workspace_dependents(
+        &self,
+        servers: &[crate::McpServerDto],
+        scripts: &[(String, Vec<String>)],
+    ) -> Result<BTreeMap<String, Vec<String>>> {
+        let state = self.load_state()?;
+        let mut result = BTreeMap::<String, Vec<String>>::new();
+        for server in servers
+            .iter()
+            .filter(|s| s.enabled && s.transport == "stdio")
+        {
+            if let Some(kind @ ("node" | "python")) = server
+                .command
+                .as_deref()
+                .and_then(mcp_command_runtime_requirement)
+            {
+                result
+                    .entry(format!("{kind}_mcp"))
+                    .or_default()
+                    .push(server.name.clone());
+            }
+        }
+        for (id, paths) in scripts {
+            let mut needs = PluginRuntimeNeeds::default();
+            for path in paths {
+                needs.merge_script_path(Path::new(path));
+            }
+            for (kind, required) in [("node", needs.node), ("python", needs.python)] {
+                if required {
+                    result
+                        .entry(format!("{kind}_skills"))
+                        .or_default()
+                        .push(id.clone());
+                }
+            }
+        }
+        for plugin in self.load_plugins_in_scope() {
+            if !self.is_effectively_enabled(&plugin, &state) {
+                continue;
+            }
+            let needs = self.plugin_runtime_requirements(
+                &plugin,
+                plugin.resolved().map(|p| &p.manifest),
+                plugin.root.join("runtime.zip").is_file(),
+            );
+            for (kind, required) in [("node", needs.node), ("python", needs.python)] {
+                if required {
+                    result
+                        .entry(kind.into())
+                        .or_default()
+                        .push(plugin.id.clone());
+                }
+            }
+        }
+        Ok(result)
+    }
+
     fn runtime_requirements_available(&self, needs: &PluginRuntimeNeeds) -> bool {
+        if let Some(runtime) = self.workspace_runtime.get() {
+            let project = self
+                .active_workspace_root
+                .lock()
+                .ok()
+                .and_then(|p| p.clone());
+            let resolve = |program| runtime.resolve_command(program, project.as_deref()).ok();
+            return (!needs.node || resolve("node").is_some())
+                && ((!needs.python && needs.python_imports.is_empty())
+                    || resolve("python")
+                        .is_some_and(|path| missing_imports_for(needs, Some(path)).is_empty()))
+                && (!needs.java || resolve("java").is_some())
+                && (!needs.shell || probe_shell())
+                && missing_command_probes(needs).is_empty();
+        }
         (!needs.node || probe_runtime("node", &["--version"]))
             && (!needs.python || python_runtime_candidate().is_some())
             && missing_python_imports(needs).is_empty()
@@ -3999,7 +4082,11 @@ fn missing_python_imports(needs: &PluginRuntimeNeeds) -> Vec<String> {
     if needs.python_imports.is_empty() {
         return Vec::new();
     }
-    let Some(python) = python_runtime_candidate() else {
+    missing_imports_for(needs, python_runtime_candidate())
+}
+
+fn missing_imports_for(needs: &PluginRuntimeNeeds, python: Option<PathBuf>) -> Vec<String> {
+    let Some(python) = python else {
         return needs.python_imports.iter().cloned().collect();
     };
     needs
@@ -5104,6 +5191,16 @@ pub(crate) fn replace_plugin_dir(
     destination: &Path,
     install_root: &Path,
 ) -> Result<()> {
+    replace_managed_dir(stage, destination, install_root, || Ok(()))
+}
+
+/// Keep the previous directory until the active payload and its metadata are accepted.
+pub(crate) fn replace_managed_dir(
+    stage: &Path,
+    destination: &Path,
+    install_root: &Path,
+    accept: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     ensure_replace_dir_is_managed(stage, destination, install_root)?;
     if let Some(parent) = destination.parent() {
         std::fs::create_dir_all(parent).map_err(|e| {
@@ -5115,12 +5212,17 @@ pub(crate) fn replace_plugin_dir(
     }
 
     if !destination.exists() {
-        return std::fs::rename(stage, destination).map_err(|e| {
+        std::fs::rename(stage, destination).map_err(|e| {
             CoreError::Persistence(format!(
                 "activate plugin directory {} -> {}: {e}",
                 stage.display(),
                 destination.display()
             ))
+        })?;
+        return accept().inspect_err(|_| {
+            if let Err(error) = std::fs::rename(destination, stage) {
+                tracing::error!(%error, "could not withdraw rejected installation");
+            }
         });
     }
 
@@ -5137,6 +5239,18 @@ pub(crate) fn replace_plugin_dir(
 
     match std::fs::rename(stage, destination) {
         Ok(()) => {
+            if let Err(error) = accept() {
+                std::fs::rename(destination, stage)
+                    .and_then(|_| std::fs::rename(&backup, destination))
+                    .map_err(|restore| {
+                        CoreError::Persistence(format!(
+                            "activation failed ({error}), backup retained at {}: {restore}",
+                            backup.display()
+                        ))
+                    })?;
+                let _ = remove_dir_all_with_retry(&backup_root);
+                return Err(error);
+            }
             if let Err(error) = remove_dir_all_with_retry(&backup_root) {
                 tracing::warn!(
                     path = %backup_root.display(),

@@ -486,6 +486,9 @@ pub struct AppSettings {
     /// the field.
     #[serde(default = "default_skill_catalog_enabled")]
     pub skill_catalog_enabled: bool,
+    /// Allow managed Node.js and Python as fallbacks for local processes.
+    #[serde(default = "default_workspace_tools_enabled")]
+    pub workspace_tools_enabled: bool,
     /// Character budget for the rendered `<available-skills>` reminder
     /// block. The catalog renderer truncates non-builtin descriptions when
     /// the total exceeds this budget. Default `8000`. A value of `0` is
@@ -696,6 +699,10 @@ impl OutputStyle {
 }
 
 fn default_skill_catalog_enabled() -> bool {
+    true
+}
+
+fn default_workspace_tools_enabled() -> bool {
     true
 }
 
@@ -1256,6 +1263,18 @@ impl SettingsService {
             .load()?
             .map(|s| s.skill_catalog_enabled)
             .unwrap_or_else(default_skill_catalog_enabled))
+    }
+
+    pub fn workspace_tools_enabled(&self) -> Result<bool> {
+        Ok(self.load()?.unwrap_or_default().workspace_tools_enabled)
+    }
+
+    pub fn set_workspace_tools_enabled(&self, enabled: bool) -> Result<()> {
+        self.update_settings(|settings| {
+            settings.workspace_tools_enabled = enabled;
+            Ok(())
+        })?;
+        Ok(())
     }
 
     /// Persist the master switch for the skill-catalog reminder.
@@ -2172,6 +2191,18 @@ mod tests {
     }
 
     // ---- Skill marketplace settings (R10) ---------------------------------
+
+    #[test]
+    fn workspace_tools_default_on_and_preserve_other_settings() {
+        let (svc, _) = service();
+        assert!(svc.workspace_tools_enabled().unwrap());
+        svc.set_skill_catalog_enabled(false).unwrap();
+        svc.set_workspace_tools_enabled(false).unwrap();
+        assert!(!svc.workspace_tools_enabled().unwrap());
+        svc.set_workspace_tools_enabled(true).unwrap();
+        assert!(svc.workspace_tools_enabled().unwrap());
+        assert!(!svc.skill_catalog_enabled().unwrap());
+    }
 
     #[tokio::test]
     async fn skill_marketplace_settings_have_documented_defaults() {

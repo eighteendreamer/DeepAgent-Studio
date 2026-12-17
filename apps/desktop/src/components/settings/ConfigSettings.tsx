@@ -1,6 +1,6 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { ChevronDown, ExternalLink, GripVertical, Info } from "lucide-react";
-import { getVersion } from "@tauri-apps/api/app";
+import { WorkspaceToolsSettings } from "./WorkspaceToolsSettings";
 import { useContext, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -28,7 +28,6 @@ import {
   setSkillInstallAiReviewModel,
 } from "../../api";
 import type { WebSearchSettings, WebSearchEngineId } from "../../types";
-import packageJson from "../../../package.json";
 import { message } from "../message";
 import { Input } from "../shadcn/input";
 import { Label } from "../shadcn/label";
@@ -170,12 +169,10 @@ function SkillReviewModelMenu({ value, models, disabled, onChange }: {
   );
 }
 
-export function ConfigSettings() {
+export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => void } = {}) {
   const { t, i18n } = useTranslation();
-  const [dependencies, setDependencies] = useState(true);
   const [approvalStrategy, setApprovalStrategy] = useState("onDemand");
   const [sandboxSetting, setSandboxSetting] = useState<SandboxMode>("workspace_write");
-  const [appVersion, setAppVersion] = useState(packageJson.version);
   // Tool-search lazy loading (tool-search spec).
   const [toolSearchModeState, setToolSearchModeState] = useState<ToolSearchMode>("disabled");
   const [toolSearchThresholdState, setToolSearchThresholdState] = useState<number>(8000);
@@ -265,21 +262,6 @@ export function ConfigSettings() {
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    if (!("__TAURI_INTERNALS__" in window)) return;
-    let cancelled = false;
-    getVersion()
-      .then((version) => {
-        if (!cancelled) setAppVersion(version);
-      })
-      .catch((e) => console.error("get app version failed:", e));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const displayVersion = `v${appVersion.replace(/^v/i, "")}`;
 
   const approvalOptions = [
     { title: "untrusted", description: t("settings.config.untrustedDesc"), displayTitle: t("settings.config.untrusted") },
@@ -828,41 +810,7 @@ export function ConfigSettings() {
         </div>
       </div>
 
-      {/* Section: 工作空间依赖项 */}
-      <div className="mb-12 max-w-[700px]">
-        <h2 className="text-[15px] font-medium text-text-base mb-4">{t("settings.config.dependencies")}</h2>
-        <div className="border border-border-theme rounded-xl overflow-hidden shadow-[0_1px_2px_rgb(0,0,0,0.02)] bg-white">
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
-            <div className="text-[14px] font-medium text-text-base">{t("settings.config.currentVersion")}</div>
-            <div className="text-[13px] text-text-secondary font-mono">{displayVersion}</div>
-          </div>
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
-            <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.config.codexDependencies")}</div>
-              <div className="text-[12px] text-text-secondary">{t("settings.config.codexDependenciesDesc")}</div>
-            </div>
-            <ToggleSwitch checked={dependencies} onChange={() => setDependencies(!dependencies)} />
-          </div>
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
-            <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.config.diagnose")}</div>
-              <div className="text-[12px] text-text-secondary">{t("settings.config.diagnoseDesc")}</div>
-            </div>
-            <button className="flex items-center px-4 py-1.5 bg-black/5 hover:bg-black/5 rounded-md text-[12px] font-medium text-text-base transition-colors shadow-sm">
-              <FontAwesomeIcon icon={["fas", "magnifying-glass"]} className="mr-2 text-[11px] text-text-secondary" /> {t("settings.config.diagnoseBtn")}
-            </button>
-          </div>
-          <div className="flex items-center justify-between p-4">
-            <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.config.resetWorkspace")}</div>
-              <div className="text-[12px] text-text-secondary">{t("settings.config.resetDesc")}</div>
-            </div>
-            <button className="flex items-center px-4 py-1.5 bg-red-50/50 hover:bg-red-50 border border-red-200 rounded-md text-[12px] font-medium text-red-500 transition-colors shadow-sm">
-              <FontAwesomeIcon icon={["fas", "download"]} className="mr-2 text-[11px]" /> {t("settings.config.reinstall")}
-            </button>
-          </div>
-        </div>
-      </div>
+      <WorkspaceToolsSettings onOpenResources={onOpenResources} />
     </>
   );
 }

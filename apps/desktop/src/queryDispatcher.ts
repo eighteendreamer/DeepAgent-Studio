@@ -28,7 +28,7 @@ const VOLATILE_READS = new Set(["get_plan_review", "get_session_goal", "list_ses
 // Mutations fence before AND after execution; late reads cannot revive old data.
 // Terminal/event I/O does not invalidate unrelated settings on every keystroke.
 const MUTATION = /^(?:set_(?!window_)|save_|clear_|update_|remove_|delete_|create_|rename_|archive_|unarchive_|rewind_|fork_|add_project|install_|uninstall_|enable_|disable_|apply_|reset_|plugin_|reload_plugins$|runtime_(?:install|uninstall)|harness_(?:model|provider|models)_(?:save|delete|remove|set|connect|fetch|select)|ssh_(?:create|update|remove|connect|disconnect|import)|desktop_notification_save)/;
-const CATALOG_WRITE = /^(?:reload_skills|skill_market_install|commit_plugin_install|runtime_(?:migrate_resources|prepare_for_update)|kb_(?:save|delete|reload|accept_draft|discard_draft))$/;
+const CATALOG_WRITE = /^(?:reload_skills|skill_market_install|commit_plugin_install|workspace_tools_(?:set_enabled|repair|reinstall)|runtime_(?:migrate_resources|prepare_for_update)|kb_(?:save|delete|reload|accept_draft|discard_draft))$/;
 
 export function createQueryDispatcher(transport: Invoke, options: { cacheTtlMs?: number; now?: () => number } = {}) {
   const pending = new Map<string, Promise<unknown>>();

@@ -260,6 +260,25 @@ impl SkillsService {
             .collect()
     }
 
+    /// Script names from the current catalog, without opening skill bodies.
+    pub fn workspace_scripts(&self) -> Vec<(String, Vec<String>)> {
+        let registry = self.manager.registry();
+        registry
+            .catalog()
+            .into_iter()
+            .filter_map(|meta| {
+                let skill = registry.get(&meta.id)?;
+                let scripts: Vec<_> = skill
+                    .resources
+                    .iter()
+                    .filter(|item| item.kind == deepagent_skills::ResourceKind::Script)
+                    .map(|item| item.rel_path.clone())
+                    .collect();
+                (!scripts.is_empty()).then(|| (meta.id.clone(), scripts))
+            })
+            .collect()
+    }
+
     /// Install a skill from an already-downloaded/unpacked source directory.
     pub fn install_from_dir(&mut self, source: impl AsRef<std::path::Path>) -> Result<SkillDto> {
         let source = source.as_ref().to_path_buf();

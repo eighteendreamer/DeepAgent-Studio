@@ -336,6 +336,7 @@ fn parse_verify_mode(mode: &str) -> deepagent_ssh::RemoteVerifyMode {
 
 mod workspace_browser;
 mod composer_settings;
+mod workspace_tools;
 mod follow_ups;
 
 /// Revision signal for the durable `run_events` ledger.
@@ -7877,23 +7878,14 @@ async fn runtime_install(
         state.computer_control.stop_all().await.map_err(|e| e.to_string())?;
     }
     let runtime = state.runtime.clone();
-    let id_for_progress = id.clone();
-    let progress: std::sync::Arc<deepagent_app_core::runtime_service::ProgressFn> =
-        std::sync::Arc::new(move |downloaded: u64, total: Option<u64>| {
-            let _ = app.emit(
-                "runtime:progress",
-                RuntimeProgressDto {
-                    id: id_for_progress.clone(),
-                    downloaded,
-                    total,
-                    phase: "downloading".to_string(),
-                },
-            );
-        });
+    let progress = workspace_tools::progress(app, id.clone());
     let result = runtime
         .install(&id, progress)
         .await
         .map_err(|e| e.to_string());
+    if result.is_ok() && deepagent_app_core::runtime_service::workspace_tools::is_workspace_id(&id) {
+        workspace_tools::changed(&state);
+    }
     if id == deepagent_app_core::computer_control::resource::ID { let _ = state.computer_control.refresh().await; }
     result
 }
@@ -7909,7 +7901,11 @@ async fn runtime_uninstall(state: State<'_, AppState>, id: String) -> Result<boo
         state.computer_control.revoke().await.map_err(|e|e.to_string())?;
     }
     let runtime = state.runtime.clone(); let computer = state.computer_control.clone(); let is_computer = id == deepagent_app_core::computer_control::resource::ID;
+    let workspace = deepagent_app_core::runtime_service::workspace_tools::is_workspace_id(&id);
     let result = run_blocking(move || runtime.uninstall(&id).map_err(|e| e.to_string())).await;
+    if workspace && matches!(result, Ok(true)) {
+        workspace_tools::changed(&state);
+    }
     if is_computer { let _ = computer.refresh().await; }
     result
 }
@@ -8673,6 +8669,9 @@ pub fn run() {
                 )
                 .with_state_root(&paths.root),
             );
+            runtime.apply_workspace_tools_enabled(settings_arc.workspace_tools_enabled()
+                .map_err(|error| format!("read workspace tools preference: {error}"))?);
+            plugins.attach_workspace_runtime(runtime.clone());
             runtime
                 .sync_plugin_resources(&plugins)
                 .map_err(|error| format!("plugin runtime resources: {error}"))?;
@@ -8711,14 +8710,10 @@ pub fn run() {
             );
             app.state::<workspace_browser::WorkspaceBrowser>()
                 .initialize(plugins.clone(), app.handle().clone());
-            // Preserve process-wide runtime fallback for child launchers, but
-            // resolve it off the window/setup thread. Broker-aware launchers
-            // also receive explicit per-project environments.
+            // Warm probes only. A process-wide PATH would outlive a toggle or project switch.
             let warm_broker = runtime_broker.clone();
             rt.spawn_blocking(move || {
-                for (key, value) in warm_broker.build_process_environment(None) {
-                    std::env::set_var(key, value);
-                }
+                let _ = warm_broker.build_process_environment(None);
             });
             let terminal = Arc::new(TerminalService::new(
                 projects.clone(),
@@ -9659,6 +9654,11 @@ pub fn run() {
             audio_stop_recording,
             runtime_prepare_for_update,
             runtime_list,
+            workspace_tools::workspace_tools_status,
+            workspace_tools::workspace_tools_diagnose,
+            workspace_tools::workspace_tools_set_enabled,
+            workspace_tools::workspace_tools_repair,
+            workspace_tools::workspace_tools_reinstall,
             runtime_catalog,
             runtime_roots,
             runtime_migrate_resources,

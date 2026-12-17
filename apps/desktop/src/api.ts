@@ -3826,6 +3826,42 @@ export async function officeExportMinutesDocx(markdown: string): Promise<string>
 
 // ---- managed runtimes (office-agent) --------------------------------------
 
+export interface WorkspaceToolsReport {
+  enabled: boolean;
+  free_bytes: number | null;
+  writable: boolean | null;
+  companions: Record<string, string | null>;
+  dependents: Record<string, string[]> | null;
+  tools: {
+    id: string;
+    name: string;
+    capability: string;
+    target: string;
+    requirement: string;
+    size_bytes: number;
+    version: string | null;
+    source: "project" | "system" | "managed" | "missing";
+    managed: "installed" | "missing" | "unverified" | "damaged" | "unsupported";
+    path_conflict: boolean;
+    available: boolean;
+    busy: boolean;
+  }[];
+}
+
+export async function workspaceToolsReport(deep = false): Promise<WorkspaceToolsReport> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("desktop_required");
+  return invoke<WorkspaceToolsReport>(deep ? "workspace_tools_diagnose" : "workspace_tools_status");
+}
+
+export async function changeWorkspaceTools(change: { enabled: boolean } | { action: "repair" | "reinstall"; id: string }) {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("desktop_required");
+  if ("enabled" in change) await invoke<void>("workspace_tools_set_enabled", { enabled: change.enabled });
+  else await invoke<void>(`workspace_tools_${change.action}`, { id: change.id });
+  window.dispatchEvent(new CustomEvent(PLUGINS_CHANGED_EVENT));
+}
+
 /** List all known managed runtimes and their install status. */
 /** Metadata only. No installation status is known until runtimeList resolves. */
 export async function runtimeCatalog(): Promise<RuntimeStatus[]> {

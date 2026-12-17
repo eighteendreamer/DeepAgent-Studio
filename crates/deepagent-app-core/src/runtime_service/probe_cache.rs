@@ -94,6 +94,31 @@ pub(super) struct RuntimeProbeCache {
 }
 
 impl RuntimeProbeCache {
+    /// Reuse the staging probe only after the installed binary matches its digest.
+    pub(super) fn accept_install(&self, path: &Path, hash: &str, version: &str) -> bool {
+        let Some(identity) = ExecutableIdentity::capture(path) else {
+            return false;
+        };
+        if super::sha256_file(path).ok().as_deref() != Some(hash)
+            || ExecutableIdentity::capture(path).as_ref() != Some(&identity)
+        {
+            return false;
+        }
+        self.entries
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(
+                (identity.canonical_path.clone(), true),
+                ProbeRecord {
+                    schema_version: SCHEMA_VERSION,
+                    executable: identity,
+                    version: version.to_owned(),
+                    failed_at: None,
+                },
+            );
+        true
+    }
+
     pub(super) fn new(directory: PathBuf) -> Self {
         Self {
             directory,

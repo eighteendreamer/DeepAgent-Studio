@@ -41,6 +41,7 @@ mod msi;
 
 #[path = "runtime_service/probe_cache.rs"]
 mod probe_cache;
+pub mod workspace_tools;
 use probe_cache::RuntimeProbeCache;
 
 #[cfg(test)]
@@ -360,29 +361,25 @@ impl RuntimeBroker {
     }
 
     pub fn diagnostics(&self, project_root: Option<&Path>) -> Vec<RuntimeDiagnostic> {
-        [
-            RuntimeRequirement::prefer_local(RuntimeKind::Node, ">=20.19"),
-            RuntimeRequirement::prefer_local(RuntimeKind::Python, ">=3.11"),
-            RuntimeRequirement::prefer_local(RuntimeKind::Java, ">=17"),
-        ]
-        .into_iter()
-        .map(
-            |requirement| match self.resolve(&requirement, project_root, None) {
-                Ok(resolution) => RuntimeDiagnostic {
-                    kind: requirement.kind,
-                    requirement: requirement.version.unwrap_or_default(),
-                    resolution: Some(resolution),
-                    error: None,
+        workspace_tools::requirements()
+            .into_iter()
+            .map(
+                |requirement| match self.resolve(&requirement, project_root, None) {
+                    Ok(resolution) => RuntimeDiagnostic {
+                        kind: requirement.kind,
+                        requirement: requirement.version.unwrap_or_default(),
+                        resolution: Some(resolution),
+                        error: None,
+                    },
+                    Err(error) => RuntimeDiagnostic {
+                        kind: requirement.kind,
+                        requirement: requirement.version.unwrap_or_default(),
+                        resolution: None,
+                        error: Some(error.to_string()),
+                    },
                 },
-                Err(error) => RuntimeDiagnostic {
-                    kind: requirement.kind,
-                    requirement: requirement.version.unwrap_or_default(),
-                    resolution: None,
-                    error: Some(error.to_string()),
-                },
-            },
-        )
-        .collect()
+            )
+            .collect()
     }
 }
 
@@ -458,6 +455,8 @@ pub struct RuntimeService {
     /// Set by a host that keeps an install ledger (`with_state_root`).
     ledger: Option<LedgerStore>,
     probes: RuntimeProbeCache,
+    workspace_enabled: std::sync::atomic::AtomicBool,
+    workspace_change: Mutex<()>,
 }
 
 #[derive(Clone)]
@@ -636,6 +635,8 @@ impl RuntimeService {
             downloads: Mutex::new(HashMap::new()),
             ledger: None,
             probes,
+            workspace_enabled: std::sync::atomic::AtomicBool::new(true),
+            workspace_change: Mutex::new(()),
         }
     }
 
@@ -909,6 +910,14 @@ impl RuntimeService {
     /// Resolve a capability to its installed runtime dir (Tier R), or `None`
     /// when no providing runtime is installed (caller falls back to Tier C).
     pub fn resolve(&self, capability: &str) -> Option<PathBuf> {
+        if matches!(capability, "node" | "python") && !self.workspace_tools_enabled() {
+            let kind = RuntimeKind::from_capability(capability)?;
+            return self
+                .resolve_command(kind.command(), None)
+                .ok()?
+                .parent()
+                .map(Path::to_owned);
+        }
         self.registry
             .iter()
             .filter(|e| e.capability == capability)
@@ -925,8 +934,14 @@ impl RuntimeService {
         explicit: Option<&Path>,
     ) -> Result<RuntimeResolution> {
         let mut rejected = Vec::new();
+        let disabled = requirement.kind != RuntimeKind::Java && !self.workspace_tools_enabled();
+        if disabled && requirement.preference == RuntimePreference::ManagedOnly {
+            return Err(CoreError::Other(
+                "managed workspace tools are disabled".into(),
+            ));
+        }
         if requirement.preference != RuntimePreference::ManagedOnly {
-            if let Some(path) = explicit {
+            if let Some(path) = explicit.filter(|p| !disabled || !self.workspace_path(p)) {
                 if let Some(found) = self.probes.inspect_local(path, &requirement.version) {
                     return Ok(resolution(
                         found,
@@ -942,6 +957,9 @@ impl RuntimeService {
             }
             if let Some(root) = project_root {
                 for candidate in project_runtime_candidates(requirement.kind, root) {
+                    if disabled && self.workspace_path(&candidate) {
+                        continue;
+                    }
                     if let Some(found) = self.probes.inspect_local(&candidate, &requirement.version)
                     {
                         return Ok(resolution(
@@ -958,7 +976,9 @@ impl RuntimeService {
                 // A prior child/process environment may already contain our
                 // managed bin directory. It must not become a "local" runtime
                 // and hide a compatible user installation later on PATH.
-                if managed.iter().any(|candidate| same_path(candidate, &path)) {
+                if managed.iter().any(|candidate| same_path(candidate, &path))
+                    || (disabled && self.workspace_path(&path))
+                {
                     continue;
                 }
                 if let Some(found) = self.probes.inspect_local(&path, &requirement.version) {
@@ -976,7 +996,7 @@ impl RuntimeService {
             }
         }
 
-        if requirement.preference != RuntimePreference::LocalOnly {
+        if !disabled && requirement.preference != RuntimePreference::LocalOnly {
             for path in self.managed_runtime_candidates(requirement.kind) {
                 if let Some(found) = self.probes.inspect(&path, &requirement.version) {
                     return Ok(resolution(
@@ -1035,11 +1055,8 @@ impl RuntimeService {
         project_root: Option<&Path>,
     ) -> BTreeMap<String, String> {
         let mut env = BTreeMap::new();
-        let requirements = [
-            RuntimeRequirement::prefer_local(RuntimeKind::Node, ">=20.19"),
-            RuntimeRequirement::prefer_local(RuntimeKind::Python, ">=3.11"),
-            RuntimeRequirement::prefer_local(RuntimeKind::Java, ">=17"),
-        ];
+        let requirements = workspace_tools::requirements();
+        let disabled = !self.workspace_tools_enabled();
         let mut selected_bins: Vec<PathBuf> = Vec::new();
         let mut fallback_bins: Vec<PathBuf> = Vec::new();
         let mut sources = Vec::new();
@@ -1058,6 +1075,15 @@ impl RuntimeService {
                         selected_bins.push(parent.to_path_buf());
                     }
                 }
+            }
+            if disabled && requirement.kind != RuntimeKind::Java {
+                if !env.contains_key(requirement.kind.env_key())
+                    && std::env::var_os(requirement.kind.env_key())
+                        .is_some_and(|p| self.workspace_path(Path::new(&p)))
+                {
+                    env.insert(requirement.kind.env_key().to_string(), String::new());
+                }
+                continue;
             }
             for candidate in self.managed_runtime_candidates(requirement.kind) {
                 if self
@@ -1082,7 +1108,9 @@ impl RuntimeService {
                 let Some(parent) = candidate.parent() else {
                     continue;
                 };
-                if fallback_bins.iter().any(|path| same_path(path, parent)) {
+                if (disabled && self.workspace_path(&candidate))
+                    || fallback_bins.iter().any(|path| same_path(path, parent))
+                {
                     continue;
                 }
                 if self.probes.inspect_local(&candidate, &None).is_some() {
@@ -1106,6 +1134,9 @@ impl RuntimeService {
             .unwrap_or_default();
         // Move even existing entries: appending or leaving the selected SDK
         // behind an unusable version-manager shim makes the fallback ineffective.
+        if disabled {
+            paths.retain(|path| !self.workspace_path(path));
+        }
         for path in selected_bins.into_iter().rev() {
             paths.retain(|existing| !same_path(existing, &path));
             paths.insert(0, path);
@@ -1275,6 +1306,13 @@ impl RuntimeService {
     /// or delete the wrong directory. A failed delete is reported instead of
     /// swallowed, so a half-removed runtime does not read as success.
     pub fn uninstall(&self, id: &str) -> Result<bool> {
+        let downloads = self
+            .downloads
+            .lock()
+            .map_err(|_| CoreError::Other("runtime download registry poisoned".into()))?;
+        if downloads.contains_key(id) {
+            return Err(CoreError::Other(format!("runtime '{id}' is busy")));
+        }
         let Some(entry) = self.find_entry(id) else {
             return Ok(false);
         };
@@ -1473,6 +1511,23 @@ impl RuntimeService {
         }
 
         op.begin_installing()?;
+        if workspace_tools::is_workspace_id(id)
+            && matches!(artifact.archive, ArchiveKind::Zip | ArchiveKind::TarGz)
+        {
+            if artifact.sha256.is_none() {
+                return Err(CoreError::invalid(
+                    "workspace archive requires a pinned digest",
+                ));
+            }
+            return self.activate_workspace_archive(
+                entry,
+                artifact,
+                &tmp,
+                staging,
+                downloaded_url,
+                &actual,
+            );
+        }
         // Install.
         let dest_dir = self.active_root.join(&artifact.dest_subdir);
         let install_result = match artifact.archive {
@@ -4142,6 +4197,19 @@ fn main() {{
             env.get("DEEPAGENT_RUNTIME_SOURCE").map(String::as_str),
             Some("local")
         );
+        svc.apply_workspace_tools_enabled(false);
+        assert!(svc.resolve_runtime(&managed_only, None, None).is_err());
+        assert_eq!(
+            svc.resolve_runtime(&node_24_requirement, None, Some(&managed_node))
+                .is_ok(),
+            case == "path24"
+        );
+        let env = svc.build_process_environment(Some(&project));
+        assert_eq!(env["DEEPAGENT_NODE"], project_node_display);
+        assert!(!std::env::split_paths(&env["PATH"]).any(|p| same_path(&p, &managed_bin_dir)));
+        assert!(managed_node.is_file());
+        svc.apply_workspace_tools_enabled(true);
+        assert!(svc.resolve_runtime(&managed_only, None, None).is_ok());
     }
 
     #[test]

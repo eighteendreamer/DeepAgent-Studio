@@ -160,6 +160,7 @@ mod tests {
             tool_search_mode: crate::settings::SettingsService::DEFAULT_TOOL_SEARCH_MODE,
             tool_search_auto_threshold_chars: None,
             skill_catalog_enabled: true,
+            workspace_tools_enabled: true,
             skill_catalog_char_budget: 8000,
             skill_install_ai_review_enabled: true,
             skill_install_ai_review_model: None,
