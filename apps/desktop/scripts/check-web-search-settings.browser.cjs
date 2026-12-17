@@ -181,10 +181,15 @@ async function run() {
     const configure = async (id, name) => {
       const trigger = row(id).getByRole("button", {name:`配置 ${name}`,exact:true});
       await trigger.click();
-      await popup.getByText(name,{exact:true}).waitFor();
+      await popup.locator("input").waitFor();
       await equalRows();
       const anchor = await trigger.boundingBox();
       const box = await popup.boundingBox();
+      const field = await popup.locator("input").boundingBox();
+      const caption = await popup.locator("label").boundingBox();
+      assert.ok(caption.x + caption.width <= field.x && Math.abs(caption.y + caption.height/2 - field.y - field.height/2) < 2,
+        `${name} label and input should share one row`);
+      assert.ok(box.height <= 64, `${name} should be a compact single-line editor`);
       assert.ok(Math.min(Math.abs(box.y - anchor.y - anchor.height), Math.abs(anchor.y - box.y - box.height)) <= 10,
         `${name} panel must open next to its trigger`);
       assert.ok(box.x <= anchor.x + anchor.width && box.x + box.width >= anchor.x);
@@ -229,6 +234,7 @@ async function run() {
     await row("duckduckgo").getByRole("button", { name: "测试", exact: true }).click();
     await light("duckduckgo", "green");
     await configure("searxng","SearXNG");
+    await popup.screenshot({path:path.join(output,"searxng-panel.png")});
     await popup.getByLabel("SearXNG实例地址").fill("https://search.fixture.example"); await saved(4);
     await row("searxng").getByRole("button", {name:"测试",exact:true}).click();
     await light("searxng", "green");
@@ -250,7 +256,7 @@ async function run() {
     await page.setViewportSize({width:560,height:1000});
     await equalRows();
     await configure("anysearch","AnySearch");
-    await page.screenshot({path:path.join(output,"key-panel.png")});
+    await popup.screenshot({path:path.join(output,"key-panel.png")});
     await page.keyboard.press("Escape");
     await configure("searxng","SearXNG");
     assert.equal(await popup.getByLabel("SearXNG实例地址").inputValue(),"https://search.fixture.example");

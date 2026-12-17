@@ -572,32 +572,30 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
                             {configuring !== engine.id && <TooltipContent>{t("advancedConfig.configure", { engine: label })}</TooltipContent>}
                           </Tooltip>
                         </TooltipProvider>
-                        <PopoverContent align="end" className="w-[340px] max-w-[calc(100vw-2rem)] space-y-3 p-4">
-                          <div className="flex items-center justify-between">
-                            <PopoverTitle className="text-sm font-medium">{label}</PopoverTitle>
-                            {engine.id === "anysearch" && <Button variant="ghost" size="sm" aria-label={t("advancedConfig.visitAny")}
-                              className="h-7 gap-1 px-1 text-xs" onClick={() => void openExternalUrl("https://www.anysearch.com/").catch((error: unknown) => message.error(t("advancedConfig.openFailed", { error: String(error) })))}>
-                              {t("advancedConfig.visit")}<ExternalLink className="size-3" aria-hidden="true" />
-                            </Button>}
-                          </div>
-                          {engine.id === "searxng" ? <div className="space-y-2">
-                            <Label htmlFor="searxng-instance-url" className="text-xs text-text-secondary">{t("advancedConfig.url")}</Label>
+                        <PopoverContent align="end" className="flex w-[360px] max-w-[calc(100vw-2rem)] items-center gap-2 rounded-xl p-2.5 pl-3">
+                          <PopoverTitle className="sr-only">{label}</PopoverTitle>
+                          {engine.id === "searxng" ? <>
+                            <Label htmlFor="searxng-instance-url" className="shrink-0">{t("advancedConfig.url")}</Label>
                             <Input id="searxng-instance-url" type="url" aria-label={t("advancedConfig.engineUrl", { engine: label })}
-                              value={engine.base_url ?? ""} placeholder="https://search.example.com" className="h-9 min-w-0 rounded-lg font-mono text-xs"
+                              value={engine.base_url ?? ""} placeholder="https://search.example.com" className="h-9 min-w-0 flex-1 font-mono text-xs"
                               onChange={event => {
                                 const base_url = event.target.value.trim() || null;
                                 searchEditor.update(current => ({ ...current, engines: current.engines.map(item => item.id === engine.id ? { ...item, base_url } : item) }));
                               }}/>
-                          </div> : <div className="space-y-2">
-                            <Label htmlFor="anysearch-api-key" className="text-xs text-text-secondary">API Key</Label>
-                            <div className="flex items-center gap-2">
-                              <Input id="anysearch-api-key" type="password" autoComplete="off" spellCheck={false} aria-label="AnySearch API Key"
-                                value={anysearchKeyInput} placeholder={anysearchApiKeyConfigured ? t("advancedConfig.savedKey") : t("advancedConfig.inputKey")}
-                                onChange={event => setAnysearchKeyInput(event.target.value)} onBlur={() => void persistAnySearchApiKey(anysearchKeyInput)}
-                                className="h-9 min-w-0 flex-1 rounded-lg font-mono text-xs" />
-                              <Button variant="outline" size="sm" className="h-9 rounded-lg" onClick={clearAnySearchApiKeyLocal} disabled={!anysearchApiKeyConfigured}>{t("advancedConfig.clear")}</Button>
-                            </div>
-                          </div>}
+                          </> : <>
+                            <Label htmlFor="anysearch-api-key" className="shrink-0">API Key</Label>
+                            <Input id="anysearch-api-key" type="password" autoComplete="off" spellCheck={false} aria-label="AnySearch API Key"
+                              value={anysearchKeyInput} placeholder={anysearchApiKeyConfigured ? t("advancedConfig.savedKey") : t("advancedConfig.inputKey")}
+                              onChange={event => setAnysearchKeyInput(event.target.value)} onBlur={() => void persistAnySearchApiKey(anysearchKeyInput)}
+                              className="h-9 min-w-0 flex-1 font-mono text-xs" />
+                            <Button variant="outline" size="sm" className="h-9 px-2" onClick={clearAnySearchApiKeyLocal} disabled={!anysearchApiKeyConfigured}>{t("advancedConfig.clear")}</Button>
+                            <HoverInfo content={t("advancedConfig.visitAny")}>
+                              <Button variant="ghost" size="icon" aria-label={t("advancedConfig.visitAny")} className="size-7"
+                                onClick={() => void openExternalUrl("https://www.anysearch.com/").catch((error: unknown) => message.error(t("advancedConfig.openFailed", { error: String(error) })))}>
+                                <ExternalLink size={15} aria-hidden="true" />
+                              </Button>
+                            </HoverInfo>
+                          </>}
                         </PopoverContent>
                       </Popover>
                     )}
