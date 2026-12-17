@@ -62,9 +62,11 @@ test('only valid feedback IDs are copied and a clipboard failure preserves the r
   const api={};
   let denied=false;
   new Function('exports','require',code)(api,()=>({
-    writeClipboardText:async text=>{
+    getInvoke:()=>async (command,{id})=>{
+      assert.equal(command,'feedback_copy_receipt');
       if(denied)throw new Error('clipboard denied');
-      clipboard.push(text);
+      clipboard.push(id);
+      return true;
     },
   }));
   const id='FB-1234567890ABCDEF';
@@ -88,9 +90,32 @@ test('feedback chooses the latest failure, preserves explicit target, never subs
   assert.equal(lib.recommended([a]),a);
 });
 
+test('missing or rejected receipt IPC never asks for browser clipboard access',async t=>{
+  const id='FB-1234567890ABCDEF';
+  t.mock.method(globalThis,'fetch',async()=>Response.json({feedbackId:id}));
+  let writes=0;
+  for (const [invoke,expected] of [[null,false],[async()=>{throw Error('missing command')},false],[async()=>false,true]]) {
+    const api={};
+    new Function('exports','require',code)(api,()=>({
+      getInvoke:()=>invoke, writeClipboardText:async text=>{assert.equal(text,id);writes++},
+    }));
+    const result=await api.submitFeedback('/api/v1/feedback',new FormData());
+    assert.deepEqual(result,{id,copied:expected});
+    assert.equal(writes,Number(expected));
+  }
+  assert.equal(writes,1);
+});
+
+test('upload errors go to the shared toast without setting a form error',()=>{
+  const source=fs.readFileSync(path.join(__dirname,'../src/components/feedback/FeedbackDialog.tsx'),'utf8');
+  const finish=source.slice(source.indexOf('finish(result)'),source.indexOf('setTransfer(null)'));
+  assert.match(finish,/message\.error\(t\(`feedback\.errors\.\$\{result\.error/);
+  assert.doesNotMatch(finish,/setError\(/);
+});
+
 test('large approved logs round trip through gzip and only explicit format rejection allows a plain retry',async t=>{
   const api={};
-  new Function('exports','require',code)(api,()=>({writeClipboardText:async()=>{}}));
+  new Function('exports','require',code)(api,()=>({getInvoke:()=>async()=>true}));
   const log=JSON.stringify({turns:Array(2000).fill({event:"tool_started"})});
   const draft={...api.emptyDraft,text:'example'};
   const sent=[];

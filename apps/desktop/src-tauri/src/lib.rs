@@ -960,6 +960,36 @@ async fn record_ui_action(
     .await
 }
 
+fn allowed_feedback_receipt(label: &str, id: &str) -> bool {
+    (label == "main" || label.starts_with("session-"))
+        && id.strip_prefix("FB-").is_some_and(|digits| {
+            digits.len() == 16
+                && digits
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
+        })
+}
+
+#[tauri::command]
+fn feedback_copy_receipt(window: tauri::WebviewWindow, id: String) -> Result<bool, String> {
+    if !allowed_feedback_receipt(window.label(), &id) {
+        return Err("invalid feedback receipt or window".into());
+    }
+    #[cfg(windows)]
+    {
+        use windows::core::HSTRING;
+        use windows::ApplicationModel::DataTransfer::{Clipboard, DataPackage};
+
+        let content = DataPackage::new().map_err(|e| e.to_string())?;
+        content.SetText(&HSTRING::from(id)).map_err(|e| e.to_string())?;
+        Clipboard::SetContent(&content).map_err(|e| e.to_string())?;
+        Clipboard::Flush().map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+    #[cfg(not(windows))]
+    Ok(false)
+}
+
 #[tauri::command]
 async fn feedback_turns(
     state: State<'_, AppState>,
@@ -9227,6 +9257,7 @@ pub fn run() {
             session_detail,
             session_conversation,
             feedback_turns,
+            feedback_copy_receipt,
             record_ui_action,
             feedback_preview,
             runtime_logs_recent,
@@ -9670,6 +9701,17 @@ mod tests {
     use super::*;
     use std::fs;
     use std::io::Write;
+
+    #[test]
+    fn feedback_copy_receipt_limits_windows_and_text() {
+        let id = "FB-0123456789ABCDEF";
+        assert!(allowed_feedback_receipt("main", id));
+        assert!(allowed_feedback_receipt("session-123", id));
+        assert!(!allowed_feedback_receipt("splashscreen", id));
+        for invalid in ["", "FB-1234", "FB-0123456789ABCDEF\n", "FB-0123456789ABCDEg", "XX-0123456789ABCDEF"] {
+            assert!(!allowed_feedback_receipt("main", invalid));
+        }
+    }
 
     #[test]
     #[ignore = "requires TEST_VIDEO_SOURCE and TEST_FFMPEG pointing to real local media/tools"]

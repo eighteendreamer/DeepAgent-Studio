@@ -176,6 +176,14 @@ export async function submitFeedback(url: string, form: FormData) {
   }
   if (!result.id) return result;
   // A rejected clipboard write must never turn an accepted submission into a retry.
-  const copied = await writeClipboardText(result.id).then(() => true, () => false);
-  return { ...result, copied };
+  try {
+    const invoke = getInvoke();
+    if (!invoke) return { ...result, copied: false };
+    // Only platforms explicitly lacking native support use the WebView clipboard.
+    const native = await invoke<boolean>("feedback_copy_receipt", { id: result.id });
+    if (native === false) await writeClipboardText(result.id);
+    return { ...result, copied: true };
+  } catch {
+    return { ...result, copied: false };
+  }
 }

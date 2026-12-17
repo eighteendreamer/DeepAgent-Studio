@@ -386,9 +386,10 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
           if (result.copied) {
             close();
             message.success(t(simulation ? "feedback.simulated" : "feedback.delivered"));
-          }
-          else setReceipt(result.id);
-        } else setError(result.error ?? "network");
+          } else setReceipt(result.id);
+        } else {
+          message.error(t(`feedback.errors.${result.error ?? "network"}`));
+        }
         locked.current = false;
         setBackground(false);
         setTransfer(null);
