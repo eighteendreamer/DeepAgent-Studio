@@ -42,6 +42,8 @@ import type {
   KnowledgeDraft,
   KnowledgeEntry,
   KnowledgePage,
+  KnowledgeGraphPage,
+  KnowledgeGraphScope,
   KnowledgeHit,
   MarketSearchData,
   MarketSearchInput,
@@ -1319,6 +1321,12 @@ export async function kbSummaries(query: string, offset: number, graph: boolean,
   const entries = matches.slice(offset, graph ? undefined : offset + 30)
     .map(({ id, title, kind, tags, updated_at }) => ({ id, title, kind, tags, updated_at }));
   return { entries, total: matches.length, draft_count: 0 };
+}
+
+export async function kbGraphPage(query: string, scope: KnowledgeGraphScope, page: number) {
+  const invoke = getInvoke();
+  if (!invoke) return null;
+  return invoke<KnowledgeGraphPage>("kb_graph_page", { query, scope, page });
 }
 
 /** Search the knowledge base; returns scored hits (best first). */

@@ -1,6 +1,6 @@
-import type { KnowledgeSummary } from "../../types";
+import type { KnowledgeGraphPage, KnowledgeGraphScope, KnowledgeSummary } from "../../types";
 
-export type GraphScope = { type: "all" } | { type: "kind" | "tag"; value: string };
+export type GraphScope = KnowledgeGraphScope;
 export interface KnowledgeNode {
   id: string;
   type: "entry" | "tag" | "kind";
@@ -39,6 +39,18 @@ function add(map: Map<string, KnowledgeSummary[]>, key: string, entry: Knowledge
 }
 
 type KnowledgeIndex = ReturnType<typeof indexKnowledge>;
+
+export function projectGraphPage(result: KnowledgeGraphPage, scope: GraphScope) {
+  const index = indexKnowledge(result.entries);
+  if (scope.type === "all" && !result.entries.length) {
+    const nodes: KnowledgeNode[] = Object.entries(result.kinds).map(([kind, count]) =>
+      ({ id: `kind:${kind}`, type: "kind", value: kind, label: kind, kind, count }));
+    return { index, topology: { nodes, links: [], pageCount: 1, page: 0 } };
+  }
+  // Server pages are already sliced. Project only the current page's tags and links.
+  const topology = projectKnowledge(index, scope, 0);
+  return { index, topology: { ...topology, page: result.page, pageCount: result.page_count } };
+}
 
 export function projectKnowledge(index: KnowledgeIndex, scope: GraphScope, requestedPage: number): GraphPage {
   const { entries, tags, kinds, links } = index;

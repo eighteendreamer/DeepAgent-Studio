@@ -10,7 +10,7 @@ import { message } from "./message";
 import { GitHubStarBadge } from "./GitHubStarBadge";
 
 interface Props {
-  onToggleSidebar: () => void;
+  onToggleSidebar?: () => void;
   canGoBack: boolean;
   canGoForward: boolean;
   onBack: () => void;
@@ -84,7 +84,7 @@ export function CustomTitleBar({
   return (
     <header className="app-titlebar app-titlebar-spacer shrink-0">
       <div id={NAV_ROW_ID} className={cn("app-titlebar-navigation", className)}>
-        {navigation.map(item => <HoverInfo key={item.key} content={t(`settings.shortcuts.${item.key}`)}>
+        {navigation.map(item => item.onClick && <HoverInfo key={item.key} content={t(`settings.shortcuts.${item.key}`)}>
           <Button variant="ghost" size="icon" className={BUTTON_CLASS} onClick={item.onClick}
             data-sidebar-toggle={item.key === "toggleSidebar" ? "titlebar" : undefined}
             disabled={item.disabled} aria-label={t(`settings.shortcuts.${item.key}`)}>

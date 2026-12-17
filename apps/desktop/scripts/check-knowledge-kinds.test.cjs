@@ -99,8 +99,28 @@ function loadProjection() {
   return module.exports;
 }
 
-const { ALL_KNOWLEDGE, GRAPH_LIMITS, indexKnowledge, projectKnowledge } = loadProjection();
+const { ALL_KNOWLEDGE, GRAPH_LIMITS, indexKnowledge, projectKnowledge, projectGraphPage } = loadProjection();
 const note = (id, kind, tags) => ({ id, kind, title: id, tags });
+
+test("metadata-only graph overviews do not require an entry per item", () => {
+  const { index, topology } = projectGraphPage({
+    entries: [], kinds: { note: 9400, config: 600 }, has_tags: true,
+    scoped_total: 10000, page: 0, page_count: 1,
+  }, ALL_KNOWLEDGE);
+  assert.equal(index.byId.size, 0);
+  assert.deepEqual(topology.nodes.map(n => [n.id, n.count]), [["kind:note", 9400], ["kind:config", 600]]);
+  assert.equal(topology.links.length, 0);
+});
+
+test("a server-sliced last page keeps its global page number and cross-kind tag edges", () => {
+  const entries = [note("a", "note", ["shared"]), note("b", "config", ["shared", "shared"])];
+  const { topology, index } = projectGraphPage({
+    entries, kinds: { note: 100, config: 30 }, has_tags: true, scoped_total: 130, page: 2, page_count: 3,
+  }, { type: "tag", value: "shared" });
+  assert.deepEqual([topology.page, topology.pageCount], [2, 3]);
+  assert.deepEqual(topology.links.map(link => link.source), ["entry:a", "entry:b"]);
+  assert.equal(index.byId.get("b"), entries[1]);
+});
 
 test("small knowledge graphs show untagged entries and deduplicate shared links", () => {
   const index = indexKnowledge([note("one", "note", ["db", "db"]), note("two", "config", ["db"]), note("three", "memory", [])]);

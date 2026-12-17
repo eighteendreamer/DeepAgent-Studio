@@ -20,7 +20,7 @@ import {
   kbAutoCaptureEnabled,
 } from "../api";
 import { message } from "./message";
-import { deferredPage } from "./DeferredPage";
+import { KnowledgeGraph, preloadGraph } from "./KnowledgeGraph";
 import { LoadMore } from "./ui/ListBatch";
 import { Button } from "./shadcn/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./shadcn/dialog";
@@ -33,10 +33,6 @@ import "./KnowledgeView.css";
 import { ToggleSwitchRow } from "./ui/ToggleSwitch";
 import { SurfaceVisibility } from "./ui/SurfaceVisibility";
 import { Drawer, DrawerContent, useDrawerItem } from "./arc/drawer/drawer";
-
-const KnowledgeGraph = deferredPage<React.ComponentProps<typeof import("./KnowledgeGraph").KnowledgeGraph>>(
-  () => import("./KnowledgeGraph").then(module => ({ default: module.KnowledgeGraph })), "knowledgeView.graphView",
-);
 
 const KINDS = ["pitfall", "solution", "command", "config", "note", "memory"] as const;
 
@@ -92,6 +88,7 @@ export function KnowledgeView() {
   const [drafts, setDrafts] = useState<KnowledgeEntry[]>([]);
   const [autoCapture, setAutoCapture] = useState(true);
   const [mode, setMode] = useState<ViewMode>("list");
+  const [legend, setLegend] = useState<{ kinds: string[]; hasTags: boolean }>();
   const [showDrafts, setShowDrafts] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<KnowledgeEntry | null>(null);
@@ -118,7 +115,7 @@ export function KnowledgeView() {
     const request = ++listRequest.current;
     setLoading(true);
     try {
-      const result = await kbSummaries(search.trim(), offset, mode === "graph", reload);
+      const result = await kbSummaries(search.trim(), offset, false, reload);
       if (request !== listRequest.current) return;
       setEntries(previous => offset ? [...previous, ...result.entries] : result.entries);
       setTotal(result.total);
@@ -132,13 +129,20 @@ export function KnowledgeView() {
 
   useEffect(() => {
     setEntries([]);
+    setLegend(undefined);
     setLoading(true);
     const timer = window.setTimeout(() => {
       void loadPage(0, rescan);
       setRescan(false);
     }, search.trim() ? 180 : 0);
     return () => { window.clearTimeout(timer); listRequest.current++; detailRequest.current++; };
-  }, [mode, search, revision]);
+  }, [search, revision]);
+
+  useEffect(() => {
+    if (!visible || !entries.length) return;
+    const id = window.setTimeout(preloadGraph, 0);
+    return () => window.clearTimeout(id);
+  }, [visible, entries.length]);
 
   useEffect(() => {
     if (!showDrafts || !visible) return;
@@ -160,10 +164,9 @@ export function KnowledgeView() {
 
   // Distinct kinds present, for the graph legend.
   const presentKinds = useMemo(() => {
-    const set = new Set<string>();
-    entries.forEach((e) => set.add(e.kind));
+    const set = new Set(legend?.kinds ?? entries.map(e => e.kind));
     return KINDS.filter((k) => set.has(k));
-  }, [entries]);
+  }, [entries, legend]);
 
   const panelOpen = !!selected || editing;
   const selectedId = selected?.id;
@@ -359,8 +362,11 @@ export function KnowledgeView() {
               const label = t(`knowledgeView.${view}View`);
               return <Button key={view} variant="ghost" size="sm" aria-label={label} aria-pressed={mode === view}
                 disabled={editing}
+                onPointerEnter={view === "graph" ? preloadGraph : undefined}
+                onFocus={view === "graph" ? preloadGraph : undefined}
                 onClick={() => {
                   if (mode === view) return;
+                  detailRequest.current++;
                   setMode(view);
                   setSelected(null);
                 }}
@@ -423,21 +429,22 @@ export function KnowledgeView() {
                 {t(search.trim() ? "knowledgeView.clearSearch" : "knowledgeView.new")}
               </Button>
             </div>
-          ) : mode === "graph" ? (
-            <div className="flex h-full min-h-0 flex-col">
+          ) : <>
+            <div className={mode === "graph" ? "flex h-full min-h-0 flex-col" : "hidden"}>
               <div className="min-h-0 flex-1">
-                <KnowledgeGraph entries={entries} selectedId={selectedId ?? null} onSelect={editing ? undefined : selectEntry} onShowList={() => setMode("list")} />
+                <KnowledgeGraph entries={entries} total={total} query={search.trim()} active={mode === "graph"}
+                  onLegend={setLegend} selectedId={selectedId ?? null} onSelect={editing ? undefined : selectEntry} onShowList={() => setMode("list")} />
               </div>
               <ul data-app-surface="caption" aria-label={t("knowledgeView.graphLegend")} className="flex shrink-0 flex-wrap gap-x-3 gap-y-1.5 px-4 py-2 text-xs text-text-secondary">
                 {presentKinds.map(kind => <li key={kind} className="flex items-center gap-1.5 whitespace-nowrap">
                   <span className={`size-2 rounded-full ${KIND_DOT[kind]}`} aria-hidden="true" />{t(`knowledgeView.kind.${kind}`)}
                 </li>)}
-                {entries.some(entry => entry.tags.length > 0) && <li className="flex items-center gap-1.5 whitespace-nowrap">
+                {(legend?.hasTags ?? entries.some(entry => entry.tags.length > 0)) && <li className="flex items-center gap-1.5 whitespace-nowrap">
                   <span className="size-2 rounded-full border border-slate-400" aria-hidden="true" />{t("knowledgeView.tagNode")}
                 </li>}
               </ul>
             </div>
-          ) : (
+          {mode === "list" && (
             <div className="h-full overflow-y-auto p-3">
               <div data-app-surface="copy" className="knowledge-list mx-auto max-w-5xl">
                 {entries.map(entry => {
@@ -458,7 +465,7 @@ export function KnowledgeView() {
                 {entries.length < total && <LoadMore disabled={loading} onClick={() => void loadPage(entries.length)} />}
               </div>
             </div>
-          )}
+          )}</>}
         </div>
         {detail && <DrawerContent container={drawerContainer} className="knowledge-detail"
           title={detailEditing ? t(detailEntry ? "knowledgeView.editTitle" : "knowledgeView.newTitle") : detailEntry?.title ?? ""}

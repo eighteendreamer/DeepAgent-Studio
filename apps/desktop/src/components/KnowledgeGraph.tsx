@@ -1,13 +1,24 @@
-import { Component, lazy, Suspense, useContext, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
+import { Component, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { KnowledgeSummary } from "../types";
+import { kbGraphPage, kbSummaries } from "../api";
+import { deferredPage } from "./DeferredPage";
 import { Button } from "./shadcn/button";
 import { SurfaceVisibility } from "./ui/SurfaceVisibility";
-import { ALL_KNOWLEDGE, indexKnowledge, projectKnowledge, type GraphScope, type KnowledgeNode } from "./knowledge-graph/knowledgeGraphData";
+import { ALL_KNOWLEDGE, GRAPH_LIMITS, indexKnowledge, projectGraphPage, projectKnowledge, type GraphScope, type KnowledgeNode } from "./knowledge-graph/knowledgeGraphData";
+import { useGraphLayout } from "./knowledge-graph/useGraphLayout";
 import type { SceneProps } from "./knowledge-graph/KnowledgeGraphScene";
 
-const Scene = lazy<ComponentType<SceneProps>>(() => import("./knowledge-graph/KnowledgeGraphScene"));
+const Scene = deferredPage<SceneProps>(() => import("./knowledge-graph/KnowledgeGraphScene"), "knowledgeView.graphView", () => <GraphLoading />);
+export function preloadGraph() {
+  void Scene.preload().catch(() => {});
+}
+
+function GraphLoading() {
+  const { t } = useTranslation();
+  return <div className="grid h-full place-items-center text-sm text-text-secondary" role="status">{t("knowledgeView.loadingGraph")}</div>;
+}
 
 const KIND_COLOR: Record<string, string> = {
   pitfall: "#dc2626",
@@ -35,27 +46,61 @@ class GraphBoundary extends Component<{ onShowList: () => void; children: ReactN
 
 interface Props {
   entries: KnowledgeSummary[];
+  total: number;
+  query: string;
+  active: boolean;
+  onLegend: (legend: { kinds: string[]; hasTags: boolean }) => void;
   selectedId: string | null;
   onSelect?: (entry: KnowledgeSummary) => void;
   onShowList: () => void;
 }
 
-export function KnowledgeGraph({ entries, selectedId, onSelect, onShowList }: Props) {
+export function KnowledgeGraph({ entries, total, query, active, onLegend, selectedId, onSelect, onShowList }: Props) {
   const { t } = useTranslation();
-  const visible = useContext(SurfaceVisibility);
+  const surfaceVisible = useContext(SurfaceVisibility);
+  const visible = active && surfaceVisible;
   const [scopes, setScopes] = useState<GraphScope[]>([]);
   const [page, setPage] = useState(0);
-  const index = useMemo(() => indexKnowledge(entries), [entries]);
-  const requested = scopes[scopes.length - 1] ?? ALL_KNOWLEDGE;
-  const scope = requested.type === "kind" && !index.kinds.has(requested.value) || requested.type === "tag" && !index.tags.has(requested.value)
-    ? ALL_KNOWLEDGE : requested;
-  const topology = useMemo(() => projectKnowledge(index, scope, page), [index, scope, page]);
+  const scope = scopes[scopes.length - 1] ?? ALL_KNOWLEDGE;
+  const local = useMemo(() => entries.length === total && total <= GRAPH_LIMITS.entries
+    ? indexKnowledge(entries) : null, [entries, total]);
+  const request = useMemo(() => ({ query, scope, page }), [query, scope, page]);
+  const [remote, setRemote] = useState<{ request: typeof request; result?: ReturnType<typeof projectGraphPage> }>();
+  useEffect(() => {
+    if (local || !visible || remote?.request === request) return;
+    let current = true;
+    async function fetchPage() {
+      const response = await kbGraphPage(query, scope, page);
+      if (!current) return;
+      if (response) {
+        onLegend({ kinds: Object.keys(response.kinds), hasTags: response.has_tags });
+        setRemote({ request, result: projectGraphPage(response, scope) });
+      } else {
+        // Browser fixtures have no Tauri graph endpoint.
+        const all = await kbSummaries(query, 0, true);
+        if (!current) return;
+        const index = indexKnowledge(all.entries);
+        onLegend({ kinds: [...index.kinds.keys()], hasTags: !!index.tags.size });
+        setRemote({ request, result: { index, topology: projectKnowledge(index, scope, page) } });
+      }
+    }
+    void fetchPage().catch(error => {
+      if (!current) return;
+      console.error("Knowledge graph page failed", error);
+      setRemote({ request });
+    });
+    return () => { current = false; };
+  }, [local, visible, request, remote, query, scope, page, onLegend]);
+  const index = local ?? remote?.result?.index;
+  const topology = useMemo(() => local ? projectKnowledge(local, scope, page)
+    : remote?.request === request ? remote.result?.topology : undefined, [local, scope, page, remote, request]);
+  const layout = useGraphLayout(topology, surfaceVisible && (visible || !!local));
   const [mounted, setMounted] = useState(visible);
   useEffect(() => { if (visible) setMounted(true); }, [visible]);
 
   function activate(node: KnowledgeNode) {
     if (node.type === "entry") {
-      const entry = index.byId.get(node.value);
+      const entry = index?.byId.get(node.value);
       if (entry) onSelect?.(entry);
     } else if (scope.type !== node.type || scope.value !== node.value) {
       const next: GraphScope = { type: node.type, value: node.value };
@@ -67,18 +112,20 @@ export function KnowledgeGraph({ entries, selectedId, onSelect, onShowList }: Pr
   const scopeLabel = scope.type === "tag" ? `#${scope.value}` : scope.type === "kind" ? t(`knowledgeView.kind.${scope.value}`, scope.value) : "";
   return (
     <div className="relative h-full w-full overflow-hidden" aria-label={t("knowledgeView.graphView")}>
-      {mounted && (
-        <GraphBoundary onShowList={onShowList}><Suspense fallback={<div className="grid h-full place-items-center text-sm text-text-secondary" role="status">{t("knowledgeView.loadingGraph")}</div>}>
-          <Scene topology={topology} visible={visible} selectedId={selectedId} onActivate={activate} fallback={<KnowledgeGraphFallback onShowList={onShowList} />} kindColors={KIND_COLOR} />
-        </Suspense></GraphBoundary>
-      )}
+      {(!local && remote?.request === request && !remote.result) || layout.failed || topology?.nodes.length === 0
+        ? <KnowledgeGraphFallback onShowList={onShowList} />
+        : (mounted || visible) && (
+          <GraphBoundary onShowList={onShowList}>
+            <Scene data={layout.data} pending={layout.pending} visible={visible} selectedId={selectedId} onActivate={activate} fallback={<KnowledgeGraphFallback onShowList={onShowList} />} kindColors={KIND_COLOR} />
+          </GraphBoundary>
+        )}
       {scope.type !== "all" && (
         <div className="absolute left-3 top-12 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-0.5 rounded-lg border border-border-theme bg-elevated-bg p-0.5 sm:top-3">
           <Button variant="ghost" size="icon" className="size-7" aria-label={t("knowledgeView.graphBack")} onClick={() => { setScopes(items => items.slice(0, -1)); setPage(0); }}>
             <ChevronLeft size={14} aria-hidden="true" />
           </Button>
           <span className="max-w-[9rem] truncate px-1 text-xs">{scopeLabel}</span>
-          {topology.pageCount > 1 && <>
+          {topology && topology.pageCount > 1 && <>
             <Button variant="ghost" size="icon" className="size-7" aria-label={t("knowledgeView.graphPreviousPage")} disabled={!topology.page} onClick={() => setPage(topology.page - 1)}><ChevronLeft size={14} aria-hidden="true" /></Button>
             <span className="text-xs tabular-nums" aria-live="polite">{topology.page + 1}/{topology.pageCount}</span>
             <Button variant="ghost" size="icon" className="size-7" aria-label={t("knowledgeView.graphNextPage")} disabled={topology.page + 1 >= topology.pageCount} onClick={() => setPage(topology.page + 1)}><ChevronRight size={14} aria-hidden="true" /></Button>

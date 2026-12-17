@@ -43,6 +43,44 @@ pub struct KnowledgePage {
     pub draft_count: usize,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", content = "value", rename_all = "lowercase")]
+pub enum GraphScope {
+    All,
+    Kind(String),
+    Tag(String),
+}
+
+#[derive(Debug, Serialize)]
+pub struct KnowledgeGraphPage {
+    pub entries: Vec<KnowledgeSummary>,
+    pub kinds: BTreeMap<&'static str, usize>,
+    pub has_tags: bool,
+    pub scoped_total: usize,
+    pub page: usize,
+    pub page_count: usize,
+}
+
+impl From<&KnowledgeEntry> for KnowledgeSummary {
+    fn from(entry: &KnowledgeEntry) -> Self {
+        Self {
+            id: format!("{}:{}", entry.scope.label(), entry.id),
+            title: entry.title.clone(),
+            kind: entry.kind.label().to_string(),
+            tags: entry.tags.clone(),
+            updated_at: entry.updated_at,
+        }
+    }
+}
+
+fn matches_query(entry: &KnowledgeEntry, query: &str) -> bool {
+    let matches = |value: &str| value.to_lowercase().contains(query);
+    query.is_empty()
+        || matches(&entry.title)
+        || entry.tags.iter().any(|tag| matches(tag))
+        || matches(&entry.body)
+}
+
 /// A serializable view of a knowledge entry for the UI.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KnowledgeDto {
@@ -596,33 +634,90 @@ impl KnowledgeService {
     pub fn summaries(&self, query: &str, offset: usize, graph: bool) -> KnowledgePage {
         let query = query.trim().to_lowercase();
         self.read(|base| {
-            let mut total = 0;
-            let mut entries = Vec::new();
             let limit = if graph { usize::MAX } else { 30 };
-            let matches = |value: &str| value.to_lowercase().contains(&query);
-            for entry in base.active_entries() {
-                if !query.is_empty()
-                    && !matches(&entry.title)
-                    && !entry.tags.iter().any(|tag| matches(tag))
-                    && !matches(&entry.body)
-                {
-                    continue;
+            let mut total = base.active_entries().len();
+            let entries = if query.is_empty() {
+                base.active_entries()
+                    .skip(offset)
+                    .take(limit)
+                    .map(KnowledgeSummary::from)
+                    .collect()
+            } else {
+                total = 0;
+                let mut entries = Vec::new();
+                for entry in base.active_entries().filter(|e| matches_query(e, &query)) {
+                    if total >= offset && entries.len() < limit {
+                        entries.push(KnowledgeSummary::from(entry));
+                    }
+                    total += 1;
                 }
-                total += 1;
-                if total > offset && entries.len() < limit {
-                    entries.push(KnowledgeSummary {
-                        id: format!("{}:{}", entry.scope.label(), entry.id),
-                        title: entry.title.clone(),
-                        kind: entry.kind.label().to_string(),
-                        tags: entry.tags.clone(),
-                        updated_at: entry.updated_at,
-                    });
-                }
-            }
+                entries
+            };
             KnowledgePage {
                 entries,
                 total,
                 draft_count: base.draft_count(),
+            }
+        })
+    }
+
+    /// Keep large overviews metadata-only. Match the desktop's projection budgets.
+    pub fn graph_page(&self, query: &str, scope: GraphScope, page: usize) -> KnowledgeGraphPage {
+        const OVERVIEW: usize = 96;
+        const PAGE_SIZE: usize = 64;
+        let query = query.trim().to_lowercase();
+        self.read(|base| {
+            let mut kinds = BTreeMap::new();
+            let mut has_tags = false;
+            let mut scoped_total = 0;
+            let overview = matches!(scope, GraphScope::All);
+            let limit = if overview { OVERVIEW } else { PAGE_SIZE };
+            let start = if overview {
+                0
+            } else {
+                page.saturating_mul(limit)
+            };
+            let includes = |entry: &KnowledgeEntry| match &scope {
+                GraphScope::All => true,
+                GraphScope::Kind(value) => entry.kind.label() == value.as_str(),
+                GraphScope::Tag(value) => entry.tags.contains(value),
+            };
+            let mut rows = Vec::new();
+            for entry in base.active_entries().filter(|e| matches_query(e, &query)) {
+                let kind = entry.kind.label();
+                *kinds.entry(kind).or_insert(0) += 1;
+                has_tags |= !entry.tags.is_empty();
+                if includes(entry) {
+                    if scoped_total >= start && rows.len() < limit {
+                        rows.push(entry);
+                    }
+                    scoped_total += 1;
+                }
+            }
+            let page_count = if overview {
+                1
+            } else {
+                scoped_total.div_ceil(limit).max(1)
+            };
+            let page = page.min(page_count - 1);
+            if overview && scoped_total > limit {
+                rows.clear();
+            } else if !overview && rows.is_empty() && scoped_total > 0 {
+                // The requested page disappeared after a deletion. Fetch the new last page.
+                rows.extend(
+                    base.active_entries()
+                        .filter(|e| includes(e) && matches_query(e, &query))
+                        .skip(page * limit)
+                        .take(limit),
+                );
+            }
+            KnowledgeGraphPage {
+                entries: rows.into_iter().map(KnowledgeSummary::from).collect(),
+                kinds,
+                has_tags,
+                scoped_total,
+                page,
+                page_count,
             }
         })
     }
@@ -1443,6 +1538,31 @@ mod tests {
         assert_eq!(svc.summaries("needle", 0, false).total, 1);
         assert_eq!(svc.summaries("", 0, true).entries.len(), 31);
         assert_eq!(svc.get(&last.entries[0].id).unwrap().body.trim(), "Needle");
+    }
+
+    #[test]
+    fn graph_pages_bound_the_wire_payload_and_preserve_search_and_tag_scope() {
+        let tmp = tempfile::tempdir().unwrap();
+        let svc = service(tmp.path());
+        for i in 0..100 {
+            let kind = if i < 70 { "note" } else { "config" };
+            let body = if i == 99 { "Needle" } else { "Example" };
+            svc.save(draft(&format!("Entry {i:03}"), body, kind, "project"))
+                .unwrap();
+        }
+        let overview = svc.graph_page("", GraphScope::All, 0);
+        assert!(overview.entries.is_empty());
+        assert_eq!(overview.kinds["note"], 70);
+        assert_eq!(overview.kinds["config"], 30);
+        assert!(overview.has_tags);
+        let kind = svc.graph_page("", GraphScope::Kind("note".into()), usize::MAX);
+        assert_eq!((kind.page, kind.page_count, kind.entries.len()), (1, 2, 6));
+        let tag = svc.graph_page("", GraphScope::Tag("t".into()), 0);
+        assert_eq!((tag.scoped_total, tag.entries.len()), (100, 64));
+        let found = svc.graph_page("needle", GraphScope::All, 0);
+        assert_eq!(found.entries.len(), 1);
+        assert_eq!(found.entries[0].title, "Entry 099");
+        assert!(!serde_json::to_string(&found).unwrap().contains("Needle"));
     }
 
     #[test]

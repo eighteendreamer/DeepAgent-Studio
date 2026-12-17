@@ -2185,6 +2185,17 @@ async fn kb_summaries(
 }
 
 #[tauri::command]
+async fn kb_graph_page(
+    state: State<'_, AppState>,
+    query: String,
+    scope: deepagent_app_core::knowledge_service::GraphScope,
+    page: usize,
+) -> Result<deepagent_app_core::knowledge_service::KnowledgeGraphPage, String> {
+    let knowledge = state.knowledge.clone();
+    run_blocking(move || Ok(knowledge.graph_page(&query, scope, page))).await
+}
+
+#[tauri::command]
 fn kb_search(
     state: State<'_, AppState>,
     query: String,
@@ -9332,6 +9343,7 @@ pub fn run() {
             skill_market_cancel,
             kb_list,
             kb_summaries,
+            kb_graph_page,
             kb_search,
             kb_get,
             kb_save,

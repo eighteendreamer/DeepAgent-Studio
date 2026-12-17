@@ -1572,6 +1572,16 @@ export interface KnowledgePage {
   draft_count: number;
 }
 
+export type KnowledgeGraphScope = { type: "all" } | { type: "kind" | "tag"; value: string };
+export interface KnowledgeGraphPage {
+  entries: KnowledgeSummary[];
+  kinds: Record<string, number>;
+  has_tags: boolean;
+  scoped_total: number;
+  page: number;
+  page_count: number;
+}
+
 export interface KnowledgeHit {
   id: string;
   title: string;

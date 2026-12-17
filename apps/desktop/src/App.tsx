@@ -198,7 +198,7 @@ function DirectoryFrame({ control, customizing, sidebar, main, overlaySize, main
   const [isCompactLayout, setIsCompactLayout] = useState(() => window.matchMedia("(max-width: 740px)").matches);
   const [directoryOpen, setDirectoryOpen] = useState(() => !isCompactLayout && readLeftSidebarOpen());
   const [customizeOpen, setCustomizeOpen] = useState(!isCompactLayout);
-  const isSidebarOpen = customizing ? customizeOpen : directoryOpen;
+  const isSidebarOpen = sidebar !== null && (customizing ? customizeOpen : directoryOpen);
   const setIsSidebarOpen = customizing ? setCustomizeOpen : setDirectoryOpen;
   const compactRef = useRef(isCompactLayout);
   compactRef.current = isCompactLayout;
@@ -209,7 +209,7 @@ function DirectoryFrame({ control, customizing, sidebar, main, overlaySize, main
   const toggle = useCallback(() => setIsSidebarOpen(open => !open), [setIsSidebarOpen]);
   control.current = {
     openCustomize: () => setCustomizeOpen(true),
-    toggle,
+    toggle: sidebar === null ? () => {} : toggle,
     dismiss,
     closeIfCompact: () => { if (compactRef.current) setIsSidebarOpen(false); },
   };
@@ -270,10 +270,10 @@ function DirectoryFrame({ control, customizing, sidebar, main, overlaySize, main
     if (!isCompactLayout) window.localStorage.setItem(LEFT_SIDEBAR_OPEN_KEY, String(directoryOpen));
   }, [directoryOpen, isCompactLayout]);
 
-  return <ResizablePanels className="app-content-frame" label="目录与主工作区" overlay={isCompactLayout ? 0 : undefined}>
+  return <ResizablePanels className={sidebar === null ? "app-content-frame app-full-width" : "app-content-frame"} label="目录与主工作区" overlay={isCompactLayout ? 0 : undefined}>
     <ResizablePanel id="app-directory-panel" label="目录" defaultSize={22} minSize={200} maxSize={360}
       overlaySize={overlaySize} collapsible collapsed={!isSidebarOpen}
-      onCollapsedChange={collapsed => { if (collapsed) dismiss(); else setIsSidebarOpen(true); }} className="app-sidebar-panel">
+      onCollapsedChange={collapsed => { if (sidebar === null) return; if (collapsed) dismiss(); else setIsSidebarOpen(true); }} className="app-sidebar-panel">
       {sidebar}
     </ResizablePanel>
     <ResizablePanel id="app-main-panel" label="主工作区" defaultSize={78} minSize={360} className="app-main-panel">
@@ -3283,7 +3283,7 @@ export function App() {
       <TrustDialog projectPath={activeProjectPath} />
       <DesktopUpdateController />
       <CustomTitleBar
-        onToggleSidebar={() => directoryControl.current.toggle()}
+        onToggleSidebar={view === "knowledge" ? undefined : () => directoryControl.current.toggle()}
         canGoBack={canGoBack}
         canGoForward={canGoForward}
         onBack={goBack}
@@ -3317,7 +3317,7 @@ export function App() {
         <DirectoryFrame control={directoryControl} customizing={!!customizeView}
           overlaySize={view === "settings" || view === "remote" ? 240 : 256}
           mainRef={mainSurfaceRef} sidebarRef={sidebarRegionRef}
-          sidebar={<div ref={sidebarRegionRef} id="app-context-sidebar" className="app-sidebar-region">
+          sidebar={view === "knowledge" ? null : <div ref={sidebarRegionRef} id="app-context-sidebar" className="app-sidebar-region">
           {customizeView && <CustomizeSidebar active={customizeView}
             onSelect={navigateFromRail} onPrepare={preloadSurface}
             onCollapse={() => directoryControl.current.dismiss()} />}
@@ -3433,7 +3433,7 @@ export function App() {
             {(view === "knowledge" || visitedViews.includes("knowledge")) && (
               <div key="knowledge" data-surface="knowledge" hidden={view !== "knowledge"} className={view === "knowledge" ? "view-frame" : "hidden"}>
                 <SurfaceVisibility.Provider value={view === "knowledge"}>
-                <KnowledgeView />
+                <KnowledgeView key={activeProjectPath} />
                 </SurfaceVisibility.Provider>
               </div>
             )}
