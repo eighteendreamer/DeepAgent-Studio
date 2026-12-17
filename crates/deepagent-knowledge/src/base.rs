@@ -4,8 +4,7 @@
 //! Retrieval reuses [`deepagent_memory::ContextualRetriever`] at the **chunk**
 //! level (chunk → contextualize → embed → BM25 → RRF → rerank). The on-disk
 //! `.md` files are the only source of truth; the index is a derived artifact
-//! rebuilt from disk on load and after every mutation (cheap with the offline
-//! [`deepagent_memory::HashingEmbedder`]).
+//! rebuilt when active entries change.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -365,9 +364,7 @@ impl<E: Embedder + Clone> KnowledgeBase<E> {
     /// Scan every vault and rebuild the index. Returns the number of active
     /// entries. Drafts are loaded into a separate map and are NOT indexed.
     pub fn load_all(&mut self) -> Result<usize> {
-        let mut entries = BTreeMap::new();
-        let mut drafts = BTreeMap::new();
-        let mut files = BTreeMap::new();
+        let mut scans = Vec::with_capacity(self.vaults.len());
         for vault in &self.vaults {
             // Do not materialize a missing project just to read it (H-51).
             let _lock = if vault
@@ -379,16 +376,31 @@ impl<E: Embedder + Clone> KnowledgeBase<E> {
             } else {
                 None
             };
-            let snapshot =
-                KnowledgeScopeSnapshot::from_files(vault.scope(), vault.snapshot(false)?);
+            scans.push((vault.scope(), vault.snapshot(false)?));
+        }
+        if scans.len() == self.files.len()
+            && scans
+                .iter()
+                .all(|(scope, raw)| self.files.get(scope.label()) == Some(raw))
+        {
+            return Ok(self.entries.len());
+        }
+        let mut files = BTreeMap::new();
+        let mut entries = BTreeMap::new();
+        let mut drafts = BTreeMap::new();
+        for (scope, raw) in scans {
+            let snapshot = KnowledgeScopeSnapshot::from_files(scope, raw);
             entries.extend(snapshot.entries);
             drafts.extend(snapshot.drafts);
-            files.insert(vault.scope().label(), snapshot.files);
+            files.insert(scope.label(), snapshot.files);
         }
+        let changed = self.entries != entries;
         self.entries = entries;
         self.drafts = drafts;
         self.files = files;
-        self.rebuild_index();
+        if changed {
+            self.rebuild_index();
+        }
         Ok(self.entries.len())
     }
 
@@ -474,11 +486,10 @@ impl<E: Embedder + Clone> KnowledgeBase<E> {
 
     /// Rebuild the retrieval index from the current entry set.
     fn rebuild_index(&mut self) {
-        let mut retriever = ContextualRetriever::new(self.embedder.clone(), HeadingContextualizer);
-        for (key, entry) in &self.entries {
-            retriever.add_document(key, &entry.title, &entry.searchable_text());
-        }
-        self.retriever = retriever;
+        let rows = self.entries.iter().collect::<Vec<_>>();
+        self.retriever = Retriever::from_documents(self.embedder.clone(), &rows, |(id, entry)| {
+            (id.as_str(), entry.title.as_str(), entry.searchable_text())
+        });
     }
 
     /// Retrieve entries for `query`, best first, at most `limit` distinct
@@ -1239,6 +1250,44 @@ mod tests {
         assert!(kb.is_empty());
         assert!(kb.search("body", None, 5).is_empty());
         assert!(!kb.delete(&key).unwrap());
+    }
+
+    #[test]
+    fn reload_skips_unchanged_content_but_detects_same_length_edits() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        #[derive(Clone, Default)]
+        struct Counting(Arc<AtomicUsize>);
+        impl Embedder for Counting {
+            fn dimensions(&self) -> usize {
+                1
+            }
+            fn embed(&self, _: &str) -> Vec<f32> {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                vec![1.]
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let model = Counting::default();
+        let mut kb = KnowledgeBase::new(
+            vec![Vault::new(tmp.path(), Scope::Global)],
+            model.clone(),
+            KnowledgeConfig::default(),
+        );
+        for i in 0..520 {
+            std::fs::write(tmp.path().join(format!("row{i}.md")), "alpha").unwrap();
+        }
+        assert_eq!(kb.load_all().unwrap(), 520);
+        let first = model.0.load(Ordering::Relaxed);
+        assert!(first >= 520);
+        kb.load_all().unwrap();
+        assert_eq!(model.0.load(Ordering::Relaxed), first);
+        std::fs::write(tmp.path().join("row0.md"), "delta").unwrap();
+        kb.load_all().unwrap();
+        assert_eq!(kb.get("global:row0").unwrap().body.trim(), "delta");
+        assert!(model.0.load(Ordering::Relaxed) > first);
     }
 
     #[test]

@@ -146,6 +146,15 @@ impl<Id: Clone + Eq> Bm25Index<Id> {
     }
 }
 
+impl Bm25Index<usize> {
+    pub(crate) fn append_with_offset(&mut self, other: Self, offset: usize) {
+        self.docs.extend(other.docs.into_iter().map(|mut doc| {
+            doc.id += offset;
+            doc
+        }));
+    }
+}
+
 /// Tokenize text into lowercased alphanumeric terms (shared with embeddings so
 /// the two retrieval paths see the same vocabulary).
 pub fn tokenize(text: &str) -> Vec<String> {

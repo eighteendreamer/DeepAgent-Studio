@@ -120,6 +120,7 @@
     "soundtouchjs": "0.3.0",
     "strip-ansi": "7.1.2",
     "tailwind-merge": "^3.6.0",
+    "three": "0.184.0",
     "use-deep-compare-effect": "1.8.1",
     "zmodem.js": "0.1.10",
     "zustand": "^5.0.15"
@@ -130,6 +131,7 @@
     "@tauri-apps/cli": "2.12.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "@types/three": "0.184.0",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
     "postcss": "^8.4.49",

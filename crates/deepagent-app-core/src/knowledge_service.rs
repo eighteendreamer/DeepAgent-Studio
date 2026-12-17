@@ -602,11 +602,15 @@ impl KnowledgeService {
         project: u64,
         mutate: impl FnOnce(&mut KnowledgeBase<HashingEmbedder>) -> Result<T>,
     ) -> Result<T> {
+        let shared = state.bases.len() > 1;
         let base = state
             .bases
             .get_mut(&project)
             .map(|cached| &mut cached.base)
             .expect("bound knowledge view exists");
+        if !shared {
+            return mutate(base);
+        }
         let before = base.scope_snapshot(Scope::Global);
         let result = mutate(base);
         let after = base.scope_snapshot(Scope::Global);

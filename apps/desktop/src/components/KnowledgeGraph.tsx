@@ -11,6 +11,9 @@ import { useGraphLayout } from "./knowledge-graph/useGraphLayout";
 import type { SceneProps } from "./knowledge-graph/KnowledgeGraphScene";
 
 const Scene = deferredPage<SceneProps>(() => import("./knowledge-graph/KnowledgeGraphScene"), "knowledgeView.graphView", () => <GraphLoading />);
+const FullGraph = deferredPage<React.ComponentProps<typeof import("./knowledge-graph/FullGraph").default>>(
+  () => import("./knowledge-graph/FullGraph"), "knowledgeView.graphView", () => <GraphLoading />,
+);
 export function preloadGraph() {
   void Scene.preload().catch(() => {});
 }
@@ -60,6 +63,7 @@ export function KnowledgeGraph({ entries, total, query, active, onLegend, select
   const surfaceVisible = useContext(SurfaceVisibility);
   const visible = active && surfaceVisible;
   const [scopes, setScopes] = useState<GraphScope[]>([]);
+  const [full, setFull] = useState(false);
   const [page, setPage] = useState(0);
   const scope = scopes[scopes.length - 1] ?? ALL_KNOWLEDGE;
   const local = useMemo(() => entries.length === total && total <= GRAPH_LIMITS.entries
@@ -94,7 +98,7 @@ export function KnowledgeGraph({ entries, total, query, active, onLegend, select
   const index = local ?? remote?.result?.index;
   const topology = useMemo(() => local ? projectKnowledge(local, scope, page)
     : remote?.request === request ? remote.result?.topology : undefined, [local, scope, page, remote, request]);
-  const layout = useGraphLayout(topology, surfaceVisible && (visible || !!local));
+  const layout = useGraphLayout(topology, !full && surfaceVisible && (visible || !!local));
   const [mounted, setMounted] = useState(visible);
   useEffect(() => { if (visible) setMounted(true); }, [visible]);
 
@@ -110,9 +114,26 @@ export function KnowledgeGraph({ entries, total, query, active, onLegend, select
   }
 
   const scopeLabel = scope.type === "tag" ? `#${scope.value}` : scope.type === "kind" ? t(`knowledgeView.kind.${scope.value}`, scope.value) : "";
+  const canExpand = scope.type === "all" && (total > GRAPH_LIMITS.entries || topology?.nodes[0]?.type === "kind");
   return (
     <div className="relative h-full w-full overflow-hidden" aria-label={t("knowledgeView.graphView")}>
-      {(!local && remote?.request === request && !remote.result) || layout.failed || topology?.nodes.length === 0
+      {canExpand && <div className="absolute left-3 top-3 z-10 flex rounded-lg bg-ui-tint p-0.5">
+        {([false, true] as const).map(value => <Button key={String(value)} variant="ghost" size="sm"
+          aria-pressed={full === value} data-graph-mode={value ? "full" : "groups"}
+          className="h-7 px-2 text-xs text-text-secondary aria-pressed:bg-elevated-bg aria-pressed:text-text-base"
+          onPointerEnter={() => { if (value) void FullGraph.preload().catch(() => {}); }}
+          onClick={() => setFull(value)}>
+          {t(value ? "knowledgeView.fullGraph" : "knowledgeView.groupGraph")}
+        </Button>)}
+      </div>}
+      {full ? <GraphBoundary key="full" onShowList={onShowList}>
+        <FullGraph key={query} query={query} visible={visible} colors={KIND_COLOR} onSelect={onSelect}
+          onExit={() => setFull(false)} onTag={value => {
+            setFull(false);
+            setScopes([{ type: "tag", value }]);
+            setPage(0);
+          }} />
+      </GraphBoundary> : (!local && remote?.request === request && !remote.result) || layout.failed || topology?.nodes.length === 0
         ? <KnowledgeGraphFallback onShowList={onShowList} />
         : (mounted || visible) && (
           <GraphBoundary onShowList={onShowList}>

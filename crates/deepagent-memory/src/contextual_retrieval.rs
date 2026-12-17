@@ -125,6 +125,53 @@ impl<E: Embedder, C: Contextualizer> ContextualRetriever<E, C, ScoreReranker> {
     }
 }
 
+impl<E: Embedder + Clone> ContextualRetriever<E, crate::HeadingContextualizer, ScoreReranker> {
+    /// Build independent batches, then assign chunk IDs in the original document order.
+    pub fn from_documents<T: Sync>(
+        embedder: E,
+        documents: &[T],
+        fields: impl Fn(&T) -> (&str, &str, String) + Sync,
+    ) -> Self {
+        let build = |batch: &[T]| {
+            let mut part = Self::new(embedder.clone(), crate::HeadingContextualizer);
+            for doc in batch {
+                let (id, title, text) = fields(doc);
+                part.add_document(id, title, &text);
+            }
+            part
+        };
+        if documents.len() < 512 {
+            return build(documents);
+        }
+        let workers = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(8);
+        let mut parts = std::thread::scope(|scope| {
+            let handles: Vec<_> = documents
+                .chunks(documents.len().div_ceil(workers))
+                .map(|batch| scope.spawn(|| build(batch)))
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap())
+                .collect::<Vec<_>>()
+        })
+        .into_iter();
+        let mut index = parts.next().unwrap();
+        for part in parts {
+            let offset = index.next_id;
+            index.next_id += part.next_id;
+            index.bm25.append_with_offset(part.bm25, offset);
+            index.chunks.extend(
+                part.chunks
+                    .into_iter()
+                    .map(|(id, chunk)| (id + offset, chunk)),
+            );
+        }
+        index
+    }
+}
+
 impl<E: Embedder, C: Contextualizer, R: ChunkReranker> ContextualRetriever<E, C, R> {
     /// Build with a custom reranker and configs.
     pub fn with_config(
@@ -294,6 +341,32 @@ mod tests {
     use super::*;
     use crate::contextualize::HeadingContextualizer;
     use crate::embedding::HashingEmbedder;
+
+    #[test]
+    fn parallel_batches_preserve_ids_ranking_and_scope() {
+        let docs: Vec<_> = (0..1025)
+            .map(|i| (format!("doc-{i}"), format!("shared search term{i}")))
+            .collect();
+        let mut serial = retriever();
+        for (id, text) in &docs {
+            serial.add_document(id, id, text);
+        }
+        let batched =
+            ContextualRetriever::from_documents(HashingEmbedder::default(), &docs, |(id, text)| {
+                (id.as_str(), id.as_str(), text.clone())
+            });
+        assert_eq!(serial.chunk_count(), batched.chunk_count());
+        for query in ["shared", "term800", "term1024"] {
+            let eligible = |id: &str| !id.ends_with('0');
+            let ids = |r: &ContextualRetriever<_, _, _>| {
+                r.retrieve_filtered(query, 16, eligible)
+                    .into_iter()
+                    .map(|hit| hit.doc_id)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(ids(&serial), ids(&batched));
+        }
+    }
 
     #[test]
     fn h176_dense_and_sparse_eligibility_precedes_both_candidate_caps() {

@@ -88,9 +88,9 @@ test("knowledge kind vocabularies cover every Rust EntryKind", () => {
   }
 });
 
-function loadProjection() {
+function loadProjection(name = "knowledgeGraphData") {
   const ts = require("typescript");
-  const file = path.resolve(ROOT, "src/components/knowledge-graph/knowledgeGraphData.ts");
+  const file = path.resolve(ROOT, `src/components/knowledge-graph/${name}.ts`);
   const { outputText } = ts.transpileModule(fs.readFileSync(file, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }, fileName: file,
   });
@@ -101,6 +101,25 @@ function loadProjection() {
 
 const { ALL_KNOWLEDGE, GRAPH_LIMITS, indexKnowledge, projectKnowledge, projectGraphPage } = loadProjection();
 const note = (id, kind, tags) => ({ id, kind, title: id, tags });
+const { buildFullGraph } = loadProjection("fullGraphData");
+
+test("full graph retains isolated entries, unique memberships and finite positions", () => {
+  const graph = buildFullGraph([{ tags: ["x", "x", "y"] }, { tags: [] }, { tags: ["y"] }]);
+  assert.deepEqual(graph.tags, ["x", "y"]);
+  assert.deepEqual([...graph.edges], [0, 3, 0, 4, 2, 4]);
+  assert.equal(graph.positions.length, 15);
+  assert.ok(graph.positions.every(Number.isFinite));
+  assert.equal(buildFullGraph([{tags:[]}]).edges.length, 0);
+});
+
+test("full graph keeps all 30000 entries and tags without the paged projection limits", () => {
+  const graph = buildFullGraph(Array.from({length:30000}, (_, i) =>
+    ({ tags: ["common", `team-${i%37}`, `topic-${i%15}`, `item-${i}`] })));
+  assert.equal(graph.positions.length, 60053 * 3);
+  assert.equal(graph.edges.length, 120000 * 2);
+  assert.ok(graph.positions.every(Number.isFinite));
+  assert.ok(graph.edges.every(id => id < 60053));
+});
 
 test("metadata-only graph overviews do not require an entry per item", () => {
   const { index, topology } = projectGraphPage({

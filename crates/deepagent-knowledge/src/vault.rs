@@ -415,9 +415,9 @@ fn scan_files(dir: &Path, strict: bool) -> Result<BTreeMap<String, String>> {
             )));
         }
     };
-    let mut files = BTreeMap::new();
+    let mut paths = Vec::new();
     for item in listing {
-        let read = || -> Result<Option<(String, String)>> {
+        let inspect = || -> Result<Option<(String, PathBuf)>> {
             let item =
                 item.map_err(|e| CoreError::Persistence(format!("read vault entry: {e}")))?;
             let path = item.path();
@@ -453,22 +453,63 @@ fn scan_files(dir: &Path, strict: bool) -> Result<BTreeMap<String, String>> {
                 .ok_or_else(|| {
                     CoreError::invalid(format!("unusable knowledge name: {}", path.display()))
                 })?;
-            let raw = std::fs::read_to_string(&path).map_err(|e| {
-                CoreError::Persistence(format!("read knowledge file {}: {e}", path.display()))
-            })?;
-            Ok(Some((id.to_string(), raw)))
+            Ok(Some((id.to_string(), path)))
         };
-        match read() {
-            Ok(Some((id, raw))) => {
-                if files.insert(id.clone(), raw).is_some() && strict {
-                    return Err(CoreError::Persistence(format!(
-                        "ambiguous knowledge identity {id} in {}; rename duplicate files before retrying", dir.display()
-                    )));
-                }
-            }
+        match inspect() {
+            Ok(Some(file)) => paths.push(file),
             Ok(None) => {}
             Err(error) if strict => return Err(error),
             Err(error) => tracing::warn!(%error, "skipping unreadable knowledge entry"),
+        }
+    }
+    if paths.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    // Preserve directory order for duplicate stems and keep the vault lock until all reads join.
+    let workers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(8)
+        .min(paths.len().div_ceil(128));
+    let read = |batch: &[(String, PathBuf)]| {
+        batch
+            .iter()
+            .map(|(_, path)| std::fs::read_to_string(path))
+            .collect::<Vec<_>>()
+    };
+    let contents = if workers == 1 {
+        read(&paths)
+    } else {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = paths
+                .chunks(paths.len().div_ceil(workers))
+                .map(|batch| scope.spawn(move || read(batch)))
+                .collect();
+            handles
+                .into_iter()
+                .flat_map(|h| h.join().unwrap())
+                .collect()
+        })
+    };
+    let mut files = BTreeMap::new();
+    for ((id, path), result) in paths.into_iter().zip(contents) {
+        let raw = match result {
+            Ok(raw) => raw,
+            Err(error) if strict => {
+                return Err(CoreError::Persistence(format!(
+                    "read knowledge file {}: {error}",
+                    path.display()
+                )))
+            }
+            Err(error) => {
+                tracing::warn!(%error, "skipping unreadable knowledge entry");
+                continue;
+            }
+        };
+        if files.insert(id.clone(), raw).is_some() && strict {
+            return Err(CoreError::Persistence(format!(
+                "ambiguous knowledge identity {id} in {}; rename duplicate files before retrying",
+                dir.display()
+            )));
         }
     }
     Ok(files)

@@ -63,6 +63,7 @@ async function test() {
         window.__TAURI_INTERNALS__ = {invoke: async (cmd, args) => {
           if (cmd === "kb_summaries") {
             window.calls.push([cmd,args.graph]);
+            if (args.graph) return {entries:rows(10000),total:10000,draft_count:0};
             return args.query ? {entries:rows(30),total:10000,draft_count:0} : {entries:rows(22),total:22,draft_count:0};
           }
           if (cmd === "kb_graph_page") {
@@ -74,10 +75,17 @@ async function test() {
           return null;
         }};
         window.draws=0;
+        window.fullDraws=[];
         const proto = WebGL2RenderingContext.prototype, draw=proto.drawElements;
+        const arrays=proto.drawArrays;
+        proto.drawArrays=function(...args) {
+          if(this.canvas.closest("[data-full-graph]") && args[0]===this.POINTS) window.fullDraws.push(["points",args[2]]);
+          return arrays.apply(this,args);
+        };
         proto.drawElements=function(...args) {
           const result=draw.apply(this,args);
           if(this.canvas.closest(".knowledge-view"))window.draws++;
+          if(this.canvas.closest("[data-full-graph]") && args[0]===this.LINES) window.fullDraws.push(["lines",args[1]/2]);
           return result;
         };
         client.createRoot(document.getElementById("root")).render(React.createElement(ThemeProvider,null,React.createElement(KnowledgeView)));
@@ -114,6 +122,21 @@ async function test() {
     await page.locator(".knowledge-search input").fill("large");
     await page.getByText(/笔记 · 10000/).first().waitFor();
     await page.screenshot({ path: path.join(output, "overview.png") });
+    await page.locator('[data-graph-mode=full]').click();
+    await page.waitForFunction(() => window.fullDraws.length >= 2);
+    assert.deepEqual(await page.evaluate(() => window.fullDraws.slice(0,2)), [["lines",20000],["points",10007]]);
+    const full = page.locator("[data-full-graph]");
+    await full.getByRole("button", {name:"放大", exact:true}).click();
+    await full.getByText("140%").waitFor();
+    await full.getByRole("region").press("ArrowRight");
+    await full.getByText("Example 0", {exact:true}).waitFor();
+    await full.getByRole("region").press("Enter");
+    await page.locator('[data-slot="arc-drawer"]').waitFor();
+    await page.waitForFunction(() => document.querySelector('[data-slot="arc-drawer"]')?.contains(document.activeElement));
+    await page.keyboard.press("Escape");
+    await page.locator('[data-slot="arc-drawer"]').waitFor({state:"detached"});
+    await page.locator('[data-graph-mode=groups]').click();
+    await page.getByText(/笔记 · 10000/).first().waitFor();
     await region.press("ArrowRight");
     await region.press("Enter");
     await page.getByText("1/157", { exact: true }).waitFor();
@@ -124,7 +147,8 @@ async function test() {
     await region.press("Enter");
     await page.locator('[data-slot="arc-drawer"]').waitFor();
     assert.deepEqual(await page.evaluate(() => window.calls.slice(1)), [
-      ["kb_summaries", false], ["kb_graph_page", "all", 0], ["kb_graph_page", "kind", 0], ["kb_graph_page", "kind", 1],
+      ["kb_summaries", false], ["kb_graph_page", "all", 0], ["kb_summaries", true],
+      ["kb_graph_page", "kind", 0], ["kb_graph_page", "kind", 1],
     ]);
     assert.deepEqual(errors, []);
     console.log("PASS WebGL draw, pause, reuse, bounded overview, drill-down, second page and drawer");
