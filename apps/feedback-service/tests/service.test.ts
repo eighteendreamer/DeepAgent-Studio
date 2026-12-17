@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { once } from "node:events";
+import { gzipSync } from "node:zlib";
+import { receiver } from "../src/feedback.ts";
+import { validate } from "../src/validation.ts";
 import sharp from "sharp";
 import { unzipSync, strFromU8 } from "fflate";
 import { createFeedbackServer } from "../src/server.ts";
@@ -28,6 +31,9 @@ function form(id: string = randomUUID()) {
   for (const [k, v] of Object.entries({ id, kind: "bug", description: "模拟问题", consent: "false" }))
     f.set(k, v);
   return f;
+}
+function packed(text: string) {
+  return new Blob([new Uint8Array(gzipSync(text))], { type: "application/gzip" });
 }
 async function fixture(t: import("node:test").TestContext) {
   const db = new DatabaseSync(":memory:");
@@ -134,6 +140,97 @@ test("failed upload never delivers partial feedback", async (t) => {
   assert.equal((await post(f)).status, 502);
   assert.equal(calls.records.length, 0);
 });
+test("gzip has the same consent, size, strict validation and receipt as plain JSON", async t => {
+  const { post, calls } = await fixture(t);
+  const f = form();
+  f.set("snapshot_gzip", packed(report));
+  assert.deepEqual(await (await post(f)).json(), { error: "consent" });
+  f.set("consent", "true");
+  f.set("snapshot", report);
+  assert.equal((await post(f)).status, 400);
+  f.delete("snapshot");
+  f.append("snapshot_gzip", packed(report));
+  assert.equal((await post(f)).status, 400);
+  for (const file of [
+    new Blob(["bad"], {type:"application/gzip"}),
+    packed(report.replace('"retry": 1', '"retry": 1, "retry": 1')),
+    packed(report.replace('"retry": 1', '"private": 1')),
+  ]) {
+    f.set("snapshot_gzip", file);
+    assert.deepEqual(await (await post(f)).json(), { error: "diagnostic" });
+  }
+  f.set("snapshot_gzip", packed("x".repeat(12 * 1024 * 1024 + 1)));
+  assert.equal((await post(f)).status, 413);
+  assert.equal(calls.auth, 0);
+  f.set("snapshot_gzip", packed(report));
+  assert.equal((await post(f)).status, 200);
+  f.delete("snapshot_gzip");
+  f.set("snapshot", report);
+  assert.equal((await post(f)).status, 200);
+  assert.equal(calls.records.length, 1);
+  assert.equal(await (calls.uploads[0].get("file") as File).text(), report);
+});
+
+test("text bypasses a slow attachment, duplicate requests coalesce and table writes stay serial", {timeout: 3000}, async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  function gate() {
+    let resolve!: () => void;
+    const promise = new Promise<void>(ready => { resolve = ready; });
+    return { resolve, promise };
+  }
+  const media = gate();
+  const started = gate();
+  const writing = gate();
+  const unblock = gate();
+  const writes: string[] = [];
+  const submit = receiver(db, {
+    async upload() { started.resolve(); await media.promise; return "file"; },
+    async create(id) { writes.push(id); writing.resolve(); await unblock.promise; },
+  });
+  const f = form();
+  f.set("snapshot", report);
+  f.set("consent", "true");
+  const data = await validate(f);
+  const first = submit(data);
+  await started.promise;
+  assert.equal(submit(data), first);
+  const text = await validate(form());
+  const second = submit(text);
+  await writing.promise;
+  media.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(writes, [text.id]);
+  unblock.resolve();
+  await Promise.all([first, second]);
+  assert.deepEqual(writes, [text.id, data.id]);
+});
+
+test("a partial image retry resumes in order and keeps the diagnostic last", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const names: string[] = [];
+  const submit = receiver(db, {
+    async upload(_, name) {
+      names.push(name);
+      if (names.length === 2) throw Error("interrupted");
+      return `t${names.length}`;
+    },
+    async create(_, fields) {
+      assert.deepEqual(fields.用户截图, [{file_token:"t1"},{file_token:"t3"},{file_token:"t4"}]);
+      assert.deepEqual(fields.诊断日志, [{file_token:"t5"}]);
+    },
+  });
+  const f = form();
+  f.set("snapshot", report);
+  f.set("consent", "true");
+  const png = await sharp({create:{width:2,height:2,channels:3,background:"red"}}).png().toBuffer();
+  for (let i = 0; i < 3; i++) f.append("screenshot", new Blob([new Uint8Array(png)], {type:"image/png"}));
+  const data = await validate(f);
+  await assert.rejects(submit(data), /interrupted/);
+  const id = await submit(data);
+  assert.deepEqual(names, ["-1.webp","-2.webp","-2.webp","-3.webp",".json"].map(s => id+s));
+});
 test("v2 preserves scoped actions and structured attempts, rejecting nested content", async (t) => {
   const { post, calls } = await fixture(t);
   const f = form();
@@ -201,8 +298,11 @@ test("v3 archives every selected turn, rejects private fields and keeps legacy l
     assert.equal((await post(f)).status,400);
   }
   assert.equal(calls.auth,0);
-  f.set("snapshot",snapshot);
+  f.delete("snapshot");
+  f.set("snapshot_gzip",packed(snapshot));
   assert.equal((await post(f)).status,200);
+  f.delete("snapshot_gzip");
+  f.set("snapshot",snapshot);
   assert.equal((await post(f)).status,200);
   assert.equal(calls.uploads.length,1);
   const file=calls.uploads[0].get("file") as File;

@@ -13,7 +13,7 @@ test('feedback paper narrows from the top, enters the channel and reverses witho
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
   }).outputText;
   const motion={};
-  new Function('exports',js)(motion);
+  new Function('exports','require',js)(motion,()=>({}));
   const panel={width:510,height:500,left:245,top:170,bottom:670};
   const channel={left:290,top:-50,width:420,height:160};
   const frame=(i,p)=>motion.stripFrame(panel,channel,i,p);
@@ -86,6 +86,33 @@ test('feedback chooses the latest failure, preserves explicit target, never subs
   assert.equal(lib.recommended([a,b,c],'c'),c);
   assert.equal(lib.recommended([a,b,c],'missing'),undefined);
   assert.equal(lib.recommended([a]),a);
+});
+
+test('large approved logs round trip through gzip and only explicit format rejection allows a plain retry',async t=>{
+  const api={};
+  new Function('exports','require',code)(api,()=>({writeClipboardText:async()=>{}}));
+  const log=JSON.stringify({turns:Array(2000).fill({event:"tool_started"})});
+  const draft={...api.emptyDraft,text:'example'};
+  const sent=[];
+  let reject='invalid';
+  t.mock.method(globalThis,'fetch',async(_,options)=>{
+    const body=options.body;
+    const file=body.get('snapshot_gzip');
+    sent.push({file,id:body.get('id'),raw:body.get('snapshot')});
+    if(file)return Response.json({error:reject},{status:reject==='invalid'?400:502});
+    return Response.json({feedbackId:'FB-1234567890ABCDEF'});
+  });
+  const submit=()=>api.submitFeedback('/api/v1/feedback',api.feedbackBody('uuid',draft,log));
+  assert.equal((await submit()).copied,true);
+  assert.equal(sent.length,2);
+  assert.equal(sent[0].file.type,'application/gzip');
+  assert.equal(sent[0].raw,null);
+  assert.ok(sent[0].file.size<log.length);
+  assert.equal(require('node:zlib').gunzipSync(await sent[0].file.arrayBuffer()).toString(),log);
+  assert.deepEqual(sent[1],{file:null,id:'uuid',raw:log});
+  reject='upload';
+  assert.equal((await submit()).error,'upload');
+  assert.equal(sent.length,3);
 });
 
 test('only local IPC receives identifiers, only authorized bug reports contain snapshots',async()=>{

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, X } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import gsap from "gsap";
 import { prefersReducedMotion } from "../ui/springMotion";
@@ -11,36 +11,33 @@ type Outcome = { id?: string; error?: string; copied?: boolean };
 export type Transfer = {
   panel: HTMLElement;
   pending: Promise<Outcome>;
+  release: () => void;
   finish: (result: Outcome) => void;
 };
 
-export function TransferChannel({ transfer, simulation }: { transfer: Transfer; simulation: boolean }) {
+export function TransferChannel({ transfer }: { transfer: Transfer }) {
   const { t } = useTranslation();
   const channel = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
-  const [notice, setNotice] = useState<"success" | "failure" | null>(null);
+  const [waiting, setWaiting] = useState(false);
 
   useLayoutEffect(() => {
-    const { panel, pending, finish } = transfer;
+    const { panel, pending, release, finish } = transfer;
     const cone = channel.current!;
     const layer = paper.current!;
     const animation = gsap.timeline({ paused: true });
     let disposed = false;
     let skipped = false;
-    const restore = () => {
-      layer.replaceChildren();
-      panel.style.visibility = "visible";
-    };
+    const timer = window.setTimeout(() => setWaiting(true), 850);
     const skip = () => {
       if (disposed || skipped) return;
       skipped = true;
       animation.kill();
-      if (panel.style.visibility !== "hidden") restore();
-      else layer.replaceChildren();
+      layer.replaceChildren();
+      release();
       cone.hidden = true;
       void pending.then(result => {
         if (disposed) return;
-        if (!result.id) restore();
         finish(result);
       });
     };
@@ -57,30 +54,28 @@ export function TransferChannel({ transfer, simulation }: { transfer: Transfer; 
           cone.dataset.busy = "true";
           render = paperStrips(panel, layer, cone.getBoundingClientRect());
           draw();
-          panel.style.visibility = "hidden";
+          release();
         } catch {
           skip();
         }
       };
       const settle = (result: Outcome) => {
         if (disposed || skipped) return;
+        clearTimeout(timer);
+        setWaiting(false);
         delete cone.dataset.busy;
         if (!result.id) {
-          animation.to(progress, { value: 0, duration: 0.7, ease: "none", onUpdate: draw }).call(restore);
+          animation.to(progress, { value: 0, duration: 0.38, ease: "none", onUpdate: draw });
         }
         animation
-          .to(cone, { opacity: 0, scaleY: 0, duration: 0.3, ease: "power1.in" })
-          .call(() => {
-            layer.replaceChildren();
-            if (!result.id || result.copied) setNotice(result.id ? "success" : "failure");
-          })
-          .call(() => finish(result), [], `+=${result.id ? (result.copied ? 1.2 : 0) : 1.5}`)
+          .to(cone, { opacity: 0, scaleY: 0, duration: 0.12, ease: "power1.in" }, result.id ? ">" : ">-0.12")
+          .call(() => finish(result))
           .play();
       };
       animation
-        .fromTo(cone, { opacity: 0, scaleY: 0 }, { opacity: 1, scaleY: 1, duration: 0.32, ease: "power3.out" })
+        .fromTo(cone, { opacity: 0, scaleY: 0 }, { opacity: 1, scaleY: 1, duration: 0.14, ease: "power3.out" })
         .call(absorb)
-        .to(progress, { value: 1, duration: 1, ease: "none", onUpdate: draw })
+        .to(progress, { value: 1, duration: 0.55, ease: "none", onUpdate: draw })
         .call(() => {
           animation.pause();
           void pending.then(settle);
@@ -95,11 +90,11 @@ export function TransferChannel({ transfer, simulation }: { transfer: Transfer; 
       window.removeEventListener("resize", skip);
       document.removeEventListener("visibilitychange", skip);
       animation.kill();
-      restore();
+      clearTimeout(timer);
+      layer.replaceChildren();
     };
   }, [transfer]);
 
-  const ok = notice === "success";
   return createPortal(
     <div className={styles.layer} data-feedback-transfer>
       <div ref={paper} aria-hidden="true" inert data-feedback-paper />
@@ -130,12 +125,9 @@ export function TransferChannel({ transfer, simulation }: { transfer: Transfer; 
           <ellipse cx="210" cy="130" rx="200" ry="20" fill="url(#feedback-mouth)" stroke="#5c94ff" strokeOpacity=".7" strokeWidth="1.5" />
         </svg>
       </div>
-      <div role="status" className={`${styles.notice} bg-elevated-bg text-text-base`} data-result={notice ?? undefined}>
-        {notice && <>
-          <i>{ok ? <Check size={12} strokeWidth={4} /> : <X size={12} strokeWidth={4} />}</i>
-          {t(ok ? simulation ? "feedback.simulated" : "feedback.delivered" : "feedback.retry")}
-        </>}
-        {!notice && <span className="sr-only">{t("feedback.sending")}</span>}
+      <div role="status" className={`${styles.notice} bg-elevated-bg text-text-base`} data-waiting={waiting}>
+        <LoaderCircle size={15} className="motion-safe:animate-spin" />
+        {t("feedback.sending")}
       </div>
     </div>,
     document.body,

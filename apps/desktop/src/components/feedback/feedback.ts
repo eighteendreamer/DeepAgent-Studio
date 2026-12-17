@@ -151,7 +151,29 @@ export async function sendFeedback(url: string, form: FormData) {
 }
 
 export async function submitFeedback(url: string, form: FormData) {
-  const result = await sendFeedback(url, form);
+  const snapshot = form.get("snapshot");
+  let compressed = false;
+  if (typeof snapshot === "string" && snapshot.length >= 32 * 1024 && typeof CompressionStream !== "undefined") {
+    try {
+      const source = new Blob([snapshot]);
+      const stream = source.stream().pipeThrough(new CompressionStream("gzip"));
+      const packed = await new Response(stream).blob();
+      if (packed.size < source.size) {
+        form.set("snapshot_gzip", packed.slice(0, packed.size, "application/gzip"), "diagnostic.json.gz");
+        form.delete("snapshot");
+        compressed = true;
+      }
+    } catch {
+      // Older WebViews can still submit the original multipart text field.
+    }
+  }
+  let result = await sendFeedback(url, form);
+  if (compressed && typeof snapshot === "string") {
+    form.delete("snapshot_gzip");
+    form.set("snapshot", snapshot);
+    // Pre-compression services reject unknown multipart fields before delivery.
+    if (result.error === "invalid") result = await sendFeedback(url, form);
+  }
   if (!result.id) return result;
   // A rejected clipboard write must never turn an accepted submission into a retry.
   const copied = await writeClipboardText(result.id).then(() => true, () => false);

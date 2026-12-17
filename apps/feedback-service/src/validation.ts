@@ -1,6 +1,11 @@
 import sharp from "sharp";
 import { z } from "zod";
 import { createHash } from "node:crypto";
+import { gunzip } from "node:zlib";
+import { promisify } from "node:util";
+
+const decompress = promisify(gunzip);
+const maxSnapshot = 12 * 1024 * 1024;
 
 export class Problem extends Error {
   status: number;
@@ -226,38 +231,50 @@ export type Feedback = z.infer<typeof fields> & {
 export async function validate(form: FormData): Promise<Feedback> {
   const data: Record<string, string> = Object.create(null);
   const images: File[] = [];
+  let packed: File | undefined;
   for (const [key, v] of form) {
     if (key === "screenshot" && v instanceof File) {
       if (images.length >= 3 || !v.size || v.size > 5 * 1024 * 1024) throw new Problem("image");
       images.push(v);
+    } else if (key === "snapshot_gzip" && v instanceof File && !packed && v.type === "application/gzip") {
+      packed = v;
     } else if (typeof v === "string" && !(key in data)) data[key] = v;
     else throw new Problem("invalid");
   }
   const { snapshot: wireSnapshot, ...raw } = data;
   // Multipart text fields normalize line endings to CRLF. Restore the Rust preview.
-  const snapshot = wireSnapshot?.replace(/\r\n/g, "\n");
+  if (packed && wireSnapshot !== undefined) throw new Problem("invalid");
+  let snapshot = wireSnapshot?.replace(/\r\n/g, "\n");
   const parsed = fields.safeParse(raw);
   if (!parsed.success) throw new Problem("invalid");
   const meta = parsed.data;
-  if (
-    (meta.consent === "true") !== (snapshot !== undefined) ||
-    (snapshot !== undefined && meta.kind !== "bug")
-  )
+  const attached = !!packed || snapshot !== undefined;
+  if ((meta.consent === "true") !== attached || (attached && meta.kind !== "bug"))
     throw new Problem("consent");
+  if (packed) {
+    if (packed.size > maxSnapshot) throw new Problem("size", 413);
+    try {
+      const bytes = await decompress(await packed.arrayBuffer(), { maxOutputLength: maxSnapshot });
+      snapshot = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE") throw new Problem("size", 413);
+      throw new Problem("diagnostic");
+    }
+  }
   let report;
   if (snapshot !== undefined) {
     const size = Buffer.byteLength(snapshot);
-    if (size > 12 * 1024 * 1024) throw new Problem("size",413);
+    if (size > maxSnapshot) throw new Problem("size",413);
     try {
       const rawReport=JSON.parse(snapshot);
       if (rawReport?.schema_version!==3 && size > 256 * 1024) throw new Problem("diagnostic");
       report = diagnostic.parse(rawReport);
+      // Reject hidden duplicate keys, including nested ones, without parsing twice.
+      if (JSON.stringify(rawReport, null, report.schema_version === 3 ? 0 : 2) !== snapshot)
+        throw new Problem("diagnostic");
     } catch {
       throw new Problem("diagnostic");
     }
-    // Preserve the preview bytes and reject hidden duplicate keys, including nested ones.
-    const canonical = JSON.stringify(JSON.parse(snapshot), null, report.schema_version===3 ? 0 : 2);
-    if (canonical !== snapshot) throw new Problem("diagnostic");
   }
   const hash = createHash("sha256").update(JSON.stringify([meta, snapshot]));
   for (const image of images)

@@ -34,15 +34,7 @@
   font-size: 14px;
   transition: transform .3s ease, opacity .3s ease;
 }
-.notice[data-result] { opacity: 1; transform: translate(-50%, 0); }
-.notice i {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #2f6ae0;
-  color: white;
+.notice[data-waiting="true"] { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) {
+  .notice { transition: none; }
 }
-.notice[data-result="failure"] i { background: #ff5d5d; }

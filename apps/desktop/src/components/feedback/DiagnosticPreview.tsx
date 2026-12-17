@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import styles from "./FeedbackScope.module.css";
 
@@ -12,7 +12,7 @@ type Turn = {
   messages: {role: string; bytes: number; attachments: unknown[]; parts: {kind: string; tool?: string; state?: string}[]}[];
 };
 
-export function DiagnosticPreview({report}: {report: string}) {
+export const DiagnosticPreview = memo(function DiagnosticPreview({report}: {report: string}) {
   const { t, i18n } = useTranslation();
   const zh = i18n.language.startsWith("zh");
   const labels: Record<string, string> = zh ? {
@@ -33,8 +33,9 @@ export function DiagnosticPreview({report}: {report: string}) {
         const runtime = new Set(turn.events.filter(e=>e.source==="runtime").map(key));
         const events = turn.events.filter(e => e.source !== "ledger" || !runtime.has(key(e)));
         const tools = events.filter(e => e.skill || ["tool_started","tool_completed","tool_blocked"].includes(e.event));
+        const detailed = new Set(events.filter(e => e.http_status || e.stage).map(e => e.error));
         const issues = events.filter(e => e.error || e.http_status && e.http_status >= 400)
-          .filter(e => e.http_status || e.stage || !events.some(other=>other.error===e.error && (other.http_status || other.stage)));
+          .filter(e => e.http_status || e.stage || !detailed.has(e.error));
         const reasons = new Set(issues.map(e => [e.http_status,e.stage && label(e.stage),e.error && label(e.error),...(e.causes ?? []).map(label)].filter(Boolean).join(" · ")));
         return <details key={turn.run} open className="border-b border-border-theme py-2">
           <summary className="cursor-pointer font-medium">
@@ -60,4 +61,4 @@ export function DiagnosticPreview({report}: {report: string}) {
       </details>
     </div>
   );
-}
+});

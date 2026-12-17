@@ -1,8 +1,9 @@
-const strips = 40;
+import { drawDom } from "../liquid-glass/dom-snapshot";
+
 const compression = 0.35;
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
 
-export function stripFrame(card: DOMRect, channel: DOMRect, index: number, progress: number) {
+export function stripFrame(card: DOMRect, channel: DOMRect, index: number, progress: number, strips = 40) {
   const mouth = channel.top + channel.height * 130 / 160;
   const depth = mouth - channel.top;
   const distance = card.bottom - mouth + depth / compression + 2;
@@ -35,53 +36,74 @@ export function stripFrame(card: DOMRect, channel: DOMRect, index: number, progr
 
 export function paperStrips(panel: HTMLElement, layer: HTMLElement, channel: DOMRect) {
   const card = panel.getBoundingClientRect();
+  const strips = Math.ceil(card.height / 2);
   const height = card.height / strips;
-  const template = panel.cloneNode(true) as HTMLElement;
-  template.removeAttribute("data-feedback-dialog");
-  template.removeAttribute("role");
-  template.removeAttribute("aria-modal");
-  template.removeAttribute("id");
-  template.querySelectorAll("[id]").forEach(el => el.removeAttribute("id"));
-  template.querySelectorAll("[data-diagnostic-raw] pre").forEach(el => {
-    // Avoid laying out a multi-megabyte diagnostic report in every strip.
-    if (el.textContent && el.textContent.length > 2048) el.textContent = el.textContent.slice(0, 2048);
+  // Rasterize the visible form once. The strips never contain live controls or diagnostic JSON.
+  const scale = Math.min(window.devicePixelRatio, 2);
+  const sheet = document.createElement("canvas");
+  sheet.width = Math.ceil(card.width * scale);
+  sheet.height = Math.ceil(card.height * scale);
+  const ctx = sheet.getContext("2d")!;
+  ctx.scale(scale, scale);
+  drawDom(ctx, panel, {
+    origin: card, region: card,
+    skip: el => el.matches("[data-diagnostic-raw] pre, textarea"),
   });
-  const scrollers = "form, textarea, [data-diagnostic-preview]";
-  const offsets = Array.from(panel.querySelectorAll(scrollers), el => el.scrollTop);
-  Object.assign(template.style, {
-    position: "absolute", left: "0",
-    width: `${card.width}px`, height: `${card.height}px`, boxShadow: "none",
-    transform: "none",
-  });
-  const pieces = Array.from({ length: strips }, (_, i) => {
-    const el = document.createElement("div");
-    const copy = template.cloneNode(true) as HTMLElement;
-    const offset = i * height - 0.5;
-    Object.assign(el.style, {
-      position: "absolute", overflow: "hidden", willChange: "transform, opacity",
-      left: `${card.left}px`, top: `${card.top + offset}px`,
-      width: `${card.width}px`, height: `${height + 1}px`,
-    });
-    copy.style.top = `${-offset}px`;
-    el.append(copy);
-    return el;
-  });
-  layer.replaceChildren(...pieces);
-  for (const el of pieces) {
-    el.querySelectorAll(scrollers).forEach((node, i) => { node.scrollTop = offsets[i]; });
+  // Native input values aren't text nodes.
+  const viewport = panel.querySelector("form")!.getBoundingClientRect();
+  ctx.beginPath();
+  ctx.rect(viewport.left - card.left, viewport.top - card.top, viewport.width, viewport.height);
+  ctx.clip();
+  for (const field of panel.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea, input[type=email]")) {
+    const rect = field.getBoundingClientRect();
+    const style = getComputedStyle(field);
+    const x = rect.left - card.left + parseFloat(style.paddingLeft);
+    const y = rect.top - card.top + parseFloat(style.paddingTop);
+    const line = parseFloat(style.lineHeight) || 20;
+    ctx.save();
+    ctx.beginPath();
+    const width = rect.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    ctx.rect(x, y, width, rect.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom));
+    ctx.clip();
+    ctx.font = `${style.fontSize} ${style.fontFamily}`;
+    ctx.fillStyle = style.color;
+    ctx.globalAlpha = field.value ? 1 : 0.5;
+    ctx.textBaseline = "middle";
+    let left = x - field.scrollLeft, top = y + line / 2 - field.scrollTop;
+    for (const char of field.value || field.placeholder) {
+      const advance = ctx.measureText(char).width;
+      if (char === "\n" || left + advance > x + width) {
+        left = x;
+        top += line;
+      }
+      if (char !== "\n") {
+        ctx.fillText(char, left, top);
+        left += advance;
+      }
+    }
+    ctx.restore();
   }
+  const canvas = document.createElement("canvas");
+  canvas.width = sheet.width;
+  canvas.height = Math.ceil(card.bottom * scale);
+  Object.assign(canvas.style, {
+    position: "absolute", left: `${card.left}px`, top: "0",
+    width: `${card.width}px`, height: `${card.bottom}px`,
+  });
+  const output = canvas.getContext("2d")!;
+  layer.replaceChildren(canvas);
   return (progress: number) => {
-    pieces.forEach((el, i) => {
-      const frame = stripFrame(card, channel, i, progress);
-      // A projective transform maps the two horizontal edges to their respective
-      // widths. Neighbouring strips share an edge even in the steepest taper.
-      const a = Math.max(frame.topWidth, 0.01);
-      const b = Math.max(frame.bottomWidth, 0.01);
-      const sx = 2 * a * b / (a + b);
-      const perspective = 2 * (a - b) / ((a + b) * height);
-      const offset = frame.height * perspective * height ** 2 / 4;
-      el.style.transform = `translate(${frame.x}px,${frame.y}px) matrix3d(${sx},0,0,0,0,${frame.height},0,${perspective},0,0,1,0,0,${offset},0,1)`;
-      el.style.opacity = String(frame.opacity);
-    });
+    output.clearRect(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < strips; i++) {
+      const frame = stripFrame(card, channel, i, progress, strips);
+      const center = card.top + (i + 0.5) * height + frame.y;
+      const top = Math.round((center - frame.height * height / 2) * scale);
+      const bottom = Math.round((center + frame.height * height / 2) * scale);
+      if (bottom <= 0 || bottom === top || !frame.opacity) continue;
+      const width = sheet.width * (frame.topWidth + frame.bottomWidth) / 2;
+      output.globalAlpha = frame.opacity;
+      output.drawImage(sheet, 0, i * height * scale, sheet.width, height * scale,
+        (sheet.width - width) / 2 + frame.x * scale, top, width, bottom - top);
+    }
   };
 }

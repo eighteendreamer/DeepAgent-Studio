@@ -21,6 +21,7 @@ import styles from "./FeedbackScope.module.css";
 import { Button } from "../shadcn/button";
 import { Dialog, DialogContent, DialogTitle } from "../shadcn/dialog";
 import { ImagePreviewTrigger } from "../ImagePreviewTrigger";
+import { message } from "../message";
 import { DiagnosticPreview } from "./DiagnosticPreview";
 import { TransferChannel, type Transfer } from "./TransferChannel";
 import {
@@ -268,6 +269,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
   const [approved, setApproved] = useState(false);
   const [show, setShow] = useState(false);
   const [transfer, setTransfer] = useState<Transfer | null>(null);
+  const [background, setBackground] = useState(false);
   const busy = !!transfer;
   const panel = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
@@ -358,8 +360,8 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
     try {
       const log = approved && report ? report : undefined;
       const last = lastAttempt.current;
-      const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(log ?? ""));
-      const signature = revision.current + ":" + Array.from(new Uint8Array(bytes)).join(",");
+      const bytes = log && await crypto.subtle.digest("SHA-256", new TextEncoder().encode(log));
+      const signature = revision.current + ":" + (bytes ? Array.from(new Uint8Array(bytes)).join(",") : "");
       const id = last?.signature === signature ? last.id : crypto.randomUUID();
       lastAttempt.current = { id, signature };
       return await submitFeedback(url, feedbackBody(id, draft, log));
@@ -374,16 +376,21 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
     setTransfer({
       panel: panel.current,
       pending: upload(destination),
+      release: () => setBackground(true),
       finish(result) {
         if (result.id) {
           lastAttempt.current = null;
           change(emptyDraft);
           resetAuthorization();
           setScope({ session: "", turns: [] });
-          if (result.copied) close();
+          if (result.copied) {
+            close();
+            message.success(t(simulation ? "feedback.simulated" : "feedback.delivered"));
+          }
           else setReceipt(result.id);
         } else setError(result.error ?? "network");
         locked.current = false;
+        setBackground(false);
         setTransfer(null);
       },
     });
@@ -391,7 +398,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
   const label = sessions.find((s) => s.id === scope.session)?.title || t("feedback.current");
   return (
     <Dialog
-      open={!!request}
+      open={!!request && !background}
       onOpenChange={(open) => {
         if (!open && !locked.current) close();
       }}
@@ -620,7 +627,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
           </form>
         )}
       </DialogContent>
-      {transfer && <TransferChannel transfer={transfer} simulation={simulation} />}
+      {transfer && <TransferChannel transfer={transfer} />}
     </Dialog>
   );
 }

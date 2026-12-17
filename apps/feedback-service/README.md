@@ -4,6 +4,8 @@
 
 ## 诊断附件 v3（本地设计）
 
+上传加速更新兼容现有客户端、表格和收据库。先更新服务，再更新桌面端。新桌面端对长度达到 32,768 个 UTF-16 代码单元的已授权诊断尝试 gzip 压缩，只有压缩后更小时才使用 `snapshot_gzip` 文件字段。旧服务拒绝该字段并返回 `invalid` 时，客户端使用原提交编号与原始 `snapshot` 再发送一次。超时和上传失败不会触发自动重发。服务端解压后仍按原始预览校验、去重和打包，飞书附件格式不变。
+
 先升级反馈服务，再发布桌面端。接口仍是 `/api/v1/feedback`。新服务接受 `schema_version` 1、2 和 3。旧版附件仍为 JSON，v3 通过严格校验后由服务端使用 fflate 生成 ZIP，沿用原飞书附件列。旧服务会拒收 v3。Docker 升级在原项目目录保留原 `.env`、项目名与 `receipts` 卷，执行 `docker compose up -d --build`。Node 部署需重新执行 `npm ci --omit=dev --no-audit --no-fund`。生产包不包含本地联调脚本。
 
 先看 `summary.json` 中的轮次、模型、异常、缺失项、工具、Skill 和阶段耗时，再以 `run` 和 `index` 定位 `runtime.jsonl`。`number` 是界面轮次，`run` 是本包内的编号，`call` 在同一轮内关联工具和审批。`source` 区分本地运行日志、持久化事件、工具执行和审批记录，同一操作可能有多个来源，不能直接累加。原始事件序号保存在 `sequence`。时间线内 `at_ms` 为绝对时间，`ms` 为相对时间。
@@ -181,7 +183,7 @@ curl -sS https://fsnode.pantoria.cn/api/v1/feedback \
 
 ## 6. 运行边界与排错
 
-- `POST /api/v1/feedback` 仅收 multipart，字段为 UUID v4 的 `id`、`kind`（`bug`、`idea`、`other`）、`description`、可选 `email`、`consent`（`true` 或 `false`）、重复的 `screenshot` 和可选 `snapshot`。日志必须同时满足问题反馈、明确授权、严格的结构校验。诊断最多 5 轮。用户选择的图片和描述需自行检查隐私。
+- `POST /api/v1/feedback` 仅收 multipart，字段为 UUID v4 的 `id`、`kind`（`bug`、`idea`、`other`）、`description`、可选 `email`、`consent`（`true` 或 `false`）、重复的 `screenshot` 和可选诊断。诊断仅接受 `snapshot` 文本或 `snapshot_gzip`（`application/gzip` 文件）中的一个，解压上限为 12 MiB。日志必须同时满足问题反馈、明确授权、严格的结构校验。诊断最多 5 轮。用户选择的图片和描述需自行检查隐私。
 - 截图限 3 张 PNG、JPEG、WebP，每张 5 MiB 和 2400 万像素以内。服务端解码后重新编码为静态 WebP，移除原始名称和元数据。V1、V2 诊断 JSON 上限 256 KiB，V3 上限 12 MiB，整体请求上限 16 MiB。
 - `data/feedback.db` 保存提交 ID、内容摘要、处理状态、时间和失败重试所需的临时附件标识。成功后清空素材标识，超过 7 天的记录按小时清理。服务不会自动清理飞书工单或未关联素材，请自行配置保留和删除流程。收到回执表示飞书已创建记录，私聊是否送达请查看工作流运行日志。
 - `auth` 检查服务端应用凭证和新版访问凭证接口连通性。`upload` 检查素材上传权限、表格标识与附件类型。`record` 检查表格授权、列名、字段类型与飞书错误码。`origin` 检查实际 WebView 来源。`busy` 等待限流窗口后重试。写入结果不明确时先查看表格，保留原内容重试。若工单已存在、通知没到，修复工作流即可。
