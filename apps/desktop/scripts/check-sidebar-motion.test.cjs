@@ -67,16 +67,18 @@ function viewport({ native = true, open = true } = {}) {
   }
   visit(source); assert.ok(effect, 'test the actual directory breakpoint subscription');
   const listeners = new Map(), pending = [];
-  const state = { open, compact: false, writes: 0 };
+  const state = { open, customizeOpen: true, compact: false, writes: 0 };
   const compactRef = { current: false };
   const media = { matches: false, addEventListener: (key, fn) => listeners.set(key, fn), removeEventListener: key => listeners.delete(key) };
   const context = {
+    document: { addEventListener: (key, fn) => listeners.set(key, fn), removeEventListener: key => listeners.delete(key) },
     window: { ...(native ? { __TAURI_INTERNALS__: {} } : {}), matchMedia: () => media,
       addEventListener: (key, fn) => listeners.set(key, fn), removeEventListener: key => listeners.delete(key) },
     require: () => ({ getCurrentWindow: () => ({ isMinimized: () => new Promise(resolve => pending.push(resolve)) }) }),
     readLeftSidebarOpen: () => open, compactRef, console,
     setIsCompactLayout: value => { state.compact = value; compactRef.current = value; state.writes++; },
-    setIsSidebarOpen: value => { state.open = value; state.writes++; },
+    setDirectoryOpen: value => { state.open = value; state.writes++; },
+    setCustomizeOpen: value => { state.customizeOpen = value; state.writes++; },
   };
   const cleanup = vm.runInNewContext(ts.transpileModule(`(${effect})()`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
@@ -109,6 +111,16 @@ test('genuine compact browser layouts still close and restore the directory', ()
   const h = viewport({ native: false }); h.change(true);
   assert.equal(h.state.open, false); assert.equal(h.state.compact, true);
   h.change(false); assert.equal(h.state.open, true);assert.equal(h.state.compact,false);h.cleanup();
+});
+
+test('customize routes remain available when the conversation directory was collapsed', () => {
+  const h = viewport({ native: false, open: false });
+  h.change(true);
+  assert.equal(h.state.customizeOpen, false);
+  h.change(false);
+  assert.equal(h.state.customizeOpen, true);
+  assert.equal(h.state.open, false);
+  h.cleanup();
 });
 
 test('a non-minimized native window can still enter a genuine compact layout', async () => {

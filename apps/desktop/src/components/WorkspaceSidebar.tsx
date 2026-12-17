@@ -1,14 +1,53 @@
-import { PanelLeft } from "lucide-react";
+import { Box, PanelLeft, Puzzle } from "lucide-react";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "./shadcn/button";
 import { HoverInfo } from "./ui/HoverInfo";
+import { SlidingPill, useSlidingIndicator } from "./ui/SlidingPill";
 
 /** Reserved navigation for feature workspaces; follows the conversation header layout. */
-export function WorkspaceSidebar({ title, onCollapse }: { title: string; onCollapse: () => void }) {
-  return <aside className="app-conversation-sidebar no-select" aria-label={`${title}侧边栏`}>
+export function WorkspaceSidebar({ title, onCollapse, children }: { title: string; onCollapse: () => void; children?: ReactNode }) {
+  const { t } = useTranslation();
+  const collapseLabel = t("sidebar.collapsePanel");
+  return <aside className="app-conversation-sidebar no-select" aria-label={t("sidebar.panelLabel", { title })}>
     <div className="app-conversation-sidebar-header">
       <strong>{title}</strong>
-      <HoverInfo content="收起侧边栏" side="right"><Button variant="ghost" size="icon" className="h-7 w-7 rounded-md"
-        onClick={onCollapse} aria-label="收起侧边栏"><PanelLeft className="h-4 w-4" /></Button></HoverInfo>
+      <HoverInfo content={collapseLabel} side="right"><Button variant="ghost" size="icon" className="h-7 w-7 rounded-md"
+        onClick={onCollapse} aria-label={collapseLabel}><PanelLeft className="h-4 w-4" /></Button></HoverInfo>
     </div>
+    {children}
   </aside>;
+}
+
+const customizeRoutes = [
+  { id: "plugins", icon: Puzzle },
+  { id: "skills", icon: Box },
+] as const;
+type CustomizeRoute = typeof customizeRoutes[number]["id"];
+
+export function CustomizeSidebar({ active, onSelect, onPrepare, onCollapse }: {
+  active: CustomizeRoute;
+  onSelect: (id: CustomizeRoute) => void;
+  onPrepare: (id: CustomizeRoute) => void;
+  onCollapse: () => void;
+}) {
+  const { t } = useTranslation();
+  const { containerRef, containerProps, indicatorStyle } = useSlidingIndicator({
+    hoverSelector: "[data-nav]", activeSelector: `[data-nav="${active}"]`, followFocus: true,
+  });
+  return <WorkspaceSidebar title={t("sidebar.customize")} onCollapse={onCollapse}>
+    <nav aria-label={t("sidebar.customize")} className="mx-2">
+      <div ref={containerRef} {...containerProps} className="relative flex flex-col gap-0.5">
+        {customizeRoutes.map(({ id, icon: Icon }) => (
+          <Button key={id} variant="ghost" data-nav={id} aria-current={id === active ? "page" : undefined}
+            className="relative z-[1] h-8 w-full justify-start gap-2 rounded-lg px-2.5 text-sm font-normal text-text-base hover:bg-transparent aria-[current=page]:font-medium"
+            onPointerEnter={() => onPrepare(id)} onFocus={() => onPrepare(id)} onClick={() => onSelect(id)}>
+            <Icon className="size-4 shrink-0" />
+            <span className="truncate">{t(`sidebar.${id}`)}</span>
+          </Button>
+        ))}
+        <SlidingPill style={indicatorStyle} className="left-0 right-0 rounded-lg bg-sidebar-highlight" />
+      </div>
+    </nav>
+  </WorkspaceSidebar>;
 }

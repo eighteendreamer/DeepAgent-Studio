@@ -98,6 +98,12 @@ async function main() {
     const viewport = width => page.setViewportSize({ width, height: 850 });
     const widthFits = locator => locator.evaluate(node => node.scrollWidth <= node.clientWidth + 1);
     const layoutSettled = condition => page.waitForFunction(condition);
+    if (process.argv.includes("--customize-only")) {
+      await checkCustomize(page, viewport);
+      assert.deepEqual(errors, []);
+      console.log("PASS: customize navigation, history, collapsed and compact layouts");
+      return;
+    }
     const title = page.locator('[data-surface="start"] h1');
     const sidebarToggle = page.locator("[data-workbench-sidebar-toggle]");
     const paneSelector = '.workbench-panel-split > [id$="-conversation"]';
@@ -204,7 +210,9 @@ async function main() {
 
     await viewport(951);
     await page.locator('[data-nav="other"]').click();
-    await page.locator('[data-nav-surface="plugins"]').click();
+    await page.locator('[data-nav-surface="automation"]').waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator('[data-nav="customize"]').click();
     const list = page.locator(".plugin-list-grid").first();
     await list.getByText("Layout plugin", { exact: true }).waitFor();
     const columns = () => list.evaluate(grid => getComputedStyle(grid).gridTemplateColumns.split(" ").length);
@@ -212,6 +220,7 @@ async function main() {
     await viewport(1280);
     assert.equal(await columns(), 2);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1280);
+    await checkCustomize(page, viewport);
     assert.deepEqual(errors, []);
     console.log("PASS: pane bounds, composer wrapping, SSH flyout placement and selection, Markdown scrolling, model columns and plugin grid");
   } catch (error) {
@@ -221,6 +230,41 @@ async function main() {
     await browser?.close();
     await new Promise((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()));
   }
+}
+
+async function checkCustomize(page, viewport) {
+  const customize = page.locator('.app-navigation-rail [data-nav="customize"]');
+  const routes = page.locator('#app-context-sidebar nav [data-nav]');
+  const skills = page.locator('[data-surface="skills"] h1');
+  const plugins = page.locator('[data-surface="plugins"] h1');
+  await page.locator('[data-nav="other"]').click();
+  await page.locator('[data-nav-surface="automation"]').waitFor();
+  assert.equal(await page.locator('[data-nav-surface="plugins"]').count(), 0);
+  await page.keyboard.press("Escape");
+  await customize.click();
+  await plugins.waitFor();
+  assert.deepEqual(await routes.allTextContents(), ["插件", "技能"]);
+  assert.equal(await routes.first().getAttribute("aria-current"), "page");
+  assert.equal(await page.locator('#app-context-sidebar [data-session-id]').count(), 0);
+  await routes.last().click();
+  await skills.waitFor();
+  assert.equal(await routes.last().getAttribute("aria-current"), "page");
+  assert.equal(await customize.getAttribute("aria-current"), "page");
+  await page.locator('.app-titlebar button[aria-label="返回"]').click();
+  await plugins.waitFor();
+  await page.locator('.app-titlebar button[aria-label="前进"]').click();
+  await skills.waitFor();
+  await page.locator('#app-context-sidebar button[aria-label="收起侧边栏"]').click();
+  await page.waitForFunction(() => document.querySelector("#app-directory-panel").getBoundingClientRect().width < 1);
+  await customize.click();
+  await routes.first().click();
+  await plugins.waitFor();
+  await viewport(700);
+  await page.waitForFunction(() => window.matchMedia("(max-width: 740px)").matches);
+  await customize.click();
+  await routes.last().click();
+  await skills.waitFor();
+  await page.waitForFunction(() => !document.querySelector(".app-main-surface").inert);
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

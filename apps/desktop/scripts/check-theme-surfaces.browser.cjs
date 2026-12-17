@@ -66,7 +66,7 @@ function Fixture(){
  if(location.hash==='#window=canvas') return <CanvasApp/>;
  return <div className="flex h-screen flex-col bg-sidebar-bg font-sans text-text-base">
  <div className="app-titlebar flex h-10 shrink-0 items-center gap-2 px-4"><span>背景表面验证</span>{['chat','settings','skills','knowledge'].map(v=><Button key={v} size="sm" variant="ghost" data-fixture-view={v} onClick={()=>setView(v)}>{v}</Button>)}</div>
- <div className="app-workspace"><AppNavigationRail activeSurface={view} onHome={()=>setView('chat')} onNewChat={()=>setView('chat')} onOpenSearch={()=>setSearch(true)} onOpenSkills={()=>setView('skills')} onOpenKnowledge={()=>setView('knowledge')} onOpenPlugins={()=>{}} onOpenAutomation={()=>{}} onOpenRemote={()=>{}} onOpenCanvas={()=>{}} onOpenSettings={()=>setView('settings')} onLogout={()=>{}}/>
+ <div className="app-workspace"><AppNavigationRail activeSurface={view} onHome={()=>setView('chat')} onNewChat={()=>setView('chat')} onOpenSearch={()=>setSearch(true)} onOpenCustomize={()=>setView('skills')} onOpenKnowledge={()=>setView('knowledge')} onOpenAutomation={()=>{}} onOpenRemote={()=>{}} onOpenCanvas={()=>{}} onOpenSettings={()=>setView('settings')} onLogout={()=>{}}/>
  <div className="app-content-frame">
  {view==='settings'&&<div className="app-sidebar-region"><SettingsSidebar activeCategoryId={category} onSelectCategory={setCategory} onBack={()=>setView('chat')}/></div>}
  <main className="app-main-surface relative min-w-0 flex-1 overflow-hidden">
@@ -239,7 +239,7 @@ async function run() {
       await page.locator('[data-fixture-output] code').waitFor();
       await sample('[data-message-composer-surface]',mode+':composer');
       await contrast('.app-input-surface .text-gray-400',mode+':placeholder-contrast');
-      await contrast('[data-nav="skills"] svg',mode+':navigation-icon-contrast',3);
+      await contrast('[data-nav="customize"] svg',mode+':navigation-icon-contrast',3);
       await sample('[data-user-message-id]',mode+':user-message');
       await sample('.markdown-body',mode+':system-output','clear');
       const codeBackground=await page.locator('[data-fixture-output] code').evaluate(node=>getComputedStyle(node).backgroundColor);
@@ -257,11 +257,11 @@ async function run() {
       await contrast('.fixed .bg-elevated-bg .text-text-secondary',mode+':search-label-contrast');
       await page.keyboard.press('Escape');
       await page.locator('[data-nav="other"]').click();
-      await page.locator('[data-nav-surface="plugins"]').waitFor();
+      await page.locator('[data-nav-surface="automation"]').waitFor();
       // SpringSurface paints the animated shell, whose background is copied from the menu.
       await page.waitForTimeout(650);
       await sample('[data-spring-shell]',mode+':other-menu');
-      await contrast('[data-nav-surface="plugins"] svg',mode+':other-menu-icon-contrast',3);
+      await contrast('[data-nav-surface="automation"] svg',mode+':other-menu-icon-contrast',3);
       await page.keyboard.press('Escape');
       await page.locator('.app-navigation-bottom button[aria-label="设置"]').click();
       await page.locator('[data-menu-item="settings"]').waitFor();
@@ -327,7 +327,7 @@ async function run() {
       await sample('.fixed .bg-elevated-bg',mode+':fully-clear-search','clear');
       await page.keyboard.press('Escape');
       await page.locator('[data-nav="other"]').click();
-      await page.locator('[data-nav-surface="plugins"]').waitFor();
+      await page.locator('[data-nav-surface="automation"]').waitFor();
       await page.waitForTimeout(650);
       await sample('[data-spring-shell]',mode+':fully-clear-other-menu','clear');
       await page.keyboard.press('Escape');

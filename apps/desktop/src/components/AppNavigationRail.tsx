@@ -1,4 +1,4 @@
-import { Book, Clock, Database, Ellipsis, Gauge, Layers, MessageSquarePlus, Puzzle, Search, Server, Shapes, SquarePen, type LucideIcon } from "lucide-react";
+import { Blocks, Book, Clock, Database, Ellipsis, Gauge, MessageSquarePlus, Search, Server, Shapes, SquarePen, type LucideIcon } from "lucide-react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faHouse } from "@fortawesome/free-solid-svg-icons";
 import { useTranslation } from "react-i18next";
@@ -13,10 +13,9 @@ import { NAVIGATION_MOTION } from "./ui/motion";
 import { SidebarSettingsMenu } from "./SidebarSettingsMenu";
 import type { PluginMenuPage, PluginPageId } from "./plugins/pluginTypes";
 
-type OverflowSurface = "plugins" | "automation" | "canvas" | "remote" | "database" | "operations";
-type NavigationSurface = "start" | "chat" | "skills" | "knowledge" | "settings" | OverflowSurface | PluginPageId;
+type OverflowSurface = "automation" | "canvas" | "remote" | "database" | "operations";
+type NavigationSurface = "start" | "chat" | "plugins" | "skills" | "knowledge" | "settings" | OverflowSurface | PluginPageId;
 const OVERFLOW_NAV: { id: OverflowSurface; icon: LucideIcon }[] = [
-  { id: "plugins", icon: Puzzle },
   { id: "automation", icon: Clock },
   { id: "canvas", icon: Shapes },
   { id: "remote", icon: Server },
@@ -29,9 +28,8 @@ interface Props {
   onHome: () => void;
   onNewChat: () => void;
   onOpenSearch: () => void;
-  onOpenSkills: () => void;
+  onOpenCustomize: () => void;
   onOpenKnowledge: () => void;
-  onOpenPlugins: () => void;
   onOpenAutomation: () => void;
   onOpenRemote: () => void;
   onOpenDatabase: () => void;
@@ -45,25 +43,26 @@ interface Props {
   onOpenPluginPage?: (id: PluginPageId) => void;
 }
 
-/** Persistent feature navigation; the adjacent sidebar owns projects and chats. */
+/** Persistent feature navigation; the adjacent sidebar belongs to the active workspace. */
 export function AppNavigationRail(props: Props) {
   const { t } = useTranslation();
   const [otherMenuOpen, setOtherMenuOpen] = useState(false);
   const overflowActive = props.activeSurface.startsWith("plugin:") || OVERFLOW_NAV.some(item => item.id === props.activeSurface);
-  const activeNavId = otherMenuOpen || overflowActive ? "other" : props.activeSurface;
+  const customizing = props.activeSurface === "plugins" || props.activeSurface === "skills";
+  const activeNavId = otherMenuOpen || overflowActive ? "other" : customizing ? "customize" : props.activeSurface;
   const { containerRef, containerProps, indicatorStyle } = useSlidingIndicator({
     hoverSelector: "[data-nav]", activeSelector: `[data-nav="${activeNavId}"]`,
     followFocus: true,
   });
   const overflowActions: Record<OverflowSurface, () => void> = {
-    plugins: props.onOpenPlugins, automation: props.onOpenAutomation,
+    automation: props.onOpenAutomation,
     canvas: props.onOpenCanvas, remote: props.onOpenRemote,
     database: props.onOpenDatabase, operations: props.onOpenOperations,
   };
   const mainNav = [
     { id: "new-chat", key: "newChat", icon: SquarePen, action: props.onNewChat },
     { id: "search", key: "search", icon: Search, action: props.onOpenSearch },
-    { id: "skills", key: "skills", icon: Layers, action: props.onOpenSkills },
+    { id: "customize", key: "customize", icon: Blocks, action: props.onOpenCustomize, preload: "plugins" },
     { id: "knowledge", key: "knowledge", icon: Book, action: props.onOpenKnowledge },
   ];
 
@@ -79,7 +78,7 @@ export function AppNavigationRail(props: Props) {
       {mainNav.map(item => <HoverInfo key={item.id} content={t(`sidebar.${item.key}`)} side="right">
         <Button variant="ghost" size="icon" className="app-navigation-button relative z-[1] hover:bg-transparent"
           data-nav={item.id} aria-label={t(`sidebar.${item.key}`)}
-          onPointerEnter={() => props.onPrepareSurface?.(item.id)} onFocus={() => props.onPrepareSurface?.(item.id)}
+          onPointerEnter={() => props.onPrepareSurface?.(item.preload ?? item.id)} onFocus={() => props.onPrepareSurface?.(item.preload ?? item.id)}
           aria-current={activeNavId === item.id ? "page" : undefined} onClick={item.action}>
           <item.icon />
         </Button>

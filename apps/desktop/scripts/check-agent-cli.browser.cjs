@@ -27,8 +27,7 @@ async function main() {
     }
   };
   const openPlugins = async () => {
-    await page.keyboard.press('Escape'); await page.locator('[data-nav="other"]').click();
-    await page.locator('[data-nav-surface="plugins"]').click();
+    await page.keyboard.press('Escape'); await page.locator('[data-nav="customize"]').click();
     await page.getByPlaceholder('搜索插件、能力或来源').waitFor();
   };
   if (process.env.AGENT_CLI_AUDIT_PHASE === 'reopen') {

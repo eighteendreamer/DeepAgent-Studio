@@ -127,7 +127,7 @@ import { ChatView } from "./components/ChatView";
 import { RemoteEmptyState } from "./components/remote/RemoteEmptyState";
 import { RemoteSidebar } from "./components/remote/RemoteSidebarShell";
 import { WorkspacePlaceholder } from "./components/WorkspacePlaceholder";
-import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
+import { CustomizeSidebar, WorkspaceSidebar } from "./components/WorkspaceSidebar";
 import { pluginMoreMenuPages, renderPluginMenuPage } from "./components/plugins/pluginRegistry";
 import type { PluginPageId } from "./components/plugins/pluginTypes";
 import { usePluginContributions } from "./hooks/usePluginContributions";
@@ -179,30 +179,36 @@ function readLeftSidebarOpen(): boolean {
 }
 
 interface DirectoryControl {
+  openCustomize: () => void;
   toggle: () => void;
   dismiss: () => void;
   closeIfCompact: () => void;
 }
 
 /** Owns the directory collapse so toggling it does not re-render the session list or the chat. */
-function DirectoryFrame({ control, sidebar, main, overlaySize, mainRef, sidebarRef }: {
+function DirectoryFrame({ control, customizing, sidebar, main, overlaySize, mainRef, sidebarRef }: {
   control: RefObject<DirectoryControl>;
+  customizing: boolean;
   sidebar: ReactNode;
   main: ReactNode;
   overlaySize: number;
   mainRef: RefObject<HTMLElement | null>;
   sidebarRef: RefObject<HTMLDivElement | null>;
 }) {
-  const [isSidebarOpen, setIsSidebarOpen] = useState(() => !window.matchMedia("(max-width: 740px)").matches && readLeftSidebarOpen());
   const [isCompactLayout, setIsCompactLayout] = useState(() => window.matchMedia("(max-width: 740px)").matches);
+  const [directoryOpen, setDirectoryOpen] = useState(() => !isCompactLayout && readLeftSidebarOpen());
+  const [customizeOpen, setCustomizeOpen] = useState(!isCompactLayout);
+  const isSidebarOpen = customizing ? customizeOpen : directoryOpen;
+  const setIsSidebarOpen = customizing ? setCustomizeOpen : setDirectoryOpen;
   const compactRef = useRef(isCompactLayout);
   compactRef.current = isCompactLayout;
   const dismiss = useCallback(() => {
     setIsSidebarOpen(false);
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-sidebar-toggle="titlebar"]')?.focus());
-  }, []);
-  const toggle = useCallback(() => setIsSidebarOpen(open => !open), []);
+  }, [setIsSidebarOpen]);
+  const toggle = useCallback(() => setIsSidebarOpen(open => !open), [setIsSidebarOpen]);
   control.current = {
+    openCustomize: () => setCustomizeOpen(true),
     toggle,
     dismiss,
     closeIfCompact: () => { if (compactRef.current) setIsSidebarOpen(false); },
@@ -220,7 +226,8 @@ function DirectoryFrame({ control, sidebar, main, overlaySize, mainRef, sidebarR
       const apply = () => {
         if (disposed || request !== generation || media.matches !== compact) return;
         setIsCompactLayout(compact);
-        setIsSidebarOpen(compact ? false : readLeftSidebarOpen());
+        setDirectoryOpen(!compact && readLeftSidebarOpen());
+        setCustomizeOpen(!compact);
       };
       if ("__TAURI_INTERNALS__" in window) {
         // Windows reports a tiny but still "visible" WebView while minimized.
@@ -260,8 +267,8 @@ function DirectoryFrame({ control, sidebar, main, overlaySize, mainRef, sidebarR
   }, [isCompactLayout, isSidebarOpen, dismiss, mainRef, sidebarRef]);
 
   useEffect(() => {
-    if (!isCompactLayout) window.localStorage.setItem(LEFT_SIDEBAR_OPEN_KEY, String(isSidebarOpen));
-  }, [isSidebarOpen, isCompactLayout]);
+    if (!isCompactLayout) window.localStorage.setItem(LEFT_SIDEBAR_OPEN_KEY, String(directoryOpen));
+  }, [directoryOpen, isCompactLayout]);
 
   return <ResizablePanels className="app-content-frame" label="目录与主工作区" overlay={isCompactLayout ? 0 : undefined}>
     <ResizablePanel id="app-directory-panel" label="目录" defaultSize={22} minSize={200} maxSize={360}
@@ -3084,7 +3091,7 @@ export function App() {
     onOpenTarget: (target: string) => { void openSessionTarget(id, target).catch((error) => message.error(String(error))); },
   });
 
-  const directoryControl = useRef<DirectoryControl>({ toggle() {}, dismiss() {}, closeIfCompact() {} });
+  const directoryControl = useRef<DirectoryControl>({ openCustomize() {}, toggle() {}, dismiss() {}, closeIfCompact() {} });
   const mainSurfaceRef = useRef<HTMLElement>(null);
   const sidebarRegionRef = useRef<HTMLDivElement>(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -3181,6 +3188,7 @@ export function App() {
 
   const closeCompactSidebar = () => directoryControl.current.closeIfCompact();
   const navigateFromRail = (next: View) => { navigateTo(activeId, next); closeCompactSidebar(); };
+  const customizeView = view === "plugins" || view === "skills" ? view : null;
   const renderChat = (task?: import("./components/AutomationView").TaskChatOptions) => (
       <HistoryFrame title={headerTitle ?? t("sidebar.newChat")}
         immediate={!chatSessionId || activeChatBusy || !!approvals.length || !!activeQuestions.length || modePreview?.plan?.phase === "review"}>
@@ -3295,23 +3303,29 @@ export function App() {
           onHome={() => navigateFromRail("start")}
           onNewChat={() => { onNewChat(); closeCompactSidebar(); }}
           onOpenSearch={() => { setIsSearchOpen(true); closeCompactSidebar(); }}
-          onOpenSkills={() => navigateFromRail("skills")} onOpenKnowledge={() => navigateFromRail("knowledge")}
-          onOpenPlugins={() => navigateFromRail("plugins")} onOpenAutomation={() => navigateFromRail("automation")}
+          onOpenCustomize={() => {
+            if (!customizeView) navigateFromRail("plugins");
+            directoryControl.current.openCustomize();
+          }}
+          onOpenKnowledge={() => navigateFromRail("knowledge")} onOpenAutomation={() => navigateFromRail("automation")}
           onOpenRemote={() => navigateFromRail("remote")}
           onOpenDatabase={() => navigateFromRail("database")}
           onOpenOperations={() => navigateFromRail("operations")}
           onOpenCanvas={() => { void openStudioCanvasWindow().catch(error => message.error(`打开无限画板失败：${String(error)}`)); closeCompactSidebar(); }}
           onOpenSettings={() => navigateFromRail("settings")} onPrepareSurface={preloadSurface} onLogout={onLogout}
           pluginPages={pluginMenuPages} onOpenPluginPage={navigateFromRail} />
-        <DirectoryFrame control={directoryControl}
+        <DirectoryFrame control={directoryControl} customizing={!!customizeView}
           overlaySize={view === "settings" || view === "remote" ? 240 : 256}
           mainRef={mainSurfaceRef} sidebarRef={sidebarRegionRef}
           sidebar={<div ref={sidebarRegionRef} id="app-context-sidebar" className="app-sidebar-region">
+          {customizeView && <CustomizeSidebar active={customizeView}
+            onSelect={navigateFromRail} onPrepare={preloadSurface}
+            onCollapse={() => directoryControl.current.dismiss()} />}
           {(view === "database" || view === "operations") && <WorkspaceSidebar
             title={view === "database" ? "数据库管理" : "运维面板"}
             onCollapse={() => directoryControl.current.dismiss()} />}
           {view === "automation" && <div className="h-full w-full min-w-0" ref={setAutomationSlot} />}
-          {view !== "settings" && view !== "remote" && view !== "automation" && view !== "database" && view !== "operations" && (
+          {view !== "settings" && view !== "remote" && view !== "automation" && view !== "database" && view !== "operations" && !customizeView && (
             <div className="flex h-full w-full flex-shrink-0 overflow-hidden">
               <Sidebar
                 recentTasks={recentTasks}
