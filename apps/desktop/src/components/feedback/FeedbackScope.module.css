@@ -17,11 +17,34 @@
 }
 .menu [role="menuitem"] {
   gap: 6px;
-  min-height: 34px;
+  min-height: 38px;
   padding-inline: 9px;
 }
 .menu [role="menuitem"] > span:first-child {
   flex: none;
+}
+.sessionTime {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin-inline-start: auto;
+  padding-inline: 14px 4px;
+  border-inline-start: 1px solid var(--theme-border);
+  color: var(--theme-text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.menu [role="menuitem"] > .sessionTime {
+  margin-inline-start: 0;
+}
+.menu [role="menuitem"] > span[title] {
+  flex: 1;
+  min-width: 0;
+  padding-inline-end: 8px;
 }
 .status {
   display: inline-flex;

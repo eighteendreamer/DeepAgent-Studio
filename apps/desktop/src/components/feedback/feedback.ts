@@ -1,4 +1,20 @@
 import { getInvoke } from "../../api";
+import type { SessionSummary } from "../../types";
+
+// Disambiguate duplicate titles locally without changing the title or the session identity.
+export function sessionOptions(sessions: SessionSummary[], fallback: string) {
+  const titles = sessions.map((item) => item.title?.trim() || fallback);
+  const counts = new Map<string, number>();
+  for (const title of titles) counts.set(title, (counts.get(title) ?? 0) + 1);
+  return sessions.map(({ id, updated_at }, index) => {
+    const title = titles[index];
+    const updated = updated_at && (counts.get(title) ?? 0) > 1
+      ? new Date(updated_at < 1e11 ? updated_at * 1000 : updated_at)
+      : undefined;
+    return { id, title, updated };
+  });
+}
+
 export type LocalTurn = {
   id: string;
   number: number;

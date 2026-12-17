@@ -140,3 +140,16 @@ test('dev relay requires explicit opt-in and forwards only the multipart form to
   assert.equal(result.status,200);assert.equal((await result.json()).feedbackId,'FB-1234567812345678');
   assert.equal(upstream.mock.calls.length,1);
 });
+
+test('session titles stay unchanged and only duplicate menu entries receive a separate timestamp',()=>{
+  const rows=[
+    {id:'a',title:'新对话',updated_at:1797437000000},
+    {id:'b',title:'中文问候',updated_at:1797437001000},
+    {id:'c',title:null,updated_at:1797437002},
+    {id:'d',title:' 新对话 ',updated_at:0},
+  ];
+  const options=lib.sessionOptions(rows,'新对话');
+  assert.deepEqual(options.map(o=>o.title),['新对话','中文问候','新对话','新对话']);
+  assert.deepEqual(options.map(o=>o.id),['a','b','c','d']);
+  assert.deepEqual(options.map(o=>o.updated?.getTime()),[1797437000000,undefined,1797437002000,undefined]);
+});

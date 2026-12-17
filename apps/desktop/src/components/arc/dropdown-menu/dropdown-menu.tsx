@@ -9,9 +9,10 @@ import { ChevronDown } from "lucide-react";
 import { motionTokens } from "../motion-tokens";
 import styles from "./dropdown-menu.module.css";
 
-export interface DropdownItem { id?: string; label: string; onSelect?: () => void; disabled?: boolean; icon?: ReactNode; destructive?: boolean; separatorBefore?: boolean; children?: DropdownItem[]; }
+export interface DropdownItem { id?: string; label: string; trailing?: ReactNode; onSelect?: () => void; disabled?: boolean; icon?: ReactNode; destructive?: boolean; separatorBefore?: boolean; children?: DropdownItem[]; }
 export interface DropdownMenuProps {
   label: string;
+  trailing?: ReactNode;
   items: DropdownItem[];
   icon?: ReactNode;
   ariaLabel?: string;
@@ -51,7 +52,7 @@ function TriggerLabel({ text }: { text: string }) {
   </motion.span>;
 }
 
-export function DropdownMenu({ label, items, icon, ariaLabel, className, popupClassName, disabled, align = "start" }: DropdownMenuProps) {
+export function DropdownMenu({ label, trailing, items, icon, ariaLabel, className, popupClassName, disabled, align = "start" }: DropdownMenuProps) {
   const reduced = useReducedMotion();
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const pointer = useRef(false);
@@ -71,7 +72,7 @@ export function DropdownMenu({ label, items, icon, ariaLabel, className, popupCl
     setHighlight(current => ({ ...next, glide: glide && current !== null }));
   }
   return <DropdownPrimitive.Root modal={false} onOpenChange={open => { if (open) { window.clearTimeout(clearTimer.current); setHighlight(null); } }}>
-    <DropdownPrimitive.Trigger className={[styles.trigger, className].filter(Boolean).join(" ")} type="button" aria-label={ariaLabel} disabled={disabled}>{icon && <span className={styles.triggerIcon} aria-hidden="true">{icon}</span>}{label && <><TriggerLabel text={label}/><ChevronDown className={styles.chevron} size={15} strokeWidth={1.8} aria-hidden="true"/></>}</DropdownPrimitive.Trigger>
+    <DropdownPrimitive.Trigger className={[styles.trigger, className].filter(Boolean).join(" ")} type="button" aria-label={ariaLabel} disabled={disabled}>{icon && <span className={styles.triggerIcon} aria-hidden="true">{icon}</span>}{label && <><TriggerLabel text={label}/>{trailing}<ChevronDown className={styles.chevron} size={15} strokeWidth={1.8} aria-hidden="true"/></>}</DropdownPrimitive.Trigger>
     <DropdownPrimitive.Portal><DropdownPrimitive.Content className={[styles.menu, popupClassName].filter(Boolean).join(" ")} sideOffset={6} align={align} collisionPadding={12} loop onFocus={onMenuFocus} onPointerMoveCapture={() => { pointer.current = true; }} onKeyDownCapture={() => { pointer.current = false; }}>
       {/* One highlight glides between items for the pointer and jumps instantly for the keyboard. */}
       <motion.span className={styles.highlight} data-tone={highlight?.danger ? "danger" : undefined} aria-hidden="true" initial={false} animate={highlight ? { y: highlight.top, height: highlight.height, opacity: 1 } : { opacity: 0 }} transition={{ default: highlight?.glide && !reduced ? motionTokens.spring.morph : { duration: 0 }, opacity: { duration: reduced ? 0 : motionTokens.duration.instant } }}/>
@@ -87,7 +88,7 @@ export function DropdownMenu({ label, items, icon, ariaLabel, className, popupCl
             </DropdownPrimitive.SubContent>
           </DropdownPrimitive.Portal>
         </DropdownPrimitive.Sub>
-      ) : <Fragment key={item.id ?? item.label}>{item.separatorBefore && <DropdownPrimitive.Separator className={styles.separator}/>}<DropdownPrimitive.Item className={[styles.item, item.destructive ? styles.destructive : ""].filter(Boolean).join(" ")} data-tone={item.destructive ? "danger" : undefined} style={{ "--i": index } as CSSProperties} disabled={item.disabled} onSelect={item.onSelect}>{item.icon && <span className={styles.icon} aria-hidden="true">{item.icon}</span>}{item.id !== undefined ? <span className="truncate" title={item.label}>{item.label}</span> : item.label}</DropdownPrimitive.Item></Fragment>)}
+      ) : <Fragment key={item.id ?? item.label}>{item.separatorBefore && <DropdownPrimitive.Separator className={styles.separator}/>}<DropdownPrimitive.Item className={[styles.item, item.destructive ? styles.destructive : ""].filter(Boolean).join(" ")} data-tone={item.destructive ? "danger" : undefined} style={{ "--i": index } as CSSProperties} disabled={item.disabled} onSelect={item.onSelect}>{item.icon && <span className={styles.icon} aria-hidden="true">{item.icon}</span>}{item.id !== undefined ? <span className="truncate" title={item.label}>{item.label}</span> : item.label}{item.trailing}</DropdownPrimitive.Item></Fragment>)}
     </DropdownPrimitive.Content></DropdownPrimitive.Portal>
   </DropdownPrimitive.Root>;
 }

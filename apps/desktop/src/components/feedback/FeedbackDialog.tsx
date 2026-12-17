@@ -30,6 +30,7 @@ import {
   listTurns,
   recommended,
   sendFeedback,
+  sessionOptions,
   snapshot,
   type Draft,
   type LocalTurn,
@@ -88,6 +89,19 @@ function Picture({
     </div>
   );
 }
+
+const sessionDate = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "2-digit", day: "2-digit" });
+const sessionClock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+
+function SessionTime({ date }: { date: Date }) {
+  return (
+    <time className={styles.sessionTime} dateTime={date.toISOString()}>
+      <span>{sessionDate.format(date)}</span>
+      <span>{sessionClock.format(date)}</span>
+    </time>
+  );
+}
+
 function ScopePicker({
   sessions,
   scope,
@@ -118,25 +132,13 @@ function ScopePicker({
     };
   }, [session]);
   const selected = rows?.filter((row) => ids.includes(row.id)).sort((a, b) => a.number - b.number) ?? [];
-  const titles = sessions.map((item) => item.title?.trim() || t("sidebar.newChat"));
-  const repeated = new Set<string>();
-  const seen = new Set<string>();
-  for (const title of titles) {
-    if (seen.has(title)) repeated.add(title);
-    seen.add(title);
-  }
   const options = [
-    { id: "", title: t("feedback.none") },
-    ...sessions.map(({ id, updated_at }, index) => {
-      const title = titles[index];
-      if (!updated_at || !repeated.has(title)) return { id, title };
-      const date = new Date(updated_at < 1e11 ? updated_at * 1000 : updated_at);
-      return { id, title: `${title} · ${date.toLocaleString()}` };
-    }),
+    { id: "", title: t("feedback.none"), updated: undefined },
+    ...sessionOptions(sessions, t("sidebar.newChat")),
   ];
   if (session && !sessions.some((item) => item.id === session))
-    options.splice(1, 0, { id: session, title: t("feedback.current") });
-  const current = options.find((item) => item.id === session)?.title || t("sidebar.newChat");
+    options.splice(1, 0, { id: session, title: t("feedback.current"), updated: undefined });
+  const current = options.find((item) => item.id === session) ?? options[0];
   const columns: DataColumn<LocalTurn>[] = [
     {
       key: "number",
@@ -188,13 +190,15 @@ function ScopePicker({
   return (
     <div className={`${tokens.tokens} flex min-h-0 flex-col gap-3`} data-feedback-picker>
       <DropdownMenu
-        label={current}
-        ariaLabel={`${t("feedback.conversation")} · ${current}`}
+        label={current.title}
+        trailing={current.updated && <SessionTime date={current.updated} />}
+        ariaLabel={[t("feedback.conversation"), current.title, current.updated?.toLocaleString()].filter(Boolean).join(" · ")}
         className={styles.trigger}
         popupClassName={`${tokens.tokens} ${styles.menu} custom-scrollbar`}
-        items={options.map(({ id, title }) => ({
+        items={options.map(({ id, title, updated }) => ({
           id,
-          label: title || t("sidebar.newChat"),
+          label: title,
+          trailing: updated && <SessionTime date={updated} />,
           icon: id === session ? <Check size={15} /> : <span />,
           onSelect: () => {
             if (id === session) return;
