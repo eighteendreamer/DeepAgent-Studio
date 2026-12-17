@@ -8,6 +8,30 @@ const code = ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/comp
 }).outputText;
 const lib = {};
 const calls = [];
+test('feedback paper narrows from the top, enters the channel and reverses without gaps',()=>{
+  const js=ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/components/feedback/paperStrips.ts'),'utf8'),{
+    compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
+  }).outputText;
+  const motion={};
+  new Function('exports',js)(motion);
+  const panel={width:510,height:500,left:245,top:170,bottom:670};
+  const channel={left:290,top:-50,width:420,height:160};
+  const frame=(i,p)=>motion.stripFrame(panel,channel,i,p);
+  assert.equal(frame(0,0).topWidth,1);
+  assert.ok(frame(0,.4).topWidth<frame(39,.4).topWidth);
+  assert.equal(frame(39,1).opacity,0);
+  for(const p of [0,.2,.4,.6,.8,1]){
+    for(let i=0;i<40;i++){
+      const v=frame(i,p);
+      assert.ok(v.topWidth>=0&&v.bottomWidth<=1&&v.height>0);
+      if(i>0){
+        const prev=frame(i-1,p);
+        assert.ok(Math.abs(v.topWidth-prev.bottomWidth)<1e-6);
+        assert.ok(Math.abs(v.y+12.5-prev.y-(prev.height+v.height)*6.25)<1e-6);
+      }
+    }
+  }
+});
 test('desktop actions only record categorical context and remove global listeners',async()=>{
   const js=ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/uiDiagnostics.ts'),'utf8'),{
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
@@ -32,6 +56,29 @@ test('desktop actions only record categorical context and remove global listener
   assert.doesNotMatch(JSON.stringify(logs),/private/);
 });
 new Function('exports','require',code)(lib,()=>({getInvoke:()=>async (name,params)=>calls.push({name,params})}));
+
+test('only valid feedback IDs are copied and a clipboard failure preserves the receipt',async t=>{
+  const clipboard=[];
+  const api={};
+  let denied=false;
+  new Function('exports','require',code)(api,()=>({
+    writeClipboardText:async text=>{
+      if(denied)throw new Error('clipboard denied');
+      clipboard.push(text);
+    },
+  }));
+  const id='FB-1234567890ABCDEF';
+  const mock=t.mock.method(globalThis,'fetch',async()=>Response.json({feedbackId:'invalid'}));
+  const submit=()=>api.submitFeedback('/api/v1/feedback',new FormData());
+  assert.deepEqual(await submit(),{error:'receipt'});
+  assert.deepEqual(clipboard,[]);
+  mock.mock.mockImplementation(async()=>Response.json({feedbackId:id}));
+  assert.deepEqual(await submit(),{id,copied:true});
+  denied=true;
+  assert.deepEqual(await submit(),{id,copied:false});
+  assert.deepEqual(clipboard,[id]);
+  assert.equal(mock.mock.calls.length,3);
+});
 
 test('feedback chooses the latest failure, preserves explicit target, never substitutes a missing run',()=>{
   const a={id:'a',status:'succeeded'}, b={id:'b',status:'failed'}, c={id:'c',status:'blocked'};

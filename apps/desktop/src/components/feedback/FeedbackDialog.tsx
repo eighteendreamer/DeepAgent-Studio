@@ -22,6 +22,7 @@ import { Button } from "../shadcn/button";
 import { Dialog, DialogContent, DialogTitle } from "../shadcn/dialog";
 import { ImagePreviewTrigger } from "../ImagePreviewTrigger";
 import { DiagnosticPreview } from "./DiagnosticPreview";
+import { TransferChannel, type Transfer } from "./TransferChannel";
 import {
   emptyDraft,
   endpoint,
@@ -30,7 +31,7 @@ import {
   isSimulator,
   listTurns,
   recommended,
-  sendFeedback,
+  submitFeedback,
   sessionOptions,
   snapshot,
   type Draft,
@@ -266,7 +267,9 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
   const [tooLarge, setTooLarge] = useState(false);
   const [approved, setApproved] = useState(false);
   const [show, setShow] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [transfer, setTransfer] = useState<Transfer | null>(null);
+  const busy = !!transfer;
+  const panel = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -288,7 +291,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
     resetAuthorization();
     setPicker(false);
     setPreviewing(false);
-    setReceipt("");
+    if (request !== opened.current) setReceipt("");
     setError("");
     const session = request?.session ?? "";
     if (request?.run && draft.kind !== "bug" && request !== opened.current) {
@@ -351,11 +354,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
       return setError("image");
     change({ images });
   }
-  async function submit() {
-    if (locked.current || !destination || !draft.text.trim()) return;
-    locked.current = true;
-    setBusy(true);
-    setError("");
+  async function upload(url: string) {
     try {
       const log = approved && report ? report : undefined;
       const last = lastAttempt.current;
@@ -363,19 +362,31 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
       const signature = revision.current + ":" + Array.from(new Uint8Array(bytes)).join(",");
       const id = last?.signature === signature ? last.id : crypto.randomUUID();
       lastAttempt.current = { id, signature };
-      const result = await sendFeedback(destination, feedbackBody(id, draft, log));
-      if (result.id) {
-        lastAttempt.current = null;
-        setReceipt(result.id);
-        change(emptyDraft);
-        resetAuthorization();
-      } else setError(result.error ?? "network");
+      return await submitFeedback(url, feedbackBody(id, draft, log));
     } catch {
-      setError("prepare");
-    } finally {
-      locked.current = false;
-      setBusy(false);
+      return { error: "prepare" };
     }
+  }
+  function submit() {
+    if (locked.current || !destination || !draft.text.trim() || !panel.current) return;
+    locked.current = true;
+    setError("");
+    setTransfer({
+      panel: panel.current,
+      pending: upload(destination),
+      finish(result) {
+        if (result.id) {
+          lastAttempt.current = null;
+          change(emptyDraft);
+          resetAuthorization();
+          setScope({ session: "", turns: [] });
+          if (result.copied) close();
+          else setReceipt(result.id);
+        } else setError(result.error ?? "network");
+        locked.current = false;
+        setTransfer(null);
+      },
+    });
   }
   const label = sessions.find((s) => s.id === scope.session)?.title || t("feedback.current");
   return (
@@ -386,6 +397,8 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
       }}
     >
       <DialogContent
+        ref={panel}
+        aria-busy={busy}
         closeOnEscape={!previewing}
         data-feedback-dialog
         className={`${picker ? "max-w-[660px]" : "max-w-[510px]"} gap-3 rounded-2xl border border-border-theme bg-elevated-bg p-5 text-text-base shadow-2xl`}
@@ -430,7 +443,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
             className={`${styles.scroll} min-h-0 overflow-y-auto`}
             onSubmit={(e) => {
               e.preventDefault();
-              void submit();
+              submit();
             }}
             onPaste={(e) => {
               if (!busy && e.clipboardData.files.length) {
@@ -607,6 +620,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
           </form>
         )}
       </DialogContent>
+      {transfer && <TransferChannel transfer={transfer} simulation={simulation} />}
     </Dialog>
   );
 }

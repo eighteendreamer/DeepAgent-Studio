@@ -28,6 +28,8 @@
     "simulated": "Local test passed. Nothing was sent to Feishu.",
     "testSend": "Test locally",
     "sent": "Sent. Keep your feedback ID.",
+    "delivered": "Feedback sent. ID copied.",
+    "retry": "Could not send feedback. Try again.",
     "done": "Done",
     "bug": "Bug",
     "idea": "Idea",

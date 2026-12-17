@@ -1,4 +1,5 @@
 import { getInvoke } from "../../api";
+import { writeClipboardText } from "../../clipboard";
 import type { SessionSummary } from "../../types";
 
 // Disambiguate duplicate titles locally without changing the title or the session identity.
@@ -147,4 +148,12 @@ export async function sendFeedback(url: string, form: FormData) {
       return { error: "timeout" };
     return { error: simulator ? "simulation" : "network" };
   }
+}
+
+export async function submitFeedback(url: string, form: FormData) {
+  const result = await sendFeedback(url, form);
+  if (!result.id) return result;
+  // A rejected clipboard write must never turn an accepted submission into a retry.
+  const copied = await writeClipboardText(result.id).then(() => true, () => false);
+  return { ...result, copied };
 }
