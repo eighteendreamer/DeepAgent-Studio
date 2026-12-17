@@ -69,3 +69,12 @@ test('feedback uses Arc UI controls without always-visible helper paragraphs',()
   assert.match(source,/<SortableDataTable\b/);
   assert.match(source,/<Checkbox\s+data-feedback-consent/);
 });
+
+test('feedback categories keep equal columns and the selected border inside the scroll area',()=>{
+  const source=fs.readFileSync(path.join(__dirname,'../src/components/feedback/FeedbackDialog.tsx'),'utf8');
+  const group=source.slice(source.indexOf('<fieldset disabled={busy}'),source.indexOf('onClick=',source.indexOf('data-kind={kind}')));
+  assert.match(group,/grid-cols-3/);
+  assert.match(group,/variant="outline"/);
+  assert.match(group,/aria-pressed:border-/);
+  assert.doesNotMatch(group,/\bring-1\b/);
+});

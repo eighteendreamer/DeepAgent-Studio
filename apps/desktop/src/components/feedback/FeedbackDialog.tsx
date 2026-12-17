@@ -430,14 +430,14 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
             }}
           >
             <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
-              <div className="flex gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 {kinds.map(([kind, Icon]) => (
                   <Button
                     key={kind}
                     data-kind={kind}
-                    variant={draft.kind === kind ? "secondary" : "outline"}
+                    variant="outline"
                     aria-pressed={draft.kind === kind}
-                    className={`flex-1 px-1 ${draft.kind === kind ? "ring-1 ring-text-secondary" : ""}`}
+                    className="min-w-0 px-1 shadow-none aria-pressed:border-text-secondary aria-pressed:bg-hover-bg focus-visible:border-text-base"
                     onClick={() => {
                       if (kind !== draft.kind) {
                         resetAuthorization();
