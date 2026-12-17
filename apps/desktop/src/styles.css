@@ -305,11 +305,6 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
 .user-markdown :where(p,li,h1,h2,h3,h4,h5,h6) {white-space:pre-wrap}
 .markdown-body :where(pre, table) { overflow-wrap: normal; }
 
-.plugins-view { container: plugins / inline-size; }
-@container plugins (min-width: 720px) {
-  .plugin-list-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
 /* Hide scrollbar on creative library sidebar */
 .creative-sidebar-scroll::-webkit-scrollbar {
   display: none;
@@ -724,7 +719,7 @@ html.theme-translucent-sidebar.dark .bg-sidebar-bg {
 
 .plugin-list-grid > * {
   content-visibility: auto;
-  contain-intrinsic-block-size: auto 112px;
+  contain-intrinsic-block-size: auto 64px;
 }
 
 .approval-card {

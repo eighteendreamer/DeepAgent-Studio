@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import {
   FileArchive,
   RefreshCw,
-  Search,
   Settings,
   Trash2,
 } from "lucide-react";
@@ -23,7 +22,8 @@ import { useListBatch } from "./ui/ListBatch";
 import { lazy, Suspense } from "react";
 import { SkillsMarketProviderConfig } from "./skills/SkillsMarketProviderConfig";
 import { Button } from "./shadcn/button";
-import { Input } from "./shadcn/input";
+import { CustomizeHeading, CustomizeItem, CustomizePage, toolbarIconBtn } from "./CustomizePage";
+import layout from "./CustomizePage.module.css";
 import { Sheet, SheetTrigger } from "./shadcn/sheet";
 import { SurfaceVisibility } from "./ui/SurfaceVisibility";
 import { SkillDetailSheet } from "./skills/SkillDetailSheet";
@@ -259,65 +259,23 @@ export function SkillsView() {
   }
 
   // ---------------- render ----------------
-  const toolbarIconBtn =
-    "h-8 w-8 bg-ui-tint text-text-secondary hover:bg-ui-tint-strong hover:text-text-base disabled:cursor-not-allowed disabled:opacity-40";
-
   return (
     <Sheet modal={false} open={showDetail} onOpenChange={setDetailOpen}>
       <div ref={container} data-app-surface="workspace" data-detail-open={showDetail}
-        className={`${styles.root} w-full h-full flex bg-bg-base overflow-hidden`}>
-        <div className={`${styles.page} min-w-0 flex-1 flex flex-col overflow-y-auto`}>
-          {/* Page header */}
-          <div className="mb-6 w-full max-w-5xl mx-auto">
-            <h1 className="text-3xl font-semibold text-text-base mb-2">{t("skillsView.title")}</h1>
-            <p className="text-sm text-text-secondary">
-              {t("skillsView.subtitle1")}
-              <code className="markdown-inline-code text-[12px] bg-ui-tint px-1.5 py-0.5 rounded">.deepagent/skills</code>
-              {t("skillsView.subtitle2")}
-            </p>
-          </div>
-
-          {/* Top toolbar: tab pills + search + tab-specific actions */}
-          <div className="flex items-center justify-between gap-3 w-full max-w-5xl mx-auto mb-6 flex-wrap">
-            {/* Tab pills */}
-            <div data-app-surface="card" className="inline-flex items-center bg-ui-tint rounded-full p-1">
-              <Button variant="ghost" size="sm" aria-pressed={marketTab === "market"}
-                onClick={() => { setDetailOpen(false); setMarketTab("market"); }}
-                className={`px-4 text-sm rounded-full ${
-                  marketTab === "market"
-                    ? "bg-ui-tint-strong text-text-base"
-                    : "text-text-secondary hover:text-text-base"
-                }`}
-              >
-                {t("skillsView.tab_market")}
-              </Button>
-              <Button variant="ghost" size="sm" aria-pressed={marketTab === "installed"}
-                onClick={() => {
-                  setMarketTab("installed");
-                  setProviderConfigOpen(false);
-                }}
-                className={`px-4 text-sm rounded-full ${
-                  marketTab === "installed"
-                    ? "bg-ui-tint-strong text-text-base"
-                    : "text-text-secondary hover:text-text-base"
-                }`}
-              >
-                {t("skillsView.tab_installed")}
-              </Button>
-            </div>
-
-            <div className="ml-auto flex min-w-0 max-w-full flex-1 flex-wrap items-center justify-end gap-2">
-              <div data-app-surface="card" className="flex h-8 w-64 min-w-0 max-w-full flex-1 items-center rounded-lg bg-ui-tint transition-colors duration-150 ease-out focus-within:bg-ui-tint-strong sm:flex-none">
-                <Search className="ml-3 h-3.5 w-3.5 shrink-0 text-text-secondary" aria-hidden="true" />
-                <Input
-                  type="search"
-                  placeholder={t("skillsView.market_search_placeholder")}
-                  className="h-full min-w-0 flex-1 border-0 bg-transparent pl-2 pr-3 text-[12px] shadow-none"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </div>
-
+        className={`${styles.root} w-full h-full flex bg-transparent overflow-hidden`}>
+        <CustomizePage<"market" | "installed"> className={styles.page} title={t("skillsView.title")}
+          tabs={[
+            { id: "market", label: t("skillsView.tab_market") },
+            { id: "installed", label: t("skillsView.tab_installed") },
+          ]}
+          active={marketTab}
+          onSelect={tab => {
+            if (tab === "market") setDetailOpen(false);
+            else setProviderConfigOpen(false);
+            setMarketTab(tab);
+          }}
+          search={search} onSearch={setSearch} placeholder={t("skillsView.market_search_placeholder")}
+          actions={<>
               {marketTab === "installed" && (
                 <HoverInfo content={t("skillsView.refresh")}><Button
                   type="button"
@@ -367,10 +325,7 @@ export function SkillsView() {
                   />
                 </div>
               )}
-            </div>
-          </div>
-
-          {/* Body */}
+          </>}>
           {marketTab === "installed" ? (
             <InstalledBody
               key={search}
@@ -394,7 +349,7 @@ export function SkillsView() {
               isInstalled={isMarketSkillInstalled}
             />
           )}
-        </div>
+        </CustomizePage>
 
         <SkillDetailSheet skill={selected} open={showDetail} visible={visible} container={container}
           originLabel={originLabel} onUninstall={onUninstall} />
@@ -439,11 +394,10 @@ function InstalledBody({
   const { t } = useTranslation();
   const { rows, more } = useListBatch(filtered);
   return (
-    <div className="w-full max-w-5xl mx-auto">
-      <h2 className="text-base font-medium text-text-base mb-1">
+    <section>
+      <CustomizeHeading>
         {t("skillsView.discoveredCount", { count: filtered.length })}
-      </h2>
-      <p className="text-xs text-text-secondary mb-4">{t("skillsView.clickToView")}</p>
+      </CustomizeHeading>
 
       {loading && skills.length === 0 ? (
         <div className="text-sm text-text-secondary py-10 text-center">
@@ -454,7 +408,7 @@ function InstalledBody({
           {t("skillsView.noSkills")}
         </div>
       ) : (
-        <div className={styles.installedGrid}>
+        <div className={layout.grid}>
           {rows.map((skill) => {
             const v = visualFor(skill);
             const Icon = v.icon;
@@ -463,32 +417,18 @@ function InstalledBody({
             return (
               <div
                 key={skill.id}
-                className={`relative flex min-w-0 items-center rounded-xl transition-colors group ${
+                className={`relative flex min-w-0 items-center rounded-lg transition-colors group ${
                   active ? "bg-ui-tint-strong" : "hover:bg-ui-tint"
                 }`}
               >
                 <SheetTrigger payload={skill} onClick={() => onSelect(skill)}
                   render={<Button variant="ghost" />}
                   data-skill-trigger={skill.id}
-                  className={`h-auto min-w-0 flex-1 justify-start rounded-xl p-3 text-left ${builtIn ? "" : "pr-10"}`}>
-                  <div
-                    className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 mr-2 ${v.bg}`}
-                  >
-                    <Icon className="h-5 w-5" aria-hidden="true" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[14px] font-medium text-text-base truncate">
-                        {skill.name}
-                      </span>
-                      <span className="text-[10px] text-text-secondary border border-border-theme rounded-full px-1.5 py-0.5 flex-shrink-0">
-                        {originLabel(skill.origin)}
-                      </span>
-                    </div>
-                    <div className="text-[12px] text-text-secondary truncate mt-0.5">
-                      {skill.description}
-                    </div>
-                  </div>
+                  className={`h-auto min-w-0 flex-1 justify-start gap-3 rounded-lg p-3 text-left hover:bg-transparent ${builtIn ? "" : "pr-10"}`}>
+                  <CustomizeItem name={skill.name} description={skill.description} badge={originLabel(skill.origin)}
+                    icon={<span className={`size-10 shrink-0 rounded-lg flex items-center justify-center ${v.bg}`}>
+                      <Icon className="size-5" aria-hidden="true" />
+                    </span>} />
                 </SheetTrigger>
                 {/* R8.7 / R8.8: hide uninstall (✕) for built-in skills */}
                 {!builtIn && (
@@ -513,7 +453,7 @@ function InstalledBody({
           {more}
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -544,7 +484,7 @@ function MarketBody({
 }: MarketBodyProps) {
   const { t } = useTranslation();
   return (
-    <div className="w-full max-w-6xl mx-auto">
+    <div>
       {marketError && (
         <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-4 py-3 mb-4">
           {marketError}

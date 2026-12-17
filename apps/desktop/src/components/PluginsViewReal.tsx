@@ -21,7 +21,6 @@ import {
   Plus,
   Puzzle,
   RefreshCw,
-  Search,
   TriangleAlert,
   WandSparkles,
   X,
@@ -50,6 +49,9 @@ import type {
   PluginSummary,
 } from "../types";
 import { Button } from "./shadcn/button";
+import { CustomizeHeading, CustomizeItem, CustomizePage, toolbarIconBtn } from "./CustomizePage";
+import layout from "./CustomizePage.module.css";
+import { HoverInfo } from "./ui/HoverInfo";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -465,34 +467,29 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
           </div>
         )
       ) : (
-        <div className="h-full overflow-y-auto custom-scrollbar">
-          <div className="mx-auto w-full max-w-[1120px] px-8 py-8">
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h1 className="text-2xl font-semibold text-text-base">插件</h1>
-                <p className="mt-1 text-[13px] text-text-secondary">
-                  管理本地、工作区、内置和市场来源的插件能力。
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button variant="outline" onClick={() => void load()}>
-                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>刷新</span>
-                </Button>
-                <Button variant="outline" onClick={installFromDirectory}>
-                  <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>目录安装</span>
-                </Button>
-                <Button variant="outline" onClick={installFromArchive}>
-                  <FileArchive className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Zip 安装</span>
-                </Button>
-                <Button variant="outline" onClick={() => setCreateOpen(true)}>
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>创建</span>
-                </Button>
-              </div>
-            </div>
+        <CustomizePage<OriginFilter> title="插件" tabs={originTabs} active={origin} onSelect={setOrigin}
+          search={query} onSearch={setQuery} placeholder="搜索插件、能力或来源"
+          actions={<>
+            <HoverInfo content="刷新">
+              <Button variant="ghost" size="icon" className={toolbarIconBtn} aria-label="刷新" onClick={() => void load()}>
+                <RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />
+              </Button>
+            </HoverInfo>
+            <DropdownMenu>
+              <HoverInfo content="添加插件">
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" className={toolbarIconBtn} aria-label="添加插件">
+                    <Plus className="size-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+              </HoverInfo>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => void installFromDirectory()}><FolderOpen className="size-4" />目录安装</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void installFromArchive()}><FileArchive className="size-4" />Zip 安装</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setCreateOpen(true)}><Plus className="size-4" />创建</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>}>
 
             {error && (
               <div className="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-700">
@@ -500,42 +497,12 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
               </div>
             )}
 
-            <div className="mb-6 flex flex-wrap items-center gap-2">
-              <div className="relative min-w-[min(260px,100%)] flex-1">
-                <div className="flex h-8 items-center rounded-lg bg-ui-tint transition-colors duration-150 ease-out focus-within:bg-ui-tint-strong">
-                  <Search className="ml-3 h-3.5 w-3.5 shrink-0 text-text-secondary" aria-hidden="true" />
-                  <input
-                    type="search"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="搜索插件、能力或来源"
-                    className="h-full min-w-0 flex-1 border-0 bg-transparent pl-2 pr-3 text-[12px] text-text-base outline-none placeholder:text-text-secondary"
-                  />
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {originTabs.map((tab) => (
-                  <Button
-                    key={tab.id}
-                    onClick={() => setOrigin(tab.id)}
-                    variant={origin === tab.id ? "secondary" : "ghost"}
-                    size="sm"
-                  >
-                    {tab.label}
-                  </Button>
-                ))}
-              </div>
-            </div>
-
             <section className="mb-8">
-              <div className="mb-3 flex items-center justify-between border-b border-border-theme pb-2">
-                <h2 className="text-[15px] font-semibold text-text-base">已启用 / 已安装</h2>
-                <span className="text-[12px] text-text-secondary">{installed.length} 个</span>
-              </div>
+              <CustomizeHeading>已安装 {installed.length} 个插件</CustomizeHeading>
               {installed.length === 0 ? (
                 <EmptyState text="暂无已启用或已安装插件" />
               ) : (
-                <div className="plugin-list-grid grid grid-cols-1 gap-3">
+                <div className={`plugin-list-grid ${layout.grid}`}>
                   {installedBatch.rows.map((plugin) => (
                     <PluginRow
                       key={plugin.id}
@@ -558,12 +525,8 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
             ) : (
               grouped.map((group) => (
                 <section key={group.category} className="mb-8">
-                  <div className="mb-3 border-b border-border-theme pb-2">
-                    <h2 className="text-[15px] font-semibold text-text-base">
-                      {categoryLabel(group.category)}
-                    </h2>
-                  </div>
-                  <div className="plugin-list-grid grid grid-cols-1 gap-3">
+                  <CustomizeHeading>{categoryLabel(group.category)}</CustomizeHeading>
+                  <div className={`plugin-list-grid ${layout.grid}`}>
                     {group.plugins.map((plugin) => (
                       <PluginRow
                         key={plugin.id}
@@ -580,8 +543,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
             )}
             {catalog.more}
 
-          </div>
-        </div>
+        </CustomizePage>
       )}
 
       {createOpen && (
@@ -628,29 +590,16 @@ function PluginRow({
   onRemove: () => void;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-3 rounded-lg border border-border-theme px-3 py-3">
+    <div className="flex min-w-0 items-center gap-2 rounded-lg pr-3 transition-colors hover:bg-ui-tint">
       <Button
         type="button"
         onClick={onOpen}
         variant="ghost"
-        className="h-auto min-w-0 flex-1 justify-start gap-3 px-0 py-0 text-left hover:bg-transparent"
+        className="h-auto min-w-0 flex-1 justify-start gap-3 rounded-lg p-3 text-left hover:bg-transparent"
       >
-        <PluginIcon plugin={plugin} />
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-[14px] font-semibold text-text-base">
-              {plugin.display_name}
-            </span>
-            <StatusBadge plugin={plugin} />
-          </div>
-          <div className="mt-1 truncate text-[12px] text-text-secondary">{plugin.description}</div>
-          <div className="mt-2 flex flex-wrap gap-1">
-            <MiniBadge>{originLabel(plugin.origin)}</MiniBadge>
-            {plugin.capabilities.slice(0, 3).map((capability) => (
-              <MiniBadge key={capability}>{capability}</MiniBadge>
-            ))}
-          </div>
-        </div>
+        <CustomizeItem icon={<PluginIcon plugin={plugin} />} name={plugin.display_name}
+          description={plugin.description}
+          badge={<span title={plugin.capabilities.join(" · ")}>{plugin.available ? originLabel(plugin.origin) : "不可用"}</span>} />
       </Button>
       <Switch
         checked={plugin.enabled}
@@ -1367,7 +1316,7 @@ function PluginIcon({ plugin, size = "md" }: { plugin: PluginSummary | Plugin; s
   if (assetUrl && !assetFailed) {
     return (
       <div
-        className={`${large ? "h-12 w-12" : "h-8 w-8"} flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white`}
+        className={`${large ? "h-12 w-12" : "h-10 w-10"} flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white`}
       >
         <img
           src={assetUrl}
@@ -1381,10 +1330,10 @@ function PluginIcon({ plugin, size = "md" }: { plugin: PluginSummary | Plugin; s
 
   return (
     <div
-      className={`${large ? "h-12 w-12 text-[18px]" : "h-8 w-8 text-[13px]"} flex shrink-0 items-center justify-center rounded-lg text-white`}
+      className={`${large ? "h-12 w-12" : "h-10 w-10"} flex shrink-0 items-center justify-center rounded-lg text-white`}
       style={{ backgroundColor: color }}
     >
-      <Icon className={large ? "h-5 w-5" : "h-4 w-4"} aria-hidden="true" />
+      <Icon className="h-5 w-5" aria-hidden="true" />
     </div>
   );
 }

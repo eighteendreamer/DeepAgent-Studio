@@ -243,11 +243,23 @@ async function checkCustomize(page, viewport) {
   await page.keyboard.press("Escape");
   await customize.click();
   await plugins.waitFor();
+  const positions = () => page.locator("[data-customize-page]:visible").evaluate(root =>
+    ["h1", "[role=group]", "input[type=search]", "h2"].map(selector => {
+      const rect = root.querySelector(selector).getBoundingClientRect();
+      return [rect.x, rect.y, rect.height];
+    }));
+  const pluginLayout = await positions();
+  await page.getByRole("button", { name: "添加插件", exact: true }).click();
+  await page.getByRole("menuitem", { name: "目录安装" }).waitFor();
+  await page.getByRole("menuitem", { name: "Zip 安装" }).waitFor();
+  await page.getByRole("menuitem", { name: "创建" }).waitFor();
+  await page.keyboard.press("Escape");
   assert.deepEqual(await routes.allTextContents(), ["插件", "技能"]);
   assert.equal(await routes.first().getAttribute("aria-current"), "page");
   assert.equal(await page.locator('#app-context-sidebar [data-session-id]').count(), 0);
   await routes.last().click();
   await skills.waitFor();
+  assert.deepEqual(await positions(), pluginLayout, "plugin and skill headers, search and section titles align");
   assert.equal(await routes.last().getAttribute("aria-current"), "page");
   assert.equal(await customize.getAttribute("aria-current"), "page");
   await page.locator('.app-titlebar button[aria-label="返回"]').click();
@@ -261,10 +273,12 @@ async function checkCustomize(page, viewport) {
   await plugins.waitFor();
   await viewport(700);
   await page.waitForFunction(() => window.matchMedia("(max-width: 740px)").matches);
+  const compactLayout = await positions();
   await customize.click();
   await routes.last().click();
   await skills.waitFor();
   await page.waitForFunction(() => !document.querySelector(".app-main-surface").inert);
+  assert.deepEqual(await positions(), compactLayout, "compact toolbars wrap at the same width");
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

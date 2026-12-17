@@ -1,0 +1,43 @@
+.page {
+  container: customize / inline-size;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.content {
+  width: 100%;
+  max-width: 1120px;
+  margin-inline: auto;
+  padding: 36px 40px;
+}
+.toolbar, .actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.toolbar {
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.actions {
+  width: 336px;
+  min-width: 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 24px;
+}
+@container customize (width < 800px) {
+  .content { padding: 24px; }
+  .toolbar { flex-direction: column; align-items: start; gap: 12px; }
+  .actions { width: 100%; }
+}
+@container customize (width < 720px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+}
+@container customize (width < 460px) {
+  .content { padding: 20px 16px; }
+}
