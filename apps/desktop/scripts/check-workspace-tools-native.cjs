@@ -65,7 +65,11 @@ async function launch(first) {
     const toggle = section.getByRole("switch");
     const button = (name, parent=page) => parent.getByRole("button",{name,exact:true});
     const shot = name => page.screenshot({path:path.join(output,name+".png")});
-    await section.getByText("Node.js",{exact:true}).waitFor();
+    await section.locator("[role=switch]:enabled").waitFor();
+    for (const item of initial.tools) {
+      assert.equal(await section.getByText(item.name,{exact:true}).count(),0);
+    }
+    assert.equal(await button("管理更多运行环境",section).count(),0);
     assert.equal(await toggle.getAttribute("aria-checked"),String(first));
     await toggle.click();
     await section.locator(`[role=switch][aria-checked="${!first}"]:enabled`).waitFor();
@@ -81,6 +85,9 @@ async function launch(first) {
     await button("诊断",section).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByText("npx",{exact:true}).waitFor();
+    for (const item of initial.tools) {
+      await dialog.getByText(`${item.name} ${item.requirement}`,{exact:true}).waitFor();
+    }
     const report = await invoke("workspace_tools_diagnose");
     assert.equal(typeof report.writable,"boolean");
     assert(!JSON.stringify(report.tools).includes(data));
@@ -144,7 +151,10 @@ async function launch(first) {
       }
       await button("关闭",dialog).click();
     } else await button("取消",dialog).click();
-    await button("管理更多运行环境",section).click();
+    await dialog.waitFor({state:"hidden"});
+    await button("诊断",section).click();
+    await button("管理更多运行环境",dialog).click();
+    await dialog.waitFor({state:"hidden"});
     await page.locator('[data-settings-category="resources"]:visible').waitFor();
     console.log("Workspace tools UI and restart passed");
   } catch (e) {

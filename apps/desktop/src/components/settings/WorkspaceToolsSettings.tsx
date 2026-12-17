@@ -12,7 +12,7 @@ type Action = "repair" | "reinstall";
 type Tool = WorkspaceToolsReport["tools"][number];
 const mb = (bytes: number) => `${Math.ceil(bytes / 1048576)} MB`;
 
-function Row({ title, detail, children }: { title: string; detail: string; children: ReactNode }) {
+function Row({ title, detail, children }: { title: string; detail: ReactNode; children: ReactNode }) {
   return <div className="flex flex-wrap items-center justify-between gap-3 py-4">
     <div className="min-w-0 flex-[1_1_220px]">
       <div className="text-sm font-medium">{title}</div>
@@ -37,8 +37,8 @@ export function WorkspaceToolsSettings({ onOpenResources }: { onOpenResources?: 
   const tools = report?.tools ?? [];
   const targets = tools.filter(item => item.available && (dialog === "reinstall" || item.managed !== "installed"));
   const bytes = targets.reduce((total, item) => total + item.size_bytes, 0);
-  const busy = !!working || tools.some(item => item.busy);
   const externalDownload = tools.some(item => item.busy);
+  const busy = !!working || externalDownload;
 
   async function refresh(deep: boolean) {
     const request = ++sequence.current;
@@ -150,32 +150,26 @@ export function WorkspaceToolsSettings({ onOpenResources }: { onOpenResources?: 
   const selected = (item: Tool) => [item.version, text(`source.${item.source}`)].filter(Boolean).join(" · ");
   const locked = working === "install";
   const noSpace = report?.free_bytes != null && report.free_bytes < bytes;
+  const damaged = tools.some(item => item.managed === "damaged");
+  const checkDetail = error
+    ? <button className="underline" onClick={()=>void refresh(false)}>{text(error)}</button>
+    : text(!report ? "checking" : damaged ? "health.damaged" : "checkHint");
   return <section data-workspace-tools className="mb-12 text-text-base">
     <h2 className="mb-4 text-[15px] font-medium">{text("title")}</h2>
     <div className="divide-y divide-border-theme border-y border-border-theme">
-      <Row title={text("enable")} detail={text("enableHint")}>
+      <Row title={text("enable")} detail={text(report?.enabled === false ? "disabled" : "enableHint")}>
         <ToggleSwitch aria-label={text("enable")} className={report?.enabled ? "bg-blue-500" : undefined}
           checked={report?.enabled ?? false} disabled={!report || busy} onChange={toggle}/>
       </Row>
-      <Row title={text("check")} detail={text("checkHint")}>
+      <Row title={text("check")} detail={<span aria-live="polite">{checkDetail}</span>}>
         <Button variant="secondary" size="sm" disabled={!!working} onClick={check}><Search size={14}/>{text("diagnose")}</Button>
       </Row>
-      <Row title={text("reinstallTitle")} detail={text("reinstallHint")}>
+      <Row title={text("reinstallTitle")} detail={text(externalDownload ? "installing" : "reinstallHint")}>
         <Button variant="ghost" size="sm" className="bg-red-500/10 text-red-500 hover:bg-red-500/15"
           disabled={!report?.enabled || busy || !tools.some(item => item.available)} onClick={() => setDialog("reinstall")}>
           <Download size={14}/>{text("reinstall")}
         </Button>
       </Row>
-    </div>
-    <div className="mt-4 space-y-2 text-xs text-text-secondary" aria-live="polite">
-      {error ? <button className="underline" onClick={()=>void refresh(false)}>{text(error)}</button>
-        : !report ? text("checking") : tools.map(item => <div key={item.id} className="flex flex-wrap items-center gap-2">
-          <span className="w-16 font-medium text-text-base">{item.name}</span>
-          <span className="tabular-nums">{selected(item)}</span>
-          <span className="ml-auto">{text(item.busy ? "installing" : `health.${item.managed}`)}</span>
-        </div>)}
-      {report && !report.enabled && <p>{text("disabled")}</p>}
-      {onOpenResources && <Button variant="ghost" size="sm" className="px-0" onClick={onOpenResources}>{text("more")}<ChevronRight size={14}/></Button>}
     </div>
     <Dialog open={visible && !!dialog} onOpenChange={open => { if (!open && !locked) setDialog(undefined); }}>
       <DialogContent className="max-w-[510px]" closeOnBackdrop={!locked} closeOnEscape={!locked}>
@@ -214,6 +208,10 @@ export function WorkspaceToolsSettings({ onOpenResources }: { onOpenResources?: 
             <div className="flex flex-wrap justify-between gap-2"><span>{text("storage")}</span><span>{report.free_bytes == null ? "" : mb(report.free_bytes)} · {text(report.writable ? "writable" : "readonly")}</span></div>
             {!report.enabled && <p className="text-xs text-text-secondary">{text("disabled")}</p>}
           </>}
+          {!action && !working && onOpenResources && <Button variant="ghost" size="sm" className="px-0"
+            onClick={() => { setDialog(undefined); onOpenResources(); }}>
+            {text("more")}<ChevronRight size={14}/>
+          </Button>}
         </div>
         <DialogFooter className="flex-wrap gap-2">
           {locked ? <Button disabled={!progress} variant="outline" onClick={cancel}>{text("cancelDownload")}</Button> : <>
