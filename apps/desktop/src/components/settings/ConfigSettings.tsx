@@ -1,7 +1,10 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { ChevronDown, ExternalLink, GripVertical, Info } from "lucide-react";
+import { ChevronDown, ExternalLink, Info, Settings2 } from "lucide-react";
+import { ReorderableList } from "../arc/reorderable-list/reorderable-list";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "../shadcn/popover";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../shadcn/tooltip";
 import { WorkspaceToolsSettings } from "./WorkspaceToolsSettings";
-import { useContext, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   getSettings,
@@ -182,12 +185,9 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
     message.error(`${t("settings.config.webSearch.saveFailed")}：${detail}`);
   });
   const webSearchSettings = searchEditor.settings;
-  const [draggingSearchEngine, setDraggingSearchEngine] = useState<WebSearchSettings["engines"][number]["id"] | null>(null);
-  const [searchEngineDropTarget, setSearchEngineDropTarget] = useState<WebSearchEngineId | null>(null);
-  const searchEnginePointer = useRef<{
-    source: WebSearchEngineId; target: WebSearchEngineId | null;
-    pointerId: number; x: number; y: number; moved: boolean;
-  } | null>(null);
+  const visible = useContext(SurfaceVisibility);
+  const [configuring, setConfiguring] = useState<WebSearchEngineId | null>(null);
+  useEffect(() => { if (!visible) setConfiguring(null); }, [visible]);
   const [anysearchApiKeyConfigured, setAnysearchApiKeyConfigured] = useState<boolean>(false);
   const [anysearchKeyInput, setAnysearchKeyInput] = useState<string>("");
   const anysearchKeySave = useRef<{ key: string; promise: Promise<boolean> } | null>(null);
@@ -308,40 +308,6 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
       engines.splice(targetIndex, 0, source);
       return { ...current, engines };
     });
-  };
-
-  // WebView's native file-drop handling can intercept HTML drag/drop. Pointer
-  // capture keeps this in-page sort independent of the native drag protocol.
-  const startSearchEngineDrag = (event: ReactPointerEvent<HTMLButtonElement>, source: WebSearchEngineId) => {
-    if (event.button !== 0 || searchEnginePointer.current) return;
-    event.preventDefault();
-    event.currentTarget.focus({ preventScroll: true });
-    event.currentTarget.setPointerCapture(event.pointerId);
-    searchEnginePointer.current = {
-      source, target: source, pointerId: event.pointerId,
-      x: event.clientX, y: event.clientY, moved: false,
-    };
-  };
-  const moveSearchEngineDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const drag = searchEnginePointer.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
-    drag.moved = true;
-    event.preventDefault();
-    const list = event.currentTarget.closest("[data-web-search-engines]");
-    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-search-engine]");
-    drag.target = row && list?.contains(row) ? row.dataset.searchEngine as WebSearchEngineId : null;
-    setDraggingSearchEngine(drag.source);
-    setSearchEngineDropTarget(drag.target);
-  };
-  const finishSearchEngineDrag = (event: ReactPointerEvent<HTMLButtonElement>, cancelled = false) => {
-    const drag = searchEnginePointer.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    searchEnginePointer.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-    setDraggingSearchEngine(null);
-    setSearchEngineDropTarget(null);
-    if (!cancelled && drag.moved && drag.target) reorderSearchEngines(drag.source, drag.target);
   };
 
   const persistAnySearchApiKey = async (nextKey: string): Promise<boolean> => {
@@ -564,8 +530,13 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
         <h2 className="text-[15px] font-medium text-text-base mb-1">web_search</h2>
         <div className="text-[12px] text-text-secondary mb-6">{t("advancedConfig.searchHint")}</div>
         <p id="web-search-reorder-help" className="sr-only">{t("advancedConfig.orderHint")}</p>
-        <div data-web-search-engines className="border border-border-theme rounded-xl bg-white divide-y divide-border-theme">
-          {webSearchSettings.engines.map((engine, index) => {
+        <div data-web-search-engines>
+          <ReorderableList label="web_search" helpId="web-search-reorder-help"
+            values={webSearchSettings.engines.map(engine => engine.id)}
+            rowAttributes={id => ({ "data-search-engine": id })}
+            handleLabel={id => t("advancedConfig.drag", { engine: SEARCH_ENGINE_LABELS[id] })}
+            onMove={reorderSearchEngines}>
+          {webSearchSettings.engines.map(engine => {
             const engineStatus = webSearchSettings.engine_statuses?.find((item) => item.id === engine.id);
             const status = engineStatus?.state;
             const label = SEARCH_ENGINE_LABELS[engine.id];
@@ -578,35 +549,9 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
               : status !== "ready" ? "bg-amber-500" : testResult ? testResult.ok ? "bg-green-500" : "bg-red-500"
               : "bg-slate-400";
             return (
-              <div
-                key={engine.id}
-                data-search-engine={engine.id}
-                className={`p-4 space-y-3 ${draggingSearchEngine === engine.id ? "opacity-60" : ""} ${searchEngineDropTarget === engine.id && draggingSearchEngine !== engine.id ? "bg-ui-tint ring-1 ring-inset ring-primary" : ""}`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      draggable={false}
-                      aria-label={t("advancedConfig.drag", { engine: label })}
-                      aria-describedby="web-search-reorder-help"
-                      onPointerDown={(event) => startSearchEngineDrag(event, engine.id)}
-                      onPointerMove={moveSearchEngineDrag}
-                      onPointerUp={(event) => finishSearchEngineDrag(event)}
-                      onPointerCancel={(event) => finishSearchEngineDrag(event, true)}
-                      onLostPointerCapture={(event) => finishSearchEngineDrag(event, true)}
-                      onKeyDown={(event) => {
-                        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-                        const target = webSearchSettings.engines[index + (event.key === "ArrowUp" ? -1 : 1)];
-                        if (!target) return;
-                        event.preventDefault();
-                        reorderSearchEngines(engine.id, target.id);
-                      }}
-                      className="h-7 w-7 shrink-0 rounded-md text-text-secondary hover:text-text-base touch-none select-none cursor-grab active:cursor-grabbing"
-                    ><GripVertical size={16} aria-hidden="true" /></Button>
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
-                      <div className="text-[14px] font-medium text-text-base">{index + 1}. {label}</div>
+              <div key={engine.id} className="flex min-w-0 flex-1 items-center justify-between gap-1">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate text-sm font-medium text-text-base">{label}</span>
                       <span data-search-status={engine.id} className={`size-1.5 shrink-0 rounded-full ${statusColor}`} aria-label={t("advancedConfig.status", { engine: label })} aria-hidden="false" />
                       <HoverInfo content={<div className="max-w-64 space-y-1 text-xs"><p className="font-medium">{statusLabel}</p>{testResult && <p>{t("advancedConfig.tested", { time: new Date(testResult.tested_at_ms).toLocaleString(i18n.language) })}</p>}<p>{t(`advancedConfig.${engine.id}`)}</p></div>}>
                         <Button variant="ghost" size="sm" aria-label={t("advancedConfig.info", { engine: label })} className="h-7 w-6 rounded-md p-0">
@@ -614,12 +559,47 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
                         </Button>
                       </HoverInfo>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-3 shrink-0">
-                    {engine.id === "anysearch" && engine.enabled && (
-                      <Button variant="ghost" size="sm" aria-label={t("advancedConfig.visitAny")} className="h-7 gap-1 px-1 text-xs" onClick={() => void openExternalUrl("https://www.anysearch.com/").catch((error: unknown) => message.error(t("advancedConfig.openFailed", { error: String(error) })))}>
-                        {t("advancedConfig.visit")}<ExternalLink className="size-3" aria-hidden="true" />
-                      </Button>
+                  <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+                    {(engine.id === "anysearch" || engine.id === "searxng") && (
+                      <Popover morph={false} open={visible && configuring === engine.id}
+                        onOpenChange={open => setConfiguring(current => open ? engine.id : current === engine.id ? null : current)}>
+                        <TooltipProvider>
+                          <Tooltip>
+                            <TooltipTrigger render={<PopoverTrigger render={<Button variant="ghost" size="icon" className="size-7 text-text-secondary aria-expanded:bg-ui-tint" />} />}
+                              aria-label={t("advancedConfig.configure", { engine: label })}>
+                              <Settings2 size={16} aria-hidden="true"/>
+                            </TooltipTrigger>
+                            {configuring !== engine.id && <TooltipContent>{t("advancedConfig.configure", { engine: label })}</TooltipContent>}
+                          </Tooltip>
+                        </TooltipProvider>
+                        <PopoverContent align="end" className="w-[340px] max-w-[calc(100vw-2rem)] space-y-3 p-4">
+                          <div className="flex items-center justify-between">
+                            <PopoverTitle className="text-sm font-medium">{label}</PopoverTitle>
+                            {engine.id === "anysearch" && <Button variant="ghost" size="sm" aria-label={t("advancedConfig.visitAny")}
+                              className="h-7 gap-1 px-1 text-xs" onClick={() => void openExternalUrl("https://www.anysearch.com/").catch((error: unknown) => message.error(t("advancedConfig.openFailed", { error: String(error) })))}>
+                              {t("advancedConfig.visit")}<ExternalLink className="size-3" aria-hidden="true" />
+                            </Button>}
+                          </div>
+                          {engine.id === "searxng" ? <div className="space-y-2">
+                            <Label htmlFor="searxng-instance-url" className="text-xs text-text-secondary">{t("advancedConfig.url")}</Label>
+                            <Input id="searxng-instance-url" type="url" aria-label={t("advancedConfig.engineUrl", { engine: label })}
+                              value={engine.base_url ?? ""} placeholder="https://search.example.com" className="h-9 min-w-0 rounded-lg font-mono text-xs"
+                              onChange={event => {
+                                const base_url = event.target.value.trim() || null;
+                                searchEditor.update(current => ({ ...current, engines: current.engines.map(item => item.id === engine.id ? { ...item, base_url } : item) }));
+                              }}/>
+                          </div> : <div className="space-y-2">
+                            <Label htmlFor="anysearch-api-key" className="text-xs text-text-secondary">API Key</Label>
+                            <div className="flex items-center gap-2">
+                              <Input id="anysearch-api-key" type="password" autoComplete="off" spellCheck={false} aria-label="AnySearch API Key"
+                                value={anysearchKeyInput} placeholder={anysearchApiKeyConfigured ? t("advancedConfig.savedKey") : t("advancedConfig.inputKey")}
+                                onChange={event => setAnysearchKeyInput(event.target.value)} onBlur={() => void persistAnySearchApiKey(anysearchKeyInput)}
+                                className="h-9 min-w-0 flex-1 rounded-lg font-mono text-xs" />
+                              <Button variant="outline" size="sm" className="h-9 rounded-lg" onClick={clearAnySearchApiKeyLocal} disabled={!anysearchApiKeyConfigured}>{t("advancedConfig.clear")}</Button>
+                            </div>
+                          </div>}
+                        </PopoverContent>
+                      </Popover>
                     )}
                     <Button
                       variant="outline"
@@ -635,27 +615,12 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
                       onChange={() => searchEditor.update((current) => ({ ...current, engines: current.engines.map((item) => item.id === engine.id ? { ...item, enabled: !item.enabled } : item) }))}
                     />
                   </div>
-                </div>
-                {engine.id === "searxng" && engine.enabled && (
-                  <div className="space-y-2 sm:ml-9">
-                    <Label htmlFor="searxng-instance-url" className="text-xs text-text-secondary">{t("advancedConfig.url")}</Label>
-                    <Input id="searxng-instance-url" type="url" aria-label={t("advancedConfig.engineUrl", { engine: label })} value={engine.base_url ?? ""} placeholder="https://search.example.com" onChange={(event) => { const base_url = event.target.value.trim() || null; searchEditor.update((current) => ({ ...current, engines: current.engines.map((item) => item.id === engine.id ? { ...item, base_url } : item) })); }} className="h-9 min-w-0 rounded-lg font-mono text-xs" />
-                  </div>
-                )}
-                {engine.id === "anysearch" && engine.enabled && (
-                  <div className="flex items-center gap-2 sm:ml-9">
-                    <Label htmlFor="anysearch-api-key" className="shrink-0 text-xs text-text-secondary">API Key</Label>
-                    <div className="flex min-w-0 flex-1 items-center gap-2">
-                      <Input id="anysearch-api-key" type="password" autoComplete="off" spellCheck={false} aria-label="AnySearch API Key" value={anysearchKeyInput} placeholder={anysearchApiKeyConfigured ? t("advancedConfig.savedKey") : t("advancedConfig.inputKey")} onChange={(event) => setAnysearchKeyInput(event.target.value)} onBlur={() => void persistAnySearchApiKey(anysearchKeyInput)} className="h-9 min-w-0 flex-1 rounded-lg font-mono text-xs" />
-                      <Button variant="outline" size="sm" className="h-9 rounded-lg" onClick={clearAnySearchApiKeyLocal} disabled={!anysearchApiKeyConfigured}>{t("advancedConfig.clear")}</Button>
-                    </div>
-                  </div>
-                )}
               </div>
             );
           })}
+          </ReorderableList>
         </div>
-        <div className="mt-4 flex items-center gap-4 text-[12px] text-text-secondary">
+        <div className="mt-4 flex flex-wrap items-center gap-4 text-[12px] text-text-secondary">
           <div className="flex items-center gap-2">
             <Label id="web-search-strategy-label">{t("advancedConfig.strategy")}</Label>
             <Select value={webSearchSettings.strategy} onValueChange={(value) => searchEditor.update((current) => ({ ...current, strategy: value as WebSearchSettings["strategy"] }))}>

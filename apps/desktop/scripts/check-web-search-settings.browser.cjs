@@ -47,6 +47,7 @@ const fixture = window.__searchFixture = {
         ok:!this.failNextTest,error:this.failNextTest?'synthetic engine unavailable':null,count:this.failNextTest?null:2};
     }
     const reads = {
+      workspace_tools_status:{enabled:true,tools:[],companions:{}},
       get_settings:{sandbox_mode:'workspace_write'}, harness_active_models:[],
       get_tool_search_mode:'disabled',get_tool_search_threshold:8000,
       get_skill_catalog_enabled:true,
@@ -86,16 +87,21 @@ async function run() {
     const executablePath = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles].filter(Boolean)
       .map(directory => path.join(directory, "Microsoft/Edge/Application/msedge.exe")).find(file => fs.existsSync(file));
     browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
-    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 }, colorScheme: "dark" });
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto("http://127.0.0.1:1435/target/web-search-settings/index.html", { waitUntil: "networkidle" });
     const row = id => page.locator('[data-search-engine="' + id + '"]');
     const light = (id, color) => row(id).locator('[data-search-status="' + id + '"].bg-' + color + '-500').waitFor();
     const order = () => page.locator("[data-search-engine]").evaluateAll(rows => rows.map(node => node.dataset.searchEngine));
+    const equalRows = async () => {
+      const heights = await page.locator("[data-search-engine]").evaluateAll(rows => rows.map(node => node.offsetHeight));
+      assert.deepEqual(heights, [56,56,56,56], "all search engines stay at the same height");
+    };
     const saved = expected => page.waitForFunction(expected => window.__searchFixture.writes.length === expected, expected);
     const toggle = row("deepseek").getByRole("switch");
     assert.equal(await toggle.getAttribute("aria-checked"), "true");
+    await equalRows();
     assert.equal(await toggle.innerText(), "", "switch must not display a misleading action label");
     await toggle.click(); await saved(1);
     assert.equal(await toggle.getAttribute("aria-checked"), "false");
@@ -107,7 +113,9 @@ async function run() {
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
     await page.mouse.down();
     await page.mouse.move(to.x + 65, to.y + 30, { steps: 20 });
-    assert.match(await row("deepseek").getAttribute("class"), /ring-inset/);
+    assert.equal(await row("duckduckgo").getAttribute("data-lifted"), "true");
+    assert.deepEqual(await order(), ["duckduckgo", "deepseek", "anysearch", "searxng"]);
+    assert.equal(await page.evaluate(() => window.__searchFixture.writes.length), 2);
     await page.mouse.up(); await saved(3);
     assert.deepEqual(await order(), ["duckduckgo", "deepseek", "anysearch", "searxng"]);
     await page.reload({ waitUntil: "networkidle" });
@@ -115,6 +123,8 @@ async function run() {
     await row("duckduckgo").getByRole("button", { name: "拖动调整DuckDuckGo优先级" }).focus();
     await page.keyboard.press("ArrowDown"); await saved(1);
     assert.deepEqual(await order(), ["deepseek", "duckduckgo", "anysearch", "searxng"]);
+    assert.ok(await handle.evaluate(el => el === document.activeElement));
+    await page.waitForTimeout(350);
 
     // Releasing outside the list cancels a drag without publishing a write.
     const cancelHandle = row("duckduckgo").getByRole("button", { name: "拖动调整DuckDuckGo优先级" });
@@ -137,6 +147,7 @@ async function run() {
     await touch("touchMove", { x: touchTo.x + 65, y: touchTo.y + 30 });
     await touch("touchEnd"); await saved(2);
     assert.deepEqual(await order(), ["duckduckgo", "deepseek", "anysearch", "searxng"]);
+    await page.waitForTimeout(350);
     const cancelledFrom = await touchHandle.boundingBox(), cancelledTo = await row("duckduckgo").boundingBox();
     await touch("touchStart", { x: cancelledFrom.x + 12, y: cancelledFrom.y + 12 });
     await touch("touchMove", { x: cancelledTo.x + 65, y: cancelledTo.y + 30 });
@@ -166,26 +177,36 @@ async function run() {
     await page.locator("[data-web-search-engines]").screenshot({ path: path.join(output, "error-states.png") });
     await page.evaluate(() => { window.__searchFixture.failNextTest = false; });
     await row("anysearch").getByRole("switch").click(); await saved(3);
-    const assertInputLayout = async () => {
-      const website = await row("anysearch").getByRole("button", {name:"访问 AnySearch 官网"}).boundingBox();
-      const test = await row("anysearch").getByRole("button", {name:"测试",exact:true}).boundingBox();
-      const keyLabel = await row("anysearch").getByText("API Key", {exact:true}).boundingBox();
-      const keyInput = await row("anysearch").getByLabel("AnySearch API Key", {exact:true}).boundingBox();
-      assert.ok(Math.abs(website.y + website.height / 2 - test.y - test.height / 2) < 2, "official site action belongs in the header");
-      assert.ok(Math.abs(keyLabel.y + keyLabel.height / 2 - keyInput.y - keyInput.height / 2) < 2, "API Key label belongs beside the input");
+    const popup = page.locator('[data-slot="popover-content"]:visible');
+    const configure = async (id, name) => {
+      const trigger = row(id).getByRole("button", {name:`配置 ${name}`,exact:true});
+      await trigger.click();
+      await popup.getByText(name,{exact:true}).waitFor();
+      await equalRows();
+      const anchor = await trigger.boundingBox();
+      const box = await popup.boundingBox();
+      assert.ok(Math.min(Math.abs(box.y - anchor.y - anchor.height), Math.abs(anchor.y - box.y - box.height)) <= 10,
+        `${name} panel must open next to its trigger`);
+      assert.ok(box.x <= anchor.x + anchor.width && box.x + box.width >= anchor.x);
+      assert.ok(await popup.evaluate(el=> el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= innerWidth));
     };
-    await assertInputLayout();
-    assert.equal(await row("anysearch").locator('input[type="url"]').count(), 0);
+    await equalRows();
+    assert.equal(await page.locator("[data-web-search-engines] input").count(),0);
     assert.equal(await page.evaluate(() => window.__searchFixture.settings.engines.find(engine => engine.id === "anysearch").base_url), "https://api.anysearch.com", "hiding the endpoint must preserve the saved value");
     await row("anysearch").getByRole("button", {name:"测试", exact:true}).click();
     await page.getByText("请输入 AnySearch API Key，失焦后自动保存，也可直接点击测试。", {exact:true}).last().waitFor();
-    const key = row("anysearch").getByLabel("AnySearch API Key", {exact:true});
+    await configure("anysearch","AnySearch");
+    assert.equal(await popup.locator('input[type="url"]').count(), 0);
+    const key = popup.getByLabel("AnySearch API Key", {exact:true});
     await key.fill("synthetic-browser-credential");
     await row("anysearch").getByRole("button", {name:"测试", exact:true}).click();
     await light("anysearch", "green");
     assert.equal(await page.evaluate(() => window.__searchFixture.hasKey), true);
     await page.evaluate(() => {window.__openedUrls=[]; window.open=(url)=>{window.__openedUrls.push(url); return null;};});
-    await row("anysearch").getByRole("button", {name:"访问 AnySearch 官网"}).click();
+    await configure("anysearch","AnySearch");
+    await popup.getByRole("button", {name:"访问 AnySearch 官网"}).click();
+    await page.keyboard.press("Escape");
+    await popup.waitFor({state:"hidden"});
     assert.deepEqual(await page.evaluate(() => window.__openedUrls), ["https://www.anysearch.com/"]);
     const dot = row("deepseek").locator('[data-search-status="deepseek"]');
     assert.equal(await dot.evaluate(node => node.closest("button")), null, "status light must be independent of the information trigger");
@@ -201,12 +222,14 @@ async function run() {
     await page.keyboard.press("Tab");
     await info.hover();
     await page.getByText("请在「模型」设置中启用 DeepSeek 官方供应商并配置 API Key。", {exact:true}).waitFor();
-    await row("anysearch").getByRole("button", {name:"清除", exact:true}).click();
+    await configure("anysearch","AnySearch");
+    await popup.getByRole("button", {name:"清除", exact:true}).click();
     await key.fill("synthetic-browser-replacement"); await key.blur();
     await page.waitForFunction(() => window.__searchFixture.hasKey);
     await row("duckduckgo").getByRole("button", { name: "测试", exact: true }).click();
     await light("duckduckgo", "green");
-    await row("searxng").getByLabel("SearXNG实例地址").fill("https://search.fixture.example"); await saved(4);
+    await configure("searxng","SearXNG");
+    await popup.getByLabel("SearXNG实例地址").fill("https://search.fixture.example"); await saved(4);
     await row("searxng").getByRole("button", {name:"测试",exact:true}).click();
     await light("searxng", "green");
     await page.evaluate(() => { window.__searchFixture.failNextTest = true; });
@@ -220,9 +243,19 @@ async function run() {
     await page.getByText("最近测试通过", {exact:true}).waitFor();
     await page.getByText(/^测试时间：/).waitFor();
     await row("searxng").getByRole("button", {name:"测试",exact:true}).focus();
+    await page.locator('[data-slot="hover-card-content"]').waitFor({state:"hidden"});
+    await equalRows();
     await page.locator("[data-web-search-engines]").screenshot({ path: path.join(output, "settings.png") });
+    await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});
     await page.setViewportSize({width:560,height:1000});
-    await assertInputLayout();
+    await equalRows();
+    await configure("anysearch","AnySearch");
+    await page.screenshot({path:path.join(output,"key-panel.png")});
+    await page.keyboard.press("Escape");
+    await configure("searxng","SearXNG");
+    assert.equal(await popup.getByLabel("SearXNG实例地址").inputValue(),"https://search.fixture.example");
+    await page.keyboard.press("Escape");
+    await popup.waitFor({state:"hidden"});
     await page.locator("[data-web-search-engines]").screenshot({ path: path.join(output, "settings-narrow.png") });
     assert.equal(await page.locator('[data-web-search-engines]').evaluate(list => list.scrollWidth <= list.clientWidth), true, "settings must fit a narrow panel");
     fs.writeFileSync(path.join(output, "result.json"), JSON.stringify({

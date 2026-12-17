@@ -233,6 +233,7 @@
     "bad": "最近测试失败",
     "untested": "配置完整，尚未联网验证",
     "drag": "拖动调整{{engine}}优先级",
+    "configure": "配置 {{engine}}",
     "status": "{{engine}}状态灯",
     "tested": "测试时间：{{time}}",
     "info": "{{engine}}配置信息",

@@ -38,7 +38,9 @@ test("web search priority handle uses an accessible shadcn button without a titl
     path.join(sourceRoot, "components/settings/ConfigSettings.tsx"),
     "utf8",
   );
-  const handle = settings.match(/<Button\b(?=[^>]*\bdraggable)[\s\S]*?<\/Button>/);
+  assert.match(settings, /<ReorderableList\b[^]*?handleLabel=.*advancedConfig\.drag/);
+  const list = fs.readFileSync(path.join(sourceRoot, "components/arc/reorderable-list/reorderable-list.tsx"), "utf8");
+  const handle = list.match(/<Button\b(?=[^>]*\bdraggable)[\s\S]*?<\/Button>/);
   assert.ok(handle, "priority handle must use the shared shadcn Button");
   assert.match(handle[0], /aria-label=/);
   assert.doesNotMatch(handle[0], /\btitle=/);

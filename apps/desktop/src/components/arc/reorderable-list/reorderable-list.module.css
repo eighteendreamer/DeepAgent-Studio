@@ -1,0 +1,26 @@
+/* Adapted from UI Arc Reorderable List (MIT, see ../LICENSE). */
+.list { position:relative; display:grid; gap:8px; width:100%; margin:0; padding:0; list-style:none; container-type:inline-size; }
+.row {
+  position:relative; display:flex; align-items:center; gap:12px; min-width:0; height:56px;
+  border:1px solid var(--theme-border); border-radius:12px; padding:7px 16px 7px 7px;
+  color:var(--theme-fg); background:var(--theme-bg); user-select:none;
+}
+.row::after { content:""; position:absolute; inset:-1px; pointer-events:none; border-radius:inherit; opacity:0; box-shadow:0 8px 24px #0002; transition:opacity .2s ease; }
+.row[data-lifted] { z-index:1 !important; background:var(--theme-elevated); }
+.row[data-lifted]::after { opacity:1; transition-duration:.15s; }
+.row .handle {
+  display:grid; place-items:center; width:40px; height:40px; flex:none; border-radius:6px;
+  color:var(--theme-text-secondary); background:var(--theme-hover); cursor:grab; touch-action:none;
+  transition:color .15s ease, background-color .15s ease;
+}
+.handle:hover, .row[data-lifted] .handle { color:var(--theme-fg); background:var(--theme-border); }
+.handle:active { cursor:grabbing; }
+.handle:focus-visible { outline:2px solid var(--theme-accent); outline-offset:1px; }
+.position { position:relative; display:grid; flex:none; color:var(--theme-text-secondary); font-size:12px; font-variant-numeric:tabular-nums; }
+.position > span { grid-area:1 / 1; }
+@container (max-width:420px) {
+  .row { gap:6px; padding-right:8px; }
+  .row .handle { width:28px; }
+}
+@container (max-width:340px) { .position { display:none; } }
+@media (prefers-reduced-motion: reduce) { .row::after, .handle { transition:none; } }

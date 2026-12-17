@@ -233,6 +233,7 @@
     "bad": "Last test failed",
     "untested": "Configured, connection untested",
     "drag": "Reorder {{engine}}",
+    "configure": "Configure {{engine}}",
     "status": "{{engine}} status",
     "tested": "Tested {{time}}",
     "info": "{{engine}} configuration",

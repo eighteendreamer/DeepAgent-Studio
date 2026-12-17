@@ -37,6 +37,7 @@ async function mount({ language = "zh", failRead = false, failKeySave = false, a
     return [cells[index], value => { cells[index] = typeof value === "function" ? value(cells[index]) : value; }];
   };
   const hooks = {
+    useContext: () => true,
     useState, useRef: initial => useState(() => ({ current: initial }))[0],
     useMemo: factory => useState(factory)[0], useCallback: callback => callback,
     useEffect: effect => { if (first) effects.push(effect); },
@@ -87,7 +88,7 @@ async function mount({ language = "zh", failRead = false, failKeySave = false, a
           .find(candidate => fs.existsSync(candidate));
         if (child) return load(child);
       }
-      if (specifier.startsWith("../shadcn/") || specifier.startsWith("../ui/")) return components;
+      if (specifier.startsWith("../shadcn/") || specifier.startsWith("../ui/") || specifier.startsWith("../arc/")) return components;
       return nativeRequire(specifier);
     };
     loaded._compile(compiled.outputText, file); return loaded.exports;
@@ -110,7 +111,7 @@ async function mount({ language = "zh", failRead = false, failKeySave = false, a
     text: () => nodes().flatMap(({props}) => [props.children, props.title, props["aria-label"], props.placeholder].flat()).filter(v=>typeof v==="string").join("\n"),
     inlineStatuses() { return nodes().filter(node => node.props.role === "status"); },
     status(id) { return nodes().find(node => node.props["data-search-status"] === id)?.props; },
-    row(engine) { return nodes().find(node => node.props["data-search-engine"] === engine)?.props; },
+    move(source,target) { nodes().find(node => node.type === "ReorderableList").props.onMove(source,target); },
     labelled(label) { const match = nodes().filter(node => node.props["aria-label"] === label); assert.equal(match.length, 1, label); return match[0].props; },
     labelledOrNull(label) { return nodes().find(node => node.props["aria-label"] === label)?.props ?? null; },
     testButton(id) {
@@ -214,13 +215,13 @@ test("engine test outcomes use messages without inserting persistent status rows
   assert.equal(ui.inlineStatuses().length, 0);
 });
 
-test("keyboard reorder persists engine order without changing switches", async () => {
+test("committed Arc moves persist engine order without changing switches", async () => {
   const ui = await mount();
-  ui.labelled("拖动调整DuckDuckGo优先级").onKeyDown({ key: "ArrowUp", preventDefault() {} });
+  ui.move("duckduckgo","searxng");
   await settle();
   assert.deepEqual(ui.writes[0].settings.engines.map(engine => engine.id), ["deepseek", "anysearch", "duckduckgo", "searxng"]);
   ui.writes[0].resolve(ui.writes[0].settings); await settle(); ui.render();
-  ui.labelled("拖动调整DuckDuckGo优先级").onKeyDown({ key: "ArrowDown", preventDefault() {} });
+  ui.move("duckduckgo","searxng");
   await settle();
   assert.deepEqual(ui.writes[1].settings.engines.map(engine => engine.id), ["deepseek", "anysearch", "searxng", "duckduckgo"]);
   assert.equal(ui.writes[1].settings.engines.find(engine => engine.id === "anysearch").enabled, false);
