@@ -135,7 +135,12 @@ impl MessagesCodec {
             request.tool_choice.as_ref(),
             &request.tools,
         )?;
-        validate_sampling(request.temperature, request.top_p, 1.0)?;
+        validate_sampling(
+            request.temperature,
+            request.top_p,
+            request.top_logprobs,
+            WireMode::Messages,
+        )?;
         if let Some(text) = &request.text {
             let format = text_format(text)?;
             if format.get("type").and_then(Value::as_str) != Some("json_schema") {
@@ -152,23 +157,22 @@ impl MessagesCodec {
         if request.tool_protocol.has_budget() {
             client.project_prepared_tools(&request, &request.tools)?;
         }
-        let auto_thinking = request.reasoning_effort.is_none();
         let max_tokens = request.max_output_tokens.ok_or_else(|| {
             deepagent_core::error::CoreError::invalid(
                 "Messages requests require a positive max_output_tokens value",
             )
         })?;
         let effort = client.wire_reasoning_effort(&request.model, request.reasoning_effort)?;
-        let format = client
+        let thinking = client
             .capability(&request.model)
             .thinking
-            .map(|thinking| thinking.thinking_format)
             .unwrap_or_default();
+        let auto_thinking = request.reasoning_effort.is_none() && thinking.adaptive_on_omission;
         let body = crate::messages::project_request_with_auto(
             &request,
             max_tokens,
             effort.as_deref(),
-            format,
+            thinking.thinking_format,
             auto_thinking,
         )?;
         if request.tool_protocol.messages_tool_reference {

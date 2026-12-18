@@ -375,6 +375,15 @@ fn project_usage(value: &sdk::ResponseUsage) -> Result<Usage> {
         .input_tokens_details
         .as_ref()
         .map_or(0, |v| v.cached_tokens);
+    if value
+        .output_tokens_details
+        .as_ref()
+        .is_some_and(|v| v.reasoning_tokens > value.output_tokens)
+    {
+        return Err(CoreError::invalid(
+            "Responses usage reasoning_tokens exceeds output_tokens",
+        ));
+    }
     if cached_tokens > value.input_tokens {
         return Err(CoreError::invalid(
             "Responses usage cached_tokens exceeds input_tokens",

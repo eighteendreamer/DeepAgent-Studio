@@ -3,37 +3,7 @@ use super::*;
 use deepagent_app_core::{settings::ResponsesApiSettings, HarnessRunOverrides, RuntimeEvent};
 use deepagent_persistence::run_store::RunStore;
 
-#[derive(Default)]
-struct SamplingAttempts(Mutex<Vec<serde_json::Value>>);
-
-#[async_trait]
-impl HttpTransport for SamplingAttempts {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let attempt = {
-            let mut requests = self.0.lock().unwrap();
-            requests.push(serde_json::from_str(&request.body)?);
-            requests.len()
-        };
-        let events = match attempt {
-            1 => {
-                return Err(CoreError::provider(
-                    Some(503),
-                    Some("service_unavailable".into()),
-                    "H166 synthetic transient failure",
-                ))
-            }
-            2 => response_function_call(
-                "h166-read",
-                "read_file",
-                serde_json::json!({"path":"control.txt"}),
-            ),
-            3 => response_text("H166 complete"),
-            _ => panic!("unexpected H166 attempt {attempt}"),
-        };
-        let sink: &mut dyn EventSink = &mut crate::sequence_fixture::sink(sink);
-        emit_responses_events(sink, &events)
-    }
-}
+use super::effective_model_parameters::RetryToolAttempts;
 
 #[tokio::test]
 async fn h166_kernel_sampling_matches_wire_and_survives_sqlite_cold_reopen() {
@@ -42,7 +12,7 @@ async fn h166_kernel_sampling_matches_wire_and_survives_sqlite_cold_reopen() {
     let workspace = root.path().join("workspace");
     std::fs::create_dir(&workspace).unwrap();
     std::fs::write(workspace.join("control.txt"), "H166 local fixture").unwrap();
-    let transport = Arc::new(SamplingAttempts::default());
+    let transport = Arc::new(RetryToolAttempts::new(503, "h166-read"));
     let before = {
         let db = Arc::new(Database::open(&db_path).unwrap());
         let settings = Arc::new(SettingsService::new(
@@ -104,7 +74,7 @@ async fn h166_kernel_sampling_matches_wire_and_survives_sqlite_cold_reopen() {
             .count();
         assert_eq!(resolved.len(), 3);
         assert_eq!(live_count, 3);
-        let requests = transport.0.lock().unwrap();
+        let requests = transport.requests.lock().unwrap();
         assert_eq!(requests.len(), 3);
         for (index, expected) in [0.96_f32; 3].into_iter().enumerate() {
             let data = &resolved[index].data;
@@ -118,6 +88,8 @@ async fn h166_kernel_sampling_matches_wire_and_survives_sqlite_cold_reopen() {
             );
             assert_eq!(requests[index]["top_p"].as_f64().unwrap() as f32, expected);
             assert_eq!(data["model"], requests[index]["model"]);
+            assert_eq!(data["sampling"]["protocol"], "responses");
+            assert_eq!(data["sampling"]["top_p_source"], "client_default");
             let typed: RuntimeEvent = serde_json::from_value(data.clone()).unwrap();
             assert!(matches!(typed, RuntimeEvent::ModelSamplingResolved { .. }));
             assert!(!data.to_string().contains("h166-synthetic-placeholder"));

@@ -84,7 +84,13 @@ pub(crate) fn parse_usage(
                 // https://platform.claude.com/docs/en/build-with-claude/prompt-caching
                 let plain = count("input_tokens")?;
                 let hit = optional("cache_read_input_tokens")?;
-                let creation = optional("cache_creation_input_tokens")?;
+                let creation = if raw.get("cache_creation_input_tokens").is_some()
+                    || raw.get("cache_creation").is_some()
+                {
+                    u32::try_from(deepagent_models::usage::cache_write_tokens(&raw)?).ok()?
+                } else {
+                    0
+                };
                 let miss = plain.checked_add(creation)?;
                 let prompt = miss.checked_add(hit)?;
                 let completion = count("output_tokens")?;
@@ -161,6 +167,18 @@ mod tests {
                 0,
             ),
             (
+                CanvasProtocol::Anthropic,
+                json!({"usage": {
+                    "input_tokens":10,"cache_read_input_tokens":80,"output_tokens":20,
+                    "cache_creation":{"ephemeral_1h_input_tokens":6,"ephemeral_5m_input_tokens":4}
+                }}),
+                100,
+                20,
+                80,
+                20,
+                0,
+            ),
+            (
                 CanvasProtocol::Gemini,
                 json!({"usageMetadata": {
                     "promptTokenCount": 90, "toolUsePromptTokenCount": 10,
@@ -223,6 +241,7 @@ mod tests {
     #[test]
     fn invalid_or_inconsistent_usage_is_not_a_measured_zero() {
         for usage in [
+            json!({"prompt_tokens": 100,"completion_tokens":20,"prompt_cache_hit_tokens":80,"prompt_cache_miss_tokens":30}),
             json!({"prompt_tokens": 100, "completion_tokens": "secret-canary"}),
             json!({"prompt_tokens": u64::MAX, "completion_tokens": 1}),
             json!({"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 119}),

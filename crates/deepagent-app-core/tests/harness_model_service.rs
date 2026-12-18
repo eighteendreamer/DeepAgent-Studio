@@ -940,10 +940,12 @@ fn claude_catalog_metadata_selects_adaptive_thinking_for_messages() {
         route.capability.resolve_reasoning_effort(None).unwrap(),
         None
     );
+    let thinking = route.capability.thinking.unwrap();
     assert_eq!(
-        route.capability.thinking.unwrap().thinking_format,
+        thinking.thinking_format,
         deepagent_models::thinking::ThinkingFormat::Adaptive
     );
+    assert!(thinking.adaptive_on_omission);
 }
 
 #[test]

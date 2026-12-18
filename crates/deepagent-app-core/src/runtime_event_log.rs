@@ -451,8 +451,8 @@ fn runtime_event_message(event: &RuntimeEvent) -> String {
             "model request started step={step} model={model} messages={message_count} tools={tool_count}"
         ),
         RuntimeEvent::ModelSamplingResolved { step, attempt, model, sampling } => format!(
-            "sampling resolved step={step} attempt={attempt} model={model} top_p configured={:?} effective={:?} reason={:?}",
-            sampling.configured_top_p, sampling.effective_top_p, sampling.reason,
+            "sampling resolved step={step} attempt={attempt} model={model} protocol={:?} temperature={:?} top_p configured={:?} effective={:?} reason={:?}",
+            sampling.protocol, sampling.temperature, sampling.configured_top_p, sampling.effective_top_p, sampling.reason,
         ),
         RuntimeEvent::ModelFirstToken {
             step,

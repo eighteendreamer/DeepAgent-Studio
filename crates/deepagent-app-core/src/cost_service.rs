@@ -308,8 +308,8 @@ impl CostService {
         let now = SystemClock.now().as_millis();
 
         let cache_write = report
-            .and_then(|report| report.pointer("/raw_usage/cache_creation_input_tokens"))
-            .and_then(serde_json::Value::as_u64)
+            .and_then(|report| report.get("raw_usage"))
+            .and_then(deepagent_models::usage::cache_write_tokens)
             .unwrap_or(0);
         let cache_write_hour = report
             .and_then(|report| {

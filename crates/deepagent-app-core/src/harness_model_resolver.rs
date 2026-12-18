@@ -481,6 +481,11 @@ fn resolve_reasoning(
     catalog: Option<&ModelCatalogModel>,
     wire: WireMode,
 ) {
+    use deepagent_models::thinking::{CatalogThinking, ThinkingFormat};
+    let preset = catalog
+        .filter(|entry| entry.reasoning)
+        .map(|entry| CatalogThinking::resolve(&entry.vendor_id, &entry.model_id, wire))
+        .unwrap_or_default();
     let reasoning_source = fields
         .get("reasoning_source")
         .and_then(Value::as_str)
@@ -501,11 +506,7 @@ fn resolve_reasoning(
             let messages_wire = wire == WireMode::Messages;
             let mut efforts = catalog_efforts(catalog, messages_wire);
             if catalog.reasoning {
-                let anthropic_messages = catalog.vendor_id == "anthropic" && messages_wire;
-                if anthropic_messages
-                    && !catalog_has_effort_levels(catalog)
-                    && anthropic_can_disable_thinking(&catalog.model_id)
-                {
+                if preset.allow_disable && !catalog_has_effort_levels(catalog) {
                     if let Some(levels) = efforts.as_object_mut() {
                         levels.insert("off".into(), Value::Null);
                     }
@@ -533,16 +534,15 @@ fn resolve_reasoning(
         if matches!(reasoning_source, "fallback" | "provider" | "user") {
             fields.remove("reasoning_default");
         } else if let Some(catalog) = catalog {
-            let adaptive_messages = catalog.vendor_id == "anthropic"
-                && wire == WireMode::Messages
-                && is_claude_adaptive_model(&catalog.model_id);
-            if adaptive_messages {
+            if preset.format == ThinkingFormat::Adaptive {
                 fields.remove("reasoning_default");
-            } else if catalog.vendor_id == "anthropic"
-                && wire == WireMode::Messages
-                && !catalog_has_effort_levels(catalog)
+            } else if preset.format == ThinkingFormat::Budget && !catalog_has_effort_levels(catalog)
             {
-                fields.insert("reasoning_default".into(), "off".into());
+                if preset.allow_disable {
+                    fields.insert("reasoning_default".into(), "off".into());
+                } else {
+                    fields.remove("reasoning_default");
+                }
             } else if catalog.reasoning {
                 fields.insert(
                     "reasoning_default".into(),
@@ -556,16 +556,25 @@ fn resolve_reasoning(
 
     if !overrides.contains("thinking_format") {
         fields.remove("thinking_format");
-        if let Some(entry) = catalog.filter(|entry| {
-            entry.vendor_id == "anthropic" && wire == WireMode::Messages && entry.reasoning
-        }) {
-            let format = if is_claude_adaptive_model(&entry.model_id) {
-                "adaptive"
-            } else {
-                "budget"
-            };
-            fields.insert("thinking_format".into(), format.into());
+        match preset.format {
+            ThinkingFormat::Adaptive => {
+                fields.insert("thinking_format".into(), "adaptive".into());
+            }
+            ThinkingFormat::Budget => {
+                fields.insert("thinking_format".into(), "budget".into());
+            }
+            _ => {}
         }
+    }
+    fields.remove("adaptive_on_omission");
+    if preset.format == ThinkingFormat::Adaptive
+        && fields.get("thinking_format").and_then(Value::as_str) == Some("adaptive")
+        && fields.get("reasoning_source").and_then(Value::as_str) == Some("catalog")
+        && fields
+            .get("reasoning_efforts")
+            .is_some_and(Value::is_object)
+    {
+        fields.insert("adaptive_on_omission".into(), true.into());
     }
 }
 
@@ -723,59 +732,4 @@ fn catalog_default_effort(catalog: &ModelCatalogModel) -> &'static str {
         })
         .next()
         .unwrap_or("medium")
-}
-
-fn is_claude_adaptive_model(model_id: &str) -> bool {
-    let normalized = model_id.to_ascii_lowercase().replace('.', "-");
-    let Some(start) = normalized.find("claude-") else {
-        return false;
-    };
-    let name = &normalized[start..];
-    ["opus", "sonnet", "haiku"].iter().any(|family| {
-        let Some(after_family) = name.split_once(&format!("{family}-")) else {
-            return false;
-        };
-        let digits = after_family
-            .1
-            .split(|character: char| !character.is_ascii_digit())
-            .filter(|part| !part.is_empty())
-            .take(2)
-            .filter_map(|part| part.parse::<u16>().ok())
-            .collect::<Vec<_>>();
-        let version =
-            digits.first().copied().unwrap_or(0) * 100 + digits.get(1).copied().unwrap_or(0);
-        match *family {
-            "opus" => version >= 406,
-            "sonnet" => version == 406 || version >= 500,
-            "haiku" => version >= 500,
-            _ => false,
-        }
-    })
-}
-
-fn anthropic_can_disable_thinking(model_id: &str) -> bool {
-    let normalized = model_id.to_ascii_lowercase().replace('.', "-");
-    let Some(start) = normalized.find("claude-") else {
-        return true;
-    };
-    let name = &normalized[start..];
-    let Some((family, rest)) = ["opus", "sonnet", "haiku", "fable", "mythos"]
-        .iter()
-        .find_map(|family| {
-            name.split_once(&format!("{family}-"))
-                .map(|(_, rest)| (*family, rest))
-        })
-    else {
-        return true;
-    };
-    let digits = rest
-        .split(|character: char| !character.is_ascii_digit())
-        .filter(|part| !part.is_empty())
-        .take(2)
-        .filter_map(|part| part.parse::<u16>().ok())
-        .collect::<Vec<_>>();
-    let version = digits.first().copied().unwrap_or(0) * 100 + digits.get(1).copied().unwrap_or(0);
-    !matches!(family, "opus" if version >= 505)
-        && !matches!(family, "sonnet" if version >= 505)
-        && !matches!(family, "fable" | "mythos")
 }

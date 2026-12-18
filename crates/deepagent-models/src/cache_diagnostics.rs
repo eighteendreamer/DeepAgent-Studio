@@ -72,7 +72,8 @@ impl ModelClient {
         let cache_scope_fingerprint = self.cache_scope_fingerprint(&request)?;
         let effort = self.effective_reasoning_effort(&request.model, request.reasoning_effort)?;
         let request_config_fingerprint = digest(&(
-            self.response_sampling(&request),
+            // Only effective parameters can change a prefix, not whether
+            // those values came from request overrides or client defaults.
             request.temperature,
             request.top_p,
             request.max_output_tokens,
@@ -158,17 +159,8 @@ impl ModelClient {
 
 impl CachePrefixDiagnostics {
     pub fn record_usage(&mut self, usage: Option<Usage>, raw: Option<&serde_json::Value>) {
-        self.cache_usage_reported = raw.is_some_and(|raw| {
-            [
-                "/prompt_cache_hit_tokens",
-                "/prompt_tokens_details/cached_tokens",
-                "/input_tokens_details/cached_tokens",
-                "/cache_read_input_tokens",
-            ]
-            .iter()
-            .any(|path| raw.pointer(path).is_some_and(serde_json::Value::is_u64))
-        }) || usage
-            .is_some_and(|usage| usage.prompt_cache_hit_tokens > 0);
+        self.cache_usage_reported = raw.is_some_and(crate::usage::reports_cache_reads)
+            || usage.is_some_and(|usage| usage.prompt_cache_hit_tokens > 0);
         self.first_cache_miss_reason = match usage {
             None => "usage_unavailable",
             Some(_) if !self.cache_usage_reported => "cache_usage_unavailable",
@@ -331,6 +323,20 @@ mod tests {
             evidence.first_cache_miss_reason,
             "no_previous_local_baseline"
         );
+    }
+
+    #[test]
+    fn p4_miss_only_is_reported_but_writes_do_not_fabricate_reads() {
+        let request = ResponseRequest::new("fixture", vec![Message::user("test")]);
+        let mut evidence = client().cache_prefix_diagnostics(&request, None).unwrap();
+        for (raw, reported) in [
+            (serde_json::json!({"prompt_cache_miss_tokens":0}), true),
+            (serde_json::json!({"cache_creation_input_tokens":8}), false),
+            (serde_json::json!({"cache_read_input_tokens":null}), false),
+        ] {
+            evidence.record_usage(Some(Usage::default()), Some(&raw));
+            assert_eq!(evidence.cache_usage_reported, reported);
+        }
     }
 
     #[test]

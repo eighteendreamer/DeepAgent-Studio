@@ -269,7 +269,16 @@ async fn responses_explicit_sampling_is_stable_across_model_effort_and_tool_name
                         serde_json::json!({"type":"object"}),
                     )]);
                 request.reasoning_effort = effort;
-                assert!(client.response_sampling(&request).is_none());
+                let evidence = client.response_sampling(&request).unwrap();
+                assert_eq!(evidence.wire_top_p, Some(top_p));
+                assert_eq!(
+                    evidence.top_p_source,
+                    Some(deepagent_models::sampling::ParameterSource::Request)
+                );
+                assert_eq!(
+                    evidence.reason,
+                    deepagent_models::SamplingReason::ExplicitParameters
+                );
                 assert_eq!(
                     client.prepare_response_request(request.clone()).top_p,
                     Some(top_p)

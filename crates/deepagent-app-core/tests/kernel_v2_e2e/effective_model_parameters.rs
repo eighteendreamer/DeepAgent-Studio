@@ -3,35 +3,68 @@ use super::*;
 use deepagent_app_core::{settings::ResponsesApiSettings, HarnessRunOverrides, RuntimeEvent};
 use deepagent_models::ReasoningEffort;
 
-#[derive(Default)]
-struct Attempts(Mutex<Vec<serde_json::Value>>);
+pub(super) struct RetryToolAttempts {
+    pub(super) requests: Arc<Mutex<Vec<serde_json::Value>>>,
+    first_status: u16,
+    call_id: &'static str,
+}
+
+impl RetryToolAttempts {
+    pub(super) fn new(first_status: u16, call_id: &'static str) -> Self {
+        Self {
+            requests: Default::default(),
+            first_status,
+            call_id,
+        }
+    }
+}
 
 #[async_trait]
-impl HttpTransport for Attempts {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let attempt = {
-            let mut requests = self.0.lock().unwrap();
-            requests.push(serde_json::from_str(&request.body)?);
-            requests.len()
-        };
-        let events = match attempt {
-            1 => {
-                return Err(CoreError::provider(
-                    Some(429),
-                    Some("rate_limit_exceeded".into()),
-                    "H54 synthetic rate limit",
-                ));
-            }
-            2 => response_function_call(
-                "h54-read",
-                "read_file",
-                serde_json::json!({"path":"control.txt"}),
-            ),
-            3 => response_text("H54 complete"),
-            _ => panic!("unexpected model attempt {attempt}"),
-        };
-        let sink: &mut dyn EventSink = &mut crate::sequence_fixture::sink(sink);
-        emit_responses_events(sink, &events)
+impl HttpTransport for RetryToolAttempts {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        let (status, call_id) = (self.first_status, self.call_id);
+        sdk_fixture::routed_status(
+            move |request| {
+                let attempt = {
+                    let mut requests = requests.lock().unwrap();
+                    requests.push(sdk_fixture::body(request));
+                    requests.len()
+                };
+                let events = match attempt {
+                    1 => {
+                        let code = match status {
+                            429 => "rate_limit_exceeded",
+                            503 => "service_unavailable",
+                            _ => panic!("unexpected retry status"),
+                        };
+                        let error = serde_json::json!({"error":{
+                            "code":code,"message":"synthetic transient failure"
+                        }});
+                        return (status, error.to_string());
+                    }
+                    2 => response_function_call(
+                        call_id,
+                        "read_file",
+                        serde_json::json!({"path":"control.txt"}),
+                    ),
+                    3 => response_text("Read complete"),
+                    _ => panic!("unexpected model attempt {attempt}"),
+                };
+                (
+                    200,
+                    sequence_fixture::numbered(events)
+                        .iter()
+                        .map(|event| format!("data: {event}\n\n"))
+                        .collect(),
+                )
+            },
+            |_| {},
+        )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("retry audit must use SDK HTTP")
     }
 }
 
@@ -46,6 +79,13 @@ async fn configured_settings(db: Arc<Database>) -> Arc<SettingsService> {
     crate::registry_fixture::configure(&settings, "h54-synthetic")
         .await
         .unwrap();
+    // Make the non-identity medium mapping explicit on this connection.
+    reasoning_capability::declare_efforts(
+        &settings,
+        "deepseek-v4-flash",
+        "low",
+        serde_json::json!({"off":"none","low":"low","medium":"high","high":"high","max":"max"}),
+    );
     settings.set_reasoning_effort(ReasoningEffort::Max).unwrap();
     db.seed_responses_settings(ResponsesApiSettings {
         reasoning_effort: Some("high".into()),
@@ -78,7 +118,7 @@ async fn h54_effective_parameters_survive_project_run_precedence_retry_and_tool_
         }
         let db = Arc::new(Database::open_in_memory().unwrap());
         let settings = configured_settings(db.clone()).await;
-        let transport = Arc::new(Attempts::default());
+        let transport = Arc::new(RetryToolAttempts::new(429, "h54-read"));
         let snapshots = Arc::new(Mutex::new(Vec::new()));
         let captured = snapshots.clone();
         let chat = ChatService::new(db, settings, transport.clone(), root.path());
@@ -107,7 +147,7 @@ async fn h54_effective_parameters_survive_project_run_precedence_retry_and_tool_
         )
         .await
         .unwrap();
-        let requests = transport.0.lock().unwrap();
+        let requests = transport.requests.lock().unwrap();
         assert_eq!(requests.len(), 3, "one retry and one tool continuation");
         for body in requests.iter() {
             assert_eq!(body["reasoning"]["effort"], expected);
@@ -140,7 +180,7 @@ async fn h54_invalid_run_effort_is_rejected_before_transport() {
     let root = tempfile::tempdir().unwrap();
     let db = Arc::new(Database::open_in_memory().unwrap());
     let settings = configured_settings(db.clone()).await;
-    let transport = Arc::new(Attempts::default());
+    let transport = Arc::new(RetryToolAttempts::new(429, "h54-read"));
     let chat = ChatService::new(db, settings, transport.clone(), root.path());
     for value in ["simple", "deep", "ultra", "unknown"] {
         let error = chat
@@ -163,6 +203,6 @@ async fn h54_invalid_run_effort_is_rejected_before_transport() {
             .await
             .unwrap_err();
         assert!(error.to_string().contains("reasoning effort"), "{error}");
-        assert!(transport.0.lock().unwrap().is_empty());
+        assert!(transport.requests.lock().unwrap().is_empty());
     }
 }

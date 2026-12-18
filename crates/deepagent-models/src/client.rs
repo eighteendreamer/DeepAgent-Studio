@@ -442,9 +442,6 @@ impl ModelClient {
     pub fn prepare_response_request(&self, mut request: ResponseRequest) -> ResponseRequest {
         self.apply_defaults(&mut request);
         self.prepare_tools(&mut request);
-        if let Some(sampling) = self.response_sampling(&request) {
-            request.top_p = sampling.wire_top_p;
-        }
         request
     }
 
@@ -613,22 +610,10 @@ impl ModelClient {
         codec.encode_body(self, request)
     }
 
-    /// Read-only evidence using the final model, defaults and tool face. Hosts
-    /// call this for each attempt, not only the initial model before fallback.
-    pub fn response_sampling(
-        &self,
-        request: &ResponseRequest,
-    ) -> Option<crate::EffectiveSamplingConfig> {
-        crate::protocol::codec_for(self.config.wire_mode).sampling(self, request)
-    }
-
     pub(crate) fn prepare_response_sampling(&self, request: &mut ResponseRequest) -> Result<()> {
         self.apply_defaults(request);
         request.reasoning_effort =
             self.effective_reasoning_effort(&request.model, request.reasoning_effort)?;
-        if let Some(sampling) = self.response_sampling(request) {
-            request.top_p = sampling.wire_top_p;
-        }
         Ok(())
     }
 
@@ -736,17 +721,13 @@ impl ModelClient {
     }
 
     fn apply_defaults(&self, request: &mut ResponseRequest) {
-        if request.temperature.is_none() {
-            request.temperature = self.config.defaults.temperature;
-        }
-        if request.top_p.is_none() {
-            request.top_p = self.config.defaults.top_p;
-        }
+        self.sampling_defaults(
+            &mut request.temperature,
+            &mut request.top_p,
+            &mut request.top_logprobs,
+        );
         request.max_output_tokens =
             self.effective_output_tokens(&request.model, request.max_output_tokens);
-        if request.top_logprobs.is_none() {
-            request.top_logprobs = self.config.defaults.top_logprobs;
-        }
         request.reasoning_effort =
             self.reasoning_effort_hint(&request.model, request.reasoning_effort);
         if request.text.is_none() {
@@ -787,15 +768,11 @@ impl ModelClient {
                 &request.tools,
             )?])?;
         }
-        if request.top_logprobs.is_none() {
-            request.top_logprobs = self.config.defaults.top_logprobs;
-        }
-        if request.temperature.is_none() {
-            request.temperature = self.config.defaults.temperature;
-        }
-        if request.top_p.is_none() {
-            request.top_p = self.config.defaults.top_p;
-        }
+        self.sampling_defaults(
+            &mut request.temperature,
+            &mut request.top_p,
+            &mut request.top_logprobs,
+        );
         let capability = self
             .config
             .capabilities
@@ -803,19 +780,16 @@ impl ModelClient {
             .find(|cap| cap.model_id == request.model);
         request.max_tokens = self.effective_output_tokens(&request.model, request.max_tokens);
         self.validate_output_tokens(request.max_tokens)?;
-        if request.reasoning_effort.is_none() && request.thinking.is_none() {
-            request.reasoning_effort = self.config.configured_reasoning_effort();
-            if request.reasoning_effort.is_none() {
-                request.reasoning_effort = capability
-                    .map(|cap| cap.resolve_reasoning_effort(None))
-                    .transpose()?
-                    .flatten();
-            }
-        }
-        if let Some(thinking) = capability.and_then(|cap| cap.thinking.as_ref()) {
-            if let Some(effort) = request.reasoning_effort {
-                thinking.wire_effort(effort.into())?;
-            }
+        // A direct toggle without an effort owns the choice. Otherwise use
+        // the same declared aliases and defaults as the public response path.
+        if request.reasoning_effort.is_some() || request.thinking.is_none() {
+            let requested = self.config.reasoning_effort_input(request.reasoning_effort);
+            request.reasoning_effort = match capability {
+                Some(cap) if cap.thinking.is_some() || requested.is_none() => {
+                    cap.resolve_reasoning_effort(requested)?
+                }
+                _ => requested,
+            };
         }
         if request.tool_choice.is_none() {
             request.tool_choice = self

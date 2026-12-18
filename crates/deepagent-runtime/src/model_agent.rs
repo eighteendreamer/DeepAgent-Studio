@@ -6102,10 +6102,16 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-            assert!(
-                resolved.is_empty(),
-                "Responses has no model-specific sampling projection"
-            );
+            assert_eq!(resolved.len(), requests.len());
+            for (index, (attempt, model, sampling)) in resolved.iter().enumerate() {
+                assert_eq!(*attempt, index + 1);
+                assert_eq!(*model, primary);
+                assert_eq!(sampling.wire_top_p, Some(0.96));
+                assert_eq!(
+                    sampling.top_p_source,
+                    Some(deepagent_models::sampling::ParameterSource::ClientDefault)
+                );
+            }
             for request in requests.iter() {
                 assert_eq!(request["model"], primary);
                 assert_eq!(request["top_p"].as_f64().unwrap() as f32, 0.96_f32);

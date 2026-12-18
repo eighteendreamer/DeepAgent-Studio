@@ -63,7 +63,12 @@ impl UsageState {
         if creation.is_some() {
             next.creation = creation;
         }
-        let miss = checked_add(next.input, next.created.unwrap_or_default())?;
+        let created = match (next.created, next.creation) {
+            (Some(total), _) => total,
+            (None, Some((hour, minute))) => checked_add(hour, minute)?,
+            _ => 0,
+        };
+        let miss = checked_add(next.input, created)?;
         let prompt = checked_add(miss, next.cached.unwrap_or_default())?;
         let usage = Usage {
             prompt_tokens: prompt,
@@ -103,4 +108,38 @@ fn counter(value: i64) -> Result<u32> {
 fn checked_add(left: u32, right: u32) -> Result<u32> {
     left.checked_add(right)
         .ok_or_else(|| CoreError::invalid("Messages token total exceeds the host counter range"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn p4_split_cache_creation_is_counted_once_and_delta_totals_win() {
+        let mut state = UsageState::default();
+        let raw = json!({
+            "input_tokens":3,"output_tokens":1,"cache_read_input_tokens":11,
+            "cache_creation":{"ephemeral_1h_input_tokens":5,"ephemeral_5m_input_tokens":2}
+        });
+        let first = state.start(serde_json::from_value(raw).unwrap()).unwrap();
+        assert_eq!(first.prompt_tokens, 21);
+        assert!(state.raw().get("cache_creation_input_tokens").is_none());
+        for _ in 0..2 {
+            let usage = state
+                .delta(
+                    serde_json::from_value(
+                        json!({"output_tokens":4,"cache_creation_input_tokens":7}),
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+            assert_eq!(
+                (
+                    usage.prompt_tokens,
+                    usage.total_tokens,
+                    usage.prompt_cache_miss_tokens
+                ),
+                (21, 25, 10)
+            );
+        }
+    }
 }

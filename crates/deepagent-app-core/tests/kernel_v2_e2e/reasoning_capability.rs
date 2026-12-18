@@ -18,13 +18,27 @@ fn discovery(default: &str, allow_high: bool) -> Arc<MockTransport> {
 }
 
 fn configure_thinking(settings: &SettingsService, default: &str, allow_high: bool) {
+    let levels = if allow_high {
+        serde_json::json!({"low":"low","high":"high"})
+    } else {
+        serde_json::json!({"low":"low"})
+    };
+    declare_efforts(settings, "deepseek-flash", default, levels);
+}
+
+pub(super) fn declare_efforts(
+    settings: &SettingsService,
+    name: &str,
+    default: &str,
+    levels: serde_json::Value,
+) {
     use deepagent_app_core::harness_model_service::HarnessModelInput;
     let service = settings.harness_models();
     let model = service
         .list_models("deepseek")
         .unwrap()
         .into_iter()
-        .find(|model| model.model_name == "deepseek-flash")
+        .find(|model| model.model_name == name)
         .unwrap();
     service
         .save_model(HarnessModelInput {
@@ -37,14 +51,7 @@ fn configure_thinking(settings: &SettingsService, default: &str, allow_high: boo
             use_full_context: model.use_full_context,
             catalog_model_id: model.catalog_model_id,
             inline_thinking_tags: false,
-            reasoning_efforts: Some(
-                serde_json::from_value(if allow_high {
-                    serde_json::json!({"low":"low","high":"high"})
-                } else {
-                    serde_json::json!({"low":"low"})
-                })
-                .unwrap(),
-            ),
+            reasoning_efforts: Some(serde_json::from_value(levels).unwrap()),
             default_reasoning_effort: Some(
                 serde_json::from_value(serde_json::json!(default)).unwrap(),
             ),
@@ -54,17 +61,20 @@ fn configure_thinking(settings: &SettingsService, default: &str, allow_high: boo
 }
 
 #[derive(Default)]
-struct Recorder(Mutex<Vec<serde_json::Value>>);
+struct Recorder(Arc<Mutex<Vec<serde_json::Value>>>);
 
 #[async_trait]
 impl HttpTransport for Recorder {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn EventSink = &mut crate::sequence_fixture::sink(sink);
-        self.0
-            .lock()
-            .unwrap()
-            .push(serde_json::from_str(&request.body)?);
-        emit_responses_events(sink, &response_text("h157 persisted reply"))
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        sdk_fixture::runtime(
+            sequence_fixture::numbered(response_text("h157 persisted reply")),
+            move |request| requests.lock().unwrap().push(sdk_fixture::body(request)),
+        )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("reasoning audit must use SDK HTTP")
     }
 }
 

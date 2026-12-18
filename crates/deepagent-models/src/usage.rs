@@ -68,6 +68,34 @@ fn copy_counters(value: &Value, out: &mut Map<String, Value>, counters: &[&str])
     }
 }
 
+/// Cache-read evidence. A numeric zero is different from an absent counter.
+/// Write-only statistics do not establish whether any cached input was read.
+pub(crate) fn reports_cache_reads(raw: &Value) -> bool {
+    [
+        "/prompt_cache_hit_tokens",
+        "/prompt_cache_miss_tokens",
+        "/prompt_tokens_details/cached_tokens",
+        "/input_tokens_details/cached_tokens",
+        "/cache_read_input_tokens",
+        "/cachedContentTokenCount",
+    ]
+    .iter()
+    .any(|path| raw.pointer(path).is_some_and(Value::is_u64))
+}
+
+/// A complete duration breakdown can supply the write total if it was omitted.
+/// Preserve the raw snapshot. A cumulative total always wins over its components.
+pub fn cache_write_tokens(raw: &Value) -> Option<u64> {
+    if let Some(total) = raw.get("cache_creation_input_tokens") {
+        return total.as_u64();
+    }
+    let split = raw.get("cache_creation")?;
+    split
+        .get("ephemeral_1h_input_tokens")?
+        .as_u64()?
+        .checked_add(split.get("ephemeral_5m_input_tokens")?.as_u64()?)
+}
+
 /// Receipt for one physical provider request, before output validation.
 #[derive(Debug, Clone)]
 pub struct CallUsageReport {
@@ -122,7 +150,7 @@ impl CallUsageObserver {
             self.usage = usage;
         }
         if let Some(raw) = raw {
-            self.raw = Some(raw.clone());
+            self.raw = Some(sanitized_provider_usage(raw));
         }
     }
 
@@ -135,7 +163,7 @@ impl CallUsageObserver {
 impl DeltaObserver for CallUsageObserver {
     fn on_usage(&mut self, usage: Usage, raw: &Value) {
         self.usage = Some(usage);
-        self.raw = Some(raw.clone());
+        self.raw = Some(sanitized_provider_usage(raw));
     }
 
     fn on_event(&mut self, event: crate::stream::ModelStreamEvent) {
@@ -192,5 +220,38 @@ mod tests {
             "input_tokens_details":{"cached_tokens":800},
             "output_tokens_details":{"reasoning_tokens":20}})
         );
+    }
+
+    #[test]
+    fn p4_call_observer_settles_one_sanitized_latest_snapshot() {
+        #[derive(Default)]
+        struct Sink(std::sync::Mutex<Vec<CallUsageReport>>);
+        impl CallUsageSink for Sink {
+            fn record(&self, report: CallUsageReport) {
+                self.0.lock().unwrap().push(report);
+            }
+        }
+        let sink = Arc::new(Sink::default());
+        for completed in [false, true] {
+            let mut observer = CallUsageObserver::new(sink.clone(), "fixture".into(), false);
+            for count in [3, 8, 8] {
+                observer.on_usage(
+                    Usage {
+                        prompt_tokens: count,
+                        ..Default::default()
+                    },
+                    &json!({"input_tokens":count,"private":"canary"}),
+                );
+            }
+            if completed {
+                observer.completed(None, Some(&json!({"input_tokens":8,"other":"canary"})));
+            }
+        }
+        let reports = sink.0.lock().unwrap();
+        assert_eq!(reports.len(), 2);
+        for report in reports.iter() {
+            assert_eq!(report.usage.unwrap().prompt_tokens, 8);
+            assert_eq!(report.raw_usage, Some(json!({"input_tokens":8})));
+        }
     }
 }

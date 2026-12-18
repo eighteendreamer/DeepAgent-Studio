@@ -173,7 +173,13 @@ pub(super) fn project(calls: &mut Calls, event: &str, d: &Value) -> Value {
     }
     if event == "responses_sampling_resolved" || event == "model_sampling_resolved" {
         let sampling = &d["sampling"];
-        for key in ["wire_top_p", "effective_top_p", "configured_top_p"] {
+        for key in [
+            "wire_top_p",
+            "effective_top_p",
+            "configured_top_p",
+            "temperature",
+            "top_logprobs",
+        ] {
             if let Some(n) = sampling[key].as_number() {
                 e[key] = json!(n.to_string());
             }

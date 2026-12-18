@@ -397,3 +397,51 @@ fn p3_unknown_template_cannot_activate_a_preset_and_zero_is_not_a_price() {
         None
     );
 }
+
+#[tokio::test]
+async fn p4_sampling_matches_the_sdk_body_and_preserves_overrides_for_all_protocols() {
+    use deepagent_models::sampling::ParameterSource;
+    for mode in wire::MODES {
+        let (server, _) = local(mode, false).await;
+        let mut cfg = config(mode, &server.url);
+        cfg.defaults.temperature = Some(0.25);
+        cfg.defaults.top_p = Some(0.9);
+        cfg.defaults.max_output_tokens = Some(128);
+        let sdk = deepagent_models::sdk::SdkRuntime::new(
+            reqwest_sdk::Client::builder().no_proxy(),
+            Default::default(),
+        )
+        .unwrap();
+        let client = client(cfg).with_sdk_runtime(sdk);
+        let req = request().with_top_p(0.5);
+        let evidence = client.response_sampling(&req).unwrap();
+        assert_eq!(
+            evidence.temperature_source,
+            Some(ParameterSource::ClientDefault)
+        );
+        assert_eq!(evidence.top_p_source, Some(ParameterSource::Request));
+        assert_eq!(evidence.protocol, Some(mode));
+        let previous = client.cache_prefix_diagnostics(&req, None).unwrap();
+        let same = client
+            .cache_prefix_diagnostics(&req.clone().with_temperature(0.25), Some(&previous))
+            .unwrap();
+        assert_eq!(same.local_change_reason, "identical_request");
+        let different = client
+            .cache_prefix_diagnostics(&req.clone().with_temperature(0.75), Some(&previous))
+            .unwrap();
+        assert_eq!(
+            different.local_change_reason,
+            "request_configuration_changed"
+        );
+        client.stream_response(req).await.unwrap();
+        let sent = server.requests();
+        assert_eq!(sent.len(), 1);
+        let body: Value = serde_json::from_slice(&sent[0].body).unwrap();
+        assert_eq!(body["temperature"], json!(evidence.temperature));
+        assert_eq!(body["top_p"], json!(evidence.wire_top_p));
+        assert!(body.get("sampling").is_none());
+        assert!(client
+            .response_sampling(&request().with_top_p(1.1))
+            .is_none());
+    }
+}

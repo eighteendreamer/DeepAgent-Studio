@@ -837,3 +837,10 @@ fn responses_output_item_done_persists_message_item() {
     ));
     assert_eq!(response.raw_usage.as_ref().unwrap()["total_tokens"], 2);
 }
+
+#[test]
+fn p4_responses_reasoning_is_a_subset_of_output() {
+    let invalid = serde_json::json!({"input_tokens":10,"output_tokens":2,"total_tokens":12,
+        "output_tokens_details":{"reasoning_tokens":3}});
+    assert!(parse_response_usage(Some(&invalid)).is_err());
+}

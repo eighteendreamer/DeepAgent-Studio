@@ -530,10 +530,10 @@ pub struct Usage {
     /// Total tokens.
     #[serde(default)]
     pub total_tokens: u32,
-    /// DeepSeek: prompt tokens served from the context cache (a "hit").
+    /// Prompt tokens served from cache. Raw usage distinguishes omission from zero.
     #[serde(default)]
     pub prompt_cache_hit_tokens: u32,
-    /// DeepSeek: prompt tokens NOT served from cache (a "miss").
+    /// Remaining prompt tokens, including cache writes where reported.
     #[serde(default)]
     pub prompt_cache_miss_tokens: u32,
 }
@@ -547,8 +547,10 @@ impl Usage {
     /// so they add up. Use this wherever several calls must be reported as one.
     pub fn absorb(&mut self, fresh: Self) {
         self.prompt_tokens = fresh.prompt_tokens;
-        self.completion_tokens += fresh.completion_tokens;
-        self.reasoning_tokens += fresh.reasoning_tokens;
+        self.completion_tokens = self
+            .completion_tokens
+            .saturating_add(fresh.completion_tokens);
+        self.reasoning_tokens = self.reasoning_tokens.saturating_add(fresh.reasoning_tokens);
         self.total_tokens = fresh.total_tokens;
         self.prompt_cache_hit_tokens = fresh.prompt_cache_hit_tokens;
         self.prompt_cache_miss_tokens = fresh.prompt_cache_miss_tokens;

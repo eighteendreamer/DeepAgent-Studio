@@ -377,15 +377,15 @@ impl ChatCompletionAccumulator {
 }
 
 pub(super) fn project_usage(value: &sdk::CompletionUsage) -> Result<Usage> {
-    let hit = value
-        .prompt_tokens_details
-        .as_ref()
-        .and_then(|d| d.cached_tokens)
-        .or(value.prompt_cache_hit_tokens)
-        .unwrap_or(0);
-    let miss = value
-        .prompt_cache_miss_tokens
-        .unwrap_or(value.prompt_tokens.saturating_sub(hit));
+    let (hit, miss) = super::cache_split(
+        value.prompt_tokens,
+        value
+            .prompt_tokens_details
+            .as_ref()
+            .and_then(|d| d.cached_tokens)
+            .or(value.prompt_cache_hit_tokens),
+        value.prompt_cache_miss_tokens,
+    );
     let reasoning = value
         .completion_tokens_details
         .as_ref()

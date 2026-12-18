@@ -413,3 +413,20 @@ fn independent_canvas_usage_helper_retains_pre_migration_contract() {
         }
     );
 }
+
+#[test]
+fn p4_chat_miss_only_is_a_partial_cache_report() {
+    let raw = serde_json::json!({"prompt_tokens":12,"completion_tokens":2,"total_tokens":14,"prompt_cache_miss_tokens":4});
+    let typed = serde_json::from_value(raw.clone()).unwrap();
+    let usage = super::accumulator::project_usage(&typed).unwrap();
+    assert_eq!(
+        (
+            usage.prompt_cache_hit_tokens,
+            usage.prompt_cache_miss_tokens
+        ),
+        (8, 4)
+    );
+    assert_eq!(super::parse_chat_usage(&raw), usage);
+    let bad = serde_json::from_value(serde_json::json!({"prompt_tokens":12,"completion_tokens":2,"total_tokens":14,"prompt_cache_miss_tokens":13})).unwrap();
+    assert!(super::accumulator::project_usage(&bad).is_err());
+}

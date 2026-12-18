@@ -654,3 +654,82 @@ async fn responses_sdk_rejects_unsupported_wire_effort_before_http() {
     assert!(result.is_err());
     assert!(transport.requests().is_empty());
 }
+
+#[tokio::test]
+async fn p4_messages_adaptive_needs_an_explicit_auto_policy() {
+    for auto in [false, true] {
+        for requested in [
+            None,
+            Some(ReasoningEffort::None),
+            Some(ReasoningEffort::High),
+        ] {
+            let (client, capture) = client(
+                WireMode::Messages,
+                json!({
+                    "thinking_format":"adaptive", "adaptive_on_omission":auto,
+                    "reasoning_efforts":{"off":null,"high":"high"}
+                }),
+            )
+            .await;
+            let mut request =
+                ResponseRequest::new("declared-model", vec![Message::user("fixture")]);
+            request.reasoning_effort = requested;
+            let _ = client.stream_response(request).await;
+            let bodies = capture.requests();
+            assert_eq!(bodies.len(), 1);
+            let body = &bodies[0];
+            match requested {
+                Some(ReasoningEffort::None) => assert_eq!(body["thinking"]["type"], "disabled"),
+                Some(_) => assert_eq!(body["thinking"]["type"], "adaptive"),
+                None if auto => assert_eq!(body["thinking"]["type"], "adaptive"),
+                None => assert!(body.get("thinking").is_none()),
+            }
+            assert_eq!(
+                body["output_config"]["effort"],
+                if requested == Some(ReasoningEffort::High) {
+                    json!("high")
+                } else {
+                    Value::Null
+                }
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn p4_saved_effort_aliases_use_the_same_declared_wire_value_on_every_protocol() {
+    for mode in [
+        WireMode::Responses,
+        WireMode::ChatCompletions,
+        WireMode::Messages,
+    ] {
+        for (legacy, expected) in [
+            (ReasoningEffort::Minimal, "low"),
+            (ReasoningEffort::Xhigh, "high"),
+        ] {
+            let (client, capture) = client(
+                mode,
+                json!({
+                    "reasoning_efforts":{"low":"low","max":"high"}
+                }),
+            )
+            .await;
+            let req = ResponseRequest::new("declared-model", vec![Message::user("fixture")])
+                .with_reasoning_effort(legacy);
+            assert!(
+                client.response_prompt_byte_estimate(&req).is_ok(),
+                "{mode:?} {legacy:?}"
+            );
+            let _ = client.stream_response(req).await;
+            let sent = capture.requests();
+            assert_eq!(sent.len(), 1);
+            let body = &sent[0];
+            let effort = match mode {
+                WireMode::Responses => &body["reasoning"]["effort"],
+                WireMode::ChatCompletions => &body["reasoning_effort"],
+                WireMode::Messages => &body["output_config"]["effort"],
+            };
+            assert_eq!(effort, expected);
+        }
+    }
+}

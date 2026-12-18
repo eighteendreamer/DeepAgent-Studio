@@ -16,8 +16,23 @@ use crate::ToolSchema;
 pub(crate) fn validate_sampling(
     temperature: Option<f32>,
     top_p: Option<f32>,
-    max_temperature: f32,
+    top_logprobs: Option<u8>,
+    mode: WireMode,
 ) -> Result<()> {
+    let max_temperature = match mode {
+        WireMode::Messages => {
+            if top_logprobs.is_some() {
+                return Err(CoreError::invalid(
+                    "top_logprobs is unsupported by Messages",
+                ));
+            }
+            1.0
+        }
+        WireMode::ChatCompletions | WireMode::Responses => {
+            validate_top_logprobs(top_logprobs)?;
+            2.0
+        }
+    };
     if temperature.is_some_and(|t| !(0.0..=max_temperature).contains(&t)) {
         return Err(CoreError::invalid("temperature outside supported range"));
     }
@@ -134,14 +149,6 @@ pub(crate) trait WireCodec: Send + Sync {
 
     fn validate_tool_images(&self, _request: &ResponseRequest) -> Result<()> {
         Ok(())
-    }
-
-    fn sampling(
-        &self,
-        _client: &ModelClient,
-        _request: &ResponseRequest,
-    ) -> Option<crate::EffectiveSamplingConfig> {
-        None
     }
 
     fn legacy_reasoning_default(

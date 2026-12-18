@@ -30,8 +30,12 @@ fn validate_text(value: &serde_json::Value) -> Result<()> {
 }
 
 pub(crate) fn validate_responses_wire(request: &ResponseRequest) -> Result<()> {
-    validate_sampling(request.temperature, request.top_p, 2.0)?;
-    validate_top_logprobs(request.top_logprobs)?;
+    validate_sampling(
+        request.temperature,
+        request.top_p,
+        request.top_logprobs,
+        WireMode::Responses,
+    )?;
     if let Some(text) = &request.text {
         validate_text(text)?;
     }

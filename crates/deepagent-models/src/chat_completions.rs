@@ -117,8 +117,12 @@ impl ChatCompletionRequest {
     }
 
     pub fn validate(&self) -> Result<()> {
-        crate::protocol::validate_sampling(self.temperature, self.top_p, 2.0)?;
-        crate::protocol::validate_top_logprobs(self.top_logprobs)?;
+        crate::protocol::validate_sampling(
+            self.temperature,
+            self.top_p,
+            self.top_logprobs,
+            crate::WireMode::ChatCompletions,
+        )?;
         self.validate_tool_choice()?;
         self.validate_image_roles()?;
         self.validate_image_references()?;
@@ -234,44 +238,41 @@ pub(crate) fn chat_tools_to_wire(tools: &[ToolSchema]) -> Result<Vec<serde_json:
         .map(|tool| Ok(serde_json::to_value(tool)?))
         .collect()
 }
+/// A missing hit or miss can be derived from the full prompt. Keep explicit
+/// counters intact so strict callers can reject inconsistent sums.
+fn cache_split(prompt: u32, hit: Option<u32>, miss: Option<u32>) -> (u32, u32) {
+    let hit = hit
+        .or_else(|| miss.and_then(|n| prompt.checked_sub(n)))
+        .unwrap_or(0);
+    (hit, miss.unwrap_or_else(|| prompt.saturating_sub(hit)))
+}
+
 /// Compatibility utility for the independent Canvas provider adapter.
 /// Harness inference receives SDK-decoded CompletionUsage and never calls this parser.
 pub fn parse_chat_usage(value: &serde_json::Value) -> Usage {
-    let prompt_tokens = value
-        .get("prompt_tokens")
-        .and_then(serde_json::Value::as_u64)
-        .unwrap_or(0) as u32;
-    let cache_hit = value
-        .get("prompt_tokens_details")
-        .and_then(|details| details.get("cached_tokens"))
-        .or_else(|| value.get("prompt_cache_hit_tokens"))
-        .and_then(serde_json::Value::as_u64)
-        .unwrap_or(0) as u32;
-    let cache_miss = value
-        .get("prompt_cache_miss_tokens")
-        .and_then(serde_json::Value::as_u64)
-        .unwrap_or_else(|| prompt_tokens.saturating_sub(cache_hit) as u64)
-        as u32;
-    let completion_tokens = value
-        .get("completion_tokens")
-        .and_then(serde_json::Value::as_u64)
-        .unwrap_or(0) as u32;
+    // The Canvas compatibility API is infallible. Bound partial counters
+    // instead of wrapping them into unrelated costs. SDK inference is strict.
+    let counter = |path: &str| {
+        value
+            .pointer(path)
+            .and_then(serde_json::Value::as_u64)
+            .map(|n| n.min(u64::from(u32::MAX)) as u32)
+    };
+    let prompt_tokens = counter("/prompt_tokens").unwrap_or(0);
+    let completion_tokens = counter("/completion_tokens").unwrap_or(0);
+    let (hit, miss) = cache_split(
+        prompt_tokens,
+        counter("/prompt_tokens_details/cached_tokens")
+            .or_else(|| counter("/prompt_cache_hit_tokens")),
+        counter("/prompt_cache_miss_tokens"),
+    );
     Usage {
-        // DeepSeek reports prompt_tokens as the complete input, including
-        // cached input. Cache hit/miss are separate accounting dimensions and
-        // must not be subtracted from the context-window measurement.
         prompt_tokens,
         completion_tokens,
-        reasoning_tokens: value
-            .get("completion_tokens_details")
-            .and_then(|details| details.get("reasoning_tokens"))
-            .and_then(serde_json::Value::as_u64)
-            .unwrap_or(0) as u32,
-        total_tokens: value
-            .get("total_tokens")
-            .and_then(serde_json::Value::as_u64)
-            .unwrap_or((prompt_tokens + completion_tokens) as u64) as u32,
-        prompt_cache_hit_tokens: cache_hit,
-        prompt_cache_miss_tokens: cache_miss,
+        reasoning_tokens: counter("/completion_tokens_details/reasoning_tokens").unwrap_or(0),
+        total_tokens: counter("/total_tokens")
+            .unwrap_or_else(|| prompt_tokens.saturating_add(completion_tokens)),
+        prompt_cache_hit_tokens: hit,
+        prompt_cache_miss_tokens: miss,
     }
 }

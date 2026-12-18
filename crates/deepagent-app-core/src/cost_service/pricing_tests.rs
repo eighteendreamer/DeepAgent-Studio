@@ -119,30 +119,35 @@ fn token_only_rows_remain_unpriced_even_if_prices_are_added_later() {
 
 #[test]
 fn owned_call_uses_cache_write_snapshot_once_for_stats_and_receipt() {
-    let db = Arc::new(Database::open_in_memory().unwrap());
-    let session = setup(&db);
-    let service = CostService::new(db.clone());
-    let report = serde_json::json!({"raw_usage":{"cache_creation_input_tokens":200,"cache_creation":{"ephemeral_1h_input_tokens":50}}});
-    let call = RunCallUsage {
-        session_id: &session,
-        run_id: "pricing-run",
-        call_id: "cached",
-        timestamp: 2,
-        report: &report,
-    };
-    let mut req = request(&session, "claude-sonnet-5");
-    req.cache_hit_tokens = 500;
-    req.cache_miss_tokens = 500;
-    let receipt = service.record_run_call(&call, Some(req)).unwrap();
-    assert!((receipt.cost_usd.unwrap() - 0.002275).abs() < 1e-12);
-    let totals = service.session_usage_totals(&session).unwrap();
-    assert_eq!(totals.cache_write, 200);
-    assert_eq!(totals.cost_usd, receipt.cost_usd);
-    assert_eq!(
-        CostStore::new(&db)
-            .run_call_receipts(&session, "pricing-run")
-            .unwrap()[0]
-            .cost_usd,
-        receipt.cost_usd
-    );
+    for report in [
+        serde_json::json!({"raw_usage":{"cache_creation_input_tokens":200,"cache_creation":{"ephemeral_1h_input_tokens":50}}}),
+        serde_json::json!({"raw_usage":{"cache_creation":{"ephemeral_1h_input_tokens":50,"ephemeral_5m_input_tokens":150}}}),
+        serde_json::json!({"raw_usage":{"cache_creation_input_tokens":200,"cache_creation":{"ephemeral_1h_input_tokens":50,"ephemeral_5m_input_tokens":150}}}),
+    ] {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let session = setup(&db);
+        let service = CostService::new(db.clone());
+        let call = RunCallUsage {
+            session_id: &session,
+            run_id: "pricing-run",
+            call_id: "cached",
+            timestamp: 2,
+            report: &report,
+        };
+        let mut req = request(&session, "claude-sonnet-5");
+        req.cache_hit_tokens = 500;
+        req.cache_miss_tokens = 500;
+        let receipt = service.record_run_call(&call, Some(req)).unwrap();
+        assert!((receipt.cost_usd.unwrap() - 0.002275).abs() < 1e-12);
+        let totals = service.session_usage_totals(&session).unwrap();
+        assert_eq!(totals.cache_write, 200);
+        assert_eq!(totals.cost_usd, receipt.cost_usd);
+        assert_eq!(
+            CostStore::new(&db)
+                .run_call_receipts(&session, "pricing-run")
+                .unwrap()[0]
+                .cost_usd,
+            receipt.cost_usd
+        );
+    }
 }

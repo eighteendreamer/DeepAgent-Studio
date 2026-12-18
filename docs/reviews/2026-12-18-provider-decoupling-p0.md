@@ -2,6 +2,35 @@
 
 2026-12-18，生产代码基线 `be5e6961`。本次只新增审计脚本、测试和文档。结论描述本地实现，不推断远端供应商会接受哪些参数。
 
+## P4 变更记录
+
+以下为本地设计。沿用现有连接配置、三种协议及 SDK。普通用户无需增加配置或迁移数据库。文末 P0 的失败记录保留作历史对照。
+
+### 思考模式和采样
+
+- [模型目录预设](../../crates/deepagent-models/src/thinking/catalog.rs) 接管原先 AppCore 中的版本判断。只有已解析的目录身份与协议匹配时才采用预设。[注册表](../../crates/deepagent-app-core/src/harness_model_resolver.rs) 重新解析时先撤回旧的自动策略。版本范围沿用项目的兼容规则，不能据此推断远端一定支持该能力。
+- [Messages](../../crates/deepagent-models/src/protocol/messages.rs) 区分未选择、显式关闭和显式选择档位。声明 `adaptive` 只描述发送格式。没有用户选择及默认档位时，只有 `adaptive_on_omission=true` 才自动开启。原有按预算发送和显式关闭路径保留。三种协议都根据当前能力解析旧档位映射，例如 `minimal` 和 `xhigh`，不扩展供应商声明的可选档位。
+- [采样解析](../../crates/deepagent-models/src/sampling.rs) 逐项优先使用请求值，其次使用客户端默认值。两者均缺失时省略参数。[协议校验](../../crates/deepagent-models/src/protocol.rs) 保留 Messages 温度 0 到 1、其他两种协议 0 到 2 的范围。Messages 不接受 `top_logprobs`。
+- 有采样配置时，运行时为每次尝试发出 `ModelSamplingResolved`，记录协议、数值、各参数来源、思考及工具状态。事件反映本地解析结果，无法证明远端采纳参数。缓存指纹使用有效值，相同数值切换来源不会改变指纹。旧采样事件仍可回放。Rust 调用方若直接使用结构体字面量，需补充 `ThinkingCapabilities` 和 `EffectiveSamplingConfig` 的新增字段。穷举匹配 `SamplingReason` 时需处理 `ExplicitParameters`。
+
+### 缓存、用量和费用
+
+- [Chat Completions](../../crates/deepagent-models/src/chat_completions.rs) 兼容嵌套缓存计数和 [DeepSeek 的命中、未命中字段](https://api-docs.deepseek.com/guides/kv_cache)。只报告其中一项时按输入总数补齐另一项。两项都有时保留原数值用于一致性校验。缓存命中仍计入上下文。Responses 拒绝推理数超过输出总数的用量。
+- [Messages](../../crates/deepagent-models/src/messages/usage.rs) 把普通输入、缓存读取、缓存写入合计为完整输入。写入优先使用总数，缺失时才将完整的 1 小时和 5 分钟计数相加。流式增量沿用未更新的字段。原始明细保留缺失状态。缓存诊断区分读数为零、没有读数和只报告写入。
+- [单次调用用量](../../crates/deepagent-models/src/usage.rs) 只保留允许的计数字段。重复快照按最后一次有效值结算，同一请求正常完成或提前释放只结算一次。重试和工具续调分别计量。每次模型请求独立应用输出上限，一轮对话的累计输出可以超过单次上限。
+- [费用计算](../../crates/deepagent-app-core/src/cost_service.rs)、[画布](../../crates/deepagent-app-core/src/canvas/canvas_provider_usage.rs) 和[用量汇总](../../crates/deepagent-persistence/src/cost_store/usage.rs) 采用相同的缓存写入规则。重新汇总时，只有分时明细的历史记录会计入写入量，已入账的历史费用保持原值。
+
+以下用例使用合成输入、本地 HTTP 回环和临时 SQLite。核对 SDK 请求体、重试、工具续调、取消、事件回放与计费，无需供应商密钥。
+
+```powershell
+cargo test --offline -p deepagent-models --test thinking_declaration --test chat_thinking_tool_choice --test provider_decoupling_p0
+cargo test --offline -p deepagent-models --lib -- p4_
+cargo test --offline -p deepagent-runtime --test h55_thinking_adapter
+cargo test --offline -p deepagent-app-core --lib -- cost_service:: call_usage:: canvas_provider_usage:: feedback::records:: model_runtime::tests
+cargo test --offline -p deepagent-app-core --test harness_model_resolver --test harness_model_service --test model_capability_partial_audit
+cargo test --offline -p deepagent-app-core --test kernel_v2_e2e -- h54_ h157_ h166_ h297_ fallback_cost::
+```
+
 ## P3 变更记录
 
 以下为本地设计。沿用原有 URL、密钥、模型名和协议配置，无需填写新的计量参数或迁移数据库。以下数字用于发送前的预算管理，实际用量以服务返回为准。

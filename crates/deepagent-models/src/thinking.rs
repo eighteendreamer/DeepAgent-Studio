@@ -118,6 +118,9 @@ impl<'de> Deserialize<'de> for ReasoningEfforts {
     }
 }
 
+mod catalog;
+pub use catalog::CatalogThinking;
+
 /// Protocol transport shape, separate from the neutral effort value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -134,6 +137,10 @@ pub struct ThinkingCapabilities {
     pub reasoning_efforts: ReasoningEfforts,
     #[serde(default)]
     pub thinking_format: ThinkingFormat,
+    /// A format describes how to send a choice. Only an explicit policy
+    /// authorizes adaptive thinking when neither caller nor model chose a tier.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub adaptive_on_omission: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_effort: Option<ThinkingLevel>,
 }
@@ -176,6 +183,19 @@ impl ThinkingCapabilities {
             thinking.thinking_format = serde_json::from_value(format.clone())
                 .map_err(|_| CoreError::invalid("invalid reasoning transport format"))?;
         }
+        if let Some(auto) = value.get("adaptive_on_omission") {
+            thinking.adaptive_on_omission = auto
+                .as_bool()
+                .ok_or_else(|| CoreError::invalid("invalid adaptive omission policy"))?;
+            if thinking.adaptive_on_omission
+                && (thinking.thinking_format != ThinkingFormat::Adaptive
+                    || matches!(thinking.reasoning_efforts, ReasoningEfforts::Disabled))
+            {
+                return Err(CoreError::invalid(
+                    "adaptive omission requires adaptive reasoning capabilities",
+                ));
+            }
+        }
         if thinking.thinking_format == ThinkingFormat::Budget {
             if let Some(limit) = value.get("max_output_tokens").and_then(Value::as_u64) {
                 thinking.merge_budget_choices(
@@ -201,6 +221,7 @@ impl ThinkingCapabilities {
                 reasoning_efforts,
                 default_effort: None,
                 thinking_format: ThinkingFormat::default(),
+                adaptive_on_omission: false,
             });
         }
         // Read older saved limits at this boundary. New writes contain only
@@ -292,6 +313,7 @@ impl ThinkingCapabilities {
         Self {
             default_effort: None,
             thinking_format: ThinkingFormat::default(),
+            adaptive_on_omission: false,
             reasoning_efforts: if levels.is_empty() {
                 ReasoningEfforts::Disabled
             } else {

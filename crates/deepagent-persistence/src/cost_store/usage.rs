@@ -40,7 +40,11 @@ pub struct UsageAggregate {
 const USAGE_LEDGER: &str = r#"WITH receipts AS (
                      SELECT r.session_id, CAST(json_extract(e.data,'$.ledger_id') AS INTEGER) AS ledger_id,
                        MAX(r.created_at) AS turn_start,
-                       MAX(COALESCE(json_extract(e.data,'$.report.raw_usage.cache_creation_input_tokens'),0)) AS written,
+                       MAX(COALESCE(json_extract(e.data,'$.report.raw_usage.cache_creation_input_tokens'),
+                         CASE WHEN json_type(e.data,'$.report.raw_usage.cache_creation_input_tokens') IS NULL THEN
+                           json_extract(e.data,'$.report.raw_usage.cache_creation.ephemeral_1h_input_tokens') +
+                           json_extract(e.data,'$.report.raw_usage.cache_creation.ephemeral_5m_input_tokens')
+                         END,0)) AS written,
                        MAX(COALESCE(json_extract(e.data,'$.report.raw_usage.cache_creation.ephemeral_1h_input_tokens'),0)) AS written_hour
                      FROM run_events e JOIN runs r ON r.id=e.run_id
                      WHERE e.event_type='model_call_usage' AND json_valid(e.data)

@@ -32,9 +32,6 @@ pub(crate) fn project_request_with_auto(
     format: crate::thinking::ThinkingFormat,
     auto_thinking: bool,
 ) -> Result<MessageCreateParams> {
-    if request.top_logprobs.is_some() {
-        return Err(invalid("top_logprobs is unsupported by Messages"));
-    }
     if !request.image_file_ids.is_empty() {
         return Err(invalid("Responses file IDs are unsupported by Messages"));
     }

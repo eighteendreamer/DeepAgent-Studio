@@ -60,6 +60,15 @@ impl Fixture {
         header_delay: Duration,
         extra_headers: Vec<(String, String)>,
     ) -> Self {
+        Self::start_for_endpoint(None, reply, header_delay, extra_headers).await
+    }
+
+    pub async fn start_for_endpoint(
+        mode: Option<WireMode>,
+        reply: impl Fn(&Value) -> (u16, Vec<(Duration, Vec<u8>)>) + Send + 'static,
+        header_delay: Duration,
+        extra_headers: Vec<(String, String)>,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base_url = format!("http://{}", listener.local_addr().unwrap());
         let (stop, mut stopped) = oneshot::channel();
@@ -72,7 +81,7 @@ impl Fixture {
                     accepted = listener.accept() => accepted.unwrap(),
                 };
                 let request =
-                    tokio::time::timeout(Duration::from_secs(5), read_request(&mut socket))
+                    tokio::time::timeout(Duration::from_secs(5), read_request(&mut socket, mode))
                         .await
                         .expect("fixture request deadline");
                 let (status, chunks) = reply(&request);
@@ -153,7 +162,7 @@ impl Drop for Fixture {
     }
 }
 
-async fn read_request(socket: &mut TcpStream) -> Value {
+async fn read_request(socket: &mut TcpStream, mode: Option<WireMode>) -> Value {
     let mut bytes = Vec::new();
     let mut buffer = [0; 2048];
     loop {
@@ -169,6 +178,9 @@ async fn read_request(socket: &mut TcpStream) -> Value {
                     || headers.starts_with("POST /v1/messages HTTP/1.1")
                     || headers.starts_with("GET /models HTTP/1.1")
             );
+            if let Some(mode) = mode {
+                assert!(headers.starts_with(&format!("POST {} HTTP/1.1", protocol::endpoint(mode))));
+            }
             if headers.starts_with("GET /models HTTP/1.1") {
                 return Value::Null;
             }
