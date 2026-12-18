@@ -123,6 +123,22 @@ fn saved_models_start_inactive_and_only_activated_ones_are_listed() {
 }
 
 #[test]
+fn invalid_model_batch_rolls_back_earlier_updates() {
+    let db = Database::open_in_memory().unwrap();
+    db.save_harness_provider(&provider("alpha", "responses"))
+        .unwrap();
+    let original = model("alpha", "saved");
+    db.save_harness_models("alpha", std::slice::from_ref(&original))
+        .unwrap();
+    let mut changed = original.clone();
+    changed.context_window = 4096;
+    assert!(db
+        .save_harness_models("alpha", &[changed, model("beta", "other")])
+        .is_err());
+    assert_eq!(db.list_harness_models("alpha").unwrap(), [original]);
+}
+
+#[test]
 fn refetching_models_keeps_existing_activation() {
     let db = Database::open_in_memory().unwrap();
     db.save_harness_provider(&provider("alpha", "responses"))

@@ -8,11 +8,15 @@ use deepagent_app_core::harness_model_service::{
 };
 use deepagent_app_core::{MemorySecretStore, SecretStore};
 use deepagent_models::transport::{HttpTransport, MockTransport};
-use deepagent_persistence::Database;
+use deepagent_models::WireMode;
 use deepagent_persistence::harness_registry::HarnessProvider;
+use deepagent_persistence::Database;
 
 #[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
 mod sdk_fixture;
+
+#[path = "../../deepagent-models/tests/support/sse_protocol_fixture.rs"]
+mod wire_fixture;
 
 #[allow(dead_code)]
 #[path = "../../../tests/sdk-protocol-p0/tests/support/http_fixture.rs"]
@@ -1219,6 +1223,169 @@ fn p2_discovery_is_scoped_and_partial_refresh_retracts_stale_fields() {
     let listed = full.list_models("alpha").unwrap().remove(0);
     assert_eq!(listed.context_window as usize, changed.context_window);
     assert_eq!(listed.output_limit as usize, changed.max_output_tokens);
+}
+
+#[test]
+fn p2_missing_model_loses_discovered_fields_but_keeps_selection_and_overrides() {
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let secrets = Arc::new(MemorySecretStore::new());
+    let catalog = |body: &str| {
+        HarnessModelService::new(
+            db.clone(),
+            secrets.clone(),
+            Arc::new(MockTransport::with_get_json(body)),
+        )
+    };
+    let full = catalog(
+        r#"{"data":[{"id":"opaque","context_window":8192,"max_output_tokens":2048,"input_modalities":["image"],"effort":{"supported_levels":["low"]},"tool_protocol":{"native_search":true}}]}"#,
+    );
+    full.save_provider(input("alpha", Some("fixture"))).unwrap();
+    futures_block_on(full.fetch_models("alpha")).unwrap();
+    full.set_model_active("alpha", "opaque", true).unwrap();
+    full.select_model("alpha", "opaque").unwrap();
+    let resolve = || {
+        deepagent_app_core::harness_model_resolver::resolve_active_model(&db, "alpha", "opaque")
+            .unwrap()
+            .capability
+    };
+    let original = resolve();
+    assert!(original.tool_protocol.unwrap().native_search);
+    assert!(original.effort.is_some());
+    assert!(futures_block_on(catalog("invalid").fetch_models("alpha")).is_err());
+    assert_eq!(resolve(), original);
+
+    let manual = deepagent_models::ToolProtocol {
+        max_schema_bytes: Some(4096),
+        ..Default::default()
+    };
+    full.set_tool_protocol("alpha", "opaque", Some(manual))
+        .unwrap();
+    let empty = catalog(r#"{"data":[]}"#);
+    let rows = futures_block_on(empty.fetch_models("alpha")).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].active);
+    let selected = empty.selected_model().unwrap().unwrap();
+    assert_eq!(selected.model_name, "opaque");
+    assert_eq!(selected.context_window, 1_000_000);
+    assert_eq!(selected.output_limit, 131_072);
+    assert_eq!(resolve().tool_protocol, Some(manual));
+    empty.set_tool_protocol("alpha", "opaque", None).unwrap();
+    let cleared = resolve();
+    assert!(cleared.tool_protocol.is_none());
+    assert!(cleared.input_modalities.is_none());
+    assert!(cleared.effort.is_none());
+    futures_block_on(full.fetch_models("alpha")).unwrap();
+    assert_eq!(resolve(), original);
+}
+
+#[tokio::test]
+async fn p2_reconfigured_route_dispatches_without_rediscovery_or_stale_limits() {
+    use deepagent_app_core::{model_runtime::build_chat_model_client, SettingsService};
+    use deepagent_core::message::Message;
+    use deepagent_models::ResponseRequest;
+
+    let settings = SettingsService::new(
+        Arc::new(Database::open_in_memory().unwrap()),
+        Arc::new(MockTransport::with_get_json(
+            r#"{"data":[{"id":"opaque","max_output_tokens":2048,"tool_protocol":{"native_search":true}}]}"#,
+        )),
+        Arc::new(MemorySecretStore::new()),
+    );
+    let service = settings.harness_models();
+    service.save_provider(input("alpha", Some("old"))).unwrap();
+    service.fetch_models("alpha").await.unwrap();
+    service.set_model_active("alpha", "opaque", true).unwrap();
+    service.select_model("alpha", "opaque").unwrap();
+
+    for mode in wire_fixture::MODES {
+        let (protocol, limit) = match mode {
+            WireMode::Responses => ("responses", "max_output_tokens"),
+            WireMode::ChatCompletions => ("chat_completions", "max_completion_tokens"),
+            WireMode::Messages => ("messages", "max_tokens"),
+        };
+        let events = wire_fixture::start(mode)
+            .into_iter()
+            .chain([wire_fixture::delta(mode, "complete", 0)])
+            .chain(wire_fixture::finish(mode, "complete", 1));
+        let server =
+            http_fixture::Fixture::start(http_fixture::Reply::sse(wire_fixture::encode(events)))
+                .await;
+        let mut provider = input("alpha", Some("synthetic"));
+        provider.model_url = server.url.clone();
+        provider.protocol = protocol.into();
+        service.save_provider(provider).unwrap();
+
+        let (client, model, _) =
+            build_chat_model_client(&settings, Arc::new(LoopbackTransport)).unwrap();
+        assert!(client.capability(&model).tool_protocol.is_none());
+        let result = client
+            .stream_response(ResponseRequest::new(model, vec![Message::user("fixture")]))
+            .await
+            .unwrap();
+        assert_eq!(result.output_text_projection(), "complete");
+        let requests = server.requests();
+        assert_eq!(requests.len(), 1);
+        let request = &requests[0];
+        assert_eq!(
+            request.line,
+            format!("POST {} HTTP/1.1", wire_fixture::endpoint(mode))
+        );
+        if mode == WireMode::Messages {
+            assert_eq!(request.headers["x-api-key"], "synthetic");
+        } else {
+            assert_eq!(request.headers["authorization"], "Bearer synthetic");
+        }
+        let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+        assert_eq!(body["model"], "opaque");
+        assert_eq!(body[limit], 32_000);
+    }
+}
+
+#[tokio::test]
+async fn p2_listing_from_a_replaced_connection_cannot_update_the_registry() {
+    struct SwitchingTransport(Arc<Database>);
+    #[async_trait::async_trait]
+    impl HttpTransport for SwitchingTransport {
+        fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
+            let db = self.0.clone();
+            sdk_fixture::routed_response(
+                move |_| {
+                    let mut provider = db
+                        .list_harness_providers()
+                        .unwrap()
+                        .into_iter()
+                        .find(|provider| provider.id == "alpha")
+                        .unwrap();
+                    provider.model_url = "https://replacement.test/v1".into();
+                    db.save_harness_provider(&provider).unwrap();
+                    json_response(200, r#"{"data":[{"id":"stale"}]}"#.into())
+                },
+                |_| {},
+                Default::default(),
+            )
+        }
+
+        async fn stream(
+            &self,
+            _: deepagent_models::TransportRequest,
+            _: &mut dyn deepagent_models::transport::EventSink,
+        ) -> deepagent_core::Result<()> {
+            panic!("discovery must use SDK HTTP")
+        }
+    }
+
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let service = HarnessModelService::new(
+        db.clone(),
+        Arc::new(MemorySecretStore::new()),
+        Arc::new(SwitchingTransport(db.clone())),
+    );
+    service
+        .save_provider(input("alpha", Some("fixture")))
+        .unwrap();
+    let error = service.fetch_models("alpha").await.unwrap_err();
+    assert!(error.to_string().contains("provider changed"));
+    assert!(db.list_harness_models("alpha").unwrap().is_empty());
 }
 
 #[test]

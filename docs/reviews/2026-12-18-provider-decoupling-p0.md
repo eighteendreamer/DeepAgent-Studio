@@ -10,8 +10,12 @@
 - 显式目录绑定优先。自动匹配使用模型列表的 `owned_by`、可核对的模型命名空间或唯一的完整模型 ID。展示名称、连接 ID、域名和候选顺序不参与消歧。有歧义时保留本地预算，不自动声明支持图片或强制发送默认推理档位。旧版本没有标明自动或手动的目录绑定会保留，用户可在模型编辑页切回自动。没有路由标识的历史声明无法还原原地址，首次读取沿用已有数据，刷新模型列表后按当前连接重新绑定。
 - [运行时预算](../../crates/deepagent-app-core/src/model_runtime.rs) 保留注册表原有容量回退值。未知总窗口为 1,000,000，常规工作窗口最多为 272,000，开启完整上下文后使用总窗口。未声明输出容量时，Messages 注册表回退为 128,000，其余为 131,072。单次请求未指定输出预算时使用 32,000，最终受模型输出和总窗口双重约束。以上均为本地预算值，不能当作服务端承诺。
 - [工具协议](../../crates/deepagent-models/src/tool_protocol.rs) 按当前连接的显式覆盖或模型列表声明启用扩展，再由目标协议过滤。旧的 `ToolProtocol::official_route` 为源码兼容保留，返回 `None`。此前仅凭域名自动开启的工具搜索、命名空间及 Messages 工具引用，在没有能力声明时改用普通函数调用与本地发现。P1 的具体端点参数限制继续生效。
+- [列表刷新](../../crates/deepagent-app-core/src/harness_model_service.rs) 将同一协议成功返回的模型列表视为完整快照。缺少整条模型记录时也撤回该连接上次声明的容量、输入类型、推理档位和工具扩展。保留模型、激活状态、当前选择和手动配置，缺失字段重新按目录和本地预算解析。请求失败或返回数据无效时保留原记录。若服务只返回部分模型，未列出的模型也会回退。
+- [注册表写入](../../crates/deepagent-persistence/src/harness_registry.rs) 在同一个 SQLite 事务中核对连接及版本并写入整批模型。拉取期间修改连接会拒绝旧响应，需重新拉取。批次中途出错会整体回滚，无需迁移数据库。
 
 可用 `cargo test --offline -p deepagent-app-core --test harness_model_service --test harness_model_resolver --test model_capability_partial_audit` 验证目录、设置和三协议请求，用 `cargo test --offline -p deepagent-models --lib native_tool_search_tests` 验证协议切换、工具降级及权限撤回。
+
+[切换连接用例](../../crates/deepagent-app-core/tests/harness_model_service.rs) 先用合成列表登记并选择模型，再切换到本地回环地址，按各自协议检查首次 POST 的路径、认证头、模型名和输出预算。切换后不再请求模型列表。该用例覆盖已登记模型，桌面设置页首次添加仍需拉取列表并激活。可用 `cargo test --offline -p deepagent-persistence --lib harness_registry_store_tests` 验证批次回滚及激活状态。
 
 ## P1 变更记录
 

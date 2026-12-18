@@ -124,7 +124,7 @@ pub(crate) fn registry_capability(
             .ok_or_else(|| CoreError::invalid("registry model capacities must be positive"))
     };
     let mut model = model.clone();
-    let stored = resolve_metadata(db, provider, &mut model, None)?;
+    let stored = resolve_metadata(db, provider, &mut model, MetadataUpdate::Stored)?;
     let (capability_source, fallback_reason) = capacity_source(
         stored["context_window_source"]
             .as_str()
@@ -287,13 +287,21 @@ fn resolve_limit(
     Ok(value)
 }
 
+/// A successful listing can omit a previously configured model. Reading saved
+/// settings or failing to fetch the listing is not evidence of a withdrawal.
+pub(crate) enum MetadataUpdate<'a> {
+    Stored,
+    Listed(&'a deepagent_models::ModelInfo),
+    Missing,
+}
+
 /// Use one resolution path for settings refresh and read-only runtime admission.
 /// Only the settings service persists the normalized copy.
 pub(crate) fn resolve_metadata(
     db: &Database,
     provider: &HarnessProvider,
     model: &mut HarnessModel,
-    discovered: Option<&deepagent_models::ModelInfo>,
+    update: MetadataUpdate<'_>,
 ) -> Result<Value> {
     let mut fields: Map<String, Value> = serde_json::from_str(&model.capabilities)
         .map_err(|_| CoreError::invalid("invalid registry model capabilities JSON"))?;
@@ -324,7 +332,8 @@ pub(crate) fn resolve_metadata(
         .is_some_and(|old| old != key);
     // A fresh listing is a snapshot, not a patch. Do not carry a missing field
     // from an older response or an unrelated endpoint into the next request.
-    if changed || discovered.is_some() {
+    let refreshed = protocol == provider.protocol && !matches!(update, MetadataUpdate::Stored);
+    if changed || refreshed {
         for field in [
             "context_window",
             "output_limit",
@@ -341,11 +350,19 @@ pub(crate) fn resolve_metadata(
         }
         fields.remove("effort");
         fields.remove("catalog_owner");
+        if fields.get("tool_protocol_source").and_then(Value::as_str) == Some("provider") {
+            fields.remove("tool_protocol");
+            fields.remove("tool_protocol_source");
+            fields.remove("tool_protocol_route");
+        }
     }
     fields.insert("metadata_route".into(), key.clone().into());
     // A listing refers to the protocol used for discovery. An override
     // pointing at another codec must not inherit that listing's declarations.
-    let discovered = discovered.filter(|_| protocol == provider.protocol);
+    let discovered = match update {
+        MetadataUpdate::Listed(info) if refreshed => Some(info),
+        _ => None,
+    };
     if let Some(info) = discovered {
         if let Some(owner) = normalize_vendor_hint(&info.owned_by) {
             fields.insert("catalog_owner".into(), owner.into());
@@ -354,10 +371,6 @@ pub(crate) fn resolve_metadata(
             fields.insert("tool_protocol".into(), serde_json::to_value(policy)?);
             fields.insert("tool_protocol_source".into(), "provider".into());
             fields.insert("tool_protocol_route".into(), key.into());
-        } else if fields.get("tool_protocol_source").and_then(Value::as_str) == Some("provider") {
-            fields.remove("tool_protocol");
-            fields.remove("tool_protocol_source");
-            fields.remove("tool_protocol_route");
         }
         if let Some(modalities) = &info.input_modalities {
             if !overrides.contains("input_modalities")

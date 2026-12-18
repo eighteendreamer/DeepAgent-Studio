@@ -332,17 +332,42 @@ impl Database {
     /// model that already exists, its descriptive fields are refreshed and its
     /// activation is left unchanged.
     pub fn save_harness_models(&self, provider_id: &str, models: &[HarnessModel]) -> Result<()> {
+        self.write_harness_models(provider_id, None, models)
+    }
+
+    /// Reject stale metadata if the connection changed while the caller was
+    /// resolving it. Check the snapshot and write the batch in one transaction.
+    pub fn save_harness_models_for_provider(
+        &self,
+        provider: &HarnessProvider,
+        models: &[HarnessModel],
+    ) -> Result<()> {
+        self.write_harness_models(&provider.id, Some(provider), models)
+    }
+
+    fn write_harness_models(
+        &self,
+        provider_id: &str,
+        expected: Option<&HarnessProvider>,
+        models: &[HarnessModel],
+    ) -> Result<()> {
         let now = now_millis();
         self.with_conn(|conn| {
-            let exists: Option<i64> = conn
+            let tx = conn.unchecked_transaction().map_err(map_sqlite)?;
+            let current = tx
                 .query_row(
-                    "SELECT 1 FROM harness_providers WHERE id = ?1",
+                    &format!("SELECT {PROVIDER_COLUMNS} FROM harness_providers WHERE id = ?1"),
                     [provider_id],
-                    |row| row.get(0),
+                    provider_from_row,
                 )
                 .optional()
                 .map_err(map_sqlite)?;
-            if exists.is_none() {
+            if expected.is_some() && current.as_ref() != expected {
+                return Err(CoreError::invalid(
+                    "provider changed during model update; retry",
+                ));
+            }
+            if current.is_none() {
                 return Err(CoreError::Persistence(format!(
                     "unknown harness provider `{provider_id}`"
                 )));
@@ -357,7 +382,7 @@ impl Database {
                 if let Some(protocol) = &model.protocol {
                     ensure_known_protocol(protocol)?;
                 }
-                conn.execute(
+                tx.execute(
                     "INSERT INTO harness_models
                         (id, provider_id, model_name, display_name, protocol,
                          context_window, output_limit, capabilities, status, updated_at)
@@ -384,7 +409,7 @@ impl Database {
                 )
                 .map_err(map_sqlite)?;
             }
-            Ok(())
+            tx.commit().map_err(map_sqlite)
         })
     }
 

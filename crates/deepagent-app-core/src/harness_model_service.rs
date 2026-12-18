@@ -22,7 +22,7 @@ use crate::SecretStore;
 
 use crate::harness_model_resolver::{
     capability_route_key, output_fallback, override_fields, registry_thinking, resolve_metadata,
-    working_window, DEFAULT_CONTEXT_WINDOW,
+    working_window, MetadataUpdate, DEFAULT_CONTEXT_WINDOW,
 };
 
 /// Provider as shown to the UI. Carries presence of a key, never the key.
@@ -509,14 +509,14 @@ impl HarnessModelService {
         let discovered = self
             .discover_models(&provider.model_url, &provider.protocol, &key)
             .await?;
-        let existing: HashMap<_, _> = self
+        let mut existing: HashMap<_, _> = self
             .db
             .list_harness_models(&provider.id)?
             .into_iter()
             .map(|model| (model.model_name.clone(), model))
             .collect();
         let mut names = HashSet::new();
-        let models: Vec<HarnessModel> = discovered
+        let mut models: Vec<HarnessModel> = discovered
             .into_iter()
             .map(|info| -> Result<HarnessModel> {
                 if info.id.trim().is_empty() || !names.insert(info.id.clone()) {
@@ -524,8 +524,8 @@ impl HarnessModelService {
                         "discovered model ids must be nonempty and unique",
                     ));
                 }
-                let mut model = if let Some(saved) = existing.get(&info.id) {
-                    saved.clone()
+                let mut model = if let Some(saved) = existing.remove(&info.id) {
+                    saved
                 } else {
                     HarnessModel {
                         provider_id: provider.id.clone(),
@@ -538,11 +538,19 @@ impl HarnessModelService {
                         active: false,
                     }
                 };
-                self.refresh_model_metadata(&provider, &mut model, Some(&info))?;
+                self.refresh_model_metadata(&provider, &mut model, MetadataUpdate::Listed(&info))?;
                 Ok(model)
             })
             .collect::<Result<_>>()?;
-        self.db.save_harness_models(&provider.id, &models)?;
+        for mut model in existing.into_values() {
+            let before = model.clone();
+            self.refresh_model_metadata(&provider, &mut model, MetadataUpdate::Missing)?;
+            if model != before {
+                models.push(model);
+            }
+        }
+        self.db
+            .save_harness_models_for_provider(&provider, &models)?;
         self.list_models(&provider.id)
     }
 
@@ -555,13 +563,14 @@ impl HarnessModelService {
         let mut changed = Vec::new();
         for model in &mut models {
             let before = model.clone();
-            self.refresh_model_metadata(&provider, model, None)?;
+            self.refresh_model_metadata(&provider, model, MetadataUpdate::Stored)?;
             if *model != before {
                 changed.push(model.clone());
             }
         }
         if !changed.is_empty() {
-            self.db.save_harness_models(provider_id, &changed)?;
+            self.db
+                .save_harness_models_for_provider(&provider, &changed)?;
         }
         models
             .into_iter()
@@ -584,9 +593,9 @@ impl HarnessModelService {
         &self,
         provider: &HarnessProvider,
         model: &mut HarnessModel,
-        discovered: Option<&deepagent_models::discovery::ModelInfo>,
+        update: MetadataUpdate<'_>,
     ) -> Result<()> {
-        let mut resolved = resolve_metadata(&self.db, provider, model, discovered)?;
+        let mut resolved = resolve_metadata(&self.db, provider, model, update)?;
         registry_thinking(provider, model, &resolved)?;
         // Reordering the same keys must not rewrite a registry row on every refresh.
         resolved.sort_all_objects();
@@ -696,9 +705,10 @@ impl HarnessModelService {
         model.display_name = input.display_name.trim().into();
         model.protocol = input.protocol;
         model.capabilities = serde_json::to_string(&capabilities)?;
-        self.refresh_model_metadata(&provider, &mut model, None)?;
+        self.refresh_model_metadata(&provider, &mut model, MetadataUpdate::Stored)?;
         let view = HarnessModelView::from_model(&provider, model.clone())?;
-        self.db.save_harness_models(&input.provider_id, &[model])?;
+        self.db
+            .save_harness_models_for_provider(&provider, &[model])?;
         Ok(view)
     }
 
@@ -732,7 +742,8 @@ impl HarnessModelService {
             policies.remove(&key);
         }
         row.capabilities = serde_json::to_string(&fields)?;
-        self.db.save_harness_models(provider_id, &[row])?;
+        self.db
+            .save_harness_models_for_provider(&provider, &[row])?;
         Ok(())
     }
 
