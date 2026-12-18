@@ -15,7 +15,7 @@ import {
 } from "../../api";
 import type { PreviewResult, ProjectFileEntry } from "../../types";
 import { message as toast } from "../message";
-import type { PluginDefinition } from "./pluginTypes";
+import type { PluginDefinition, PluginRenderContext } from "./pluginTypes";
 import { Button } from "../shadcn/button";
 import { cn } from "../shadcn/utils";
 import { Input } from "../shadcn/input";
@@ -26,6 +26,7 @@ import { WorkspaceFilePreview } from "./WorkspaceFilePreview";
 import styles from "./FilesPlugin.module.css";
 
 interface FilesPluginProps {
+  request?: PluginRenderContext["toolRequest"];
   projectPath?: string | null;
 }
 
@@ -186,7 +187,7 @@ function pickInitialFile(entries: ProjectFileEntry[]): ProjectFileEntry | null {
   return sorted[0] ?? null;
 }
 
-export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
+export function FilesPlugin({ projectPath = null, request }: FilesPluginProps) {
   const { t } = useTranslation();
   const [filter, setFilter] = useState("");
   const [rootPath, setRootPath] = useState<string | null>(null);
@@ -204,6 +205,26 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
   const [treeCollapsed, setTreeCollapsed] = useState<boolean>(() =>
     getStoredBool(FILE_TREE_COLLAPSED_KEY, false),
   );
+  const filterRef = useRef<HTMLInputElement>(null);
+  const handled = useRef<number | null>(null);
+  useEffect(() => {
+    if (!request || request.id === handled.current || request.action === "address") return;
+    if (request.action === "search" && treeCollapsed) {
+      setTreeCollapsed(false);
+      return;
+    }
+    if (request.action === "search") {
+      // The parent split removes inert in its layout effect when opening.
+      const frame = requestAnimationFrame(() => {
+        handled.current = request.id;
+        filterRef.current?.focus();
+        filterRef.current?.select();
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    handled.current = request.id;
+    setTreeCollapsed(request.action === "toggleTree" && !treeCollapsed);
+  }, [request, treeCollapsed]);
   const [enhancedViewEnabled, setEnhancedViewEnabled] = useState<boolean>(() =>
     getStoredBool(FILE_ENHANCED_VIEW_KEY, true),
   );
@@ -566,7 +587,7 @@ export function FilesPlugin({ projectPath = null }: FilesPluginProps) {
               <div className="relative">
                 <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-secondary" />
                 <HoverInfo content="筛选已加载的文件和目录">
-                  <Input type="search" value={filter} onChange={event => setFilter(event.target.value)} aria-label="筛选文件"
+                  <Input ref={filterRef} type="search" value={filter} onChange={event => setFilter(event.target.value)} aria-label="筛选文件"
                     placeholder={t("plugins.files.filterPlaceholder")} className="h-8 rounded-lg bg-transparent pl-8 pr-2 text-[12px]" />
                 </HoverInfo>
               </div>

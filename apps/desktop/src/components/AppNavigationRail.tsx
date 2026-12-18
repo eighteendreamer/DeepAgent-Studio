@@ -3,6 +3,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faHouse } from "@fortawesome/free-solid-svg-icons";
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
+import { useKeyboardBindings } from "../keyboardShortcuts";
 import { Button } from "./shadcn/button";
 import { cn } from "./shadcn/utils";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./shadcn/dropdown-menu";
@@ -46,6 +47,7 @@ interface Props {
 /** Persistent feature navigation; the adjacent sidebar belongs to the active workspace. */
 export function AppNavigationRail(props: Props) {
   const { t } = useTranslation();
+  const { hint } = useKeyboardBindings();
   const [otherMenuOpen, setOtherMenuOpen] = useState(false);
   const overflowActive = props.activeSurface.startsWith("plugin:") || OVERFLOW_NAV.some(item => item.id === props.activeSurface);
   const customizing = props.activeSurface === "plugins" || props.activeSurface === "skills";
@@ -75,7 +77,8 @@ export function AppNavigationRail(props: Props) {
     </Button>
     </HoverInfo>
     <div ref={containerRef} {...containerProps} className="app-navigation-items">
-      {mainNav.map(item => <HoverInfo key={item.id} content={t(`sidebar.${item.key}`)} side="right">
+      {mainNav.map(item => <HoverInfo key={item.id} content={hint(t(`sidebar.${item.key}`),
+        item.id === "new-chat" ? "newChat" : item.id === "search" ? "searchChats" : undefined)} side="right">
         <Button variant="ghost" size="icon" className="app-navigation-button relative z-[1] hover:bg-transparent"
           data-nav={item.id} aria-label={t(`sidebar.${item.key}`)}
           onPointerEnter={() => props.onPrepareSurface?.(item.preload ?? item.id)} onFocus={() => props.onPrepareSurface?.(item.preload ?? item.id)}

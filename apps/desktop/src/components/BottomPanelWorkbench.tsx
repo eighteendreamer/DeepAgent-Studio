@@ -6,6 +6,31 @@ import { ToolLauncherPanel } from "./ToolLauncherPanel";
 import { renderPluginTab, type PluginRenderContext, type PluginTab, type PluginToolCard } from "./plugins/pluginRegistry";
 import { Button } from "./shadcn/button";
 import { HoverInfo } from "./ui/HoverInfo";
+import { message } from "./message";
+import { useTranslation } from "react-i18next";
+
+export function useTerminalToggle(
+  open: boolean, setOpen: (open: boolean) => void, tabs: PluginTab[], activeId: string,
+  select: (id: string) => void, launch: (card: PluginToolCard) => void, refresh: () => Promise<PluginToolCard[]>,
+) {
+  const { t } = useTranslation();
+  return async () => {
+    const terminal = tabs.find(tab => tab.type === "terminal" && tab.id === activeId)
+      ?? tabs.find(tab => tab.type === "terminal");
+    if (open && terminal?.id === activeId) {
+      setOpen(false);
+      return;
+    }
+    const card = (await refresh()).find(item => item.type === "terminal");
+    if (!card) {
+      message.error(t("settings.shortcuts.toolUnavailable", { tool: t("chatView.tools.terminal") }));
+      return;
+    }
+    if (terminal) select(terminal.id);
+    else launch(card);
+    setOpen(true);
+  };
+}
 
 interface Props {
   open: boolean;

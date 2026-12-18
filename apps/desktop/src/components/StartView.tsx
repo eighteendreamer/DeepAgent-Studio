@@ -9,7 +9,7 @@ import { PET_DRAFT_KEY, START_DRAFT_KEY } from "../pet/command";
 import type { ComposerAttachment, ComposerMention, ComposerSkillSelection, Project } from "../types";
 import { openExternalUrl, sshListConnections, type SshConnection } from "../api";
 import { resolveMessageTarget } from "./messageTargets";
-import { BottomPanelWorkbench } from "./BottomPanelWorkbench";
+import { BottomPanelWorkbench, useTerminalToggle } from "./BottomPanelWorkbench";
 import { GitBranchChip } from "./git/GitBranchChip";
 import { FloatingGitWorkbench } from "./git/GitWorkbench";
 import { useGitStatus } from "../hooks/useGitStatus";
@@ -164,24 +164,8 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
 
   const [pluginAppCards, refreshPluginAppCards] = usePluginAppCards(isBottomPanelOpen);
 
-  const handleToggleBottomTerminalPanel = async () => {
-    if (isBottomPanelOpen) {
-      setIsBottomPanelOpen(false);
-    } else {
-      if (!bottomTabs.some((t) => t.type === "terminal")) {
-        const terminalCard = (await refreshPluginAppCards()).find((c) => c.type === "terminal");
-        if (!terminalCard) {
-          message.error("请先在插件页启用 Terminal");
-          return;
-        }
-        handleOpenBottomPlugin(terminalCard);
-      } else {
-        const termTab = bottomTabs.find((t) => t.type === "terminal");
-        if (termTab) setActiveBottomTabId(termTab.id);
-      }
-      setIsBottomPanelOpen(true);
-    }
-  };
+  const handleToggleBottomTerminalPanel = useTerminalToggle(isBottomPanelOpen, setIsBottomPanelOpen,
+    bottomTabs, activeBottomTabId, setActiveBottomTabId, handleOpenBottomPlugin, refreshPluginAppCards);
 
   const handleOpenSidebarPlugin = (c: PluginToolCard) => {
     const tabOptions =
@@ -351,6 +335,9 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
       <div className="relative flex flex-1 min-h-0 min-w-0 w-full overflow-hidden">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <RightSidebarWorkbench
+            onToggleTerminal={handleToggleBottomTerminalPanel}
+            onCloseOverlay={gitWorkbenchOpen ? () => setGitWorkbenchOpen(false) : undefined}
+            onCloseBottom={isBottomPanelOpen ? () => setIsBottomPanelOpen(false) : undefined}
             open={isRightSidebarOpen}
             onOpenChange={setIsRightSidebarOpen}
             tabs={sidebarTabs}

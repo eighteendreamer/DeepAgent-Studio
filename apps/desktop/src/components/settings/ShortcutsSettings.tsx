@@ -1,9 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { getShortcutsData } from "./shortcutsData";
-import { isAppShortcut } from "../../keyboardShortcutDefaults";
 import { saveKeyboardBinding, useKeyboardBindings } from "../../keyboardShortcuts";
-import { ShortcutRecorder, usePlatform } from "../shadcn/arc/shortcut-recorder";
+import { ShortcutRecorder, formatShortcut } from "../shadcn/arc/shortcut-recorder";
 import { Input } from "../shadcn/input";
 import { HoverInfo } from "../ui/HoverInfo";
 import { message } from "../message";
@@ -11,12 +10,11 @@ import { message } from "../message";
 export function ShortcutsSettings() {
   const { t } = useTranslation();
   const [search, setSearch] = useState("");
-  const { slotsFor } = useKeyboardBindings();
-  const platform = usePlatform();
-  const shortcuts = getShortcutsData(t).filter(item => isAppShortcut(item.id));
+  const { slotsFor, platform } = useKeyboardBindings();
+  const shortcuts = getShortcutsData(t);
   const query = search.trim().toLowerCase();
   const filteredShortcuts = shortcuts.filter(item =>
-    [item.name, item.desc, ...slotsFor(item.id)].join(" ").toLowerCase().includes(query)
+    [item.name, item.desc, ...slotsFor(item.id).map(key => key && `${key} ${formatShortcut(key, platform).text}`)].join(" ").toLowerCase().includes(query)
   );
 
   return <div className="max-w-[800px] pb-12" data-shortcut-settings>
@@ -38,11 +36,10 @@ export function ShortcutsSettings() {
               {slots.map((key, index) => <ShortcutRecorder key={index} hideLabel label={item.name + (slots.length > 1 ? " " + (index + 1) : "")}
                 value={key} resetValue={item.keys[index] ?? null} platform={platform}
                 placeholder={t("settings.shortcuts.unassigned")} className="min-w-0 max-w-full"
-                bindings={shortcuts.filter(other => isAppShortcut(other.id)).flatMap(other =>
+                bindings={shortcuts.flatMap(other =>
                   slotsFor(other.id).flatMap((shortcut, otherIndex) => shortcut && !(other.id === item.id && otherIndex === index)
                     ? [{ shortcut, label: other.name }] : []))}
                 onValueChange={value => {
-                  if (!isAppShortcut(item.id)) return;
                   try { saveKeyboardBinding(item.id, index, value, platform); }
                   catch (error) { message.error("保存快捷键失败：" + String(error)); }
                 }} />)}

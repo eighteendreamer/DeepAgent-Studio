@@ -63,6 +63,7 @@ export type PluginTitleContext = {
 };
 
 export type PluginRenderContext = {
+  toolRequest?: { id: number; action: "search" | "toggleTree" | "showTree" | "address" };
   active?: boolean;
   sessionId?: string | null;
   activeProjectPath?: string | null;

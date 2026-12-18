@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { searchSessions } from "../api";
+import { CHAT_SHORTCUT_IDS } from "../keyboardShortcutDefaults";
+import { useAppKeyboardShortcuts, useKeyboardBindings } from "../keyboardShortcuts";
 import type { Project, SessionSearchReport, SessionSummary } from "../types";
 import { Button } from "./shadcn/button";
 import { ListItem } from "./ui/ListItem";
@@ -116,22 +118,10 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
     return [...titleMatches, ...bodyMatches];
   }, [projects, query, report, reportQuery, sessions]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey && /^[1-9]$/.test(e.key)) {
-        const index = Number(e.key) - 1;
-        const result = results[index];
-        if (result) {
-          e.preventDefault();
-          onSelectSession(result.session.id);
-          onClose();
-        }
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose, onSelectSession, results]);
+  const { label } = useKeyboardBindings();
+  useAppKeyboardShortcuts(Object.fromEntries(CHAT_SHORTCUT_IDS.map((id, index) => [id, () => {
+    if (results[index]) handleSelect(results[index].session.id);
+  }])), isOpen, "modal");
 
   useEffect(() => {
     if (!isOpen) { setQuery(""); setAuditQuery(null); }
@@ -205,9 +195,9 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
                   <span className="text-[11px] text-text-secondary truncate max-w-[88px]">
                     {result.session.project}
                   </span>
-                  {i < 9 && (
+                  {label(CHAT_SHORTCUT_IDS[i]) && (
                     <span className="text-[10px] text-gray-400 bg-gray-50 border border-gray-200 rounded px-1.5 py-0.5 font-sans min-w-[38px] text-center group-hover:bg-white transition-colors">
-                      Ctrl+{i + 1}
+                      {label(CHAT_SHORTCUT_IDS[i])}
                     </span>
                   )}
                 </div>

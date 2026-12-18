@@ -8,6 +8,10 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
+import { useAppKeyboardShortcuts } from "../../keyboardShortcuts";
+import { CommandPalette } from "../arc/command-palette/command-palette";
+import { Button } from "../shadcn/button";
 import type { ChatMessage, ComposerMention, ComposerSkillSelection, WorkspaceChangeTurn } from "../../types";
 import { createTimelineProjection } from "./timelineProjection";
 import { MessageTurn } from "./MessageTurn";
@@ -275,9 +279,12 @@ function MeasuredChatTimeline({
     return timelineWindow(layout.items, top, viewport.height);
   }, [layout, viewport.height, viewport.top, viewport.scrollRange, virtualized]);
   const readingPosition = timelineReadingPosition(layout.items, viewport.top + viewport.contentTop, viewport.scrollRange, viewport.contentTop);
+  const [finding, setFinding] = useState(false);
+  useAppKeyboardShortcuts({ search: () => setFinding(true) }, !!navigateTo, "workspace");
 
   return (
     <>
+    {finding && <FindTurn turns={turns} onClose={() => setFinding(false)} onJump={jumpTo} />}
     <div ref={rootRef} className="mx-auto w-full max-w-4xl" data-timeline-root>
       <div className={virtualized ? "relative w-full" : "flex w-full flex-col gap-8"} style={virtualized ? { height: layout.totalHeight } : undefined}>
         {visibleItems.map((item) => (
@@ -306,6 +313,43 @@ function MeasuredChatTimeline({
     )}
     </>
   );
+}
+
+function FindTurn({ turns, onClose, onJump }: { turns: TimelineTurn[]; onClose: () => void; onJump: (key: string) => void }) {
+  const { t } = useTranslation();
+  const [query, setQuery] = useState("");
+  const [index, setIndex] = useState(0);
+  const matches = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase();
+    if (!needle) return [];
+    return turns.flatMap(({ key, turn }) => {
+      for (const block of [turn.user, ...turn.blocks]) {
+        if (block?.kind !== "user" && block?.kind !== "assistant") continue;
+        const start = block.text.toLocaleLowerCase().indexOf(needle);
+        if (start >= 0) return [{ key, text: block.text.slice(Math.max(0, start - 32), start + needle.length + 64) }];
+      }
+      return [];
+    });
+  }, [query, turns]);
+  const select = (key: string) => { onClose(); onJump(key); };
+  return <CommandPalette open onClose={onClose} query={query} onQueryChange={text => { setQuery(text); setIndex(0); }}
+    placeholder={t("settings.shortcuts.searchDesc")} onKeyDown={event => {
+      if (!matches.length || event.nativeEvent.isComposing) return;
+      if (event.key === "Enter" && matches[index]) {
+        event.preventDefault();
+        select(matches[index].key);
+      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        setIndex((index + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length);
+      }
+    }}>
+    {query.trim() && !matches.length && <p className="p-4 text-sm text-text-secondary">{t("searchModal.noMatchingTurn")}</p>}
+    {matches.map(({ key, text }, i) => <Button variant="ghost" key={key}
+      ref={i === index ? node => { node?.scrollIntoView({ block: "nearest" }); } : undefined}
+      className={`w-full justify-start ${i === index ? "bg-hover-bg" : ""}`} onClick={() => select(key)}>
+      <span className="truncate">{text}</span>
+    </Button>)}
+  </CommandPalette>;
 }
 
 const MeasuredTurn = memo(function MeasuredTurn({

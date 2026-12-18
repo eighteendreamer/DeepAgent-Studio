@@ -2,6 +2,7 @@ import { BottomPanelIcon, SidebarRightIcon } from "./icons";
 import { Button } from "./shadcn/button";
 import { HoverInfo, HoverInfoGroup } from "./ui/HoverInfo";
 import { cn } from "./shadcn/utils";
+import { useKeyboardBindings } from "../keyboardShortcuts";
 
 interface Props {
   isRightSidebarOpen: boolean;
@@ -19,11 +20,12 @@ export function WorkbenchWindowActions({
   onToggleBottomPanel,
   className,
 }: Props) {
+  const { hint } = useKeyboardBindings();
   const sidebarLabel = isRightSidebarOpen ? "收起侧栏" : "打开右侧栏";
   const bottomLabel = isBottomPanelOpen ? "收起底部终端" : "打开底部终端";
   return (
     <HoverInfoGroup><div className={cn("pointer-events-auto absolute right-6 top-0 z-50 flex h-8 items-center gap-3 text-text-secondary", className)}>
-      <HoverInfo content={sidebarLabel}>
+      <HoverInfo content={hint(sidebarLabel, "toggleSidePanel")}>
         <Button
           variant="ghost"
           size="icon"
@@ -35,7 +37,7 @@ export function WorkbenchWindowActions({
           <SidebarRightIcon className="text-[15px]" />
         </Button>
       </HoverInfo>
-      <HoverInfo content={bottomLabel}>
+      <HoverInfo content={hint(bottomLabel, "toggleTerminal")}>
         <Button
           variant="ghost"
           size="icon"

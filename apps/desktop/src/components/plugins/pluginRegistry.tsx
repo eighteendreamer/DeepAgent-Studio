@@ -86,7 +86,7 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
     fallbackDesc: "Browse project files",
     getTabTitle: ({ activeProjectPath, t }) =>
       pathLabel(activeProjectPath) || t?.("chatView.tools.files", { defaultValue: "Files" }) || "Files",
-    render: ({ activeProjectPath }) => renderLazyPlugin(<FilesPlugin projectPath={activeProjectPath} />),
+    render: ({ activeProjectPath, toolRequest }) => renderLazyPlugin(<FilesPlugin projectPath={activeProjectPath} request={toolRequest} />),
   },
   {
     type: "chat",
@@ -112,8 +112,8 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
     fallbackDesc: "Open website",
     getTabTitle: ({ t }, options) =>
       browserTitle(options?.url) || t?.("chatView.tools.browser", { defaultValue: "Browser" }) || "Browser",
-    render: ({ tab, sessionId, envMode, active }) => renderLazyPlugin(
-      <BrowserPlugin initialUrl={tab.url} active={active} sessionId={envMode === "remote" ? null : sessionId} />,
+    render: ({ tab, sessionId, envMode, active, toolRequest }) => renderLazyPlugin(
+      <BrowserPlugin initialUrl={tab.url} active={active} focusRequest={toolRequest?.action === "address" ? toolRequest.id : undefined} sessionId={envMode === "remote" ? null : sessionId} />,
     ),
   },
   {

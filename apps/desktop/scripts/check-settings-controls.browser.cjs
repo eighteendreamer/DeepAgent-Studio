@@ -18,13 +18,15 @@ async function main() {
     import { ThemeProvider, useThemeContext } from '/src/theme/ThemeProvider';
     import { AppearanceThemeSection } from '/src/components/settings/AppearanceThemeSection';
     import { ShortcutsSettings } from '/src/components/settings/ShortcutsSettings';
-    import { useAppKeyboardShortcuts } from '/src/keyboardShortcuts';
+    import { useAppKeyboardShortcuts, useKeyboardBindings } from '/src/keyboardShortcuts';
     import { APP_SHORTCUT_IDS } from '/src/keyboardShortcutDefaults';
     i18n.changeLanguage('zh');
     window.__calls = {};
     function Fixture() {
       const [pane, setPane] = useState('appearance');
       const theme = useThemeContext();
+      const bindings = useKeyboardBindings();
+      window.__label = bindings.label;
       window.__selectPane = setPane;
       window.__setTheme = mode => theme.setMode(mode);
       window.__getTheme = () => theme.state;
@@ -49,7 +51,8 @@ async function main() {
     const executablePath = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles].filter(Boolean)
       .map(dir => path.join(dir, 'Microsoft/Edge/Application/msedge.exe')).find(fs.existsSync);
     browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
-    page = await browser.newPage({ viewport: { width: 1000, height: 860 } });
+    const context = await browser.newContext({ viewport: { width: 1000, height: 860 } });
+    page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(server.resolvedUrls.local[0] + 'target/settings-controls/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 });
     const accent = page.getByRole('button', { name: '强调色', exact: true });
@@ -132,9 +135,14 @@ async function main() {
     await row('goBack').getByRole('button', { name: '恢复默认快捷键' }).click();
     await page.locator('h1').click(); await page.keyboard.press('Control+[');
     assert.equal(await page.evaluate(() => window.__calls.goBack), 2, 'reset restores execution');
-    assert.equal(await row('openSideChat').getByRole('button').first().isDisabled(), true, 'unimplemented commands cannot pretend to bind');
+    for (const id of ['openSideChat', 'openRecording', 'openFilePreview', 'openProjectMap', 'openCanvas', 'openUtilities']) {
+      assert.ok(await recorder(id).isEnabled(), id);
+    }
+    await page.getByRole('searchbox').fill('Ctrl+Alt+S');
+    assert.equal(await page.locator('[data-shortcut-command]').count(), 1);
+    assert.ok(await row('openSideChat').isVisible());
     await page.getByRole('searchbox').fill('新对话');
-    await page.keyboard.press('Control+N');
+    await page.keyboard.press('Control+Alt+Y');
     assert.equal(await page.evaluate(() => window.__calls.newChat ?? 0), 0, 'typing in search does not invoke global actions');
     await page.getByRole('searchbox').fill('');
     await page.screenshot({ path: path.join(output, 'shortcuts-dark.png'), fullPage: true });
@@ -146,6 +154,43 @@ async function main() {
     await page.setViewportSize({ width: 600, height: 760 });
     await page.screenshot({ path: path.join(output, 'shortcuts-light.png') });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'compact list fits narrow settings');
+    const peer = await page.context().newPage();
+    await peer.goto(page.url());
+    await peer.waitForFunction(() => window.__label?.('openSideChat') === 'Ctrl+Alt+S');
+    await recorder('openSideChat').click();
+    await page.keyboard.press('Control+Alt+H');
+    await peer.waitForFunction(() => window.__label('openSideChat') === 'Ctrl+Alt+H');
+    await peer.keyboard.press('Control+Alt+H');
+    assert.equal(await peer.evaluate(() => window.__calls.openSideChat), 1);
+    await peer.evaluate(() => {
+      const input = document.createElement('textarea');
+      document.body.append(input);
+      for (const selector of ['xterm', 'monaco-editor', 'cm-editor']) {
+        input.className = selector;
+        input.dispatchEvent(new KeyboardEvent('keydown', {bubbles:true, code:'KeyH', key:'h', ctrlKey:true, altKey:true}));
+      }
+      input.className = '';
+      for (const props of [{repeat:true}, {isComposing:true}]) {
+        input.dispatchEvent(new KeyboardEvent('keydown', {bubbles:true, code:'KeyH', key:'h', ctrlKey:true, altKey:true, ...props}));
+      }
+      input.setAttribute('role', 'dialog');
+      input.dispatchEvent(new KeyboardEvent('keydown', {bubbles:true, code:'KeyH', key:'h', ctrlKey:true, altKey:true}));
+    });
+    assert.equal(await peer.evaluate(() => window.__calls.openSideChat), 1, 'focus, composition and repeats stay isolated');
+    await peer.close();
+    const mac = await browser.newPage();
+    await mac.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgentData', {value:{platform:'macOS'}});
+      localStorage.setItem('deepagent.keyboard-shortcuts.v1', JSON.stringify({searchFiles:['meta+alt+s']}));
+    });
+    await mac.goto(page.url());
+    await mac.waitForFunction(() => !!window.__label);
+    assert.equal(await mac.evaluate(() => window.__label('searchFiles')), '⌥⌘S');
+    assert.equal(await mac.evaluate(() => window.__label('openSideChat')), '', 'legacy override wins over the new default');
+    await mac.keyboard.press('Meta+Alt+s');
+    assert.equal(await mac.evaluate(() => window.__calls.searchFiles), 1);
+    await mac.close();
+    results.push('cross-window preferences, IME, terminal, editor, modal, held keys, Mac modifier mapping and v1 precedence');
     assert.deepEqual(errors, []);
     results.push('color entry, invalid value, keyboard adjustment, persistence, viewport placement, light/dark');
     results.push('shortcut record, execute, conflict, cancel, clear, reset, persistence, input isolation, compact rows');

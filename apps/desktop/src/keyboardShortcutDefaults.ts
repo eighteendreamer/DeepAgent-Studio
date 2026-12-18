@@ -2,7 +2,12 @@
 export const SHORTCUT_DEFINITIONS = [
   { id: "archiveChat", keys: ["mod+shift+a"] },
   { id: "newChat", keys: ["mod+n","mod+shift+o"] },
-  { id: "openSideChat", keys: [] },
+  { id: "openSideChat", keys: ["mod+alt+s"], tool: "chat" },
+  { id: "openRecording", keys: ["mod+alt+m"], tool: "recording" },
+  { id: "openFilePreview", keys: ["mod+alt+o"], tool: "file_preview" },
+  { id: "openProjectMap", keys: ["mod+alt+g"], tool: "project_map" },
+  { id: "openUtilities", keys: ["mod+alt+u"], tool: "utilities" },
+  { id: "openCanvas", keys: ["mod+alt+w"], tool: "canvas" },
   { id: "openNewWindow", keys: [] },
   { id: "newQuickChat", keys: ["mod+alt+n"] },
   { id: "togglePin", keys: ["mod+alt+p"] },
@@ -12,48 +17,33 @@ export const SHORTCUT_DEFINITIONS = [
   { id: "goForward", keys: ["mod+]"] },
   { id: "nextChat", keys: ["mod+shift+]"] },
   { id: "prevChat", keys: ["mod+shift+["] },
-  { id: "openBrowserTab", keys: ["mod+t"] },
+  { id: "openBrowserTab", keys: ["mod+t"], tool: "browser" },
   { id: "openReviewTab", keys: [] },
   { id: "toggleBrowserPanel", keys: ["mod+shift+b"] },
   { id: "toggleSidebar", keys: ["mod+b"] },
   { id: "toggleSidePanel", keys: ["mod+alt+b"] },
-  { id: "toggleTerminal", keys: ["mod+j"] },
+  { id: "toggleTerminal", keys: ["mod+j"], tool: "terminal" },
   { id: "openFolder", keys: ["mod+o"] },
-  { id: "forceReloadSkill", keys: [] },
   { id: "goToSkill", keys: [] },
-  { id: "installCodexWorkspace", keys: [] },
   { id: "keyboardShortcuts", keys: [] },
   { id: "mcp", keys: [] },
   { id: "personality", keys: [] },
   { id: "feedback", keys: [] },
-  { id: "signOut", keys: [] },
   { id: "manageAutomations", keys: [] },
-  { id: "wakePet", keys: [] },
-  { id: "openControlWindow", keys: [] },
   { id: "settings", keys: ["mod+,"] },
-  { id: "approveRequest", keys: ["enter"] },
-  { id: "declineRequest", keys: ["escape"] },
   { id: "close", keys: ["mod+w"] },
-  { id: "openModelPicker", keys: ["mod+shift+m"] },
-  { id: "startDictation", keys: ["mod+shift+d"] },
-  { id: "toggleVoiceMode", keys: ["mod+shift+v"] },
   { id: "copyAsMarkdown", keys: [] },
-  { id: "copyConversationPath", keys: ["mod+alt+shift+c"] },
   { id: "copyDeeplink", keys: ["mod+alt+l"] },
   { id: "copySessionId", keys: ["mod+alt+c"] },
   { id: "copyWorkingDirectory", keys: ["mod+shift+c"] },
-  { id: "holdDictationShortcut", keys: [] },
-  { id: "toggleDictationShortcut", keys: [] },
   { id: "forceReloadBrowserPage", keys: ["mod+shift+r"] },
-  { id: "popupShortcut", keys: [] },
   { id: "newWindow", keys: ["mod+shift+n"] },
   { id: "nextRecentChat", keys: ["mod+tab"] },
-  { id: "openCommandMenu", keys: ["mod+k","mod+shift+p"] },
   { id: "prevRecentChat", keys: ["mod+shift+tab"] },
   { id: "reloadBrowserPage", keys: ["mod+r"] },
   { id: "renameChat", keys: ["mod+alt+r"] },
   { id: "searchChats", keys: ["mod+g"] },
-  { id: "searchFiles", keys: ["mod+p"] },
+  { id: "searchFiles", keys: ["mod+p"], tool: "files" },
   { id: "showShortcuts", keys: ["mod+shift+/"] },
   { id: "goToChat1", keys: ["mod+1"] },
   { id: "goToChat2", keys: ["mod+2"] },
@@ -65,22 +55,14 @@ export const SHORTCUT_DEFINITIONS = [
   { id: "goToChat8", keys: ["mod+8"] },
   { id: "goToChat9", keys: ["mod+9"] },
   { id: "toggleFileTree", keys: ["mod+shift+e"] },
-  { id: "startTraceRecording", keys: ["mod+shift+5"] },
 ] as const;
 
-// Only commands with an existing application action can be rebound.
-export const APP_SHORTCUT_IDS = [
-  "goBack", "goForward", "toggleSidebar", "newChat", "archiveChat", "togglePin",
-  "openNewWindow", "openFolder", "settings", "keyboardShortcuts", "showShortcuts",
-  "feedback", "searchChats", "copyDeeplink", "copySessionId", "copyWorkingDirectory",
-  "search", "newQuickChat", "newWindow", "nextChat", "prevChat", "nextRecentChat", "prevRecentChat",
-  "openBrowserTab", "focusBrowserAddress", "toggleBrowserPanel", "reloadBrowserPage", "forceReloadBrowserPage",
-  "openReviewTab", "toggleSidePanel", "toggleTerminal", "toggleFileTree", "searchFiles", "close",
-  "goToSkill", "mcp", "personality", "manageAutomations", "renameChat", "copyAsMarkdown",
-  "goToChat1", "goToChat2", "goToChat3", "goToChat4", "goToChat5", "goToChat6", "goToChat7", "goToChat8", "goToChat9",
-] as const;
+export const APP_SHORTCUT_IDS = SHORTCUT_DEFINITIONS.map(item => item.id);
 export type AppShortcutId = typeof APP_SHORTCUT_IDS[number];
-export type ShortcutId = typeof SHORTCUT_DEFINITIONS[number]["id"];
+export const CHAT_SHORTCUT_IDS = APP_SHORTCUT_IDS.filter(id => id.startsWith("goToChat"));
+export const TOOL_SHORTCUT_IDS = new Map<string, AppShortcutId>(
+  SHORTCUT_DEFINITIONS.flatMap(item => "tool" in item ? [[item.tool, item.id] as const] : []),
+);
 export function isAppShortcut(id: string): id is AppShortcutId {
   return (APP_SHORTCUT_IDS as readonly string[]).includes(id);
 }

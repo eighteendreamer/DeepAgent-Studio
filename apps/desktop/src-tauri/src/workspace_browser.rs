@@ -657,11 +657,12 @@ pub(crate) async fn browser_tab_history(
 }
 
 #[tauri::command]
-pub(crate) fn browser_tab_navigate(
+pub(crate) async fn browser_tab_navigate(
     caller: Webview,
     browser: State<'_, WorkspaceBrowser>,
     id: String,
     url: Option<String>,
+    ignore_cache: Option<bool>,
 ) -> Result<(), String> {
     let view = browser.view(&caller, &id)?;
     let settings = browser_settings(caller.app_handle())?;
@@ -677,10 +678,39 @@ pub(crate) fn browser_tab_navigate(
                 &settings,
                 &view.url().map_err(|e| e.to_string())?,
             )?;
+            if ignore_cache == Some(true) {
+                return reload_from_origin(&view).await;
+            }
             view.reload()
         }
     }
     .map_err(|e| e.to_string())
+}
+
+async fn reload_from_origin(view: &Webview) -> Result<(), String> {
+    #[cfg(windows)]
+    return tokio::time::timeout(TIMEOUT, capture::reload_from_origin(view))
+        .await
+        .map_err(|_| "Browser reload timed out")?
+        .map_err(|error| error.to_string());
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    return view
+        .with_webview(|handle| {
+            #[cfg(target_os = "linux")]
+            {
+                use webkit2gtk::WebViewExt;
+                handle.inner().reload_bypass_cache();
+            }
+            #[cfg(target_os = "macos")]
+            // The WKWebView is borrowed only for this main-thread callback.
+            unsafe {
+                let web = &*handle.inner().cast::<objc2_web_kit::WKWebView>();
+                let _ = web.reloadFromOrigin();
+            }
+        })
+        .map_err(|e| e.to_string());
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    Err("Force reload is unavailable on this platform".into())
 }
 
 #[tauri::command]

@@ -61,6 +61,10 @@ async function main() {
     const composer = thread.locator(".composer-textarea");
     await thread.locator("[data-user-message-layout]").waitFor();
     await composer.waitFor();
+    await composer.press("Control+Alt+b");
+    await thread.locator('[data-workbench-sidebar-toggle][aria-label="收起侧栏"]').waitFor();
+    await composer.press("Control+Alt+b");
+    await thread.locator('[data-workbench-sidebar-toggle][aria-label="打开右侧栏"]').waitFor();
     await thread.getByText("已创建预览，计划时间为每周五 17:37。预览不会自动执行。",{exact:true}).waitFor();
     await shot("receipt");
     await click("任务菜单");

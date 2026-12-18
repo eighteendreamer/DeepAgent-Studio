@@ -2586,15 +2586,19 @@ export function openAutomationWindow(id: string): Promise<void> {
   return openWorkspaceWindow(automationLink(id));
 }
 
-async function openWorkspaceWindow(url: string): Promise<void> {
+export function openDraftWindow(compact = false): Promise<void> {
+  return openWorkspaceWindow(window.location.origin + window.location.pathname, compact);
+}
+
+async function openWorkspaceWindow(url: string, compact = false): Promise<void> {
   if (typeof window !== "undefined" && (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
     const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
     const label = `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const webview = new WebviewWindow(label, {
       url,
       title: "DeepAgent Studio",
-      width: 1280,
-      height: 860,
+      width: compact ? 680 : 1280,
+      height: compact ? 540 : 860,
       focus: true,
     });
     await new Promise<void>((resolve, reject) => {

@@ -3,8 +3,11 @@ use deepagent_core::{CoreError, Result};
 use tauri::Webview;
 
 #[cfg(windows)]
-pub(super) async fn viewport_png(view: &Webview) -> Result<String> {
-    use serde_json::Value;
+async fn page_command(
+    view: &Webview,
+    method: &'static str,
+    arguments: &'static str,
+) -> Result<String> {
     use std::sync::{Arc, Mutex};
     use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, CoTaskMemPWSTR};
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -21,8 +24,8 @@ pub(super) async fn viewport_png(view: &Webview) -> Result<String> {
                 Ok(())
             },
         ));
-        let name = CoTaskMemPWSTR::from("Page.captureScreenshot");
-        let params = CoTaskMemPWSTR::from(r#"{"format":"png","captureBeyondViewport":false}"#);
+        let name = CoTaskMemPWSTR::from(method);
+        let params = CoTaskMemPWSTR::from(arguments);
         // Tauri runs this closure on the WebView UI thread. The two strings
         // live through the call and WebView2 holds the COM callback in flight.
         let started = unsafe {
@@ -43,7 +46,24 @@ pub(super) async fn viewport_png(view: &Webview) -> Result<String> {
         }
     })
     .map_err(core_error)?;
-    let json = rx.await.map_err(core_error)??;
+    rx.await.map_err(core_error)?
+}
+
+#[cfg(windows)]
+pub(super) async fn reload_from_origin(view: &Webview) -> Result<()> {
+    page_command(view, "Page.reload", r#"{"ignoreCache":true}"#).await?;
+    Ok(())
+}
+
+#[cfg(windows)]
+pub(super) async fn viewport_png(view: &Webview) -> Result<String> {
+    use serde_json::Value;
+    let json = page_command(
+        view,
+        "Page.captureScreenshot",
+        r#"{"format":"png","captureBeyondViewport":false}"#,
+    )
+    .await?;
     let value: Value = serde_json::from_str(&json).map_err(core_error)?;
     value
         .get("data")

@@ -25,7 +25,9 @@ test('the sidebar waits for plugin data, then removes revoked Browser tabs witho
   let loaded = false;
   const jsx = (type, props) => ({ type, props });
   const { RightSidebarWorkbench } = loadTypeScript('../src/components/RightSidebarWorkbench.tsx', {
-    react: { useId: () => 'test', useState: value => [value, () => {}], useMemo: fn => fn(), useEffect: fn => effects.push(fn) },
+    react: { useId: () => 'test', useRef: current => ({current}), useState: value => [value, () => {}], useMemo: fn => fn(), useEffect: fn => effects.push(fn) },
+    '../keyboardShortcuts': { useAppKeyboardShortcuts() {} },
+    'react-i18next': { useTranslation: () => ({ t: key => key }) },
     'react/jsx-runtime': { jsx, jsxs: jsx },
     './ui/HoverInfo': { HoverInfo: 'HoverInfo' },
     './shadcn/button': { Button: 'Button' },
@@ -53,7 +55,7 @@ test('the sidebar waits for plugin data, then removes revoked Browser tabs witho
 
 test('Browser observes plugin revocation independently of browser settings and releases its native tab', async () => {
   const cells = [], effects = [], listeners = new Map(), calls = [];
-  let cursor = 0, installed = false, nextApps;
+  let cursor = 0, installed = false, nextApps, shortcuts;
   const browserApp = { plugin_id: 'browser@builtin', component: 'builtin:browser' };
   const hooks = {
     useState(initial) {
@@ -86,7 +88,7 @@ test('Browser observes plugin revocation independently of browser settings and r
     react: hooks,
     'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-i18next': { useTranslation: () => ({ t: value => value }) },
-    '../../keyboardShortcuts': { useAppKeyboardShortcuts() {} },
+    '../../keyboardShortcuts': { useAppKeyboardShortcuts(actions, enabled) { shortcuts = enabled ? actions : null; } },
     '../ui/HoverInfo': { HoverInfo: 'HoverInfo' },
     '@tauri-apps/api/core': { invoke: async (name, args) => { calls.push({ name, args }); return 'test-tab'; } },
     '@tauri-apps/api/event': { listen },
@@ -110,6 +112,13 @@ test('Browser observes plugin revocation independently of browser settings and r
     await listeners.get('workspace-browser://access-changed')?.({ payload: true });
     await settle();
     assert.equal(calls.filter(call => call.name === 'browser_tab_open').length, 1);
+    listeners.get('workspace-browser://location')({payload:{id:'test-tab',url:'https://example.org/'}});
+    render();
+    shortcuts.reloadBrowserPage();
+    shortcuts.forceReloadBrowserPage();
+    assert.deepEqual(calls.filter(call => call.name === 'browser_tab_navigate').map(c => c.args), [
+      {id:'test-tab',url:null,ignoreCache:false}, {id:'test-tab',url:null,ignoreCache:true},
+    ]);
     let resolveOldQuery;
     nextApps = new Promise(resolve => { resolveOldQuery = resolve; });
     await listeners.get('workspace-browser://settings-changed')?.({});

@@ -1,6 +1,7 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 import { useTranslation } from "react-i18next";
+import { useKeyboardBindings } from "../keyboardShortcuts";
 import { toolIconComponent } from "./plugins/toolIconComponents";
 import { MENU_ITEM_ATTR, SlidingMenuList } from "./ui/SlidingMenuList";
 
@@ -65,30 +66,20 @@ function explicitLabel(value: string | undefined, type: string, suffix = "") {
   return value;
 }
 
-const TOOL_SHORTCUTS: Record<string, string> = {
-  files: "Ctrl+P",
-  chat: "Ctrl+Alt+S",
-  browser: "Ctrl+T",
-  project_map: "",
-  terminal: "",
-  recording: "",
-  file_preview: "",
-  canvas: "",
-};
-
 export function ToolLauncherPanel<T extends ToolLauncherCard>({
   cards,
   onSelect,
   variant = "sidebar",
 }: Props<T>) {
   const { t } = useTranslation();
+  const { toolLabel: shortcutFor } = useKeyboardBindings();
   const isSidebar = variant === "sidebar";
   const isCodex = variant === "codex";
 
   if (isCodex) {
     return (
       <div data-app-surface="workspace" className="flex h-full w-full items-center justify-center overflow-y-auto bg-bg-base px-4 py-6">
-        <SlidingMenuList activeId="__none__" pillClassName="left-0 right-0 rounded-lg" className="w-full max-w-[220px]">
+        <SlidingMenuList activeId="__none__" pillClassName="left-0 right-0 rounded-lg" className="w-full max-w-[270px]">
           <div data-app-surface="copy" className="flex flex-col gap-0.5">
             {cards.map((card) => {
               const Icon = toolIconComponent(card.type);
@@ -99,7 +90,7 @@ export function ToolLauncherPanel<T extends ToolLauncherCard>({
                 t(`chatView.tools.${card.type}`, {
                   defaultValue: toolLabel(card.type),
                 });
-              const shortcut = TOOL_SHORTCUTS[card.type] || "";
+              const shortcut = shortcutFor(card.type);
 
               return (
                 <button
@@ -147,7 +138,7 @@ export function ToolLauncherPanel<T extends ToolLauncherCard>({
                   t(`chatView.tools.${card.type}Desc`, {
                     defaultValue: toolDescription(card.type),
                   });
-                const shortcut = TOOL_SHORTCUTS[card.type] || "";
+                const shortcut = shortcutFor(card.type);
 
                 return (
                   <button

@@ -10,6 +10,7 @@ import { BrowserAnnotation } from "./BrowserAnnotation";
 import type { PluginDefinition } from "./pluginTypes";
 
 interface BrowserPluginProps {
+  focusRequest?: number;
   initialUrl?: string;
   sessionId?: string | null;
   active?: boolean;
@@ -34,7 +35,16 @@ function titleFromUrl(url: string): string {
   }
 }
 
-export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: BrowserPluginProps) {
+export function BrowserPlugin({ initialUrl = "", sessionId, active = true, focusRequest }: BrowserPluginProps) {
+  const address = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!active || !focusRequest) return;
+    const frame = requestAnimationFrame(() => {
+      address.current?.focus();
+      address.current?.select();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, focusRequest]);
   const [url, setUrl] = useState(() => normalizeUrl(initialUrl));
   const [draftUrl, setDraftUrl] = useState(() => normalizeUrl(initialUrl));
   const [reloadKey, setReloadKey] = useState(0);
@@ -55,8 +65,8 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
   const host = useMemo(() => titleFromUrl(url), [url]);
   useAppKeyboardShortcuts({
     reloadBrowserPage: () => navigate(true),
-    forceReloadBrowserPage: () => navigate(true),
-  }, active);
+    forceReloadBrowserPage: () => navigate(true, true),
+  }, active && enabled !== false && !capture, "tool");
 
   useEffect(() => {
     if (!canUseNativeWebview) return;
@@ -175,12 +185,12 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
       setNativeError(String(error));
     }
   }
-  const navigate = (reload = false) => {
+  const navigate = (reload = false, ignoreCache = false) => {
     const next = reload ? url : normalizeUrl(draftUrl);
     if (!next) return;
     setNativeError(null);
     if (canUseNativeWebview && tabId) {
-      void invoke("browser_tab_navigate", { id: tabId, url: reload ? null : next })
+      void invoke("browser_tab_navigate", { id: tabId, url: reload ? null : next, ignoreCache })
         .catch(error => setNativeError(String(error)));
     } else if (!canUseNativeWebview) {
       setDraftUrl(next);
@@ -227,7 +237,7 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true }: Bro
           }}
         >
           <input
-            data-browser-address
+            ref={address} data-browser-address
             value={editing ? draftUrl : full ? url : host}
             onFocus={event => {
               editingRef.current = true;

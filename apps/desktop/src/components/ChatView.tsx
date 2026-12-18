@@ -31,7 +31,7 @@ import { AskUserQuestionCard } from "./AskUserQuestionCard";
 import { RenameSessionDialog } from "./RenameSessionDialog";
 import { EnvironmentInfoMenu } from "./EnvironmentInfoMenu";
 import { ProjectMapStatusBadge } from "./project-map/ProjectMapPanel";
-import { BottomPanelWorkbench } from "./BottomPanelWorkbench";
+import { BottomPanelWorkbench, useTerminalToggle } from "./BottomPanelWorkbench";
 import { WorkbenchWindowActions } from "./WorkbenchWindowActions";
 import { ChatSessionMenu, type SessionMenuOptions } from "./ChatSessionMenu";
 import { TintButton } from "./ui/TintButton";
@@ -936,24 +936,8 @@ export function ChatView({
     return available;
   }, [refreshPluginAppCards, t]);
 
-  const handleToggleBottomTerminalPanel = async () => {
-    if (isBottomPanelOpen) {
-      setIsBottomPanelOpen(false);
-    } else {
-      if (!bottomTabs.some((tab) => tab.type === "terminal")) {
-        const terminalCard = (await refreshPluginAppCards()).find((card) => card.type === "terminal");
-        if (!terminalCard) {
-          toast.error("请先在插件页启用 Terminal");
-          return;
-        }
-        handleOpenBottomPlugin(terminalCard);
-      } else {
-        const terminalTab = bottomTabs.find((tab) => tab.type === "terminal");
-        if (terminalTab) setActiveBottomTabId(terminalTab.id);
-      }
-      setIsBottomPanelOpen(true);
-    }
-  };
+  const handleToggleBottomTerminalPanel = useTerminalToggle(isBottomPanelOpen, setIsBottomPanelOpen,
+    bottomTabs, activeBottomTabId, setActiveBottomTabId, handleOpenBottomPlugin, refreshPluginAppCards);
 
   const openSubagent = useCallback((agent: SubagentSummary) => {
     if (!sessionId) return;
@@ -1161,13 +1145,6 @@ export function ChatView({
     setIsRenameDialogOpen(true);
   };
 
-  const openBrowser = async () => {
-    if (!await ensureBrowserPlugin()) return;
-    const tab = createPluginTab("browser", { activeProjectPath, envMode, selectedConnection, t });
-    setSidebarTabs(tabs => [...tabs, tab]);
-    setActiveSidebarTabId(tab.id);
-    setIsRightSidebarOpen(true);
-  };
   const openChanges = useCallback((runId?: string) => {
     const id = "workspace-changes";
     const changeTarget = { runId: runId ?? "", request: Date.now() };
@@ -1177,33 +1154,10 @@ export function ChatView({
     setActiveSidebarTabId(id);
     setIsRightSidebarOpen(true);
   }, []);
-  const openFiles = () => {
-    const tab = createPluginTab("files", { activeProjectPath, envMode, selectedConnection, t });
-    setSidebarTabs(tabs => [...tabs, tab]); setActiveSidebarTabId(tab.id); setIsRightSidebarOpen(true);
-  };
   useAppKeyboardShortcuts({
-    openBrowserTab: openBrowser,
-    focusBrowserAddress: async () => {
-      if (!await ensureBrowserPlugin()) return;
-      const address = Array.from(document.querySelectorAll<HTMLInputElement>("[data-browser-address]")).find(input => input.getClientRects().length);
-      if (address && address.getClientRects().length) { address.focus(); address.select(); } else openBrowser();
-    },
-    toggleBrowserPanel: async () => {
-      if (!await ensureBrowserPlugin()) return;
-      const existing = sidebarTabs.find(tab => tab.type === "browser");
-      if (existing) { setActiveSidebarTabId(existing.id); setIsRightSidebarOpen(!isRightSidebarOpen); } else openBrowser();
-    },
-    toggleSidePanel: () => setIsRightSidebarOpen(!isRightSidebarOpen),
-    toggleTerminal: () => { void handleToggleBottomTerminalPanel(); },
-    toggleFileTree: openFiles, searchFiles: openFiles,
-    openReviewTab: openChanges,
-    renameChat: handleRename,
-    close: () => {
-      if (isGitWorkbenchOpen) setIsGitWorkbenchOpen(false);
-      else if (isRightSidebarOpen) closeSidebarTab(activeSidebarTabId);
-      else setIsBottomPanelOpen(false);
-    },
-  });
+    openReviewTab: envMode === "local" ? openChanges : undefined,
+    renameChat: sessionId && !header ? handleRename : undefined,
+  }, true, "workspace");
 
   const handleOpenAutomation = () => {
     window.dispatchEvent(new CustomEvent(OPEN_AUTOMATION_EVENT));
@@ -1258,6 +1212,9 @@ export function ChatView({
         renderContext={{ activeProjectPath, envMode, selectedConnectionId, onProjectMapStatusChange: setMapStatus }}>
       {/* Top half: conversation flow & overlay */}
       <RightSidebarWorkbench
+        onToggleTerminal={handleToggleBottomTerminalPanel}
+        onCloseOverlay={isGitWorkbenchOpen ? () => setIsGitWorkbenchOpen(false) : undefined}
+        onCloseBottom={isBottomPanelOpen ? () => setIsBottomPanelOpen(false) : undefined}
         open={isRightSidebarOpen}
         onOpenChange={setIsRightSidebarOpen}
         tabs={sidebarTabs}

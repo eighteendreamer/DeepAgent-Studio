@@ -3,6 +3,7 @@ import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 import { Bot, Plus, X } from "lucide-react";
 import { Button } from "./shadcn/button";
 import { useTranslation } from "react-i18next";
+import { useKeyboardBindings } from "../keyboardShortcuts";
 import { toolIconComponent } from "./plugins/toolIconComponents";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "./shadcn/dropdown-menu";
 
@@ -73,6 +74,7 @@ export function SidebarPluginHeader({
   className = "",
 }: Props) {
   const { t } = useTranslation();
+  const { toolLabel: shortcutFor } = useKeyboardBindings();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   return (
@@ -103,6 +105,8 @@ export function SidebarPluginHeader({
               return (
                 <button
                   key={tab.id}
+                  data-workbench-tab={tab.type}
+                  aria-pressed={active}
                   type="button"
                   onClick={() => onSelectTab(tab.id)}
                   className={`group relative flex h-6 min-w-[74px] max-w-[180px] flex-shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors ${
@@ -156,7 +160,7 @@ export function SidebarPluginHeader({
 
             {!!availablePlugins?.length && (
               <DropdownMenuContent align="end" side="bottom" avoidCollisions collisionPadding={8}
-                aria-label="添加工作区工具" className="w-56"
+                aria-label="添加工作区工具" className="w-64"
                 style={{ maxHeight: "min(420px, var(--radix-dropdown-menu-content-available-height, calc(100dvh - 16px)))", overflowY: "auto", overscrollBehavior: "contain" }}>
                 {availablePlugins.map((plugin) => {
                   const Icon = toolIconComponent(plugin.type);
@@ -172,12 +176,13 @@ export function SidebarPluginHeader({
                       <div className="mr-3 flex h-6 w-6 items-center justify-center text-text-secondary">
                         <Icon className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
                       </div>
-                      <span className="text-[13px] font-medium text-text-base">
+                      <span className="truncate text-[13px] font-medium text-text-base">
                         {explicitLabel(plugin.title, plugin.type) ||
                           t(`chatView.tools.${plugin.type}`, {
                             defaultValue: toolLabel(plugin.type),
                           })}
                       </span>
+                      {shortcutFor(plugin.type) && <span className="ml-auto shrink-0 pl-2 font-mono text-[11px] text-text-secondary">{shortcutFor(plugin.type)}</span>}
                     </DropdownMenuItem>
                   );
                 })}

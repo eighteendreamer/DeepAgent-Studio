@@ -1,5 +1,7 @@
 import { HoverInfo } from "./ui/HoverInfo";
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useAppKeyboardShortcuts } from "../keyboardShortcuts";
+import { useTranslation } from "react-i18next";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { SidebarPluginHeader } from "./SidebarPluginHeader";
 import { ToolLauncherPanel, type ToolLauncherCard } from "./ToolLauncherPanel";
@@ -11,7 +13,6 @@ import {
   type PluginTab,
   type PluginTitleContext,
   type PluginToolCard,
-  type PluginType,
 } from "./plugins/pluginRegistry";
 import { usePluginAppCards } from "./plugins/usePluginAppCards";
 import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizable-panels";
@@ -36,6 +37,9 @@ interface RightSidebarWorkbenchProps {
   onCloseTab: (id: string) => void;
   onShowLauncher: () => void;
   onSelectPlugin: (card: PluginToolCard) => void;
+  onToggleTerminal?: () => void;
+  onCloseOverlay?: () => void;
+  onCloseBottom?: () => void;
   renderContext?: PluginRenderContext;
   extraActions?: React.ReactNode;
 }
@@ -60,10 +64,17 @@ export function RightSidebarWorkbench({
   onCloseTab,
   onShowLauncher,
   onSelectPlugin,
+  onToggleTerminal,
+  onCloseOverlay,
+  onCloseBottom,
   renderContext,
   extraActions,
 }: RightSidebarWorkbenchProps) {
-  const [pluginAppCards, , pluginAppsLoaded] = usePluginAppCards(open);
+  const { t } = useTranslation();
+  const [pluginAppCards, refreshCards, pluginAppsLoaded] = usePluginAppCards(open);
+  const pending = useRef(0);
+  useEffect(() => () => { ++pending.current; }, []);
+  const [toolRequest, setToolRequest] = useState<PluginRenderContext["toolRequest"]>();
   const panelId = useId();
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -115,14 +126,22 @@ export function RightSidebarWorkbench({
     if (!open || tabs.length === 0) setIsMaximized(false);
   }, [open, tabs.length]);
 
-  const handleLauncherSelect = (card: ToolLauncherCard) => {
+  const handleLauncherSelect = (card: ToolLauncherCard, request?: PluginRenderContext["toolRequest"]) => {
+    ++pending.current;
     if (card.type === STUDIO_CANVAS_CARD.type) {
       void openStudioCanvasWindow().catch((error) => {
         message.error(`打开工作画布失败：${String(error)}`);
       });
       return;
     }
-    const existing = visibleTabs.find((tab) => tab.type === card.type && !tab.subagent);
+    if (card.type === "terminal" && onToggleTerminal) {
+      onToggleTerminal();
+      return;
+    }
+    onOpenChange(true);
+    setToolRequest(request);
+    const existing = activeTab?.type === card.type && !activeTab.subagent ? activeTab
+      : tabs.find((tab) => tab.type === card.type && !tab.subagent);
     if (existing) {
       onSelectTab(existing.id);
       return;
@@ -130,16 +149,55 @@ export function RightSidebarWorkbench({
     onSelectPlugin(card as PluginToolCard);
   };
 
+  const launch = async (type: PluginToolCard["type"], action?: NonNullable<PluginRenderContext["toolRequest"]>["action"]) => {
+    const id = ++pending.current;
+    const cards = open && pluginAppsLoaded ? pluginAppCards : await refreshCards();
+    if (pending.current !== id) return;
+    const card = cards.find(item => item.type === type && (type !== "browser" || item.pluginId === "browser@builtin"));
+    if (!card) {
+      message.error(type === "browser" ? t("settings.browser.pluginDisabled")
+        : t("settings.shortcuts.toolUnavailable", { tool: t(`chatView.tools.${type}`) }));
+      return;
+    }
+    handleLauncherSelect(card, action ? { id, action } : undefined);
+  };
+  useAppKeyboardShortcuts({
+    toggleSidePanel: () => { ++pending.current; onOpenChange(!open); },
+    toggleTerminal: onToggleTerminal,
+    openSideChat: () => launch("chat"),
+    openProjectMap: () => launch("project_map"),
+    openRecording: () => launch("recording"),
+    openFilePreview: () => launch("file_preview"),
+    openUtilities: () => launch("utilities"),
+    openCanvas: () => handleLauncherSelect(STUDIO_CANVAS_CARD),
+    searchFiles: () => launch("files", "search"),
+    toggleFileTree: () => launch("files", open && activeTab?.type === "files" ? "toggleTree" : "showTree"),
+    openBrowserTab: () => launch("browser", "address"),
+    focusBrowserAddress: () => launch("browser", "address"),
+    toggleBrowserPanel: () => {
+      if (open && activeTab?.type === "browser") onOpenChange(false);
+      else void launch("browser");
+    },
+    close: onCloseOverlay ?? (open ? () => {
+      if (activeTab) onCloseTab(activeTab.id);
+      else onOpenChange(false);
+    } : onCloseBottom),
+  }, true, "workspace");
+
+  useEffect(() => {
+    if (!open || !activeTab) setToolRequest(undefined);
+  }, [open, activeTab]);
+
   const tabContent = (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className={showingSubagent ? "hidden" : "flex min-h-0 flex-1 flex-col overflow-hidden motion-safe:animate-[view-frame-in_120ms_ease-out]"} inert={showingSubagent}>
         {visibleTabs.filter(tab => tab.type === "browser").map(tab => {
           const selected = ordinaryTab?.id === tab.id;
           return <div key={tab.id} className={selected ? "min-h-0 min-w-0 flex-1" : "hidden"} inert={!selected}>
-            {renderPluginTab(tab, { ...renderContext, active: open && selected && !showingSubagent })}
+            {renderPluginTab(tab, { ...renderContext, toolRequest: selected ? toolRequest : undefined, active: open && selected && !showingSubagent })}
           </div>;
         })}
-        {ordinaryTab ? ordinaryTab.type !== "browser" && renderPluginTab(ordinaryTab, { ...renderContext, active: open && !showingSubagent })
+        {ordinaryTab ? ordinaryTab.type !== "browser" && renderPluginTab(ordinaryTab, { ...renderContext, toolRequest, active: open && !showingSubagent })
           : <ToolLauncherPanel cards={launcherCards} onSelect={handleLauncherSelect} variant="codex" />}
       </div>
       {subagentTab && <div className={showingSubagent ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "hidden"} inert={!showingSubagent}>
@@ -187,11 +245,11 @@ export function RightSidebarWorkbench({
           <SidebarPluginHeader
             tabs={visibleTabs}
             activeTabId={activeTabId}
-            onSelectTab={onSelectTab}
+            onSelectTab={id => { setToolRequest(undefined); onSelectTab(id); }}
             onCloseTab={onCloseTab}
             onShowLauncher={onShowLauncher}
-            availablePlugins={availablePluginCards}
-            onSelectPlugin={(plugin) => onSelectPlugin(plugin as PluginToolCard & { type: PluginType })}
+            availablePlugins={launcherCards}
+            onSelectPlugin={handleLauncherSelect}
             reserveRightActionsSpace
             extraActions={headerExtraActions}
           />

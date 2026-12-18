@@ -13,6 +13,7 @@ import { summarizeWebSearch } from "./components/chat-timeline/webSearchSummary"
 import { Activity, lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { SurfaceVisibility } from "./components/ui/SurfaceVisibility";
 import { useAppKeyboardShortcuts } from "./keyboardShortcuts";
+import { CHAT_SHORTCUT_IDS } from "./keyboardShortcutDefaults";
 import { SettingsView } from "./components/SettingsView";
 import { CreateProjectDialog } from "./components/CreateProjectDialog";
 import { loadGitUiSettings } from "./components/git/gitSettings";
@@ -71,6 +72,7 @@ import {
   exportTranscript,
   saveTranscriptFile,
   openSessionInNewWindow,
+  openDraftWindow,
   renameSession,
   openStudioCanvasWindow,
 } from "./api";
@@ -3113,10 +3115,29 @@ export function App() {
     setActiveSettingsCategory(`plugin:${pluginId}:${pageId}`);
   }, []);
 
+  const recentChats = useRef<string[]>([]);
+  const cyclingTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (view !== "chat" || !activeId) return;
+    if (cyclingTo.current !== activeId) {
+      recentChats.current = [activeId, ...recentChats.current.filter(id => id !== activeId)];
+    }
+    cyclingTo.current = null;
+  }, [activeId, view]);
+  const selectRecentChat = (delta: number) => {
+    const available = new Set(sessions.map(session => session.id));
+    const recent = recentChats.current.filter(id => available.has(id));
+    if (!recent.length) return;
+    const index = view === "chat" && activeId ? recent.indexOf(activeId) : -1;
+    const next = recent[index < 0 ? 0 : (index + delta + recent.length) % recent.length];
+    cyclingTo.current = next;
+    onSelect(next);
+  };
   const selectChatAt = (index: number) => { if (sessions[index]) onSelect(sessions[index].id); };
   const selectAdjacentChat = (delta: number) => {
     if (!sessions.length) return;
-    selectChatAt((Math.max(0, sessions.findIndex(session => session.id === activeId)) + delta + sessions.length) % sessions.length);
+    const index = view === "chat" ? sessions.findIndex(session => session.id === activeId) : -1;
+    selectChatAt(index < 0 ? (delta > 0 ? 0 : sessions.length - 1) : (index + delta + sessions.length) % sessions.length);
   };
 
   const [feedback, setFeedback] = useState<{ session: string | null; run?: string } | null>();
@@ -3141,13 +3162,11 @@ export function App() {
     showShortcuts: () => { setActiveSettingsCategory("shortcuts"); navigateTo(activeId, "settings"); },
     searchChats: () => setIsSearchOpen(true),
     search: () => setIsSearchOpen(true),
-    newQuickChat: onNewChat,
-    newWindow: () => { if (activeId) onOpenSessionInNewWindow(activeId); },
+    newQuickChat: () => { void openDraftWindow(true).catch(error => message.error(String(error))); },
+    newWindow: () => { void openDraftWindow().catch(error => message.error(String(error))); },
     nextChat: () => selectAdjacentChat(1), prevChat: () => selectAdjacentChat(-1),
-    nextRecentChat: () => selectAdjacentChat(1), prevRecentChat: () => selectAdjacentChat(-1),
-    goToChat1: () => selectChatAt(0), goToChat2: () => selectChatAt(1), goToChat3: () => selectChatAt(2),
-    goToChat4: () => selectChatAt(3), goToChat5: () => selectChatAt(4), goToChat6: () => selectChatAt(5),
-    goToChat7: () => selectChatAt(6), goToChat8: () => selectChatAt(7), goToChat9: () => selectChatAt(8),
+    nextRecentChat: () => selectRecentChat(1), prevRecentChat: () => selectRecentChat(-1),
+    ...Object.fromEntries(CHAT_SHORTCUT_IDS.map((id, index) => [id, () => selectChatAt(index)])),
     goToSkill: () => navigateTo(activeId, "skills"),
     mcp: () => { setActiveSettingsCategory("mcp"); navigateTo(activeId, "settings"); },
     personality: () => { setActiveSettingsCategory("personalize"); navigateTo(activeId, "settings"); },
@@ -3162,7 +3181,7 @@ export function App() {
     copyWorkingDirectory: () => {
       if (activeId) void sessionWorkingDirectory(activeId).then(writeClipboardText).then(() => message.success("已复制工作目录")).catch(error => message.error(String(error)));
     },
-  });
+  }, !showOnboarding);
 
   const canGoBack = navState.index > 0;
   const canGoForward = navState.index < navState.history.length - 1;

@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Copy, Minus, PanelLeft, Square, X } from "lucide
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
+import { useKeyboardBindings } from "../keyboardShortcuts";
 import { isMainWindow, NAV_ROW_ID } from "./decorumTitlebar";
 import { Button } from "./shadcn/button";
 import { cn } from "./shadcn/utils";
@@ -73,18 +74,19 @@ export function CustomTitleBar({
     }
   };
 
+  const { hint } = useKeyboardBindings();
   if (!visible) return null;
 
   const navigation = [
     { key: "toggleSidebar", icon: PanelLeft, onClick: onToggleSidebar, disabled: false },
     { key: "goBack", icon: ArrowLeft, onClick: onBack, disabled: !canGoBack },
     { key: "goForward", icon: ArrowRight, onClick: onForward, disabled: !canGoForward },
-  ];
+  ] as const;
 
   return (
     <header className="app-titlebar app-titlebar-spacer shrink-0">
       <div id={NAV_ROW_ID} className={cn("app-titlebar-navigation", className)}>
-        {navigation.map(item => item.onClick && <HoverInfo key={item.key} content={t(`settings.shortcuts.${item.key}`)}>
+        {navigation.map(item => item.onClick && <HoverInfo key={item.key} content={hint(t(`settings.shortcuts.${item.key}`), item.key)}>
           <Button variant="ghost" size="icon" className={BUTTON_CLASS} onClick={item.onClick}
             data-sidebar-toggle={item.key === "toggleSidebar" ? "titlebar" : undefined}
             disabled={item.disabled} aria-label={t(`settings.shortcuts.${item.key}`)}>

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { KeyboardEventHandler, ReactNode } from "react";
 import { Search, X } from "lucide-react";
 import { Button } from "../../shadcn/button";
 import { Input } from "../../shadcn/input";
@@ -9,6 +9,7 @@ interface CommandPaletteProps {
   onClose: () => void;
   query: string;
   onQueryChange: (query: string) => void;
+  onKeyDown?: KeyboardEventHandler<HTMLInputElement>;
   placeholder: string;
   children: ReactNode;
   footer?: ReactNode;
@@ -20,6 +21,7 @@ export function CommandPalette({
   onClose,
   query,
   onQueryChange,
+  onKeyDown,
   placeholder,
   children,
   footer,
@@ -38,6 +40,7 @@ export function CommandPalette({
           type="search"
           autoFocus
           value={query}
+          onKeyDown={onKeyDown}
           onChange={(event) => onQueryChange(event.target.value)}
           placeholder={placeholder}
           aria-label={placeholder}

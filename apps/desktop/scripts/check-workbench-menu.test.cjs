@@ -9,6 +9,7 @@ function fixture(plugins){
   'react-i18next':{useTranslation:()=>({t:(_,o)=>o.defaultValue})},
   'lucide-react':{Bot:'bot',Plus:'plus',X:'x'},
   './plugins/toolIconComponents':{toolIconComponent:()=> 'icon'},
+  '../keyboardShortcuts':{useKeyboardBindings:()=>({toolLabel:()=>''})},
   './ui/HoverInfo':{HoverInfo:'hint'},'./shadcn/button':{Button:'button'},
   './shadcn/dropdown-menu':Object.fromEntries(['DropdownMenu','DropdownMenuTrigger','DropdownMenuContent','DropdownMenuItem'].map(key=>[key,key])),
   './ui/motion':{FLOATING_MENU:{}},
