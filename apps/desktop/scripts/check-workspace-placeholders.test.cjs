@@ -5,10 +5,17 @@ const path = require('node:path');
 const { loadTypeScript } = require('./audit-workflow-contract.cjs');
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
-test('database and operations routes connect the existing navigation and history', () => {
+test('operations opens the remote workspace and only the database retains a placeholder', () => {
   const rail = read('src/components/AppNavigationRail.tsx');
   const app = read('src/App.tsx');
-  for (const id of ['database', 'operations']) {
+  for (const [locale, title] of [['zh', '运维面板'], ['en', 'Operations Panel']]) {
+    const { sidebar } = JSON.parse(read(`src/locales/${locale}.json`));
+    assert.equal(sidebar.remote, title);
+    assert.equal(sidebar.operations, undefined);
+  }
+  assert.doesNotMatch(rail + app, /onOpenOperations|"operations"/);
+  assert.match(app, /<RemoteView key=\{remoteConnection.id\}/);
+  for (const id of ['database', 'remote']) {
     assert.match(rail, new RegExp(`id: "${id}"`));
     assert.match(app, new RegExp(`navigateFromRail\\("${id}"\\)`));
     assert.match(app, new RegExp(`data-surface="${id}"`));
@@ -16,7 +23,7 @@ test('database and operations routes connect the existing navigation and history
   const sidebarCondition = app.match(/\{(view !== "settings"[^\n]+) && \(\s*<div[^>]*>\s*<Sidebar/)[1];
   const customizeView = app.match(/const customizeView = ([^;]+);/)[1];
   const showProjectSidebar = new Function('view', `const customizeView = ${customizeView}; return ${sidebarCondition}`);
-  for (const view of ['database', 'operations', 'settings', 'remote', 'plugins', 'skills']) assert.equal(showProjectSidebar(view), false);
+  for (const view of ['database', 'settings', 'remote', 'plugins', 'skills']) assert.equal(showProjectSidebar(view), false);
   for (const view of ['start', 'chat']) assert.equal(showProjectSidebar(view), true);
 });
 

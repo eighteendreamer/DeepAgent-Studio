@@ -15,6 +15,7 @@ import '/src/styles.css';
 import {AppNavigationRail} from '/src/components/AppNavigationRail';
 import {WorkspacePlaceholder} from '/src/components/WorkspacePlaceholder';
 import {WorkspaceSidebar} from '/src/components/WorkspaceSidebar';
+import {RemoteSidebar} from '/src/components/remote/RemoteSidebarShell';
 import {RecordingPlugin} from '/src/components/plugins/RecordingPlugin';
 import {RightSidebarWorkbench} from '/src/components/RightSidebarWorkbench';
 import {createPluginTab} from '/src/components/plugins/pluginRegistry';
@@ -38,9 +39,10 @@ function Fixture(){
   const [view,setView]=useState('start'),[tabs,setTabs]=useState([]),[active,setActive]=useState('new');
   const noop=()=>{};
   return <div className="flex h-screen bg-bg-base text-text-base">
-    <AppNavigationRail activeSurface={view} onHome={()=>setView('start')} onNewChat={noop} onOpenSearch={noop} onOpenCustomize={noop} onOpenKnowledge={noop} onOpenAutomation={noop} onOpenRemote={noop} onOpenCanvas={noop} onOpenSettings={noop} onLogout={noop} onOpenDatabase={()=>setView('database')} onOpenOperations={()=>setView('operations')}/>
-    {(view==='database'||view==='operations')&&<div className="w-64 shrink-0"><WorkspaceSidebar title={view==='database'?'数据库管理':'运维面板'} onCollapse={()=>{fixture.collapsed=true}}/></div>}
-    <main className="min-w-0 flex-1">{view==='database'||view==='operations'?<WorkspacePlaceholder showTitle={false} title={view==='database'?'数据库管理':'运维面板'}/>:view==='recording'?<RecordingPlugin/>:<RightSidebarWorkbench open onOpenChange={noop} tabs={tabs} activeTabId={active} onSelectTab={setActive} onCloseTab={()=>{setTabs([]);setActive('new')}} onShowLauncher={()=>setActive('new')} onSelectPlugin={card=>{const tab=createPluginTab(card.type);setTabs([tab]);setActive(tab.id)}}><div className="p-8"><button onClick={()=>{fixture.enabled=!fixture.enabled;window.dispatchEvent(new Event(PLUGINS_CHANGED_EVENT))}}>切换测试插件</button><button onClick={()=>setView('recording')}>录音测试</button></div></RightSidebarWorkbench>}</main>
+    <AppNavigationRail activeSurface={view} onHome={()=>setView('start')} onNewChat={noop} onOpenSearch={noop} onOpenCustomize={noop} onOpenKnowledge={noop} onOpenAutomation={noop} onOpenRemote={()=>setView('remote')} onOpenCanvas={noop} onOpenSettings={noop} onLogout={noop} onOpenDatabase={()=>setView('database')}/>
+    {view==='database'&&<div className="w-64 shrink-0"><WorkspaceSidebar title="数据库管理" onCollapse={()=>{fixture.collapsed=true}}/></div>}
+    {view==='remote'&&<div className="w-60 shrink-0"><RemoteSidebar selected={null} connectRequestId={null} onSelect={noop} onConnectRequestHandled={noop}/></div>}
+    <main className="min-w-0 flex-1">{view==='database'?<WorkspacePlaceholder showTitle={false} title="数据库管理"/>:view==='remote'?null:view==='recording'?<RecordingPlugin/>:<RightSidebarWorkbench open onOpenChange={noop} tabs={tabs} activeTabId={active} onSelectTab={setActive} onCloseTab={()=>{setTabs([]);setActive('new')}} onShowLauncher={()=>setActive('new')} onSelectPlugin={card=>{const tab=createPluginTab(card.type);setTabs([tab]);setActive(tab.id)}}><div className="p-8"><button onClick={()=>{fixture.enabled=!fixture.enabled;window.dispatchEvent(new Event(PLUGINS_CHANGED_EVENT))}}>切换测试插件</button><button onClick={()=>setView('recording')}>录音测试</button></div></RightSidebarWorkbench>}</main>
   </div>;
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);
@@ -54,25 +56,33 @@ async function main() {
     page.on('pageerror', error => errors.push(String(error)));
     await page.goto((process.env.DESKTOP_UI_URL || 'http://127.0.0.1:1420') + '/target/workspace-placeholders-ui/fixture.html');
     await page.getByRole('button', { name: '切换测试插件' }).waitFor();
-    assert.equal(await page.getByRole('button', { name: '小工具', exact: true }).count(), 0);
+    const utilities = page.getByRole('button', { name: /^小工具/ });
+    assert.equal(await utilities.count(), 0);
     await page.getByRole('button', { name: '切换测试插件' }).click();
-    await page.getByRole('button', { name: '小工具', exact: true }).click();
+    await utilities.click();
     await page.getByRole('region', { name: '小工具', exact: true }).waitFor();
     assert.equal(await page.getByRole('heading', { name: '小工具', exact: true }).count(), 0);
     await page.screenshot({ path: path.join(output, 'utilities.png') });
     await page.getByRole('button', { name: '切换测试插件' }).click();
     await page.getByRole('region', { name: '小工具', exact: true }).waitFor({ state: 'hidden' });
-    assert.equal(await page.getByRole('button', { name: '小工具', exact: true }).count(), 0);
-    for (const [id, title] of [['database', '数据库管理'], ['operations', '运维面板']]) {
-      await page.getByRole('button', { name: '其他', exact: true }).click();
-      await page.locator('[data-nav-surface="' + id + '"]').click();
-      const sidebar = page.getByRole('complementary', { name: title + '侧边栏' });
-      await sidebar.getByText(title, { exact: true }).waitFor();
-      assert.equal(await page.getByRole('main').getByRole('heading').count(), 0);
-      await sidebar.getByRole('button', { name: '收起侧边栏', exact: true }).click();
-      assert.equal(await page.evaluate(() => window.fixture.collapsed), true);
-      await page.screenshot({ path: path.join(output, id + '.png') });
-    }
+    assert.equal(await utilities.count(), 0);
+    const more = page.getByRole('button', { name: '其他', exact: true });
+    await more.click();
+    const panel = page.getByRole('menuitem', { name: '运维面板', exact: true });
+    await panel.waitFor();
+    assert.equal(await panel.getAttribute('data-nav-surface'), 'remote');
+    assert.equal(await page.locator('[data-nav-surface="operations"]').count(), 0);
+    await panel.click();
+    await page.getByRole('heading', { name: '运维面板' }).waitFor();
+    await page.getByRole('button', { name: '选择连接' }).waitFor();
+    await more.click();
+    await page.locator('[data-nav-surface="database"]').click();
+    const sidebar = page.getByRole('complementary', { name: '数据库管理侧边栏' });
+    await sidebar.getByText('数据库管理', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('main').getByRole('heading').count(), 0);
+    await sidebar.getByRole('button', { name: '收起侧边栏', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.fixture.collapsed), true);
+    await page.screenshot({ path: path.join(output, 'database.png') });
     await page.getByRole('button', { name: '首页', exact: true }).click();
     await page.getByRole('button', { name: '录音测试', exact: true }).click();
     const start = page.getByRole('button', { name: '开始', exact: true });

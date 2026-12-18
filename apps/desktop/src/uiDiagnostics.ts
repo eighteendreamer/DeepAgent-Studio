@@ -1,6 +1,6 @@
 import { getInvoke } from "./api";
 
-const views = new Set(["start", "chat", "skills", "knowledge", "plugins", "automation", "remote", "settings", "database", "operations"]);
+const views = new Set(["start", "chat", "skills", "knowledge", "plugins", "automation", "remote", "settings", "database"]);
 const targets = [
   ["[data-feedback-open]", "feedback"],
   ["[data-feedback-scope],[data-feedback-apply],[data-feedback-picker]", "scope"],

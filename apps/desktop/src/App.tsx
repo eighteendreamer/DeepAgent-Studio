@@ -160,7 +160,7 @@ const RemoteView = deferredPage<React.ComponentProps<typeof import("./components
   () => import("./components/remote/RemoteView").then(module => ({ default: module.RemoteView })), "remote.tabTerminal",
 );
 
-type View = "start" | "chat" | "skills" | "knowledge" | "plugins" | "automation" | "remote" | "settings" | "database" | "operations" | PluginPageId;
+type View = "start" | "chat" | "skills" | "knowledge" | "plugins" | "automation" | "remote" | "settings" | "database" | PluginPageId;
 
 const LEFT_SIDEBAR_OPEN_KEY = "deepagent:left-sidebar-open";
 const STREAM_RENDER_INTERVAL_MS = 40;
@@ -3338,7 +3338,6 @@ export function App() {
           onOpenKnowledge={() => navigateFromRail("knowledge")} onOpenAutomation={() => navigateFromRail("automation")}
           onOpenRemote={() => navigateFromRail("remote")}
           onOpenDatabase={() => navigateFromRail("database")}
-          onOpenOperations={() => navigateFromRail("operations")}
           onOpenCanvas={() => { void openStudioCanvasWindow().catch(error => message.error(`打开无限画板失败：${String(error)}`)); closeCompactSidebar(); }}
           onOpenSettings={() => navigateFromRail("settings")} onPrepareSurface={preloadSurface} onLogout={onLogout}
           pluginPages={pluginMenuPages} onOpenPluginPage={navigateFromRail} />
@@ -3349,11 +3348,11 @@ export function App() {
           {customizeView && <CustomizeSidebar active={customizeView}
             onSelect={navigateFromRail} onPrepare={preloadSurface}
             onCollapse={() => directoryControl.current.dismiss()} />}
-          {(view === "database" || view === "operations") && <WorkspaceSidebar
-            title={view === "database" ? "数据库管理" : "运维面板"}
+          {view === "database" && <WorkspaceSidebar
+            title="数据库管理"
             onCollapse={() => directoryControl.current.dismiss()} />}
           {view === "automation" && <div className="h-full w-full min-w-0" ref={setAutomationSlot} />}
-          {view !== "settings" && view !== "remote" && view !== "automation" && view !== "database" && view !== "operations" && !customizeView && (
+          {view !== "settings" && view !== "remote" && view !== "automation" && view !== "database" && !customizeView && (
             <div className="flex h-full w-full flex-shrink-0 overflow-hidden">
               <Sidebar
                 recentTasks={recentTasks}
@@ -3493,7 +3492,6 @@ export function App() {
               </div>
             )}
             {view === "database" && <div key={viewFrameKey} data-surface="database" className="view-frame"><WorkspacePlaceholder title="数据库管理" showTitle={false} /></div>}
-            {view === "operations" && <div key={viewFrameKey} data-surface="operations" className="view-frame"><WorkspacePlaceholder title="运维面板" showTitle={false} /></div>}
             {isPluginMenuView && (
               <div key={viewFrameKey} data-surface={view} className="view-frame">
                 {activePluginPage ? (
