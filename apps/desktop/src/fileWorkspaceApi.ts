@@ -22,6 +22,9 @@ export const probeCopy = (sourceId: string, destinationId: string) => fileComman
 export const previewArchive = (spec: ArchiveSpec) => fileCommand<ArchivePreview>("file_archive_preview", { spec });
 export const submitOperation = (operation: WorkbenchOperation) => fileCommand<import("./remoteTransfersApi").TransferTask>("file_operation_submit", { operation });
 
+export interface FilePanelRoots { roots: string[]; home: string | null; desktop: string | null }
+export const filePanelRoots = () => fileCommand<FilePanelRoots>("file_panel_roots");
+
 export async function filePanelList(endpoint: FileEndpoint, path: string): Promise<FilePanelListing> {
   const invoke = getInvoke();
   if (!invoke) throw new Error("File management requires the desktop app");

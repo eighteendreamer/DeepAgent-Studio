@@ -22,8 +22,10 @@ const { chromium } = require(process.env.DEEPAGENT_TEST_PLAYWRIGHT || "playwrigh
       export function useComposerModelSettings(){
         const [label,setLabel]=React.useState('gpt-6.2-astra');
         window.check.setModelLabel=setLabel;
-        const model={id:'fixture',label,thinkingLevels:['off','high']};
-        return {modelOptions:[model],activeModelOptions:[model],selectedModel:'fixture',selectedThinking:'high',switching:false,chooseModel(){},chooseThinking(){}};
+        const model={id:'fixture',label,modelName:'raw-alpha',providerId:'one',providerLabel:'Alpha',contextWindow:128000,thinkingLevels:['off','high']};
+        const options=[model,{...model,id:'second',providerId:'two',providerLabel:'Beta',modelName:'raw-beta',contextWindow:1000000},
+          ...Array.from({length:8},(_,index)=>({...model,id:'model-'+index,label:'Vision '+index,modelName:'vision-'+index,providerId:'two',providerLabel:'Beta'}))];
+        return {modelOptions:options,activeModelOptions:options,selectedModel:'fixture',selectedThinking:'high',switching:false,chooseModel(id){window.check.chosen=id},chooseThinking(){}};
       }
     ` }));
     await page.route("**/src/components/composerPreferences.ts*", route => route.fulfill({ contentType: "text/javascript", body: `
@@ -198,8 +200,34 @@ const { chromium } = require(process.env.DEEPAGENT_TEST_PLAYWRIGHT || "playwrigh
       await page.waitForTimeout(950);
       if (controls === 'full') {
         await shell.locator('[data-morph-panel] button[aria-label="选择模型"]').click();
-        await shell.getByText('选择模型', {exact:true}).waitFor();
+        const picker=shell.locator('[data-model-picker]');
+        const search=picker.getByRole('textbox',{name:'搜索模型或供应商'});
+        await search.waitFor();
         await page.waitForTimeout(700);
+        await shell.locator('[data-morph-panel]').screenshot({path:path.join(output,'model-picker.png')});
+        const filters=picker.getByRole('group',{name:'模型供应商'});
+        const beta=picker.locator('button[aria-expanded]').filter({hasText:'Beta'});
+        assert.equal(await picker.locator('[data-menu-item]').count(),10);
+        await beta.click();
+        assert.equal(await picker.locator('[data-menu-item]').count(),1);
+        await search.fill('RAW-BETA');
+        assert.equal(await picker.locator('[data-menu-item="second"]').count(),1);
+        await search.fill('');
+        assert.equal(await picker.locator('[data-menu-item]').count(),1);
+        await filters.getByRole('button',{name:/Beta/}).click();
+        assert.equal(await picker.locator('[data-menu-item]').count(),9);
+        await search.fill('raw-alpha');
+        await picker.getByRole('status').waitFor();
+        assert.equal(await filters.getByRole('button',{name:/Beta/}).getAttribute('aria-pressed'),'true');
+        await search.fill('Beta');
+        await search.press('ArrowDown');
+        await search.press('Enter');
+        assert.equal(await page.evaluate(()=>window.check.chosen),'second');
+        await shell.locator('[data-morph-panel]').waitFor({state:'detached'});
+        await button.click();
+        await shell.locator('[data-morph-panel] button[aria-label="选择模型"]').click();
+        await search.waitFor();
+        await page.waitForTimeout(750);
       }
       await shell.evaluate(el => {
         const face = el.querySelector('.morph-menu-compact');

@@ -46,7 +46,16 @@ async function main() {
         const task=state.tasks.find(t=>t.id===args.id);
         return Object.assign(task,{revision:task.revision+1,state:command==='remote_transfer_cancel'?'cancelled':'queued',pendingFileConflict:null,pendingDirectoryConflict:null,error:null});
       }
+      if(command==='file_panel_roots') return {roots:['C:/','D:/'],desktop:'D:/Desktop',home:'D:/Home'};
       if(command==='file_panel_list') {
+        if(args.path==='D:/' || args.path==='/') {
+          const folder=args.path==='/'?'home':'fixture';
+          return {endpoint:args.endpoint,path:args.path,parent:null,entries:[
+            {name:folder,path:args.path+folder,isDir:true,isSymlink:false},
+            {name:'skip-link',path:args.path+'skip-link',isDir:true,isSymlink:true},
+            {name:'skip.txt',path:args.path+'skip.txt',isDir:false,isSymlink:false},
+          ]};
+        }
         if (location.search && args.endpoint.kind === 'ssh') await new Promise(resolve => state.releaseDirectory = resolve);
         return {endpoint:args.endpoint,path:args.path==='.'?'/home/fixture':args.path,parent:'/',entries:args.endpoint.kind==='local'?state.local:state.remote};
       }
@@ -95,6 +104,35 @@ async function main() {
     await row('alpha.txt 42 B').waitFor();
     await right.getByRole('status').waitFor({state:'hidden'});
     await page.goto(url);
+    await row('alpha.txt 42 B').waitFor();
+    const tree=page.getByRole('tree',{name:'选择目录'});
+    const picker=panel=>panel.getByRole('button',{name:'选择目录'});
+    const pathField=panel=>panel.getByRole('textbox',{name:'路径',exact:true});
+    const rootRequests=()=>page.evaluate(()=>window.__files.calls.filter(c=>c.name==='file_panel_roots').length);
+    assert.equal(await rootRequests(),0);
+    await picker(left).click();
+    const drive=tree.getByRole('treeitem',{name:'D:/',exact:true});
+    await drive.locator('[data-tree-disclosure]').click();
+    await tree.getByRole('treeitem',{name:'fixture',exact:true}).waitFor();
+    assert.equal(await tree.getByText(/skip/).count(),0);
+    assert.equal(await pathField(left).inputValue(),'D:/fixture');
+    await page.waitForTimeout(450);
+    await page.screenshot({path:path.join(output,'local-tree.png')});
+    await drive.click();
+    await page.waitForFunction(()=>document.querySelector('input[aria-label="路径"]').value==='D:/');
+    await left.getByRole('button',{name:'后退'}).click();
+    await page.waitForFunction(()=>document.querySelector('input[aria-label="路径"]').value==='D:/fixture');
+    await pathField(right).press('Alt+ArrowDown');
+    const rootNode=tree.getByRole('treeitem',{name:'/',exact:true});
+    await rootNode.press('ArrowRight');
+    const home=tree.getByRole('treeitem',{name:'home',exact:true});
+    await home.waitFor();
+    assert.equal(await rootRequests(),1,'SSH must never enumerate local roots');
+    await home.press('Enter');
+    await page.waitForFunction(()=>document.querySelectorAll('input[aria-label="路径"]')[1].value==='/home');
+    assert.equal(await pathField(left).inputValue(),'D:/fixture');
+    await pathField(right).fill('/home/fixture');
+    await pathField(right).press('Enter');
     await row('alpha.txt 42 B').waitFor();
     const localRow=left.getByRole('button',{name:'local.txt 42 B',exact:true});
     await localRow.click({button:'right'});

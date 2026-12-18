@@ -25,6 +25,7 @@ export interface TreeViewProps {
   expandedIds?: string[];
   onExpandedChange?: (expandedIds: string[]) => void;
   onSelect?: (node: TreeNode) => void;
+  separateDisclosure?: boolean;
   selectedId?: string | null;
   "aria-label"?: string;
 }
@@ -74,7 +75,7 @@ function FolderIcon({ open, reduced }: { open: boolean; reduced: boolean }) {
   </AnimatePresence>;
 }
 
-export function TreeView({ nodes, defaultExpandedIds = [], expandedIds, onExpandedChange, onSelect, selectedId: controlledSelection, "aria-label": ariaLabel = "File tree" }: TreeViewProps) {
+export function TreeView({ nodes, defaultExpandedIds = [], expandedIds, onExpandedChange, onSelect, separateDisclosure = false, selectedId: controlledSelection, "aria-label": ariaLabel = "File tree" }: TreeViewProps) {
   const reduced = useReducedMotion() ?? false;
   const selectionLayoutId = `tree-selection-${useId()}`;
   const [internalExpanded, setInternalExpanded] = useState(() => new Set(defaultExpandedIds));
@@ -136,7 +137,7 @@ export function TreeView({ nodes, defaultExpandedIds = [], expandedIds, onExpand
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       select(node);
-      if (node.children !== undefined) toggle(node);
+      if (!separateDisclosure && node.children !== undefined) toggle(node);
     }
   }
 
@@ -172,7 +173,7 @@ export function TreeView({ nodes, defaultExpandedIds = [], expandedIds, onExpand
             style={{ "--tree-depth": item.depth } as CSSProperties}
             onFocus={() => setFocusedId(item.node.id)}
             onKeyDown={event => onKeyDown(event, item, index)}
-            onClick={() => { setFocusedId(item.node.id); select(item.node); if (hasChildren) toggle(item.node); }}
+            onClick={() => { setFocusedId(item.node.id); select(item.node); if (hasChildren && !separateDisclosure) toggle(item.node); }}
           >
             {/* Isolate the shared highlight's presence from the row's exit lifecycle. */}
             <AnimatePresence initial={false}>
@@ -188,6 +189,11 @@ export function TreeView({ nodes, defaultExpandedIds = [], expandedIds, onExpand
             />}
             <motion.span
               className={styles.disclosure}
+              data-tree-disclosure={separateDisclosure && hasChildren || undefined}
+              onClick={separateDisclosure && hasChildren ? event => {
+                event.stopPropagation();
+                toggle(item.node);
+              } : undefined}
               aria-hidden="true"
               initial={false}
               animate={{ rotate: isExpanded ? 90 : 0 }}

@@ -149,7 +149,6 @@ function SidebarMoreMenu({ open, onOpenChange, sort, onSort, project }: {
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent aria-label={t("sidebar.sortCriteria")} sideOffset={12} collisionPadding={8}
                 className="z-[20001] w-44 rounded-xl p-1.5">
-                <DropdownMenuLabel className="px-2.5 py-1 font-medium">{t("sidebar.sortCriteria")}</DropdownMenuLabel>
                 {sortItems}
               </DropdownMenuSubContent>
             </DropdownMenuSub>

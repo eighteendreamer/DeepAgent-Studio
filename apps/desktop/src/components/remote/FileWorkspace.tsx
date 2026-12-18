@@ -18,6 +18,7 @@ import { endpointKey, orderedEntries, panelStorageKey, stepDirectory, visitDirec
   type DirectoryHistory, type FileEndpoint, type FilePanelEntry, type FilePanelListing } from "./filePanelModel";
 
 import { WorkspaceTransfers, type TransferHandle } from "./WorkspaceTransfers";
+import { DirectoryPicker } from "./DirectoryPicker";
 
 export interface PanelSelection { endpoint: FileEndpoint; cwd: string; selected: FilePanelEntry[]; entries: FilePanelEntry[] }
 interface Props {
@@ -232,7 +233,7 @@ function FilePanel({ side, endpoint, destination, onSelection, onOpenTerminal, o
       <Button variant="ghost" size="icon" aria-label={t("remote.files.back")} disabled={busy || history.index <= 0} onClick={() => step(-1)}><ArrowLeft className="h-3.5 w-3.5" /></Button>
       <Button variant="ghost" size="icon" aria-label={t("remote.files.forward")} disabled={busy || history.index >= history.paths.length - 1} onClick={() => step(1)}><ArrowRight className="h-3.5 w-3.5" /></Button>
       <Button variant="ghost" size="icon" aria-label={t("remote.files.parent")} disabled={busy || !listing?.parent} onClick={() => listing?.parent && void load(listing.parent)}><ArrowUp className="h-3.5 w-3.5" /></Button>
-      <form className="min-w-0 flex-1" onSubmit={event => { event.preventDefault(); void load(address); }}><Input className="h-8" aria-label={t("remote.files.path")} value={address} onChange={event => setAddress(event.target.value)} /></form>
+      <DirectoryPicker endpoint={endpoint} listing={listing} address={address} onEdit={setAddress} onNavigate={path => void load(path)} />
       <Button variant="ghost" size="icon" aria-label={t("remote.treeRefresh")} disabled={busy} onClick={() => void load(listing?.path ?? address, history)}><RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} /></Button>
       <div className="flex shrink-0 items-center">
         <Button variant="ghost" size="icon" className="w-7" aria-label={t("remote.files.favorite")} aria-pressed={isFavorite}

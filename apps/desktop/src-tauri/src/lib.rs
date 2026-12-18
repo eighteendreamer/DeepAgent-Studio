@@ -6859,6 +6859,48 @@ async fn file_editor_resolve(
     state.external_editor.resolve(&id, &action, path).await
 }
 
+#[cfg(any(windows, test))]
+fn drive_roots(mask: u32) -> Vec<String> {
+    (b'A'..=b'Z')
+        .filter(|letter| mask & (1 << (letter - b'A')) != 0)
+        .map(|letter| format!("{}:\\", letter as char))
+        .collect()
+}
+
+#[test]
+fn file_panel_drive_roots_are_absolute_and_skip_missing_letters() {
+    assert_eq!(drive_roots(0x02000005), ["A:\\", "C:\\", "Z:\\"]);
+    assert!(drive_roots(0).is_empty());
+}
+
+#[derive(serde::Serialize)]
+struct FilePanelRoots {
+    roots: Vec<String>,
+    desktop: Option<std::path::PathBuf>,
+    home: Option<std::path::PathBuf>,
+}
+
+#[tauri::command]
+async fn file_panel_roots(window: tauri::Webview) -> Result<FilePanelRoots, String> {
+    desktop_preferences::require_desktop(&window)?;
+    #[cfg(windows)]
+    let roots = {
+        // No pointers or buffers. Reading the drive mask does not probe each volume.
+        let mask = unsafe { windows_sys::Win32::Storage::FileSystem::GetLogicalDrives() };
+        if mask == 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        drive_roots(mask)
+    };
+    #[cfg(not(windows))]
+    let roots = vec!["/".to_string()];
+    Ok(FilePanelRoots {
+        roots,
+        desktop: window.path().desktop_dir().ok(),
+        home: window.path().home_dir().ok(),
+    })
+}
+
 #[tauri::command]
 async fn file_panel_list(
     state: State<'_, AppState>,
@@ -9565,6 +9607,7 @@ pub fn run() {
             ssh_test_connection,
             ssh_exec,
             ssh_list_dir,
+            file_panel_roots,
             file_panel_list,
             file_chmod_preview, file_copy_preview, file_copy_probe, file_archive_preview, file_operation_submit,
             file_editor_open, file_editor_list, file_editor_resolve,

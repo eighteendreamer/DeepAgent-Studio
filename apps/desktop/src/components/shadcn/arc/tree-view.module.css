@@ -19,6 +19,7 @@
 .branch { position: absolute; top: 4px; bottom: 4px; left: calc(16.5px + (var(--tree-depth) - 2) * 18px); z-index: 1; width: 1px; background: var(--border); transform-origin: top; pointer-events: none; }
 .disclosure, .icon, .label { position: relative; z-index: 1; }
 .disclosure { display: grid; width: 14px; height: 16px; flex: 0 0 14px; place-items: center; color: var(--text-muted); }
+.disclosure[data-tree-disclosure]::after { content: ""; position: absolute; inset: -5px; }
 .icon { display: grid; width: 16px; height: 16px; flex: 0 0 16px; place-items: center; color: var(--text-muted); transition: color var(--duration-fast) var(--ease-standard); }
 .folder { color: var(--text-secondary); }
 .item[aria-expanded="true"] .folder, .item[aria-selected="true"] .folder { color: var(--foreground); }
