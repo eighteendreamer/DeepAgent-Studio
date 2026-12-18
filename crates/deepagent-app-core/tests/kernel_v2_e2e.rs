@@ -3091,24 +3091,27 @@ async fn selected_model_reasoning_effort_reaches_provider_wire() {
 
 #[tokio::test]
 async fn responses_user_identifier_is_validated_before_transport() {
-    struct ObservedModel(Mutex<Vec<serde_json::Value>>);
+    #[derive(Default)]
+    struct ObservedModel(Arc<Mutex<Vec<serde_json::Value>>>);
 
     #[async_trait]
     impl HttpTransport for ObservedModel {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::sequence_fixture::sink(sink);
-            self.0
-                .lock()
-                .unwrap()
-                .push(serde_json::from_str(&request.body)?);
-            emit_responses_events(sink, &response_text("audit complete"))
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            let requests = self.0.clone();
+            sdk_fixture::success(move |request| {
+                requests.lock().unwrap().push(sdk_fixture::body(request));
+            })
+        }
+
+        async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+            panic!("user validation must use SDK HTTP")
         }
     }
 
     let cases = [
         ("valid-short", "account_1-2".to_string(), true),
         ("valid-512", "a".repeat(512), true),
+        ("dot", "fixture.user".to_string(), false),
         ("empty", String::new(), false),
         ("space", "account 1".to_string(), false),
         ("slash", "account/1".to_string(), false),
@@ -3132,7 +3135,7 @@ async fn responses_user_identifier_is_validated_before_transport() {
             .unwrap();
         db.seed_responses_developer_json(&serde_json::json!({"user": user}).to_string())
             .unwrap();
-        let transport = Arc::new(ObservedModel(Mutex::new(Vec::new())));
+        let transport = Arc::new(ObservedModel::default());
         let chat = ChatService::new(db, settings, transport.clone(), root.path());
         let run = chat
             .run_in_session(
@@ -3161,7 +3164,7 @@ async fn responses_user_identifier_is_validated_before_transport() {
         matches.push(if should_accept {
             run.is_ok() && requests.len() == 1 && wire_matches
         } else {
-            requests.is_empty()
+            run.is_err() && requests.is_empty()
         });
     }
 

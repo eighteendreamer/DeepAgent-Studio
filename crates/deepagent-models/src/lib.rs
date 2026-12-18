@@ -37,6 +37,7 @@ pub mod image_input;
 pub mod messages;
 mod protocol;
 mod provider_error;
+mod provider_validation;
 pub mod responses;
 pub mod sampling;
 pub mod stream;

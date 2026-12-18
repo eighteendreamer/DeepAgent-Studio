@@ -75,19 +75,21 @@ pub(crate) fn responses_tool_choice_to_chat(value: &Value) -> Result<Value> {
     })
 }
 
-pub(crate) fn validate_chat_tool_choice(value: Option<&Value>) -> Result<()> {
-    value
-        .map(|value| ToolChoice::parse(value, ChoiceFormat::Chat))
-        .transpose()
-        .map(|_| ())
+pub(crate) fn validate_chat_tool_choice(value: Option<&Value>, tools: &[ToolSchema]) -> Result<()> {
+    validate_final_choice(value, tools, ChoiceFormat::Chat)
 }
 
-pub(crate) fn validate_final_responses_tool_choice(
+pub(crate) fn validate_host_tool_choice(value: Option<&Value>, tools: &[ToolSchema]) -> Result<()> {
+    validate_final_choice(value, tools, ChoiceFormat::Responses)
+}
+
+fn validate_final_choice(
     value: Option<&Value>,
     tools: &[ToolSchema],
+    format: ChoiceFormat,
 ) -> Result<()> {
     if let Some(ToolChoice::Function { name }) = value
-        .map(|value| ToolChoice::parse(value, ChoiceFormat::Responses))
+        .map(|value| ToolChoice::parse(value, format))
         .transpose()?
     {
         let matches = tools
@@ -96,7 +98,7 @@ pub(crate) fn validate_final_responses_tool_choice(
             .count();
         if matches != 1 {
             return Err(CoreError::invalid(
-                "Responses tool_choice must reference exactly one function in the final tools",
+                "tool_choice must reference exactly one function in the final tools",
             ));
         }
     }

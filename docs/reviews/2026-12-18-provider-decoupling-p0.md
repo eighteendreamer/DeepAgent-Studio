@@ -2,6 +2,15 @@
 
 2026-12-18，生产代码基线 `be5e6961`。本次只新增审计脚本、测试和文档。结论描述本地实现，不推断远端供应商会接受哪些参数。
 
+## P1 变更记录
+
+下文保留 P0 观测结果。可用 `git show e0101e53:crates/deepagent-app-core/src/model_calibration.rs` 查看已删除的提示词与对照测试。当前行为以以下回归为准。
+
+- [系统前缀](../../crates/deepagent-app-core/src/system_context.rs) 只拼接通用指导和所选样式。通用指导保留修改前检查调用方、失败后验证假设，不按模型别名追加待办、重读或执行步骤限制。
+- [公共请求](../../crates/deepagent-models/src/chat.rs) 检查输入、角色和工具历史。[协议适配器](../../crates/deepagent-models/src/protocol.rs) 分别校验最终参数。Messages 允许没有名称的对象 Schema，Chat 和 Responses 要求名称。未登记模型申请 65,536 时，三种协议都沿用本地能力回退值 32,000。
+- [供应商校验](../../crates/deepagent-models/src/provider_validation.rs) 采用本地设计，按官方基础地址及协议启用。独立调用 `ResponseRequest::validate()` 只检查公共与 Responses 规则。实际连接还会在客户端预估和发送阶段检查 DeepSeek Responses 的用户标识及 verbosity 限制，600 张图片上限仅作用于官方 Responses 和 Chat。中转站不会因模型同名而继承这些限制。附件解析与请求体大小防护继续生效。
+- [协议回归](../../crates/deepagent-models/tests/provider_decoupling_p0.rs) 使用本地 SDK 回环及离线校验。系统前缀可运行 `cargo test --offline -p deepagent-app-core --lib system_prefix_uses_only_shared_guidance_and_selected_style`。尚未调整分词器、模态推断或自动思考策略。
+
 ## 先处理什么
 
 1. 把 Messages 的发送校验从 Responses 校验中拆出。保留必填输入、调用配对、权限、附件安全和参数类型检查。先比较预估与实际发送使用的最终请求，再移动规则。
@@ -10,7 +19,7 @@
 
 ## 模型名与系统提示词
 
-[来源与匹配](../../crates/deepagent-app-core/src/model_calibration.rs#L1) 记录了从 Tianshu Harness 引入的行为指导。历史提交 `bc5b4a78` 引入，`096fab2f` 恢复，[此前的清理记录](2026-12-08-sdk-protocol-p5-policy.md#L16) 将其划为提示词策略。当前 [主运行装配](../../crates/deepagent-app-core/src/run_assembler.rs#L1225) 只传入模型名，经 [上下文装配](../../crates/deepagent-app-core/src/context_runtime.rs#L1704) 加到 [系统静态前缀](../../crates/deepagent-app-core/src/system_context.rs#L183)。没有按任务类型、供应商地址或协议判断。匹配顺序为小写名称包含 `deepseek`、`mimo`、`glm`，取第一个命中。中转别名也会触发。
+P0 的 `model_calibration.rs` 记录了从 Tianshu Harness 引入的行为指导。历史提交 `bc5b4a78` 引入，`096fab2f` 恢复，[此前的清理记录](2026-12-08-sdk-protocol-p5-policy.md#L16) 将其划为提示词策略。当时 [主运行装配](../../crates/deepagent-app-core/src/run_assembler.rs#L1225) 只传入模型名，经 [上下文装配](../../crates/deepagent-app-core/src/context_runtime.rs#L1704) 加到 [系统静态前缀](../../crates/deepagent-app-core/src/system_context.rs#L183)。没有按任务类型、供应商地址或协议判断。匹配顺序为小写名称包含 `deepseek`、`mimo`、`glm`，取第一个命中。中转别名也会触发。
 
 | 名称命中 | 意图 | 相比无匹配多出的字符 | 可能的副作用 |
 | --- | --- | ---: | --- |
@@ -18,7 +27,7 @@
 | MiMo | 限制探索范围，及时收束 | 97 | 复杂问题可能过早结束调查 |
 | GLM | 用工具验证假设，拆分待办，限制同一路线的重试 | 688 | 简单任务也可能增加待办和往返 |
 
-[对照测试](../../crates/deepagent-app-core/src/model_calibration.rs#L82) 固定临时工作区和其他输入，比较渲染后的静态前缀与动态后缀。统计包含标签和换行的 Unicode 字符数，不能直接换算成付费 Token。相同前缀可复用，不能由字符数推断实际缓存命中。提示词只影响模型接收到的指导，不授予工具权限，不会自行执行命令。
+P0 对照测试固定临时工作区和其他输入，比较渲染后的静态前缀与动态后缀。统计包含标签和换行的 Unicode 字符数，不能直接换算成付费 Token。相同前缀可复用，不能由字符数推断实际缓存命中。提示词只影响模型接收到的指导，不授予工具权限，不会自行执行命令。
 
 仓库里未找到开关这三段指导的任务效果对照。建议后续将按名称自动注入改为默认关闭的显式策略。可用同一模型版本、连接、工作区快照和任务集，对照无指导、通用指导、原家族指导三组。覆盖纯问答、跨文件修改、长任务和工具失败恢复，比较测试通过率、无依据结论、重复调用、总 Token 与延迟。禁止用不同模型间的成绩差代替同模型对照。
 

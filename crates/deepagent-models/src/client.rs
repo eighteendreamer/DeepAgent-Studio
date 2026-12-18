@@ -36,11 +36,6 @@ mod interrupt_tests;
 #[path = "client/client_prompt_count_tests.rs"]
 mod prompt_count_tests;
 
-/// Stable provider identity exposed by the Harness layer.
-// Shared Responses/Chat image occurrence limit (Vision Limits, retrieved
-// 2026-11-09). Count occurrences, not unique attachment ids or cached URLs.
-const MAX_INPUT_IMAGES: usize = 600;
-
 /// Wire protocol selected by a model client configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -308,13 +303,15 @@ impl ModelClient {
     /// the selected upstream route decides whether the model accepts it.
     pub fn validate_response_image_contract(&self, request: &ResponseRequest) -> Result<()> {
         request.validate_image_roles(self.config.wire_mode)?;
-        self.validate_image_input(
-            request
-                .input
-                .iter()
-                .map(|item| item.image_attachments().len())
-                .sum(),
-        )?;
+        crate::provider_validation::ProviderValidation::for_endpoint(&self.config.base_url)
+            .images(
+                self.config.wire_mode,
+                request
+                    .input
+                    .iter()
+                    .map(|item| item.image_attachments().len())
+                    .sum(),
+            )?;
         crate::protocol::codec_for(self.config.wire_mode).validate_tool_images(request)?;
         Ok(())
     }
@@ -323,14 +320,16 @@ impl ModelClient {
         &self,
         request: &ChatCompletionRequest,
     ) -> Result<()> {
-        self.validate_image_input(
-            request
-                .messages
-                .iter()
-                .flat_map(|message| &message.attachments)
-                .filter(|attachment| attachment.kind == "image")
-                .count(),
-        )?;
+        crate::provider_validation::ProviderValidation::for_endpoint(&self.config.base_url)
+            .images(
+                WireMode::ChatCompletions,
+                request
+                    .messages
+                    .iter()
+                    .flat_map(|message| &message.attachments)
+                    .filter(|attachment| attachment.kind == "image")
+                    .count(),
+            )?;
         if request.messages.iter().any(|message| {
             message.role == deepagent_core::message::Role::Tool && !message.attachments.is_empty()
         }) {
@@ -339,19 +338,6 @@ impl ModelClient {
             ));
         }
         request.validate_image_roles()?;
-        Ok(())
-    }
-
-    fn validate_image_input(&self, image_count: usize) -> Result<()> {
-        if image_count == 0 {
-            return Ok(());
-        }
-        if image_count > MAX_INPUT_IMAGES {
-            return Err(deepagent_core::error::CoreError::invalid("image_input_count_exceeded: DeepSeek accepts at most 600 image occurrences per request"));
-        }
-        // Modality metadata is advisory. Providers often omit it from model
-        // listings, so neither unknown nor text-only declarations pre-empt a
-        // valid image-bearing request supported by the selected wire codec.
         Ok(())
     }
 
@@ -547,6 +533,7 @@ impl ModelClient {
     }
 
     fn prompt_pricing_body(&self, request: &ResponseRequest) -> Result<String> {
+        self.validate_response_image_contract(request)?;
         let mut request = request.clone();
         request.stream = true;
         // A placeholder only affects the prompt template. It is confined to
@@ -760,14 +747,8 @@ impl ModelClient {
             .capabilities
             .iter()
             .find(|cap| cap.model_id == request.model);
-        request.max_tokens = request
-            .max_tokens
-            .or(self.config.defaults.max_output_tokens)
-            .map(|value| {
-                capability
-                    .map(|cap| cap.bound_output_tokens(value as usize) as u32)
-                    .unwrap_or(value)
-            });
+        request.max_tokens = self.effective_output_tokens(&request.model, request.max_tokens);
+        self.validate_output_tokens(request.max_tokens)?;
         if request.reasoning_effort.is_none() && request.thinking.is_none() {
             request.reasoning_effort = self.config.configured_reasoning_effort();
             if request.reasoning_effort.is_none() {
@@ -806,10 +787,8 @@ impl ModelClient {
 pub(crate) fn response_to_chat_completion(
     request: ResponseRequest,
 ) -> Result<ChatCompletionRequest> {
-    request.validate_input_presence()?;
     request.validate_image_roles(WireMode::ChatCompletions)?;
-    request.validate_message_roles()?;
-    crate::responses::validate_tool_call_history(&request.input)?;
+    request.validate_history()?;
     let response_format = request
         .text
         .as_ref()
@@ -851,11 +830,7 @@ fn chat_response_format(text: &serde_json::Value) -> Result<serde_json::Value> {
         chat::ResponseFormat,
         responses::{ResponseTextParam, TextResponseFormatConfiguration},
     };
-    if text.get("format").is_none() {
-        return Err(CoreError::invalid(
-            "Chat text format must contain a format object",
-        ));
-    }
+    crate::protocol::validate_named_format(crate::protocol::text_format(text)?)?;
     let text: ResponseTextParam = serde_json::from_value(text.clone())
         .map_err(|_| CoreError::invalid("invalid SDK text configuration"))?;
     let format = match text.format {
@@ -1217,7 +1192,7 @@ mod tests {
         let mut request = ResponseRequest::new("deepseek-flash", vec![Message::user("hi")]);
         client.apply_defaults(&mut request);
         assert!(
-            request.validate().is_err(),
+            client.response_prompt_byte_estimate(&request).is_err(),
             "Responses user validation must stay independent from Chat's user_id serialization"
         );
     }

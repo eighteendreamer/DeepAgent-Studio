@@ -35,7 +35,6 @@ mod remote_environment_tests {
             None,
             None,
             "",
-            None,
             false,
             &mut |_| {},
             true,
@@ -118,7 +117,6 @@ pub(crate) fn build_system_manifest_with_permissions(
         user_language,
         permission_rules,
         "",
-        None,
         true,
         &mut |_| {},
         false,
@@ -139,7 +137,6 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
     user_language: Option<&str>,
     permission_rules: Option<&PermissionRules>,
     custom_instructions: &str,
-    model_calibration: Option<String>,
     workspace_context_earned: bool,
     observe_phase: &mut dyn FnMut(&'static str),
     remote_execution: bool,
@@ -180,14 +177,6 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
     let style_prefix = output_style_block
         .map(|block| format!("{block}\n\n"))
         .unwrap_or_default();
-    let base = match model_calibration.as_deref() {
-        Some(calibration) if !calibration.trim().is_empty() => format!(
-            "{}\n\n{}",
-            crate::system_prompt::system_prompt_base(),
-            calibration.trim()
-        ),
-        _ => crate::system_prompt::system_prompt_base().to_owned(),
-    };
     let mut assembler = ContextAssembler::new(root)
         .push(
             ContextSourceKind::System,
@@ -197,7 +186,7 @@ pub(crate) fn build_system_manifest_with_instruction_sources(
             true,
             format!(
                 "{base}\n\n{style}{boundary}",
-                base = base,
+                base = crate::system_prompt::system_prompt_base(),
                 style = style_prefix,
                 boundary = SYSTEM_PROMPT_DYNAMIC_BOUNDARY
             ),
@@ -435,6 +424,35 @@ pub(crate) fn current_date_string() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_prefix_uses_only_shared_guidance_and_selected_style() {
+        let root = tempfile::tempdir().unwrap();
+        for style in [None, Some("fixture style".to_string())] {
+            let (manifest, _) = build_system_manifest_with_instruction_sources(
+                root.path(),
+                SandboxMode::WorkspaceWrite,
+                style.clone(),
+                None,
+                None,
+                None,
+                vec![],
+                usize::MAX,
+                None,
+                None,
+                "",
+                false,
+                &mut |_| {},
+                false,
+            );
+            let rendered = manifest.render();
+            let (prefix, _) = rendered.split_once(SYSTEM_PROMPT_DYNAMIC_BOUNDARY).unwrap();
+            let base = crate::system_prompt::system_prompt_base();
+            let expected = style.map_or_else(|| base.to_owned(), |s| format!("{base}\n\n{s}"));
+            assert!(prefix.trim() == expected.trim());
+            assert!(!prefix.contains("<calibration"));
+        }
+    }
 
     #[test]
     fn current_date_is_iso_like() {

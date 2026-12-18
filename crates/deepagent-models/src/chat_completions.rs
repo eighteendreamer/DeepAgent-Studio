@@ -117,6 +117,8 @@ impl ChatCompletionRequest {
     }
 
     pub fn validate(&self) -> Result<()> {
+        crate::protocol::validate_sampling(self.temperature, self.top_p, 2.0)?;
+        crate::protocol::validate_top_logprobs(self.top_logprobs)?;
         self.validate_tool_choice()?;
         self.validate_image_roles()?;
         self.validate_image_references()?;
@@ -125,7 +127,7 @@ impl ChatCompletionRequest {
         }
         if self.tools.iter().any(|tool| tool.kind != "function") {
             return Err(CoreError::invalid(
-                "DeepSeek Chat Completions supports function tools only",
+                "Chat Completions supports function tools only",
             ));
         }
         validate_function_tool_schemas(&self.tools)?;
@@ -133,7 +135,7 @@ impl ChatCompletionRequest {
     }
 
     fn validate_tool_choice(&self) -> Result<()> {
-        crate::tool_choice::validate_chat_tool_choice(self.tool_choice.as_ref())?;
+        crate::tool_choice::validate_chat_tool_choice(self.tool_choice.as_ref(), &self.tools)?;
         if let Some(value) = &self.tool_choice {
             serde_json::from_value::<sdk::ChatCompletionToolChoiceOption>(value.clone())
                 .map_err(|_| CoreError::invalid("invalid SDK Chat tool choice"))?;
@@ -216,6 +218,12 @@ impl ChatCompletionRequest {
     }
 }
 pub(crate) fn normalize_response_format(value: &serde_json::Value) -> Result<serde_json::Value> {
+    if value["type"] == "json_schema" {
+        let schema = value["json_schema"]
+            .as_object()
+            .ok_or_else(|| CoreError::invalid("invalid Chat json_schema"))?;
+        crate::protocol::validate_named_schema(schema)?;
+    }
     let typed: sdk::ResponseFormat = serde_json::from_value(value.clone())
         .map_err(|_| CoreError::invalid("invalid SDK Chat response format"))?;
     Ok(serde_json::to_value(typed)?)

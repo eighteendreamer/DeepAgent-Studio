@@ -5062,31 +5062,21 @@ mod tests {
             prompt.contains(&year.to_string()),
             "prompt missing current year"
         );
-        assert!(prompt.contains("Today's date:"));
-        assert!(prompt.contains("myproject"));
-        // Core agentic guidance is present.
-        assert!(prompt.contains("web_search"));
-        assert!(prompt.contains("status\":\"error\""));
-        assert!(prompt.contains("Match the user's language"));
-        assert!(
-            prompt.contains("when the user has configured a preferred language")
-                || prompt.contains("detect from the user's first substantial message")
-        );
-        // Frontend renderer contract: model output must stay parseable by the
-        // Markdown/LaTeX/ECharts renderer without backend rewriting.
-        assert!(prompt.contains("language `echarts`"));
-        assert!(prompt.contains("pure, valid JSON object"));
-        assert!(prompt.contains("$...$"));
-        assert!(prompt.contains("$$...$$"));
-        assert!(prompt.contains("\\ce{...}"));
-        assert!(prompt.contains("do not escape backticks"));
-        // The dynamic boundary separates the cacheable prefix from the volatile
-        // env block; the date must come AFTER it and the base before it.
-        let boundary = prompt
-            .find(SYSTEM_PROMPT_DYNAMIC_BOUNDARY)
+        // Check the shared guidance on the same side of the cache boundary
+        // as the model sees it. Available tools depend on the run.
+        let (prefix, environment) = prompt
+            .split_once(SYSTEM_PROMPT_DYNAMIC_BOUNDARY)
             .expect("boundary present");
-        assert!(prompt.find("Today's date:").unwrap() > boundary);
-        assert!(prompt.find("# Doing tasks").unwrap() < boundary);
+        assert!(environment.contains("Today's date:"));
+        assert!(environment.contains("myproject"));
+        assert!(!prefix.contains("Today's date:"));
+        assert!(prefix.contains("# Doing tasks"));
+        assert!(prefix.contains("affected callers"));
+        assert!(prefix.contains("Test the likely cause"));
+        assert!(prefix.contains("Read tool errors and partial results"));
+        assert!(prefix.contains("match the user's language"));
+        assert!(prefix.contains("language `echarts` with valid JSON"));
+        assert!(!prefix.contains("<calibration"));
     }
 
     #[test]

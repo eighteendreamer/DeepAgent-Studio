@@ -79,7 +79,6 @@ impl ChatCompletionsCodec {
         request.stream = true;
         client.apply_chat_defaults(&mut request)?;
         request.validate()?;
-        client.validate_output_tokens(request.max_tokens)?;
         client.validate_chat_image_contract(&request)?;
         crate::image_input::validate_chat_payloads(request.clone(), cancel.clone()).await?;
         let typed = client.project_chat_request(&request)?;

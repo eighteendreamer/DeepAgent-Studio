@@ -29,9 +29,7 @@ pub(crate) fn project(
     effort: Option<&str>,
     cache_session: Option<deepagent_core::id::SessionId>,
 ) -> Result<sdk::CreateResponse> {
-    request.validate_wire_parameters()?;
-    request.validate_image_roles(crate::WireMode::Responses)?;
-    request.validate_message_roles()?;
+    super::validate_responses_wire(request)?;
     let policy = request.tool_protocol;
     let top = planned_tools(&request.top_level_tools(), policy, false)?;
     let input = input_items(

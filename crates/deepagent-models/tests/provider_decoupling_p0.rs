@@ -1,5 +1,4 @@
-//! Characterization at be5e6961. Tests named `observed_` document existing
-//! coupling. Replace those expectations with route-specific ones during migration.
+//! P0 characterization and P1 regression cases. `observed_` marks remaining coupling.
 use deepagent_core::message::{Message, MessageAttachment};
 use deepagent_models::{
     MockTransport, ModelClient, ModelConfig, ResponseDefaults, ResponseRequest, ToolSchema,
@@ -104,7 +103,7 @@ async fn declared_limit_and_plain_tools_survive_each_sdk() {
 }
 
 #[tokio::test]
-async fn observed_uncatalogued_output_limit_depends_on_dispatch_path() {
+async fn uncatalogued_output_limit_matches_preparation_on_every_wire() {
     for mode in wire::MODES {
         let (server, client) = local(mode, false).await;
         let cap = client.capability(UNKNOWN);
@@ -124,17 +123,12 @@ async fn observed_uncatalogued_output_limit_depends_on_dispatch_path() {
         let sent = server.requests();
         assert_eq!(sent.len(), 1);
         let body: Value = serde_json::from_slice(&sent[0].body).unwrap();
-        let expected = if mode == WireMode::ChatCompletions {
-            65536
-        } else {
-            32000
-        };
-        assert_eq!(body[output_key(mode)], expected, "{mode:?}");
+        assert_eq!(body[output_key(mode)], 32000, "{mode:?}");
     }
 }
 
 #[tokio::test]
-async fn observed_user_validation_differs_between_estimate_and_dispatch() {
+async fn user_identity_is_projected_by_destination_without_deepseek_restrictions() {
     for mode in wire::MODES {
         let (server, client) = local(mode, false).await;
         let mut req = request().with_max_output_tokens(1024);
@@ -143,42 +137,160 @@ async fn observed_user_validation_differs_between_estimate_and_dispatch() {
             client.response_prompt_byte_estimate(&req).is_ok(),
             "{mode:?}"
         );
-        let result = client.stream_response(req).await;
-        if mode == WireMode::ChatCompletions {
-            result.unwrap();
-            let sent = server.requests();
-            assert_eq!(sent.len(), 1);
-            let body: Value = serde_json::from_slice(&sent[0].body).unwrap();
-            assert_eq!(body["user"], "fixture.user");
-        } else {
-            let error = result.unwrap_err().to_string();
-            assert!(error.contains("Responses user"), "{mode:?}: {error}");
-            assert!(!error.contains("fixture.user"));
-            assert!(server.requests().is_empty());
+        client.stream_response(req).await.unwrap();
+        let sent = server.requests();
+        assert_eq!(sent.len(), 1);
+        let body: Value = serde_json::from_slice(&sent[0].body).unwrap();
+        let identity = match mode {
+            WireMode::Messages => &body["metadata"]["user_id"],
+            _ => &body["user"],
+        };
+        assert_eq!(identity, "fixture.user", "{mode:?}");
+    }
+}
+
+#[tokio::test]
+async fn messages_schema_without_responses_name_reaches_sdk() {
+    let req = request().with_max_output_tokens(1024).with_text(json!({
+        "format":{"type":"json_schema","schema":{"type":"object","properties":{}}}
+    }));
+    for mode in [WireMode::Responses, WireMode::ChatCompletions] {
+        let (server, client) = local(mode, false).await;
+        assert!(client.response_prompt_byte_estimate(&req).is_err());
+        assert!(client.stream_response(req.clone()).await.is_err());
+        assert!(server.requests().is_empty());
+    }
+    let (server, client) = local(WireMode::Messages, false).await;
+    assert!(client.response_prompt_byte_estimate(&req).is_ok());
+    client.stream_response(req).await.unwrap();
+    let sent = server.requests();
+    assert_eq!(sent.len(), 1);
+    let body: Value = serde_json::from_slice(&sent[0].body).unwrap();
+    assert_eq!(body["output_config"]["format"]["schema"]["type"], "object");
+    assert!(body.get("text").is_none());
+}
+
+#[test]
+fn deepseek_responses_checks_are_scoped_by_endpoint_and_wire() {
+    for url in ["https://api.deepseek.com", "https://api.deepseek.com/v1/"] {
+        for mode in wire::MODES {
+            let mut cfg = config(mode, url);
+            cfg.defaults.user = Some("fixture.user".into());
+            let req = request().with_max_output_tokens(128);
+            let estimate = client(cfg).response_prompt_byte_estimate(&req);
+            assert_eq!(estimate.is_err(), mode == WireMode::Responses, "{mode:?}");
+        }
+    }
+    for url in [
+        "https://api.deepseek.com.example/v1",
+        "https://gateway.invalid/v1",
+    ] {
+        let mut req = ResponseRequest::new("deepseek-flash", vec![Message::user("fixture")]);
+        req.user = Some("fixture.user".into());
+        req.validate().unwrap();
+        let c = client(config(WireMode::Responses, url));
+        assert!(c.response_prompt_byte_estimate(&req).is_ok());
+    }
+}
+
+#[tokio::test]
+async fn unsupported_parameters_and_missing_named_tools_never_reach_http() {
+    for mode in wire::MODES {
+        let (server, client) = local(mode, false).await;
+        let req = request().with_max_output_tokens(128);
+        for invalid in [
+            req.clone().with_top_p(f32::NAN),
+            req.clone().with_top_logprobs(21),
+            req.clone()
+                .with_tool_choice(json!({"type":"function","name":"absent"})),
+            req.clone().with_max_output_tokens(0),
+            req.clone()
+                .with_text(json!({"format":{"type":"json_schema","name":"x","schema":[]}})),
+        ] {
+            assert!(
+                client.response_prompt_byte_estimate(&invalid).is_err(),
+                "{mode:?}"
+            );
+            assert!(client
+                .stream_response_cancelled(
+                    invalid,
+                    Arc::new(std::sync::atomic::AtomicBool::new(false))
+                )
+                .await
+                .is_err());
+        }
+        assert!(server.requests().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn sampling_bounds_follow_the_destination_protocol() {
+    for mode in wire::MODES {
+        let (server, client) = local(mode, false).await;
+        let req = request().with_max_output_tokens(128);
+        for candidate in [
+            req.clone().with_temperature(1.5),
+            req.clone().with_top_logprobs(20),
+        ] {
+            let estimate = client.response_prompt_byte_estimate(&candidate);
+            let result = client.stream_response(candidate).await;
+            if mode == WireMode::Messages {
+                assert!(estimate.is_err() && result.is_err());
+                assert!(server.requests().is_empty());
+            } else {
+                result.unwrap();
+                let sent = server.requests();
+                assert_eq!(estimate.unwrap(), sent.last().unwrap().body.len());
+            }
         }
     }
 }
 
 #[tokio::test]
-async fn observed_messages_reaches_responses_validation_before_its_own_codec() {
-    let (server, client) = local(WireMode::Messages, false).await;
-    let req = request().with_max_output_tokens(1024).with_text(json!({
-        "format":{"type":"json_schema","schema":{"type":"object","properties":{}}}
-    }));
-    assert!(client.response_prompt_byte_estimate(&req).is_ok());
-    let error = client.stream_response(req).await.unwrap_err().to_string();
-    assert!(
-        error.contains("Responses text.format json_schema"),
-        "{error}"
-    );
-    assert!(server.requests().is_empty());
+async fn verbosity_only_reaches_compatible_responses_routes() {
+    for mode in wire::MODES {
+        let (server, gateway) = local(mode, false).await;
+        let req = request()
+            .with_max_output_tokens(256)
+            .with_text(json!({"format":{"type":"text"},"verbosity":"low"}));
+        let estimate = gateway.response_prompt_byte_estimate(&req);
+        let result = gateway.stream_response(req.clone()).await;
+        let sent = server.requests();
+        if mode == WireMode::Responses {
+            result.unwrap();
+            assert_eq!(sent.len(), 1);
+            assert_eq!(estimate.unwrap(), sent[0].body.len());
+            let body: Value = serde_json::from_slice(&sent[0].body).unwrap();
+            assert_eq!(body["text"]["verbosity"], "low");
+            let official = client(ModelConfig::deepseek("fixture"));
+            assert!(official.response_prompt_byte_estimate(&req).is_err());
+        } else {
+            assert!(estimate.is_err() && result.is_err());
+            assert!(sent.is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn responses_can_use_verbosity_without_overriding_the_default_format() {
+    let (server, client) = local(WireMode::Responses, false).await;
+    let req = request().with_text(json!({"verbosity":"low"}));
+    let estimate = client.response_prompt_byte_estimate(&req).unwrap();
+    client.stream_response(req).await.unwrap();
+    let sent = server.requests();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(estimate, sent[0].body.len());
+    let body: Value = serde_json::from_slice(&sent[0].body).unwrap();
+    assert_eq!(body["text"]["verbosity"], "low");
+    assert_eq!(body["text"]["format"]["type"], "text");
 }
 
 #[test]
-fn observed_image_count_and_reserve_are_shared_by_all_routes() {
+fn image_count_is_scoped_to_the_configured_provider_and_wire() {
     for mode in wire::MODES {
-        let client = client(config(mode, "https://gateway.invalid"));
-        assert_eq!(client.image_token_reserve(UNKNOWN), 1024);
+        let gateway = client(config(mode, "https://gateway.invalid"));
+        let official = client(ModelConfig::deepseek("fixture").with_wire_mode(mode));
+        assert_eq!(gateway.image_token_reserve(UNKNOWN), 1024);
         for n in [600, 601] {
             let images = (0..n)
                 .map(|i| MessageAttachment {
@@ -193,8 +305,9 @@ fn observed_image_count_and_reserve_are_shared_by_all_routes() {
                 UNKNOWN,
                 vec![Message::user("fixture").with_attachments(images)],
             );
-            let result = client.validate_response_image_contract(&req);
-            if n == 600 {
+            gateway.validate_response_image_contract(&req).unwrap();
+            let result = official.validate_response_image_contract(&req);
+            if n == 600 || mode == WireMode::Messages {
                 result.unwrap();
             } else {
                 let error = result.unwrap_err().to_string();

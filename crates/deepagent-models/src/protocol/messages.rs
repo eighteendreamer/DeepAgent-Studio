@@ -31,10 +31,7 @@ impl WireCodec for MessagesCodec {
         cancel: Option<Arc<AtomicBool>>,
     ) -> Result<Response> {
         request.stream = true;
-        client.prepare_response_sampling(&mut request)?;
-        request.validate()?;
-        client.validate_output_tokens(request.max_output_tokens)?;
-        client.validate_response_image_contract(&request)?;
+        self.prepare(client, &mut request)?;
         crate::image_input::validate_response_payloads(request.clone(), cancel.clone()).await?;
         let typed = self.project(client, request)?;
         let mut stream = client
@@ -75,6 +72,15 @@ impl WireCodec for MessagesCodec {
         "messages"
     }
 
+    fn validate_tool_images(&self, request: &ResponseRequest) -> Result<()> {
+        if !request.image_file_ids.is_empty() {
+            return Err(CoreError::invalid(
+                "Responses file IDs are unsupported by Messages",
+            ));
+        }
+        Ok(())
+    }
+
     fn project_tools(
         &self,
         _client: &ModelClient,
@@ -106,7 +112,8 @@ impl WireCodec for MessagesCodec {
         ))
     }
 
-    fn encode_body(&self, client: &ModelClient, request: ResponseRequest) -> Result<String> {
+    fn encode_body(&self, client: &ModelClient, mut request: ResponseRequest) -> Result<String> {
+        self.prepare(client, &mut request)?;
         match self.project(client, request)? {
             SdkRequest::Messages(body) => crate::client::request_body::encode(&body),
             SdkRequest::MessagesWithReferences(body) => crate::client::request_body::encode(&body),
@@ -116,14 +123,36 @@ impl WireCodec for MessagesCodec {
 }
 
 impl MessagesCodec {
+    fn prepare(&self, client: &ModelClient, request: &mut ResponseRequest) -> Result<()> {
+        client.prepare_response_sampling(request)?;
+        client.validate_response_image_contract(request)?;
+        request.validate_history()?;
+        client.prepare_tools(request);
+        request.validate_input_presence()?;
+        request.validate_tool_image_resolution()?;
+        client.validate_output_tokens(request.max_output_tokens)?;
+        crate::tool_choice::validate_host_tool_choice(
+            request.tool_choice.as_ref(),
+            &request.tools,
+        )?;
+        validate_sampling(request.temperature, request.top_p, 1.0)?;
+        if let Some(text) = &request.text {
+            let format = text_format(text)?;
+            if format.get("type").and_then(Value::as_str) != Some("json_schema") {
+                return Err(CoreError::invalid(
+                    "Messages output format requires json_schema",
+                ));
+            }
+            validate_json_schema(format)?;
+        }
+        Ok(())
+    }
+
     fn project(&self, client: &ModelClient, request: ResponseRequest) -> Result<SdkRequest> {
-        let mut request = client.prepare_response_request(request);
         if request.tool_protocol.has_budget() {
             client.project_prepared_tools(&request, &request.tools)?;
         }
         let auto_thinking = request.reasoning_effort.is_none();
-        request.reasoning_effort =
-            client.effective_reasoning_effort(&request.model, request.reasoning_effort)?;
         let max_tokens = request.max_output_tokens.ok_or_else(|| {
             deepagent_core::error::CoreError::invalid(
                 "Messages requests require a positive max_output_tokens value",

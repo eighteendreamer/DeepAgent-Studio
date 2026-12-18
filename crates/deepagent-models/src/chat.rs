@@ -1,4 +1,4 @@
-//! Provider-facing DeepSeek Responses request/response types.
+//! Shared request history with a Responses-compatible serialization entry.
 //!
 //! The internal `Message` projection remains provider-neutral for the runtime
 //! and UI, while request serialization emits Responses input items.
@@ -10,22 +10,7 @@ use deepagent_core::message::Message;
 use deepagent_core::response_item::{ResponseInputItem, ResponseOutputItem};
 use deepagent_tools::{validate_tool_name, validate_tool_schema};
 
-/// Validate DeepSeek Responses' optional end-user identifier.
-///
-/// The provider accepts 1-512 ASCII letters, digits, hyphens, or underscores.
-/// The error deliberately omits the value so identifiers cannot leak to logs.
-pub fn validate_responses_user_identifier(value: &str) -> Result<()> {
-    let valid = (1..=512).contains(&value.len())
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
-    if !valid {
-        return Err(CoreError::invalid(
-            "Responses user must be 1-512 ASCII letters, digits, hyphens, or underscores",
-        ));
-    }
-    Ok(())
-}
+pub use crate::provider_validation::validate_responses_user_identifier;
 
 /// Neutral reasoning effort. `none` retains the existing stored off spelling.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,27 +126,6 @@ pub(crate) fn validate_function_tool_schemas(tools: &[ToolSchema]) -> Result<()>
     Ok(())
 }
 
-/// DeepSeek's custom subset is explicit and shares the function namespace.
-/// Keep direct serialization and client dispatch on the same final gate.
-fn validate_response_tool_schemas(tools: &[ToolSchema]) -> Result<()> {
-    validate_function_tool_schemas(tools)?;
-    let mut names = std::collections::BTreeSet::new();
-    for (index, tool) in tools.iter().enumerate() {
-        if tool.kind == "custom" && tool.function.name != "apply_patch" {
-            return Err(CoreError::invalid(format!(
-                "tools[{index}]: unsupported custom tool name"
-            )));
-        }
-        if matches!(tool.kind.as_str(), "function" | "custom") && !names.insert(&tool.function.name)
-        {
-            return Err(CoreError::invalid(format!(
-                "tools[{index}]: duplicate tool name"
-            )));
-        }
-    }
-    Ok(())
-}
-
 /// A function definition advertised to the model.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FunctionSchema {
@@ -173,7 +137,7 @@ pub struct FunctionSchema {
     pub parameters: serde_json::Value,
 }
 
-/// A DeepSeek Responses API request.
+/// A model request using the shared history representation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResponseRequest {
     /// Target model id (e.g. `"deepseek-v4-flash"` / `"deepseek-v4-pro"`).
@@ -239,14 +203,6 @@ impl ResponseRequest {
         cache_session: Option<deepagent_core::id::SessionId>,
     ) -> Result<S::Ok, S::Error> {
         crate::protocol::serialize_response_request(self, serializer, effort, cache_session)
-    }
-
-    pub(crate) fn validate_wire_parameters(&self) -> Result<()> {
-        self.validate_responses_parameters()?;
-        self.validate_message_roles()?;
-        validate_response_tool_schemas(&self.tools)?;
-        self.validate_tool_choice()?;
-        self.validate_tool_image_resolution()
     }
 }
 
@@ -435,27 +391,16 @@ impl ResponseRequest {
         self
     }
 
-    /// Validate provider-bound fields after defaults have been applied.
+    /// Standalone Responses validation. The client adds deployment rules.
     pub fn validate(&self) -> Result<()> {
-        self.validate_input_presence()?;
-        self.validate_responses_parameters()?;
-        self.validate_image_roles(crate::client::WireMode::Responses)?;
-        self.validate_message_roles()?;
-        if let Some(user) = &self.user {
-            validate_responses_user_identifier(user)?;
-        }
-        validate_response_tool_schemas(&self.tools)?;
-        self.validate_tool_choice()?;
-        crate::responses::validate_tool_call_history(&self.input)?;
-        self.validate_tool_image_resolution()?;
-        Ok(())
+        self.validate_history()?;
+        crate::protocol::validate_responses_wire(self)
     }
 
-    fn validate_tool_choice(&self) -> Result<()> {
-        crate::tool_choice::validate_final_responses_tool_choice(
-            self.tool_choice.as_ref(),
-            &self.tools,
-        )
+    pub(crate) fn validate_history(&self) -> Result<()> {
+        self.validate_input_presence()?;
+        self.validate_message_roles()?;
+        crate::responses::validate_tool_call_history(&self.input)
     }
 
     pub fn clear_image_file_ids(&mut self) {
@@ -474,98 +419,6 @@ impl ResponseRequest {
                         "Responses message role must be user, assistant, system, or developer",
                     ));
                 }
-            }
-        }
-        Ok(())
-    }
-
-    /// Validate the final Responses-only request shape after defaults have
-    /// been merged. Chat Completions has a separate serializer and policy.
-    fn validate_responses_parameters(&self) -> Result<()> {
-        if let Some(value) = self.temperature {
-            if !value.is_finite() || !(0.0..=2.0).contains(&value) {
-                return Err(CoreError::invalid(
-                    "Responses temperature must be a number between 0 and 2",
-                ));
-            }
-        }
-        if let Some(value) = self.top_p {
-            if !value.is_finite() || !(0.0..=1.0).contains(&value) {
-                return Err(CoreError::invalid(
-                    "Responses top_p must be a number between 0 and 1",
-                ));
-            }
-        }
-        if self.top_logprobs.is_some_and(|value| value > 20) {
-            return Err(CoreError::invalid(
-                "Responses top_logprobs must be an integer between 0 and 20",
-            ));
-        }
-        let Some(text) = &self.text else {
-            return Ok(());
-        };
-        let Some(text) = text.as_object() else {
-            return Err(CoreError::invalid("Responses text must be an object"));
-        };
-        if text.keys().any(|key| key != "format") {
-            return Err(CoreError::invalid(
-                "DeepSeek Responses text only supports `format`",
-            ));
-        }
-        let Some(format) = text.get("format").and_then(serde_json::Value::as_object) else {
-            return Err(CoreError::invalid(
-                "Responses text.format must be an object",
-            ));
-        };
-        let Some(format_type) = format.get("type").and_then(serde_json::Value::as_str) else {
-            return Err(CoreError::invalid("Responses text.format.type is required"));
-        };
-        match format_type {
-            "text" | "json_object" => {
-                if format.keys().any(|key| key != "type") {
-                    return Err(CoreError::invalid(format!(
-                        "Responses text.format `{format_type}` has unknown fields"
-                    )));
-                }
-            }
-            "json_schema" => {
-                if format.keys().any(|key| {
-                    !matches!(
-                        key.as_str(),
-                        "type" | "name" | "description" | "schema" | "strict"
-                    )
-                }) {
-                    return Err(CoreError::invalid(
-                        "Responses text.format json_schema has unknown fields",
-                    ));
-                }
-                if format
-                    .get("name")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::is_empty)
-                    .unwrap_or(true)
-                    || format
-                        .get("schema")
-                        .map(|value| !value.is_object())
-                        .unwrap_or(true)
-                {
-                    return Err(CoreError::invalid(
-                        "Responses text.format json_schema requires a non-empty name and object schema",
-                    ));
-                }
-                if format
-                    .get("strict")
-                    .is_some_and(|value| !value.is_boolean())
-                {
-                    return Err(CoreError::invalid(
-                        "Responses text.format.strict must be boolean",
-                    ));
-                }
-            }
-            _ => {
-                return Err(CoreError::invalid(
-                    "Responses text.format.type must be text, json_object, or json_schema",
-                ));
             }
         }
         Ok(())
@@ -590,7 +443,7 @@ impl ResponseRequest {
         Ok(())
     }
 
-    fn validate_tool_image_resolution(&self) -> Result<()> {
+    pub(crate) fn validate_tool_image_resolution(&self) -> Result<()> {
         let image_ids: std::collections::BTreeSet<_> = self
             .input
             .iter()

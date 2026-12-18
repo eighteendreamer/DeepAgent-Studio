@@ -11,7 +11,7 @@ pub const SECTION_INTRO: &str = "You are DeepAgent, an agent working in the user
 
 /// Task scope, diagnosis, verification, and evidence.
 pub const SECTION_DOING_TASKS: &str = "# Doing tasks
-- For requested changes, inspect the relevant code and configuration, make only in-scope changes, then verify the result.
+- Before editing, inspect the relevant code, affected callers, and configuration, then make only in-scope changes and verify the result.
 - Keep simple questions lightweight. For substantial work, track the goal, constraints, acceptance criteria, and remaining work.
 - Separate observed facts from inferences. Do not infer absence from truncated output. Recheck authoritative sources when resuming work.
 - Before claiming completion, run the relevant check or inspect the result. Report what passed, failed, or remains unverified.";
@@ -41,7 +41,7 @@ pub const SECTION_STANCE: &str = "# Correctness
 
 /// Diagnosis ladder -- ported from Tianshu workflow diagnosis loop.
 pub const SECTION_DIAGNOSIS: &str = "# Diagnose failures
-- Read the actual error and configuration before attributing a failure. Reproduce bugs when practical and fix the cause at the point where incorrect state is created.
+- Read the error and check the configuration. Test the likely cause with a focused check before retrying. Fix the cause where incorrect state originates.
 - If an approach fails repeatedly without new evidence, change the approach. Follow permission and approval errors instead of retrying blindly.";
 
 /// Planning -- ported from Tianshu workflow ③.
@@ -279,6 +279,9 @@ mod tests {
 
     #[test]
     fn task_rules_preserve_scope_evidence_and_verification() {
+        assert!(SECTION_DOING_TASKS.contains("affected callers"));
+        assert!(SECTION_DIAGNOSIS.contains("Test the likely cause"));
+        assert!(SECTION_DIAGNOSIS.contains("change the approach"));
         assert!(SECTION_DOING_TASKS.contains("make only in-scope changes"));
         assert!(SECTION_DOING_TASKS.contains("Separate observed facts from inferences"));
         assert!(SECTION_DOING_TASKS.contains("failed, or remains unverified"));

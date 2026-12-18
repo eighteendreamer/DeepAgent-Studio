@@ -4,7 +4,7 @@
 //! its complete codec: preparation, encoding, sending and semantic decoding.
 //! `ModelClient` owns shared transport and delegates protocol behavior here.
 
-use deepagent_core::error::Result;
+use deepagent_core::error::{CoreError, Result};
 
 use std::sync::{atomic::AtomicBool, Arc};
 
@@ -12,6 +12,77 @@ use crate::chat::{ReasoningEffort, Response, ResponseRequest};
 use crate::client::{response_to_chat_completion, ModelClient, WireMode};
 use crate::stream::DeltaObserver;
 use crate::ToolSchema;
+
+pub(crate) fn validate_sampling(
+    temperature: Option<f32>,
+    top_p: Option<f32>,
+    max_temperature: f32,
+) -> Result<()> {
+    if temperature.is_some_and(|t| !(0.0..=max_temperature).contains(&t)) {
+        return Err(CoreError::invalid("temperature outside supported range"));
+    }
+    if top_p.is_some_and(|p| !(0.0..=1.0).contains(&p)) {
+        return Err(CoreError::invalid("top_p must be between 0 and 1"));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_top_logprobs(value: Option<u8>) -> Result<()> {
+    if value.is_some_and(|v| v > 20) {
+        return Err(CoreError::invalid("top_logprobs must be between 0 and 20"));
+    }
+    Ok(())
+}
+
+type FormatObject = serde_json::Map<String, serde_json::Value>;
+
+/// Read the common format-only envelope without silently dropping other keys.
+pub(crate) fn text_format(text: &serde_json::Value) -> Result<&FormatObject> {
+    text.as_object()
+        .filter(|object| object.len() == 1)
+        .and_then(|object| object.get("format"))
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| CoreError::invalid("expected only a text.format object"))
+}
+
+/// Chat and Responses share the named structured output format.
+pub(crate) fn validate_named_format(format: &FormatObject) -> Result<()> {
+    match format.get("type").and_then(serde_json::Value::as_str) {
+        Some("text" | "json_object") if format.len() == 1 => Ok(()),
+        Some("json_schema") => validate_named_schema(format),
+        _ => Err(CoreError::invalid(
+            "unsupported text.format for this protocol",
+        )),
+    }
+}
+
+pub(crate) fn validate_named_schema(format: &FormatObject) -> Result<()> {
+    if !format.contains_key("name") {
+        return Err(CoreError::invalid("json_schema requires a name"));
+    }
+    validate_json_schema(format)
+}
+
+fn validate_json_schema(format: &FormatObject) -> Result<()> {
+    if format
+        .get("name")
+        .is_some_and(|v| v.as_str().is_none_or(|s| s.trim().is_empty()))
+        || !format
+            .get("schema")
+            .is_some_and(serde_json::Value::is_object)
+        || format.get("strict").is_some_and(|v| !v.is_boolean())
+        || format.get("description").is_some_and(|v| !v.is_string())
+        || format.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "type" | "name" | "schema" | "description" | "strict"
+            )
+        })
+    {
+        return Err(CoreError::invalid("invalid structured output schema"));
+    }
+    Ok(())
+}
 
 /// Protocol-specific behaviour behind one `WireMode`.
 #[async_trait::async_trait]
@@ -107,6 +178,7 @@ pub(crate) use responses::request::response_input_items_to_wire;
 #[cfg(test)]
 pub(crate) use responses::request::response_tools_to_wire;
 pub(crate) use responses::request::{check_search_budget, serialize as serialize_response_request};
+pub(crate) use responses::validate_responses_wire;
 use responses::ResponsesCodec;
 
 static RESPONSES: ResponsesCodec = ResponsesCodec;
