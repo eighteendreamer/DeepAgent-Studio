@@ -1774,7 +1774,7 @@ pub(crate) async fn build_run_context(request: RunContextRequest<'_>) -> Result<
         request.context_compacted,
         &HeuristicTokenizer::new(),
     );
-    if let Some((prompt, hit, miss)) =
+    if let Some((prompt, hit, miss, raw)) =
         request
             .prior_events
             .iter()
@@ -1784,18 +1784,20 @@ pub(crate) async fn build_run_context(request: RunContextRequest<'_>) -> Result<
                     prompt_tokens,
                     prompt_cache_hit_tokens,
                     prompt_cache_miss_tokens,
+                    raw_responses_usage,
                     ..
                 } => Some((
                     *prompt_tokens,
                     *prompt_cache_hit_tokens,
                     *prompt_cache_miss_tokens,
+                    raw_responses_usage.as_ref(),
                 )),
                 _ => None,
             })
     {
         // The old request has no verifiable native/header anchor after resume.
         // Keep its measured metadata, and remeasure the current Surface in full.
-        context_usage.record_provider_usage(prompt, hit, miss);
+        context_usage.record_reported_usage(prompt, hit, miss, raw);
     }
     observe_phase("context_usage");
 

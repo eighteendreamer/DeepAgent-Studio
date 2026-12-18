@@ -19,6 +19,7 @@
 | 本地变化 | P0 缺口 | 测试/删除条件 |
 | --- | --- | --- |
 | A Models::ModelInfo 增加可选容量、输入模态和 effort 元数据 | P5 真实 HTTP 红测证明锁定 SDK 丢弃系统已有目录字段，且 Models::list 无 BYOT 入口；只补 SDK 类型，不在宿主二次解析响应 | management_sdk_http 原生目录字段与数据映射回归；上游覆盖相同可选字段后删除本地扩展 |
+| A ModelInfo 增加可选 deepagent_metering.remote_input_count 声明 | P3.5 本地扩展。management_sdk_http 的 p35_discovery 用例复现锁定 SDK 丢失声明，列表没有自定义解码入口。仅映射布尔值，计数仍由原有 messages.count_tokens 发送 | 上游支持同等列表扩展后删除，复跑声明缺失、刷新撤回、计数和协议隔离测试 |
 | O Chat E1 有限类型：delta/assistant 的 `reasoning_content`、可选 `ChatThinking`、usage 的 cache hit/miss、两个中断 finish reason | E1：P0探针证明历史及缓存被SDK丢弃；原有H144测试和官方Chat文档规定 aborted/insufficient_system_resource。P3已核对官方文档及固定SDK类型：原SDK无这些类型。保持在同一SDK类型中，避免BYOT复制整套消息/usage定义 | `chat_sdk_http`、历史续接、缓存计费、中断不提交工具；字段只来自显式请求/声明/已有历史，不根据域名或模型启用。user/max_tokens已有标准SDK字段，未补 user_id 或原始JSON overlay。上游提供同义类型并通过相同测试后逐字段删除本地扩展 |
 | O stream unbounded queue 改为 16 项有界 queue，保留 drop 监听 | E2，消费者慢时缺少背压 | P1 取消/空闲关闭测试；原生上游支持后删除。事件与错误均 await send，不吞发送 future |
 | O 解码错误不存储/记录响应原文 | E2，SDK 自己会输出正文 | malformed/secret 回归；上游提供安全诊断后删除 |

@@ -349,7 +349,7 @@
          &'a self,
 --- a/src/resources/models.rs
 +++ b/src/resources/models.rs
-@@ -32,6 +32,24 @@
+@@ -32,6 +32,33 @@
      /// Object type. For Models, this is always `"model"`.
      #[serde(rename = "type")]
      pub type_name: String,
@@ -363,6 +363,15 @@
 +    pub input_modalities: Option<Vec<String>>,
 +    #[serde(default, skip_serializing_if = "Option::is_none")]
 +    pub effort: Option<ModelEffortMetadata>,
++    /// Optional compatible deployment extension. Never inferred from model ID.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub deepagent_metering: Option<ModelMetering>,
++}
++
++#[derive(Debug, Clone, Serialize, Deserialize)]
++pub struct ModelMetering {
++    #[serde(default)]
++    pub remote_input_count: bool,
 +}
 +
 +/// Published reasoning metadata carried by compatible model catalogs.
@@ -374,7 +383,7 @@
  }
  
  impl Default for ModelInfo {
-@@ -41,6 +59,10 @@
+@@ -41,6 +68,11 @@
              created_at: String::new(),
              display_name: String::new(),
              type_name: "model".to_owned(),
@@ -382,6 +391,7 @@
 +            max_output_tokens: None,
 +            input_modalities: None,
 +            effort: None,
++            deepagent_metering: None,
          }
      }
  }

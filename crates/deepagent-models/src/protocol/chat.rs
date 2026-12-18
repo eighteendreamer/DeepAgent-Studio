@@ -5,6 +5,11 @@ pub(crate) struct ChatCompletionsCodec;
 
 #[async_trait::async_trait]
 impl WireCodec for ChatCompletionsCodec {
+    fn metering_contract(&self, mut metering: TokenMetering) -> TokenMetering {
+        metering.remote_input_count = false;
+        metering
+    }
+
     async fn stream(
         &self,
         client: &ModelClient,

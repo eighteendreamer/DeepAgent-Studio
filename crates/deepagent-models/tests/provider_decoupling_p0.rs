@@ -445,3 +445,107 @@ async fn p4_sampling_matches_the_sdk_body_and_preserves_overrides_for_all_protoc
             .is_none());
     }
 }
+
+#[tokio::test]
+async fn p35_input_count_requires_an_explicit_route_and_projects_only_countable_fields() {
+    for mode in wire::MODES {
+        for declared in [false, true] {
+            let server = fixture::Fixture::start(fixture::Reply::json(
+                200,
+                json!({
+                    "object":"response.input_tokens","input_tokens":123
+                }),
+            ))
+            .await;
+            let mut cfg = config(mode, &server.url);
+            let mut cap = cfg.capability(UNKNOWN);
+            cap.metering.remote_input_count = declared;
+            cfg.capabilities.push(cap);
+            let sdk = deepagent_models::sdk::SdkRuntime::new(
+                reqwest_sdk::Client::builder().no_proxy(),
+                Default::default(),
+            )
+            .unwrap();
+            let client = client(cfg).with_sdk_runtime(sdk);
+            let mut req = request()
+                .with_max_output_tokens(512)
+                .with_temperature(0.3)
+                .with_tools(vec![ToolSchema::function(
+                    "lookup",
+                    "synthetic",
+                    json!({"type":"object"}),
+                )]);
+            req.instructions = Some("test system".into());
+            let result = client.remote_input_tokens(&req, None).await.unwrap();
+            if !declared || mode == WireMode::ChatCompletions {
+                assert!(result.is_none());
+                assert!(server.requests().is_empty());
+                continue;
+            }
+            assert_eq!(result, Some(123));
+            let mut media = req.clone();
+            media
+                .image_file_ids
+                .insert("file".into(), "private-canary".into());
+            assert!(client
+                .remote_input_tokens(&media, None)
+                .await
+                .unwrap()
+                .is_none());
+            let flag = Arc::new(std::sync::atomic::AtomicBool::new(true));
+            assert!(client.remote_input_tokens(&req, Some(flag)).await.is_err());
+            let sent = server.requests();
+            assert_eq!(sent.len(), 1);
+            let (endpoint, input) = if mode == WireMode::Messages {
+                ("/v1/messages/count_tokens", "messages")
+            } else {
+                ("/responses/input_tokens", "input")
+            };
+            assert!(sent[0].line.starts_with(&format!("POST {endpoint} ")));
+            let body: Value = serde_json::from_slice(&sent[0].body).unwrap();
+            assert_eq!(body["model"], UNKNOWN);
+            assert!(body[input].to_string().contains("synthetic"));
+            assert!(body.to_string().contains("test system"));
+            assert_eq!(body["tools"][0]["name"], "lookup");
+            for key in [
+                "max_tokens",
+                "max_output_tokens",
+                "temperature",
+                "stream",
+                "deepagent_metering",
+            ] {
+                assert!(body.get(key).is_none());
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn p35_stalled_input_counter_has_a_separate_short_deadline() {
+    use std::time::Duration;
+    let mut reply = fixture::Reply::json(
+        200,
+        json!({"object":"response.input_tokens","input_tokens":123}),
+    );
+    reply.header_delay = Duration::from_secs(6);
+    let server = fixture::Fixture::start(reply).await;
+    let mut cfg = config(WireMode::Responses, &server.url);
+    let mut cap = cfg.capability(UNKNOWN);
+    cap.metering.remote_input_count = true;
+    cfg.capabilities.push(cap);
+    let sdk = deepagent_models::sdk::SdkRuntime::new(
+        reqwest_sdk::Client::builder().no_proxy(),
+        Default::default(),
+    )
+    .unwrap();
+    let client = client(cfg).with_sdk_runtime(sdk);
+    let error = tokio::time::timeout(
+        Duration::from_secs(4),
+        client.remote_input_tokens(&request(), None),
+    )
+    .await
+    .expect("preflight must not wait for the inference deadline")
+    .unwrap_err();
+    assert!(error.to_string().contains("input count timed out"));
+    assert_eq!(server.requests().len(), 1);
+}

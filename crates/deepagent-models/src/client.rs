@@ -465,16 +465,13 @@ impl ModelClient {
             .find(|cap| cap.model_id == model)
             .map(|cap| cap.metering)
             .unwrap_or_default();
-        metering.template = match self.config.wire_mode {
-            WireMode::Messages => None,
-            WireMode::Responses | WireMode::ChatCompletions => metering.template.or_else(|| {
-                self.config
-                    .metering_preset
-                    .as_ref()?
-                    .template(&self.config.base_url, model)
-            }),
-        };
-        metering
+        metering.template = metering.template.or_else(|| {
+            self.config
+                .metering_preset
+                .as_ref()?
+                .template(&self.config.base_url, model)
+        });
+        crate::protocol::codec_for(self.config.wire_mode).metering_contract(metering)
     }
 
     pub fn measure_prompt(&self, request: &ResponseRequest) -> Result<Option<PromptMeasurement>> {

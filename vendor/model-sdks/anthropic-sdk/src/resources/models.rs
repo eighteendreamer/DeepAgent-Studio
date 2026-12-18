@@ -42,6 +42,15 @@ pub struct ModelInfo {
     pub input_modalities: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<ModelEffortMetadata>,
+    /// Optional compatible deployment extension. Never inferred from model ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deepagent_metering: Option<ModelMetering>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelMetering {
+    #[serde(default)]
+    pub remote_input_count: bool,
 }
 
 /// Published reasoning metadata carried by compatible model catalogs.
@@ -63,6 +72,7 @@ impl Default for ModelInfo {
             max_output_tokens: None,
             input_modalities: None,
             effort: None,
+            deepagent_metering: None,
         }
     }
 }

@@ -321,3 +321,23 @@ async fn sdk_files_deadline_and_cancellation_drop_the_actual_http_future() {
         fixture.wait_closed().await;
     }
 }
+
+#[tokio::test]
+async fn p35_discovery_keeps_declared_counter_for_each_count_protocol() {
+    for mode in [WireMode::Messages, WireMode::Responses] {
+        let fixture = wire::Fixture::start(wire::Reply::json(200,json!({
+            "data":[{"id":"opaque","type":"model","display_name":"Example",
+            "created_at":"2026-01-01T00:00:00Z","deepagent_metering":{"remote_input_count":true}}],
+            "has_more":false
+        }))).await;
+        let models = sdk_runtime()
+            .list_models(&config(&fixture.url, mode))
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(&models[0].deepagent_metering).unwrap()["remote_input_count"],
+            true,
+            "{mode:?}"
+        );
+    }
+}

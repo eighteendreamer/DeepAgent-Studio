@@ -32,6 +32,12 @@ impl RequestContextBudget {
         Self::new(capability.working_window(), output)
     }
 
+    /// Local policy: check the final tenth of the input allowance and
+    /// estimates that would otherwise force compaction or rejection.
+    pub fn near_input_limit(self, projected: usize) -> bool {
+        self.input_tokens > 0 && projected >= self.input_tokens - self.input_tokens / 10
+    }
+
     pub fn new(window: usize, output: usize) -> Self {
         let output_tokens = output.min(256_000).min(window / 2);
         Self {

@@ -27,12 +27,13 @@ impl HttpTransport for Recorder {
                     ));
                 }
                 requests.lock().unwrap().push(body);
-                sequence_fixture::numbered(super::responses_fixture::completed(
+                // Already sequenced. The legacy wrapper would fabricate a zero cache count.
+                super::responses_fixture::completed(
                     "h297-response",
                     "deepseek-flash",
                     super::responses_fixture::text("h297-text", "H297 持久化答案"),
                     json!({"input_tokens":60000,"output_tokens":10,"total_tokens":60010}),
-                ))
+                )
             },
             |_| {},
         )
@@ -134,6 +135,12 @@ async fn h297_kernel_cold_reopen_keeps_history_but_not_a_stale_usage_anchor() {
         );
         let last = snapshots.last().unwrap();
         assert_eq!(last.last_request_prompt_tokens, Some(60000));
+        assert!(snapshots.iter().all(|s| s.cache_hit_ratio.is_none()));
+        assert_eq!(last.cache_miss_tokens, 0);
+        assert_eq!(json!(last)["projection_source"], "provider_calibrated");
+        assert!(snapshots
+            .iter()
+            .any(|s| json!(s)["projection_source"] == "local_estimate"));
         assert!(last.occupancy_tokens() >= 60000);
         assert_eq!(
             last.blocks.iter().map(|block| block.tokens).sum::<usize>(),

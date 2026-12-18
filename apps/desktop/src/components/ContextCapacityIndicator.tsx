@@ -39,6 +39,12 @@ const CONTEXT_PARTS: Array<{ kind: ContextBlockKind | "other"; name: string; col
   { kind: "other", name: "其他上下文", color: "#9da3ad" },
 ];
 
+const PROJECTION_LABELS = {
+  local_estimate: "本地估算",
+  provider_calibrated: "按上次用量校准",
+  remote_input_count: "服务端预先计数",
+} as const;
+
 /** Projected next request; legacy snapshots retain their original fallback. */
 export function contextOccupancyTokens(snapshot: ContextUsageSnapshot): number {
   return snapshot.projected_request_tokens ?? snapshot.measured_prompt_tokens ?? snapshot.estimated_prompt_tokens;
@@ -148,9 +154,14 @@ export function ContextCapacityIndicator({
               : formatTokens(usedTokens)}
           </div>
 
+          {snapshot?.projection_source && PROJECTION_LABELS[snapshot.projection_source] && (
+            <div className="mt-1 flex justify-between gap-2 text-[11px] text-text-secondary">
+              <span>计量方式</span><span>{PROJECTION_LABELS[snapshot.projection_source]}</span>
+            </div>
+          )}
           {snapshot?.last_request_prompt_tokens != null && (
             <div className="mt-1 flex justify-between gap-2 text-[11px] text-text-secondary">
-              <span>上一次请求</span><span>{formatTokens(snapshot.last_request_prompt_tokens)}</span>
+              <span>上次实际输入</span><span>{formatTokens(snapshot.last_request_prompt_tokens)}</span>
             </div>
           )}
           {!!snapshot?.compaction_threshold && (
@@ -193,11 +204,11 @@ export function ContextCapacityIndicator({
             </div>
           )}
 
-          {(cacheRatio != null || snapshot?.cache_hit_tokens) && (
+          {(cacheRatio != null || snapshot?.last_request_prompt_tokens != null) && (
             <div className="mt-2 flex items-center justify-between border-t border-border-theme pt-2 text-[11px] text-text-secondary">
               <span>上次缓存命中</span>
               <span className="font-medium text-text-base">
-                {cacheRatio == null ? formatTokens(snapshot?.cache_hit_tokens ?? 0) : `${Math.round(cacheRatio * 100)}%`}
+                {cacheRatio == null ? "未报告" : `${Math.round(cacheRatio * 100)}%`}
               </span>
             </div>
           )}

@@ -351,12 +351,22 @@ impl ContextMeter {
     }
 
     pub fn projected_tokens(&self, fingerprint: u64, surface: SurfaceTokenBreakdown) -> usize {
+        self.projection(fingerprint, surface).0
+    }
+
+    pub fn projection(
+        &self,
+        fingerprint: u64,
+        surface: SurfaceTokenBreakdown,
+    ) -> (usize, crate::pack::ProjectionSource) {
+        use crate::pack::ProjectionSource;
         let current = surface.total();
         match self.anchor {
-            Some((key, local, measured)) if key == fingerprint => {
-                (measured as i128 + current as i128 - local as i128).max(0) as usize
-            }
-            _ => current,
+            Some((key, local, measured)) if key == fingerprint => (
+                (measured as i128 + current as i128 - local as i128).max(0) as usize,
+                ProjectionSource::ProviderCalibrated,
+            ),
+            _ => (current, ProjectionSource::LocalEstimate),
         }
     }
 }

@@ -92,6 +92,10 @@ impl WireCodec for ResponsesCodec {
         policy
     }
 
+    fn metering_contract(&self, metering: TokenMetering) -> TokenMetering {
+        metering
+    }
+
     async fn stream(
         &self,
         client: &ModelClient,
@@ -127,6 +131,31 @@ impl WireCodec for ResponsesCodec {
         accumulator
             .finish()
             .map_err(|error| stream.contextualize(error))
+    }
+
+    async fn count_input(
+        &self,
+        client: &ModelClient,
+        mut request: ResponseRequest,
+    ) -> Result<Option<u32>> {
+        prepare(client, &mut request)?;
+        let effort = client.wire_reasoning_effort(&request.model, request.reasoning_effort)?;
+        let body = request::project(&request, effort.as_deref(), request.cache_session)?;
+        let params = async_openai::types::responses::TokenCountsBody {
+            model: body.model,
+            instructions: body.instructions,
+            input: Some(body.input),
+            reasoning: body.reasoning,
+            text: body.text,
+            tool_choice: body.tool_choice,
+            tools: body.tools,
+            parallel_tool_calls: body.parallel_tool_calls,
+            ..Default::default()
+        };
+        client
+            .shared_sdk_runtime()?
+            .count_response_input(client.config(), params)
+            .await
     }
 
     fn validate_image_role(&self, role: &str) -> Result<()> {

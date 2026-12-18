@@ -248,7 +248,7 @@ test("workflow persisted usage reaches the production mapper and rendered footer
   const { mapConversationPart } = loadUsageComponent("components/chat-timeline/conversationParts.ts");
   const mapper = new Function(
     "mapConversationPart",
-    `const conversationMessageCache = new WeakMap();${compile(found.usageBuckets.getText(ast))};${compile(found.mapper.getText(ast))}; return mapConversationToChatMessages;`,
+    `const conversationMessageCache = new WeakMap();const historyProjection = new WeakMap();${compile(found.usageBuckets.getText(ast))};${compile(found.mapper.getText(ast))}; return mapConversationToChatMessages;`,
   )(mapConversationPart);
   // Legacy payloads still map safely; current payloads carry explicit
   // turn_total/last_request buckets so live and replay share one footer.
@@ -272,6 +272,8 @@ test("workflow persisted usage reaches the production mapper and rendered footer
   const { renderToStaticMarkup } = require("react-dom/server");
   const format = loadUsageComponent("components/chat-timeline/format.ts");
   const { TurnFooter } = loadUsageComponent("components/chat-timeline/TurnFooter.tsx", {
+    "../shadcn/dropdown-menu": {}, // No feedback menu on this synthetic turn.
+    "react-i18next": { useTranslation: () => ({ t: (key) => key }) },
     "../ui/HoverInfo": { HoverInfo: ({ children }) => children },
     "./EditedFilesList": { EditedFilesList: () => null },
     "./format": format,
@@ -308,4 +310,31 @@ test("one aggregate workflow cost receipt preserves the production turn projecti
     type: "cost_recorded", model: "workflow", origin: "run", cost_usd: 0.000043,
   });
   assert.deepEqual(messages[0].usage, { ...before, costUsd: 0.000043 });
+});
+
+test("context projection source and reported cache zero are independent of billing", () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const passthrough = ({ children }) => children;
+  const { ContextCapacityIndicator } = loadUsageComponent("components/ContextCapacityIndicator.tsx", {
+    "./shadcn/hover-card": { HoverCard: passthrough, HoverCardContent: passthrough, HoverCardTrigger: () => null },
+    "./shadcn/button": { Button: "button" },
+    "./chat-timeline/format": { formatTokens: String },
+    "./ui/motion": { MOTION: {} },
+  });
+  const render = (source, miss) => renderToStaticMarkup(React.createElement(ContextCapacityIndicator, {
+    snapshot: {
+      context_window: 1000, projected_request_tokens: 730, last_request_prompt_tokens: 440,
+      projection_source: source, cache_hit_tokens: 0, cache_miss_tokens: miss, blocks: [],
+    },
+  }));
+  for (const [source, label] of [["remote_input_count", "服务端预先计数"], ["provider_calibrated", "按上次用量校准"], ["local_estimate", "本地估算"]]) {
+    const html = render(source, 0);
+    assert.ok(html.includes(label));
+    assert.match(html, /730 \/ 1000/);
+    assert.match(html, /上次实际输入.*440/);
+    assert.match(html, /上次缓存命中.*未报告/);
+    assert.match(render(source, 440), /上次缓存命中.*>0%/);
+  }
+  assert.doesNotMatch(render(undefined, 0), /计量方式/);
 });

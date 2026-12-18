@@ -70,7 +70,7 @@ fn copy_counters(value: &Value, out: &mut Map<String, Value>, counters: &[&str])
 
 /// Cache-read evidence. A numeric zero is different from an absent counter.
 /// Write-only statistics do not establish whether any cached input was read.
-pub(crate) fn reports_cache_reads(raw: &Value) -> bool {
+pub fn reports_cache_reads(raw: &Value) -> bool {
     [
         "/prompt_cache_hit_tokens",
         "/prompt_cache_miss_tokens",

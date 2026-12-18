@@ -412,6 +412,8 @@ export interface ContextUsageSnapshot {
   /** Legacy alias for the last provider request; not current occupancy. */
   measured_prompt_tokens?: number;
   projected_request_tokens?: number;
+  /** Origin of the projection only. Older snapshots have no source. */
+  projection_source?: "local_estimate" | "provider_calibrated" | "remote_input_count";
   last_request_prompt_tokens?: number;
   compaction_threshold?: number;
   surface_tokens?: number;

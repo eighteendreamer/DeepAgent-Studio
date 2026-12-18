@@ -98,6 +98,15 @@ pub struct ContextBlockUsage {
     pub source: String,
 }
 
+/// Provenance of projected_request_tokens only. Never used as a cost receipt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectionSource {
+    LocalEstimate,
+    ProviderCalibrated,
+    RemoteInputCount,
+}
+
 /// Per-turn context usage snapshot, emitted before a model call and updated
 /// after each provider answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -109,6 +118,8 @@ pub struct ContextUsageSnapshot {
     pub estimated_prompt_tokens: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projected_request_tokens: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projection_source: Option<ProjectionSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_request_prompt_tokens: Option<usize>,
     #[serde(default)]
@@ -151,6 +162,7 @@ impl ContextUsageSnapshot {
             prompt_budget: policy.prompt_budget,
             estimated_prompt_tokens,
             projected_request_tokens: Some(estimated_prompt_tokens),
+            projection_source: Some(ProjectionSource::LocalEstimate),
             last_request_prompt_tokens: None,
             compaction_threshold: policy.autocompact_threshold_tokens(None, None),
             surface_tokens: estimated_prompt_tokens,
@@ -175,13 +187,37 @@ impl ContextUsageSnapshot {
             .unwrap_or(self.estimated_prompt_tokens)
     }
 
+    /// Missing raw cache statistics do not establish a zero hit rate.
+    /// Old records without a raw snapshot retain their stored counters.
+    pub fn record_reported_usage(
+        &mut self,
+        prompt_tokens: u32,
+        cache_hit: u32,
+        cache_miss: u32,
+        raw: Option<&serde_json::Value>,
+    ) {
+        let reported = raw
+            .map(|value| {
+                value
+                    .as_array()
+                    .and_then(|items| items.last())
+                    .unwrap_or(value)
+            })
+            .is_none_or(deepagent_models::usage::reports_cache_reads);
+        if reported || cache_hit > 0 {
+            self.record_provider_usage(prompt_tokens, cache_hit, cache_miss);
+        } else {
+            self.record_provider_usage(prompt_tokens, 0, 0);
+        }
+    }
+
     /// Fold one answered request's provider usage in.
     pub fn record_provider_usage(&mut self, prompt_tokens: u32, cache_hit: u32, cache_miss: u32) {
         self.measured_prompt_tokens = Some(prompt_tokens as usize);
         self.last_request_prompt_tokens = Some(prompt_tokens as usize);
         self.cache_hit_tokens = cache_hit as usize;
         self.cache_miss_tokens = cache_miss as usize;
-        let total = cache_hit + cache_miss;
+        let total = u64::from(cache_hit) + u64::from(cache_miss);
         self.cache_hit_ratio = (total > 0).then_some(cache_hit as f32 / total as f32);
         self.used_ratio = occupancy_ratio(self.occupancy_tokens(), self.context_window);
     }
@@ -191,6 +227,7 @@ impl ContextUsageSnapshot {
         surface: crate::meter::SurfaceTokenBreakdown,
         projected: usize,
     ) {
+        self.projection_source = Some(ProjectionSource::LocalEstimate);
         self.estimated_prompt_tokens = surface.total();
         self.surface_tokens = surface.total().saturating_sub(surface.tools);
         self.tool_schema_tokens = surface.tools;
@@ -265,6 +302,7 @@ mod tests {
         assert_eq!(snapshot.blocks.len(), 2);
         let mut legacy = serde_json::to_value(&snapshot).unwrap();
         for name in [
+            "projection_source",
             "projected_request_tokens",
             "last_request_prompt_tokens",
             "compaction_threshold",
@@ -275,6 +313,7 @@ mod tests {
             legacy.as_object_mut().unwrap().remove(name);
         }
         let legacy: ContextUsageSnapshot = serde_json::from_value(legacy).unwrap();
+        assert_eq!(legacy.projection_source, None);
         assert_eq!(
             legacy.occupancy_tokens(),
             140,

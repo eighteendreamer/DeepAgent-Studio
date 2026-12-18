@@ -77,6 +77,38 @@ impl SdkRuntime {
             })?
     }
 
+    pub(crate) async fn count_response_input(
+        &self,
+        config: &ModelConfig,
+        params: async_openai::types::responses::TokenCountsBody,
+    ) -> Result<Option<u32>> {
+        let context = self.management_context(config)?;
+        let response = self
+            .management_runtime()
+            .openai(config, context.clone())
+            .responses()
+            .get_input_token_counts(params)
+            .await
+            .map_err(|e| errors::openai(e, &context))?;
+        Ok(Some(response.input_tokens))
+    }
+
+    pub(crate) async fn count_message_input(
+        &self,
+        config: &ModelConfig,
+        params: anthropic_sdk::MessageCountTokensParams,
+    ) -> Result<Option<u32>> {
+        let context = self.management_context(config)?;
+        let response = self
+            .management_runtime()
+            .anthropic(config, context.clone())?
+            .messages()
+            .count_tokens(&params)
+            .await
+            .map_err(|e| errors::anthropic(e, &context))?;
+        Ok(u32::try_from(response.input_tokens).ok())
+    }
+
     pub async fn list_models(&self, config: &ModelConfig) -> Result<Vec<ModelInfo>> {
         let mut runtime = self.management_runtime();
         runtime.timeouts.total = runtime
@@ -112,7 +144,12 @@ impl SdkRuntime {
                         .map_err(|e| errors::anthropic(e, &context))?;
                     output.extend(page.data.into_iter().map(|model| {
                         ModelInfo {
-                            deepagent_metering: Default::default(),
+                            deepagent_metering: crate::tokenizer::TokenMetering {
+                                remote_input_count: model
+                                    .deepagent_metering
+                                    .is_some_and(|m| m.remote_input_count),
+                                ..Default::default()
+                            },
                             tool_protocol: None,
                             id: model.id,
                             object: model.type_name,

@@ -23,6 +23,11 @@ impl WireCodec for MessagesCodec {
         policy
     }
 
+    fn metering_contract(&self, mut metering: TokenMetering) -> TokenMetering {
+        metering.template = None;
+        metering
+    }
+
     async fn stream(
         &self,
         client: &ModelClient,
@@ -57,6 +62,46 @@ impl WireCodec for MessagesCodec {
         accumulator
             .finish()
             .map_err(|error| stream.contextualize(error))
+    }
+
+    async fn count_input(
+        &self,
+        client: &ModelClient,
+        mut request: ResponseRequest,
+    ) -> Result<Option<u32>> {
+        use anthropic_sdk::{MessageCountTokensParams, MessageCountTokensTool, ToolUnion};
+        self.prepare(client, &mut request)?;
+        // Stable count_tokens cannot describe beta tool references. Never
+        // estimate a cheaper request by dropping them or unsupported tools.
+        let SdkRequest::Messages(body) = self.project(client, request)? else {
+            return Ok(None);
+        };
+        let tools = match body.tools {
+            Some(tools) => {
+                let mut projected = Vec::with_capacity(tools.len());
+                for tool in tools {
+                    let ToolUnion::Custom(tool) = tool else {
+                        return Ok(None);
+                    };
+                    projected.push(MessageCountTokensTool::Custom(tool));
+                }
+                Some(projected)
+            }
+            None => None,
+        };
+        let params = MessageCountTokensParams {
+            model: body.model,
+            messages: body.messages,
+            system: body.system,
+            thinking: body.thinking,
+            output_config: body.output_config,
+            tool_choice: body.tool_choice,
+            tools,
+        };
+        client
+            .shared_sdk_runtime()?
+            .count_message_input(client.config(), params)
+            .await
     }
 
     fn validate_image_role(&self, role: &str) -> Result<()> {

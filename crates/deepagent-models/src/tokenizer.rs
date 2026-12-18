@@ -19,6 +19,9 @@ use crate::WireMode;
     Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
 )]
 pub struct TokenMetering {
+    /// Explicit per-deployment support for the selected protocol's count endpoint.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remote_input_count: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<PromptTemplate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -94,7 +97,7 @@ impl TokenMetering {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.template.is_none() && self.image_tokens.is_none()
+        self.template.is_none() && self.image_tokens.is_none() && !self.remote_input_count
     }
 
     /// A local estimate per resolvable occurrence, not an upstream image limit.

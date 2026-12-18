@@ -143,15 +143,7 @@ impl ModelClient {
     ) -> Result<SdkStream> {
         tracing::debug!(wire_mode = ?request.wire_mode(), "starting typed SDK request");
         let execution = ToolExecutionContext::new(cancel);
-        let runtime = self
-            .sdk_runtime
-            .get_or_init(|| {
-                self.transport_sdk_runtime()
-                    .map(Arc::new)
-                    .map_err(|_| "SDK HTTP runtime is unavailable; custom legacy HTTP clients require explicit with_sdk_runtime configuration".to_string())
-            })
-            .as_ref()
-            .map_err(CoreError::invalid)?;
+        let runtime = self.shared_sdk_runtime()?;
         let context = Arc::new(std::sync::Mutex::new(http::Attempt {
             protocol: Some(request.wire_mode()),
             secret: self.config().api_key.clone(),
@@ -206,6 +198,57 @@ impl ModelClient {
             context,
             receipt_sink,
         })
+    }
+
+    pub fn can_count_input_remotely(&self, request: &crate::ResponseRequest) -> bool {
+        self.token_metering(&request.model).remote_input_count
+            && request.attachment_data_urls.is_empty()
+            && request.image_file_ids.is_empty()
+            && request
+                .input
+                .iter()
+                .all(|item| item.image_attachments().is_empty())
+    }
+
+    /// Budget preflight only. The deployment explicitly declares this optional
+    /// endpoint. Do not transmit media twice, probe alternate hosts, or publish
+    /// an inference receipt for a measurement.
+    pub async fn remote_input_tokens(
+        &self,
+        request: &crate::ResponseRequest,
+        cancel: Option<Arc<AtomicBool>>,
+    ) -> Result<Option<u32>> {
+        if !self.can_count_input_remotely(request) {
+            return Ok(None);
+        }
+        let execution = ToolExecutionContext::new(cancel.unwrap_or_default());
+        let deadline = self
+            .shared_sdk_runtime()?
+            .timeouts
+            .total
+            .min(std::time::Duration::from_secs(2));
+        let codec = crate::protocol::codec_for(self.config().wire_mode);
+        tokio::select! {
+            biased;
+            _ = execution.cancelled() => Err(CoreError::other("request cancelled by user")),
+            result = tokio::time::timeout(deadline, codec.count_input(self, request.clone())) => {
+                let count = result.map_err(|_| CoreError::other("input count timed out"))??;
+                // A zero count cannot validate a nonempty inference request.
+                Ok(count.filter(|n| *n > 0))
+            }
+        }
+    }
+
+    pub(crate) fn shared_sdk_runtime(&self) -> Result<&Arc<SdkRuntime>> {
+        self
+            .sdk_runtime
+            .get_or_init(|| {
+                self.transport_sdk_runtime()
+                    .map(Arc::new)
+                    .map_err(|_| "SDK HTTP runtime is unavailable; custom legacy HTTP clients require explicit with_sdk_runtime configuration".to_string())
+            })
+            .as_ref()
+            .map_err(CoreError::invalid)
     }
 
     /// Inject proxy/TLS/runtime policy before use; never accepted from model-generated input.

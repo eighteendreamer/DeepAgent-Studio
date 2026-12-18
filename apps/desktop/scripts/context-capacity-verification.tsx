@@ -9,14 +9,15 @@ import type { ContextUsageSnapshot } from "../src/types";
 function Fixture() {
   const [scenario, setScenario] = useState(0);
   const projected = [23_500, 25_000, 8_000][scenario];
+  const sources = ["remote_input_count", "provider_calibrated", "local_estimate"] as const;
   const snapshot: ContextUsageSnapshot = {
-    model_id: "deepseek-flash", context_window: 1_000_000,
+    model_id: "fixture", context_window: 1_000_000, projection_source: sources[scenario],
     prompt_budget: 681_500, estimated_prompt_tokens: projected,
     projected_request_tokens: projected, last_request_prompt_tokens: 23_000,
     measured_prompt_tokens: 23_000, compaction_threshold: 678_464,
     used_ratio: projected / 1_000_000, reserved_output_tokens: 256_000,
-    reserved_tool_tokens: 62_500, cache_hit_tokens: 22_000,
-    cache_miss_tokens: 1_000, compacted: scenario === 2,
+    reserved_tool_tokens: 62_500, cache_hit_tokens: scenario === 1 ? 22_000 : 0,
+    cache_miss_tokens: [0, 1_000, 23_000][scenario], compacted: scenario === 2,
     blocks: [
       { kind: "stable_prefix", name: "稳定系统提示", tokens: 1_000, source: "surface_meter", cache_scope: "stable_prefix" },
       { kind: "tool_schemas", name: "工具定义", tokens: 2_000, source: "surface_meter", cache_scope: "stable_prefix" },

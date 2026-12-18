@@ -11,6 +11,7 @@ use std::sync::{atomic::AtomicBool, Arc};
 use crate::chat::{ReasoningEffort, Response, ResponseRequest};
 use crate::client::{response_to_chat_completion, ModelClient, WireMode};
 use crate::stream::DeltaObserver;
+use crate::tokenizer::TokenMetering;
 use crate::ToolSchema;
 
 pub(crate) fn validate_sampling(
@@ -144,6 +145,18 @@ pub(crate) trait WireCodec: Send + Sync {
         observer: &mut dyn DeltaObserver,
         cancel: Option<Arc<AtomicBool>>,
     ) -> Result<Response>;
+
+    /// Restrict deployment declarations to what this codec can actually price.
+    fn metering_contract(&self, metering: TokenMetering) -> TokenMetering;
+
+    // No remote counter unless the codec supplies an SDK projection.
+    async fn count_input(
+        &self,
+        _client: &ModelClient,
+        _request: ResponseRequest,
+    ) -> Result<Option<u32>> {
+        Ok(None)
+    }
 
     fn validate_image_role(&self, role: &str) -> Result<()>;
 

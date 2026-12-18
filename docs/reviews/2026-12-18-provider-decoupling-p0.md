@@ -2,6 +2,49 @@
 
 2026-12-18，生产代码基线 `be5e6961`。本次只新增审计脚本、测试和文档。结论描述本地实现，不推断远端供应商会接受哪些参数。
 
+## P3.5 通用 Token 计量
+
+这是基于现有运行时的本地设计。对照本地 cc-switch 的用量解析和 Codex 的历史增量估算后，复用项目已有的 [ContextMeter](../../crates/deepagent-context/src/meter.rs)、[请求预算](../../crates/deepagent-context/src/policy.rs) 和[单次调用收据](../../crates/deepagent-app-core/src/call_usage.rs)。三种数值各有用途。
+
+| 场景 | 取值规则 |
+| --- | --- |
+| 实际用量和费用 | 沿用推理请求返回的 Usage。每次重试和工具续调独立记录，预检结果及本地估算均不入账。 |
+| 当前上下文 | 同一计量配置、请求头、指令和工具下，用上次真实输入加本地增减量。缺少可验证的基准时重新本地量取。冷启动只恢复上次实际输入与缓存信息。 |
+| 发送前容量 | 先按当前连接的模板或通用估算计算输入并预留单次输出。接近上限且满足下述条件时用服务端计数复核。压缩候选仍沿用本地同步校验。 |
+
+### 可选的远程计数
+
+[协议适配器](../../crates/deepagent-models/src/protocol.rs) 按锁定的 SDK 能力限制目录声明。部署可在模型列表返回以下项目扩展，默认关闭。名称相同的模型不会共享声明，刷新撤回声明后关闭。此扩展仅在本项目中约定，不能假定官方目录会返回它。
+
+```json
+{"data":[{"id":"opaque","deepagent_metering":{"remote_input_count":true}}]}
+```
+
+| 协议 | SDK 计数路径 | 限制 |
+| --- | --- | --- |
+| [Responses](../../crates/deepagent-models/src/protocol/responses.rs) | `responses().get_input_token_counts` | 复用推理输入、指令、工具及相关格式投影 |
+| [Messages](../../crates/deepagent-models/src/protocol/messages.rs) | `messages().count_tokens` | 只传稳定接口能表达的请求，涉及 beta 工具引用等情况时回退 |
+| [Chat Completions](../../crates/deepagent-models/src/protocol/chat.rs) | 无 | 保留本地计量和实际用量校准 |
+
+[运行时](../../crates/deepagent-runtime/src/model_agent.rs) 只在启用请求预算且预计输入达到可用输入额度的 90% 时尝试预检，含已超限情况。这个阈值用于限制额外往返。预检沿用原连接和准入检查，会向同一部署的计数接口额外发送一次可计量的文本、历史与工具定义。含图片附件、附件数据或图片文件 ID 时跳过。相同请求复用最近一次预检结果，历史或计量配置变化后重新判断。
+
+[SDK 调用](../../crates/deepagent-models/src/sdk.rs) 的等待上限取连接总超时与 2 秒中的较小值。无有效正数、超时或接口错误时保留原投影及预算限制，取消时停止。推理返回实际用量后随即替换预检值。远程计数能否使用及准确性仍取决于部署。
+
+### 展示与兼容性
+
+[上下文快照](../../crates/deepagent-context/src/pack.rs) 的可选字段 `projection_source` 只描述预计总输入。各部分占用仍是本地估算。[桌面面板](../../apps/desktop/src/components/ContextCapacityIndicator.tsx) 区分本地估算、按上次用量校准和服务端预先计数，另列上次实际输入。原始计数中缺少缓存读取明细时显示“未报告”，有输入且明确零命中时显示 0%。旧快照缺少来源时不显示来源，旧记录没有原始明细时沿用已存计数。
+
+无需迁移数据库。使用 Rust 结构体字面量的调用方需补充 `TokenMetering.remote_input_count`、`ContextUsageSnapshot.projection_source` 和受控 Messages SDK 的 `ModelInfo.deepagent_metering`。SDK 扩展见[补丁审计说明](../../vendor/model-sdks/README.md)。
+
+下列测试使用合成数据、本地 SDK 回环或临时数据库，不验证线上供应商可用性。
+
+```powershell
+cargo test --offline -p deepagent-models --test provider_decoupling_p0 --test management_sdk_http -- p35_
+cargo test --offline -p deepagent-runtime --lib -- p35_
+cargo test --offline -p deepagent-app-core --test harness_model_service --test kernel_v2_e2e -- p35_ p3_metering h297_
+pnpm --dir apps/desktop test:session-usage
+```
+
 ## P4 变更记录
 
 以下为本地设计。沿用现有连接配置、三种协议及 SDK。普通用户无需增加配置或迁移数据库。文末 P0 的失败记录保留作历史对照。

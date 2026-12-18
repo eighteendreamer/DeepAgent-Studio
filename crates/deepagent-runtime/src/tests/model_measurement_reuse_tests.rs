@@ -364,3 +364,185 @@ fn request_measurement_latency_probe() {
         started.elapsed().as_micros()
     );
 }
+
+fn counter_agent(status: u16, count: u32) -> (ModelAgent, Arc<std::sync::atomic::AtomicUsize>) {
+    let (mut agent, _) = measurement_agent();
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observed = calls.clone();
+    let runtime = crate::test_sdk::routed_response(
+        move |request| {
+            assert_eq!(request.url().path(), "/v1/responses/input_tokens");
+            observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            http::Response::builder()
+                .status(status)
+                .header("content-type", "application/json")
+                .body(
+                    serde_json::json!({"object":"response.input_tokens","input_tokens":count})
+                        .to_string(),
+                )
+                .unwrap()
+                .into()
+        },
+        |_| {},
+        Default::default(),
+    )
+    .unwrap();
+    let mut cfg = ModelConfig {
+        base_url: "https://counter.test/v1".into(),
+        wire_mode: deepagent_models::WireMode::Responses,
+        api_key: "synthetic".into(),
+        capabilities: vec![],
+        defaults: Default::default(),
+        metering_preset: None,
+        prefer_model_reasoning_default: true,
+    };
+    let mut cap = cfg.capability(&agent.model);
+    cap.metering = serde_json::from_value(serde_json::json!({"remote_input_count":true})).unwrap();
+    agent.context_policy = Some(deepagent_context::ContextPolicy::for_capability(
+        &cap,
+        ReasoningEffort::None,
+    ));
+    cfg.capabilities.push(cap);
+    agent.client = Arc::new(
+        ModelClient::new(Arc::new(crate::test_sequence::mock(vec![])), cfg)
+            .with_sdk_runtime(runtime),
+    );
+    (agent, calls)
+}
+
+#[tokio::test]
+async fn p35_remote_count_rescues_a_local_overestimate_without_billing() {
+    let (mut agent, calls) = counter_agent(200, 17);
+    let mut request = agent.context_request();
+    let budget = RequestContextBudget {
+        input_tokens: 20,
+        output_tokens: 100,
+    };
+    assert!(agent.measure_request(&request).1.total() > budget.input_tokens);
+    for _ in 0..2 {
+        agent
+            .prepare_budgeted_request(&mut request, budget, None)
+            .await
+            .unwrap();
+    }
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    agent.publish_context_usage();
+    let snapshot = agent.context_snapshot.as_ref().unwrap();
+    assert_eq!(snapshot.occupancy_tokens(), 17);
+    assert_eq!(snapshot.measured_prompt_tokens, None);
+    assert_eq!(
+        serde_json::to_value(snapshot).unwrap()["projection_source"],
+        "remote_input_count"
+    );
+    assert!(agent.model_usage().is_empty());
+    assert!(agent.take_pending_raw_usage().is_empty());
+
+    // An inference receipt supersedes the count, even for identical input.
+    let (key, surface) = agent.context_measurement();
+    let mut response = deepagent_models::Response {
+        output_items: vec![],
+        finish_reason: None,
+        usage: None,
+        raw_usage: None,
+    };
+    response.usage = Some(deepagent_models::Usage {
+        prompt_tokens: 100,
+        prompt_cache_miss_tokens: 100,
+        ..Default::default()
+    });
+    response.raw_usage = Some(serde_json::json!({"input_tokens":100}));
+    agent.record_provider_response_usage(&response, key, surface);
+    let snapshot = agent.context_snapshot.as_ref().unwrap();
+    assert_eq!(snapshot.occupancy_tokens(), 100);
+    assert_eq!(
+        serde_json::to_value(snapshot).unwrap()["projection_source"],
+        "provider_calibrated"
+    );
+    assert_eq!(snapshot.last_request_prompt_tokens, Some(100));
+    assert_eq!(snapshot.cache_hit_ratio, None);
+    assert_eq!(snapshot.cache_miss_tokens, 0);
+    response.raw_usage =
+        Some(serde_json::json!({"input_tokens":100,"input_tokens_details":{"cached_tokens":0}}));
+    agent.record_provider_response_usage(&response, key, surface);
+    let snapshot = agent.context_snapshot.as_ref().unwrap();
+    assert_eq!(snapshot.cache_hit_ratio, Some(0.0));
+    assert_eq!(snapshot.cache_miss_tokens, 100);
+}
+
+#[tokio::test]
+async fn p35_budget_checks_near_limit_only_and_invalidates_on_history_change() {
+    let (mut agent, calls) = counter_agent(200, 1000);
+    let mut request = agent.context_request();
+    let local = agent.measure_request(&request).1.total();
+    let budget = |input_tokens| RequestContextBudget {
+        input_tokens,
+        output_tokens: 100,
+    };
+    agent
+        .prepare_budgeted_request(&mut request, budget(local * 2), None)
+        .await
+        .unwrap();
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    for _ in 0..2 {
+        let error = agent
+            .prepare_budgeted_request(&mut request, budget(local + 1), None)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("estimated input 1000"));
+    }
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    request
+        .input
+        .push(ResponseInputItem::from_message_content(&Message::user(
+            "next",
+        )));
+    assert!(agent
+        .prepare_budgeted_request(&mut request, budget(local), None)
+        .await
+        .is_err());
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn p35_failed_preflight_preserves_budget_and_does_not_bypass_admission() {
+    for (status, count) in [(404, 0), (200, 0)] {
+        let (mut agent, calls) = counter_agent(status, count);
+        let mut request = agent.context_request();
+        let local = agent.measure_request(&request).1.total();
+        let mut budget = RequestContextBudget {
+            input_tokens: local,
+            output_tokens: 100,
+        };
+        agent
+            .prepare_budgeted_request(&mut request, budget, None)
+            .await
+            .unwrap();
+        budget.input_tokens -= 1;
+        assert!(agent
+            .prepare_budgeted_request(&mut request, budget, None)
+            .await
+            .is_err());
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(agent.model_usage().is_empty());
+    }
+    let (mut agent, calls) = counter_agent(200, 17);
+    let mut request = agent.context_request();
+    let budget = RequestContextBudget {
+        input_tokens: 20,
+        output_tokens: 100,
+    };
+    let cancel = Arc::new(AtomicBool::new(true));
+    let error = agent
+        .prepare_budgeted_request(&mut request, budget, Some(cancel))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("cancelled"));
+    agent =
+        agent.with_tool_schema_observer(Arc::new(|_, _| Err(CoreError::invalid("schema denied"))));
+    let error = agent
+        .prepare_budgeted_request(&mut request, budget, None)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("schema denied"));
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+}

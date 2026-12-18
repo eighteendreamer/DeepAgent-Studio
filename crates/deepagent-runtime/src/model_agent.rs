@@ -627,6 +627,15 @@ struct RequestMeasurement {
     pricing: RequestPricing,
     fingerprint: u64,
     surface: deepagent_context::SurfaceTokenBreakdown,
+    preflight: PreflightCount,
+}
+
+#[derive(Clone, Copy, Default)]
+enum PreflightCount {
+    #[default]
+    Pending,
+    Unavailable,
+    Counted(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1666,6 +1675,7 @@ impl ModelAgent {
             pricing,
             fingerprint: key,
             surface,
+            preflight: PreflightCount::Pending,
         });
         (key, surface)
     }
@@ -1732,9 +1742,30 @@ impl ModelAgent {
         measured
     }
 
+    // The one-entry measurement cache compares the complete prepared request.
+    // Never extend a preflight count to a different history via a signed delta.
+    fn input_projection(
+        &self,
+        key: u64,
+        surface: deepagent_context::SurfaceTokenBreakdown,
+    ) -> (usize, deepagent_context::pack::ProjectionSource) {
+        if let Some(PreflightCount::Counted(count)) = self
+            .request_measurement_cache()
+            .as_ref()
+            .filter(|m| m.fingerprint == key && m.surface == surface)
+            .map(|m| m.preflight)
+        {
+            return (
+                count,
+                deepagent_context::pack::ProjectionSource::RemoteInputCount,
+            );
+        }
+        self.context_meter.projection(key, surface)
+    }
+
     fn estimate_context_tokens(&self) -> u64 {
         let (key, surface) = self.context_measurement();
-        self.context_meter.projected_tokens(key, surface) as u64
+        self.input_projection(key, surface).0 as u64
     }
 
     fn publish_context_usage(&mut self) {
@@ -1762,7 +1793,7 @@ impl ModelAgent {
         if self.context_snapshot.is_none() {
             return;
         }
-        let projected = self.context_meter.projected_tokens(key, surface);
+        let (projected, source) = self.input_projection(key, surface);
         let policy = self.current_context_policy();
         let threshold = self.pressure_threshold();
         if let Some(snapshot) = &mut self.context_snapshot {
@@ -1774,6 +1805,7 @@ impl ModelAgent {
                 snapshot.reserved_tool_tokens = policy.reserved_tool_tokens;
             }
             snapshot.record_projection(surface, projected);
+            snapshot.projection_source = Some(source);
             if let Some(threshold) = threshold {
                 snapshot.compaction_threshold = threshold as usize;
             }
@@ -1792,14 +1824,18 @@ impl ModelAgent {
         surface: deepagent_context::SurfaceTokenBreakdown,
     ) {
         if let Some(usage) = response.usage {
+            if let Some(measurement) = self.request_measurement_cache().as_mut() {
+                measurement.preflight = PreflightCount::Unavailable;
+            }
             self.context_meter
                 .anchor(fingerprint, surface.total(), usage.prompt_tokens as usize);
             self.snip_tokens_freed_unreflected = 0;
             if let Some(snapshot) = &mut self.context_snapshot {
-                snapshot.record_provider_usage(
+                snapshot.record_reported_usage(
                     usage.prompt_tokens,
                     usage.prompt_cache_hit_tokens,
                     usage.prompt_cache_miss_tokens,
+                    response.raw_usage.as_ref(),
                 );
             }
             self.publish_measured_context_usage(fingerprint, surface);
@@ -1865,14 +1901,70 @@ impl ModelAgent {
         Ok(true)
     }
 
+    fn observe_request_tools(&self, request: &ResponseRequest) -> Result<()> {
+        if let Some(observer) = &self.tool_schema_observer {
+            let (source, schemas) = self.client.project_request_tools(request)?;
+            observer(&source, &schemas)?;
+        }
+        Ok(())
+    }
+
     async fn prepare_budgeted_request(
         &mut self,
         request: &mut ResponseRequest,
         budget: RequestContextBudget,
         cancel: Option<Arc<AtomicBool>>,
     ) -> Result<()> {
-        let (key, surface) = self.measure_request(request);
-        let estimated = self.context_meter.projected_tokens(key, surface);
+        let (key, surface) = self.measure_request_async(request).await;
+        let mut estimated = self.input_projection(key, surface).0;
+        if budget.near_input_limit(estimated)
+            && self.client.can_count_input_remotely(request)
+            && self
+                .request_measurement_cache()
+                .as_ref()
+                .is_some_and(|m| matches!(m.preflight, PreflightCount::Pending))
+        {
+            if let Some(sink) = &self.events {
+                sink.checkpoint()?;
+            }
+            self.observe_request_tools(request)?;
+            if let Some(sink) = &self.call_usage_sink {
+                sink.before_call()?;
+            }
+            let result = self
+                .client
+                .remote_input_tokens(request, cancel.clone())
+                .await;
+            if cancel
+                .as_ref()
+                .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
+            {
+                return Err(CoreError::other("request cancelled by user"));
+            }
+            let outcome = match result {
+                Ok(Some(count)) => {
+                    tracing::debug!(estimated, count, "input budget checked by deployment");
+                    estimated = count as usize;
+                    PreflightCount::Counted(estimated)
+                }
+                Ok(None) => {
+                    tracing::debug!(estimated, "no usable input count for this request");
+                    PreflightCount::Unavailable
+                }
+                Err(error) => {
+                    let reason = classify_model_error(&error);
+                    tracing::warn!(
+                        ?reason,
+                        estimated,
+                        "input count failed, retaining context projection"
+                    );
+                    PreflightCount::Unavailable
+                }
+            };
+            if let Some(measurement) = self.request_measurement_cache().as_mut() {
+                measurement.preflight = outcome;
+            }
+        }
         if estimated <= budget.input_tokens {
             return Ok(());
         }
@@ -3038,10 +3130,7 @@ impl ModelAgent {
                 sink.checkpoint()?;
             }
             let tool_schema_observer_started = self.start_preparation_timer();
-            if let Some(observer) = &self.tool_schema_observer {
-                let (source, schemas) = self.client.project_request_tools(&request)?;
-                observer(&source, &schemas)?;
-            }
+            self.observe_request_tools(&request)?;
             self.report_preparation(
                 "model_agent_tool_schema_observed",
                 tool_schema_observer_started,

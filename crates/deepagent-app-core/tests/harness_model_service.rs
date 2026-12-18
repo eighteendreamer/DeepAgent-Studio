@@ -1578,3 +1578,42 @@ fn p2_qualified_model_and_manual_catalog_pin_can_return_to_auto() {
     assert!(reset.catalog_model_id.is_none());
     assert!(reset.effective_default_reasoning_effort.is_none());
 }
+
+#[test]
+fn p35_remote_count_is_scoped_to_the_current_listing() {
+    use deepagent_app_core::harness_model_resolver::resolve_active_model;
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let secrets = Arc::new(MemorySecretStore::new());
+    let service = |body: &str| {
+        HarnessModelService::new(
+            db.clone(),
+            secrets.clone(),
+            Arc::new(MockTransport::with_get_json(body)),
+        )
+    };
+    let declared =
+        service(r#"{"data":[{"id":"same","deepagent_metering":{"remote_input_count":true}}]}"#);
+    let plain = service(r#"{"data":[{"id":"same"}]}"#);
+    let enabled = |id| {
+        resolve_active_model(&db, id, "same")
+            .unwrap()
+            .capability
+            .metering
+            .remote_input_count
+    };
+    for id in ["counter-a", "counter-b"] {
+        let mut provider = input(id, Some("synthetic"));
+        provider.protocol = "responses".into();
+        declared.save_provider(provider).unwrap();
+        futures_block_on(declared.fetch_models(id)).unwrap();
+        declared.set_model_active(id, "same", true).unwrap();
+        assert!(enabled(id));
+    }
+    futures_block_on(plain.fetch_models("counter-a")).unwrap();
+    assert!(!enabled("counter-a"));
+    assert!(enabled("counter-b"));
+    let mut provider = input("counter-b", None);
+    provider.protocol = "messages".into();
+    declared.save_provider(provider).unwrap();
+    assert!(!enabled("counter-b"));
+}
